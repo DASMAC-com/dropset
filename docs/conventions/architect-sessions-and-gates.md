@@ -339,11 +339,12 @@ Bedrock launcher's environment rather than the operator's own.
 
 ## The 1Password sign-in gate
 
-**`schedule`, `curate` and `analyze` refuse to launch when the 1Password CLI
-cannot read**, before any marker, session id or transcript of the launch exists:
-a read failing part-way through a launch (`You are not currently signed in`, as
-after an OS update resets the desktop-app integration) would leave behind what
-makes every later `schedule` read the day as warm, skipping the pre-launch.
+**`dev`, `schedule`, `curate` and `analyze` refuse to launch when the 1Password
+CLI cannot read**, before any marker, session id or transcript of the launch
+exists: a read failing part-way through a launch
+(`You are not currently signed in`, as after an OS update resets the
+desktop-app integration) would leave behind what makes every later `dev` read
+the day as warm, skipping the pre-launch.
 
 The gate is `_ds_op_gate` in `.claude/shell/init.zsh`: one `op read`
 of a configured `[secrets]` reference with the value discarded, so it
@@ -375,11 +376,11 @@ with the timed-out wording.
   `plan-prelaunch-<day>` marker makes the day warm only once the
   pre-launch **left a session** — a curator or analyst transcript of that
   day, or one still starting — so a pre-launch whose tabs all failed
-  reads as fresh, whatever the upkeep pass stamped, and the next `schedule`
+  reads as fresh, whatever the upkeep pass stamped, and the next `dev`
   is a pre-launch again. "Still starting" is the
   `<kind>-starting-<day>` mark a `curate` or `analyze` launch holds,
   with its shell's pid, from the verb typed until it returns
-  (`_ds_morning_run`): without it, a `schedule` typed while those tabs wait
+  (`_ds_dev_role_run`): without it, a `dev` typed while those tabs wait
   on their 1Password prompts would start a second pre-launch. A mark
   whose pid no longer runs (a tab closed outright) is ignored. Of
   `.claude/session-substrate`, only those files and the

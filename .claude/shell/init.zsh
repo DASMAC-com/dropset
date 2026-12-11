@@ -2787,7 +2787,7 @@ _ds_task_resume() {
 }
 
 # Internal: the model-free development-session upkeep pass (.claude/tools/upkeep.py), run in
-# the operator's terminal by the `schedule` pre-launch, so a hung step is
+# the operator's terminal by the `dev` pre-launch, so a hung step is
 # visible here rather than buried in a session. The tool writes the Planning
 # document's upkeep heading, which the bootstrap reads; destructive items wait
 # for the planning tab's one consolidated question.
@@ -3334,7 +3334,7 @@ _ds_relaunch_knobs() {
 # free, non-building daily-role verb, so its class is stamped `free` through the same
 # resolver and it builds on lane 0, as the base checkout always does.
 #
-# NO AWS GATE (it reads no cost data) and NO UPKEEP PASS (that is the `schedule`
+# NO AWS GATE (it reads no cost data) and NO UPKEEP PASS (that is the `dev`
 # pre-launch's). Its tab carries `ds_role=curate`, which rests it
 # rightmost, right of the scheduler's (`iterm-reorder.py`), so Command-9
 # lands on it, and `session_dispatch.py` opens worker tabs left of both.
@@ -3346,7 +3346,8 @@ curate() {
   local _ds_launch_key=curate
   {
     _ds_handoff_take
-    _ds_morning_run curate _ds_daily_role curate curate "$1"
+    _ds_dev_notice curator
+    _ds_dev_role_run curate _ds_daily_role curate curate "$1"
   } always {
     _ds_handoff_drop
   }
@@ -3357,10 +3358,10 @@ curate() {
 # markers, which holds this shell's pid and is removed on every way out. From
 # the verb typed until the client's transcript exists there is nothing else
 # for `_ds_plan_fresh_day` to see — longest while the sign-in gate or a key
-# read waits on a 1Password prompt — and a `schedule` typed then would start a
+# read waits on a 1Password prompt — and a `dev` typed then would start a
 # second pre-launch. A tab closed outright leaves the file behind, which is why
 # the check also asks whether the pid still runs.
-_ds_morning_run() {
+_ds_dev_role_run() {
   local mark="$_DS_SUBSTRATE_DIR/$1-starting-$(date +%Y%m%d)"
   shift
   mkdir -p "$_DS_SUBSTRATE_DIR" && print -r -- $$ >| "$mark"
@@ -3378,7 +3379,7 @@ if (( $+commands[curate] )); then
 fi
 
 # Start OR resume today's ANALYST session — the day's dispatcher, which the
-# `schedule` pre-launch opens beside the curator's tab:
+# `dev` pre-launch opens beside the curator's tab:
 #
 #   analyze            the executor tier on Bedrock
 #   analyze anthropic  the executor tier on the subscription — the override
@@ -3403,7 +3404,8 @@ analyze() {
   local _ds_launch_key=analyze
   {
     _ds_handoff_take
-    _ds_morning_run analyze _ds_analyze "$1"
+    _ds_dev_notice analyst
+    _ds_dev_role_run analyze _ds_analyze "$1"
   } always {
     _ds_handoff_drop
   }
@@ -3563,7 +3565,7 @@ _ds_architect_start() {
 # substrate marker — so a mixed fleet of Bedrock and subscription sessions comes back
 # on the right provider per session, with no substrate knowledge here.
 #
-# `fleet down` is the evening's counterpart: the wind-down listing (In Review
+# `fleet down` closes the development session: the wind-down listing (In Review
 # finishes, an In Progress PR waiting only on checks finishes on green, the rest
 # pauses) and the three message texts the scheduler sends.
 # Read-only; see docs/conventions/fleet-winddown.md.

@@ -11,7 +11,7 @@ Todo pulls", `linear-backlog.md` → "Parking an issue" and
 
 Everything between Backlog and Todo belongs to the **curator**, a daily
 advisor-tier session in the base repo (the `curate` skill, opened by the
-fresh-day `schedule` pre-launch or by hand with `curate`). It has
+`dev` pre-launch or by hand with `curate`). It has
 no governing issue: it runs every day, named by its date. The division of
 labour, cut for load (2026-10-30), with **one board writer**
 (2026-12-02):
@@ -19,7 +19,7 @@ labour, cut for load (2026-10-30), with **one board writer**
 - **The curator judges and writes the board** — what to promote, kill
   or merge; **every write to an issue already on the board** (edges,
   priorities, bodies, kills, merges, tokens, Todo moves); the
-  start-of-day bootstrap (landings, the board, Next and the holds, the
+  opening bootstrap (landings, the board, Next and the holds, the
   parked counts, a first cut of the collision clusters), which
   rewrites the Planning document to the state of play
   and ends in `state of play written`; the close-out rewrite at the end

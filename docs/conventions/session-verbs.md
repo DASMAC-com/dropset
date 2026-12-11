@@ -139,7 +139,11 @@ naming table.)
   shape.
 
 - **`schedule [anthropic|bedrock]`** — start **or resume** the **scheduler**'s
-  session; `dev` is its one alias, same arguments. It derives the session name
+  session alone, with no pass; `dev` (below) starts the development session.
+  Typed before any pass that day, it prints one line ("Starting the scheduler by
+  hand; no development session was started today", naming `dev`) and starts
+  anyway, as `curate` and `analyze` do with their own names. It derives the
+  session name
   `schedule-<day-of-month>` from today's date (run on the 14th → `schedule-14`;
   the daily id seed, the cycle counter and markers and the iTerm role stay keyed
   `plan`, the skill's old name, so existing ids keep resolving), `cd`s to the
@@ -174,71 +178,6 @@ naming table.)
   switch to, since a resume by id would fork the running scheduler into a second
   client. The same guard covers `curate` and `analyze`; a check that cannot
   answer warns and resumes.
-
-  **On a fresh day it is the pre-launch, not the scheduler.** A day is fresh
-  while no scheduler session of that day exists and either no pre-launch has run
-  that day (`plan-prelaunch-<YYYYMMDD>` beside the substrate markers) and the
-  pass has not stamped it, or the pre-launch that ran left no curator or analyst
-  session. Then `schedule` prints `schedule: pre-launch`, clears inherited
-  Bedrock exports, runs the 1Password sign-in gate
-  (`architect-sessions-and-gates.md` → "The 1Password sign-in gate"), the AWS
-  gate and then `.claude/tools/upkeep.py run --if-stale` in the typed tab:
-  fast-forward, CLI upgrade, the prune of completed or canceled issues'
-  worktrees (a dry run unless the dev config sets `upkeep.armed`), the dismissal
-  of every merged or closed PR's notifications (always armed — it destroys
-  nothing), the cargo-lane report and wipe (always armed — a cache clean; see
-  `fleet-and-cargo-pool.md` → "There are two wipes"), the settings checks and
-  the purge dry-run. On a terminal the pass redraws two stderr lines in place,
-  the current step and the whole pass, each against the last run's time, so a
-  hung step names itself; a failed step prints the step log above the report;
-  Ctrl-C there skips the pass rather than the launch. It then writes the day's
-  marker — holding the scheduler verb, `schedule` or `schedule anthropic` — and
-  opens **two tabs in one `session_dispatch.py curate + analyze` batch**, in
-  parallel: the curator bootstraps the day and writes the state of play while
-  the analyst folds the levers. The **scheduler opens last**: on the curator's
-  `state of play written` the analyst dispatches the verb
-  `DROPSET_ANALYZE_SCHEDULER` names, which the `analyze` helper reads from the
-  marker. The pass's report is **three bold blocks, the last the analyst's**:
-  Sign-Ins, Cost (an aligned local-day table and one drift line) and For the
-  analyst, each row needing something one or more typed items (`fix`,
-  `operator`, `hand` or `failed`); `run --all` prints the full grouped report.
-  Either form's cap cuts from the bottom. Lines from other pre-launch checks
-  have one place, `_ds_prelaunch_notes`, and print above the first block. On a
-  clean dispatch the dispatch lines fold into two closing lines (a hold or a
-  driver failure still prints as the tool wrote it): `Opened:` with each tab's
-  tty and the client count, then the wait
-  (`Waiting on curate-<day>'s state of play; …`), and the typed tab's prompt
-  returns with the log in its scrollback. A tab the machine gate **holds** is
-  said out loud and never overridden here. For a tab that neither opened nor was
-  held: an analyst runs in the typed tab instead, and an analyst that finds no
-  `curate-<day>` live dispatches the curator as its first act. A pre-launch that
-  left no curator or analyst session reads as fresh again despite the marker
-  (`architect-sessions-and-gates.md` → "The 1Password sign-in gate"), so a retry
-  is a pre-launch. The report lands under the Planning document's upkeep heading
-  as the same blocks, Markdown bold and one line per cost day, which the
-  curator's bootstrap reads; the analyst prunes finished worktrees unasked, and
-  the other destructive items (allowlist cruft, permission-refresh additions,
-  judged memories, the purge apply) wait for its tab's one `AskUserQuestion`.
-  **Every later `schedule` that day is warm** — the one the analyst types into
-  the scheduler's tab first — and runs the scheduler in the tab it was typed in,
-  with no pass and no analyst. The marker is what stops a pass that failed to
-  stamp from re-running the pre-launch on each `schedule`. `upkeep.skip` skips
-  the pass and still opens the tabs; a failed pass warns and the pre-launch
-  proceeds.
-
-  **Disk is a step of the pass, not a launch-tab print**
-  (`.claude/tools/disk_report.py --json`, after the prune, so a
-  worktree it just pruned is never reported). Each bucket of 5 GB or
-  more is an analyst item: a `fix` whose tick runs
-  `upkeep_fixes.py disk <id>`, its commands from the tool's fixed
-  table (never text a session composes), printing the bytes freed;
-  a bucket with no runnable command and the Time Machine snapshots
-  are `operator` items naming the exact step. The pool covers the
-  dev-tool caches, Docker (never `--volumes`), `~/Library/Caches`,
-  a small `Application Support` allow-list, the rustup toolchains
-  and suspect worktrees; the probes run at once under a 15 s budget.
-  A hand run prints the digest as before (`--all` for every bucket
-  over the 500 MB floor).
 
   Four things it makes deterministic:
 
@@ -298,10 +237,75 @@ naming table.)
   `date +%-d` gives an unpadded day, so the 5th is `schedule-5`, not
   `schedule-05`.
 
+- **`dev [anthropic|bedrock]`** — start the **development session**: on a fresh
+  day the pre-launch, on a started day a reopen of the scheduler, the word being
+  the scheduler's. A day is fresh while no scheduler session of that day exists
+  and either no pre-launch has run that day (`plan-prelaunch-<YYYYMMDD>` beside
+  the substrate markers) and the pass has not stamped it, or the pre-launch that
+  ran left no curator or analyst session. Then `dev` prints `dev: pre-launch`,
+  clears inherited Bedrock exports, runs the 1Password sign-in gate
+  (`architect-sessions-and-gates.md` → "The 1Password sign-in gate"), the AWS
+  gate and then `.claude/tools/upkeep.py run --if-stale` in the typed tab:
+  fast-forward, CLI upgrade, the prune of completed or canceled issues'
+  worktrees (a dry run unless the dev config sets `upkeep.armed`), the dismissal
+  of every merged or closed PR's notifications (always armed — it destroys
+  nothing), the cargo-lane report and wipe (always armed — a cache clean; see
+  `fleet-and-cargo-pool.md` → "There are two wipes"), the settings checks and
+  the purge dry-run. On a terminal the pass redraws two stderr lines in place,
+  the current step and the whole pass, each against the last run's time, so a
+  hung step names itself; a failed step prints the step log above the report;
+  Ctrl-C there skips the pass rather than the launch. It then writes the day's
+  marker — holding the scheduler verb, `schedule` or `schedule anthropic` — and
+  opens **two tabs in one `session_dispatch.py curate + analyze` batch**, in
+  parallel: the curator bootstraps the day and writes the state of play while
+  the analyst folds the levers. The **scheduler opens last**: on the curator's
+  `state of play written` the analyst dispatches the verb
+  `DROPSET_ANALYZE_SCHEDULER` names, which the `analyze` helper reads from the
+  marker. The pass's report is **three bold blocks, the last the analyst's**:
+  Sign-Ins, Cost (an aligned local-day table and one drift line) and For the
+  analyst, each row needing something one or more typed items (`fix`,
+  `operator`, `hand` or `failed`); `run --all` prints the full grouped report.
+  Either form's cap cuts from the bottom. Lines from other pre-launch checks
+  have one place, `_ds_prelaunch_notes`, and print above the first block. On a
+  clean dispatch the dispatch lines fold into two closing lines (a hold or a
+  driver failure still prints as the tool wrote it): `Opened:` with each tab's
+  tty and the client count, then the wait
+  (`Waiting on curate-<day>'s state of play; …`), and the typed tab's prompt
+  returns with the log in its scrollback. A tab the machine gate **holds** is
+  said out loud and never overridden here. For a tab that neither opened nor was
+  held: an analyst runs in the typed tab instead, and an analyst that finds no
+  `curate-<day>` live dispatches the curator as its first act. A pre-launch that
+  left no curator or analyst session reads as fresh again despite the marker
+  (`architect-sessions-and-gates.md` → "The 1Password sign-in gate"), so a retry
+  is a pre-launch. The report lands under the Planning document's upkeep heading
+  as the same blocks, Markdown bold and one line per cost day, which the
+  curator's bootstrap reads; the analyst prunes finished worktrees unasked, and
+  the other destructive items (allowlist cruft, permission-refresh additions,
+  judged memories, the purge apply) wait for its tab's one `AskUserQuestion`.
+  **Every later `dev` that day is warm** and reopens the scheduler in the tab it
+  was typed in, with no pass and no analyst. The marker is what stops a pass
+  that failed to stamp from re-running the pre-launch on each `dev`.
+  `upkeep.skip` skips the pass and still opens the tabs; a failed pass warns and
+  the pre-launch proceeds.
+
+  **Disk is a step of the pass, not a launch-tab print**
+  (`.claude/tools/disk_report.py --json`, after the prune, so a
+  worktree it just pruned is never reported). Each bucket of 5 GB or
+  more is an analyst item: a `fix` whose tick runs
+  `upkeep_fixes.py disk <id>`, its commands from the tool's fixed
+  table (never text a session composes), printing the bytes freed;
+  a bucket with no runnable command and the Time Machine snapshots
+  are `operator` items naming the exact step. The pool covers the
+  dev-tool caches, Docker (never `--volumes`), `~/Library/Caches`,
+  a small `Application Support` allow-list, the rustup toolchains
+  and suspect worktrees; the probes run at once under a 15 s budget.
+  A hand run prints the digest as before (`--all` for every bucket
+  over the 500 MB floor).
+
 - **`curate [anthropic|bedrock]`** — start **or resume** the **curator**'s daily
-  session: the start-of-day bootstrap that writes the state of play, then review
-  between Backlog and Todo — the scheduler's companion, opened by the fresh-day
-  `schedule` pre-launch beside the analyst. Built from the same parts as
+  session: the development session's bootstrap that writes the state of play,
+  then review between Backlog and Todo — the scheduler's companion, opened by
+  the `dev` pre-launch beside the analyst. Built from the same parts as
   `schedule` (one shared `_ds_daily_role` body): the advisor tier, Bedrock by
   default whatever `models.advisor_substrate` says, `anthropic` by word, a
   reopen keeping the substrate its session recorded; the base repo, no worktree,
@@ -312,7 +316,7 @@ naming table.)
   `free` through the shared resolver; lane 0, as the base checkout always is).
   It runs the 1Password sign-in gate (`architect-sessions-and-gates.md` → "The
   1Password sign-in gate") but **no AWS gate** (it reads no cost data) and **no
-  upkeep pass** (that is the `schedule` pre-launch's). Its tab carries
+  upkeep pass** (that is the `dev` pre-launch's). Its tab carries
   `ds_role=curate` around the loop, cleared on every way out: `iterm-reorder.py`
   rests it outermost, just right of the scheduler's tab, so `Cmd-9` lands on it,
   and `session_dispatch.py` opens worker tabs left of both. Sourcing the init
@@ -320,7 +324,7 @@ naming table.)
   `issue <n>` leave it alone — it names no issue.
 
 - **`analyze [anthropic|bedrock]`** — start **or resume** the day's **analyst**,
-  the session the `schedule` pre-launch opens beside the curator's tab to run
+  the session the `dev` pre-launch opens beside the curator's tab to run
   the start-up work: the **executor** tier, Bedrock by default, `anthropic` by
   word, a reopen keeping the substrate its session recorded; the base repo, no
   worktree, no PR, no issue; display name `analyze-<day>`, initial prompt

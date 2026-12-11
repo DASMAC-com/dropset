@@ -364,9 +364,10 @@ class CycleLoop(unittest.TestCase):
         self.assertEqual(roles, ["role:plan", "role:"])
 
 
-#: The real `schedule` up to its two exits — the pre-launch's dispatch and the warm
-#: day's daily role — with every outward call recorded. `python3` answers the
-#: stamp read from `$RAN` and the dispatch with `$DISPATCH_OUT` / `$DISPATCH_RC`.
+#: The real `dev` (or `$VERB`) up to its two exits — the pre-launch's dispatch
+#: and the warm day's daily role — with every outward call recorded. `python3`
+#: answers the stamp read from `$RAN` and the dispatch with `$DISPATCH_OUT` /
+#: `$DISPATCH_RC`.
 _PRELAUNCH_SCRIPT = """
 source "$INIT" 2>/dev/null
 _DS_REPO="$REPO" _DS_SUBSTRATE_DIR="$STATE"
@@ -388,7 +389,7 @@ python3() {
   [[ "$*" == *disk_report.py* ]] && rec disk
   [[ "$*" == *ran-today* ]] && print -r -- "$RAN"
 }
-schedule $WORD
+${VERB:-dev} $WORD
 """
 
 
@@ -406,6 +407,7 @@ class PreLaunch(unittest.TestCase):
         self.marker = self.state / f"plan-prelaunch-{self.day}"
 
     def _plan(self, word: str = "", config: dict | None = None, **extra: str):
+        script = extra.pop("SCRIPT", _PRELAUNCH_SCRIPT)
         env = hermetic_env(
             self.home, config=typed_config({**_OP_CONFIG, **(config or {})})
         )
@@ -419,7 +421,7 @@ class PreLaunch(unittest.TestCase):
             **extra,
         }
         proc = subprocess.run(
-            [ZSH, "-c", _PRELAUNCH_SCRIPT],
+            [ZSH, "-c", script],
             capture_output=True,
             text=True,
             env=env,
@@ -432,7 +434,7 @@ class PreLaunch(unittest.TestCase):
     def test_a_fresh_day_runs_the_pass_then_opens_curator_and_analyst(self):
         proc, calls = self._plan()
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("schedule: pre-launch", proc.stderr)
+        self.assertIn("dev: pre-launch", proc.stderr)
         self.assertEqual(calls, ["aws", "upkeep", "dispatch curate + analyze"])
         self.assertEqual(self.marker.read_text().strip(), "schedule")
 
@@ -501,11 +503,11 @@ class PreLaunch(unittest.TestCase):
         (self.home / "projects" / "x" / f"{sid}.jsonl").write_text("")
 
     def test_a_pre_launch_that_left_no_session_is_fresh_even_when_stamped(self):
-        # The 2026-11-29 shape: the pass stamped the day, the morning's tabs
-        # failed, and the next `schedule` must be a pre-launch, not a scheduler.
+        # The 2026-11-29 shape: the pass stamped the day, the development
+        # session's tabs failed, and the next `dev` must be a pre-launch.
         self.marker.write_text("schedule")
         proc, calls = self._plan(RAN='{"ran_today": true}')
-        self.assertIn("schedule: pre-launch", proc.stderr)
+        self.assertIn("dev: pre-launch", proc.stderr)
         self.assertIn("dispatch curate + analyze", calls)
 
     def test_a_pre_launch_that_left_a_session_is_warm(self):
@@ -518,7 +520,7 @@ class PreLaunch(unittest.TestCase):
                 _, calls = self._plan()
                 self.assertEqual(calls, ["role plan schedule "])
 
-    def test_a_morning_role_still_starting_keeps_the_day_warm(self):
+    def test_a_dev_role_still_starting_keeps_the_day_warm(self):
         # Its tab waits on a 1Password prompt: no transcript yet, shell alive.
         self.marker.write_text("schedule")
         (self.state / f"analyze-starting-{self.day}").write_text(str(os.getpid()))
@@ -532,7 +534,7 @@ class PreLaunch(unittest.TestCase):
         self.marker.write_text("schedule")
         (self.state / f"curate-starting-{self.day}").write_text(str(dead.pid))
         proc, _ = self._plan()
-        self.assertIn("schedule: pre-launch", proc.stderr)
+        self.assertIn("dev: pre-launch", proc.stderr)
 
     def test_an_analyst_tab_that_did_not_open_runs_here(self):
         proc, calls = self._plan(DISPATCH_OUT="curate (free) -> /dev/a")
@@ -593,14 +595,50 @@ class PreLaunch(unittest.TestCase):
         self.assertEqual(calls, ["role plan schedule "])
         self.assertNotIn("pre-launch", proc.stderr)
 
-    def test_after_the_pre_launch_the_scheduler_tabs_schedule_is_warm(self):
+    def test_after_the_pre_launch_a_second_dev_is_warm(self):
         # The pass failed to stamp, but the day's marker stops a second
-        # pre-launch — the scheduler tab's own `schedule`, typed by the running
-        # analyst, would otherwise loop.
+        # pre-launch once it left a session.
         self.marker.write_text("")
         self._transcript("analyze")
         _, calls = self._plan()
         self.assertEqual(calls, ["role plan schedule "])
+
+    def test_schedule_on_a_fresh_day_starts_the_scheduler_alone(self):
+        # No pass, no tabs: the scheduler by hand, after the one-line notice.
+        proc, calls = self._plan(VERB="schedule")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(calls, ["role plan schedule "])
+        self.assertNotIn("pre-launch", proc.stderr)
+        self.assertIn(
+            "Starting the scheduler by hand; no development session was started"
+            " today. Run `dev` for the upkeep pass and the other tabs.",
+            proc.stderr,
+        )
+        self.assertFalse(self.marker.exists())
+
+    def test_schedule_after_the_pass_says_nothing(self):
+        for marker, ran in ((True, ""), (False, '{"ran_today": true}')):
+            with self.subTest(marker=marker):
+                self.marker.unlink(missing_ok=True)
+                if marker:
+                    self.marker.write_text("schedule")
+                proc, _ = self._plan(VERB="schedule", RAN=ran)
+                self.assertNotIn("by hand", proc.stderr)
+
+    def test_curate_and_analyze_say_the_same_on_a_fresh_day(self):
+        script = _PRELAUNCH_SCRIPT.replace(
+            "analyze() {", "_ds_dev_role_run() { rec run $1 }\nanalyze_stub() {"
+        )
+        for verb, role in (("curate", "curator"), ("analyze", "analyst")):
+            with self.subTest(verb=verb):
+                (self.state / "calls").unlink(missing_ok=True)
+                proc, calls = self._plan(VERB=verb, SCRIPT=script)
+                self.assertEqual(calls, [f"run {verb}"])
+                self.assertIn(f"Starting the {role} by hand;", proc.stderr)
+                self.marker.write_text("schedule")
+                proc, _ = self._plan(VERB=verb, SCRIPT=script)
+                self.assertNotIn("by hand", proc.stderr)
+                self.marker.unlink()
 
     def test_a_scheduler_session_of_todays_makes_the_day_warm(self):
         sid = rs.daily_session_id("plan", self.day, 0)
@@ -791,7 +829,7 @@ class SignInGate(unittest.TestCase):
         proc, _ = self._run("curate", OP_RC="1", LINEAR_API_KEY="held", config=coords)
         self.assertIn("launch `curate anthropic` instead", proc.stderr)
 
-    def test_a_morning_role_holds_its_starting_mark_only_while_it_runs(self):
+    def test_a_dev_role_holds_its_starting_mark_only_while_it_runs(self):
         for verb in ("curate", "analyze"):
             with self.subTest(verb=verb):
                 (self.state / "calls").unlink(missing_ok=True)

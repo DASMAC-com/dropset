@@ -2,7 +2,7 @@
 # cspell:word defang
 """The model-free development-session upkeep pass — what the retired ``housekeeping`` skill
 did, composed from the committed helpers it drove one call at a time. The
-``schedule`` pre-launch runs it; its approvals ride the analyst's one prune ask.
+``dev`` pre-launch runs it; its approvals ride the analyst's one prune ask.
 
 Usage (from the base repo root; a worktree is refused):
 
