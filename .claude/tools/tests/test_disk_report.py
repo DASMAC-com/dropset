@@ -631,9 +631,12 @@ class FixTableTest(unittest.TestCase):
     def test_every_printed_command_is_a_table_fix_or_a_known_operator_step(self):
         """The lookup is by exact string, so a printed command edited on one
         side alone would quietly turn its bucket from a fix to an operator."""
-        # Deliberately no fix: the shared target's `cargo clean` cleans a lane,
-        # and the CLI cache is the purge's.
-        operator = {"cargo clean", disk_report.TOOL_CACHES["claude-cli-nodejs"]}
+        # Deliberately no fix: the shared target's lanes are the upkeep lanes
+        # step's, and the CLI cache is the purge's.
+        operator = {
+            disk_report.LANES_STEP,
+            disk_report.TOOL_CACHES["claude-cli-nodejs"],
+        }
         printed = [t[3] for t in disk_report.DEV_TOOLS]
         printed += [c for c in disk_report.TOOL_CACHES.values() if c]
         printed += [cmd for _, cmd in disk_report.DOCKER_TYPES.values()]
@@ -649,9 +652,15 @@ class FixTableTest(unittest.TestCase):
                 self.assertIn(command, disk_report.STATIC_FIXES)
 
     def test_the_shared_cargo_target_is_an_operator_item(self):
-        rows = [Row("Shared cargo target", 40 * GB, 40 * GB, "warm set", "cargo clean")]
+        (row,) = [t for t in disk_report.DEV_TOOLS if t[1] == ".cargo/target"]
+        step = row[3]
+        # `cargo clean` from the base checkout cleans a lane, not this bucket.
+        self.assertNotIn("cargo clean", step)
+        self.assertIn("cargo_lanes.py --apply", step)
+        rows = [Row("Shared cargo target", 40 * GB, 40 * GB, "warm set", step)]
         (item,) = disk_report.pass_items(rows, [])
         self.assertEqual(item["kind"], "operator")
+        self.assertTrue(item["text"].endswith(step))
 
     def test_a_removal_a_symlink_carries_outside_home_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -121,13 +121,17 @@ TOOL_CACHES = {
     # The purge-conversations skill owns this cache, under its age rule.
     "claude-cli-nodejs": "/purge-conversations (in a Claude session)",
 }
+# The shared target's step, from the base checkout: it wipes the idle lanes
+# under it. Never `cargo clean`, which cleans whichever lane the environment
+# names (`CARGO_BUILD_BUILD_DIR`), not the bucket.
+LANES_STEP = "python3 .claude/tools/cargo_lanes.py --apply"
 # (bucket, path under home, claimable word, command; "" = report-only, note)
 DEV_TOOLS = (
     (
         "Shared cargo target",
         ".cargo/target",
         "all but the next build's warm set",
-        "cargo clean",
+        LANES_STEP,
         "",
     ),
     ("pre-commit cache", ".cache/pre-commit", "all", "pre-commit clean", ""),
@@ -170,9 +174,8 @@ DOCKER_TYPES = {
 # by `ARG_CHECKS` before it is placed. A prompt would hang the runner, so a
 # command that asks first carries its `--force`.
 ARG = "{arg}"
-# `cargo clean` is absent on purpose: run from the base checkout it cleans
-# whichever cargo lane its environment names, not the shared target the bucket
-# reports, so that bucket is an `operator` item (the lanes step owns lane wipes).
+# No fix for the shared target: its lanes are the upkeep lanes step's, which
+# already runs `LANES_STEP`, so that bucket is an `operator` item.
 FIXES: dict[str, tuple[tuple[str, ...], ...]] = {
     "pre-commit-clean": (("pre-commit", "clean"),),
     "pnpm-prune": (("pnpm", "store", "prune"),),
