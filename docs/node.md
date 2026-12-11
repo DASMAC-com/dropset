@@ -948,11 +948,11 @@ yet.
   the drop in `dropped_raw` (an exchange raw message) or `dropped_kept`
   (anything else) and adds its bytes; the run's `first_seq` and `last_seq` are
   the lowest and highest `seq` dropped, `from` the earliest drop time and `to`
-  the last drop's, so a wall clock stepped back delays no gap. Two totals beside the run, records dropped and those of them
-  kept for good, are never reset and are read by the heartbeat with no lock.
-  The record's sender is told nothing. The first drop of a run writes one
-  `records dropped` line, once the lock is let go; a later drop of the same
-  run writes none.
+  the last drop's, so a wall clock stepped back delays no gap. Two totals beside
+  the run, records dropped and those of them kept for good, are never reset and
+  are read by the heartbeat with no lock. The record's sender is told nothing.
+  The first drop of a run writes one `records dropped` line, once the lock is
+  let go; a later drop of the same run writes none.
 - **A lost batch** (`RecordSender::batch_lost`) is the supervisor's call for a
   batch the writer had in hand when it failed: its bytes come off the count
   and each record is noted as a drop by its own kind, size and `seq`, joining
