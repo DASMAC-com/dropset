@@ -128,9 +128,9 @@ tool call:
   whole label set. No session writes PR labels that way today.
 
 Reads pass: a fetch, a log or a ref read of either branch, a push to an
-ordinary branch, and `node_staging.py` itself. A `gh api` path is
-percent-decoded before it is matched, since GitHub decodes it
-(`node-staging%2Eyml` names the workflow).
+ordinary branch, and `node_staging.py`. A `gh api` path or MCP workflow
+id is percent-decoded first, as GitHub decodes it (`node-staging%2Eyml`
+names the workflow).
 
 **Its limit, plainly:** it reads command text, so it guards sessions
 that follow the rules, not a determined bypass. A script file, the fields

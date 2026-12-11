@@ -18,7 +18,8 @@ could take, in a Bash command or a GitHub MCP tool call:
 * an approval of a waiting deployment (`pending_deployments`);
 * a hand run of `node-staging.yml` or `node-image.yml`, by file or display
   name (`Node staging`, `Node image`, any case), by `gh workflow run`, the
-  dispatch endpoint or the MCP's `run_workflow`;
+  dispatch endpoint or the MCP's `run_workflow` (its workflow id
+  percent-decoded first, as the server passes it to GitHub unescaped);
 * any change of the `staging` label other than through the tool: a
   `gh pr|issue edit --add-label/--remove-label`, a `--label` at creation,
   a `gh label` write, a `labels` endpoint write, and an MCP `issue_write`
@@ -39,6 +40,7 @@ import, like every guard here.
 
 import json
 import os
+import posixpath
 import re
 import sys
 import urllib.parse
@@ -93,7 +95,9 @@ def _is_pointer(value):
 def _is_node_workflow(value):
     if not isinstance(value, str):
         return False
-    base = os.path.basename(value.strip()).casefold()
+    # Normalized first: a URL resolver drops a dot segment or a trailing
+    # slash, so `node-staging.yml/.` still names the workflow.
+    base = posixpath.basename(posixpath.normpath(value.strip())).casefold()
     for ext in (".yml", ".yaml"):
         if base.endswith(ext):
             base = base[: -len(ext)]
@@ -165,6 +169,11 @@ def _decoded(path):
     return path
 
 
+def _segments(path):
+    """`path`'s non-empty segments, split at a path, query or fragment mark."""
+    return [s for s in re.split(r"[/?#&]", path) if s]
+
+
 def _gh_api(args):
     method = None
     fields = []
@@ -200,7 +209,7 @@ def _gh_api(args):
     if method == "GET":
         return None
     path = _decoded(positional[0]) if positional else ""
-    segments = [s for s in re.split(r"[/?&]", path) if s]
+    segments = _segments(path)
     values = [f.partition("=")[2] for f in fields]
     if "pending_deployments" in segments:
         return "approves or rejects a waiting deployment"
@@ -311,7 +320,11 @@ def mcp_reason(name, args):
     if _is_pointer(args.get("base")):
         return "targets a PR at a pointer branch"
     if op == "actions_run_trigger" and args.get("method") == "run_workflow":
-        if _is_node_workflow(str(args.get("workflow_id", ""))):
+        # The server put `get_workflow`'s id in the path unescaped (probed:
+        # `node-staging%2Eyml` resolved); a dispatch builds its path alike,
+        # so any segment before a `/`, `?` or `#` can name the workflow.
+        wid = _decoded(str(args.get("workflow_id", "")))
+        if any(_is_node_workflow(s) for s in _segments(wid)):
             return "runs a node workflow by hand"
     if op == "label_write" and LABEL in _labels(
         [args.get("name"), args.get("new_name")]
@@ -456,6 +469,50 @@ CASES = [
     (
         GH + "actions_run_trigger",
         {"method": "run_workflow", "workflow_id": "node-image.yml"},
+        True,
+    ),
+    # An encoded MCP workflow id, which the server sends unescaped and
+    # GitHub decodes; a double encoding is refused too.
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-staging%2Eyml"},
+        True,
+    ),
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-image%252Eyml"},
+        True,
+    ),
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "ci%2Eyml"},
+        False,
+    ),
+    # A dot segment or trailing slash a URL resolver would drop.
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-staging.yml/."},
+        True,
+    ),
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-image.yml/x/.."},
+        True,
+    ),
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-staging.yml%2F"},
+        True,
+    ),
+    # A query or fragment mark that turns the rest of the path into one.
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-staging.yml/dispatches?"},
+        True,
+    ),
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-image.yml%23"},
         True,
     ),
     (GH + "label_write", {"method": "delete", "name": "staging"}, True),
