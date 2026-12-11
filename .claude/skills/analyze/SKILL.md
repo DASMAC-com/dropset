@@ -341,6 +341,10 @@ spare. Apply only what is ticked:
 - **Permission-refresh candidates** and **`add-narrow` rules**:
   `allowlist.py add` per approved rule (it writes the shared
   project-local file, whichever file held the over-broad rule).
+- **Disk buckets** (the report's `disk` items): a ticked `fix` runs
+  its own `command`, `upkeep_fixes.py disk <id>`, then say its one
+  line (bytes freed, or the refusal); a ticked `operator` item is
+  done by the operator, never run here.
 - **Deny rules and guards**: one `upkeep_fixes.py deny <rule>...`
   and one `upkeep_fixes.py wire <script>...` over the ticked items;
   each parse-checks the file it wrote and re-scans, so a non-empty

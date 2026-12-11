@@ -32,6 +32,11 @@ just the items the operator ticked, the tick being the approval.
   ``permissions.deny``; any other rule is ``refused``, never written.
 * ``wire SCRIPT...`` — append each guard's entry to its ``plan`` file; one
   that already fires is ``already_wired``, a success.
+* ``disk ID`` — the item runner: run the upkeep pass's disk ``fix`` item
+  ``ID`` from the item list beside the stamp, its commands expanded from
+  ``disk_report``'s fixed table, and print one line with the bytes freed. An
+  id the current list does not hold as a disk ``fix`` is refused (exit 1);
+  so is any pair the table does not hold.
 
 The order guard weighs interpreter-led calls only, the spec's scope: a bare
 ``Bash(*)`` that alone covers ``git`` or ``make`` calls is still offered.
@@ -46,16 +51,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
 import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import allowlist
+import disk_report
 import firm_core
 import hook_wiring
 
 SHARED_FILE = ".claude/settings.local.json"
+# One disk command's bound: a cold `cargo clean` or `brew cleanup` over a big
+# store takes minutes, never this long.
+DISK_FIX_TIMEOUT = 1800
 FAIL_OPEN = (
     'test -f "$CLAUDE_PROJECT_DIR/.claude/hooks/{s}" || '
     "{{ echo 'guard script missing: failing open' >&2 ; exit 0 ; }} ; "
@@ -241,6 +252,82 @@ def wire(repo: Path, user: Path, scripts: list[str]) -> dict:
     }
 
 
+def _run_fix(argv: list[str], cwd: Path) -> tuple[int, str]:
+    """One table command, from the base checkout, never reading a terminal: a
+    prompt would hang the runner, so stdin is closed."""
+    try:
+        proc = subprocess.run(
+            argv,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=DISK_FIX_TIMEOUT,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return 124, f"timed out after {DISK_FIX_TIMEOUT}s"
+    except OSError as exc:
+        return 127, str(exc)
+    lines = (proc.stderr or proc.stdout).strip().splitlines()
+    return proc.returncode, lines[0] if lines else ""
+
+
+def _free_bytes(volume: str) -> int:
+    st = os.statvfs(volume)
+    return st.f_bavail * st.f_frsize
+
+
+def disk_item(
+    repo: Path,
+    item_id: int,
+    run=_run_fix,
+    free=_free_bytes,
+    home: Path | None = None,
+) -> tuple[str, int]:
+    """Run disk item ``item_id`` from the current pass's item list: its
+    ``fixes`` pairs expanded through the fixed table (``disk_report.expand``),
+    in order, stopping at the first failure. One line and an exit code: 0
+    when every command ran, 1 on a refusal or a failed command. The bytes
+    freed are the data volume's free-space gain, never below zero."""
+    import upkeep  # lazy: the pass's module is large, and only this reads it
+
+    home = Path.home() if home is None else home
+    lead = f"disk {item_id}"
+    path = upkeep.items_path(repo)
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return f"{lead}: refused — no pass item list at {path}", 1
+    item = next((i for i in body.get("items") or [] if i.get("id") == item_id), None)
+    if not (
+        item
+        and item.get("row") == "disk"
+        and item.get("kind") == "fix"
+        and item.get("fixes")
+    ):
+        ran = body.get("ran_at", "an unknown time")
+        return f"{lead}: refused — the pass of {ran} emitted no disk fix {item_id}", 1
+    try:
+        sequence = disk_report.expand(item["fixes"], home)
+    except disk_report.FixRefused as exc:
+        return f"{lead}: refused — {exc}", 1
+    volume = disk_report.data_volume(home)
+    before = free(volume)
+
+    def freed() -> str:
+        gain = max(0, free(volume) - before)
+        return f"{disk_report.human(gain)} ({gain} bytes)"
+
+    for argv in sequence:
+        rc, why = run(argv, repo)
+        if rc != 0:
+            shown = " ".join(argv)
+            return f"{lead}: `{shown}` failed (rc {rc}: {why}); freed {freed()}", 1
+    return f"{lead}: freed {freed()} — {item.get('text', '')}", 0
+
+
 def _commands(days: float) -> list[str]:
     since = datetime.now(timezone.utc) - timedelta(days=days)
     return list(allowlist._iter_bash_commands(allowlist._projects_dir(), since))
@@ -258,11 +345,16 @@ def run(argv: list[str]) -> int:
         "rules", nargs="+"
     )
     sub.add_parser("wire", help="wire ticked guards").add_argument("scripts", nargs="+")
+    sub.add_parser("disk", help="run a ticked disk item").add_argument("item", type=int)
     args = parser.parse_args(argv[1:])
     repo = Path(args.repo) if args.repo else firm_core.main_checkout()
     if repo is None:
         raise hook_wiring.HookWiringError("no worktree is on `main`; nothing scanned")
     user = hook_wiring.USER_SETTINGS
+    if args.cmd == "disk":
+        line, rc = disk_item(repo, args.item)
+        print(line)
+        return rc
     if args.cmd == "plan":
         result, rc = plan(repo, user, _commands(args.days)), 0
     elif args.cmd == "deny":

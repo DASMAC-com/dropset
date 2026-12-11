@@ -260,8 +260,6 @@ class VerbLaunch(SubstrateHarness):
         # A warm day: these cases test the scheduler's own launch, not the
         # fresh-day pre-launch (`test_plan_cycle_loop.PreLaunch`).
         "_ds_plan_fresh_day() { return 1; }; "
-        # A warm `schedule` would otherwise run the real disk digest.
-        "_ds_disk_report() { :; }; "
         # The model probe's transport: argv and stdin logged apart, so a case
         # can tell where the token went; the reply is the env's to choose.
         'curl() { print -r -- "ARGV=$* STDIN=$(cat)" >> "$_DS_REPO/curl.log"; '

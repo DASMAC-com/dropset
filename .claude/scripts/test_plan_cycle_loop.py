@@ -46,7 +46,8 @@ _ds_tier() { print -r -- model; print -r -- anthropic }
 _ds_substrate_enter() { : }
 _ds_aws_login() { : }
 _ds_upkeep() { print -r -- upkeep >> "$STATE/upkeep-calls" }
-# The real digest walks the operator's home with a dozen `du` probes.
+# A tripwire: the launch tab prints no disk digest (the pass's disk step
+# replaced it), so a revived call shows up here.
 _ds_disk_report() { print -r -- disk >> "$STATE/disk-calls" }
 # Every case here is a warm day; the pre-launch has its own class below.
 _ds_plan_fresh_day() { return 1 }
@@ -179,11 +180,10 @@ class CycleLoop(unittest.TestCase):
         self.assertEqual(len(self._launches()), 3)
         self.assertFalse((self.state / "upkeep-calls").exists())
 
-    def test_a_warm_schedule_prints_the_disk_digest_once(self):
-        # Once per launch, not per cycle: the relaunch loop sits past it.
+    def test_a_warm_schedule_prints_no_disk_digest(self):
+        # The disk buckets are the pass's items now, never a launch-tab print.
         self.assertEqual(self._plan(cycles=2).returncode, 0)
-        disk = (self.state / "disk-calls").read_text().splitlines()
-        self.assertEqual(disk, ["disk"])
+        self.assertFalse((self.state / "disk-calls").exists())
 
     def test_analyze_is_a_daily_role_of_its_own(self):
         result = self._plan(cycles=0, verb="analyze")
@@ -362,6 +362,8 @@ python3() {
     print -r -- "$DISPATCH_OUT"
     return ${DISPATCH_RC:-0}
   fi
+  # A tripwire: the pre-launch prints no disk digest; the pass's step replaced it.
+  [[ "$*" == *disk_report.py* ]] && rec disk
   [[ "$*" == *ran-today* ]] && print -r -- "$RAN"
 }
 schedule $WORD
@@ -664,8 +666,8 @@ _ds_live_guard() { : }
 # The real AWS gate reads this machine's credentials, so `schedule` would pass here
 # and refuse on a runner with an `aws` but no login.
 _ds_aws_login() { : }
-# The real digest walks the operator's home with a dozen `du` probes.
-_ds_disk_report() { print -r -- disk >> "$STATE/disk-calls" }
+# A tripwire in the call log: the pre-launch prints no disk digest any more.
+_ds_disk_report() { print -r -- disk >> "$STATE/calls" }
 # A warm day, so `schedule` reaches its daily role; the pre-launch has its own class.
 _ds_plan_fresh_day() { return 1 }
 _ds_session() {

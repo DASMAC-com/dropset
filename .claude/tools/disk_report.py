@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 # cspell:word Wispr
 # cspell:word KMGT
-# cspell:word autoremove
-# cspell:word listlocalsnapshots
-"""Advisory disk-usage digest printed before a planning session launches.
+"""Disk-usage digest by hand, and the upkeep pass's disk step (``--json``).
 
-The `schedule` launcher in `.claude/shell/init.zsh` runs this so the operator sees
-where repo-related space has piled up and the exact command that clears each
-bucket. It READS and PRINTS; it never deletes, and every command it prints is
-for the operator to copy.
+Run by hand, it shows where repo-related space has piled up and the exact
+command that clears each bucket; the launch tab no longer prints it. It READS
+and PRINTS; it never deletes. A pass item's tick is what clears a bucket,
+through ``upkeep_fixes.py disk``.
 
 Default output: one headline line (free space on the data volume, a low-space
 warning, a Time Machine snapshot note listing its two commands when local
@@ -52,8 +50,19 @@ The candidate pool:
 Never a candidate: installed software (`~/.local/share/solana/install`, the
 active Solana release; `~/.nvm/versions`; `~/.vscode/extensions`).
 
+``--json`` is the upkeep pass's disk step (``upkeep.step_disk``): instead of
+the digest, one object with the headline and ``items``, one per bucket of
+5 GB or more ranked as ``--all`` ranks them. A bucket with a command is a
+``fix`` item carrying ``fixes``, ``[name, arg]`` pairs naming entries of the
+fixed table ``FIXES`` (``arg`` a path or toolchain this tool computed, else
+null); a compound is several pairs, run in order. A bucket with no runnable
+command (report-only, or a skill) and the Time Machine snapshots are
+``operator`` items, their text the exact step. ``expand`` turns pairs back into argument lists, refusing a name
+outside the table or an argument that fails its check, so the item runner
+(``upkeep_fixes.py disk``) only ever runs what the table holds.
+
 Usage:
-    python3 .claude/tools/disk_report.py --repo <base checkout> [--all]
+    python3 .claude/tools/disk_report.py --repo <base checkout> [--all | --json]
 """
 
 from __future__ import annotations
@@ -156,6 +165,94 @@ DOCKER_TYPES = {
     "Images": ("Docker images", "docker image prune -a"),
     "Build Cache": ("Docker build cache", "docker builder prune"),
 }
+# The fixed table every `fix` item's commands come from: a name to its argument
+# lists, run in order. `ARG` stands for the item's computed argument, checked
+# by `ARG_CHECKS` before it is placed. A prompt would hang the runner, so a
+# command that asks first carries its `--force`.
+ARG = "{arg}"
+FIXES: dict[str, tuple[tuple[str, ...], ...]] = {
+    "cargo-clean": (("cargo", "clean"),),
+    "pre-commit-clean": (("pre-commit", "clean"),),
+    "pnpm-prune": (("pnpm", "store", "prune"),),
+    "uv-clean": (("uv", "cache", "clean"),),
+    "npm-clean": (("npm", "cache", "clean", "--force"),),
+    "go-clean": (("go", "clean", "-cache"),),
+    "pip-purge": (("pip", "cache", "purge"),),
+    "docker-images": (("docker", "image", "prune", "-a", "--force"),),
+    "docker-builder": (("docker", "builder", "prune", "--force"),),
+    "brew-cleanup": (("brew", "cleanup", "-s"), ("brew", "autoremove")),
+    "rustup-uninstall": (("rustup", "toolchain", "uninstall", ARG),),
+    "remove": (("rm", "-rf", ARG),),
+    "worktree-prune": (("git", "worktree", "prune"),),
+    "upkeep-prune": (("python3", ".claude/tools/upkeep.py", "prune", "--apply"),),
+}
+TOOLCHAIN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _removable(arg: str, home: Path) -> bool:
+    """An absolute path at least two levels under home, with no `..`: never
+    home itself, nor a top-level folder of it."""
+    p = Path(arg)
+    if not p.is_absolute() or ".." in p.parts:
+        return False
+    try:
+        return len(p.relative_to(home).parts) >= 2
+    except ValueError:
+        return False
+
+
+ARG_CHECKS: dict[str, Callable[[str, Path], bool]] = {
+    "rustup-uninstall": lambda arg, home: bool(TOOLCHAIN_RE.fullmatch(arg)),
+    "remove": _removable,
+}
+# A printed command with no computed argument, as its table entries.
+STATIC_FIXES = {
+    "cargo clean": ("cargo-clean",),
+    "pre-commit clean": ("pre-commit-clean",),
+    "pnpm store prune": ("pnpm-prune",),
+    "uv cache clean": ("uv-clean",),
+    "npm cache clean --force": ("npm-clean",),
+    "go clean -cache": ("go-clean",),
+    "pip cache purge": ("pip-purge",),
+    "docker image prune -a": ("docker-images",),
+    "docker builder prune": ("docker-builder",),
+    "brew cleanup -s && brew autoremove": ("brew-cleanup",),
+    "brew cleanup -s": ("brew-cleanup",),
+    "git worktree prune": ("worktree-prune",),
+    "python3 .claude/tools/upkeep.py prune --apply": ("upkeep-prune",),
+}
+
+
+class FixRefused(ValueError):
+    """A `[name, arg]` pair the fixed table does not hold."""
+
+
+def expand(fixes: list, home: Path | None = None) -> list[list[str]]:
+    """The argument lists ``fixes`` names, in order. Raises ``FixRefused`` on
+    a name outside ``FIXES``, an argument where none is taken (or none where
+    one is), or an argument its check rejects."""
+    home = Path.home() if home is None else home
+    out: list[list[str]] = []
+    for pair in fixes:
+        if not (isinstance(pair, (list, tuple)) and len(pair) == 2):
+            raise FixRefused(f"not a [name, arg] pair: {pair!r}")
+        name, arg = pair
+        if name not in FIXES:
+            raise FixRefused(f"not in the fixed table: {name!r}")
+        takes = name in ARG_CHECKS
+        if takes != (arg is not None):
+            raise FixRefused(f"{name}: argument {arg!r} where it takes {takes}")
+        if takes and not (isinstance(arg, str) and ARG_CHECKS[name](arg, home)):
+            raise FixRefused(f"{name}: argument refused: {arg!r}")
+        for template in FIXES[name]:
+            out.append([arg if t == ARG else t for t in template])
+    return out
+
+
+def static_fixes(command: str) -> tuple[tuple[str, None], ...]:
+    return tuple((name, None) for name in STATIC_FIXES.get(command, ()))
+
+
 UNITS = {"B": 1, "kB": 1000, "KB": 1000, "MB": 1000**2, "GB": 1000**3, "TB": 1000**4}
 CHANNEL_RE = re.compile(r'^\s*channel\s*=\s*"([^"]+)"', re.MULTILINE)
 DEFAULT_RE = re.compile(r'^\s*default_toolchain\s*=\s*"([^"]+)"', re.MULTILINE)
@@ -173,6 +270,13 @@ class Row:
     command: str  # "" = report-only, no command printed
     note: str = ""  # a NOTES key, printed once when any row naming it prints
     all_only: bool = False  # printed only under `--all`
+    # The `[name, arg]` pairs of `FIXES` its pass item runs; () = none runs.
+    # A command with no computed argument maps through `STATIC_FIXES`.
+    fixes: tuple = ()
+
+    def __post_init__(self) -> None:
+        if not self.fixes:
+            self.fixes = static_fixes(self.command)
 
 
 # --- probes ------------------------------------------------------------------
@@ -288,33 +392,39 @@ def cache_rows(sizes: dict[str, int], caches: Path, extra: dict[str, int]) -> li
         if str(sparkle) in extra:
             got = extra[str(sparkle)]
             rows.append(
-                Row(
-                    f"{name} updater downloads (Sparkle)",
-                    got,
-                    got,
-                    "all",
-                    f"rm -rf {quote(sparkle)}",
-                    QUIT,
-                )
+                removal(f"{name} updater downloads (Sparkle)", got, got, "all", sparkle)
             )
             continue
         if name == "com.spotify.client" and str(p / "Data") in extra:
             got = extra[str(p / "Data")]
             rows.append(
-                Row(
+                removal(
                     f"Spotify audio cache ({name})",
                     size,
                     got,
                     human(got) + " in Data",
-                    f"rm -rf {quote(p / 'Data')}",
-                    QUIT,
+                    p / "Data",
                 )
             )
             continue
-        rows.append(
-            Row(f"App cache {name}", size, size, "all", f"rm -rf {quote(p)}", QUIT)
-        )
+        rows.append(removal(f"App cache {name}", size, size, "all", p))
     return rows
+
+
+def removal(
+    bucket: str, size: int | None, claim: int, word: str, path: Path, note: str = QUIT
+) -> Row:
+    """A row cleared by deleting ``path``: the printed `rm -rf` and its pass
+    fix, the one table entry that takes the path."""
+    return Row(
+        bucket,
+        size,
+        claim,
+        word,
+        f"rm -rf {quote(path)}",
+        note,
+        fixes=(("remove", str(path)),),
+    )
 
 
 def quote(path: Path) -> str:
@@ -366,6 +476,7 @@ def rustup_report(
     if not toolchains.is_dir():
         return None, []
     lines, total, claim = [], 0, 0
+    unpinned: list[str] = []
     installed = sorted(p.name for p in toolchains.iterdir())
     for name in installed:
         path = toolchains / name
@@ -384,6 +495,7 @@ def rustup_report(
             lines.append(f"  {name}: {human(size)}, the default")
         else:
             claim += size or 0
+            unpinned.append(name)
             # The command on its own line (COMMAND_LEAD), wrapped as a command.
             lines += [
                 f"  {name}: {human(size)}, unpinned",
@@ -401,6 +513,7 @@ def rustup_report(
         claim,
         human(claim) + " unpinned",
         BELOW,
+        fixes=tuple(("rustup-uninstall", n) for n in unpinned),
     )
     return row, lines
 
@@ -623,6 +736,75 @@ def render(
     return "\n".join(out)
 
 
+# --- the pass's items --------------------------------------------------------
+
+# A bucket is a pass item at or over the default print's floor, so the ask
+# offers what the launch tab used to show, not every 500 MB app cache.
+ITEM_FLOOR = SHOW_FLOOR
+SNAPSHOT_RE = re.compile(r"com\.apple\.TimeMachine\.(\S+?)\.local\b")
+
+
+def snapshot_dates(out: str) -> list[str]:
+    """Each local snapshot's date, the argument `tmutil deletelocalsnapshots`
+    takes."""
+    return SNAPSHOT_RE.findall(out)
+
+
+def suspect_fixes(suspects: list[tuple[Path, str, str]]) -> tuple:
+    """The worktree row's pairs: each suspect's removal, and a shared prune
+    once however many suspects call for it."""
+    out: list[tuple[str, str | None]] = []
+    for path, _, cmd in suspects:
+        pairs = (
+            (("remove", str(path)),) if cmd.startswith("rm -rf ") else static_fixes(cmd)
+        )
+        out += [p for p in pairs if p not in out]
+    return tuple(out)
+
+
+def pass_items(rows: list[Row], dates: list[str]) -> list[dict]:
+    """The disk step's items, ranked as ``--all`` ranks the buckets: a `fix`
+    per bucket claiming ``ITEM_FLOOR`` or more with table pairs, an `operator`
+    per one that size with no runnable command (its text the printed step),
+    and one `operator` for the Time Machine snapshots."""
+    items: list[dict] = []
+    if dates:
+        steps = "; ".join(f"`tmutil deletelocalsnapshots {d}`" for d in dates)
+        items.append(
+            {
+                "kind": "operator",
+                "bucket": "Time Machine snapshots",
+                "text": f"Time Machine: {len(dates)} local snapshot(s) pin deleted"
+                f" blocks (freed space may not show); in a terminal: {steps}",
+            }
+        )
+    for r in select(rows, show_all=True):
+        if r.size is None:
+            continue
+        text = f"{r.bucket}: {human(r.size)}, {r.claimable_text}"
+        if r.fixes and r.claimable >= ITEM_FLOOR:
+            items.append(
+                {
+                    "kind": "fix",
+                    "bucket": r.bucket,
+                    "text": text,
+                    "fixes": [list(p) for p in r.fixes],
+                }
+            )
+        # A per-entry list with nothing to remove (every toolchain pinned) is
+        # no item at all.
+        elif (
+            r.command != BELOW
+            and not r.fixes
+            and max(r.claimable, r.size) >= ITEM_FLOOR
+        ):
+            how = r.command if r.command and r.command != BELOW else "report only"
+            items.append(
+                {"kind": "operator", "bucket": r.bucket, "text": f"{text}; {how}"}
+            )
+    return items
+
+
 # --- gather ------------------------------------------------------------------
 
 
@@ -636,8 +818,10 @@ def gather(
     budget: float | None = None,
     board: Callable[[list[int]], tuple] = board_status,
     volume: str | None = None,
+    as_json: bool = False,
 ) -> str:
-    """Run every probe at once and render the digest. ``budget`` (default
+    """Run every probe at once and render the digest (``as_json``: the pass's
+    headline and items instead, ``show_all`` unread). ``budget`` (default
     ``timeout + BUDGET_SLACK``) bounds the WHOLE run: each wait takes only
     what is left of it, a probe still running at the deadline reads as
     timed out, and the pool is abandoned rather than joined, so neither a
@@ -711,22 +895,15 @@ def gather(
                         cmd,
                         note,
                         all_only=bucket in ALL_ONLY_TOOLS,
+                        # Its printed `rm -rf ~/…` is the home path removed.
+                        fixes=((("remove", p),) if cmd.startswith("rm -rf ") else ()),
                     )
                 )
         for c in CLAUDE_CACHES:
             p = support / "Claude" / c
             if str(p) in sizes:
                 size = sizes[str(p)]
-                rows.append(
-                    Row(
-                        f"Claude app {c}",
-                        size,
-                        size or 0,
-                        "all",
-                        f"rm -rf {quote(p)}",
-                        QUIT,
-                    )
-                )
+                rows.append(removal(f"Claude app {c}", size, size or 0, "all", p))
         vm = support / "Claude" / "vm_bundles"
         if str(vm) in sizes:
             rows.append(
@@ -814,18 +991,29 @@ def gather(
                     "the suspect ones",
                     BELOW,
                     all_only=True,
+                    fixes=suspect_fixes(suspects),
                 )
             )
         rc, out = get(f_tm, (TIMED_OUT, ""))
         snaps = snapshot_count(out) if rc == 0 else 0
+        dates = snapshot_dates(out) if rc == 0 else []
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
-    if volume is None:
-        data = "/System/Volumes/Data"
-        volume = data if os.path.isdir(data) else str(home)
+    volume = data_volume(home) if volume is None else volume
+    if as_json:
+        # The first headline line only: the snapshot lines are their own item.
+        head = headline(volume, 0)
+        return json.dumps({"headline": head[0], "items": pass_items(rows, dates)})
     return render(
         headline(volume, snaps), rows, rustup_lines, suspects, sizes, show_all
     )
+
+
+def data_volume(home: Path) -> str:
+    """The volume whose free space the headline reads: the data volume on a
+    macOS system volume layout, else the one holding home."""
+    data = "/System/Volumes/Data"
+    return data if os.path.isdir(data) else str(home)
 
 
 def read_default(settings: Path) -> str | None:
@@ -873,7 +1061,11 @@ def run_cli(argv: list[str]) -> int:
         type=float,
         help=f"seconds for the whole run (default: --timeout + {BUDGET_SLACK:g})",
     )
-    ap.add_argument("--all", action="store_true", help="every bucket over the floor")
+    shape = ap.add_mutually_exclusive_group()
+    shape.add_argument("--all", action="store_true", help="every bucket over the floor")
+    shape.add_argument(
+        "--json", action="store_true", help="the upkeep pass's headline and items"
+    )
     args = ap.parse_args(argv)
     repo = Path(args.repo).resolve()
     repos = Path(args.repos_dir).resolve() if args.repos_dir else repo.parent
@@ -886,6 +1078,7 @@ def run_cli(argv: list[str]) -> int:
             args.timeout,
             args.all,
             budget=args.budget,
+            as_json=args.json,
         )
     )
     return 0

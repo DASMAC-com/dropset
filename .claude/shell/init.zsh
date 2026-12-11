@@ -2924,9 +2924,9 @@ _ds_plan_cycle() {
 # `schedule-05`.
 #
 # THE PRE-LAUNCH. On a FRESH day (`_ds_plan_fresh_day`) a bare `schedule` starts
-# no session in the typed tab: it runs the AWS gate, the upkeep pass and the
-# disk digest (`_ds_disk_report`; a warm `schedule` prints the digest too) there,
-# in the foreground with the pass's progress lines, then opens the curator's
+# no session in the typed tab: it runs the AWS gate and the upkeep pass (its
+# disk step's buckets are the analyst's items; no digest prints in the tab)
+# there, in the foreground with the pass's progress lines, then opens the curator's
 # and the analyst's tabs; the analyst opens the scheduler's once the curator
 # has written the state of play (`_ds_plan_prelaunch`). The typed tab's prompt
 # returns with the log in its scrollback. Any later `schedule` that day — the one
@@ -2979,7 +2979,6 @@ schedule() {
       _ds_plan_prelaunch "$day" "$1"
       return
     fi
-    _ds_disk_report
     _ds_daily_role plan schedule "$1"
   } always {
     _ds_handoff_drop
@@ -2990,18 +2989,6 @@ schedule() {
 # pre-launch, tabs, display name and tier. The operator's start verb; nothing
 # else is renamed, so the skill, the session name and the tools stay `schedule`.
 dev() { schedule "$@"; }
-
-# Internal: the advisory DISK DIGEST (`disk_report.py`) — free space, local
-# snapshots, the five biggest claimable buckets of 5 GB or more with the
-# command that clears each, and a count of the rest, printed and never run.
-# The probes run at once under one budget (the 10 s probe timeout plus 5 s),
-# so it costs the launch about fifteen seconds at worst, and a failure never
-# stops it.
-_ds_disk_report() {
-  python3 "$_DS_REPO/.claude/tools/disk_report.py" --repo "$_DS_REPO" ||
-    print -u2 'schedule: the disk digest failed; launching anyway.'
-  return 0
-}
 
 # Internal: is $1 (YYYYMMDD) a FRESH day for `schedule`? Never once a scheduler
 # session of today's exists. Otherwise a day whose pre-launch ran
@@ -3073,8 +3060,6 @@ _ds_plan_prelaunch() {
   _ds_op_gate --always schedule "$word" || return 1
   _ds_aws_login 'schedule' || return 1
   _ds_upkeep
-  # After the pass, so a worktree it just pruned is never reported suspect.
-  _ds_disk_report
   mkdir -p "$_DS_SUBSTRATE_DIR" &&
     print -r -- "schedule${word:+ $word}" >| "$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
   # The Bedrock token for the tabs' hand-off, scoped to this function
