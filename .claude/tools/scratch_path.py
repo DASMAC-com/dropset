@@ -32,8 +32,9 @@ owner-only:
   overrides it; with neither, the tool refuses rather than guess.
 
 The upkeep purge's dry run (``prune_conversations.py``, its ``scratch``
-bucket) removes a base-checkout session's directory 7 days after its last
-write; a worktree's goes with the worktree. ``review_diff.py``,
+bucket) lists a base-checkout session's directory once nothing under it was
+written for 7 days, and the analyst's purge ask removes it; a worktree's goes
+with the worktree. ``review_diff.py``,
 ``lens_preamble.py`` and ``init_pr_bootstrap.py`` write to the same
 directory when their out path is not given (``default_out``).
 
@@ -155,6 +156,10 @@ def session_dir(
             "launch verb exports it); pass --session <key>"
         )
     path = scratch_dir(cwd) / key
+    # A link would aim the session elsewhere, past the purge (which skips
+    # links); a file of the key's name would make `mkdir` raise.
+    if path.is_symlink() or (path.exists() and not path.is_dir()):
+        raise ValueError(f"{path} exists and is not a directory — pass another key")
     path.mkdir(mode=0o700, exist_ok=True)
     return path
 
@@ -188,9 +193,10 @@ def shared_root_refusal(out: str | Path, flag: str = "--out") -> str | None:
         return None
     return (
         f"{flag} {out} is directly under the shared temp root {parent}, where a "
-        "sibling session's file of the same name is overwritten; write it to a "
-        "session-private directory instead — the worktree's own "
-        f"{TASK_SCRATCH}/{Path(out).name}, which also survives a resume"
+        "sibling session's file of the same name is overwritten; write it to "
+        f"<scratch>/{Path(out).name} instead, <scratch> being the "
+        "session-private directory `scratch_path.py dir` prints, which also "
+        "survives a resume"
     )
 
 

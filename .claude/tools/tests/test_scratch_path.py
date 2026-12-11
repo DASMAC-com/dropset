@@ -35,7 +35,10 @@ class SharedRootRefusalTests(unittest.TestCase):
                 reason = shared_root_refusal(out)
                 self.assertIsNotNone(reason)
                 self.assertIn("session-private", reason)
-                self.assertIn(".claude/scratch/", reason)
+                # The tool that resolves it, never the bare base path
+                # every base-checkout session would share.
+                self.assertIn("scratch_path.py dir", reason)
+                self.assertNotIn(".claude/scratch/", reason)
 
     def test_the_task_scratch_is_allowed_and_git_ignored(self):
         """The directory the refusal points at must itself pass the guard,
@@ -132,6 +135,16 @@ class ScratchDirTests(unittest.TestCase):
         _base, wt = self.base_and_worktree()
         path = session_dir(wt, "named", {SESSION_ENV: "sid-env"})
         self.assertEqual(path, wt / SCRATCH_DIR)
+
+    def test_a_file_or_link_of_the_keys_name_is_refused(self):
+        # A link aims the session past the purge; a file makes mkdir raise.
+        base, _wt = self.base_and_worktree()
+        root = scratch_dir(base)
+        (root / "brief.md").write_text("x")
+        (root / "linked").symlink_to(self.root)
+        for key in ("brief.md", "linked"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "not a dir"):
+                session_dir(base, key, {})
 
     def test_a_key_that_is_not_one_segment_is_refused(self):
         for bad in ("../up", "a/b", "..", "."):

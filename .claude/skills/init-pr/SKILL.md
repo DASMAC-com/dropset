@@ -38,9 +38,11 @@ reopened one gets its own back. Every `<scratch>/…` path below means
 that directory: a spilled body, an ops, pairs or commit-message file,
 a body directory, a sub-agent brief, a helper script. It is
 git-ignored and survives an overnight resume. Never write a working
-file to a temp root, the client's scratchpad or a fixed shared name.
-A worktree's scratch goes with the worktree; a base session's goes 7
-days after its last write (the upkeep purge's `scratch` bucket).
+file to a temp root, the client's scratchpad, the top level of the
+checkout's `.claude/` or a fixed shared name. A worktree's scratch
+goes with the worktree; a base session's is due for the purge 7 days
+after its last write (the upkeep purge's `scratch` bucket, removed at
+the analyst's purge ask).
 
 <!-- render:end task-scratch -->
 

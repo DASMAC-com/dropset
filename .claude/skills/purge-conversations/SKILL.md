@@ -49,7 +49,7 @@ fix is a per-session rule rather than a whole-slug age rule;
 do not reach for it by dropping the live-worktree
 protection.
 
-## Two mechanisms, five roots
+## Two mechanisms, six roots
 
 1. **Slug-partitioned** — `~/.claude/projects` **and** the
    CLI cache `~/Library/Caches/claude-cli-nodejs` both name
@@ -90,10 +90,18 @@ transcript names it. The manifest counts the records beside
 each transcript they go with, and names an orphan by its
 uuid.
 
+Its **session scratch** (`.claude/scratch/<session>/`, which
+`scratch_path.py dir` hands a base-checkout session) is the
+`scratch` group: a directory goes once nothing under it was
+written for 7 days, on its own rule rather than
+`--age-days`; loose files at its top stay.
+
 The **current session is always kept** in every root — by
 the current working directory's slug, and (belt-and-braces)
-by session id when known. Its dirs are freshly written
-anyway, so the age rule keeps them regardless.
+by session id when known; the scratch root has no slug, so
+there it is the id or, without one, the 7-day rule. Its dirs
+are freshly written anyway, so the age rule keeps them
+regardless.
 
 ## The dropset ↔ open-PR join
 
@@ -144,14 +152,15 @@ invariant".
   rejected (it doesn't free space until emptied). Instead:
   print a **dry-run manifest** grouped by category
   (completed / dropset-old / non-dropset / file-history /
-  CLI-cache / digests / substrate records) with per-group and
+  CLI-cache / digests / substrate records / scratch) with per-group and
   total MB, **each dropset slug named by its issue tag**, plus
   the kept count
   **broken out by reason**, get
   **one** approval via `AskUserQuestion`, then hard-delete
   and **report bytes freed**.
 - **Age threshold default 2 days** (the tool's
-  `--age-days`), applied to all five roots.
+  `--age-days`), applied to the five age-ruled roots; the
+  session scratch keeps its fixed 7-day last-write rule.
 - **No new env var.** The projects root comes from
   `$CLAUDE_CONFIG_DIR` / `$HOME` (the tool reuses
   `claude_home()`); the dropset root is discovered at
@@ -164,7 +173,7 @@ invariant".
 ## Safety invariant
 
 The tool only ever deletes a directory, or a digest or
-substrate-record file, that resolves **under** one of the five
+substrate-record file, that resolves **under** one of the six
 known roots, **never follows a symlink**, refuses any entry
 that escapes its root, and never touches the current session. **Dry-run is the
 default**; deletion requires the explicit `--apply` this

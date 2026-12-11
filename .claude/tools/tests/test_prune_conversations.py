@@ -598,6 +598,21 @@ class ScratchRootTests(unittest.TestCase):
                 ["loose.txt", "sid-current", "sid-rewritten"],
             )
 
+    def test_a_delete_inside_a_subdirectory_counts_as_a_write(self):
+        # Removing stale files from `<scratch>/tasks/` moves only that
+        # directory's mtime; the session is still live.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo" / pc.SCRATCH_SUBDIR
+            old = self.CUT - 10_000
+            self._session(root, "sid-sub", old, old)
+            tasks = root / "sid-sub" / "tasks"
+            tasks.mkdir()
+            fresh = self.CUT + 10_000
+            os.utime(tasks, (fresh, fresh))
+            os.utime(root / "sid-sub", (old, old))
+            records = pc.scan_scratch_root(root, current_uuid=None, cutoff_ts=self.CUT)
+            self.assertEqual([r.path.name for r in records if r.delete], [])
+
     def test_the_manifest_names_the_scratch_group(self):
         record = Record(Path("/r/sid-a"), "scratch", True, "no write in 7 days", 0)
         out = render_manifest({"scratch": [record]}, 0)

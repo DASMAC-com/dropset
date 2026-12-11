@@ -19,7 +19,8 @@ saying "never a temp root" — so a bare path passes. A line fails on:
 * a **write in prose** — a write verb, then ``to`` / ``in`` / ``into`` /
   ``under`` and, within a few words, a temp root or a scratchpad
   ("written to the session scratchpad", "go under ``/private/tmp``") —
-  unless the clause negates it ("never write … to a temp root").
+  unless a negation governs the verb ("never write … to a temp root"); a
+  ``not`` elsewhere in the clause does not count.
 
 A line carrying ``scratch-writes: ok`` is exempt, for the rare document
 that must quote a bad instruction.
@@ -41,26 +42,31 @@ TEMP = r"(?:/private)?/tmp\b|/var/tmp\b|/var/folders\b|\$\{?TMPDIR\b"
 TARGET = rf"(?:{TEMP}|<scratchpad>|\bscratchpad\b)"
 
 # An output flag, or git's `-F`, taking a temp-root or `<scratchpad>` path.
-FLAG_RE = re.compile(
-    rf"(?:--[a-z][\w-]*|-F)(?:\s+|=)[`'\"]?(?:{TEMP}|<scratchpad>)", re.IGNORECASE
-)
+# Case-sensitive, so a read's `-f` (`tail -f`) is not taken for `-F`.
+FLAG_RE = re.compile(rf"(?:--[a-z][\w-]*|-F)(?:\s+|=)[`'\"]?(?:{TEMP}|<scratchpad>)")
 
 WRITE_VERBS = (
     "write|writes|writing|written|wrote|save|saves|saved|saving|spill|spills|"
     "spilled|park|parks|parked|put|puts|store|stores|stored|go|goes|land|lands"
 )
 # Verb, a short stretch, a preposition, at most three words, then the target.
-# A verb right after a dot or backtick is a name (the `.parked` sentinel).
+# A verb right after a dot or backtick is a name (the `.parked` sentinel). The
+# stretch may hold a dot only between word characters (`merge-ops.json`), so a
+# sentence stop or a `.parked` name still ends it.
 PROSE_RE = re.compile(
-    rf"(?<![.`\w])(?:{WRITE_VERBS})\b[^.;]{{0,60}}?\b(?:to|in|into|under)\s+"
-    rf"(?:[\w'’-]+\s+){{0,3}}?[`'\"]?{TARGET}",
+    rf"(?<![.`\w])(?:{WRITE_VERBS})\b(?:[^.;]|(?<=\w)\.(?=\w)){{0,60}}?"
+    rf"\b(?:to|in|into|under)\s+(?:[\w'’-]+\s+){{0,3}}?[`'\"]?{TARGET}",
     re.IGNORECASE,
 )
-NEGATION_RE = re.compile(
-    r"\b(?:never|not|no|nor|don't|instead of|rather than)\b", re.IGNORECASE
-)
-# A clause ends at a sentence stop, a semicolon, an em dash or a blank line.
-CLAUSE_END_RE = re.compile(r"\n[ \t]*\n|[.;!?](?=\s)| — ")
+# A negation counts only where it governs the verb — right before it, or
+# with a lone `to` between ("never write", "not to save", "rather than
+# writing") — so a `not` elsewhere in the clause never hides a write.
+NEGATION = r"\b(?:never|not|no|nor|don't|do not|instead of|rather than)\b"
+GOVERNS_RE = re.compile(rf"{NEGATION}\s+(?:to\s+)?$", re.IGNORECASE)
+NEGATION_RE = re.compile(NEGATION, re.IGNORECASE)
+# A clause ends at a sentence stop, a semicolon, an em dash, a blank line or
+# the start of a list item (a bullet carries no stop of its own).
+CLAUSE_END_RE = re.compile(r"\n[ \t]*\n|\n(?=[ \t]*[-*+][ \t])|[.;!?](?=\s)| — ")
 
 ESCAPE = "scratch-writes: ok"
 
@@ -81,7 +87,9 @@ def findings(text: str) -> list[tuple[int, str]]:
 
     def add(offset: int, length: int) -> None:
         line = text.count("\n", 0, offset) + 1
-        if ESCAPE in lines[line - 1]:
+        last = text.count("\n", 0, offset + length) + 1
+        # The escape may sit on any line the instruction spans.
+        if any(ESCAPE in lines[n - 1] for n in range(line, last + 1)):
             return
         excerpt = " ".join(text[offset : offset + length].split())
         hits.setdefault(line, excerpt)
@@ -91,7 +99,7 @@ def findings(text: str) -> list[tuple[int, str]]:
     for start, clause in clauses(text):
         flat = clause.replace("\n", " ")
         for m in PROSE_RE.finditer(flat):
-            if NEGATION_RE.search(flat, 0, m.start()) or NEGATION_RE.search(m.group(0)):
+            if GOVERNS_RE.search(flat[: m.start()]) or NEGATION_RE.search(m.group(0)):
                 continue
             add(start + m.start(), m.end() - m.start())
     return sorted(hits.items())

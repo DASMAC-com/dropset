@@ -1,4 +1,4 @@
-# Spec trees: break-down, reading down, writing up
+# Spec trees: break-down, reading down, writing up, freeze
 
 The `architect` skill's spec-tree rules past round zero, read when the
 marker check reports `BREAK-DOWN DUE` or the session is a child design
@@ -28,10 +28,11 @@ it. A finding beats the spec, a later finding an earlier one.
 
 **Writing up.** A parent's spec is presumptive; a parent that has filed children
 is Done, never reopened, and a child never edits its spec text. Once the child's
-spec is agreed, `linear_issue.py append --id ENG-<parent> --file <findings>`:
-one block headed `# Findings from child design <n>, <date>`, each finding a line
-or two naming the part of the spec it refines or changes and the sibling designs
-or filed tasks it touches, by number, bodies unread. It lands after
+spec is agreed,
+`linear_issue.py append --id ENG-<parent> --file <scratch>/findings.md`: one
+block headed `# Findings from child design <n>, <date>`, each finding a line or
+two naming the part of the spec it refines or changes and the sibling designs or
+filed tasks it touches, by number, bodies unread. It lands after
 `End of design spec.`, beyond a `spec` replace, and `spec` refuses a closed
 issue. A higher ancestor's change is appended to that ancestor the same way;
 name the numbers in the handoff. It is the one write on another issue, never its

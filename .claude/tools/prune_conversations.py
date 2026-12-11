@@ -6,7 +6,7 @@ adjacent caches — under an age rule with open-PR protection.
 This is the deterministic filesystem core of the ``purge-conversations`` skill.
 The skill drives the GitHub PR lookups over the MCP and hands this tool the set
 of worktree branches with an **open** PR (``--protected-branch``); the tool does
-the rest: discover the dropset worktrees, classify every entry under the five
+the rest: discover the dropset worktrees, classify every entry under the six
 roots below, print a grouped **dry-run manifest** (per-group + total MB), and —
 only with ``--apply`` — hard-delete and report bytes freed.
 
@@ -75,7 +75,7 @@ the age rule effectively never fired on it. The change makes the outcome
 explicit ("live worktree") instead of incidental ("within age").
 
 Safety invariant: the tool only ever deletes a directory, or a digest or
-substrate-record file, that resolves **under** one of the five known roots,
+substrate-record file, that resolves **under** one of the six known roots,
 never follows a symlink, refuses any entry that escapes its root, and never
 touches the current session. The only other files it deletes are deleted
 sessions' **estimate sidecars**, which the launcher's exit epilogue writes
@@ -640,10 +640,15 @@ SCRATCH_AGE_DAYS = 7
 
 
 def last_write(path: Path) -> float:
-    """The newest mtime of ``path`` and everything under it: a directory's
-    own mtime moves on a create or delete, never on a rewrite in place."""
+    """The newest mtime of ``path``, every directory and every file under it:
+    a directory's own mtime moves on a create or delete inside it, a file's on
+    a rewrite in place, so between them every write counts."""
     newest = path.stat().st_mtime
     for dirpath, _dirs, files in os.walk(path):
+        try:
+            newest = max(newest, os.lstat(dirpath).st_mtime)
+        except OSError:
+            pass
         for name in files:
             try:
                 newest = max(newest, os.lstat(os.path.join(dirpath, name)).st_mtime)

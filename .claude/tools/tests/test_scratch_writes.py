@@ -23,12 +23,21 @@ PLANTED = [
     "python3 .claude/tools/lens_preamble.py --out <scratchpad>/brief.md",
     "  `git commit -F /tmp/<f>.txt` — so only a stable path rides",
     "  - **Park the full series in a scratchpad file** and slice it.",
+    # A negation elsewhere in the clause, or in the previous bullet, does
+    # not govern the write (the review's hand-traced misses).
+    "- never edit the base\n- write the ops file to /tmp/ops.json",
+    "If the file is not there, save it to /tmp/x.md",
+    "Pass no `--store`: the snapshot then lands in /tmp/snap",
+    # A file name between the verb and the preposition.
+    "Write `merge-ops.json` to `/tmp` first.",
 ]
 
 # Mentions, and the rule itself, which must pass.
 CLEAN = [
     "Per-TTY state and pid files live under `/tmp/iterm-color-<tty>` and",
+    "empty when `ITERM_SESSION_ID` was unset). Closing a parked tab runs\n"
     "nothing, so its state file and `.parked` stay in `/tmp` while macOS",
+    "Follow the log with `tail -f /tmp/x.log` while it runs.",
     "It reads the same `/tmp/iterm-color-<tty>` state the hooks write,",
     "git-ignored and survives an overnight resume. Never write a working\n"
     "file to a temp root, the client's scratchpad or a fixed shared name.",
@@ -37,6 +46,7 @@ CLEAN = [
     "python3 .claude/tools/lens_preamble.py --out <scratch>/brief.md",
     "  `/tmp/review-diff.txt` once cost an entire 6-agent pass reviewing",
     f"  --out /tmp/quoted.json  <!-- {ESCAPE} -->",
+    f"Once, a skill said to write the body\nto `/tmp/b.md`. <!-- {ESCAPE} -->",
 ]
 
 
