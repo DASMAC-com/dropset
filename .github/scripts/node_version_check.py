@@ -94,8 +94,10 @@ NODE_CODE_FILES = frozenset({LOCKFILE, ROOT_MANIFEST, TOOLCHAIN})
 #: The merge queue's branch for one PR: `gh-readonly-queue/<base>/pr-<n>-<sha>`.
 QUEUE_REF = re.compile(r"(?:refs/heads/)?gh-readonly-queue/.+/pr-(\d+)-[0-9a-f]+")
 
-#: A release version: three numbers, no leading zeros, nothing after.
-RELEASE = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+#: A release version: three numbers, no leading zeros, nothing after. The
+#: digits are ASCII only: `\d` would take any Unicode digit, and the version
+#: names a git tag.
+RELEASE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 #: The `ImageTag` entry of the deployment file's `parameters` map. The file
 #: is flat and single-quoted (the strict yamllint config), so a line match
@@ -362,7 +364,7 @@ def wall(
             f"FAIL: release {version}, and PR #{pr} has no staging record; stage "
             "it, or rebase onto main if this PR did not raise the version",
         )
-    if not re.fullmatch(re.escape(version) + r"-rc\.[1-9]\d*", staged.tag):
+    if not re.fullmatch(re.escape(version) + r"-rc\.[1-9][0-9]*", staged.tag):
         return Verdict(
             False,
             f"FAIL: release {version}, and PR #{pr} was staged as {staged.tag}, "

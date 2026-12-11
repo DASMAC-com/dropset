@@ -128,6 +128,14 @@ class Rules(unittest.TestCase):
                 self.assertFalse(verdict.ok)
                 self.assertIn("not a plain MAJOR.MINOR.PATCH", verdict.line)
 
+    def test_non_ascii_digits_fail(self):
+        # U+0661 and U+0662 are Arabic-Indic digits, which `\d` would take.
+        for version in ("0.٢.0", "١.0.0", "0.1.١"):
+            with self.subTest(version=version):
+                verdict = run_check("0.1.0", version, version)
+                self.assertFalse(verdict.ok)
+                self.assertIn("not a plain MAJOR.MINOR.PATCH", verdict.line)
+
     def test_lower_version_fails(self):
         verdict = run_check("0.1.0", "0.0.9", "0.0.9")
         self.assertFalse(verdict.ok)

@@ -19,7 +19,7 @@
 # its digest fixes the rest. No bot moves either pin: an ordinary task raises
 # tag and digest together.
 
-FROM rust:1-bookworm@sha256:1b9dc70890ec494e466c87f5ad41ad544bfb30ea6acc99a3e068c47a4ae3f23e AS chef
+FROM rust:1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS chef
 WORKDIR /app
 # The pinned toolchain, in a layer keyed only on `rust-toolchain.toml` and
 # ahead of every source COPY, so a source change never re-pays the toolchain
