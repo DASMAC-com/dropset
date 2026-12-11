@@ -150,6 +150,10 @@ class StageCheckTests(unittest.TestCase):
     def test_a_zero_rc_is_refused(self):
         self.assertIn("positive integer", self.refused(free(tag="0.2.0-rc.0")))
 
+    def test_a_non_ascii_rc_digit_is_refused(self):
+        # U+0662, an Arabic-Indic digit, which `\d` would take after the 1.
+        self.assertIn("positive integer", self.refused(free(tag="0.2.0-rc.1٢")))
+
     def test_a_plain_version_is_refused(self):
         self.assertIn("-rc.N", self.refused(free(tag="0.2.0")))
 

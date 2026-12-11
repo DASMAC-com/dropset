@@ -128,6 +128,15 @@ class Rules(unittest.TestCase):
                 self.assertFalse(verdict.ok)
                 self.assertIn("not a plain MAJOR.MINOR.PATCH", verdict.line)
 
+    def test_non_ascii_digits_fail(self):
+        # U+0661 and U+0662 are Arabic-Indic digits, which `\d` would take
+        # after an ASCII leading digit.
+        for version in ("1٢.0.0", "0.1٢.0", "0.1.1١"):
+            with self.subTest(version=version):
+                verdict = run_check("0.1.0", version, version)
+                self.assertFalse(verdict.ok)
+                self.assertIn("not a plain MAJOR.MINOR.PATCH", verdict.line)
+
     def test_lower_version_fails(self):
         verdict = run_check("0.1.0", "0.0.9", "0.0.9")
         self.assertFalse(verdict.ok)
@@ -335,7 +344,7 @@ class Wall(unittest.TestCase):
         self.assertIn("PR #9 has no staging record", verdict.line)
 
     def test_a_tag_for_another_version_fails(self):
-        for tag in ("0.0.9-rc.1", "0.1.0", "0.1.0-rc.0", ""):
+        for tag in ("0.0.9-rc.1", "0.1.0", "0.1.0-rc.0", "0.1.0-rc.1٢", ""):
             with self.subTest(tag=tag):
                 verdict = self.wall(nvc.Staged(STAGED, tag))
                 self.assertFalse(verdict.ok)

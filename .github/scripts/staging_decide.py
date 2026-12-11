@@ -146,7 +146,7 @@ def stage_checks(state: State, probe: Probe) -> str | None:
     tag, version = state.tag or "", state.version
     if version is None:
         return f"{CRATE_MANIFEST} at the head states no version"
-    if not re.fullmatch(re.escape(version) + r"-rc\.[1-9]\d*", tag):
+    if not re.fullmatch(re.escape(version) + r"-rc\.[1-9][0-9]*", tag):
         return f"the candidate tag {tag} is not {version}-rc.N, N a positive integer"
     if probe.image_exists(tag):
         return f"dasmac/dropset-node:{tag} is already on Docker Hub; raise N"
