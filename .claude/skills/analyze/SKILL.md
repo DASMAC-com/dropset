@@ -38,6 +38,10 @@ unresolved tier, so there is no in-session model check. There is
 **no governing issue**: no state write, no close tool. It does not
 cycle — one session a day, `analyze-<day>`.
 
+Flag a message turn that needs the operator, and lead a typed turn with
+the message count: `docs/conventions/iterm-integration.md` → "Quiet
+message turns".
+
 **The curator first.** Run `ListAgents`. No `curate-<day>` listed
 means its tab did not open (a pre-launch fallback, or an `analyze`
 typed by hand): dispatch it before anything else, so the bootstrap

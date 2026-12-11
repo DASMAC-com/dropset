@@ -87,6 +87,56 @@ OPERATOR_PROMPT_STAMP="${ITERM_OPERATOR_PROMPT_STAMP:-/tmp/iterm-operator-prompt
 # with no boot prompt under-counts the operator's first prompt, the safe side.
 boot_prompt_path() { printf '%s%s.boot' "$STATE_PREFIX" "$1"; } # $1 = tty base
 
+# Whether this session is a daily tab, the scheduler's, curator's or analyst's:
+# `$DS_DAILY_KIND`, which each daily launcher exports into the client.
+daily_tab() {
+  case "${DS_DAILY_KIND:-}" in
+    plan | curate | analyze) return 0 ;;
+  esac
+  return 1
+}
+
+# Per-tty record of what started a daily tab's current turn: `message <state>`
+# for a cross-session message, the state being the tab's color when it arrived;
+# absent for anything else. Rewritten on every prompt, so a stale one lasts one
+# turn at most.
+turn_trigger_path() { printf '%s%s.trigger' "$STATE_PREFIX" "$1"; } # $1 = tty base
+
+# Per-tty needs-the-operator flag, raised by `iterm_api.py need`. A record, not
+# a color: a color set mid-turn would be painted over by the next tool call.
+need_operator_path() { printf '%s%s.need' "$STATE_PREFIX" "$1"; } # $1 = tty base
+
+# The operator looked at tab $1: stamp presence, and drop the turn's trigger
+# and the flag, so the turn (and the next) ends as any other.
+operator_looked() {
+  : >"$OPERATOR_PROMPT_STAMP"
+  rm -f "$(turn_trigger_path "$1")" "$(need_operator_path "$1")"
+}
+
+# Whether a Stop on tab $1 ends neutral rather than green: a daily tab whose
+# turn a cross-session message started, with no question dialog open and no
+# needs-the-operator flag raised. Any other turn ends as it always has.
+stop_is_quiet() {
+  local kind
+  daily_tab || return 1
+  read -r kind _ 2>/dev/null <"$(turn_trigger_path "$1")" || return 1
+  [ "$kind" = message ] || return 1
+  [ -f "$STATE_PREFIX$1.askq" ] && return 1
+  [ -f "$(need_operator_path "$1")" ] && return 1
+  return 0
+}
+
+# The color a quiet Stop on tab $1 paints: the reply or attend-mark green the
+# message found on the tab, so an unread reply survives it; else neutral.
+quiet_stop_color() {
+  local kind prior=""
+  read -r kind prior 2>/dev/null <"$(turn_trigger_path "$1")"
+  case "$prior" in
+    "$STATE_REPLY" | "$STATE_MARK") printf '%s' "$prior" ;;
+    *) printf '%s' "$STATE_NEUTRAL" ;;
+  esac
+}
+
 # Whether a UserPromptSubmit's prompt ($1) is the operator's. The event fires
 # for automated wake-ups too, with no payload field telling them apart (shown
 # by a logging probe hook). A background task's or Monitor's notification

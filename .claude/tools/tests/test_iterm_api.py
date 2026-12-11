@@ -16,6 +16,8 @@ import asyncio
 import io
 import json
 import os
+import subprocess
+import sys
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
@@ -1225,6 +1227,59 @@ class SignalParked(unittest.TestCase):
         self._patch(True, True)
         iterm_api.caller_tty = lambda: None
         self.assertEqual(len(iterm_api.signal_parked()), 1)
+
+
+class RaiseNeed(unittest.TestCase):
+    """`need` writes the per-tty flag the tab painter reads at a Stop."""
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.prefix = os.path.join(tmp.name, "iterm-color-")
+        old = os.environ.get(iterm_api.STATE_PREFIX_ENV)
+        os.environ[iterm_api.STATE_PREFIX_ENV] = self.prefix
+        if old is None:
+            self.addCleanup(os.environ.pop, iterm_api.STATE_PREFIX_ENV, None)
+        else:
+            self.addCleanup(os.environ.__setitem__, iterm_api.STATE_PREFIX_ENV, old)
+        self.addCleanup(setattr, iterm_api, "caller_tty", iterm_api.caller_tty)
+        iterm_api.caller_tty = lambda: "/dev/ttys042"
+
+    def test_the_flag_lands_where_the_painter_reads_it(self):
+        line = iterm_api.raise_need()
+        self.assertTrue(Path(f"{self.prefix}ttys042.need").exists())
+        self.assertIn("/dev/ttys042", line)
+
+    def test_raising_it_twice_is_harmless(self):
+        iterm_api.raise_need()
+        iterm_api.raise_need()
+        self.assertTrue(Path(f"{self.prefix}ttys042.need").exists())
+
+    def test_no_tty_writes_nothing(self):
+        iterm_api.caller_tty = lambda: None
+        self.assertIn("not raised", iterm_api.raise_need())
+        self.assertEqual(os.listdir(os.path.dirname(self.prefix)), [])
+
+    def test_the_cli_verb_reports_and_exits_zero(self):
+        # The exact command the convention names; with no tty in a test run it
+        # reports rather than raising, and still exits 0.
+        script = Path(iterm_api.__file__).resolve()
+        need = subprocess.run(
+            [sys.executable, str(script), "need"],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, iterm_api.STATE_PREFIX_ENV: self.prefix},
+        )
+        self.assertEqual(need.returncode, 0, need.stderr)
+        self.assertTrue(need.stdout.startswith("need: "), need.stdout)
+        bare = subprocess.run(
+            [sys.executable, str(script)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(bare.returncode, 2)
 
 
 if __name__ == "__main__":

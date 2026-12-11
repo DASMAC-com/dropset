@@ -69,7 +69,8 @@ class Harness(unittest.TestCase):
         self.env = {
             k: v
             for k, v in os.environ.items()
-            if not k.startswith("ITERM_") and k != "CLAUDE_CONFIG_FILE"
+            if not k.startswith("ITERM_")
+            and k not in ("CLAUDE_CONFIG_FILE", "DS_DAILY_KIND")
         }
         self.env["ITERM_TTY_PATH"] = str(self.tty)
         # Never a live session's state or pid files, nor the real ~/.claude.json.
@@ -733,6 +734,157 @@ class OnlyTheOperatorStampsPresence(Harness):
         self.age(self.stamp, 600)
         self.prompt("next")
         self.assertLess(time.time() - self.stamp.stat().st_mtime, 60)
+
+
+MESSAGE_PROMPT = '<cross-session-message from="uds:/tmp/x.sock" from-name="7">'
+
+
+class QuietMessageTurns(Harness):
+    """A daily tab's message-started turn ends neutral unless it needs the
+    operator: a selector open, or the `need` flag raised. Every other turn,
+    and every non-daily tab, ends as before."""
+
+    def setUp(self):
+        super().setUp()
+        self.env["DS_DAILY_KIND"] = "plan"
+        self.trigger = Path(f"{self.prefix}{self.tty_base}.trigger")
+        self.need = Path(f"{self.prefix}{self.tty_base}.need")
+
+    def prompt(self, text: str):
+        self.paint({"hook_event_name": "UserPromptSubmit", "prompt": text})
+
+    def stop(self) -> str:
+        self.paint({"hook_event_name": "Stop"})
+        return self.read(self.state)
+
+    def test_a_message_turn_ends_neutral(self):
+        self.prompt(MESSAGE_PROMPT)
+        self.assertEqual(self.stop(), STATE_NEUTRAL)
+
+    def test_every_daily_kind_is_quiet(self):
+        for kind in ("plan", "curate", "analyze"):
+            with self.subTest(kind=kind):
+                self.env["DS_DAILY_KIND"] = kind
+                self.prompt(MESSAGE_PROMPT)
+                self.assertEqual(self.stop(), STATE_NEUTRAL)
+
+    def test_the_flag_keeps_it_green(self):
+        self.prompt(MESSAGE_PROMPT)
+        self.need.write_text("", encoding="utf-8")
+        self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_an_open_selector_keeps_it_green(self):
+        self.prompt(MESSAGE_PROMPT)
+        self.askq.write_text("", encoding="utf-8")
+        self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_an_answered_selector_keeps_it_green(self):
+        self.prompt(MESSAGE_PROMPT)
+        self.paint({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion"})
+        self.paint({"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion"})
+        self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_a_flag_outlives_the_next_message_turn(self):
+        self.prompt(MESSAGE_PROMPT)
+        self.need.write_text("", encoding="utf-8")
+        self.stop()
+        self.prompt(MESSAGE_PROMPT)
+        self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_the_operators_prompt_clears_both_records(self):
+        self.prompt(MESSAGE_PROMPT)
+        self.need.write_text("", encoding="utf-8")
+        self.prompt("what did you hear?")
+        self.assertFalse(self.trigger.exists())
+        self.assertFalse(self.need.exists())
+        self.prompt(MESSAGE_PROMPT)
+        self.assertEqual(self.stop(), STATE_NEUTRAL)
+
+    def test_an_operator_turn_ends_green(self):
+        self.prompt(MESSAGE_PROMPT)
+        self.stop()
+        self.prompt("a typed request")
+        self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_a_task_notification_turn_ends_green(self):
+        # The answer to an operator's own request often lands on one.
+        self.prompt(MESSAGE_PROMPT)
+        self.stop()
+        self.prompt("<task-notification>\n<task-id>b1</task-id>")
+        self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_a_launch_turn_ends_green(self):
+        Path(f"{self.prefix}{self.tty_base}.boot").write_text("", encoding="utf-8")
+        self.prompt("/schedule")
+        self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_a_self_waiting_message_turn_stays_slate(self):
+        self.prompt(MESSAGE_PROMPT)
+        self.paint({"hook_event_name": "Stop", "background_tasks": [{"id": "b1"}]})
+        self.assertEqual(self.read(self.state), STATE_WAITING)
+
+    def test_an_unread_reply_survives_a_message_turn(self):
+        self.prompt("a typed request")
+        self.stop()
+        self.prompt(MESSAGE_PROMPT)
+        self.assertEqual(self.stop(), STATE_REPLY)
+        # And the next message turn still finds the reply unread.
+        self.prompt(MESSAGE_PROMPT)
+        self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_an_attend_mark_survives_a_message_turn(self):
+        self.state.write_text(STATE_MARK, encoding="utf-8")
+        self.prompt(MESSAGE_PROMPT)
+        self.assertEqual(self.stop(), STATE_MARK)
+
+    def test_the_idle_nudge_after_a_quiet_turn_is_silent(self):
+        self.prompt(MESSAGE_PROMPT)
+        self.stop()
+        self.tty.write_text("", encoding="utf-8")
+        self.paint(
+            {
+                "hook_event_name": "Notification",
+                "notification_type": "idle_prompt",
+                "message": "Claude is waiting for your input",
+            },
+            notify=True,
+        )
+        self.assertNotIn(OSC9, self.tty_output())
+
+    def test_the_idle_nudge_after_a_flagged_turn_notifies(self):
+        self.prompt(MESSAGE_PROMPT)
+        self.need.write_text("", encoding="utf-8")
+        self.stop()
+        self.tty.write_text("", encoding="utf-8")
+        self.paint(
+            {
+                "hook_event_name": "Notification",
+                "notification_type": "idle_prompt",
+                "message": "Claude is waiting for your input",
+            },
+            notify=True,
+        )
+        self.assertIn(OSC9, self.tty_output())
+
+    def test_a_worker_tab_is_untouched(self):
+        del self.env["DS_DAILY_KIND"]
+        self.prompt(MESSAGE_PROMPT)
+        self.assertFalse(self.trigger.exists())
+        self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_a_new_session_drops_both_records(self):
+        self.trigger.write_text("message\n", encoding="utf-8")
+        self.need.write_text("", encoding="utf-8")
+        subprocess.run(
+            ["bash", str(SCRIPTS / "iterm-start.sh")],
+            input=json.dumps({"source": "startup"}),
+            capture_output=True,
+            text=True,
+            check=False,
+            env=self.env,
+        )
+        self.assertFalse(self.trigger.exists())
+        self.assertFalse(self.need.exists())
 
 
 PROMPT_ID = "0dc090d3-586a-4e69-bd3c-93849231e775"

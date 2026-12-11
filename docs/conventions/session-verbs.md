@@ -327,7 +327,9 @@ naming table.)
   the start-up work: the **executor** tier, Bedrock by default, `anthropic`
   by word, a reopen keeping the substrate its session recorded; the base repo,
   no worktree, no PR, no issue; display name `analyze-<day>`, initial prompt
-  `/analyze`, a daily id seeded `analyze` with no cycle loop. Its per-session
+  `/analyze`, a daily id seeded `analyze` with no cycle loop, carrying
+  `DS_DAILY_KIND=analyze` (a daily tab to the painter; the cycle hook skips
+  it). Its per-session
   substrate record is written on create, so the pricing tools meter it as any
   other session, and `fleet_cost.py` keys it `analyze`, in `board`. A **free**
   daily-role verb, whose reopen refuses while a live client holds it, as

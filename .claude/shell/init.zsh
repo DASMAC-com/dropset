@@ -3377,8 +3377,10 @@ _ds_analyze() {
   _ds_iterm_promote
   {
     local _ds_class_key="sessions/$sid" _ds_class=free
+    # DS_DAILY_KIND tells the tab painter this is a daily tab; the cycle hook
+    # skips `analyze`, which has no cycle loop.
     DS_ANALYZE_SCHEDULER="${scheduler:-schedule}" DS_PLAN_DATE="$day" \
-      _ds_session "$sid" "$name" '/analyze' "$model"
+      DS_DAILY_KIND=analyze _ds_session "$sid" "$name" '/analyze' "$model"
     rc=$?
     _ds_stray_transcript "$sid"
   } always {

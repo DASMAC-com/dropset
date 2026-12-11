@@ -43,6 +43,10 @@ model and refuses an unresolved tier, so there is no in-session
 model check
 (`docs/conventions/session-helpers.md` → "The verb table").
 
+Flag a message turn that needs the operator, and lead a typed turn with
+the message count: `docs/conventions/iterm-integration.md` → "Quiet
+message turns".
+
 There is **no governing issue**: the curator is a session that
 runs every day, named by its date, so it writes no issue state of
 its own and has no close tool.

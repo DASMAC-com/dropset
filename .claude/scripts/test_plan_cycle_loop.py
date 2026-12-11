@@ -191,9 +191,11 @@ class CycleLoop(unittest.TestCase):
         seed = f"dropset-analyze-{self.day}".encode()
         raw = hashlib.md5(seed).hexdigest()  # noqa: S324 - an id, not a secret
         sid = f"{raw[:8]}-{raw[8:12]}-{raw[12:16]}-{raw[16:20]}-{raw[20:]}"
+        # DS_DAILY_KIND marks the daily tab for the painter; the cycle hook
+        # skips `analyze`.
         self.assertEqual(
             self._launches(),
-            [[sid, f"analyze-{datetime.now().day}", "/analyze", self.day, ""]],
+            [[sid, f"analyze-{datetime.now().day}", "/analyze", self.day, "analyze"]],
         )
         roles = (self.state / "role-calls").read_text().splitlines()
         self.assertEqual(roles, ["role:analyze", "role:"])

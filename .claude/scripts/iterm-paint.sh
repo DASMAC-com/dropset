@@ -146,6 +146,8 @@ if [ -z "$COLOR" ]; then
   case "$NOTIFICATION_TYPE" in
     idle_prompt)
       [ "$(cat "$(state_file_path "$TTY_BASE")" 2>/dev/null)" = "$STATE_WAITING" ] && exit 0
+      # A quiet message turn asked nothing of the operator either.
+      stop_is_quiet "$TTY_BASE" && exit 0
       notify_operator "$MESSAGE" >"$TTY_PATH"
       ;;
     elicitation_dialog | elicitation_url_dialog | agent_needs_input)
@@ -160,31 +162,52 @@ TTY_PATH=$(resolve_tty) || exit 0
 TTY_BASE="$(basename "$TTY_PATH")"
 ensure_monitor "$TTY_PATH"
 
+# A daily tab's message-started turn ends as the message found the tab, green
+# only for an unread reply, unless it needs the operator (see stop_is_quiet), so
+# a message it handled alone never moves the tab left. Read before the sentinel
+# upkeep below drops an open selector's record.
+if [ "$EVENT" = "Stop" ] && [ "$COLOR" = "$STATE_REPLY" ] && stop_is_quiet "$TTY_BASE"; then
+  COLOR="$(quiet_stop_color "$TTY_BASE")"
+fi
+
 # Stamp the operator's presence for the reorderer: an operator prompt (never a
 # wake-up's, see prompt_is_operator, nor a launch's boot prompt, which only
 # consumes its marker), or an answered AskUserQuestion selector, which no
 # automation answers and which ends in a PostToolUse, not a prompt. A
 # permission dialog's answer needs no stamp: the reorderer reads a tab leaving
-# yellow as one.
+# yellow as one. The operator's look also drops a daily tab's turn trigger and
+# needs-the-operator flag (operator_looked).
 case "$EVENT" in
   UserPromptSubmit)
     BOOT="$(boot_prompt_path "$TTY_BASE")"
     PROMPT="$(json_field prompt "$PAYLOAD")"
     TRANSCRIPT="$(json_field transcript_path "$PAYLOAD")"
     PROMPT_ID="$(json_field prompt_id "$PAYLOAD")"
+    # The turn trigger, rewritten on every prompt: only a cross-session
+    # message's turn is a candidate for the quiet end.
+    if daily_tab; then
+      case "$PROMPT" in
+        "<cross-session-message"*)
+          printf 'message %s\n' "$(cat "$(state_file_path "$TTY_BASE")" 2>/dev/null)" \
+            >"$(turn_trigger_path "$TTY_BASE")"
+          ;;
+        *) rm -f "$(turn_trigger_path "$TTY_BASE")" ;;
+      esac
+    fi
     if [ -f "$BOOT" ]; then
       rm -f "$BOOT"
     elif [ -n "$TRANSCRIPT" ] && [ -n "$PROMPT_ID" ]; then
       # The prompt's transcript row is written only once this hook returns, so
       # the check waits for it detached, as ensure_monitor's start is.
       (prompt_is_operator "$PROMPT" "$TRANSCRIPT" "$PROMPT_ID" &&
-        : >"$OPERATOR_PROMPT_STAMP") </dev/null &>/dev/null &
+        operator_looked "$TTY_BASE") </dev/null &>/dev/null &
     elif prompt_is_operator "$PROMPT"; then
-      : >"$OPERATOR_PROMPT_STAMP"
+      operator_looked "$TTY_BASE"
     fi
     ;;
   PostToolUse)
-    [ "$(json_field tool_name "$PAYLOAD")" = "AskUserQuestion" ] && : >"$OPERATOR_PROMPT_STAMP"
+    # An answered selector puts the operator in the turn, so it ends green.
+    [ "$(json_field tool_name "$PAYLOAD")" = "AskUserQuestion" ] && operator_looked "$TTY_BASE"
     ;;
 esac
 
