@@ -753,6 +753,16 @@ class RunWiringTests(unittest.TestCase):
             self.assertTrue((state / "gone-session.estimate").exists())
         self.assertIn("and 0 estimate sidecar(s)", applied)
 
+    def test_a_deleted_sessions_changed_lines_record_goes_with_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = self._sidecars(tmp)
+            (state / "gone-session.changed").write_text("412\n", encoding="utf-8")
+            (state / "live-session.changed").write_text("9\n", encoding="utf-8")
+            with mock.patch.object(pc, "ESTIMATE_DIR", state):
+                self._run(tmp, argv=("--apply",))
+            self.assertFalse((state / "gone-session.changed").exists())
+            self.assertTrue((state / "live-session.changed").exists())
+
     def _run_with_markers(self, tmp, argv=()):
         """The same tree plus a session substrate record per case: one whose
         transcript this run purges, one whose transcript is kept, an aged

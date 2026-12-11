@@ -2086,6 +2086,19 @@ class ExitBrief(unittest.TestCase):
             ["git", "-C", cwd, "diff", "--numstat", "origin/main...HEAD"],
         )
 
+    def test_the_changed_lines_record_outlives_the_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = f"{tmp}/.claude/worktrees/2771"
+            with mock.patch.object(sm, "changed_lines", return_value=412):
+                self.assertEqual(sm.recorded_changed_lines(cwd, "sid-1"), 412)
+            # The close removed the worktree: git cannot answer, the record can.
+            with mock.patch.object(sm, "changed_lines", return_value=None):
+                self.assertEqual(sm.recorded_changed_lines(cwd, "sid-1"), 412)
+                self.assertIsNone(sm.recorded_changed_lines(cwd, "sid-2"))
+            # A base-repo session has no branch and leaves no record.
+            with mock.patch.object(sm, "changed_lines", return_value=None):
+                self.assertIsNone(sm.recorded_changed_lines(tmp, "sid-1"))
+
     def test_changed_lines_is_none_when_git_fails(self):
         failed = sm.subprocess.CalledProcessError(128, "git")
         with mock.patch.object(sm.subprocess, "run", side_effect=failed):

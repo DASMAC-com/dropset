@@ -965,9 +965,11 @@ class ChangedLinesWiringTests(DigestFixture):
             ],
             mtime=WINDOW_MTIME,
         )
-        with mock.patch.object(sd.sm, "changed_lines", return_value=212) as changed:
+        with mock.patch.object(
+            sd.sm, "recorded_changed_lines", return_value=212
+        ) as changed:
             self.run_digest()
-        changed.assert_any_call(cwd)
+        changed.assert_any_call(cwd, "66666666-ffff")
         # A one-turn session is a trivial row, so the twin carries the figure.
         self.assertEqual(self.twin()["sessions"][0]["changed_lines"], 212)
         self.assertEqual(self.twin()["sessions"][0]["rebases"], 0)

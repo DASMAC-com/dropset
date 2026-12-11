@@ -2906,6 +2906,41 @@ def changed_lines(cwd: str | None, base: str = "origin/main") -> int | None:
     return total
 
 
+CHANGED_SUFFIX = ".changed"
+
+
+def _changed_record(cwd: str | None, session_id: str) -> Path | None:
+    """Where a worktree session's changed lines are recorded: beside the
+    estimate sidecar in the base repo, which outlives the worktree."""
+    base = base_repo_from_cwd(cwd)
+    if base is None or not session_id or "/" in session_id:
+        return None
+    return base / SUBSTRATE_DIR / "sessions" / f"{session_id}{CHANGED_SUFFIX}"
+
+
+def recorded_changed_lines(cwd: str | None, session_id: str) -> int | None:
+    """`changed_lines`, recorded while the worktree stands and read back once
+    the close has removed it, so the exit print and the next day's digest
+    still carry the figure. Every brief in the session refreshes the record;
+    a failed write or an unreadable record is ``None``, never a guess."""
+    record = _changed_record(cwd, session_id)
+    live = changed_lines(cwd)
+    if live is not None:
+        if record is not None:
+            try:
+                record.parent.mkdir(parents=True, exist_ok=True)
+                record.write_text(f"{live}\n", encoding="utf-8")
+            except OSError:
+                pass
+        return live
+    if record is None:
+        return None
+    try:
+        return int(record.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
 def session_cost_line(session_id: str, substrate: str | None = None) -> str:
     """`cost_line` for a session id, dated today, with the changed-lines row
     from the transcript's cwd. Raises ``FileNotFoundError`` when the id
@@ -2922,10 +2957,12 @@ def session_cost_line(session_id: str, substrate: str | None = None) -> str:
 def session_brief(session_id: str, substrate: str | None = None) -> str:
     """`to_brief` for a session id — the block ``--brief`` prints, which the
     close tool carries so the close needs no separate metrics call, its
-    changed lines from the transcript's cwd as the cost line takes them.
-    Raises ``FileNotFoundError`` as `session_cost_line` does."""
+    changed lines from the transcript's cwd as the cost line takes them
+    (`recorded_changed_lines`). Raises ``FileNotFoundError`` as
+    `session_cost_line` does."""
     report = aggregate(resolve_transcript(session_id), session_id, substrate)
-    return to_brief(report, short_id(session_id), changed_lines(report.get("cwd")))
+    changed = recorded_changed_lines(report.get("cwd"), session_id)
+    return to_brief(report, short_id(session_id), changed)
 
 
 def estimate_record(report: dict, session_id: str) -> dict:
@@ -3081,9 +3118,8 @@ def main(argv: list[str] | None = None) -> int:
         report["flow_sessions"] = len(sessions)
 
     if args.brief:
-        sys.stdout.write(
-            to_brief(report, short_id(session_id), changed_lines(report.get("cwd")))
-        )
+        changed = recorded_changed_lines(report.get("cwd"), session_id)
+        sys.stdout.write(to_brief(report, short_id(session_id), changed))
     elif args.cost_line:
         sys.stdout.write(
             cost_line(

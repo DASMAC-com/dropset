@@ -552,6 +552,9 @@ def session_uuids_in(slug_dir: Path) -> set[str]:
 #: relative to the base checkout — `_ds_exit_estimate` in `.claude/shell/init.zsh`.
 ESTIMATE_DIR = Path(".claude") / "session-substrate" / "sessions"
 ESTIMATE_SUFFIX = ".estimate"
+#: Every per-session sidecar in that directory: the estimate, and the changed
+#: lines `session_metrics.py` records while the worktree stands.
+SIDECAR_SUFFIXES = (ESTIMATE_SUFFIX, ".changed")
 
 
 def estimate_sidecars(base: Path, records: list[Record]) -> dict[Path, list[Path]]:
@@ -567,8 +570,8 @@ def estimate_sidecars(base: Path, records: list[Record]) -> dict[Path, list[Path
         paths = [
             path
             for uuid in sorted(session_uuids_in(record.path))
-            if (path := root / f"{uuid}{ESTIMATE_SUFFIX}").is_file()
-            and not path.is_symlink()
+            for suffix in SIDECAR_SUFFIXES
+            if (path := root / f"{uuid}{suffix}").is_file() and not path.is_symlink()
         ]
         if paths:
             found[record.path] = paths

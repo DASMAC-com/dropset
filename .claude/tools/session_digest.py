@@ -415,8 +415,8 @@ class SessionDigest:
     unpriced: set[str] = field(default_factory=set)
     # The window's permission-mode denials (`permission_denials.py`).
     denials: list = field(default_factory=list)
-    # The branch's changed lines (`sm.changed_lines`), or `None` for a session
-    # with no branch or a worktree already pruned.
+    # The branch's changed lines (`sm.recorded_changed_lines`: live, else the
+    # record a brief left before the worktree went), or `None` without either.
     changed: int | None = None
 
     @property
@@ -448,7 +448,7 @@ def digest_session(
         report=report,
         estimate=read_estimate(base, session_id),
         denials=permission_denials.scan(path, since, until),
-        changed=sm.changed_lines(report.get("cwd")),
+        changed=sm.recorded_changed_lines(report.get("cwd"), session_id),
     )
     for day, day_slice in report["days"].items():
         main = price_parts(day_slice.main, out.unpriced)
