@@ -184,22 +184,25 @@ non-repo jobs that merit neither, on a cheaper (Sonnet-class) model.
 | `HELPER`     | `issue <n>` chore, the Bedrock `sonnet` alias                             | chore token's; the alias bedrock                   | refuses to launch    |
 | `BACKGROUND` | Claude Code's small slot                                                  | follows the session                                | warns (Bedrock only) |
 
-**The model id lives ONLY in the runtime config, never in the repo.**
+**The model id lives ONLY in the dev config, never in the repo.**
 Models ship every couple of months and the tiers exist to hot-swap
-them, so the repo version-controls the variable names and this schema
+them, so the repo version-controls the key names and this schema
 and pins no model at all — not in the launcher, not in a fallback, not
-in this doc. A new model is one edit to the runtime config:
+in this doc. A new model is one edit to the base checkout's untracked
+`.claude/config/dev.toml` (`session-secrets.md` → "The resolver and its
+config"), read by the next launch:
 
-```sh
-DS_MODEL_ADVISOR='<model-id>[1m]'
-DS_MODEL_ADVISOR_SUBSTRATE=anthropic   # optional; the default; architect only
-DS_MODEL_EXECUTOR='<model-id>[1m]'
-DS_MODEL_HELPER='<model-id>[1m]'
-DS_MODEL_BACKGROUND='<model-id>'
+```toml
+[models]
+advisor = "<model-id>[1m]"
+advisor_substrate = "anthropic"   # optional; the default; architect only
+executor = "<model-id>[1m]"
+helper = "<model-id>[1m]"
+background = "<model-id>"
 ```
 
 An unset advisor, executor or helper model refuses to launch and names the
-variable, rather than quietly running a committed id that has gone a
+key, rather than quietly running a committed id that has gone a
 generation stale — the slip that motivated the tiers. Three details
 are decisions rather than omissions:
 
@@ -253,9 +256,8 @@ are decisions rather than omissions:
 
 A Bedrock model without a `[1m]` window suffix **warns and is
 still honored**, because Bedrock defaults an unsuffixed id to the 200k
-window and reports nothing. The retired `DS_BEDROCK_MODEL`,
-`DS_BEDROCK_FAST_MODEL` and executor and helper `_SUBSTRATE` knobs (either
-prefix) are named on launch if still set.
+window and reports nothing. The region is `bedrock.region`, pinned like the
+tiers, default `us-west-2`, the agent stack's, where the key works.
 
 **Fail-fast is deterministic, pre-session, and free.** Measured, the
 CLI does *not* reject an unknown id at startup — the session starts,
@@ -350,7 +352,7 @@ in an unexpected state.
 The gate does **not** call the provider. A live probe would cost a round
 trip on every launch to answer what the session's own first turn answers
 for free, so the "provider answering" half is served by making that first
-failure legible. `DS_BEDROCK_PROBE=1` buys the pre-flight when
+failure legible. `[bedrock] probe = true` buys the pre-flight when
 diagnosing a launch.
 
 All of it is covered by `.claude/scripts/test_ds_substrate.py`, which

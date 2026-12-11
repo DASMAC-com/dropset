@@ -44,11 +44,12 @@ the pre-approval (a few named cases still ask). Full detail:
 ## Linear automation
 
 Filing skills (`linear-task`, `trim-context`, `schedule`) resolve
-team / project / assignee and the Planning document id from
-**environment variables** (`LINEAR_*`), never hard-coded UUIDs — each
-via its **own** bare `printenv` (a combined `printenv A B C` returns
-only the first on macOS / BSD). A worktree branch and its Linear issue
-share one `ENG-###`.
+team / project / assignee and the Planning document id from the
+**dev config** (`[linear]` in the untracked `.claude/config/dev.toml`),
+never hard-coded UUIDs: a tool reads them itself, and a skill typing
+one into an MCP call takes one bare
+`python3 .claude/tools/dev_config.py get <key>` per key. A worktree
+branch and its Linear issue share one `ENG-###`.
 
 Linear's MCP is reached **two ways**: the hosted `claude.ai Linear`
 connector never reaches a **Bedrock** session; a **locally configured**
@@ -266,7 +267,7 @@ export instead (`aws-infra.md` → "No committed value names one account").
 **A session cannot log itself in** (`aws sso login` is interactive), so
 `schedule`, the one verb reading cost data, **gates its own launch** on
 credentials that resolve. The profile is an **optional**
-`DS_AWS_PROFILE` in the untracked runtime config. Detail:
+`aws.profile` in the untracked dev config. Detail:
 `docs/conventions/aws-infra.md` → "Agent Toolkit for AWS", its templates under
 `aws-infra.md` → "Linting: yamllint", the provisioning role under
 `aws-infra.md` → "inert by DECISION", and
@@ -395,9 +396,10 @@ cannot fire and writes nothing; the analyst's one ask applies a ticked wiring or
 deny-rule fix. The **session helpers** (`cdds`, `fleet` and the session verbs)
 *are* committed, at `.claude/shell/init.zsh`, sourced by one guarded
 shell-profile line; only the runtime config (model ids, 1Password coordinates,
-Linear ids, fleet knobs and the like) stays untracked, in the shell profile, its
-shape the committed `.claude/shell/runtime-config.manifest.json`, held to the
-code by `runtime_config_check.py`. Detail:
+Linear ids, fleet knobs and the like) stays untracked, in the base checkout's
+`.claude/config/dev.toml`, read at each point of use through `dev_config.py` and
+never exported, its shape the committed `.claude/config/dev.manifest.json`, held
+to the code by `dev_config_check.py`. Detail:
 `docs/conventions/local-integrations.md`.
 
 ### Session substrate: capability, not attendance
@@ -410,7 +412,7 @@ session's life. The daily verbs default to Bedrock, with `anthropic` the
 escape (`schedule anthropic` puts planning back on the subscription).
 Models are named by
 **role tier** — advisor, executor, helper, background — each set in the
-untracked runtime config (`DS_MODEL_<TIER>`); each verb
+untracked dev config (`[models]`); each verb
 pins its tier at launch and refuses an unresolved one, so no skill
 checks its own model. `docs/conventions/session-helpers.md` → "The
 verb table" maps each verb to its tier and default substrate; "Substrate

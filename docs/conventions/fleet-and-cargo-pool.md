@@ -167,8 +167,8 @@ refusal every day means one lane fewer: one config line, read by shells
 opened after the edit (an open tab keeps its old count until it re-sources
 the config).
 
-**The off switch** is `DS_CARGO_POOL=0` in the runtime config, set **before**
-the line that sources the init (set later, it takes effect at the next `cd`).
+**The off switch** is `[cargo_pool] enabled = false` in the dev config, read at
+every `cd` into a checkout, so an edit takes effect at the next one.
 All four then stay unset and cargo uses each checkout's own `target/`. A value
 of any of them that is already exported wins over the default (for the lane and
 the two keys, a value not shaped like the hook's own; see above). A pinned
