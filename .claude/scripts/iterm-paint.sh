@@ -183,21 +183,20 @@ case "$EVENT" in
     PROMPT="$(json_field prompt "$PAYLOAD")"
     TRANSCRIPT="$(json_field transcript_path "$PAYLOAD")"
     PROMPT_ID="$(json_field prompt_id "$PAYLOAD")"
-    # The turn trigger, rewritten on every prompt: only a turn a cross-session
-    # message started is a candidate for the quiet end. A message joining a
-    # turn already open (turn_is_open) keeps that turn's trigger, so an
-    # operator's turn it lands in still ends green.
+    # The turn trigger, rewritten on every prompt that opens a turn: only a
+    # turn a cross-session message started is a candidate for the quiet end. A
+    # message joining a turn already open (turn_is_open) keeps that turn's
+    # trigger, so an operator's turn it lands in still ends green.
     if daily_tab; then
       case "$PROMPT" in
         "<cross-session-message"*)
-          turn_is_open "$TTY_BASE" "$PROMPT_ID" ||
+          turn_is_open "$TTY_BASE" ||
             printf 'message %s\n' "$(cat "$(state_file_path "$TTY_BASE")" 2>/dev/null)" \
               >"$(turn_trigger_path "$TTY_BASE")"
           ;;
         *) rm -f "$(turn_trigger_path "$TTY_BASE")" ;;
       esac
-      turn_is_open "$TTY_BASE" "$PROMPT_ID" ||
-        printf '%s' "$PROMPT_ID" >"$(turn_open_path "$TTY_BASE")"
+      : >"$(turn_open_path "$TTY_BASE")"
     fi
     if [ -f "$BOOT" ]; then
       rm -f "$BOOT"

@@ -98,24 +98,21 @@ daily_tab() {
 
 # Per-tty record of what started a daily tab's current turn: `message <state>`
 # for a cross-session message, the state being the tab's color when it arrived;
-# absent for anything else. Rewritten on every prompt, so a stale one lasts one
+# absent for anything else. Rewritten by the prompt that opens a turn (a message
+# joining an open turn leaves it, see turn_is_open), so a stale one lasts one
 # turn at most.
 turn_trigger_path() { printf '%s%s.trigger' "$STATE_PREFIX" "$1"; } # $1 = tty base
 
-# Per-tty open-turn record for a daily tab: written with the prompt id at every
-# prompt, dropped at the Stop, so a message joining a turn already open (the
+# Per-tty open-turn record for a daily tab: created by the prompt that opens a
+# turn, dropped at the Stop, so a message joining a turn already open (the
 # operator's, or another message's) leaves that turn's trigger alone.
 turn_open_path() { printf '%s%s.turn' "$STATE_PREFIX" "$1"; } # $1 = tty base
 
-# Whether prompt id $2 joins a turn already open on tab $1. A record with a
-# different non-empty id is stale (a turn that ended with no Stop, such as an
-# interrupt): the harness gives a prompt joining a turn that turn's id.
-turn_is_open() {
-  local open_id
-  [ -f "$(turn_open_path "$1")" ] || return 1
-  open_id="$(cat "$(turn_open_path "$1")" 2>/dev/null)"
-  [ -z "$open_id" ] || [ -z "$2" ] || [ "$open_id" = "$2" ]
-}
+# Whether a turn is already open on tab $1. Keyed on the record alone, not on
+# the prompt id: whether a message joining a turn carries that turn's id is
+# unobserved. A record a turn left with no Stop (an interrupt) reads as open
+# until the next Stop, so that one turn errs green, never quiet.
+turn_is_open() { [ -f "$(turn_open_path "$1")" ]; }
 
 # Per-tty needs-the-operator flag, raised by `iterm_api.py need`. A record, not
 # a color: a color set mid-turn would be painted over by the next tool call.

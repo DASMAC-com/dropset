@@ -289,8 +289,9 @@ ends as before; the last because an operator's own request is often answered
 on one. The painter records the trigger per tab (`.trigger`) when the prompt
 arrives and reads it at the `Stop`; the operator's next prompt, or an answered
 selector, clears it and the flag (`.need`). A message joining a turn already
-open (`.turn`, its prompt id, dropped at the `Stop`) keeps that turn's trigger,
-so an operator's turn a message lands in still ends green.
+open (`.turn`, dropped at the `Stop`) keeps that turn's trigger, so an
+operator's turn a message lands in still ends green; a turn that ended with no
+`Stop` (an interrupt) leaves the next one erring green, never quiet.
 
 **Needs the operator** is one of three:
 

@@ -614,11 +614,13 @@ class AParkedMarkOutlivesTheSession(Harness):
         self.attend("--mark", "--parked")
         askq = Path(f"{self.prefix}null.askq")
         permwait = Path(f"{self.prefix}null.permwait")
-        for path in (askq, permwait):
+        turn = Path(f"{self.prefix}null.turn")
+        for path in (askq, permwait, turn):
             path.write_text("", encoding="utf-8")
         self.stop()
         self.assertFalse(askq.exists())
         self.assertFalse(permwait.exists())
+        self.assertFalse(turn.exists())
 
     def test_parked_needs_mark(self):
         result = subprocess.run(
@@ -811,15 +813,15 @@ class QuietMessageTurns(Harness):
         self.assertEqual(self.stop(), STATE_REPLY)
 
     def test_a_message_joining_an_operator_turn_ends_green(self):
-        # The harness gives a prompt joining a turn that turn's prompt id.
         self.prompt("a typed request", prompt_id="p1")
         self.prompt(MESSAGE_PROMPT, prompt_id="p1")
         self.assertFalse(self.trigger.exists())
         self.assertEqual(self.stop(), STATE_REPLY)
 
-    def test_a_message_joining_with_no_prompt_id_ends_green(self):
-        self.prompt("a typed request")
-        self.prompt(MESSAGE_PROMPT)
+    def test_a_joining_message_with_its_own_prompt_id_ends_green(self):
+        # Whether a joining message carries the turn's id is unobserved.
+        self.prompt("a typed request", prompt_id="p1")
+        self.prompt(MESSAGE_PROMPT, prompt_id="p2")
         self.assertEqual(self.stop(), STATE_REPLY)
 
     def test_a_second_message_keeps_the_first_ones_prior(self):
@@ -831,16 +833,11 @@ class QuietMessageTurns(Harness):
         self.assertEqual(self.stop(), STATE_REPLY)
 
     def test_a_message_after_the_stop_starts_a_quiet_turn(self):
-        self.prompt(MESSAGE_PROMPT, prompt_id="p1")
-        self.assertEqual(self.stop(), STATE_NEUTRAL)
-        self.prompt(MESSAGE_PROMPT, prompt_id="p2")
-        self.prompt(MESSAGE_PROMPT, prompt_id="p2")
-        self.assertEqual(self.stop(), STATE_NEUTRAL)
-
-    def test_a_stale_open_turn_with_another_id_is_ignored(self):
-        # A turn that ended with no Stop (an interrupt) leaves its record.
-        self.prompt("a typed request", prompt_id="p1")
-        self.prompt(MESSAGE_PROMPT, prompt_id="p2")
+        self.prompt("a typed request")
+        self.paint({"hook_event_name": "Stop"})
+        self.state.write_text(STATE_NEUTRAL, encoding="utf-8")
+        self.prompt(MESSAGE_PROMPT)
+        self.prompt(MESSAGE_PROMPT)
         self.assertEqual(self.stop(), STATE_NEUTRAL)
 
     def test_a_task_notification_turn_ends_green(self):
