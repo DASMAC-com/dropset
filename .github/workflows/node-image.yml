@@ -34,9 +34,10 @@
 # The paths are the node code paths of docs/node.md ("The version"), the
 # service template and the deployment files, plus the two workflow files
 # (held to the version check's list by
-# .github/scripts/test_node_version_check.py). Only the build job holds a
-# secret, the Docker Hub token; `tag` and `point` hold `contents: write` and
-# no secret, and the ordinary workflow token makes the push. The workflow holds
+# .github/scripts/test_node_version_check.py). The build job holds the Docker
+# Hub token; `tag`'s mint step holds the release-tag App's key, and that App's
+# token pushes the tag; `point` holds `contents: write` and no secret, and the
+# ordinary workflow token moves `prod`. The workflow holds
 # no AWS secret, variable or identity, is not a required check and runs on no
 # pull request.
 #
@@ -117,6 +118,11 @@ jobs:
         --lease "$LEASE"
         --summary "$GITHUB_STEP_SUMMARY"
   tag:
+    # The App's key is a secret of the `node-release-tag` environment, meant
+    # to deploy from main only and ask no approval, so that no other branch's
+    # workflow can mint a token the tag ruleset lets through. That policy is
+    # set outside this file; GitHub creates a missing environment unprotected.
+    environment: 'node-release-tag'
     # A release only: this run's build pushed the image. A build that found
     # the tag already pushed (another merge at the same version built it
     # first) is not this commit's image, so it is not tagged here.
@@ -127,21 +133,37 @@ jobs:
     needs:
     - 'build'
     - 'target'
+    # The push is the release-tag App's, not the workflow token's, so the tag
+    # ruleset can restrict creating a `dropset-node-v*` tag to its bypass
+    # list: the App can be listed there, the workflow token cannot. The job's
+    # own token only reads.
     permissions:
-      contents: 'write'
+      contents: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    # Full history, so the commit to tag is present locally. The persisted
-    # workflow token makes the push.
+    # The App's key is read by this step alone; the token it mints is
+    # repository-scoped, requests only `contents: write` and is revoked when
+    # the job ends.
+    - id: 'app-token'
+      name: 'Mint the release-tag token'
+      uses: >- # v3.4.0
+        actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+      with:
+        client-id: '${{ vars.NODE_RELEASE_APP_CLIENT_ID }}'
+        permission-contents: 'write'
+        private-key: '${{ secrets.NODE_RELEASE_APP_KEY }}'
+    # Full history, so the commit to tag is present locally. The App token,
+    # persisted, makes the push.
     - uses: >- # v6.1.0
         actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
         fetch-depth: 0
+        token: '${{ steps.app-token.outputs.token }}'
     # The inputs reach the script through env, never interpolated into the
     # shell line. A tag already at the commit (a re-run of the failed jobs) is
-    # a no-op; one at another commit fails the run. If GitHub refuses a
-    # workflow-token push whose commits change .github/workflows/, the
-    # script reports a refused push.
+    # a no-op; one at another commit fails the run. If GitHub refuses a push
+    # whose commits change .github/workflows/ (the token holds no `workflows`
+    # grant), the script reports a refused push.
     - env:
         COMMIT: '${{ needs.target.outputs.commit }}'
         VERSION: '${{ needs.target.outputs.tag }}'

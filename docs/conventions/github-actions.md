@@ -6,18 +6,21 @@ per-PR folklore.
 
 ## Repository secrets
 
-Two are consumed, and the set is worth naming because a secret is
+Three are consumed, and the set is worth naming because a secret is
 invisible from the checkout:
 
-| Secret                | Consumed by      | For                |
-| --------------------- | ---------------- | ------------------ |
-| `DOCKERHUB_TOKEN`     | the image builds | Docker Hub login   |
-| `PLATFORM_FEE_WALLET` | `frontend.yml`   | the fee-vault gate |
+| Secret                 | Consumed by      | For                 |
+| ---------------------- | ---------------- | ------------------- |
+| `DOCKERHUB_TOKEN`      | the image builds | Docker Hub login    |
+| `NODE_RELEASE_APP_KEY` | `node-image.yml` | the release-tag App |
+| `PLATFORM_FEE_WALLET`  | `frontend.yml`   | the fee-vault gate  |
 
 The image builds are `explorer-image.yml` and `node-image-build.yml`
 (handed the token by its callers, `node-image.yml` and
 `node-staging.yml`); the login username is the variable
-`DOCKERHUB_USERNAME`. Values never appear here.
+`DOCKERHUB_USERNAME`. The App key is a secret of the `node-release-tag`
+environment (set main-only), read by `tag`'s mint step; its client ID
+is the variable `NODE_RELEASE_APP_CLIENT_ID`. Values never appear here.
 `secrets.GITHUB_TOKEN` (in `semantic-pr.yml`) is **not** one of these:
 Actions provides it per run, with no configuration.
 
