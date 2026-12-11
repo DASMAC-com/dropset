@@ -637,13 +637,12 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(f"checks fail -> blocking: fix | verdict: {self.out}", line)
 
-    #: PR 1027's checks at its gate, in ``gh pr checks --json``'s shape: every
-    #: required check green, the node version check (not required) red.
+    #: A gate's checks in ``gh pr checks --json``'s shape: every required
+    #: check green, the token icon audit (not required) red.
     REQUIRED = ("Lint", "Lint (tools-tests)", "Tests", "SDK", "Semantic PR")
     NONREQUIRED_RED = [
         *({"name": n, "bucket": "pass"} for n in REQUIRED),
-        {"name": "Dropset node version", "bucket": "fail"},
-        {"name": "Token icon upstream audit", "bucket": "pass"},
+        {"name": "Token icon upstream audit", "bucket": "fail"},
     ]
 
     def wait_verdict(self, checks, required):
@@ -661,7 +660,7 @@ class GateTest(unittest.TestCase):
         # Only the trigger's stale cancel ran (run 1, OLD): no head cancel.
         self.assertEqual(self.fake.cancelled(), ["1"])
         self.assertIn("checks pass -> green", line)
-        self.assertIn("red, non-required: Dropset node version", line)
+        self.assertIn("red, non-required: Token icon upstream audit", line)
 
     def test_a_non_required_pending_is_named_on_a_green_line(self):
         checks = [
@@ -686,7 +685,7 @@ class GateTest(unittest.TestCase):
         code, line = self.gate((0, "resign-branch | x"), verdict=verdict)
         self.assertEqual(code, 1, line)
         self.assertIn("checks fail -> blocking", line)
-        self.assertIn("red, non-required: Dropset node version", line)
+        self.assertIn("red, non-required: Token icon upstream audit", line)
 
     def test_a_failed_required_read_counts_the_non_required_red(self):
         verdict = self.wait_verdict(self.NONREQUIRED_RED, None)
