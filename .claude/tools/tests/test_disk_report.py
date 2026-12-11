@@ -501,7 +501,10 @@ class GatherTest(unittest.TestCase):
         # Every fix expands through the table against this home.
         for item in got["items"]:
             if item["kind"] == "fix":
-                disk_report.expand(item["fixes"], self.home)
+                disk_report.expand(item["fixes"], self.home, self.repo)
+        # Without the checkout, its worktrees are no removal root.
+        with self.assertRaises(disk_report.FixRefused):
+            disk_report.expand(by["Worktrees"]["fixes"], self.home)
 
     def test_uv_cache_and_suspect_worktrees_print_only_under_all(self):
         """The gather wiring: the uv row and the Worktrees row are built
@@ -658,8 +661,8 @@ class FixTableTest(unittest.TestCase):
             os.symlink(outside, home / "Library" / "Caches")
             with self.assertRaises(disk_report.FixRefused):
                 disk_report.expand([["remove", str(home / "Library/Caches/x")]], home)
-            (home / "Library" / "Real" / "x").mkdir(parents=True)
-            disk_report.expand([["remove", str(home / "Library/Real/x")]], home)
+            (home / ".cache" / "x").mkdir(parents=True)
+            disk_report.expand([["remove", str(home / ".cache/x")]], home)
 
     def test_a_compound_is_a_sequence_and_an_arg_is_placed(self):
         got = disk_report.expand(
@@ -690,10 +693,17 @@ class FixTableTest(unittest.TestCase):
             [["brew-cleanup", "/h/x/y"]],  # an argument where none is taken
             [["remove", None]],  # none where one is
             [["remove", "/h"]],  # home itself
-            [["remove", "/h/.cache"]],  # a top-level folder of home
-            [["remove", "/h/a/../../etc"]],
-            [["remove", "h/a/b"]],  # relative
+            [["remove", "/h/.cache"]],  # a removal root itself
+            [["remove", "/h/.cache/../../etc"]],
+            [["remove", "h/.cache/b"]],  # relative
             [["remove", "/elsewhere/a/b"]],
+            # Under home but outside every removal root.
+            [["remove", "/h/.ssh/id_ed25519"]],
+            [["remove", "/h/.config/solana"]],
+            [["remove", "/h/repos/dropset"]],
+            [["remove", "/h/Library/Application Support/Claude/vm_bundles"]],
+            # The worktrees root only with the checkout named.
+            [["remove", "/h/repos/dropset/.claude/worktrees/12"]],
             [["rustup-uninstall", "--all"]],
             [["rustup-uninstall", "a b"]],
             ["remove"],  # not a pair
@@ -702,6 +712,18 @@ class FixTableTest(unittest.TestCase):
             with self.subTest(fixes):
                 with self.assertRaises(disk_report.FixRefused):
                     disk_report.expand(fixes, HOME)
+
+    def test_each_removal_root_takes_the_paths_the_pool_produces(self):
+        repo = HOME / "repos" / "dropset"
+        for path in (
+            "/h/.cache/solana",
+            "/h/Library/Caches/com.spotify.client/Data",
+            "/h/Library/Application Support/Claude/Code Cache",
+            "/h/repos/dropset/.claude/worktrees/12/target",
+        ):
+            with self.subTest(path):
+                (argv,) = disk_report.expand([["remove", path]], HOME, repo)
+                self.assertEqual(argv, ["rm", "-rf", path])
 
 
 class PassItemsTest(unittest.TestCase):

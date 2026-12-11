@@ -329,7 +329,7 @@ def disk_item(
         ran = body.get("ran_at", "an unknown time")
         return f"{lead}: refused — the pass of {ran} emitted no disk fix {item_id}", 1
     try:
-        sequence = disk_report.expand(item["fixes"], home)
+        sequence = disk_report.expand(item["fixes"], home, repo)
     except disk_report.FixRefused as exc:
         return f"{lead}: refused — {exc}", 1
     volume = disk_report.data_volume(home)

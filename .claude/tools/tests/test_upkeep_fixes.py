@@ -7,7 +7,7 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -266,12 +266,16 @@ class DiskItemTests(unittest.TestCase):
 
     def test_the_cli_prints_the_line_and_exits_with_its_code(self):
         out = io.StringIO()
-        with mock.patch.object(upkeep_fixes.sys, "stdout", out):
+        # The real clock, so the list's age must not be what refuses it.
+        with (
+            mock.patch.object(upkeep_fixes.sys, "stdout", out),
+            mock.patch.object(upkeep_fixes, "DISK_LIST_MAX_AGE", timedelta(days=36500)),
+        ):
             rc = upkeep_fixes.run(
                 ["upkeep_fixes.py", "--repo", str(self.repo), "disk", "3"]
             )
         self.assertEqual(rc, 1)
-        self.assertTrue(out.getvalue().startswith("disk 3: refused"))
+        self.assertTrue(out.getvalue().startswith("disk 3: refused — the pass of"))
 
     def test_a_fix_runs_its_sequence_and_reports_the_bytes_freed(self):
         line, rc = self.item(2)

@@ -191,25 +191,54 @@ FIXES: dict[str, tuple[tuple[str, ...], ...]] = {
 TOOLCHAIN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
-def _removable(arg: str, home: Path) -> bool:
-    """An absolute path at least two levels under home, with no `..`, both as
-    written and with its symlinks resolved: never home itself, nor a top-level
-    folder of it, nor a path a linked folder carries outside home."""
+def remove_roots(home: Path, repo: Path | None) -> tuple[list[Path], list[Path]]:
+    """``(roots, exact)``: what a pass removal may name — a path strictly
+    under a root (the cache trees the pool scans, the checkout's worktrees),
+    or one of the exact Claude app caches. Nothing else under home: not a
+    dotfile folder, a key, a checkout."""
+    roots = [home / ".cache", home / "Library" / "Caches"]
+    if repo is not None:
+        roots.append(repo / ".claude" / "worktrees")
+    exact = [home / APP_SUPPORT / "Claude" / c for c in CLAUDE_CACHES]
+    return roots, exact
+
+
+def _removable(arg: str, home: Path, repo: Path | None = None) -> bool:
+    """An absolute path with no `..`, inside ``remove_roots``, both as
+    written and with its symlinks resolved, so a linked folder cannot carry
+    the removal anywhere else."""
     p = Path(arg)
     if not p.is_absolute() or ".." in p.parts:
         return False
-    real_home = Path(os.path.realpath(home))
-    for path, base in ((p, home), (Path(os.path.realpath(p)), real_home)):
+    roots, exact = remove_roots(home, repo)
+    real = Path(os.path.realpath(p))
+
+    def resolved(root: Path) -> Path:
+        # Only the base (the checkout, else home) is resolved; the root's own
+        # tail is kept literal, so a root that is itself a link (a linked
+        # `~/Library/Caches`) resolves somewhere the real path never matches.
+        for base in (repo, home):
+            if base is None:
+                continue
+            try:
+                return Path(os.path.realpath(base)) / root.relative_to(base)
+            except ValueError:
+                continue
+        return root
+
+    def inside(path: Path, root: Path) -> bool:
         try:
-            if len(path.relative_to(base).parts) < 2:
-                return False
+            return len(path.relative_to(root).parts) >= 1
         except ValueError:
             return False
-    return True
+
+    if any(p == e and real == resolved(e) for e in exact):
+        return True
+    return any(inside(p, r) and inside(real, resolved(r)) for r in roots)
 
 
-ARG_CHECKS: dict[str, Callable[[str, Path], bool]] = {
-    "rustup-uninstall": lambda arg, home: bool(TOOLCHAIN_RE.fullmatch(arg)),
+ARG_CHECKS: dict[str, Callable[[str, Path, Path | None], bool]] = {
+    "rustup-uninstall": lambda arg, home, repo: bool(TOOLCHAIN_RE.fullmatch(arg)),
     "remove": _removable,
 }
 # A printed command with no computed argument, as its table entries.
@@ -232,10 +261,13 @@ class FixRefused(ValueError):
     """A `[name, arg]` pair the fixed table does not hold."""
 
 
-def expand(fixes: list, home: Path | None = None) -> list[list[str]]:
+def expand(
+    fixes: list, home: Path | None = None, repo: Path | None = None
+) -> list[list[str]]:
     """The argument lists ``fixes`` names, in order. Raises ``FixRefused`` on
     a name outside ``FIXES``, an argument where none is taken (or none where
-    one is), or an argument its check rejects."""
+    one is), or an argument its check rejects; ``repo`` is the checkout whose
+    worktrees a removal may name (none without it)."""
     home = Path.home() if home is None else home
     out: list[list[str]] = []
     for pair in fixes:
@@ -247,7 +279,7 @@ def expand(fixes: list, home: Path | None = None) -> list[list[str]]:
         takes = name in ARG_CHECKS
         if takes != (arg is not None):
             raise FixRefused(f"{name}: argument {arg!r} where it takes {takes}")
-        if takes and not (isinstance(arg, str) and ARG_CHECKS[name](arg, home)):
+        if takes and not (isinstance(arg, str) and ARG_CHECKS[name](arg, home, repo)):
             raise FixRefused(f"{name}: argument refused: {arg!r}")
         for template in FIXES[name]:
             out.append([arg if t == ARG else t for t in template])
