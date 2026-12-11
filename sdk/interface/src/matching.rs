@@ -1653,6 +1653,97 @@ mod tests {
         assert_eq!(q.in_amount, 5);
     }
 
+    /// [`market_with_asks`]' Sell-side twin: a one-vault market carrying
+    /// exactly the bids given, its vault holding `quote_atoms` of quote.
+    fn market_with_bids(quote_atoms: u64, bids: &[Position]) -> Vec<u8> {
+        one_vault_market(Price::encode(10_850_000, 0).unwrap(), |v| {
+            v.base_atoms = 10_000_000u64.into();
+            v.quote_atoms = quote_atoms.into();
+            v.remaining.bids[..bids.len()].copy_from_slice(bids);
+        })
+    }
+
+    /// The Sell over-fill guard: a bid sized above the quote its vault
+    /// holds fills only the vault's quote, and the drained vault's next
+    /// bid is skipped rather than filled from quote it no longer has.
+    #[test]
+    fn a_sell_against_a_bid_above_its_vault_quote_fills_the_vault_quote() {
+        let data = market_with_bids(
+            1_000,
+            &[
+                // 1M quote at 2.0, a thousand times what the vault holds.
+                position(20_000_000, 1_000_000),
+                // Same vault, so nothing is left for it once drained.
+                position(15_000_000, 1_000_000),
+            ],
+        );
+        let view = MarketView::load(&data).unwrap();
+
+        // 10_000 base would take 20_000 quote at 2.0: neither the
+        // taker nor the level binds, the vault's quote does.
+        let q = simulate_swap(
+            &view,
+            SwapSide::Sell,
+            10_000,
+            Price::ZERO,
+            NOW_SLOT,
+            NOW_WALL,
+            0,
+        );
+        assert_eq!(q.legs, 1, "the drained vault's second bid is skipped");
+        assert_eq!(q.out_amount, 1_000, "the fill stops at the vault's quote");
+        assert_eq!(q.in_amount, 500, "1_000 quote at 2.0 costs 500 base");
+    }
+
+    /// The Sell guard's taker-bound half: a one-base-atom remainder at a
+    /// bid above 1 (one quote atom, which buys zero base back) ends the
+    /// walk, even though a later bid at exactly 1.0 could fill it — the
+    /// accepted dust of the Buy arm's `a_dust_remainder_ends_the_walk_at_guard_1f`.
+    #[test]
+    fn a_sell_dust_remainder_ends_the_walk_at_the_zero_base_guard() {
+        let data = market_with_bids(
+            10_000_000,
+            &[
+                // 10 quote at 2.0 costs 5 base; the level caps the leg.
+                position(20_000_000, 10),
+                // One base atom at 1.5 implies one quote atom, which
+                // reverse-converts to 0 base, and the taker cap binds.
+                position(15_000_000, 1_000_000),
+                // One base atom at 1.0 fills for exactly one quote atom.
+                position(10_000_000, 1_000_000),
+            ],
+        );
+        let view = MarketView::load(&data).unwrap();
+
+        let q = simulate_swap(&view, SwapSide::Sell, 6, Price::ZERO, NOW_SLOT, NOW_WALL, 0);
+        assert_eq!(q.legs, 1, "the walk ends at the zero-base guard");
+        assert_eq!(q.out_amount, 10, "only the first bid fills");
+        assert_eq!(q.in_amount, 5, "the remainder atom stays with the taker");
+    }
+
+    /// The Sell guard's level-capped half: a one-quote-atom bid above 1
+    /// fills zero base, so it is skipped, and the walk goes on to a
+    /// later bid with the taker's whole budget.
+    #[test]
+    fn a_level_capped_zero_base_sell_leg_skips_and_the_walk_goes_on() {
+        let data = market_with_bids(
+            10_000_000,
+            &[
+                // 5 base would take 7 quote at 1.5, but the level holds
+                // one quote atom, which buys back 0 base.
+                position(15_000_000, 1),
+                // 5 base take 5 quote at 1.0.
+                position(10_000_000, 1_000_000),
+            ],
+        );
+        let view = MarketView::load(&data).unwrap();
+
+        let q = simulate_swap(&view, SwapSide::Sell, 5, Price::ZERO, NOW_SLOT, NOW_WALL, 0);
+        assert_eq!(q.legs, 1, "the dust bid is skipped, the next fills");
+        assert_eq!(q.out_amount, 5);
+        assert_eq!(q.in_amount, 5);
+    }
+
     /// The zero-leg early return, reached the only way it can be: a live
     /// best ask the taker cannot afford a single atom at. The engine
     /// soft-reverts that take whole (`filled_legs == 0`) and transfers
