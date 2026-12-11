@@ -355,14 +355,17 @@ fn signing(
 
 /// The failover cursor over the populated two-entry list: every move's log
 /// line and `Debug`, through every cause on both sides, a backoff, a
-/// failure while backed off, and a second round from entry 1.
+/// failure while backed off, a late report about an entry already left,
+/// and a second round from entry 1.
 fn failover_lines(list: &super::RpcEndpoints) -> Vec<String> {
-    use super::failover::{Failover, FailoverCause};
+    use super::failover::{Failover, FailoverCause, Next};
     use super::RpcSide::{Http, Ws};
 
     let mut cursor = Failover::new("base", list);
-    let mut output = vec![format!("{:?}", cursor.start())];
+    let mut at = cursor.start();
+    let mut output = vec![format!("{at:?}")];
     cursor.connected();
+    let late = &list.0[0];
     let first = [
         (Http, FailoverCause::Connect),
         (Ws, FailoverCause::Timeout),
@@ -372,11 +375,20 @@ fn failover_lines(list: &super::RpcEndpoints) -> Vec<String> {
     let second = [(Ws, FailoverCause::Server), (Http, FailoverCause::Server)];
     for (round, moves) in [&first[..], &second[..]].into_iter().enumerate() {
         if round > 0 {
-            output.push(format!("{:?}", cursor.start()));
+            at = cursor.start();
+            output.push(format!("{at:?}"));
         }
-        for &(side, cause) in moves {
-            let step = cursor.failed(side, cause);
+        for (i, &(side, cause)) in moves.iter().enumerate() {
+            let step = cursor.failed(at, side, cause);
             output.push(format!("{} {step:?}", step.line.as_deref().unwrap_or("")));
+            if let Next::Try(next) = step.next {
+                at = next;
+            }
+            if round == 0 && i == 0 {
+                let stale = cursor.failed(late, Ws, FailoverCause::Connect);
+                assert!(matches!(stale.next, Next::Stay), "{stale:?}");
+                output.push(format!("{stale:?}"));
+            }
         }
     }
     output.push(format!("{cursor:?}"));
