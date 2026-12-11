@@ -169,6 +169,13 @@ impl MarketId {
         let pool = shaped(rest, 32, 66, is_letter_or_digit, is_letter_or_digit);
         (pair || pool).then(|| Self(text.into()))
     }
+
+    /// The venue the market is on: its text before the colon, which
+    /// `parse` checked is a venue id.
+    pub fn venue(&self) -> VenueId {
+        let venue = self.0.split_once(':').map_or(&*self.0, |(venue, _)| venue);
+        VenueId(venue.into())
+    }
 }
 
 text_id!(MarketId);
@@ -241,6 +248,17 @@ mod tests {
         assert!(MarketId::parse("nowhere:BTC-USD").is_none());
         assert!(MarketId::parse("kraken-BTC-USD").is_none());
         assert!(MarketId::parse("Kraken:BTC-USD").is_none());
+    }
+
+    #[test]
+    fn a_market_names_its_venue() {
+        for (market, venue) in [
+            ("kraken:tGBP-USD", "kraken"),
+            ("uniswap-v3-base:EURC-USDC", "uniswap-v3-base"),
+        ] {
+            let market = MarketId::parse(market).unwrap();
+            assert_eq!(market.venue(), VenueId::parse(venue).unwrap());
+        }
     }
 
     #[test]

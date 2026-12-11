@@ -154,6 +154,47 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             }],
             include_str!("fixtures/records_gap_closed.jsonl"),
         ),
+        Msg::ManifestRowLeftOut => (
+            vec![Line::ManifestRowLeftOut {
+                table: "fee",
+                key: "nowhere".to_owned(),
+            }],
+            include_str!("fixtures/manifest_row_left_out.jsonl"),
+        ),
+        Msg::Market => (
+            vec![
+                Line::Market {
+                    id: "aerodrome-base:EURC-USDC".to_owned(),
+                    base_decimals: 6,
+                    quote_decimals: 6,
+                    address: Some("0xcdac0d6c6c59727a65f871236188350531885c43".to_owned()),
+                },
+                Line::Market {
+                    id: "kraken:tGBP-USD".to_owned(),
+                    base_decimals: 8,
+                    quote_decimals: 4,
+                    address: None,
+                },
+            ],
+            include_str!("fixtures/market.jsonl"),
+        ),
+        Msg::ManifestLoaded => (
+            vec![
+                Line::ManifestLoaded {
+                    rev: 41,
+                    chains: 3,
+                    venues: 6,
+                    markets: 13,
+                },
+                Line::ManifestLoaded {
+                    rev: 42,
+                    chains: 0,
+                    venues: 0,
+                    markets: 0,
+                },
+            ],
+            include_str!("fixtures/manifest_loaded.jsonl"),
+        ),
     }
 }
 

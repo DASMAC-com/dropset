@@ -47,9 +47,7 @@ pub use decimal::{format_decimal, parse_amount, parse_decimal, parse_price, Deci
 #[expect(unused_imports, reason = "returned by the task kinds")]
 pub use error::AdapterError;
 pub use fee::FeeRate;
-#[expect(unused_imports, reason = "used by the manifest and the book")]
-pub use id::{AssetId, ChainName, Exchange, Token};
-pub use id::{MarketId, VenueId};
+pub use id::{AssetId, ChainName, Exchange, MarketId, Token, VenueId};
 #[expect(
     unused_imports,
     reason = "used by the quote trait, the book and the pools"

@@ -158,6 +158,7 @@ jsdom
 kalman
 kapsule
 kargil
+keccak
 keepends
 keybinds
 keygen

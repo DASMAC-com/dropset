@@ -222,22 +222,25 @@ their usage and database errors to standard error ("The database"),
   panic in the logger itself) is dropped, so it can neither deadlock nor
   report as fatal a panic the logger catches.
 
-| Line                       | Level | Fields, in order                           | When                                                    |
-| -------------------------- | ----- | ------------------------------------------ | ------------------------------------------------------- |
-| `started`                  | info  | `version`, `build`, `pid`, `workers`       | once setup is over                                      |
-| `heartbeat`                | info  | the fields below                           | from beat 0, at each heartbeat interval                 |
-| `stopping`                 | info  | `signal`                                   | on the first SIGTERM or SIGINT                          |
-| `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`            | a stop stage passed its deadline                        |
-| `pid file failed`          | warn  | `path`, `error`                            | just after `started`, if the pid file was not written   |
-| `pid file removal failed`  | warn  | `path`, `error`                            | just before `shutting down`, if it could not be removed |
-| `shutting down`            | info  | `records_unwritten`, 0 for now             | the last line of a clean stop                           |
-| `fatal`                    | error | `error`, `location`, `exit_code`           | the last line of a failed run                           |
-| `stop already in progress` | info  | `stage`, `remaining_ms`                    | a second stop signal during the stop                    |
-| `health file failed`       | warn  | `path`, `error`                            | a write failed, at the first or after one that worked   |
-| `storage down`             | error | `error`, `since`                           | storage goes down ("The storage signal")                |
-| `storage up`               | info  | `down_secs`                                | storage goes up ("The storage signal")                  |
-| `records dropped`          | error | `dropped_raw`, `dropped_kept`, `first_seq` | once per run of drops ("The records")                   |
-| `records gap closed`       | warn  | the gap's seven fields                     | a stored gap record is cleared ("The records")          |
+| Line                       | Level | Fields, in order                                        | When                                                    |
+| -------------------------- | ----- | ------------------------------------------------------- | ------------------------------------------------------- |
+| `started`                  | info  | `version`, `build`, `pid`, `workers`                    | once setup is over                                      |
+| `heartbeat`                | info  | the fields below                                        | from beat 0, at each heartbeat interval                 |
+| `stopping`                 | info  | `signal`                                                | on the first SIGTERM or SIGINT                          |
+| `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`                         | a stop stage passed its deadline                        |
+| `pid file failed`          | warn  | `path`, `error`                                         | just after `started`, if the pid file was not written   |
+| `pid file removal failed`  | warn  | `path`, `error`                                         | just before `shutting down`, if it could not be removed |
+| `shutting down`            | info  | `records_unwritten`, 0 for now                          | the last line of a clean stop                           |
+| `fatal`                    | error | `error`, `location`, `exit_code`                        | the last line of a failed run                           |
+| `stop already in progress` | info  | `stage`, `remaining_ms`                                 | a second stop signal during the stop                    |
+| `health file failed`       | warn  | `path`, `error`                                         | a write failed, at the first or after one that worked   |
+| `storage down`             | error | `error`, `since`                                        | storage goes down ("The storage signal")                |
+| `storage up`               | info  | `down_secs`                                             | storage goes up ("The storage signal")                  |
+| `records dropped`          | error | `dropped_raw`, `dropped_kept`, `first_seq`              | once per run of drops ("The records")                   |
+| `records gap closed`       | warn  | the gap's seven fields                                  | a stored gap record is cleared ("The records")          |
+| `manifest row left out`    | warn  | `table`, `key`                                          | at a manifest load ("The manifest in memory")           |
+| `market`                   | info  | `id`, `base_decimals`, `quote_decimals`, `address`      | at a manifest load, one per market that is on           |
+| `manifest loaded`          | info  | `rev`, `chains`, `venues`, `markets`; warn at 0 markets | at a manifest load, after the `market` lines            |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -264,7 +267,8 @@ their usage and database errors to standard error ("The database"),
   two counts and its first `seq` as the line is written, and
   `records gap closed` the closed gap's `dropped_raw`, `dropped_kept`,
   `dropped_bytes`, `first_seq`, `last_seq`, `from` and `to`, the two
-  times written like `ts`. The node already writes
+  times written like `ts`. The build that reads the manifest's rows
+  prints the three manifest lines. The node already writes
   `shutdown stage overran` and `stop already in progress`, but each
   needs a task that holds the stop up, and none is registered yet.
 
@@ -683,6 +687,57 @@ checked call and a conversion a `try_from`, and refuses `unwrap`,
 `unreachable!`. A test module may allow them with a
 written reason, since a test panics to fail. No model type is
 serialized.
+
+## The manifest in memory
+
+The manifest lasts in the database; the running node holds a checked copy
+in memory (`node/src/manifest/`), built once at start and again at each
+reload, never changed in place and never written back. It is shared as
+`Arc<Manifest>`, and every type in it has public fields, so a test builds
+any manifest by hand from `Manifest::for_test()`, an empty one at revision
+0, with no rows and no database. The same lints as the model's hold there.
+
+- **`Manifest`**: its `revision`; the `chains` and `venues` a switched-on
+  market leads to, and nothing more; the hand `fees` and the `retention`
+  rules, sorted by venue, then by market or by age; and `left_out`, the
+  fee and retention rows dropped because their venue's exchange is one
+  this binary does not know.
+- **`ChainSpec`**: the chain's kind (EVM or Solana), its chain id, its
+  confirmations and undo depth, its poll interval (unset stays unset: the
+  default is the EVM client's), its data fee (none, or OP Stack's) and its
+  gas asset.
+- **`VenueSpec`**: everything one adapter is given, defaults already
+  applied: its exchange, its chain, its named contracts, its depth and
+  reconcile interval, and its `markets`, those that are on, in id order,
+  never empty.
+- **`MarketSpec`**: the market's id and its base and quote tokens. On an
+  exchange the two decimals are the market row's; on a pool they are the
+  token rows', and `pool` holds the pool's address and its two tokens'.
+  A `uniswap-v4` pool, and no other, also carries its key's fee and tick
+  spacing; that fee is the pool's identity and stays a plain number, not
+  a `FeeRate`.
+
+Two questions are asked of it. A market's **hand fee** is its own fee row
+if it has one, else its venue's, else none, and the fee is then read from
+the exchange. A venue **records raw** messages unless a retention rule
+that applies to it, at 0 days, keeps less than everything; the rules that
+apply are the venue's own if it has any, else those with no venue.
+
+**Addresses** are parsed once, there, and no adapter parses address text.
+An address is an EVM address (`0x` and 40 lower-case hex digits), an EVM
+word, a Uniswap v4 pool id (`0x` and 64), or a Solana address (base58 text
+of exactly 32 bytes). Any other text is refused, never a panic, and each
+prints as the spelling it was parsed from. A Uniswap v4 pool's id is the
+Keccak-256 hash of its key's five 32-byte words: the two token addresses,
+the numerically lower first, the fee, the tick spacing and a zero hook
+address. Native ETH is the zero address, valid there, and sorts first.
+
+**The lines.** `Manifest::log_lines` returns what a load prints, in order:
+a `manifest row left out` line per entry of `left_out`, at warn; a
+`market` line per market that is on, in id order, a pool market's with
+its `address`; then `manifest loaded`, with the revision and the counts,
+at warn when no market is on. It prints nothing itself: the build that
+reads the rows prints them at start and after each reload.
 
 ## The load counters
 
