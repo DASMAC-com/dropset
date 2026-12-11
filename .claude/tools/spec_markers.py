@@ -79,17 +79,16 @@ survives the park. A snapshot the earlier beside-the-spec default wrote is
 still read while no scratch one exists.
 
 **Size limits and round caps.** The check's result also reports four counts
-against four runtime-config knobs (the limits shown are illustrative)::
+against four dev config knobs (the limits shown are illustrative)::
 
     spec-markers | 7 open item(s); index and inline agree; lines 540/400 OVER,
     open 7/8, ticks 3/20, rounds 3/8
-    spec-markers | BREAK-DOWN DUE: DS_SPEC_MAX_LINES
+    spec-markers | BREAK-DOWN DUE: spec.max_lines
 
 Two count one round's asks, and **bind**. ``open`` counts the inline
-``NEEDS-`` markers, the round's questions (``DROPSET_SPEC_MAX_OPEN_ITEMS``,
-falling back to ``DS_SPEC_MAX_OPEN_ITEMS`` while the manifest row carries that
-name and its successor). ``ticks`` counts the unticked task-list boxes
-(``- [ ]``) outside fences and the index (``DROPSET_SPEC_MAX_TICKS``); a
+``NEEDS-`` markers, the round's questions (``spec.max_open_items``).
+``ticks`` counts the unticked task-list boxes (``- [ ]``) outside fences and
+the index (``spec.max_ticks``); a
 ticked one asks nothing. Over either cap is a failure naming the count and the
 cap; at the cap is clear. A section (a line's nearest heading above it) that
 holds an open marker and an unticked box both fails too: its boxes wait for
@@ -97,14 +96,15 @@ the round after its questions are answered, and the failure names it and their
 lines.
 
 Two are **advisory**: a spec that keeps growing is due to be broken down.
-``lines`` counts the spec file's lines (``DS_SPEC_MAX_LINES``) and ``rounds``
-the read-backs that found operator edits (``DS_SPEC_MAX_ROUNDS``). Either at
+``lines`` counts the spec file's lines (``spec.max_lines``) and ``rounds``
+the read-backs that found operator edits (``spec.max_rounds``). Either at
 its limit reads ``AT``, past it ``OVER``, and one more line follows,
 ``BREAK-DOWN DUE`` naming each tripped knob — printed under ``--quiet`` too;
-neither **changes the exit code**. Each limit is the environment's value, else
-the knob's ``default`` in ``.claude/shell/runtime-config.manifest.json``; no
-limit is written here, and one that resolves to nothing reads ``/?`` and binds
-nothing. The counts follow a failure's lines as well.
+neither **changes the exit code**. Each limit is the dev config's value
+(``dev_config.py``), else the knob's ``default`` in
+``.claude/config/dev.manifest.json``; no limit is written here, and one that
+resolves to nothing (an unreadable dev config included) reads ``/?`` and
+binds nothing. The counts follow a failure's lines as well.
 
 **The round counter** is ``<store>/<basename>.rounds``, beside the snapshot:
 one content hash per line. A ``diff`` that prints edits records the spec's
@@ -146,7 +146,7 @@ import argparse
 import contextlib
 import difflib
 import hashlib
-import json
+import dev_config
 import os
 import re
 import shutil
@@ -206,28 +206,28 @@ SUBCOMMANDS = ("snapshot", "diff", "reset-rounds")
 #: a space when unticked, ``x`` or ``X`` when ticked.
 TASK_BOX = re.compile(r"^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[([ xX])\](?=\s|$)")
 
-#: Each count's label and the knob holding its limit. The limits themselves
-#: live in the manifest's rows, never here.
+#: Each count's label and the dev config knob holding its limit. The limits
+#: themselves live in the dev manifest's rows, never here.
 KNOBS = (
-    ("lines", "DS_SPEC_MAX_LINES"),
-    ("open", "DS_SPEC_MAX_OPEN_ITEMS"),
-    ("ticks", "DROPSET_SPEC_MAX_TICKS"),
-    ("rounds", "DS_SPEC_MAX_ROUNDS"),
+    ("lines", "spec.max_lines"),
+    ("open", "spec.max_open_items"),
+    ("ticks", "spec.max_ticks"),
+    ("rounds", "spec.max_rounds"),
 )
 #: The two caps on one round's asks: over either, the check fails. The other
 #: knobs only advise a break-down.
 CAPS = {
-    "DS_SPEC_MAX_OPEN_ITEMS": "open marker(s)",
-    "DROPSET_SPEC_MAX_TICKS": "unticked box(es)",
+    "spec.max_open_items": "open marker(s)",
+    "spec.max_ticks": "unticked box(es)",
 }
-#: Knobs whose manifest row's ``successor`` is read before the row's own
-#: name. The successor is taken from the row, so it stays unquoted here.
-SUCCESSOR_FIRST = {"DS_SPEC_MAX_OPEN_ITEMS"}
-
-#: The manifest whose rows carry the knobs' defaults.
-MANIFEST = (
-    Path(__file__).resolve().parents[2] / ".claude/shell/runtime-config.manifest.json"
-)
+#: Each knob's read, its key literal at the call so the dev config check
+#: sees it.
+READS = {
+    "spec.max_lines": lambda: dev_config.get("spec.max_lines"),
+    "spec.max_open_items": lambda: dev_config.get("spec.max_open_items"),
+    "spec.max_ticks": lambda: dev_config.get("spec.max_ticks"),
+    "spec.max_rounds": lambda: dev_config.get("spec.max_rounds"),
+}
 
 
 @dataclass
@@ -756,64 +756,32 @@ def cap_failures(counts: dict[str, int], limits: dict[str, int | None]) -> list[
     return failures
 
 
-def manifest_rows(path: Path) -> dict[str, dict]:
-    """Each knob's manifest row by name; a manifest that cannot be read gives
-    none."""
-    try:
-        rows = json.loads(path.read_text(encoding="utf-8")).get("variables") or []
-    except (OSError, ValueError, AttributeError):
-        return {}
-    if not isinstance(rows, list):
-        return {}
-    wanted = {name for _, name in KNOBS}
-    return {
-        row["name"]: row
-        for row in rows
-        if isinstance(row, dict) and row.get("name") in wanted
-    }
+def positive(raw: object) -> int | None:
+    whole = isinstance(raw, int) and not isinstance(raw, bool)
+    return raw if whole and raw > 0 else None
 
 
-def manifest_defaults(path: Path) -> dict[str, str]:
-    """Each knob row's ``default``; a manifest that cannot be read gives none."""
-    return {
-        name: str(row["default"])
-        for name, row in manifest_rows(path).items()
-        if row.get("default") is not None
-    }
-
-
-def positive(raw: str) -> int | None:
-    raw = raw.strip()
-    return int(raw) if raw.isdecimal() and int(raw) > 0 else None
-
-
-def resolve_limits(
-    env, manifest_path: Path = MANIFEST
-) -> tuple[dict[str, int | None], list[str]]:
-    """Each knob's limit — the environment's, else the manifest default — and
-    a note for every value that is not a positive whole number. A
-    ``SUCCESSOR_FIRST`` knob reads its row's ``successor`` before its own
-    name; the limit stays keyed by the row's name."""
-    rows = manifest_rows(manifest_path)
-    defaults = manifest_defaults(manifest_path)
-    limits: dict[str, int | None] = {}
+def resolve_limits() -> tuple[dict[str, int | None], list[str]]:
+    """Each knob's limit — the dev config's value, else the manifest default
+    — and a note for every value that is not a positive whole number (which
+    takes the default). An unreadable dev config resolves no limit, with one
+    note: every count reads ``/?`` and binds nothing."""
     notes: list[str] = []
+    try:
+        rows = dev_config.DevConfig().rows
+        values = {name: read() for name, read in READS.items()}
+    except dev_config.DevConfigError as err:
+        return {name: None for _, name in KNOBS}, [f"{err} — no limit applies"]
+    limits: dict[str, int | None] = {}
     for _, name in KNOBS:
-        successor = rows.get(name, {}).get("successor")
-        names = [successor, name] if name in SUCCESSOR_FIRST and successor else [name]
-        for read in names:
-            raw = (env.get(read) or "").strip()
-            if not raw:
-                continue
-            limit = positive(raw)
-            if limit is not None:
-                limits[name] = limit
-                break
+        raw = values[name]
+        limit = positive(raw)
+        if limit is None and raw is not None:
             notes.append(
-                f"{read} is {raw!r}, not a positive whole number — ignoring it"
+                f"{name} is {raw!r}, not a positive whole number — ignoring it"
             )
-        else:
-            limits[name] = positive(defaults.get(name, ""))
+            limit = positive(rows[name].default)
+        limits[name] = limit
     return limits, notes
 
 
@@ -1088,7 +1056,7 @@ def write_issue_spec(identifier: str, spec: str) -> str:
     return linear_issue.write_spec(api_key, identifier, spec, dry_run=False)
 
 
-def run_fold(argv: list[str], env=None, spec_writer=write_issue_spec) -> int:
+def run_fold(argv: list[str], spec_writer=write_issue_spec) -> int:
     """Strip, check, snapshot, replace — in that order. The snapshot follows
     every strip, so the next ``diff`` is only the operator's edits; the issue
     copy is replaced only from a clear check, so a broken index never becomes
@@ -1124,7 +1092,7 @@ def run_fold(argv: list[str], env=None, spec_writer=write_issue_spec) -> int:
         f"{dropped} index {'entry' if dropped == 1 else 'entries'} dropped; "
         f"snapshot {snapshot_path(args.file, store)}"
     )
-    failed = report(args.file, folded, store, env, quiet=False)
+    failed = report(args.file, folded, store, quiet=False)
     if args.issue is None:
         return 1 if failed else 0
     if failed:
@@ -1145,10 +1113,10 @@ def run_fold(argv: list[str], env=None, spec_writer=write_issue_spec) -> int:
     return 0
 
 
-def report(path: str, text: str, store: str | None, env, quiet: bool) -> bool:
+def report(path: str, text: str, store: str | None, quiet: bool) -> bool:
     """Print the check's failures and size counts; whether it failed."""
     count, failures = check(text)
-    limits, notes = resolve_limits(os.environ if env is None else env)
+    limits, notes = resolve_limits()
     for note in notes:
         print(f"spec-markers | {note}", file=sys.stderr)
     counter = rounds_path(path, store_of(path, store))
@@ -1173,16 +1141,16 @@ def report(path: str, text: str, store: str | None, env, quiet: bool) -> bool:
     return bool(failures)
 
 
-def run(argv: list[str], env=None) -> int:
+def run(argv: list[str]) -> int:
     if len(argv) > 1 and argv[1] == "fold":
-        return run_fold(argv[2:], env)
+        return run_fold(argv[2:])
     if len(argv) > 1 and argv[1] in SUBCOMMANDS:
         return run_snapshot(argv[1], argv[2:])
     args = build_parser().parse_args(argv[1:])
     text = read(args.file)
     if text is None:
         return 2
-    return 1 if report(args.file, text, args.store, env, args.quiet) else 0
+    return 1 if report(args.file, text, args.store, args.quiet) else 0
 
 
 if __name__ == "__main__":

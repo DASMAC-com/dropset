@@ -82,7 +82,6 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
-import os
 import re
 import statistics
 import subprocess
@@ -1299,7 +1298,6 @@ def main(argv: list[str] | None = None) -> int:
         gate=gate_tuning.block(
             ci_verdicts.read(base / sm.SUBSTRATE_DIR / ci_verdicts.LOG, until_text),
             now,
-            os.environ,
         ),
     )
     md_path = directory / f"digest-{date}.md"

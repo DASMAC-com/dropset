@@ -17,28 +17,47 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 
+import dev_config
 import gate_slots as gs
+from tests import dev_config_fixture
 
 TOOL = Path(gs.__file__).resolve()
 
 
 class SlotCount(unittest.TestCase):
     def test_unset_is_the_default(self):
-        self.assertEqual(gs.slot_count({}), 4)
+        self.assertEqual(gs.slot_count(), 4)
 
     def test_a_whole_number_is_the_count(self):
-        self.assertEqual(gs.slot_count({gs.SLOTS_ENV: "2"}), 2)
+        dev_config_fixture.use(self, {gs.SLOTS_KEY: 2})
+        self.assertEqual(gs.slot_count(), 2)
 
     def test_off_turns_slots_off(self):
-        self.assertIsNone(gs.slot_count({gs.SLOTS_ENV: "off"}))
+        dev_config_fixture.use(self, {gs.SLOTS_KEY: "off"})
+        self.assertIsNone(gs.slot_count())
 
     def test_zero_empty_and_junk_are_refused_by_name(self):
-        for raw in ("0", "", "-1", "two", "1.5"):
-            with self.subTest(raw=raw), self.assertRaises(gs.SlotConfigError) as cm:
-                gs.slot_count({gs.SLOTS_ENV: raw})
-            self.assertIn("DROPSET_GATE_SLOTS", str(cm.exception))
+        for raw in (0, "", -1, "two", 1.5, "2"):
+            with self.subTest(raw=raw):
+                dev_config_fixture.use(self, {gs.SLOTS_KEY: raw})
+                with self.assertRaises(gs.SlotConfigError) as cm:
+                    gs.slot_count()
+                self.assertIn(gs.SLOTS_KEY, str(cm.exception))
+
+    def test_an_unreadable_config_takes_the_default_with_a_note(self):
+        path = dev_config_fixture.use(self)
+        path.write_text("[gate\n", encoding="utf-8")
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(gs.slot_count(), gs.SLOTS_DEFAULT)
+        self.assertIn(f"using {gs.SLOTS_DEFAULT} for {gs.SLOTS_KEY}", err.getvalue())
+
+    def test_the_default_matches_the_manifest(self):
+        row = dev_config.DevConfig().row(gs.SLOTS_KEY)
+        self.assertEqual(row.default, gs.SLOTS_DEFAULT)
 
 
 class InProcess(unittest.TestCase):
@@ -46,23 +65,24 @@ class InProcess(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.state = Path(tmp.name)
+        dev_config_fixture.use(self, {gs.SLOTS_KEY: 1})
 
     def test_the_holder_exports_its_slot_and_writes_its_name(self):
-        env = {gs.SLOTS_ENV: "1"}
+        env = {}
         with gs.hold(env, self.state, name="2723") as path:
             self.assertEqual(env[gs.HELD_ENV], str(path))
             self.assertTrue(path.read_text().startswith("2723 (pid "))
         self.assertNotIn(gs.HELD_ENV, env)
 
     def test_a_nested_hold_takes_no_slot(self):
-        env = {gs.SLOTS_ENV: "1"}
+        env = {}
         with gs.hold(env, self.state), gs.hold(env, self.state) as inner:
             self.assertIsNone(inner)
 
     def test_a_stale_held_value_is_ignored_and_restored(self):
         stale = gs.slot_path(self.state, 9)
         stale.touch()  # exists, but nobody holds its lock
-        env = {gs.SLOTS_ENV: "1", gs.HELD_ENV: str(stale)}
+        env = {gs.HELD_ENV: str(stale)}
         with gs.hold(env, self.state) as path:
             self.assertIsNotNone(path)
             self.assertEqual(env[gs.HELD_ENV], str(path))
@@ -89,7 +109,7 @@ class InProcess(unittest.TestCase):
 
         out = io.StringIO()
         with gs.hold(
-            {gs.SLOTS_ENV: "1"},
+            {},
             self.state,
             out=out,
             clock=lambda: now[0],
@@ -115,7 +135,7 @@ class InProcess(unittest.TestCase):
         self.addCleanup(os.close, blocker)
         asks = iter([False, True])
         sleeps = []
-        env = {gs.SLOTS_ENV: "1"}
+        env = {}
         with self.assertRaises(gs.SlotAbandoned):
             with gs.hold(env, self.state, out=io.StringIO(), sleep=sleeps.append,
                          abandon=lambda: next(asks)):  # fmt: skip
@@ -125,7 +145,8 @@ class InProcess(unittest.TestCase):
         self.assertNotIn(gs.HELD_ENV, env)
 
     def test_off_takes_no_slot(self):
-        with gs.hold({gs.SLOTS_ENV: "off"}, self.state) as path:
+        dev_config_fixture.use(self, {gs.SLOTS_KEY: "off"})
+        with gs.hold({}, self.state) as path:
             self.assertIsNone(path)
         self.assertFalse((self.state / gs.SUBDIR).exists())
 
@@ -167,8 +188,10 @@ class AcrossProcesses(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         self.state = self.tmp / "state"
+        # The children read the case's fixture through the inherited
+        # override, vouched for by the run's lock (``dev_config_fixture``).
+        dev_config_fixture.use(self, {gs.SLOTS_KEY: 1})
         self.env = {k: v for k, v in os.environ.items() if k != gs.HELD_ENV}
-        self.env[gs.SLOTS_ENV] = "1"
 
     def run_slot(self, *cmd: str, out: Path | None = None) -> subprocess.Popen:
         sink = open(out, "w") if out else subprocess.DEVNULL
@@ -262,7 +285,8 @@ class AcrossProcesses(unittest.TestCase):
         self.assertRegex(out.stdout, r"^gate-slots: 1/1 held by \S+ \(pid \d+\)")
 
     def test_a_refused_count_exits_2_without_running(self):
-        self.env[gs.SLOTS_ENV] = "0"
+        dev_config_fixture.use(self, {gs.SLOTS_KEY: 0})
+        self.env = {k: v for k, v in os.environ.items() if k != gs.HELD_ENV}
         marker = self.tmp / "ran"
         out = subprocess.run(
             [
@@ -281,7 +305,7 @@ class AcrossProcesses(unittest.TestCase):
             check=False,
         )
         self.assertEqual(out.returncode, 2)
-        self.assertIn("DROPSET_GATE_SLOTS='0' is refused", out.stderr)
+        self.assertIn("gate.slots=0 is refused", out.stderr)
         self.assertFalse(marker.exists())
 
 

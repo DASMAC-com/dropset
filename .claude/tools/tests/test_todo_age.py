@@ -7,19 +7,17 @@ clock by building histories relative to the real ``now``.
 
 from __future__ import annotations
 
-import json
 import os
 import sys
-import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import board_batch as bb  # noqa: E402
 import todo_age  # noqa: E402
+from tests import dev_config_fixture  # noqa: E402
 
 NOW = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
 TODO_ID = "todo-state"
@@ -103,50 +101,37 @@ def judge(node: dict, days: int = 14, blocked: bool = False) -> todo_age.Aged:
 
 
 class ThresholdTests(unittest.TestCase):
-    def _manifest(self, default) -> Path:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        path = Path(tmp.name) / "manifest.json"
-        rows = [{"name": todo_age.THRESHOLD_VAR, "default": default}]
-        path.write_text(json.dumps({"variables": rows}), encoding="utf-8")
-        return path
-
-    def test_environment_wins_over_the_manifest(self):
-        days, why = todo_age.resolve_threshold(
-            {todo_age.THRESHOLD_VAR: "9"}, self._manifest("14")
-        )
-        self.assertEqual((days, why), (9, None))
-
-    def test_unset_falls_back_to_the_manifest_default(self):
-        self.assertEqual(todo_age.resolve_threshold({}, self._manifest("14"))[0], 14)
+    def test_the_file_wins_over_the_manifest(self):
+        dev_config_fixture.use(self, {todo_age.THRESHOLD_KEY: 9})
+        self.assertEqual(todo_age.resolve_threshold(), (9, None))
 
     def test_the_committed_manifest_declares_a_default(self):
         """The real row resolves, so an unset knob still bumps."""
-        days, why = todo_age.resolve_threshold({})
+        days, why = todo_age.resolve_threshold()
         self.assertIsNone(why)
         self.assertGreater(days, 0)
 
-    def test_unset_with_no_default_bumps_nothing_and_says_why(self):
-        for manifest in (self._manifest(None), Path("/nonexistent/manifest.json")):
-            with self.subTest(manifest=manifest):
-                days, why = todo_age.resolve_threshold({}, manifest)
-                self.assertIsNone(days)
-                self.assertIn("unset", why)
-                self.assertNotIn("\n", why)
+    def test_no_default_bumps_nothing_and_says_why(self):
+        with mock.patch.object(todo_age.dev_config, "get", return_value=None):
+            days, why = todo_age.resolve_threshold()
+        self.assertIsNone(days)
+        self.assertIn("unset", why)
+        self.assertNotIn("\n", why)
+
+    def test_an_unreadable_file_bumps_nothing_and_says_why(self):
+        dev_config_fixture.use(self).write_text("[planning\n", encoding="utf-8")
+        days, why = todo_age.resolve_threshold()
+        self.assertIsNone(days)
+        self.assertIn("unreadable", why)
+        self.assertNotIn("\n", why)
 
     def test_a_value_that_is_not_a_positive_whole_number_is_refused(self):
-        for raw in ("0", "-3", "1.5", "two", "14d"):
+        for raw in (0, -3, 1.5, "two", "14"):
             with self.subTest(raw=raw):
-                days, why = todo_age.resolve_threshold(
-                    {todo_age.THRESHOLD_VAR: raw}, self._manifest("14")
-                )
+                dev_config_fixture.use(self, {todo_age.THRESHOLD_KEY: raw})
+                days, why = todo_age.resolve_threshold()
                 self.assertIsNone(days)
                 self.assertIn("not a positive whole number", why)
-
-    def test_a_bad_manifest_default_is_refused_too(self):
-        days, why = todo_age.resolve_threshold({}, self._manifest("soon"))
-        self.assertIsNone(days)
-        self.assertIn("manifest default", why)
 
 
 class ClockTests(unittest.TestCase):
@@ -300,7 +285,6 @@ class AgedCliTests(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()
         self.addCleanup(patcher.stop)
-        os.environ.pop(todo_age.THRESHOLD_VAR, None)
         self.now = datetime.now(timezone.utc)
 
     def _run(self, board, *argv, writes=None, reads=None, pages=None):
@@ -435,8 +419,10 @@ class AgedCliTests(unittest.TestCase):
 
     def test_a_bad_threshold_bumps_nothing_and_reads_nothing(self):
         reads = []
-        with mock.patch.dict(os.environ, {todo_age.THRESHOLD_VAR: "fortnight"}):
-            rc, out, _ = self._run(self._board(), "--write", reads=reads)
+        dev_config_fixture.use(
+            self, {**dev_config_fixture.LINEAR, todo_age.THRESHOLD_KEY: "fortnight"}
+        )
+        rc, out, _ = self._run(self._board(), "--write", reads=reads)
         self.assertEqual(rc, 0)
         self.assertEqual(reads, [])
         self.assertEqual(len(out), 1)

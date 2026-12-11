@@ -20,6 +20,7 @@ from pathlib import Path
 from unittest import mock
 
 import ci_runs
+from tests import dev_config_fixture
 
 REPO = "o/r"
 OLD, MID, HEAD, NEW = "a" * 40, "c" * 40, "b" * 40, "d" * 40
@@ -233,19 +234,28 @@ class CancelHeadTest(unittest.TestCase):
 
 
 class KnobTest(unittest.TestCase):
-    def test_start_together_defaults_on_and_refuses_anything_but_0_or_1(self):
-        self.assertTrue(ci_runs.start_together({}))
-        self.assertTrue(ci_runs.start_together({ci_runs.START_ENV: " 1 "}))
-        self.assertFalse(ci_runs.start_together({ci_runs.START_ENV: "0"}))
-        for bad in ("true", "2", ""):
-            with self.assertRaisesRegex(ci_runs.Refused, ci_runs.START_ENV):
-                ci_runs.start_together({ci_runs.START_ENV: bad})
+    def test_start_together_defaults_on_and_refuses_anything_but_a_toggle(self):
+        self.assertTrue(ci_runs.start_together())
+        dev_config_fixture.use(self, {ci_runs.START_KEY: False})
+        self.assertFalse(ci_runs.start_together())
+        for bad in ("true", 2, ""):
+            dev_config_fixture.use(self, {ci_runs.START_KEY: bad})
+            with self.assertRaisesRegex(ci_runs.Refused, ci_runs.START_KEY):
+                ci_runs.start_together()
 
     def test_max_queued_remote_runs_defaults_to_12_and_takes_0(self):
-        self.assertEqual(ci_runs.max_queued_remote_runs({}), 12)
-        self.assertEqual(ci_runs.max_queued_remote_runs({ci_runs.QUEUED_ENV: "0"}), 0)
-        with self.assertRaisesRegex(ci_runs.Refused, ci_runs.QUEUED_ENV):
-            ci_runs.max_queued_remote_runs({ci_runs.QUEUED_ENV: "1.5"})
+        self.assertEqual(ci_runs.max_queued_remote_runs(), 12)
+        dev_config_fixture.use(self, {ci_runs.QUEUED_KEY: 0})
+        self.assertEqual(ci_runs.max_queued_remote_runs(), 0)
+        for bad in (1.5, -1, "3"):
+            dev_config_fixture.use(self, {ci_runs.QUEUED_KEY: bad})
+            with self.assertRaisesRegex(ci_runs.Refused, ci_runs.QUEUED_KEY):
+                ci_runs.max_queued_remote_runs()
+
+    def test_an_unreadable_config_is_refused_by_name(self):
+        dev_config_fixture.use(self).write_text("[gate\n", encoding="utf-8")
+        with self.assertRaisesRegex(ci_runs.Refused, "unreadable"):
+            ci_runs.start_together()
 
 
 class TriggerTest(unittest.TestCase):
@@ -399,10 +409,12 @@ class GateTest(unittest.TestCase):
 
     def gate(
         self, resign, probe=lambda: SIGNED, verdict=None, fake=None, ready=False,
-        local=(0, LOCAL_GREEN), env=None, entry_check=None, recheck=None,
+        local=(0, LOCAL_GREEN), config=None, entry_check=None, recheck=None,
     ):  # fmt: skip
         import resign_branch
 
+        if config is not None:
+            dev_config_fixture.use(self, config)
         self.waited = []
         self.events = []  # "resign", "trigger", ("local", remote_started), "wait"
 
@@ -431,7 +443,7 @@ class GateTest(unittest.TestCase):
         ticks = iter(range(0, 10_000, 30))  # each clock read is 30 s on
         return ci_runs.gate(
             self.fake, REPO, 7, "main", "s.diff", self.out, probe, resigner, wait,
-            ready=ready, local=racer, env={} if env is None else env,
+            ready=ready, local=racer,
             record=lambda facts, since: self.records.append(facts),
             clock=lambda: next(ticks), entry_check=entry_check, recheck=recheck,
         )  # fmt: skip
@@ -565,32 +577,33 @@ class GateTest(unittest.TestCase):
     def test_flag_0_reproduces_the_local_first_order(self):
         code, line = self.gate(
             (0, "resign-branch | x"), verdict=self.GREEN_VERDICT,
-            env={ci_runs.START_ENV: "0"},
+            config={ci_runs.START_KEY: False},
         )  # fmt: skip
         self.assertEqual(code, 0, line)
         self.assertEqual(self.events, [("local", False), "resign", "wait"])
         self.assertLess(self.fake.index("git push"), len(self.fake.calls))
 
     def test_the_flag_is_read_at_each_gate(self):
-        env = {ci_runs.START_ENV: "0"}
-        self.gate((0, "resign-branch | x"), verdict=self.GREEN_VERDICT, env=env)
+        path = dev_config_fixture.use(self, {ci_runs.START_KEY: False})
+        self.gate((0, "resign-branch | x"), verdict=self.GREEN_VERDICT)
         self.assertEqual(self.events[0], ("local", False))
-        env[ci_runs.START_ENV] = "1"  # changed between gates, no relaunch
-        self.gate((0, "resign-branch | x"), verdict=self.GREEN_VERDICT, env=env)
+        # Changed between gates, no relaunch.
+        path.write_text("[gate]\nstart_together = true\n", encoding="utf-8")
+        self.gate((0, "resign-branch | x"), verdict=self.GREEN_VERDICT)
         self.assertEqual(self.events[0], "resign")
 
     def test_a_refused_knob_moves_nothing(self):
-        for env in ({ci_runs.START_ENV: "yes"}, {ci_runs.QUEUED_ENV: "-1"}):
-            code, line = self.gate((0, "resign-branch | x"), env=env)
+        for config in ({ci_runs.START_KEY: "yes"}, {ci_runs.QUEUED_KEY: -1}):
+            code, line = self.gate((0, "resign-branch | x"), config=config)
             self.assertEqual(code, 2)
-            self.assertIn("is refused", line)
+            self.assertRegex(line, "is refused|unreadable")
             self.assertEqual(self.events, [])
             self.assertEqual(self.fake.calls, [])
 
     def test_a_local_first_red_signs_and_triggers_nothing(self):
         code, line = self.gate(
             (0, "resign-branch | x"), local=(1, LOCAL_RED),
-            env={ci_runs.START_ENV: "0"},
+            config={ci_runs.START_KEY: False},
         )  # fmt: skip
         self.assertEqual(code, 4)
         self.assertEqual(self.events, [("local", False)])
@@ -656,7 +669,7 @@ class GateTest(unittest.TestCase):
     def test_a_locked_trigger_probe_runs_the_local_gate_once(self):
         code, _ = self.gate(
             (0, "resign-branch | nothing to sign"), probe=lambda: LOCKED,
-            env={ci_runs.START_ENV: "0"},
+            config={ci_runs.START_KEY: False},
         )  # fmt: skip
         self.assertEqual(code, 3)
         self.assertEqual(self.events, [("local", False), "resign"])
@@ -887,13 +900,13 @@ class GateFallbackTest(unittest.TestCase):
     gate = GateTest.gate
     setUp = GateTest.setUp
 
-    def fallback_gate(self, queued, env, **kw):
+    def fallback_gate(self, queued, config, **kw):
         fake = FakeRunner([*facts_rules(queued=queued), *trigger_rules()])
         return self.gate((0, "resign-branch | x"), verdict=self.GREEN, fake=fake,
-                         env=env, **kw)  # fmt: skip
+                         config=config, **kw)  # fmt: skip
 
     def test_at_the_threshold_the_gate_runs_local_first(self):
-        code, line = self.fallback_gate(queued_reply(3), {ci_runs.QUEUED_ENV: "3"})
+        code, line = self.fallback_gate(queued_reply(3), {ci_runs.QUEUED_KEY: 3})
         self.assertEqual(code, 0, line)
         self.assertEqual(self.events, [("local", False), "resign", "wait"])
         self.assertIn("3 queued >= 3, local first", line)
@@ -914,7 +927,7 @@ class GateFallbackTest(unittest.TestCase):
         self.assertEqual(self.records[-1]["outcome"], ci_runs.OTHER)
 
     def test_below_the_threshold_the_gate_starts_together(self):
-        self.fallback_gate(queued_reply(2, new=5), {ci_runs.QUEUED_ENV: "3"})
+        self.fallback_gate(queued_reply(2, new=5), {ci_runs.QUEUED_KEY: 3})
         self.assertEqual(self.events[0], "resign")
         rec = self.records[-1]
         # The five runs created just now are a neighbor's, not counted.
@@ -922,23 +935,22 @@ class GateFallbackTest(unittest.TestCase):
                          ("together", False, 2))  # fmt: skip
 
     def test_the_threshold_is_read_per_gate(self):
-        env = {ci_runs.QUEUED_ENV: "3"}
-        self.fallback_gate(queued_reply(3), env)
+        self.fallback_gate(queued_reply(3), {ci_runs.QUEUED_KEY: 3})
         self.assertTrue(self.records[-1]["fallback"])
-        env[ci_runs.QUEUED_ENV] = "4"  # changed between gates, no relaunch
-        self.fallback_gate(queued_reply(3), env)
+        # Changed between gates, no relaunch.
+        self.fallback_gate(queued_reply(3), {ci_runs.QUEUED_KEY: 4})
         self.assertFalse(self.records[-1]["fallback"])
 
     def test_no_queue_read_under_flag_0_or_threshold_0(self):
-        for env in ({ci_runs.START_ENV: "0"}, {ci_runs.QUEUED_ENV: "0"}):
-            self.fallback_gate(queued_reply(50), env)
+        for config in ({ci_runs.START_KEY: False}, {ci_runs.QUEUED_KEY: 0}):
+            self.fallback_gate(queued_reply(50), config)
             self.assertFalse(any("status=queued" in " ".join(c)
                                  for c in self.fake.calls))  # fmt: skip
             self.assertIsNone(self.records[-1]["queued"])
             self.assertFalse(self.records[-1]["fallback"])
 
     def test_a_failed_read_counts_as_zero_and_starts_together(self):
-        self.fallback_gate((1, "", "HTTP 502"), {ci_runs.QUEUED_ENV: "1"})
+        self.fallback_gate((1, "", "HTTP 502"), {ci_runs.QUEUED_KEY: 1})
         self.assertEqual(self.events[0], "resign")
         self.assertIsNone(self.records[-1]["queued"])
         self.assertFalse(self.records[-1]["fallback"])
@@ -969,7 +981,7 @@ class GateFallbackTest(unittest.TestCase):
         self.assertNotIn("cancelled_runner_min", rec)
 
     def test_a_fallback_gate_red_locally_triggers_and_records(self):
-        self.fallback_gate(queued_reply(5), {ci_runs.QUEUED_ENV: "2"},
+        self.fallback_gate(queued_reply(5), {ci_runs.QUEUED_KEY: 2},
                            local=(1, LOCAL_RED))  # fmt: skip
         rec = self.records[-1]
         self.assertEqual((rec["outcome"], rec["fallback"]),

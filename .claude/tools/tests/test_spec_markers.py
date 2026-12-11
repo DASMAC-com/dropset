@@ -16,6 +16,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
 import spec_markers as sm
+from tests import dev_config_fixture
 
 CLEAR = """# 2217 curator
 
@@ -398,7 +399,7 @@ class WidthTests(unittest.TestCase):
             handle.write(f"# Spec\n\n{PROSE}\n")
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
-            code = sm.run(["spec_markers.py", "--quiet", path], env={})
+            code = sm.run(["spec_markers.py", "--quiet", path])
         self.assertEqual(code, 1)
         self.assertNotIn(sm.INDEX_EXAMPLE, out.getvalue())
 
@@ -422,7 +423,7 @@ class RunTests(unittest.TestCase):
     def invoke(self, *argv: str) -> tuple[int, str]:
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
-            code = sm.run(["spec_markers.py", *argv], env={})
+            code = sm.run(["spec_markers.py", *argv])
         return code, out.getvalue()
 
     def test_clear_prints_one_line(self):
@@ -621,105 +622,56 @@ class SnapshotTests(unittest.TestCase):
 
 
 class LimitTests(unittest.TestCase):
-    """The four knobs: the environment first, then the manifest default."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-
-    def manifest(
-        self, defaults: dict[str, str | None], successors: dict[str, str] = None
-    ) -> sm.Path:
-        rows = [
-            {"name": name, "kind": "knob", "default": value}
-            for name, value in defaults.items()
-        ]
-        for row in rows:
-            if row["name"] in (successors or {}):
-                row["successor"] = successors[row["name"]]
-        path = sm.Path(self.tmp.name) / "manifest.json"
-        path.write_text(sm.json.dumps({"variables": rows}), encoding="utf-8")
-        return path
+    """The four knobs: the dev config's value, then the manifest default."""
 
     def test_the_committed_manifest_carries_every_knob(self):
-        limits, notes = sm.resolve_limits({})
+        limits, notes = sm.resolve_limits()
         self.assertEqual(notes, [])
         self.assertEqual(
             limits,
             {
-                "DS_SPEC_MAX_LINES": 400,
-                "DS_SPEC_MAX_OPEN_ITEMS": 8,
-                "DROPSET_SPEC_MAX_TICKS": 20,
-                "DS_SPEC_MAX_ROUNDS": 8,
+                "spec.max_lines": 400,
+                "spec.max_open_items": 8,
+                "spec.max_ticks": 20,
+                "spec.max_rounds": 8,
             },
         )
 
-    def test_the_manifest_default_is_the_fallback(self):
-        path = self.manifest(
+    def test_the_file_overrides_the_manifest(self):
+        dev_config_fixture.use(
+            self,
             {
-                "DS_SPEC_MAX_LINES": "7",
-                "DS_SPEC_MAX_OPEN_ITEMS": "2",
-                "DROPSET_SPEC_MAX_TICKS": "3",
-                "DS_SPEC_MAX_ROUNDS": "1",
-            }
+                "spec.max_lines": 7,
+                "spec.max_open_items": 2,
+                "spec.max_ticks": 3,
+                "spec.max_rounds": 1,
+            },
         )
-        limits, _ = sm.resolve_limits({}, path)
+        limits, notes = sm.resolve_limits()
         self.assertEqual(list(limits.values()), [7, 2, 3, 1])
-
-    def test_the_marker_cap_reads_its_successor_first(self):
-        new, old = "DROPSET_SPEC_MAX_OPEN_ITEMS", "DS_SPEC_MAX_OPEN_ITEMS"
-        path = self.manifest({old: "8"}, {old: new})
-        for env, want in (
-            ({new: "3", old: "5"}, 3),
-            ({old: "5"}, 5),
-            ({new: "x", old: "5"}, 5),
-            ({}, 8),
-        ):
-            self.assertEqual(sm.resolve_limits(env, path)[0][old], want, env)
-
-    def test_only_the_marker_cap_reads_a_successor(self):
-        new, old = "DROPSET_SPEC_MAX_LINES", "DS_SPEC_MAX_LINES"
-        path = self.manifest({old: "400"}, {old: new})
-        self.assertEqual(sm.resolve_limits({new: "9"}, path)[0][old], 400)
-
-    def test_a_row_without_a_successor_reads_its_own_name(self):
-        path = self.manifest({"DS_SPEC_MAX_OPEN_ITEMS": "8"})
-        limits, _ = sm.resolve_limits({"DS_SPEC_MAX_OPEN_ITEMS": "4"}, path)
-        self.assertEqual(limits["DS_SPEC_MAX_OPEN_ITEMS"], 4)
-
-    def test_the_environment_overrides_the_manifest(self):
-        path = self.manifest({"DS_SPEC_MAX_LINES": "7"})
-        limits, notes = sm.resolve_limits({"DS_SPEC_MAX_LINES": " 900 "}, path)
-        self.assertEqual(limits["DS_SPEC_MAX_LINES"], 900)
         self.assertEqual(notes, [])
 
-    def test_a_bad_environment_value_falls_back_with_a_note(self):
-        path = self.manifest({"DS_SPEC_MAX_ROUNDS": "3"})
-        for raw in ("0", "-2", "five", "2.5"):
-            limits, notes = sm.resolve_limits({"DS_SPEC_MAX_ROUNDS": raw}, path)
-            self.assertEqual(limits["DS_SPEC_MAX_ROUNDS"], 3, raw)
+    def test_a_bad_value_falls_back_with_a_note(self):
+        for raw in (0, -2, "five", 2.5):
+            dev_config_fixture.use(self, {"spec.max_rounds": raw})
+            limits, notes = sm.resolve_limits()
+            self.assertEqual(limits["spec.max_rounds"], 8, raw)
             self.assertEqual(len(notes), 1)
-            self.assertIn("DS_SPEC_MAX_ROUNDS", notes[0])
+            self.assertIn("spec.max_rounds", notes[0])
 
-    def test_no_default_and_no_environment_resolves_nothing(self):
-        path = self.manifest({"DS_SPEC_MAX_LINES": None})
-        limits, _ = sm.resolve_limits({}, path)
-        self.assertIsNone(limits["DS_SPEC_MAX_LINES"])
-        missing = sm.Path(self.tmp.name) / "absent.json"
-        self.assertIsNone(sm.resolve_limits({}, missing)[0]["DS_SPEC_MAX_ROUNDS"])
-
-    def test_a_malformed_manifest_resolves_nothing(self):
-        path = sm.Path(self.tmp.name) / "bad.json"
-        for body in ('{"variables": 5}', "[1, 2]", "not json"):
-            path.write_text(body, encoding="utf-8")
-            self.assertEqual(sm.manifest_defaults(path), {}, body)
+    def test_an_unreadable_file_resolves_nothing_with_one_note(self):
+        dev_config_fixture.use(self).write_text("[spec\n", encoding="utf-8")
+        limits, notes = sm.resolve_limits()
+        self.assertEqual(set(limits.values()), {None})
+        self.assertEqual(len(notes), 1)
+        self.assertIn("no limit applies", notes[0])
 
     def test_report_marks_at_and_over(self):
         limits = {
-            "DS_SPEC_MAX_LINES": 400,
-            "DS_SPEC_MAX_OPEN_ITEMS": 8,
-            "DROPSET_SPEC_MAX_TICKS": 20,
-            "DS_SPEC_MAX_ROUNDS": 5,
+            "spec.max_lines": 400,
+            "spec.max_open_items": 8,
+            "spec.max_ticks": 20,
+            "spec.max_rounds": 5,
         }
         counts = {"lines": 540, "open": 8, "ticks": 21, "rounds": 5}
         report, tripped = sm.size_report(counts, limits)
@@ -727,12 +679,12 @@ class LimitTests(unittest.TestCase):
             report, "lines 540/400 OVER, open 8/8 AT, ticks 21/20 OVER, rounds 5/5 AT"
         )
         # The caps are failures, never a break-down.
-        self.assertEqual(tripped, ["DS_SPEC_MAX_LINES", "DS_SPEC_MAX_ROUNDS"])
+        self.assertEqual(tripped, ["spec.max_lines", "spec.max_rounds"])
 
     def test_report_without_a_limit_trips_nothing(self):
         report, tripped = sm.size_report(
             {"lines": 9, "open": 0, "ticks": 0, "rounds": 0},
-            {"DS_SPEC_MAX_OPEN_ITEMS": 1},
+            {"spec.max_open_items": 1},
         )
         self.assertEqual(report, "lines 9/?, open 0/1, ticks 0/?, rounds 0/?")
         self.assertEqual(tripped, [])
@@ -755,42 +707,41 @@ class ReportTests(unittest.TestCase):
         with open(self.path, "w", encoding="utf-8") as handle:
             handle.write(CLEAR)
 
-    def invoke(self, *argv: str, env=None) -> tuple[int, str, str]:
+    def invoke(self, *argv: str, config=None) -> tuple[int, str, str]:
+        dev_config_fixture.use(self, config)
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = sm.run(["spec_markers.py", *argv], env=env or {})
+            code = sm.run(["spec_markers.py", *argv])
         return code, out.getvalue(), err.getvalue()
 
     def test_the_lines_count_trips_its_knob(self):
         lines = len(CLEAR.splitlines())
-        code, out, _ = self.invoke(self.path, env={"DS_SPEC_MAX_LINES": str(lines)})
+        code, out, _ = self.invoke(self.path, config={"spec.max_lines": lines})
         self.assertEqual(code, 0)
         self.assertEqual(
-            out.splitlines()[-1], "spec-markers | BREAK-DOWN DUE: DS_SPEC_MAX_LINES"
+            out.splitlines()[-1], "spec-markers | BREAK-DOWN DUE: spec.max_lines"
         )
 
     def test_open_markers_at_the_cap_pass_and_over_it_fail(self):
         # CLEAR carries three inline markers.
-        code, out, _ = self.invoke(self.path, env={"DS_SPEC_MAX_OPEN_ITEMS": "3"})
+        code, out, _ = self.invoke(self.path, config={"spec.max_open_items": 3})
         self.assertEqual(code, 0)
         self.assertIn("open 3/3 AT", out)
         self.assertNotIn("BREAK-DOWN DUE", out)
-        code, out, _ = self.invoke(self.path, env={"DS_SPEC_MAX_OPEN_ITEMS": "2"})
+        code, out, _ = self.invoke(self.path, config={"spec.max_open_items": 2})
         self.assertEqual(code, 1)
-        self.assertIn(
-            "3 open marker(s), over the cap of 2 (DS_SPEC_MAX_OPEN_ITEMS)", out
-        )
+        self.assertIn("3 open marker(s), over the cap of 2 (spec.max_open_items)", out)
 
     def test_rounds_trip_from_the_counter_file(self):
         with open(self.path + ".rounds", "w", encoding="utf-8") as handle:
             handle.write("a\nb\n")
-        code, out, _ = self.invoke(self.path, env={"DS_SPEC_MAX_ROUNDS": "2"})
+        code, out, _ = self.invoke(self.path, config={"spec.max_rounds": 2})
         self.assertEqual(code, 0)
         self.assertIn("rounds 2/2 AT", out)
-        self.assertIn("BREAK-DOWN DUE: DS_SPEC_MAX_ROUNDS", out)
+        self.assertIn("BREAK-DOWN DUE: spec.max_rounds", out)
 
     def test_quiet_still_prints_a_due_break_down(self):
-        code, out, _ = self.invoke("--quiet", self.path, env={"DS_SPEC_MAX_LINES": "1"})
+        code, out, _ = self.invoke("--quiet", self.path, config={"spec.max_lines": 1})
         self.assertEqual(code, 0)
         self.assertEqual(len(out.splitlines()), 2)
         self.assertIn("OVER", out)
@@ -798,14 +749,14 @@ class ReportTests(unittest.TestCase):
     def test_over_never_changes_a_failing_exit(self):
         with open(self.path, "w", encoding="utf-8") as handle:
             handle.write(INDEX_ONLY)
-        code, out, _ = self.invoke(self.path, env={"DS_SPEC_MAX_LINES": "1"})
+        code, out, _ = self.invoke(self.path, config={"spec.max_lines": 1})
         self.assertEqual(code, 1)
-        self.assertIn("BREAK-DOWN DUE: DS_SPEC_MAX_LINES", out)
+        self.assertIn("BREAK-DOWN DUE: spec.max_lines", out)
 
     def test_a_bad_value_is_noted_on_stderr(self):
-        code, out, err = self.invoke(self.path, env={"DS_SPEC_MAX_LINES": "x"})
+        code, out, err = self.invoke(self.path, config={"spec.max_lines": "x"})
         self.assertEqual(code, 0)
-        self.assertIn("DS_SPEC_MAX_LINES is 'x'", err)
+        self.assertIn("spec.max_lines is 'x'", err)
         self.assertIn("/400", out)
 
 
@@ -846,12 +797,13 @@ class TickTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.path = os.path.join(self.tmp.name, "spec.md")
 
-    def invoke(self, text: str, env=None) -> tuple[int, str]:
+    def invoke(self, text: str, config=None) -> tuple[int, str]:
+        dev_config_fixture.use(self, config)
         with open(self.path, "w", encoding="utf-8") as handle:
             handle.write(text)
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
-            code = sm.run(["spec_markers.py", self.path], env=env or {})
+            code = sm.run(["spec_markers.py", self.path])
         return code, out.getvalue()
 
     def test_only_unticked_boxes_count(self):
@@ -869,17 +821,15 @@ class TickTests(unittest.TestCase):
     def test_twenty_one_unticked_boxes_fail_and_one_ticked_passes(self):
         code, out = self.invoke(boxes(0, 21))
         self.assertEqual(code, 1, out)
-        self.assertIn(
-            "21 unticked box(es), over the cap of 20 (DROPSET_SPEC_MAX_TICKS)", out
-        )
+        self.assertIn("21 unticked box(es), over the cap of 20 (spec.max_ticks)", out)
         self.assertIn("ticks 21/20 OVER", out)
         code, out = self.invoke(boxes(1, 20))
         self.assertEqual(code, 0, out)
         self.assertIn("ticks 20/20 AT", out)
         self.assertNotIn("BREAK-DOWN DUE", out)
 
-    def test_the_environment_sets_the_tick_cap(self):
-        code, out = self.invoke(boxes(0, 3), env={"DROPSET_SPEC_MAX_TICKS": "2"})
+    def test_the_dev_config_sets_the_tick_cap(self):
+        code, out = self.invoke(boxes(0, 3), config={"spec.max_ticks": 2})
         self.assertEqual(code, 1)
         self.assertIn("over the cap of 2", out)
 
@@ -911,7 +861,6 @@ class TickTests(unittest.TestCase):
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
             code = sm.run_fold(
                 [self.path, "--store", self.tmp.name, "--issue", "ENG-1"],
-                {},
                 lambda identifier, spec: writes.append(identifier) or "written",
             )
         self.assertEqual(code, 1)
@@ -938,7 +887,7 @@ class RoundTests(unittest.TestCase):
     def invoke(self, *argv: str) -> tuple[int, str]:
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
-            code = sm.run(["spec_markers.py", *argv], env={})
+            code = sm.run(["spec_markers.py", *argv])
         return code, out.getvalue()
 
     def rounds(self) -> int:
@@ -1069,9 +1018,7 @@ class FoldTests(unittest.TestCase):
     def fold(self, *argv: str) -> tuple[int, str]:
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = sm.run_fold(
-                [self.path, "--store", self.store, *argv], {}, self.writer
-            )
+            code = sm.run_fold([self.path, "--store", self.store, *argv], self.writer)
         return code, out.getvalue() + err.getvalue()
 
     def read(self, path: str) -> str:

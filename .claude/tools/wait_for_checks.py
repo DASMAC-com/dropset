@@ -32,7 +32,7 @@ normalized ``bucket``, and a review must distinguish "a check failed", "checks
 are still pending" and "there are no checks at all".
 
 **One poll interval for every wait** — this loop, the ``--queue`` watch, and
-``verify_head.py``'s CI poll: ``DS_PR_POLL_S`` seconds (default
+``verify_head.py``'s CI poll: ``gate.pr_poll_s`` seconds (default
 :data:`DEFAULT_POLL`), ``--interval`` overriding it per call. Each REST
 response's ``X-RateLimit-Remaining`` is read, and under
 :data:`LOW_QUOTA_FRACTION` of the limit the wait backs off to
@@ -116,7 +116,7 @@ watch options unless ``--then-watch``, which takes ``--queue``'s but
 ``--repo`` (default ``DASMAC-com/dropset``), ``--verdict-out <path>`` (also
 write the verdict there), ``--snapshot <path>`` with ``--base`` (checks mode:
 see :func:`snapshot`),
-``--interval`` (seconds between polls, default ``DS_PR_POLL_S`` or
+``--interval`` (seconds between polls, default ``gate.pr_poll_s`` or
 :data:`DEFAULT_POLL`; honored in every watching mode), ``--timeout``
 (seconds before giving up on the watch, default 3600, or 7200 under
 ``--queue``) — both rejected with ``--mergeable``, whose settle loop is
@@ -348,15 +348,17 @@ from urllib.parse import quote
 
 import ci_mirror
 import ci_verdicts
+import dev_config
 import pr_notifications
 import review_diff
 
 DEFAULT_REPO = "DASMAC-com/dropset"
 
-#: The env knob every PR wait reads its poll interval from, and its default.
-#: The operator accepted fifteen to thirty seconds; twenty is the middle. A
-#: missing, non-integer or non-positive value falls back to the default.
-POLL_ENV = "DS_PR_POLL_S"
+#: The dev config knob every PR wait reads its poll interval from, and its
+#: default (the manifest row's). The operator accepted fifteen to thirty
+#: seconds; twenty is the middle. A missing, non-integer or non-positive
+#: value, or an unreadable dev config, falls back to the default.
+POLL_KEY = "gate.pr_poll_s"
 DEFAULT_POLL = 20
 
 #: Under this fraction of the REST limit remaining, a wait backs off to
@@ -368,13 +370,14 @@ LOW_QUOTA_FRACTION = 0.2
 BACKOFF_INTERVAL = 60
 
 
-def poll_interval(env=os.environ) -> int:
-    """``DS_PR_POLL_S`` as positive seconds, else :data:`DEFAULT_POLL`."""
+def poll_interval() -> int:
+    """``gate.pr_poll_s`` as positive seconds, else :data:`DEFAULT_POLL`."""
     try:
-        value = int(env.get(POLL_ENV, "").strip())
-    except ValueError:
+        value = dev_config.get("gate.pr_poll_s")
+    except dev_config.DevConfigError:
         return DEFAULT_POLL
-    return value if value > 0 else DEFAULT_POLL
+    whole = isinstance(value, int) and not isinstance(value, bool)
+    return value if whole and value > 0 else DEFAULT_POLL
 
 
 # How many times to re-probe a mergeable value of UNKNOWN, and how long to wait
@@ -3425,7 +3428,7 @@ def run(argv: list[str]) -> int:
         "--interval",
         type=int,
         default=None,
-        help=f"seconds between polls (default ${POLL_ENV}, else {DEFAULT_POLL})",
+        help=f"seconds between polls (default {POLL_KEY}, else {DEFAULT_POLL})",
     )
     parser.add_argument(
         "--timeout",
