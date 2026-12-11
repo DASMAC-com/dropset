@@ -39,8 +39,8 @@ the whole fall-through inside one Bash call::
    failures are doctests that could not find a crate (``error[E0463]``,
    every other test binary green) is taken as the unlocked doctest phase
    racing the cargo pool, not the change: a sibling's rewrite of a shared
-   upstream slot (an unhashed cdylib crate's rlib before cargo 1.100), or a
-   sibling's ``cargo clean -p``. That covers rustdoc failing to
+   upstream slot (an unhashed cdylib crate's rlib before cargo 1.100).
+   That covers rustdoc failing to
    compile the crate itself before any doctest ran. The doctests alone are
    rerun once, at the same scope less every crate whose lib sets
    ``doctest = false`` (an explicit ``--doc`` overrides the flag), and that

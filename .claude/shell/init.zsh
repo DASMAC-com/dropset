@@ -223,7 +223,7 @@ _ds_cargo_pool() {
   # the build dir, so the lane stays serial. A lane-shaped target dir (the
   # pre-split export) is unset; a hand pin survives.
   #
-  # CDYLIB CRATES. Cargo names a dylib-type crate's library output (the
+  # CDYLIB CRATES. Cargo names the library output of a dylib-type crate (the
   # interface, math-core, the program) without a hash. From cargo 1.100 each
   # unit sits in its own `build/<package>/<hash>/` directory, whose hash takes
   # the wrapper key, so those crates are per checkout too. The Solana platform

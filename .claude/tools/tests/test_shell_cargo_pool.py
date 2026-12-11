@@ -39,9 +39,9 @@ TOOLCHAIN = Path(__file__).resolve().parents[3] / "rust-toolchain.toml"
 KEYS = ("CARGO_BUILD_BUILD_DIR", "RUSTC_WORKSPACE_WRAPPER", "CLIPPY_CONF_DIR")
 #: The retired hash switch (cargo-internal), which an older hook exported.
 LIB_METADATA = "__CARGO_DEFAULT_LIB_METADATA"
-#: What a launch is probed for: the keys, and the hash switch and target dir
-#: the hook must not export (the lane is the build dir, so final artifacts stay
-#: per checkout).
+#: What a launch is probed for: the keys, plus two the hook must not export:
+#: the retired hash switch, and the target dir (the lane is the build dir, so
+#: final artifacts stay per checkout).
 PROBED = (*KEYS, LIB_METADATA, "CARGO_TARGET_DIR")
 
 _PROBE = "; ".join(f'print -r -- "{k}=${{{k}-}}"' for k in PROBED)
