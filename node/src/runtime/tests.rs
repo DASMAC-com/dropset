@@ -146,7 +146,8 @@ impl Fake {
         ));
         let run_dir = scratch(test);
         let settings = settings(enable, run_dir.to_str().unwrap());
-        let (mut supervisor, handle) = Supervisor::with_random(node_log::effects(&log), || 0);
+        let effects = node_log::setup(&log, settings.queue_bytes()).effects;
+        let (mut supervisor, handle) = Supervisor::with_random(effects, || 0);
         for spec in specs {
             supervisor.register(spec).unwrap();
         }

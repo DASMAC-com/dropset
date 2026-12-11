@@ -1,14 +1,16 @@
 //! What the node keeps: every record it sends to storage, the stamp each
-//! one carries, and how many bytes a record holds in memory, which is what
-//! the queue will bound (`docs/node.md`, "The records").
+//! one carries, how many bytes a record holds in memory, and the queue
+//! those bytes bound (`docs/node.md`, "The records").
 //!
-//! Nothing here sends or queues a record; the sender, not built yet, will
-//! assign the stamp.
+//! The sender assigns the stamp; no task sends a record yet.
 
 #[cfg(test)]
 pub mod fixtures;
+pub mod queue;
 #[cfg(test)]
 mod tests;
+
+pub use queue::{queue, QueueReceiver, RecordSender};
 
 use std::mem::size_of;
 

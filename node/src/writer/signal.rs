@@ -83,8 +83,8 @@ pub type Clock = Arc<dyn Fn() -> UnixMicros + Send + Sync>;
 #[derive(Clone)]
 pub struct StorageSetup {
     /// The run's start, taken in setup just before `started`: the signal
-    /// starts down since then. It stands in for the `at` of the run's
-    /// `Node Started` record until records exist.
+    /// starts down since then. It is the `run` the record queue's sender
+    /// stamps every record with, read from the clock once.
     pub started: UnixMicros,
     pub clock: Clock,
     pub log: Arc<dyn StorageLog>,

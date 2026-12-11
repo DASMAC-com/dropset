@@ -233,7 +233,7 @@ fn last_acts(log: &Logger, cause: Cause, pid_file: Option<PidFile>) -> ExitCode 
         }
     }
     // Still 0 when a stage overran: the loss is on the overrun line, and
-    // there is no record queue yet to leave records in.
+    // no task sends a record yet, so none is left on the queue.
     log.log(&Line::ShuttingDown {
         records_unwritten: 0,
     });
