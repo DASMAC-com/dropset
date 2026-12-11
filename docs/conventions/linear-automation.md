@@ -78,11 +78,11 @@ is only a trim — those are what the digest surfaces. This is what keeps
 a session from spending context on levers other sessions already
 reported.
 
-Every full `schedule` bootstrap spawns `trim-context` as a background
-sub-agent — the way `review-pr` spawns its reviewers — gated on
-upkeep's `digest` line having written a digest, its brief a pointer to
-that file; its capped report is the completion notification, and its
-reads never enter the planning prefix. It also runs standalone.
+Every full `schedule` bootstrap spawns `trim-context` as a background sub-agent
+— the way `review-pr` spawns its reviewers — gated on upkeep having written a
+digest (no `failed` digest item), its brief a pointer to that file; its capped
+report is the completion notification, and its reads never enter the planning
+prefix. It also runs standalone.
 
 `trim_levers.py` has three subcommands: `probe` (the fingerprint
 dedup), `compose` (batch bodies from a parts file) and `skill-size`
