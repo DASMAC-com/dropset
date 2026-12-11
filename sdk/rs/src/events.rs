@@ -38,9 +38,9 @@ use crate::types::{
     CloseMarketTreasuryEvent, CloseRegistryFeeVaultEvent, CloseVaultEvent, CreateVaultEvent,
     DepositEvent, FillEvent, FreezeVaultEvent, OverrideVaultNameEvent, PlatformFeeEvent,
     RealizeEvent, SetDefaultFeeConfigEvent, SetLeaderEvent, SetMarketFeeConfigEvent,
-    SetMaxPlatformFeeEvent, SetMinLeaderShareEvent, SetPerfFeeRateEvent, SetQuoteAuthorityEvent,
-    SetRegistryDefaultsEvent, SetTakerFeeEvent, SetVaultNameEvent, SweepResidualEvent,
-    WithdrawEvent,
+    SetMaxPlatformFeeEvent, SetMaxVaultsPerMarketEvent, SetMinLeaderShareEvent,
+    SetPerfFeeRateEvent, SetQuoteAuthorityEvent, SetRegistryDefaultsEvent, SetTakerFeeEvent,
+    SetVaultNameEvent, SweepResidualEvent, WithdrawEvent,
 };
 use borsh::BorshDeserialize;
 use solana_pubkey::Pubkey;
@@ -99,6 +99,9 @@ pub const SET_LEADER_EVENT_DISCRIMINATOR: [u8; 8] = [191, 196, 23, 169, 146, 73,
 pub const SET_MARKET_FEE_CONFIG_EVENT_DISCRIMINATOR: [u8; 8] = [29, 171, 38, 30, 62, 131, 204, 214];
 /// Discriminator for `SetMaxPlatformFeeEvent`.
 pub const SET_MAX_PLATFORM_FEE_EVENT_DISCRIMINATOR: [u8; 8] = [45, 40, 179, 93, 26, 27, 196, 209];
+/// Discriminator for `SetMaxVaultsPerMarketEvent`.
+pub const SET_MAX_VAULTS_PER_MARKET_EVENT_DISCRIMINATOR: [u8; 8] =
+    [140, 201, 125, 130, 45, 103, 70, 192];
 /// Discriminator for `SetMinLeaderShareEvent`.
 pub const SET_MIN_LEADER_SHARE_EVENT_DISCRIMINATOR: [u8; 8] =
     [159, 194, 164, 181, 227, 131, 179, 105];
@@ -144,6 +147,7 @@ pub enum DropsetEvent {
     SetDefaultFeeConfig(SetDefaultFeeConfigEvent),
     SetRegistryDefaults(SetRegistryDefaultsEvent),
     SetMaxPlatformFee(SetMaxPlatformFeeEvent),
+    SetMaxVaultsPerMarket(SetMaxVaultsPerMarketEvent),
     PlatformFee(PlatformFeeEvent),
     SweepResidual(SweepResidualEvent),
     CloseMarketTreasury(CloseMarketTreasuryEvent),
@@ -173,6 +177,7 @@ impl DropsetEvent {
             Self::SetDefaultFeeConfig(_) => "SetDefaultFeeConfigEvent",
             Self::SetRegistryDefaults(_) => "SetRegistryDefaultsEvent",
             Self::SetMaxPlatformFee(_) => "SetMaxPlatformFeeEvent",
+            Self::SetMaxVaultsPerMarket(_) => "SetMaxVaultsPerMarketEvent",
             Self::PlatformFee(_) => "PlatformFeeEvent",
             Self::SweepResidual(_) => "SweepResidualEvent",
             Self::CloseMarketTreasury(_) => "CloseMarketTreasuryEvent",
@@ -290,6 +295,9 @@ pub fn try_decode_event_payload(payload: &[u8]) -> Result<DropsetEvent, DecodeEr
         }
         SET_MAX_PLATFORM_FEE_EVENT_DISCRIMINATOR => {
             decode!(SetMaxPlatformFee, SetMaxPlatformFeeEvent)
+        }
+        SET_MAX_VAULTS_PER_MARKET_EVENT_DISCRIMINATOR => {
+            decode!(SetMaxVaultsPerMarket, SetMaxVaultsPerMarketEvent)
         }
         PLATFORM_FEE_EVENT_DISCRIMINATOR => decode!(PlatformFee, PlatformFeeEvent),
         SWEEP_RESIDUAL_EVENT_DISCRIMINATOR => decode!(SweepResidual, SweepResidualEvent),
@@ -444,6 +452,10 @@ mod tests {
         (
             SET_MAX_PLATFORM_FEE_EVENT_DISCRIMINATOR,
             "SetMaxPlatformFeeEvent",
+        ),
+        (
+            SET_MAX_VAULTS_PER_MARKET_EVENT_DISCRIMINATOR,
+            "SetMaxVaultsPerMarketEvent",
         ),
         (
             SET_MIN_LEADER_SHARE_EVENT_DISCRIMINATOR,

@@ -131,25 +131,23 @@ later changes, `SetMarketFeeConfig` creates the registry ATA for the
 new mint going forward and prior fees stay in the old ATA; admins
 sweep both.
 
-The per-market cap on vault count (`max_vaults_per_market`) is set by
-the cost to reconstruct the ephemeral order book during each take
-and can be tuned across the protocol's lifecycle as CU budgets and
-runtime performance evolve. A take's cost is the entries it visits:
-the legs it fills, at most `MAX_LEGS_PER_SWAP` (19), plus the entries it
-skips. It ends its walk once its own remainder is a single unfillable
-atom, so a dust taker no longer walks the book, but an entry whose level
-or vault cap prices to zero input is still skipped. Two budgets are
-sized for the default cap of ten vaults: an ordinary take (up to
-fourteen legs on a cold book) must fit the 200k CU a bare `swap` gets
-with no budget instruction, and both a take that fills to the leg cap
-and a no-fill walk over a book quoted with dust-sized levels throughout
-must fit the limit clients send ahead of a bare `swap`
-(`SWAP_COMPUTE_UNIT_LIMIT` in the Rust SDK). Tests in
-`programs/dropset/tests/flip.rs` pin the ordinary-book cases against a
-measured case, so raising the cap means re-measuring there first —
-including the leg cap, a heap bound that falls by about one leg per vault
-past ten (see **Order matching** → **Implementation notes — heap and
-capacity**).
+The per-market cap on vault count (`max_vaults_per_market`) is set by the cost
+to reconstruct the ephemeral order book during each take and can be tuned across
+the protocol's lifecycle, via `SetMaxVaultsPerMarket`, as CU budgets and runtime
+performance evolve; its bound is today's default of ten. A take's cost is the
+entries it visits: the legs it fills, at most `MAX_LEGS_PER_SWAP` (19), plus the
+entries it skips. It ends its walk once its own remainder is a single unfillable
+atom, so a dust taker no longer walks the book, but an entry whose level or
+vault cap prices to zero input is still skipped. Two budgets are sized for the
+default cap of ten vaults: an ordinary take (up to fourteen legs on a cold book)
+must fit the 200k CU a bare `swap` gets with no budget instruction, and both a
+take that fills to the leg cap and a no-fill walk over a book quoted with
+dust-sized levels throughout must fit the limit clients send ahead of a bare
+`swap` (`SWAP_COMPUTE_UNIT_LIMIT` in the Rust SDK). Tests in
+`programs/dropset/tests/flip.rs` pin the ordinary-book cases against a measured
+case, so raising the cap means re-measuring there first — including the leg cap,
+a heap bound that falls by about one leg per vault past ten (see **Order
+matching** → **Implementation notes — heap and capacity**).
 
 The measured figures, each the same on every run because the test
 fixture's keys are fixed per test: the fee-bearing take at the leg cap on
@@ -185,28 +183,26 @@ the invariants and rationale, not the field-by-field types:
   `CreateVault`. This fee account is distinct from a market's
   `base_treasury` / `quote_treasury`, which custody pooled trading
   inventory, not protocol fees.
-- **`Registry`** holds the protocol-wide defaults stamped onto new
-  markets — `default_fee_config`, `default_taker_fee`,
-  `default_max_platform_fee` (default `100` bps = 1%; see **Order
-  matching → Platform fee**), `default_min_leader_share` (default
-  `50_000` = 5%; see **Vault →
-  Skin-in-the-game floor**), and `max_vaults_per_market` (hard cap up
-  to 255, enforced at `CreateVault`) — plus a live `market_count` and
-  the admin allowlist (`Set<Pubkey>`). Each default only **seeds** the
-  corresponding per-market value at `create_market`; admins tune
+- **`Registry`** holds the protocol-wide defaults stamped onto new markets —
+  `default_fee_config`, `default_taker_fee`, `default_max_platform_fee` (default
+  `100` bps = 1%; see **Order matching → Platform fee**), and
+  `default_min_leader_share` (default `50_000` = 5%; see **Vault →
+  Skin-in-the-game floor**) — plus the protocol-wide `max_vaults_per_market`
+  (default 10; not stamped but read live at `CreateVault`, so a change applies
+  to every market at once; admin-retunable within
+  `1..=MAX_VAULTS_PER_MARKET_BOUND` via `SetMaxVaultsPerMarket`), a live
+  `market_count` and the admin allowlist (`Set<Pubkey>`). Each default only
+  **seeds** the corresponding per-market value at `create_market`; admins tune
   markets and vaults downstream (`SetMarketFeeConfig`, `SetTakerFee`,
-  `SetMaxPlatformFee`,
-  `SetMinLeaderShare`, `FreezeVault`, `SetOutsideDepositsApproved`) and
-  retune the defaults themselves — for future markets — via
-  `SetRegistryDefaults` (the scalars `default_taker_fee` /
-  `default_max_platform_fee` /
-  `default_min_leader_share`) and `SetDefaultFeeConfig` (the ATA-bearing
-  `default_fee_config`). Admins may also open vaults without paying the
-  per-market create-vault fee.
-  **Invariant:** `close_registry` requires `market_count == 0` — the
-  only on-chain witness that no orphan markets remain, since the
-  program cannot iterate all PDAs to verify by enumeration (see
-  **Account lifecycle and rent reclamation**).
+  `SetMaxPlatformFee`, `SetMinLeaderShare`, `FreezeVault`,
+  `SetOutsideDepositsApproved`) and retune the defaults themselves — for future
+  markets — via `SetRegistryDefaults` (the scalars `default_taker_fee` /
+  `default_max_platform_fee` / `default_min_leader_share`) and
+  `SetDefaultFeeConfig` (the ATA-bearing `default_fee_config`). Admins may also
+  open vaults without paying the per-market create-vault fee. **Invariant:**
+  `close_registry` requires `market_count == 0` — the only on-chain witness that
+  no orphan markets remain, since the program cannot iterate all PDAs to verify
+  by enumeration (see **Account lifecycle and rent reclamation**).
 - **Layout.** `RegistryHeader` is 226 bytes: the defaults, then
   `market_count`, then the bump, then a 140-byte reserve. The admin tail
   starts at byte 238 of the account data (8-byte discriminator, the
@@ -1565,7 +1561,8 @@ that is not a permissionless instruction falls under one of them.
      `FreezeVault`, `OverrideVaultName`, `SetOutsideDepositsApproved`,
      `SetMinLeaderShare`, `SetMarketFeeConfig`, `SetTakerFee`,
      `SetMaxPlatformFee`, `SetRegistryDefaults`, `SetDefaultFeeConfig`,
-     `SweepResidual`, and a waived `CreateVault` fee path.
+     `SetMaxVaultsPerMarket`, `SweepResidual`, and a waived
+     `CreateVault` fee path.
    - Feature-gated under `admin-teardown` (see **Account
      lifecycle and rent reclamation**): `force_withdraw_depositor`,
      `force_withdraw_leader`, `close_market_treasury`,
@@ -1722,10 +1719,12 @@ If this market's `fee_config.mint` changes (via `SetMarketFeeConfig`)
 after this vault was opened, old fees remain in the prior registry fee
 ATA and admins sweep both — the vault itself is unaffected.
 
-The new vault is inserted via the **Insert** operation in
-**Storage layout** (O(1); reuses a freed sector when available). If
-`vaults.len() == registry.max_vaults_per_market`, `CreateVault` fails
-and the caller must wait for an existing vault to close.
+The new vault is inserted via the **Insert** operation in **Storage layout**
+(O(1); reuses a freed sector when available). Unless
+`active_count < registry.max_vaults_per_market`, `CreateVault` fails with
+`VaultCapExceeded`, and the caller must wait for closes to bring the count below
+the cap: more than one when an admin lowered the cap below the count (see
+**SetMaxVaultsPerMarket**).
 
 ### SetLiquidityProfile
 
@@ -2401,6 +2400,29 @@ here: mutating a fee config must eagerly create the registry fee ATA for
 a new mint (see `SetMarketFeeConfig`), so it lives in its own ATA-bearing
 instruction — `SetDefaultFeeConfig`, below — rather than as an `Option`
 field on this pure-header writer.
+
+### SetMaxVaultsPerMarket
+
+Admin-only. Writes the registry header's existing `max_vaults_per_market`
+byte, with no account layout change. Unlike the defaults above, the cap
+is not stamped onto markets: `CreateVault` reads it from the registry on
+every call, so a write applies to every market at once.
+
+The value must lie in `1..=MAX_VAULTS_PER_MARKET_BOUND`, else
+`InvalidMaxVaultsPerMarket`. Zero would refuse every `CreateVault`. The
+bound is the heap's: on the default 32 KiB heap the fee-bearing take at
+the leg cap fits ten active vaults and faults at eleven (see **Order
+matching** → **Implementation notes — heap and capacity**), and clients
+send no heap-frame request, so `MAX_VAULTS_PER_MARKET_BOUND` is 10, the
+default. Today the instruction can lower the cap or restore it, not raise
+it past ten. The bound rises once takes request a larger heap frame and
+the compute ceilings are re-measured.
+
+Lowering the cap below a market's current `active_count` is allowed. No
+vault closes; that market's `CreateVault` refuses with `VaultCapExceeded`
+(its `active_count < max_vaults_per_market` check) until closes bring the
+count below the cap. Emits `SetMaxVaultsPerMarketEvent` with the old and
+new cap.
 
 ### SetDefaultFeeConfig
 

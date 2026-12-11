@@ -25,9 +25,9 @@ use dropset::{
     CloseMarketTreasuryEvent, CloseRegistryFeeVaultEvent, CloseVaultEvent, CreateVaultEvent,
     DepositEvent, FillEvent, FreezeVaultEvent, OverrideVaultNameEvent, PlatformFeeEvent,
     RealizeEvent, SetDefaultFeeConfigEvent, SetLeaderEvent, SetMarketFeeConfigEvent,
-    SetMaxPlatformFeeEvent, SetMinLeaderShareEvent, SetPerfFeeRateEvent, SetQuoteAuthorityEvent,
-    SetRegistryDefaultsEvent, SetTakerFeeEvent, SetVaultNameEvent, SweepResidualEvent,
-    WithdrawEvent,
+    SetMaxPlatformFeeEvent, SetMaxVaultsPerMarketEvent, SetMinLeaderShareEvent,
+    SetPerfFeeRateEvent, SetQuoteAuthorityEvent, SetRegistryDefaultsEvent, SetTakerFeeEvent,
+    SetVaultNameEvent, SweepResidualEvent, WithdrawEvent,
 };
 use litesvm::types::TransactionMetadata;
 
@@ -103,6 +103,9 @@ impl<'a> Cursor<'a> {
     }
     fn i64(&mut self) -> i64 {
         i64::from_le_bytes(self.take(8).try_into().unwrap())
+    }
+    fn u8(&mut self) -> u8 {
+        self.take(1)[0]
     }
     fn bool(&mut self) -> bool {
         self.take(1)[0] != 0
@@ -514,6 +517,23 @@ pub fn set_registry_defaults(meta: &TransactionMetadata) -> SetRegistryDefaults 
         default_taker_fee: c.u16(),
         default_max_platform_fee: c.u16(),
         default_min_leader_share: c.u32(),
+    };
+    c.finish();
+    d
+}
+
+#[derive(Debug)]
+pub struct SetMaxVaultsPerMarket {
+    pub old_max_vaults_per_market: u8,
+    pub max_vaults_per_market: u8,
+}
+
+pub fn set_max_vaults_per_market(meta: &TransactionMetadata) -> SetMaxVaultsPerMarket {
+    let body = one_body::<SetMaxVaultsPerMarketEvent>(meta);
+    let mut c = Cursor::new(&body);
+    let d = SetMaxVaultsPerMarket {
+        old_max_vaults_per_market: c.u8(),
+        max_vaults_per_market: c.u8(),
     };
     c.finish();
     d

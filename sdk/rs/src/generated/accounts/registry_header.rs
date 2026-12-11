@@ -25,7 +25,9 @@ pub struct RegistryHeader {
     /// caller-declared `platform_fee_bps` a `swap` may skim off the taker's
     /// output; retunable per market afterwards via `SetMaxPlatformFee`.
     pub default_max_platform_fee: u16,
-    /// Default cap on vaults per market.
+    /// Cap on active vaults per market, read live by every `create_vault`.
+    /// Admin-retunable within `1..=MAX_VAULTS_PER_MARKET_BOUND` via
+    /// `SetMaxVaultsPerMarket`.
     pub max_vaults_per_market: u8,
     /// Number of live markets created against this registry. Incremented
     /// by `create_market`, decremented by `close_market`. `close_registry`

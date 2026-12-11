@@ -19,6 +19,7 @@ pub mod retune;
 #[allow(unused_variables)] // see `deposit`
 pub mod set_leader;
 pub mod set_liquidity_profile;
+pub mod set_max_vaults_per_market;
 pub mod set_outside_deposits;
 pub mod set_perf_fee_rate;
 pub mod set_quote_authority;
@@ -204,6 +205,7 @@ pub use registry_defaults::*;
 pub use retune::*;
 pub use set_leader::*;
 pub use set_liquidity_profile::*;
+pub use set_max_vaults_per_market::*;
 pub use set_outside_deposits::*;
 pub use set_perf_fee_rate::*;
 pub use set_quote_authority::*;

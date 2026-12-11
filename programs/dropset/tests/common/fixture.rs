@@ -41,7 +41,8 @@ use dropset::{
         SetAllowOutsideDepositors as SetAllowOutsideDepositorsIx,
         SetDefaultFeeConfig as SetDefaultFeeConfigIx, SetLeader as SetLeaderIx,
         SetLiquidityProfile as SetLiquidityProfileIx, SetMarketFeeConfig as SetMarketFeeConfigIx,
-        SetMaxPlatformFee as SetMaxPlatformFeeIx, SetMinLeaderShare as SetMinLeaderShareIx,
+        SetMaxPlatformFee as SetMaxPlatformFeeIx, SetMaxVaultsPerMarket as SetMaxVaultsPerMarketIx,
+        SetMinLeaderShare as SetMinLeaderShareIx,
         SetOutsideDepositsApproved as SetOutsideDepositsApprovedIx,
         SetPerfFeeRate as SetPerfFeeRateIx, SetQuoteAuthority as SetQuoteAuthorityIx,
         SetReferencePrice as SetReferencePriceIx, SetRegistryDefaults as SetRegistryDefaultsIx,
@@ -1595,6 +1596,40 @@ impl Fixture {
                 taker_fee,
                 max_platform_fee,
                 min_leader_share,
+            }
+            .data(),
+            vec![
+                AccountMeta::new_readonly(admin.pubkey(), true),
+                AccountMeta::new(self.registry, false),
+                AccountMeta::new_readonly(event_authority(), false),
+                AccountMeta::new_readonly(PROGRAM_ID, false),
+            ],
+        );
+        send_ixn_meta(&mut self.svm, admin, ix)
+    }
+
+    /// `set_max_vaults_per_market` — admin retunes the registry's
+    /// per-market vault cap, which every `create_vault` reads live.
+    pub fn set_max_vaults_per_market(
+        &mut self,
+        admin: &Keypair,
+        max_vaults_per_market: u8,
+    ) -> Result<(), String> {
+        self.set_max_vaults_per_market_meta(admin, max_vaults_per_market)
+            .map(|_| ())
+    }
+
+    /// Like [`Self::set_max_vaults_per_market`] but yields the transaction
+    /// metadata so a test can decode the emitted `SetMaxVaultsPerMarketEvent`.
+    pub fn set_max_vaults_per_market_meta(
+        &mut self,
+        admin: &Keypair,
+        max_vaults_per_market: u8,
+    ) -> Result<TransactionMetadata, String> {
+        let ix = Instruction::new_with_bytes(
+            PROGRAM_ID,
+            &SetMaxVaultsPerMarketIx {
+                max_vaults_per_market,
             }
             .data(),
             vec![

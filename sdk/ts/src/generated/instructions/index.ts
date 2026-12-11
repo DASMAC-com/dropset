@@ -28,6 +28,7 @@ export * from './setLeader';
 export * from './setLiquidityProfile';
 export * from './setMarketFeeConfig';
 export * from './setMaxPlatformFee';
+export * from './setMaxVaultsPerMarket';
 export * from './setMinLeaderShare';
 export * from './setOutsideDepositsApproved';
 export * from './setPerfFeeRate';

@@ -87,7 +87,11 @@ tombstoneHead: number;
  * Singly linked via `next`; `prev` is ignored.
  */
 freeHead: number; 
-/** Active-DLL length. Bounded by `registry.max_vaults_per_market`. */
+/**
+ * Active-DLL length. `create_vault` admits a vault only while this is
+ * under `registry.max_vaults_per_market`, which never exceeds
+ * `MAX_VAULTS_PER_MARKET_BOUND`; a cap lowered later can sit below it.
+ */
 activeCount: number; 
 /**
  * Number of live `VaultDepositor` PDAs across every vault on this
@@ -185,7 +189,11 @@ tombstoneHead: number;
  * Singly linked via `next`; `prev` is ignored.
  */
 freeHead: number; 
-/** Active-DLL length. Bounded by `registry.max_vaults_per_market`. */
+/**
+ * Active-DLL length. `create_vault` admits a vault only while this is
+ * under `registry.max_vaults_per_market`, which never exceeds
+ * `MAX_VAULTS_PER_MARKET_BOUND`; a cap lowered later can sit below it.
+ */
 activeCount: number; 
 /**
  * Number of live `VaultDepositor` PDAs across every vault on this

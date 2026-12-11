@@ -65,6 +65,7 @@ pub fn event_market(e: &DropsetEvent) -> Option<String> {
         DropsetEvent::CloseMarketTreasury(x) => Some(pk(&x.market)),
         DropsetEvent::SetDefaultFeeConfig(_) => None,
         DropsetEvent::SetRegistryDefaults(_) => None,
+        DropsetEvent::SetMaxVaultsPerMarket(_) => None,
         // Registry-level: names a fee mint, not a market.
         DropsetEvent::CloseRegistryFeeVault(_) => None,
     }
@@ -191,6 +192,10 @@ pub fn event_to_json(e: &DropsetEvent) -> Value {
         }),
         DropsetEvent::SetMaxPlatformFee(x) => json!({
             "market": pk(&x.market), "max_platform_fee": x.max_platform_fee,
+        }),
+        DropsetEvent::SetMaxVaultsPerMarket(x) => json!({
+            "old_max_vaults_per_market": x.old_max_vaults_per_market,
+            "max_vaults_per_market": x.max_vaults_per_market,
         }),
         DropsetEvent::PlatformFee(x) => json!({
             "market": pk(&x.market), "taker": pk(&x.taker),

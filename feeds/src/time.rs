@@ -7,6 +7,10 @@
 //! `chrono` / `time` dependency — the same reason `cex_prices.bucket_start` is
 //! an epoch-second `BIGINT`. Two venues need it, so it lives here rather than
 //! in whichever adapter reached for it first.
+//!
+//! Only the `http` venues read the civil-date helpers, so a build without that
+//! feature (the indexer's `rpc` + `store`) finds them unused.
+#![cfg_attr(not(feature = "http"), allow(dead_code))]
 
 use anyhow::{anyhow, Context, Result};
 use std::time::{SystemTime, UNIX_EPOCH};
