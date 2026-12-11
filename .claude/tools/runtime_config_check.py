@@ -337,10 +337,12 @@ def moved_to_dev_config(root: Path) -> set[str]:
     sees both forms. Read as plain JSON: this check runs where ``tomllib`` may
     not exist.
     """
-    path = root / DEV_MANIFEST
-    if not path.exists():
+    try:
+        rows = json.loads((root / DEV_MANIFEST).read_text(encoding="utf-8"))["rows"]
+    except (OSError, ValueError, KeyError, TypeError):
+        # Absent or malformed: nothing is taken over, and dev_config_check
+        # fails on the malformed file itself.
         return set()
-    rows = json.loads(path.read_text(encoding="utf-8")).get("rows", [])
     return {r["env"] for r in rows if isinstance(r, dict) and r.get("env")}
 
 

@@ -1656,8 +1656,9 @@ def auth_preflight(ctx: Ctx, aws: bool = True) -> dict[str, str | None]:
 
 
 def armed() -> bool:
-    """``upkeep.armed``, failing closed: an unreadable dev config is a dry run,
-    which the ``config`` step reports."""
+    """``upkeep.armed``, failing closed: an unreadable dev config is a dry run.
+    The same error names itself in the preflight's AWS line and in each Linear
+    step, so the report never shows the dry run without the cause."""
     try:
         return bool(dev_config.get("upkeep.armed"))
     except dev_config.DevConfigError:
