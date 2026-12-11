@@ -102,6 +102,21 @@ daily_tab() {
 # turn at most.
 turn_trigger_path() { printf '%s%s.trigger' "$STATE_PREFIX" "$1"; } # $1 = tty base
 
+# Per-tty open-turn record for a daily tab: written with the prompt id at every
+# prompt, dropped at the Stop, so a message joining a turn already open (the
+# operator's, or another message's) leaves that turn's trigger alone.
+turn_open_path() { printf '%s%s.turn' "$STATE_PREFIX" "$1"; } # $1 = tty base
+
+# Whether prompt id $2 joins a turn already open on tab $1. A record with a
+# different non-empty id is stale (a turn that ended with no Stop, such as an
+# interrupt): the harness gives a prompt joining a turn that turn's id.
+turn_is_open() {
+  local open_id
+  [ -f "$(turn_open_path "$1")" ] || return 1
+  open_id="$(cat "$(turn_open_path "$1")" 2>/dev/null)"
+  [ -z "$open_id" ] || [ -z "$2" ] || [ "$open_id" = "$2" ]
+}
+
 # Per-tty needs-the-operator flag, raised by `iterm_api.py need`. A record, not
 # a color: a color set mid-turn would be painted over by the next tool call.
 need_operator_path() { printf '%s%s.need' "$STATE_PREFIX" "$1"; } # $1 = tty base

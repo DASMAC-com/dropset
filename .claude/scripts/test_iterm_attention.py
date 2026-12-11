@@ -750,8 +750,11 @@ class QuietMessageTurns(Harness):
         self.trigger = Path(f"{self.prefix}{self.tty_base}.trigger")
         self.need = Path(f"{self.prefix}{self.tty_base}.need")
 
-    def prompt(self, text: str):
-        self.paint({"hook_event_name": "UserPromptSubmit", "prompt": text})
+    def prompt(self, text: str, prompt_id: str = ""):
+        payload = {"hook_event_name": "UserPromptSubmit", "prompt": text}
+        if prompt_id:
+            payload["prompt_id"] = prompt_id
+        self.paint(payload)
 
     def stop(self) -> str:
         self.paint({"hook_event_name": "Stop"})
@@ -797,14 +800,48 @@ class QuietMessageTurns(Harness):
         self.prompt("what did you hear?")
         self.assertFalse(self.trigger.exists())
         self.assertFalse(self.need.exists())
+        self.stop()
         self.prompt(MESSAGE_PROMPT)
-        self.assertEqual(self.stop(), STATE_NEUTRAL)
+        self.assertTrue(self.trigger.exists())
 
     def test_an_operator_turn_ends_green(self):
         self.prompt(MESSAGE_PROMPT)
         self.stop()
         self.prompt("a typed request")
         self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_a_message_joining_an_operator_turn_ends_green(self):
+        # The harness gives a prompt joining a turn that turn's prompt id.
+        self.prompt("a typed request", prompt_id="p1")
+        self.prompt(MESSAGE_PROMPT, prompt_id="p1")
+        self.assertFalse(self.trigger.exists())
+        self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_a_message_joining_with_no_prompt_id_ends_green(self):
+        self.prompt("a typed request")
+        self.prompt(MESSAGE_PROMPT)
+        self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_a_second_message_keeps_the_first_ones_prior(self):
+        self.prompt("a typed request")
+        self.stop()
+        self.prompt(MESSAGE_PROMPT, prompt_id="p1")
+        self.paint({"hook_event_name": "PostToolUse", "tool_name": "Bash"})
+        self.prompt(MESSAGE_PROMPT, prompt_id="p1")
+        self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_a_message_after_the_stop_starts_a_quiet_turn(self):
+        self.prompt(MESSAGE_PROMPT, prompt_id="p1")
+        self.assertEqual(self.stop(), STATE_NEUTRAL)
+        self.prompt(MESSAGE_PROMPT, prompt_id="p2")
+        self.prompt(MESSAGE_PROMPT, prompt_id="p2")
+        self.assertEqual(self.stop(), STATE_NEUTRAL)
+
+    def test_a_stale_open_turn_with_another_id_is_ignored(self):
+        # A turn that ended with no Stop (an interrupt) leaves its record.
+        self.prompt("a typed request", prompt_id="p1")
+        self.prompt(MESSAGE_PROMPT, prompt_id="p2")
+        self.assertEqual(self.stop(), STATE_NEUTRAL)
 
     def test_a_task_notification_turn_ends_green(self):
         # The answer to an operator's own request often lands on one.
@@ -875,6 +912,8 @@ class QuietMessageTurns(Harness):
     def test_a_new_session_drops_both_records(self):
         self.trigger.write_text("message\n", encoding="utf-8")
         self.need.write_text("", encoding="utf-8")
+        turn = Path(f"{self.prefix}{self.tty_base}.turn")
+        turn.write_text("p1", encoding="utf-8")
         subprocess.run(
             ["bash", str(SCRIPTS / "iterm-start.sh")],
             input=json.dumps({"source": "startup"}),
@@ -885,6 +924,7 @@ class QuietMessageTurns(Harness):
         )
         self.assertFalse(self.trigger.exists())
         self.assertFalse(self.need.exists())
+        self.assertFalse(turn.exists())
 
 
 PROMPT_ID = "0dc090d3-586a-4e69-bd3c-93849231e775"
