@@ -103,8 +103,8 @@ daily_tab() {
 # turn at most.
 turn_trigger_path() { printf '%s%s.trigger' "$STATE_PREFIX" "$1"; } # $1 = tty base
 
-# Per-tty open-turn record for a daily tab: created by the prompt that opens a
-# turn, dropped at the Stop, so a message joining a turn already open (the
+# Per-tty open-turn record for a daily tab: an empty file touched at every
+# prompt, dropped at the Stop, so a message joining a turn already open (the
 # operator's, or another message's) leaves that turn's trigger alone.
 turn_open_path() { printf '%s%s.turn' "$STATE_PREFIX" "$1"; } # $1 = tty base
 

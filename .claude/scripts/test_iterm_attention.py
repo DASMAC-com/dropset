@@ -906,11 +906,11 @@ class QuietMessageTurns(Harness):
         self.assertFalse(self.trigger.exists())
         self.assertEqual(self.stop(), STATE_REPLY)
 
-    def test_a_new_session_drops_both_records(self):
+    def test_a_new_session_drops_the_turn_records(self):
         self.trigger.write_text("message\n", encoding="utf-8")
         self.need.write_text("", encoding="utf-8")
         turn = Path(f"{self.prefix}{self.tty_base}.turn")
-        turn.write_text("p1", encoding="utf-8")
+        turn.write_text("", encoding="utf-8")
         subprocess.run(
             ["bash", str(SCRIPTS / "iterm-start.sh")],
             input=json.dumps({"source": "startup"}),
