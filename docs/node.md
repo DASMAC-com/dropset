@@ -441,6 +441,36 @@ failed write of a run never up, with the failure's text as `error` and
 written each time it goes up, the first time in a run included, with
 `down_secs`, the whole seconds it was down.
 
+## The sinks
+
+`node/src/writer/sink/` holds the `Sink` trait the writer sends batches
+through, with one call, `write`, taking a batch of `Stamped` records and
+answering `Ok` or a `SinkError`. There is no `flush`. The writer will be
+generic over `Sink`, so nothing boxes it; `write` returns a `Send` future,
+so the writer can run on a spawned task. The writer's loop is not built yet.
+
+- **`Ok`** means every record of the batch is stored, and would survive the
+  node dying, before `write` returns.
+- **`Unavailable`** means the store could not be reached, timed out or
+  refused the login, and the batch may or may not have been stored: the
+  writer sends the same batch again. A sink that cannot tell answers this.
+- **`Rejected`** means the store refused the batch's content and stored none
+  of it: sending it again cannot help.
+- The error's text is for the log only.
+- Building a sink cannot fail and reaches for nothing: it connects inside
+  `write`, fetches its own credentials each time it opens a connection, and
+  closes what it holds when dropped.
+
+The rest of the contract, what the writer promises a sink and what a sink
+owes in return, is stated once, on the trait's doc comments.
+
+`CountingSink` accepts every batch, stores nothing and cannot fail. It counts
+batches and records, read through a `SinkCounts` handle taken before the sink is
+given away. The writer will run with it until a real store exists. A scripted
+sink, compiled for tests only, answers each call from a script (accept,
+unavailable, rejected, or wait and then answer) and records every batch it was
+handed.
+
 ## Signals, the stop and the exit codes
 
 The node handles exactly SIGTERM, SIGINT and SIGHUP, all three installed before

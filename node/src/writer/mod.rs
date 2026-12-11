@@ -1,9 +1,10 @@
 //! The writer: the one task that sends the node's records to storage.
-//! Only its storage signal is built so far; the loop, the sinks and the
+//! Its storage signal and its sinks are built so far; the loop and the
 //! stop come with the code that needs them. See `docs/node.md`, "The
-//! storage signal".
+//! storage signal" and "The sinks".
 
 pub mod signal;
+pub mod sink;
 
 #[cfg(test)]
 pub use signal::Storage;

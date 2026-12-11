@@ -335,10 +335,10 @@ async fn stages(
         let deadline = match number {
             1 => STAGE_ONE,
             2 => STAGE_TWO,
-            // The one gap in stage 3: no record type or queue exists yet,
-            // so the `Node Stopped` record is not sent and no sending side
-            // is closed before the writer is waited for. The writer and
-            // sinks build adds both here.
+            // The one gap in stage 3: the queue is built but no writer
+            // takes from it yet, so the `Node Stopped` record is not sent
+            // and no sending side is closed before the writer is waited
+            // for. The writer's loop adds both here.
             _ => STOP_LIMIT.saturating_sub(clock.elapsed()),
         };
         let aborted = handle.stage(&kinds, deadline).await;
