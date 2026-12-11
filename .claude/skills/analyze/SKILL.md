@@ -320,9 +320,13 @@ returns with the next pass if it still holds:
   so take the open-PR set again (`git worktree list --porcelain`, then per
   other branch `mcp__github__list_pull_requests`, its `head` the
   `DASMAC-com:<branch>` ref, `state` open; a failed lookup is said aloud,
-  never a reason to drop a `--protected-branch`), re-run its dry run with those
-  flags, check every named `eng-####` tag against the work you know is live
-  (an unfinished one is a no), then add `--apply`. Never invoke
+  never a reason to drop a `--protected-branch`), re-run its dry run,
+  `prune_conversations.py --dropset-repo <path>` (the `refs/heads/main`
+  worktree), one `--protected-branch` per open-PR branch and one
+  `--completed-slug` per worktree step 1 pruned (its path with every `/` and
+  `.` turned into `-`; a live worktree is never one), check every named
+  `eng-####` tag against the work you know is live (an unfinished one is a
+  no), then add `--apply`. Never invoke
   `purge-conversations` (~15k resident bytes). An over-broad tick is
   `allowlist.py [--settings P] remove RULE` or the `narrow` rules'
   `allowlist.py add`, then one more `plan`.
