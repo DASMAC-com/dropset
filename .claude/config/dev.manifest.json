@@ -418,7 +418,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-helpers.md → MCP server sets",
+      "anchor": "docs/conventions/session-helpers.md \u2192 MCP server sets",
       "default": "github",
       "key": "mcp_servers.analyze",
       "kind": "knob",
@@ -429,7 +429,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-helpers.md → MCP server sets",
+      "anchor": "docs/conventions/session-helpers.md \u2192 MCP server sets",
       "default": "linear",
       "key": "mcp_servers.curate",
       "kind": "knob",
@@ -440,7 +440,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-helpers.md → MCP server sets",
+      "anchor": "docs/conventions/session-helpers.md \u2192 MCP server sets",
       "default": "linear",
       "key": "mcp_servers.schedule",
       "kind": "knob",
@@ -451,7 +451,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-helpers.md → MCP server sets",
+      "anchor": "docs/conventions/session-helpers.md \u2192 MCP server sets",
       "default": "github linear",
       "key": "mcp_servers.task",
       "kind": "knob",
