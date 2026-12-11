@@ -402,12 +402,12 @@ cluster's resource id from the export `dropset-node-prod-database-resource-id`.
 A login token lasts 15 minutes and is checked only when a connection opens, so
 the node's pool asks the AWS SDK for a fresh token for each new connection. In
 `prod` mode the service stack imports the writer endpoint from the export
-`dropset-node-prod-database-endpoint`, so no file holds the hostname. The
-import lives in the task definition, so it is read only once `ImageTag` is set.
-While imported, the database stack cannot change or drop that export; a service
-stack update that sets `DatabaseMode` back to `none`, or empties `ImageTag`,
-releases it. Its `DatabaseName` is the database the `node` user is set up in,
-`postgres` until another is created (the template creates none).
+`dropset-node-prod-database-endpoint`, so no file holds the hostname. The import
+lives in the task definition, so it is read only once `ImageTag` is set. While
+imported, the database stack cannot change or drop that export; a service stack
+update that sets `DatabaseMode` back to `none`, or empties `ImageTag`, releases
+it. The service stack's `DatabaseName` is the database the `node` user is set up
+in, `postgres` until another is created (the template creates none).
 
 ### The node's service stacks
 
