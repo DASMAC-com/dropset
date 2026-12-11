@@ -167,10 +167,10 @@ create IAM roles, and it cannot pass a role to CloudFormation
    take now rather than later.
 
 A stack that creates IAM (the warehouse stack's task roles) deploys from
-the admin login. Other deploys pass the `*-cfn-deployment` role with
-`--role-arn`, so CloudFormation, not the caller, holds the permissions.
-The `*-agent-provisioning` role is inert by decision: no deploy goes
-through it (`docs/conventions/aws-infra.md` → "inert by DECISION").
+the admin login, as the baseline does; `PowerUserAccess` deploys only
+stacks that create none. The `*-agent-provisioning` role is inert by
+decision: no deploy goes through it (`docs/conventions/aws-infra.md` →
+"inert by DECISION").
 
 Validate a template without deploying. Run cfn-lint through its hook, which
 pins the release and its bundled schemas; a global `cfn-lint` can read a
