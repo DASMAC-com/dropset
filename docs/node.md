@@ -664,6 +664,31 @@ that name in the crate root hides Rust's own `core` there.
   (pools only), `ChainCostUnknown` (pools only), `Unsupported`, `EmptyBook`,
   `BelowMinimum { min, unit }` (`min` is the smallest amount that passes, in the
   `MinUnit`, base or quote), `Overflow` and `Model`.
+- **The book snapshot** (`book.rs`) is one checked copy of an exchange's order
+  book. **`OrderRules`** is a `size_step` (above zero), a `min_size` (zero when
+  the exchange states none), both in base units, and an optional `min_value` in
+  quote units before any fee; the largest order and the price step are left out
+  on purpose. A **`Level`** is a `price` in ticks and a `size` in base units.
+  **`BookSnapshot`** holds the market, its `StateVersion`, the exchange's own
+  time on the last message applied (`venue_time`, optional), when the node
+  received it, the `price_decimals` (a price is its ticks over ten to this
+  power, in whole quote per whole base), the rules, the market's base and quote
+  decimals, the bids best (highest) first and the asks best (lowest) first,
+  either possibly empty, and the `depth_limit` subscribed to (`None` where the
+  exchange sends the whole book). Its fields are private, each read through a
+  method of its name, so `BookSnapshot::new(BookParts)` is the one way to make
+  one; it also works out once the power of ten, `e = quote − base − price`
+  decimals, that scales a level's value. It refuses with a **`BookError`**,
+  checked in this order: `BadRules` (a zero size step), `BadScale` (`e` above
+  19 or below −38), then each side's levels, bids before asks: `ZeroPrice`,
+  `ZeroSize` and `Unsorted` (not strictly falling bids or rising asks; a
+  repeated price counts), and last `Crossed` (both sides hold a level and the
+  best bid is at or above the best ask). A size off the step and a side past
+  the depth limit are not refused. The book adapter turns `Crossed` into
+  `Excluded(Crossed)` and any other refusal into `Excluded(InvalidMessage)`.
+  `top(n)` lends the best `n` levels of each side, all of a shorter side, and
+  copies nothing. **`Snapshot`** is the copy of any market's state; it has one
+  variant so far, `Book`.
 
 The node keeps no float. Clippy denies float arithmetic for the whole
 crate (`node/Cargo.toml`), and a line outside the model may allow it only
