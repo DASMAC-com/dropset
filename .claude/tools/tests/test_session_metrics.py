@@ -1937,6 +1937,18 @@ class ExitBrief(unittest.TestCase):
         lines = sm.to_brief(report, "x", 40).splitlines()
         self.assertEqual(lines[2], "  40 changed lines")
 
+    def test_a_backgrounded_rebase_tool_marks_the_full_report_incomplete(self):
+        report = self._bash_session(
+            "python3 .claude/tools/review_diff.py --base main --rebase --verify",
+            "Command running in background with ID: b1. Output is being written to: x",
+        )
+        md = sm.to_markdown(report, "x")
+        self.assertIn(
+            "**Rebases**: 0 rebase(s) seen, a backgrounded rebase tool not counted",
+            md,
+        )
+        self.assertNotIn("**Rebases**: none", md)
+
     def test_rebases_are_counted_only_for_a_session_with_a_branch(self):
         report = self._report(sm.SUBSTRATE_BEDROCK)
         report["rebases"] = [types.SimpleNamespace(kind="rebase")]
