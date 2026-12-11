@@ -180,7 +180,10 @@ close requires it: a JSON array with one ``{"item", "disposition", "ref"}``
 object per warning, nit or "left for human review" item the session surfaced
 and did not do — ``[]`` when there were none. Each disposition is ``filed``
 (``ref`` the follow-up's ``ENG-###``), ``handed`` (``ref`` the live session it
-was messaged to, never the operator) or ``dropped`` (``ref`` the reason). Anything else refuses
+was messaged to, never the operator) or ``dropped`` (``ref`` the reason). The
+word may carry its reason after a dash or colon (``dropped — superseded``),
+which fills an empty ``ref``, and a refusal prints the expected shape with an
+example so the retry is one call. Anything else refuses
 before any write — "noted in the PR body" above all, which is a record, not a
 disposition: once the worktree goes the session has no shell left to file
 with. The gate is mechanical so the close question can run it first, as a
@@ -319,6 +322,18 @@ REMOVABLE_STATES = ("done", "canceled", "cancelled")
 # A leftover's disposition, and what its `ref` must be: a filed follow-up's
 # number, the session it was handed to, or the reason it was dropped.
 DISPOSITIONS = ("filed", "handed", "dropped")
+# A disposition may carry its reason after the word and a dash or colon (prose
+# merely opening with the word is no disposition): `dropped — superseded`,
+# `handed: the scheduler`. The word is kept, and the reason fills an empty ref.
+DISPOSITION_RE = re.compile(
+    rf"^({'|'.join(DISPOSITIONS)})\s*(?:[—–:-]+\s*(.*))?$", re.I | re.S
+)
+# The shape a refusal prints, so its retry is one call.
+LEDGER_EXAMPLE = (
+    '[{"item": "flaky retry test", "disposition": "filed", "ref": "ENG-123"}, '
+    '{"item": "rename nit", "disposition": "dropped — superseded by the '
+    'rewrite"}]'
+)
 # Handing a leftover to the operator is the ending the ledger exists to stop.
 NOT_A_SESSION = ("operator", "human", "user", "you")
 
@@ -451,8 +466,11 @@ def leftover_gaps(ledger: object) -> list[str]:
         item = str(entry.get("item") or "").strip()
         label = f"#{n} ({item[:60]!r})" if item else f"#{n}"
         raw = str(entry.get("disposition") or "").strip()
-        disposition = raw.lower()
         ref = str(entry.get("ref") or "").strip()
+        split = DISPOSITION_RE.match(raw)
+        disposition = split.group(1).lower() if split else raw.lower()
+        if split and not ref:
+            ref = (split.group(2) or "").strip()
         if not item:
             gaps.append(f"{label} names no item")
         elif disposition not in DISPOSITIONS:
@@ -464,7 +482,9 @@ def leftover_gaps(ledger: object) -> list[str]:
             gaps.append(f"{label} is filed but its ref {ref!r} is no ENG-###")
         elif not ref:
             gaps.append(f"{label} is {disposition} with no ref")
-        elif disposition == "handed" and ref.lower() in NOT_A_SESSION:
+        elif disposition == "handed" and set(re.findall(r"[a-z]+", ref.lower())) & set(
+            NOT_A_SESSION
+        ):
             gaps.append(f"{label} is handed to {ref!r}, not a live session")
     return gaps
 
@@ -489,7 +509,9 @@ def read_leftovers(path: str | None, state: str) -> int | None:
     if gaps:
         raise Refusal(
             f"{len(gaps)} leftover(s) have no disposition — file, hand off or "
-            f"drop each before the close: {'; '.join(gaps)}"
+            f"drop each before the close: {'; '.join(gaps)}. Expected shape "
+            f"(a reason may follow the word, filling an empty ref): "
+            f"{LEDGER_EXAMPLE}"
         )
     return len(ledger)
 

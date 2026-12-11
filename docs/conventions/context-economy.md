@@ -373,7 +373,11 @@ total, then lists the bounded files below. **A size question at another
 ref takes the narrow form**: `wc -c` on the worktree file, or
 `show_at_ref.py <ref> <path> --count` for the base. Never
 `git show <ref>:<path>`, which prints the whole blob whatever `--stat`
-or `--no-patch` says.
+or `--no-patch` says. **Editing a capped file, read its room in one
+call**: `skill_size.py --changed [--base main]` prints each touched
+subject's size, delta against the merge base, limit and room, never a
+`wc -c` after each edit; `convention_refs.py --extents <path>` maps one
+file's sections.
 
 **There are no exceptions for A and B.** No baseline, ceiling or
 admission path exists for them, so the only remedies for an over-cap

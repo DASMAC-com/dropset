@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -393,6 +394,106 @@ class Bounded(Fixture):
         before = (self.root / ss.DOC_BASELINE).read_bytes()
         self.assertEqual(self.run_tool("--write")[0], 0)
         self.assertEqual((self.root / ss.DOC_BASELINE).read_bytes(), before)
+
+
+class Changed(Fixture):
+    """``--changed`` against a real git history in the fixture tree."""
+
+    def git(self, *args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(self.root), *args],
+            check=True,
+            capture_output=True,
+        )
+
+    def setUp(self):
+        super().setUp()
+        self.put("docs/conventions/a.md", "a" * 1_000)
+        self.put("docs/conventions/b.md", "b" * 500)
+        self.git("init", "-q", "-b", "main")
+        self.commit("base")
+        self.git("checkout", "-q", "-b", "work")
+
+    def commit(self, message: str) -> None:
+        self.git("add", "-A")
+        identity = ("-c", "user.name=t", "-c", "user.email=t@t")
+        self.git(*identity, "-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
+
+    def test_a_committed_change_is_measured_like_a_working_one(self):
+        self.put("docs/conventions/a.md", "a" * 1_030)
+        self.commit("grow a")
+        _, out, _ = self.run_tool("--changed")
+        self.assertIn("+30", out.splitlines()[0])
+        self.assertTrue(out.splitlines()[0].endswith("docs/conventions/a.md"))
+
+    def test_a_frozen_file_reads_against_its_ceiling_and_names_the_write(self):
+        key = "docs/conventions/frozen.md"
+        ceiling = ss.DOC_CAP + 105
+        self.git("checkout", "-q", "main")
+        self.put(key, "f" * (ss.DOC_CAP + 100))
+        self.put(
+            ss.DOC_BASELINE,
+            json.dumps({"files": {key: {"ceiling": ceiling, "issue": "ENG-1"}}}),
+        )
+        self.commit("freeze")
+        self.git("checkout", "-q", "-B", "work")
+        self.put(key, "f" * (ss.DOC_CAP + 50))
+        code, out, _ = self.run_tool("--changed")
+        self.assertEqual(code, 0)
+        row = out.splitlines()[0]
+        self.assertIn("-50", row)
+        self.assertIn(f"{ceiling:>9,} ceiling", row)
+        self.assertIn(f"room {55:>8,}", row)
+        self.assertIn("a frozen file shrank", out)
+
+    def test_a_dash_led_base_is_refused_not_read_as_a_flag(self):
+        # `--octopus` alone resolves to HEAD as a flag, which would measure
+        # every delta against HEAD; as a ref name it does not resolve.
+        code, _, err = self.run_tool("--changed", "--base=--octopus")
+        self.assertEqual(code, 2)
+        self.assertIn("no merge base", err)
+
+    def test_nothing_touched_prints_only_the_summary(self):
+        code, out, _ = self.run_tool("--changed")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("changed | 0 capped subject(s)"))
+
+    def test_reports_only_touched_subjects_with_delta_and_room(self):
+        self.put("docs/conventions/a.md", "a" * 1_009)
+        self.put("docs/conventions/new.md", "n" * 40)
+        code, out, _ = self.run_tool("--changed")
+        self.assertEqual(code, 0)
+        rows = {line.split()[-1]: line for line in out.splitlines()[:-1]}
+        self.assertEqual(
+            set(rows), {"docs/conventions/a.md", "docs/conventions/new.md"}
+        )
+        self.assertIn("+9", rows["docs/conventions/a.md"])
+        self.assertIn(f"room {ss.DOC_CAP - 1_009:>8,}", rows["docs/conventions/a.md"])
+        self.assertIn("new", rows["docs/conventions/new.md"])
+        self.assertIn("2 capped subject(s) vs main", out)
+
+    def test_a_shrink_reads_negative(self):
+        self.put("docs/conventions/b.md", "b" * 480)
+        _, out, _ = self.run_tool("--changed")
+        self.assertIn("-20", out.splitlines()[0])
+
+    def test_a_description_change_is_its_own_row(self):
+        self.put(".claude/skills/small/SKILL.md", skill("a longer one", 1_000))
+        _, out, _ = self.run_tool("--changed")
+        desc = [ln for ln in out.splitlines() if ln.endswith("#description")]
+        self.assertEqual(len(desc), 1)
+        self.assertIn("+7", desc[0])
+
+    def test_over_its_limit_fails_and_is_marked(self):
+        self.put(self.big_key(), skill("short", ss.ENTRY_CAP + 600))
+        code, out, _ = self.run_tool("--changed")
+        self.assertEqual(code, 1)
+        self.assertTrue(out.splitlines()[0].startswith("!"))
+
+    def test_an_unknown_base_is_a_usage_error(self):
+        code, _, err = self.run_tool("--changed", "--base", "nope")
+        self.assertEqual(code, 2)
+        self.assertIn("no merge base", err)
 
 
 if __name__ == "__main__":

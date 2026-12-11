@@ -617,6 +617,55 @@ class LeftoverTests(unittest.TestCase):
         self.assertEqual(close_session.leftover_gaps([]), [])
         self.assertEqual(len(close_session.leftover_gaps({})), 1)
 
+    def test_a_reason_beside_the_word_splits_and_fills_an_empty_ref(self):
+        self.assertEqual(
+            close_session.leftover_gaps(
+                [
+                    {"item": "a", "disposition": "dropped — superseded by #812"},
+                    {"item": "b", "disposition": "Handed: schedule-30"},
+                    {"item": "c", "disposition": "filed - ENG-2400"},
+                    {"item": "d", "disposition": "dropped – moot", "ref": "kept"},
+                ]
+            ),
+            [],
+        )
+        # The split still gates what the word needs of its ref.
+        gaps = close_session.leftover_gaps(
+            [
+                {"item": "e", "disposition": "filed — later"},
+                {"item": "f", "disposition": "handed — operator"},
+                {"item": "g", "disposition": "dropped —"},
+                {"item": "h", "disposition": "handedness"},
+                # A reason needs a dash or colon after the word: prose that
+                # merely opens with one is no disposition.
+                {"item": "i", "disposition": "handed to the operator"},
+                {"item": "j", "disposition": "handed off"},
+                {"item": "k", "disposition": "dropped?"},
+                {"item": "l", "disposition": "handed — the operator"},
+                {"item": "m", "disposition": "handed", "ref": "the user"},
+            ]
+        )
+        self.assertEqual(len(gaps), 9, gaps)
+        for n in (4, 5, 6):
+            self.assertIn("want one of", gaps[n])
+        for n in (7, 8):
+            self.assertIn("not a live session", gaps[n])
+        self.assertIn("no ENG-###", gaps[0])
+        self.assertIn("not a live session", gaps[1])
+        self.assertIn("no ref", gaps[2])
+        self.assertIn("want one of", gaps[3])
+
+    def test_the_refusal_prints_the_expected_shape(self):
+        path = ledger_file([{"item": "a", "disposition": "noted in the PR"}])
+        with self.assertRaises(close_session.Refusal) as caught:
+            close_session.read_leftovers(path, "Done")
+        self.assertIn(close_session.LEDGER_EXAMPLE, str(caught.exception))
+        # The example is itself a ledger the gate accepts.
+        self.assertEqual(
+            close_session.leftover_gaps(json.loads(close_session.LEDGER_EXAMPLE)),
+            [],
+        )
+
     def test_bad_ledgers_refuse_before_the_write(self):
         cases = {
             "missing flag": (None, "needs --leftovers-file"),
