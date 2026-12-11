@@ -1184,7 +1184,7 @@ def _refuse_obvious_name(field: str, value) -> None:
 
     The test is deliberately **whitespace**, not UUID-shape: the ids callers pass
     are opaque strings this tool must not second-guess, while every real instance
-    of the trap (``"Audit findings"``, ``"In Review"``, a person's name) contains
+    of the trap (``"Session pending"``, ``"In Review"``, a person's name) contains
     a space. That keeps the guard free of false positives.
     """
     if isinstance(value, str) and value.strip() and any(c.isspace() for c in value):

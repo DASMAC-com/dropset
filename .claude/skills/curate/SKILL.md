@@ -194,9 +194,7 @@ Otherwise, the full bootstrap:
    pending until the tick. Look for the two scheduling smells too —
    an edge whose blocker is already closed, an unblocked Urgent
    issue sitting behind one — and propose each fix in the first
-   ask. The legacy `Audit findings` drain rides that ask too
-   (`linear-curator-procedures.md` → "The curator's branch
-   procedures").
+   ask.
 
 1. **Cut the collision clusters from file overlap**, per
    `docs/conventions/linear-filing.md` → "Overlap is a
@@ -316,7 +314,6 @@ Out of the pool, never shown:
 | Milestone         | Why                                      |
 | ----------------- | ---------------------------------------- |
 | `Session pending` | another session's review, in its own tab |
-| `Audit findings`  | a legacy pool, drained in the first ask  |
 
 The listing is the **state**. Re-list before every batch, so an
 arrival joins and a lost message costs latency, not work.

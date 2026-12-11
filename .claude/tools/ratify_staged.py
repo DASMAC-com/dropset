@@ -1615,27 +1615,35 @@ def prune_replied(issues: list[dict]) -> list[dict]:
 
 
 def discussion_options(issues: list[dict]) -> list[dict]:
-    """One flagged review item per open discussion with an unread reply: its
-    number, then which comments were answered and how, from the store. The
-    count shown is kept, so the tick clears those and no later one."""
+    """One flagged review item per open discussion with an unread reply,
+    labelled ``Discussion`` so it reads apart from the tasks (operator
+    direction, 2026-12-10): its description opens with its number, then
+    which comments were answered and how, from the store. With two or more,
+    each label carries its number too, so a tick stays unambiguous; the
+    ``ask`` summary line maps every label back to its id. The count shown
+    is kept, so the tick clears those and no later one."""
     store = read_json_store(DISCUSSION_STORE)
-    options = []
+    shown = []
     for issue in sorted(issues, key=_number):
         entry = store.get(issue["identifier"]) or {}
         replies = entry.get("replies") or []
         if not open_discussion(issue) or not replies:
             continue
         entry["shown"] = len(replies)
+        shown.append((issue["identifier"], replies))
+    options = []
+    for ident, replies in shown:
         said = "; ".join(f"on “{r['on']}”: {r['reply']}" for r in replies)
-        options.append(
-            {
-                "label": issue["identifier"],
-                "description": f"Discussion · answered {said}",
-            }
-        )
+        label = DISCUSSION_HEADER if len(shown) == 1 else f"{DISCUSSION_HEADER} {ident}"
+        options.append({"label": label, "description": f"{ident} · answered {said}"})
     if options:
         write_json_store(DISCUSSION_STORE, store)
     return options
+
+
+def discussion_id(option: dict) -> str:
+    """The issue id a flagged item stands for: its description's lead."""
+    return option["description"].split(" · ", 1)[0]
 
 
 def fetch_discussion(api_key: str, ident: str) -> dict:
@@ -2291,7 +2299,8 @@ def run(argv: list[str]) -> int:
             with open(args.out, "w", encoding="utf-8") as handle:
                 handle.write(json.dumps(payload, indent=2) + "\n")
             print(f"WROTE {args.out} | {len(staged)} task(s)", end="")
-            talk = ", ".join(o["label"] for o in flagged)
+            # A ticked label read back to its id: `unmark --ids` takes the id.
+            talk = ", ".join(f"{o['label']} = {discussion_id(o)}" for o in flagged)
             print(f", discussion {talk}" if flagged else "", end="")
             print(f", operator {operator['label']}" if operator else "", end="")
             print(f", skipped {', '.join(skipped)}" if skipped else "")

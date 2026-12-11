@@ -548,8 +548,7 @@ named)?", answered **"Start now and dispatch at will today
 waves"** or **"Not yet"**, the question naming the count of Todo
 `[Operator]` items the state of play records, which the curator
 carries one per batch until Done (step 5 runs each answer). The
-holds' edges and the legacy `Audit findings` drain are the
-curator's first ask, never this one. A cancel or Done the operator
+holds' edges are the curator's first ask, never this one. A cancel or Done the operator
 directs first-hand here is this session's write
 ([`filing.md`](filing.md)).
 

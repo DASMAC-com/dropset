@@ -47,9 +47,9 @@ curator's write (see `linear-filing.md` → "Blocking relations").
 
 ## Parking an issue
 
-An issue stamped with a parking milestone — `Session pending` for a
-advisor session's tasks under review, and the legacy `Audit findings` —
-is **parked**: filed so it is not lost,
+An issue stamped with a parking milestone — `Session pending` for an
+advisor session's tasks under review — is **parked**: filed so it is
+not lost,
 deliberately *not* in the inbox or the queue. A filing skill sets
 **state `Backlog` plus the milestone, in the creating call** (per
 `linear-echo.md` → "Relations and state belong in the CREATING
@@ -74,11 +74,6 @@ resolves a filing splits by the filer's tier:
   not at all — see the trim-lever pipeline in `linear-automation.md`),
   where the curator reviews
   them with the rest of the pool.
-
-**`Audit findings` is retired as a filing target**; its legacy contents
-drain one finding at a time — the curator's first ask promotes or kills
-what it holds (2026-12-02; the scheduler's before) — and it leaves the
-parking set once empty.
 
 **`Session pending` is never promoted by the scheduler or the
 curator.** It is the unified
@@ -150,8 +145,8 @@ harder, never to re-park.
 ## Which milestones park, and which do not
 
 The project's milestones split into two kinds, and only one kind parks.
-**Parking** milestones — `Session pending`, `Curator pending`, and the
-legacy `Audit findings` — mean "filed, not yet reviewed", and an issue
+**Parking** milestones — `Session pending` and `Curator pending` —
+mean "filed, not yet reviewed", and an issue
 carrying one is read as parked by every rule here, in
 `linear-automation.md` and in `linear-curator.md` → "The curator owns
 review", with one exception:
@@ -170,8 +165,6 @@ Say which kind you mean when you write a rule against "a milestone",
 because the two behave oppositely. The distinction is by **name**, not
 by any field Linear exposes, so it lives here rather than being
 derivable — and the parking names are the closed set.
-`Audit findings` takes no new filings, and it retires when its legacy
-contents drain.
 `Trim levers` retired with the per-session lever filing and is in
 neither kind: upkeep no longer counts it, so its residue of open
 levers is disposed of by hand in the curator's session (folded into one

@@ -56,7 +56,7 @@ Subcommands::
     linear_issue.py find   --query "first title" --query "second title"
     linear_issue.py find   --queries-file titles.txt   # one per line
     linear_issue.py create --title "…" --body-file body.md \
-        --state Todo --milestone "Audit findings"
+        --state Backlog --milestone "Session pending"
     linear_issue.py create --title "…" --body-file body.md \
         --verb chore --substrate anthropic     # → "[Chore/Anthropic] …"
     linear_issue.py create --title "…" --body-file body.md \
@@ -912,7 +912,7 @@ def _resolve_named(nodes: list, wanted: str, kind: str) -> str:
     An **ambiguous** name is refused rather than silently resolved to the first
     hit. Linear does not enforce unique state or milestone names, and the
     filing skills address both by name — so two milestones called
-    `Audit findings` (a stale one and a live one, say) would have filed every
+    `Session pending` (a stale one and a live one, say) would have filed every
     parked finding into whichever the API happened to return first, with no
     signal at all. Refusing costs one clear error; guessing costs a milestone's
     worth of misfiled work that only surfaces when a sweep comes up short.

@@ -141,8 +141,7 @@ the conclusion it records is a **cluster** — the issues that collide on
 one shared area — never an ordering (the scheduler's overlap edge
 aside: "Blocking relations"). A cluster is the candidate set for
 "these would land as one PR", which is what the merge-group proposal
-step consumes (the curator also uses it to pick the parallelizable batch
-when promoting the legacy `Audit findings` pool).
+step consumes.
 
 Group **per shared area, not by connected component.** Coupling chains
 through shared files, so the transitive reading is worthless (computed

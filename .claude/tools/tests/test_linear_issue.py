@@ -557,7 +557,7 @@ class CreateIssue(_Stubbed):
         }
         milestones = {
             "project": {
-                "projectMilestones": {"nodes": [{"id": "m", "name": "Audit findings"}]}
+                "projectMilestones": {"nodes": [{"id": "m", "name": "Session pending"}]}
             }
         }
         self.install([states, milestones, self.CREATED, states, self.CREATED])
@@ -568,7 +568,7 @@ class CreateIssue(_Stubbed):
             title="t",
             body="b",
             state="Backlog",
-            milestone="Audit findings",
+            milestone="Session pending",
         )
         todo = li.create_issue(
             "k", team_id="t", project_id="p", title="t", body="b", state="Todo"
@@ -586,7 +586,7 @@ class CreateIssue(_Stubbed):
                 {
                     "project": {
                         "projectMilestones": {
-                            "nodes": [{"id": "m-af", "name": "Audit findings"}]
+                            "nodes": [{"id": "m-af", "name": "Session pending"}]
                         }
                     }
                 },
@@ -600,7 +600,7 @@ class CreateIssue(_Stubbed):
             title="t",
             body="b",
             state="todo",  # case-insensitive
-            milestone="Audit findings",
+            milestone="Session pending",
             priority=3,
         )
         sent = rec.calls[-1][1]["input"]
@@ -653,12 +653,12 @@ class CreateIssue(_Stubbed):
             title="t",
             body="b",
             state="Todo",
-            milestone="Audit findings",
+            milestone="Session pending",
             dry_run=True,
         )
         self.assertEqual(rec.calls, [])
         self.assertIn("WOULD FILE", line)
-        self.assertIn("Audit findings", line)
+        self.assertIn("Session pending", line)
 
     def test_a_blank_title_or_body_is_refused(self):
         for kwargs in ({"title": "  "}, {"body": ""}):

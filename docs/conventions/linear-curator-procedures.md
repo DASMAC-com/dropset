@@ -75,18 +75,6 @@ the remainder as pullable units, copying the scheduler. The curator:
    holds the dependents until then, since the board briefly shows them
    free.
 
-**The legacy `Audit findings` drain**, in the curator's first ask (moved
-from the scheduler's consolidated ask on 2026-12-02). List the pool
-**field-selected** (title, priority); promote a finding by **clearing the
-milestone** in one `board_batch.py fields` write, never by closing and
-refiling, or offer it for a kill by the necessity gate as a checkbox in
-the review batch's question 2. Every kill on the operator's tick is one
-`board_batch.py fields --updates <file>` call whose entries carry
-`{"state": "Canceled", "reason": "<why>"}` (`--dry-run` first names the
-reason per issue). **Do not re-adjudicate a finding** — it was
-cross-checked before filing. The milestone leaves the parking set once
-empty.
-
 **Rebase adjudication.** An executor rebasing onto main can meet two
 intents that cannot both stand — its issue's and a landed sibling's — where
 a mechanical merge would silently drop one. It messages the curator the two

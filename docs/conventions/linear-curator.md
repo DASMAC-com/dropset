@@ -91,9 +91,7 @@ curator asks one operator item per ask until none is left or the
 operator says "stop for today".
 The curator's own `Curator pending` mark keeps a task in the pool (see
 "The curator marks its batch" below).
-`Session pending` (another session's review) and
-`Audit findings` (a legacy pool, drained in the curator's first ask)
-are out of the pool.
+`Session pending` (another session's review) is out of the pool.
 
 **The in-tab tick is the operator's move.** The curator walks the pool
 four tasks at a time, one checkbox per task with the `ratify-staged`
@@ -279,8 +277,8 @@ sees how often a pinch happened.
 
 ### The curator's branch procedures
 
-The steps for a ticked kill or merge, a handed task, a mid-flight split, the
-legacy `Audit findings` drain, rebase adjudication and the architecture
+The steps for a ticked kill or merge, a handed task, a mid-flight split,
+rebase adjudication and the architecture
 spin-off live in
 [`linear-curator-procedures.md`](linear-curator-procedures.md) → "The
 curator's branch procedures", read only when the branch fires.
@@ -404,7 +402,7 @@ curator is its only writer and files none but the carry. Every verb is
    (tasks filed, Todo moves, priorities, edges, relays, each numbered),
    never a copy of the replies.
 1. **The flagged item.** A reply is kept for the next ask, which carries the
-   discussion as a review item (label the number, description `Discussion ·` and
+   discussion as a review item (label `Discussion`, description the number and
    what was answered), its own question when the checklist is full. Once a reply
    is recorded, `mark` then the ask run in the same turn, an operator-only ask
    included, and with both pools empty the ask is the item alone. A tick means
