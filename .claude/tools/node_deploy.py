@@ -221,6 +221,16 @@ class Names:
         return f"dropset-node-{self.env}-revert"
 
     @property
+    def foundation_stack(self) -> str:
+        return "dropset-node-foundation"
+
+    @property
+    def revert_execution_output(self) -> str | None:
+        """The foundation output naming the revert family's own execution
+        role, or None where the family keeps the service's (prod)."""
+        return "StagingRevertExecutionRoleArn" if self.env == "staging" else None
+
+    @property
     def db_cluster(self) -> str:
         return f"dropset-node-{self.env}"
 
@@ -340,6 +350,8 @@ class Deploy:
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
     ask: Callable[[str], str] = input
     sleep: Callable[[float], None] = time.sleep
+    # The revert execution role, once read from the foundation stack.
+    _revert_role: str | None = None
 
     def _call(self, argv: list[str], what: str) -> str:
         code, out, err = self.runner(argv)
@@ -757,12 +769,42 @@ class Deploy:
             definition, image, node_command("db", "revert", "--to", str(to))
         )
 
+    def revert_execution_role(self) -> str | None:
+        """The revert family's execution role ARN, read from the foundation
+        stack's outputs at run time; None where the family keeps the
+        service's role."""
+        key = self.names.revert_execution_output
+        if key is None:
+            return None
+        if self._revert_role is None:
+            stack = self.names.foundation_stack
+            reply = self._aws(
+                ["cloudformation", "describe-stacks", "--stack-name", stack],
+                "the foundation stack read",
+            )
+            outputs = ((reply.get("Stacks") or [{}])[0]).get("Outputs") or []
+            value = next((o.get("OutputValue") for o in outputs
+                          if o.get("OutputKey") == key), None)  # fmt: skip
+            if not value:
+                raise ReadFailed("missing", f"{stack} has no {key} output")
+            self._revert_role = value
+        return self._revert_role
+
     def register_one_off(self, definition: dict, image: str, command: list[str]) -> str:
-        """Register a one-off task definition in the revert family; its ARN."""
+        """Register a one-off task definition in the revert family; its ARN.
+
+        The `db` commands read only the database settings, so every copied
+        container secret is dropped, and staging's family runs under its own
+        execution role, which reads none.
+        """
         spec = {k: deepcopy(definition[k]) for k in REGISTER_KEYS
                 if definition.get(k) not in (None, [], {})}  # fmt: skip
         spec["family"] = self.names.revert_family
+        role = self.revert_execution_role()
+        if role:
+            spec["executionRoleArn"] = role
         for container in spec["containerDefinitions"]:
+            container.pop("secrets", None)
             if container.get("name") == CONTAINER:
                 container["image"] = image
                 container["command"] = command

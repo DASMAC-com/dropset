@@ -167,12 +167,18 @@ after it says the revert applied. A plan whose output could not be read
 is not offered for confirmation. Every such failure exits 3.
 
 The one-off task copies the service's **current** task definition, its
-environment and secrets included. After a stack rollback that may be the
-older version's: a newer version that needs a new setting fails its
-plan, and is run by hand (below) with that setting added.
+environment included, but drops every container secret: the `db`
+commands read only the database settings, plain environment values, and
+log in through the task role. On staging it also swaps the execution
+role for the revert family's own (`dropset-node-staging-revert-execution`,
+pull and log only), read from the `dropset-node-foundation` stack's
+outputs; prod keeps the service's. After a stack rollback the copied
+definition may be the older version's: a newer version that needs a new
+setting fails its plan, and is run by hand (below) with that setting
+added.
 
-It reads nothing from the CloudFormation stack, so it works while the
-stack is stuck in a failed rollback. Continue that rollback after the
+It reads nothing from the service stack, so it works while that stack
+is stuck in a failed rollback. Continue that rollback after the
 revert and **before** the rollback run, since a stuck stack takes no
 update (`status` prints the line). An update rollback goes back to the
 stack's prior settings, the older image, so the older node starts
@@ -266,8 +272,8 @@ the PR says so.
 **Who may run it.** The agent identity, through the
 `dropset-node-staging-rehearse` policy in `node-foundation.yml`: the
 staging service's desired count, one-off tasks in the staging revert
-family with the staging task's two roles, and the image check. Nothing
-on prod.
+family with the revert execution role and the staging task role, the
+foundation stack's outputs, and the image check. Nothing on prod.
 
 ### `revert` without the tool
 
@@ -301,7 +307,9 @@ names, those a registration takes (`containerDefinitions`, `cpu`,
 each where present), set `family` to `dropset-node-prod-revert`, and in
 the `node` container set `image` to the newer tag, `command` to
 `["dropset-node", "db", "revert", "--to", "<n>"]`, and delete
-`healthCheck`. Register it, then run each one-off task this way, with
+`healthCheck` and `secrets`. For staging, set `executionRoleArn` to the
+foundation stack's `StagingRevertExecutionRoleArn` output. Register it,
+then run each one-off task this way, with
 its command in the override, waiting and reading its log:
 
 ```sh

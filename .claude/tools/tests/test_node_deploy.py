@@ -23,12 +23,14 @@ import node_deploy as nd  # noqa: E402
 SHA = "c" * 40
 OTHER_SHA = "d" * 40
 TAG = "0.1.2"
-TASK_ARN = "arn:aws:ecs:us-east-1:111122223333:task/dropset-node-prod-cluster/abc123"
+# Placeholders in the names' shape, never a real ARN or account id: the tool
+# reads each one from AWS at run time, so none is a constant here.
+TASK_ARN = "task/dropset-node-prod-cluster/abc123"
 DENIED = (
     254,
     "",
     "An error occurred (AccessDeniedException) when calling the DescribeStacks "
-    "operation: User: arn:aws:iam::111122223333:user/agent is not authorized "
+    "operation: User: the-agent-user is not authorized "
     "to perform: cloudformation:DescribeStacks",
 )
 
@@ -60,8 +62,7 @@ def healthy() -> dict:
             "lastStatus": "RUNNING", "healthStatus": "HEALTHY",
             "containers": [{
                 "name": "node",
-                "image": f"111122223333.dkr.ecr.us-east-1.amazonaws.com/"
-                         f"docker-hub/dasmac/dropset-node:{TAG}",
+                "image": f"registry.example/docker-hub/dasmac/dropset-node:{TAG}",
                 "imageDigest": "sha256:" + "e" * 64,
             }],
         }]}),
@@ -426,14 +427,11 @@ class ExecTests(unittest.TestCase):
 
 
 NEW_TAG = "0.1.3"
-REPO_URI = "111122223333.dkr.ecr.us-east-1.amazonaws.com/docker-hub/dasmac/dropset-node"
-SERVICE_TD = (
-    "arn:aws:ecs:us-east-1:111122223333:task-definition/dropset-node-prod-node:4"
-)
-REVERT_TD = (
-    "arn:aws:ecs:us-east-1:111122223333:task-definition/dropset-node-prod-revert:1"
-)
-ONE_OFF = "arn:aws:ecs:us-east-1:111122223333:task/dropset-node-prod-cluster/"
+REPO_URI = "registry.example/docker-hub/dasmac/dropset-node"
+SERVICE_TD = "task-definition/dropset-node-prod-node:4"
+REVERT_TD = "task-definition/dropset-node-prod-revert:1"
+ONE_OFF = "task/dropset-node-prod-cluster/"
+REVERT_ROLE = "the-revert-execution-role-from-the-outputs"
 # The node's own refusal wording (its database error), inside a `fatal` line.
 REFUSAL = json.dumps({
     "ts": "2026-12-08T10:00:01.000000Z", "level": "fatal", "msg": "failed",
@@ -451,8 +449,8 @@ def task_definition() -> dict:
         "taskDefinitionArn": SERVICE_TD, "family": "dropset-node-prod-node",
         "revision": 4, "status": "ACTIVE", "cpu": "256", "memory": "512",
         "networkMode": "awsvpc", "requiresCompatibilities": ["FARGATE"],
-        "executionRoleArn": "arn:aws:iam::111122223333:role/exec",
-        "taskRoleArn": "arn:aws:iam::111122223333:role/task", "volumes": [],
+        "executionRoleArn": "the-service-execution-role",
+        "taskRoleArn": "the-task-role", "volumes": [],
         "containerDefinitions": [{
             "name": "node", "image": f"{REPO_URI}:{TAG}", "essential": True,
             "healthCheck": {"command": ["CMD", "/usr/local/bin/dropset-node",
@@ -616,9 +614,12 @@ class RevertTests(unittest.TestCase):
         self.assertIn("until 2026-12-09T10:00:00Z", out)
 
     def test_staging_says_the_clone_is_disposable(self) -> None:
-        shell = RevertShell()
+        shell = RevertShell(stack=json.dumps({"Stacks": [{"Outputs": [
+            {"OutputKey": "StagingRevertExecutionRoleArn",
+             "OutputValue": REVERT_ROLE}]}]}))  # fmt: skip
         code, out, _ = run_revert(shell, env="staging")
         self.assertEqual(code, nd.EXIT_OK)
+        self.assertEqual(shell.registered["executionRoleArn"], REVERT_ROLE)
         self.assertIn("disposable clone", out)
         self.assertNotIn("restore point", out)
         self.assertFalse(any(c[1] == "rds" for c in shell.calls))

@@ -308,10 +308,14 @@ What each holds:
   `dropset-node-staging-rehearse`, runs the revert rehearsal
   (`node_deploy.py rehearse-revert staging`): the staging service's
   desired count, task definitions in the `dropset-node-staging-revert`
-  family registered and run on the staging cluster, `iam:PassRole` on
-  the staging task's two roles to ECS tasks, and `ecr:DescribeImages`
-  on the node's repository; `ecs:DescribeTaskDefinition` is
-  account-wide, since it defines no resource type. Nothing for prod.
+  family registered and run on the staging cluster, `iam:PassRole` to
+  ECS tasks on the staging task role and the revert family's own
+  execution role (`dropset-node-staging-revert-execution`: image pull
+  and log write, no secret or parameter), `cloudformation:DescribeStacks`
+  on this stack, whose `StagingRevertExecutionRoleArn` output names that
+  role, and `ecr:DescribeImages` on the node's repository;
+  `ecs:DescribeTaskDefinition` is account-wide, since it defines no
+  resource type. Nothing for prod.
   `ProdDatabaseEnabled` (`false` until the prod database exists) adds
   the prod task role's `database` policy once `true`: `rds-db:connect`
   as the database user `node`, on that cluster only

@@ -41,6 +41,11 @@ Outputs:
     Export:
       Name: !Sub '${EnvironmentName}-prod-task-role-arn'
     Value: !GetAtt 'ProdTaskRole.Arn'
+  StagingRevertExecutionRoleArn:
+    Description: 'Staging revert family execution role (node_deploy.py).'
+    Export:
+      Name: !Sub '${EnvironmentName}-staging-revert-execution-role-arn'
+    Value: !GetAtt 'StagingRevertExecutionRole.Arn'
   StagingServiceStackRoleArn:
     Description: 'Staging service stack role.'
     Export:
@@ -714,16 +719,15 @@ Resources:
     Type: 'AWS::SSM::Parameter'
   # The agent's revert rehearsal on the staging clone (node_deploy.py
   # rehearse-revert): the service's desired count, one-off tasks in the
-  # staging revert family run with the staging task's two roles, and the
-  # image check. The task, service and log reads are the deploy-read
-  # policy's. DescribeTaskDefinition defines no resource type, so AWS takes
-  # only "*" for it. Nothing for prod.
-  # Accepted risk: IAM cannot limit a registration's image or secrets, so
-  # the agent can run any image under the staging task's two roles: what
-  # the execution role reads (the staging exchange keys and RPC secrets)
-  # and what the task role may do, against a clone of prod's rows. Revert
-  # family roles without those are a follow-up. No IAM key limits
-  # UpdateService to the desired count either.
+  # staging revert family run with the revert execution role and the
+  # staging task role, the read of this stack's outputs that names the
+  # former, and the image check. The task, service and log reads are the
+  # deploy-read policy's. DescribeTaskDefinition defines no resource type,
+  # so AWS takes only "*" for it. Nothing for prod.
+  # IAM cannot limit a registration's image, so the agent can run any image
+  # under those two roles: the revert execution role reads no secret or
+  # parameter, and the task role holds what the node's ECS Exec already
+  # reaches. No IAM key limits UpdateService to the desired count either.
   StagingRehearsePolicy:
     Properties:
       Description: 'Revert rehearsal on the staging node, for the agent user.'
@@ -753,13 +757,17 @@ Resources:
         - Action: 'ecs:DescribeTaskDefinition'
           Effect: 'Allow'
           Resource: '*'
+        - Action: 'cloudformation:DescribeStacks'
+          Effect: 'Allow'
+          Resource: !Sub >-
+            arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${EnvironmentName}-foundation/*
         - Action: 'iam:PassRole'
           Condition:
             StringEquals:
               iam:PassedToService: 'ecs-tasks.amazonaws.com'
           Effect: 'Allow'
           Resource:
-          - !GetAtt 'StagingTaskExecutionRole.Arn'
+          - !GetAtt 'StagingRevertExecutionRole.Arn'
           - !GetAtt 'StagingTaskRole.Arn'
         - Action: 'ecr:DescribeImages'
           Effect: 'Allow'
@@ -768,6 +776,47 @@ Resources:
       Users:
       - 'dropset-bedrock-agent'
     Type: 'AWS::IAM::ManagedPolicy'
+  # The revert family's execution role: the staging execution role's image
+  # pull and log write, and no secret or parameter. The one-off `db`
+  # commands read only the database settings, plain environment values, and
+  # log in through the task role, so the registration drops the copied
+  # container secrets and passes this role in place of the staging one.
+  StagingRevertExecutionRole:
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+        - Action: 'sts:AssumeRole'
+          Effect: 'Allow'
+          Principal:
+            Service: 'ecs-tasks.amazonaws.com'
+        Version: '2012-10-17'
+      Description: 'Staging revert one-off execution role: pull and log only.'
+      Policies:
+      - PolicyDocument:
+          Statement:
+          - Action: 'ecr:GetAuthorizationToken'
+            Effect: 'Allow'
+            Resource: '*'
+          - Action:
+            - 'ecr:BatchCheckLayerAvailability'
+            - 'ecr:BatchGetImage'
+            - 'ecr:BatchImportUpstreamImage'
+            - 'ecr:GetDownloadUrlForLayer'
+            Effect: 'Allow'
+            Resource: !GetAtt 'NodeImageRepository.Arn'
+          - Action:
+            - 'logs:CreateLogStream'
+            - 'logs:PutLogEvents'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/dropset-node/${EnvironmentName}-staging:log-stream:*
+          Version: '2012-10-17'
+        PolicyName: 'revert-execution'
+      RoleName: !Sub '${EnvironmentName}-staging-revert-execution'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::IAM::Role'
   StagingRpcBaseSecret:
     Properties:
       Description: 'DROPSET_NODE_RPC_BASE: the Base RPC endpoint.'
