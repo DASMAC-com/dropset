@@ -1592,8 +1592,8 @@ _ds_exit_estimate() {
     2>&1 1>&3 3>&-)"; rc=$?; } 3>&1
   (( rc )) || return 0
   # An array, so a one-line stderr indexes its line, not its last character.
-  local -a errlines=( ${(f)err} )
-  why="${errlines[-1]}"
+  local -a err_lines=( ${(f)err} )
+  why="${err_lines[-1]}"
   print -r -u2 -- "dropset: no session estimate for ${sid%%-*} —" \
     "session_metrics.py exited $rc: ${why:-no error text}"
   # 2 with a usage line is the argument parser's error: the call this shell
