@@ -443,17 +443,30 @@ def entry_checks(repo: str, pr: int, base: str, mergeable_out: Path | None) -> s
     ``mergeable_out``, ``wait_for_checks.py --mergeable`` writing its verdict
     there for ``review_summary.py``, refused unless ``hint.gate`` is
     ``green``. Returns the line segment naming the full fingerprint and head.
+
+    A read whose PR head is not the local HEAD is refused first, whatever it
+    says: it describes a head the gate would not run (a resolved rebase not
+    yet pushed reads ``dirty``), so the refusal names the push, not the hint.
     """
     captured = tool_json(REVIEW_TOOL, ["--base", base, "--gate-only"], "the capture")
     if not captured.get("ready"):
         blockers = captured.get("blockers") or ["not ready"]
         raise Refused(f"capture not ready: {blockers[0]}")
-    head = (captured.get("head") or "")[:12]
+    local = captured.get("head") or ""
+    head = local[:12]
     line = f"reviewed fingerprint {captured.get('fingerprint')} at {head}"
     if mergeable_out is None:
         return line
     argv = ["--mergeable", str(pr), "--repo", repo, "--verdict-out", str(mergeable_out)]
     verdict = tool_json(WAIT_TOOL, argv, "the mergeable read")
+    remote = verdict.get("head") or ""
+    if local and remote and remote != local:
+        raise Refused(
+            f"local HEAD {head} is not the PR head {remote[:12]}: push it, or "
+            f"pull the PR head when it is ahead (step 12), then re-run; the "
+            f"mergeable read "
+            f"({verdict.get('conclusion')}) describes the PR head"
+        )
     hint = verdict.get("hint") if isinstance(verdict.get("hint"), dict) else {}
     if hint.get("gate") != "green":
         raise Refused(

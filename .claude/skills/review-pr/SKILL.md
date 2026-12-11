@@ -128,7 +128,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    runs"):
 
    ```sh
-   python3 .claude/tools/verify_head.py
+   python3 .claude/tools/verify_head.py \
+     --gate-out <scratchpad>/gate.json --base <base>
    ```
 
    - Narrow with `lint_paths.py --changed -- <hook-id>` or
@@ -217,8 +218,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
    read as context, never a filter; recorded, never auto-fixed, never
    dismissed on a commit message's say-so.
 
-   Material by file (`<scratchpad>/lens-<name>.md`, shaped by the
-   lens's "What you are handed"). What the main loop read goes in as
+   Material is **one file every lens shares**
+   (`<scratchpad>/lens-material.md`, shaped by the lenses' "What you are
+   handed"), never a per-lens copy; each lens's scope is one line in its
+   prompt. What the main loop read goes in as
    an excerpt with line numbers, with any file → symbol map; name a
    region before a whole read. At most three sub-questions (answer
    what you can), a cap the ask fits; completeness gets `test_shape`.
@@ -247,7 +250,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    ```txt
    Read <scratchpad>/brief-<name>.md first — it is your brief.
-   Then read <scratchpad>/lens-<name>.md and the diff <diff path>.
+   Then read <scratchpad>/lens-material.md and the diff <diff path>.
    Then: <scope line, and at most three sub-questions>
    ```
 
@@ -258,7 +261,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    A resume is a report-now order; repeated 529s back off once and probe with
    one lens, then relaunch or park, never inline or looped. A trim proposal here
    argues against the Exemplars entry in `history.md`. Two-plus lenses reporting
-   → `review_summary.py --dedup <file>`.
+   → `review_summary.py --dedup <result> …`: each persisted report's path, and
+   the inline reports' `findings <lens>` blocks pasted verbatim into one file,
+   never a `read_result.py` turn first.
 
 1. **Adversarial cross-check**, every tier. Re-check freshness
    first; `--base` is bare, `--gate-only`, every freshness probe's form,
@@ -334,7 +339,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
 1. **Run the test suite (mirror CI)** after its own awaited
    `review_diff.py --base <base> --gate-only`, before any push or
-   suite. `targets` is `null` while a rebase is due: re-check with
+   suite; step 4's green `--gate-out` run is that check when its gate
+   line's `head=` is HEAD (the JSON at the path). `targets` is `null`
+   while a rebase is due: re-check with
    `--rebase --verify`. Otherwise run each `run: true` entry through
    `run_quiet.py` (`make test` is step 17's `verify_head.py --full`)
    and record each skip's `reason`; never re-derive the list (rules:
@@ -431,6 +438,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
    Exit 0: the summary. 1: `ci.json` per step 18 (`no verdict written` →
    step 18's wait). 2: a refusal, blocking (`capture not ready` or
    `mergeable … blocking` → step 2's rebase, re-run from there;
+   `local HEAD … is not the PR head` → push (or pull) per step 12, re-run;
    `unverified` → re-run). 3 (`LOCKED`): trigger held;
    summary, then step 20's ask. 4: race not `GREEN`: fix or re-trigger.
    The issue stays In Progress to step 20 (`CLAUDE.md` → "The Linear
@@ -489,7 +497,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    (never run for a value; `tests` never `{}`); freshness verdicts;
    findings found / fixed / open, fix cycles, each warning at
    `file:line`; and the findings paragraph. `Converged: NO` (exit 1)
-   stops before step 20.
+   stops before step 20; a non-required red is a note on a `yes`, never
+   a `NO` to override by hand.
 
 1. **Move the issue to In Review and offer to add the PR to the merge
    queue** — only on the all-checks-green path (or step 17's `LOCKED`

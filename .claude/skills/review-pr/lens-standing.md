@@ -121,3 +121,11 @@ diff line (or excerpt line) it rests on**, severity (**blocking** /
   or staying silent.
 - **Files opened**: every file you read, so an overrun is visible next
   time.
+
+End the report with the same findings as one fenced block whose info
+string is `findings <your lens name>` (`findings correctness`): a JSON
+list of objects with `file`, `line`, `end_line` (optional), `severity`
+and `claim` (one line), or `[]` when you found none. A primary lens's
+report goes to `review_summary.py --dedup` unread, so a finding missing
+from the block is a finding lost; the cross-check's block carries its
+own new and re-graded findings for the catalogue.

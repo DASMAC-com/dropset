@@ -3653,6 +3653,13 @@ class MergeableModeTests(unittest.TestCase):
         self.assertEqual((v["conclusion"], v["reads"]), ("mergeable", 2))
         self.assertEqual(v["hint"]["gate"], "green")
 
+    def test_the_verdict_names_the_head_it_describes(self):
+        payload = json.dumps(
+            {"mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+             "headRefOid": "c" * 40, "baseRefName": "main"}
+        )  # fmt: skip
+        self.assertEqual(self._run([payload])["head"], "c" * 40)
+
     def test_a_persistent_unknown_holds_rather_than_passing(self):
         v = self._run([self._p("UNKNOWN", "UNKNOWN")])
         self.assertEqual(v["conclusion"], "unknown")

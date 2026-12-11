@@ -1092,6 +1092,23 @@ class EntryChecksTest(unittest.TestCase):
             ci_runs.entry_checks(REPO, 7, "main", root / "m.json")
         self.assertIsNone(self.argv(root, "wait.py"))
 
+    def test_an_unpushed_head_refuses_naming_the_push_before_the_hint(self):
+        """A dirty read of a stale PR head names the push, not the conflict."""
+        stale = {"conclusion": "conflicting", "head": "b" * 40,
+                 "hint": {"gate": "blocking", "do": "rebase"}}  # fmt: skip
+        root = self.stubs(self.READY, stale)
+        with self.assertRaisesRegex(
+            ci_runs.Refused,
+            f"local HEAD {'a' * 12} is not the PR head {'b' * 12}: push it, "
+            r"or pull the PR head when it is ahead \(step 12\)",
+        ):
+            ci_runs.entry_checks(REPO, 7, "main", root / "m.json")
+
+    def test_a_pushed_head_passes_the_head_check(self):
+        root = self.stubs(self.READY, dict(self.GREEN, head="a" * 40))
+        line = ci_runs.entry_checks(REPO, 7, "main", root / "m.json")
+        self.assertTrue(line.endswith("| mergeable"))
+
     def test_a_conflicting_pr_refuses_with_the_hint(self):
         conflicting = {"conclusion": "conflicting",
                        "hint": {"gate": "blocking", "do": "rebase"}}  # fmt: skip
