@@ -185,11 +185,12 @@ the invariants and rationale, not the field-by-field types:
   inventory, not protocol fees.
 - **`Registry`** holds the protocol-wide defaults stamped onto new markets —
   `default_fee_config`, `default_taker_fee`, `default_max_platform_fee` (default
-  `100` bps = 1%; see **Order matching → Platform fee**),
+  `100` bps = 1%; see **Order matching → Platform fee**), and
   `default_min_leader_share` (default `50_000` = 5%; see **Vault →
-  Skin-in-the-game floor**), and `max_vaults_per_market` (default 10, read live
-  at `CreateVault` rather than stamped, admin-retunable within
-  `1..=MAX_VAULTS_PER_MARKET_BOUND` via `SetMaxVaultsPerMarket`) — plus a live
+  Skin-in-the-game floor**) — plus the protocol-wide `max_vaults_per_market`
+  (default 10; not stamped but read live at `CreateVault`, so a change applies
+  to every market at once; admin-retunable within
+  `1..=MAX_VAULTS_PER_MARKET_BOUND` via `SetMaxVaultsPerMarket`), a live
   `market_count` and the admin allowlist (`Set<Pubkey>`). Each default only
   **seeds** the corresponding per-market value at `create_market`; admins tune
   markets and vaults downstream (`SetMarketFeeConfig`, `SetTakerFee`,
@@ -1718,10 +1719,12 @@ If this market's `fee_config.mint` changes (via `SetMarketFeeConfig`)
 after this vault was opened, old fees remain in the prior registry fee
 ATA and admins sweep both — the vault itself is unaffected.
 
-The new vault is inserted via the **Insert** operation in
-**Storage layout** (O(1); reuses a freed sector when available). If
-`vaults.len() == registry.max_vaults_per_market`, `CreateVault` fails
-and the caller must wait for an existing vault to close.
+The new vault is inserted via the **Insert** operation in **Storage layout**
+(O(1); reuses a freed sector when available). Unless
+`active_count < registry.max_vaults_per_market`, `CreateVault` fails with
+`VaultCapExceeded`, and the caller must wait for closes to bring the count below
+the cap: more than one when an admin lowered the cap below the count (see
+**SetMaxVaultsPerMarket**).
 
 ### SetLiquidityProfile
 

@@ -38,8 +38,8 @@ pub trait VaultAccess {
     /// on reuse. Counting every sector can only *overstate* the claim,
     /// which errs toward leaving atoms in custody. Cheap enough for the
     /// cold admin paths that use it — O(slab), where only the active set
-    /// is capped by `max_vaults_per_market` and tombstoned / free sectors
-    /// add to it.
+    /// is capped (at most `MAX_VAULTS_PER_MARKET_BOUND`) and tombstoned /
+    /// free sectors add to it.
     ///
     /// Shared by `sweep_residual` (which subtracts it, plus the accrued
     /// fee, to find the unclaimed residual) and `close_market_treasury`
@@ -72,8 +72,8 @@ pub trait VaultAccess {
     /// Shared by the two paths that can seat a key as a leader —
     /// `create_vault` (the override path included) and `set_leader` — so
     /// the rule can't drift between them. O(slab) on a cold path: the
-    /// active set is capped by `max_vaults_per_market`, and tombstoned and
-    /// free sectors add to the slab beyond it.
+    /// active set is capped (at most `MAX_VAULTS_PER_MARKET_BOUND`), and
+    /// tombstoned and free sectors add to the slab beyond it.
     fn leads_open_vault(&self, leader: &Address) -> bool;
 
     /// True when an occupied sector other than `except` carries a name

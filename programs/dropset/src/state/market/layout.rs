@@ -471,7 +471,9 @@ pub struct MarketHeader {
     /// Head of the free DLL: sectors available for reuse on `CreateVault`.
     /// Singly linked via `next`; `prev` is ignored.
     pub free_head: PodU32,
-    /// Active-DLL length. Bounded by `registry.max_vaults_per_market`.
+    /// Active-DLL length. `create_vault` admits a vault only while this is
+    /// under `registry.max_vaults_per_market`, which never exceeds
+    /// `MAX_VAULTS_PER_MARKET_BOUND`; a cap lowered later can sit below it.
     pub active_count: PodU32,
     /// Number of live `VaultDepositor` PDAs across every vault on this
     /// market (active and tombstoned). Incremented when an outside
