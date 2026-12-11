@@ -3619,8 +3619,9 @@ depositor's funds."
 
 With the feature removed there is correspondingly no admin path to
 close the Registry: `close_registry` and `close_market` are
-unreachable, and the Registry and market accounts persist unless a
-further upgrade restores a close path. The `market_count` and
+unreachable, and the Registry, its fee vault, the market accounts and
+their treasuries persist unless a further upgrade restores a close
+path. The `market_count` and
 `outstanding_vault_depositors` counters introduced above are kept in
 every build regardless: removing them would create a layout fork
 between builds and would buy nothing, since with the close-side
