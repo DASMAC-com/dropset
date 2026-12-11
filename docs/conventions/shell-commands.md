@@ -250,6 +250,11 @@ Concrete rules:
   target has no quiet flag and its success output is pure noise — see
   `context-economy-commands.md` → "Route verbose build logs".
 
+- Cap a probe whose reply size you do not know: route it through
+  `run_quiet.py`, or slice its spilled file with
+  `read_result.py --head N`, never straight into context. Prefer the
+  narrow form: `cargo tree -i <crate>`, `du -s`, a scoped `grep -l`.
+
 - Inspect the base repo by path, not by `cd`. To read another branch
   or the base checkout from a worktree, run
   `git -C <base-repo-path> <subcommand>` with a *literal*, stable path

@@ -624,6 +624,13 @@ hook's `cycle due` line, the hold, the ask), mid-batch too. Today's
 `Bootstrap stamp` makes a relaunch warm: it releases its senders,
 re-lists the pool (the state) and carries on.
 
+**No hand-off is lost across a cycle.** Before `plan_cycle.py cycle`,
+land every message that arrived after the hold, unanswered, under
+`In-session notes` with its sender, so the successor reads it warm.
+The successor sends its release line to every live peer `ListAgents`
+names, not only the held names, so a sender whose message crossed
+the hold re-sends once.
+
 **Live whenever the scheduler is.** The scheduler reopens this
 session through the dispatcher when it finds it absent; a reopen
 is warm (above). The fleet wind-down never stands it down: it is

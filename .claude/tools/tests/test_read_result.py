@@ -164,6 +164,32 @@ class ExtractFieldTests(unittest.TestCase):
         with self.assertRaises(ReadResultError) as caught:
             extract_field("1. First item\n2. Second item\n", "status")
         self.assertIn("not JSON", str(caught.exception))
+        self.assertIn("--grep", str(caught.exception))
+
+    def test_leading_text_before_the_json_is_skipped_with_a_note(self):
+        # Mixed text plus JSON: a status line, then the payload. A parse that
+        # demanded the JSON at the head refused the field outright.
+        text = 'linear-issue | 1 issue\n{"status": "Todo", "id": 7}\n'
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(extract_field(text, "status"), "Todo")
+        self.assertIn("leading text", err.getvalue())
+
+    def test_a_bracket_in_the_leading_prose_is_passed_over(self):
+        text = '[exited with code 0] {placeholder}\n{"pr": {"number": 9}}\n'
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(extract_field(text, "pr.number"), "9")
+
+    def test_leading_prose_with_a_scalar_head_finds_the_object(self):
+        text = '1 result:\n["a", "b"]\n'
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(extract_field(text, "1"), "b")
+
+    def test_the_cli_field_tolerates_leading_text(self):
+        path = _plain('fetched 1 row\n{"status": "In Review"}\n')
+        rc, out, err = _invoke(path, "--field", "status")
+        self.assertEqual((rc, out), (0, "In Review\n"))
+        self.assertIn("leading text", err)
 
     def test_the_cli_field_tolerates_trailing_text(self):
         path = _plain('{"status": "In Review"}\ntrailing prose')
@@ -196,6 +222,28 @@ class TailTests(unittest.TestCase):
         code, err = _invoke_usage_error(_plain("x\n"), "--tail", "0")
         self.assertEqual(code, 2)
         self.assertIn("--tail", err)
+
+
+class HeadTests(unittest.TestCase):
+    def test_the_first_n_lines_come_back_numbered(self):
+        path = _plain("one\ntwo\nthree\nfour\n")
+        rc, out, err = _invoke(path, "--head", "2")
+        self.assertEqual((rc, out), (0, "1:one\n2:two\n"))
+        self.assertIn("first 2 of 4", err)
+
+    def test_a_head_longer_than_the_payload_returns_all_of_it(self):
+        path = _plain("only\nlines\n")
+        _, out, _ = _invoke(path, "--head", "50")
+        self.assertEqual(out, "1:only\n2:lines\n")
+
+    def test_a_non_positive_head_is_a_usage_error(self):
+        code, err = _invoke_usage_error(_plain("x\n"), "--head", "0")
+        self.assertEqual(code, 2)
+        self.assertIn("--head", err)
+
+    def test_head_and_tail_are_exclusive(self):
+        code, _ = _invoke_usage_error(_plain("x\n"), "--head", "1", "--tail", "1")
+        self.assertEqual(code, 2)
 
 
 class HeadingsTests(unittest.TestCase):
