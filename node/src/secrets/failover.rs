@@ -61,8 +61,9 @@ pub enum Next<'a> {
     /// failure while already backed off: keep waiting, without
     /// restarting the backoff.
     Backoff,
-    /// The report was about an entry the cursor has already left, so it
-    /// moved nothing: carry on with the entry in use or being tried.
+    /// The report was about an entry other than the one in use or being
+    /// tried (a late report about an entry the cursor has already left),
+    /// so it moved nothing: carry on with the entry in use or being tried.
     Stay,
 }
 
@@ -74,7 +75,7 @@ pub struct Move<'a> {
     pub next: Next<'a>,
     /// The line to log, its hosts printed as host and port only; `None`
     /// when the cursor did not move (a failure while backed off, or a
-    /// report about an entry already left).
+    /// report about an entry other than the current one).
     pub line: Option<String>,
 }
 
@@ -137,12 +138,14 @@ impl<'a> Failover<'a> {
     /// ends in [`Next::Backoff`], and a failure while backed off stays
     /// there.
     ///
-    /// `endpoint` is the entry from this cursor's list the report is
-    /// about, compared by identity. A late report about an entry the
-    /// cursor has already left (an outage drops one side, then the other
-    /// a moment later) answers [`Next::Stay`] and moves nothing. Identity
-    /// is the entry, not the connection: a late report about the entry
-    /// being retried (a list of one, or a round wrapped back to it)
+    /// `endpoint` is the entry the report is about, compared by identity,
+    /// so it must come from this cursor's list: a reference from elsewhere
+    /// never matches. A report about any entry but the one in use or
+    /// being tried answers [`Next::Stay`] and moves nothing; the case it
+    /// is for is a late report about an entry the cursor has already left
+    /// (an outage drops one side, then the other a moment later).
+    /// Identity is the entry, not the connection: a late report about the
+    /// entry being retried (a list of one, or a round wrapped back to it)
     /// still counts.
     pub fn failed(
         &mut self,
@@ -400,17 +403,27 @@ mod tests {
                 vec![Entry(1), Entry(2), Stay, Entry(3)],
             ),
             (
-                "a late report in a round leaves it where it stands",
+                "a late report in a round leaves it where it stands, its count too",
                 3,
                 vec![
                     Start,
                     FailOn(1, Http, Connect),
                     FailOn(1, Ws, Connect),
-                    Connected,
-                    FailOn(1, Ws, Timeout),
-                    Fail(Ws, Timeout),
+                    Fail(Http, Timeout),
+                    Fail(Http, Timeout),
                 ],
-                vec![Entry(1), Entry(2), Stay, Stay, Entry(3)],
+                vec![Entry(1), Entry(2), Stay, Entry(3), Backoff],
+            ),
+            (
+                "one entry: a late report about the retried entry still counts",
+                1,
+                vec![
+                    Start,
+                    Connected,
+                    FailOn(1, Http, Connect),
+                    FailOn(1, Ws, Connect),
+                ],
+                vec![Entry(1), Entry(1), Backoff],
             ),
             (
                 "a late report while backed off stays backed off",
