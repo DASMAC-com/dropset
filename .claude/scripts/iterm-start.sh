@@ -35,7 +35,8 @@ rm -f "$(parked_path "$TTY_NAME")"
 rm -f "$STATE_PREFIX$TTY_NAME.askq"
 rm -f "$STATE_PREFIX$TTY_NAME.permwait"
 rm -f "$(perm_pending_path "$TTY_NAME")"
-rm -f "$(turn_trigger_path "$TTY_NAME")" "$(need_operator_path "$TTY_NAME")"
+rm -f "$(turn_trigger_path "$TTY_NAME")" "$(need_operator_path "$TTY_NAME")" \
+  "$(turn_open_path "$TTY_NAME")"
 
 # A launch's boot prompt is no operator's (see boot_prompt_path). Only startup
 # and resume carry one; a clear does not, so it drops any marker left over.

@@ -45,4 +45,5 @@ fi
 # not depend on the next one tidying up after it.
 rm -f "$STATE_PREFIX$TTY_NAME.askq"
 rm -f "$STATE_PREFIX$TTY_NAME.permwait"
-rm -f "$STATE_PREFIX$TTY_NAME.trigger" "$STATE_PREFIX$TTY_NAME.need"
+rm -f "$STATE_PREFIX$TTY_NAME.trigger" "$STATE_PREFIX$TTY_NAME.need" \
+  "$STATE_PREFIX$TTY_NAME.turn"

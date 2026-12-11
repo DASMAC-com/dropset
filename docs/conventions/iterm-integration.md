@@ -86,10 +86,11 @@ Per-TTY state and pid files live under `/tmp/iterm-color-<tty>` and
 lives under `/tmp/iterm-session-tty-<uuid>`. Those prefixes are defined
 once in `iterm-colors.sh`. Beside each state file sit its per-tty
 sentinels: `.askq` (a selector's sticky green), `.permwait` and
-`.permpending` (the permission yellow's heal and debounce), `.trigger`
-and `.need` (a daily tab's turn trigger and needs-the-operator flag, see
-"Quiet message turns"), and `.parked` (a park's mark, holding the parked
-tab's iTerm session UUID, empty when `ITERM_SESSION_ID` was unset).
+`.permpending` (the permission yellow's heal and debounce), `.trigger`,
+`.turn` and `.need` (a daily tab's turn trigger, open turn and
+needs-the-operator flag, see "Quiet message turns"), and `.parked` (a
+park's mark, holding the parked tab's iTerm session UUID, empty when
+`ITERM_SESSION_ID` was unset).
 Closing a parked tab runs
 nothing, so its state file and `.parked` stay in `/tmp` while macOS
 hands the freed tty to the next tab; the reorderer deletes both when
@@ -286,7 +287,10 @@ A turn the operator, the launch or the session's own task notification started
 ends as before; the last because an operator's own request is often answered
 on one. The painter records the trigger per tab (`.trigger`) when the prompt
 arrives and reads it at the `Stop`; the operator's next prompt, or an answered
-selector, clears it and the flag (`.need`).
+selector, clears it and the flag (`.need`). A message joining a turn already
+open (`.turn`, dropped at the `Stop`) keeps that turn's trigger, so an
+operator's turn a message lands in still ends green; a turn that ended with no
+`Stop` (an interrupt) leaves the next one erring green, never quiet.
 
 **Needs the operator** is one of three:
 
