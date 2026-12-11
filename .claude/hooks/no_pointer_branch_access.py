@@ -169,6 +169,11 @@ def _decoded(path):
     return path
 
 
+def _segments(path):
+    """`path`'s non-empty segments, split at a path, query or fragment mark."""
+    return [s for s in re.split(r"[/?#&]", path) if s]
+
+
 def _gh_api(args):
     method = None
     fields = []
@@ -204,7 +209,7 @@ def _gh_api(args):
     if method == "GET":
         return None
     path = _decoded(positional[0]) if positional else ""
-    segments = [s for s in re.split(r"[/?&]", path) if s]
+    segments = _segments(path)
     values = [f.partition("=")[2] for f in fields]
     if "pending_deployments" in segments:
         return "approves or rejects a waiting deployment"
@@ -316,8 +321,10 @@ def mcp_reason(name, args):
         return "targets a PR at a pointer branch"
     if op == "actions_run_trigger" and args.get("method") == "run_workflow":
         # The server put `get_workflow`'s id in the path unescaped (probed:
-        # `node-staging%2Eyml` resolved); a dispatch builds its path alike.
-        if _is_node_workflow(_decoded(str(args.get("workflow_id", "")))):
+        # `node-staging%2Eyml` resolved); a dispatch builds its path alike,
+        # so any segment before a `/`, `?` or `#` can name the workflow.
+        wid = _decoded(str(args.get("workflow_id", "")))
+        if any(_is_node_workflow(s) for s in _segments(wid)):
             return "runs a node workflow by hand"
     if op == "label_write" and LABEL in _labels(
         [args.get("name"), args.get("new_name")]
@@ -495,6 +502,17 @@ CASES = [
     (
         GH + "actions_run_trigger",
         {"method": "run_workflow", "workflow_id": "node-staging.yml%2F"},
+        True,
+    ),
+    # A query or fragment mark that turns the rest of the path into one.
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-staging.yml/dispatches?"},
+        True,
+    ),
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-image.yml%23"},
         True,
     ),
     (GH + "label_write", {"method": "delete", "name": "staging"}, True),
