@@ -149,8 +149,9 @@ buckets (``disk_report.py --json``) are a ``fix`` each, its command the item
 runner ``upkeep_fixes.py disk <id>`` over the item's ``fixes`` pairs, or an
 ``operator`` item for one with no runnable command. ``recheck ID...`` reads
 that list and re-runs, never armed and writing nothing, the steps behind the
-ticked items, printing each as ``open``, ``cleared`` or ``unchecked`` (a row no
-step records). ``run --all`` prints the full
+ticked items, printing each as ``open``, ``cleared`` or ``unchecked`` (a row
+not recorded healthy: no step records it, or it crashed, failed or was gated).
+``run --all`` prints the full
 report instead: each step's kind — ``attention``, ``changed`` or ``clean`` —
 grouped into NEEDS A LOOK, DONE, COST and a CLEAN roll call; ``prune`` and
 ``step`` print that form. One section of the Planning document — from
@@ -2784,35 +2785,47 @@ def recheck_steps(items: list[dict]) -> tuple[str, ...]:
     return tuple(n for n, _ in STEPS if n in wanted)
 
 
+# The rows whose item text carries a count or a size, which moves as a fix
+# half-lands while the item stays the same. Elsewhere a figure names the item
+# (an issue, a branch, a versioned rule), so the text must match whole.
+FIGURE_ROWS = frozenset({"hook-wiring", "inline-deny", "disk", "purge"})
+
+
 def _shape(text: str) -> str:
-    # A count or a size moves as a fix half-lands; the item is still the same.
     return re.sub(r"[\d.]+", "#", text)
 
 
-def recheck_verdicts(
-    ticked: list[dict], fresh: list[dict], ran: set[str]
-) -> list[dict]:
-    """Each ticked item against the fresh pass's items: ``open`` when the same
-    row still makes it (same text, the same text but for its figures, or a
-    shared detail name), ``cleared`` when not, ``unchecked`` when no step that
-    ran re-checks its row."""
+def _same_item(fresh: dict, ticked: dict) -> bool:
+    if fresh["text"] == ticked["text"]:
+        return True
+    if ticked["row"] in FIGURE_ROWS and _shape(fresh["text"]) == _shape(ticked["text"]):
+        return True
+    return bool(set(fresh.get("detail") or ()) & set(ticked.get("detail") or ()))
+
+
+def recheck_verdicts(ticked: list[dict], rows: list[dict]) -> list[dict]:
+    """Each ticked item against the rows the re-run recorded: ``open`` when its
+    row still makes it (same text, a count or size row's text but for its
+    figures, or a shared detail name) or a ticked `failed` row fails again,
+    ``cleared`` when a healthy row no longer does, and ``unchecked`` when no row
+    for it was recorded healthy — no step records it, the step crashed before
+    recording it, the sign-in preflight gated it, or it failed."""
     out = []
     for t in ticked:
-        step = item_step(t["row"])
         verdict = {"id": t["id"], "row": t["row"], "kind": t["kind"], "text": t["text"]}
-        if step is None or step not in ran:
+        recorded = [r for r in rows if r["step"] == t["row"]]
+        failing = [r for r in recorded if not r.get("ok", True) and not r.get("gated")]
+        if t["kind"] == FAILED and failing:
+            line = f"{t['row']}: {failing[0].get('line', '')}"
+            out.append({**verdict, "status": "open", "now": one_line(line)})
+            continue
+        healthy = recorded and not any(
+            r.get("gated") or not r.get("ok", True) for r in recorded
+        )
+        if item_step(t["row"]) is None or not healthy:
             out.append({**verdict, "status": "unchecked"})
             continue
-        same = [
-            f
-            for f in fresh
-            if f["row"] == t["row"]
-            and (
-                f["text"] == t["text"]
-                or _shape(f["text"]) == _shape(t["text"])
-                or set(f.get("detail") or ()) & set(t.get("detail") or ())
-            )
-        ]
+        same = [f for f in analyst_items(recorded) if _same_item(f, t)]
         if same:
             out.append({**verdict, "status": "open", "now": same[0]["text"]})
         else:
@@ -3090,8 +3103,8 @@ def run(argv: list[str]) -> int:
     wire_terminal(ctx, base)
     if checking:
         steps = recheck_steps(ticked)
-        fresh = analyst_items(run_pass(ctx, steps)["steps"]) if steps else []
-        verdicts = recheck_verdicts(ticked, fresh, set(steps))
+        rows = run_pass(ctx, steps)["steps"] if steps else []
+        verdicts = recheck_verdicts(ticked, rows)
         print(
             json.dumps(verdicts, indent=2)
             if args.json

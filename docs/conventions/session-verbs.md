@@ -340,9 +340,9 @@ naming table.)
   `state of play written` message, and the session's one destructive ask — the
   upkeep pass's typed items, one question per kind and one tick per item, and
   the judged memories, each applied only where the operator ticks it and each
-  ticked item re-checked (`upkeep.py recheck`). Two acts sit outside the ask:
-  the unasked prune and the daily memory judge, below. The session ends on a
-  stand-down ask, put only once the scheduler's tab is open; a yes ends the
+  ticked upkeep item re-checked (`upkeep.py recheck`). Two acts sit outside the
+  ask: the unasked prune and the daily memory judge, below. The session ends on
+  a stand-down ask, put only once the scheduler's tab is open; a yes ends the
   session (`close_session.py --end`), the tab left green at the left edge for
   the operator to close; "Keep it open" leaves it running.
 
