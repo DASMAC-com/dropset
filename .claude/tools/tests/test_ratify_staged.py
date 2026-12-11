@@ -295,7 +295,7 @@ class FakeLinearThreads(FakeLinear):
 
 class _RunBase(unittest.TestCase):
     def setUp(self):
-        env = {"LINEAR_API_KEY": "key", "LINEAR_PROJECT_ID": "proj"}
+        env = {"LINEAR_API_KEY": "key"}
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()
         self.addCleanup(patcher.stop)

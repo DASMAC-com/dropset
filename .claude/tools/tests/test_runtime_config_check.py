@@ -123,6 +123,22 @@ class StaticTests(Fixture):
         self.assertEqual(code, 1)
         self.assertIn("stale row: DS_GONE is read nowhere", out)
 
+    def test_a_row_the_dev_config_takes_over_is_not_stale_here(self):
+        # A getter read is invisible to this scan; dev_config_check judges it.
+        self.write_manifest(
+            ROWS + [dict(ROWS[0], name="DS_GONE"), dict(ROWS[0], name="DS_LOST")]
+        )
+        self.put(
+            str(rc.DEV_MANIFEST),
+            json.dumps({"rows": [{"key": "pool.gone", "env": "DS_GONE"}]}),
+        )
+        out = self.call("--static")[1]
+        self.assertNotIn("stale row: DS_GONE", out)
+        self.assertIn("stale row: DS_LOST is read nowhere", out)
+
+    def test_no_dev_manifest_takes_over_nothing(self):
+        self.assertEqual(rc.moved_to_dev_config(self.root), set())
+
     def test_an_external_name_is_documented_but_must_still_be_read(self):
         self.put(".claude/tools/cargo.py", 'home = env.get("CARGO_HOME")\n')
         self.write_manifest(ROWS, external={"CARGO_HOME": "cargo's own"})

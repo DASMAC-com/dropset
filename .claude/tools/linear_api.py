@@ -37,6 +37,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 
 ENDPOINT = "https://api.linear.app/graphql"
 
@@ -102,6 +103,57 @@ def env_var(name: str, *, error: type[Exception] = LinearApiError) -> str:
     if not (value.isascii() and value.isprintable()):
         raise error(f"{name} is not printable ASCII")
     return value
+
+
+# The Linear ids a tool resolves itself from the dev config, so no caller passes
+# one in. Each getter names its key literally, the form `dev_config_check.py`
+# credits as a read. `dev_config` is imported on first use: the launcher's
+# probes import this module under an interpreter that may lack `tomllib`.
+
+
+@contextmanager
+def _config(error: type[Exception]):
+    """Re-raise a dev config failure as the caller's error class."""
+    import dev_config
+
+    try:
+        yield dev_config
+    except dev_config.DevConfigError as err:
+        raise error(str(err)) from None
+
+
+def _printable_id(key: str, value: object, error: type[Exception]) -> str:
+    """The id stripped, under the printable-ASCII guard ``env_var`` applies:
+    not a credential, but it reaches a GraphQL variable."""
+    text = str(value).strip()
+    if not (text and text.isascii() and text.isprintable()):
+        raise error(f"{key} is not a printable ASCII id")
+    return text
+
+
+def team_id(*, error: type[Exception] = LinearApiError) -> str:
+    with _config(error) as dev_config:
+        value = dev_config.require("linear.team_id")
+    return _printable_id("linear.team_id", value, error)
+
+
+def project_id(*, error: type[Exception] = LinearApiError) -> str:
+    with _config(error) as dev_config:
+        value = dev_config.require("linear.project_id")
+    return _printable_id("linear.project_id", value, error)
+
+
+def assignee_id(*, error: type[Exception] = LinearApiError) -> str | None:
+    """The assignee, or ``None`` when unset: unassigned is a legitimate filing."""
+    with _config(error) as dev_config:
+        value = dev_config.get("linear.assignee_id")
+    return None if value is None else _printable_id("linear.assignee_id", value, error)
+
+
+def planning_doc_id(*, error: type[Exception] = LinearApiError) -> str:
+    with _config(error) as dev_config:
+        value = dev_config.require("linear.planning_doc_id")
+    return _printable_id("linear.planning_doc_id", value, error)
 
 
 def post(

@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 import planning_doc as pd
+from tests import dev_config_fixture
 
 DOC = "\n".join(
     [
@@ -42,7 +43,7 @@ DOC = "\n".join(
     ]
 )
 
-ENV = {"LINEAR_API_KEY": "k", "LINEAR_PLANNING_DOC_ID": "doc-1"}
+ENV = {"LINEAR_API_KEY": "k"}
 
 
 class _Stubbed(unittest.TestCase):
@@ -90,9 +91,11 @@ class ScopedReads(_Stubbed):
         self.assertIn("0 section(s) over 16000 B", err)
 
     def test_a_section_past_the_knob_is_marked_over_never_refused(self):
-        env = {**ENV, pd.SECTION_BOUND_ENV: "40"}
+        dev_config_fixture.use(
+            self, {**dev_config_fixture.LINEAR, pd.SECTION_BOUND_KEY: 40}
+        )
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.dict(os.environ, env, clear=True):
+        with mock.patch.dict(os.environ, ENV, clear=True):
             with redirect_stdout(out), redirect_stderr(err):
                 code = pd.run(["planning_doc.py", "--headings"])
         self.assertEqual(code, 0)
@@ -108,19 +111,25 @@ class ScopedReads(_Stubbed):
         self.assertIn("3 section(s) over 40 B", err.getvalue())
 
     def test_a_bad_knob_falls_back_to_the_default_with_a_note(self):
-        for raw in ("lots", "0", "-5"):
-            bound, note = pd.section_bound({pd.SECTION_BOUND_ENV: raw})
+        for raw in ("lots", 0, -5, 1.5, True):
+            bound, note = pd.section_bound(raw)
             self.assertEqual(bound, pd.SECTION_BOUND_DEFAULT)
-            self.assertIn(pd.SECTION_BOUND_ENV, note)
-        self.assertEqual(pd.section_bound({}), (pd.SECTION_BOUND_DEFAULT, None))
+            self.assertIn(pd.SECTION_BOUND_KEY, note)
+        # Unset in the fixture: the manifest default.
+        self.assertEqual(pd.section_bound(), (pd.SECTION_BOUND_DEFAULT, None))
+
+    def test_an_unreadable_config_falls_back_with_a_note(self):
+        # A bool is no valid knob, so the whole file fails validation.
+        dev_config_fixture.use(self, {pd.SECTION_BOUND_KEY: True})
+        bound, note = pd.section_bound()
+        self.assertEqual(bound, pd.SECTION_BOUND_DEFAULT)
+        self.assertIn(pd.SECTION_BOUND_KEY, note)
 
     def test_the_manifest_row_carries_the_committed_default(self):
-        manifest = Path(pd.__file__).resolve().parents[1] / (
-            "shell/runtime-config.manifest.json"
-        )
-        rows = json.loads(manifest.read_text(encoding="utf-8"))["variables"]
-        row = next(r for r in rows if r["name"] == pd.SECTION_BOUND_ENV)
-        self.assertEqual(row["default"], str(pd.SECTION_BOUND_DEFAULT))
+        manifest = Path(pd.__file__).resolve().parents[1] / ("config/dev.manifest.json")
+        rows = json.loads(manifest.read_text(encoding="utf-8"))["rows"]
+        row = next(r for r in rows if r["key"] == pd.SECTION_BOUND_KEY)
+        self.assertEqual(row["default"], pd.SECTION_BOUND_DEFAULT)
 
     def test_a_section_returns_only_that_section(self):
         """The measured case: four short passages wanted out of a document
@@ -1138,7 +1147,14 @@ class Failures(unittest.TestCase):
             with mock.patch.dict(os.environ, ENV, clear=True):
                 with self.assertRaises(pd.PlanningDocError) as ctx:
                     pd.run(["planning_doc.py", "--headings"])
-        self.assertIn("LINEAR_PLANNING_DOC_ID", str(ctx.exception))
+        self.assertIn("linear.planning_doc_id", str(ctx.exception))
+
+    def test_an_unset_document_id_names_the_config_key(self):
+        dev_config_fixture.use(self)
+        with mock.patch.dict(os.environ, ENV, clear=True):
+            with self.assertRaises(pd.PlanningDocError) as ctx:
+                pd.run(["planning_doc.py", "--headings"])
+        self.assertIn("linear.planning_doc_id", str(ctx.exception))
 
     def test_a_mode_is_required(self):
         with mock.patch.dict(os.environ, ENV, clear=True):

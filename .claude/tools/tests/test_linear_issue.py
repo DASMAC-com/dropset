@@ -1215,7 +1215,7 @@ class BodyDir(_Stubbed):
             )
 
     def run_cli(self, argv):
-        env = {"LINEAR_API_KEY": "k", "LINEAR_TEAM_ID": "t", "LINEAR_PROJECT_ID": "p"}
+        env = {"LINEAR_API_KEY": "k"}
         out = io.StringIO()
         with (
             mock.patch.dict(os.environ, env),

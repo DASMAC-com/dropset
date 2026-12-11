@@ -474,9 +474,7 @@ class BranchPrs(unittest.TestCase):
 
 class Cli(unittest.TestCase):
     def setUp(self):
-        self._env = mock.patch.dict(
-            os.environ, {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p", **FLEET}
-        )
+        self._env = mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k", **FLEET})
         self._env.start()
         self.addCleanup(self._env.stop)
         # A green machine unless a case says otherwise, and a scratch

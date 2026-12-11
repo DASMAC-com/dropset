@@ -280,7 +280,7 @@ Two rules, in order:
    ```
 
    It fetches in its own process and prints only what was asked for,
-   resolving `LINEAR_PLANNING_DOC_ID` itself so every form reduces to
+   resolving `linear.planning_doc_id` itself so every form reduces to
    one allow-rule. `--out <file>` spills the whole content and prints a
    heading map, for when several sections are wanted.
 

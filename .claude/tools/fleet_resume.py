@@ -224,6 +224,11 @@ def _env(name: str) -> str:
     return value
 
 
+def linear_project() -> str:
+    """The Dropset project's id, from the dev config."""
+    return linear_api.project_id(error=FleetResumeError)
+
+
 def _post(api_key: str, query: str, variables: dict) -> dict:
     """POST a GraphQL operation and return its ``data``.
 
@@ -529,7 +534,7 @@ def run(argv: list[str]) -> int:
     args = parser.parse_args(argv[1:])
 
     api_key = _env("LINEAR_API_KEY")
-    project_id = _env("LINEAR_PROJECT_ID")
+    project_id = linear_project()
 
     result = plan(api_key, project_id)
     # Gated in the read-only plan too: the probe only reads, and the plan is

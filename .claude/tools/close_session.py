@@ -739,7 +739,7 @@ def write_state(issue: str, state: str, dry_run: bool) -> None:
     """One state write through ``board_batch``; a dry run resolves the state
     name without writing. Raises on any failure."""
     api_key = board_batch.env_var("LINEAR_API_KEY")
-    project = board_batch.env_var("LINEAR_PROJECT_ID")
+    project = board_batch.linear_project()
     updates = {issue: {"state": state}}
     by_number = board_batch.index_by_number(
         board_batch.fetch_issues_by_number(

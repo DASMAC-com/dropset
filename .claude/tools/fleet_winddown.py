@@ -236,7 +236,7 @@ def run(argv: list[str]) -> int:
     args = parser.parse_args(argv[1:])
 
     api_key = fleet_resume._env("LINEAR_API_KEY")
-    project_id = fleet_resume._env("LINEAR_PROJECT_ID")
+    project_id = fleet_resume.linear_project()
     issues = fleet_resume.in_flight(api_key, project_id)
     live = fleet_resume.live_tags()
     tags = [t for i in issues if (t := fleet_resume.tag_of(i.get("identifier") or ""))]

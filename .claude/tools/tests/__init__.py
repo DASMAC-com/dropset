@@ -7,12 +7,18 @@ its own ``env=`` gets neither):
 - ``GIT_CONFIG_GLOBAL`` pointed at ``locked_signer.gitconfig``: signing on,
   with a signer that always fails. A fixture repository that would sign fails
   on every machine and on CI alike, and the developer's own signer is never
-  asked."""
+  asked.
+
+It also pins the dev config to a committed fixture (``dev_config_fixture.pin``),
+so no test reads the operator's own file."""
 
 import os
 from pathlib import Path
+
+from . import dev_config_fixture
 
 os.environ["DS_ITERM_DISABLED"] = "1"
 os.environ["GIT_CONFIG_GLOBAL"] = str(
     Path(__file__).resolve().with_name("locked_signer.gitconfig")
 )
+dev_config_fixture.pin(dev_config_fixture.RUN)

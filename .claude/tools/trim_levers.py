@@ -48,8 +48,8 @@ Subcommands::
     # The cap-flagged files, their keys appended to the probe's keys file.
     python3 .claude/tools/trim_levers.py skill-size --append-to <scratchpad>/keys.txt
 
-``probe`` reads ``LINEAR_API_KEY`` and ``LINEAR_PROJECT_ID`` from the
-environment — never a hard-coded UUID, per ``CLAUDE.md`` → "Linear automation";
+``probe`` reads ``LINEAR_API_KEY`` from the environment and the project id from
+the dev config — never a hard-coded UUID, per ``CLAUDE.md`` → "Linear automation";
 ``compose`` touches no API. It writes no relations, ever. Stdlib only; a Python
 skill-tool under ``.claude/tools/`` — deliberately **not** a Cargo workspace
 member. Tests live in ``tests/test_trim_levers.py``, run via ``make tools-tests``.
@@ -870,7 +870,9 @@ def run(argv: list[str]) -> int:
         # a keys file written empty by mistake.
         raise TrimLeversError("no fingerprints to probe — the keys file is empty")
     results = probe_many(
-        env_var("LINEAR_API_KEY"), env_var("LINEAR_PROJECT_ID"), fingerprints
+        env_var("LINEAR_API_KEY"),
+        linear_api.project_id(error=TrimLeversError),
+        fingerprints,
     )
     missing = 0
     for fingerprint in fingerprints:

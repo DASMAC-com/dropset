@@ -105,7 +105,6 @@ export CARGO_BUILD_JOBS=8
 # DROPSET_ITERM_PERM_DEBOUNCE_SECONDS=5 # seconds a permission dialog waits before yellow
 # DS_ITERM_PERM_DEBOUNCE_SECONDS=5 # seconds a permission dialog waits before yellow
 # export DROPSET_UPKEEP_ARMED=1         # let the upkeep pass prune worktrees
-# export DS_UPKEEP_ARMED=1         # let the upkeep pass prune worktrees
 # export DROPSET_TODO_AGE_BUMP_DAYS=<days>  # Todo age before the curator's bump
 # export DS_TODO_AGE_BUMP_DAYS=<days>  # Todo age before the curator's bump
 # export DROPSET_SPEC_MAX_LINES=400     # spec lines before a break-down is due
@@ -114,7 +113,6 @@ export CARGO_BUILD_JOBS=8
 # export DS_SPEC_MAX_OPEN_ITEMS=8 # inline NEEDS- markers one round may ask
 # export DROPSET_SPEC_MAX_TICKS=20     # unticked boxes one round may ask
 # export DROPSET_PLANNING_SECTION_MAX_BYTES=16000 # Planning section size marked OVER
-# export DS_PLANNING_SECTION_MAX_BYTES=16000 # Planning section size marked OVER
 # export DROPSET_SPEC_MAX_ROUNDS=8      # read-back rounds with edits before one is due
 # export DS_SPEC_MAX_ROUNDS=8      # read-back rounds with edits before one is due
 # Per-command toggles, set for one run rather than in the profile:

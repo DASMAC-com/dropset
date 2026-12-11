@@ -24,7 +24,7 @@ import grows_field  # noqa: E402
 import trim_levers as tl  # noqa: E402
 from trim_levers import TrimLeversError, run, validate_fingerprint  # noqa: E402
 
-ENV = {"LINEAR_API_KEY": "key", "LINEAR_PROJECT_ID": "proj"}
+ENV = {"LINEAR_API_KEY": "key"}
 
 
 def _node(

@@ -21,6 +21,7 @@ import line_width
 import planning_doc
 import prune_conversations
 import upkeep
+from tests import dev_config_fixture
 from upkeep import (
     REPORT_END,
     Ctx,
@@ -2440,12 +2441,34 @@ class PreflightTests(unittest.TestCase):
 
     def test_the_aws_probe_honors_the_configured_profile(self):
         run, calls = self.fake()
-        with mock.patch.dict(
-            os.environ, {"DS_AWS_PROFILE": "ops", "LINEAR_API_KEY": "k"}
-        ):
+        dev_config_fixture.use(self, {"aws.profile": "ops"})
+        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
             upkeep.auth_preflight(make_ctx(run))
         aws = next(c for c in calls if c[0] == "aws")
         self.assertEqual(aws[-2:], ["--profile", "ops"])
+
+    def test_an_unreadable_dev_config_skips_the_aws_probe_naming_it(self):
+        # A string is no valid toggle, so the whole file fails validation.
+        run, calls = self.fake()
+        dev_config_fixture.use(self, {"upkeep.armed": "yes"})
+        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+            found = upkeep.auth_preflight(make_ctx(run))
+        self.assertFalse([c for c in calls if c[0] == "aws"])
+        self.assertIn("upkeep.armed", found["aws"])
+
+
+class ArmedTests(unittest.TestCase):
+    def test_the_dev_config_arms_the_pass(self):
+        dev_config_fixture.use(self, {"upkeep.armed": True})
+        self.assertTrue(upkeep.armed())
+
+    def test_unset_is_a_dry_run(self):
+        dev_config_fixture.use(self, {})
+        self.assertFalse(upkeep.armed())
+
+    def test_an_unreadable_dev_config_fails_closed(self):
+        dev_config_fixture.use(self, {"upkeep.armed": "yes"})
+        self.assertFalse(upkeep.armed())
 
 
 ALL_SCOPES = "  - Token scopes: 'gist', 'notifications', 'read:org', 'repo', 'workflow'"
@@ -2626,8 +2649,9 @@ class CliTests(unittest.TestCase):
 
     def test_the_daily_pass_always_dismisses_and_prune_only_under_apply(self):
         # The pre-launch's notifications line reads "dismissed": `run` arms the
-        # dismissal whatever DS_UPKEEP_ARMED says, while `prune` arms both
+        # dismissal whatever upkeep.armed says, while `prune` arms both
         # steps on its own --apply alone.
+        dev_config_fixture.use(self, {"upkeep.armed": False})
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
@@ -2641,10 +2665,9 @@ class CliTests(unittest.TestCase):
 
             upkeep.run_pass = fake_pass
             invocations = (["run", "--no-doc"], ["prune"], ["prune", "--apply"])
-            with mock.patch.dict(os.environ, {upkeep.ARM_ENV: "0"}):
-                with contextlib.redirect_stdout(io.StringIO()):
-                    for argv in invocations:
-                        upkeep.run(["upkeep.py", *argv])
+            with contextlib.redirect_stdout(io.StringIO()):
+                for argv in invocations:
+                    upkeep.run(["upkeep.py", *argv])
         self.assertEqual(seen, [(False, True), (False, False), (True, True)])
 
     def test_a_written_report_stamps_the_run(self):

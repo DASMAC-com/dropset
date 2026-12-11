@@ -1,0 +1,9 @@
+# The tools tests' dev config for the whole run (dev_config_fixture.py): the
+# Linear ids a stubbed transport is handed, and no knob, so every knob reads
+# its manifest default.
+
+[linear]
+assignee_id = "a"
+planning_doc_id = "doc-1"
+project_id = "p"
+team_id = "t"

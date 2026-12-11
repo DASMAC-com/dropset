@@ -760,7 +760,7 @@ class TitleTokenTests(unittest.TestCase):
         self.assertTrue(lines[0].startswith("WOULD SET ENG-10"))
 
     def test_run_hands_retoken_to_apply_fields(self):
-        env = {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"}
+        env = {"LINEAR_API_KEY": "k"}
         with (
             mock.patch.object(bb, "env_var", side_effect=lambda n: env[n]),
             mock.patch.object(
@@ -817,7 +817,7 @@ class ReadTests(unittest.TestCase):
             bb.read_issues(["FIN-10"], index_by_number([_issue(10)]))
 
     def test_run_resolves_only_the_named_numbers_and_prints_no_body(self):
-        env = {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"}
+        env = {"LINEAR_API_KEY": "k"}
         out = io.StringIO()
         with (
             mock.patch.object(bb, "env_var", side_effect=lambda n: env[n]),
@@ -831,7 +831,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(out.getvalue(), "ENG-10 | Backlog | - | none | A title\n")
 
     def test_run_refuses_a_malformed_reference_before_any_read(self):
-        env = {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"}
+        env = {"LINEAR_API_KEY": "k"}
         with (
             mock.patch.object(bb, "env_var", side_effect=lambda n: env[n]),
             mock.patch.object(bb, "fetch_issues_by_number") as fetched,
@@ -1309,7 +1309,7 @@ class BoardSizeIndependenceTests(unittest.TestCase):
     def setUp(self):
         self.env = mock.patch.dict(
             os.environ,
-            {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"},
+            {"LINEAR_API_KEY": "k"},
         )
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -1372,7 +1372,7 @@ class ViewTests(unittest.TestCase):
     def setUp(self):
         self.env = mock.patch.dict(
             os.environ,
-            {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"},
+            {"LINEAR_API_KEY": "k"},
         )
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -1455,7 +1455,7 @@ class CliTests(unittest.TestCase):
     def setUp(self):
         self.env = mock.patch.dict(
             os.environ,
-            {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"},
+            {"LINEAR_API_KEY": "k"},
         )
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -1882,7 +1882,7 @@ class InlineFormTests(unittest.TestCase):
     exactly what the file would have carried, so both meet one validation."""
 
     def _run(self, argv, *, target="apply_fields"):
-        env = {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"}
+        env = {"LINEAR_API_KEY": "k"}
         with (
             mock.patch.object(bb, "env_var", side_effect=lambda n: env[n]),
             mock.patch.object(bb, "load_json_file") as loaded,
@@ -1935,7 +1935,7 @@ class InlineFormTests(unittest.TestCase):
                 bb._parse_args(["prog", *argv])
 
     def test_an_incomplete_or_stray_inline_flag_is_refused(self):
-        env = {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"}
+        env = {"LINEAR_API_KEY": "k"}
         cases = (
             (["priorities", "--id", "ENG-1"], "needs --priority"),
             (["fields", "--id", "ENG-1"], "needs at least one --set"),
@@ -2017,9 +2017,7 @@ class EdgeSetTests(unittest.TestCase):
     chunks with what already exists skipped, reported in one line."""
 
     def setUp(self):
-        self.env = mock.patch.dict(
-            os.environ, {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"}
-        )
+        self.env = mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"})
         self.env.start()
         self.addCleanup(self.env.stop)
 
@@ -2231,9 +2229,7 @@ class InheritTests(unittest.TestCase):
     ]
 
     def setUp(self):
-        self.env = mock.patch.dict(
-            os.environ, {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"}
-        )
+        self.env = mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"})
         self.env.start()
         self.addCleanup(self.env.stop)
 
@@ -2461,7 +2457,7 @@ class InputShapeExampleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "in.json"
             path.write_text(json.dumps(payload), encoding="utf-8")
-            env = {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"}
+            env = {"LINEAR_API_KEY": "k"}
             with mock.patch.dict(os.environ, env):
                 with self.assertRaises(BoardBatchError) as caught:
                     bb.run(["prog", cmd, flag, str(path)])

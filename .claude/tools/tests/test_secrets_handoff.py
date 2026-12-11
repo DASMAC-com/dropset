@@ -427,7 +427,7 @@ class Givers(Base):
         rather than the real profile's."""
         out, err = io.StringIO(), io.StringIO()
         with (
-            unittest.mock.patch.dict(os.environ, {"LINEAR_PROJECT_ID": "p", **FLEET}),
+            unittest.mock.patch.dict(os.environ, {**FLEET}),
             unittest.mock.patch.object(
                 session_dispatch,
                 "runtime_config_path",
