@@ -6,8 +6,8 @@ user-invocable: true
 
 # `post-merge`
 
-The close reads, in order: **here was the cost, here is what landed,
-here are the follow-ups — mark it Done?** Everything before the
+The close reads, in order: **here is what landed, here are the
+follow-ups, here was the cost — mark it Done?** Everything before the
 question is a checklist this skill works through itself; the
 question is the only operator touch.
 
@@ -110,7 +110,7 @@ chose; an unasked one is a dropped step.
 
 1. **The one question.** Dry-run the close, which re-checks the
    ledger, git safety, the PR and the worktree lock without writing,
-   and carries the session's metrics brief, so there is no separate
+   and carries the session's metrics block, so there is no separate
    `session_metrics.py --brief` call:
 
    ```sh
@@ -126,13 +126,14 @@ chose; an unasked one is a dropped step.
    `--session-id <uuid>` only when `session-metrics` had to derive it.
 
    Then, **in the same turn as the ask**, so the operator answers with
-   the figure in front of them: its `brief` verbatim, the close summary
-   (the cost line, what landed — PR, merge time, the issue's checklist
-   state — the held notifications and the leftovers with their
-   dispositions), and last the `Session account` block
+   the figure in front of them: the close summary (what landed — PR,
+   merge time, the issue's checklist state — the held notifications
+   and the leftovers with their dispositions; no cost, turn or
+   changed-line bullet, which the block carries), then its `brief`
+   block verbatim, and last the `Session account` block
    (`/session-metrics` step 3), written unprompted. The figure excludes
    that turn and the close call after it, which the close's cost line
-   and the exit estimate count. Ask via
+   and the exit print count. Ask via
    `AskUserQuestion` — *"N leftovers disposed, metrics captured —
    move it and mark it Done? Either yes ends this session; removing
    the worktree also ends its shell."* — with **"Mark Done and remove the

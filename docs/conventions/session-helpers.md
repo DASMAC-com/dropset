@@ -375,15 +375,11 @@ returns**, whether by `/exit`, Ctrl+C or Ctrl+D. That covers
 `_ds_session` (`schedule`, `curate`, an architect, a chore),
 a task's own
 launch and every task reopen. The epilogue, `_ds_exit_estimate`,
-runs `session_metrics.py --brief --lines --session-id <sid>` and
-prints the figure one fact per line: the total with its turns and
-cache figures, the rate label, the main loop, the sub-agents, the
-instruction load and the digest note. It is priced at Bedrock rates on
-either substrate (a subscription session's says not billed). `--lines`
-shapes the terminal print only. The close tool and a session's closing
-tail keep the one-paragraph `--brief`, which is the form a reader
-parses. A resumed session prints its cumulative figure, since the
-transcript is the whole session.
+runs `session_metrics.py --brief --session-id <sid>` and prints the
+session metrics block, the same one the closing message carried, now
+with the final figures, closing turns included. Priced at Bedrock
+rates on either substrate, unlabelled. A resumed session prints its
+cumulative figure, since the transcript is the whole session.
 
 The verbs that compute their id pass it, and so does a task reopen
 that resumed by id. One that reached its session by `--continue`, or

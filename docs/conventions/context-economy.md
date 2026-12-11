@@ -294,12 +294,12 @@ sections". The allowlist-refresh mining reads the digests; the purge ages them
 out with the transcripts, never `history.jsonl`.
 
 **Subscription sessions are quoted at Bedrock rates, labelled "at Bedrock rates,
-not billed"**, on every surface: the session report, the digest and
-`fleet_cost.py`. The subscription is effectively Bedrock-rate usage at a
-heavy subsidy, so the figure says what the work would have cost, and the
-label stops anyone reading it as a charge. Only the reconciliation keeps
-subscription figures out of its total, because that total is compared against a
-bill that subscription usage never appears on.
+not billed"**, on the session report, the issue's cost block, the digest and
+`fleet_cost.py`; the metrics block is unlabelled. The subscription is
+effectively Bedrock-rate usage at a heavy subsidy, so the figure says what the
+work would have cost, and the label stops anyone reading it as a charge. Only
+the reconciliation keeps subscription figures out of its total, because that
+total is compared against a bill that subscription usage never appears on.
 
 ### The instruction-load meter
 
@@ -307,14 +307,16 @@ File size is a proxy. What a session pays is what its verb loads at
 entry and what each pointer leads it to read, so each session gets one
 measured figure, the **instruction load**, in bytes, from its main
 transcript (`instruction_load.py`; sub-agent transcripts are not
-counted in this version). It sums three terms:
+counted). It sums four terms:
 
-- **Resident prose**: every resident line the session report already
+- **Resident prose**: every resident line the session report
   records (the project file, each invoked skill's entry file, the
   skills listing).
-- **Reads of a bounded file**: the result bytes of every `Read` of a
-  `docs/conventions/*.md`, any markdown file under `.claude/skills/*/`
-  other than `SKILL.md`, or a `.claude/shared/*.md`.
+- **Reads of a bounded file**: the result bytes of the first `Read` of
+  each `docs/conventions/*.md`, markdown file under `.claude/skills/*/`
+  other than `SKILL.md`, or `.claude/shared/*.md`.
+- **The connected servers**: each server tool's deferred-listing line
+  and each server's instructions block.
 - **The Planning document**: the result bytes of every
   `planning_doc.py` run, and of every `Read` of the file a run's
   `--out` spilled the document to. A command that only names the tool
@@ -328,9 +330,9 @@ whose result is over 8,000 bytes. A **cold read** is any `Read` of a
 **cold file**: a markdown file no session is told to read, declared
 by a `<!-- cold-file -->` comment in its first five lines.
 
-**Where it shows.** `session_metrics.py --brief` prints the figure,
-with any nonzero side count and its files, in its closing paragraph;
-the JSON report carries the figure, its terms and both counts. The
+**Where it shows.** `session_metrics.py --brief` prints the figure in
+KB; the digest's session row adds the servers' share and count and
+the side counts; the JSON carries every term. The
 daily digest prints one row per verb per day: sessions, median,
 maximum, and the trailing median over the last seven digests that
 recorded the verb (n/a below three). It writes the per-verb medians to

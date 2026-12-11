@@ -949,6 +949,32 @@ class PrivateTargetTests(DigestFixture):
         self.assertEqual(self.twin()["sessions"][0]["private_target"], "dropset-2170")
 
 
+class ChangedLinesWiringTests(DigestFixture):
+    def test_the_digest_takes_each_session_changed_lines_from_its_cwd(self):
+        cwd = self.worktree
+        self.write(
+            cwd,
+            "66666666-ffff",
+            [
+                prompt(
+                    "2026-10-24T08:00:00.000Z",
+                    cwd,
+                    "<command-name>/init-pr</command-name>",
+                ),
+                bash("m1", "2026-10-24T08:01:00.000Z", cwd, "git status"),
+            ],
+            mtime=WINDOW_MTIME,
+        )
+        with mock.patch.object(
+            sd.sm, "recorded_changed_lines", return_value=212
+        ) as changed:
+            self.run_digest()
+        changed.assert_any_call(cwd, "66666666-ffff")
+        # A one-turn session is a trivial row, so the twin carries the figure.
+        self.assertEqual(self.twin()["sessions"][0]["changed_lines"], 212)
+        self.assertEqual(self.twin()["sessions"][0]["rebases"], 0)
+
+
 class TrivialTests(unittest.TestCase):
     def _digest(self, head=None, live=False, **report):
         base = sm.SessionAggregator().finish(sm.SUBSTRATE_BEDROCK)
@@ -984,6 +1010,43 @@ class TrivialTests(unittest.TestCase):
             cumulative.return_value = 1.0
             row = sd.trivial_section([digest])[-2]
         self.assertIn(f"$1.00, {sm.excluding(['claude-x'])}", row)
+
+
+class BuildFiguresTests(unittest.TestCase):
+    """The brief's final prefix, output, rebases and changed lines, carried
+    into the per-session row and the twin."""
+
+    def _digest(self, cwd: str, changed: int | None) -> sd.SessionDigest:
+        base = sm.SessionAggregator().finish(sm.SUBSTRATE_BEDROCK)
+        base["totals"].prefix_last = 412_000
+        base["totals"].output = 58_000
+        base["cwd"] = cwd
+        base["rebases"] = [mock.Mock(kind="rebase"), mock.Mock(kind="enqueue")]
+        return sd.SessionDigest(
+            session_id="55555555-eeee",
+            head=sd.Head(),
+            substrate=sm.SUBSTRATE_BEDROCK,
+            live=False,
+            report=base,
+            estimate=None,
+            changed=changed,
+        )
+
+    def test_a_build_session_row_carries_all_four(self):
+        digest = self._digest("/r/.claude/worktrees/2943", 1348)
+        block = sd.session_block(digest)
+        self.assertIn("- **Final prefix**: 412K · **Output**: 58K", block)
+        self.assertIn("- **Build**: 1 rebase · 1,348 changed lines", block)
+        row = sd.to_twin("d", "s", [digest], {}, [])["sessions"][0]
+        self.assertEqual(
+            (row["final_prefix"], row["output"], row["rebases"], row["changed_lines"]),
+            (412_000, 58_000, 1, 1348),
+        )
+
+    def test_a_session_with_no_branch_has_no_build_row(self):
+        block = sd.session_block(self._digest("/r", None))
+        self.assertFalse(any(ln.startswith("- **Build**") for ln in block), block)
+        self.assertIn("- **Final prefix**: 412K · **Output**: 58K", block)
 
 
 if __name__ == "__main__":

@@ -1473,8 +1473,8 @@ _ds_stray_transcript() {
 # that worktree's slug, which the launch resolver stops looking at once the
 # directory is gone. When that slug is gone too (an adopted transcript, whose
 # original stays under the base's), `--continue` kept the id it resumed, so $4
-# names the session still. The estimate prints over several lines (`--brief
-# --lines`); the one-line form stays the close tool's.
+# names the session still. It is the same block the closing message printed,
+# now with the final figures: this print includes the closing turns.
 #
 # BEST-EFFORT: a failure prints one warning line and returns 0, so it never
 # changes the exit status; the callers return `claude`'s own status. NOT A SessionEnd HOOK: a hook's stdout goes to
@@ -1503,7 +1503,7 @@ _ds_exit_estimate() {
     print -u2 'dropset: no session estimate — the session id did not resolve.'
     return 0
   fi
-  python3 "$_DS_REPO/.claude/tools/session_metrics.py" --brief --lines \
+  python3 "$_DS_REPO/.claude/tools/session_metrics.py" --brief \
     --session-id "$sid" \
     --estimate-out "$_DS_SUBSTRATE_DIR/sessions/$sid.estimate" 2>/dev/null ||
     print -u2 "dropset: no session estimate for ${sid%%-*} —" \

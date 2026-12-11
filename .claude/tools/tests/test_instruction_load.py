@@ -191,11 +191,11 @@ class SessionFigure(unittest.TestCase):
 
     def test_figure_sums_its_three_terms(self):
         self.assertEqual(self.load.resident_bytes, self._bytes(self.resident))
+        # The slice is a second read of the big file, so it adds nothing: each
+        # bounded file counts once, at its first read.
         self.assertEqual(
             self.load.bounded_read_bytes,
-            self._bytes(self.big_text)
-            + self._bytes(self.slice_text)
-            + self._bytes(self.cold_text),
+            self._bytes(self.big_text) + self._bytes(self.cold_text),
         )
         self.assertEqual(self.load.planning_doc_bytes, self._bytes(self.plan_text))
         self.assertEqual(
@@ -220,17 +220,89 @@ class SessionFigure(unittest.TestCase):
         self.assertEqual(data["cold_reads"], 1)
         self.assertEqual(data["cold_read_files"], [".claude/skills/init-pr/history.md"])
 
-    def test_brief_prints_the_figure(self):
+    def test_brief_prints_the_figure_in_kb_alone(self):
         brief = sm.to_brief(self.report, "abcd1234")
-        self.assertIn(f"instruction load {il.human_bytes(self.load.bytes)}", brief)
-        self.assertIn("1 whole read(s): docs/conventions/context-economy.md", brief)
-        self.assertIn("1 cold read(s): .claude/skills/init-pr/history.md", brief)
+        self.assertIn(f"\n  {self.load.bytes / 1000:.1f} KB instructions\n", brief)
+        # The side counts are the digest's, not the brief's.
+        self.assertNotIn("whole read", brief)
+        self.assertIn(
+            "1 whole read(s): docs/conventions/context-economy.md", self.load.summary()
+        )
+        self.assertIn(
+            "1 cold read(s): .claude/skills/init-pr/history.md", self.load.summary()
+        )
 
     def test_a_clean_session_prints_no_side_counts(self):
         agg = sm.SessionAggregator()
         agg.ingest_main_line(instructions("r" * 100))
         load = agg.finish(sm.SUBSTRATE_BEDROCK)["instruction_load"]
-        self.assertEqual(load.brief_clause(), "instruction load 100 B")
+        self.assertEqual(load.summary(), "100 B")
+        self.assertEqual(load.kilobytes(), "0.1 KB")
+
+
+def attachment(body: dict) -> str:
+    return json.dumps({"type": "attachment", "attachment": body})
+
+
+class ConnectedServers(unittest.TestCase):
+    """The connected servers' share, from the two attachment kinds that carry
+    it, shaped as a live transcript records them."""
+
+    def setUp(self):
+        self.tool_lines = [
+            "mcp__github__get_me",
+            "mcp__github__list_issues",
+            "mcp__linear__get_issue",
+        ]
+        self.block = "## linear\nWhen passing string values to tools, ..."
+        lines = [
+            instructions("r" * 100),
+            attachment(
+                {
+                    "type": "deferred_tools_delta",
+                    # A harness tool's line is not a server's.
+                    "addedNames": ["CronCreate", *self.tool_lines],
+                    "addedLines": ["CronCreate", *self.tool_lines],
+                    "pendingMcpServers": ["aws-docs"],
+                }
+            ),
+            attachment(
+                {
+                    "type": "mcp_instructions_delta",
+                    "addedNames": ["linear"],
+                    "addedBlocks": [self.block],
+                }
+            ),
+        ]
+        agg = sm.SessionAggregator()
+        for line in lines:
+            agg.ingest_main_line(line)
+        self.load = agg.finish(sm.SUBSTRATE_BEDROCK)["instruction_load"]
+
+    def test_the_share_is_each_server_tool_line_and_each_block(self):
+        expected = sum(len(n) + 1 for n in self.tool_lines) + len(self.block)
+        self.assertEqual(self.load.server_bytes, expected)
+        # A pending server that never sent a tool or a block is not connected.
+        self.assertEqual(self.load.servers, 2)
+
+    def test_the_share_is_inside_the_figure(self):
+        self.assertEqual(self.load.bytes, 100 + self.load.server_bytes)
+
+    def test_the_digest_row_names_the_share_and_the_count(self):
+        self.assertIn(
+            f"servers {il.human_bytes(self.load.server_bytes)}, 2 connected",
+            self.load.summary(),
+        )
+        data = self.load.to_dict()
+        self.assertEqual(data["server_bytes"], self.load.server_bytes)
+        self.assertEqual(data["servers"], 2)
+
+    def test_a_malformed_delta_adds_nothing(self):
+        tracker = il.Tracker()
+        tracker.observe_attachment({"type": "deferred_tools_delta", "addedNames": 3})
+        tracker.observe_attachment({"type": "mcp_instructions_delta"})
+        load = tracker.finish(0)
+        self.assertEqual((load.server_bytes, load.servers), (0, 0))
 
     def test_a_read_of_the_planning_spill_counts_as_the_document(self):
         spill = "/w/.claude/worktrees/9/.claude/scratch/planning.md"

@@ -104,7 +104,8 @@ worktree".
       an unpriced session: run `/session-metrics` step 2 for the id and
       re-run the dry run with `--session-id <uuid>`.
 
-      Then, **in one turn**: print its `brief` verbatim, write the
+      Then, **in one turn**: a close summary of what was produced
+      (no cost line), its `brief` block verbatim, the
       `Session account` block (`/session-metrics` step 3), and ask via
       `AskUserQuestion` — *"Everything on the checklist is done: mark
       Done and close?"* — **"Mark Done (Recommended)"** first, **"Leave

@@ -15,6 +15,7 @@ import os
 import pathlib
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -1831,65 +1832,172 @@ class ExitBrief(unittest.TestCase):
         agg.ingest_main_line(assistant(self._USAGE, "", model))
         return agg.finish(substrate)
 
-    def test_a_bedrock_brief_is_one_priced_paragraph(self):
-        report = self._report(sm.SUBSTRATE_BEDROCK)
-        brief = sm.to_brief(report, "abcd1234")
-        self.assertEqual(brief.count("\n"), 1)
-        # The headline leads: dollars, turns, cache-hit, cold reloads.
-        self.assertTrue(
-            brief.startswith(
-                "Session abcd1234: {} · 1 turns · cache-hit 99% · 0 cold reloads, "
-                "at Bedrock rates;".format(sm.money(report["total_cost"].total()))
-            ),
-            brief,
-        )
-        self.assertIn(
-            f"main loop {sm.money(report['session_cost'].total())} on {MODEL}", brief
-        )
-        # Peak prefix is the full report's alone.
-        self.assertNotIn("prefix", brief)
-        self.assertIn("peak", sm.to_markdown(report, "abcd1234"))
-        self.assertNotIn("sub-agents", brief)
-        self.assertTrue(brief.rstrip().endswith(sm.BRIEF_CODA))
-
-    def test_the_lines_form_puts_one_fact_on_each_line(self):
+    def test_a_session_with_no_branch_prints_the_six_line_block(self):
         agg = sm.SessionAggregator()
         agg.ingest_main_line(assistant(self._USAGE, "", MODEL))
         agg.ingest_subagent_line("lens a", assistant(self._USAGE, "", MODEL))
         report = agg.finish(sm.SUBSTRATE_BEDROCK)
-        lines = sm.to_brief_lines(report, "abcd1234").splitlines()
-        self.assertEqual(len(lines), 6, lines)
+        main = sm.money(report["session_cost"].total())
+        sub = sm.money(report["subagent_cost"].total())
         self.assertEqual(
-            lines[0],
-            "Session abcd1234: {} · 1 turns · cache-hit 99% · 0 cold reloads".format(
-                sm.money(report["total_cost"].total())
+            sm.to_brief(report, "abcd1234"),
+            f"Session abcd1234: {sm.money(report['total_cost'].total())} · {MODEL}\n"
+            "  1 turns · 0 cold reloads · Cache-hit 99%\n"
+            "  0.0 KB instructions\n"
+            "  910 final prefix · 5K output\n"
+            f"  Main loop {main}\n"
+            f"  Sub-agents {sub}, of which 1 on {MODEL} {sub}\n",
+        )
+
+    def test_a_build_session_adds_rebases_then_changed_lines(self):
+        report = self._report(sm.SUBSTRATE_BEDROCK)
+        report["cwd"] = "/repo/.claude/worktrees/2771"
+        report["rebases"] = [
+            types.SimpleNamespace(kind="rebase"),
+            types.SimpleNamespace(kind="enqueue"),
+            types.SimpleNamespace(kind="rebase"),
+        ]
+        lines = sm.to_brief(report, "x", 1348).splitlines()
+        self.assertEqual(lines[2], "  2 rebases · 1,348 changed lines")
+        self.assertEqual(lines[3], "  0.0 KB instructions")
+
+    def test_the_build_line_leaves_out_what_does_not_apply(self):
+        self.assertEqual(sm.build_line(1, None), "1 rebase")
+        self.assertEqual(sm.build_line(None, 12), "12 changed lines")
+        self.assertEqual(sm.build_line(0, 12), "0 rebases · 12 changed lines")
+        # A worktree session that built no PR (an architect's) prints none.
+        self.assertIsNone(sm.build_line(0, 0))
+        self.assertIsNone(sm.build_line(None, 0))
+        self.assertIsNone(sm.build_line(None, None))
+
+    def _bash_session(self, command: str, result: str) -> dict:
+        agg = sm.SessionAggregator()
+        use = tool_use("t1", "Bash", json.dumps({"command": command}))
+        agg.ingest_main_line(assistant(self._USAGE, use))
+        agg.ingest_main_line(
+            json.dumps(
+                {
+                    "type": "user",
+                    "message": {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": "t1",
+                                "content": result,
+                            }
+                        ],
+                    },
+                }
+            )
+        )
+        report = agg.finish(sm.SUBSTRATE_BEDROCK)
+        report["cwd"] = "/repo/.claude/worktrees/2771"
+        return report
+
+    def test_a_committed_rebase_tool_that_moved_the_branch_counts(self):
+        moved = (
+            "rebase-overlap | base gained 6 commit(s) | rebase: onto origin/main "
+            "(signed); 2 overlap file(s) merged complete"
+        )
+        for command in (
+            "python3 .claude/tools/rebase_overlap.py --base main --pr --rebase",
+            "python3 .claude/tools/review_diff.py --base main --out x --rebase --verify",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(sm.rebase_count(self._bash_session(command, moved)), 1)
+
+    def test_a_rebase_tool_that_moved_nothing_counts_none(self):
+        report = self._bash_session(
+            "python3 .claude/tools/rebase_overlap.py --base main --pr --rebase",
+            'rebase-overlap | base gained 0 commit(s) | {"outcome": "up-to-date"}',
+        )
+        self.assertEqual(sm.rebase_count(report), 0)
+        # The same tool without --rebase never rebases.
+        report = self._bash_session(
+            "python3 .claude/tools/review_diff.py --base main --out x",
+            "rebase: onto origin/main",
+        )
+        self.assertEqual(sm.rebase_count(report), 0)
+
+    def test_the_bootstrap_counts_only_a_rebase_that_moved(self):
+        command = "python3 .claude/tools/init_pr_bootstrap.py --tag 2943"
+        step = '{{"step": "rebase", "status": "ok", "detail": "{}"}}'
+        noop = step.format("Current branch eng-2943 is up to date.")
+        moved = step.format("Successfully rebased and updated refs/heads/eng-2943.")
+        self.assertEqual(sm.rebase_count(self._bash_session(command, noop)), 0)
+        self.assertEqual(sm.rebase_count(self._bash_session(command, moved)), 1)
+
+    def test_a_backgrounded_rebase_tool_leaves_the_count_out(self):
+        report = self._bash_session(
+            "python3 .claude/tools/review_diff.py --base main --rebase --verify",
+            "Command running in background with ID: b1. Output is being written to: x",
+        )
+        self.assertIsNone(sm.rebase_count(report))
+        lines = sm.to_brief(report, "x", 40).splitlines()
+        self.assertEqual(lines[2], "  40 changed lines")
+
+    def test_rebases_are_counted_only_for_a_session_with_a_branch(self):
+        report = self._report(sm.SUBSTRATE_BEDROCK)
+        report["rebases"] = [types.SimpleNamespace(kind="rebase")]
+        report["cwd"] = "/repo"
+        self.assertIsNone(sm.rebase_count(report))
+        report["cwd"] = "/repo/.claude/worktrees/2771"
+        self.assertEqual(sm.rebase_count(report), 1)
+
+    def test_the_brief_labels_no_rate_and_has_no_digest_coda(self):
+        for substrate in (sm.SUBSTRATE_BEDROCK, sm.SUBSTRATE_SUBSCRIPTION):
+            brief = sm.to_brief(self._report(substrate), "abcd1234")
+            self.assertNotIn("Bedrock rates", brief)
+            self.assertNotIn("not billed", brief)
+            self.assertNotIn("digest", brief)
+
+    def test_kilo_rounds_to_the_thousand(self):
+        self.assertEqual(sm.kilo(412_400), "412K")
+        self.assertEqual(sm.kilo(58_600), "59K")
+        self.assertEqual(sm.kilo(1_240_000), "1.2M")
+        self.assertEqual(sm.kilo(999), "999")
+        # Rounding up to a thousand thousand is a million, never 1000K.
+        self.assertEqual(sm.kilo(999_500), "1.0M")
+        self.assertEqual(sm.kilo(999_499), "999K")
+
+    def test_a_withheld_block_names_the_model_and_prints_no_dollars(self):
+        report = self._report(sm.SUBSTRATE_BEDROCK, "claude-x")
+        lines = sm.to_brief(report, "a").splitlines()
+        self.assertEqual(
+            lines[0], "Session a: cost withheld, no rate for claude-x · claude-x"
+        )
+        self.assertFalse(any("$" in ln for ln in lines), lines)
+        self.assertFalse(any("Main loop" in ln or "Sub-agents" in ln for ln in lines))
+
+    def test_a_partly_rated_top_line_names_the_exclusion_before_the_model(self):
+        agg = sm.SessionAggregator()
+        agg.ingest_main_line(assistant(self._USAGE, "", MODEL))
+        agg.ingest_subagent_line("lens", assistant(self._USAGE, "", "claude-x"))
+        report = agg.finish(sm.SUBSTRATE_BEDROCK)
+        head = sm.to_brief(report, "a").splitlines()[0]
+        self.assertEqual(
+            head,
+            "Session a: {} (excluding claude-x, no rate) · {}".format(
+                sm.money(report["total_cost"].total()), MODEL
             ),
         )
-        self.assertEqual(lines[1], "  at Bedrock rates", lines[1])
-        self.assertTrue(lines[2].startswith("  main loop "), lines[2])
-        self.assertTrue(lines[3].startswith("  sub-agents "), lines[3])
-        self.assertTrue(lines[4].startswith("  instruction load "), lines[4])
-        self.assertEqual(lines[5], "  " + sm.BRIEF_CODA)
 
-    def test_the_lines_form_carries_the_paragraphs_facts(self):
-        # The paragraph is what the close tool parses, so the split must not
-        # reshape it: same facts, only the joints differ.
-        report = self._report(sm.SUBSTRATE_SUBSCRIPTION)
-        head, label, *rest = sm.to_brief_lines(report, "x").splitlines()
-        *facts, coda = (row.strip() for row in rest)
-        rebuilt = "{}, {}; {}. {}\n".format(head, label.strip(), "; ".join(facts), coda)
-        self.assertEqual(rebuilt, sm.to_brief(report, "x"))
-
-    def test_lines_without_brief_is_refused(self):
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
-            sm.main(["--lines", "--session-id", "x"])
-        # Pinned to the guard: a missing transcript would also stop `main`.
-        self.assertIn("--lines shapes --brief only", err.getvalue())
-
-    def test_a_subscription_brief_is_priced_and_says_not_billed(self):
-        brief = sm.to_brief(self._report(sm.SUBSTRATE_SUBSCRIPTION), "abcd1234")
-        self.assertIn("at Bedrock rates, not billed;", brief)
+    def test_the_final_prefix_is_the_last_billed_request(self):
+        agg = sm.SessionAggregator()
+        agg.ingest_main_line(
+            assistant_with_id("m1", '{"input_tokens":1000,"output_tokens":2000}', "")
+        )
+        agg.ingest_main_line(
+            assistant_with_id(
+                "m2",
+                '{"input_tokens":10,"cache_read_input_tokens":411990,'
+                '"output_tokens":56000}',
+                "",
+            )
+        )
+        brief = sm.to_brief(agg.finish(sm.SUBSTRATE_BEDROCK), "x")
+        self.assertIn("  412K final prefix · 58K output\n", brief)
 
     def test_sub_agents_break_down_by_model(self):
         agg = sm.SessionAggregator()
@@ -1904,7 +2012,7 @@ class ExitBrief(unittest.TestCase):
         haiku = next(s for s in report["subagents"] if s.agent == "survey")
         brief = sm.to_brief(report, "x")
         self.assertIn(
-            "sub-agents {}, of which 2 on {} {} and 1 on claude-haiku-5-5 {}".format(
+            "Sub-agents {}, of which 2 on {} {} and 1 on claude-haiku-5-5 {}".format(
                 sm.money(report["subagent_cost"].total()),
                 MODEL,
                 sm.money(2 * one),
@@ -1978,6 +2086,19 @@ class ExitBrief(unittest.TestCase):
             ["git", "-C", cwd, "diff", "--numstat", "origin/main...HEAD"],
         )
 
+    def test_the_changed_lines_record_outlives_the_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = f"{tmp}/.claude/worktrees/2771"
+            with mock.patch.object(sm, "changed_lines", return_value=412):
+                self.assertEqual(sm.recorded_changed_lines(cwd, "sid-1"), 412)
+            # The close removed the worktree: git cannot answer, the record can.
+            with mock.patch.object(sm, "changed_lines", return_value=None):
+                self.assertEqual(sm.recorded_changed_lines(cwd, "sid-1"), 412)
+                self.assertIsNone(sm.recorded_changed_lines(cwd, "sid-2"))
+            # A base-repo session has no branch and leaves no record.
+            with mock.patch.object(sm, "changed_lines", return_value=None):
+                self.assertIsNone(sm.recorded_changed_lines(tmp, "sid-1"))
+
     def test_changed_lines_is_none_when_git_fails(self):
         failed = sm.subprocess.CalledProcessError(128, "git")
         with mock.patch.object(sm.subprocess, "run", side_effect=failed):
@@ -1988,9 +2109,9 @@ class ExitBrief(unittest.TestCase):
         self.assertIn("cost withheld, no rate for claude-x", sm.to_brief(report, "a"))
         self.assertIsNone(sm.estimate_record(report, "sid")["cost_usd"])
 
-    def test_main_prints_the_lines_form_under_lines(self):
-        # The launcher's argv: `--brief --lines` must reach `to_brief_lines`,
-        # which the shell suite (python3 stubbed) cannot see.
+    def test_main_prints_the_block_under_brief(self):
+        # The launcher's argv must reach `to_brief`, which the shell suite
+        # (python3 stubbed) cannot see.
         with tempfile.TemporaryDirectory() as tmp:
             home = pathlib.Path(tmp)
             slug = home / "projects" / "some-slug"
@@ -2006,7 +2127,6 @@ class ExitBrief(unittest.TestCase):
                 rc = sm.main(
                     [
                         "--brief",
-                        "--lines",
                         "--session-id",
                         "sid-1",
                         "--substrate",
@@ -2016,7 +2136,7 @@ class ExitBrief(unittest.TestCase):
         self.assertEqual(rc, 0)
         lines = stdout.getvalue().splitlines()
         self.assertTrue(lines[0].startswith("Session sid: $"), lines)
-        self.assertEqual(lines[-1], "  " + sm.BRIEF_CODA)
+        self.assertTrue(lines[-1].startswith("  Main loop $"), lines)
 
     def test_main_writes_the_sidecar_and_prints_only_the_brief(self):
         with tempfile.TemporaryDirectory() as tmp:
