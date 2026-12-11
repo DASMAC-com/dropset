@@ -47,6 +47,13 @@ Flag a message turn that needs the operator, and lead a typed turn with
 the message count: `docs/conventions/iterm-integration.md` → "Quiet
 message turns".
 
+**Never relay another session's wait**: a session that needs the
+operator colors its own tab. Your summaries list no other session's
+pending ask, no issue awaiting the operator's Done, no attended chore
+"yours to run"; only your own asks, the fifth box's operator items,
+and a hold only the operator can lift that blocks an imminent
+dispatch.
+
 There is **no governing issue**: the curator is a session that
 runs every day, named by its date, so it writes no issue state of
 its own and has no close tool.
@@ -194,9 +201,7 @@ Otherwise, the full bootstrap:
    pending until the tick. Look for the two scheduling smells too —
    an edge whose blocker is already closed, an unblocked Urgent
    issue sitting behind one — and propose each fix in the first
-   ask. The legacy `Audit findings` drain rides that ask too
-   (`linear-curator-procedures.md` → "The curator's branch
-   procedures").
+   ask.
 
 1. **Cut the collision clusters from file overlap**, per
    `docs/conventions/linear-filing.md` → "Overlap is a
@@ -316,7 +321,6 @@ Out of the pool, never shown:
 | Milestone         | Why                                      |
 | ----------------- | ---------------------------------------- |
 | `Session pending` | another session's review, in its own tab |
-| `Audit findings`  | a legacy pool, drained in the first ask  |
 
 The listing is the **state**. Re-list before every batch, so an
 arrival joins and a lost message costs latency, not work.

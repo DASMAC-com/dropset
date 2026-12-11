@@ -331,7 +331,6 @@ RESOLVED_TYPES = ("completed", "canceled")
 # curator's pool, and issues still carrying it go uncounted until the
 # milestone is deleted.
 PARKED_MILESTONES = (
-    "Audit findings",
     "Session pending",
     "Curator pending",
 )

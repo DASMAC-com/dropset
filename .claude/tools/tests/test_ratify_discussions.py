@@ -281,10 +281,47 @@ class FlaggedItemTests(_Base):
         _, out = self._run(fake, ["ask", "--pool", "inbox", "--ids", "ENG-1"])
         (question,) = json.loads(out)["calls"][0]["questions"]
         self.assertEqual(question["header"], rs.ASK_HEADER)
-        self.assertEqual([o["label"] for o in question["options"]], ["ENG-1", "ENG-9"])
-        self.assertTrue(
-            question["options"][1]["description"].startswith("Discussion · ")
+        self.assertEqual(
+            [o["label"] for o in question["options"]], ["ENG-1", rs.DISCUSSION_HEADER]
         )
+        self.assertEqual(
+            question["options"][1]["description"],
+            "ENG-9 · answered on “Why is the node held?”: Held until the fix lands.",
+        )
+
+    def test_the_summary_line_maps_the_label_to_its_id(self):
+        fake = FakeTalk([_inbox(1), self.talk()])
+        self._replied(fake)
+        out_file = str(self.records / "ask.json")
+        _, out = self._run(
+            fake, ["ask", "--pool", "inbox", "--ids", "ENG-1", "--out", out_file]
+        )
+        self.assertIn("discussion Discussion = ENG-9", out.splitlines()[0])
+
+    def test_two_discussions_keep_distinct_labels(self):
+        fake = FakeTalk([self.talk(), self.talk(12)])
+        fake.comments["ENG-9"] = [_thread("t-9", "Why is the node held?")]
+        fake.comments["ENG-12"] = [_thread("t-12", "And the SDK?")]
+        pairs = json.dumps(
+            [
+                {"thread": "t-9", "reply": "Held until the fix lands."},
+                {"thread": "t-12", "reply": "Next week."},
+            ]
+        )
+        self._run(fake, ["resolve", "--pairs", pairs])
+        out_file = str(self.records / "ask.json")
+        _, out = self._run(fake, ["ask", "--pool", "inbox", "--out", out_file])
+        self.assertIn(
+            "discussion Discussion ENG-9 = ENG-9, Discussion ENG-12 = ENG-12",
+            out.splitlines()[0],
+        )
+        with open(out_file, encoding="utf-8") as handle:
+            (question,) = json.load(handle)["calls"][0]["questions"]
+        options = question["options"][:2]
+        self.assertEqual(
+            [o["label"] for o in options], ["Discussion ENG-9", "Discussion ENG-12"]
+        )
+        self.assertEqual([rs.discussion_id(o) for o in options], ["ENG-9", "ENG-12"])
 
     def test_a_tick_on_it_approves_nothing(self):
         fake = FakeTalk([self.talk()])
@@ -302,7 +339,8 @@ class FlaggedItemTests(_Base):
         (question,) = json.loads(out)["calls"][0]["questions"]
         self.assertEqual(question["header"], rs.DISCUSSION_HEADER)
         self.assertEqual(
-            [o["label"] for o in question["options"]], ["ENG-9", "Not yet"]
+            [o["label"] for o in question["options"]],
+            [rs.DISCUSSION_HEADER, "Not yet"],
         )
 
     def test_no_reply_since_the_last_ask_carries_no_item(self):

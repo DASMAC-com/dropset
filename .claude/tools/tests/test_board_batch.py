@@ -223,7 +223,7 @@ class ListingTests(unittest.TestCase):
         self.assertNotIn("description", joined)
 
     def test_milestoned_issues_are_dropped_client_side(self):
-        issues = [_issue(1), _issue(2, milestone="Audit findings")]
+        issues = [_issue(1), _issue(2, milestone="Session pending")]
         self.assertEqual([i["number"] for i in drop_milestoned(issues)], [1])
 
     def test_show_milestone_appends_the_name(self):
@@ -1512,7 +1512,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(refs, ["10", "11", "ENG-3"])
 
     def test_list_drops_milestoned_issues_by_default(self):
-        nodes = [_issue(1, "Live"), _issue(2, "Parked", milestone="Audit findings")]
+        nodes = [_issue(1, "Live"), _issue(2, "Parked", milestone="Session pending")]
         with mock.patch.object(bb, "_post", return_value={"issues": {"nodes": nodes}}):
             with mock.patch("sys.stdout") as out:
                 rc = run(["board_batch.py", "list"])
@@ -1859,7 +1859,7 @@ class FieldValueResolutionTests(unittest.TestCase):
         # No cheap lookup exists for these, so the next best thing is failing
         # with a message that names the problem instead of an opaque API error.
         with self.assertRaises(BoardBatchError) as caught:
-            build_update_input({"milestone": "Audit findings"})
+            build_update_input({"milestone": "Session pending"})
         self.assertIn("name rather than an id", str(caught.exception))
 
     def test_an_opaque_id_without_whitespace_still_passes_through(self):

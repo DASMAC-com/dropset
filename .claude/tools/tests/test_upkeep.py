@@ -545,7 +545,6 @@ class FakeRun:
 
 
 PARKED = {
-    "Audit findings": 0,
     "Session pending": 2,
     "Curator pending": 1,
 }
@@ -884,20 +883,20 @@ class PassTests(unittest.TestCase):
 
     def test_parked_counts_carry_their_direction_since_the_previous_stamp(self):
         step, result = self._parked_step(
-            previous={"Audit findings": 2, "Session pending": 1, "Curator pending": 1}
+            previous={"Retired pool": 2, "Session pending": 1, "Curator pending": 1}
         )
+        # Two pools: a retired key in the previous stamp is never counted.
         self.assertEqual(
             step["line"],
-            "Audit findings 0 (down 2); Session pending 2 (up 1); "
-            "Curator pending 1 (unchanged)",
+            "Session pending 2 (up 1); Curator pending 1 (unchanged)",
         )
         self.assertEqual(result["parked"], PARKED)
         # Shown under DONE whatever the direction, unchanged included.
         self.assertEqual(step["kind"], upkeep.CHANGED)
-        same = {"Audit findings": 0, "Session pending": 2, "Curator pending": 1}
+        same = {"Session pending": 2, "Curator pending": 1}
         step, result = self._parked_step(previous=same)
         done = render(result).split("DONE (")[1].split("\n\n")[0]
-        self.assertRegex(done, r"parked +Audit findings 0 \(unchanged\)")
+        self.assertRegex(done, r"parked +Session pending 2 \(unchanged\)")
 
     def test_the_first_pass_has_no_previous_count(self):
         step, _ = self._parked_step()
