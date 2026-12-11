@@ -36,18 +36,24 @@ so the session — and every Bash command its agent runs — inherits the pool
   upstream slot, and the next bullet is its fix.
 - **`__CARGO_DEFAULT_LIB_METADATA`** (value `dropset-pool`) gives the
   three cdylib crates (`sdk/interface`, `sdk/math-core` and
-  `programs/dropset`) a hashed slot. Cargo names a dylib-type crate's
-  library output **without a hash**, so without the variable each lane
-  holds one `deps/` rlib per such crate for every checkout and flag
-  set: **the wrapper key alone does not key them**. A sibling's build
-  rewrites that file, and a crate this checkout built against the old
-  one (the SDK, `sdk/rs`, or the interface) records a hash that no
-  longer matches. A compile repairs that by rebuilding under the lock;
-  a doctest pass, run after it, fails `E0463` naming a crate on that
-  edge, which need not be the rewritten one. The site is any doctest
-  pass depending on the SDK, the interface, math-core or the program,
-  not a fixed list. Any value restores the hash and is mixed into every
-  unit's hash, so each lane rebuilds once. Only exactly `dropset-pool`
+  `programs/dropset`) a hashed slot. Before cargo 1.100, cargo named a
+  dylib-type crate's library output **without a hash**, so without the
+  variable each lane held one `deps/` rlib per such crate for every
+  checkout and flag set: **the wrapper key alone did not key them**. A
+  sibling's build rewrote that file, and a crate this checkout built
+  against the old one (the SDK, `sdk/rs`, or the interface) recorded a
+  hash that no longer matched. A compile repaired that by rebuilding
+  under the lock; a doctest pass, run after it, failed `E0463` naming a
+  crate on that edge, which need not be the rewritten one. The site was
+  any doctest pass depending on the SDK, the interface, math-core or the
+  program, not a fixed list. Any value restores the hash and is mixed
+  into every unit's hash, so each lane rebuilds once. From cargo 1.100
+  each unit gets its own hashed directory, `build/<package>/<hash>/`;
+  the build-dir survey measured two checkouts on one build dir getting
+  one directory each for a cdylib-plus-rlib crate with the variable
+  unset, so it is expected to be redundant there. It stays until its
+  removal task lands, and a session on an older toolchain still writes
+  the old layout. Only exactly `dropset-pool`
   counts as the hook's own; any other value is a hand pin. Because the
   value changes the program's bytes, every SBF build target and the
   TUI's deploy strip it (`programs/dropset/release/sbf_build.py`,

@@ -21,9 +21,14 @@ anchor-spl.workspace = true
 solana-program-log.workspace = true
 solana-sdk-ids.workspace = true
 wincode.workspace = true
-# Provides `include_asm!()` for the sBPF entrypoint. Optional — only the
-# `asm-entrypoint` build links the assembly; the default build never
-# references it.
+
+# Provides `include_asm!()` for the sBPF entrypoint. Optional — only an
+# `asm-entrypoint` build (the default) links the assembly; the reference
+# build, with that feature off, never references it. Declared for the Solana
+# target alone because `lib.rs` uses it only under `target_os = "solana"`: as
+# a plain dependency, `cargo::unused_dependencies` (since cargo 1.100) flags
+# it on every host build.
+[target.'cfg(target_os = "solana")'.dependencies]
 anchor-asm-v2-runtime = { workspace = true, optional = true }
 
 [build-dependencies]

@@ -205,13 +205,17 @@ _ds_cargo_pool() {
   # the build dir, so the lane stays serial. A lane-shaped target dir (the
   # pre-split export) is unset; a hand pin survives.
   #
-  # HASHED DYLIB-TYPE SLOTS. Cargo names the library output of a crate with a
-  # dylib crate type WITHOUT a hash, so the three cdylib workspace crates (the
-  # interface, math-core, the program) get one `deps/` rlib per lane whatever
-  # the wrapper key: a sibling's build rewrites it, and a doctest run after the
-  # lock is released fails E0463 on a crate built against it. Any value of
-  # `__CARGO_DEFAULT_LIB_METADATA` restores the hash (and is mixed into it), so
-  # each checkout gets its own slot. PROVISIONAL: the variable is
+  # HASHED DYLIB-TYPE SLOTS. Before cargo 1.100, cargo named the library output
+  # of a crate with a dylib crate type WITHOUT a hash, so the three cdylib
+  # workspace crates (the interface, math-core, the program) got one `deps/`
+  # rlib per lane whatever the wrapper key: a sibling's build rewrote it, and a
+  # doctest run after the lock was released failed E0463 on a crate built
+  # against it. Any value of `__CARGO_DEFAULT_LIB_METADATA` restores the hash
+  # (and is mixed into it), so each checkout gets its own slot. From cargo 1.100
+  # each unit has its own `build/<package>/<hash>/` directory, which the
+  # build-dir survey measured keeping two checkouts' cdylib units apart with the
+  # variable unset, so the export is expected to be redundant there.
+  # PROVISIONAL: the variable is
   # cargo-internal and undocumented, pending the build-dir sharing survey
   # (docs/conventions/fleet-and-cargo-pool.md → "The cargo pool").
   wrapper="$checkout/.claude/shell/rustc-workspace-wrapper"

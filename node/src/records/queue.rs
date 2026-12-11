@@ -112,12 +112,9 @@ impl QueueBytes {
     /// Takes `bytes` off the count: the summed sizes of a batch the sink
     /// has accepted. Never below zero.
     pub fn take_off(&self, bytes: usize) {
-        // The closure always returns `Some`, so this never fails.
-        let _ = self
-            .0
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
-                Some(count.saturating_sub(bytes))
-            });
+        self.0.update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            count.saturating_sub(bytes)
+        });
     }
 }
 
