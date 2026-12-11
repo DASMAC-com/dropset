@@ -883,9 +883,9 @@ class PassTests(unittest.TestCase):
 
     def test_parked_counts_carry_their_direction_since_the_previous_stamp(self):
         step, result = self._parked_step(
-            previous={"Session pending": 1, "Curator pending": 1}
+            previous={"Retired pool": 2, "Session pending": 1, "Curator pending": 1}
         )
-        # Two pools: the retired one is never counted.
+        # Two pools: a retired key in the previous stamp is never counted.
         self.assertEqual(
             step["line"],
             "Session pending 2 (up 1); Curator pending 1 (unchanged)",

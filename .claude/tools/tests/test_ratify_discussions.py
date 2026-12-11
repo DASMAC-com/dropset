@@ -309,8 +309,14 @@ class FlaggedItemTests(_Base):
             ]
         )
         self._run(fake, ["resolve", "--pairs", pairs])
-        _, out = self._run(fake, ["ask", "--pool", "inbox"])
-        (question,) = json.loads(out)["calls"][0]["questions"]
+        out_file = str(self.records / "ask.json")
+        _, out = self._run(fake, ["ask", "--pool", "inbox", "--out", out_file])
+        self.assertIn(
+            "discussion Discussion ENG-9 = ENG-9, Discussion ENG-12 = ENG-12",
+            out.splitlines()[0],
+        )
+        with open(out_file, encoding="utf-8") as handle:
+            (question,) = json.load(handle)["calls"][0]["questions"]
         options = question["options"][:2]
         self.assertEqual(
             [o["label"] for o in options], ["Discussion ENG-9", "Discussion ENG-12"]
