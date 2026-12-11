@@ -335,6 +335,7 @@
       "env": "LINEAR_ASSIGNEE_ID",
       "key": "linear.assignee_id",
       "kind": "linear-id",
+      "moved": true,
       "pinned": false,
       "required": true,
       "verbs": [
@@ -349,6 +350,7 @@
       "env": "LINEAR_PLANNING_DOC_ID",
       "key": "linear.planning_doc_id",
       "kind": "linear-id",
+      "moved": true,
       "pinned": false,
       "required": true,
       "verbs": [
@@ -364,6 +366,7 @@
       "env": "LINEAR_PROJECT_ID",
       "key": "linear.project_id",
       "kind": "linear-id",
+      "moved": true,
       "pinned": false,
       "required": true,
       "verbs": [
@@ -379,6 +382,7 @@
       "env": "LINEAR_TEAM_ID",
       "key": "linear.team_id",
       "kind": "linear-id",
+      "moved": true,
       "pinned": false,
       "required": true,
       "verbs": [
