@@ -21,12 +21,13 @@ data as JSON. The sub-agent rollup sums per-turn input, which runs roughly an
 order of magnitude above the Agent tool's ``subagent_tokens`` for the same
 agent, since its context is re-sent every turn; never compare the two.
 
-``--brief`` prints the one-paragraph estimate (:func:`to_brief`), headlined
-``$X · N turns · cache-hit Y% · Z cold reloads ($W)``, then any model excluded
-for want of a ``DROPSET_MODEL_RATES`` line (:data:`RATES_ENV`) and the main
-loop and each sub-agent model's share; ``--brief --lines``
-(:func:`to_brief_lines`) stacks the same facts one per line, the launcher's
-exit print. ``--cost-line``
+``--brief`` prints the session metrics block (:func:`to_brief`), one layout
+wherever it prints — the closing message and the launcher's exit print alike:
+the total and the main loop's model (any model excluded for want of a
+``DROPSET_MODEL_RATES`` line, :data:`RATES_ENV`, named beside it), turns,
+cold reloads and cache-hit, a build session's rebases and changed lines, the
+instructions figure, the final prefix and output, then the main loop and each
+sub-agent model's share. The brief labels no rate. ``--cost-line``
 prints the block a close appends to the issue (:func:`cost_line`): a
 ``**Cost actual**:`` headline over a list, the last row a worktree branch's
 changed lines. ``close_session.py --session-id`` writes it itself. Peak
@@ -1273,13 +1274,15 @@ class SessionAggregator:
     def _ingest_attachment(self, rec: dict, attachment: dict) -> None:
         """Record the instruction prose an attachment makes resident: the
         instructions files (the project file and the memory index) and the
-        skills listing, initial or a later delta. Every attachment's rendered
-        text also counts toward the bytes between two requests.
+        skills listing, initial or a later delta; the connected servers' share
+        goes to the instruction-load meter. Every attachment's rendered text
+        also counts toward the bytes between two requests.
         """
         rendered_list = rec.get("rendered")
         for rendered in rendered_list if isinstance(rendered_list, list) else []:
             if isinstance(rendered, dict):
                 self._bytes_since_request += value_len(rendered.get("content", ""))
+        self.instruction.observe_attachment(attachment)
         kind = attachment.get("type")
         files = attachment.get("files")
         if kind == "instructions" and isinstance(files, list):
@@ -2662,9 +2665,37 @@ def short_id(session_id: str) -> str:
     return session_id.split("-", 1)[0] or session_id
 
 
-BRIEF_CODA = (
-    "Tomorrow's digest is the accurate figure and captures the turns after this one."
-)
+def kilo(n: int) -> str:
+    """A token count as the brief's fifth line writes it: ``412K``, ``1.2M``,
+    or the bare number under a thousand."""
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M"
+    if n >= 1_000:
+        return f"{round(n / 1_000)}K"
+    return str(n)
+
+
+def rebase_count(report: dict) -> int | None:
+    """The rebases a build session started, from its own ``git rebase`` and
+    ``git pull --rebase`` calls in the transcript (a no-op one excluded,
+    :data:`_REBASE_NOOPS`), or ``None`` for a session with no branch (a
+    base-repo cwd). A rebase run inside a tool's own subprocess (the
+    bootstrap's) or by hand outside the session is not seen."""
+    if tag_from_cwd(report.get("cwd")) is None:
+        return None
+    return sum(1 for e in report["rebases"] if e.kind == "rebase")
+
+
+def build_line(rebases: int | None, changed: int | None) -> str | None:
+    """``3 rebases · 1,348 changed lines``, each figure left out when it does
+    not apply (``None``, or zero changed lines), and ``None`` when neither
+    prints."""
+    parts = []
+    if rebases is not None:
+        parts.append(f"{rebases} rebase{'' if rebases == 1 else 's'}")
+    if changed:
+        parts.append(f"{changed:,} changed lines")
+    return " · ".join(parts) or None
 
 
 def _heaviest_models(by_model: dict[str, Tokens]) -> list[str]:
@@ -2673,7 +2704,7 @@ def _heaviest_models(by_model: dict[str, Tokens]) -> list[str]:
 
 
 def _subagent_clause(subagents: list[SubAgentLine], sub: Cost) -> str:
-    """``sub-agents $B, of which 3 on <model> $C and 1 on <model> $D``, each
+    """``Sub-agents $B, of which 3 on <model> $C and 1 on <model> $D``, each
     agent counted under its heaviest model and priced on its own split, its
     unrated models' share left out as the headline leaves it out."""
     groups: dict[str, list[float]] = {}
@@ -2686,88 +2717,68 @@ def _subagent_clause(subagents: list[SubAgentLine], sub: Cost) -> str:
         f"{len(costs)} on {model} {money(sum(costs))}"
         for model, costs in sorted(groups.items(), key=lambda mc: -sum(mc[1]))
     ]
-    return f"sub-agents {money(sub.total())}, of which " + " and ".join(parts)
+    return f"Sub-agents {money(sub.total())}, of which " + " and ".join(parts)
 
 
-def cache_profile(report: dict, priced: bool = True) -> str:
-    """``N turns · cache-hit Y% · Z cold reloads ($W)``: the headline's tail,
-    the figures that follow the money once the cache is the cost. The cold
-    reloads' price is left off when ``priced`` is false (the brief's withheld
-    form) or a model has no rate."""
-    cold: ColdReloads = report["cold_reloads"]
-    reloads = f"{cold.count} cold reload{'' if cold.count == 1 else 's'}"
-    if priced and cold.count and cold.cost is not None:
-        reloads += f" ({money(cold.cost)})"
-    return " · ".join(
-        [
-            f"{report['totals'].turns} turns",
-            f"cache-hit {report['cache_hit_rate'] * 100.0:.0f}%",
-            reloads,
-        ]
-    )
+def to_brief(report: dict, session_label: str, changed: int | None = None) -> str:
+    """The session metrics block, one layout wherever it prints — inside the
+    closing message (``--brief``, and the close tool's ``brief``) and again in
+    the launcher's exit print, after the client has gone:
 
+    ```
+    Session 461a5a52: $6.93 · claude-opus-5-5
+      101 turns · 0 cold reloads · Cache-hit 99%
+      3 rebases · 1,348 changed lines
+      171.4 KB instructions
+      412K final prefix · 58K output
+      Main loop $5.19
+      Sub-agents $1.74, of which 3 on claude-opus-5-5 $1.74
+    ```
 
-def _brief_rows(report: dict) -> list[str]:
-    """The brief's facts in order, one per row: the headline, then (when
-    priced) the rate label naming any model excluded for want of a rate, the
-    main loop and any sub-agents, then the instruction load. `to_brief` joins
-    them into one paragraph and `to_brief_lines` stacks them."""
+    The top line is the total and the main loop's model, heaviest first. The
+    third line is `build_line` over `rebase_count` and ``changed`` (the
+    branch's changed lines, `changed_lines`), left out when neither applies.
+    The fourth is the instruction-load meter's figure, the connected servers'
+    share inside it. The fifth is the main loop's last billed prefix and its
+    output summed over the session, in tokens.
+
+    Every substrate is priced at Bedrock rates, unlabelled. An unrated model
+    is named as excluded on the top line, and the figure is withheld only
+    when no billable model has a rate, as in `to_markdown`; a withheld block
+    prints no dollar lines.
+    """
     totals: Totals = report["totals"]
     total: Cost | None = report["total_cost"]
     unpriced = report["unpriced_models"]
     if total is None:
-        rows = [
-            "cost " + withheld(unpriced),
-            cache_profile(report, priced=False),
-        ]
+        figure = "cost " + withheld(unpriced)
     else:
-        label = (
-            "at Bedrock rates"
-            if report["substrate"] == SUBSTRATE_BEDROCK
-            else NOT_BILLED
-        )
-        rows = [
-            f"{money(total.total())} · {cache_profile(report)}",
-            label + (f" ({excluding(unpriced)})" if unpriced else ""),
-        ]
-        main_models = _heaviest_models(totals.by_model)
-        main = f"main loop {money(report['session_cost'].total())}"
-        rows.append(main + (f" on {' and '.join(main_models)}" if main_models else ""))
+        figure = money(total.total())
+        if unpriced:
+            figure += f" ({excluding(unpriced)})"
+    main_models = _heaviest_models(totals.by_model)
+    head = " · ".join([figure, *([" and ".join(main_models)] if main_models else [])])
+    cold: ColdReloads = report["cold_reloads"]
+    rows = [
+        f"{totals.turns} turns · "
+        f"{cold.count} cold reload{'' if cold.count == 1 else 's'} · "
+        f"Cache-hit {report['cache_hit_rate'] * 100.0:.0f}%"
+    ]
+    build = build_line(rebase_count(report), changed)
+    if build:
+        rows.append(build)
+    load = report.get("instruction_load")
+    if load is not None:
+        rows.append(f"{load.kilobytes()} instructions")
+    rows.append(
+        f"{kilo(totals.prefix_last)} final prefix · {kilo(totals.output)} output"
+    )
+    if total is not None:
+        rows.append(f"Main loop {money(report['session_cost'].total())}")
         sub: Cost = report["subagent_cost"]
         if sub.total() > 0.0:
             rows.append(_subagent_clause(report["subagents"], sub))
-    load = report.get("instruction_load")
-    if load is not None:
-        rows.append(load.brief_clause())
-    return rows
-
-
-def to_brief(report: dict, session_label: str) -> str:
-    """The one-paragraph estimate a session prints at its close and the close
-    tool carries, headlined ``$X · N turns · cache-hit Y% · Z cold reloads
-    ($W)``. The launcher's terminal print is `to_brief_lines`.
-
-    Every substrate is priced at Bedrock rates. A subscription session's figure says it
-    was not billed, so it reads as what the work would have cost and not as a
-    bill. An unrated model is named as excluded, and the figure is withheld
-    only when no billable model has a rate, as in `to_markdown`. Peak prefix
-    is the full report's: it is right only while the cache is warm.
-    """
-    rows = _brief_rows(report)
-    if report["total_cost"] is not None:
-        # The rate label rides the headline in the paragraph form.
-        rows = [f"{rows[0]}, {rows[1]}", *rows[2:]]
-    return f"Session {session_label}: {'; '.join(rows)}. {BRIEF_CODA}\n"
-
-
-def to_brief_lines(report: dict, session_label: str) -> str:
-    """`to_brief` broken across lines for the launcher's exit print, where the
-    paragraph wraps into one unreadable run: the headline beside the label,
-    then each further fact and the digest note on its own indented line.
-    Terminal output only; every reader that parses the brief takes
-    `to_brief`."""
-    head, *rest = _brief_rows(report)
-    body = "".join(f"  {row}\n" for row in [*rest, BRIEF_CODA])
+    body = "".join(f"  {row}\n" for row in rows)
     return f"Session {session_label}: {head}\n{body}"
 
 
@@ -2862,11 +2873,12 @@ def session_cost_line(session_id: str, substrate: str | None = None) -> str:
 
 
 def session_brief(session_id: str, substrate: str | None = None) -> str:
-    """`to_brief` for a session id — the paragraph ``--brief`` prints, which
-    the close tool carries so the close needs no separate metrics call.
+    """`to_brief` for a session id — the block ``--brief`` prints, which the
+    close tool carries so the close needs no separate metrics call, its
+    changed lines from the transcript's cwd as the cost line takes them.
     Raises ``FileNotFoundError`` as `session_cost_line` does."""
     report = aggregate(resolve_transcript(session_id), session_id, substrate)
-    return to_brief(report, short_id(session_id))
+    return to_brief(report, short_id(session_id), changed_lines(report.get("cwd")))
 
 
 def estimate_record(report: dict, session_id: str) -> dict:
@@ -2927,17 +2939,9 @@ def main(argv: list[str] | None = None) -> int:
         "--brief",
         action="store_true",
         help=(
-            "print only the one-paragraph estimate, which a session prints at "
-            "its close and the close tool carries; the shell launcher's exit "
-            "print adds --lines"
-        ),
-    )
-    parser.add_argument(
-        "--lines",
-        action="store_true",
-        help=(
-            "with --brief: one fact per line rather than one paragraph — the "
-            "launcher's exit print; a reader that parses the brief omits it"
+            "print only the session metrics block, which a session prints in "
+            "its closing message, the close tool carries and the shell "
+            "launcher prints again after the client exits"
         ),
     )
     parser.add_argument(
@@ -2980,8 +2984,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.brief and args.cost_line:
         parser.error("--brief and --cost-line each print one form; pass one")
-    if args.lines and not args.brief:
-        parser.error("--lines shapes --brief only")
 
     session_id, source = resolve_session_id(args.session_id)
     if session_id is None:
@@ -3032,8 +3034,9 @@ def main(argv: list[str] | None = None) -> int:
         report["flow_sessions"] = len(sessions)
 
     if args.brief:
-        brief = to_brief_lines if args.lines else to_brief
-        sys.stdout.write(brief(report, short_id(session_id)))
+        sys.stdout.write(
+            to_brief(report, short_id(session_id), changed_lines(report.get("cwd")))
+        )
     elif args.cost_line:
         sys.stdout.write(
             cost_line(

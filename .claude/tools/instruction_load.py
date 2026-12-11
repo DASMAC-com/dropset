@@ -8,9 +8,15 @@ are not counted in this version):
 * **resident prose**, the ``ResidentLine`` entries `session_metrics.py`
   already records (the project file, invoked skill entry files, the skills
   listing);
-* the result bytes of every ``Read`` of a **bounded file**: any
+* the result bytes of the first ``Read`` of each **bounded file**: any
   ``docs/conventions/*.md``, any markdown file under ``.claude/skills/*/``
-  other than ``SKILL.md``, and any ``.claude/shared/*.md``;
+  other than ``SKILL.md``, and any ``.claude/shared/*.md``. A later read of
+  the same file adds nothing: the figure is what the session loaded, once;
+* the **connected servers' share** (:func:`Tracker.observe_attachment`): each
+  server tool's line in the deferred-tools listing and each server's
+  instructions block, as the transcript's attachments carry them. The schemas
+  of the tools loaded up front are not in the transcript, so they are not
+  counted;
 * the result bytes of every ``planning_doc.py`` run, and of every ``Read``
   of a file an earlier run spilled the document to with ``--out``. The
   Planning document has no bound, on read or write; its bytes are counted
@@ -135,12 +141,20 @@ class InstructionLoad:
     resident_bytes: int = 0
     bounded_read_bytes: int = 0
     planning_doc_bytes: int = 0
+    # The connected servers' share, and how many servers it came from.
+    server_bytes: int = 0
+    servers: int = 0
     whole_reads: list[str] = field(default_factory=list)
     cold_reads: list[str] = field(default_factory=list)
 
     @property
     def bytes(self) -> int:
-        return self.resident_bytes + self.bounded_read_bytes + self.planning_doc_bytes
+        return (
+            self.resident_bytes
+            + self.bounded_read_bytes
+            + self.planning_doc_bytes
+            + self.server_bytes
+        )
 
     def to_dict(self) -> dict:
         return {
@@ -148,21 +162,27 @@ class InstructionLoad:
             "resident_bytes": self.resident_bytes,
             "bounded_read_bytes": self.bounded_read_bytes,
             "planning_doc_bytes": self.planning_doc_bytes,
+            "server_bytes": self.server_bytes,
+            "servers": self.servers,
             "whole_reads": len(self.whole_reads),
             "whole_read_files": sorted(set(self.whole_reads)),
             "cold_reads": len(self.cold_reads),
             "cold_read_files": sorted(set(self.cold_reads)),
         }
 
-    def brief_clause(self) -> str:
-        """The clause ``--brief`` prints."""
-        return f"instruction load {self.summary()}"
+    def kilobytes(self) -> str:
+        """The figure in KB, the unit the brief's instructions line uses."""
+        return f"{self.bytes / 1_000:.1f} KB"
 
     def summary(self) -> str:
-        """The figure, then each nonzero side count with the files behind
-        it."""
+        """The figure, then the servers' share and each nonzero side count
+        with the files behind it: the digest's per-session row."""
         text = human_bytes(self.bytes)
         sides = []
+        if self.servers:
+            sides.append(
+                f"servers {human_bytes(self.server_bytes)}, {self.servers} connected"
+            )
         for label, files in (
             ("whole read", self.whole_reads),
             ("cold read", self.cold_reads),
@@ -197,7 +217,37 @@ class Tracker:
         # The `--out` paths of earlier `planning_doc.py` runs, as typed
         # (relative or absolute).
         self._spills: set[str] = set()
+        # The bounded files already counted, by repo-rooted path.
+        self._counted: set[str] = set()
+        self._servers: set[str] = set()
         self.load = InstructionLoad()
+
+    def observe_attachment(self, attachment: dict) -> None:
+        """Add a connected server's share: each server tool's line in a
+        deferred-tools delta (a name under ``mcp__<server>__``, plus its
+        newline) and each block of an instructions delta. A server counts as
+        connected once any of its tools or its instructions arrive."""
+        kind = attachment.get("type")
+        if kind == "deferred_tools_delta":
+            names = attachment.get("addedNames")
+            lines = attachment.get("addedLines")
+            if not isinstance(names, list) or not isinstance(lines, list):
+                return
+            for name, line in zip(names, lines):
+                if isinstance(name, str) and isinstance(line, str):
+                    server = _server_of(name)
+                    if server:
+                        self._servers.add(server)
+                        self.load.server_bytes += len(line.encode("utf-8")) + 1
+        elif kind == "mcp_instructions_delta":
+            names = attachment.get("addedNames")
+            for name in names if isinstance(names, list) else []:
+                if isinstance(name, str) and name:
+                    self._servers.add(name)
+            blocks = attachment.get("addedBlocks")
+            for block in blocks if isinstance(blocks, list) else []:
+                if isinstance(block, str):
+                    self.load.server_bytes += len(block.encode("utf-8"))
 
     def _is_spill(self, path: str) -> bool:
         return any(
@@ -236,7 +286,9 @@ class Tracker:
             return
         short = _short(call.path)
         if is_bounded(call.path):
-            self.load.bounded_read_bytes += byte_len
+            if short not in self._counted:
+                self._counted.add(short)
+                self.load.bounded_read_bytes += byte_len
             if call.whole and byte_len > WHOLE_READ_BYTES:
                 self.load.whole_reads.append(short)
         if is_cold(call.path, text if isinstance(text, str) else None):
@@ -244,7 +296,16 @@ class Tracker:
 
     def finish(self, resident_bytes: int) -> InstructionLoad:
         self.load.resident_bytes = resident_bytes
+        self.load.servers = len(self._servers)
         return self.load
+
+
+def _server_of(tool_name: str) -> str | None:
+    """The server a ``mcp__<server>__<tool>`` name belongs to, else ``None``."""
+    if not tool_name.startswith("mcp__"):
+        return None
+    server, sep, _ = tool_name[len("mcp__") :].partition("__")
+    return server if sep and server else None
 
 
 def result_text(content) -> str | None:

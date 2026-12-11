@@ -1,6 +1,6 @@
 ---
 name: session-metrics
-description: The shared closing tail every session runs immediately before its close question or final state write — post-merge, `schedule`'s close-out, and the architect and chore handoffs. Prints the `session_metrics.py --brief` cost estimate verbatim, and writes the session's own `Session account` block (three to six lines on what was waste and what it kept having to do). Judges no lever, files nothing, asks nothing; the daily digest lifts the block and `trim-context`, the fold analyst, files across every session.
+description: The shared closing tail every session runs immediately before its close question or final state write — post-merge, `schedule`'s close-out, and the architect and chore handoffs. Prints the `session_metrics.py --brief` block verbatim between the close summary and the session's own `Session account` block, which it writes (three to six lines on what was waste and what it kept having to do). Judges no lever, files nothing, asks nothing; the daily digest lifts the block and `trim-context`, the fold analyst, files across every session.
 disable-model-invocation: false
 user-invocable: true
 ---
@@ -13,9 +13,15 @@ says in its own words what it kept running into, and the fold
 analyst (`trim-context`) judges across the whole day's digest. The
 cost block on the issue is the close tool's write, not this skill's.
 
+**The closing message reads, in order:** the close summary (what
+landed), the metrics block, then the `Session account`. The summary
+restates no cost, turn count or changed-line count: the block carries
+them. The launcher prints the same block again once the client exits,
+with the final figures, closing turns included.
+
 ## Steps
 
-**1. Run the brief and print its paragraph verbatim** — never
+**1. Run the brief and print its block verbatim** — never
 restated, rounded or summarized — under one line naming the path
 that resolved the id. One bare call, no `printenv` first:
 
@@ -32,7 +38,7 @@ minutes, the running session's own, and names it
 `session id: <uuid> (via newest)`.
 
 **A close through `close_session.py` skips this call**: its result
-carries the same paragraph as `brief`, and the `post-merge` and
+carries the same block as `brief`, and the `post-merge` and
 `chore` dry runs print that field instead, then go to step 3, in the
 turn of the Done ask; a `null` field takes step 2 first, and a second
 `null` prints `session id: unresolved`.
@@ -57,9 +63,12 @@ When no path answers, print `session id: unresolved` in its place
 and still write the account — never nothing.
 
 It reads the transcripts in its own process, so nothing but the
-paragraph enters context. It prices every substrate at Bedrock rates
-and labels a Claude subscription session's figure "at Bedrock rates,
-not billed".
+block enters context. It prices every substrate at Bedrock rates,
+unlabelled. The block's lines: the total and the main loop's model;
+turns, cold reloads and cache-hit; a build session's rebases and
+changed lines; the instructions in KB; the final prefix and output in
+tokens; the main loop's and sub-agents' shares (the tool's
+`to_brief` docstring has the layout).
 
 **3. Write the account**, ending the message with:
 
@@ -112,8 +121,7 @@ says so.
 
 ## Notes
 
-- **An estimate, tuned daily.** Tomorrow's digest is the accurate
-  figure and captures the turns after this one. The brief and the
+- **An estimate, tuned daily.** The brief and the
   launcher's exit epilogue price through the same
   `DROPSET_MODEL_RATES` lines, which the digest calibrates daily
   against the previous day's Bedrock bill; a flagged line is

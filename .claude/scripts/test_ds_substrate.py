@@ -902,7 +902,7 @@ class ExitEstimate(SubstrateHarness):
                 sid = out.split("MARKED ", 1)[1].split()[0]
                 self.assertEqual(
                     metrics[0],
-                    f"METRICS --brief --lines --session-id {sid} --estimate-out "
+                    f"METRICS --brief --session-id {sid} --estimate-out "
                     f"{self.repo}/.claude/session-substrate/sessions/{sid}.estimate",
                 )
 
@@ -951,7 +951,7 @@ class ExitEstimate(SubstrateHarness):
         self.assertIn("ARGS=--continue", out, result.stderr)
         metrics = self._metrics_lines(out)
         self.assertEqual(len(metrics), 1, result.stderr)
-        self.assertIn("--brief --lines --session-id sid-9 ", metrics[0])
+        self.assertIn("--brief --session-id sid-9 ", metrics[0])
         # Once to launch, once after exit.
         self.assertEqual(self._resolver_calls(), 2)
         # After exit it asks for the newest transcript written since the
@@ -973,7 +973,7 @@ class ExitEstimate(SubstrateHarness):
         result, out = self._launch(
             self._PY + "_ds_task_resume 9", env={"LAST_SID": "sid-gone"}
         )
-        self.assertIn("--brief --lines --session-id sid-gone ", out, result.stderr)
+        self.assertIn("--brief --session-id sid-gone ", out, result.stderr)
         self.assertNotIn("no session estimate", result.stderr)
 
     def test_a_continue_whose_slug_is_gone_prices_the_id_it_launched(self):
@@ -981,7 +981,7 @@ class ExitEstimate(SubstrateHarness):
         # worktree, its original sits under the base's slug, and `--continue`
         # kept the id it resumed.
         result, out = self._launch(self._PY + "_ds_task_resume 9", env={"LAST_SID": ""})
-        self.assertIn("--brief --lines --session-id sid-9 ", out, result.stderr)
+        self.assertIn("--brief --session-id sid-9 ", out, result.stderr)
         self.assertNotIn("no session estimate", result.stderr)
 
     def test_a_resume_by_id_prices_the_id_it_launched_without_resolving_again(self):
@@ -989,9 +989,7 @@ class ExitEstimate(SubstrateHarness):
             self._PY + "_ds_task_resume 9", env={"RESOLVED_MODE": "resume"}
         )
         self.assertIn("ARGS=--resume sid-9", out, result.stderr)
-        self.assertIn(
-            "--brief --lines --session-id sid-9 ", self._metrics_lines(out)[0]
-        )
+        self.assertIn("--brief --session-id sid-9 ", self._metrics_lines(out)[0])
         self.assertEqual(self._resolver_calls(), 1)
 
     def test_a_picker_resume_asks_the_worktree_slug_after_exit(self):

@@ -341,9 +341,8 @@ Nothing to ask in any category: say so in one line and skip the ask.
 
 In order, unprompted:
 
-1. Session metrics (`session-metrics`).
-
-1. Its own cost, in one line.
+1. Session metrics (`session-metrics`); the block states its own
+   cost, so no separate cost line.
 
 1. One line: the curator and the scheduler are up (or which one is
    not, and why — a scheduler still waiting on the curator's write

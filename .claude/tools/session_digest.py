@@ -415,6 +415,9 @@ class SessionDigest:
     unpriced: set[str] = field(default_factory=set)
     # The window's permission-mode denials (`permission_denials.py`).
     denials: list = field(default_factory=list)
+    # The branch's changed lines (`sm.changed_lines`), or `None` for a session
+    # with no branch or a worktree already pruned.
+    changed: int | None = None
 
     @property
     def window_dollars(self) -> float:
@@ -445,6 +448,7 @@ def digest_session(
         report=report,
         estimate=read_estimate(base, session_id),
         denials=permission_denials.scan(path, since, until),
+        changed=sm.changed_lines(report.get("cwd")),
     )
     for day, day_slice in report["days"].items():
         main = price_parts(day_slice.main, out.unpriced)
@@ -767,6 +771,15 @@ def session_block(s: SessionDigest) -> list[str]:
         f"- **Cumulative**: {cumulative}, {totals.turns} turn(s), "
         f"peak prefix {sm.human(totals.prefix_max)}"
     )
+    # The brief's fifth line, then its third, so the fold can test cost
+    # against rebases and changed lines across sessions.
+    lines.append(
+        f"- **Final prefix**: {sm.kilo(totals.prefix_last)} · "
+        f"**Output**: {sm.kilo(totals.output)}"
+    )
+    build = sm.build_line(sm.rebase_count(report), s.changed)
+    if build:
+        lines.append(f"- **Build**: {build}")
     if s.estimate is None:
         lines.append("- **Exit estimate**: none recorded")
     else:
@@ -1132,6 +1145,10 @@ def to_twin(
                 "estimate_dollars": s.estimate,
                 "private_target": s.head.private_target,
                 "denials": dict(Counter(d.tool for d in s.denials)),
+                "final_prefix": s.report["totals"].prefix_last,
+                "output": s.report["totals"].output,
+                "rebases": sm.rebase_count(s.report),
+                "changed_lines": s.changed,
                 "instruction_load": (
                     None
                     if s.report.get("instruction_load") is None
