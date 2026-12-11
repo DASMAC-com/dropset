@@ -22,8 +22,10 @@ with the final figures, closing turns included.
 ## Steps
 
 **1. Run the brief and print its block verbatim** — never
-restated, rounded or summarized — under one line naming the path
-that resolved the id. One bare call, no `printenv` first:
+restated, rounded or summarized, and never wrapped in a fence of your
+own: it is already markdown, a bold header over a `text` fence — under
+one line naming the path that resolved the id. One bare call, no
+`printenv` first:
 
 ```sh
 python3 .claude/tools/session_metrics.py --brief

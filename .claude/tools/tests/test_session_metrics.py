@@ -2145,8 +2145,47 @@ class ExitBrief(unittest.TestCase):
                     ]
                 )
         self.assertEqual(rc, 0)
+        # Not a terminal, so the markdown form a closing message pastes.
         lines = stdout.getvalue().splitlines()
-        self.assertTrue(lines[0].startswith("Session sid: $"), lines)
+        self.assertTrue(lines[0].startswith("**Session sid: $"), lines)
+        self.assertEqual(lines[1:3], ["", "```text"], lines)
+        self.assertTrue(lines[-2].startswith("  Main loop $"), lines)
+        self.assertEqual(lines[-1], "```", lines)
+
+    def test_markdown_bolds_the_top_line_and_fences_the_rest_as_text(self):
+        block = "Session a: $1.00 · m\n  3 turns\n  Main loop $1.00\n"
+        self.assertEqual(
+            sm.brief_for_markdown(block),
+            "**Session a: $1.00 · m**\n\n```text\n  3 turns\n  Main loop $1.00\n```\n",
+        )
+
+    def test_a_terminal_bolds_only_the_top_line(self):
+        block = "Session a: $1.00 · m\n  3 turns\n"
+        with mock.patch.dict(os.environ, {"NO_COLOR": ""}):
+            shown = sm.brief_for_terminal(block)
+        self.assertEqual(shown, f"{sm.BOLD}Session a: $1.00 · m{sm.RESET}\n  3 turns\n")
+        with mock.patch.dict(os.environ, {"NO_COLOR": "1"}):
+            self.assertEqual(sm.brief_for_terminal(block), block)
+
+    def test_main_on_a_terminal_prints_no_markdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp)
+            slug = home / "projects" / "some-slug"
+            slug.mkdir(parents=True)
+            (slug / "sid-1.jsonl").write_text(
+                assistant(self._USAGE, "") + "\n", encoding="utf-8"
+            )
+            stdout = io.StringIO()
+            stdout.isatty = lambda: True
+            env = {"CLAUDE_CONFIG_DIR": str(home), "NO_COLOR": ""}
+            with (
+                mock.patch.dict(os.environ, env),
+                contextlib.redirect_stdout(stdout),
+            ):
+                sm.main(["--brief", "--session-id", "sid-1"])
+        lines = stdout.getvalue().splitlines()
+        self.assertEqual(lines[0], f"{sm.BOLD}{lines[0][4:-4]}{sm.RESET}", lines)
+        self.assertNotIn("```", stdout.getvalue())
         self.assertTrue(lines[-1].startswith("  Main loop $"), lines)
 
     def test_main_writes_the_sidecar_and_prints_only_the_brief(self):
@@ -2175,7 +2214,7 @@ class ExitBrief(unittest.TestCase):
                     ]
                 )
             self.assertEqual(rc, 0)
-            self.assertTrue(stdout.getvalue().startswith("Session sid: $"))
+            self.assertTrue(stdout.getvalue().startswith("**Session sid: $"))
             self.assertNotIn("## Session metrics", stdout.getvalue())
             record = json.loads(out_path.read_text(encoding="utf-8"))
         report = self._report(sm.SUBSTRATE_BEDROCK)
@@ -2330,7 +2369,7 @@ class ExitBriefSidecarFailure(unittest.TestCase):
                     ]
                 )
         self.assertEqual(rc, 0)
-        self.assertTrue(stdout.getvalue().startswith("Session sid: "))
+        self.assertTrue(stdout.getvalue().startswith("**Session sid: "))
         self.assertIn("estimate sidecar not written", stderr.getvalue())
 
 
