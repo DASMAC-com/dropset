@@ -361,7 +361,8 @@ Rules:
       - 'dropset-node-prod'
       AssertDescription: 'DatabaseMode prod is for prod only.'
     # No host assertion: a rule cannot call Fn::ImportValue, so prod mode
-    # with no endpoint export fails the change set at the import instead.
+    # with no endpoint export fails at the import instead, once ImageTag is
+    # set (with it empty there is no task definition, and nothing to import).
     - Assert: !Not
       - !Equals
         - !Ref 'DatabaseName'
