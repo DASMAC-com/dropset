@@ -616,9 +616,16 @@ curator when something lands in the pool; a message is a cue to
 re-list, never the state. **Never poll** the board between messages.
 
 **Cycling** is the scheduler's (`schedule` → "Cycling": the
-hook's `cycle due` line, the hold, the ask), mid-batch too. Today's
+hook's `cycle due` line, the hold, the ask), mid-batch too, plus the
+two hand-off steps below. Today's
 `Bootstrap stamp` makes a relaunch warm: it releases its senders,
 re-lists the pool (the state) and carries on.
+
+**No hand-off is lost across a cycle.** Before `plan_cycle.py cycle`,
+land every message that arrived after the hold, unanswered, under
+`In-session notes` with its sender, so the successor reads it warm
+and acts on it. A sender that re-sends one of them after the release
+is answered with a pointer to its note, never a second action.
 
 **Live whenever the scheduler is.** The scheduler reopens this
 session through the dispatcher when it finds it absent; a reopen

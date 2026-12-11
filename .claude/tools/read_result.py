@@ -31,6 +31,7 @@ Usage::
     python3 .claude/tools/read_result.py <file> --grep 'PAGE_SIZE' --context 2
     python3 .claude/tools/read_result.py <file> --slice 120:180
     python3 .claude/tools/read_result.py <log> --tail 5
+    python3 .claude/tools/read_result.py <probe> --head 20
 
     # What changed between two fetches of the same object?
     python3 .claude/tools/read_result.py <new> --field description --diff <old>
@@ -145,6 +146,59 @@ def unwrap(raw: str) -> str:
     return raw
 
 
+def _first_container(
+    decoder: json.JSONDecoder, text: str, path: str
+) -> tuple[object, int, int] | None:
+    """The first JSON object or array in ``text``: ``(node, start, end)``.
+
+    Each ``{`` / ``[`` is tried in order, so a bracket in prose (`[exited with
+    code 1]`, `{placeholder}`) that does not decode is passed over.
+
+    A candidate that fails past its first character (`[2026-12-10 10:00]`,
+    `[1/3]`, or JSON cut off at a spill cap) is skipped WHOLE: the scan resumes
+    where it failed, and from then on takes only a candidate that starts a line.
+    Walking into a broken payload's nested records would return an inner
+    object's field as if it were the payload's (and re-decode the blob once per
+    bracket). Truncated JSON fails at the end of the text, so nothing follows it
+    and it raises.
+    """
+    i = 0
+    broken: json.JSONDecodeError | None = None
+    while True:
+        starts = [p for p in (text.find("{", i), text.find("[", i)) if p >= 0]
+        if not starts:
+            break
+        i = min(starts)
+        at_line_start = i == 0 or text[i - 1] == "\n"
+        if broken is not None and not at_line_start:
+            i += 1
+            continue
+        try:
+            node, end = decoder.raw_decode(text, i)
+        except json.JSONDecodeError as e:
+            # The first non-blank character after the bracket: prose fails here.
+            first = len(text) - len(text[i + 1 :].lstrip())
+            if e.pos > first:
+                broken = e
+                i = max(e.pos, i + 1)
+            else:
+                i += 1
+            continue
+        except ValueError:
+            i += 1
+            continue
+        if isinstance(node, (dict, list)):
+            return node, i, end
+        i += 1
+    if broken is not None:
+        raise ReadResultError(
+            f"--field {path} needs a JSON payload, but the JSON is truncated or "
+            f"malformed: {broken.msg} at char {broken.pos}; read it with "
+            "--grep <RE> (or --slice A:B) instead"
+        ) from broken
+    return None
+
+
 def extract_field(text: str, path: str) -> str:
     """Walk a dotted ``path`` into ``text`` parsed as JSON.
 
@@ -156,22 +210,42 @@ def extract_field(text: str, path: str) -> str:
     on stderr. Some payloads append prose to their JSON (a tool's trailing
     advisory, a second block), and a strict ``json.loads`` rejected the whole
     file as "Extra data" — a refused call for a field that was right there.
+
+    LEADING text is skipped too: when the text does not open with a JSON object
+    or array, the first ``{`` / ``[`` that starts one is used, with a note on
+    stderr. A tool that prints a status line before its JSON (mixed text plus
+    JSON) refused ``--field`` outright, so the session spent a call on it.
     """
     stripped = text.lstrip()
+    decoder = json.JSONDecoder()
+    node: object = None
+    end = 0
+    leading = 0
     try:
-        node, end = json.JSONDecoder().raw_decode(stripped)
-    except (json.JSONDecodeError, ValueError) as e:
-        raise ReadResultError(
-            f"--field {path} needs a JSON payload, but the text is not JSON: {e}"
-        ) from e
-    trailing = stripped[end:].strip()
-    if trailing and not isinstance(node, (dict, list)):
+        node, end = decoder.raw_decode(stripped)
+        opened = True
+    except (json.JSONDecodeError, ValueError):
+        opened = False
+    if not opened or (
         # Prose that merely opens with a JSON token (`1. First item`, `true
-        # story`) is not a JSON payload with trailing text — say "not JSON".
-        raise ReadResultError(
-            f"--field {path} needs a JSON payload, but the text is not JSON: it "
-            "opens with a bare scalar followed by more text"
+        # story`) is not a JSON payload: look for one further in.
+        not isinstance(node, (dict, list)) and stripped[end:].strip()
+    ):
+        found = _first_container(decoder, stripped, path)
+        if found is None:
+            raise ReadResultError(
+                f"--field {path} needs a JSON payload, but the text is not JSON "
+                "and holds no JSON object or array; read it with --grep <RE> "
+                "(or --slice A:B) instead"
+            )
+        node, leading, end = found
+    if leading:
+        print(
+            f"read-result | NOTE: skipped {leading} char(s) of leading text "
+            "before the JSON value",
+            file=sys.stderr,
         )
+    trailing = stripped[end:].strip()
     if trailing:
         print(
             f"read-result | NOTE: ignored {len(trailing)} char(s) of trailing text "
@@ -533,6 +607,13 @@ def run(argv: list[str]) -> int:
         help="the last N lines, numbered — a background log's verdict line",
     )
     mode.add_argument(
+        "--head",
+        type=int,
+        default=None,
+        metavar="N",
+        help="the first N lines, numbered — a probe's shape before its bulk",
+    )
+    mode.add_argument(
         "--diff", default=None, metavar="FILE", help="unified diff against FILE"
     )
     mode.add_argument(
@@ -607,6 +688,12 @@ def run(argv: list[str]) -> int:
         lo = max(1, len(lines) - args.tail + 1)
         out = [f"{i}:{lines[i - 1]}" for i in range(lo, len(lines) + 1)]
         summary = f"last {len(out)} of {len(lines)} line(s)"
+    elif args.head is not None:
+        if args.head < 1:
+            parser.error("--head must be at least 1")
+        hi = min(len(lines), args.head)
+        out = [f"{i}:{lines[i - 1]}" for i in range(1, hi + 1)]
+        summary = f"first {len(out)} of {len(lines)} line(s)"
     elif args.spill is not None:
         dest = Path(args.spill)
         _, note = spill(text, dest)
@@ -666,9 +753,9 @@ def run(argv: list[str]) -> int:
             summary = f"field {args.field}, {len(lines)} line(s)"
     else:
         raise ReadResultError(
-            "pick a mode: --headings, --section, --grep, --slice, --tail, "
-            "--diff, --count, or --spill. (--field may be passed alone for a short "
-            "field.)"
+            "pick a mode: --headings, --section, --grep, --slice, --head, "
+            "--tail, --diff, --count, or --spill. (--field may be passed alone "
+            "for a short field.)"
         )
 
     for line in out:
