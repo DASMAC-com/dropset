@@ -59,8 +59,8 @@ reads as ``fail`` or holds the wait. The watch likewise returns once every
 required run has completed (:func:`watch_checks`). A failed required read,
 or one naming no check in the list, counts every check as required, which
 is the safe side. The contexts ``cfg/ci-mirror.json`` names are
-cross-checked too: one present in the read gates even when the required
-read left it out, and since neither read sees a required check that has
+cross-checked too: one present among the checks gates even when the
+required read left it out, and since neither read sees a required check that has
 not registered, one absent from a non-empty read is listed in
 ``unregistered_required`` and reads as pending, never as a pass.
 
