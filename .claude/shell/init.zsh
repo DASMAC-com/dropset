@@ -1005,14 +1005,14 @@ _ds_op_gate() {
 _ds_aws_login() {
   local verb="$1" aws_profile
   local -a profile=()
-  _ds_cfg aws.profile || return 1
-  [[ -n "$aws_profile" ]] && profile=(--profile "$aws_profile")
 
   if ! command -v aws >/dev/null 2>&1; then
     print -u2 "$verb: no \`aws\` CLI on PATH — launching WITHOUT cost-read" \
       "access. Install AWS CLI v2 to restore the login gate."
     return 0
   fi
+  _ds_cfg aws.profile || return 1
+  [[ -n "$aws_profile" ]] && profile=(--profile "$aws_profile")
 
   if aws sts get-caller-identity "${profile[@]}" >/dev/null 2>&1; then
     return 0

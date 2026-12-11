@@ -12,10 +12,14 @@ from unittest import mock
 
 from zsh_test_env import GUARD_BIN, hermetic_env
 
+import dev_config  # on sys.path once zsh_test_env is imported
+
 _OPERATOR = {
     "PATH": "/usr/bin",
     "HOME": "/home/someone",
     "DS_MODEL_EXECUTOR": "real-model",
+    "DROPSET_MODEL_RATES": "claude-real 1 2 3 4",
+    "LINEAR_TEAM_ID": "real-team",
     "_DS_REPO": "/repo",
     "ANTHROPIC_MODEL": "real-model",
     "AWS_PROFILE": "ds-dev",
@@ -28,14 +32,21 @@ _OPERATOR = {
 
 
 class HermeticEnv(unittest.TestCase):
-    def build(self, *also, env=None):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.home = str(Path(self._tmp.name) / "home")
+
+    def build(self, *also, env=None, config=None):
         with mock.patch.dict(os.environ, _OPERATOR, clear=True):
-            return hermetic_env("/scratch/home", *also, env=env)
+            return hermetic_env(self.home, *also, env=env, config=config)
 
     def test_every_operator_family_is_dropped(self):
         child = self.build()
         for name in (
             "DS_MODEL_EXECUTOR",
+            "DROPSET_MODEL_RATES",
+            "LINEAR_TEAM_ID",
             "_DS_REPO",
             "ANTHROPIC_MODEL",
             "AWS_PROFILE",
@@ -47,7 +58,17 @@ class HermeticEnv(unittest.TestCase):
                 self.assertNotIn(name, child)
 
     def test_the_transcript_tree_is_the_scratch_one(self):
-        self.assertEqual(self.build()["CLAUDE_CONFIG_DIR"], "/scratch/home")
+        self.assertEqual(self.build()["CLAUDE_CONFIG_DIR"], self.home)
+
+    def test_config_is_a_fixture_file_the_child_reader_honours(self):
+        child = self.build(config={"fleet.total": 3, "models.executor": "m[1m]"})
+        self.assertEqual(child[dev_config.TEST_RUN_ENV], "1")
+        reader = dev_config.DevConfig(path=Path(child[dev_config.ENV_OVERRIDE]))
+        self.assertEqual(reader.get("fleet.total"), 3)
+        self.assertEqual(reader.get("models.executor"), "m[1m]")
+        # The base every case starts from: no iTerm escape, no network probe.
+        self.assertIs(reader.get("iterm.disabled"), True)
+        self.assertIs(reader.get("fleet.secrets_verify"), False)
 
     def test_the_rest_of_the_environment_survives(self):
         child = self.build()

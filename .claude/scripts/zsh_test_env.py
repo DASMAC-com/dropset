@@ -15,16 +15,23 @@ Not a `test_*` module, so discovery skips it; the suites import it bare, since
 
 from __future__ import annotations
 
+import json
 import os
+import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 #: Holds the `du` that refuses any path outside the temp root; first on PATH.
 GUARD_BIN = Path(__file__).resolve().parent / "guard_bin"
 
-#: Every inherited name with one of these prefixes is dropped: the runtime config
-#: and helper state (`DS_*`, `_DS_*`), the model pins (`ANTHROPIC_*`,
+_TOOLS = Path(__file__).resolve().parents[1] / "tools"
+sys.path.insert(0, str(_TOOLS))
+import dev_config  # noqa: E402
+
+#: Every inherited name with one of these prefixes is dropped: helper state and
+#: the old config names (`DS_*`, `_DS_*`), the model pins (`ANTHROPIC_*`,
 #: `CLAUDE_CODE_*`), the AWS session and Bedrock token (`AWS_*`), and the
 #: 1Password CLI's session and account (`OP_*`).
 SCRUBBED_PREFIXES = ("DS_", "_DS_", "ANTHROPIC_", "AWS_", "CLAUDE_CODE_", "OP_")
@@ -32,27 +39,68 @@ SCRUBBED_PREFIXES = ("DS_", "_DS_", "ANTHROPIC_", "AWS_", "CLAUDE_CODE_", "OP_")
 #: Single names outside those families that change what a launcher does.
 SCRUBBED_NAMES = ("CLAUDE_CONFIG_DIR", "ENABLE_PROMPT_CACHING_1H")
 
+#: Every old config name the dev config manifest lists, whatever its prefix
+#: (`DROPSET_*`, `LINEAR_*`): config is read from the fixture file alone.
+CONFIG_NAMES = frozenset(
+    row["env"]
+    for row in json.loads(
+        (_TOOLS.parent / "config" / "dev.manifest.json").read_text(encoding="utf-8")
+    )["rows"]
+    if row.get("env")
+)
+
+#: The fixture every case starts from: no case can reach a real iTerm tab, and
+#: no launch runs the network secrets probe (a case testing the gate sets it
+#: back through `config`).
+BASE_CONFIG = {"iterm.disabled": True, "fleet.secrets_verify": False}
+
+
+def typed_config(entries: Mapping[str, str]) -> dict[str, Any]:
+    """Dotted-key entries written as text (`"16"`, `"1"`, packed rate lines)
+    as the fixture's typed values, by the reader's own conversion. `""` leaves
+    the key unset, which is how a case exercises a refusal."""
+    rows = dev_config.load_manifest(dev_config.default_manifest())
+    return {
+        key: dev_config._from_env(rows[key], text) if text != "" else None
+        for key, text in entries.items()
+    }
+
+
+def write_config(path: str | Path, config: Mapping[str, Any]) -> Path:
+    """Write `config` (dotted key -> value, typed as the reader types it) as a
+    dev config file at `path`. A `None` value leaves the key unset."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    values = {k: v for k, v in config.items() if v is not None}
+    path.write_text(dev_config.render_toml(values), encoding="utf-8")
+    return path
+
 
 def hermetic_env(
     claude_home: str | Path,
     *also_scrub: str,
     env: Mapping[str, str] | None = None,
+    config: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
     """`os.environ` with the operator's state removed, ready for `subprocess`.
 
     `claude_home` becomes `CLAUDE_CONFIG_DIR`, so no case sees real transcripts,
-    and `ZDOTDIR`, so no operator `.zshenv` runs; it need not exist, and must
-    not hold a `.zshenv`. The system `/etc/zshenv` still runs, by design: no
-    variable or flag of a `zsh -c` child can skip it, and it is not where an
-    operator's runtime config lives. `also_scrub` names a suite's own extra variables (the
-    cargo pool's `CARGO_*`, say). `env` is applied last and wins over all of it,
-    which is how a case sets a `DS_*` knob it means to test. `DS_ITERM_DISABLED`
-    is forced on so no case can reach a real iTerm tab (`iterm_api.DISABLED_ENV`),
-    and `DS_SECRETS_VERIFY=0` so no launch runs the network secrets probe.
-    One thing outranks `env`: `GUARD_BIN` is prepended to whatever PATH results,
-    so a `du` of any path outside the temp root is refused before it walks.
+    and `ZDOTDIR`, so no operator `.zshenv` runs; it is created if absent, and
+    must not hold a `.zshenv`. The system `/etc/zshenv` still runs, by design:
+    no variable or flag of a `zsh -c` child can skip it. `also_scrub` names a
+    suite's own extra variables (the cargo pool's `CARGO_*`, say). `env` is
+    applied last and wins over all of it.
+
+    Config never rides the environment: every old config name is scrubbed, and
+    `BASE_CONFIG` overlaid with `config` (dotted keys, typed values) is written
+    to `claude_home/dev.toml`, which `DROPSET_DEV_CONFIG` points the reader at,
+    marked a test run (`dev_config.TEST_RUN_ENV`) so the zsh child's reader
+    honours it. `DS_ITERM_DISABLED` stays forced on while `iterm_api.py` reads
+    the environment. One thing outranks `env`: `GUARD_BIN` is prepended to
+    whatever PATH results, so a `du` of any path outside the temp root is
+    refused before it walks.
     """
-    drop = set(SCRUBBED_NAMES) | set(also_scrub)
+    drop = set(SCRUBBED_NAMES) | set(also_scrub) | CONFIG_NAMES
     child = {
         name: value
         for name, value in os.environ.items()
@@ -63,10 +111,12 @@ def hermetic_env(
     # so an operator `.zshenv` would re-export what the scrub just removed.
     # The scratch dir holds no `.zshenv`, so pointing ZDOTDIR there skips it.
     child["ZDOTDIR"] = str(claude_home)
+    fixture = write_config(
+        Path(claude_home) / "dev.toml", {**BASE_CONFIG, **(config or {})}
+    )
+    child[dev_config.ENV_OVERRIDE] = str(fixture)
+    child[dev_config.TEST_RUN_ENV] = "1"
     child["DS_ITERM_DISABLED"] = "1"
-    # No launch may reach the network for the secrets probe; a case testing
-    # the gate itself sets it back through `env`.
-    child["DS_SECRETS_VERIFY"] = "0"
     child.update(env or {})
     # After `env`, so a case that rebuilds PATH still reaches the guard first:
     # no case may walk the operator's disk with `du` (`guard_bin/du`).

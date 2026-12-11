@@ -36,7 +36,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from zsh_test_env import hermetic_env
+from zsh_test_env import hermetic_env, typed_config
 
 INIT = Path(__file__).resolve().parents[1] / "shell" / "init.zsh"
 
@@ -70,7 +70,12 @@ class SubstrateHarness(unittest.TestCase):
         # `_ds_session` globs the projects tree for a session id, so a case must
         # never see the operator's real transcripts. The fleet knobs every
         # launch requires (`_ds_fleet_knobs`) go under the case's own `env`.
-        child_env = hermetic_env(self.claude_home, env={**_FLEET, **(env or {})})
+        merged = {**_FLEET, **(env or {})}
+        child_env = hermetic_env(
+            self.claude_home,
+            env={k: v for k, v in merged.items() if "." not in k},
+            config=typed_config({k: v for k, v in merged.items() if "." in k}),
+        )
         return subprocess.run(
             ["zsh", "-c", script],
             capture_output=True,
@@ -80,21 +85,23 @@ class SubstrateHarness(unittest.TestCase):
         )
 
 
-#: A runtime config with every tier set. Placeholder ids, never real ones: the
+#: A dev config with every tier set. Placeholder ids, never real ones: the
 #: repo pins no model, and a test that did would need editing every release.
+#: A dotted key is a dev config key, written to the case's fixture file; any
+#: other name is the case's environment.
 _CONFIG = {
-    "DS_MODEL_ADVISOR": "judge-model[1m]",
-    "DS_MODEL_EXECUTOR": "work-model[1m]",
-    "DS_MODEL_HELPER": "help-model[1m]",
-    "DS_MODEL_BACKGROUND": "bg-profile-id",
+    "models.advisor": "judge-model[1m]",
+    "models.executor": "work-model[1m]",
+    "models.helper": "help-model[1m]",
+    "models.background": "bg-profile-id",
 }
 
 #: The fleet knobs every launch requires (the cargo pair while the pool is
 #: on); set by the harness, so a case passing "" for one exercises the refusal.
 _FLEET = {
-    "DS_FLEET_TOTAL": "16",
-    "DS_FLEET_CPU_LOAD_MAX": "16",
-    "DS_CARGO_LANES": "2",
+    "fleet.total": "16",
+    "fleet.cpu_load_max": "16",
+    "cargo_pool.lanes": "2",
     "CARGO_BUILD_JOBS": "8",
 }
 
@@ -123,9 +130,9 @@ class TierResolution(SubstrateHarness):
         # No committed fallback: an unset tier must not launch on some id the
         # repo carried, which is the generation-stale slip the tiers retire.
         for tier, var in (
-            ("advisor", "DS_MODEL_ADVISOR"),
-            ("executor", "DS_MODEL_EXECUTOR"),
-            ("helper", "DS_MODEL_HELPER"),
+            ("advisor", "models.advisor"),
+            ("executor", "models.executor"),
+            ("helper", "models.helper"),
         ):
             with self.subTest(tier=tier):
                 result, lines = self._tier(tier, env={var: ""})
@@ -139,66 +146,33 @@ class TierResolution(SubstrateHarness):
         result, lines = self._tier(
             "advisor",
             env={
-                "DS_MODEL_ADVISOR": "next-model[1m]",
-                "DS_MODEL_ADVISOR_SUBSTRATE": "bedrock",
+                "models.advisor": "next-model[1m]",
+                "models.advisor_substrate": "bedrock",
             },
         )
         self.assertEqual(lines, ["next-model[1m]", "bedrock"])
 
-    #: The four retired names, blanked: the caller's own profile may still
-    #: set one, which would satisfy a warning meant for another.
-    _RETIRED_BLANK = {
-        f"{prefix}_MODEL_{tier}_SUBSTRATE": ""
-        for prefix in ("DS", "DROPSET")
-        for tier in ("EXECUTOR", "HELPER")
-    }
-
-    def test_a_retired_substrate_knob_warns_and_is_ignored(self):
-        # The issue token names a task's or chore's substrate, so the old
-        # per-tier knob is retired in both prefixes: named, never obeyed.
-        for tier, name in (
-            ("executor", "DS_MODEL_EXECUTOR_SUBSTRATE"),
-            ("executor", "DROPSET_MODEL_EXECUTOR_SUBSTRATE"),
-            ("helper", "DS_MODEL_HELPER_SUBSTRATE"),
-            ("helper", "DROPSET_MODEL_HELPER_SUBSTRATE"),
-        ):
-            with self.subTest(name=name):
-                env = {**self._RETIRED_BLANK, name: "anthropic"}
-                result, lines = self._tier(tier, env=env)
-                self.assertEqual(lines[1:], ["bedrock"], result.stderr)
-                self.assertIn("_SUBSTRATE is retired", result.stderr)
-
-    def test_an_unset_retired_knob_is_silent(self):
-        # The positive half keeps the `assertNotIn` from passing vacuously.
-        for tier in ("executor", "helper"):
-            with self.subTest(tier=tier):
-                result, lines = self._tier(tier, env=self._RETIRED_BLANK)
-                self.assertEqual(lines[1:], ["bedrock"], result.stderr)
-                self.assertNotIn("retired", result.stderr)
-
     def test_a_bad_configured_advisor_substrate_names_its_variable(self):
-        result, _ = self._tier("advisor", env={"DS_MODEL_ADVISOR_SUBSTRATE": "local"})
-        self.assertIn("DS_MODEL_ADVISOR_SUBSTRATE ('local')", result.stderr)
+        result, _ = self._tier("advisor", env={"models.advisor_substrate": "local"})
+        self.assertIn("models.advisor_substrate ('local')", result.stderr)
 
     def test_the_override_beats_the_configured_substrate(self):
         # An `[Architect/Bedrock]` token beats the config: no config edit.
         result, lines = self._tier(
-            "advisor", "bedrock", env={"DS_MODEL_ADVISOR_SUBSTRATE": "anthropic"}
+            "advisor", "bedrock", env={"models.advisor_substrate": "anthropic"}
         )
         self.assertEqual(lines, ["judge-model[1m]", "bedrock"])
 
     def test_an_unknown_substrate_refuses_to_launch(self):
         # The pre-session half of fail-fast: refuse offline, before a session
         # starts and fails on its first turn.
-        result, lines = self._tier(
-            "advisor", env={"DS_MODEL_ADVISOR_SUBSTRATE": "local"}
-        )
+        result, lines = self._tier("advisor", env={"models.advisor_substrate": "local"})
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(lines, [])
         self.assertIn("must be anthropic or bedrock", result.stderr)
 
     def test_a_model_with_whitespace_refuses_to_launch(self):
-        result, lines = self._tier("executor", env={"DS_MODEL_EXECUTOR": "claude opus"})
+        result, lines = self._tier("executor", env={"models.executor": "claude opus"})
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(lines, [])
         # The reason, so an undefined function or a syntax error cannot pass.
@@ -212,13 +186,13 @@ class TierResolution(SubstrateHarness):
 
     def test_config_escapes_are_echoed_literally(self):
         # The refusal echoes operator config, so `print -r`: no escape expands.
-        result, _ = self._tier("advisor", env={"DS_MODEL_ADVISOR_SUBSTRATE": "x\\tbad"})
+        result, _ = self._tier("advisor", env={"models.advisor_substrate": "x\\tbad"})
         self.assertIn("x\\tbad", result.stderr)
 
     def test_an_unsuffixed_model_on_bedrock_warns_but_is_honored(self):
         # Warn, never refuse: the override is the operator's to make.
         result, lines = self._tier(
-            "executor", env={"DS_MODEL_EXECUTOR": "us.anthropic.some-model"}
+            "executor", env={"models.executor": "us.anthropic.some-model"}
         )
         self.assertEqual(lines, ["us.anthropic.some-model", "bedrock"])
         self.assertIn("no context-window", result.stderr)
@@ -227,18 +201,10 @@ class TierResolution(SubstrateHarness):
         # The positive assertion keeps the `assertNotIn` from passing
         # vacuously when the function emits nothing at all.
         result, lines = self._tier(
-            "executor", env={"DS_MODEL_EXECUTOR": "work-model[200k]"}
+            "executor", env={"models.executor": "work-model[200k]"}
         )
         self.assertEqual(lines, ["work-model[200k]", "bedrock"])
         self.assertNotIn("no context-window", result.stderr)
-
-    def test_the_retired_bedrock_spelling_is_named(self):
-        # A config still on the old name gets told the new one.
-        result, lines = self._tier(
-            "executor", env={"DS_MODEL_EXECUTOR": "", "DS_BEDROCK_MODEL": "x[1m]"}
-        )
-        self.assertEqual(lines, [])
-        self.assertIn("DS_BEDROCK_MODEL is retired", result.stderr)
 
 
 class VerbLaunch(SubstrateHarness):
@@ -279,7 +245,7 @@ class VerbLaunch(SubstrateHarness):
     def test_plan_launches_the_advisor_tier_on_bedrock(self):
         # Whatever the advisor config says: that governs `architect` alone.
         result, out = self._launch(
-            "schedule", env={**self._TOKEN, "DS_MODEL_ADVISOR_SUBSTRATE": "anthropic"}
+            "schedule", env={**self._TOKEN, "models.advisor_substrate": "anthropic"}
         )
         self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
         # No `--model` flag: the environment is the one delivery mechanism.
@@ -455,14 +421,6 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("MODEL=work-model[1m] USE=unset", out, result.stderr)
         self.assertIn("MARK=anthropic", out)
 
-    def test_a_task_takes_the_substrate_it_is_handed_over_a_retired_knob(self):
-        result, out = self._launch(
-            "_ds_task_start 7 bedrock",
-            env={**self._TOKEN, "DS_MODEL_EXECUTOR_SUBSTRATE": "anthropic"},
-        )
-        self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
-        self.assertIn("DS_MODEL_EXECUTOR_SUBSTRATE is retired", result.stderr)
-
     def test_a_bad_substrate_launches_nothing(self):
         # With a token, so a missing-token refusal cannot satisfy it instead.
         result, out = self._launch("_ds_task_start 7 seat", env=self._TOKEN)
@@ -546,7 +504,7 @@ class VerbLaunch(SubstrateHarness):
 
     #: A first-party-shaped placeholder, so the probe maps it to a profile
     #: rather than skipping it as an alias.
-    _PROBED = {"DS_MODEL_HELPER": "claude-help-model[1m]"}
+    _PROBED = {"models.helper": "claude-help-model[1m]"}
 
     def _curl_log(self):
         log = self.repo / "curl.log"
@@ -605,14 +563,6 @@ class VerbLaunch(SubstrateHarness):
         self.assertNotIn("--resume 7", out)
         # On the substrate it recorded, not the helper tier's Bedrock default.
         self.assertIn("MODEL=help-model[1m] USE=unset", out)
-
-    def test_a_chore_takes_the_substrate_it_is_handed_over_a_retired_knob(self):
-        result, out = self._launch(
-            "_ds_chore_start 7 bedrock",
-            env={**self._TOKEN, "DS_MODEL_HELPER_SUBSTRATE": "anthropic"},
-        )
-        self.assertIn("MODEL=help-model[1m] USE=1", out, result.stderr)
-        self.assertIn("DS_MODEL_HELPER_SUBSTRATE is retired", result.stderr)
 
     #: A live transcript for issue 7's chore, so `issue 7` reopens it.
     _CHORE_LIVE = (
@@ -1047,7 +997,7 @@ class ModelsVerb(SubstrateHarness):
         self.assertIn("RC=0", out)
 
     def test_an_unset_tier_makes_the_table_fail(self):
-        result, out = self._models("", env={"DS_MODEL_EXECUTOR": ""})
+        result, out = self._models("", env={"models.executor": ""})
         self.assertIn("advisor  judge-model[1m]", out)
         self.assertNotIn("executor  ", out)
         self.assertIn("RC=1", out)
@@ -1056,11 +1006,11 @@ class ModelsVerb(SubstrateHarness):
         result, out = self._models(
             "check",
             env={
-                "DS_MODEL_ADVISOR": "claude-known-judge[1m]",
-                "DS_MODEL_EXECUTOR": "us.anthropic.known-work",
-                "DS_MODEL_HELPER": "claude-known-help[1m]",
-                "DS_MODEL_BACKGROUND": "claude-known-bg[1m]",
-                "DS_AWS_PROFILE": "admin",
+                "models.advisor": "claude-known-judge[1m]",
+                "models.executor": "us.anthropic.known-work",
+                "models.helper": "claude-known-help[1m]",
+                "models.background": "claude-known-bg[1m]",
+                "aws.profile": "admin",
             },
         )
         self.assertIn("ok     advisor us.anthropic.claude-known-judge", out)
@@ -1075,7 +1025,7 @@ class ModelsVerb(SubstrateHarness):
 
     def test_check_passes_a_bedrock_form_background_id_through(self):
         result, out = self._models(
-            "check", env={"DS_MODEL_BACKGROUND": "us.anthropic.claude-known-bg"}
+            "check", env={"models.background": "us.anthropic.claude-known-bg"}
         )
         self.assertIn("ok     background us.anthropic.claude-known-bg", out)
         self.assertNotIn("us.anthropic.us.anthropic", out)
@@ -1085,9 +1035,9 @@ class ModelsVerb(SubstrateHarness):
         result, out = self._models(
             "check",
             env={
-                "DS_MODEL_ADVISOR": "claude-known-judge[1m]",
-                "DS_MODEL_EXECUTOR": "claude-known-work[1m]",
-                "DS_MODEL_BACKGROUND": "haiku",
+                "models.advisor": "claude-known-judge[1m]",
+                "models.executor": "claude-known-work[1m]",
+                "models.background": "haiku",
             },
         )
         # Claude Code resolves `haiku` through this very slot, so an alias
@@ -1097,7 +1047,7 @@ class ModelsVerb(SubstrateHarness):
 
     def test_check_fails_on_an_unknown_profile(self):
         result, out = self._models(
-            "check", env={"DS_MODEL_ADVISOR": "claude-missing[1m]"}
+            "check", env={"models.advisor": "claude-missing[1m]"}
         )
         self.assertIn("FAIL   advisor us.anthropic.claude-missing", out)
         # A non-`claude-*`, non-Bedrock id is an alias, reported not failed.
@@ -1342,7 +1292,7 @@ class IssueKindMarker(SubstrateHarness):
         result = self._zsh(
             self._STUBS + "_ds_chore_start() { print -r -- START; return 3 }; "
             'issue 12; print -r -- "rc=$?"',
-            env={"DROPSET_TAB_PROMOTE_MINUTES": "7"},
+            env={"iterm.tab_promote_minutes": "7"},
         )
         lines = [
             line for line in result.stdout.splitlines() if not line.startswith("12:")
@@ -1367,7 +1317,7 @@ class IssueKindMarker(SubstrateHarness):
     def test_an_empty_knob_passes_an_empty_cap(self):
         result = self._zsh(
             self._STUBS + "_ds_chore_start() { print -r -- START }; issue 12",
-            env={"DROPSET_TAB_PROMOTE_MINUTES": ""},
+            env={"iterm.tab_promote_minutes": ""},
         )
         self.assertEqual(
             self._marks(result)[:3],
@@ -1389,7 +1339,7 @@ class IssueKindMarker(SubstrateHarness):
             self._STUBS
             + self._REOPEN
             + f"_ds_resume_tier() {{ print {tier} }}; issue 12",
-            env={"DROPSET_TAB_PROMOTE_MINUTES": "7"},
+            env={"iterm.tab_promote_minutes": "7"},
         )
 
     def test_a_reopened_chore_is_marked_a_chore(self):
@@ -1413,7 +1363,7 @@ class IssueKindMarker(SubstrateHarness):
     def test_the_picker_carries_the_cap_but_no_kind(self):
         result = self._zsh(
             self._STUBS + "_ds_task_resume() { print -r -- PICKER }; issue resume",
-            env={"DROPSET_TAB_PROMOTE_MINUTES": "7"},
+            env={"iterm.tab_promote_minutes": "7"},
         )
         self.assertEqual(
             result.stdout.splitlines(),
@@ -1442,8 +1392,8 @@ class LauncherResolvedToken(SubstrateHarness):
         stub.chmod(0o755)
         return {
             "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
-            "DS_OP_ACCOUNT": "example.1password.com",
-            "DS_OP_BEDROCK_REF": "op://vault/item/credential",
+            "secrets.onepassword_account_ref": "example.1password.com",
+            "secrets.bedrock_api_key_ref": "op://vault/item/credential",
         }
 
     def test_the_token_is_resolved_from_the_configured_reference(self):
@@ -1491,20 +1441,21 @@ class LauncherResolvedToken(SubstrateHarness):
 class RateWarning(SubstrateHarness):
     """`_ds_rate_warn` — one warning for an unrated model, never a refusal."""
 
-    #: Placeholder lines: the repo states no real price.
+    #: Placeholder entries, as packed lines `_dev_config` types into the
+    #: `[models.rates]` table: the repo states no real price.
     _RATES = "\nclaude-test-1  1 2 3 4\nclaude-test-2-20990101 1 2 3 4\n"
 
     def _warn(self, model, rates=_RATES):
         return self._zsh(
             f"_ds_rate_warn '{model}'; print rc=$?",
-            env={"DROPSET_MODEL_RATES": rates},
+            env={"models.rates": rates},
         )
 
     def test_an_unrated_model_warns_once_by_name_and_launches(self):
         result = self._warn("claude-test-9[1m]")
         self.assertIn("rc=0", result.stdout)
         self.assertEqual(result.stderr.count("dropset:"), 1, result.stderr)
-        self.assertIn("claude-test-9 has no line in DROPSET_MODEL_RATES", result.stderr)
+        self.assertIn("claude-test-9 has no [models.rates] entry", result.stderr)
 
     def test_a_rated_model_in_any_spelling_is_silent(self):
         for model in (
@@ -1525,18 +1476,24 @@ class RateWarning(SubstrateHarness):
         result = self._warn("claude-test-3[1m]", rates=rates)
         self.assertEqual(result.stderr, "")
 
-    def test_a_line_of_the_wrong_shape_does_not_count(self):
-        result = self._warn("claude-test-1", rates="claude-test-1 1 2 3\n")
-        self.assertIn("claude-test-1 has no line", result.stderr)
-
     def test_an_alias_is_silent(self):
         result = self._warn("opus")
         self.assertEqual(result.stderr, "")
 
-    def test_the_variable_unset_warns_for_every_model(self):
+    def test_the_table_unset_warns_for_every_model(self):
         result = self._warn("claude-test-1", rates="")
         self.assertIn("rc=0", result.stdout)
-        self.assertIn("claude-test-1 has no line", result.stderr)
+        self.assertIn("claude-test-1 has no [models.rates] entry", result.stderr)
+
+    def test_the_shell_is_handed_no_rate(self):
+        # The reader's shell form of the table is its ids alone.
+        result = self._zsh(
+            'local models_rates; _ds_cfg models.rates; print -r -- "$models_rates"',
+            env={"models.rates": self._RATES},
+        )
+        self.assertEqual(
+            result.stdout.split(), ["claude-test-1", "claude-test-2-20990101"]
+        )
 
 
 class BedrockEnvGate(SubstrateHarness):
@@ -1591,7 +1548,7 @@ class BedrockEnvGate(SubstrateHarness):
         )
         self.assertIn("rc=0", result.stdout)
         self.assertIn("FAST=unset", result.stdout)
-        self.assertIn("DS_MODEL_BACKGROUND is unset", result.stderr)
+        self.assertIn("models.background is unset", result.stderr)
 
     def test_the_opus_alias_is_the_executor_and_a_subscription_verb_clears_it(self):
         # The `schedule` skill's lever fold names `model: opus`; on Bedrock that
@@ -1617,18 +1574,15 @@ class BedrockEnvGate(SubstrateHarness):
         )
         self.assertIn("OPUS=unset", result.stdout)
 
-    def test_the_region_is_the_stacks_and_no_knob_moves_it(self):
-        # The key works only in the agent stack's region, so the retired
-        # knob, under either name, is ignored.
-        result = self._zsh(
-            '_ds_bedrock_env; print -r -- "REGION=$AWS_REGION"',
-            env={
-                "AWS_BEARER_TOKEN_BEDROCK": "placeholder-key",
-                "DS_BEDROCK_REGION": "us-east-1",
-                "DROPSET_BEDROCK_REGION": "us-east-1",
-            },
-        )
+    def test_the_region_is_the_stacks_unless_the_config_moves_it(self):
+        # The key works only in the agent stack's region, the row's default; an
+        # environment name never moves it, the pinned row does.
+        probe = '_ds_bedrock_env; print -r -- "REGION=$AWS_REGION"'
+        token = {"AWS_BEARER_TOKEN_BEDROCK": "placeholder-key"}
+        result = self._zsh(probe, env={**token, "DROPSET_BEDROCK_REGION": "x-1"})
         self.assertIn("REGION=us-west-2", result.stdout)
+        result = self._zsh(probe, env={**token, "bedrock.region": "us-east-1"})
+        self.assertIn("REGION=us-east-1", result.stdout)
 
 
 class BedrockGateHint(SubstrateHarness):
@@ -1683,7 +1637,7 @@ class BedrockGateHint(SubstrateHarness):
             self._CURL + "_ds_handed=(AWS_BEARER_TOKEN_BEDROCK); "
             "export CLAUDE_CODE_USE_BEDROCK=1; _ds_secrets_gate; "
             'print -r -- "RC=$?"',
-            env={**self._ENV, "DS_SECRETS_VERIFY": "1"},
+            env={**self._ENV, "fleet.secrets_verify": "1"},
         )
         self.assertIn("RC=1", result.stdout)
         self.assertIn("bedrock: FAIL", result.stderr)
@@ -1692,7 +1646,7 @@ class BedrockGateHint(SubstrateHarness):
     def test_a_failed_pre_flight_prints_the_hint(self):
         result = self._zsh(
             self._CURL + 'aws() { return 1; }; _ds_bedrock_env; print -r -- "RC=$?"',
-            env={**self._ENV, "DS_BEDROCK_PROBE": "1"},
+            env={**self._ENV, "bedrock.probe": "1"},
         )
         self.assertIn("RC=1", result.stdout)
         self.assertIn("pre-flight failed", result.stderr)

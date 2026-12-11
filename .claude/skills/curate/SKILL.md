@@ -125,14 +125,9 @@ analyst's, and the bootstrap starts at once. It runs **unattended until its
 write** — no ask before the state of play is written, because the scheduler's
 start trigger waits on it.
 
-**Warm or full.** Resolve the document's id with its own bare
-call, then spill it:
-
-```sh
-printenv LINEAR_PLANNING_DOC_ID
-```
-
-Unset: say so and stop. Read the document with
+**Warm or full.** `planning_doc.py` reads the document's id from the
+dev config itself; an unset id refuses its first call, naming the key,
+and then you say so and stop. Read the document with
 `python3 .claude/tools/planning_doc.py --out <scratch>/planning.md`, which
 prints only the heading map. Slice the dump with
 `read_result.py <scratch>/planning.md --section <re>`, each section once;

@@ -142,7 +142,7 @@ precedes a dispatched verb.
 
 ## Bootstrap: minimal, deliberately
 
-Read **the Planning document** (`LINEAR_PLANNING_DOC_ID`) by section. This is
+Read **the Planning document** (`linear.planning_doc_id`) by section. This is
 the non-negotiable read — strategy direction, settled decisions, the vocabulary
 the operator uses. Arguing architecture without it re-derives settled ground.
 

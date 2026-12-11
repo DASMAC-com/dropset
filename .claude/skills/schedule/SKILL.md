@@ -1,6 +1,6 @@
 ---
 name: schedule
-description: Run a scheduler session — board work, the complement to a worktree implementation session, in the base repo and never a worktree. Warm-boots from the state of play the curator's start-of-day bootstrap writes to the "Planning" Linear document (`LINEAR_PLANNING_DOC_ID`) — no board read — and holds the fleet resume and first wave for the operator's start trigger in its one ask. Then reads the board and dispatches: Todo dispatched as standing authorization once the day is started (Urgent Claude: rows oldest first), file collisions reconciled by reading, and every edge, priority or body change it wants sent to the curator, the board's one writer, by message, save its own overlap edge; only one filing (a live-day chore, defect or operator item). Writes its checkpoint notes to the Planning document as it goes; at close-out it winds the fleet down and hands the curator the close-out rewrite.
+description: Run a scheduler session — board work, the complement to a worktree implementation session, in the base repo and never a worktree. Warm-boots from the state of play the curator's start-of-day bootstrap writes to the "Planning" Linear document (`linear.planning_doc_id`) — no board read — and holds the fleet resume and first wave for the operator's start trigger in its one ask. Then reads the board and dispatches: Todo dispatched as standing authorization once the day is started (Urgent Claude: rows oldest first), file collisions reconciled by reading, and every edge, priority or body change it wants sent to the curator, the board's one writer, by message, save its own overlap edge; only one filing (a live-day chore, defect or operator item). Writes its checkpoint notes to the Planning document as it goes; at close-out it winds the fleet down and hands the curator the close-out rewrite.
 user-invocable: true
 model: fable
 ---
@@ -22,15 +22,11 @@ rules are in [`history.md`](history.md).
 ## The Planning document is the living state
 
 The session's memory between days is the Linear document
-"Planning", whose id is `LINEAR_PLANNING_DOC_ID`. Resolve it with
-its own bare call (`docs/conventions/linear-automation.md`):
-
-```sh
-printenv LINEAR_PLANNING_DOC_ID
-```
-
-If it is unset, say so and stop — never search Linear for it by
-title, or decisions land in the wrong place.
+"Planning", whose id is the dev config's `linear.planning_doc_id`.
+`planning_doc.py` reads it itself (`docs/conventions/linear-automation.md`);
+if it is unset, the tool's first call refuses, naming the key: say so and
+stop — never search Linear for it by title, or decisions land in the
+wrong place.
 
 **The document is ephemeral state only.** Every standing
 instruction is committed in the skill or convention doc it
