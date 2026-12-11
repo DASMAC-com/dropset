@@ -64,6 +64,24 @@ pub enum Line {
     /// included, with the whole seconds it was down.
     #[cfg_attr(not(test), expect(dead_code, reason = "written by the writer's loop"))]
     StorageUp { down_secs: u64 },
+    /// At the first drop of a run of drops, never at a later one.
+    #[cfg_attr(not(test), expect(dead_code, reason = "written once a task sends"))]
+    RecordsDropped {
+        dropped_raw: u64,
+        dropped_kept: u64,
+        first_seq: u64,
+    },
+    /// When a stored gap record is cleared: the run it closed.
+    #[cfg_attr(not(test), expect(dead_code, reason = "written by the writer's loop"))]
+    RecordsGapClosed {
+        dropped_raw: u64,
+        dropped_kept: u64,
+        dropped_bytes: u64,
+        first_seq: u64,
+        last_seq: u64,
+        from: SystemTime,
+        to: SystemTime,
+    },
 }
 
 /// One heartbeat's numbers. A count with no ending covers the time since
@@ -83,6 +101,15 @@ pub struct Beat {
     pub restarts_total: u64,
     /// Whole seconds storage has been down, `None` while it is up.
     pub storage_down_secs: Option<u64>,
+    /// The queue's byte count now: everything not yet stored.
+    pub queue_bytes: u64,
+    /// Records dropped, of every kind and from both sources.
+    pub records_dropped: u64,
+    pub records_dropped_total: u64,
+    /// Of those, the kept-for-good kinds: all but an exchange's raw
+    /// messages.
+    pub records_dropped_kept: u64,
+    pub records_dropped_kept_total: u64,
 }
 
 /// The two signals that stop the node.
@@ -184,6 +211,8 @@ msgs! {
     HealthFileFailed => "health file failed",
     StorageDown => "storage down",
     StorageUp => "storage up",
+    RecordsDropped => "records dropped",
+    RecordsGapClosed => "records gap closed",
 }
 
 impl Line {
@@ -201,6 +230,8 @@ impl Line {
             Line::HealthFileFailed { .. } => Msg::HealthFileFailed,
             Line::StorageDown { .. } => Msg::StorageDown,
             Line::StorageUp { .. } => Msg::StorageUp,
+            Line::RecordsDropped { .. } => Msg::RecordsDropped,
+            Line::RecordsGapClosed { .. } => Msg::RecordsGapClosed,
         }
     }
 
@@ -215,8 +246,11 @@ impl Line {
             Line::ShutdownStageOverran { .. }
             | Line::PidFileFailed { .. }
             | Line::PidFileRemovalFailed { .. }
-            | Line::HealthFileFailed { .. } => Level::Warn,
-            Line::Fatal { .. } | Line::StorageDown { .. } => Level::Error,
+            | Line::HealthFileFailed { .. }
+            | Line::RecordsGapClosed { .. } => Level::Warn,
+            Line::Fatal { .. } | Line::StorageDown { .. } | Line::RecordsDropped { .. } => {
+                Level::Error
+            }
         }
     }
 
@@ -262,6 +296,16 @@ impl Line {
                 if let Some(secs) = beat.storage_down_secs {
                     fields.push(("storage_down_secs", number(secs)));
                 }
+                fields.extend([
+                    ("queue_bytes", number(beat.queue_bytes)),
+                    ("records_dropped", number(beat.records_dropped)),
+                    ("records_dropped_total", number(beat.records_dropped_total)),
+                    ("records_dropped_kept", number(beat.records_dropped_kept)),
+                    (
+                        "records_dropped_kept_total",
+                        number(beat.records_dropped_kept_total),
+                    ),
+                ]);
                 fields
             }
             Line::Stopping { signal } => vec![("signal", text(signal.as_str()))],
@@ -302,6 +346,32 @@ impl Line {
                 ("since", Value::Text(time::rfc3339_micros(*since))),
             ],
             Line::StorageUp { down_secs } => vec![("down_secs", number(*down_secs))],
+            Line::RecordsDropped {
+                dropped_raw,
+                dropped_kept,
+                first_seq,
+            } => vec![
+                ("dropped_raw", number(*dropped_raw)),
+                ("dropped_kept", number(*dropped_kept)),
+                ("first_seq", number(*first_seq)),
+            ],
+            Line::RecordsGapClosed {
+                dropped_raw,
+                dropped_kept,
+                dropped_bytes,
+                first_seq,
+                last_seq,
+                from,
+                to,
+            } => vec![
+                ("dropped_raw", number(*dropped_raw)),
+                ("dropped_kept", number(*dropped_kept)),
+                ("dropped_bytes", number(*dropped_bytes)),
+                ("first_seq", number(*first_seq)),
+                ("last_seq", number(*last_seq)),
+                ("from", Value::Text(time::rfc3339_micros(*from))),
+                ("to", Value::Text(time::rfc3339_micros(*to))),
+            ],
         }
     }
 }

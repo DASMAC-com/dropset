@@ -1,8 +1,12 @@
+use std::sync::Arc;
 use std::thread;
 
-use super::{queue, queue_with_clock, QueueReceiver, RecordSender, VenueKind};
+use super::{queue_with_clock, QueueReceiver, RecordSender, VenueKind};
 use crate::model::UnixMicros;
+use crate::records::drops::fake::Kept;
 use crate::records::{fixtures, Record};
+
+mod drops;
 
 const RUN: UnixMicros = UnixMicros(1_000);
 const DROPPED_AT: UnixMicros = UnixMicros(7_000);
@@ -12,7 +16,11 @@ fn dropped_at() -> UnixMicros {
 }
 
 fn small(bound: usize) -> (RecordSender, QueueReceiver) {
-    queue_with_clock(bound, RUN, dropped_at)
+    queue_with_clock(bound, RUN, dropped_at, Arc::new(Kept::default()))
+}
+
+fn queue(bound: usize, run: UnixMicros) -> (RecordSender, QueueReceiver) {
+    super::queue(bound, run, Arc::new(Kept::default()))
 }
 
 /// A raw message whose `size` is exactly `total`.

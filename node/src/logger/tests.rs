@@ -42,6 +42,11 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
                     restarts: 3,
                     restarts_total: 17,
                     storage_down_secs: None,
+                    queue_bytes: 1_048_576,
+                    records_dropped: 2,
+                    records_dropped_total: 9,
+                    records_dropped_kept: 1,
+                    records_dropped_kept_total: 4,
                 }),
             ],
             include_str!("fixtures/heartbeat.jsonl"),
@@ -128,6 +133,26 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
         Msg::StorageUp => (
             vec![Line::StorageUp { down_secs: 30 }],
             include_str!("fixtures/storage_up.jsonl"),
+        ),
+        Msg::RecordsDropped => (
+            vec![Line::RecordsDropped {
+                dropped_raw: 1,
+                dropped_kept: 0,
+                first_seq: 1_204,
+            }],
+            include_str!("fixtures/records_dropped.jsonl"),
+        ),
+        Msg::RecordsGapClosed => (
+            vec![Line::RecordsGapClosed {
+                dropped_raw: 310,
+                dropped_kept: 12,
+                dropped_bytes: 418_200,
+                first_seq: 1_204,
+                last_seq: 1_590,
+                from: fixed() - Duration::from_secs(45),
+                to: fixed() - Duration::from_secs(2),
+            }],
+            include_str!("fixtures/records_gap_closed.jsonl"),
         ),
     }
 }

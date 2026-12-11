@@ -10,7 +10,7 @@ use crate::health::WriteFailed;
 use crate::logger::{Beat, FatalError, Line, Logger};
 use crate::model::MarketId;
 use crate::model::UnixMicros;
-use crate::records::{self, QueueReceiver, RecordSender};
+use crate::records::{self, QueueReceiver, RecordSender, RecordsLog};
 use crate::supervisor::effects::{
     Effects, FatalLine, MarketExcluder, TaskLine, TaskLog, TaskStateRecord, TaskStateSender,
 };
@@ -92,7 +92,8 @@ pub struct Setup {
 /// on every record.
 pub fn setup(log: &Arc<Logger>, queue_bytes: usize) -> Setup {
     let run = UnixMicros::now();
-    let (records, queue) = records::queue(queue_bytes, run);
+    let records_log: Arc<dyn RecordsLog> = Arc::clone(log) as _;
+    let (records, queue) = records::queue(queue_bytes, run, records_log);
     let storage_log: Arc<dyn StorageLog> = Arc::clone(log) as _;
     let effects = Effects {
         excluder: Box::new(Unwired),
@@ -103,6 +104,7 @@ pub fn setup(log: &Arc<Logger>, queue_bytes: usize) -> Setup {
             clock: Arc::new(UnixMicros::now),
             log: storage_log,
         },
+        record_figures: records.figures(),
     };
     Setup {
         effects,
@@ -159,6 +161,19 @@ mod tests {
         ));
         let setup = setup(&log, 1 << 20);
         assert_eq!(setup.records.run(), setup.effects.storage.started);
+    }
+
+    #[test]
+    fn the_heartbeat_reads_the_queues_own_figures() {
+        let log = Arc::new(Logger::new(
+            Box::new(SystemTime::now),
+            Box::new(Sink::default()),
+        ));
+        let setup = setup(&log, 1 << 20);
+        let record = records::fixtures::status();
+        let size = record.size() as u64;
+        setup.records.send(record);
+        assert_eq!(setup.effects.record_figures.read().queue_bytes, size);
     }
 
     #[test]

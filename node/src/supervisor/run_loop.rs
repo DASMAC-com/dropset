@@ -379,10 +379,11 @@ impl Supervisor {
     fn beat(&mut self) {
         let counts = self.counters.read();
         let storage_down_secs = self.storage.down_secs();
+        let records = self.effects.record_figures.read();
         let Some((heartbeat, due)) = &mut self.heartbeat else {
             return;
         };
-        let beat = heartbeat.beat(Instant::now(), counts, storage_down_secs);
+        let beat = heartbeat.beat(Instant::now(), counts, storage_down_secs, records);
         self.effects.log.heartbeat(&beat);
         self.last_beat = beat.n;
         *due = Instant::now() + heartbeat.every();
