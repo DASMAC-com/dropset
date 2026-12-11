@@ -63,7 +63,7 @@ confusing the two forms gives a convincing false negative. Detail:
 
 Dispatch — reading the board, launching the unblocked Todo by priority — happens
 in a **scheduler session** (`schedule`, in the base repo, never a worktree),
-which warm-boots from the "Planning" Linear document (`LINEAR_PLANNING_DOC_ID`).
+which warm-boots from the "Planning" Linear document (`linear.planning_doc_id`).
 It writes no edge (its overlap edge aside), priority or body; what it needs
 changed it messages to the curator. At close-out it **winds the fleet down**: a
 wind-down message names each session's verdict, **finish** (In Review, while its

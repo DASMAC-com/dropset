@@ -229,8 +229,7 @@ the row's `maps_to` names the script whose own fallback matches the
 row's default. The value travels in
 each session's environment, and the per-tty monitor reads it **once at
 start** from the hook that spawned it. So a change reaches only sessions
-launched after it, from a shell that has re-read the profile (a new
-tab), and only once their tab's monitor is replaced:
+launched after the edit, and only once their tab's monitor is replaced:
 `python3 .claude/tools/iterm_deploy.py --restart` stops every monitor,
 and each starts again on its session's next hook with that session's
 value.

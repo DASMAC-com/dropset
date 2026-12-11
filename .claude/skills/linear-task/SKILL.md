@@ -229,7 +229,7 @@ what to file.
    ```sh
    python3 .claude/tools/linear_issue.py find \
      --query '<the distinctive noun phrase>' \
-     --project "$LINEAR_PROJECT_ID" --state Backlog --limit 5
+     --project '<linear.project_id>' --state Backlog --limit 5
    ```
 
    It prints `identifier  title` lines and nothing else; with

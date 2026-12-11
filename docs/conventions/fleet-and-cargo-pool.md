@@ -120,10 +120,10 @@ One pool serializes every build through cargo's lock, and one build
 cannot fill the machine: its tail is serial (the last large crate, the
 link step; rustdoc runs one thread per crate), so one lane leaves the
 machine about half idle, while a build directory per worktree overloads
-it. Lanes are the middle: **`DS_CARGO_LANES`** directories, a worktree on
+it. Lanes are the middle: **`cargo_pool.lanes`** directories, a worktree on
 lane *its issue number modulo the count* (a directory named `<n>`, or a
 pre-rename `eng-<n>` / `ceo-<n>`), the base repo and any other name on
-lane 0. Lane 0 is the `dropset` directory, so `DS_CARGO_LANES=1` is the
+lane 0. Lane 0 is the `dropset` directory, so `lanes = 1` is the
 single pool exactly.
 
 **Both knobs are required, with no repo default.** The lane locks bound
@@ -144,7 +144,7 @@ What a lane changes for a session: a worktree waits only on builds in
 its own lane, so a full-tree lint or test in an odd-numbered worktree
 does not queue an even-numbered worktree's build behind it.
 
-The knob lives in the untracked runtime config, beside `DS_CARGO_POOL`.
+The knob lives in the dev config's `[cargo_pool]` table, beside `enabled`.
 Its costs:
 
 - **Disk**: one dependency set per lane, roughly 46 GB each once rebuilt
@@ -163,9 +163,8 @@ Its costs:
 **Calibrating it.** The digest's pool-lock wait line (measured per
 waiting cargo, so it sees an imbalanced lane) says when to add a lane,
 and the probe's memory-refusal count says when to drop one. A memory
-refusal every day means one lane fewer: one config line, read by shells
-opened after the edit (an open tab keeps its old count until it re-sources
-the config).
+refusal every day means one lane fewer: one config line, read at the next
+`cd` into a checkout.
 
 **The off switch** is `[cargo_pool] enabled = false` in the dev config, read at
 every `cd` into a checkout, so an edit takes effect at the next one.
@@ -206,7 +205,7 @@ A lane is a plain directory under the cargo home's `target/`:
 `$CARGO_HOME/target/dropset` for lane 0, `…/dropset-<i>` for lane `i`.
 Nothing creates it ahead of time. The directory-change hook exports
 `CARGO_BUILD_BUILD_DIR` to the checkout's lane (its issue number modulo
-`DS_CARGO_LANES`, the base checkout on lane 0), and cargo creates the
+`cargo_pool.lanes`, the base checkout on lane 0), and cargo creates the
 directory on the first build into it. A lane is **serial** because cargo
 locks its build directory for a build's length.
 

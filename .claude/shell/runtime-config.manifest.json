@@ -20,18 +20,6 @@
       ]
     },
     {
-      "anchor": "docs/conventions/iterm-integration.md \u2192 FIFO attention ordering",
-      "default": "1",
-      "kind": "toggle",
-      "name": "DROPSET_DAILY_TABS_RIGHTMOST",
-      "required": false,
-      "verbs": [
-        "schedule",
-        "curate",
-        "analyze"
-      ]
-    },
-    {
       "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": null,
       "kind": "knob",
@@ -110,17 +98,6 @@
       ]
     },
     {
-      "anchor": "docs/conventions/iterm-integration.md \u2192 FIFO attention ordering",
-      "default": null,
-      "kind": "knob",
-      "name": "DROPSET_TAB_PROMOTE_MINUTES",
-      "required": false,
-      "verbs": [
-        "issue",
-        "analyze"
-      ]
-    },
-    {
       "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "launcher-set",
@@ -139,17 +116,6 @@
       "successor": "DROPSET_AWS_PROFILE",
       "verbs": [
         "schedule"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
-      "default": null,
-      "kind": "toggle",
-      "name": "DS_BEDROCK_PROBE",
-      "required": false,
-      "successor": "DROPSET_BEDROCK_PROBE",
-      "verbs": [
-        "every Bedrock launch"
       ]
     },
     {
@@ -250,39 +216,6 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Launch-time resolution",
-      "default": null,
-      "kind": "toggle",
-      "name": "DS_SECRETS_VERIFY",
-      "required": false,
-      "successor": "DROPSET_SECRETS_VERIFY",
-      "verbs": [
-        "every launch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Launch-time resolution",
-      "default": "60",
-      "kind": "knob",
-      "name": "DS_OP_READ_TIMEOUT",
-      "required": false,
-      "successor": "DROPSET_OP_READ_TIMEOUT",
-      "verbs": [
-        "every launch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The hand-off to a dispatched tab",
-      "default": "5",
-      "kind": "knob",
-      "name": "DS_HANDOFF_READ_TIMEOUT",
-      "required": false,
-      "successor": "DROPSET_HANDOFF_READ_TIMEOUT",
-      "verbs": [
-        "every launch"
-      ]
-    },
-    {
       "anchor": "docs/conventions/secrets-handoff.md \u2192 Secrets hand-off: the Bedrock token and the off switch",
       "default": "on",
       "kind": "knob",
@@ -296,40 +229,12 @@
       ]
     },
     {
-      "anchor": "docs/conventions/iterm-integration.md \u2192 iTerm2 tab-color integration",
-      "default": "5",
-      "kind": "knob",
-      "maps_to": {
-        "file": ".claude/scripts/iterm-colors.sh",
-        "name": "ITERM_PERM_DEBOUNCE_SECONDS"
-      },
-      "name": "DS_ITERM_PERM_DEBOUNCE_SECONDS",
-      "required": false,
-      "successor": "DROPSET_ITERM_PERM_DEBOUNCE_SECONDS",
-      "verbs": [
-        "every launch"
-      ]
-    },
-    {
       "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
       "kind": "model-id",
       "name": "DS_MODEL_ADVISOR",
       "required": true,
       "successor": "DROPSET_MODEL_ADVISOR",
-      "verbs": [
-        "schedule",
-        "curate",
-        "architect"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
-      "default": "anthropic",
-      "kind": "knob",
-      "name": "DS_MODEL_ADVISOR_SUBSTRATE",
-      "required": false,
-      "successor": "DROPSET_MODEL_ADVISOR_SUBSTRATE",
       "verbs": [
         "schedule",
         "curate",
@@ -373,50 +278,6 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
-      "default": null,
-      "kind": "secret-ref",
-      "name": "DS_OP_ACCOUNT",
-      "required": true,
-      "successor": "DROPSET_OP_ACCOUNT",
-      "verbs": [
-        "every launch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
-      "default": null,
-      "kind": "secret-ref",
-      "name": "DS_OP_BEDROCK_REF",
-      "required": true,
-      "successor": "DROPSET_OP_BEDROCK_REF",
-      "verbs": [
-        "every Bedrock launch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
-      "default": null,
-      "kind": "secret-ref",
-      "name": "DS_OP_GITHUB_REF",
-      "required": true,
-      "successor": "DROPSET_OP_GITHUB_REF",
-      "verbs": [
-        "every launch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
-      "default": null,
-      "kind": "secret-ref",
-      "name": "DS_OP_LINEAR_REF",
-      "required": true,
-      "successor": "DROPSET_OP_LINEAR_REF",
-      "verbs": [
-        "every launch"
-      ]
-    },
-    {
       "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "launcher-set",
@@ -437,28 +298,6 @@
       "successor": "DROPSET_PR_POLL_S",
       "verbs": [
         "review-pr"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-verbs.md \u2192 The outcome is recorded",
-      "default": null,
-      "kind": "toggle",
-      "name": "DS_PULL_DEBUG",
-      "required": false,
-      "successor": "DROPSET_PULL_DEBUG",
-      "verbs": [
-        "cdds"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
-      "default": null,
-      "kind": "toggle",
-      "name": "DS_SKIP_UPKEEP",
-      "required": false,
-      "successor": "DROPSET_SKIP_UPKEEP",
-      "verbs": [
-        "schedule"
       ]
     },
     {
@@ -513,56 +352,6 @@
       "required": false,
       "verbs": [
         "every launch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/linear-automation.md",
-      "default": null,
-      "kind": "linear-id",
-      "name": "LINEAR_ASSIGNEE_ID",
-      "required": true,
-      "verbs": [
-        "linear-task",
-        "trim-context",
-        "schedule"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/linear-automation.md",
-      "default": null,
-      "kind": "linear-id",
-      "name": "LINEAR_PLANNING_DOC_ID",
-      "required": true,
-      "verbs": [
-        "schedule",
-        "curate",
-        "analyze",
-        "upkeep"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/linear-automation.md",
-      "default": null,
-      "kind": "linear-id",
-      "name": "LINEAR_PROJECT_ID",
-      "required": true,
-      "verbs": [
-        "linear-task",
-        "trim-context",
-        "schedule",
-        "upkeep"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/linear-automation.md",
-      "default": null,
-      "kind": "linear-id",
-      "name": "LINEAR_TEAM_ID",
-      "required": true,
-      "verbs": [
-        "linear-task",
-        "trim-context",
-        "schedule"
       ]
     }
   ]

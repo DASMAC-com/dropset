@@ -13,8 +13,8 @@ with the task list the spec will file. **Nothing is filed before the
 operator's yes to the filing ask**, and nothing moves to Todo until
 every filed task is ticked and uncommented.
 
-The tool reads `LINEAR_API_KEY` and `LINEAR_PROJECT_ID` and writes
-nothing but the final batch; `--help` on it lists the subcommands.
+The tool reads `LINEAR_API_KEY` and the dev config's `linear.project_id` and
+writes nothing but the final batch; `--help` on it lists the subcommands.
 
 The curator drives the same tool over the **inbox pool** with
 `--pool inbox` (every open Backlog issue with no milestone or the
