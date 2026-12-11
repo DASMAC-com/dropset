@@ -396,10 +396,12 @@ The `Tests (Postgres)` job runs the tests that need a running Postgres. Those
 tests are `#[ignore]`d, because each starts its own database in a Docker
 container, so the default suite skips them. The job runs `make test-postgres`,
 which runs only the crates its `POSTGRES_TEST_CRATES` variable names: today the
-node (`dropset-node`), whose database test runs PostgreSQL 18. The job's
-steps run only when a change reaches the node's migrations or its database
-module, in the merge queue as well (section 9, "The Postgres tests are gated
-in the queue too"); otherwise the job passes without running them.
+node (`dropset-node`), whose database test runs PostgreSQL 18. On a pull
+request and in the merge queue, the job's steps run only when a change
+reaches the node's migrations, its database module or the few build inputs
+the `postgres` class lists (section 9, "The Postgres tests are gated in the
+queue too"); otherwise the job passes without running them. A push to main
+always runs them.
 `postgres_ci_wiring.py`, the `postgres-ci-wiring` lint hook, fails when a crate
 gains such a test without being named there. `.config/nextest.toml` shows the
 node's seeded migration test's output when it passes, so its line per migration
@@ -442,7 +444,8 @@ also appends a `machine_load.py --sample` line to the fleet log.
 
 A local pass is enough to take the next step, never to merge: CI runs
 once at the trigger, scoped to what the PR reaches (section 9), and the
-merge queue runs everything but the decks build. CI is
+merge queue runs everything but its queue classes (the decks build and the
+Postgres tests). CI is
 skipped when it cannot speak for the tree: when the head carries the
 skip trailer, when HEAD is unpushed, when the tree is dirty, or after
 three failed reads in a row. The verdict then says `not-consulted`. An
@@ -545,7 +548,7 @@ classes is reached:
 | Class      | Reached by                                                                                                                                                                                                                                                                                                                 | Targets                                                    |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `rust`     | the affected set `cargo_scope.py` computes (section 6)                                                                                                                                                                                                                                                                     | `clippy`, `rustdoc`, `sdk-test`                            |
-| `program`  | a path the test workflow's `code` filter passes, as CI gates it                                                                                                                                                                                                                                                            | `test`, `test-no-teardown`, `test-parity`, `test-postgres` |
+| `program`  | a path the test workflow's `code` filter passes, as CI gates it (CI gates `test-postgres` by the narrower `postgres` class, section 9)                                                                                                                                                                                     | `test`, `test-no-teardown`, `test-parity`, `test-postgres` |
 | `frontend` | frontend, SDK TypeScript, decks, brand-asset sources and the pnpm manifests                                                                                                                                                                                                                                                | `biome`, `tsc`, `tsc-sdk`, `decks-build`, `sdk-test`       |
 | `tools`    | CI's remote `tools` class (all of `.claude/`, `.github/scripts/`, every doc and markdown file, the dictionary, the audit ignore files, `frontend/package.json`), plus `keys/`, the Grafana mirror, the release scripts, the reach action, `.gitignore` and any path no remote class claims (`infra/aws/`, `.dockerignore`) | `tools-tests`                                              |
 | `always`   | every branch                                                                                                                                                                                                                                                                                                               | `lint`'s file-level hooks                                  |
@@ -672,9 +675,10 @@ skips a target whose inputs are unchanged since then:
   never settles a remote check: only CI marks a required context.
 
 The failure path: a target whose result depends on a file outside its
-inputs would be remembered wrongly. The merge queue runs everything, so the
-bound is one dequeue; the guard is the reach rule that an unclaimed path
-belongs to every class.
+inputs would be remembered wrongly. The merge queue runs everything but its
+queue classes, so the bound is one dequeue (for `test-postgres`, a red push
+to main); the guard is the reach rule that an unclaimed path belongs to
+every class.
 
 ## 8. Local-first remote runs
 
@@ -872,7 +876,7 @@ still reaches every class as one of the gate's own inputs.
 `cfg/pre-commit-lint.yml` stays unclaimed, since it sets the clippy and
 rustdoc hooks the `rust` class runs.
 
-- **The queue runs every step but the queue classes'.** The action's
+- **The queue runs every step but the queue classes' steps.** The action's
   filter steps run only on `pull_request`, except the `decks` and
   `postgres` steps (see the two sections below). On `merge_group`
   and `push` the other steps' outputs are empty, and an empty output
@@ -893,7 +897,10 @@ rustdoc hooks the `rust` class runs.
   green settles the local stage it mirrors (section 7), even when the
   local stage would have run unscoped. That is sound as far as the
   remote classes are: a diff that reaches none of a job's classes cannot
-  change its result. The queue reruns it either way.
+  change its result. The queue reruns it either way, except a queue class's
+  job: a skipped `Tests (Postgres)` green settles the local `test-postgres`
+  stage, and the queue skips it too, so a diff the filter misses runs the
+  Postgres tests first at the push to main (the accepted risk below).
 - **One definition, held by the CI-mirror check.** The classes' globs live once
   in the action, in a `claimed` filter per class and an `unclaimed` deny-list of
   every claimed glob. `ci_mirror_check.py` holds them equal to its
@@ -919,7 +926,7 @@ rustdoc hooks the `rust` class runs.
 The decks are rarely edited, and their build was about 0.4 minutes of
 `Lint`, the queue's slowest job on 42 of 80 entries (2026-12-02 to
 2026-12-04); that time is an upper bound on the saving, not a measured
-marginal saving. So the decks build is the one decided exception to the
+marginal saving. So the decks build is a decided exception to the
 queue running everything: it runs only when the diff touches the
 `decks` queue class, on `pull_request` and `merge_group` alike. A `push`
 to main skips it regardless.
@@ -961,8 +968,9 @@ second queue class: its steps run only when the diff touches the
 main runs them regardless.
 
 - **The filter**: `node/migrations/**`, `node/src/db/**` (the database
-  module and its container tests), `node/build.rs` (it embeds the
-  migrations), `node/Cargo.toml` (the database client and the container
+  module and its container tests), `node/build.rs` (it makes cargo rebuild
+  the node when a migration changes), `node/Cargo.toml` (the database
+  client and the container
   crate), `rust-toolchain.toml`, `.config/nextest.toml` (it shows the
   seeded test's output), `.github/workflows/test.yml` and the reach
   action itself.
@@ -970,12 +978,13 @@ main runs them regardless.
   `decks` step above, and `ci_mirror_check.py` holds it the same way.
   The job runs on every event and gates only its steps, so the required
   check still reports success when they skip.
-- **The accepted risk.** A compile break in the tests fails `Tests`,
-  which builds the ignored tests too. A behavior change elsewhere, or a
-  `Cargo.lock` bump of the database client, is found at the next push to
-  main or the next change the filter claims. `Cargo.lock` and the
-  `Makefile` are left out because they change often. Locally,
-  `make test-postgres` runs the tests whenever wanted.
+- **The accepted risk.** A compile break in the tests fails `Tests`, which
+  builds the ignored tests too. A behavior change elsewhere, or a `Cargo.lock`
+  bump of the database client, is found at the next push to main or the next
+  change the filter claims: the merge gate's race takes the skipped green for
+  the local `test-postgres` stage too. `Cargo.lock` and the `Makefile` are left
+  out because they change often. Locally, `make test-postgres` runs the tests
+  whenever wanted.
 
 ### The queue's Rust legs stay unscoped
 

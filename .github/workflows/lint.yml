@@ -32,7 +32,7 @@ jobs:
         actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
     # The step-level change gate (docs/ci.md, "9. Step-level change gates"),
     # for the decks build only: every hook below runs on every change. The
-    # `decks` class gates the merge queue too, the decided exception.
+    # `decks` class gates the merge queue too, a decided exception.
     - id: 'reach'
       uses: './.github/actions/reach'
       with:

@@ -97,9 +97,9 @@ REMOTE_CLASSES: dict[str, tuple[str, ...]] = {
 
 #: The queue classes, the decided exceptions to the queue running everything
 #: (docs/ci.md, "The decks build is gated in the queue too" and "The Postgres
-#: tests are gated in the queue too"): each has its
-#: own filter step, of its own name, that also runs on ``merge_group``, and
-#: neither ``every`` nor ``unclaimed`` widens it. A job names one alone.
+#: tests are gated in the queue too"): each has its own filter step, of its
+#: own name, that also runs on ``merge_group``, and neither ``every`` nor
+#: ``unclaimed`` widens it. A job names one alone.
 QUEUE_CLASSES: dict[str, tuple[str, ...]] = {
     "decks": (
         ".github/actions/reach/action.yml",
