@@ -10,13 +10,20 @@
 //!
 //! - [`jupiter`] / [`dflow`] — the `Amm` trait. Drop-in upstream impls are
 //!   gated on solana-crate version skew + each router's closed `Swap` enum.
-//! - [`titan`] — the `TradingVenue` trait. Closest to drop-in (no closed
-//!   enum; `generate_swap_instruction` returns the program's own ix).
+//! - [`titan`] — the `TradingVenue` trait, plus an on-chain adapter module
+//!   on Titan's side. Its quote must allocate nothing, average under a
+//!   microsecond, and match the on-chain output exactly.
 //!
-//! beethoven CPI composability is **not** here: it's an on-chain Pinocchio
-//! integration, so per interface.md §6 it is out of scope for this
-//! off-chain SDK and for `dropset-interface` (which is off-chain too); no
-//! on-chain CPI crate exists. It's blocked on a swap-context extension.
+//! The core builds `swap_exact_in` for every router. It reverts unless the
+//! whole input is consumed, so the core's quote reports an input it cannot
+//! fully fill as
+//! [`amm::AmmError::CannotFill`]. The swap path accepts both token programs
+//! through the token interface (classic SPL Token and Token-2022).
+//!
+//! No beethoven handler exists: beethoven is a library a calling program
+//! links and brings no aggregator flow. `dropset-interface` is an off-chain
+//! layout and simulator crate, and no on-chain CPI crate is built
+//! (interface.md § 6).
 
 pub mod amm;
 pub mod dflow;

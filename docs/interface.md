@@ -347,8 +347,8 @@ adapters differ), and only the first is the indexer's to serve.
 | **Birdeye**                           | Vendor-side crawler / BD partner                                                                                                                                                                     | on-chain (their parser)  | **Out of our control — "live on vendor"**             | same listing packet                                                        |
 | **Jupiter**                           | Off-chain **quoting Rust adapter (B1)** implementing the `Amm` trait                                                                                                                                 | **on-chain state**       | Ours (SDK) + Jupiter onboarding                       | slippage-bounded take ix + stable account metas                            |
 | **DFlow**                             | Routing venue (aggregator); same off-chain-quote + on-chain-swap shape                                                                                                                               | **on-chain state**       | Ours (SDK) + DFlow BD                                 | same as Jupiter                                                            |
-| **Titan**                             | Meta-aggregator — inherits via Jupiter                                                                                                                                                               | via Jupiter              | via Jupiter                                           | nothing direct                                                             |
-| **beethoven (B2)**                    | CPI taker-swap composability. **Not built; blocked on an upstream swap-context extension** (named owner + fallback). **Does not gate B1.**                                                           | on-chain CPI             | External dependency                                   | swap-context extension (named owner + fallback)                            |
+| **Titan**                             | Own off-chain venue module + an on-chain adapter module, both from a public template; no stated audit or traction bar.                                                                               | **on-chain state**       | Ours (SDK + adapter module) + Titan review            | `swap_exact_in` + an allocation-free, exact quote                          |
+| **beethoven**                         | A library a calling program links; it brings no aggregator flow. **No handler is built**; a calling program takes through `swap_exact_in`.                                                           | on-chain CPI             | None — not an integration                             | —                                                                          |
 | **Dropset frontend**                  | Consumes `/v1` (vaults, positions, prices).                                                                                                                                                          | **`/v1`**                | Ours                                                  | —                                                                          |
 | **MM bots** (incl. the reference bot) | Read book / vault / fill state from `/v1`; drive quoting via the SDK.                                                                                                                                | **`/v1`** + SDK          | Ours / community                                      | —                                                                          |
 
@@ -410,14 +410,20 @@ below), never the REST surface.
   sources (AMMs, prop AMMs, order-book venues alike); becoming a routable
   venue is the same off-chain-quote + on-chain-swap shape as Jupiter, plus
   DFlow's own BD onboarding. It reads chain state, not `/v1`.
-- **Titan.** A **meta-aggregator** sitting above Jupiter / DFlow / its own
-  router, so a Dropset market becomes routable in Titan **for free once it
-  is in Jupiter**. Direct integration is a private BD conversation with no
-  published interface — scope it as "via Jupiter," not a separate build.
+- **Titan.** Not routable for free through Jupiter: a Titan venue is its own
+  build, an **off-chain venue module** (the `TradingVenue` trait) plus an
+  **on-chain adapter module**, both from a public template, with no stated
+  audit or traction bar. Its quote must allocate nothing, average under a
+  microsecond, and match the on-chain output exactly.
+- **beethoven.** A library a calling program links, not an aggregator: it
+  brings no aggregator flow, so no beethoven handler is built. A router or a
+  calling program takes through `swap_exact_in` below.
 
 **Routers (B1) — take-ix limit semantics.** *(Canonical name: the take is
 exposed on-chain, in the IDL, and in the SDK as the `swap` instruction;
-"take" is this spec's role name for the same call.)*
+"take" is this spec's role name for the same call. This paragraph describes
+`swap`, the direct callers' take; the SDK adapter's routers take through
+`swap_exact_in`, described after it.)*
 The take instruction's limit
 argument is a **regular 8-significant-figure `Price`** (the worst acceptable
 fill). The reserved encodings `0x0` and `0xFFFFFFFF` are **no-bound sentinels**
@@ -442,8 +448,9 @@ emission**), and the **+4** the platform fee adds (the optional
 `(fee_authority, fee_ata)` group, plus the ATA and System programs that create
 the fee account — see **architecture.md → Platform fee**). Those four are
 present even on a no-fee take, since Anchor encodes an absent optional account
-as the program id rather than by dropping the slot; `SWAP_ACCOUNTS_LEN` in the
-SDK adapter is the number to read rather than pin. If the budget ever binds,
+as the program id rather than by dropping the slot. The SDK adapter's
+`PLAIN_SWAP_ACCOUNTS_LEN` is that count, the number to read rather than pin
+(its `SWAP_ACCOUNTS_LEN` counts `swap_exact_in`). If the budget ever binds,
 use the **bare-self-CPI (+1)**
 escape hatch. The dominant cost is **CU** (the in-memory book reconstruction),
 not account loading — consider a bounded top-of-book fast path if a full
@@ -468,7 +475,20 @@ account. It emits the same per-leg `FillEvent`s as `swap` (see
 **architecture.md → SwapExactIn**). Size `amount_in` from a quote (the SDK's
 `simulate_swap`): when a level-capped leg leaves a remainder too small to buy
 one whole output atom at the next level, that remainder is unspent input too,
-and the take reverts.
+and the take reverts. Both token programs are accepted through the token
+interface, classic SPL Token and Token-2022 alike.
+
+The SDK adapter (`DropsetAmm`) builds `swap_exact_in` for every router, with
+the 13 accounts above (`SWAP_ACCOUNTS_LEN`), and its taker is whatever
+authority the router names for the token transfers, never assumed to be the
+end user. Its quote agrees with the instruction: an input the simulated walk
+would not fully consume (thin depth, the leg cap, a sub-atom remainder) is
+reported as **cannot fill** (`AmmError::CannotFill`), never as a partial
+amount. Whether an input fills whole is not monotone in its size (a sub-atom
+gap can sit at a level boundary), so a router's size search finds an input
+that lands, not necessarily the largest. The plain `swap`
+stays for direct callers (the TUI, the taker bot, tests), built from the
+generated builder or `DropsetAmm::plain_swap_instruction`.
 
 The SDK adapter is built for a named **deployment** (the router traits carry
 no cluster) and takes the market account's **owner** with its bytes: an owner
@@ -650,10 +670,10 @@ therefore derives the expected order from the vaults' own nonces rather than
 from the fixture, and the primary market deliberately gives sector 0 the
 *newer* quote so that nonce order, sector order and DLL walk order disagree.
 
-On-chain CPI builders (instruction builders + account layouts for a `no_std`,
-entrypoint-free CPI parser, shared with the engine and any router doing an
-on-chain integration) are not built and are out of the SDK's scope; the SDK
-above is the off-chain artifact and CPIs do not live there.
+`sdk/interface` (`dropset-interface`) is an **off-chain** layout and simulator
+crate: the account layouts and `simulate_swap`, with no instruction builders
+and no CPI. **No on-chain CPI crate is built**; a program that takes on-chain
+calls `swap_exact_in` (§ 4) through its own CPI.
 
 ______________________________________________________________________
 
