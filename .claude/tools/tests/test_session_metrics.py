@@ -1864,9 +1864,78 @@ class ExitBrief(unittest.TestCase):
     def test_the_build_line_leaves_out_what_does_not_apply(self):
         self.assertEqual(sm.build_line(1, None), "1 rebase")
         self.assertEqual(sm.build_line(None, 12), "12 changed lines")
-        self.assertEqual(sm.build_line(0, 0), "0 rebases")
+        self.assertEqual(sm.build_line(0, 12), "0 rebases · 12 changed lines")
+        # A worktree session that built no PR (an architect's) prints none.
+        self.assertIsNone(sm.build_line(0, 0))
         self.assertIsNone(sm.build_line(None, 0))
         self.assertIsNone(sm.build_line(None, None))
+
+    def _bash_session(self, command: str, result: str) -> dict:
+        agg = sm.SessionAggregator()
+        use = tool_use("t1", "Bash", json.dumps({"command": command}))
+        agg.ingest_main_line(assistant(self._USAGE, use))
+        agg.ingest_main_line(
+            json.dumps(
+                {
+                    "type": "user",
+                    "message": {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": "t1",
+                                "content": result,
+                            }
+                        ],
+                    },
+                }
+            )
+        )
+        report = agg.finish(sm.SUBSTRATE_BEDROCK)
+        report["cwd"] = "/repo/.claude/worktrees/2771"
+        return report
+
+    def test_a_committed_rebase_tool_that_moved_the_branch_counts(self):
+        moved = (
+            "rebase-overlap | base gained 6 commit(s) | rebase: onto origin/main "
+            "(signed); 2 overlap file(s) merged complete"
+        )
+        for command in (
+            "python3 .claude/tools/rebase_overlap.py --base main --pr --rebase",
+            "python3 .claude/tools/review_diff.py --base main --out x --rebase --verify",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(sm.rebase_count(self._bash_session(command, moved)), 1)
+
+    def test_a_rebase_tool_that_moved_nothing_counts_none(self):
+        report = self._bash_session(
+            "python3 .claude/tools/rebase_overlap.py --base main --pr --rebase",
+            'rebase-overlap | base gained 0 commit(s) | {"outcome": "up-to-date"}',
+        )
+        self.assertEqual(sm.rebase_count(report), 0)
+        # The same tool without --rebase never rebases.
+        report = self._bash_session(
+            "python3 .claude/tools/review_diff.py --base main --out x",
+            "rebase: onto origin/main",
+        )
+        self.assertEqual(sm.rebase_count(report), 0)
+
+    def test_the_bootstrap_counts_only_a_rebase_that_moved(self):
+        command = "python3 .claude/tools/init_pr_bootstrap.py --tag 2943"
+        step = '{{"step": "rebase", "status": "ok", "detail": "{}"}}'
+        noop = step.format("Current branch eng-2943 is up to date.")
+        moved = step.format("Successfully rebased and updated refs/heads/eng-2943.")
+        self.assertEqual(sm.rebase_count(self._bash_session(command, noop)), 0)
+        self.assertEqual(sm.rebase_count(self._bash_session(command, moved)), 1)
+
+    def test_a_backgrounded_rebase_tool_leaves_the_count_out(self):
+        report = self._bash_session(
+            "python3 .claude/tools/review_diff.py --base main --rebase --verify",
+            "Command running in background with ID: b1. Output is being written to: x",
+        )
+        self.assertIsNone(sm.rebase_count(report))
+        lines = sm.to_brief(report, "x", 40).splitlines()
+        self.assertEqual(lines[2], "  40 changed lines")
 
     def test_rebases_are_counted_only_for_a_session_with_a_branch(self):
         report = self._report(sm.SUBSTRATE_BEDROCK)
@@ -1888,6 +1957,31 @@ class ExitBrief(unittest.TestCase):
         self.assertEqual(sm.kilo(58_600), "59K")
         self.assertEqual(sm.kilo(1_240_000), "1.2M")
         self.assertEqual(sm.kilo(999), "999")
+        # Rounding up to a thousand thousand is a million, never 1000K.
+        self.assertEqual(sm.kilo(999_500), "1.0M")
+        self.assertEqual(sm.kilo(999_499), "999K")
+
+    def test_a_withheld_block_names_the_model_and_prints_no_dollars(self):
+        report = self._report(sm.SUBSTRATE_BEDROCK, "claude-x")
+        lines = sm.to_brief(report, "a").splitlines()
+        self.assertEqual(
+            lines[0], "Session a: cost withheld, no rate for claude-x · claude-x"
+        )
+        self.assertFalse(any("$" in ln for ln in lines), lines)
+        self.assertFalse(any("Main loop" in ln or "Sub-agents" in ln for ln in lines))
+
+    def test_a_partly_rated_top_line_names_the_exclusion_before_the_model(self):
+        agg = sm.SessionAggregator()
+        agg.ingest_main_line(assistant(self._USAGE, "", MODEL))
+        agg.ingest_subagent_line("lens", assistant(self._USAGE, "", "claude-x"))
+        report = agg.finish(sm.SUBSTRATE_BEDROCK)
+        head = sm.to_brief(report, "a").splitlines()[0]
+        self.assertEqual(
+            head,
+            "Session a: {} (excluding claude-x, no rate) · {}".format(
+                sm.money(report["total_cost"].total()), MODEL
+            ),
+        )
 
     def test_the_final_prefix_is_the_last_billed_request(self):
         agg = sm.SessionAggregator()

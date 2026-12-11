@@ -614,11 +614,29 @@ _REBASE_CONTINUATIONS = frozenset(
 # rebase refused before replaying (unstaged changes) the third. Through
 # `run_quiet.py` a pass prints neither, so a quiet no-op still counts.
 _REBASE_NOOPS = ("is up to date", "Already up to date", "cannot rebase")
+# The committed tools that rebase in their own subprocess: review-pr's
+# `rebase_overlap.py` / `review_diff.py` with `--rebase`, and init-pr's
+# bootstrap. Each says in its result whether it moved the branch.
+_REBASE_TOOLS = ("rebase_overlap.py", "review_diff.py")
+_BOOTSTRAP_TOOL = "init_pr_bootstrap.py"
+# A rebase tool's result when the branch moved: its summary line, or the
+# rebase block's outcome (a stop mid-rebase still replayed commits).
+_TOOL_REBASED_RE = re.compile(r'rebase: onto |"outcome":\s*"(?:rebased|stopped)"')
+# The bootstrap's rebase step, when it ran; its no-op detail is a
+# :data:`_REBASE_NOOPS` line.
+_BOOTSTRAP_REBASED_RE = re.compile(
+    r'"step":\s*"rebase",\s*"status":\s*"ok",\s*"detail":\s*"([^"]*)"'
+)
+# A backgrounded call's result, which holds none of its output.
+_BACKGROUNDED = "running in background"
 
 
 def friction_kind(command: str) -> str | None:
     """``"rebase"`` for a command that starts one (``git rebase``, ``git pull
-    --rebase``); ``"enqueue"`` for a merge-queue enqueue (``gh pr merge
+    --rebase``); ``"rebase-tool"`` / ``"rebase-bootstrap"`` for a committed
+    tool that may rebase in its own subprocess (:data:`_REBASE_TOOLS` with
+    ``--rebase``, :data:`_BOOTSTRAP_TOOL`), judged by its result;
+    ``"enqueue"`` for a merge-queue enqueue (``gh pr merge
     --auto``) and ``"enqueue-fallback"`` for the plain ``gh pr merge`` that
     ``review-pr`` runs when ``--auto`` did not take; else ``None``. A
     ``run_quiet.py --`` wrapper and leading env assignments are looked
@@ -630,6 +648,12 @@ def friction_kind(command: str) -> str | None:
     while tokens and _ENV_ASSIGN.match(tokens[0]):
         tokens.pop(0)
     tokens = _unwrap_run_quiet(tokens)
+    if tokens and _INTERPRETER_RE.match(Path(tokens[0]).name) and len(tokens) > 1:
+        script = Path(tokens[1]).name
+        if script in _REBASE_TOOLS and "--rebase" in tokens:
+            return "rebase-tool"
+        if script == _BOOTSTRAP_TOOL:
+            return "rebase-bootstrap"
     if tokens[:3] == ["gh", "pr", "merge"]:
         return "enqueue" if "--auto" in tokens else "enqueue-fallback"
     if not tokens or tokens[0] != "git":
@@ -753,6 +777,8 @@ class Friction:
         self._seen = set() if seen is None else seen
         self._pending: dict[str, str] = {}
         self._enqueued = False
+        # A rebase tool ran in the background, so the count is not whole.
+        self.rebase_unknown = False
 
     def observe(self, rec: dict) -> None:
         if rec.get("type") == API_REQUEST_BLOB:
@@ -815,7 +841,23 @@ class Friction:
             if found is None:
                 return
             text = _result_text(item.get("content"))
-            if found == "rebase":
+            if found in ("rebase-tool", "rebase-bootstrap"):
+                if _BACKGROUNDED in text:
+                    # Its output went to a file this walk never reads, so
+                    # whether it rebased cannot be told.
+                    self.rebase_unknown = True
+                    return
+                if found == "rebase-tool":
+                    moved = bool(_TOOL_REBASED_RE.search(text))
+                else:
+                    step = _BOOTSTRAP_REBASED_RE.search(text)
+                    moved = bool(step) and not any(
+                        marker in step.group(1) for marker in _REBASE_NOOPS
+                    )
+                if not moved:
+                    return
+                found = "rebase"
+            elif found == "rebase":
                 if any(marker in text for marker in _REBASE_NOOPS):
                     return
             elif item.get("is_error"):
@@ -1561,6 +1603,7 @@ class SessionAggregator:
                 sum(line.bytes for line in self._resident)
             ),
             "rebases": rebases,
+            "rebases_unknown": self.friction.rebase_unknown,
             "day_span": day_span,
             "wait": self.wait.finish(),
             "days": dict(sorted(self.days.items())),
@@ -2668,30 +2711,34 @@ def short_id(session_id: str) -> str:
 def kilo(n: int) -> str:
     """A token count as the brief's fifth line writes it: ``412K``, ``1.2M``,
     or the bare number under a thousand."""
-    if n >= 1_000_000:
+    thousands = round(n / 1_000)
+    if thousands >= 1_000:
         return f"{n / 1_000_000:.1f}M"
     if n >= 1_000:
-        return f"{round(n / 1_000)}K"
+        return f"{thousands}K"
     return str(n)
 
 
 def rebase_count(report: dict) -> int | None:
-    """The rebases a build session started, from its own ``git rebase`` and
-    ``git pull --rebase`` calls in the transcript (a no-op one excluded,
-    :data:`_REBASE_NOOPS`), or ``None`` for a session with no branch (a
-    base-repo cwd). A rebase run inside a tool's own subprocess (the
-    bootstrap's) or by hand outside the session is not seen."""
-    if tag_from_cwd(report.get("cwd")) is None:
+    """The rebases a build session ran, from the transcript: its own ``git
+    rebase`` / ``git pull --rebase`` calls and the committed tools that
+    rebase in a subprocess (review-pr's, init-pr's bootstrap), each judged by
+    its result, a no-op excluded. ``None`` for a session with no branch (a
+    base-repo cwd), or when the count cannot be taken: a rebase tool ran in
+    the background, its result in a file the walk never reads. A hand rebase
+    outside the session is not seen."""
+    if tag_from_cwd(report.get("cwd")) is None or report.get("rebases_unknown"):
         return None
     return sum(1 for e in report["rebases"] if e.kind == "rebase")
 
 
 def build_line(rebases: int | None, changed: int | None) -> str | None:
     """``3 rebases · 1,348 changed lines``, each figure left out when it does
-    not apply (``None``, or zero changed lines), and ``None`` when neither
-    prints."""
+    not apply (``None``, or zero changed lines; zero rebases only beside zero
+    changed lines, a worktree session that built no PR), and ``None`` when
+    neither prints."""
     parts = []
-    if rebases is not None:
+    if rebases is not None and (rebases or changed):
         parts.append(f"{rebases} rebase{'' if rebases == 1 else 's'}")
     if changed:
         parts.append(f"{changed:,} changed lines")

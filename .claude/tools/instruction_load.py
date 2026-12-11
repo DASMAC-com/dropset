@@ -229,16 +229,16 @@ class Tracker:
         connected once any of its tools or its instructions arrive."""
         kind = attachment.get("type")
         if kind == "deferred_tools_delta":
-            names = attachment.get("addedNames")
+            # Each line is judged on its own name, its first word, so a name
+            # with no line (a wire-hidden tool) never shifts the rest.
             lines = attachment.get("addedLines")
-            if not isinstance(names, list) or not isinstance(lines, list):
-                return
-            for name, line in zip(names, lines):
-                if isinstance(name, str) and isinstance(line, str):
-                    server = _server_of(name)
-                    if server:
-                        self._servers.add(server)
-                        self.load.server_bytes += len(line.encode("utf-8")) + 1
+            for line in lines if isinstance(lines, list) else []:
+                if not isinstance(line, str) or not line.strip():
+                    continue
+                server = _server_of(line.split(None, 1)[0])
+                if server:
+                    self._servers.add(server)
+                    self.load.server_bytes += len(line.encode("utf-8")) + 1
         elif kind == "mcp_instructions_delta":
             names = attachment.get("addedNames")
             for name in names if isinstance(names, list) else []:

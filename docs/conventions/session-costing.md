@@ -35,11 +35,11 @@ block counts and prices.
 
 ## The two substrates
 
-A Bedrock session is billed by AWS. A subscription session is priced at
-the same Bedrock rates and labelled `at Bedrock rates, not billed`. Its
-figure is what the work would have cost, and it never enters the
-Bedrock total that is compared with the bill. The substrate comes from
-the launch marker, never from the transcript's model id.
+A Bedrock session is billed by AWS. A subscription session is priced at the same
+Bedrock rates, labelled `at Bedrock rates, not billed` in its cost block; the
+metrics block carries no label. Its figure is what the work would have cost, and
+it never enters the Bedrock total that is compared with the bill. The substrate
+comes from the launch marker, never from the transcript's model id.
 
 ## The path
 

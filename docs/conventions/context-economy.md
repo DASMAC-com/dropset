@@ -294,12 +294,12 @@ sections". The allowlist-refresh mining reads the digests; the purge ages them
 out with the transcripts, never `history.jsonl`.
 
 **Subscription sessions are quoted at Bedrock rates, labelled "at Bedrock rates,
-not billed"**, on every surface: the session report, the digest and
-`fleet_cost.py`. The subscription is effectively Bedrock-rate usage at a
-heavy subsidy, so the figure says what the work would have cost, and the
-label stops anyone reading it as a charge. Only the reconciliation keeps
-subscription figures out of its total, because that total is compared against a
-bill that subscription usage never appears on.
+not billed"**, on the session report, the issue's cost block, the digest and
+`fleet_cost.py`; the metrics block is unlabelled. The subscription is
+effectively Bedrock-rate usage at a heavy subsidy, so the figure says what the
+work would have cost, and the label stops anyone reading it as a charge. Only
+the reconciliation keeps subscription figures out of its total, because that
+total is compared against a bill that subscription usage never appears on.
 
 ### The instruction-load meter
 
