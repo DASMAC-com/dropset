@@ -8,13 +8,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import mcp_audit  # noqa: E402
 
-KNOBS = (
-    {"task": "DROPSET_MCP_SERVERS_TASK", "curate": "DROPSET_MCP_SERVERS_CURATE"},
-    {
-        "DROPSET_MCP_SERVERS_TASK": "github linear",
-        "DROPSET_MCP_SERVERS_CURATE": "linear",
-    },
-)
+
+class FakeSetTool:
+    """``mcp_server_set``'s three names, each role resolved from ``sets``."""
+
+    class Refusal(Exception):
+        pass
+
+    KNOB_KEYS = {
+        "task": "mcp_servers.task",
+        "curate": "mcp_servers.curate",
+        "schedule": "mcp_servers.schedule",
+    }
+
+    def __init__(self, **sets):
+        self.sets = sets
+
+    def role_default(self, role):
+        value = self.sets.get(role, [])
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+
+EMPTY = FakeSetTool()
 
 
 class Fixture(unittest.TestCase):
@@ -31,38 +48,37 @@ class Fixture(unittest.TestCase):
         text = data if isinstance(data, str) else json.dumps(data)
         path.write_text(text, encoding="utf-8")
 
-    def audit(self, env=None, table=({}, {})):
-        return mcp_audit.audit(self.repo, self.home, env or {}, table)
+    def audit(self, tool=EMPTY):
+        return mcp_audit.audit(self.repo, self.home, tool)
 
 
 class TestSilent(Fixture):
     def test_nothing_found_is_an_empty_list(self):
         # Every knob emptied, an empty record, the user-scope definitions
         # (the set's source) and a settings file with neither flag.
-        env = {"DROPSET_MCP_SERVERS_TASK": "", "DROPSET_MCP_SERVERS_CURATE": " "}
         self.write(self.repo / ".claude/session-substrate/3004.servers", "\n")
         self.write(self.home / ".claude.json", {"mcpServers": {"github": {}}})
         self.write(self.repo / ".claude/settings.json", {"permissions": {}})
-        self.assertEqual(self.audit(env, KNOBS), [])
+        self.assertEqual(self.audit(), [])
 
     def test_no_set_tool_checks_no_knob(self):
-        self.assertEqual(mcp_audit.knob_findings({}, table=()), [])
+        self.assertEqual(mcp_audit.knob_findings(False), [])
 
 
 class TestKnobs(Fixture):
-    def test_an_unset_knob_reads_as_its_default(self):
-        env = {"DROPSET_MCP_SERVERS_TASK": ""}
+    def test_each_role_still_naming_a_server(self):
+        tool = FakeSetTool(task=["github", "linear"], curate=["linear"])
         self.assertEqual(
-            self.audit(env, KNOBS),
-            ["knob DROPSET_MCP_SERVERS_CURATE (curate, default): linear"],
+            self.audit(tool),
+            [
+                "knob mcp_servers.curate (curate): linear",
+                "knob mcp_servers.task (task): github linear",
+            ],
         )
 
-    def test_a_set_knob_names_its_servers(self):
-        env = {"DROPSET_MCP_SERVERS_TASK": "github", "DROPSET_MCP_SERVERS_CURATE": ""}
-        self.assertEqual(
-            self.audit(env, KNOBS),
-            ["knob DROPSET_MCP_SERVERS_TASK (task, set): github"],
-        )
+    def test_a_refused_read_adds_nothing(self):
+        tool = FakeSetTool(task=FakeSetTool.Refusal("dev.toml unreadable"))
+        self.assertEqual(self.audit(tool), [])
 
 
 class TestRecords(Fixture):

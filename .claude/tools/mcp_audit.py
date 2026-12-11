@@ -5,9 +5,9 @@ The upkeep pass's ``mcp-servers`` row (its checks step) runs this with
 ``--json`` and hands the findings to the analyst as one item, shown only when
 there is at least one. It READS; it never changes a setting. Three kinds:
 
-* ``knob``: a role knob (``DROPSET_MCP_SERVERS_<ROLE>``) whose set is not yet
-  empty. An unset knob means the role's default. The knobs and defaults are
-  ``mcp_server_set.py``'s; until that tool exists, no knob is checked.
+* ``knob``: a role knob (the dev config's ``mcp_servers.<role>``) whose set
+  is not yet empty, resolved by ``mcp_server_set.role_default`` (unset is the
+  role's default). Until that tool exists, no knob is checked.
 * ``record``: a session record naming added MCP servers, one
   ``<key>.servers`` file (a name per line) beside the session's substrate
   marker, under ``.claude/session-substrate/`` or its ``sessions/``.
@@ -18,8 +18,8 @@ there is at least one. It READS; it never changes a setting. Three kinds:
   file. The user-scope ``mcpServers`` is not one: it is the set tool's
   definition source, and every launch passes ``--strict-mcp-config``.
 
-``--repo`` (the base checkout, default this file's) and ``--home`` locate
-everything, and the knobs are read from the environment.
+``--repo`` (the base checkout, default this file's) and ``--home`` locate the
+records and settings.
 """
 
 from __future__ import annotations
@@ -38,30 +38,34 @@ SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
 PROJECT_FLAGS = ("enableAllProjectMcpServers", "enabledMcpjsonServers")
 
 
-def _knob_table() -> tuple[dict[str, str], dict[str, str]] | None:
-    """``(role -> knob, knob -> default)`` from the set tool, or ``None``
-    while it does not exist."""
+def _set_tool():
+    """``mcp_server_set``, or ``None`` while it does not exist."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         mod = importlib.import_module("mcp_server_set")
-        return dict(mod.ROLE_KNOBS), dict(mod.KNOB_DEFAULTS)
+        mod.KNOB_KEYS, mod.role_default, mod.Refusal  # noqa: B018
+        return mod
     except (ImportError, AttributeError):
         return None
     finally:
         sys.path.pop(0)
 
 
-def knob_findings(env: dict[str, str], table=None) -> list[str]:
-    table = _knob_table() if table is None else table
-    if not table:
+def knob_findings(tool=None) -> list[str]:
+    """Each role whose resolved knob (``role_default``: unset is the
+    default, an empty string none) still names a server. An unreadable dev
+    config is the upkeep config row's to report, so it adds nothing here."""
+    tool = _set_tool() if tool is None else tool
+    if not tool:
         return []
-    roles, defaults = table
     out = []
-    for role, knob in sorted(roles.items()):
-        value = env[knob] if knob in env else defaults.get(knob, "")
-        if value.split():
-            how = "set" if knob in env else "default"
-            out.append(f"knob {knob} ({role}, {how}): {' '.join(value.split())}")
+    for role, key in sorted(tool.KNOB_KEYS.items()):
+        try:
+            names = list(tool.role_default(role))
+        except tool.Refusal:
+            continue
+        if names:
+            out.append(f"knob {key} ({role}): {' '.join(names)}")
     return out
 
 
@@ -117,10 +121,10 @@ def setting_findings(repo: Path, home: Path) -> list[str]:
     return out
 
 
-def audit(repo: Path, home: Path, env: dict[str, str], table=None) -> list[str]:
-    return (
-        knob_findings(env, table) + record_findings(repo) + setting_findings(repo, home)
-    )
+def audit(repo: Path, home: Path, tool=None) -> list[str]:
+    """Every finding; ``tool`` stands in for ``mcp_server_set`` (``False``:
+    absent)."""
+    return knob_findings(tool) + record_findings(repo) + setting_findings(repo, home)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -129,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--home", type=Path, default=Path.home())
     parser.add_argument("--json", action="store_true", help="print {found: [...]}")
     args = parser.parse_args(argv)
-    found = audit(args.repo, args.home, dict(os.environ))
+    found = audit(args.repo, args.home)
     if args.json:
         print(json.dumps({"found": found}))
     else:
