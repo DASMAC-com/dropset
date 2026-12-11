@@ -3612,15 +3612,15 @@ Every instruction introduced above (`close_registry`,
 testnet and mainnet builds, where redeploy-from-scratch is a live
 operational tool. It may be removed by a later upgrade under the
 retained upgrade authority (see **Account lifecycle and rent
-reclamation**); in a build without it, the only way to remove a
-market is the steady-state leader-driven `CloseVault` / drain path,
+reclamation**); in a build without it, a market's vaults exit only
+through the steady-state leader-driven `CloseVault` / drain path,
 and the protocol's custody guarantee returns to "no admin can pull a
 depositor's funds."
 
 With the feature removed there is correspondingly no admin path to
-close the Registry: `close_registry` is unreachable, and the
-Registry, markets and any open vaults persist unless a further
-upgrade restores a close path. The `market_count` and
+close the Registry: `close_registry` and `close_market` are
+unreachable, and the Registry and market accounts persist unless a
+further upgrade restores a close path. The `market_count` and
 `outstanding_vault_depositors` counters introduced above are kept in
 every build regardless: removing them would create a layout fork
 between builds and would buy nothing, since with the close-side
