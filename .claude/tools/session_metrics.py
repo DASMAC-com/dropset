@@ -1987,10 +1987,15 @@ def _after(tokens: int, cost: float | None) -> str:
     return f"{priced}{human(tokens)} tokens"
 
 
-def _rebase_line(events: list[FrictionEvent]) -> str:
-    """The rebase count, each event with the main-session spend after it."""
+def _rebase_line(events: list[FrictionEvent], unknown: bool = False) -> str:
+    """The rebase count, each event with the main-session spend after it.
+
+    `unknown` (a rebase tool ran in the background, its result unread) marks
+    the count incomplete rather than printing it as whole; every event that
+    was seen still renders."""
+    seen = " seen, a backgrounded rebase tool not counted" if unknown else ""
     if not events:
-        return "**Rebases**: none\n"
+        return f"**Rebases**: none{seen}\n"
     parts = [
         "{} at {} — {} after".format(
             e.kind,
@@ -2001,7 +2006,8 @@ def _rebase_line(events: list[FrictionEvent]) -> str:
     ]
     rebases = sum(1 for e in events if e.kind == "rebase")
     return (
-        f"**Rebases**: {rebases} rebase(s), {len(events) - rebases} re-enqueue(s)"
+        f"**Rebases**: {rebases} rebase(s){seen},"
+        f" {len(events) - rebases} re-enqueue(s)"
         " — " + "; ".join(parts) + "\n"
     )
 
@@ -2140,7 +2146,7 @@ def to_markdown(report: dict, session_label: str) -> str:
             ),
         )
     )
-    out.append(_rebase_line(report["rebases"]))
+    out.append(_rebase_line(report["rebases"], bool(report.get("rebases_unknown"))))
     if report["day_span"].first is not None:
         out.append(_day_span_line(report["day_span"]))
     out.append("\n" + "\n".join(wait_ledger.ledger_lines(report["wait"])))
