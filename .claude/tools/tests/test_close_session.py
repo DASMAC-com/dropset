@@ -19,6 +19,7 @@ from unittest import mock
 
 import board_batch
 import close_session
+from tests import dev_config_fixture
 from close_session import (
     Refusal,
     ancestor_pids,
@@ -1864,7 +1865,11 @@ class SignalTabTests(unittest.TestCase):
             "notes": [],
         }
         err = io.StringIO()
-        env = {k: v for k, v in os.environ.items() if k != "DS_ITERM_DISABLED"}
+        # The stubbed subprocess reaches no real tab, so the switch is off.
+        dev_config_fixture.use(
+            self, {**dev_config_fixture.LINEAR, "iterm.disabled": False}
+        )
+        env = dict(os.environ)
         with (
             mock.patch.object(close_session, "close", return_value=(0, result)),
             mock.patch.object(close_session, "parse_args"),

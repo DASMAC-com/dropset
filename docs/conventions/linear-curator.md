@@ -319,10 +319,9 @@ Urgent work is never reached, so the curator's bootstrap runs
   history with none dates the entry from the issue's creation, which
   is then its Todo entry rather than Backlog time. A move between
   two teams' Todo states is not an entry.
-- **The bump**: a clock at or past `DS_TODO_AGE_BUMP_DAYS` (the
-  runtime config's knob; its default lives only in the manifest row)
-  raises the priority one level — none to Low to Medium to High. It
-  never writes Urgent.
+- **The bump**: a clock at or past `planning.todo_age_bump_days` (the dev
+  config's knob; its default lives only in the manifest row) raises the priority
+  one level — none to Low to Medium to High. It never writes Urgent.
 - **Skipped**: a blocked item (its clock is not reset), an
   `[Operator]` item and an item already High or Urgent; a parked item
   is dropped before judging, as the Todo listing drops it. A history

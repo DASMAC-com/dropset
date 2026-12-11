@@ -21,6 +21,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import node_deploy as nd  # noqa: E402
+from tests import dev_config_fixture  # noqa: E402
 
 SHA = "c" * 40
 OTHER_SHA = "d" * 40
@@ -322,22 +323,30 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(code, nd.EXIT_DISAGREE)
         self.assertIn("no sync on record", verdict_line(out))
 
-    def test_profile_defaults_to_the_environment(self) -> None:
+    def test_profile_defaults_to_the_dev_config(self) -> None:
         shell = FakeShell()
         deploy = nd.Deploy(nd.Names("prod"), runner=shell, deployed=lambda: True)
-        old = os.environ.get("DS_AWS_PROFILE")
-        os.environ["DS_AWS_PROFILE"] = "from-env"
-        try:
-            with redirect_stdout(io.StringIO()):
-                nd.main(["status", "prod"], deploy=deploy)
-        finally:
-            if old is None:
-                del os.environ["DS_AWS_PROFILE"]
-            else:
-                os.environ["DS_AWS_PROFILE"] = old
+        dev_config_fixture.use(self, {"aws.profile": "from-config"})
+        with redirect_stdout(io.StringIO()):
+            nd.main(["status", "prod"], deploy=deploy)
         aws_calls = [c for c in shell.calls if c[0] == "aws"]
         self.assertTrue(aws_calls)
-        self.assertTrue(all(c[-2:] == ["--profile", "from-env"] for c in aws_calls))
+        self.assertTrue(all(c[-2:] == ["--profile", "from-config"] for c in aws_calls))
+
+    def test_an_unreadable_dev_config_calls_nothing(self) -> None:
+        shell = FakeShell()
+        deploy = nd.Deploy(nd.Names("prod"), runner=shell, deployed=lambda: True)
+        dev_config_fixture.use(self).write_text("[aws\n", encoding="utf-8")
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            code = nd.main(["status", "prod"], deploy=deploy)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("pass --profile", err.getvalue())
+        self.assertEqual(shell.calls, [])
+        # An explicit profile needs no dev config.
+        with redirect_stdout(io.StringIO()):
+            nd.main(["status", "prod", "--profile", "p"], deploy=deploy)
+        self.assertTrue(shell.calls)
 
     def test_json_gives_full_reads(self) -> None:
         code, out = run_status(FakeShell(), "--json")

@@ -2269,16 +2269,12 @@ class QueueModeCliTests(unittest.TestCase):
         self.assertNotIn("mergeable", seen["verdict"])
 
     def test_queue_mode_takes_the_poll_knob_and_its_own_timeout(self):
-        real = os.environ.pop(wfc.POLL_ENV, None)
-        if real is not None:
-            self.addCleanup(os.environ.__setitem__, wfc.POLL_ENV, real)
         code, seen = self._queue_mode("merged")
         self.assertEqual(code, 0)
         self.assertEqual(seen["pr"], 285)
         self.assertEqual(seen["interval"], wfc.DEFAULT_POLL)
         self.assertEqual(seen["timeout"], wfc.QUEUE_TIMEOUT)
-        os.environ[wfc.POLL_ENV] = "25"
-        self.addCleanup(os.environ.pop, wfc.POLL_ENV, None)
+        dev_config_fixture.use(self, {wfc.POLL_KEY: 25})
         _, seen = self._queue_mode("merged")
         self.assertEqual(seen["interval"], 25)
 

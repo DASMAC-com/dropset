@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import plan_cycle as pc  # noqa: E402
 import resolve_session as rs  # noqa: E402
 import session_metrics as sm  # noqa: E402
+from tests import rates_fixture  # noqa: E402
 
 DATE = "20260910"
 
@@ -56,7 +57,7 @@ def assistant(inp: int, read: int, write: int, model: str | None = None) -> dict
 
 
 def priced():
-    return mock.patch.dict(os.environ, {sm.RATES_ENV: RATES_TEXT})
+    return rates_fixture.rates(RATES_TEXT)
 
 
 class Fixture:

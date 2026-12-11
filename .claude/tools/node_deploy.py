@@ -62,8 +62,9 @@ task or a rehearsal step failed, 4 when AWS denied a call: a denial is
 reported as such, never as a failure of the node.
 An exec's exit is the session's, not the node command's, so read its output.
 
-The AWS calls take ``--profile`` (default ``DS_AWS_PROFILE``) and ``--region``.
-See ``docs/node-deploy.md``.
+The AWS calls take ``--profile`` (default ``aws.profile`` in the dev config,
+``dev_config.py``; an unreadable file is exit 3 before any call) and
+``--region``. See ``docs/node-deploy.md``.
 """
 
 from __future__ import annotations
@@ -71,7 +72,6 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-import os
 import re
 import shlex
 import shutil
@@ -1286,13 +1286,19 @@ def summary_lines(names: Names, facts: dict[str, Fact]) -> list[str]:
     ]  # fmt: skip
 
 
+def default_profile() -> str | None:
+    """``aws.profile`` from the dev config, ``None`` when unset (the CLI's
+    own resolution); an unreadable file raises ``DevConfigError``."""
+    return str(dev_config.get("aws.profile") or "").strip() or None
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
     def common(p: argparse.ArgumentParser) -> None:
         p.add_argument("env", choices=ENVS)
-        p.add_argument("--profile", default=os.environ.get("DS_AWS_PROFILE"))
+        p.add_argument("--profile", help="default: aws.profile in the dev config")
         p.add_argument("--region")
 
     status = sub.add_parser("status", help="does the deploy agree end to end")
@@ -1341,9 +1347,18 @@ def main(argv: list[str] | None = None, deploy: Deploy | None = None) -> int:
         cut = argv.index("--")
         argv, node_args = argv[:cut], argv[cut + 1 :]
     args = _parser().parse_args(argv)
+    profile = args.profile
+    if profile is None:
+        try:
+            profile = default_profile()
+        except dev_config.DevConfigError as err:
+            # Never call AWS under the default identity in place of the
+            # configured one.
+            print(f"node-deploy: {err}; pass --profile", file=sys.stderr)
+            return EXIT_ERROR
     names = Names(args.env)
     deploy = deploy or Deploy(names)
-    deploy.names, deploy.profile, deploy.region = names, args.profile, args.region
+    deploy.names, deploy.profile, deploy.region = names, profile, args.region
 
     if args.command == "exec":
         try:

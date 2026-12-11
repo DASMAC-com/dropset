@@ -24,7 +24,7 @@ agent, since its context is re-sent every turn; never compare the two.
 ``--brief`` prints the session metrics block (:func:`to_brief`), one layout
 wherever it prints — the closing message and the launcher's exit print alike:
 the total and the main loop's model (any model excluded for want of a
-``DROPSET_MODEL_RATES`` line, :data:`RATES_ENV`, named beside it), turns,
+``models.rates`` entry, :data:`RATES_KEY`, named beside it), turns,
 cold reloads and cache-hit, a build session's rebases and changed lines, the
 instructions figure, the final prefix and output, then the main loop and each
 sub-agent model's share. The brief labels no rate. Its top line is set off
@@ -162,7 +162,7 @@ API_REQUEST_BLOB = "api-request-blob"
 @dataclass(frozen=True)
 class Rates:
     """Bedrock per-million-token rates for one model, in US dollars, as one
-    line of :data:`RATES_ENV` gives them.
+    entry of :data:`RATES_KEY` gives them.
 
     One-hour cache writes are the only write tier (this fleet's sessions run
     with the 1h TTL), so there is deliberately no 5-minute rate: adding one
@@ -175,20 +175,26 @@ class Rates:
     cache_write_1h: float
 
 
-# The runtime-config variable carrying every model's rates. No price is
-# committed to the repo: the operator keeps them in the untracked shell profile
+# The dev config table carrying every model's rates (`dev_config.py`). No price
+# is committed to the repo: the operator keeps them in the untracked dev config
 # beside the model ids, so pointing a tier at a new model and pricing it are
-# both edits to one file. One line per model — the bare id a transcript records
-# (after `normalize_model_id`), then fresh input, output, cache read and 1h
-# cache write, in dollars per million tokens — whitespace-separated, blank
-# lines ignored. `fleet_cost.py rates <day>` derives a day's billed rates by
-# usage type, the one check a line can be held to.
+# both edits to one file. One entry per model — the id a transcript records
+# (keyed after `normalize_model_id`), with fresh `input`, `output`,
+# `cache_read` and `cache_write_1h`, in dollars per million tokens.
+# `fleet_cost.py rates <day>` derives a day's billed rates by usage type, the
+# one check an entry can be held to.
 #
-# A model with no line REFUSES to price rather than falling back to any default:
-# a wrong figure silently corrupts the daily Cost Explorer reconciliation while
-# a missing one is a visible gap. A session prices its rated models and names
-# each unrated one as excluded; only when no billable model has a line is every
-# figure withheld.
+# A model with no entry REFUSES to price rather than falling back to any
+# default: a wrong figure silently corrupts the daily Cost Explorer
+# reconciliation while a missing one is a visible gap. A session prices its
+# rated models and names each unrated one as excluded; only when no billable
+# model has an entry is every figure withheld. An unreadable dev config prices
+# nothing, warned about once.
+RATES_KEY = "models.rates"
+
+# The old packed form, one whitespace-separated line per model in the order
+# of :data:`RATE_FIELDS`, still what the shell's launch warning reads and what
+# `true_up.py` checks a pasted line against (:func:`parse_rates`).
 RATES_ENV = "DROPSET_MODEL_RATES"
 
 # The four rate fields, in the order a line gives them.
@@ -239,18 +245,50 @@ def parse_rates(text: str) -> tuple[dict[str, Rates], list[str]]:
     return rates, refusals
 
 
-# The last value parsed and its table, so a report prices every message without
-# re-parsing and warns about a refused line once, not once per message.
-_parsed: tuple[str, dict[str, Rates]] | None = None
+def table_rates(table: dict) -> tuple[dict[str, Rates], list[str]]:
+    """``(rates, refusals)`` for the dev config's :data:`RATES_KEY` table,
+    whose four fields the reader has already typed. Each id is keyed by
+    :func:`normalize_model_id`; two ids naming one model are refused on
+    both, since either value would be a guess."""
+    rates: dict[str, Rates] = {}
+    seen: dict[str, list[str]] = {}
+    for model_id, entry in table.items():
+        model = normalize_model_id(model_id)
+        seen.setdefault(model, []).append(model_id)
+        rates[model] = Rates(*(float(entry[f]) for f in RATE_FIELDS))
+    refusals = []
+    for model, ids in seen.items():
+        if len(ids) > 1:
+            del rates[model]
+            refusals += [
+                f"{RATES_KEY} entry refused (duplicate id {model}): {i!r}" for i in ids
+            ]
+    return rates, refusals
+
+
+# The last table read and its rates, so a report prices every message without
+# re-reading and warns about a refusal once, not once per message.
+_parsed: tuple[object, dict[str, Rates]] | None = None
 
 
 def configured_rates() -> dict[str, Rates]:
-    """Every model :data:`RATES_ENV` prices, read from the environment now.
-    Each refused line is warned about on stderr the first time it is seen."""
+    """Every model :data:`RATES_KEY` prices, read from the dev config now.
+    Each refusal, an unreadable file included, is warned about on stderr the
+    first time it is seen. The reader is imported here, as ``linear_api``
+    does, so an interpreter without ``tomllib`` can still import this
+    module."""
     global _parsed
-    raw = os.environ.get(RATES_ENV, "")
+    try:
+        import dev_config
+
+        raw: object = dev_config.get("models.rates") or {}
+    except Exception as err:  # noqa: BLE001 — the reader or its import
+        raw = f"{RATES_KEY} unreadable ({err}); pricing nothing"
     if _parsed is None or _parsed[0] != raw:
-        rates, refusals = parse_rates(raw)
+        if isinstance(raw, dict):
+            rates, refusals = table_rates(raw)
+        else:
+            rates, refusals = {}, [str(raw)]
         for refusal in refusals:
             print(f"session_metrics: {refusal}", file=sys.stderr)
         _parsed = (raw, rates)
@@ -325,7 +363,7 @@ _BEDROCK_MODEL_ID_RE = re.compile(
 
 
 def normalize_model_id(model: str) -> str:
-    """The bare id a transcript model id prices under in :data:`RATES_ENV`.
+    """The bare id a transcript model id prices under in :data:`RATES_KEY`.
 
     A sub-agent or a Bedrock session can record the Bedrock spelling of the
     same model the first-party id names, so both must reach one row: the
@@ -353,7 +391,7 @@ class Totals:
     cache_read: int = 0
     turns: int = 0
     # The same tokens split by the model each message recorded, which is what
-    # gets priced: see `RATES_ENV`.
+    # gets priced: see `RATES_KEY`.
     by_model: dict[str, Tokens] = field(default_factory=dict)
     # The prefix carried by the first and last billed request. Every turn
     # re-sends the whole conversation, so this pair is the growth curve that
@@ -400,7 +438,7 @@ class Totals:
 
 
 class UnpricedModel(KeyError):
-    """A model carried billable tokens and has no :data:`RATES_ENV` line."""
+    """A model carried billable tokens and has no :data:`RATES_KEY` entry."""
 
     def __init__(self, model: str) -> None:
         super().__init__(model)
@@ -428,7 +466,7 @@ class Cost:
     def price(cls, tokens: Tokens | Totals | SubAgentLine, model: str) -> Cost:
         """Price a token profile at ``model``'s rates. Takes anything carrying
         the four token fields; raises :class:`UnpricedModel` for a model with
-        no :data:`RATES_ENV` line rather than pricing it at some default.
+        no :data:`RATES_KEY` entry rather than pricing it at some default.
         """
         rates = rates_for(model)
         if rates is None:
@@ -2054,10 +2092,10 @@ def to_markdown(report: dict, session_label: str) -> str:
     unpriced = report["unpriced_models"]
     if report["total_cost"] is None:
         out.append(
-            "**Cost withheld**: no rate for {} — add a line to `{}` rather than "
+            "**Cost withheld**: no rate for {} — add an entry to `{}` rather than "
             "pricing at another model's rate; substrate {}.\n".format(
                 ", ".join(f"`{m}`" for m in unpriced),
-                RATES_ENV,
+                RATES_KEY,
                 report["substrate_reason"],
             )
         )

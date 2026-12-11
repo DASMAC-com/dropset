@@ -24,6 +24,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import iterm_api
+from tests import dev_config_fixture
 
 
 class InterpreterDiscovery(unittest.TestCase):
@@ -1171,9 +1172,9 @@ class MarkAttention(unittest.TestCase):
         fake.chmod(0o755)
         self.addCleanup(setattr, iterm_api, "ATTEND_SCRIPT", iterm_api.ATTEND_SCRIPT)
         iterm_api.ATTEND_SCRIPT = fake
-        saved = os.environ.pop(iterm_api.DISABLED_ENV, None)
-        if saved is not None:
-            self.addCleanup(os.environ.__setitem__, iterm_api.DISABLED_ENV, saved)
+        # The fake script stands in for the real one, so the switch can
+        # be off here.
+        dev_config_fixture.use(self, {iterm_api.DISABLED_KEY: False})
 
     def argv(self) -> str:
         return self.argv_file.read_text(encoding="utf-8").strip()
@@ -1187,10 +1188,20 @@ class MarkAttention(unittest.TestCase):
         self.assertEqual(self.argv(), "--tty /dev/ttys009 --mark --parked")
 
     def test_the_disable_switch_marks_nothing(self):
-        os.environ[iterm_api.DISABLED_ENV] = "1"
-        self.addCleanup(os.environ.pop, iterm_api.DISABLED_ENV, None)
+        dev_config_fixture.use(self, {iterm_api.DISABLED_KEY: True})
         self.assertFalse(iterm_api.mark_attention("/dev/ttys009", parked=True))
         self.assertFalse(self.argv_file.exists())
+        self.assertIn(iterm_api.DISABLED_KEY, iterm_api.preflight())
+
+    def test_an_unreadable_dev_config_fails_closed(self):
+        dev_config_fixture.use(self).write_text("[iterm\n", encoding="utf-8")
+        self.assertFalse(iterm_api.mark_attention("/dev/ttys009"))
+        self.assertFalse(self.argv_file.exists())
+        self.assertIn("unreadable", iterm_api.preflight())
+
+    def test_the_run_fixture_keeps_automation_off(self):
+        dev_config_fixture.use(self)  # a case's file holds the switch too
+        self.assertIsNotNone(iterm_api.disabled_reason())
 
 
 class SignalParked(unittest.TestCase):

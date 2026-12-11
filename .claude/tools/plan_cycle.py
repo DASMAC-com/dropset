@@ -266,7 +266,7 @@ def check(
             replay_usd=None,
             next_turn_usd=None,
             session_usd=None,
-            fallback=f"no {sm.RATES_ENV} line for {model}: due on the token threshold",
+            fallback=f"no {sm.RATES_KEY} entry for {model}: due on the token threshold",
             due=prefix >= tokens,
         )
         return status

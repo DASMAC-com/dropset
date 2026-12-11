@@ -7,7 +7,8 @@ runs a node command on the deployed task, and takes the schema back past
 a migration before a rollback. It holds no credential of
 its own: every call is made as whoever runs it, so AWS decides who may
 look and who may act. The profile comes from `--profile`, else the
-optional `DS_AWS_PROFILE`; `--region` overrides the profile's region.
+optional `aws.profile` in the dev config (an unreadable file refuses
+before any call); `--region` overrides the profile's region.
 
 ## `status`
 

@@ -123,11 +123,11 @@ says so.
 
 ## Notes
 
-- **An estimate, tuned daily.** The brief and the
-  launcher's exit epilogue price through the same
-  `DROPSET_MODEL_RATES` lines, which the digest calibrates daily
-  against the previous day's Bedrock bill; a flagged line is
-  the operator's edit to the runtime config, never a repo task.
+- **An estimate, tuned daily.** The brief and the launcher's exit
+  epilogue price through the same `models.rates` entries, which the
+  digest calibrates daily against the previous day's Bedrock bill; a
+  flagged entry is the operator's edit to the dev config, never a repo
+  task.
 - **The full report** — `make session-metrics SESSION=<uuid>`
   (`ARGS=--json`) — is for mining a session by hand and is not part
   of the tail; the tool's docstring documents each line. `/harden`

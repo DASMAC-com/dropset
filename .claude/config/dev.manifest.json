@@ -228,6 +228,7 @@
       "env": "DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS",
       "key": "gate.max_queued_remote_runs",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -240,6 +241,7 @@
       "env": "DS_PR_POLL_S",
       "key": "gate.pr_poll_s",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -252,6 +254,7 @@
       "env": "DROPSET_GATE_SLOTS",
       "key": "gate.slots",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -265,6 +268,7 @@
       "env": "DROPSET_GATE_START_TOGETHER",
       "key": "gate.start_together",
       "kind": "toggle",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -535,6 +539,7 @@
       "env": "DS_TODO_AGE_BUMP_DAYS",
       "key": "planning.todo_age_bump_days",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -599,6 +604,7 @@
       "env": "DS_SPEC_MAX_LINES",
       "key": "spec.max_lines",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -611,6 +617,7 @@
       "env": "DS_SPEC_MAX_OPEN_ITEMS",
       "key": "spec.max_open_items",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -623,6 +630,7 @@
       "env": "DS_SPEC_MAX_ROUNDS",
       "key": "spec.max_rounds",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -635,6 +643,7 @@
       "env": "DROPSET_SPEC_MAX_TICKS",
       "key": "spec.max_ticks",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [

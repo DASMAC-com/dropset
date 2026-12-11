@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # cspell:word ABSK
 # cspell:word AKIA
+# cspell:word RDONLY
 """The dev config reader: one untracked TOML file, typed by a manifest.
 
 The development platform's runtime config is ``.claude/config/dev.toml`` in

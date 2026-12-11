@@ -11,7 +11,7 @@ Markdown file, ``<base>/.claude/session-metrics/digest-<YYYY-MM-DD>.md``, with
 a JSON twin beside it that the allowlist-refresh mining reads.
 
 **The day header leads with rate calibration** — how the configured rates
-(``DROPSET_MODEL_RATES``) matched the bill on the last settled day, from the
+(``models.rates``) matched the bill on the last settled day, from the
 reconcile and ``rates`` reads upkeep already makes and hands in as
 ``--calibration``, one line per configured rate, a rate past
 :data:`RATE_TOLERANCE` flagged. The true-up record (``true_up.py``) adds the
