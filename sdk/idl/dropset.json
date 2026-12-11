@@ -4897,7 +4897,9 @@
           {
             "name": "active_count",
             "docs": [
-              "Active-DLL length. Bounded by `registry.max_vaults_per_market`."
+              "Active-DLL length. `create_vault` admits a vault only while this is",
+              "under `registry.max_vaults_per_market`, which never exceeds",
+              "`MAX_VAULTS_PER_MARKET_BOUND`; a cap lowered later can sit below it."
             ],
             "type": {
               "defined": {
