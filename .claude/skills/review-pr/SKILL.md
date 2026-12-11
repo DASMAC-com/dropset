@@ -134,7 +134,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    ```sh
    python3 .claude/tools/verify_head.py \
-     --gate-out <scratchpad>/gate.json --base <base>
+     --gate-out <scratch>/gate.json --base <base>
    ```
 
    - Narrow with `lint_paths.py --changed -- <hook-id>` or
