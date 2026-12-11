@@ -32,38 +32,29 @@ so the session — and every Bash command its agent runs — inherits the pool
   sibling's build out of them, but a slot deleted under a doctest
   fails it: a sibling's `cargo clean -p` gives
   `extern location … does not exist`. A bare `E0463` naming the SDK
-  or math-core was the other form, a sibling's rewrite of a shared
-  upstream slot, and the next bullet is its fix.
-- **`__CARGO_DEFAULT_LIB_METADATA`** (value `dropset-pool`) gives the
-  three cdylib crates (`sdk/interface`, `sdk/math-core` and
-  `programs/dropset`) a hashed slot. Before cargo 1.100, cargo named a
-  dylib-type crate's library output **without a hash**, so without the
-  variable each lane held one `deps/` rlib per such crate for every
-  checkout and flag set: **the wrapper key alone did not key them**. A
-  sibling's build rewrote that file, and a crate this checkout built
-  against the old one (the SDK, `sdk/rs`, or the interface) recorded a
-  hash that no longer matched. A compile repaired that by rebuilding
-  under the lock; a doctest pass, run after it, failed `E0463` naming a
-  crate on that edge, which need not be the rewritten one. The site was
-  any doctest pass depending on the SDK, the interface, math-core or the
-  program, not a fixed list. Any value restores the hash and is mixed
-  into every unit's hash, so each lane rebuilds once. From cargo 1.100
-  each unit gets its own hashed directory, `build/<package>/<hash>/`;
-  the build-dir survey measured two checkouts on one build dir getting
-  one directory each for a cdylib-plus-rlib crate with the variable
-  unset, so it is expected to be redundant there. It stays until its
-  removal task lands, and a session on an older toolchain still writes
-  the old layout. Only exactly `dropset-pool`
-  counts as the hook's own; any other value is a hand pin. Because the
-  value changes the program's bytes, every SBF build target and the
-  TUI's deploy strip it (`programs/dropset/release/sbf_build.py`,
-  `tui/src/deploy.rs`), so the `.so` stays what a build outside the pool
-  makes. That reopens no race: a pooled build resolves only the hashed
-  names, never the unhashed files a stripped build writes.
-  **Provisional**: the variable is cargo-internal and undocumented,
-  pending a survey of the supported ways to share a build dir; it ends
-  in a replacement or a ruling that this stays.
-  `test_shell_cargo_pool.py` fails if a cargo release drops it. The
+  or math-core was the other form, on cargo before 1.100 (next bullet).
+- **The cdylib crates** (`sdk/interface`, `sdk/math-core`,
+  `programs/dropset`) are keyed by **unit directory**. Cargo names a
+  dylib-type crate's library output without a hash, so before 1.100
+  each lane held one `deps/` rlib per such crate for every checkout,
+  whatever the key. A sibling's build rewrote it, and a doctest pass
+  failed `E0463` on a crate built against the old one. From cargo 1.100
+  each unit sits in `build/<package>/<hash>/`, whose hash takes the
+  wrapper key (below), so the key separates every workspace crate. The
+  hook once exported the cargo-internal `__CARGO_DEFAULT_LIB_METADATA`
+  to restore the hash; it exports none now, and a session launched
+  before that still carries it, harmlessly. Every SBF build target and
+  the TUI's deploy strip it (`programs/dropset/release/sbf_build.py`,
+  `tui/src/deploy.rs`), since its value changes the program's bytes.
+  `test_shell_cargo_pool.py` turns red if cargo's layout stops giving
+  each checkout its own directory. **A known cost:** the Solana
+  platform tools carry their own cargo (1.95 on 2026-12-09), set by the
+  platform-tools version, never `rust-toolchain.toml`, and it keeps the
+  old naming. The program's SBF build is one shared file per lane, so
+  it rebuilds on each change of builder. No doctest reads an SBF
+  artifact and the `.so` is copied out under the lock, so this costs
+  time, never correctness. Read a platform-tools bump against it: one
+  carrying cargo 1.100 or newer gets the new layout by itself. The
   indexer's `doctest = false` predates the fix and stays.
   `verify_head.py` still retries an `E0463`-only doctest red once, by
   re-running `cargo test --doc` less every crate whose lib sets
@@ -71,8 +62,8 @@ so the session — and every Bash command its agent runs — inherits the pool
   skips none), and its verdict line records the lane, the key and each
   missing crate (`race=lane:…,key:…,crate:…`). A key naming another
   checkout points at a shared key; one naming its own checkout points
-  at a slot the key cannot reach: a session launched before this fix,
-  or a cargo that dropped the variable.
+  at a slot the key cannot reach: a cargo before 1.100, or a layout
+  change the pool test flags.
 - **`CARGO_BUILD_JOBS`** comes from the runtime config, **required**
   like the lane count (see "Lanes" below); the hook does not derive
   it. Exported, it also bounds any cargo outside the lock.

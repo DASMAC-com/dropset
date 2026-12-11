@@ -39,8 +39,8 @@ the whole fall-through inside one Bash call::
    failures are doctests that could not find a crate (``error[E0463]``,
    every other test binary green) is taken as the unlocked doctest phase
    racing the cargo pool, not the change: a sibling's rewrite of a shared
-   upstream slot (an unhashed cdylib crate's rlib, the pool hook's
-   ``__CARGO_DEFAULT_LIB_METADATA`` aside). That covers rustdoc failing to
+   upstream slot (an unhashed cdylib crate's rlib before cargo 1.100), or a
+   sibling's ``cargo clean -p``. That covers rustdoc failing to
    compile the crate itself before any doctest ran. The doctests alone are
    rerun once, at the same scope less every crate whose lib sets
    ``doctest = false`` (an explicit ``--doc`` overrides the flag), and that
@@ -435,9 +435,8 @@ def race_attribution(log: Path, env=None) -> str:
     a sibling's rewrite of a shared upstream slot; the crate named sits on
     the stale edge and need not be the rewritten one. A key naming another
     checkout points at a shared key; one naming this checkout points at a
-    slot the key cannot reach, an
-    unhashed cdylib rlib (a session launched before the pool's
-    ``__CARGO_DEFAULT_LIB_METADATA``, or a cargo that dropped it).
+    slot the key cannot reach, an unhashed cdylib rlib (a cargo before 1.100,
+    or a layout change ``test_shell_cargo_pool.py`` flags).
     """
     env = os.environ if env is None else env
     split = _doc_section(log)

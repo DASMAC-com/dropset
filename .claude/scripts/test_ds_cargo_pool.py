@@ -278,36 +278,22 @@ class EachCheckoutGetsItsOwnKeys(CargoPoolHarness):
         self.assertEqual(out, "a b|c|")
 
 
-class TheHashSwitchIsOwnedLikeTheKeys(CargoPoolHarness):
-    """The hook owns `__CARGO_DEFAULT_LIB_METADATA`, which restores the hash
-    on the three cdylib crates' rlibs, like its other exports. That cargo
-    honors it is `test_shell_cargo_pool.py`'s `HashedDylibSlotTest`."""
+class TheHashSwitchIsRetired(CargoPoolHarness):
+    """The hook no longer exports `__CARGO_DEFAULT_LIB_METADATA` (cargo 1.100
+    keys the cdylib crates by unit directory; `test_shell_cargo_pool.py`'s
+    `CdylibUnitDirTest`), and a hand pin of it is left alone."""
 
     VAR = ("__CARGO_DEFAULT_LIB_METADATA",)
 
     def _meta(self, *dirs, **kwargs):
         return self._pool(*dirs, names=self.VAR, **kwargs)
 
-    def test_a_checkout_exports_it(self):
-        self.assertEqual(self._meta(REPO), ("dropset-pool",))
-
-    def test_leaving_the_checkout_unsets_it(self):
-        self.assertEqual(self._meta(REPO, self.outside), (_UNSET,))
-
-    def test_the_switch_off_does_not_export_it(self):
-        self.assertEqual(self._meta(REPO, config=_OFF), (_UNSET,))
-
-    def test_an_inherited_value_is_unset_on_leaving(self):
-        inherited = {"__CARGO_DEFAULT_LIB_METADATA": "dropset-pool"}
-        self.assertEqual(self._meta(self.outside, env=inherited), (_UNSET,))
+    def test_a_checkout_does_not_export_it(self):
+        self.assertEqual(self._meta(REPO), (_UNSET,))
 
     def test_a_pinned_value_survives_leaving_the_checkout(self):
         pinned = {"__CARGO_DEFAULT_LIB_METADATA": "1"}
         self.assertEqual(self._meta(REPO, self.outside, env=pinned), ("1",))
-
-    def test_a_pin_made_after_the_export_survives_leaving(self):
-        pin = "export __CARGO_DEFAULT_LIB_METADATA=1; "
-        self.assertEqual(self._meta(REPO, self.outside, pin=pin), ("1",))
 
 
 class EachWorktreeGetsItsLane(CargoPoolHarness):
