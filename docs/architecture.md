@@ -3608,24 +3608,24 @@ differs by leg:
 Every instruction introduced above (`close_registry`,
 `close_registry_fee_vault`, `close_market`, `close_market_treasury`,
 `force_withdraw_depositor`, `force_withdraw_leader`) lives behind
-`#[cfg(feature = "admin-teardown")]`. The feature is enabled for
-testnet and early-mainnet builds — when redeploy-from-scratch is a
-live operational tool — and disabled for the final immutable build,
-at which point the only way to remove a market is the steady-state
-leader-driven `CloseVault` / drain path and the protocol's custody
-guarantee returns to "no admin can pull a depositor's funds."
+`#[cfg(feature = "admin-teardown")]`. The feature is compiled into
+testnet and mainnet builds, where redeploy-from-scratch is a live
+operational tool. It may be removed by a later upgrade under the
+retained upgrade authority (see **Account lifecycle and rent
+reclamation**); in a build without it, a market's vaults exit only
+through the steady-state leader-driven `CloseVault` / drain path,
+and the protocol's custody guarantee returns to "no admin can pull a
+depositor's funds."
 
-With the feature absent there is correspondingly no admin path to
-close the Registry. This is the intended final state: with the
-upgrade authority revoked (so `init` is unreachable) and the
-teardown surface gone (so `close_registry` is unreachable), the
-program becomes immutable and its on-chain state — Registry,
-markets, and any open vaults — is permanent. The
-`market_count` and `outstanding_vault_depositors` counters
-introduced above are kept in the production build anyway:
-removing them would create a layout fork between builds and would
-buy nothing, since with the close-side instructions gone they
-simply read but never gate.
+With the feature removed there is correspondingly no admin path to
+close the Registry: `close_registry` and `close_market` are
+unreachable, and the Registry, its fee vault, the market accounts and
+their treasuries persist unless a further upgrade restores a close
+path. The `market_count` and
+`outstanding_vault_depositors` counters introduced above are kept in
+every build regardless: removing them would create a layout fork
+between builds and would buy nothing, since with the close-side
+instructions gone they simply read but never gate.
 
 Admin-gated **market creation** (see **Registry → Admin gating of
 market creation**) is *not* part of this feature — it is steady-state
