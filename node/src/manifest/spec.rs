@@ -78,6 +78,7 @@ pub struct ChainSpec {
     pub gas_asset: AssetId,
 }
 
+/// The kind of chain, which picks the client that reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChainKind {
     Evm,
@@ -162,6 +163,7 @@ pub enum Keep {
 impl Manifest {
     /// An empty manifest at revision 0. With the public fields, a test
     /// builds any manifest from it directly, with no rows and no database.
+    #[cfg(test)]
     pub fn for_test() -> Manifest {
         Manifest {
             revision: 0,
@@ -249,7 +251,9 @@ impl Manifest {
 )]
 mod tests {
     use super::*;
-    use crate::logger::Level;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use crate::logger::{render, Level};
 
     fn venue(text: &str) -> VenueId {
         VenueId::parse(text).unwrap()
@@ -458,6 +462,29 @@ mod tests {
         assert_eq!(lines, expected);
         let levels: Vec<Level> = lines.iter().map(Line::level).collect();
         assert_eq!(levels, [Level::Warn, Level::Info, Level::Info, Level::Info]);
+    }
+
+    #[test]
+    fn the_lines_print_as_their_fixtures() {
+        // The fixtures' clock, 2026-11-30T14:03:22.123456Z.
+        let at = UNIX_EPOCH + Duration::new(1_796_047_402, 123_456_000);
+        let printed: Vec<String> = loaded()
+            .log_lines()
+            .iter()
+            .map(|line| render(line, at))
+            .collect();
+        let left_out = include_str!("../logger/fixtures/manifest_row_left_out.jsonl");
+        let markets = include_str!("../logger/fixtures/market.jsonl");
+        assert_eq!(printed[0], left_out);
+        assert_eq!(printed[1..3].concat(), markets);
+        // The fixture's own counts are another manifest's; the shape is
+        // the same.
+        assert_eq!(
+            printed[3],
+            "{\"ts\":\"2026-11-30T14:03:22.123456Z\",\"level\":\"info\",\
+             \"msg\":\"manifest loaded\",\"rev\":41,\"chains\":1,\"venues\":2,\
+             \"markets\":2}\n"
+        );
     }
 
     #[test]

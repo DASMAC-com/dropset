@@ -7,6 +7,10 @@ use std::fmt;
 
 use sha3::{Digest, Keccak256};
 
+/// The most base58 digits 32 bytes take: 256 bits at about 5.86 bits a
+/// digit, and each leading zero byte one `1`, which never adds a digit.
+const SOLANA_MAX_DIGITS: usize = 44;
+
 /// An address in one of its three forms. Each prints as the spelling it
 /// was parsed from, so parsing what it prints gives the same value.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -36,6 +40,11 @@ impl Address {
     /// A Solana address; `None` for text that is not base58 or does not
     /// decode to exactly 32 bytes.
     pub fn parse_solana(text: &str) -> Option<Address> {
+        // Decoding costs the square of the text's length, so longer text
+        // is refused first; no 32 bytes need more than 44 digits.
+        if text.len() > SOLANA_MAX_DIGITS {
+            return None;
+        }
         let bytes = bs58::decode(text).into_vec().ok()?;
         bytes.try_into().ok().map(Address::Solana)
     }
@@ -177,15 +186,22 @@ mod tests {
         assert!(Address::parse_solana(&encode(32)).is_some());
         assert_eq!(Address::parse_solana(&encode(31)), None);
         assert_eq!(Address::parse_solana(&encode(33)), None);
-        // `0`, `O`, `I` and `l` are not base58 digits.
-        for text in [
-            "0PjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-            "not base58!",
-            "",
-        ] {
+        // `0`, `O`, `I` and `l` are not base58 digits: each one in place
+        // of the good address's first digit is refused.
+        for digit in ['0', 'O', 'I', 'l'] {
+            let text = format!("{digit}{}", &SOLANA[1..]);
+            assert_eq!(Address::parse_solana(&text), None, "{text:?}");
+        }
+        for text in ["not base58!", ""] {
             assert_eq!(Address::parse_solana(text), None, "{text:?}");
         }
         assert_eq!(Address::parse_solana(EVM), None);
+        // Longer than any 32 bytes, refused before it is decoded; the
+        // longest 32-byte value fits the limit.
+        assert_eq!(Address::parse_solana(&"z".repeat(10_000)), None);
+        let longest = Address::Solana([0xff; 32]).to_string();
+        assert_eq!(longest.len(), SOLANA_MAX_DIGITS);
+        assert!(Address::parse_solana(&longest).is_some());
     }
 
     #[test]
