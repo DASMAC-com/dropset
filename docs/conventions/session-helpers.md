@@ -405,8 +405,10 @@ daily digest compares its own figure against it, and
 `prune_conversations.py` deletes a session's sidecar along with its
 transcript.
 
-**Best-effort.** A failure prints one warning line and returns zero.
-The launcher still returns `claude`'s own status. A sidecar that cannot
+**Best-effort.** A failure prints one warning line, naming the exit
+code and the last line of stderr, and returns zero; a usage error adds
+that the shell predates the tool. The launcher still returns `claude`'s
+own status. A sidecar that cannot
 be written is not a failure: the figure is already printed, and the
 digest reads a missing sidecar as none recorded.
 
