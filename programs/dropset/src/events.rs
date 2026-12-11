@@ -349,6 +349,20 @@ pub struct SetRegistryDefaultsEvent {
     pub default_min_leader_share: u32,
 }
 
+/// Emitted by `set_max_vaults_per_market` when an admin retunes the
+/// registry's per-market vault cap. The cap is read live by every
+/// `create_vault`, so the move applies to every market at once. Lowering it
+/// below a market's active count closes no vault: that market's
+/// `create_vault` refuses until the count falls below the cap. See the
+/// spec's **SetMaxVaultsPerMarket**.
+#[event]
+pub struct SetMaxVaultsPerMarketEvent {
+    /// The cap before this call.
+    pub old_max_vaults_per_market: u8,
+    /// The cap after this call.
+    pub max_vaults_per_market: u8,
+}
+
 /// Emitted by `deposit` after share accounting + basis math.
 #[event]
 pub struct DepositEvent {

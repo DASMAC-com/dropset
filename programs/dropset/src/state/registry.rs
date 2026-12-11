@@ -24,8 +24,17 @@ pub type Ppm32 = u32;
 /// `dropset_math_core::matching_math::platform_fee_atoms`.
 pub type Bps16 = u16;
 
-/// Initial per-market vault cap stamped onto new markets.
+/// Initial per-market vault cap, written into the registry at `init`.
 pub const DEFAULT_MAX_VAULTS_PER_MARKET: u8 = 10;
+/// Highest value `set_max_vaults_per_market` accepts. A take's book is
+/// reserved per active vault on the default 32 KiB heap, and the
+/// fee-bearing take at the leg cap fits ten active vaults and faults at
+/// eleven. So the bound equals the default until clients request a larger
+/// heap frame: today the setter can only lower the cap, or restore it.
+/// See the architecture spec, **Order matching** → **Implementation notes —
+/// heap and capacity**.
+pub const MAX_VAULTS_PER_MARKET_BOUND: u8 = 10;
+const _: () = assert!(DEFAULT_MAX_VAULTS_PER_MARKET <= MAX_VAULTS_PER_MARKET_BOUND);
 /// Initial taker fee (ppm) stamped onto new markets. The spec sets no
 /// number; 0 means no taker fee until an admin changes a market's rate.
 pub const DEFAULT_TAKER_FEE: Ppm16 = 0;
@@ -79,7 +88,9 @@ pub struct RegistryHeader {
     /// caller-declared `platform_fee_bps` a `swap` may skim off the taker's
     /// output; retunable per market afterwards via `SetMaxPlatformFee`.
     pub default_max_platform_fee: PodU16,
-    /// Default cap on vaults per market.
+    /// Cap on active vaults per market, read live by every `create_vault`.
+    /// Admin-retunable within `1..=MAX_VAULTS_PER_MARKET_BOUND` via
+    /// `SetMaxVaultsPerMarket`.
     pub max_vaults_per_market: u8,
     /// Number of live markets created against this registry. Incremented
     /// by `create_market`, decremented by `close_market`. `close_registry`

@@ -603,6 +603,23 @@ pub mod dropset {
         }
         Ok(())
     }
+
+    // The registry's per-market vault cap, an admin lever beside
+    // `set_registry_defaults` (25) by subject, appended at the tail so
+    // discriminants 0–34 keep their numbers. See the architecture spec,
+    // § SetMaxVaultsPerMarket.
+    #[discrim = 35]
+    #[access_control(require_registry_admin(&ctx.accounts.registry, &ctx.accounts.admin))]
+    pub fn set_max_vaults_per_market(
+        ctx: &mut Context<SetMaxVaultsPerMarket>,
+        max_vaults_per_market: u8,
+    ) -> Result<()> {
+        let event = ctx
+            .accounts
+            .set_max_vaults_per_market(max_vaults_per_market)?;
+        emit_cpi!(event);
+        Ok(())
+    }
 }
 
 // Under `asm-entrypoint` the crate's `no-entrypoint` feature stops the

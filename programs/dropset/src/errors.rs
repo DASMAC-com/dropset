@@ -156,4 +156,6 @@ pub enum DropsetError {
     LeaderAccountMismatch,
     #[msg("swap_exact_in did not consume the whole amount_in (short fill)")]
     ExactInShortFill,
+    #[msg("max_vaults_per_market must be in 1..=MAX_VAULTS_PER_MARKET_BOUND")]
+    InvalidMaxVaultsPerMarket,
 }

@@ -216,6 +216,9 @@ pub enum DropsetError {
     /// 6067 - swap_exact_in did not consume the whole amount_in (short fill)
     #[error("swap_exact_in did not consume the whole amount_in (short fill)")]
     ExactInShortFill = 0x17B3,
+    /// 6068 - max_vaults_per_market must be in 1..=MAX_VAULTS_PER_MARKET_BOUND
+    #[error("max_vaults_per_market must be in 1..=MAX_VAULTS_PER_MARKET_BOUND")]
+    InvalidMaxVaultsPerMarket = 0x17B4,
 }
 
 impl From<DropsetError> for solana_program_error::ProgramError {

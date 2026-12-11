@@ -173,6 +173,8 @@ config changes. All are standard `#[event]` (borsh).
   clamped to.
 - **`SetMinLeaderShare`** — the floor on a leader's share.
 - **`SetRegistryDefaults`** — registry-wide default parameters.
+- **`SetMaxVaultsPerMarket`** — the registry's per-market vault cap, old and
+  new, which every `CreateVault` reads live.
 
 ### Dedupe / primary key
 

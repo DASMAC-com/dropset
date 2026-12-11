@@ -97,6 +97,11 @@ const CEILINGS: &[(&str, &[u8], u64)] = &[
         7_000,
     ),
     (
+        "set_max_vaults_per_market",
+        ix::SetMaxVaultsPerMarket::DISCRIMINATOR,
+        7_000,
+    ),
+    (
         "set_default_fee_config",
         ix::SetDefaultFeeConfig::DISCRIMINATOR,
         11_000,
@@ -191,6 +196,8 @@ fn every_instruction_fits_its_compute_ceiling() {
         .expect("market fee config");
     f.set_registry_defaults(&admin, Some(5), None, None)
         .expect("registry defaults");
+    f.set_max_vaults_per_market(&admin, 10)
+        .expect("max vaults per market");
     f.set_default_fee_config(&admin, &fee_mint, &SPL_TOKEN_PROGRAM_ID, 99_000)
         .expect("default fee config");
     let second_admin = common::test_keypair().pubkey();

@@ -2127,6 +2127,73 @@
       ]
     },
     {
+      "name": "set_max_vaults_per_market",
+      "discriminator": [
+        35
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "docs": [
+            "Registry admin — the only signer this lever accepts."
+          ],
+          "signer": true
+        },
+        {
+          "name": "registry",
+          "docs": [
+            "Singleton registry. `mut` for the cap write; also read for the",
+            "admin-membership check."
+          ],
+          "writable": true
+        },
+        {
+          "name": "event_authority",
+          "docs": [
+            "CHECK: Only the event authority can invoke self-CPI"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program",
+          "docs": [
+            "CHECK: Kept for v1-compatible account ordering and IDL shape"
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "max_vaults_per_market",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "set_min_leader_share",
       "discriminator": [
         22
@@ -3591,6 +3658,19 @@
       ]
     },
     {
+      "name": "SetMaxVaultsPerMarketEvent",
+      "discriminator": [
+        140,
+        201,
+        125,
+        130,
+        45,
+        103,
+        70,
+        192
+      ]
+    },
+    {
       "name": "SetMinLeaderShareEvent",
       "discriminator": [
         159,
@@ -4035,6 +4115,11 @@
       "code": 6067,
       "name": "ExactInShortFill",
       "msg": "swap_exact_in did not consume the whole amount_in (short fill)"
+    },
+    {
+      "code": 6068,
+      "name": "InvalidMaxVaultsPerMarket",
+      "msg": "max_vaults_per_market must be in 1..=MAX_VAULTS_PER_MARKET_BOUND"
     }
   ],
   "types": [
@@ -5159,7 +5244,9 @@
           {
             "name": "max_vaults_per_market",
             "docs": [
-              "Default cap on vaults per market."
+              "Cap on active vaults per market, read live by every `create_vault`.",
+              "Admin-retunable within `1..=MAX_VAULTS_PER_MARKET_BOUND` via",
+              "`SetMaxVaultsPerMarket`."
             ],
             "type": "u8"
           },
@@ -5327,6 +5414,36 @@
           {
             "name": "max_platform_fee",
             "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SetMaxVaultsPerMarketEvent",
+      "docs": [
+        "Emitted by `set_max_vaults_per_market` when an admin retunes the",
+        "registry's per-market vault cap. The cap is read live by every",
+        "`create_vault`, so the move applies to every market at once. Lowering it",
+        "below a market's active count closes no vault: that market's",
+        "`create_vault` refuses until the count falls below the cap. See the",
+        "spec's **SetMaxVaultsPerMarket**."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "old_max_vaults_per_market",
+            "docs": [
+              "The cap before this call."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "max_vaults_per_market",
+            "docs": [
+              "The cap after this call."
+            ],
+            "type": "u8"
           }
         ]
       }

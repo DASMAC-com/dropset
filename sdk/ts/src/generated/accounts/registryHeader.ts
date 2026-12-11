@@ -30,7 +30,11 @@ defaultTakerFee: number;
  * output; retunable per market afterwards via `SetMaxPlatformFee`.
  */
 defaultMaxPlatformFee: number; 
-/** Default cap on vaults per market. */
+/**
+ * Cap on active vaults per market, read live by every `create_vault`.
+ * Admin-retunable within `1..=MAX_VAULTS_PER_MARKET_BOUND` via
+ * `SetMaxVaultsPerMarket`.
+ */
 maxVaultsPerMarket: number; 
 /**
  * Number of live markets created against this registry. Incremented
@@ -67,7 +71,11 @@ defaultTakerFee: number;
  * output; retunable per market afterwards via `SetMaxPlatformFee`.
  */
 defaultMaxPlatformFee: number; 
-/** Default cap on vaults per market. */
+/**
+ * Cap on active vaults per market, read live by every `create_vault`.
+ * Admin-retunable within `1..=MAX_VAULTS_PER_MARKET_BOUND` via
+ * `SetMaxVaultsPerMarket`.
+ */
 maxVaultsPerMarket: number; 
 /**
  * Number of live markets created against this registry. Incremented

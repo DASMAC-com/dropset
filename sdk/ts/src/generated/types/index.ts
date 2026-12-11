@@ -22,6 +22,7 @@ export * from './setDefaultFeeConfigEvent';
 export * from './setLeaderEvent';
 export * from './setMarketFeeConfigEvent';
 export * from './setMaxPlatformFeeEvent';
+export * from './setMaxVaultsPerMarketEvent';
 export * from './setMinLeaderShareEvent';
 export * from './setPerfFeeRateEvent';
 export * from './setQuoteAuthorityEvent';
