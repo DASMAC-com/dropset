@@ -2672,6 +2672,62 @@ class ItemTests(unittest.TestCase):
         self.assertEqual(upkeep.item_lines([], doc=False), ["nothing"])
 
 
+class RecheckTests(unittest.TestCase):
+    def test_a_ticked_row_reruns_its_own_step_and_what_it_reads(self):
+        items = [
+            {"row": "hook-wiring"},
+            {"row": "allowlist"},
+            {"row": "board"},
+            {"row": "auth"},
+        ]
+        self.assertEqual(
+            upkeep.recheck_steps(items), ("prs", "board", "prune", "checks")
+        )
+        self.assertIsNone(upkeep.item_step("planning document"))
+        self.assertEqual(upkeep.recheck_steps([{"row": "auth"}]), ())
+
+    def test_each_ticked_item_reads_open_cleared_or_unchecked(self):
+        ticked = upkeep.analyst_items(
+            [
+                row("hook-wiring", inert=["a.py", "b.py"]),
+                row("allowlist", cruft_rules=["Bash(x:*)", "Bash(y:*)"]),
+                row(
+                    "disk", buckets=[{"kind": "fix", "text": "uv: 6 GB", "fixes": [1]}]
+                ),
+            ]
+        )
+        ticked.append({"id": 9, "row": "auth", "kind": "operator", "text": "gh"})
+        fresh = upkeep.analyst_items(
+            [
+                row("hook-wiring", inert=["b.py"]),
+                row("allowlist", cruft_rules=["Bash(y:*)"]),
+                row(
+                    "disk", buckets=[{"kind": "fix", "text": "uv: 2 GB", "fixes": [1]}]
+                ),
+            ]
+        )
+        verdicts = upkeep.recheck_verdicts(ticked, fresh, {"checks", "disk"})
+        self.assertEqual(
+            [(v["row"], v["status"]) for v in verdicts],
+            [
+                ("hook-wiring", "open"),
+                ("allowlist", "cleared"),
+                ("allowlist", "open"),
+                ("disk", "open"),
+                ("auth", "unchecked"),
+            ],
+        )
+        self.assertEqual(verdicts[0]["now"], "hook-wiring: 1 guard(s) cannot fire")
+        lines = upkeep.recheck_lines(verdicts)
+        self.assertEqual(lines[1], "2.  cleared    allowlist: remove Bash(x:*)")
+        self.assertEqual(lines[-1], "4 of 5 still open or unchecked")
+
+    def test_a_step_that_did_not_run_leaves_its_items_unchecked(self):
+        ticked = [{"id": 1, "row": "disk", "kind": "fix", "text": "disk: a"}]
+        (verdict,) = upkeep.recheck_verdicts(ticked, [], set())
+        self.assertEqual(verdict["status"], "unchecked")
+
+
 class BriefTests(unittest.TestCase):
     def result(self):
         return {

@@ -147,7 +147,10 @@ with ``step``). A row a failed sign-in or a failed input skipped is marked
 stamp (``ITEMS_NAME``), each command an argument list. The ``disk`` step's
 buckets (``disk_report.py --json``) are a ``fix`` each, its command the item
 runner ``upkeep_fixes.py disk <id>`` over the item's ``fixes`` pairs, or an
-``operator`` item for one with no runnable command. ``run --all`` prints the full
+``operator`` item for one with no runnable command. ``recheck ID...`` reads
+that list and re-runs, never armed and writing nothing, the steps behind the
+ticked items, printing each as ``open``, ``cleared`` or ``unchecked`` (a row no
+step records). ``run --all`` prints the full
 report instead: each step's kind — ``attention``, ``changed`` or ``clean`` —
 grouped into NEEDS A LOOK, DONE, COST and a CLEAN roll call; ``prune`` and
 ``step`` print that form. One section of the Planning document — from
@@ -2765,6 +2768,69 @@ def step_with_needs(name: str) -> tuple[str, ...]:
     return (*STEP_NEEDS.get(name, ()), name)
 
 
+def item_step(row: str) -> str | None:
+    """The step whose run re-checks ``row``'s items; None for a row no step
+    records (a sign-in, the document write)."""
+    name = ROW_STEP.get(row, row)
+    return name if name in {n for n, _ in STEPS} else None
+
+
+def recheck_steps(items: list[dict]) -> tuple[str, ...]:
+    """Every step the ticked ``items`` need, each with what it reads from, in
+    pass order."""
+    wanted = {
+        s for i in items if (st := item_step(i["row"])) for s in step_with_needs(st)
+    }
+    return tuple(n for n, _ in STEPS if n in wanted)
+
+
+def _shape(text: str) -> str:
+    # A count or a size moves as a fix half-lands; the item is still the same.
+    return re.sub(r"[\d.]+", "#", text)
+
+
+def recheck_verdicts(
+    ticked: list[dict], fresh: list[dict], ran: set[str]
+) -> list[dict]:
+    """Each ticked item against the fresh pass's items: ``open`` when the same
+    row still makes it (same text, the same text but for its figures, or a
+    shared detail name), ``cleared`` when not, ``unchecked`` when no step that
+    ran re-checks its row."""
+    out = []
+    for t in ticked:
+        step = item_step(t["row"])
+        verdict = {"id": t["id"], "row": t["row"], "kind": t["kind"], "text": t["text"]}
+        if step is None or step not in ran:
+            out.append({**verdict, "status": "unchecked"})
+            continue
+        same = [
+            f
+            for f in fresh
+            if f["row"] == t["row"]
+            and (
+                f["text"] == t["text"]
+                or _shape(f["text"]) == _shape(t["text"])
+                or set(f.get("detail") or ()) & set(t.get("detail") or ())
+            )
+        ]
+        if same:
+            out.append({**verdict, "status": "open", "now": same[0]["text"]})
+        else:
+            out.append({**verdict, "status": "cleared"})
+    return out
+
+
+def recheck_lines(verdicts: list[dict]) -> list[str]:
+    """``3.  open       hook-wiring: 1 guard(s) cannot fire``, the open item's
+    current text; the still-open count last."""
+    out = [
+        f"{str(v['id']) + '.':<4}{v['status']:<11}{v.get('now', v['text'])}"
+        for v in verdicts
+    ]
+    still = sum(v["status"] != "cleared" for v in verdicts)
+    return out + [f"{still} of {len(verdicts)} still open or unchecked"]
+
+
 def with_log(result: dict, report: str) -> str:
     """``report`` with the step log above it when any step failed."""
     log = render_log(result)
@@ -2893,6 +2959,15 @@ def run(argv: list[str]) -> int:
     p_step.add_argument(
         "--json", action="store_true", help="print the structured result"
     )
+    p_recheck = sub.add_parser(
+        "recheck",
+        help="re-run, never armed, the steps behind the ticked items of the "
+        "day's list and say which still hold",
+    )
+    p_recheck.add_argument("ids", nargs="+", type=int, help="the ticked item ids")
+    p_recheck.add_argument(
+        "--json", action="store_true", help="print the structured verdicts"
+    )
     sub.add_parser("ran-today", help="did a pass run today? (no network read)")
     p_fold = sub.add_parser(
         "fold-stamp", help="record that the analyst's lever fold ran (no network)"
@@ -2981,11 +3056,29 @@ def run(argv: list[str]) -> int:
         )
         return 0
 
+    ticked: list[dict] = []
+    if args.cmd == "recheck":
+        try:
+            listed = json.loads(items_path(base).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            print(
+                f"upkeep: refused — no item list: {first_line(str(e))}", file=sys.stderr
+            )
+            return 2
+        by_id = {i["id"]: i for i in listed.get("items", [])}
+        missing = [n for n in args.ids if n not in by_id]
+        if missing:
+            print(f"upkeep: refused — no item {missing} in the list", file=sys.stderr)
+            return 2
+        ticked = [by_id[n] for n in args.ids]
+
+    # A re-check reads; it never prunes, dismisses or writes the day's list.
+    checking = args.cmd == "recheck"
     ctx = Ctx(
         base=base,
-        armed=armed(),
+        armed=False if checking else armed(),
         now=now,
-        dismiss=True,
+        dismiss=not checking,
         lookup=linear_lookup,
         parked=linear_parked,
         planning=linear_planning,
@@ -2995,6 +3088,16 @@ def run(argv: list[str]) -> int:
     ctx.data["previous_parked"] = previous_parked(stamp_path(base))
     ctx.data["previous_run"] = previous_run(stamp_path(base))
     wire_terminal(ctx, base)
+    if checking:
+        steps = recheck_steps(ticked)
+        fresh = analyst_items(run_pass(ctx, steps)["steps"]) if steps else []
+        verdicts = recheck_verdicts(ticked, fresh, set(steps))
+        print(
+            json.dumps(verdicts, indent=2)
+            if args.json
+            else "\n".join(recheck_lines(verdicts))
+        )
+        return 0
     if args.cmd == "step":
         # A failed item's retry: the step and what it reads from, nothing
         # written beyond what the step itself does.

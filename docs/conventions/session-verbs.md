@@ -321,32 +321,30 @@ naming table.)
 
 - **`analyze [anthropic|bedrock]`** — start **or resume** the day's **analyst**,
   the session the `schedule` pre-launch opens beside the curator's tab to run
-  the start-up work: the **executor** tier, Bedrock by default, `anthropic`
-  by word, a reopen keeping the substrate its session recorded; the base repo,
-  no worktree, no PR, no issue; display name `analyze-<day>`, initial prompt
+  the start-up work: the **executor** tier, Bedrock by default, `anthropic` by
+  word, a reopen keeping the substrate its session recorded; the base repo, no
+  worktree, no PR, no issue; display name `analyze-<day>`, initial prompt
   `/analyze`, a daily id seeded `analyze` with no cycle loop, carrying
   `DROPSET_DAILY_KIND=analyze` (a daily tab to the painter; the cycle hook skips
-  it). Its per-session
-  substrate record is written on create, so the pricing tools meter it as any
-  other session, and `fleet_cost.py` keys it `analyze`, in `board`. A **free**
-  daily-role verb, whose reopen refuses while a live client holds it, as
-  `schedule`'s does. It runs the 1Password sign-in gate but no AWS gate and no
-  upkeep pass (the pre-launch ran both). Its tab carries `ds_role=analyze`:
-  `iterm-reorder.py` rests it left of the scheduler's, and `session_dispatch.py`
-  opens worker tabs left of it. What the session does is the `analyze` skill's:
-  the day's lever fold in this visible tab (its stamp,
+  it). Its per-session substrate record is written on create, so the pricing
+  tools meter it as any other session, and `fleet_cost.py` keys it `analyze`, in
+  `board`. A **free** daily-role verb, whose reopen refuses while a live client
+  holds it, as `schedule`'s does. It runs the 1Password sign-in gate but no AWS
+  gate and no upkeep pass (the pre-launch ran both). Its tab carries
+  `ds_role=analyze`: `iterm-reorder.py` rests it left of the scheduler's, and
+  `session_dispatch.py` opens worker tabs left of it. What the session does is
+  the `analyze` skill's: the day's lever fold in this visible tab (its stamp,
   `.claude/.fold-last-run.json`, written by `upkeep.py fold-stamp` and said by
   the scheduler through `upkeep.py fold-today`), the fold's hand-off to the
   already-running curator, the scheduler's dispatch on the curator's
   `state of play written` message, and the session's one destructive ask — the
-  transcript purge, the upkeep report's fixable items (allowlist cruft,
-  permission-refresh candidates, missing inline-code deny rules, guards that
-  cannot fire) and the judged memories, each applied only where the operator
-  ticks it. Two acts sit outside the ask: the unasked prune and the daily memory
-  judge, below. The session ends on a stand-down ask, put only once the
-  scheduler's tab is open; a yes ends the session
-  (`close_session.py --end`), the tab left green at the left edge for the
-  operator to close; "Keep it open" leaves it running.
+  upkeep pass's typed items, one question per kind and one tick per item, and
+  the judged memories, each applied only where the operator ticks it and each
+  ticked item re-checked (`upkeep.py recheck`). Two acts sit outside the ask:
+  the unasked prune and the daily memory judge, below. The session ends on a
+  stand-down ask, put only once the scheduler's tab is open; a yes ends the
+  session (`close_session.py --end`), the tab left green at the left edge for
+  the operator to close; "Keep it open" leaves it running.
 
   **Done means prune.** An issue marked Done or Canceled releases
   everything attached to it, and the analyst prunes it without
