@@ -43,12 +43,14 @@ def _set_tool():
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         mod = importlib.import_module("mcp_server_set")
-        mod.KNOB_KEYS, mod.role_default, mod.Refusal  # noqa: B018
-        return mod
-    except (ImportError, AttributeError):
+    except ImportError:
         return None
     finally:
         sys.path.pop(0)
+    # A set tool predating these names checks no knob, rather than failing.
+    if all(hasattr(mod, n) for n in ("KNOB_KEYS", "role_default", "Refusal")):
+        return mod
+    return None
 
 
 def knob_findings(tool=None) -> list[str]:
