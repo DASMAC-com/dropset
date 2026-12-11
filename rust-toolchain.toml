@@ -34,5 +34,5 @@
 # arrives as a PR rather than as a red main. See docs/ci.md.
 
 [toolchain]
-channel = "1.98.0"
+channel = "1.100.1"
 components = ["clippy", "rustfmt"]

@@ -492,8 +492,7 @@ fn each_expiry_conjunct_binds_against_an_independent_oracle() {
         let now_slot = SlotTime::new(u64_at(c, "now_slot") as u32);
         let now_unix = WallTime::new(u64_at(c, "now_unix") as u32);
         for (sector, vault) in view.active_vaults() {
-            for i in 0..N_LEVELS {
-                let lvl = vault.remaining.asks[i];
+            for (i, lvl) in vault.remaining.asks.iter().enumerate() {
                 if lvl.size.get() == 0 {
                     continue;
                 }
