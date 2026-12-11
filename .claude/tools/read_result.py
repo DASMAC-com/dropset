@@ -152,15 +152,26 @@ def _first_container(
     """The first JSON object or array in ``text``: ``(node, start, end)``.
 
     Each ``{`` / ``[`` is tried in order, so a bracket in prose (`[exited with
-    code 1]`, `{placeholder}`) that does not decode is passed over. Such a
-    bracket fails at the first non-blank character inside it; a candidate that
-    fails any
-    further in is JSON that is truncated or malformed, so it raises rather than
-    walking on into its nested records, which would return an inner object's
-    field as if it were the payload's (and re-decode the blob per bracket).
+    code 1]`, `{placeholder}`) that does not decode is passed over.
+
+    A candidate that fails past its first character (`[2026-12-10 10:00]`,
+    `[1/3]`, or JSON cut off at a spill cap) is skipped WHOLE: the scan resumes
+    where it failed, and from then on takes only a candidate that starts a line.
+    Walking into a broken payload's nested records would return an inner
+    object's field as if it were the payload's (and re-decode the blob once per
+    bracket). Truncated JSON fails at the end of the text, so nothing follows it
+    and it raises.
     """
-    for i, ch in enumerate(text):
-        if ch not in "{[":
+    i = 0
+    broken: json.JSONDecodeError | None = None
+    while True:
+        starts = [p for p in (text.find("{", i), text.find("[", i)) if p >= 0]
+        if not starts:
+            break
+        i = min(starts)
+        at_line_start = i == 0 or text[i - 1] == "\n"
+        if broken is not None and not at_line_start:
+            i += 1
             continue
         try:
             node, end = decoder.raw_decode(text, i)
@@ -168,16 +179,23 @@ def _first_container(
             # The first non-blank character after the bracket: prose fails here.
             first = len(text) - len(text[i + 1 :].lstrip())
             if e.pos > first:
-                raise ReadResultError(
-                    f"--field {path} needs a JSON payload, but the JSON at char "
-                    f"{i} is truncated or malformed: {e.msg} at char {e.pos}; "
-                    "read it with --grep <RE> (or --slice A:B) instead"
-                ) from e
+                broken = e
+                i = max(e.pos, i + 1)
+            else:
+                i += 1
             continue
         except ValueError:
+            i += 1
             continue
         if isinstance(node, (dict, list)):
             return node, i, end
+        i += 1
+    if broken is not None:
+        raise ReadResultError(
+            f"--field {path} needs a JSON payload, but the JSON is truncated or "
+            f"malformed: {broken.msg} at char {broken.pos}; read it with "
+            "--grep <RE> (or --slice A:B) instead"
+        ) from broken
     return None
 
 
@@ -737,8 +755,7 @@ def run(argv: list[str]) -> int:
         raise ReadResultError(
             "pick a mode: --headings, --section, --grep, --slice, --head, "
             "--tail, --diff, --count, or --spill. (--field may be passed alone "
-            "for a short "
-            "field.)"
+            "for a short field.)"
         )
 
     for line in out:

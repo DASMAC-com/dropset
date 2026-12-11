@@ -627,10 +627,9 @@ re-lists the pool (the state) and carries on.
 
 **No hand-off is lost across a cycle.** Before `plan_cycle.py cycle`,
 land every message that arrived after the hold, unanswered, under
-`In-session notes` with its sender, so the successor reads it warm.
-The successor sends its release line to every live peer `ListAgents`
-names, not only the held names, so a sender whose message crossed
-the hold re-sends once.
+`In-session notes` with its sender, so the successor reads it warm
+and acts on it. A sender that re-sends one of them after the release
+is answered with a pointer to its note, never a second action.
 
 **Live whenever the scheduler is.** The scheduler reopens this
 session through the dispatcher when it finds it absent; a reopen

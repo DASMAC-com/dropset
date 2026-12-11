@@ -195,6 +195,24 @@ class ExtractFieldTests(unittest.TestCase):
                     extract_field(text, "id")
                 self.assertIn("truncated or malformed", str(caught.exception))
 
+    def test_a_timestamped_or_counted_status_line_is_skipped(self):
+        # Each bracket fails past its first character, like broken JSON, but
+        # the payload starts the next line.
+        for head in ("[2026-12-10 10:00:01] fetched", "[1/3] fetching"):
+            with self.subTest(head=head):
+                with redirect_stderr(io.StringIO()):
+                    text = head + '\n{"ok": true}\n'
+                    self.assertEqual(extract_field(text, "ok"), "true")
+
+    def test_a_record_inside_a_broken_line_is_not_taken(self):
+        # A missing comma fails mid-text, not at its end. After it only a
+        # candidate starting a line counts, so the complete `{"id": 3}` later on
+        # the broken line is passed over.
+        text = 'log line\n{"a": 1 "b": [{"id": 3}]}\n'
+        with self.assertRaises(ReadResultError) as caught:
+            extract_field(text, "id")
+        self.assertIn("truncated or malformed", str(caught.exception))
+
     def test_a_spaced_prose_brace_is_still_passed_over(self):
         text = '{ placeholder } then [ note ]\n{"ok": true}\n'
         with redirect_stderr(io.StringIO()):
