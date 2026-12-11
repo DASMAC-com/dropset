@@ -780,7 +780,7 @@ kinds of message:
   may publish it, and any task may read it. A reader that falls behind
   skips to the newest and never gets a backlog.
 - A **record** is a fact sent down the record queue to storage, never
-  read back in the process. No record queue is built yet.
+  read back in the process (see "The records").
 - A **command** is one module asking one other to act, through a
   bounded inbox.
 - A **reply** is the answer to one command, sent once, to the asker.
@@ -844,13 +844,15 @@ and command:
 
 ## The records
 
-`node/src/records/` holds what the node sends to storage. Nothing sends or
-queues a record yet; the queue and the sender are built next.
+`node/src/records/` holds what the node sends to storage and the queue it goes
+down. Setup builds the queue; no task sends a record and no writer takes one
+yet.
 
-- **The stamp** wraps each record as a `Stamped`. The sender will set `run` to
-  the time of the run's `Node Started` record, the same on every record of a
-  run, and `seq` from 1 in each run, one higher per send. `(run, seq)` is a
-  stored record's unique key.
+- **The stamp** wraps each record as a `Stamped`. The sender sets `run` to the
+  run's start, the same on every record of a run, and `seq` from 1 in each run,
+  one higher per send. `(run, seq)` is a stored record's unique key. Setup
+  reads the clock once for `run`, and the storage signal starts at that same
+  moment.
 - **The kinds** are `Node` (started or stopped, with the crate's version and
   the build commit, both filled from the binary by `Record::node`); `Status`
   (a market's new status and the one before it, `None` on its first in a
@@ -865,6 +867,28 @@ queues a record yet; the queue and the sender are built next.
   id's text. It counts lengths, not what the allocator set aside, and counts a
   shared part in full. It is a `match` with no wildcard arm, so a new kind does
   not compile without a size.
+- **The queue** is one unbounded channel for every kind, plus one count of the
+  bytes in it, which is the bound: `DROPSET_NODE_QUEUE_MB`, in bytes as `size`
+  counts them. Each entry carries its size, so the number added to the count is
+  the number later taken off. Bytes leave the count when the sink has accepted
+  the batch holding the record, not when the writer takes it off the queue.
+  The count is read with no lock. Until the supervisor lends it to the writer,
+  setup holds the receiving end.
+- **The sender** (`RecordSender::send`) never waits and returns nothing. It
+  measures the size, then, under one standard mutex, takes the next `seq`,
+  tests the count, and either adds the size and pushes the record or drops it.
+  The queue's order is therefore `seq` order, and a drop still uses up a
+  `seq`. A sender is built for one task with that task's venue kind. An
+  exchange's raw message is accepted only while the count plus its size is at
+  most 90 percent of the bound. Every other record, a chain's raw events
+  included, is accepted up to 100 percent. A send that finds the receiving end
+  gone is a drop. The sender never prints a record, and a queued entry's
+  `Debug` shows its `seq` and size, never the record.
+- **A drop** is noted in the shared `Drops`, under the same lock. It counts the
+  drop in `dropped_raw` (an exchange raw message) or `dropped_kept` (anything
+  else) and adds its bytes. It records its `seq` and time as the last of the
+  run, and as the first if there was none. The record's sender is told
+  nothing.
 - **A stored amount** goes to storage as a string of decimal digits
   (`amount_digits`), never a number, with the decimals it is read with on the
   same record, so the largest 128-bit amount survives.

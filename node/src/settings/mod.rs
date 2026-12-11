@@ -155,6 +155,11 @@ impl Settings {
         load::settings(snapshot)
     }
 
+    /// The record queue's bound, in bytes as `Record::size` counts them.
+    pub fn queue_bytes(&self) -> usize {
+        self.queue_bytes
+    }
+
     /// How long the node waits between heartbeats.
     pub fn heartbeat(&self) -> Duration {
         self.heartbeat

@@ -10,6 +10,7 @@ use crate::health::WriteFailed;
 use crate::logger::{Beat, FatalError, Line, Logger};
 use crate::model::MarketId;
 use crate::model::UnixMicros;
+use crate::records::{self, QueueReceiver, RecordSender};
 use crate::supervisor::effects::{
     Effects, FatalLine, MarketExcluder, TaskLine, TaskLog, TaskStateRecord, TaskStateSender,
 };
@@ -73,20 +74,40 @@ impl TaskStateSender for Unwired {
     fn send(&mut self, _: &TaskStateRecord) {}
 }
 
-/// The supervisor's effects, its lines on `log`. Called in setup, just
-/// before `started`, so the storage signal is down since then: no writer
-/// runs in this build, so it stays down for the whole run.
-pub fn effects(log: &Arc<Logger>) -> Effects {
+/// What setup builds around the run's one start time.
+pub struct Setup {
+    /// The supervisor's effects, its lines on the node's logger.
+    pub effects: Effects,
+    /// The record queue's first sender, stamping every record with the
+    /// same run time the storage signal starts at.
+    pub records: RecordSender,
+    /// The queue's receiving end, for the writer.
+    pub queue: QueueReceiver,
+}
+
+/// The run's effects and its record queue, bounded at `queue_bytes`.
+/// Called in setup, just before `started`. The clock is read once: that
+/// moment is both the storage signal's start, down since then (no writer
+/// runs in this build, so it stays down for the whole run), and the `run`
+/// on every record.
+pub fn setup(log: &Arc<Logger>, queue_bytes: usize) -> Setup {
+    let run = UnixMicros::now();
+    let (records, queue) = records::queue(queue_bytes, run);
     let storage_log: Arc<dyn StorageLog> = Arc::clone(log) as _;
-    Effects {
+    let effects = Effects {
         excluder: Box::new(Unwired),
         log: Box::new(NodeLog::new(Arc::clone(log))),
         records: Box::new(Unwired),
         storage: StorageSetup {
-            started: UnixMicros::now(),
+            started: run,
             clock: Arc::new(UnixMicros::now),
             log: storage_log,
         },
+    };
+    Setup {
+        effects,
+        records,
+        queue,
     }
 }
 
@@ -128,6 +149,16 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn the_storage_signal_and_every_record_name_one_run_time() {
+        let log = Arc::new(Logger::new(
+            Box::new(SystemTime::now),
+            Box::new(Sink::default()),
+        ));
+        let setup = setup(&log, 1 << 20);
+        assert_eq!(setup.records.run(), setup.effects.storage.started);
     }
 
     #[test]

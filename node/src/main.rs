@@ -60,9 +60,9 @@ mod messaging;
 mod model;
 mod node_log;
 mod pid_file;
-// Scaffolding: nothing sends a record yet; the queue and the sender are
-// the next build, and the first of them removes this.
-#[cfg_attr(not(test), expect(dead_code, reason = "sent by the sender"))]
+// Scaffolding: the queue is built at setup, but no task sends a record
+// and no writer takes one yet. The first task kind's build removes this.
+#[cfg_attr(not(test), expect(dead_code, reason = "sent by the task kinds"))]
 mod records;
 mod runtime;
 mod secrets;
@@ -341,7 +341,15 @@ fn run() -> ExitCode {
     else {
         return fatal(&log, FatalError::Runtime);
     };
-    let (supervisor, handle) = Supervisor::new(node_log::effects(&log));
+    // No task sends a record and no writer takes them yet; both ends are
+    // held for the run, so a send would queue rather than find the queue
+    // closed.
+    let node_log::Setup {
+        effects,
+        records: _records,
+        queue: _queue,
+    } = node_log::setup(&log, settings.queue_bytes());
+    let (supervisor, handle) = Supervisor::new(effects);
 
     // After the handlers, so a signal sent by whoever reads the file is
     // caught; before `started`, so the file is there once that line shows.
