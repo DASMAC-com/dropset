@@ -507,19 +507,6 @@
       ]
     },
     {
-      "anchor": ".claude/tools/planning_doc.py",
-      "default": "16000",
-      "kind": "knob",
-      "name": "DS_PLANNING_SECTION_MAX_BYTES",
-      "required": false,
-      "successor": "DROPSET_PLANNING_SECTION_MAX_BYTES",
-      "verbs": [
-        "curate",
-        "schedule",
-        "architect"
-      ]
-    },
-    {
       "anchor": ".claude/skills/review-pr/SKILL.md",
       "default": "20",
       "kind": "knob",
@@ -594,17 +581,6 @@
       "successor": "DROPSET_TODO_AGE_BUMP_DAYS",
       "verbs": [
         "curate"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
-      "default": null,
-      "kind": "toggle",
-      "name": "DS_UPKEEP_ARMED",
-      "required": false,
-      "successor": "DROPSET_UPKEEP_ARMED",
-      "verbs": [
-        "upkeep"
       ]
     },
     {
