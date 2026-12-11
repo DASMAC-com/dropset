@@ -187,8 +187,12 @@ _SUBSTRATES = ("anthropic", "bedrock")
 
 #: The daily-role verbs, each mapped to the iTerm role its tab will carry —
 #: which places the tab (`iterm_api.insert_index`): the curator's rightmost,
-#: the others just left of it. Every other verb's tab is a worker's.
+#: the others just left of it. Every other verb's tab is a worker's. `dev`,
+#: which starts the development session, opens no role of its own: it runs
+#: the upkeep pass and dispatches the others, or on a started day reopens the
+#: scheduler, so its tab rests where the scheduler's does.
 DAILY_VERBS = {
+    "dev": iterm_api.PLAN_ROLE,
     "schedule": iterm_api.PLAN_ROLE,
     "curate": iterm_api.CURATE_ROLE,
     "analyze": iterm_api.ANALYZE_ROLE,
@@ -303,6 +307,7 @@ FREE, BUILDING = "free", "building"
 #: direction that errs toward refusing.
 VERB_CLASS = {
     "curate": FREE,
+    "dev": FREE,
     "fleet": FREE,
     "analyze": FREE,
     "schedule": FREE,

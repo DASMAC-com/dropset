@@ -2984,15 +2984,17 @@ _ds_plan_cycle() {
 # `date +%-d` gives an unpadded day, so the 5th is `schedule-5`, not
 # `schedule-05`.
 #
-# THE PRE-LAUNCH. On a FRESH day (`_ds_plan_fresh_day`) a bare `schedule` starts
-# no session in the typed tab: it runs the AWS gate and the upkeep pass (its
-# disk step's buckets are the analyst's items; no digest prints in the tab)
-# there, in the foreground with the pass's progress lines, then opens the curator's
-# and the analyst's tabs; the analyst opens the scheduler's once the curator
-# has written the state of play (`_ds_plan_prelaunch`). The typed tab's prompt
-# returns with the log in its scrollback. Any later `schedule` that day — the one
-# the analyst types into the scheduler's own tab first — is WARM and runs the
-# scheduler below, in the tab it was typed in, with no pass.
+# THE PRE-LAUNCH is `dev`'s (below), never `schedule`'s: `schedule` starts or
+# reopens the scheduler alone and runs no pass. On a FRESH day
+# (`_ds_plan_fresh_day`) `dev` starts no session in the typed tab: it runs the
+# AWS gate and the upkeep pass (its disk step's buckets are the analyst's items;
+# no digest prints in the tab) there, in the foreground with the pass's progress
+# lines, then opens the curator's and the analyst's tabs; the analyst opens the
+# scheduler's once the curator has written the state of play
+# (`_ds_plan_prelaunch`). The typed tab's prompt returns with the log in its
+# scrollback. A `dev` typed later that day is WARM and reopens the scheduler in
+# its tab, with no pass. A role verb typed before any pass today still starts
+# its role, after the one-line notice (`_ds_dev_notice`).
 #
 # THE CYCLE LOOP. A scheduler session that cycles (the `schedule` skill's "Cycling")
 # closes out, writes `plan-cycle-pending` beside the substrate markers and ends
@@ -3023,9 +3025,7 @@ _ds_plan_cycle() {
 # beside the curator's `curate-<day>` (operator, 2026-10-26). The verb and its
 # skill followed the name; the daily id seed, the cycle counter and markers
 # and the iTerm role are still keyed `plan`, the old name, so no resume breaks.
-# No `plan` alias remains: a stale name is what the rename removed. `dev`
-# (below) is the one alias, on the operator's word (2026-12-09): the verb
-# they type to start the development session.
+# No `plan` alias remains: a stale name is what the rename removed.
 schedule() {
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
     print -u2 'Usage: schedule [anthropic|bedrock]   (the name is derived from the date)'
@@ -3033,6 +3033,26 @@ schedule() {
   fi
   # A dispatched tab's secrets hand-off (`_ds_handoff_take`), keyed by name.
   local _ds_launch_key=schedule
+  {
+    _ds_handoff_take
+    _ds_dev_notice scheduler
+    _ds_daily_role plan schedule "$1"
+  } always {
+    _ds_handoff_drop
+  }
+}
+
+# `dev [anthropic|bedrock]` starts the DEVELOPMENT SESSION: on a fresh day the
+# pre-launch (the pass, then the curator's and the analyst's tabs, the
+# scheduler's last), on a started day a reopen of the scheduler. The substrate
+# word is the scheduler's, carried on the day's marker. The operator's start
+# verb (2026-12-09); the scheduler keeps its name, skill and session name.
+dev() {
+  if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
+    print -u2 'Usage: dev [anthropic|bedrock]   (the name is derived from the date)'
+    return 1
+  fi
+  local _ds_launch_key=dev
   {
     _ds_handoff_take
     local day="$(date +%Y%m%d)"
@@ -3046,27 +3066,41 @@ schedule() {
   }
 }
 
-# `dev [anthropic|bedrock]` is `schedule`, arguments and all: the same
-# pre-launch, tabs, display name and tier. The operator's start verb; nothing
-# else is renamed, so the skill, the session name and the tools stay `schedule`.
-dev() { schedule "$@"; }
+# Internal: has today's upkeep pass run? The pre-launch's marker
+# (`plan-prelaunch-<day>`, $1 the day) or the pass's own stamp. `upkeep.py`
+# refuses anywhere but the base checkout, hence the subshell.
+_ds_upkeep_ran_today() {
+  local seen
+  [[ -f "$_DS_SUBSTRATE_DIR/plan-prelaunch-$1" ]] && return 0
+  seen="$(cd "$_DS_REPO" 2>/dev/null &&
+    python3 "$_DS_REPO/.claude/tools/upkeep.py" ran-today 2>/dev/null)"
+  [[ "$seen" == *'"ran_today": true'* ]]
+}
 
-# Internal: is $1 (YYYYMMDD) a FRESH day for `schedule`? Never once a scheduler
+# Internal: THE HAND-START NOTICE — $1 the role's name. A role verb typed
+# before any pass today never refuses: it says so in one line and starts its
+# role, which is how the tabs come up when the `dev` flow is broken.
+_ds_dev_notice() {
+  _ds_upkeep_ran_today "$(date +%Y%m%d)" && return 0
+  print -u2 -r -- "Starting the $1 by hand; no development session was" \
+    'started today. Run `dev` for the upkeep pass and the other tabs.'
+}
+
+# Internal: is $1 (YYYYMMDD) a FRESH day for `dev`? Never once a scheduler
 # session of today's exists. Otherwise a day whose pre-launch ran
 # (`plan-prelaunch-<day>`) is warm only once that pre-launch LEFT a session — a
 # curator or analyst transcript of today's — and fresh again if it left none
 # (every tab refused, or a launch that recorded no reply, which
 # `_ds_stray_transcript` sets aside), whatever the pass stamped: that is the
-# morning of 2026-11-29, where a failed launch left the day reading warm with
-# no curator or analyst behind it. A curator or analyst still STARTING — its
-# shell alive but its client not yet up, most often waiting on a 1Password
-# prompt — counts as a session (`_ds_morning_run`), so a `schedule` typed then
-# never starts a second pre-launch. With no marker, the day is fresh while the
-# upkeep pass has not stamped it. The marker still makes a pass that failed to
-# stamp cost one pre-launch, not one per `schedule` — the scheduler tab's own
-# `schedule`, typed by a running analyst, among them.
+# development session of 2026-11-29, where a failed launch left the day reading
+# warm with no curator or analyst behind it. A curator or analyst still
+# STARTING — its shell alive but its client not yet up, most often waiting on a
+# 1Password prompt — counts as a session (`_ds_dev_role_run`), so a `dev` typed
+# then never starts a second pre-launch. With no marker, the day is fresh while
+# the upkeep pass has not stamped it. The marker still makes a pass that failed
+# to stamp cost one pre-launch, not one per `dev`.
 _ds_plan_fresh_day() {
-  local seen kind pid counter="$_DS_SUBSTRATE_DIR/plan-cycle-$1"
+  local kind pid counter="$_DS_SUBSTRATE_DIR/plan-cycle-$1"
   _ds_session_exists "$(_ds_daily_sid plan "$(_ds_plan_cycle "$counter")" "$1")" &&
     return 1
   if [[ -f "$_DS_SUBSTRATE_DIR/plan-prelaunch-$1" ]]; then
@@ -3079,10 +3113,7 @@ _ds_plan_fresh_day() {
     done
     return 0
   fi
-  # `upkeep.py` refuses anywhere but the base checkout, hence the subshell.
-  seen="$(cd "$_DS_REPO" 2>/dev/null &&
-    python3 "$_DS_REPO/.claude/tools/upkeep.py" ran-today 2>/dev/null)"
-  [[ "$seen" != *'"ran_today": true'* ]]
+  ! _ds_upkeep_ran_today "$1"
 }
 
 # Internal: the fresh-day PRE-LAUNCH — $1 the day, $2 the scheduler's substrate
@@ -3116,10 +3147,10 @@ _ds_plan_prelaunch() {
   local curator="curate-${${day[7,8]}#0}"
   local -a opened
   local wait="Waiting on $curator's state of play; the analyst opens the scheduler on it."
-  print -u2 'schedule: pre-launch'
+  print -u2 'dev: pre-launch'
   _ds_substrate_unset
-  _ds_op_gate --always schedule "$word" || return 1
-  _ds_aws_login 'schedule' || return 1
+  _ds_op_gate --always dev "$word" || return 1
+  _ds_aws_login 'dev' || return 1
   _ds_upkeep
   mkdir -p "$_DS_SUBSTRATE_DIR" &&
     print -r -- "schedule${word:+ $word}" >| "$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
@@ -3149,26 +3180,26 @@ _ds_plan_prelaunch() {
     fi
   done
   (( $#opened )) && print -r -- "Opened: ${(j:, :)opened}.${clients:+ $clients clients.}"
-  [[ "$curate_tab" == held ]] && print -u2 'schedule: the machine gate held the' \
+  [[ "$curate_tab" == held ]] && print -u2 'dev: the machine gate held the' \
     'curator — type `curate` once a slot frees.'
-  [[ "$analyze_tab" == held ]] && print -u2 'schedule: the machine gate held the' \
+  [[ "$analyze_tab" == held ]] && print -u2 'dev: the machine gate held the' \
     "analyst — type \`analyze\` once a slot frees; the scheduler waits on it."
   if [[ "$analyze_tab" == held ]]; then
-    [[ -z "$curate_tab" ]] && print -u2 "schedule: the curator's tab did not" \
+    [[ -z "$curate_tab" ]] && print -u2 "dev: the curator's tab did not" \
       "open (dispatch exit $rc) — type \`curate\` in a new tab."
     return 0
   fi
   if [[ "$analyze_tab" == opened ]]; then
-    [[ -z "$curate_tab" ]] && print -u2 "schedule: the curator's tab did not" \
+    [[ -z "$curate_tab" ]] && print -u2 "dev: the curator's tab did not" \
       "open (dispatch exit $rc) — the analyst dispatches it first."
     print -u2 -r -- "$wait"
     return 0
   fi
   if [[ -n "$curate_tab" ]]; then
-    print -u2 "schedule: the analyst's tab did not open (dispatch exit $rc) —" \
+    print -u2 "dev: the analyst's tab did not open (dispatch exit $rc) —" \
       'running it in this tab.'
   else
-    print -u2 "schedule: neither tab opened (dispatch exit $rc) — running the" \
+    print -u2 "dev: neither tab opened (dispatch exit $rc) — running the" \
       'analyst in this tab; it dispatches the curator first.'
   fi
   print -u2 -r -- "$wait"
