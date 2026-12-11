@@ -241,7 +241,7 @@ heal_stale_permission() {
 # dialog flickers; too long and a waiting one surfaces late. Since the trigger
 # no longer fires for auto-approved calls, the window is no longer what stops
 # their flicker, so lengthening it cannot fix one. The operator tunes it with
-# DS_ITERM_PERM_DEBOUNCE_SECONDS in the runtime config; the session launcher
+# iterm.perm_debounce_seconds in the dev config; the session launcher
 # hands it over as ITERM_PERM_DEBOUNCE_SECONDS, which the monitor reads once at
 # start.
 PERM_DEBOUNCE_SECONDS="${ITERM_PERM_DEBOUNCE_SECONDS:-5}"

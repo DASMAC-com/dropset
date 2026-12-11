@@ -164,7 +164,8 @@ Its costs:
 waiting cargo, so it sees an imbalanced lane) says when to add a lane,
 and the probe's memory-refusal count says when to drop one. A memory
 refusal every day means one lane fewer: one config line, read at the next
-`cd` into a checkout.
+`cd` into a checkout (`cargo_lanes.py` still reads the profile's exported
+`DS_CARGO_LANES` until it moves to the file, so change both meanwhile).
 
 **The off switch** is `[cargo_pool] enabled = false` in the dev config, read at
 every `cd` into a checkout, so an edit takes effect at the next one.

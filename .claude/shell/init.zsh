@@ -589,8 +589,10 @@ typeset -ga _ds_handed=()
 # a Bedrock launch. On the subscription it stays parked, carried only so this
 # session's own dispatches can pass it on (`secrets_handoff.py`).
 #
-# `[fleet] secrets_handoff = 0` is the off switch, read by both sides: no pipe
-# is read, and every launch reads 1Password itself.
+# `[fleet] secrets_handoff = 0` is the taker's off switch: no pipe is read, and
+# every launch reads 1Password itself. The giver (`secrets_handoff.py`) still
+# reads `DS_SECRETS_HANDOFF` from its environment until it moves to the file,
+# so an operator turning the hand-off off sets both meanwhile.
 #
 # Nothing it read is ever printed: every message names the key or the case.
 _ds_handoff_take() {
@@ -1297,9 +1299,12 @@ _ds_claude() {
 # many compiler processes one build runs), each a whole number of at least 1.
 # Their product is the fleet's compiler ceiling, so neither has a repo default.
 #
-# NOTHING IS EXPORTED. The probe and the dispatchers read the file themselves.
-# `CARGO_BUILD_JOBS` is cargo's own name, set in the shell profile, and
-# exported on success, since cargo reads its job bound from its environment.
+# NOTHING IS EXPORTED. Until the load probe, the dispatchers and the lane tool
+# move to the file, they still read the old `DS_FLEET_*` / `DS_CARGO_*` names
+# from their environment, which only an exported profile line reaches; the gate
+# here checks the file. `CARGO_BUILD_JOBS` is cargo's own name, set in the shell
+# profile, and exported on success, since cargo reads its job bound from its
+# environment.
 _ds_fleet_knobs() {
   local name value rc=0 fleet_total fleet_cpu_load_max cargo_pool_enabled
   local cargo_pool_lanes
@@ -3008,7 +3013,7 @@ _ds_plan_cycle() {
 # session already holds the name, since a duplicate name would break that
 # addressing. Before each relaunch it runs the launch gate on the fleet and
 # cargo knobs, read live from the dev config (`_ds_relaunch_knobs`), so a
-# value raised since the tab opened reaches the cycled session. The
+# value raised since the tab opened reaches the cycled session's gate. The
 # counter is per day, so a later bare `schedule` the same day resumes the latest
 # cycle; plan_cycle.py and resolve_session.py read the same counter, and
 # DROPSET_PLAN_DATE carries the launch day into the client.
@@ -3295,7 +3300,8 @@ _ds_daily_role() {
 # Internal: THE KNOB GATE before a cycle relaunch. The fleet and cargo knobs
 # are read live from the dev config (`_ds_fleet_knobs`), so a value the
 # operator raised there since the tab opened (the load limit on a quiet
-# evening) reaches the cycled session with no re-read of its own, and a knob
+# evening) reaches the cycled session's gate with no re-read of its own (the
+# probe it runs still reads its environment until it moves), and a knob
 # still missing refuses the relaunch by name rather than starting a session
 # that cannot dispatch. `CARGO_BUILD_JOBS`, cargo's own name, keeps the value
 # the tab's shell was opened with.
