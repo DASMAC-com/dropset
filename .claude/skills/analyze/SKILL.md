@@ -99,9 +99,9 @@ alone, never the whole document:
 python3 .claude/tools/planning_doc.py --section 'Upkeep report'
 ```
 
-Keep the section in context: step 4's ask reads its destructive
-items from it. A `failed` digest item means no fold: say so,
-write no stamp, and go straight on to the prune below.
+Step 4's ask reads its items from the pass's item file, not this
+section. A `failed` digest item means no fold: say so, write no
+stamp, and go straight on to the prune below.
 
 Follow trim-context steps 1–7 as written — batches **Backlog, no
 milestone**, folds into open issues zero-echo, rejections filed
@@ -281,85 +281,80 @@ committed doc.
 
 ## 4. The destructive ask
 
-The session's one destructive question, asked once, here. Worktrees and branches
-are no longer in it: step 1 pruned them. Gather, each in as few calls as it
-needs:
+The session's one destructive question, asked once, here, built from the upkeep
+pass's typed items. Worktrees and branches are not in it: step 1 pruned them.
+Read the items from **`.claude/.upkeep-items.json`** (the Read tool): each has
+an `id`, a `row`, a `kind`, a `text` and, for `fix` and `failed`, a `command`
+argument list. **Take every command from that file, never from the Planning
+document**, whose write rewrites `*` to a lookalike (`Bash(ls:*)` reads wrong
+there). Before the ask:
 
-- **The transcript purge**, run from these commands, never by
-  invoking `purge-conversations`: that skill's ~15k bytes would stay
-  resident for the rest of the session, and it is reserved for a
-  standalone run. `git worktree list --porcelain` (the
-  `refs/heads/main` worktree is the `--dropset-repo`); per other
-  branch, `mcp__github__list_pull_requests` with
-  `head: "DASMAC-com:<branch>"`, `state: "open"` (an open PR, draft
-  included, protects the branch; a failed lookup is said aloud, never
-  a reason to drop `--protected-branch`); then the dry run,
-  `prune_conversations.py --dropset-repo <path>`, one
-  `--protected-branch` per open-PR branch and one `--completed-slug`
-  per worktree step 1 pruned (its worktree gone, its issue Done or
-  Canceled; a live worktree is never one), the slug being that
-  worktree's path with every `/` and `.` turned into `-`. Read the
-  kept breakout by reason, and check every named `- eng-#### (MB)`
-  tag against the work you know is live: an unfinished one is a no.
+- **The purge item, re-dried.** Its stored argv can go stale when a PR opens
+  after the pass, so take the open-PR set again
+  (`git worktree list --porcelain`, then per other branch
+  `mcp__github__list_pull_requests`, its `head` the `DASMAC-com:<branch>` ref,
+  `state` open; a failed lookup is said aloud, never a reason to drop a
+  `--protected-branch`) and re-run its dry run,
+  `prune_conversations.py --dropset-repo <path>` (the `refs/heads/main`
+  worktree), one `--protected-branch` per open-PR branch and one
+  `--completed-slug` per worktree step 1 pruned (its path with every `/` and `.`
+  turned into `-`; a live worktree is never one). Read the kept breakout by
+  reason and check every named `eng-####` tag against the work you know is live:
+  an unfinished one makes the purge's recommended answer no. Never invoke
+  `purge-conversations` (~15k resident bytes).
+- **Over-broad allowlist rules**, no item yet: one
+  `python3 .claude/tools/upkeep_fixes.py plan` reads them under its **order
+  guard**. A rule under `allowlist` (the shared project-local file) or
+  `allowlist-user` (`~/.claude/settings.json`) is offered for removal only at
+  `offer: remove`; at `add-narrow` the offer is its `narrow` rules' add (to the
+  shared project-local file, whichever file held the rule), the removal waiting
+  for a later run. Each joins the `fix` question labelled by its rule.
+- **Memories**, from step 3: the whole store, each verdict with its fact beside
+  the name.
 
-- **The upkeep report's fixable items**: allowlist cruft and
-  permission-refresh candidates from the section in context, then
-  one `python3 .claude/tools/upkeep_fixes.py plan` for the rest —
-  each missing inline-code deny rule (`inline_deny`), each guard
-  that cannot fire (`guards`, its `file` named), and every
-  over-broad rule under `allowlist` (the shared project-local file)
-  or `allowlist-user` (the user-level `~/.claude/settings.json`),
-  each its own item. **The order guard**: an over-broad rule is
-  offered for removal only at `offer: remove`; at `add-narrow` the
-  item is its `narrow` rules' add, and the removal waits for a later
-  run. A `wire by hand` guard is said, never offered. The
-  recommended answer is the fix.
+Then **one `AskUserQuestion` call**: one `multiSelect` question per kind with
+an item in it (none for an empty kind), one option per item, its label the
+item's `id` and row, its description the `text` and what a tick does (the rule,
+the guard, a disk bucket's size, the fresh purge total and its named tags), the
+recommended tick first. A kind past four items takes a further question; past
+the call's four questions, a second ask. **Memories** keep their own question:
+**"delete all N"** first and recommended (the memorialize task already filed),
+then "delete only the drops" and "keep all today"; a per-memory pick is the
+free-text answer, naming the files to spare. Nothing in any kind and no memory:
+say so in one line and skip the ask.
 
-- **Disk buckets**: each of the section's `disk` `fix` items, its
-  own item with its bucket and size. A disk `operator` item (a
-  snapshot, a report-only bucket) is said with its step, never
-  offered: no tick runs it.
+A tick does what its kind says; an unticked item is not remembered, and
+returns with the next pass if it still holds:
 
-- **Memories**, from step 3: the whole store, each verdict with its
-  fact beside the name.
+- **`fix`**: run the item's `command` as stored, in the background for a `disk`
+  item (a prune can outlast the foreground cap), and say its one line (bytes
+  freed, a `refused`, `still_missing` or `still_inert`). Group
+  `upkeep_fixes.py deny` and `wire` items into one call each; `wire` refuses a
+  guard with no settings entry to write, which is said with its file as a wire
+  by hand. **The purge** runs the dry run above with `--apply` added, then says
+  its final line. An over-broad tick is
+  `allowlist.py [--settings P] remove RULE` or the `narrow` rules'
+  `allowlist.py add`, then one more `plan`: a removed rule is gone from
+  `over_broad`, and a held one now reads `offer: remove` or says what still
+  holds it.
+- **`operator`**: show the item's exact step; the tick means the operator has
+  done it.
+- **`hand`**: one `SendMessage` to the curator, one line per ticked item to file
+  as a task or chore. The analyst files nothing for it.
+- **`failed`**, last: run its `command`, `upkeep.py step NAME`, unarmed in this
+  shell, so `step prune` is a dry run. The document write's is `upkeep.py run`,
+  a whole pass that rewrites the item file and renumbers it: run it after the
+  re-check below, its fresh list being its own check.
+- **Memories**: delete each chosen file **and** its `MEMORY.md` pointer, then
+  say the index's new line count.
 
-Then **one `AskUserQuestion` call**, one question per category with something in
-it (none for an empty one): the purge's total and its named tags; a
-`multiSelect` over the report's items, each option's description naming its fix
-(the rule, the guard's `file`, the `narrow` rules, a disk bucket's size), with
-past four items a second `multiSelect` and, past the call's four questions, a
-second ask; and the memories. The recommended answer first. **Memories**: one
-question, **"delete all N"** first and recommended (the memorialize task already
-filed), then "delete only the drops" and "keep all today"; a per-memory pick is
-the free-text answer, naming the files to spare. Apply only what is ticked:
-
-- **Purge**: the same dry-run command with `--apply` added, this yes
-  its approval, then print its final line (dirs deleted, bytes
-  freed).
-- **Allowlist cruft and over-broad rules**: remove each approved
-  entry from the file its step names, with the Edit tool —
-  `<base>/.claude/settings.local.json` for `allowlist`,
-  `~/.claude/settings.json` for `allowlist-user` — then an
-  exit-code-only parse check of each file edited.
-- **Permission-refresh candidates** and **`add-narrow` rules**:
-  `allowlist.py add` per approved rule (it writes the shared
-  project-local file, whichever file held the over-broad rule).
-- **Disk buckets**: each ticked `fix` runs its own `command`,
-  `upkeep_fixes.py disk <id>`, in the background (a prune can
-  outlast the foreground cap), then say its one line (bytes freed,
-  or the refusal).
-- **Deny rules and guards**: one `upkeep_fixes.py deny <rule>...`
-  and one `upkeep_fixes.py wire <script>...` over the ticked items;
-  each parse-checks the file it wrote and re-scans, so a non-empty
-  `refused`, `still_missing` or `still_inert` is said aloud.
-- After any over-broad removal or `add-narrow` add, one more
-  `upkeep_fixes.py plan`: a removed rule is gone from `over_broad`,
-  and a held one now reads `offer: remove` (or says what still holds
-  it).
-- **Memories**: delete each chosen memory file **and** its
-  `MEMORY.md` pointer, then say the index's new line count.
-
-Nothing to ask in any category: say so in one line and skip the ask.
+**Then re-check, once**, after every background disk fix has ended and before
+the document write's `run`: `python3 .claude/tools/upkeep.py recheck <id>...`
+over the ticked `fix`, `operator` and `failed` ids (a `hand` item holds until
+its task lands) re-runs, unarmed, the steps behind them and prints each as
+`open`, `cleared` or `unchecked` (no step records its row healthy: a sign-in,
+the document write, a crashed or gated step). The over-broad rules' check is
+the second `plan`. Say what is still open in one short list.
 
 ## 5. The tail
 

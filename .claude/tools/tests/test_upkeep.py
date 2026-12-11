@@ -2672,6 +2672,95 @@ class ItemTests(unittest.TestCase):
         self.assertEqual(upkeep.item_lines([], doc=False), ["nothing"])
 
 
+class RecheckTests(unittest.TestCase):
+    def test_a_ticked_row_reruns_its_own_step_and_what_it_reads(self):
+        items = [
+            {"row": "hook-wiring"},
+            {"row": "allowlist"},
+            {"row": "board"},
+            {"row": "auth"},
+        ]
+        self.assertEqual(
+            upkeep.recheck_steps(items), ("prs", "board", "prune", "checks")
+        )
+        self.assertIsNone(upkeep.item_step("planning document"))
+        self.assertEqual(upkeep.recheck_steps([{"row": "auth"}]), ())
+
+    def test_each_ticked_item_reads_open_cleared_or_unchecked(self):
+        ticked = upkeep.analyst_items(
+            [
+                row("hook-wiring", inert=["a.py", "b.py"]),
+                row("allowlist", cruft_rules=["Bash(x:*)", "Bash(y:*)"]),
+                row(
+                    "disk", buckets=[{"kind": "fix", "text": "uv: 6 GB", "fixes": [1]}]
+                ),
+            ]
+        )
+        ticked.append({"id": 9, "row": "auth", "kind": "operator", "text": "gh"})
+        rows = [
+            row("hook-wiring", inert=["b.py"]),
+            row("allowlist", cruft_rules=["Bash(y:*)"]),
+            row("disk", buckets=[{"kind": "fix", "text": "uv: 2 GB", "fixes": [1]}]),
+        ]
+        verdicts = upkeep.recheck_verdicts(ticked, rows)
+        self.assertEqual(
+            [(v["row"], v["status"]) for v in verdicts],
+            [
+                ("hook-wiring", "open"),
+                ("allowlist", "cleared"),
+                ("allowlist", "open"),
+                ("disk", "open"),
+                ("auth", "unchecked"),
+            ],
+        )
+        self.assertEqual(verdicts[0]["now"], "hook-wiring: 1 guard(s) cannot fire")
+        lines = upkeep.recheck_lines(verdicts)
+        self.assertEqual(lines[1], "2.  cleared    allowlist: remove Bash(x:*)")
+        self.assertEqual(lines[-1], "4 of 5 still open or unchecked")
+
+    def test_a_row_not_recorded_healthy_leaves_its_items_unchecked(self):
+        ticked = upkeep.analyst_items(
+            [
+                row("hook-wiring", inert=["a.py"]),
+                row("board", flags=["one"]),
+                row("disk", buckets=[{"kind": "fix", "text": "a", "fixes": [1]}]),
+            ]
+        )
+        rows = [
+            # The checks step crashed: only its own row, no hook-wiring row.
+            row("checks", ok=False),
+            # The sign-in preflight gated the board.
+            row("board", gated=True),
+            row("disk", ok=False),
+        ]
+        verdicts = upkeep.recheck_verdicts(ticked, rows)
+        self.assertEqual([v["status"] for v in verdicts], ["unchecked"] * 3)
+        self.assertEqual(upkeep.recheck_verdicts(ticked, [])[0]["status"], "unchecked")
+
+    def test_a_ticked_failed_row_that_fails_again_is_open(self):
+        ticked = upkeep.analyst_items([row("cost", ok=False)])
+        self.assertEqual(ticked[0]["kind"], "failed")
+        (again,) = upkeep.recheck_verdicts(ticked, [row("cost", "y", ok=False)])
+        self.assertEqual((again["status"], again["now"]), ("open", "cost: y"))
+        (fixed,) = upkeep.recheck_verdicts(ticked, [row("cost")])
+        self.assertEqual(fixed["status"], "cleared")
+
+    def test_a_figure_names_the_item_outside_the_count_rows(self):
+        ticked = upkeep.analyst_items(
+            [
+                row("board", flags=["ENG-1 stale"]),
+                row("convention-refs", "2 dangling", dangling=["a.md", "b.md"]),
+            ]
+        )
+        rows = [
+            row("board", flags=["ENG-2 stale"]),
+            row("convention-refs", "1 dangling", dangling=["b.md"]),
+        ]
+        verdicts = upkeep.recheck_verdicts(ticked, rows)
+        # Another issue's flag is not this one; a shared detail name is.
+        self.assertEqual([v["status"] for v in verdicts], ["cleared", "open"])
+
+
 class BriefTests(unittest.TestCase):
     def result(self):
         return {
@@ -3245,6 +3334,45 @@ class CliTests(unittest.TestCase):
             self.assertEqual(seen, [("prs", "board", "prune"), ("cost",)])
             self.assertFalse(upkeep.stamp_path(base).exists())
             self.assertFalse(upkeep.items_path(base).exists())
+
+    def test_recheck_reruns_unarmed_and_leaves_the_item_list_alone(self):
+        saved_armed = upkeep.armed
+        self.addCleanup(setattr, upkeep, "armed", saved_armed)
+        upkeep.armed = lambda: True
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            (base / ".claude").mkdir()
+            upkeep.check_base = lambda run, cwd: (base, [], "")
+            upkeep.write_report = lambda report: self.fail("a recheck wrote the doc")
+            seen = []
+
+            def fake_pass(ctx, only=None):
+                seen.append((only, ctx.armed, ctx.dismiss))
+                return {"ran_at": "t", "armed": False, "steps": [row("board")]}
+
+            upkeep.run_pass = fake_pass
+            # No item list yet: refused, nothing run.
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(upkeep.run(["upkeep.py", "recheck", "1"]), 2)
+            self.assertIn("no item list", err.getvalue())
+            listed = {
+                "ran_at": "t",
+                "items": upkeep.analyst_items([row("board", flags=["one"])]),
+            }
+            body = json.dumps(listed)
+            upkeep.items_path(base).write_text(body, encoding="utf-8")
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(upkeep.run(["upkeep.py", "recheck", "7"]), 2)
+            self.assertIn("no item [7]", err.getvalue())
+            self.assertEqual(seen, [])
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(upkeep.run(["upkeep.py", "recheck", "1", "--json"]), 0)
+            # Armed by the config, a re-check still neither prunes nor dismisses.
+            self.assertEqual(seen, [(("prs", "board", "prune"), False, False)])
+            (verdict,) = json.loads(out.getvalue())
+            self.assertEqual((verdict["id"], verdict["status"]), (1, "cleared"))
+            self.assertEqual(upkeep.items_path(base).read_text("utf-8"), body)
+            self.assertFalse(upkeep.stamp_path(base).exists())
 
     def test_if_stale_skips_a_pass_already_stamped_today(self):
         with tempfile.TemporaryDirectory() as d:

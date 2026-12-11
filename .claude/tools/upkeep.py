@@ -147,7 +147,11 @@ with ``step``). A row a failed sign-in or a failed input skipped is marked
 stamp (``ITEMS_NAME``), each command an argument list. The ``disk`` step's
 buckets (``disk_report.py --json``) are a ``fix`` each, its command the item
 runner ``upkeep_fixes.py disk <id>`` over the item's ``fixes`` pairs, or an
-``operator`` item for one with no runnable command. ``run --all`` prints the full
+``operator`` item for one with no runnable command. ``recheck ID...`` reads
+that list and re-runs, never armed and writing nothing, the steps behind the
+ticked items, printing each as ``open``, ``cleared`` or ``unchecked`` (a row
+not recorded healthy: no step records it, or it crashed, failed or was gated).
+``run --all`` prints the full
 report instead: each step's kind — ``attention``, ``changed`` or ``clean`` —
 grouped into NEEDS A LOOK, DONE, COST and a CLEAN roll call; ``prune`` and
 ``step`` print that form. One section of the Planning document — from
@@ -2765,6 +2769,81 @@ def step_with_needs(name: str) -> tuple[str, ...]:
     return (*STEP_NEEDS.get(name, ()), name)
 
 
+def item_step(row: str) -> str | None:
+    """The step whose run re-checks ``row``'s items; None for a row no step
+    records (a sign-in, the document write)."""
+    name = ROW_STEP.get(row, row)
+    return name if name in {n for n, _ in STEPS} else None
+
+
+def recheck_steps(items: list[dict]) -> tuple[str, ...]:
+    """Every step the ticked ``items`` need, each with what it reads from, in
+    pass order."""
+    wanted = {
+        s for i in items if (st := item_step(i["row"])) for s in step_with_needs(st)
+    }
+    return tuple(n for n, _ in STEPS if n in wanted)
+
+
+# The rows whose item text carries a count or a size, which moves as a fix
+# half-lands while the item stays the same. Elsewhere a figure names the item
+# (an issue, a branch, a versioned rule), so the text must match whole.
+FIGURE_ROWS = frozenset({"hook-wiring", "inline-deny", "disk", "purge"})
+
+
+def _shape(text: str) -> str:
+    return re.sub(r"[\d.]+", "#", text)
+
+
+def _same_item(fresh: dict, ticked: dict) -> bool:
+    if fresh["text"] == ticked["text"]:
+        return True
+    if ticked["row"] in FIGURE_ROWS and _shape(fresh["text"]) == _shape(ticked["text"]):
+        return True
+    return bool(set(fresh.get("detail") or ()) & set(ticked.get("detail") or ()))
+
+
+def recheck_verdicts(ticked: list[dict], rows: list[dict]) -> list[dict]:
+    """Each ticked item against the rows the re-run recorded: ``open`` when its
+    row still makes it (same text, a count or size row's text but for its
+    figures, or a shared detail name) or a ticked `failed` row fails again,
+    ``cleared`` when a healthy row no longer does, and ``unchecked`` when no row
+    for it was recorded healthy — no step records it, the step crashed before
+    recording it, the sign-in preflight gated it, or it failed."""
+    out = []
+    for t in ticked:
+        verdict = {"id": t["id"], "row": t["row"], "kind": t["kind"], "text": t["text"]}
+        recorded = [r for r in rows if r["step"] == t["row"]]
+        failing = [r for r in recorded if not r.get("ok", True) and not r.get("gated")]
+        if t["kind"] == FAILED and failing:
+            line = f"{t['row']}: {failing[0].get('line', '')}"
+            out.append({**verdict, "status": "open", "now": one_line(line)})
+            continue
+        healthy = recorded and not any(
+            r.get("gated") or not r.get("ok", True) for r in recorded
+        )
+        if item_step(t["row"]) is None or not healthy:
+            out.append({**verdict, "status": "unchecked"})
+            continue
+        same = [f for f in analyst_items(recorded) if _same_item(f, t)]
+        if same:
+            out.append({**verdict, "status": "open", "now": same[0]["text"]})
+        else:
+            out.append({**verdict, "status": "cleared"})
+    return out
+
+
+def recheck_lines(verdicts: list[dict]) -> list[str]:
+    """``3.  open       hook-wiring: 1 guard(s) cannot fire``, the open item's
+    current text; the still-open count last."""
+    out = [
+        f"{str(v['id']) + '.':<4}{v['status']:<11}{v.get('now', v['text'])}"
+        for v in verdicts
+    ]
+    still = sum(v["status"] != "cleared" for v in verdicts)
+    return out + [f"{still} of {len(verdicts)} still open or unchecked"]
+
+
 def with_log(result: dict, report: str) -> str:
     """``report`` with the step log above it when any step failed."""
     log = render_log(result)
@@ -2893,6 +2972,15 @@ def run(argv: list[str]) -> int:
     p_step.add_argument(
         "--json", action="store_true", help="print the structured result"
     )
+    p_recheck = sub.add_parser(
+        "recheck",
+        help="re-run, never armed, the steps behind the ticked items of the "
+        "day's list and say which still hold",
+    )
+    p_recheck.add_argument("ids", nargs="+", type=int, help="the ticked item ids")
+    p_recheck.add_argument(
+        "--json", action="store_true", help="print the structured verdicts"
+    )
     sub.add_parser("ran-today", help="did a pass run today? (no network read)")
     p_fold = sub.add_parser(
         "fold-stamp", help="record that the analyst's lever fold ran (no network)"
@@ -2981,11 +3069,29 @@ def run(argv: list[str]) -> int:
         )
         return 0
 
+    ticked: list[dict] = []
+    if args.cmd == "recheck":
+        try:
+            listed = json.loads(items_path(base).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            print(
+                f"upkeep: refused — no item list: {first_line(str(e))}", file=sys.stderr
+            )
+            return 2
+        by_id = {i["id"]: i for i in listed.get("items", [])}
+        missing = [n for n in args.ids if n not in by_id]
+        if missing:
+            print(f"upkeep: refused — no item {missing} in the list", file=sys.stderr)
+            return 2
+        ticked = [by_id[n] for n in args.ids]
+
+    # A re-check reads; it never prunes, dismisses or writes the day's list.
+    checking = args.cmd == "recheck"
     ctx = Ctx(
         base=base,
-        armed=armed(),
+        armed=False if checking else armed(),
         now=now,
-        dismiss=True,
+        dismiss=not checking,
         lookup=linear_lookup,
         parked=linear_parked,
         planning=linear_planning,
@@ -2995,6 +3101,16 @@ def run(argv: list[str]) -> int:
     ctx.data["previous_parked"] = previous_parked(stamp_path(base))
     ctx.data["previous_run"] = previous_run(stamp_path(base))
     wire_terminal(ctx, base)
+    if checking:
+        steps = recheck_steps(ticked)
+        rows = run_pass(ctx, steps)["steps"] if steps else []
+        verdicts = recheck_verdicts(ticked, rows)
+        print(
+            json.dumps(verdicts, indent=2)
+            if args.json
+            else "\n".join(recheck_lines(verdicts))
+        )
+        return 0
     if args.cmd == "step":
         # A failed item's retry: the step and what it reads from, nothing
         # written beyond what the step itself does.
