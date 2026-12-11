@@ -153,8 +153,9 @@ pub struct BookSnapshot {
 impl BookSnapshot {
     /// Builds a snapshot, or says why the parts are refused.
     ///
-    /// The rules are checked first, then the scale, then each level of the
-    /// bids and then of the asks, and last whether the book is crossed. A
+    /// The rules are checked first, then the scale, then the bids and then
+    /// the asks, each side for a zero price, then a zero size, then its
+    /// order, and last whether the book is crossed. A
     /// level's size need not be a multiple of the size step, and a side may
     /// be longer than `depth_limit`.
     pub fn new(parts: BookParts) -> Result<BookSnapshot, BookError> {
