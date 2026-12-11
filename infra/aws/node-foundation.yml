@@ -712,6 +712,62 @@ Resources:
       Type: 'String'
       Value: '256'
     Type: 'AWS::SSM::Parameter'
+  # The agent's revert rehearsal on the staging clone (node_deploy.py
+  # rehearse-revert): the service's desired count, one-off tasks in the
+  # staging revert family run with the staging task's two roles, and the
+  # image check. The task, service and log reads are the deploy-read
+  # policy's. DescribeTaskDefinition defines no resource type, so AWS takes
+  # only "*" for it. Nothing for prod.
+  # Accepted risk: IAM cannot limit a registration's image or secrets, so
+  # the agent can run any image under the staging task's two roles: what
+  # the execution role reads (the staging exchange keys and RPC secrets)
+  # and what the task role may do, against a clone of prod's rows. Revert
+  # family roles without those are a follow-up. No IAM key limits
+  # UpdateService to the desired count either.
+  StagingRehearsePolicy:
+    Properties:
+      Description: 'Revert rehearsal on the staging node, for the agent user.'
+      ManagedPolicyName: !Sub '${EnvironmentName}-staging-rehearse'
+      PolicyDocument:
+        Statement:
+        - Action: 'ecs:UpdateService'
+          Effect: 'Allow'
+          Resource:
+          - !Sub >-
+                   arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/${EnvironmentName}-staging-cluster/${EnvironmentName}-staging-node
+        - Action: 'ecs:RegisterTaskDefinition'
+          Effect: 'Allow'
+          Resource:
+          - !Sub >-
+                   arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${EnvironmentName}-staging-revert:*
+        - Action: 'ecs:RunTask'
+          Condition:
+            ArnEquals:
+              ecs:cluster:
+              - !Sub >-
+                       arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${EnvironmentName}-staging-cluster
+          Effect: 'Allow'
+          Resource:
+          - !Sub >-
+                   arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${EnvironmentName}-staging-revert:*
+        - Action: 'ecs:DescribeTaskDefinition'
+          Effect: 'Allow'
+          Resource: '*'
+        - Action: 'iam:PassRole'
+          Condition:
+            StringEquals:
+              iam:PassedToService: 'ecs-tasks.amazonaws.com'
+          Effect: 'Allow'
+          Resource:
+          - !GetAtt 'StagingTaskExecutionRole.Arn'
+          - !GetAtt 'StagingTaskRole.Arn'
+        - Action: 'ecr:DescribeImages'
+          Effect: 'Allow'
+          Resource: !GetAtt 'NodeImageRepository.Arn'
+        Version: '2012-10-17'
+      Users:
+      - 'dropset-bedrock-agent'
+    Type: 'AWS::IAM::ManagedPolicy'
   StagingRpcBaseSecret:
     Properties:
       Description: 'DROPSET_NODE_RPC_BASE: the Base RPC endpoint.'

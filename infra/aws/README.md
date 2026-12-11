@@ -304,7 +304,14 @@ What each holds:
   `dropset-node-staging-exec`, gives the same user ECS Exec
   (`ecs:ExecuteCommand`) on the staging cluster and its tasks only, the
   grant ECS Exec documents beside the `ecs:DescribeTasks` the read
-  policy holds; nothing for prod.
+  policy holds; nothing for prod. A third,
+  `dropset-node-staging-rehearse`, runs the revert rehearsal
+  (`node_deploy.py rehearse-revert staging`): the staging service's
+  desired count, task definitions in the `dropset-node-staging-revert`
+  family registered and run on the staging cluster, `iam:PassRole` on
+  the staging task's two roles to ECS tasks, and `ecr:DescribeImages`
+  on the node's repository; `ecs:DescribeTaskDefinition` is
+  account-wide, since it defines no resource type. Nothing for prod.
   `ProdDatabaseEnabled` (`false` until the prod database exists) adds
   the prod task role's `database` policy once `true`: `rds-db:connect`
   as the database user `node`, on that cluster only

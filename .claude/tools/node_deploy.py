@@ -34,6 +34,16 @@ Subcommands:
   with ``--apply``, then ``db status``, and names the next step (the rollback
   run). It reads nothing from the stack, so it works while the stack is stuck.
 
+* ``rehearse-revert staging`` (``prod`` is refused) — proves a candidate's
+  revert on the staging clone: reads the candidate's tag from the service and
+  prod's from the ``prod`` branch's deploy file, runs ``db status`` on prod's
+  image (``match`` is ``SKIP``: the candidate adds no migration, and nothing
+  changes), stops the service, reverts the clone to prod's version on the
+  candidate's image with ``--apply`` and no typed confirmation, needs prod's
+  image to read ``match``, then sets the count back to 1 and waits for a
+  healthy task. One ``REHEARSE-REVERT PASS|FAIL|SKIP`` line ends it; a failure
+  still restores the count and says where the clone is.
+
 * ``exec prod|staging -- <subcommand> [args]`` — runs ``dropset-node
   <subcommand> [args]`` in the running task through ECS Exec and prints its
   output. Only the names in ``NODE_SUBCOMMANDS`` pass: this is the manifest
@@ -43,10 +53,11 @@ Subcommands:
   these subcommands ignores its arguments and starts a second node in the
   task: run ``exec`` only against a node release that has them.
 
-Exit 0 on AGREE, a successful exec session or an applied revert, 1 on DISAGREE
-or no task to exec into, 2 on a refused command or a revert not confirmed, 3
-when a read, a tool, the login, the exec or a revert task failed, 4 when AWS
-denied a call: a denial is reported as such, never as a failure of the node.
+Exit 0 on AGREE, a successful exec session, an applied revert or a rehearsal's
+PASS or SKIP, 1 on DISAGREE or no task to exec into, 2 on a refused command or
+a revert not confirmed, 3 when a read, a tool, the login, the exec, a revert
+task or a rehearsal step failed, 4 when AWS denied a call: a denial is
+reported as such, never as a failure of the node.
 An exec's exit is the session's, not the node command's, so read its output.
 
 The AWS calls take ``--profile`` (default ``DS_AWS_PROFILE``) and ``--region``.
@@ -64,6 +75,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -144,6 +156,17 @@ LOG_NOT_READ = "(the task's log was not read"
 #: The retention RDS gives a cluster that names none.
 DEFAULT_RETENTION_DAYS = 1
 
+#: The rehearsal's verdict word, which ``rehearse_revert_check.py`` looks for.
+REHEARSE = "REHEARSE-REVERT"
+
+#: Reads of the restarted task's health, and the seconds between them.
+HEALTH_POLLS, HEALTH_POLL_SECS = 20, 15
+
+_STATUS_LINE = re.compile(
+    rf"{BINARY} db status: database (\d+), binary (\d+), "
+    r"(match|database-behind|database-ahead)"
+)
+
 Runner = Callable[[list[str]], "tuple[int, str, str]"]
 
 
@@ -204,6 +227,35 @@ class Names:
 
 def revert_line(env: str, tag: str, to: int | str) -> str:
     return f"python3 .claude/tools/node_deploy.py revert {env} --image {tag} --to {to}"
+
+
+def parse_status_line(text: str) -> dict | None:
+    """``db status``'s two versions and verdict word, or None."""
+    match = _STATUS_LINE.search(text)
+    if not match:
+        return None
+    return {"database": int(match.group(1)), "binary": int(match.group(2)),
+            "verdict": match.group(3)}  # fmt: skip
+
+
+def image_tag_of(definition: dict) -> str:
+    """The tag of the node container's image in a task definition."""
+    container = next((c for c in definition.get("containerDefinitions") or []
+                      if c.get("name") == CONTAINER), {})  # fmt: skip
+    name = (container.get("image") or "").split("@", 1)[0].rsplit("/", 1)[-1]
+    tag = name.rpartition(":")[2] if ":" in name else ""
+    if not _IMAGE_TAG_SHAPE.match(tag):
+        raise ReadFailed("missing", "the staging task definition's image names no tag")
+    return tag
+
+
+def rehearse_line(outcome: str, step: str, seen: dict) -> str:
+    """The one verdict line: outcome, the failed step, tags, versions, seconds."""
+    secs = "-" if seen["secs"] is None else f"{seen['secs']:.0f}s"
+    at = f" at {step}" if outcome == "FAIL" else ""
+    return (f"{REHEARSE} {outcome}{at}: candidate {seen['candidate']}, prod "
+            f"{seen['prod']}, versions {seen['from']} -> {seen['to']}, "
+            f"revert {secs}")  # fmt: skip
 
 
 def node_command(*args: str) -> list[str]:
@@ -287,6 +339,7 @@ class Deploy:
     which: Callable[[str], "str | None"] = shutil.which
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
     ask: Callable[[str], str] = input
+    sleep: Callable[[float], None] = time.sleep
 
     def _call(self, argv: list[str], what: str) -> str:
         code, out, err = self.runner(argv)
@@ -700,13 +753,19 @@ class Deploy:
 
     def register_revert(self, definition: dict, image: str, to: int) -> str:
         """Register the one-off revert task definition; its ARN."""
+        return self.register_one_off(
+            definition, image, node_command("db", "revert", "--to", str(to))
+        )
+
+    def register_one_off(self, definition: dict, image: str, command: list[str]) -> str:
+        """Register a one-off task definition in the revert family; its ARN."""
         spec = {k: deepcopy(definition[k]) for k in REGISTER_KEYS
                 if definition.get(k) not in (None, [], {})}  # fmt: skip
         spec["family"] = self.names.revert_family
         for container in spec["containerDefinitions"]:
             if container.get("name") == CONTAINER:
                 container["image"] = image
-                container["command"] = node_command("db", "revert", "--to", str(to))
+                container["command"] = command
                 container.pop("healthCheck", None)
         reply = self._aws(
             ["ecs", "register-task-definition", "--cli-input-json",
@@ -858,6 +917,172 @@ class Deploy:
                             ).strip()  # fmt: skip
         except EOFError:
             return ""
+
+    # --- rehearse-revert ---------------------------------------------------
+
+    def db_status(
+        self, step: str, arn: str, service: dict, image: str
+    ) -> tuple[int | None, dict]:
+        """A one-off ``db status`` on ``arn``, labelled ``step``: exit and line."""
+        code, out, reason = self.run_one_off(arn, service, node_command("db", "status"))
+        print(f"{step}: {BINARY} db status on {image.rsplit(':', 1)[-1]} "
+              f"exited {code}")  # fmt: skip
+        if out:
+            print(out)
+        why = f" ({reason})" if reason else ""
+        if code not in DB_STATUS_EXITS:
+            raise ReadFailed("error", f"db status exited {code}{why}")
+        parsed = parse_status_line(out)
+        if parsed is None:
+            raise ReadFailed("error", f"db status exited {code} but printed no "
+                             "status line")  # fmt: skip
+        return code, parsed
+
+    def start_service(self) -> None:
+        """Set the desired count to 1 and wait for one healthy task."""
+        n = self.names
+        self._aws(
+            ["ecs", "update-service", "--cluster", n.cluster, "--service",
+             n.service, "--desired-count", "1"],
+            "the desired count write",
+        )  # fmt: skip
+        self._aws(
+            ["ecs", "wait", "services-stable", "--cluster", n.cluster,
+             "--services", n.service],
+            "the wait for the node to start",
+        )  # fmt: skip
+        health = "UNKNOWN"
+        for _ in range(HEALTH_POLLS):
+            task = self.read_task()
+            health = task.values.get("health", "UNKNOWN") if task.state == "ok" else ""
+            if health == "HEALTHY":
+                return
+            if health == "UNHEALTHY":
+                break
+            self.sleep(HEALTH_POLL_SECS)
+        raise ReadFailed(
+            "error", f"the restarted task is not healthy ({health or 'none'})"
+        )
+
+    def rehearse_revert(self) -> int:
+        """Revert the staging clone to prod's version and back; the exit."""
+        n = self.names
+        seen = {"candidate": "?", "prod": "?", "from": "?", "to": "?", "secs": None}
+        state = {"step": "read", "stopped": False, "reverting": False,
+                 "reverted": False}  # fmt: skip
+
+        def line(outcome: str) -> str:
+            return rehearse_line(outcome, state["step"], seen)
+
+        try:
+            service, definition = self.service_and_definition()
+            seen["candidate"] = image_tag_of(definition)
+            prod = Names("prod")
+            text = self.file_at(prod.deploy_file, prod.branch)
+            match = _IMAGE_TAG.search(text or "")
+            if not match or not match.group(1):
+                raise ReadFailed("missing", f"{prod.deploy_file} on {prod.branch} "
+                                 "names no ImageTag")  # fmt: skip
+            seen["prod"] = match.group(1)
+            prod_image = self.image_for(definition, seen["prod"])
+            if not self.image_exists(prod_image):
+                raise ReadFailed("missing", f"no image {prod_image}")
+            print(f"read: candidate {seen['candidate']}, prod {seen['prod']}")
+            # A read-only probe while the candidate still runs, so a candidate
+            # that adds no migration is told apart before anything changes.
+            state["step"] = "probe"
+            older = self.register_one_off(definition, prod_image,
+                                          node_command("db", "status"))  # fmt: skip
+            _, status = self.db_status("probe", older, service, prod_image)
+            seen["from"], seen["to"] = status["database"], status["binary"]
+            if status["verdict"] == "match":
+                print(line("SKIP"))
+                return EXIT_OK
+            if status["verdict"] != "database-ahead":
+                raise ReadFailed("error", "the clone is behind prod's image, so the "
+                                 "candidate has not migrated it")  # fmt: skip
+            state["step"] = "stop"
+            print(f"stop: setting {n.service}'s desired count to 0")
+            self.stop_service(lambda: state.update(stopped=True))
+            state["step"] = "revert"
+            to = int(seen["to"])
+            newer = self.register_revert(
+                definition, self.image_for(definition, seen["candidate"]), to
+            )
+            command = node_command("db", "revert", "--to", str(to), "--apply")
+            state["reverting"] = True
+            began = self.now()
+            code, out, reason = self.run_one_off(newer, service, command)
+            seen["secs"] = (self.now() - began).total_seconds()
+            print(f"revert: {shlex.join(command)} exited {code}")
+            if out:
+                print(out)
+            if code != 0:
+                raise ReadFailed("error", f"the revert task exited {code}"
+                                 f"{f' ({reason})' if reason else ''}")  # fmt: skip
+            state.update(reverting=False, reverted=True)
+            state["step"] = "accept"
+            code, status = self.db_status("accept", older, service, prod_image)
+            state["reads"] = status["database"]
+            if code != 0 or status["verdict"] != "match":
+                raise ReadFailed("error", f"prod's image reads {status['verdict']}, "
+                                 "not match, on the reverted clone")  # fmt: skip
+            state["step"] = "restart"
+            print(f"restart: setting {n.service}'s desired count to 1")
+            self.start_service()
+            state["stopped"] = False
+        except ReadFailed as exc:
+            print(f"{'DENIED' if exc.state == 'denied' else 'FAILED'}: {exc}",
+                  file=sys.stderr)  # fmt: skip
+            self._rehearse_cleanup(state, seen)
+            print(line("FAIL"))
+            return EXIT_DENIED if exc.state == "denied" else EXIT_ERROR
+        except BaseException as exc:
+            # An interrupt (a Ctrl-C in a long wait) or a defect must not
+            # leave staging stopped with nothing said.
+            what = "interrupted" if isinstance(exc, KeyboardInterrupt) else repr(exc)
+            print(f"FAILED: {what}", file=sys.stderr)
+            self._rehearse_cleanup(state, seen)
+            print(line("FAIL"))
+            raise
+        print(line("PASS"))
+        return EXIT_OK
+
+    def _rehearse_cleanup(self, state: dict, seen: dict) -> None:
+        """Restore the desired count after a failure, and say where the clone is."""
+        if state["reverting"]:
+            clone = (f"the revert may have applied in part, below {seen['from']}; "
+                     "the candidate migrates it again at start")  # fmt: skip
+        elif state["reverted"]:
+            # The acceptance read, when it ran, is the clone's version; the
+            # revert's own claim is not.
+            at = state.get("reads", f"{seen['to']} (unconfirmed)")
+            clone = (f"the revert ran and prod's image reads the clone at {at}; "
+                     "the candidate migrates it again at start")  # fmt: skip
+        else:
+            clone = f"the clone is unchanged, at {seen['from']}"
+        restored = False
+        # A revert task may outlive its wait (a timeout, an interrupt), and a
+        # restarted candidate would migrate up while it reverts down: the
+        # count stays at 0 until the one-off is seen stopped.
+        if state["reverting"]:
+            clone += ("; the revert task may still run, so the node was not "
+                      "restarted: wait until no task of the revert family runs")  # fmt: skip
+        elif state["stopped"] and state["step"] != "restart":
+            try:
+                self.start_service()
+                state["stopped"], restored = False, True
+            except Exception as exc:  # every failure here is reported, not raised
+                print(f"FAILED: the restart failed too: {exc}", file=sys.stderr)
+        if state["stopped"]:
+            n = self.names
+            clone += ("; the node may not be running (desired count 0, or a task "
+                      "not healthy): check `status staging`, and if the count is "
+                      f"0 set it by hand: aws ecs update-service --cluster "
+                      f"{n.cluster} --service {n.service} --desired-count 1")  # fmt: skip
+        elif restored:
+            clone += "; the desired count is back at 1, with a healthy task"
+        print(f"clone: {clone}", file=sys.stderr)
 
     # --- exec --------------------------------------------------------------
 
@@ -1025,6 +1250,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     revert.add_argument("--to", required=True, type=_version, metavar="N",
                         help="the schema version to go back to")  # fmt: skip
+
+    rehearse = sub.add_parser(
+        "rehearse-revert", help="revert the staging clone to prod's version and back"
+    )
+    common(rehearse)
     return parser
 
 
@@ -1058,6 +1288,12 @@ def main(argv: list[str] | None = None, deploy: Deploy | None = None) -> int:
         return code
     if args.command == "revert":
         return deploy.revert(args.image, args.to)
+    if args.command == "rehearse-revert":
+        if names.env != "staging":
+            print(f"REFUSED: rehearse-revert runs on staging only, never "
+                  f"{names.env}", file=sys.stderr)  # fmt: skip
+            return EXIT_REFUSED
+        return deploy.rehearse_revert()
 
     facts = deploy.status()
     line, code = verdict(facts)
