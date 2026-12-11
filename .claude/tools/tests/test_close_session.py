@@ -1596,10 +1596,12 @@ class EndTests(unittest.TestCase):
         self,
     ):
         # A pause is resumed from its brief, so --end without one would end
-        # the client with nothing to resume from: the park's no-PR rule.
+        # the client with nothing to resume from: the park's no-PR rule. A
+        # re-run after a --no-exit pause meets the second case, its cost line
+        # now after the brief, and needs a fresh brief.
         bodies = {
             "no brief": "Spec only.",
-            "stale brief": PAUSE_BRIEF + "\n\nA later cost line.",
+            "a cost line after the brief": PAUSE_BRIEF + "\n\n**Cost actual**: $1",
         }
         for name, body in bodies.items():
             with self.subTest(name):
@@ -1615,23 +1617,49 @@ class EndTests(unittest.TestCase):
                 self.assertEqual((writer.calls, appended), ([], []))
                 self.assertEqual((result["client_pid"], result["end"]), (None, False))
 
-    def test_an_end_with_a_state_reads_no_brief(self):
-        def boom(_issue):
-            raise AssertionError("a stateful --end must not read the body")
+    def test_an_unread_body_refuses_the_pause_and_keeps_the_client(self):
+        def unreadable(_issue):
+            raise OSError("linear down")
 
+        appended = []
         runner = FakeRun(cwd_top=BASE, directories={SESSION_PID: BASE})
         rc, result = close(
-            end_ns(state="Done", issue="ENG-5"),
+            end_ns(issue="ENG-5"),
             run=runner,
             writer=Writer(),
             pid=1000,
-            coster=lambda *_: None,
-            appender=lambda *_: None,
-            body_reader=boom,
+            coster=lambda *_: "cost\n",
+            appender=lambda *a: appended.append(a),
+            body_reader=unreadable,
             briefer=lambda _sid: None,
         )
-        self.assertEqual(rc, 0, result)
-        self.assertTrue(result["state_written"])
+        self.assertEqual(rc, 1)
+        self.assertIn("could not read the issue body: linear down", result["refused"])
+        self.assertEqual(appended, [])
+        self.assertEqual((result["client_pid"], result["end"]), (None, False))
+
+    def test_an_end_with_a_state_or_no_issue_reads_no_brief(self):
+        def boom(_issue):
+            raise AssertionError("this --end must not read the body")
+
+        for name, args in {
+            "with a state": end_ns(state="Done", issue="ENG-5"),
+            "a daily stand-down": end_ns(),
+        }.items():
+            with self.subTest(name):
+                runner = FakeRun(cwd_top=BASE, directories={SESSION_PID: BASE})
+                rc, result = close(
+                    args,
+                    run=runner,
+                    writer=Writer(),
+                    pid=1000,
+                    coster=lambda *_: None,
+                    appender=lambda *_: None,
+                    body_reader=boom,
+                    briefer=lambda _sid: None,
+                )
+                self.assertEqual(rc, 0, result)
+                self.assertEqual(result["client_pid"], SESSION_PID)
 
     def test_the_chore_skill_pauses_through_the_end_never_a_bare_signal(self):
         # A parked mark on a client left running is repainted by its hooks,
