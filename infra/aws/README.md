@@ -400,10 +400,12 @@ with its task role: the foundation's `database` policy, present once
 foundation's parameter file, and redeploy the foundation, which imports the
 cluster's resource id from the export `dropset-node-prod-database-resource-id`.
 A login token lasts 15 minutes and is checked only when a connection opens, so
-the node's pool asks the AWS SDK for a fresh token for each new connection. The
-service stack's `DatabaseHost` is the writer endpoint, exported as
-`dropset-node-prod-database-endpoint`; its `DatabaseName` is the database the
-`node` user is set up in, `postgres` until another is created (the template
+the node's pool asks the AWS SDK for a fresh token for each new connection. In
+`prod` mode the service stack imports the writer endpoint from the export
+`dropset-node-prod-database-endpoint`, so no file holds the hostname; while
+imported, the database stack cannot change or drop that export, and setting
+`DatabaseMode` back to `none` releases it. Its `DatabaseName` is the database
+the `node` user is set up in, `postgres` until another is created (the template
 creates none).
 
 ### The node's service stacks
@@ -452,7 +454,6 @@ process, and logs through `awslogs` in non-blocking mode.
 | `DesiredCount`    | `0`                    | 0 or 1 tasks; the prod deployment file sets 1                           |
 | `Cpu`, `Memory`   | `256`, `512`           | the task's size                                                         |
 | `DatabaseMode`    | `none`                 | `none`, `prod` (prod only) or `clone` (staging only, resources to come) |
-| `DatabaseHost`    | empty                  | `DROPSET_NODE_DB_HOST` in `prod` mode, required there                   |
 | `DatabaseName`    | empty                  | `DROPSET_NODE_DB_NAME` in `prod` mode, required there                   |
 | `SharedStackName` | `dropset-node`         | the shared stacks' `EnvironmentName`, whose exports are imported        |
 | five switches     | `false`                | one per secret group, below                                             |

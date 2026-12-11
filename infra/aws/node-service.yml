@@ -68,12 +68,6 @@ Parameters:
     Default: '256'
     Description: 'Task CPU units; 256 suits the hello-world.'
     Type: 'String'
-  DatabaseHost:
-    Default: ''
-    Description: >-
-      DROPSET_NODE_DB_HOST when DatabaseMode is prod: the prod cluster's
-      writer endpoint. Ignored otherwise.
-    Type: 'String'
   DatabaseMode:
     AllowedValues:
     - 'none'
@@ -82,8 +76,10 @@ Parameters:
     Default: 'none'
     Description: >-
       none: no database variable, no database resource. prod: the prod
-      database's host and name as plain variables (prod only). clone: the
-      staging clone, whose resources a later change adds (staging only).
+      database's host and name as plain variables (prod only), the host
+      imported from the database stack's
+      <SharedStackName>-prod-database-endpoint export. clone: the staging
+      clone, whose resources a later change adds (staging only).
     Type: 'String'
   DatabaseName:
     Default: ''
@@ -224,11 +220,14 @@ Resources:
         # H3. /tmp exists in the image and is writable by uid 10001.
         - Name: 'DROPSET_NODE_RUN_DIR'
           Value: '/tmp'
-        # C4. Plain values, not secrets: the node logs in through IAM.
+        # C4. Plain values, not secrets: the node logs in through IAM. The
+        # host is imported only in prod mode, so a stack in another mode
+        # reads no database export.
         - !If
           - 'ProdDatabase'
           - Name: 'DROPSET_NODE_DB_HOST'
-            Value: !Ref 'DatabaseHost'
+            Value: !ImportValue
+              Fn::Sub: '${SharedStackName}-prod-database-endpoint'
           - !Ref 'AWS::NoValue'
         - !If
           - 'ProdDatabase'
@@ -361,11 +360,8 @@ Rules:
       - !Ref 'EnvironmentName'
       - 'dropset-node-prod'
       AssertDescription: 'DatabaseMode prod is for prod only.'
-    - Assert: !Not
-      - !Equals
-        - !Ref 'DatabaseHost'
-        - ''
-      AssertDescription: 'DatabaseMode prod needs DatabaseHost.'
+    # No host assertion: a rule cannot call Fn::ImportValue, so prod mode
+    # with no endpoint export fails the change set at the import instead.
     - Assert: !Not
       - !Equals
         - !Ref 'DatabaseName'
