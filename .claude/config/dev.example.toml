@@ -62,6 +62,10 @@ helper = "<helper-model-id>"
 [models.rates]
 "<model-id>" = { cache_read = 0.0, cache_write_1h = 0.0, input = 0.0, output = 0.0 }
 
+# Set true by hand after the node's first deploy: the revert check then binds.
+[node]
+deployed = false
+
 [planning]
 section_max_bytes = 16000
 todo_age_bump_days = 14

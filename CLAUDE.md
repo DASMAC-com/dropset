@@ -275,8 +275,9 @@ credentials that resolve. The profile is an **optional**
 
 ### Node staging
 
-A PR that leaves the node's version alone needs no staging turn; a **release
-PR** (one changing it) is **staged before it merges**: the session agrees its
+A **release PR** (one changing the node's version) or one **adding a node
+migration** is **staged before it merges** (until the node's first deploy, the
+migration check skips, visibly); other PRs need no turn. The session agrees its
 turn with the scheduler, then asks and gives back only through
 `.claude/tools/node_staging.py`. Sessions never move `prod` or `staging`,
 approve a prod run or force-release; the guard `no_pointer_branch_access.py` (no

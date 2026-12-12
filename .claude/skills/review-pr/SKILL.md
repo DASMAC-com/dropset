@@ -412,9 +412,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    Exit 1 → strip, re-run `/pr-title-description`, re-scan; exit 2 is
    a usage error, never clean. Then
-   `rehearse_revert_check.py --body <scratch>/body.md`: `absent` (a
-   new node migration without a `REHEARSE-REVERT PASS` line) is a
-   finding; `hold` is unanswered, never clean.
+   `rehearse_revert_check.py --body <scratch>/body.md`: `absent` is a
+   finding, `skipped` needs the body to say it merges under the skip;
+   `hold` is unanswered, never clean.
 
 1. **Verify the title passes `Semantic PR`**: a Conventional-Commits
    type, an `^ENG-[0-9]+$` scope, an `^[A-Z]` subject; a lone commit's

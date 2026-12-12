@@ -17,15 +17,24 @@ One line on stdout, ``rehearse-revert-check | <verdict> | <detail>``:
     The branch adds no file directly under ``node/migrations/``. Exit 0.
 ``present``
     It adds one, and the body carries a ``REHEARSE-REVERT PASS`` line. Exit 0.
+``skipped``
+    It adds one and the body carries no such line, but the node has never
+    been deployed (``node.deployed`` in the dev config is false, its
+    default), so there is no staging clone to rehearse against. Exit 0; the
+    PR must say in its description that it merges under the skip, which
+    the review confirms (this check does not read for it).
 ``absent``
-    It adds one, and the body carries none (a ``FAIL`` or ``SKIP`` line is
-    not one). Exit 1: report it as a finding.
+    It adds one, the node has been deployed, and the body carries no pass
+    line (a ``FAIL`` or ``SKIP`` line is not one). Exit 1: report it as a
+    finding.
 ``hold``
-    The body file or the diff could not be read. Exit 2: unanswered, never
-    clean.
+    The body file, the diff or the dev config could not be read. Exit 2:
+    unanswered, never clean.
 
-Today only a release PR takes a staging turn, so a non-release PR adding a
-migration cannot produce the line: the finding stands, and the PR says so.
+Every PR adding a node migration takes a staging turn, release or not
+(``docs/conventions/node-staging.md``, "Which PRs take a turn"); setting
+``node.deployed = true`` after the node's first deploy is what makes the
+check bind.
 
 Stdlib only.
 """
@@ -36,9 +45,13 @@ import argparse
 import re
 import subprocess
 import sys
+from typing import Callable
+
+import dev_config
 
 MIGRATIONS_DIR = "node/migrations/"
 DEFAULT_BASE = "origin/main"
+DEPLOYED_KEY = "node.deployed"
 # The tool's own line, alone at a line's start (indent or a list or quote
 # marker allowed), so a placeholder in a comment or a mention in a code
 # span does not pass.
@@ -51,17 +64,32 @@ def node_migrations(paths: list[str]) -> list[str]:
             and "/" not in p[len(MIGRATIONS_DIR):]]  # fmt: skip
 
 
-def check(added: list[str], body: str) -> tuple[str, str, int]:
-    """(verdict, detail, exit) for the added paths and the PR body."""
+def check(added: list[str], body: str,
+          deployed: Callable[[], bool]) -> tuple[str, str, int]:  # fmt: skip
+    """(verdict, detail, exit) for the added paths and the PR body.
+
+    ``deployed`` is asked only when a migration is added and the body carries
+    no pass line, so the other verdicts never depend on the dev config.
+    """
     migrations = node_migrations(added)
     if not migrations:
         return "no-migration", "the branch adds no node migration", 0
     names = ", ".join(sorted(migrations))
     if _PASS.search(body):
         return "present", f"{names}; the body carries REHEARSE-REVERT PASS", 0
+    if not deployed():
+        return ("skipped", f"{names}; the node has never been deployed "
+                f"({DEPLOYED_KEY} is false), so there is no staging clone to "
+                "rehearse against: state in the description that the PR "
+                "merges under the skip", 0)  # fmt: skip
     return ("absent", f"{names}; the body carries no REHEARSE-REVERT PASS line: "
             "run node_deploy.py rehearse-revert staging in the staging turn and "
             "paste its line", 1)  # fmt: skip
+
+
+def read_deployed() -> bool:
+    """The dev config's ``node.deployed``; a bad file raises DevConfigError."""
+    return dev_config.get("node.deployed") is True
 
 
 def added_paths(base: str) -> list[str]:
@@ -78,7 +106,8 @@ def added_paths(base: str) -> list[str]:
     return [ln for ln in proc.stdout.splitlines() if ln.strip()]
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None,
+         deployed: Callable[[], bool] = read_deployed) -> int:  # fmt: skip
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--body", required=True, help="the PR body, as a file")
     parser.add_argument("--base", default=DEFAULT_BASE)
@@ -87,10 +116,10 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.body, encoding="utf-8") as handle:
             body = handle.read()
         added = added_paths(args.base)
-    except (OSError, RuntimeError) as exc:
+        verdict, detail, code = check(added, body, deployed)
+    except (OSError, RuntimeError, dev_config.DevConfigError) as exc:
         print(f"rehearse-revert-check | hold | could not read: {exc}")
         return 2
-    verdict, detail, code = check(added, body)
     print(f"rehearse-revert-check | {verdict} | {detail}")
     return code
 

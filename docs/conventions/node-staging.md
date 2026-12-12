@@ -4,8 +4,7 @@ The node has two pointer branches that AWS watches, `prod` and `staging`.
 Only workflows on main move them: `node-image.yml` moves `prod` and rolls
 it back, behind the operator's approval in the `node-prod` environment,
 and `node-staging.yml` moves `staging`. A session takes staging by
-itself, one PR at a time, once it has agreed its turn with the scheduler;
-prod moves only on the operator's approval.
+itself, one PR at a time, once it has agreed its turn with the scheduler.
 
 ## Vocabulary
 
@@ -13,7 +12,7 @@ prod moves only on the operator's approval.
   **candidate tag** (`<node version>-rc.<N>`) to
   `infra/aws/deploy/node-staging.yml`. It **gives staging back** by
   emptying that tag; removing the label or closing the PR also releases.
-- A **force-release** is a hand run of `node-staging.yml`. It is the
+- A **force-release** is a hand run of `node-staging.yml`, the
   operator's alone.
 - A **release PR** is any PR that changes the version in
   `node/Cargo.toml`, whatever else it carries.
@@ -22,13 +21,16 @@ prod moves only on the operator's approval.
 
 ## Which PRs take a turn
 
-A PR that changes the node's inputs but leaves the version alone merges to main
-without a staging turn. A feature PR may take a turn of its own, for testing,
-when its issue calls for one; its candidate tag is the version at its head plus
-`-rc.N`.
+A **release PR**, or one **adding a node migration**, is staged before it
+merges: the version check holds the first (the wall, below), and
+`rehearse_revert_check.py` wants the second's `REHEARSE-REVERT PASS` line.
+Other PRs merge without a turn unless their issue calls for one (candidate tag:
+the head's version plus `-rc.N`).
 
-A release PR is **always** staged before it merges, and the version
-check holds it there (the wall, below).
+**Until the node's first deploy** no clone exists to rehearse: while the dev
+config's `node.deployed` is false the check reports `skipped`, and a migration
+PR merges unstaged, its description saying so. **The rule binds** once the
+operator sets it true in the base checkout's `dev.toml`, after the first deploy.
 
 ## Releases
 
@@ -97,7 +99,7 @@ inputs alone merges throughout.
    label when the PR leaves staging without that run.
 
 A **refused** session (no turn, a lease held by another PR, a failed
-run) stops and reports. It does not retry in a loop.
+run) stops and reports, never retrying in a loop.
 
 A session never releases a lease it does not hold, never force-releases,
 never approves a prod run and never moves either branch.
@@ -125,23 +127,21 @@ tool call:
 - a hand run of `node-staging.yml` or `node-image.yml`;
 - any change of the `staging` label other than through
   `node_staging.py`, including an MCP `issue_write` that replaces a
-  whole label set. No session writes PR labels that way today.
+  whole label set.
 
 Reads pass: a fetch, a log or a ref read of either branch, a push to an
 ordinary branch, and `node_staging.py`. A `gh api` path or MCP workflow
 id is percent-decoded first, as GitHub decodes it (`node-staging%2Eyml`
 names the workflow).
 
-**Its limit, plainly:** it reads command text, so it guards sessions
-that follow the rules, not a determined bypass. A script file, the fields
-of an `--input` request body, a workflow named by numeric id, a merge
-or rerun whose target it cannot see, and a push whose destination is
-implicit all pass it. The last is the one a careful
-session could hit: a bare `git push` (or `git push origin HEAD`) from a
-local `staging` or `prod` checkout updates that branch, so never check
-either one out; read them as `origin/staging` and `origin/prod`. **The
-wall for prod is the operator's approval** in the `node-prod`
-environment, not this hook.
+**Its limit, plainly:** it reads command text, so it guards sessions that follow
+the rules, not a determined bypass. A script file, the fields of an `--input`
+request body, a workflow named by numeric id, a merge or rerun whose target it
+cannot see, and a push whose destination is implicit all pass it. A careful
+session could hit the last: a bare `git push` (or `git push origin HEAD`) from a
+local `staging` or `prod` checkout updates that branch, so never check either
+one out; read them as `origin/staging` and `origin/prod`. **The wall for prod is
+the operator's approval** in the `node-prod` environment, not this hook.
 
 ### Wiring the pointer-branch guard
 
