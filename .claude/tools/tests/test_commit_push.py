@@ -108,7 +108,7 @@ class CheckpointTests(unittest.TestCase):
     def test_no_fresh_flag_adds_no_segment(self):
         self.assertNotIn("fresh:", self.run_checkpoint("a.txt"))
 
-    def test_base_freshness_is_ci_runs_freshness_unreviewed(self):
+    def test_base_freshness_passes_no_reviewed_fingerprint(self):
         import ci_runs
 
         with mock.patch.object(ci_runs, "freshness", return_value="fresh: x") as f:
