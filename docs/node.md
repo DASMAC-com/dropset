@@ -668,6 +668,32 @@ that name in the crate root hides Rust's own `core` there.
   (pools only), `ChainCostUnknown` (pools only), `Unsupported`, `EmptyBook`,
   `BelowMinimum { min, unit }` (`min` is the smallest amount that passes, in the
   `MinUnit`, base or quote), `Overflow` and `Model`.
+- **The order rules and a level** (`book.rs`): **`OrderRules`** is a
+  `size_step` (above zero) and a `min_size` (zero when the exchange states
+  none), both in base units, and an optional `min_value` in quote units before
+  any fee; the largest order and the price step are left out on purpose. A
+  **`Level`** is a `price` in ticks and a `size` in base units.
+- **`BookSnapshot`** is one checked copy of an exchange's order book: the
+  market, its `StateVersion`, the exchange's own time on the last message
+  applied (`venue_time`, optional), when the node received it, the
+  `price_decimals` (a price is its ticks over ten to this power, in whole quote
+  per whole base), the rules, the decimals this exchange counts sizes and costs
+  in for the market, the bids best (highest) first and the asks best (lowest)
+  first, either possibly empty, and the `depth_limit` subscribed to (`None`
+  where the exchange sends the whole book). Its fields are private, each read
+  through a method of its name, so `BookSnapshot::new(BookParts)` is the one
+  way to make one. `new` also works out and keeps, privately, the power of ten
+  `e = quote − base − price` decimals. `top(n)` lends the best `n` levels of
+  each side, all of a shorter side, and copies nothing. **`Snapshot`** is the
+  copy of any market's state; its one variant so far is `Book`.
+- **`BookError`** is why `new` refuses, the first found in this order:
+  `BadRules` (a zero size step), `BadScale` (`e` above 19 or below −38), then
+  the bids' levels and then the asks', each side `ZeroPrice`, `ZeroSize` and
+  `Unsorted` (not strictly falling bids or rising asks; a repeated price
+  counts), and last `Crossed` (both sides hold a level and the best bid is at
+  or above the best ask). A size off the step and a side past the depth limit
+  are not refused. The book adapter is to turn `Crossed` into
+  `Excluded(Crossed)` and any other refusal into `Excluded(InvalidMessage)`.
 
 The node keeps no float. Clippy denies float arithmetic for the whole
 crate (`node/Cargo.toml`), and a line outside the model may allow it only
