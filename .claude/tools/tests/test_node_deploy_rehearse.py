@@ -23,8 +23,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import node_deploy as nd  # noqa: E402
 
 CANDIDATE, PROD = "0.3.0-rc.1", "0.2.0"
-# Placeholders in the names' shape, never a real ARN or account id: the tool
-# reads each one from AWS at run time, so none is a constant here.
+# Placeholders, never a real ARN or account id: the tool reads each one
+# from AWS at run time, so none is a constant here.
 REPO_URI = "registry.example/docker-hub/dasmac/dropset-node"
 TD = "task-definition/dropset-node-staging-"
 TASK = "task/dropset-node-staging-cluster/"

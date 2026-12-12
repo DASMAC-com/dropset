@@ -875,6 +875,9 @@ class Deploy:
                 print(f"REFUSED: no image {image}; nothing was changed",
                       file=sys.stderr)  # fmt: skip
                 return EXIT_REFUSED
+            # Read before the stop, so a missing or denied read changes
+            # nothing; the registration reuses it.
+            self.revert_execution_role()
             print(f"stop: setting {n.service}'s desired count to 0")
             count = self.stop_service(lambda: state.update(stopped=True))
             print(f"stop: no task of {n.service} runs ({count} stopped); the "

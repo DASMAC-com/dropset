@@ -718,16 +718,16 @@ Resources:
       Value: '256'
     Type: 'AWS::SSM::Parameter'
   # The agent's revert rehearsal on the staging clone (node_deploy.py
-  # rehearse-revert): the service's desired count, one-off tasks in the
-  # staging revert family run with the revert execution role and the
-  # staging task role, the read of this stack's outputs that names the
-  # former, and the image check. The task, service and log reads are the
-  # deploy-read policy's. DescribeTaskDefinition defines no resource type,
-  # so AWS takes only "*" for it. Nothing for prod.
-  # IAM cannot limit a registration's image, so the agent can run any image
-  # under those two roles: the revert execution role reads no secret or
-  # parameter, and the task role holds what the node's ECS Exec already
-  # reaches. No IAM key limits UpdateService to the desired count either.
+  # rehearse-revert): the service's desired count, one-off tasks in the staging
+  # revert family run with the revert execution role and the staging task role,
+  # the read of this stack's StagingRevertExecutionRoleArn output, and the image
+  # check. The task, service and log reads are the deploy-read policy's.
+  # DescribeTaskDefinition defines no resource type, so AWS takes only "*" for
+  # it. Nothing for prod. IAM cannot limit a registration's image, so the agent
+  # can run any image under those two roles: the revert execution role reads no
+  # secret or parameter, and the task role holds what the node's ECS Exec
+  # already reaches. No IAM key limits UpdateService to the desired count
+  # either.
   StagingRehearsePolicy:
     Properties:
       Description: 'Revert rehearsal on the staging node, for the agent user.'
@@ -778,9 +778,11 @@ Resources:
     Type: 'AWS::IAM::ManagedPolicy'
   # The revert family's execution role: the staging execution role's image
   # pull and log write, and no secret or parameter. The one-off `db`
-  # commands read only the database settings, plain environment values, and
-  # log in through the task role, so the registration drops the copied
-  # container secrets and passes this role in place of the staging one.
+  # commands read only the database settings, plain environment values,
+  # and their login is IAM through the task role (prod's database policy;
+  # staging's belongs to the staging design), never a secret. So the
+  # registration drops the copied container secrets and passes this role
+  # in place of the staging one.
   StagingRevertExecutionRole:
     Properties:
       AssumeRolePolicyDocument:

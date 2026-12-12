@@ -167,15 +167,14 @@ after it says the revert applied. A plan whose output could not be read
 is not offered for confirmation. Every such failure exits 3.
 
 The one-off task copies the service's **current** task definition, its
-environment included, but drops every container secret: the `db`
-commands read only the database settings, plain environment values, and
-log in through the task role. On staging it also swaps the execution
-role for the revert family's own (`dropset-node-staging-revert-execution`,
-pull and log only), read from the `dropset-node-foundation` stack's
-outputs; prod keeps the service's. After a stack rollback the copied
-definition may be the older version's: a newer version that needs a new
-setting fails its plan, and is run by hand (below) with that setting
-added.
+environment included, but drops every container secret: the `db` commands read
+only the database settings, plain environment values, and their login is IAM
+through the task role, never a secret. On staging it also swaps the execution
+role for the revert family's own (`dropset-node-staging-revert-execution`, pull
+and log only), read from the `dropset-node-foundation` stack's outputs; prod
+keeps the service's. After a stack rollback the copied definition may be the
+older version's: a newer version that needs a new setting fails its plan, and is
+run by hand (below) with that setting added.
 
 It reads nothing from the service stack, so it works while that stack
 is stuck in a failed rollback. Continue that rollback after the
@@ -307,8 +306,9 @@ names, those a registration takes (`containerDefinitions`, `cpu`,
 each where present), set `family` to `dropset-node-prod-revert`, and in
 the `node` container set `image` to the newer tag, `command` to
 `["dropset-node", "db", "revert", "--to", "<n>"]`, and delete
-`healthCheck` and `secrets`. For staging, set `executionRoleArn` to the
-foundation stack's `StagingRevertExecutionRoleArn` output. Register it,
+`healthCheck` and `secrets`. For staging, set `family` to
+`dropset-node-staging-revert` and `executionRoleArn` to the foundation
+stack's `StagingRevertExecutionRoleArn` output. Register it,
 then run each one-off task this way, with
 its command in the override, waiting and reading its log:
 

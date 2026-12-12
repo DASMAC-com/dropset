@@ -23,8 +23,8 @@ import node_deploy as nd  # noqa: E402
 SHA = "c" * 40
 OTHER_SHA = "d" * 40
 TAG = "0.1.2"
-# Placeholders in the names' shape, never a real ARN or account id: the tool
-# reads each one from AWS at run time, so none is a constant here.
+# Placeholders, never a real ARN or account id: the tool reads each one
+# from AWS at run time, so none is a constant here.
 TASK_ARN = "task/dropset-node-prod-cluster/abc123"
 DENIED = (
     254,
@@ -623,6 +623,14 @@ class RevertTests(unittest.TestCase):
         self.assertIn("disposable clone", out)
         self.assertNotIn("restore point", out)
         self.assertFalse(any(c[1] == "rds" for c in shell.calls))
+
+    def test_staging_without_the_revert_role_output_changes_nothing(self) -> None:
+        shell = RevertShell(stack=json.dumps({"Stacks": [{"Outputs": []}]}))
+        code, _, err = run_revert(shell, env="staging")
+        self.assertNotEqual(code, nd.EXIT_OK)
+        self.assertIn("StagingRevertExecutionRoleArn", err)
+        self.assertFalse(shell.stopped)
+        self.assertIsNone(shell.registered)
 
     def test_a_missing_env_word_is_refused(self) -> None:
         for argv in (["revert", "--image", NEW_TAG, "--to", "6"],
