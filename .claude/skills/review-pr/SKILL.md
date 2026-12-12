@@ -287,8 +287,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    severity, claim); re-read it, never re-derive.
 
 1. **Fix blocking issues** that are mechanical, staged by path and
-   committed (`commit_push.py --fresh`: a `STALE` or `NOT ready` there is
-   step 6's re-rebase); a design decision stays a warning.
+   committed (`commit_push.py --fresh`; `STALE` there → step 6's re-rebase);
+   a design decision stays a warning.
 
    - **A doc fix is a new claim**: verify it; a CLI default against
      `--help`.
@@ -440,10 +440,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
      --snapshot <scratch>/pre-wait.diff --verdict-out <scratch>/ci.json
    ```
 
-   The line carries the verdict's fields and, on green, a `fresh:` re-check
-   (step 20's), so neither `read_result.py` nor a re-diff follows it. Exit 0:
-   the summary. 1: per step 18, from the line (`ci.json` for links and past
-   three failed steps; `no verdict written` → its wait). 2: a refusal, blocking (`capture not ready` or
+   The line carries the verdict's fields and, on green, step 20's `fresh:`;
+   no `read_result.py` or re-diff follows. Exit 0: the summary. 1: step 18
+   from the line (`ci.json` for links; `no verdict written` → its wait). 2: a
+   refusal, blocking (`capture not ready` or
    `mergeable … blocking` → step 2's rebase, re-run from there;
    `local HEAD … is not the PR head` → push (or pull) per step 12, re-run;
    `unverified` → re-run). 3 (`LOCKED`): trigger held;
