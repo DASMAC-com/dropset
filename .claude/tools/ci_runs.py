@@ -51,13 +51,15 @@ re-check (:func:`freshness`: base freshness, the fingerprint against the
 entry capture's), so neither a read of the verdict file nor a re-diff
 follows the gate.
 
-**The order is read at each gate** from ``DROPSET_GATE_START_TOGETHER``
-(runtime config, so a change needs no relaunch). ``1`` or unset: re-sign,
+**The order is read at each gate** from ``gate.start_together`` (the dev
+config, so a change needs no relaunch). ``true`` or unset: re-sign,
 trigger, then the local gate races the remote run on the trigger commit
-(``--remote-started``). ``0``: the local gate first, then re-sign, trigger,
-wait. A locked signer takes the ``0`` order for that gate whatever the flag
-says: the local gate runs, and the trigger holds. **Any required red ends it
-on both sides**: a local red, or a remote red the race read, cancels every
+(``--remote-started``). ``false``: the local gate first, then re-sign,
+trigger, wait. A locked signer takes the ``false`` order for that gate
+whatever the flag says: the local gate runs, and the trigger holds. An
+unreadable dev config refuses the gate before anything moves. **Any
+required red ends it on both sides**: a local red, or a remote red the race
+read, cancels every
 unfinished run on the trigger commit (:func:`cancel_head`, every workflow,
 the failed job's own run included); a failed cancel is reported on the line,
 never a refusal. A local green waits for the remote, as before; a remote
@@ -68,7 +70,7 @@ leaves a non-required red out of its conclusion, so the gate stays green
 and its line names the check (``red, non-required: <name>``).
 
 **A busy GitHub falls back to local first.** Under the together order, with
-``DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS`` above 0, the gate reads how many of
+``gate.max_queued_remote_runs`` above 0, the gate reads how many of
 the repository's workflow runs have been queued :data:`QUEUED_MIN_AGE_S` or
 more (one ``gh api`` read, :func:`queued_runs`); at or above the threshold
 this one gate takes the local-first order. The choice is made once, before
@@ -122,7 +124,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -130,9 +131,10 @@ import statistics
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Callable
 
 import ci_verdicts
+import dev_config
 
 PREFIX = "ci-runs |"
 DEFAULT_REPO = "DASMAC-com/dropset"
@@ -146,9 +148,10 @@ LOCAL_TOOL = Path(__file__).resolve().parent / "verify_head.py"
 #: The gate-only capture ``gate`` takes before anything moves.
 REVIEW_TOOL = Path(__file__).resolve().parent / "review_diff.py"
 
-#: The knob choosing the gate's order, and the queued-run fallback's bound.
-START_ENV = "DROPSET_GATE_START_TOGETHER"
-QUEUED_ENV = "DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS"
+#: The dev config knob choosing the gate's order, and the queued-run
+#: fallback's bound.
+START_KEY = "gate.start_together"
+QUEUED_KEY = "gate.max_queued_remote_runs"
 
 #: A run queued at least this long counts toward the fallback, so a
 #: neighbor's just-created runs are not read as a busy GitHub.
@@ -179,23 +182,26 @@ class Refused(Exception):
     """A refusal; the message is the verdict line's tail."""
 
 
-def start_together(env: Mapping[str, str]) -> bool:
-    """``DROPSET_GATE_START_TOGETHER``: ``True`` (``1``, the default) for
-    re-sign, trigger, race; ``False`` (``0``) for the local gate first.
-    Anything else is refused by name."""
-    raw = env.get("DROPSET_GATE_START_TOGETHER", "1").strip()
-    if raw in ("0", "1"):
-        return raw == "1"
-    raise Refused(f"{START_ENV}={raw!r} is refused: set 0 or 1")
+def start_together() -> bool:
+    """``gate.start_together``: ``True`` (the default) for re-sign, trigger,
+    race; ``False`` for the local gate first. The reader refuses a value
+    that is not a toggle, and an unreadable dev config is refused here."""
+    try:
+        return bool(dev_config.get("gate.start_together"))
+    except dev_config.DevConfigError as err:
+        raise Refused(f"{START_KEY} unreadable ({err})") from None
 
 
-def max_queued_remote_runs(env: Mapping[str, str]) -> int:
-    """``DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS``: a whole number, default 12,
-    ``0`` meaning never fall back."""
-    raw = env.get("DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS", "12").strip()
-    if raw.isdecimal():
-        return int(raw)
-    raise Refused(f"{QUEUED_ENV}={raw!r} is refused: set a whole number")
+def max_queued_remote_runs() -> int:
+    """``gate.max_queued_remote_runs``: a whole number, default 12, ``0``
+    meaning never fall back. Anything else is refused by name."""
+    try:
+        raw = dev_config.get("gate.max_queued_remote_runs")
+    except dev_config.DevConfigError as err:
+        raise Refused(f"{QUEUED_KEY} unreadable ({err})") from None
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+        return raw
+    raise Refused(f"{QUEUED_KEY}={raw!r} is refused: set a whole number")
 
 
 def run(argv: list[str]) -> tuple[int, str, str]:
@@ -640,18 +646,17 @@ def gate(
     wait: Callable[..., dict] = wait_checks,
     ready: bool = False,
     local: Callable[[str, int, bool], tuple[int, str]] = run_local,
-    env: Mapping[str, str] | None = None,
     record: Callable[[dict, str], None] = record_gate,
     clock: Callable[[], float] = time.monotonic,
     entry_check: Callable[[], str] | None = None,
     recheck: Callable[[], str] | None = None,
 ) -> tuple[int, str]:
     """``review-pr``'s merge gate as one call, in the order
-    ``DROPSET_GATE_START_TOGETHER`` names (read here, every call): re-sign,
-    trigger, then the local gate racing the remote run; or, under ``0``, a
-    busy GitHub (:func:`queued_runs` at or above
-    ``DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS``) or a locked signer, the local
-    gate first.
+    ``gate.start_together`` names (read from the dev config here, every
+    call): re-sign, trigger, then the local gate racing the remote run; or,
+    under ``false``, a busy GitHub (:func:`queued_runs` at or above
+    ``gate.max_queued_remote_runs``) or a locked signer, the local gate
+    first.
 
     A gate that ran the local side or triggered ends by calling ``record``
     with its facts (``order``, ``fallback``, ``flag``, ``threshold``,
@@ -697,8 +702,7 @@ def gate(
     facts: dict = {}
     code, line = _gate(
         runner, repo, pr, base, snapshot, verdict_out, probe, resign, wait,
-        ready, local, os.environ if env is None else env, facts, clock,
-        recheck,
+        ready, local, facts, clock, recheck,
     )  # fmt: skip
     if pre:
         line = line.replace("gate | ", f"gate | {pre} | ", 1)
@@ -723,7 +727,6 @@ def _gate(
     wait: Callable[..., dict],
     ready: bool,
     local: Callable[[str, int, bool], tuple[int, str]],
-    env: Mapping[str, str],
     facts: dict,
     clock: Callable[[], float],
     recheck: Callable[[], str] | None = None,
@@ -740,8 +743,8 @@ def _gate(
     except OSError as exc:
         return 2, f"gate | cannot clear {verdict_out}, nothing moved | {exc}"
     try:
-        together = start_together(env)
-        threshold = max_queued_remote_runs(env)
+        together = start_together()
+        threshold = max_queued_remote_runs()
     except Refused as exc:
         return 2, f"gate | {exc}, nothing moved"
     # Chosen once, before anything moves; a failed read counts as zero.

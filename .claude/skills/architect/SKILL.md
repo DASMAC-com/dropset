@@ -467,11 +467,10 @@ meaning "I changed this" hid the ones meaning "I need you here".
 
 A round asks two kinds of thing, each capped for **one round**, never
 the whole spec: **questions**, the inline markers
-(`DROPSET_SPEC_MAX_OPEN_ITEMS`, or its `DS_` name), and **ticks**, the
-unticked `- [ ]` boxes outside fences and the index
-(`DROPSET_SPEC_MAX_TICKS`); a
-ticked box asks nothing. Over either cap the check fails, naming the
-count and the cap; at the cap is clear.
+(`spec.max_open_items`), and **ticks**, the unticked `- [ ]` boxes
+outside fences and the index (`spec.max_ticks`); a ticked box asks
+nothing. Over either cap the check fails, naming the count and the cap;
+at the cap is clear.
 
 - **Questions first.** A design's early rounds are its questions; a
   section's boxes appear the round after its questions are answered.

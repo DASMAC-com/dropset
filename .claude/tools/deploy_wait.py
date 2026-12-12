@@ -23,7 +23,8 @@ polls print nothing. Exit 0 when the sync succeeded, 1 when the run or the
 sync failed or the tip was refused, 2 on a timeout, 3 when a command the tool
 drives failed.
 
-The AWS calls take ``--profile`` (default ``DS_AWS_PROFILE``) and
+The AWS calls take ``--profile`` (default ``aws.profile`` in the dev config,
+``dev_config.py``; an unreadable file is exit 3 before any call) and
 ``--region``. A session cannot log itself in, so an expired SSO session fails
 the first sync read with exit 3 rather than polling a credential error.
 """
@@ -32,12 +33,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 import time
 from dataclasses import dataclass
 from typing import Callable
+
+import dev_config
 
 REPO = "DASMAC-com/dropset"
 
@@ -300,13 +302,24 @@ class Waiter:
             self.sleep(self.interval)
 
 
+def default_profile() -> str | None:
+    """``aws.profile`` from the dev config, ``None`` when unset (the CLI's
+    own resolution). An unreadable file refuses before any call, never a
+    call under the default identity in place of the configured one."""
+    try:
+        profile = str(dev_config.get("aws.profile") or "").strip()
+    except dev_config.DevConfigError as err:
+        raise WaitError(f"{err}; pass --profile") from None
+    return profile or None
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
     def common(p: argparse.ArgumentParser) -> None:
         p.add_argument("--stack", required=True, help="the Git-synced stack")
-        p.add_argument("--profile", default=os.environ.get("DS_AWS_PROFILE"))
+        p.add_argument("--profile", help="default: aws.profile in the dev config")
         p.add_argument("--region")
         p.add_argument("--interval", type=float, default=15.0)
         p.add_argument("--timeout", type=float, default=1800.0, help="per phase")
@@ -330,6 +343,7 @@ def main(argv: list[str] | None = None, waiter: Waiter | None = None) -> int:
     waiter = waiter or Waiter()
     waiter.interval, waiter.timeout = args.interval, args.timeout
     try:
+        profile = args.profile if args.profile is not None else default_profile()
         expect = (args.expect_sha or "").lower()
         if args.expect_sha is not None and not _is_sha_prefix(expect):
             raise WaitError(
@@ -352,7 +366,7 @@ def main(argv: list[str] | None = None, waiter: Waiter | None = None) -> int:
             sha = expect or waiter.moved_tip(branch, before, fields.get("commit"))
         else:
             sha = expect
-        waiter.wait_sync(args.stack, sha, args.profile, args.region)
+        waiter.wait_sync(args.stack, sha, profile, args.region)
     except WaitError as exc:
         print(str(exc), file=sys.stderr)
         return exc.code

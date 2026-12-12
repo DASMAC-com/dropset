@@ -11,6 +11,7 @@ file, so nothing depends on the real config.
 
 from __future__ import annotations
 
+import fcntl
 import io
 import json
 import os
@@ -24,6 +25,7 @@ from pathlib import Path
 from unittest import mock
 
 import dev_config as dc
+from tests import dev_config_fixture
 
 REF = "op://Dev/Linear/credential"
 GUARD_VAULT = "Mainnet Vault Fixture"
@@ -325,14 +327,85 @@ class TestResolution(unittest.TestCase):
         with mock.patch.dict(os.environ, {dc.ENV_OVERRIDE: "/tmp/x.toml"}):
             self.assertEqual(dc.config_path(), Path("/tmp/x.toml"))
 
-    def test_a_shell_suite_child_is_a_test_run(self) -> None:
+    def test_a_shell_suite_child_is_a_test_run_only_while_the_lock_holds(self):
         # Its zsh runs the reader as a command: no unittest in that process.
+        held = str(dc.hold_test_run())
         with mock.patch.dict(sys.modules):
             sys.modules.pop("unittest", None)
-            with mock.patch.dict(os.environ, {dc.TEST_RUN_ENV: ""}):
-                self.assertFalse(dc.in_test_run())
-            with mock.patch.dict(os.environ, {dc.TEST_RUN_ENV: "1"}):
+            with mock.patch.dict(os.environ, {dc.RUN_ENV: held}):
                 self.assertTrue(dc.in_test_run())
+            with mock.patch.dict(os.environ, {dc.RUN_ENV: "/nonexistent/run"}):
+                self.assertFalse(dc.in_test_run())
+            # The retired bare marker no longer vouches.
+            env = {"DROPSET_DEV_CONFIG_TEST_RUN": "1", dc.RUN_ENV: ""}
+            with mock.patch.dict(os.environ, env):
+                self.assertFalse(dc.in_test_run())
+            with self.assertRaisesRegex(dc.DevConfigError, "unittest process only"):
+                dc.hold_test_run()
+
+
+class TestSubprocess(unittest.TestCase):
+    """A tool a test runs as a script reads the case's fixture, vouched for
+    by the run's held lock, and nothing else carries the override."""
+
+    TOOL = Path(dc.__file__).resolve()
+
+    def setUp(self) -> None:
+        dev_config_fixture.use(self, {"gate.slots": 3})
+
+    def run_get(self, env: dict[str, str]) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, str(self.TOOL), "get", "gate.slots"],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def unlocked(self, name: str = dc.RUN_PREFIX + "x.lock") -> str:
+        """A file named like a run file that no run holds."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / name
+        path.touch()
+        return str(path)
+
+    def test_a_child_of_the_run_reads_the_case_fixture(self) -> None:
+        out = self.run_get(dict(os.environ))
+        self.assertEqual((out.returncode, out.stdout, out.stderr), (0, "3\n", ""))
+
+    def test_a_run_file_no_run_holds_is_refused(self) -> None:
+        out = self.run_get({**os.environ, dc.RUN_ENV: self.unlocked()})
+        self.assertEqual(out.returncode, 1)
+        self.assertIn(f"{dc.ENV_OVERRIDE} is honoured only in a test run", out.stderr)
+        self.assertEqual(out.stdout, "")
+
+    def test_the_override_alone_is_refused(self) -> None:
+        env = {k: v for k, v in os.environ.items() if k != dc.RUN_ENV}
+        out = self.run_get(env)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn(dc.ENV_OVERRIDE, out.stderr)
+
+    def test_run_vouched_reads_the_lock_not_the_name(self) -> None:
+        self.assertTrue(dc.run_vouched())
+        self.assertFalse(dc.run_vouched({dc.RUN_ENV: self.unlocked()}))
+        self.assertFalse(dc.run_vouched({dc.RUN_ENV: "/nonexistent/run.lock"}))
+        self.assertFalse(dc.run_vouched({}))
+
+    def test_a_held_lock_on_another_file_does_not_vouch(self) -> None:
+        # A gate slot, say: exclusively locked, but not a run file.
+        other = self.unlocked("slot-0.lock")
+        fd = os.open(other, os.O_WRONLY)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        self.assertFalse(dc.run_vouched({dc.RUN_ENV: other}))
+
+    def test_a_fifo_named_as_the_run_file_is_refused_not_waited_on(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        fifo = Path(tmp.name) / (dc.RUN_PREFIX + "fifo")
+        os.mkfifo(fifo)
+        self.assertFalse(dc.run_vouched({dc.RUN_ENV: str(fifo)}))
 
 
 class TestSecrets(Fixture):

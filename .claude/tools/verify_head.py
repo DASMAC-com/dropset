@@ -18,7 +18,7 @@ the whole fall-through inside one Bash call::
    watcher's log directory (``wait_for_checks.py``), never to the session.
 2. **Poll CI when HEAD is pushed and the tree clean** (HEAD is its
    upstream, nothing uncommitted — CI checks the commit, the local stages
-   the tree): every ``--interval`` seconds (default ``DS_PR_POLL_S``, else
+   the tree): every ``--interval`` seconds (default ``gate.pr_poll_s``, else
    20 — the one knob every PR wait reads), one
    ``gh pr view --json headRefOid`` and the watcher's own
    ``gh pr checks --json`` read, believed only while the PR's head is this
@@ -93,7 +93,7 @@ remembered pass settles no remote check. **``--force``** runs every manifest
 target, ignoring the reach classes and the record.
 
 **``--full`` holds a machine-wide gate slot** (``gate_slots.py``) for its
-whole run, waiting asleep while ``DROPSET_GATE_SLOTS`` others are in progress; the
+whole run, waiting asleep while ``gate.slots`` others are in progress; the
 wait precedes the race's clock, so it counts toward no ``--timeout``, and the
 stages inherit the slot, so the ``tools-tests`` stage never waits on it.
 
@@ -1017,7 +1017,7 @@ def main(argv: list[str] | None = None) -> int:
     # The full gate holds a machine-wide slot for its whole run; the wait
     # comes before `began`, so it counts toward no timeout of the race's.
     try:
-        gate_slots.slot_count(os.environ)
+        gate_slots.slot_count()
     except gate_slots.SlotConfigError as exc:
         print(f"verify-head: {exc}", file=sys.stderr)
         return 2

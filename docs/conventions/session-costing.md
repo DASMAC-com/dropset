@@ -15,13 +15,14 @@ sub-agents are priced the same way from their own transcripts. Replies
 are counted once per message id, because a streamed reply is written
 once per content block.
 
-Rates come from the runtime config's `DROPSET_MODEL_RATES`. Each line
-holds the model id, then four dollars-per-million figures in order:
-fresh input, output, cache read, one-hour cache write. No price is
-committed to the repo. A model with no line is **refused**, never
-priced at another model's rate: its tokens are left out of the sum and
-named, and with no rated model the figure is withheld. A cold reload
-is priced only when every model in it has a line.
+Rates come from the dev config's `models.rates` table. Each entry is
+keyed by the model id and holds four dollars-per-million figures:
+fresh `input`, `output`, `cache_read`, one-hour `cache_write_1h`. No
+price is committed to the repo. A model with no entry is **refused**,
+never priced at another model's rate: its tokens are left out of the
+sum and named, and with no rated model (or an unreadable dev config)
+the figure is withheld. A cold reload is priced only when every model
+in it has an entry.
 
 ## Why prefix and turns drive cost
 
@@ -79,11 +80,12 @@ line reads `no record`.
 
 ## Pricing a new model
 
-Add the model's line to `DROPSET_MODEL_RATES`. If its rates are not
-known, wait one settled day on which it billed. The upkeep report and
-the digest header then print the exact line the bill implies, for a
-model with no line or one whose line missed, ready to paste. Nothing
-writes the runtime config for you.
+Add the model's entry to `models.rates` in the dev config. If its rates are not
+known, wait one settled day on which it billed. The upkeep report and the digest
+header then print the figures the bill implies, for a model with no entry or one
+whose entry missed, as one packed line (model id, then the four figures in the
+order above), which you enter as the entry's four fields. Nothing writes the dev
+config for you.
 
 ## The two thresholds
 

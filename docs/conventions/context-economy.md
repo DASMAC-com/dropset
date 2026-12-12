@@ -77,11 +77,10 @@ The digest's `## Flows` section answers it by measurement
 across the day's sessions, ranked by the prefix replay one tool run in
 their place would save.
 
-**The line band: target 300–800 changed lines per PR**, measured
-across the fleet's merged PRs against per-session cost. Read it as a
-shape, not as current dollars — each model's rate lives in the
-untracked runtime config's `DROPSET_MODEL_RATES` — and as **two
-separate bounds**, not one curve:
+**The line band: target 300–800 changed lines per PR**, measured across the
+fleet's merged PRs against per-session cost. Read it as a shape, not as current
+dollars — each model's rate lives in the untracked dev config's `models.rates` —
+and as **two separate bounds**, not one curve:
 
 **The LOWER bound is per-line, and it is what "smaller is not
 monotonically cheaper" means.** There is a per-PR overhead floor of

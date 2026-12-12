@@ -153,7 +153,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 import time
@@ -855,7 +854,7 @@ def format_aged(verdicts: list) -> tuple[list[str], str]:
 
 def run_aged(api_key: str, project_id: str, args: argparse.Namespace) -> int:
     """``aged``: print the bump set; with ``--write``, apply it in one batch."""
-    days, why = todo_age.resolve_threshold(os.environ)
+    days, why = todo_age.resolve_threshold()
     if days is None:
         print(why)
         return 0

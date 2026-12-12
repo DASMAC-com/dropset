@@ -19,9 +19,10 @@ substrate directory, held with ``flock`` for the life of the holding
 process, so a killed session frees its slot with no cleanup. The holder
 writes its worktree name and pid into the file, for the wait line.
 
-* **The number** is ``DROPSET_GATE_SLOTS``, read at each run (a change needs no
-  relaunch): default ``4``; ``off`` turns slots off; zero or anything that is
-  not a whole number is refused by name.
+* **The number** is ``gate.slots`` in the dev config (``dev_config.py``),
+  read at each run (a change needs no relaunch): default ``4``, also taken
+  with a note when the file cannot be read; ``"off"`` turns slots off; zero
+  or anything that is not a whole number is refused by name.
 * **Waiting** sleeps between attempts (no CPU spent) and prints one line on
   the first miss and one every :data:`REPORT_S` seconds after: that it is
   waiting, for how long so far, and which worktrees hold the slots. Locks are
@@ -37,12 +38,12 @@ Usage::
     python3 .claude/tools/gate_slots.py status
 
 ``run`` exits with the command's status and ``status`` with 0; either exits
-2 on a refused ``DROPSET_GATE_SLOTS``. ``--measure`` prints one
+2 on a refused ``gate.slots``. ``--measure`` prints one
 ``gate-slots: measured`` line when the command ends: its wall time, CPU
 time, mean cores (the CPU time of the reaped descendants, the sampler's own
 ``ps`` runs included, over the wall) and peak cores (the highest
 per-second ``ps`` sample of the command's process tree), the figure the
-operator sets ``DROPSET_GATE_SLOTS`` from.
+operator sets ``gate.slots`` from.
 ``--state-dir`` overrides the substrate directory (the tests' seam).
 Standard library only (``docs/conventions/skill-tooling.md``). Tests:
 ``tests/test_gate_slots.py``, via ``make tools-tests``.
@@ -59,11 +60,14 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Callable, Iterator, Mapping, MutableMapping, TextIO
+from typing import Callable, Iterator, MutableMapping, TextIO
 
+import dev_config
 import machine_load
 
-SLOTS_ENV = "DROPSET_GATE_SLOTS"
+SLOTS_KEY = "gate.slots"
+#: Its committed default; the manifest row's ``default`` must equal it.
+SLOTS_DEFAULT = 4
 HELD_ENV = "DROPSET_GATE_SLOT_HELD"
 OFF = "off"
 SUBDIR = "gate-slots"
@@ -79,17 +83,25 @@ class SlotAbandoned(Exception):
     """The wait for a slot was given up: no slot is held."""
 
 
-def slot_count(env: Mapping[str, str]) -> int | None:
-    """``DROPSET_GATE_SLOTS`` as a count, or ``None`` when slots are off.
-    The default stays a quoted ``(name, default)`` literal, the form the
-    runtime-config check reads a tool's default from."""
-    raw = env.get("DROPSET_GATE_SLOTS", "4").strip()
+def slot_count() -> int | None:
+    """``gate.slots`` from the dev config as a count, or ``None`` when slots
+    are off. An unreadable dev config takes :data:`SLOTS_DEFAULT` with a
+    note on stderr, so a heavy run stays bounded and every ``make`` target
+    still runs on a machine with no file."""
+    try:
+        raw = dev_config.get("gate.slots")
+    except dev_config.DevConfigError as err:
+        print(
+            f"gate-slots: {err}; using {SLOTS_DEFAULT} for {SLOTS_KEY}",
+            file=sys.stderr,
+        )
+        return SLOTS_DEFAULT
     if raw == OFF:
         return None
-    if raw.isdecimal() and int(raw) >= 1:
-        return int(raw)
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 1:
+        return raw
     raise SlotConfigError(
-        f"{SLOTS_ENV}={raw!r} is refused: set a whole number of at least 1, "
+        f"{SLOTS_KEY}={raw!r} is refused: set a whole number of at least 1, "
         f"or {OFF!r} to turn slots off"
     )
 
@@ -189,7 +201,7 @@ def hold(
     if inherited and _held_by_ancestor(inherited):
         yield None
         return
-    count = slot_count(env)
+    count = slot_count()
     if count is None:
         yield None
         return
@@ -301,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("status", help="print the slot count and the holders")
     opts = parser.parse_args(argv)
     try:
-        count = slot_count(os.environ)
+        count = slot_count()
     except SlotConfigError as exc:
         print(f"gate-slots: {exc}", file=sys.stderr)
         return 2

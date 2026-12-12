@@ -29,6 +29,7 @@ from unittest import mock
 
 import verify_head as vh
 import wait_for_checks as wfc
+from tests import dev_config_fixture
 
 # A finished race appends a verdict record to the base checkout's log; no
 # test may write there.
@@ -807,6 +808,7 @@ class FullModeTest(unittest.TestCase):
 
     def test_a_refused_slot_count_is_a_usage_error_before_any_stage(self):
         err = io.StringIO()
+        dev_config_fixture.use(self, {"gate.slots": 0})
         with mock.patch.object(ci_mirror, "load", return_value=MANIFEST), \
             mock.patch.object(ci_mirror, "load_hooks", return_value=HOOKS), \
             mock.patch.object(ci_reach.cargo_scope, "test_seeds", return_value=[]), \
@@ -814,10 +816,9 @@ class FullModeTest(unittest.TestCase):
             mock.patch.object(vh, "read_head", return_value=SHA), \
             mock.patch.object(vh, "race", side_effect=AssertionError("raced")), \
             mock.patch.object(vh.GateMemory, "open", return_value=INERT), \
-            mock.patch.dict(os.environ, {"DROPSET_GATE_SLOTS": "0"}), \
             redirect_stdout(io.StringIO()), redirect_stderr(err):  # fmt: skip
             self.assertEqual(vh.main(["--full"]), 2)
-        self.assertIn("DROPSET_GATE_SLOTS='0' is refused", err.getvalue())
+        self.assertIn("gate.slots=0 is refused", err.getvalue())
 
     def test_main_full_prints_the_skips_and_races_only_the_rest(self):
         handlers = {

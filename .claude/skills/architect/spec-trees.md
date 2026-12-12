@@ -5,9 +5,9 @@ marker check reports `BREAK-DOWN DUE` or the session is a child design
 or a parent's findings write.
 
 **Break-down.** The marker check reports four counts against four
-runtime knobs: open items and ticks cap one round (the skill's "One
+dev config knobs: open items and ticks cap one round (the skill's "One
 round's asks"), while lines
-and rounds (`DS_SPEC_MAX_LINES`, `DS_SPEC_MAX_ROUNDS`) only advise.
+and rounds (`spec.max_lines`, `spec.max_rounds`) only advise.
 Child designs are proposed on total size only, lines or rounds, never
 on a round's asks, and the operator may decline. On
 `BREAK-DOWN DUE`, the next announcement leads with a

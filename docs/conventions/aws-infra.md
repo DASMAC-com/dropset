@@ -167,7 +167,7 @@ rather than polls. `--expect-sha` names the commit outright and skips both tip
 checks. `sync --stack <name> --expect-sha <sha>` runs the last phase alone, a
 session's only form for `prod` (`docs/conventions/node-staging.md` → "The
 pointer-branch guard"). The AWS calls take `--profile` (default
-`DS_AWS_PROFILE`) and `--region`.
+`aws.profile`) and `--region`.
 
 **The GitHub connection** is a template
 (`infra/aws/node-connection.yml`), created **pending**: only the

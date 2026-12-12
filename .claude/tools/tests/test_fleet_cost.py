@@ -62,6 +62,36 @@ def record(
     )
 
 
+class AwsProfileTest(unittest.TestCase):
+    """The AWS reads take ``aws.profile`` from the dev config."""
+
+    def calls(self, body: str) -> list[list[str]]:
+        seen: list[list[str]] = []
+
+        def run(cmd, **_):
+            seen.append(cmd)
+            return mock.Mock(returncode=0, stdout="{}", stderr="")
+
+        with (
+            rates_fixture.rates(body=body),
+            mock.patch.object(fc.subprocess, "run", run),
+        ):
+            fc.aws(["ce", "get-cost-and-usage"])
+        return seen
+
+    def test_the_configured_profile_is_passed(self):
+        (cmd,) = self.calls('[aws]\nprofile = "from-config"\n')
+        self.assertEqual(cmd[-2:], ["--profile", "from-config"])
+
+    def test_no_profile_lets_the_cli_resolve_its_own(self):
+        (cmd,) = self.calls('[linear]\nteam_id = "t"\n')
+        self.assertNotIn("--profile", cmd)
+
+    def test_an_unreadable_dev_config_refuses_before_any_call(self):
+        with self.assertRaisesRegex(fc.AwsError, "malformed"):
+            self.calls("[aws\n")
+
+
 class WalkTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -666,7 +696,7 @@ class UnitTest(unittest.TestCase):
         status, out = self.run_rates(self.usage_response(legacy, service))
         self.assertEqual(status, 0)
         self.assertIn(
-            f"no model with a {sm.RATES_ENV} line bills under this service", out
+            f"no model with a {sm.RATES_KEY} entry bills under this service", out
         )
         status, out = self.run_rates({"ResultsByTime": []})
         self.assertEqual(status, 0)

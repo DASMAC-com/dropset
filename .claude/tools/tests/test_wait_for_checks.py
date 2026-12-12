@@ -21,6 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 import wait_for_checks as wfc
+from tests import dev_config_fixture
 
 # A checks-mode run appends a verdict record to the base checkout's log;
 # no test may write there.
@@ -1765,13 +1766,15 @@ class ConditionalTests(unittest.TestCase):
             client.get("/repos/o/r/pulls/1")
 
     def test_the_poll_knob(self):
-        self.assertEqual(wfc.poll_interval({}), wfc.DEFAULT_POLL)
-        self.assertEqual(wfc.poll_interval({wfc.POLL_ENV: "15"}), 15)
-        for bad in ("", "x", "0", "-5"):
+        self.assertEqual(wfc.poll_interval(), wfc.DEFAULT_POLL)
+        dev_config_fixture.use(self, {wfc.POLL_KEY: 15})
+        self.assertEqual(wfc.poll_interval(), 15)
+        for bad in ("", "x", 0, -5, 1.5, True):
             with self.subTest(bad=bad):
-                self.assertEqual(
-                    wfc.poll_interval({wfc.POLL_ENV: bad}), wfc.DEFAULT_POLL
-                )
+                dev_config_fixture.use(self, {wfc.POLL_KEY: bad})
+                self.assertEqual(wfc.poll_interval(), wfc.DEFAULT_POLL)
+        dev_config_fixture.use(self).write_text("[gate\n", encoding="utf-8")
+        self.assertEqual(wfc.poll_interval(), wfc.DEFAULT_POLL)
 
 
 class TimelineStateTests(unittest.TestCase):
@@ -2266,16 +2269,12 @@ class QueueModeCliTests(unittest.TestCase):
         self.assertNotIn("mergeable", seen["verdict"])
 
     def test_queue_mode_takes_the_poll_knob_and_its_own_timeout(self):
-        real = os.environ.pop(wfc.POLL_ENV, None)
-        if real is not None:
-            self.addCleanup(os.environ.__setitem__, wfc.POLL_ENV, real)
         code, seen = self._queue_mode("merged")
         self.assertEqual(code, 0)
         self.assertEqual(seen["pr"], 285)
         self.assertEqual(seen["interval"], wfc.DEFAULT_POLL)
         self.assertEqual(seen["timeout"], wfc.QUEUE_TIMEOUT)
-        os.environ[wfc.POLL_ENV] = "25"
-        self.addCleanup(os.environ.pop, wfc.POLL_ENV, None)
+        dev_config_fixture.use(self, {wfc.POLL_KEY: 25})
         _, seen = self._queue_mode("merged")
         self.assertEqual(seen["interval"], 25)
 

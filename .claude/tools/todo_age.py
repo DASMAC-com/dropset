@@ -29,28 +29,24 @@ curator writes them"):
   never bumped: an under-read history could hide the event that restarted
   the clock.
 
-The threshold is ``DS_TODO_AGE_BUMP_DAYS``. Its default lives in the runtime
-config manifest's row and is read from there, so no tool, skill or doc states
-the number; unset with no default resolved, or not a positive whole number,
-bumps nothing and says why in one line.
+The threshold is ``planning.todo_age_bump_days`` in the dev config
+(``dev_config.py``). Its default lives in the dev manifest's row and is read
+from there, so no tool, skill or doc states the number; an unreadable file,
+or a value that is not a positive whole number, bumps nothing and says why
+in one line.
 
 Standard library only; tests in ``tests/test_todo_age.py``.
 """
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from pathlib import Path
 
-#: The knob's name, read from the environment.
-THRESHOLD_VAR = "DS_TODO_AGE_BUMP_DAYS"
+import dev_config
 
-#: The manifest whose row carries the knob's default.
-MANIFEST = (
-    Path(__file__).resolve().parents[2] / ".claude/shell/runtime-config.manifest.json"
-)
+#: The knob's dev config key; its default is the manifest row's.
+THRESHOLD_KEY = "planning.todo_age_bump_days"
 
 #: The workflow state whose entry starts the clock, matched by name as the
 #: board listing's ``--state Todo`` is.
@@ -92,39 +88,22 @@ HISTORY_SELECTION = """
 HISTORY_FIRST = 100
 
 
-def resolve_threshold(
-    env, manifest_path: Path = MANIFEST
-) -> tuple[int | None, str | None]:
+def resolve_threshold() -> tuple[int | None, str | None]:
     """The threshold in days, or ``None`` and the one-line reason."""
-    raw = (env.get(THRESHOLD_VAR) or "").strip()
-    source = THRESHOLD_VAR
-    if not raw:
-        raw = manifest_default(manifest_path) or ""
-        source = f"the manifest default for {THRESHOLD_VAR}"
-        if not raw:
-            return None, (
-                f"{THRESHOLD_VAR} is unset and the manifest resolves no default "
-                "— bumping nothing"
-            )
-    if not raw.isdecimal() or int(raw) <= 0:
-        return None, (
-            f"{source} is {raw!r}, not a positive whole number — bumping nothing"
-        )
-    return int(raw), None
-
-
-def manifest_default(path: Path) -> str | None:
-    """The knob row's ``default``, or ``None`` when the manifest or the row
-    cannot be read."""
     try:
-        rows = json.loads(path.read_text(encoding="utf-8")).get("variables") or []
-    except (OSError, ValueError, AttributeError):
-        return None
-    for row in rows:
-        if isinstance(row, dict) and row.get("name") == THRESHOLD_VAR:
-            value = row.get("default")
-            return None if value is None else str(value)
-    return None
+        raw = dev_config.get("planning.todo_age_bump_days")
+    except dev_config.DevConfigError as err:
+        return None, f"{THRESHOLD_KEY} unreadable ({err}) — bumping nothing"
+    if raw is None:
+        return None, (
+            f"{THRESHOLD_KEY} is unset and the manifest has no default "
+            "— bumping nothing"
+        )
+    if not isinstance(raw, int) or isinstance(raw, bool) or raw <= 0:
+        return None, (
+            f"{THRESHOLD_KEY} is {raw!r}, not a positive whole number — bumping nothing"
+        )
+    return raw, None
 
 
 def parse_time(raw) -> datetime | None:

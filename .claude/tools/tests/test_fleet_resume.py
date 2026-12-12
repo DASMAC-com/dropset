@@ -30,6 +30,7 @@ from unittest import mock
 
 import fleet_resume as fr
 import secrets_handoff
+from tests import dev_config_fixture
 from tests.test_session_dispatch import FLEET, NO_READING, Readings, reading
 
 
@@ -389,18 +390,16 @@ class MarkAttention(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.root = self._tmp.name
         # Every case points ATTEND_SCRIPT at a stub, so the test-run switch
-        # the package sets can be lifted here without reaching a real tab.
-        switch = mock.patch.dict(os.environ, {fr.iterm_api.DISABLED_ENV: "0"})
-        switch.start()
-        self.addCleanup(switch.stop)
+        # the fixture sets can be lifted here without reaching a real tab.
+        dev_config_fixture.use(
+            self, {**dev_config_fixture.LINEAR, fr.iterm_api.DISABLED_KEY: False}
+        )
 
     def test_the_test_run_switch_skips_the_mark(self):
         record = os.path.join(self.root, "ran.txt")
         stub = self._stub("#!/bin/sh\n: > " + record + "\nexit 0\n")
-        with (
-            mock.patch.object(fr.iterm_api, "ATTEND_SCRIPT", Path(stub)),
-            mock.patch.dict(os.environ, {fr.iterm_api.DISABLED_ENV: "1"}),
-        ):
+        dev_config_fixture.use(self, dev_config_fixture.LINEAR)
+        with mock.patch.object(fr.iterm_api, "ATTEND_SCRIPT", Path(stub)):
             self.assertFalse(fr.mark_attention("/dev/ttys009"))
         self.assertFalse(os.path.exists(record))
 

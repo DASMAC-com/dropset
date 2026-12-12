@@ -12,7 +12,7 @@ bucketed by the machine's own day:
     message is written one line per content block, each repeating the same
     usage — pricing lines instead of messages inflated cost 2.2 to 2.6x when it
     was measured), bucket it by the UTC day of the record and the model it
-    recorded, and price it at the configured ``DROPSET_MODEL_RATES``
+    recorded, and price it at the dev config's ``models.rates``
     (``session_metrics.rates_for``). Sessions are
     split by substrate, which comes from the launch marker and **never** from
     the transcript's model id (a subscription and a Bedrock session record the same
@@ -129,10 +129,11 @@ Usage::
     python3 .claude/tools/fleet_cost.py rates YYYY-MM-DD
     python3 .claude/tools/fleet_cost.py local [--json] [--by verb]
 
-The AWS reads run the CLI under ``DS_AWS_PROFILE`` when it is set, else the
-CLI's own default. Stdlib only; a Python skill-tool under ``.claude/tools/`` —
-deliberately not a Cargo workspace member. Tests live in
-``tests/test_fleet_cost.py``.
+The AWS reads run the CLI under ``aws.profile`` in the dev config
+(``dev_config.py``) when it is set, else the CLI's own default; an unreadable
+dev config fails the read rather than run under the default. Stdlib only; a
+Python skill-tool under ``.claude/tools/`` — deliberately not a Cargo
+workspace member. Tests live in ``tests/test_fleet_cost.py``.
 """
 
 from __future__ import annotations
@@ -148,6 +149,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+import dev_config
 import session_metrics as sm
 
 BEDROCK = "bedrock"
@@ -828,7 +830,11 @@ class AwsError(RuntimeError):
 
 def aws(args: list[str]) -> dict:
     cmd = ["aws", *args, "--output", "json"]
-    profile = os.environ.get("DS_AWS_PROFILE", "").strip()
+    try:
+        profile = str(dev_config.get("aws.profile") or "").strip()
+    except dev_config.DevConfigError as exc:
+        # Never read under the default identity in place of the configured one.
+        raise AwsError(f"aws {args[0]} {args[1]}: {exc}") from None
     if profile:
         cmd += ["--profile", profile]
     try:
@@ -1449,7 +1455,7 @@ def render_rates(service: str, derived: dict, check: dict) -> list[str]:
             f"{money(check['billed'])} billed, {verdict}"
         )
     elif check["model"] is None:
-        lines.append(f"  no model with a {sm.RATES_ENV} line bills under this service")
+        lines.append(f"  no model with a {sm.RATES_KEY} entry bills under this service")
     else:
         lines.append(
             f"  your configured rate for {check['model']}: not judged, "

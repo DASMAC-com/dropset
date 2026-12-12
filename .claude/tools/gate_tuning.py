@@ -8,7 +8,7 @@ records ``verify_head.py`` appends, over the trailing :data:`WINDOW_DAYS`,
 and prints a list, one fact a line, no line over :data:`WIDTH` columns:
 
 - the gates, their orders and how many fell back, and their median wall time;
-- each knob's value in force, read from the runtime config as the gate does;
+- each knob's value in force, read from the dev config as the gate does;
 - the start flag's two facts, no suggestion: the minutes it saved (for each
   green gate that started together, whichever side finished first, which is
   what local first would have added) and the runner-minutes spent on runs a
@@ -31,8 +31,8 @@ from __future__ import annotations
 import statistics
 import textwrap
 from datetime import datetime, timedelta
-from typing import Mapping
 
+import ci_runs
 import ci_verdicts
 
 WINDOW_DAYS = 7
@@ -42,19 +42,21 @@ MIN_GATES = 5
 SLOW_WAIT_S = 60
 WIDTH = 80
 
-START_ENV = "DROPSET_GATE_START_TOGETHER"
-QUEUED_ENV = "DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS"
-START_DEFAULT, QUEUED_DEFAULT = "1", "12"
+START_KEY, QUEUED_KEY = ci_runs.START_KEY, ci_runs.QUEUED_KEY
 
 
-def in_force(env: Mapping[str, str]) -> tuple[str | None, int | None]:
-    """The start flag and the threshold as the gate reads them; a value
-    the gate would refuse is ``None``."""
-    flag = env.get(START_ENV, START_DEFAULT).strip()
-    raw = env.get(QUEUED_ENV, QUEUED_DEFAULT).strip()
-    return (flag if flag in ("0", "1") else None), (
-        int(raw) if raw.isdecimal() else None
-    )
+def in_force() -> tuple[str | None, int | None]:
+    """The start flag (``1`` / ``0``) and the threshold, read through the
+    gate's own readers; a value the gate would refuse is ``None``."""
+    try:
+        flag: str | None = "1" if ci_runs.start_together() else "0"
+    except ci_runs.Refused:
+        flag = None
+    try:
+        threshold: int | None = ci_runs.max_queued_remote_runs()
+    except ci_runs.Refused:
+        threshold = None
+    return flag, threshold
 
 
 def _num(value: object) -> float | None:
@@ -148,13 +150,13 @@ def _minutes(seconds: float) -> str:
     return f"{seconds / 60:.0f} min" if seconds >= 60 else f"{seconds:.0f}s"
 
 
-def block(records: list[dict], now: datetime, env: Mapping[str, str]) -> list[str]:
+def block(records: list[dict], now: datetime) -> list[str]:
     """The block's lines over the :data:`WINDOW_DAYS` before ``now``."""
     since = (now - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
     recent = [r for r in records if str(r.get("at", "")) >= since]
     gates = [r for r in recent if r.get("tool") == ci_verdicts.GATE]
     races = [r for r in recent if r.get("tool") == ci_verdicts.RACE]
-    flag, threshold = in_force(env)
+    flag, threshold = in_force()
     together = sum(1 for g in gates if g.get("order") == "together")
     fallback = sum(1 for g in gates if g.get("fallback"))
     walls = [w for g in gates if (w := _num(g.get("wall_s"))) is not None]
@@ -163,8 +165,8 @@ def block(records: list[dict], now: datetime, env: Mapping[str, str]) -> list[st
         f"Gates over {WINDOW_DAYS} days: {len(gates)} ({together} together,"
         f" {len(gates) - together} local first, {fallback} by fallback)",
         f"Median gate wall time, the gate's call to its verdict: {wall}",
-        f"In force: {START_ENV}=" + (flag or "refused by the gate"),
-        f"In force: {QUEUED_ENV}="
+        f"In force: {START_KEY}=" + (flag or "refused by the gate"),
+        f"In force: {QUEUED_KEY}="
         + (str(threshold) if threshold is not None else "refused by the gate"),
     ]
     # Only a gate that started together saved anything: on a local-first
@@ -185,7 +187,7 @@ def block(records: list[dict], now: datetime, env: Mapping[str, str]) -> list[st
         f"{sum(1 for g in gates if g.get('slot_abandoned'))}",
     ]
     if not threshold:
-        out.append(f"Threshold: {QUEUED_ENV} is 0 or refused, no queue read")
+        out.append(f"Threshold: {QUEUED_KEY} is 0 or refused, no queue read")
     else:
         table = rows(gates, threshold)
         out.append("Queued as the gate started: gates, median runner wait")
@@ -205,7 +207,7 @@ def _suggestions(table: list, threshold: int, gates: list[dict]) -> list[str]:
     if lower:
         value, (label, _, n, wait) = lower
         return [
-            f"Suggest {QUEUED_ENV} {threshold} -> {value}, row {label}"
+            f"Suggest {QUEUED_KEY} {threshold} -> {value}, row {label}"
             f" ({n} gates): gates that saw {value} queued then waited"
             f" {wait:.0f} seconds for a runner"
         ]
@@ -213,7 +215,7 @@ def _suggestions(table: list, threshold: int, gates: list[dict]) -> list[str]:
     if raised:
         cost, spared, n, red = raised
         return [
-            f"Suggest {QUEUED_ENV} {threshold} -> {threshold + 1}, row"
+            f"Suggest {QUEUED_KEY} {threshold} -> {threshold + 1}, row"
             f" fallback ({n} gates): the fallback added"
             f" {cost:.0f} min to green gates and spared {spared:.0f}"
             f" runner-min on {red} local red(s)"

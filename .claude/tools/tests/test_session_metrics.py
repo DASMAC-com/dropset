@@ -768,9 +768,9 @@ class Costing(unittest.TestCase):
         self.assertAlmostEqual(cost.cache_write, 8.80, places=6)
         self.assertAlmostEqual(cost.cache_read, 0.22, places=6)
 
-    def test_a_rate_follows_the_variable_not_the_module(self):
-        # The rates are read from the environment at pricing time, so a
-        # changed line prices the same tokens at the new figure.
+    def test_a_rate_follows_the_dev_config_not_the_module(self):
+        # The rates are read from the dev config at pricing time, so a
+        # changed entry prices the same tokens at the new figure.
         with rates_fixture.rates("claude-opus-5-5 1 2 3 4"):
             cost = sm.Cost.price(self.MILLION_EACH, "claude-opus-5-5")
         self.assertAlmostEqual(cost.total(), 10.0, places=6)
@@ -888,10 +888,15 @@ class Costing(unittest.TestCase):
                 )
                 self.assertIn("cost withheld", sm.to_brief(report, "a"))
                 self.assertIn("**Cost withheld**", sm.to_markdown(report, "a"))
-        with mock.patch.dict(os.environ, clear=True):
-            agg = sm.SessionAggregator()
-            agg.ingest_main_line(assistant_with_id("m1", '{"output_tokens":1000}', ""))
-            self.assertIsNone(agg.finish(sm.SUBSTRATE_BEDROCK)["total_cost"])
+        # A dev config with no table at all, and one that cannot be read.
+        for body in ('[linear]\nteam_id = "t"\n', "[models\n"):
+            with self.subTest(body=body), rates_fixture.rates(body=body):
+                agg = sm.SessionAggregator()
+                with contextlib.redirect_stderr(io.StringIO()):
+                    agg.ingest_main_line(
+                        assistant_with_id("m1", '{"output_tokens":1000}', "")
+                    )
+                    self.assertIsNone(agg.finish(sm.SUBSTRATE_BEDROCK)["total_cost"])
 
     def test_a_message_with_no_model_refuses_rather_than_defaulting(self):
         record = json.loads(assistant('{"output_tokens":1000}', ""))
@@ -996,18 +1001,35 @@ class ParseRatesTests(unittest.TestCase):
         self.assertEqual(rates, {})
         self.assertEqual(len(refusals), 2)
 
-    def test_a_refused_line_never_prices_as_zero(self):
-        with rates_fixture.rates("claude-opus-5 1 2 x 4"):
+    def test_a_refused_entry_never_prices_as_zero(self):
+        # The reader refuses a table with a rate that is not a number, so the
+        # whole file is unreadable and nothing prices.
+        body = (
+            '[models.rates]\n"claude-opus-5" = { input = 1, output = 2,'
+            ' cache_read = "x", cache_write_1h = 4 }\n'
+        )
+        with rates_fixture.rates(body=body), contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(sm.UnpricedModel):
                 sm.Cost.price(sm.Totals(output=1), "claude-opus-5")
 
-    def test_a_refusal_warns_on_stderr_once(self):
+    def test_an_unreadable_table_warns_on_stderr_once(self):
         err = io.StringIO()
-        with rates_fixture.rates("warn-once 1 2"), contextlib.redirect_stderr(err):
+        with rates_fixture.rates(body="[models\n"), contextlib.redirect_stderr(err):
             sm.rates_for("x")
             sm.rates_for("y")
-        self.assertEqual(err.getvalue().count("line refused"), 1)
-        self.assertIn("'warn-once 1 2'", err.getvalue())
+        self.assertEqual(err.getvalue().count("pricing nothing"), 1)
+        self.assertIn(sm.RATES_KEY, err.getvalue())
+
+    def test_the_table_keys_by_bare_id_and_refuses_a_duplicate(self):
+        entry = {"input": 1, "output": 2, "cache_read": 3, "cache_write_1h": 4}
+        rates, refusals = sm.table_rates({"us.anthropic.claude-x-v1:0": entry})
+        self.assertEqual((rates, refusals), ({"claude-x": sm.Rates(1, 2, 3, 4)}, []))
+        rates, refusals = sm.table_rates(
+            {"claude-x": entry, "us.anthropic.claude-x-v1:0": entry, "ok": entry}
+        )
+        self.assertEqual(list(rates), ["ok"])
+        self.assertEqual(len(refusals), 2)
+        self.assertTrue(all("duplicate id claude-x" in r for r in refusals))
 
 
 class CostingByModel(unittest.TestCase):

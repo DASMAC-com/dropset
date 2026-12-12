@@ -71,12 +71,28 @@ ITERM_SOCKET = (
     Path.home() / "Library" / "Application Support" / "iTerm2" / "private" / "socket"
 )
 
-#: Set to `1` and every driver call refuses before touching iTerm, and the
-#: attend mark is skipped. The test
-#: suites set it, because a harness that runs a real launch verb reaches the
-#: real dispatcher: one did, and the tabs it opened typed `plan anthropic`,
-#: which resumed the live scheduler session into a second client.
-DISABLED_ENV = "DS_ITERM_DISABLED"
+#: The dev config toggle: set, and every driver call refuses before touching
+#: iTerm, and the attend mark is skipped. The tools tests' fixture sets it,
+#: because a harness that runs a real launch verb reaches the real
+#: dispatcher: one did, and the tabs it opened typed `plan anthropic`, which
+#: resumed the live scheduler session into a second client.
+DISABLED_KEY = "iterm.disabled"
+
+
+def disabled_reason() -> str | None:
+    """Why iTerm automation is off, or None. Fails closed: a dev config
+    that cannot be read (or a reader that will not import, under an old
+    interpreter) turns it off and says so, rather than driving tabs on a
+    switch nobody can read. Imported here, not at the top, so the driver
+    half never needs ``tomllib``."""
+    try:
+        import dev_config
+
+        off = dev_config.get("iterm.disabled")
+    except Exception as err:  # noqa: BLE001 — every failure is a reason
+        return f"iTerm automation is off: the dev config is unreadable ({err})"
+    return f"iTerm automation is disabled ({DISABLED_KEY})" if off else None
+
 
 #: Base wait on the driver: connection setup plus one round trip. Bounded,
 #: because a hung driver would otherwise hang a session launcher and the whole
@@ -211,8 +227,9 @@ def bundled_interpreter(root: Path | None = None) -> Path | None:
 
 def preflight() -> str | None:
     """A one-line reason iTerm automation cannot work, or None. Cheap checks."""
-    if os.environ.get(DISABLED_ENV) == "1":
-        return f"iTerm automation is disabled ({DISABLED_ENV}=1, a test run)"
+    off = disabled_reason()
+    if off:
+        return off
     if sys.platform != "darwin":
         return "iTerm2 is macOS-only, and this is not macOS"
     if not ITERM_SOCKET.exists():
@@ -354,7 +371,7 @@ def mark_attention(tty: str, parked: bool = False) -> bool:
     """
     # Not a driver call, so `preflight` never sees it: the test switch is
     # checked here too, or a test reaching this would tint a real tab.
-    if os.environ.get(DISABLED_ENV) == "1" or not ATTEND_SCRIPT.exists():
+    if disabled_reason() or not ATTEND_SCRIPT.exists():
         return False
     argv = [str(ATTEND_SCRIPT), "--tty", tty, "--mark"]
     if parked:

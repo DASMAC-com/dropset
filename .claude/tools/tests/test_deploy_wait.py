@@ -18,6 +18,7 @@ from contextlib import redirect_stderr
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import deploy_wait as dw  # noqa: E402
+from tests import dev_config_fixture  # noqa: E402
 
 OLD_SHA = "a" * 40
 NEW_SHA = "b" * 40
@@ -315,6 +316,30 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(aws[aws.index("--profile") + 1], "p")
         self.assertEqual(aws[aws.index("--region") + 1], "us-east-1")
         self.assertEqual(aws[aws.index("--sync-type") + 1], "CFN_STACK_SYNC")
+
+    SYNC = ["sync", "--stack", "dropset-node-prod", "--expect-sha", NEW_SHA]
+
+    def test_the_profile_defaults_to_the_dev_config(self):
+        dev_config_fixture.use(self, {"aws.profile": "from-config"})
+        shell = happy_shell()
+        code, _, _ = main(shell, self.SYNC)
+        self.assertEqual(code, dw.EXIT_OK)
+        aws = shell.calls[0]
+        self.assertEqual(aws[aws.index("--profile") + 1], "from-config")
+
+    def test_no_profile_anywhere_lets_the_cli_resolve_its_own(self):
+        shell = happy_shell()
+        code, _, _ = main(shell, self.SYNC)
+        self.assertEqual(code, dw.EXIT_OK)
+        self.assertNotIn("--profile", shell.calls[0])
+
+    def test_an_unreadable_dev_config_calls_nothing(self):
+        dev_config_fixture.use(self).write_text("[aws\n", encoding="utf-8")
+        shell = happy_shell()
+        code, _, err = main(shell, self.SYNC)
+        self.assertEqual(code, dw.EXIT_ERROR)
+        self.assertIn("pass --profile", err)
+        self.assertEqual(shell.calls, [])
 
 
 if __name__ == "__main__":

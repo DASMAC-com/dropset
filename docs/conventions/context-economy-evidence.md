@@ -8,8 +8,8 @@ each rule once with the one figure a session needs to apply it.
 Provenance only: nothing instructs a session to read this file, and no
 rule lives here. Entries are filed under the heading of the section the
 rule lives in. Dollar figures are priced at the rates of the day they were
-measured; each model's current rate lives in the untracked runtime
-config's `DROPSET_MODEL_RATES`.
+measured; each model's current rate lives in the untracked dev config's
+`models.rates`.
 
 ## Session length is itself a cost lever
 

@@ -11,7 +11,7 @@ Markdown file, ``<base>/.claude/session-metrics/digest-<YYYY-MM-DD>.md``, with
 a JSON twin beside it that the allowlist-refresh mining reads.
 
 **The day header leads with rate calibration** — how the configured rates
-(``DROPSET_MODEL_RATES``) matched the bill on the last settled day, from the
+(``models.rates``) matched the bill on the last settled day, from the
 reconcile and ``rates`` reads upkeep already makes and hands in as
 ``--calibration``, one line per configured rate, a rate past
 :data:`RATE_TOLERANCE` flagged. The true-up record (``true_up.py``) adds the
@@ -82,7 +82,6 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
-import os
 import re
 import statistics
 import subprocess
@@ -1299,7 +1298,6 @@ def main(argv: list[str] | None = None) -> int:
         gate=gate_tuning.block(
             ci_verdicts.read(base / sm.SUBSTRATE_DIR / ci_verdicts.LOG, until_text),
             now,
-            os.environ,
         ),
     )
     md_path = directory / f"digest-{date}.md"
