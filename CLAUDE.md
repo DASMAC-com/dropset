@@ -257,7 +257,7 @@ profile, with the SigV4 `aws-mcp` server a **fallback even when healthy** — it
 one unique capability is `aws___retrieve_skill`, and its connection failures are
 **its own bug, not a substrate one**. AWS publishes **no** propagation bound for
 an IAM change — verify by retrying the call. Search the AWS docs before acting
-and keep to least privilege (deploys via the passed `*-cfn-deployment` role).
+and keep to least privilege (a service stack runs as its own passed role).
 The `*-agent-provisioning` role is **inert by decision**, so IAM-creating
 deploys run from the admin login; wiring the MCP to assume it is ruled out.
 **No committed file names one account** (an ARN, an account or resource id),

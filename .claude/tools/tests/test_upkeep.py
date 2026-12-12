@@ -541,6 +541,8 @@ class FakeRun:
             return 0, json.dumps(self.metrics_out), ""
         if tool == "memory_scan_gate.py":
             return 0, json.dumps({"scan": False, "reason": "unchanged"}), ""
+        if tool == "mcp_audit.py":
+            return 0, json.dumps({"found": []}), ""
         return 1, "", "unexpected"
 
 
@@ -1776,6 +1778,25 @@ class PassTests(unittest.TestCase):
         self.assertEqual(names.index("inline-deny"), names.index("deny-rules") + 1)
         self.assertLess(names.index("inline-deny"), names.index("allowlist-user"))
 
+    def test_mcp_server_findings_get_their_own_line(self):
+        base_run = FakeRun()
+        found = ["record sessions/abc: aws-docs"]
+
+        def run(cmd, timeout, cwd=None):
+            if len(cmd) > 1 and Path(cmd[1]).name == "mcp_audit.py":
+                return 0, json.dumps({"found": found}), ""
+            return base_run(cmd, timeout, cwd)
+
+        ctx = make_ctx(run)
+        run_pass(ctx)
+        step = {s["step"]: s for s in ctx.steps}["mcp-servers"]
+        self.assertEqual(
+            step["line"], "1 MCP server connection(s) beyond the launch set"
+        )
+        (item,) = upkeep.row_items(step)
+        self.assertEqual(item["kind"], upkeep.HAND)
+        self.assertEqual(item["detail"], found)
+
     def test_fail_closed_guards_get_their_own_line(self):
         base_run = FakeRun()
 
@@ -2521,6 +2542,10 @@ ITEM_FIXTURE = [
     (row("board", "no PR set", ok=False, gated=True), None, None),
     (row("convention-refs", dangling=["a -> b"]), "hand", None),
     (row("fail-open", closed=["g.py"]), "hand", None),
+    (row("mcp-servers", found=["setting .mcp.json: aws-docs"]), "hand", None),
+    # Nothing found is no item: the line shows only when something is.
+    (row("mcp-servers", found=[]), None, None),
+    (row("mcp-servers", "mcp_audit.py failed", ok=False), "failed", ["step", "checks"]),
     (row("skill-size", near=["curate 95%"]), "hand", None),
     (row("planning", kind="attention", sections=["Notes 9000 OVER"]), "hand", None),
     (row("memory", kind="attention", findings=["stale"]), None, None),

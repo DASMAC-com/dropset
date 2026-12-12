@@ -190,6 +190,7 @@ lpad
 macropod
 makeflags
 maxage
+mcpjson
 memcpy
 memecoins
 metas

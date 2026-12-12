@@ -73,7 +73,8 @@ refuses the whole pass, since every later step assumes it.
     ``planning`` step) the Planning document's size in characters per top-level
     section and in total, an over-target line marked ``OVER`` against the
     advisory ``PLANNING_*_TARGET`` constants, never a failure;
-11. convention-reference check, hook-wiring check, the skill-size watch line
+11. convention-reference check, hook-wiring check, the MCP-server audit
+    (``mcp_audit --json``), the skill-size watch line
     (``skill_size --utilization``), allowlist cruft (the shared project-local
     file, then the user-level one, every ``over-broad`` rule named), and the
     monthly refresh gate — mining the recent session digests when due and
@@ -1052,6 +1053,17 @@ def step_checks(ctx: Ctx) -> None:
             "inline-deny",
             f"{len(inline)} missing inline-code deny rule(s)",
             missing=inline,
+        )
+
+    # What still connects an MCP server beyond a session's launch set: the
+    # analyst's item only when something is found.
+    mcp = _json_tool(ctx, "mcp-servers", "mcp_audit.py", "--json")
+    if mcp is not None:
+        found = mcp.get("found") or []
+        ctx.record(
+            "mcp-servers",
+            f"{len(found)} MCP server connection(s) beyond the launch set",
+            found=found,
         )
 
     # Exit 1 is the watch line being crossed, a finding rather than a failure —
@@ -2296,6 +2308,7 @@ ROW_STEP = {
             "fail-open",
             "deny-rules",
             "inline-deny",
+            "mcp-servers",
             "skill-size",
             "allowlist",
             "allowlist-user",
@@ -2466,6 +2479,7 @@ ROW_RULES: dict[str, Callable[[dict], list[dict]]] = {
     "disk": _disk,
     "convention-refs": _listed(HAND, "dangling"),
     "fail-open": _listed(HAND, "closed"),
+    "mcp-servers": _listed(HAND, "found"),
     "skill-size": _listed(HAND, "near"),
     "planning": _attention(HAND, "sections", ", to the curator's close"),
 }
