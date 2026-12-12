@@ -20,6 +20,7 @@ from unittest import mock
 import line_width
 import planning_doc
 import prune_conversations
+import substrate_purge
 import upkeep
 from tests import dev_config_fixture
 from upkeep import (
@@ -2656,6 +2657,62 @@ class ItemTests(unittest.TestCase):
         self.assertIn("--protected-branch", second["apply_args"])
         self.assertEqual(upkeep.row_items(first), [])
         self.assertEqual(upkeep.row_items(second)[0]["kind"], "fix")
+
+    MANIFEST = (
+        "purge-conversations — dry run (nothing deleted)\n\n"
+        "  daily counters (older than 14 days): 3 file(s), 0.0 MB\n"
+        "    - plan-cycle-20261001 (0.0 MB)\n"
+        "  launch markers (issue resolved, 8 quiet days): 2 file(s), 0.0 MB\n"
+        "    - 10: 2 file(s)\n"
+        "  TOTAL to free: 0.0 MB\n"
+        "  kept: 1\n"
+    )
+
+    def _purge(self, lookup):
+        calls = []
+
+        def run(cmd, timeout, cwd=None):
+            calls.append(cmd)
+            return 0, self.MANIFEST, ""
+
+        with tempfile.TemporaryDirectory(dir=_SCRATCH.name) as tmp:
+            state = Path(tmp) / substrate_purge.SUBSTRATE_DIR
+            state.mkdir(parents=True)
+            for name in ("10", "10.token", "11", "12.class", "eng-13"):
+                (state / name).write_text("x\n", encoding="utf-8")
+            ctx = make_ctx(run, lookup=lookup)
+            ctx.base = Path(tmp)
+            upkeep.step_purge(ctx)
+        return ctx.steps[0], calls[0]
+
+    def test_the_purge_passes_only_the_resolved_marker_numbers(self):
+        asked = []
+
+        def lookup(nums):
+            asked.append(nums)
+            return {10: "completed", 11: "started", 12: "canceled"}
+
+        step, cmd = self._purge(lookup)
+        self.assertEqual(asked, [[10, 11, 12, 13]])
+        self.assertIn("--resolved-issues=10,12", cmd)
+        self.assertIn("--resolved-issues=10,12", step["apply_args"])
+        self.assertEqual(
+            step["parts"],
+            [
+                "daily counters (older than 14 days): 3 file(s), 0.0 MB",
+                "launch markers (issue resolved, 8 quiet days): 2 file(s), 0.0 MB",
+            ],
+        )
+
+    def test_an_unread_status_passes_no_marker_and_says_so(self):
+        def lookup(nums):
+            raise RuntimeError("timeout")
+
+        step, cmd = self._purge(lookup)
+        self.assertFalse(any(a.startswith("--resolved-issues") for a in cmd))
+        self.assertIn(
+            "launch markers held: Linear unreachable (timeout)", step["parts"]
+        )
 
     def test_a_disk_fix_runs_through_the_item_runner_by_its_id(self):
         fix = {"kind": "fix", "text": "uv: 6 GB", "fixes": [["uv-clean", None]]}

@@ -6,7 +6,7 @@ adjacent caches — under an age rule with open-PR protection.
 This is the deterministic filesystem core of the ``purge-conversations`` skill.
 The skill drives the GitHub PR lookups over the MCP and hands this tool the set
 of worktree branches with an **open** PR (``--protected-branch``); the tool does
-the rest: discover the dropset worktrees, classify every entry under the six
+the rest: discover the dropset worktrees, classify every entry under the eight
 roots below, print a grouped **dry-run manifest** (per-group + total MB), and —
 only with ``--apply`` — hard-delete and report bytes freed.
 
@@ -38,6 +38,17 @@ A sixth is the base checkout's **session scratch** (``.claude/scratch/<session>/
 which ``scratch_path.py dir`` hands a base-checkout session): each directory
 goes once nothing under it was written for 7 days, on its own rule rather than
 ``--age-days``, the current session's always kept.
+
+The rest of the base checkout's **session substrate**
+(``.claude/session-substrate/``) and its empty ``.claude/worktrees/``
+directories are five more groups, decided by ``substrate_purge`` (its
+docstring holds the rules): the per-issue **launch markers**, eligible only for
+an issue the caller names in ``--resolved-issues`` (none named keeps them all),
+the **daily counters**, leftover **kick-off files**, **empty worktree
+directories**, and the **append-only logs**, whose old rows are trimmed in place
+rather than the file deleted. A session's other ``sessions/`` files (its
+``.load`` launch record and ``.class``) go with its transcript as the estimate
+sidecar does, and an orphan's age out with its record.
 
 The **dropset set is derived forward** (``git worktree list`` → slug of each
 real worktree path), never by string-matching slug prefixes — a prefix would
@@ -75,7 +86,7 @@ the age rule effectively never fired on it. The change makes the outcome
 explicit ("live worktree") instead of incidental ("within age").
 
 Safety invariant: the tool only ever deletes a directory, or a digest or
-substrate-record file, that resolves **under** one of the six known roots,
+substrate file, that resolves **under** one of the eight known roots,
 never follows a symlink, refuses any entry that escapes its root, and never
 touches the current session. The only other files it deletes are deleted
 sessions' **estimate sidecars**, which the launcher's exit epilogue writes
@@ -93,6 +104,8 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+import substrate_purge as sp
 
 # Default age threshold (days). An entry whose directory mtime is older than
 # this is eligible for the age rule; the skill can override with --age-days.
@@ -557,9 +570,10 @@ def session_uuids_in(slug_dir: Path) -> set[str]:
 #: relative to the base checkout — `_ds_exit_estimate` in `.claude/shell/init.zsh`.
 ESTIMATE_DIR = Path(".claude") / "session-substrate" / "sessions"
 ESTIMATE_SUFFIX = ".estimate"
-#: Every per-session sidecar in that directory: the estimate, and the changed
-#: lines `session_metrics.py` records while the worktree stands.
-SIDECAR_SUFFIXES = (ESTIMATE_SUFFIX, ".changed")
+#: Every per-session sidecar in that directory: the estimate, the changed
+#: lines `session_metrics.py` records while the worktree stands, the launch
+#: record `_ds_load_record` appends (`.load`) and the session's class record.
+SIDECAR_SUFFIXES = (ESTIMATE_SUFFIX, ".changed", ".load", ".class")
 
 
 def estimate_sidecars(base: Path, records: list[Record]) -> dict[Path, list[Path]]:
@@ -683,6 +697,110 @@ def scan_scratch_root(
     return records
 
 
+def sidecar_stem(name: str) -> str | None:
+    """The session id a ``sessions/`` file belongs to: a bare record's own
+    name, a known sidecar's stem; ``None`` for any other dotted name, which
+    stays."""
+    if "." not in name:
+        return name
+    for suffix in SIDECAR_SUFFIXES:
+        stem = name[: -len(suffix)]
+        if name.endswith(suffix) and stem and "." not in stem:
+            return stem
+    return None
+
+
+def transcripts_newest(projects: Path, base: Path, number: int) -> float:
+    """The newest transcript mtime in the projects directory of issue
+    ``number``'s worktree, under its current or pre-rename name; 0 for none."""
+    paths: list[Path] = []
+    for name in (str(number), f"eng-{number}"):
+        slug_dir = projects / slugify(base / sp.WORKTREES_DIR / name)
+        try:
+            paths += [p for p in slug_dir.iterdir() if p.suffix == ".jsonl"]
+        except OSError:
+            continue
+    return sp.newest_mtime(paths)
+
+
+def scan_substrate_stores(
+    base: Path,
+    *,
+    projects: Path,
+    resolved: set[int],
+    live_paths: set[str],
+    now: float,
+) -> list[Record]:
+    """Classify the substrate stores that outlive their sessions — launch
+    markers, daily counters, kick-off files, empty worktree directories and the
+    append-only logs' rows. The rules are ``substrate_purge``'s; see there."""
+    records: list[Record] = []
+    root = base / sp.SUBSTRATE_DIR
+    worktrees = base / sp.WORKTREES_DIR
+    live_numbers = {
+        n
+        for p in live_paths
+        if Path(p).parent == worktrees
+        and (n := sp.worktree_number(Path(p).name)) is not None
+    }
+    quiet_cutoff = now - sp.MARKER_QUIET_DAYS * SECONDS_PER_DAY
+    for number, files in sp.marker_groups(root).items():
+        newest = max(sp.newest_mtime(files), transcripts_newest(projects, base, number))
+        delete, reason = sp.decide_launch_marker(
+            number,
+            newest,
+            resolved=resolved,
+            live_numbers=live_numbers,
+            quiet_cutoff=quiet_cutoff,
+        )
+        for path in files:
+            size = path.stat().st_size if delete else 0
+            records.append(
+                Record(path, "launch-marker", delete, reason, size, str(number))
+            )
+    stale_cutoff = now - sp.STALE_DAYS * SECONDS_PER_DAY
+    if root.is_dir() and not root.is_symlink():
+        for entry in sorted(root.iterdir()):
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            expired = sp.counter_expired(entry.name, now)
+            if expired is not None:
+                category, rule = "daily-counter", f"{sp.COUNTER_AGE_DAYS} days"
+            elif sp.is_kickoff(entry.name):
+                expired = entry.stat().st_mtime < stale_cutoff
+                category, rule = "kickoff", f"{sp.STALE_DAYS} days"
+            else:
+                continue
+            if expired:
+                size = entry.stat().st_size
+                records.append(
+                    Record(entry, category, True, f"older than {rule}", size)
+                )
+            else:
+                records.append(Record(entry, "kept", False, f"within {rule}", 0))
+    if worktrees.is_dir() and not worktrees.is_symlink():
+        for entry in sorted(worktrees.iterdir()):
+            if entry.is_symlink() or not entry.is_dir() or str(entry) in live_paths:
+                continue
+            if not sp.is_empty_dir(entry):
+                continue
+            if entry.stat().st_mtime < stale_cutoff:
+                records.append(
+                    Record(entry, "empty-worktree", True, "empty, 7 days", 0)
+                )
+            else:
+                records.append(Record(entry, "kept", False, "empty, within 7 days", 0))
+    for cap in sp.LOG_CAPS:
+        path = base / cap.path
+        plan = sp.plan_trim(path, cap, now)
+        if plan is not None:
+            tag = f"{path.name}: {plan.dropped} row(s)"
+            records.append(
+                Record(path, "log-rows", True, "past its cap", plan.freed, tag)
+            )
+    return records
+
+
 def scan_marker_root(
     root: Path,
     *,
@@ -698,17 +816,39 @@ def scan_marker_root(
     records: list[Record] = []
     if not root.is_dir():
         return records
-    for entry in sorted(root.iterdir()):
-        if not entry.is_file() or entry.is_symlink():
+    entries = [e for e in sorted(root.iterdir()) if e.is_file() and not e.is_symlink()]
+    # A session's files age together on the newest of them: a resumed
+    # session's `.load` is appended at every reopen, after its record.
+    newest: dict[str, float] = {}
+    for entry in entries:
+        stem = sidecar_stem(entry.name)
+        if stem is not None:
+            newest[stem] = max(newest.get(stem, 0.0), entry.stat().st_mtime)
+    for entry in entries:
+        stem = sidecar_stem(entry.name)
+        if stem is None:
             continue
-        # A record is named by its bare session id. The `<uuid>.estimate`
-        # sidecars share this directory and go with their transcript through
-        # `estimate_sidecars`, so a suffixed name is not a record.
-        if "." in entry.name:
+        if stem != entry.name:
+            # A sidecar of a session whose transcript this run deletes goes
+            # with it through `estimate_sidecars`; one of a kept session
+            # stays. Only an orphan's is decided here, on the record's rule.
+            if stem in purged or stem in kept_uuids or stem == current_uuid:
+                continue
+            if newest[stem] < cutoff_ts:
+                size = entry.stat().st_size
+                records.append(
+                    Record(
+                        entry,
+                        "substrate-marker",
+                        True,
+                        "no transcript, older than threshold",
+                        size,
+                    )
+                )
             continue
         d = decide_marker(
             entry.name,
-            entry.stat().st_mtime,
+            newest[stem],
             current_uuid=current_uuid,
             cutoff_ts=cutoff_ts,
             purged_uuids=set(purged),
@@ -736,10 +876,24 @@ CATEGORY_LABELS = {
     "digests": "session digests (aged)",
     "substrate-marker": "session substrate records (with their transcripts)",
     "scratch": "base-checkout session scratch (no write in 7 days)",
+    "launch-marker": "launch markers (issue resolved, "
+    f"{sp.MARKER_QUIET_DAYS} quiet days)",
+    "daily-counter": f"daily counters (older than {sp.COUNTER_AGE_DAYS} days)",
+    "kickoff": f"leftover kick-off files (older than {sp.STALE_DAYS} days)",
+    "empty-worktree": f"empty worktree directories (older than {sp.STALE_DAYS} days)",
+    "log-rows": "append-only log rows past their cap (trimmed in place)",
 }
 
 # The categories whose entries are files, not directories.
-FILE_CATEGORIES = ("digests", "substrate-marker")
+FILE_CATEGORIES = (
+    "digests",
+    "substrate-marker",
+    "launch-marker",
+    "daily-counter",
+    "kickoff",
+)
+# The categories whose records group one line per tag, with the noun counted.
+GROUPED_NOUNS = {"substrate-marker": "record(s)", "launch-marker": "file(s)"}
 
 
 # How many UNTAGGED entries a manifest group names individually before
@@ -807,18 +961,24 @@ def render_manifest(
             continue
         size = sum(r.size for r in recs)
         total += size
-        noun = "file(s)" if category in FILE_CATEGORIES else "dir(s)"
+        if category == "log-rows":
+            noun = "log(s)"
+        elif category in FILE_CATEGORIES:
+            noun = "file(s)"
+        else:
+            noun = "dir(s)"
         lines.append(f"  {label}: {len(recs)} {noun}, {_mb(size)}")
         tagged = sorted((r for r in recs if r.tag), key=lambda rec: rec.tag)
         untagged = sorted((r for r in recs if not r.tag), key=lambda r: r.path.name)
-        if category == "substrate-marker":
-            # One record per session, so one line per transcript they follow
-            # rather than per record: a purged slug can hold many sessions.
+        if category in GROUPED_NOUNS:
+            # Session records: one line per transcript they follow, since a
+            # purged slug can hold many sessions. Launch markers: one line per
+            # issue number, which holds up to five files.
             per_tag: dict[str, int] = {}
             for r in tagged:
                 per_tag[r.tag] = per_tag.get(r.tag, 0) + 1
             for tag, count in per_tag.items():
-                lines.append(f"    - {tag}: {count} record(s)")
+                lines.append(f"    - {tag}: {count} {GROUPED_NOUNS[category]}")
             tagged = []
         for r in tagged:
             lines.append(f"    - {r.tag} ({_mb(r.size)})")
@@ -827,7 +987,9 @@ def render_manifest(
         if len(untagged) > MANIFEST_NAME_CAP:
             lines.append(f"    … and {len(untagged) - MANIFEST_NAME_CAP} more")
     if sidecars:
-        lines.append(f"  estimate sidecars of those sessions: {sidecars} file(s)")
+        lines.append(
+            f"  sidecars of those sessions (estimate, changed, load, class): {sidecars} file(s)"
+        )
     lines.append(f"  TOTAL to free: {_mb(total)}")
     # Header and breakout from ONE source. `protected` arrives as a
     # caller-computed scalar, and a header that can disagree with the lines
@@ -857,6 +1019,13 @@ def safe_delete(record: Record, roots: list[Path]) -> int:
     freed = record.size
     if is_file:
         path.unlink()
+    elif record.category == "empty-worktree":
+        # Never a tree delete: a directory something wrote into since the
+        # dry run is no longer empty, and `rmdir` refuses it.
+        try:
+            path.rmdir()
+        except OSError:
+            return 0
     else:
         shutil.rmtree(path)
     return freed
@@ -1057,6 +1226,16 @@ def build_parser() -> argparse.ArgumentParser:
         "skill already computes this set one step earlier).",
     )
     p.add_argument(
+        "--resolved-issues",
+        action="append",
+        default=[],
+        metavar="N[,N...]",
+        help="issue numbers whose Linear status type is completed or canceled "
+        "(comma-separated, repeatable; the upkeep pass supplies them). Only "
+        "these issues' launch markers are eligible: with none passed, every "
+        "launch marker is kept.",
+    )
+    p.add_argument(
         "--current-session",
         help="the current session UUID — always kept in every root.",
     )
@@ -1114,9 +1293,13 @@ def run(argv: list[str]) -> int:
     cli = cli_cache_root()
     hist = file_history_root()
     digests = base_worktree(worktrees) / DIGEST_SUBDIR
-    markers = substrate_sessions_root(base_worktree(worktrees))
-    scratch = base_worktree(worktrees) / SCRATCH_SUBDIR
-    roots = [proj, cli, hist, digests, markers, scratch]
+    base = base_worktree(worktrees)
+    markers = substrate_sessions_root(base)
+    scratch = base / SCRATCH_SUBDIR
+    substrate = base / sp.SUBSTRATE_DIR
+    worktree_dirs = base / sp.WORKTREES_DIR
+    roots = [proj, cli, hist, digests, markers, scratch, substrate, worktree_dirs]
+    resolved = resolved_numbers(args.resolved_issues)
 
     records: list[Record] = []
     project_records = scan_slug_root(
@@ -1179,6 +1362,13 @@ def run(argv: list[str]) -> int:
         current_uuid=current_uuid,
         cutoff_ts=now - SCRATCH_AGE_DAYS * SECONDS_PER_DAY,
     )
+    records += scan_substrate_stores(
+        base,
+        projects=proj,
+        resolved=resolved,
+        live_paths={path for path, _branch in worktrees},
+        now=now,
+    )
 
     groups: dict[str, list[Record]] = {}
     for r in records:
@@ -1193,7 +1383,15 @@ def run(argv: list[str]) -> int:
     freed = 0
     deleted = 0
     pruned = 0
+    trimmed = 0
+    caps = {base / cap.path: cap for cap in sp.LOG_CAPS}
     for r in records:
+        if r.delete and r.category == "log-rows":
+            # Re-planned from the file as it is now, never the dry run's text.
+            got = sp.apply_trim(r.path, caps[r.path], now)
+            freed += got
+            trimmed += bool(got)
+            continue
         if r.delete:
             # A record that follows its transcript stays when the transcript's
             # slug directory was refused. Project records come first in
@@ -1203,7 +1401,8 @@ def run(argv: list[str]) -> int:
                 continue
             got = safe_delete(r, roots)
             freed += got
-            if got:
+            # An empty directory frees no bytes, so count what is gone.
+            if got or (r.category == "empty-worktree" and not r.path.exists()):
                 deleted += 1
             # Only once its transcript is really gone; a refused or failed
             # delete keeps the sidecar that priced it.
@@ -1216,9 +1415,21 @@ def run(argv: list[str]) -> int:
                         print(f"could not remove {path}: {e}", file=sys.stderr)
     print(
         f"purge-conversations | deleted {deleted} dir(s) and {pruned} "
-        f"estimate sidecar(s) | freed {_mb(freed)}"
+        f"session sidecar(s) | trimmed {trimmed} log(s) | freed {_mb(freed)}"
     )
     return 0
+
+
+def resolved_numbers(values: list[str]) -> set[int]:
+    """The ``--resolved-issues`` numbers. A token that is not a number is
+    dropped, which keeps that issue's markers."""
+    out: set[int] = set()
+    for value in values:
+        for token in value.split(","):
+            token = token.strip()
+            if token.isdecimal():
+                out.add(int(token))
+    return out
 
 
 def _now() -> float:

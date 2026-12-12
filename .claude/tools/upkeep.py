@@ -214,6 +214,7 @@ import prune_worktrees
 import read_result
 import session_digest
 import store_check
+import substrate_purge
 import true_up
 
 TOOLS = Path(__file__).resolve().parent
@@ -1469,10 +1470,32 @@ def step_purge(ctx: Ctx) -> None:
             # which argparse would read as a flag, not as this option's value.
             slug = prune_conversations.slugify(Path(r["path"]))
             args.append(f"--completed-slug={slug}")
+    # A launch marker goes only once its issue is resolved, so an unread
+    # status passes no number and keeps every marker.
+    held = None
+    numbers = substrate_purge.marker_numbers(ctx.base)
+    try:
+        status = ctx.lookup(numbers) if numbers else {}
+    except Exception as e:  # noqa: BLE001 — any lookup failure keeps them
+        status = {}
+        held = f"launch markers held: Linear unreachable ({first_line(str(e))})"
+    resolved = sorted(n for n, kind in status.items() if kind in RESOLVED_TYPES)
+    if resolved:
+        args.append("--resolved-issues=" + ",".join(map(str, resolved)))
     rc, out, err = ctx.tool("prune_conversations.py", *args)
     if rc != 0:
         ctx.record("purge", f"dry run failed: {first_line(err)}", False)
         return
+    # The manifest's group lines (two-space indent, a count and MB), one part
+    # each, so every bucket reaches the report by name.
+    parts = []
+    for ln in out.splitlines():
+        if "TOTAL to free" in ln:
+            break
+        if ln.startswith("  ") and not ln.startswith("   "):
+            parts.append(ln.strip())
+    if held:
+        parts.append(held)
     total = next(
         (
             ln.split(":", 1)[1].strip()
@@ -1495,6 +1518,7 @@ def step_purge(ctx: Ctx) -> None:
         free_mb=free_mb,
         apply_args=args,
         protected="open_branches" in ctx.data,
+        parts=parts,
     )
 
 

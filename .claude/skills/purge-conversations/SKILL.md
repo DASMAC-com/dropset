@@ -88,7 +88,28 @@ transcript (and stays if that deletion is refused), kept
 while its transcript is kept, and age-ruled once no
 transcript names it. The manifest counts the records beside
 each transcript they go with, and names an orphan by its
-uuid.
+uuid. A session's sidecars there (`.estimate`, `.changed`,
+`.load`, `.class`) go with its transcript too, and an
+orphan's age out with its record on the newest of its files.
+
+The rest of `.claude/session-substrate/` is five more groups,
+each failing toward keeping (`substrate_purge.py` holds the
+rules):
+
+- **launch markers** (`<n>`, `<n>.class`, `<n>.tier`,
+  `<n>.token`, legacy `eng-<n>`), all of a number's together,
+  only for an issue passed in `--resolved-issues` (the upkeep
+  pass reads Linear for it; none passed keeps every marker),
+  with no worktree and nothing written for 8 days: the cost
+  report's seven-day rows read them;
+- **daily counters** (`plan-cycle-`, `curate-cycle-`,
+  `plan-prelaunch-<day>`), once the day is 14 days old;
+- **leftover kick-off files** (`<n>.kickoff.md`) and **empty
+  worktree directories** under `.claude/worktrees/`, after 7
+  days;
+- **append-only logs**, trimmed in place: `fleet-load.log` and
+  `ci-verdicts.jsonl` to 30 days, the true-up record to its
+  newest 365 rows.
 
 Its **session scratch** (`.claude/scratch/<session>/`, which
 `scratch_path.py dir` hands a base-checkout session) is the
@@ -152,7 +173,8 @@ invariant".
   rejected (it doesn't free space until emptied). Instead:
   print a **dry-run manifest** grouped by category
   (completed / dropset-old / non-dropset / file-history /
-  CLI-cache / digests / substrate records / scratch) with per-group and
+  CLI-cache / digests / substrate records / scratch / the five
+  substrate stores) with per-group and
   total MB, **each dropset slug named by its issue tag**, plus
   the kept count
   **broken out by reason**, get

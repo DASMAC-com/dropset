@@ -796,8 +796,11 @@ class RunWiringTests(unittest.TestCase):
                 applied = self._run(tmp + "/again", argv=("--apply",))
             self.assertFalse((state / "gone-session.estimate").exists())
             self.assertTrue((state / "live-session.estimate").exists())
-        self.assertIn("estimate sidecars of those sessions: 1 file(s)", dry)
-        self.assertIn("and 1 estimate sidecar(s)", applied)
+        self.assertIn(
+            "sidecars of those sessions (estimate, changed, load, class): 1 file(s)",
+            dry,
+        )
+        self.assertIn("and 1 session sidecar(s)", applied)
 
     def test_a_refused_delete_keeps_its_sessions_sidecar(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -808,7 +811,7 @@ class RunWiringTests(unittest.TestCase):
             ):
                 applied = self._run(tmp, argv=("--apply",))
             self.assertTrue((state / "gone-session.estimate").exists())
-        self.assertIn("and 0 estimate sidecar(s)", applied)
+        self.assertIn("and 0 session sidecar(s)", applied)
 
     def test_a_deleted_sessions_changed_lines_record_goes_with_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -885,21 +888,53 @@ class RunWiringTests(unittest.TestCase):
                 _out, markers = self._run_with_markers(tmp, argv=("--apply",))
             self.assertEqual(
                 sorted(p.name for p in markers.iterdir()),
-                [
-                    "aged-orphan.estimate",
-                    "fresh-orphan",
-                    "gone-session",
-                    "live-session",
-                ],
+                ["fresh-orphan", "gone-session", "live-session"],
             )
 
     def test_apply_deletes_the_records_and_keeps_the_rest(self):
         with tempfile.TemporaryDirectory() as tmp:
             _out, markers = self._run_with_markers(tmp, argv=("--apply",))
-            # The sidecar is not a record, so the record rule never takes it.
+            # An orphan's sidecar ages out with its record.
             self.assertEqual(
                 sorted(p.name for p in markers.iterdir()),
-                ["aged-orphan.estimate", "fresh-orphan", "live-session"],
+                ["fresh-orphan", "live-session"],
+            )
+
+    def test_an_orphans_sidecars_age_on_the_newest_of_its_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            markers = Path(tmp) / "m"
+            markers.mkdir()
+            for name in ("resumed", "resumed.load", "resumed.class", "old.load"):
+                (markers / name).write_text("x\n", encoding="utf-8")
+            (markers / "resumed.notes.txt").write_text("x\n", encoding="utf-8")
+            for name in ("resumed", "resumed.class", "old.load", "resumed.notes.txt"):
+                os.utime(markers / name, (self.AGED, self.AGED))
+            # `resumed.load` was appended at a reopen, after the cutoff.
+            records = pc.scan_marker_root(
+                markers,
+                current_uuid=None,
+                cutoff_ts=self.AGED + 1,
+                purged={},
+                kept_uuids=set(),
+            )
+        deleted = sorted(r.path.name for r in records if r.delete)
+        self.assertEqual(deleted, ["old.load"])
+        self.assertIn(("resumed", False), [(r.path.name, r.delete) for r in records])
+
+    def test_a_purged_sessions_load_and_class_go_with_its_transcript(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = self._sidecars(tmp)
+            for name in (
+                "gone-session.load",
+                "gone-session.class",
+                "live-session.load",
+            ):
+                (state / name).write_text("x\n", encoding="utf-8")
+            with mock.patch.object(pc, "ESTIMATE_DIR", state):
+                self._run(tmp, argv=("--apply",))
+            self.assertEqual(
+                sorted(p.name for p in state.iterdir()),
+                ["live-session.estimate", "live-session.load"],
             )
 
 
@@ -1151,6 +1186,165 @@ class ManifestNamingTests(unittest.TestCase):
         self.assertIn("… and 3 more", out)
         self.assertIn("- slug000", out)
         self.assertNotIn(f"- slug{count - 1:03d}", out)
+
+
+class SubstrateStoresRunTests(unittest.TestCase):
+    """``run()`` over a fixture base checkout holding every substrate store:
+    each rule's delete and keep side, through the manifest and ``--apply``."""
+
+    NOW_S = 1_797_000_000.0  # 2026-12-10
+    AGED_S = NOW_S - 20 * DAY
+    RECENT_S = NOW_S - 2 * DAY
+
+    def _day(self, back):
+        import datetime
+
+        day = datetime.datetime.fromtimestamp(self.NOW_S).date()
+        return (day - datetime.timedelta(days=back)).strftime("%Y%m%d")
+
+    def _fixture(self, tmp):
+        root = Path(tmp)
+        base = root / "base"
+        state = base / ".claude" / "session-substrate"
+        trees = base / ".claude" / "worktrees"
+        projects = root / "claude" / "projects"
+        for d in (state, trees, projects, root / "cache"):
+            d.mkdir(parents=True)
+        names = {
+            # Resolved and quiet: every twin goes, the legacy name too.
+            "100": self.AGED_S,
+            "100.class": self.AGED_S,
+            "100.tier": self.AGED_S,
+            "100.token": self.AGED_S,
+            "eng-100": self.AGED_S,
+            # Resolved, quiet markers, but a transcript two days old.
+            "101": self.AGED_S,
+            "101.token": self.AGED_S,
+            # Open, resolved-but-live, resolved-but-fresh.
+            "102": self.AGED_S,
+            "103": self.AGED_S,
+            "103.tier": self.AGED_S,
+            "104": self.RECENT_S,
+            f"plan-cycle-{self._day(20)}": self.NOW_S,
+            f"plan-prelaunch-{self._day(15)}": self.NOW_S,
+            f"curate-cycle-{self._day(1)}": self.AGED_S,
+            "plan-cycle-snooze": self.AGED_S,
+            "200.kickoff.md": self.AGED_S,
+            "201.kickoff.md": self.RECENT_S,
+            "ratify-ask-ENG-100.json": self.AGED_S,
+        }
+        for name, ts in names.items():
+            (state / name).write_text("x\n", encoding="utf-8")
+            os.utime(state / name, (ts, ts))
+        (state / "fleet-load.log").write_text(
+            "2026-10-01T00:00:00Z builders=1\n2026-12-09T00:00:00Z builders=2\n",
+            encoding="utf-8",
+        )
+        slug = projects / slugify(trees / "101")
+        slug.mkdir()
+        (slug / "s.jsonl").write_text("{}\n", encoding="utf-8")
+        os.utime(slug / "s.jsonl", (self.RECENT_S, self.RECENT_S))
+        (trees / "103").mkdir()
+        (trees / "103" / ".git").write_text("gitdir\n", encoding="utf-8")
+        (trees / "full").mkdir()
+        (trees / "full" / "f").write_text("x\n", encoding="utf-8")
+        for name, ts in (
+            ("empty-old", self.AGED_S),
+            ("empty-new", self.RECENT_S),
+            ("full", self.AGED_S),
+        ):
+            (trees / name).mkdir(exist_ok=True)
+            os.utime(trees / name, (ts, ts))
+        return root, base, state, trees
+
+    def _run(self, tmp, *argv):
+        root, base, state, trees = self._fixture(tmp)
+        buf = io.StringIO()
+        worktrees = [(str(base), "main"), (str(trees / "103"), "eng-103")]
+        with (
+            mock.patch.object(pc, "claude_home", return_value=root / "claude"),
+            mock.patch.object(pc, "cli_cache_root", return_value=root / "cache"),
+            mock.patch.object(pc, "resolve_dropset_repo", return_value=str(base)),
+            mock.patch.object(pc, "read_worktrees", return_value=worktrees),
+            redirect_stdout(buf),
+        ):
+            code = pc.run(
+                [
+                    "prune_conversations.py",
+                    "--now",
+                    str(self.NOW_S),
+                    "--resolved-issues=100,101",
+                    "--resolved-issues",
+                    "103,104,x",
+                    *argv,
+                ]
+            )
+        self.assertEqual(code, 0)
+        return buf.getvalue(), state, trees
+
+    def test_the_dry_run_lists_each_bucket_and_deletes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out, state, _trees = self._run(tmp)
+            self.assertTrue((state / "100").exists())
+        self.assertIn("launch markers (issue resolved, 8 quiet days): 5 file(s)", out)
+        self.assertIn("    - 100: 5 file(s)", out)
+        self.assertIn("daily counters (older than 14 days): 2 file(s)", out)
+        self.assertIn("leftover kick-off files (older than 7 days): 1 file(s)", out)
+        self.assertIn("    - 200.kickoff.md", out)
+        self.assertIn("empty worktree directories (older than 7 days): 1 dir(s)", out)
+        self.assertIn("    - empty-old", out)
+        self.assertIn(
+            "append-only log rows past their cap (trimmed in place): 1 log(s)", out
+        )
+        self.assertIn("    - fleet-load.log: 1 row(s)", out)
+        self.assertIn("a session within 8 days: 3", out)  # 101's two, 104
+        self.assertIn("issue open or status unread: 1", out)
+        self.assertIn("worktree still exists: 2", out)
+
+    def test_apply_removes_exactly_the_listed_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out, state, trees = self._run(tmp, "--apply")
+            left = sorted(p.name for p in state.iterdir())
+            self.assertEqual(
+                left,
+                sorted(
+                    [
+                        "101",
+                        "101.token",
+                        "102",
+                        "103",
+                        "103.tier",
+                        "104",
+                        f"curate-cycle-{self._day(1)}",
+                        "plan-cycle-snooze",
+                        "201.kickoff.md",
+                        "ratify-ask-ENG-100.json",
+                        "fleet-load.log",
+                    ]
+                ),
+            )
+            self.assertEqual(
+                (state / "fleet-load.log").read_text(encoding="utf-8"),
+                "2026-12-09T00:00:00Z builders=2\n",
+            )
+            self.assertEqual(
+                sorted(p.name for p in trees.iterdir()), ["103", "empty-new", "full"]
+            )
+        self.assertIn("trimmed 1 log(s)", out)
+
+    def test_with_no_resolved_issue_every_marker_stays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, base, state, trees = self._fixture(tmp)
+            records = pc.scan_substrate_stores(
+                base,
+                projects=root / "claude" / "projects",
+                resolved=set(),
+                live_paths={str(base)},
+                now=self.NOW_S,
+            )
+        markers = [r for r in records if r.category == "launch-marker"]
+        self.assertTrue(markers)
+        self.assertFalse(any(r.delete for r in markers))
 
 
 if __name__ == "__main__":

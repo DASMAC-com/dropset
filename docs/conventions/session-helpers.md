@@ -450,8 +450,8 @@ the per-session substrate record. It holds JSON with `session_id`,
 sub-agents, null when no billable model has a rate), `turns` and
 `written_at`. The
 daily digest compares its own figure against it, and
-`prune_conversations.py` deletes a session's sidecar along with its
-transcript.
+`prune_conversations.py` deletes a session's sidecars (this one, its
+`.load` and `.class`) along with its transcript.
 
 **Best-effort.** A failure prints one warning line, naming the exit
 code and the last line of stderr, and returns zero; a usage error adds
