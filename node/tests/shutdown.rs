@@ -218,9 +218,10 @@ fn the_heartbeat_follows_its_setting() {
     assert_eq!(beat["n"], 1, "the next beat's n");
     let interval = beat["interval_ms"].as_u64().expect("interval_ms");
     assert!((900..5_000).contains(&interval), "interval_ms {interval}");
+    // The writer, on with the default `record` module, is the one task.
     assert_eq!(
         beat["tasks"],
-        serde_json::json!({"running": 0, "backoff": 0, "parked": 0})
+        serde_json::json!({"running": 1, "backoff": 0, "parked": 0})
     );
     assert!(
         since.elapsed() < PATIENCE,
