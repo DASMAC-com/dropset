@@ -30,7 +30,7 @@ tool runs in, so it takes ``.claude/scratch/`` as a worktree's own scratch
 and passes any path under it; in the base checkout only per-session
 directories and the close log belong there, which the morning walk checks.
 Those are the morning walk's to catch. A line carrying ``store-writes: ok``
-is exempt.
+is exempt; for a chain spanning lines, the marker goes on its first line.
 
 Scope is the caller's (pre-commit's ``files:``); naming the manifest itself
 re-checks every tool, since an edit there can drop a row one relies on.

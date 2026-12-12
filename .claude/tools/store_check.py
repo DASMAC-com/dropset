@@ -48,6 +48,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import prune_conversations
+
 TOOLS = Path(__file__).resolve().parent
 REPO = TOOLS.parent.parent
 MANIFEST = REPO / ".claude" / "config" / "stores.manifest.json"
@@ -156,8 +158,7 @@ def untracked(root: Path, run=subprocess.run) -> list[str]:
     """Untracked and ignored paths under the agent directory, relative to the
     root, a wholly untracked directory collapsed to one path."""
     out: set[str] = set()
-    # Untracked-but-not-ignored, then ignored: two disjoint lists, so a nested
-    # ignored path inside an untracked directory is never listed twice.
+    # Untracked-but-not-ignored, then ignored: two lists disjoint by path.
     for extra in (["--exclude-standard"], ["--ignored", "--exclude-standard"]):
         proc = run(
             [
@@ -179,7 +180,11 @@ def untracked(root: Path, run=subprocess.run) -> list[str]:
         if proc.returncode != 0:
             raise RuntimeError(f"git ls-files failed: {proc.stderr.strip()[:200]}")
         out.update(p.rstrip("/") for p in proc.stdout.split("\0") if p)
-    return sorted(out)
+    # An untracked directory collapsed by the first pass can hold an ignored
+    # child the second lists on its own; keep only the outermost path.
+    return sorted(
+        p for p in out if not any(p.startswith(q + "/") for q in out if q != p)
+    )
 
 
 def size_of(path: Path) -> tuple[int, bool]:
@@ -237,18 +242,22 @@ def walk_checkout(
 
 
 def project_dirs(projects: Path, root: Path) -> list[Path]:
-    """This checkout's projects directories: its own and its worktrees'.
+    """This checkout's projects directories: its own, its worktrees'
+    (``<slug>--claude-worktrees-<tag>``) and those of sessions started in a
+    sub-directory (``<slug>-<sub>``). A sibling checkout whose path extends
+    this one's (``dropset-old``) is read as a sub-directory too: over-read,
+    never a miss.
 
     Finding none is an error, never an empty walk: an unreadable projects
     tree, or a slug that no longer matches the client's scheme, would
     otherwise read as a clean home half."""
     slug = slugify(root)
-    worktrees = slug + "--claude-worktrees-"
+    under = slug + "-"
     try:
         names = sorted(os.listdir(projects))
     except OSError as e:
         raise RuntimeError(f"projects tree unreadable: {e}") from e
-    found = [projects / n for n in names if n == slug or n.startswith(worktrees)]
+    found = [projects / n for n in names if n == slug or n.startswith(under)]
     if not found:
         raise RuntimeError(f"no projects directory named {slug} under {projects}")
     return found
@@ -302,9 +311,8 @@ def check(root: Path, projects: Path | None, stores: list[Store], now: float) ->
 
 
 def default_projects() -> Path:
-    configured = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
-    home = Path(configured) if configured else Path.home() / ".claude"
-    return home / "projects"
+    """The client's projects tree, resolved as the purge resolves it."""
+    return prune_conversations.projects_root()
 
 
 def run(argv: list[str]) -> int:
@@ -326,7 +334,11 @@ def run(argv: list[str]) -> int:
     except ManifestError as e:
         print(f"stores: invalid manifest: {e}", file=sys.stderr)
         return 2
-    projects = None if args.no_home else (args.projects or default_projects())
+    try:
+        projects = None if args.no_home else (args.projects or default_projects())
+    except prune_conversations.PruneError as e:
+        print(f"stores: walk failed: {e}", file=sys.stderr)
+        return 2
     try:
         result = check(args.repo.resolve(), projects, stores, time.time())
     except (RuntimeError, OSError, subprocess.SubprocessError) as e:

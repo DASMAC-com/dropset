@@ -50,7 +50,7 @@
         "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
       ],
       "name": "base-checkout scratch, one directory per session",
-      "purge": "the upkeep purge's scratch bucket, 7 days after its last write",
+      "purge": "the upkeep purge's scratch bucket: any directory here, session or not, 7 days after its last write",
       "reader": "the same session",
       "writer": "scratch_path.py dir"
     },

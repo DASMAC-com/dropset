@@ -22,6 +22,7 @@ IGNORE = "\n".join(
         ".claude/.upkeep-last-run.json",
         ".claude/settings.local.json",
         ".claude/config/dev.toml",
+        "__pycache__/",
     ]
 )
 
@@ -182,6 +183,12 @@ class WalkTests(unittest.TestCase):
         write(repo.root / ".claude" / "worktrees" / "junk" / "file")
         self.assertEqual(self.unknown(repo.root), [".claude/worktrees/junk"])
 
+    def test_an_untracked_directory_with_an_ignored_child_is_one_entry(self):
+        repo = Checkout(self.tmp)
+        write(repo.root / ".claude" / "newdir" / "x")
+        write(repo.root / ".claude" / "newdir" / "__pycache__" / "y.pyc")
+        self.assertEqual(self.unknown(repo.root), [".claude/newdir"])
+
     def test_base_scratch_holds_session_directories_only(self):
         repo = Checkout(self.tmp)
         write(repo.root / ".claude" / "scratch" / "curate-brief.md")
@@ -201,6 +208,7 @@ class WalkTests(unittest.TestCase):
         write(own / "memory" / "MEMORY.md")
         write(own / "stray.txt")
         write(projects / (slugify(repo.root) + "--claude-worktrees-12") / "odd.bin")
+        write(projects / (slugify(repo.root) + "-frontend") / "sub.bin")
         write(projects / "-elsewhere" / "ignored.bin")
         self.assertEqual(
             sorted(self.unknown(repo.root, projects)),
@@ -208,6 +216,7 @@ class WalkTests(unittest.TestCase):
                 [
                     f"~/.claude/projects/{own.name}/stray.txt",
                     f"~/.claude/projects/{own.name}--claude-worktrees-12/odd.bin",
+                    f"~/.claude/projects/{own.name}-frontend/sub.bin",
                 ]
             ),
         )
