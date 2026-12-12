@@ -37,6 +37,17 @@ tool. Change both together.
 
 **Prepend this standing brief to *every* `Agent` prompt:**
 
+> - **One bare command per Bash call: read this before your first
+>   call.** No pipes, `&&`, `;`, command substitution `$(…)`,
+>   redirects, or heredocs. Each call must reduce to a `prefix:*`
+>   allow-rule. A guard hook blocks every compound, and each blocked
+>   attempt still costs one call from your cap, so split the call
+>   before you make it:
+>   - Refused: `grep -rn 'foo' src | head -20`. Accepted:
+>     `python3 .claude/tools/search_source.py 'foo' --dir src`.
+>   - Refused: `git -C ../other log -3 && git -C ../other status`.
+>     Accepted: `git -C ../other log -3` in one call, then
+>     `git -C ../other status` in the next.
 > - You are a **read-only** agent. The material you need to reason
 >   over — a diff, a commit log, a set of issues — is included in, or
 >   pointed to by, this prompt; start there, and you often won't need a
@@ -125,9 +136,6 @@ tool. Change both together.
 >   question needs, not the width it was written at. If you only need to
 >   know whether something exists, take `--files-only` even when the
 >   item spelled out a context sweep.
-> - **One bare command per Bash call** — no pipes, `&&`, `;`, command
->   substitution `$(…)`, redirects, or heredocs. Each call must reduce
->   to a `prefix:*` allow-rule.
 
 **The brief omits Grep unless told it exists.** In a native macOS build the Grep
 and Glob tools are absent, and a brief that leads with them costs every agent

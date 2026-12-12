@@ -35,6 +35,11 @@ starts with a token that would read as a list marker, heading, quote, rule,
 fence or HTML. A token longer than the room left sits on its own line. A
 CRLF file is refused rather than rewritten with LF endings.
 
+``--changed-only`` keeps the block's lines above its first over-cap line as
+they are and re-flows only from that line to the block's end, so a one-clause
+edit in a paragraph wrapped narrower than the cap is not a whole-paragraph
+diff. With no line over the cap it changes nothing.
+
 The file is rewritten in place (``--dry-run`` writes nothing) and the output
 is only the changed range: one summary line, then the new lines as
 ``path:N:text``. Exit 0 rewrapped or already wrapped, 2 on a refusal.
@@ -219,8 +224,16 @@ def fill(words: list[str], first: str, rest: str, width: int) -> list[str]:
 
 
 def rewrap_markdown(
-    lines: list[str], index: int, width: int, markdown: bool = True
+    lines: list[str],
+    index: int,
+    width: int,
+    markdown: bool = True,
+    changed_only: bool = False,
 ) -> tuple[int, int, list[str]]:
+    """The block around ``index``, re-flowed to ``width``. With
+    ``changed_only``, the lines above the block's first over-cap line keep
+    their wrap and only that line to the block's end is re-flowed, so an edit
+    in a paragraph wrapped narrower than the cap stays a small diff."""
     opaque = _opaque_lines(lines)
     first, last = find_block(lines, index, opaque, markdown)
     block = lines[first : last + 1]
@@ -250,14 +263,28 @@ def rewrap_markdown(
             f"lines {first + 1}-{last + 1} hold a backtick or backslash no span "
             "closes; rewrap it by hand"
         )
-    return first, last, fill(words, first_prefix, rest_prefix, width)
+    if not changed_only:
+        return first, last, fill(words, first_prefix, rest_prefix, width)
+    over = next((n for n, line in enumerate(block) if len(line) > width), None)
+    if over is None:
+        return first, last, block
+    if over == 0:
+        return first, last, fill(words, first_prefix, rest_prefix, width)
+    tail = " ".join(_strip(line) for line in block[over:])
+    tail_words = [m.group(0) for m in _TOKEN.finditer(tail)]
+    if any(w.strip("`") == "" or w == "\\" for w in tail_words):
+        raise RewrapError(
+            f"a code span crosses into line {first + over + 1}, the first over "
+            "the cap; rewrap without --changed-only"
+        )
+    return first, last, block[:over] + fill(tail_words, rest_prefix, rest_prefix, width)
 
 
 _COMMENT = re.compile(r"^(\s*)#(?: |$)")
 
 
 def rewrap_comment(
-    lines: list[str], index: int, width: int
+    lines: list[str], index: int, width: int, changed_only: bool = False
 ) -> tuple[int, int, list[str]]:
     match = _COMMENT.match(lines[index])
     if not match:
@@ -294,7 +321,11 @@ def rewrap_comment(
             f"line {index + 1} is a directive or an indented example, not prose"
         )
     first, last, new = rewrap_markdown(
-        scan, index - top, width - len(prefix) - 1, markdown=False
+        scan,
+        index - top,
+        width - len(prefix) - 1,
+        markdown=False,
+        changed_only=changed_only,
     )
     return top + first, top + last, [f"{prefix} {line}".rstrip() for line in new]
 
@@ -334,6 +365,12 @@ def run(argv: list[str]) -> int:
     where.add_argument("--anchor", help="text on exactly one line of the block")
     parser.add_argument("--width", type=int, default=None, help="override the cap")
     parser.add_argument("--dry-run", action="store_true", help="print, write nothing")
+    parser.add_argument(
+        "--changed-only",
+        action="store_true",
+        help="keep the lines above the block's first over-cap line as wrapped; "
+        "re-flow only from that line to the block's end",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -350,7 +387,7 @@ def run(argv: list[str]) -> int:
     kind, width = width_for(args.path, args.width)
     index = locate(lines, args.line, args.anchor)
     rewrap = rewrap_markdown if kind == "markdown" else rewrap_comment
-    first, last, new = rewrap(lines, index, width)
+    first, last, new = rewrap(lines, index, width, changed_only=args.changed_only)
 
     old = lines[first : last + 1]
     span = f"{args.path}:{first + 1}-{last + 1}"

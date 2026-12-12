@@ -562,6 +562,22 @@ class RealDocTests(unittest.TestCase):
         self.assertIn("your search tool is", brief)
         self.assertIn("One bare command per Bash call", brief)
 
+    def test_the_committed_brief_leads_with_the_bare_command_rule(self):
+        """The shell rule is the brief's first bullet, with a refused and an
+        accepted example, in both the Grep and the no-Grep brief: buried
+        last, lens agents spent a call of their cap on a blocked compound
+        before reading it."""
+        root = Path(__file__).resolve().parents[3]
+        doc = root / lp.BRIEF_DOC
+        if not doc.is_file():  # pragma: no cover
+            self.skipTest(f"{doc} not present")
+        text = doc.read_text(encoding="utf-8")
+        for brief in (lp.extract_brief(text), lp.no_grep_brief(text)):
+            with self.subTest(brief=brief[:40]):
+                self.assertTrue(brief.startswith("- **One bare command per Bash call"))
+                self.assertIn("Refused:", brief)
+                self.assertIn("Accepted:", brief)
+
 
 NO_GREP_DOC = (
     f"{lp.BRIEF_MARKER}\n"

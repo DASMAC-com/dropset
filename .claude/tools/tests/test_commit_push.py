@@ -21,6 +21,9 @@ import commit_push as cp
 #: The attribution trailer, assembled so this file never carries it whole.
 TRAILER = "Co-Authored-By: " + "Claude <noreply@" + "anthropic.com>"
 
+#: The color codes cspell wraps its findings in.
+GREEN, RED, RESET = "\x1b[32m", "\x1b[31m", "\x1b[0m"
+
 
 class CheckpointTests(unittest.TestCase):
     def git(self, *args, cwd=None):
@@ -73,7 +76,13 @@ class CheckpointTests(unittest.TestCase):
         return "cancelled 0 of 0 active run(s)"
 
     def run_checkpoint(
-        self, *paths, text="feat: Add a\n", sign=True, fix=None, fresh=None
+        self,
+        *paths,
+        text="feat: Add a\n",
+        sign=True,
+        fix=None,
+        fresh=None,
+        spell=None,
     ):
         self.msg.write_text(text, encoding="utf-8")
         return cp.checkpoint(
@@ -84,7 +93,150 @@ class CheckpointTests(unittest.TestCase):
             count=lambda base: (0, "resign-branch | 1 unsigned of 1"),
             fix=fix,
             fresh=fresh,
+            spell=spell,
         )
+
+    def test_an_unknown_word_refuses_the_commit_naming_every_word(self):
+        handed = []
+
+        def spell(files):
+            handed.extend(files)
+            return ["alpha (a.txt:1)", "beta (a.txt:2)"], None
+
+        with self.assertRaises(cp.Stop) as ctx:
+            self.run_checkpoint("a.txt", spell=spell)
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn(
+            "2 unknown word(s): alpha (a.txt:1), beta (a.txt:2)", str(ctx.exception)
+        )
+        self.assertIn("nothing committed", str(ctx.exception))
+        self.assertEqual(handed, ["a.txt"])
+        rev = subprocess.run(
+            ["git", "rev-parse", "-q", "--verify", "HEAD"], capture_output=True
+        )
+        self.assertNotEqual(rev.returncode, 0)
+
+    def test_a_long_word_list_is_capped_with_a_count(self):
+        words = [f"w{i} (a.txt:{i})" for i in range(cp.SPELL_LIST_MAX + 3)]
+        with self.assertRaises(cp.Stop) as ctx:
+            self.run_checkpoint("a.txt", spell=lambda files: (words, None))
+        self.assertIn(", and 3 more —", str(ctx.exception))
+
+    def test_clean_spelling_says_so_and_commits(self):
+        line = self.run_checkpoint("a.txt", spell=lambda files: ([], None))
+        self.assertIn(" | spelling clean | ", line)
+
+    def test_a_spell_check_that_cannot_run_still_commits(self):
+        line = self.run_checkpoint("a.txt")
+        self.assertIn(f" | spelling skipped (no {cp.LINT_CONFIG}) | ", line)
+
+    def test_a_partly_staged_file_is_never_spell_checked(self):
+        handed = []
+        (self.repo / "b.txt").write_text("b\n", encoding="utf-8")
+        self.git("add", "b.txt")
+        (self.repo / "b.txt").write_text("b\nunstaged\n", encoding="utf-8")
+
+        def spell(files):
+            handed.extend(files)
+            return [], None
+
+        line = self.run_checkpoint("a.txt", spell=spell)
+        self.assertEqual(handed, ["a.txt"])
+        self.assertIn("spelling clean, 1 partly staged file(s) left to lint", line)
+
+    def test_nothing_wholly_staged_hands_the_spell_check_nothing(self):
+        self.run_checkpoint("a.txt")
+        (self.repo / "a.txt").write_text("a\nb\n", encoding="utf-8")
+        self.git("add", "a.txt")
+        (self.repo / "a.txt").write_text("a\nb\nc\n", encoding="utf-8")
+
+        def spell(files):
+            raise AssertionError(f"handed {files}")
+
+        line = self.run_checkpoint(text="fix: B\n", sign=False, spell=spell)
+        self.assertIn(
+            " | spelling: nothing wholly staged, 1 partly staged file(s) left "
+            "to lint | ",
+            line,
+        )
+
+    def test_no_spell_skips_the_check(self):
+        def spell(files):
+            raise AssertionError("spell-checked under --no-spell")
+
+        self.msg.write_text("feat: Add a\n", encoding="utf-8")
+        line = cp.checkpoint(
+            self.msg,
+            ["a.txt"],
+            sign=False,
+            cancel=self.cancel,
+            count=lambda base: (0, "resign-branch | 0 unsigned of 1"),
+            spell=spell,
+            spell_first=False,
+        )
+        self.assertIn(" | spelling off | ", line)
+        with mock.patch.object(cp, "checkpoint", return_value="x") as run:
+            with redirect_stdout(io.StringIO()):
+                cp.main(["--message", str(self.msg), "--no-spell", "a.txt"])
+        self.assertFalse(run.call_args.kwargs["spell_first"])
+
+    def write_spell_config(self):
+        cfg = self.repo / "cfg"
+        cfg.mkdir()
+        (cfg / "pre-commit-lint.yml").write_text(
+            "- hooks:\n  - id: 'cspell'\n  - id: 'mdformat'\n  repo: 'r'\n",
+            encoding="utf-8",
+        )
+
+    def test_the_spell_run_skips_every_other_hook(self):
+        self.write_spell_config()
+        out = (
+            # The color codes as cspell prints them, built from parts so the
+            # escape never glues onto a word this file's own spell check sees.
+            f"{GREEN}a.md{RESET}:3:7 - Unknown word ({RED}alpha{RESET})\n"
+            "a.md:9:1 - Unknown word (alpha)\n"
+            "b.py:2:5 - Unknown word (beta)\n"
+            "docs/my notes.md:4:1 - Unknown word (gamma)\n"
+            "b.py:7:2 - Unknown word (alpha)\n"
+        )
+        found = subprocess.CompletedProcess([], 1, out, "")
+        with (
+            mock.patch.object(cp.shutil, "which", return_value="/bin/pre-commit"),
+            mock.patch.object(cp, "_run", return_value=found) as run,
+            mock.patch.dict(os.environ, {"SKIP": ""}),
+        ):
+            words, why_not = cp.run_spelling(["a.md", "b.py", "docs/my notes.md"])
+        # Every place a word occurs, so a two-file word reads as one.
+        self.assertEqual(
+            words,
+            [
+                "alpha (a.md:3, a.md:9, b.py:7)",
+                "beta (b.py:2)",
+                "gamma (docs/my notes.md:4)",
+            ],
+        )
+        self.assertIsNone(why_not)
+        self.assertEqual(run.call_args.args[2]["SKIP"], "mdformat")
+
+    def test_a_spell_hook_that_would_not_run_is_never_read_as_clean(self):
+        self.write_spell_config()
+        with (
+            mock.patch.object(cp.shutil, "which", return_value="/bin/pre-commit"),
+            mock.patch.object(cp, "_run") as run,
+            mock.patch.dict(os.environ, {"SKIP": "cspell"}),
+        ):
+            words, why_not = cp.run_spelling(["a.md"])
+        run.assert_not_called()
+        self.assertEqual(words, [])
+        self.assertIn("would run", why_not)
+        mute = subprocess.CompletedProcess([], 1, "", "config error")
+        with (
+            mock.patch.object(cp.shutil, "which", return_value="/bin/pre-commit"),
+            mock.patch.object(cp, "_run", return_value=mute),
+        ):
+            words, why_not = cp.run_spelling(["a.md"])
+        self.assertEqual(words, [])
+        self.assertIn("failed naming no word", why_not)
 
     def test_fresh_ends_the_line_with_the_recheck_after_the_push(self):
         bases = []

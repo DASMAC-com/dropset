@@ -46,6 +46,77 @@ jobs:
 """
 
 
+#: A paragraph wrapped at 60, narrower than the cap, whose third line an edit
+#: lengthened past 80.
+NARROW = """\
+# Narrow
+
+A paragraph some earlier session wrapped at sixty columns,
+which is narrower than the cap but still passes the lint.
+This third line was edited, and a clause it gained now runs it well past the eighty cap.
+The fourth line follows on
+and so does the fifth.
+"""
+
+
+class ChangedOnly(unittest.TestCase):
+    def _run(self, text, *argv, name="doc.md"):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        path = Path(scratch.name) / name
+        path.write_text(text)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = rewrap.run([str(path), *argv])
+        return code, path.read_text().splitlines(), out.getvalue()
+
+    def test_the_lines_above_the_first_over_cap_line_keep_their_wrap(self):
+        code, lines, _ = self._run(NARROW, "--line", "3", "--changed-only")
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:4], NARROW.splitlines()[:4])
+        tail = lines[4:]
+        self.assertTrue(tail[0].startswith("This third line was edited"))
+        self.assertTrue(all(len(line) <= 80 for line in tail))
+        self.assertEqual(" ".join(tail), " ".join(NARROW.splitlines()[4:]))
+        # Without the flag the whole paragraph re-flows to 80, line 3 included.
+        _, full, _ = self._run(NARROW, "--line", "3")
+        self.assertNotEqual(full[2], NARROW.splitlines()[2])
+
+    def test_no_line_over_the_cap_changes_nothing(self):
+        text = "Short\nlines\nonly.\n"
+        code, lines, out = self._run(text, "--line", "1", "--changed-only")
+        self.assertEqual(code, 0)
+        self.assertEqual(lines, text.splitlines())
+        self.assertIn("already wrapped", out)
+
+    def test_an_over_cap_first_line_re_flows_the_whole_item(self):
+        text = "- " + "word " * 20 + "\n  short tail.\n"
+        _, lines, _ = self._run(text, "--line", "1", "--changed-only")
+        self.assertTrue(lines[0].startswith("- word"))
+        self.assertTrue(all(line.startswith("  ") for line in lines[1:]))
+        self.assertTrue(all(len(line) <= 80 for line in lines))
+
+    def test_a_code_span_crossing_into_the_over_cap_line_is_refused(self):
+        text = (
+            "Short line with `a span\n"
+            "that closes` here and then runs on well past the eighty column cap of "
+            "markdown lint.\n"
+        )
+        with self.assertRaises(rewrap.RewrapError) as ctx:
+            self._run(text, "--line", "2", "--changed-only")
+        self.assertIn("without --changed-only", str(ctx.exception))
+
+    def test_a_comment_block_keeps_its_narrow_head(self):
+        text = (
+            "# A narrow head line.\n"
+            "# This comment line was edited until it ran well past the eighty column cap here.\n"
+        )
+        _, lines, _ = self._run(text, "--line", "2", "--changed-only", name="x.yml")
+        self.assertEqual(lines[0], "# A narrow head line.")
+        self.assertTrue(all(line.startswith("# ") for line in lines[1:]))
+        self.assertTrue(all(len(line) <= 80 for line in lines))
+
+
 class Rewrap(unittest.TestCase):
     def _file(self, name, text):
         scratch = tempfile.TemporaryDirectory()

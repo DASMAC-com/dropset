@@ -77,6 +77,12 @@ refuses a fence or the front matter, and prints only the changed range. It is
 the default response to an MD013 or yamllint line-length failure, and the
 cheapest way to settle a paragraph after any edit that changed a line's length.
 
+**Add `--changed-only` when the paragraph is wrapped narrower than the cap.**
+A plain rewrap re-flows the whole block to 80, so a one-clause edit in a
+paragraph wrapped at 60 becomes a 27- to 65-line diff. With the flag, the lines
+above the block's first over-cap line keep their wrap and only that line to the
+block's end re-flows.
+
 **Run it straight after the edit, before the lint.** Six sessions lost a lint
 round or a commit to mdformat joining or splitting a code span, or realigning a
 table, in a paragraph edited by hand. Two traps survive a rewrap. A code span
@@ -276,6 +282,13 @@ while the prescribed narrow form needed a hook id and a path list; that
 is the same asymmetry `--changed` exists to remove, one level down. What
 it buys is *fewer failed rounds*, not narrower output — the scoped form
 fails identically on an unknown word.
+
+Sessions still skipped it, so the commit checkpoint now runs the same
+hook itself: `commit_push.py` spell-checks the wholly staged files
+after its fixers and refuses the commit naming every unknown word
+(`--no-spell` skips it). The pre-flight stays for checking before a
+checkpoint; the checkpoint makes skipping it cost one re-run of the
+call, not a red lint round.
 
 The failure is invisible until a full lint round-trip spends itself on
 it, which is why this is worth stating rather than discovering. One run

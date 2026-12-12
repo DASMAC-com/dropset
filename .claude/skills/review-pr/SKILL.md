@@ -235,8 +235,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    sections, known negatives, a credential sweep before security, a
    straggler sweep for each new or consolidated identifier, and the
    dead-code grep; the facts name the hook covering each language and
-   any that could not run. Run each lens's "checks to run" before
-   step 7.
+   any that could not run. Run each lens's "checks to run" and read
+   each capped lens's "left unread" regions (one sliced read each,
+   never a re-review) before step 7.
 
    The spawn gate is one call, alone, just before spawning:
 

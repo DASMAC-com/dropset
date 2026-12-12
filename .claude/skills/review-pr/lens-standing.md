@@ -31,9 +31,9 @@ re-derive the diff by shelling out to `git`.
   Slice-read the large ones — Grep to the section, then `Read` with
   `offset`/`limit`. Re-reading a file on each turn pays for it on each turn.
 - Your lens section below states a cap in tool calls, and usually in turns
-  too. It is a
-  **hard stop**: at the cap, report what you have and flag anything
-  unresolved. Do not continue past it.
+  too. It is a **hard stop**: at the cap, report what you have, flag
+  anything unresolved, and fill the report's **Left unread** slot. Do not
+  continue past it.
 - **Do NOT re-open a file a finding already cites** unless you are resolving a
   specific, named dispute about that exact file.
 - Where your material carries a hoisted grep result set, **adjudicate from
@@ -121,6 +121,10 @@ diff line (or excerpt line) it rests on**, severity (**blocking** /
   or staying silent.
 - **Files opened**: every file you read, so an overrun is visible next
   time.
+- **Left unread**: when you stopped at your cap, each file or region you
+  meant to read and did not, as `path:start-end` with the question it
+  would have settled, so the re-check is one targeted read rather than a
+  re-review. Write `none` when you finished inside the cap.
 
 End the report with the same findings as one fenced block whose info
 string is `findings <your lens name>` (`findings correctness`): a JSON
