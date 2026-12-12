@@ -27,7 +27,10 @@ the total and the main loop's model (any model excluded for want of a
 ``DROPSET_MODEL_RATES`` line, :data:`RATES_ENV`, named beside it), turns,
 cold reloads and cache-hit, a build session's rebases and changed lines, the
 instructions figure, the final prefix and output, then the main loop and each
-sub-agent model's share. The brief labels no rate. ``--cost-line``
+sub-agent model's share. The brief labels no rate. Its top line is set off
+as a bold header and the rest prints plain: on a terminal in ANSI bold
+(:func:`brief_for_terminal`), otherwise as markdown, a bold line over a
+``text`` fence (:func:`brief_for_markdown`). ``--cost-line``
 prints the block a close appends to the issue (:func:`cost_line`): a
 ``**Cost actual**:`` headline over a list, the last row a worktree branch's
 changed lines. ``close_session.py --session-id`` writes it itself. Peak
@@ -2835,6 +2838,28 @@ def to_brief(report: dict, session_label: str, changed: int | None = None) -> st
     return f"Session {session_label}: {head}\n{body}"
 
 
+BOLD, RESET = "\033[1m", "\033[0m"
+
+
+def brief_for_terminal(block: str) -> str:
+    """`to_brief`'s block with its top line in bold, the rest plain — the
+    launcher's exit print, which lands on a terminal after the client has
+    gone. ``NO_COLOR`` set leaves the block as it is."""
+    if os.environ.get("NO_COLOR"):
+        return block
+    head, _, body = block.partition("\n")
+    return f"{BOLD}{head}{RESET}\n{body}"
+
+
+def brief_for_markdown(block: str) -> str:
+    """`to_brief`'s block as the closing message prints it: the top line a
+    bold header, the rest in a ``text`` fence. A bare fence is
+    syntax-highlighted by the client, which colors the rows; a ``text`` one
+    prints them plain. The lines and their order are `to_brief`'s."""
+    head, _, body = block.partition("\n")
+    return f"**{head}**\n\n```text\n{body}```\n"
+
+
 def rate_standing(report: dict) -> str | None:
     """Each priced model's standing in the true-up record (``true_up.py``):
     the last day its rate reproduced the bill, or ``unchecked`` when the
@@ -2968,7 +2993,7 @@ def session_brief(session_id: str, substrate: str | None = None) -> str:
     `session_cost_line` does."""
     report = aggregate(resolve_transcript(session_id), session_id, substrate)
     changed = recorded_changed_lines(report.get("cwd"), session_id)
-    return to_brief(report, short_id(session_id), changed)
+    return brief_for_markdown(to_brief(report, short_id(session_id), changed))
 
 
 def estimate_record(report: dict, session_id: str) -> dict:
@@ -3125,7 +3150,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.brief:
         changed = recorded_changed_lines(report.get("cwd"), session_id)
-        sys.stdout.write(to_brief(report, short_id(session_id), changed))
+        block = to_brief(report, short_id(session_id), changed)
+        # A terminal is the launcher's exit print; anything else is a
+        # session's tool call, whose output the closing message pastes.
+        render = brief_for_terminal if sys.stdout.isatty() else brief_for_markdown
+        sys.stdout.write(render(block))
     elif args.cost_line:
         sys.stdout.write(
             cost_line(

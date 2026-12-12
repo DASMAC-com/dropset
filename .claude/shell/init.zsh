@@ -1543,7 +1543,9 @@ _ds_stray_transcript() {
 # names the session still. It is the same block the closing message printed,
 # now with the final figures: this print includes the closing turns.
 #
-# BEST-EFFORT: a failure prints one warning line and returns 0, so it never
+# BEST-EFFORT: a failure prints one warning line naming the tool's exit code
+# and the last line of its stderr (a usage error adds a line saying the
+# shell predates the tool), and returns 0, so it never
 # changes the exit status; the callers return `claude`'s own status. NOT A SessionEnd HOOK: a hook's stdout goes to
 # the debug log and is never shown, and its default budget is 1.5 seconds. The
 # one case this misses, the terminal closed outright, is left to the next
@@ -1570,11 +1572,24 @@ _ds_exit_estimate() {
     print -u2 'dropset: no session estimate — the session id did not resolve.'
     return 0
   fi
-  python3 "$_DS_REPO/.claude/tools/session_metrics.py" --brief \
+  # stderr is captured, stdout still reaches the terminal through fd 3.
+  local err rc why
+  { err="$(python3 "$_DS_REPO/.claude/tools/session_metrics.py" --brief \
     --session-id "$sid" \
-    --estimate-out "$_DS_SUBSTRATE_DIR/sessions/$sid.estimate" 2>/dev/null ||
-    print -u2 "dropset: no session estimate for ${sid%%-*} —" \
-      'session_metrics.py failed.'
+    --estimate-out "$_DS_SUBSTRATE_DIR/sessions/$sid.estimate" \
+    2>&1 1>&3 3>&-)"; rc=$?; } 3>&1
+  (( rc )) || return 0
+  # An array, so a one-line stderr indexes its line, not its last character.
+  local -a err_lines=( ${(f)err} )
+  why="${err_lines[-1]}"
+  print -r -u2 -- "dropset: no session estimate for ${sid%%-*} —" \
+    "session_metrics.py exited $rc: ${why:-no error text}"
+  # 2 with a usage line is the argument parser's error: the call this shell
+  # sourced no longer matches the tool on disk (a flag retired since it
+  # started). Python's own 2 for a missing script prints no usage line.
+  (( rc == 2 )) && [[ "$err" == *usage:* ]] &&
+    print -u2 'dropset: this shell predates the tool;' \
+    'open a new tab to source the current call.'
   return 0
 }
 

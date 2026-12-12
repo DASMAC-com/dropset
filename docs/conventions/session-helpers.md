@@ -379,7 +379,8 @@ a task's own
 launch and every task reopen. The epilogue, `_ds_exit_estimate`,
 runs `session_metrics.py --brief --session-id <sid>` and prints the
 session metrics block, the same one the closing message carried, now
-with the final figures, closing turns included. Priced at Bedrock
+with the final figures, closing turns included; on the terminal its
+top line is bold, not a markdown header. Priced at Bedrock
 rates on either substrate, unlabelled. A resumed session prints its
 cumulative figure, since the transcript is the whole session.
 
@@ -405,8 +406,10 @@ daily digest compares its own figure against it, and
 `prune_conversations.py` deletes a session's sidecar along with its
 transcript.
 
-**Best-effort.** A failure prints one warning line and returns zero.
-The launcher still returns `claude`'s own status. A sidecar that cannot
+**Best-effort.** A failure prints one warning line, naming the exit
+code and the last line of stderr, and returns zero; a usage error adds
+that the shell predates the tool. The launcher still returns `claude`'s
+own status. A sidecar that cannot
 be written is not a failure: the figure is already printed, and the
 digest reads a missing sidecar as none recorded.
 
