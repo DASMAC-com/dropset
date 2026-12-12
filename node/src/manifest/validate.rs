@@ -13,7 +13,9 @@ use std::fmt;
 
 use super::rows::{AssetRow, ChainRow, ManifestRows, MarketRow, RetentionRow, VenueRow};
 use super::{Address, Table};
-use crate::model::Exchange;
+use crate::model::{
+    is_letter_or_digit, is_lower, is_lower_or_digit, shaped, AssetId, ChainName, Exchange,
+};
 
 #[cfg(test)]
 pub(crate) mod cases;
@@ -177,8 +179,7 @@ impl<'a> Index<'a> {
         }
     }
 
-    /// The kind of the venue's chain, when the venue and its chain are
-    /// each sound and appear once.
+    /// The kind of the named chain, when it is sound and appears once.
     fn chain_kind(&self, chain: Option<&str>) -> Option<&'a str> {
         self.chain.get(chain?).map(|c| c.kind.as_str())
     }
@@ -229,65 +230,42 @@ fn shared(pairs: impl Iterator<Item = (String, String)>) -> Vec<(String, String)
     later
 }
 
-/// Whether `text` is `min` to `max` bytes, the first passing `first` and
-/// the rest `rest`. Every predicate here passes ASCII only, so a passing
-/// text's bytes are its characters, as the migration's checks count.
-fn shaped(text: &str, min: usize, max: usize, first: fn(u8) -> bool, rest: fn(u8) -> bool) -> bool {
-    let mut bytes = text.bytes();
-    (min..=max).contains(&text.len()) && bytes.next().is_some_and(first) && bytes.all(rest)
-}
+// Each shape below is the migration's regex. The model's `shaped` counts
+// bytes and passes ASCII only, so a passing text's bytes are its
+// characters, as the migration's checks count them.
 
-fn lower(b: u8) -> bool {
-    b.is_ascii_lowercase()
-}
-
-fn lower_or_digit(b: u8) -> bool {
-    b.is_ascii_lowercase() || b.is_ascii_digit()
-}
-
-/// `^[A-Za-z][A-Za-z0-9]{1,9}$`
+/// `^[A-Za-z][A-Za-z0-9]{1,9}$`, an `AssetId`'s shape.
 fn symbol_shape(text: &str) -> bool {
-    shaped(
-        text,
-        2,
-        10,
-        |b| b.is_ascii_alphabetic(),
-        |b| b.is_ascii_alphanumeric(),
-    )
+    AssetId::parse(text).is_some()
 }
 
-/// `^[a-z][a-z0-9]{1,19}$`: a chain's name and its kind.
+/// `^[a-z][a-z0-9]{1,19}$`, a `ChainName`'s shape: a chain's name and its
+/// kind.
 fn name_shape(text: &str) -> bool {
-    shaped(text, 2, 20, lower, lower_or_digit)
+    ChainName::parse(text).is_some()
 }
 
 /// `^[a-z][a-z0-9_]{1,19}$`
 fn data_fee_shape(text: &str) -> bool {
-    shaped(text, 2, 20, lower, |b| lower_or_digit(b) || b == b'_')
+    shaped(text, 2, 20, is_lower, |c| is_lower_or_digit(c) || c == '_')
 }
 
 /// `^[a-z]{1,20}$`
 fn keep_shape(text: &str) -> bool {
-    shaped(text, 1, 20, lower, lower)
+    shaped(text, 1, 20, is_lower, is_lower)
 }
 
 /// `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`
 fn exchange_shape(text: &str) -> bool {
     let mut parts = text.split('-');
     let first = parts.next().unwrap_or_default();
-    shaped(first, 1, usize::MAX, lower, lower_or_digit)
-        && parts.all(|part| shaped(part, 1, usize::MAX, lower_or_digit, lower_or_digit))
+    shaped(first, 1, usize::MAX, is_lower, is_lower_or_digit)
+        && parts.all(|part| shaped(part, 1, usize::MAX, is_lower_or_digit, is_lower_or_digit))
 }
 
-/// `^[0-9A-Za-z]{32,66}$`
+/// `^[0-9A-Za-z]{32,66}$`, a pool market id's address part.
 fn address_shape(text: &str) -> bool {
-    shaped(
-        text,
-        32,
-        66,
-        |b| b.is_ascii_alphanumeric(),
-        |b| b.is_ascii_alphanumeric(),
-    )
+    shaped(text, 32, 66, is_letter_or_digit, is_letter_or_digit)
 }
 
 /// `address !~ '^0x' OR address = lower(address)`, for text already of
@@ -579,7 +557,7 @@ fn fees(rows: &ManifestRows, index: &Index<'_>, out: &mut Out) {
         if let Some(market) = &fee.market {
             if !index.markets.contains(market.as_str()) {
                 out.push(Rule::V1, t, &key, format!("{market} is not a market"));
-            } else if !market.starts_with(&format!("{}:", fee.venue)) {
+            } else if venue_known && !market.starts_with(&format!("{}:", fee.venue)) {
                 out.push(Rule::V1, t, &key, "the market is not on this venue");
             }
         }
@@ -673,7 +651,7 @@ fn retention(rows: &ManifestRows, index: &Index<'_>, out: &mut Out) {
         );
         push(
             Rule::V7,
-            known && r.keep != "cuts" && r.cuts_every_secs.is_some(),
+            known && r.keep != "cuts" && r.cuts_every_secs.is_some_and(|secs| secs > 0),
             "cuts_every_secs is set and keep is not cuts".into(),
         );
         if let Some(kept) = kept(r).filter(|_| !twice && r.after_days >= 0) {

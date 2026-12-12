@@ -803,15 +803,15 @@ reads the rows prints them at start and after each reload.
 
 ## The manifest rows
 
-One function decides whether a manifest is valid, and startup, a reload,
-every command and the import all call it. It is handed **`ManifestRows`**
-(`node/src/manifest/rows.rs`): the revision, passed through and judged by
-no rule, and one list per table, whose order means nothing. A row holds
-every column of its table under the column's name, as stored: text is a
+One function decides whether a manifest is valid; startup, a reload, every
+command and the import will call it, and nothing does yet. It is handed
+**`ManifestRows`** (`node/src/manifest/rows.rs`): the revision, passed through
+and judged by no rule, and one list per table, whose order means nothing. A row
+holds every column of its table under the column's name, as stored: text is a
 `String`, a column that may be unset an `Option`, the numbers stay signed
 (`i16`, `i32`, `i64`) and a yes-or-no is a `bool`, so a negative value is
-reported by its rule rather than refused by a type. No row holds an id type.
-A venue's `contracts` is a map of name to address text. Of the `created_at`
+reported by its rule rather than refused by a type. No row holds an id type. A
+venue's `contracts` is a map of name to address text. Of the `created_at`
 columns only the fee row's is kept, for the hand fee's time.
 
 **The violation.** What is wrong is a list of `Violation`s, each a `Rule`
@@ -825,8 +825,8 @@ error: V12: market aerodrome-base:0x…: a pool market states decimals
 The key is an asset's symbol, a chain's or a venue's name, a token as
 `EURC@base`, a market's id, a fee row's market (or its venue when it has
 none), and a retention row as `kraken/7` (`*/7` with no venue). Every
-violation is returned, sorted by table in the order above, then key, then
-rule number. One mistake gives one line: a row failing a rule about its own
+violation is returned, sorted by table (asset, chain, token, venue, market,
+fee, retention), then key, then rule number. One mistake gives one line: a row failing a rule about its own
 shape is not judged by the rules that build on it, and a row naming a row
 that is not sound (an asset or chain of the wrong shape, a venue whose name
 is not derived, a market whose id is not) is reported for the reference
@@ -836,8 +836,8 @@ alone. The text may quote the row; the manifest holds no secret and no URL.
 two, the rules that hold for every row, switched on or not. It reads no
 database, network, environment or clock, and logs nothing.
 
-- **`V1`**: every check migration 1 states, repeated in code with a fixed
-  text per check (`contracts_is_object` excepted: a row's contracts is
+- **`V1`**: every check migration 1 states, repeated in code with one text
+  per check (`contracts_is_object` excepted: a row's contracts is
   already a map). A venue's name is its exchange, or its exchange, a hyphen
   and its chain (`name_is_derived`), and a market's id names its own venue
   (`id_is_derived`).

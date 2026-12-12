@@ -577,6 +577,15 @@ pub(crate) fn other_cases() -> Vec<Case> {
             },
         ),
         case(
+            "error: V2: venue orca-solana: contract program: \
+             the address is not a Solana address",
+            |r| {
+                venue_mut(r, "orca-solana")
+                    .contracts
+                    .insert("program".to_owned(), ROUTER.to_owned());
+            },
+        ),
+        case(
             "error: V5: fee aerodrome-base: the venue has a chain; a pool's fee is read from the pool",
             |r| r.fees.push(fee("aerodrome-base", None, 0)),
         ),

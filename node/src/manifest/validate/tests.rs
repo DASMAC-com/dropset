@@ -179,6 +179,20 @@ fn one_mistake_gives_one_line() {
     // A malformed address is judged by its shape, never also by V2.
     let rows = broken(|r| r.tokens[0].address = "0x83".to_owned());
     assert_eq!(lines(&rows).len(), 1);
+
+    // A fee row naming no venue is not also judged against that venue.
+    let rows = broken(|r| r.fees.push(fee("krakn", Some("kraken:ETH-USD"), 0)));
+    assert_eq!(
+        lines(&rows),
+        ["error: V1: fee kraken:ETH-USD: krakn is not a venue"]
+    );
+
+    // An interval that is not above zero is not also an interval set.
+    let rows = broken(|r| r.retention[0].cuts_every_secs = Some(0));
+    assert_eq!(
+        lines(&rows),
+        ["error: V1: retention */0: cuts_every_secs is not above zero"]
+    );
 }
 
 /// The V8 lines for a ladder of `(after_days, keep, cuts_every_secs)`
