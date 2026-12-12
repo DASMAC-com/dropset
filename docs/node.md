@@ -780,7 +780,8 @@ any manifest by hand from `Manifest::for_test()`, an empty one at revision
 
 Two questions are asked of it. A market's **hand fee** is its own fee row
 if it has one, else its venue's, else none, and the fee is then read from
-the exchange. A venue **records raw** messages unless a retention rule
+the exchange; a `HandFee` keeps its row's `created_at`, when it was set. A
+venue **records raw** messages unless a retention rule
 that applies to it, at 0 days, keeps less than everything; the rules that
 apply are the venue's own if it has any, else those with no venue.
 
@@ -800,6 +801,67 @@ its `address`; then `manifest loaded`, with the revision and the counts,
 at warn when no market is on. It prints nothing itself: the build that
 reads the rows prints them at start and after each reload.
 
+## The manifest rows
+
+One function decides whether a manifest is valid, and startup, a reload,
+every command and the import all call it. It is handed **`ManifestRows`**
+(`node/src/manifest/rows.rs`): the revision, passed through and judged by
+no rule, and one list per table, whose order means nothing. A row holds
+every column of its table under the column's name, as stored: text is a
+`String`, a column that may be unset an `Option`, the numbers stay signed
+(`i16`, `i32`, `i64`) and a yes-or-no is a `bool`, so a negative value is
+reported by its rule rather than refused by a type. No row holds an id type.
+A venue's `contracts` is a map of name to address text. Of the `created_at`
+columns only the fee row's is kept, for the hand fee's time.
+
+**The violation.** What is wrong is a list of `Violation`s, each a `Rule`
+(the design's ids: `V1`, `V2`, `V5`, `V7` to `V16`, `V24`, `V25`), a table,
+a key naming the row and a text, printed as one line:
+
+```text
+error: V12: market aerodrome-base:0x…: a pool market states decimals
+```
+
+The key is an asset's symbol, a chain's or a venue's name, a token as
+`EURC@base`, a market's id, a fee row's market (or its venue when it has
+none), and a retention row as `kraken/7` (`*/7` with no venue). Every
+violation is returned, sorted by table in the order above, then key, then
+rule number. One mistake gives one line: a row failing a rule about its own
+shape is not judged by the rules that build on it, and a row naming a row
+that is not sound (an asset or chain of the wrong shape, a venue whose name
+is not derived, a market whose id is not) is reported for the reference
+alone. The text may quote the row; the manifest holds no secret and no URL.
+
+**The every-row pass** (`node/src/manifest/validate.rs`) is the first of
+two, the rules that hold for every row, switched on or not. It reads no
+database, network, environment or clock, and logs nothing.
+
+- **`V1`**: every check migration 1 states, repeated in code with a fixed
+  text per check (`contracts_is_object` excepted: a row's contracts is
+  already a map). A venue's name is its exchange, or its exchange, a hyphen
+  and its chain (`name_is_derived`), and a market's id names its own venue
+  (`id_is_derived`).
+- **`V2`**: an address is spelled as its chain's kind requires, for a token,
+  a market and a contract entry: on `evm`, `0x` and 40 lower-case hex digits,
+  or 64 for a `uniswap-v4` market; on `solana`, base58 of exactly 32 bytes.
+  It is skipped where the chain's kind, or a market's exchange, is one this
+  binary does not know.
+- **`V5`**: a fee row's venue has no chain; a pool's fee is read from the
+  pool.
+- **`V7`**: a retention row's venue has no chain, its `keep` is `all`,
+  `cuts` or `none`, and `cuts_every_secs` is set only with `cuts`.
+- **`V8`**: retention never keeps more of older data. One venue's rows,
+  and apart from them the rows with no venue, in order of `after_days`,
+  each keep the same as the one before or less: `all`, then `cuts` with no
+  interval, then `cuts` at an interval, smaller first, then `none`. The
+  later row is reported.
+
+Whether an exchange, a chain kind or a data-fee word is known is not judged
+here, so an older binary starts beside a row it never loads; those rules,
+and the public `validate`, are the second pass's. The pass's tests and a
+container test share one table of cases, so each `V1` line is held both to
+its text and to the migration refusing the same rows by the check's name.
+
 ## The cost board
 
 `node/src/cost/` holds the one `CostBoard`, the node's current fees and
@@ -811,8 +873,8 @@ standard-library mutex guards the inputs and the current state together;
 it is never held across an await, and a poisoned lock is recovered.
 
 There are four writers, and nothing calls them yet:
-`set_manifest(manifest, loaded)`, for the manifest loader at load and at
-each reload; `set_venue_fees(readings)`, for a fee task after a good read;
+`set_manifest(manifest)`, for the manifest loader at load and at each
+reload; `set_venue_fees(readings)`, for a fee task after a good read;
 `set_stored_fees(readings)`, for the stored read; and
 `set_chain_costs(entries)`, for a chain task. A fee writer hands in a
 `FeeReading` (a rate and when it was read) per market. The last three
@@ -825,15 +887,14 @@ not listed, or of the wrong kind, is dropped and counted
 reading until the stored read runs again. A chain writer hands in a
 market's `Costs` only once every part that applies is known.
 
-After each fee write the board works the table out again, in one function
-with no clock and no I/O. An exchange market's fee is the first of: its
-hand fee (the market's own row, else its venue's), with `source` `Setting`
-and `observed` the `loaded` time the loader passed; the exchange's last
-reading in this run, however old; and the stored reading. A reading from
-this run beats a stored one whatever their times, and a reading under a
-setting is kept, so removing the setting at a reload shows it at once. A
-market with none of the three has no entry. `paid_in` and `rounds` come
-from the exchange's `fee_terms`.
+After each fee write the board works the table out again, in one function with
+no clock and no I/O. An exchange market's fee is the first of: its hand fee (the
+market's own row, else its venue's), with `source` `Setting` and `observed` the
+fee row's `created_at`, so the board reads no clock; the exchange's last reading
+in this run, however old; and the stored reading. A reading from this run beats
+a stored one whatever their times, and a reading under a setting is kept, so
+removing the setting at a reload shows it at once. A market with none of the
+three has no entry. `paid_in` and `rounds` come from the exchange's `fee_terms`.
 
 ## The load counters
 
