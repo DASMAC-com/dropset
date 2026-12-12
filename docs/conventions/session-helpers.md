@@ -90,19 +90,18 @@ follow the role. `issue resume` is the picker, secrets gate and
 subscription guard included, and still reaches a session whose worktree
 was pruned.
 
-`[a]` is `anthropic` alone, a daily verb's web-research escape.
-**The title guard** (`.claude/tools/verb_check.py`) is the title read:
-given a number, it prints `<role> <substrate>` from the token (a third
-word, `claude`, for a `Claude:` title) and refuses everything else, with no elision and no fall-open — an
-unreachable Linear or a missing key refuses a new session, since its
-boot skill could not read the issue anyway. The dispatcher imports the
-same guard (`verb_check.resolve`) to class an `issue <n>` before it
-admits it. Every Bedrock launch pins its sub-agents to tiers (see
-"Model tiers" below); on the subscription a sub-agent naming no model
-inherits the session's, and a named alias runs Claude Code's own
-table. The table names verbs and tiers only, never a model class or id.
-**The tier table itself is in "Model tiers" below.** `schedule` is a
-**base-repo** verb — it touches the board, not a branch.
+`[a]` is `anthropic` alone, a daily verb's web-research escape. **The title
+guard** (`.claude/tools/verb_check.py`) is the title read: given a number, it
+prints `<role> <substrate>` from the token (a third word, `claude`, for a
+`Claude:` title) and refuses everything else, with no elision and no fall-open —
+an unreachable Linear or a missing key refuses a new session, since its boot
+skill could not read the issue anyway. The dispatcher imports the same guard
+(`verb_check.resolve`) to class an `issue <n>` before it admits it. Every
+Bedrock launch pins its sub-agents to tiers (see "Model tiers" below); on the
+subscription a sub-agent naming no model inherits the session's, and a named
+alias runs Claude Code's own table. The table names verbs and tiers only, never
+a model class or id. **The tier table itself is in "Model tiers" below.**
+`schedule` is a **base-repo** verb — it touches the board, not a branch.
 
 **There is no `housekeeping` verb.** Upkeep is `upkeep.py`, which the
 `dev` pre-launch runs before the session starts; its approvals ride
