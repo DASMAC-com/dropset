@@ -82,6 +82,19 @@ impl Histogram {
             }),
         }
     }
+
+    /// Reads each bucket and leaves it as it is: a running total, for a
+    /// reader that keeps its last reading and takes the difference
+    /// (`Taken::since`).
+    pub fn read(&self) -> Taken {
+        Taken {
+            counts: std::array::from_fn(|i| {
+                self.buckets
+                    .get(i)
+                    .map_or(0, |count| count.load(Ordering::Relaxed))
+            }),
+        }
+    }
 }
 
 /// What one take read: a count per bucket, no longer shared.
@@ -90,7 +103,27 @@ pub struct Taken {
     counts: [u64; BUCKETS],
 }
 
+impl Default for Taken {
+    fn default() -> Self {
+        Taken {
+            counts: [0; BUCKETS],
+        }
+    }
+}
+
 impl Taken {
+    /// The values counted since `earlier`, a reading of the same running
+    /// histogram: the difference bucket by bucket, never below zero.
+    pub fn since(&self, earlier: &Taken) -> Taken {
+        Taken {
+            counts: std::array::from_fn(|i| {
+                let now = self.counts.get(i).copied().unwrap_or(0);
+                let then = earlier.counts.get(i).copied().unwrap_or(0);
+                now.saturating_sub(then)
+            }),
+        }
+    }
+
     /// How many values the take holds.
     pub fn count(&self) -> u64 {
         self.counts.iter().fold(0, |sum, &n| sum.saturating_add(n))
@@ -223,6 +256,22 @@ mod tests {
         histogram.record(5_000);
         assert_eq!(histogram.take().count(), 2);
         assert_eq!(histogram.take().count(), 0);
+    }
+
+    #[test]
+    fn a_read_keeps_the_total_and_since_takes_the_difference() {
+        let histogram = Histogram::default();
+        histogram.record(5);
+        let first = histogram.read();
+        // 2^21 microseconds, exactly an edge.
+        histogram.record(2_097_152);
+        let second = histogram.read();
+        assert_eq!((first.count(), second.count()), (1, 2));
+        let between = second.since(&first);
+        assert_eq!(between.count(), 1);
+        assert_eq!(between.p99_millis(), Some(2_098));
+        assert_eq!(second.since(&second).p99_millis(), None);
+        assert_eq!(first.since(&Taken::default()), first);
     }
 
     #[test]

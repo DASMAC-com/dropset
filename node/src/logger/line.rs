@@ -62,16 +62,23 @@ pub enum Line {
     StorageDown { error: String, since: SystemTime },
     /// Each time the storage signal goes up, the first time in a run
     /// included, with the whole seconds it was down.
-    #[cfg_attr(not(test), expect(dead_code, reason = "written by the writer's loop"))]
     StorageUp { down_secs: u64 },
     /// Once per run of drops: at the drop or lost batch that opens it, or
     /// at the clear that leaves one open. Its counts are those as it is
     /// written.
-    #[cfg_attr(not(test), expect(dead_code, reason = "written once a task sends"))]
     RecordsDropped {
         dropped_raw: u64,
         dropped_kept: u64,
         first_seq: u64,
+    },
+    /// The first batch the sink rejected since the drop state was last
+    /// cleared, beside its `records dropped`: its record count, its first
+    /// and last `seq`, and the sink's text.
+    BatchRejected {
+        records: u64,
+        first_seq: u64,
+        last_seq: u64,
+        error: String,
     },
     /// When a stored gap record is cleared: the run it closed.
     #[cfg_attr(not(test), expect(dead_code, reason = "written by the writer's loop"))]
@@ -145,6 +152,12 @@ pub struct Beat {
     /// messages.
     pub records_dropped_kept: u64,
     pub records_dropped_kept_total: u64,
+    /// Batches the sink accepted.
+    pub batches: u64,
+    /// Records in those batches.
+    pub records_written: u64,
+    /// The 99th percentile of the writes' times, `None` with no write.
+    pub write_ms_p99: Option<u64>,
 }
 
 /// The two signals that stop the node.
@@ -247,6 +260,7 @@ msgs! {
     StorageDown => "storage down",
     StorageUp => "storage up",
     RecordsDropped => "records dropped",
+    BatchRejected => "batch rejected",
     RecordsGapClosed => "records gap closed",
     ManifestRowLeftOut => "manifest row left out",
     Market => "market",
@@ -269,6 +283,7 @@ impl Line {
             Line::StorageDown { .. } => Msg::StorageDown,
             Line::StorageUp { .. } => Msg::StorageUp,
             Line::RecordsDropped { .. } => Msg::RecordsDropped,
+            Line::BatchRejected { .. } => Msg::BatchRejected,
             Line::RecordsGapClosed { .. } => Msg::RecordsGapClosed,
             Line::ManifestRowLeftOut { .. } => Msg::ManifestRowLeftOut,
             Line::Market { .. } => Msg::Market,
@@ -293,9 +308,10 @@ impl Line {
             | Line::HealthFileFailed { .. }
             | Line::RecordsGapClosed { .. }
             | Line::ManifestRowLeftOut { .. } => Level::Warn,
-            Line::Fatal { .. } | Line::StorageDown { .. } | Line::RecordsDropped { .. } => {
-                Level::Error
-            }
+            Line::Fatal { .. }
+            | Line::StorageDown { .. }
+            | Line::RecordsDropped { .. }
+            | Line::BatchRejected { .. } => Level::Error,
         }
     }
 
@@ -350,7 +366,12 @@ impl Line {
                         "records_dropped_kept_total",
                         number(beat.records_dropped_kept_total),
                     ),
+                    ("batches", number(beat.batches)),
+                    ("records_written", number(beat.records_written)),
                 ]);
+                if let Some(millis) = beat.write_ms_p99 {
+                    fields.push(("write_ms_p99", number(millis)));
+                }
                 fields
             }
             Line::Stopping { signal } => vec![("signal", text(signal.as_str()))],
@@ -399,6 +420,17 @@ impl Line {
                 ("dropped_raw", number(*dropped_raw)),
                 ("dropped_kept", number(*dropped_kept)),
                 ("first_seq", number(*first_seq)),
+            ],
+            Line::BatchRejected {
+                records,
+                first_seq,
+                last_seq,
+                error,
+            } => vec![
+                ("records", number(*records)),
+                ("first_seq", number(*first_seq)),
+                ("last_seq", number(*last_seq)),
+                ("error", text(error)),
             ],
             Line::RecordsGapClosed {
                 dropped_raw,

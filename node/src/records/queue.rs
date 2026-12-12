@@ -18,6 +18,7 @@ use tokio::sync::mpsc;
 
 use super::drops::{DropState, DropTotals, Drops, RecordFigures, RecordsLog};
 use super::{Record, Stamped};
+use crate::logger::Line;
 use crate::model::{UnixMicros, VenueId};
 
 /// One entry on the queue: the stamped record and the size that was added
@@ -236,32 +237,71 @@ impl RecordSender {
     /// record in the batch is passed over: it added nothing to the count,
     /// and until it is stored its run stays open for the next take.
     pub fn batch_lost(&self, batch: &[Queued], kind_of: impl Fn(&VenueId) -> Option<VenueKind>) {
+        let entries = batch.iter().map(|queued| (&queued.stamped, queued.size));
+        let (opened, _) = self.lose(entries, &kind_of, false);
+        if let Some(line) = opened {
+            self.shared.log.write(&line);
+        }
+    }
+
+    /// The writer's call for a batch the sink rejected, `records` with
+    /// their carried `sizes`: the same accounting as `batch_lost`, done at
+    /// once. The first rejection since the drop state was last cleared
+    /// also writes `batch rejected`, after any `records dropped` the
+    /// batch opened; a later one writes nothing of its own.
+    pub fn batch_rejected(
+        &self,
+        records: &[Stamped],
+        sizes: &[usize],
+        kind_of: impl Fn(&VenueId) -> Option<VenueKind>,
+        error: &str,
+    ) {
+        let entries = records.iter().zip(sizes.iter().copied());
+        let (opened, first) = self.lose(entries, &kind_of, true);
+        if let Some(line) = opened {
+            self.shared.log.write(&line);
+        }
+        if first {
+            let seq = |stamped: Option<&Stamped>| stamped.map_or(0, |stamped| stamped.seq);
+            self.shared.log.write(&Line::BatchRejected {
+                records: u64::try_from(records.len()).unwrap_or(u64::MAX),
+                first_seq: seq(records.first()),
+                last_seq: seq(records.last()),
+                error: error.to_owned(),
+            });
+        }
+    }
+
+    /// Takes a lost batch's bytes off the count and notes each record as
+    /// a drop, a gap record passed over. Returns the `records dropped`
+    /// line when the batch opened a run and, for a `rejected` batch,
+    /// whether it is the first since the last clear.
+    fn lose<'a>(
+        &self,
+        entries: impl Iterator<Item = (&'a Stamped, usize)>,
+        kind_of: &dyn Fn(&VenueId) -> Option<VenueKind>,
+        rejected: bool,
+    ) -> (Option<Line>, bool) {
         let shared = &*self.shared;
-        let batch: Vec<&Queued> = batch
-            .iter()
-            .filter(|queued| !matches!(queued.stamped.record, Record::Gap { .. }))
+        let batch: Vec<(&Stamped, usize)> = entries
+            .filter(|(stamped, _)| !matches!(stamped.record, Record::Gap { .. }))
             .collect();
         let bytes = batch
             .iter()
-            .fold(0usize, |sum, queued| sum.saturating_add(queued.size));
+            .fold(0usize, |sum, (_, size)| sum.saturating_add(*size));
         shared.bytes.take_off(bytes);
-        let opened = {
-            let mut state = self.lock();
-            let at = (shared.clock)();
-            let mut opened = false;
-            for queued in batch {
-                let exchange_raw = match &queued.stamped.record {
-                    Record::Raw { venue, .. } => kind_of(venue) == Some(VenueKind::Exchange),
-                    _ => false,
-                };
-                let seq = queued.stamped.seq;
-                opened |= self.note(&mut state, exchange_raw, queued.size, seq, at);
-            }
-            opened.then(|| state.drops.open().dropped_line())
-        };
-        if let Some(line) = opened {
-            shared.log.write(&line);
+        let mut state = self.lock();
+        let at = (shared.clock)();
+        let mut opened = false;
+        for (stamped, size) in batch {
+            let exchange_raw = match &stamped.record {
+                Record::Raw { venue, .. } => kind_of(venue) == Some(VenueKind::Exchange),
+                _ => false,
+            };
+            opened |= self.note(&mut state, exchange_raw, size, stamped.seq, at);
         }
+        let first = rejected && state.drops.first_rejection();
+        (opened.then(|| state.drops.open().dropped_line()), first)
     }
 
     /// The stamped gap record closing the open run of drops, once the run

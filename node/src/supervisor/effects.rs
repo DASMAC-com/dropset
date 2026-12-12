@@ -15,7 +15,7 @@ use crate::health::WriteFailed;
 use crate::logger::Beat;
 use crate::model::MarketId;
 use crate::records::RecordFigures;
-use crate::writer::StorageSetup;
+use crate::writer::{StorageSetup, WriterFigures};
 
 /// Publishes a failed task's markets as excluded.
 pub trait MarketExcluder: Send {
@@ -90,6 +90,8 @@ pub struct Effects {
     /// The record queue's byte count and drop totals, read by the heartbeat
     /// with no lock.
     pub record_figures: RecordFigures,
+    /// The writer's running totals, read by the heartbeat with no lock.
+    pub writer_figures: WriterFigures,
 }
 
 #[cfg(test)]
@@ -140,6 +142,7 @@ pub(crate) mod fake {
                 records: Box::new(self.clone()),
                 storage: setup(Instant::now(), &self.storage),
                 record_figures: RecordFigures::default(),
+                writer_figures: WriterFigures::default(),
             }
         }
 

@@ -1,8 +1,9 @@
 //! The supervisor's effects as the node runs them: its heartbeat, its
 //! `health file failed` line and the panic hook's `fatal` line go to the
-//! node's logger. No task kind is registered yet, so nothing excludes a
-//! market, writes a `task …` line or sends a task-state record; each
-//! arrives with the first task kind.
+//! node's logger. The writer, the one task kind registered, owns no market
+//! and returns only at a stop, so nothing excludes a market or writes a
+//! `task …` line; its task-state records are not sent, since the records
+//! design owns their fields. Each arrives with the code that needs it.
 
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use crate::supervisor::effects::{
     Effects, FatalLine, MarketExcluder, TaskLine, TaskLog, TaskStateRecord, TaskStateSender,
 };
 use crate::supervisor::TaskId;
-use crate::writer::{StorageLog, StorageSetup};
+use crate::writer::{StorageLog, StorageSetup, WriterFigures};
 
 /// The supervisor's and the panic hook's lines, on the node's logger.
 ///
@@ -33,9 +34,9 @@ impl NodeLog {
 
 impl TaskLog for NodeLog {
     fn write(&mut self, _: &TaskLine) {
-        // No task is registered in this build, so the loop has no
-        // `task …` line to write; the lines join the list with the first
-        // task kind.
+        // The writer, the one task in this build, returns only at a stop,
+        // so the loop has no `task …` line to write; the lines join the
+        // list with the next task kind.
     }
 
     fn heartbeat(&mut self, beat: &Beat) {
@@ -83,14 +84,16 @@ pub struct Setup {
     pub records: RecordSender,
     /// The queue's receiving end, for the writer.
     pub queue: QueueReceiver,
+    /// The writer's totals, which the heartbeat reads too.
+    pub writer_figures: WriterFigures,
 }
 
 /// The run's effects and its record queue, bounded at `queue_bytes`.
 /// Called in setup, just before `started`. The clock is read once: that
-/// moment is both the storage signal's start, down since then (no writer
-/// runs in this build, so it stays down for the whole run), and the `run`
-/// on every record.
+/// moment is both the storage signal's start, down since then, and the
+/// `run` on every record.
 pub fn setup(log: &Arc<Logger>, queue_bytes: usize) -> Setup {
+    let writer_figures = WriterFigures::default();
     let run = UnixMicros::now();
     let records_log: Arc<dyn RecordsLog> = Arc::clone(log) as _;
     let (records, queue) = records::queue(queue_bytes, run, records_log);
@@ -105,11 +108,13 @@ pub fn setup(log: &Arc<Logger>, queue_bytes: usize) -> Setup {
             log: storage_log,
         },
         record_figures: records.figures(),
+        writer_figures: writer_figures.clone(),
     };
     Setup {
         effects,
         records,
         queue,
+        writer_figures,
     }
 }
 
