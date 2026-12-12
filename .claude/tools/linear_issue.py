@@ -108,6 +108,7 @@ import sys
 import textwrap
 
 import grows_field
+import issue_title
 import linear_api
 import linear_patch
 
@@ -200,13 +201,6 @@ def title_token(verb: str | None, substrate: str | None) -> str:
 #: The priority ``--claude-urgent`` gives a ``Claude:`` title with none
 #: stated: Linear's 1, Urgent.
 CLAUDE_PRIORITY = 1
-#: The ``Claude:`` mark, after any leading bracket tokens.
-_CLAUDE_MARK = re.compile(r"^\s*(?:\[[^\]]*\]\s*)*Claude:")
-
-
-def carries_claude_mark(title: str) -> bool:
-    """Does ``title``'s leading token run end in the ``Claude:`` mark?"""
-    return _CLAUDE_MARK.match(title) is not None
 
 
 def leads_with_token(title: str) -> bool:
@@ -1034,7 +1028,7 @@ def create_issue(
         plan.append(f"state {state}")
     if milestone:
         plan.append(f"milestone {milestone}")
-    if priority is None and claude_urgent and carries_claude_mark(title):
+    if priority is None and claude_urgent and issue_title.is_claude(title):
         priority = CLAUDE_PRIORITY
         plan.append(f"priority {priority} (Claude: default)")
     elif priority is not None:

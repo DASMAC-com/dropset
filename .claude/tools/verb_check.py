@@ -11,7 +11,9 @@ role and substrate ``issue <n>`` gives the issue (the grammar is in
 ``docs/conventions/linear-automation.md`` → "The issue token"), and every
 launchable title carries one.
 
-It prints ``<verb> <substrate>`` and refuses everything else, naming the fix:
+It prints ``<verb> <substrate>``, plus a third word ``claude`` when the title
+is ``Claude:`` work (``issue_title.is_claude``; the launcher records it as the
+launch's flag), and refuses everything else, naming the fix:
 
 ==========================================  ====================================
 title                                       outcome
@@ -42,6 +44,7 @@ import re
 import sys
 from typing import Callable
 
+import issue_title
 import linear_api
 from linear_issue import TOKEN_SUBSTRATES, TOKEN_VERBS
 
@@ -155,10 +158,11 @@ def _title(number: str, fetch: Callable[[str, str], str]) -> tuple[str | None, s
         return None, "".join(c for c in str(exc) if c.isprintable())
 
 
-def resolve(
+def resolve_title(
     number: str, fetch: Callable[[str, str], str] = fetch_title
-) -> tuple[str, str]:
-    """``(verb, substrate)`` for issue ``number``'s NEW session, read live.
+) -> tuple[str, str, str]:
+    """``(verb, substrate, title)`` for issue ``number``'s NEW session, read
+    live.
 
     Raises ``VerbCheckError`` with the one-line reason on any refusal — an
     unreadable title included — so a caller cannot launch on a guess.
@@ -169,7 +173,15 @@ def resolve(
     line = issue_line(title)
     if isinstance(line, str):
         raise VerbCheckError(line)
-    return line
+    return (*line, title)
+
+
+def resolve(
+    number: str, fetch: Callable[[str, str], str] = fetch_title
+) -> tuple[str, str]:
+    """``(verb, substrate)`` for issue ``number``'s NEW session (see
+    :func:`resolve_title`)."""
+    return resolve_title(number, fetch)[:2]
 
 
 def run(argv: list[str], *, fetch: Callable[[str, str], str] = fetch_title) -> int:
@@ -178,7 +190,7 @@ def run(argv: list[str], *, fetch: Callable[[str, str], str] = fetch_title) -> i
         print("usage: verb_check.py <n>", file=sys.stderr)
         return 2
     try:
-        verb, substrate = resolve(number, fetch)
+        verb, substrate, title = resolve_title(number, fetch)
     except VerbCheckError as exc:
         hint = (
             " — a new session takes its role and substrate from the title; "
@@ -188,7 +200,7 @@ def run(argv: list[str], *, fetch: Callable[[str, str], str] = fetch_title) -> i
         )
         print(f"issue: refusing ENG-{number} — {exc}{hint}", file=sys.stderr)
         return 1
-    print(f"{verb} {substrate}")
+    print(f"{verb} {substrate}" + (" claude" if issue_title.is_claude(title) else ""))
     return 0
 
 

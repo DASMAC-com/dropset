@@ -158,6 +158,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
+import issue_title
 import linear_api
 import linear_issue
 import todo_age
@@ -269,21 +270,12 @@ pairs file (--pairs FILE), a list of blocker/blocked objects:
 the set form, no file:
   board_batch.py edges --blocker ENG-1 --blocked ENG-2,ENG-3 --dry-run"""
 
-# A title's leading launch-line token run: any `[...]` tokens (`[Chore/Anthropic]`,
-# `[Operator]`) and then an optional `Claude:` prefix. A retitle rewrites the
-# subject the body outgrew; the token is the issue's launch line and its
-# meta-work signal, so a title write that changes it is refused unless
+# A title's leading launch-line token run (`issue_title.token_run`). A retitle
+# rewrites the subject the body outgrew; the token is the issue's launch line
+# and its meta-work signal, so a title write that changes it is refused unless
 # `--retoken` says that is the point. The curator never passes it: its token
 # changes go through `ratify_staged.py retoken`, on the operator's tick only.
-_TITLE_TOKEN = re.compile(r"^\s*((?:\[[^\]]*\]\s*)*)(Claude:)?")
-
-
-def title_token(title: str) -> tuple[str, ...]:
-    """The leading token run of ``title``, one entry per token, whitespace
-    between them ignored."""
-    match = _TITLE_TOKEN.match(title)
-    tokens = tuple(re.findall(r"\[[^\]]*\]", match.group(1)))
-    return tokens + ((match.group(2),) if match.group(2) else ())
+title_token = issue_title.token_run
 
 
 def refuse_retoken(issue: dict, title: str) -> None:
@@ -983,7 +975,7 @@ def _is_urgent_claude(issue: dict) -> bool:
     return (
         issue.get("priority") == 1
         and not (issue.get("projectMilestone") or {}).get("name")
-        and "Claude:" in title_token(issue.get("title") or "")
+        and issue_title.is_claude(issue.get("title"))
         and not blockers_of(issue)
     )
 

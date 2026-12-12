@@ -84,11 +84,12 @@ python3 .claude/tools/day_totals.py
 It prints `Today's progress:` with three counts since local
 midnight: PRs merged (squash subjects on `origin/main`), specs
 drafted (architect-token issues moved to In Review or Done) and
-chores completed (chore-token issues moved to Done). The day
-report already lists the merged PRs; this is the spoken summary,
-not a second report. A count it cannot take prints `?` with its
-reason on stderr; say the line anyway. A `cycle` skips it: the
-day goes on.
+chores completed (chore-token issues moved to Done), each followed
+by its `Claude:` share, `(7 Claude)`. The day report already lists
+the merged PRs; this is the spoken summary, not a second report. A
+count it cannot take prints `?` with its reason on stderr, a share
+whose title read failed `(Claude n/a)`; say the line anyway. A
+`cycle` skips it: the day goes on.
 
 ## The end: `--end`, unasked
 

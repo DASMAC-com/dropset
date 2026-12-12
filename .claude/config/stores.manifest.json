@@ -96,14 +96,14 @@
         ".claude/session-substrate"
       ],
       "entries": [
-        "^\\d+\\.(class|tier|token|load)$",
+        "^\\d+\\.(class|tier|token|claude|load)$",
         "^\\d+\\.kickoff\\.md$",
         "^sessions$"
       ],
       "name": "per-session records and kick-off files",
       "purge": "records go with their transcript; a kick-off never launched at 7 days",
       "reader": "the load probe, session_metrics.py, fleet_cost.py",
-      "writer": "the session verbs, session_dispatch.py"
+      "writer": "the session verbs, session_dispatch.py, fleet_cost.py backfill-claude"
     },
     {
       "dirs": [

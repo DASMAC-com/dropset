@@ -81,7 +81,16 @@ bucketed by the machine's own day:
     (``<n>.token``, ``Task/Bedrock``) first — unless its prompt names a role
     in another group — its bootstrap prompt's verb second (a daily role, or a
     session from before the record), ``unattributed`` last; an unknown token
-    or ``unattributed`` prints under its own name in an ``other`` group.
+    or ``unattributed`` prints under its own name in an ``other`` group. The
+    build, design and chore subtotals add a ``Claude $x (n)`` share: the
+    sessions keyed on a token whose launch also recorded ``<n>.claude`` as
+    ``yes`` (the title was ``Claude:`` work); the board row has none.
+
+``backfill-claude [--dry-run]``
+    One-off: writes ``<n>.claude`` for every ``<n>.token`` with none, from
+    one Linear title read, so the seven-day rows are whole from the first
+    run. Never rewrites a flag; a number the read does not return stays
+    unflagged. Exit 2 when the read fails, nothing written.
 
 **Substrate classes.** ``bedrock`` and ``subscription`` come from a marker: the
 session's own record (``sessions/<id>``, written when the launch creates
@@ -128,6 +137,7 @@ Usage::
     python3 .claude/tools/fleet_cost.py guard [--day YYYY-MM-DD] [--json]
     python3 .claude/tools/fleet_cost.py rates YYYY-MM-DD
     python3 .claude/tools/fleet_cost.py local [--json] [--by verb]
+    python3 .claude/tools/fleet_cost.py backfill-claude [--dry-run]
 
 The AWS reads run the CLI under ``aws.profile`` in the dev config
 (``dev_config.py``) when it is set, else the CLI's own default; an unreadable
@@ -150,6 +160,8 @@ from pathlib import Path
 from typing import Callable
 
 import dev_config
+import issue_title
+import linear_api
 import session_metrics as sm
 
 BEDROCK = "bedrock"
@@ -369,6 +381,85 @@ def recorded_token(cwd: str | None, issue: str | None) -> str | None:
     return sm._read_marker(root / sm.SUBSTRATE_DIR / f"{match.group(1)}.token")
 
 
+#: The per-number Claude flag beside the token (``<n>.claude``), ``yes`` or
+#: ``no``: whether the launch's title was ``Claude:`` work.
+CLAUDE_FLAG_SUFFIX = ".claude"
+
+
+def recorded_claude(cwd: str | None, issue: str | None) -> bool:
+    """Did the issue's recorded launch carry the Claude flag (``<n>.claude``
+    reading ``yes``, written beside ``<n>.token`` by the same launch, or by
+    ``backfill-claude``)? ``False`` when no flag is recorded."""
+    match = re.fullmatch(r"ENG-(\d+)", issue or "")
+    if not cwd or not match:
+        return False
+    root = sm.base_repo_from_cwd(cwd) or Path(cwd)
+    path = root / sm.SUBSTRATE_DIR / f"{match.group(1)}{CLAUDE_FLAG_SUFFIX}"
+    return sm._read_marker(path) == "yes"
+
+
+def unflagged_numbers(state_dir: Path) -> list[int]:
+    """The issue numbers with a ``<n>.token`` and no ``<n>.claude`` yet."""
+    if not state_dir.is_dir():
+        return []
+    return sorted(
+        int(p.stem)
+        for p in state_dir.glob("*.token")
+        if p.stem.isdigit()
+        and not (state_dir / f"{p.stem}{CLAUDE_FLAG_SUFFIX}").exists()
+    )
+
+
+def backfill_claude(
+    state_dir: Path, titles: dict[int, str], numbers: list[int], write: bool
+) -> tuple[int, int, list[int]]:
+    """Write ``<n>.claude`` for each of ``numbers`` from its title, over any
+    flag there (the caller passes :func:`unflagged_numbers`, so the
+    subcommand never rewrites one). ``(yes, no, missing)``: the flags written each way, and
+    the numbers the title read did not return (left unflagged)."""
+    yes = no = 0
+    missing: list[int] = []
+    for n in numbers:
+        if n not in titles:
+            missing.append(n)
+            continue
+        claude = issue_title.is_claude(titles[n])
+        yes, no = yes + claude, no + (not claude)
+        if write:
+            path = state_dir / f"{n}{CLAUDE_FLAG_SUFFIX}"
+            path.write_text("yes\n" if claude else "no\n", encoding="utf-8")
+    return yes, no, missing
+
+
+def backfill_main(dry_run: bool, reader=None, root: Path | None = None) -> int:
+    """``backfill-claude``: one Linear title read for every token file with no
+    flag, then the flags written (``--dry-run`` counts only)."""
+    root = root or sm.base_repo_from_cwd(os.getcwd()) or Path.cwd()
+    state_dir = root / sm.SUBSTRATE_DIR
+    numbers = unflagged_numbers(state_dir)
+    if not numbers:
+        print("backfill-claude: every token file already carries its flag")
+        return 0
+    try:
+        if reader is None:
+            api_key = linear_api.env_var("LINEAR_API_KEY")
+            titles = issue_title.fetch_titles(api_key, linear_api.team_id(), numbers)
+        else:
+            titles = reader(numbers)
+    except linear_api.LinearApiError as exc:
+        print(
+            f"backfill-claude: title read failed, nothing written — {exc}",
+            file=sys.stderr,
+        )
+        return 2
+    yes, no, missing = backfill_claude(state_dir, titles, numbers, not dry_run)
+    verb = "would write" if dry_run else "wrote"
+    print(f"backfill-claude: {verb} {yes} Claude and {no} other flag(s)")
+    if missing:
+        print(f"  no title read for {len(missing)}: {', '.join(map(str, missing))}")
+    return 0
+
+
 # The by-verb row's groups, in print order: a token's verb half or a prompt
 # verb -> its group. A key in neither prints under its own name in `other`.
 VERB_GROUPS = {
@@ -469,6 +560,9 @@ class Meter:
     # and (day, verb) -> session ids: `local --by verb`.
     by_verb: dict[tuple[str, str, str], sm.Tokens] = field(default_factory=dict)
     verb_sessions: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+    # The same two over the sessions whose launch recorded the Claude flag.
+    claude_by_verb: dict[tuple[str, str, str], sm.Tokens] = field(default_factory=dict)
+    claude_verb_sessions: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     seen: set[str] = field(default_factory=set)
     parse_errors: int = 0
     # Transcripts that vanished or became unreadable mid-walk (a purge running
@@ -496,6 +590,7 @@ class Meter:
         issue: str | None,
         session: str,
         verb: str | None = None,
+        claude: bool = False,
     ) -> dict | None:
         """Meter one line; returns the parsed record for any further reader."""
         if not line.strip():
@@ -507,7 +602,7 @@ class Meter:
             return None
         if not isinstance(rec, dict):
             return None
-        self._ingest_record(rec, substrate, issue, session, verb)
+        self._ingest_record(rec, substrate, issue, session, verb, claude)
         return rec
 
     def add_friction(self, friction: sm.Friction, substrate: str, session: str) -> None:
@@ -542,6 +637,7 @@ class Meter:
         issue: str | None,
         session: str,
         verb: str | None = None,
+        claude: bool = False,
     ) -> None:
         msg = rec.get("message")
         if not isinstance(msg, dict) or not isinstance(msg.get("usage"), dict):
@@ -569,6 +665,10 @@ class Meter:
             verb = verb or UNATTRIBUTED_VERB
             self.by_verb.setdefault((day, verb, model), sm.Tokens()).add(msg["usage"])
             self.verb_sessions.setdefault((day, verb), set()).add(session)
+            if claude:
+                key = (day, verb, model)
+                self.claude_by_verb.setdefault(key, sm.Tokens()).add(msg["usage"])
+                self.claude_verb_sessions.setdefault((day, verb), set()).add(session)
 
 
 NO_ISSUE = "(no issue)"
@@ -682,7 +782,11 @@ def walk(
             session = transcript.stem
             issue = issue_of(cwd) or prompted
             substrate = classify(cwd, session, issue)
-            verb = session_key(recorded_token(cwd, issue), verb)
+            token = recorded_token(cwd, issue)
+            verb = session_key(token, verb)
+            # The flag is the launch's, as the token is: it splits a session
+            # only when its key is that launch's token.
+            claude = token is not None and verb == token and recorded_claude(cwd, issue)
             files = [
                 transcript,
                 *sorted((project / session / "subagents").glob("*.jsonl")),
@@ -691,7 +795,9 @@ def walk(
             for path in files:
                 try:
                     for line in sm._read_lines(path):
-                        rec = meter.ingest(line, substrate, issue, session, verb)
+                        rec = meter.ingest(
+                            line, substrate, issue, session, verb, claude
+                        )
                         if rec is not None and path == transcript:
                             friction.observe(rec)
                 except OSError:
@@ -1633,16 +1739,17 @@ def verb_breakdown(meter: Meter, days: str | list[str]) -> list[dict]:
     zero-usage record (``<synthetic>``) is skipped, and a model with no rate
     is named in ``unpriced`` and left out of the dollars."""
     wanted = {days} if isinstance(days, str) else set(days)
-    sessions: dict[str, set[str]] = {}
-    for (d, v), ids in meter.verb_sessions.items():
-        if d in wanted:
-            sessions.setdefault(v, set()).update(ids)
-    out = []
-    for verb in sorted(sessions):
-        dollars = 0.0
-        unpriced: list[str] = []
-        rated = False
-        for (d, v, model), tokens in sorted(meter.by_verb.items()):
+
+    def by_key(index: dict[tuple[str, str], set[str]]) -> dict[str, set[str]]:
+        found: dict[str, set[str]] = {}
+        for (d, v), ids in index.items():
+            if d in wanted:
+                found.setdefault(v, set()).update(ids)
+        return found
+
+    def priced_sum(index: dict, verb: str, unpriced: list[str]) -> tuple[float, bool]:
+        dollars, rated = 0.0, False
+        for (d, v, model), tokens in sorted(index.items()):
             if d not in wanted or v != verb or not tokens.billable():
                 continue
             priced = price(tokens, model)
@@ -1652,6 +1759,15 @@ def verb_breakdown(meter: Meter, days: str | list[str]) -> list[dict]:
             else:
                 dollars += priced
                 rated = True
+        return dollars, rated
+
+    sessions = by_key(meter.verb_sessions)
+    claude_sessions = by_key(meter.claude_verb_sessions)
+    out = []
+    for verb in sorted(sessions):
+        unpriced: list[str] = []
+        dollars, rated = priced_sum(meter.by_verb, verb, unpriced)
+        claude_dollars, _ = priced_sum(meter.claude_by_verb, verb, [])
         out.append(
             {
                 "verb": verb,
@@ -1660,6 +1776,8 @@ def verb_breakdown(meter: Meter, days: str | list[str]) -> list[dict]:
                 "sessions": len(sessions[verb]),
                 "unpriced": unpriced,
                 "rated": rated,
+                "claude_dollars": claude_dollars,
+                "claude_sessions": len(claude_sessions.get(verb, ())),
             }
         )
     out.sort(key=lambda r: (-r["dollars"], r["verb"]))
@@ -1683,6 +1801,10 @@ def group_verbs(rows: list[dict]) -> list[dict]:
         )
         g["dollars"] += r["dollars"]
         g["sessions"] += r["sessions"]
+        # A row from before the Claude split carries no share: no column.
+        if "claude_sessions" in r:
+            g["claude_dollars"] = g.get("claude_dollars", 0.0) + r["claude_dollars"]
+            g["claude_sessions"] = g.get("claude_sessions", 0) + r["claude_sessions"]
         g["rated"] = g["rated"] or r.get("rated", True)
         g["unpriced"] += [m for m in r.get("unpriced", []) if m not in g["unpriced"]]
         g["members"].append(r)
@@ -1707,7 +1829,15 @@ def _group_cell(g: dict) -> str:
     name = g["group"]
     if len(members) == 1 and members[0]["verb"] != name:
         name = f"{name} ({members[0]['verb']})"
-    return _verb_cell(name, g)
+    cell = _verb_cell(name, g)
+    # The launch groups carry the Claude share; the board row has none.
+    if g["group"] in CLAUDE_GROUPS and "claude_sessions" in g:
+        cell += f", Claude {money(g['claude_dollars'])} ({g['claude_sessions']})"
+    return cell
+
+
+#: The groups whose subtotal shows its ``Claude:`` share.
+CLAUDE_GROUPS = ("build", "design", "chore")
 
 
 def verb_tree(rows: list[dict]) -> list[tuple[int, str]]:
@@ -1727,7 +1857,7 @@ def render_verbs(rows: list[dict]) -> list[str]:
     """The grouped row, its subtotals first, then one indented line per group
     of two or more members (upkeep prints :func:`verb_tree` instead)::
 
-        by verb: build $310 (6) · board (schedule) $42 (1)
+        by verb: build $310 (6), Claude $80 (2) · board (schedule) $42 (1)
           build: Task/Bedrock $300 (5) · task $10 (1)
     """
     groups = group_verbs(rows)
@@ -1893,9 +2023,13 @@ def main(argv: list[str] | None = None) -> int:
         choices=["verb"],
         help="add one breakdown row per day under its line",
     )
+    cmd = sub.add_parser("backfill-claude")
+    cmd.add_argument("--dry-run", action="store_true", help="count, write nothing")
     args = parser.parse_args(argv)
     if args.command == "local":
         return local_main(args.json, by_verb=args.by == "verb")
+    if args.command == "backfill-claude":
+        return backfill_main(args.dry_run)
 
     today = datetime.datetime.now(datetime.timezone.utc).date()
     yesterday = (today - datetime.timedelta(days=1)).isoformat()

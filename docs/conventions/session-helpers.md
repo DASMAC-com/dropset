@@ -90,19 +90,18 @@ follow the role. `issue resume` is the picker, secrets gate and
 subscription guard included, and still reaches a session whose worktree
 was pruned.
 
-`[a]` is `anthropic` alone, a daily verb's web-research escape.
-**The title guard** (`.claude/tools/verb_check.py`) is the title read:
-given a number, it prints `<role> <substrate>` from the token and
-refuses everything else, with no elision and no fall-open — an
-unreachable Linear or a missing key refuses a new session, since its
-boot skill could not read the issue anyway. The dispatcher imports the
-same guard (`verb_check.resolve`) to class an `issue <n>` before it
-admits it. Every Bedrock launch pins its sub-agents to tiers (see
-"Model tiers" below); on the subscription a sub-agent naming no model
-inherits the session's, and a named alias runs Claude Code's own
-table. The table names verbs and tiers only, never a model class or id.
-**The tier table itself is in "Model tiers" below.** `schedule` is a
-**base-repo** verb — it touches the board, not a branch.
+`[a]` is `anthropic` alone, a daily verb's web-research escape. **The title
+guard** (`.claude/tools/verb_check.py`) is the title read: given a number, it
+prints `<role> <substrate>` from the token (a third word, `claude`, for a
+`Claude:` title) and refuses everything else, with no elision and no fall-open —
+an unreachable Linear or a missing key refuses a new session, since its boot
+skill could not read the issue anyway. The dispatcher imports the same guard
+(`verb_check.resolve`) to class an `issue <n>` before it admits it. Every
+Bedrock launch pins its sub-agents to tiers (see "Model tiers" below); on the
+subscription a sub-agent naming no model inherits the session's, and a named
+alias runs Claude Code's own table. The table names verbs and tiers only, never
+a model class or id. **The tier table itself is in "Model tiers" below.**
+`schedule` is a **base-repo** verb — it touches the board, not a branch.
 
 **There is no `housekeeping` verb.** Upkeep is `upkeep.py`, which the
 `dev` pre-launch runs before the session starts; its approvals ride
@@ -324,7 +323,11 @@ A new `issue <n>` launch also writes `<key>.token` (`Task/Bedrock`),
 which a reopen never rewrites and a later new launch does:
 `fleet_cost.py local --by verb` keys a session on it before the
 bootstrap prompt and prints build, design, board, chore and other
-subtotals (its docstring has the rules).
+subtotals (its docstring has the rules). Beside it, the same launch
+writes `<key>.claude` (`yes` or `no`, from the guard's third word),
+which splits the build, design and chore subtotals into a `Claude`
+share; `fleet_cost.py backfill-claude` writes it once for token files
+from before the flag.
 
 **A per-session record sits beside the tag marker.** Every new session
 of every verb — `_ds_session` (`schedule`, `curate`, an architect,

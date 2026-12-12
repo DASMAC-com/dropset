@@ -1234,6 +1234,21 @@ class IssueVerbTest(unittest.TestCase):
                 self.assertEqual(got.returncode, 0, got.stderr)
                 self.assertIn(f"token: {token}\n", got.stdout)
 
+    def test_a_new_launch_records_its_claude_flag(self) -> None:
+        """The guard's third word becomes `<n>.claude`, `yes` or `no`."""
+        write = (
+            '_ds_task_start() { _ds_substrate_write "$1" "$2"; '
+            'print -r -- "flag: $(<$_DS_SUBSTRATE_DIR/$1.claude)"; }; '
+        )
+        for line, flag in (("task bedrock claude", "yes"), ("task bedrock", "no")):
+            with self.subTest(line=line):
+                got = self.issue(
+                    write + f'_ds_issue_line() {{ REPLY="{line}"; }}; issue 999995'
+                )
+                self.assertEqual(got.returncode, 0, got.stderr)
+                self.assertIn("999995: task on bedrock\n", got.stdout)
+                self.assertIn(f"flag: {flag}\n", got.stdout)
+
     def test_a_reopen_never_rewrites_the_token(self) -> None:
         """The architect reopen re-enters its start, which rewrites the marker
         but not the token: the launch's token is what the money was spent as."""
@@ -1241,13 +1256,16 @@ class IssueVerbTest(unittest.TestCase):
             self.WRITE.format(role="architect", tier="advisor")
             + "_ds_issue_recorded() { return 0; }; "
             + 'print -r -- Architect/Bedrock >| "$_DS_SUBSTRATE_DIR/999995.token"; '
-            + '_ds_issue_line() { REPLY="task anthropic"; }; issue 999995',
+            + '_ds_issue_line() { REPLY="task anthropic claude"; }; issue 999995; '
+            + '[[ -e "$_DS_SUBSTRATE_DIR/999995.claude" ]] || print -r -- "no flag"',
             marker="bedrock",
             tier="advisor",
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertIn("(reopen)", got.stdout)
         self.assertIn("token: Architect/Bedrock\n", got.stdout)
+        # Nor does it write a flag: the reopen sets no launch flag.
+        self.assertIn("no flag\n", got.stdout)
 
     def test_nothing_recorded_starts_the_titles_role(self) -> None:
         for line in ("task bedrock", "chore anthropic", "architect anthropic"):
