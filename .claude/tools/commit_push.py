@@ -18,12 +18,13 @@ first step that fails::
    with the lint config's fixers (:data:`FIXER_HOOKS`, one pre-commit run)
    and restage what they rewrote (:func:`format_staged`; ``--no-format``
    skips it), so a formatter rewrite lands here, never as a commit after a
-   green lint. **Spell-check** the same files with the config's ``cspell``
-   hook and refuse naming every unknown word at once (:func:`spell_staged`;
-   ``--no-spell`` skips it), so a coined word never reaches the first lint
-   round. Then refuse when a staged skill file's rendered region
+   green lint. Then refuse when a staged skill file's rendered region
    differs from its ``.claude/shared/`` source (:func:`render_drift`, which
-   names the source to edit instead).
+   names the source to edit instead), or HEAD is detached. Last, since it is
+   the slowest, **spell-check** the same files with the config's ``cspell``
+   hook and refuse naming every unknown word and each place it occurs
+   (:func:`spell_staged`; ``--no-spell`` skips it), so a coined word never
+   reaches the first lint round.
 3. **Commit** ``-S --cleanup=verbatim -F <file>``; when the signed commit
    fails, commit again with ``--no-gpg-sign``. A locked signer defers signing
    to the merge gate (``docs/conventions/commits-and-prs.md`` → "Signing
@@ -143,7 +144,7 @@ SPELL_HOOK = "cspell"
 #: A cspell finding, ``path:line:col - Unknown word (word)``, once the color
 #: codes are stripped.
 _UNKNOWN_WORD = re.compile(
-    r"^(?P<path>\S+?):(?P<line>\d+):\d+ - Unknown word \((?P<word>[^)]+)\)", re.M
+    r"^(?P<path>.+?):(?P<line>\d+):\d+ - Unknown word \((?P<word>[^)]+)\)", re.M
 )
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -257,6 +258,9 @@ def _run_hooks(
         return "pre-commit not on PATH"
     ids = set(_HOOK_ID.findall(config.read_text(encoding="utf-8")))
     prior = [s for s in os.environ.get("SKIP", "").split(",") if s]
+    if not (hooks & ids) - set(prior):
+        # pre-commit would run nothing and exit 0, which reads as clean.
+        return f"none of {', '.join(sorted(hooks))} would run (absent or in SKIP)"
     env = {**os.environ, "SKIP": ",".join(prior + sorted(ids - hooks))}
     argv = ["pre-commit", "run", "--config", LINT_CONFIG, "--files", *files]
     done = _run(argv, FIXER_TIMEOUT_S, env)
@@ -268,12 +272,14 @@ def _run_hooks(
 
 
 def unknown_words(output: str) -> list[str]:
-    """Each distinct unknown word in a cspell run's ``output``, as
-    ``word (path:line)`` at its first sighting, in output order."""
-    seen: dict[str, str] = {}
+    """Each distinct unknown word in a cspell run's ``output``, in output
+    order, as ``word (path:line, path:line)`` naming every place it occurs:
+    a word in two files belongs in the dictionary, not a per-file escape, and
+    hiding the second place would make that fix look like the wrong one."""
+    seen: dict[str, list[str]] = {}
     for m in _UNKNOWN_WORD.finditer(_ANSI.sub("", output)):
-        seen.setdefault(m["word"], f"{m['word']} ({m['path']}:{m['line']})")
-    return list(seen.values())
+        seen.setdefault(m["word"], []).append(f"{m['path']}:{m['line']}")
+    return [f"{word} ({', '.join(where)})" for word, where in seen.items()]
 
 
 def run_spelling(files: list[str]) -> tuple[list[str], str | None]:
@@ -306,9 +312,10 @@ def spell_staged(
     unknown word at once, so one fix clears them all. A partly staged file is
     left to lint, as for the fixers: its working copy is not what commits.
     Returns the line's note."""
-    whole, _ = _wholly_staged()
+    whole, partial = _wholly_staged()
+    tail = f", {partial} partly staged file(s) left to lint" if partial else ""
     if not whole:
-        return "spelling: nothing wholly staged"
+        return f"spelling: nothing wholly staged{tail}"
     words, why_not = (spell or run_spelling)(whole)
     if words:
         shown = ", ".join(words[:SPELL_LIST_MAX])
@@ -321,7 +328,8 @@ def spell_staged(
             "(`cfg/dictionary.txt` is for words in two or more files), "
             "stage it; nothing committed",
         )
-    return f"spelling skipped ({why_not})" if why_not else "spelling clean"
+    note = f"spelling skipped ({why_not})" if why_not else "spelling clean"
+    return note + tail
 
 
 def format_staged(fix: Callable[[list[str]], str | None] | None = None) -> str:
@@ -538,7 +546,6 @@ def checkpoint(
     if _git("diff", "--cached", "--quiet").returncode == 0:
         raise Stop(2, "nothing staged; name the paths to commit")
     formatted = format_staged(fix) if format_first else "fixers off"
-    spelled = spell_staged(spell) if spell_first else "spelling off"
     drift = render_drift()
     if drift:
         raise Stop(
@@ -549,6 +556,8 @@ def checkpoint(
     branch = _git("symbolic-ref", "--short", "HEAD").stdout.strip()
     if not branch:
         raise Stop(2, "HEAD is detached; check out the branch, nothing committed")
+    # Last of the refusals: the slowest, so a cheap one never waits behind it.
+    spelled = spell_staged(spell) if spell_first else "spelling off"
     signed = commit(message, sign)
     head = _git("rev-parse", "HEAD").stdout.strip()
     done = f"{head[:12]} {subject} | {signed} | {formatted} | {spelled}"

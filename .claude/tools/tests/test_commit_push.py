@@ -140,32 +140,95 @@ class CheckpointTests(unittest.TestCase):
             handed.extend(files)
             return [], None
 
-        self.run_checkpoint("a.txt", spell=spell)
+        line = self.run_checkpoint("a.txt", spell=spell)
         self.assertEqual(handed, ["a.txt"])
+        self.assertIn("spelling clean, 1 partly staged file(s) left to lint", line)
 
-    def test_the_spell_run_skips_every_other_hook(self):
+    def test_nothing_wholly_staged_hands_the_spell_check_nothing(self):
+        self.run_checkpoint("a.txt")
+        (self.repo / "a.txt").write_text("a\nb\n", encoding="utf-8")
+        self.git("add", "a.txt")
+        (self.repo / "a.txt").write_text("a\nb\nc\n", encoding="utf-8")
+
+        def spell(files):
+            raise AssertionError(f"handed {files}")
+
+        line = self.run_checkpoint(text="fix: B\n", sign=False, spell=spell)
+        self.assertIn(
+            " | spelling: nothing wholly staged, 1 partly staged file(s) left "
+            "to lint | ",
+            line,
+        )
+
+    def test_no_spell_skips_the_check(self):
+        def spell(files):
+            raise AssertionError("spell-checked under --no-spell")
+
+        self.msg.write_text("feat: Add a\n", encoding="utf-8")
+        line = cp.checkpoint(
+            self.msg,
+            ["a.txt"],
+            sign=False,
+            cancel=self.cancel,
+            count=lambda base: (0, "resign-branch | 0 unsigned of 1"),
+            spell=spell,
+            spell_first=False,
+        )
+        self.assertIn(" | spelling off | ", line)
+        with mock.patch.object(cp, "checkpoint", return_value="x") as run:
+            with redirect_stdout(io.StringIO()):
+                cp.main(["--message", str(self.msg), "--no-spell", "a.txt"])
+        self.assertFalse(run.call_args.kwargs["spell_first"])
+
+    def write_spell_config(self):
         cfg = self.repo / "cfg"
         cfg.mkdir()
         (cfg / "pre-commit-lint.yml").write_text(
             "- hooks:\n  - id: 'cspell'\n  - id: 'mdformat'\n  repo: 'r'\n",
             encoding="utf-8",
         )
+
+    def test_the_spell_run_skips_every_other_hook(self):
+        self.write_spell_config()
         out = (
             # The color codes as cspell prints them, built from parts so the
             # escape never glues onto a word this file's own spell check sees.
             f"{GREEN}a.md{RESET}:3:7 - Unknown word ({RED}alpha{RESET})\n"
             "a.md:9:1 - Unknown word (alpha)\n"
             "b.py:2:5 - Unknown word (beta)\n"
+            "docs/my notes.md:4:1 - Unknown word (gamma)\n"
+            "b.py:7:2 - Unknown word (alpha)\n"
         )
         found = subprocess.CompletedProcess([], 1, out, "")
         with (
             mock.patch.object(cp.shutil, "which", return_value="/bin/pre-commit"),
             mock.patch.object(cp, "_run", return_value=found) as run,
+            mock.patch.dict(os.environ, {"SKIP": ""}),
         ):
-            words, why_not = cp.run_spelling(["a.md", "b.py"])
-        self.assertEqual(words, ["alpha (a.md:3)", "beta (b.py:2)"])
+            words, why_not = cp.run_spelling(["a.md", "b.py", "docs/my notes.md"])
+        # Every place a word occurs, so a two-file word reads as one.
+        self.assertEqual(
+            words,
+            [
+                "alpha (a.md:3, a.md:9, b.py:7)",
+                "beta (b.py:2)",
+                "gamma (docs/my notes.md:4)",
+            ],
+        )
         self.assertIsNone(why_not)
         self.assertEqual(run.call_args.args[2]["SKIP"], "mdformat")
+
+    def test_a_spell_hook_that_would_not_run_is_never_read_as_clean(self):
+        self.write_spell_config()
+        with (
+            mock.patch.object(cp.shutil, "which", return_value="/bin/pre-commit"),
+            mock.patch.object(cp, "_run") as run,
+            mock.patch.dict(os.environ, {"SKIP": "cspell"}),
+        ):
+            words, why_not = cp.run_spelling(["a.md"])
+        run.assert_not_called()
+        self.assertEqual(words, [])
+        self.assertIn("would run", why_not)
         mute = subprocess.CompletedProcess([], 1, "", "config error")
         with (
             mock.patch.object(cp.shutil, "which", return_value="/bin/pre-commit"),
