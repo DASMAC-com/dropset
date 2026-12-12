@@ -47,6 +47,11 @@ struct Rig {
 
 impl Rig {
     fn new(script: impl IntoIterator<Item = Answer>) -> Self {
+        Self::with_kinds(script, Arc::new(|_| None))
+    }
+
+    /// A rig whose raw messages' venue kinds come from `kind_of`.
+    fn with_kinds(script: impl IntoIterator<Item = Answer>, kind_of: KindOf) -> Self {
         let records_lines = RecordsKept::default();
         let (sender, receiver) = queue(usize::MAX, START, Arc::new(records_lines.clone()));
         let storage_lines = StorageKept::default();
@@ -56,7 +61,7 @@ impl Rig {
             storage: StorageMarks::new(setup(Instant::now(), &storage_lines)),
             figures: WriterFigures::default(),
             in_hand: InHandSlot::default(),
-            kind_of: Arc::new(|_| None),
+            kind_of,
         };
         let inner = ScriptedSink::new(script);
         let seen = inner.seen();
@@ -90,7 +95,7 @@ impl Rig {
     }
 
     /// The time from each call to the next.
-    fn gaps(&self) -> Vec<Duration> {
+    fn intervals(&self) -> Vec<Duration> {
         let calls = self.calls.lock().unwrap();
         calls.windows(2).map(|pair| pair[1] - pair[0]).collect()
     }
@@ -148,7 +153,7 @@ async fn four_megabytes_close_a_batch_and_the_record_past_them_opens_the_next() 
     rig.send([raw_sized(BATCH_BYTES / 2)]);
     sleep(SECOND).await;
     assert_eq!(rig.lengths(), [4, 1, 3, 1]);
-    assert_eq!(rig.gaps()[2], 250 * MS);
+    assert_eq!(rig.intervals()[2], 250 * MS);
 }
 
 #[tokio::test(start_paused = true)]
@@ -164,7 +169,7 @@ async fn an_oversized_record_is_a_batch_of_one() {
     let oversized = &rig.seen.batches()[1][0];
     assert_eq!(oversized.seq, 2);
     // The oversized batch went at once, the last 250 ms after it.
-    assert_eq!(rig.gaps(), [Duration::ZERO, 250 * MS]);
+    assert_eq!(rig.intervals(), [Duration::ZERO, 250 * MS]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -177,12 +182,12 @@ async fn an_unavailable_store_gets_the_same_batch_on_a_doubling_wait_that_resets
     // Sent while the writer holds its batch: it waits its turn.
     rig.send(smalls(1));
     sleep(200 * SECOND).await;
-    let gaps: Vec<u64> = rig.gaps().iter().map(Duration::as_secs).collect();
+    let intervals: Vec<u64> = rig.intervals().iter().map(Duration::as_secs).collect();
     // Seven waits, the accept, then the next batch 250 ms later and one
     // wait of 1 s again.
-    assert_eq!(&gaps[..7], [1, 2, 4, 8, 16, 30, 30]);
-    assert_eq!(rig.gaps()[7], 250 * MS);
-    assert_eq!(gaps[8], 1);
+    assert_eq!(&intervals[..7], [1, 2, 4, 8, 16, 30, 30]);
+    assert_eq!(rig.intervals()[7], 250 * MS);
+    assert_eq!(intervals[8], 1);
     let batches = rig.seen.batches();
     assert_eq!(batches.len(), 10);
     assert!(batches[..8].iter().all(|batch| *batch == batches[0]));
@@ -203,7 +208,7 @@ async fn a_hung_write_is_cancelled_at_10_seconds() {
     let rig = Rig::new([hung, Answer::Accept]);
     rig.send(smalls(1));
     sleep(30 * SECOND).await;
-    assert_eq!(rig.gaps(), [WRITE_TIMEOUT + FIRST_RETRY]);
+    assert_eq!(rig.intervals(), [WRITE_TIMEOUT + FIRST_RETRY]);
     let lines = rig.storage_lines.lines();
     assert!(
         lines[0].starts_with("storage down error=\"the write timed out after 10 s\""),
@@ -220,7 +225,7 @@ async fn a_rejected_batch_is_dropped_whole_logged_once_and_marks_nothing() {
     rig.send(smalls(1_001));
     sleep(SECOND).await;
     // No wait after a rejection: the next batch's own 250 ms only.
-    assert_eq!(rig.gaps(), [250 * MS]);
+    assert_eq!(rig.intervals(), [250 * MS]);
     assert_eq!(rig.queued(), 0);
     let totals = rig.sender.figures().read();
     assert_eq!(
@@ -246,6 +251,48 @@ async fn a_rejected_batch_is_dropped_whole_logged_once_and_marks_nothing() {
     let mut signal = rig.parts.storage.signal();
     assert_eq!(signal.latest(), Storage::Down { since: START });
     assert_eq!(rig.parts.in_hand.read(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rejected_exchange_raw_message_counts_as_raw_by_the_manifest_kind() {
+    let exchange: KindOf = Arc::new(|_| Some(VenueKind::Exchange));
+    let rig = Rig::with_kinds([Answer::Rejected], exchange);
+    rig.send([fixtures::raw(), fixtures::status()]);
+    sleep(SECOND).await;
+    let totals = rig.sender.figures().read();
+    // Two dropped, of which only the status is kept for good.
+    assert_eq!((totals.dropped_total, totals.dropped_kept_total), (2, 1));
+    // A rejected batch adds no venue's bytes.
+    assert!(rig.parts.figures.venue_bytes().is_empty());
+}
+
+#[test]
+fn a_clear_lets_the_next_rejection_write_batch_rejected_again() {
+    let lines = RecordsKept::default();
+    let (sender, _receiver) = queue(usize::MAX, START, Arc::new(lines.clone()));
+    let reject = |seq: u64| {
+        let record = Stamped {
+            seq,
+            ..fixtures::stamped(fixtures::status())
+        };
+        sender.batch_rejected(&[record], &[10], |_| None, "refused");
+    };
+    reject(1);
+    reject(2);
+    let gap = sender.take_gap_at_stop();
+    assert!(gap.is_some());
+    sender.gap_stored();
+    reject(4);
+    assert_eq!(
+        lines.msgs(),
+        [
+            "records dropped",
+            "batch rejected",
+            "records gap closed",
+            "records dropped",
+            "batch rejected",
+        ]
+    );
 }
 
 #[tokio::test(start_paused = true)]

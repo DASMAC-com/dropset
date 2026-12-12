@@ -81,7 +81,10 @@ pub enum Line {
         error: String,
     },
     /// When a stored gap record is cleared: the run it closed.
-    #[cfg_attr(not(test), expect(dead_code, reason = "written by the writer's loop"))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "written by the gap record's write")
+    )]
     RecordsGapClosed {
         dropped_raw: u64,
         dropped_kept: u64,
@@ -156,7 +159,8 @@ pub struct Beat {
     pub batches: u64,
     /// Records in those batches.
     pub records_written: u64,
-    /// The 99th percentile of the writes' times, `None` with no write.
+    /// The 99th percentile of the times of the writes since the previous
+    /// beat, `None` with no write.
     pub write_ms_p99: Option<u64>,
 }
 

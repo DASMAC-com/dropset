@@ -421,7 +421,7 @@ blocked no beat is written.
 | `records_dropped_kept_total` | the kept-for-good kinds dropped since start                    |
 | `batches`                    | batches the sink accepted since the previous beat              |
 | `records_written`            | records in those batches                                       |
-| `write_ms_p99`               | the writes' 99th percentile time; left out with no write       |
+| `write_ms_p99`               | the p99 time of writes since the previous beat; none: left out |
 
 The record figures are read off the queue with no lock: its byte count
 and the two drop totals, which are never reset ("The records"). A
@@ -523,10 +523,10 @@ now a run ends at a stop it sees while it holds no batch.
 - **`Unavailable`**, or a `write` with no answer in 10 seconds, which is
   cancelled by dropping its future: the same batch goes again, the same records
   in the same order, after a wait of 1 s doubling to 30 s and then 30 s for as
-  long as it takes, with no random part. The wait starts over at 1 s for each
-  new batch. The writer never drops a record by giving up. Each failure calls
-  the storage signal's failed-write mark with the sink's text, or
-  `the write timed out after 10 s`.
+  long as it takes, with no random part. The wait starts over at 1 s after a
+  batch is accepted or rejected. The writer never drops a record by giving up.
+  Each failure calls the storage signal's failed-write mark with the sink's
+  text, or `the write timed out after 10 s`.
 - **`Rejected`**: the batch is discarded whole, with no wait. Its records join
   the drop state by their own kind, size and `seq`, and its bytes come off the
   queue's count at the same moment ("The records"). Neither storage mark is
@@ -565,9 +565,9 @@ aborts what is still running, writes one `shutdown stage overran` line naming
 the stage, the tasks and the deadline, and the next stage starts; an abort lands
 only at the task's next await, and the exit ends a task that never reaches one.
 Stage 3 does not yet send the `Node Stopped` record or close the record queue
-before waiting for the writer: the queue is built, but no writer takes from it
-yet. The 15, 2 and 25 seconds are constants, not settings, sized to a host that
-waits 30 seconds before it kills the node. Then the pid file is removed,
+before waiting for the writer; the writer's stop is not built yet ("The
+writer"). The 15, 2 and 25 seconds are constants, not settings, sized to a host
+that waits 30 seconds before it kills the node. Then the pid file is removed,
 `shutting down` is written with `records_unwritten`, and the node exits 0.
 
 During the stop the signals are still read. Every further SIGTERM or SIGINT is
@@ -1108,8 +1108,8 @@ and command:
 ## The records
 
 `node/src/records/` holds what the node sends to storage and the queue it goes
-down. Setup builds the queue; no task sends a record and no writer takes one
-yet.
+down. Setup builds the queue and the writer takes from it ("The writer"); no
+task sends a record yet.
 
 - **The stamp** wraps each record as a `Stamped`. The sender sets `run` to the
   run's start, the same on every record of a run, and `seq` from 1 in each run,

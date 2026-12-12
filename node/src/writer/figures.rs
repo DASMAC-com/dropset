@@ -26,7 +26,9 @@ struct Totals {
     venue_bytes: Mutex<BTreeMap<VenueId, u64>>,
 }
 
-/// One reading of the totals the heartbeat prints.
+/// One reading of the totals the heartbeat prints. Each is read on its own,
+/// with no lock, so a beat can count a batch's records before the batch
+/// itself; the next beat evens it out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WriterTotals {
     pub batches_total: u64,

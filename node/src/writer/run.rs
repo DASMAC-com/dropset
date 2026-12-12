@@ -113,7 +113,7 @@ impl Batch {
         self.records.push(queued.stamped);
     }
 
-    /// At a limit: closed.
+    /// True once the batch is at its record or byte limit, and so closed.
     fn full(&self) -> bool {
         self.records.len() >= BATCH_RECORDS || self.bytes >= BATCH_BYTES
     }
@@ -241,6 +241,8 @@ async fn next_batch(
             },
         };
         if batch.bytes.saturating_add(queued.size) > BATCH_BYTES {
+            // Its 250 ms runs from now, while this batch is delivered: after
+            // a slow delivery the carried record goes at once, alone.
             *carry = Some((queued, Instant::now()));
             break;
         }

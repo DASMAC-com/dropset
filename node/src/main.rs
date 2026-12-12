@@ -66,9 +66,9 @@ mod logger;
     reason = "built by the manifest's validation and reader"
 )]
 mod manifest;
-// Scaffolding: no task kind is registered yet, so no task reads a topic
-// outside the tests, and no task sends or takes a command. The first task
-// kind's build removes this.
+// Scaffolding: the writer, the one task kind registered, reads no topic
+// and sends or takes no command, so only the tests do. The first task
+// kind that does removes this.
 #[cfg_attr(not(test), expect(dead_code, reason = "used by the task kinds"))]
 mod messaging;
 // Scaffolding: only the storage signal uses a model type yet; the rest
