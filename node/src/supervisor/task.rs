@@ -139,6 +139,33 @@ pub(super) async fn with_current_task<F: Future>(
     CURRENT_TASK.scope(CurrentTask { id, panic }, future).await
 }
 
+/// A context for a test task, built outside the supervisor's loop, and
+/// the way to fire its stop.
+#[cfg(test)]
+pub mod fake {
+    use tokio::time::Instant;
+
+    use super::*;
+    use crate::writer::signal::fake::{setup, Kept};
+    use crate::writer::StorageMarks;
+
+    /// A fresh context: an ingest task's id, an unset stop, and topics
+    /// over a storage signal no writer drives.
+    pub fn context() -> TaskContext {
+        let marks = StorageMarks::new(setup(Instant::now(), &Kept::default()));
+        TaskContext {
+            id: TaskId::new(TaskKind::Ingest, Some("test")).unwrap(),
+            stop: Stop::default(),
+            topics: Topics::new(marks.signal()),
+        }
+    }
+
+    /// Fires `stop`, as the supervisor would.
+    pub fn set(stop: &Stop) {
+        stop.set();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
