@@ -38,7 +38,8 @@ topic:
   the guard keeping sessions off `prod` and `staging`, and its wiring.
 - [`iterm-integration.md`](iterm-integration.md) → "What the tab
   signals" — the iTerm2 tab-color integration: the signals, the
-  scripts, the color rules, the hook wiring, deploying and recovery.
+  scripts, the color rules, the hook wiring and recovery; its manual
+  setup and global deploy are [`iterm-setup.md`](iterm-setup.md).
 - [`session-secrets.md`](session-secrets.md) → "Shell setup
   (`~/.zshrc`)" — the shell setup, then the session secrets resolved
   from 1Password, a section each from the resolver to the SSH-prompt

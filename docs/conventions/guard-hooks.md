@@ -45,7 +45,7 @@ copy, a wrong or dangling link, a committed script never linked, and an
 `iterm-*` file with no committed counterpart — each as a `DRIFT` line, exit 1.
 With no `iterm-*` file in either folder the integration is "not deployed", not
 drift; once either holds one, every target the deploy tool would link is
-checked. The fix is `iterm_deploy.py --apply` (see `iterm-integration.md` →
+checked. The fix is `iterm_deploy.py --apply` (see `iterm-setup.md` →
 "Deploying to `~/.claude`"); the check, like the rest, writes nothing.
 
 **Wired is not the same as able to fire**, and the report separates

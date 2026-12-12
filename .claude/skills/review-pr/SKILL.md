@@ -318,23 +318,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
    python3 .claude/tools/regen_artifacts.py --base <base>
    ```
 
-   Record each family's `status`: `fresh`, `committed`, `skipped` (by
-   rule), `failed` (blocking; read `log`) or `unverifiable` (named,
-   never green). All four run when any input moved, whatever the author
-   says, and again after a fix touching one. A seeming hang is the
-   cargo lock (`⏳`): wait, or ask the user to stop that build.
-
-   - Vectors `committed` → `vector_diff.py --ref <commit>~1`, never a
-     byte `git diff`. `lint_rerun: true` → step 4.
-   - **A rebase-forced re-run** skips the rebuild, noted, when
-     `rebase_overlap.py`'s `runs_artifact_gates` is false, or
-     `review_diff.py`'s is false and `rebase_overlap.py --full`'s
-     `base_files` holds the regenerated artifacts beside their inputs.
-   - CI gates per workflow: `make idl` in `test.yml`'s filtered job;
-     `sdk.yml`'s reach-gated one.
-   - **The WASM glue has two gates** (`sdk.yml`'s rebuild compare; the
-     committed binary in `wasm.conformance.test.ts`): never fold its
-     rebuild commit into another.
+   Record each family's `status` (`failed` blocks; `unverifiable` is
+   never green). Anything but all `fresh` / `skipped`, or a
+   rebase-forced re-run: read
+   [`step-branches.md`](step-branches.md) → "Step 9".
 
 1. **Land every named gate as a file.** A named gate with no committed
    artifact is blocking: a spec's re-runnable acceptance check lands as
@@ -353,38 +340,15 @@ The one `AskUserQuestion` exists only to opt down; reached through
      trigger misses; a `.github/`-only diff green on head takes CI as
      the mirror.
 
-   - Batch independent mutations, test ones as program ones, into one
-     build (sBPF for program ones), run and revert; only a mutation
-     another would mask takes its own cycle.
-
-   - Mutation-verify a test added as a fix: with the defect
-     restored it fails on its behavioral assertion, read by count
-     (`run_quiet.py inspect <mutated> --compare <baseline>`: `caught` /
-     `not-caught` / `inconclusive`). Use CI's invocation, features
-     included, narrowing files, never packages; `passed` moves by the
-     number added; budget one fixture rewrite; a pass means the test is
-     wrong, not the fix. Its cost is deliberate (two runs per mutation,
-     said).
-
    - `file:line` citations are a final pass
      (`docs-and-style.md` → "`file:line`").
 
-   - One cargo target per worktree at a time, waited on, never
-     raced; suites only once fixes land, backgrounded beside
-     `verify_head.py`, which recovers the E0463 doctest race. After a
-     plain `make test` failing only that way, this prints the retry:
-
-     ```sh
-     python3 .claude/tools/verify_head.py --print-doctest-retry <log>
-     ```
-
-     Run the command it prints once, quietly; the pair reads as the
-     green `make test`, never a second `make test`.
-
-   - An absent toolchain is unverified, said, never green. Only
-     the `sdk/ts` suite catches a `market.test.ts` layout break (deps:
-     `pnpm --filter @dropset/sdk install`). Fix a failing test when
-     mechanical, else blocking; never ready with one open.
+   - Mutation-verify every test added as a fix, batching independent
+     mutations into one build. One cargo target per worktree at a time,
+     suites only once fixes land. An absent toolchain is unverified, never
+     green; a failing test is fixed when mechanical, else blocking. The
+     procedures, and the E0463 doctest-race retry:
+     [`step-branches.md`](step-branches.md) → "Step 11".
 
 1. **Push the branch** once every fix commit succeeded:
    `git push --force-with-lease`, then
@@ -472,20 +436,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
    suite is an undelivered event: close and reopen the PR, re-run);
    `retry` re-runs plain.
 
-   A `nonrequired_failing` or `nonrequired_pending` check (outside the ruleset)
-   never gates: name it in the summary. An `unregistered_required` context
-   never got a run on the head: it reads pending, then `timeout`, never a pass.
-   On `fail`, each `failing` entry is blocking; run each
-   `failed_steps[].next_command` (open an `external` link), never `gh api` a
-   log. When that leaves the cause unread (a failure above the tail, a step that
-   printed nothing), take
-   `python3 .claude/tools/ci_runs.py job <run-id> --job <name>`: the job's step
-   timings, the failing step's failure lines and its tail, in one read.
-   `fetch_failed` is not "nothing found"; a `lint_hook` reproduces via
-   `lint_paths.py`; file list:
-   `gh pr view <number> --json files --jq '.files[].path'`. Re-draft
-   (`mcp__github__update_pull_request`, `draft: true`), leave the issue where it
-   is, report, never call the run finished.
+   A check outside the ruleset never gates (name it in the summary). On
+   `fail`, each `failing` entry is blocking: re-draft, leave the issue where
+   it is, report, never call the run finished; reading the failure:
+   [`step-branches.md`](step-branches.md) → "Step 18".
 
 1. **Print the review summary**, before the merge-queue prompt: write
    the session-only facts (`review_summary.py --schema`), then render;
