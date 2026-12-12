@@ -148,47 +148,9 @@ precedes a dispatched verb.
 The hub's prefix only grows, so the session **cycles**:
 checkpoint, exit, and the `schedule` helper relaunches it in the same tab
 under a fresh id and the same name. Compaction is a manual
-operator lever, never this mechanism: an automatic one is a defect.
-
-- **The operator types `cycle`** → the hold, then the procedure,
-  no ask.
-
-- **The trigger is a hook, not an idle point.** `.claude/hooks/cycle_due.py`
-  runs the busy-path check (`plan_cycle.nudge`) after every tool call and
-  arriving message, and withholds every ask while due until the hold is
-  recorded; its `cycle due` line comes once per crossing, and whatever is
-  mid-flight, the hold and the ask come next. `due` fires on dollars (250k at
-  the advisor read rate; tokens if unpriced). Unwired (`make hook-wiring`;
-  wiring in `docs/conventions/cycle-due-hook.md`), run `plan_cycle.py check`
-  by hand before every ask, filing and dispatch.
-
-- **The hold, then the ask.** Message each live sender the hold line the
-  `cycle due` line quotes, and `plan_cycle.py hold NAME...` (bare when none is
-  live). Senders: here the curator and every live worker; for `curate` the
-  scheduler, the analyst and any session that handed it a filing today. Then ask
-  once: cycle now? — yes recommended. On no, `plan_cycle.py snooze`, then the
-  release.
-
-- **The procedure.** Step 6's checkpoint, every buffered decision
-  and open proposal landed under `In-session notes` and verified;
-  then `plan_cycle.py cycle`, which leaves the marker and ends
-  the client.
-
-- **The release.** `plan_cycle.py release`, then send each name it
-  prints "Ready: re-send what you held." The hook prompts it on the
-  relaunch's first start while any sender is held.
-
-- **An automatic compaction is a defect.** The hook flags it at the
-  compacted start: tell the operator in that turn, then cycle
-  (`check` reads the shrunken prefix, so it cannot show the miss).
-
-- **Every bootstrap is warm.** The curator's opening
-  bootstrap writes the `Bootstrap stamp: <YYYY-MM-DD>` line with
-  the state of play, so a first launch and a cycle relaunch boot
-  alike: step 1. A relaunch asks the start trigger alone, and only
-  when `In-session notes` carries no `Fleet start:` line for today
-  or `ListAgents` shows no worker session (`task`, `chore`,
-  `architect`) live (a machine restart; step 5).
+operator lever, never this mechanism. On the operator's `cycle`, the hook's
+`cycle due` line or its compaction flag, or with the hook unwired (a check by
+hand before each ask, filing and dispatch), read [`cycling.md`](cycling.md).
 
 ## Steps
 
@@ -527,13 +489,11 @@ means another writer landed since.
 
 **The close-out is its own branch: read [`closeout.md`](closeout.md) before you
 offer it** (wrap-up signaled, or a lull after significant decisions — offer it
-unasked). It holds the gate, the fleet wind-down, the last checkpoint with the
-day report's figures, the every-PR notification sweep and the "closed out,
-notes written" message that hands the curator the rewrite.
+unasked): the gate, the fleet wind-down, the last checkpoint, the notification
+sweep and the "closed out, notes written" hand-off to the curator.
 
-**7. Run `/session-metrics` at close-out**, the shared tail,
-before the last checkpoint — its id and cost line are in
-[`closeout.md`](closeout.md).
+**7. Run `/session-metrics` at close-out**, before the last checkpoint
+(`closeout.md`).
 
 **A planning-derived lever must be quality-preserving**: a cheaper
 fetch or a removed re-read qualifies; a model downgrade, a skipped
