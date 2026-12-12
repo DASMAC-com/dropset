@@ -510,7 +510,8 @@
       "pinned": false,
       "required": false,
       "verbs": [
-        "review-pr's body scan"
+        "review-pr's body scan",
+        "node_deploy.py status prod"
       ]
     },
     {

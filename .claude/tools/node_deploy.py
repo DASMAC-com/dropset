@@ -21,12 +21,12 @@ Subcommands:
     (branch/sync, sync/stack, stack/task, then a non-zero door), or
     ``UNKNOWN`` naming a read that was denied or failed.
 
-  ``--json`` prints every read in full instead. Two notes follow the facts
+  ``--json`` prints every read in full instead. Three notes follow the facts
   when they apply: a stack stuck in ``UPDATE_ROLLBACK_FAILED`` (with the AWS
-  line that continues its rollback), and a newest stopped task that refused
-  the schema (with the whole ``revert`` line to run). A third, on a prod
-  ``AGREE`` while the dev config's ``node.deployed`` is still false, says to
-  set it, so the rehearse-revert check binds after the first deploy.
+  line that continues its rollback), a newest stopped task that refused the
+  schema (with the whole ``revert`` line to run), and a prod ``AGREE`` while
+  the dev config's ``node.deployed`` is still false (saying to set it, so the
+  rehearse-revert check binds after the first deploy).
 
 * ``revert prod|staging --image <tag> --to <n>`` — takes the schema back to
   version ``<n>`` with the newer image ``<tag>``, the only one holding the

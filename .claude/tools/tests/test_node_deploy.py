@@ -16,6 +16,7 @@ import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from typing import Callable
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -925,6 +926,14 @@ class FirstDeployNoteTests(unittest.TestCase):
     def test_staging_is_not_asked_about_the_toggle(self) -> None:
         deploy = nd.Deploy(nd.Names("staging"), deployed=lambda: False)
         self.assertEqual(deploy.first_deploy_notes(), [])
+
+    def test_the_default_reader_takes_only_a_true_toggle(self) -> None:
+        deploy = nd.Deploy(nd.Names("prod"))
+        with mock.patch.object(nd.dev_config, "get", return_value=True) as get:
+            self.assertEqual(deploy.first_deploy_notes(), [])
+        get.assert_called_once_with(nd.DEPLOYED_KEY)
+        with mock.patch.object(nd.dev_config, "get", return_value=False):
+            self.assertIn(self.NOTE, deploy.first_deploy_notes()[0])
 
     def test_an_unreadable_config_is_noted_not_raised(self) -> None:
         def broken() -> bool:
