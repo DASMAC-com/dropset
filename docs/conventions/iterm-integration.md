@@ -457,8 +457,9 @@ target per block; don't mix.
 
 Hook changes only take effect in a **new session** — edit the file, then
 start a fresh Claude Code session to pick them up. The iTerm2 preferences no
-commit carries (the attend shortcut, the title suffix) are in the same doc's
-"iTerm2 manual setup".
+commit carries (the attend shortcut, the title suffix) are in
+[`iterm-setup.md`](iterm-setup.md) → "iTerm2 manual setup (can't be
+committed)".
 
 ## Recovery
 

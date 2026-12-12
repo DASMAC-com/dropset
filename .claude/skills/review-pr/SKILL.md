@@ -319,8 +319,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    ```
 
    Record each family's `status` (`failed` blocks; `unverifiable` is
-   never green). Anything but all `fresh` / `skipped`, or a
-   rebase-forced re-run: read
+   never green); re-run it after a fix touching an input, and a seeming
+   hang is the cargo lock (`⏳`): wait. Anything but all `fresh` /
+   `skipped`, or a rebase-forced re-run: read
    [`step-branches.md`](step-branches.md) → "Step 9".
 
 1. **Land every named gate as a file.** A named gate with no committed
@@ -436,9 +437,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
    suite is an undelivered event: close and reopen the PR, re-run);
    `retry` re-runs plain.
 
-   A check outside the ruleset never gates (name it in the summary). On
-   `fail`, each `failing` entry is blocking: re-draft, leave the issue where
-   it is, report, never call the run finished; reading the failure:
+   A check outside the ruleset never gates (name it in the summary); an
+   `unregistered_required` context's `timeout` is never a pass. On `fail`,
+   each `failing` entry is blocking: re-draft, leave the issue where it is,
+   report, never call the run finished; reading the failure or the timeout:
    [`step-branches.md`](step-branches.md) → "Step 18".
 
 1. **Print the review summary**, before the merge-queue prompt: write

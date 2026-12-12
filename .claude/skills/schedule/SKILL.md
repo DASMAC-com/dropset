@@ -148,10 +148,9 @@ precedes a dispatched verb.
 The hub's prefix only grows, so the session **cycles**:
 checkpoint, exit, and the `schedule` helper relaunches it in the same tab
 under a fresh id and the same name. Compaction is a manual
-operator lever, never this mechanism: an automatic one is a defect.
-On the operator's `cycle` or the hook's `cycle due` line, read
-[`cycling.md`](cycling.md) and run it: the hold, the ask, the procedure
-and the release.
+operator lever, never this mechanism. On the operator's `cycle`, the hook's
+`cycle due` line or its compaction flag, or with the hook unwired (a check by
+hand before each ask, filing and dispatch), read [`cycling.md`](cycling.md).
 
 ## Steps
 

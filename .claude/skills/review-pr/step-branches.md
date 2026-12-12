@@ -3,8 +3,8 @@
 Read from step 9 when `regen_artifacts.py` reports anything but `fresh` or
 `skipped`, or on a rebase-forced re-run; from step 11 before a mutation
 verify, on a doctest-race failure, or on a missing toolchain or a failing
-test; from step 18 when the CI wait reads `fail` or names a check outside
-the ruleset.
+test; from step 18 when the CI wait reads `fail` or `timeout`, or names a
+check outside the ruleset.
 
 ## Step 9
 
