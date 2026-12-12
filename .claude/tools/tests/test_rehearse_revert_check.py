@@ -117,6 +117,14 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("| skipped |", out)
 
+    def test_the_real_reader_switches_the_verdict(self) -> None:
+        for values, verdict, want in (({}, "skipped", 0),
+                                      ({"node.deployed": True}, "absent", 1)):  # fmt: skip
+            dev_config_fixture.use(self, values)
+            code, out = self.run_main(rc.read_deployed)
+            self.assertEqual(code, want, values)
+            self.assertIn(f"| {verdict} |", out)
+
     def test_an_unreadable_config_holds(self) -> None:
         def broken() -> bool:
             raise dev_config.DevConfigError("malformed TOML at line 3")

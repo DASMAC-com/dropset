@@ -21,7 +21,8 @@ One line on stdout, ``rehearse-revert-check | <verdict> | <detail>``:
     It adds one and the body carries no such line, but the node has never
     been deployed (``node.deployed`` in the dev config is false, its
     default), so there is no staging clone to rehearse against. Exit 0; the
-    PR says in its description that it merges under the skip.
+    PR must say in its description that it merges under the skip, which
+    the review confirms (this check does not read for it).
 ``absent``
     It adds one, the node has been deployed, and the body carries no pass
     line (a ``FAIL`` or ``SKIP`` line is not one). Exit 1: report it as a
@@ -79,8 +80,8 @@ def check(added: list[str], body: str,
     if not deployed():
         return ("skipped", f"{names}; the node has never been deployed "
                 f"({DEPLOYED_KEY} is false), so there is no staging clone to "
-                "rehearse against: the description says the PR merges under "
-                "the skip", 0)  # fmt: skip
+                "rehearse against: state in the description that the PR "
+                "merges under the skip", 0)  # fmt: skip
     return ("absent", f"{names}; the body carries no REHEARSE-REVERT PASS line: "
             "run node_deploy.py rehearse-revert staging in the staging turn and "
             "paste its line", 1)  # fmt: skip

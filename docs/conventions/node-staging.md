@@ -28,9 +28,9 @@ Other PRs merge without a turn unless their issue calls for one (candidate tag:
 the head's version plus `-rc.N`).
 
 **Until the node's first deploy** no clone exists to rehearse: while the dev
-config's `node.deployed` is false the check reports `skipped`, and a node PR
-leaving the version alone merges unstaged, its description saying so. **The
-rule binds** once the operator sets it true, after prod first runs the node.
+config's `node.deployed` is false the check reports `skipped`, and a migration
+PR merges unstaged, its description saying so. **The rule binds** once the
+operator sets it true in the base checkout's `dev.toml`, after the first deploy.
 
 ## Releases
 
