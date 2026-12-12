@@ -823,14 +823,15 @@ error: V12: market aerodrome-base:0x…: a pool market states decimals
 ```
 
 The key is an asset's symbol, a chain's or a venue's name, a token as
-`EURC@base`, a market's id, a fee row's market (or its venue when it has
-none), and a retention row as `kraken/7` (`*/7` with no venue). Every
-violation is returned, sorted by table (asset, chain, token, venue, market,
-fee, retention), then key, then rule number. One mistake gives one line: a row failing a rule about its own
-shape is not judged by the rules that build on it, and a row naming a row
-that is not sound (an asset or chain of the wrong shape, a venue whose name
-is not derived, a market whose id is not) is reported for the reference
-alone. The text may quote the row; the manifest holds no secret and no URL.
+`EURC@base`, a market's id, a fee row's market (or its venue when it has none),
+and a retention row as `kraken/7` (`*/7` with no venue). Every violation is
+returned, sorted by table (asset, chain, token, venue, market, fee, retention),
+then key, then rule number. One mistake gives one line: a row failing a rule
+about its own shape is not judged by the rules that build on it, and a row
+naming a row that is not sound (an asset or chain of the wrong shape, a venue
+whose name is not derived, a market whose id is not) is reported for the
+reference alone. The text may quote the row; the manifest holds no secret and no
+URL.
 
 **The every-row pass** (`node/src/manifest/validate.rs`) is the first of
 two, the rules that hold for every row, switched on or not. It reads no
