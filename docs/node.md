@@ -577,7 +577,9 @@ name in the crate root hides Rust's own `core` there.
   venue itself rounds is data, the `FeeRounding` on its `VenueFee`.
   `value_within(budget)` is the largest value whose value plus fee fits the
   budget, and `value_to_net(target)` the smallest whose value minus fee reaches
-  the target, `None` at 100% or when it does not fit.
+  the target, `None` at 100% or when it does not fit. `of_down`,
+  `value_within_down` and `value_to_net_down` are the same three with the fee
+  rounded down.
 - **`UnixMicros(pub u64)`** is microseconds since 1970. `since` gives the
   gap, zero if the other time is later, so a clock stepping back never
   makes an age huge. `now` is the one read of the wall clock into it; a
@@ -708,6 +710,25 @@ name in the crate root hides Rust's own `core` there.
   or above the best ask). A size off the step and a side past the depth limit
   are not refused. The book adapter is to turn `Crossed` into
   `Excluded(Crossed)` and any other refusal into `Excluded(InvalidMessage)`.
+- **A level's value** is `size × price × 10^e` when `e` is zero or more,
+  exact, and `size × price ÷ 10^−e` when it is below, rounded against the
+  taker: down when the taker receives quote (a sale into the bids), up when
+  the taker pays it (a purchase from the asks). Each level, and the part
+  taken of one, is valued on its own; products are held in 256 bits, and a
+  value or a sum past 128 bits is `QuoteError::Overflow`.
+- **The four walks** (private to `book.rs`) settle a side on an order: a
+  whole number of size steps (the step applies to the order's total) never
+  above the side's reach, its sizes' sum stepped down. Taking an order
+  walks from the best level, each whole until the last, which gives what is
+  still missing. Selling a fixed base steps it down and buying one steps it
+  up, each capped at the reach. Buying for a quote budget takes the most
+  base the asks give for it, stepped down; selling for a quote target the
+  least base the bids pay it for, stepped up and capped at the reach. A walk
+  gives the order, its value, the levels touched and whether the side ran
+  out (the reach was the lesser, the whole side costs less than the budget,
+  or the order's value is under the target). It allocates nothing, reads a
+  level at most twice and may give an order of zero; the fee, the minimums
+  and the public quote are built on it.
 - **`MarketState`** (`state.rs`) is what the node holds for one market:
   `Syncing { since }`, `Live { snapshot, since }` or
   `Excluded { reason, since }`. Only `Live` holds a copy, an
