@@ -200,6 +200,17 @@ repos:
     language: 'system'
     name: 'No temp-root or scratchpad write instructions in skills and docs'
   repo: 'local'
+# Every store of local agent state is a row in the store manifest, which the
+# upkeep pass's accounting walk reads. This fails a tool whose path constants
+# name agent-directory state no row covers (store_writes.py says what it
+# cannot see); the manifest's own edit re-checks every tool.
+- hooks:
+  - entry: 'python3 .claude/tools/store_writes.py'
+    files: '^\.claude/(tools/[^/]+\.py|config/stores\.manifest\.json)$'
+    id: 'store-writes'
+    language: 'system'
+    name: 'A tool writing local state names its store in the manifest'
+  repo: 'local'
 # Every external `uses:` is fixed to a full commit with its release version in
 # a comment (docs/ci.md, "Action pins"), since a tag can be moved under a job
 # that holds a secret. Reads lines, makes no network call.

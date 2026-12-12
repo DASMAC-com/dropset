@@ -213,6 +213,7 @@ import prune_conversations
 import prune_worktrees
 import read_result
 import session_digest
+import store_check
 import true_up
 
 TOOLS = Path(__file__).resolve().parent
@@ -1585,6 +1586,25 @@ def step_config(ctx: Ctx) -> None:
     )
 
 
+def step_stores(ctx: Ctx) -> None:
+    # Every local-state entry against the store manifest. Exit 1 is an unknown
+    # entry, which still prints the JSON. Report-only: nothing it names is
+    # deleted; each is the operator's to give a store or trace to its writer.
+    args = ["--repo", str(ctx.base), "--json"]
+    if ctx.projects is not None:
+        args += ["--projects", str(ctx.projects)]
+    data = _json_tool(ctx, "stores", "store_check.py", *args)
+    if data is None:
+        return
+    unknown = [store_check.entry_text(row) for row in data.get("unknown") or []]
+    ctx.record(
+        "stores",
+        data["line"],
+        kind=ATTENTION if unknown else CLEAN,
+        unknown=unknown,
+    )
+
+
 def step_lanes(ctx: Ctx) -> None:
     # Always applied, whatever `armed` says: the wipe is a cache clean, not a
     # destructive item — it costs the day's first build on
@@ -1643,6 +1663,7 @@ STEPS = (
     ("lanes", step_lanes),
     # Early for the same reason: a missing required knob refuses launches.
     ("config", step_config),
+    ("stores", step_stores),
     ("parked", step_parked),
     ("planning", step_planning),
     ("checks", step_checks),
@@ -1689,6 +1710,7 @@ STEP_LABELS = {
     "deps": ("dependency advisories", f"timeout {TIMEOUT_DEPS}s"),
     "lanes": ("report and wipe the cargo lanes", f"timeout {TIMEOUT_LANES}s"),
     "config": ("runtime config vs its manifest", f"timeout {TIMEOUT_TOOL}s"),
+    "stores": ("local state vs the store manifest", f"timeout {TIMEOUT_TOOL}s"),
 }
 
 
@@ -2448,6 +2470,15 @@ def _disk(s: dict) -> list[dict]:
     return out
 
 
+def _stores(s: dict) -> list[dict]:
+    """One `operator` item per entry no store names: a new store to give a
+    manifest row and a purge rule, or a leak whose writer to fix."""
+    return [
+        _item("stores", OPERATOR, f"stores: unknown {entry}")
+        for entry in s.get("unknown") or []
+    ]
+
+
 def _board(s: dict) -> list[dict]:
     return [_item("board", HAND, f"board: {f}") for f in s.get("flags") or []]
 
@@ -2477,6 +2508,7 @@ ROW_RULES: dict[str, Callable[[dict], list[dict]]] = {
     "allowlist-refresh": _allowlist_refresh,
     "purge": _purge,
     "disk": _disk,
+    "stores": _stores,
     "convention-refs": _listed(HAND, "dangling"),
     "fail-open": _listed(HAND, "closed"),
     "mcp-servers": _listed(HAND, "found"),

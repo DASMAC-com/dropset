@@ -263,6 +263,7 @@ psql
 pubkeys
 pullable
 pullthroughcache
+pycache
 pytest
 pyyaml
 qrcode

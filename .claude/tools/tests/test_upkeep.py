@@ -1473,6 +1473,56 @@ class PassTests(unittest.TestCase):
         names = [n for n, _ in upkeep.STEPS]
         self.assertLess(names.index("config"), names.index("cost"))
 
+    def _stores_step(self, rc, out):
+        base_run = FakeRun()
+
+        def run(cmd, timeout, cwd=None):
+            if len(cmd) > 1 and Path(cmd[1]).name == "store_check.py":
+                self.assertIn("--json", cmd)
+                return rc, json.dumps(out), ""
+            return base_run(cmd, timeout, cwd)
+
+        ctx = make_ctx(run)
+        run_pass(ctx)
+        return ctx, next(s for s in ctx.steps if s["step"] == "stores")
+
+    def test_an_unknown_store_entry_is_one_operator_item_each(self):
+        row = {"path": ".claude/plan-1.json", "bytes": 2048, "capped": False}
+        out = {
+            "line": "9 entries in 3 store(s); 1 unknown",
+            "known": 9,
+            "unknown": [{**row, "age_days": 4.0}],
+        }
+        ctx, step = self._stores_step(1, out)
+        self.assertTrue(step["ok"])
+        self.assertEqual(step["kind"], upkeep.ATTENTION)
+        items = [i for i in upkeep.analyst_items(ctx.steps) if i["row"] == "stores"]
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["kind"], upkeep.OPERATOR)
+        self.assertEqual(
+            items[0]["text"],
+            "stores: unknown .claude/plan-1.json (2.0K, 4 days old)",
+        )
+        self.assertNotIn("command", items[0])
+
+    def test_a_clean_store_walk_makes_no_item(self):
+        out = {
+            "line": "9 entries; every entry accounted for",
+            "known": 9,
+            "unknown": [],
+        }
+        ctx, step = self._stores_step(0, out)
+        self.assertEqual(step["kind"], upkeep.CLEAN)
+        self.assertFalse(
+            [i for i in upkeep.analyst_items(ctx.steps) if i["row"] == "stores"]
+        )
+
+    def test_an_invalid_manifest_is_a_failed_stores_row(self):
+        ctx, step = self._stores_step(2, {})
+        self.assertFalse(step["ok"])
+        items = [i for i in upkeep.analyst_items(ctx.steps) if i["row"] == "stores"]
+        self.assertEqual([i["kind"] for i in items], [upkeep.FAILED])
+
     def test_the_lanes_line_renders_before_the_long_cost_table(self):
         # The report is cut from the end at its cap; a held lane must survive.
         names = [n for n, _ in upkeep.STEPS]
