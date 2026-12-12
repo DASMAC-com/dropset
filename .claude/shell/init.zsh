@@ -853,7 +853,8 @@ _ds_op_signout() {
 # launch exists. Measured 2026-11-29: a macOS update reset the CLI's desktop-app
 # integration, the Bedrock token read failed with "You are not currently signed
 # in" part-way through a launch, and what that launch had already left behind
-# made every later `schedule` read the day as warm.
+# made every later `schedule` (the fresh-day read is `dev`'s now) read the day
+# as warm.
 #
 # The probe is one `op read` of a configured reference with its value sent to
 # /dev/null — the cheapest call that proves a read works, printing no secret.
@@ -2966,13 +2967,14 @@ _ds_plan_cycle() {
 #     that variable, so probing first would probe under the Bedrock launcher's
 #     environment rather than the operator's own. On Bedrock the probe runs
 #     under the launcher's region, which is the region the session uses.
-#     It is the ONLY AWS-gated verb, now `housekeeping` is retired.
+#     It and `dev`'s pre-launch are the only AWS-gated launches, now
+#     `housekeeping` is retired.
 #     `architect` is deliberately NOT gated — it argues design rather than
 #     reading cost data, and an interactive login is a poor thing to stand
 #     between the operator and a design thought. Add it only if an architect
 #     session is actually found wanting one.
-#   * The 1Password sign-in. `_ds_op_gate` refuses `schedule`, `curate` and
-#     `analyze` with a one-line recovery when the CLI cannot read, before any
+#   * The 1Password sign-in. `_ds_op_gate` refuses `dev`, `schedule`, `curate`
+#     and `analyze` with a one-line recovery when the CLI cannot read, before any
 #     marker or transcript exists; and a launch that fails after that leaves
 #     the day fresh (`_ds_stray_transcript` sets aside a transcript with no
 #     reply, and `_ds_plan_fresh_day` reads a pre-launch that left no curator
@@ -2992,9 +2994,9 @@ _ds_plan_cycle() {
 # lines, then opens the curator's and the analyst's tabs; the analyst opens the
 # scheduler's once the curator has written the state of play
 # (`_ds_plan_prelaunch`). The typed tab's prompt returns with the log in its
-# scrollback. A `dev` typed later that day is WARM and reopens the scheduler in
-# its tab, with no pass. A role verb typed before any pass today still starts
-# its role, after the one-line notice (`_ds_dev_notice`).
+# scrollback. A `dev` typed later that day is WARM and starts or reopens the
+# scheduler in its tab, with no pass. A role verb typed before any pass today
+# still starts its role, after the one-line notice (`_ds_dev_notice`).
 #
 # THE CYCLE LOOP. A scheduler session that cycles (the `schedule` skill's "Cycling")
 # closes out, writes `plan-cycle-pending` beside the substrate markers and ends
@@ -3044,9 +3046,9 @@ schedule() {
 
 # `dev [anthropic|bedrock]` starts the DEVELOPMENT SESSION: on a fresh day the
 # pre-launch (the pass, then the curator's and the analyst's tabs, the
-# scheduler's last), on a started day a reopen of the scheduler. The substrate
-# word is the scheduler's, carried on the day's marker. The operator's start
-# verb (2026-12-09); the scheduler keeps its name, skill and session name.
+# scheduler's last), on a started day the scheduler, started or reopened. The
+# substrate word is the scheduler's, carried on the day's marker. The operator's
+# start verb (2026-12-09); the scheduler keeps its name, skill and session name.
 dev() {
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
     print -u2 'Usage: dev [anthropic|bedrock]   (the name is derived from the date)'
@@ -3077,8 +3079,8 @@ _ds_upkeep_ran_today() {
   [[ "$seen" == *'"ran_today": true'* ]]
 }
 
-# Internal: THE HAND-START NOTICE — $1 the role's name. A role verb typed
-# before any pass today never refuses: it says so in one line and starts its
+# Internal: THE HAND-START NOTICE — $1 the role's name. A role verb typed before
+# any pass today never refuses for that: it says so in one line and starts its
 # role, which is how the tabs come up when the `dev` flow is broken.
 _ds_dev_notice() {
   _ds_upkeep_ran_today "$(date +%Y%m%d)" && return 0
@@ -3086,24 +3088,25 @@ _ds_dev_notice() {
     'started today. Run `dev` for the upkeep pass and the other tabs.'
 }
 
-# Internal: is $1 (YYYYMMDD) a FRESH day for `dev`? Never once a scheduler
-# session of today's exists. Otherwise a day whose pre-launch ran
-# (`plan-prelaunch-<day>`) is warm only once that pre-launch LEFT a session — a
-# curator or analyst transcript of today's — and fresh again if it left none
-# (every tab refused, or a launch that recorded no reply, which
+# Internal: is $1 (YYYYMMDD) a FRESH day for `dev`? A day whose pre-launch ran
+# (`plan-prelaunch-<day>`) is warm once that pre-launch LEFT a session — a
+# scheduler, curator or analyst transcript of today's — and fresh again if it
+# left none (every tab refused, or a launch that recorded no reply, which
 # `_ds_stray_transcript` sets aside), whatever the pass stamped: that is the
 # development session of 2026-11-29, where a failed launch left the day reading
-# warm with no curator or analyst behind it. A curator or analyst still
-# STARTING — its shell alive but its client not yet up, most often waiting on a
-# 1Password prompt — counts as a session (`_ds_dev_role_run`), so a `dev` typed
-# then never starts a second pre-launch. With no marker, the day is fresh while
-# the upkeep pass has not stamped it. The marker still makes a pass that failed
-# to stamp cost one pre-launch, not one per `dev`.
+# warm with no curator or analyst behind it. A curator or analyst still STARTING
+# — its shell alive but its client not yet up, most often waiting on a 1Password
+# prompt — counts as a session (`_ds_dev_role_run`), so a `dev` typed then never
+# starts a second pre-launch. With no marker, the day is fresh while the upkeep
+# pass has not stamped it — a scheduler started by hand that day included, so
+# the `dev` its notice names still runs the pass and opens the tabs. The marker
+# still makes a pass that failed to stamp cost one pre-launch, not one per
+# `dev`.
 _ds_plan_fresh_day() {
   local kind pid counter="$_DS_SUBSTRATE_DIR/plan-cycle-$1"
-  _ds_session_exists "$(_ds_daily_sid plan "$(_ds_plan_cycle "$counter")" "$1")" &&
-    return 1
   if [[ -f "$_DS_SUBSTRATE_DIR/plan-prelaunch-$1" ]]; then
+    _ds_session_exists "$(_ds_daily_sid plan "$(_ds_plan_cycle "$counter")" "$1")" &&
+      return 1
     for kind in curate analyze; do
       _ds_session_exists "$(_ds_daily_sid "$kind" 0 "$1")" && return 1
       pid=''
@@ -3388,14 +3391,14 @@ fi
 # The base checkout, no worktree, no PR; display name `analyze-<day>`, prompt
 # `/analyze`, a daily id seeded `analyze` (`_ds_daily_sid`, no cycling). Its
 # per-session substrate record is written on create (`_ds_session_mark`), the
-# marker the pricing tools read, and a reopen keeps the substrate it recorded.
-# A free daily-role verb, stamped `free`. Its tab carries `ds_role=analyze`,
-# which rests it left of the scheduler's (`iterm-reorder.py`) and keeps worker
-# tabs left of it (`session_dispatch.py`). NO AWS GATE and NO UPKEEP PASS —
-# both ran in the pre-launch before this tab opened. `DROPSET_ANALYZE_SCHEDULER`
-# names the scheduler verb the session dispatches on the curator's `state of
-# play written`: the caller's value when non-empty, else the one the day's
-# pre-launch marker records, else `schedule`.
+# marker the pricing tools read, and a reopen keeps the substrate it recorded. A
+# free daily-role verb, stamped `free`. Its tab carries `ds_role=analyze`, which
+# rests it left of the scheduler's (`iterm-reorder.py`) and keeps worker tabs
+# left of it (`session_dispatch.py`). NO AWS GATE and NO UPKEEP PASS — the
+# pre-launch ran both, or none ran (a hand start, after its notice).
+# `DROPSET_ANALYZE_SCHEDULER` names the scheduler verb the session dispatches on
+# the curator's `state of play written`: the caller's value when non-empty, else
+# the one the day's pre-launch marker records, else `schedule`.
 analyze() {
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
     print -u2 'Usage: analyze [anthropic|bedrock]   (the name is derived from the date)'
