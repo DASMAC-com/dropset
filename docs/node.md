@@ -1180,8 +1180,9 @@ when there is none, when its candidate tag is not the head's version plus
 staged commit and the checked one. It compares content, not commits, so a
 squash or a rebase that changes no input passes. In the queue the checked
 commit is the group's head, so a node change queued ahead of the release fails
-it. A record that cannot be read fails the check as an error, never a pass. A
-PR that leaves the version alone needs no staging turn.
+it. A record that cannot be read fails the check as an error, never a pass. The
+wall holds no PR that leaves the version alone; one adding a migration is still
+staged, for its rehearsal (below).
 
 ## Rolling back past a migration
 
