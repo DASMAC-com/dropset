@@ -24,7 +24,9 @@ Subcommands:
   ``--json`` prints every read in full instead. Two notes follow the facts
   when they apply: a stack stuck in ``UPDATE_ROLLBACK_FAILED`` (with the AWS
   line that continues its rollback), and a newest stopped task that refused
-  the schema (with the whole ``revert`` line to run).
+  the schema (with the whole ``revert`` line to run). A third, on a prod
+  ``AGREE`` while the dev config's ``node.deployed`` is still false, says to
+  set it, so the rehearse-revert check binds after the first deploy.
 
 * ``revert prod|staging --image <tag> --to <n>`` — takes the schema back to
   version ``<n>`` with the newer image ``<tag>``, the only one holding the
@@ -81,6 +83,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
+import dev_config
+
 REPO = "DASMAC-com/dropset"
 ENVS = ("prod", "staging")
 CONTAINER = "node"
@@ -90,6 +94,9 @@ BINARY = "dropset-node"
 NODE_SUBCOMMANDS = ("manifest", "reload")
 
 EXIT_OK, EXIT_DISAGREE, EXIT_REFUSED, EXIT_ERROR, EXIT_DENIED = 0, 1, 2, 3, 4
+
+#: The dev config toggle the rehearse-revert check skips on while false.
+DEPLOYED_KEY = "node.deployed"
 
 #: Stack statuses a settled, successful deploy leaves.
 STACK_SETTLED = ("CREATE_COMPLETE", "UPDATE_COMPLETE")
@@ -350,8 +357,24 @@ class Deploy:
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
     ask: Callable[[str], str] = input
     sleep: Callable[[float], None] = time.sleep
+    deployed: Callable[[], bool] = lambda: dev_config.get(DEPLOYED_KEY) is True
     # The revert execution role, once read from the foundation stack.
     _revert_role: str | None = None
+
+    def first_deploy_notes(self) -> list[str]:
+        """On a prod AGREE: the toggle still false, or its read failing."""
+        if self.names.env != "prod":
+            return []
+        try:
+            if self.deployed():
+                return []
+        except dev_config.DevConfigError as exc:
+            return [f"note: {DEPLOYED_KEY} was not read: {exc}"]
+        return [
+            f"note: prod agrees but {DEPLOYED_KEY} is still false; after the "
+            "first deploy, set deployed = true under [node] in the base "
+            "checkout's dev config, or the rehearse-revert check keeps skipping"
+        ]
 
     def _call(self, argv: list[str], what: str) -> str:
         code, out, err = self.runner(argv)
@@ -1343,6 +1366,8 @@ def main(argv: list[str] | None = None, deploy: Deploy | None = None) -> int:
     facts = deploy.status()
     line, code = verdict(facts)
     notes = deploy.notes(facts)
+    if code == EXIT_OK:
+        notes += deploy.first_deploy_notes()
     if args.json:
         print(json.dumps(
             {"env": names.env, "verdict": line, "notes": notes,
