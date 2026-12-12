@@ -70,9 +70,9 @@ so a free one is never held on it.
 read at call time; the repo carries no machine literal. Two are **required**,
 with no default: ``fleet.total`` and ``fleet.cpu_load_max`` (the one-minute
 load average, read as cores in use, above which no new builder starts). An
-unset or malformed one, or an unreadable dev config, is a no reading naming
-the key. Two have defaults: ``fleet.build_wait_s`` (120) and
-``fleet.reserve_gb`` (physical / 8).
+unset or malformed one is a no reading naming the key, and an unreadable dev
+config one naming the cause. Two have defaults: ``fleet.build_wait_s`` (120)
+and ``fleet.reserve_gb`` (physical / 8).
 Swap is reported, never a refusal: macOS leaves a stale residue paged out
 long after the pressure that caused it has gone.
 
@@ -441,8 +441,8 @@ def _number(raw: str, cast: Callable[[str], float]) -> float:
 
 def read_knobs(physical: int) -> Knobs:
     """The knobs from the dev config, read now; an unset or malformed required
-    one, or an unreadable file, raises `NoReading` naming the key, so every
-    caller refuses alike."""
+    one raises `NoReading` naming the key, and an unreadable file one naming
+    the cause, so every caller refuses alike."""
     notes: list[str] = []
     try:
         values = {

@@ -501,6 +501,24 @@ class LaunchRecord(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["status"], "red")
         self.assertIn("could not append", err.getvalue())
 
+    def test_an_unreadable_dev_config_still_leaves_a_line(self):
+        # The knob read and the lane count both fail on the file: the record
+        # is a no-reading line with null lanes, never a crash (exit 1).
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            dev_config_fixture.applied(FLEET) as config,
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            config.write_text("[fleet\n", encoding="utf-8")
+            self.assertIsNone(ml.lane_count())
+            path = Path(tmp, "abc.load")
+            code = ml.main(["--state-dir", tmp, "--record", str(path)], runner=runner())
+            rec = json.loads(path.read_text())
+        self.assertEqual(code, ml.NO_READING)
+        self.assertEqual((rec["status"], rec["lanes"]), ("no-reading", None))
+        self.assertIn("the dev config is unreadable", rec["error"])
+
     def test_no_reading_still_leaves_a_line(self):
         code, lines = self.record(fake=runner(vm="garbage"))
         self.assertEqual(code, ml.NO_READING)
