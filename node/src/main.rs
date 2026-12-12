@@ -29,6 +29,14 @@ compile_error!(
      makes impossible"
 );
 
+// Scaffolding: no fee task, chain task or quote reads or writes the board
+// yet, and the manifest loader does not call it; the first of those builds
+// removes this.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "written by the fee and chain tasks")
+)]
+mod cost;
 mod db;
 // Scaffolding: the EVM chain client's values have no caller until the
 // connection that feeds them is built, and its build removes this. An

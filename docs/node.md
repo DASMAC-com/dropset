@@ -658,6 +658,20 @@ that name in the crate root hides Rust's own `core` there.
   answer amount that holds it: `Base` is the input when selling base and
   the output when buying, `Quote` the reverse. An answer lists it as a
   `FeeCharge`, already inside that side's amount.
+- **The cost types** (`cost.rs`) are what a quote is handed besides a
+  market's state. A `FeeTable` maps each exchange market to its `VenueFee`;
+  an on-chain market's fee is in its snapshot. `ChainCosts` maps each
+  on-chain market to its `Costs`: a `chain_fee` (gas on an EVM chain, the
+  base fee plus the priority fee on Solana) and a `tip` to a block builder,
+  each `None` where it does not apply, never where it is not yet known;
+  `Costs::NONE` is what an exchange market's answer carries. A `Cost` is an
+  amount of an asset at its decimals, its `CostSource` (`Chain`, from the
+  chain's RPC, or `Relay`, from a block-building service) and when it was
+  read. A `CostState` holds the two as `Arc`s: `venue_fee` gives a market's
+  fee (`None` is `FeeUnknown`) and `chain_costs` its costs (`None` on an
+  on-chain market is `ChainCostUnknown`). `Exchange::fee_terms` is the token
+  an exchange's fee is paid in and its rounding, `Input` and up on Kraken,
+  `Quote` and up on Coinbase, `None` for every on-chain kind.
 - **A partial fill** (`Fill::Partial`) means the held state ran out; its
   `PartialReason` is `BookExhausted` (the whole book was held), `DepthLimit`
   (the side is as long as the subscribed depth, so the real book may be deeper)
@@ -764,6 +778,38 @@ a `manifest row left out` line per entry of `left_out`, at warn; a
 its `address`; then `manifest loaded`, with the revision and the counts,
 at warn when no market is on. It prints nothing itself: the build that
 reads the rows prints them at start and after each reload.
+
+## The cost board
+
+`node/src/cost/` holds the one `CostBoard`, the node's current fees and
+chain costs. `current()` hands out the current `Arc<CostState>`. Each
+writer replaces one part and publishes a new state that shares the other
+part's `Arc`, so a reader never sees a half-written state and a state
+already handed out never changes. One standard-library mutex guards the
+inputs and the current state together; it is never held across an await,
+and a poisoned lock is recovered. Nothing calls the board yet.
+
+The writers are `set_manifest(manifest, loaded)`, by the manifest loader at
+load and at each reload; `set_venue_fees(readings)`, by a fee task after a
+good read; `set_stored_fees(readings)`, by the stored read; and
+`set_chain_costs(entries)`, by a chain task. A fee writer hands in a
+`FeeReading` (a rate and when it was read) per market. The last three
+replace the entries they name and leave every other market's alone. The
+board holds listed markets only: `set_manifest` drops every entry and kept
+reading of a market no longer listed, and a write naming a market that is
+not listed, or of the wrong kind, is dropped and counted
+(`dropped_writes`), not an error. A chain writer hands in a market's
+`Costs` only once every part that applies is known.
+
+After each fee write the board works the table out again, in one function
+with no clock and no I/O. An exchange market's fee is the first of: its
+hand fee (the market's own row, else its venue's), with `source` `Setting`
+and `observed` the `loaded` time the loader passed; the exchange's last
+reading in this run, however old; and the stored reading. A reading from
+this run beats a stored one whatever their times, and a reading under a
+setting is kept, so removing the setting at a reload shows it at once.
+None of the three leaves no entry. `paid_in` and `rounds` come from the
+exchange's `fee_terms`.
 
 ## The load counters
 

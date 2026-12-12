@@ -29,6 +29,7 @@
 
 mod amount;
 mod book;
+mod cost;
 mod decimal;
 mod error;
 mod fee;
@@ -49,6 +50,11 @@ pub use amount::Amount;
     reason = "used by the book adapters and the market state"
 )]
 pub use book::{BookError, BookParts, BookSnapshot, Level, OrderRules, Snapshot};
+#[cfg_attr(
+    not(test),
+    expect(unused_imports, reason = "built by the cost board, read by the quote")
+)]
+pub use cost::{Cost, CostSource, CostState, Costs, FeeTable};
 #[expect(unused_imports, reason = "used by the adapters")]
 pub use decimal::{format_decimal, parse_amount, parse_decimal, parse_price, DecimalError};
 #[expect(unused_imports, reason = "returned by the task kinds")]
