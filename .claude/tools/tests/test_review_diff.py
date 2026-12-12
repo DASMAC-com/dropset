@@ -593,6 +593,15 @@ class GateTests(unittest.TestCase):
         self.assertFalse(v["ready"])
         self.assertIn("not verified", v["blockers"][-1])
 
+        # `--no-push` passes through; a failed push rides in and blocks.
+        unpushed = {"pushed": False, "detail": "push failed (x)"}
+        run = mock.Mock(return_value=(7, {"rebase": clean, "push": unpushed}, "l"))
+        code, v = rd.rebase_and_recheck(stale, lambda: dict(fresh), run, push=False)
+        run.assert_called_once_with(["--base", "main", "--rebase", "--no-push"])
+        self.assertEqual((code, v["push"], v["ready"]), (7, unpushed, False))
+        self.assertIn("push", rd.gate_only(v))
+        self.assertIn("not pushed", v["blockers"][-1])
+
         held = {"outcome": "held", "conflicts": ["x"]}
         recheck = mock.Mock()
         code, v = rd.rebase_and_recheck(stale, recheck, tool(3, held))
