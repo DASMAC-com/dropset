@@ -1,0 +1,349 @@
+{
+  "about": "Every store of local agent state: where it sits (dirs), the anchored shape of its entries, its writer, its reader and its purge rule. Read by .claude/tools/store_check.py (the upkeep pass's accounting walk) and .claude/tools/store_writes.py (the lint on new stores). The rule: docs/conventions/skill-tooling.md, under 'A tool that writes local state adds its store to the manifest'.",
+  "outliers": [
+    {
+      "name": "the client's own small stores: sessions, shell snapshots, plans, caches",
+      "place": "the home agent directory",
+      "purge": "left to the client"
+    },
+    {
+      "name": "temp directories: ad hoc role directories, client scratchpads, tool logs, test directories",
+      "place": "the system and per-user temp roots",
+      "purge": "left to the reboot; reported when over 1G"
+    },
+    {
+      "name": "shared cargo build lanes",
+      "place": "under the cargo home",
+      "purge": "the upkeep pass's lanes step, when idle"
+    },
+    {
+      "name": "pull-throttle stamp",
+      "place": "inside the git directory",
+      "purge": "overwritten"
+    },
+    {
+      "name": "terminal integration: script links and per-tab files",
+      "place": "the home agent directory's scripts; the temp root",
+      "purge": "rewritten by the deploy; the reboot"
+    }
+  ],
+  "stores": [
+    {
+      "dirs": [
+        ".claude/worktrees"
+      ],
+      "entries": [
+        "^\\d+$",
+        "^eng-\\d+$"
+      ],
+      "name": "worktrees",
+      "purge": "the analyst's prune, once the issue is Done or Canceled",
+      "reader": "the session",
+      "writer": "the issue launcher (.claude/shell/init.zsh)"
+    },
+    {
+      "base_only": true,
+      "dirs": [
+        ".claude/scratch"
+      ],
+      "entries": [
+        "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      ],
+      "name": "base-checkout scratch, one directory per session",
+      "purge": "the upkeep purge's scratch bucket: any directory here, session or not, 7 days after its last write",
+      "reader": "the same session",
+      "writer": "scratch_path.py dir"
+    },
+    {
+      "dirs": [
+        ".claude/scratch"
+      ],
+      "entries": [
+        "^close-log\\.jsonl$"
+      ],
+      "name": "close log",
+      "purge": "none; append-only, one line per close",
+      "reader": "close_session.py",
+      "writer": "close_session.py"
+    },
+    {
+      "dirs": [
+        ".claude"
+      ],
+      "entries": [
+        "^scratch$"
+      ],
+      "name": "worktree scratch",
+      "purge": "goes with the worktree",
+      "reader": "the same session",
+      "writer": "the session, the review and spec tools"
+    },
+    {
+      "dirs": [
+        ".claude/session-substrate"
+      ],
+      "entries": [
+        "^\\d+$",
+        "^eng-\\d+$"
+      ],
+      "name": "launch markers",
+      "purge": "issue Done or Canceled, no session of it for 7 days",
+      "reader": "the prune, the close, the load probe",
+      "writer": "the session verbs (.claude/shell/init.zsh)"
+    },
+    {
+      "dirs": [
+        ".claude/session-substrate"
+      ],
+      "entries": [
+        "^\\d+\\.(class|tier|token|load)$",
+        "^\\d+\\.kickoff\\.md$",
+        "^sessions$"
+      ],
+      "name": "per-session records and kick-off files",
+      "purge": "records go with their transcript; a kick-off never launched at 7 days",
+      "reader": "the load probe, session_metrics.py, fleet_cost.py",
+      "writer": "the session verbs, session_dispatch.py"
+    },
+    {
+      "dirs": [
+        ".claude/session-substrate"
+      ],
+      "entries": [
+        "^(curate-cycle|curate-starting|plan-cycle|plan-prelaunch)-\\d{8}$",
+        "^(curate-cycle-pending|plan-cycle-snooze|start)$"
+      ],
+      "name": "daily counters and markers",
+      "purge": "14 days",
+      "reader": "the session verbs, plan_cycle.py",
+      "writer": "the session verbs, plan_cycle.py"
+    },
+    {
+      "dirs": [
+        ".claude/session-substrate"
+      ],
+      "entries": [
+        "^fleet-load\\.log$",
+        "^ci-verdicts\\.jsonl$"
+      ],
+      "name": "load log and CI verdicts",
+      "purge": "capped in place",
+      "reader": "the scheduler",
+      "writer": "machine_load.py, ci_verdicts.py"
+    },
+    {
+      "dirs": [
+        ".claude/session-substrate"
+      ],
+      "entries": [
+        "^admission\\.(ledger|lock)$",
+        "^dispatch-wait\\.lock$",
+        "^gate-slots$",
+        "^handoff$"
+      ],
+      "name": "dispatch, gate and secrets hand-off state",
+      "purge": "rewritten in place; a hand-off is one-shot",
+      "reader": "session_dispatch.py, gate_slots.py, secrets_handoff.py",
+      "writer": "session_dispatch.py, gate_slots.py, secrets_handoff.py"
+    },
+    {
+      "dirs": [
+        ".claude/session-substrate"
+      ],
+      "entries": [
+        "^ratify-ask-ENG-\\d+\\.json$",
+        "^ratify-(discussions|pending-resolves)\\.json$"
+      ],
+      "name": "ratification records",
+      "purge": "none yet; one file per ratified parent",
+      "reader": "ratify_staged.py",
+      "writer": "ratify_staged.py"
+    },
+    {
+      "dirs": [
+        ".claude/session-metrics"
+      ],
+      "entries": [
+        "^digest-\\d{4}-\\d{2}-\\d{2}\\.(json|md)$"
+      ],
+      "name": "daily digests",
+      "purge": "the purge, at 2 days",
+      "reader": "the fold analyst",
+      "writer": "session_metrics.py digest"
+    },
+    {
+      "dirs": [
+        ".claude/session-metrics"
+      ],
+      "entries": [
+        "^ci-cache$"
+      ],
+      "name": "CI cache",
+      "purge": "its own 14-day rule",
+      "reader": "ci_metrics.py",
+      "writer": "ci_metrics.py"
+    },
+    {
+      "dirs": [
+        ".claude/session-metrics"
+      ],
+      "entries": [
+        "^history\\.jsonl$",
+        "^true-up\\.jsonl$"
+      ],
+      "name": "cost history and true-up",
+      "purge": "history capped at 30; true-up capped in place",
+      "reader": "the metrics tools",
+      "writer": "session_metrics.py, true_up.py"
+    },
+    {
+      "dirs": [
+        ".claude"
+      ],
+      "entries": [
+        "^\\.upkeep-last-run\\.json$",
+        "^\\.upkeep-items\\.json$",
+        "^\\.fold-last-run\\.json$",
+        "^\\.deps-audit-last\\.json$",
+        "^\\.deps-advisories\\.json$",
+        "^\\.allowlist-refresh\\.json$",
+        "^\\.allowance-samples\\.jsonl$"
+      ],
+      "name": "run stamps",
+      "purge": "overwritten each run",
+      "reader": "the same daily tools",
+      "writer": "upkeep.py, deps_audit.py, allowlist.py"
+    },
+    {
+      "dirs": [
+        ".claude"
+      ],
+      "entries": [
+        "^settings\\.json$",
+        "^settings\\.local\\.json$",
+        "^settings\\.local\\.json\\.lock$",
+        "^settings\\.local\\.json\\.[\\w-]+\\.tmp$"
+      ],
+      "name": "local settings",
+      "purge": "never; user-local configuration",
+      "reader": "the client",
+      "writer": "the client, allowlist.py, by hand"
+    },
+    {
+      "dirs": [
+        ".claude/config"
+      ],
+      "entries": [
+        "^dev\\.toml$",
+        "^dev\\.toml\\.tmp$"
+      ],
+      "name": "dev config",
+      "purge": "never; the runtime config",
+      "reader": "dev_config.py",
+      "writer": "dev_config.py, by hand"
+    },
+    {
+      "dirs": [
+        ".claude",
+        ".claude/hooks",
+        ".claude/scripts",
+        ".claude/tools",
+        ".claude/tools/tests"
+      ],
+      "entries": [
+        "^__pycache__$"
+      ],
+      "name": "Python bytecode caches",
+      "purge": "none needed; rebuilt on import",
+      "reader": "python3",
+      "writer": "python3"
+    },
+    {
+      "anywhere": true,
+      "dirs": [],
+      "entries": [
+        "^\\.DS_Store$"
+      ],
+      "name": "Finder metadata",
+      "purge": "none needed",
+      "reader": "Finder",
+      "writer": "Finder"
+    },
+    {
+      "dirs": [
+        "~/.claude/projects/<project>"
+      ],
+      "entries": [
+        "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.jsonl$",
+        "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      ],
+      "name": "transcripts and their sub-agent directories",
+      "purge": "the analyst's purge: worktree sessions 2 days after the worktree; base sessions 7 days old, digested, not live",
+      "reader": "the metrics, the digest, a resume",
+      "writer": "the client"
+    },
+    {
+      "dirs": [
+        "~/.claude/projects/<project>"
+      ],
+      "entries": [
+        "^memory$"
+      ],
+      "name": "memory store",
+      "purge": "the analyst's memory judge, daily",
+      "reader": "every session",
+      "writer": "sessions"
+    },
+    {
+      "dirs": [
+        "~/.claude/projects/<project>"
+      ],
+      "entries": [
+        "^\\.memory-staleness-(scan|judge)\\.json$"
+      ],
+      "name": "memory gate markers",
+      "purge": "overwritten each run",
+      "reader": "memory_scan_gate.py",
+      "writer": "memory_scan_gate.py"
+    },
+    {
+      "dirs": [
+        "~/.claude"
+      ],
+      "entries": [
+        "^file-history$"
+      ],
+      "listed_only": true,
+      "name": "file-history",
+      "purge": "the purge, with its transcript",
+      "reader": "the client",
+      "writer": "the client"
+    },
+    {
+      "dirs": [
+        "~/Library/Caches"
+      ],
+      "entries": [
+        "^claude-cli-nodejs$"
+      ],
+      "listed_only": true,
+      "name": "CLI cache",
+      "purge": "the purge",
+      "reader": "the client",
+      "writer": "the client"
+    },
+    {
+      "dirs": [
+        "~/.claude"
+      ],
+      "entries": [
+        "^history\\.jsonl$"
+      ],
+      "listed_only": true,
+      "name": "prompt history",
+      "purge": "left to the client",
+      "reader": "the client, prune_conversations.py",
+      "writer": "the client"
+    }
+  ]
+}

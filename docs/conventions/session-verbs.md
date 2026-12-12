@@ -301,6 +301,15 @@ naming table.)
   A hand run prints the digest as before (`--all` for every bucket
   over the 500 MB floor).
 
+  **The `stores` step accounts for local state**
+  (`.claude/tools/store_check.py --json`): each untracked entry of the
+  agent directory, and of this project's transcript directories, that
+  no row of the store manifest names is one `operator` item, with its
+  path, size and age, naming the exact step: give it a manifest row
+  and a purge rule, or fix the writer that leaked it and remove it. It
+  deletes nothing (`skill-tooling.md` → "A tool that writes local
+  state adds its store to the manifest").
+
 - **`curate [anthropic|bedrock]`** — start **or resume** the **curator**'s daily
   session: the development session's bootstrap that writes the state of play,
   then review between Backlog and Todo — the scheduler's companion, opened by

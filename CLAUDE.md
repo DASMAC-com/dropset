@@ -292,6 +292,11 @@ one source under `.claude/shared/`, filled into marked regions by
 `make render-skills` and gated by `make render-check` (which fails on a
 dangling marker); extract only genuinely verbatim repetition. Detail:
 `docs/conventions/skill-tooling.md` → "Repeated prose gets one source".
+**A tool that writes local state adds its store** to
+`.claude/config/stores.manifest.json` in the same PR: the `store-writes`
+lint fails one that does not, and the upkeep `stores` step reports each
+unknown entry as an `operator` item, deleting nothing (`skill-tooling.md`
+→ "A tool that writes local state adds its store to the manifest").
 
 ## Context economy
 
