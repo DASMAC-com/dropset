@@ -44,6 +44,13 @@ folded into one line that opens with the full fingerprint::
       --mergeable-out <scratch>/mergeable.json \\
       --snapshot <scratch>/pre-wait.diff --verdict-out <scratch>/ci.json
 
+The line ends with the wait verdict's decisive fields (:func:`decisive`: the
+counts, the failing checks and each failed step's ``next_command``) and, on a
+green, a ``fresh:`` segment from a post-wait ``review_diff.py --gate-only``
+re-check (:func:`freshness`: base freshness, the fingerprint against the
+entry capture's), so neither a read of the verdict file nor a re-diff
+follows the gate.
+
 **The order is read at each gate** from ``DROPSET_GATE_START_TOGETHER``
 (runtime config, so a change needs no relaunch). ``1`` or unset: re-sign,
 trigger, then the local gate races the remote run on the trigger commit
@@ -435,14 +442,21 @@ def tool_json(tool: Path, argv: list[str], what: str) -> dict:
     return verdict
 
 
-def entry_checks(repo: str, pr: int, base: str, mergeable_out: Path | None) -> str:
+def entry_checks(
+    repo: str,
+    pr: int,
+    base: str,
+    mergeable_out: Path | None,
+    seen: dict | None = None,
+) -> str:
     """The reads ``review-pr`` made as turns of their own before the gate.
 
     The ``review_diff.py --base <base> --gate-only`` capture whose fingerprint
     the enqueue compares, refused unless ``ready``; then, with
     ``mergeable_out``, ``wait_for_checks.py --mergeable`` writing its verdict
     there for ``review_summary.py``, refused unless ``hint.gate`` is
-    ``green``. Returns the line segment naming the full fingerprint and head.
+    ``green``. Returns the line segment naming the full fingerprint and head,
+    which also lands in ``seen["fingerprint"]`` for :func:`freshness`.
 
     A read whose PR head is not the local HEAD is refused first, whatever it
     says: it describes a head the gate would not run (a resolved rebase not
@@ -452,6 +466,8 @@ def entry_checks(repo: str, pr: int, base: str, mergeable_out: Path | None) -> s
     if not captured.get("ready"):
         blockers = captured.get("blockers") or ["not ready"]
         raise Refused(f"capture not ready: {blockers[0]}")
+    if seen is not None:
+        seen["fingerprint"] = captured.get("fingerprint")
     local = captured.get("head") or ""
     head = local[:12]
     line = f"reviewed fingerprint {captured.get('fingerprint')} at {head}"
@@ -628,6 +644,7 @@ def gate(
     record: Callable[[dict, str], None] = record_gate,
     clock: Callable[[], float] = time.monotonic,
     entry_check: Callable[[], str] | None = None,
+    recheck: Callable[[], str] | None = None,
 ) -> tuple[int, str]:
     """``review-pr``'s merge gate as one call, in the order
     ``DROPSET_GATE_START_TOGETHER`` names (read here, every call): re-sign,
@@ -663,6 +680,11 @@ def gate(
     ``entry_check`` (:func:`entry_checks` from the CLI) runs first; its refusal is
     exit 2 with nothing moved and nothing recorded, and its segment (the
     reviewed fingerprint, the mergeable read) leads every later line.
+
+    After the wait the line carries the verdict's decisive fields
+    (:func:`decisive`), so no read of ``verdict_out`` follows it; on a green,
+    ``recheck`` (:func:`freshness` from the CLI) adds the freshness
+    re-check's segment, which never changes the exit.
     """
     pre = ""
     if entry_check is not None:
@@ -676,6 +698,7 @@ def gate(
     code, line = _gate(
         runner, repo, pr, base, snapshot, verdict_out, probe, resign, wait,
         ready, local, os.environ if env is None else env, facts, clock,
+        recheck,
     )  # fmt: skip
     if pre:
         line = line.replace("gate | ", f"gate | {pre} | ", 1)
@@ -703,6 +726,7 @@ def _gate(
     env: Mapping[str, str],
     facts: dict,
     clock: Callable[[], float],
+    recheck: Callable[[], str] | None = None,
 ) -> tuple[int, str]:
     """:func:`gate`'s body; it fills ``facts`` as the gate moves."""
     import resign_branch
@@ -847,9 +871,74 @@ def _gate(
         named += f" | pending, non-required: {', '.join(held)}"
     line = (
         f"gate | {signed} | {triggered} | checks {verdict.get('conclusion')} "
-        f"-> {tone}: {hint.get('do', '')}{named} | verdict: {verdict_out}"
+        f"-> {tone}: {hint.get('do', '')}{named}{decisive(verdict)} "
+        f"| verdict: {verdict_out}"
     )
+    if tone == "green" and recheck is not None:
+        line += f" | {recheck()}"
     return (0 if tone == "green" else 1), line
+
+
+#: Failed steps :func:`decisive` names, each with its ``next_command``.
+FAILED_STEPS_SHOWN = 3
+
+
+def decisive(verdict: dict) -> str:
+    """The wait verdict's fields a caller used to read from the file with
+    ``read_result.py`` straight after the gate: the counts, the failing
+    checks, each failed step's ``next_command`` (capped) and any required
+    context that never registered. Empty fields add nothing."""
+    out = ""
+    counts = verdict.get("counts")
+    if isinstance(counts, dict) and counts:
+        out += " | " + ", ".join(f"{k} {v}" for k, v in counts.items())
+    failing = [f.get("name", "?") for f in verdict.get("failing") or []]
+    if failing:
+        out += f" | failing: {', '.join(failing)}"
+    steps = verdict.get("failed_steps") or []
+    for step in steps[:FAILED_STEPS_SHOWN]:
+        then = step.get("next_command") or "no command, read the job"
+        out += f" | {step.get('check')} / {step.get('step')}: {then}"
+    if len(steps) > FAILED_STEPS_SHOWN:
+        out += f" | {len(steps) - FAILED_STEPS_SHOWN} more failed step(s) in the file"
+    unregistered = verdict.get("unregistered_required") or []
+    if unregistered:
+        out += f" | never registered: {', '.join(unregistered)}"
+    return out
+
+
+def freshness(base: str, reviewed: str | None) -> str:
+    """The ``review_diff.py --gate-only`` re-check step 20 made as a turn of
+    its own after a green gate, as one segment: base freshness (a stale
+    base's behind count, ``may_enqueue_unverified`` and the triage's other
+    re-runs), whether the fingerprint is still ``reviewed`` (the entry
+    capture's; with none, the fingerprint itself) and any blocker. A failed
+    read says so; it never moves the gate's exit. ``commit_push.py --fresh``
+    ends its line with it too."""
+    try:
+        v = tool_json(REVIEW_TOOL, ["--base", base, "--gate-only"], "the re-check")
+    except Refused as exc:
+        return f"fresh: unread, {exc}"
+    if v.get("base_fresh"):
+        parts = ["base fresh"]
+    else:
+        parts = [f"base STALE, {len(v.get('base_ahead') or [])} commit(s) behind"]
+        rerun = dict((v.get("rebase_overlap") or {}).get("rerun") or {})
+        may = (rerun.pop("may_enqueue_unverified", None) or {}).get("run")
+        parts.append(f"may enqueue unverified: {'yes' if may else 'no'}")
+        runs = [name for name, r in rerun.items() if (r or {}).get("run")]
+        if runs:
+            parts.append("re-run: " + " ".join(runs))
+    fingerprint = v.get("fingerprint")
+    if reviewed and fingerprint == reviewed:
+        parts.append("fingerprint unchanged")
+    elif reviewed:
+        parts.append(f"fingerprint CHANGED to {fingerprint}")
+    else:
+        parts.append(f"fingerprint {fingerprint}")
+    if not v.get("ready"):
+        parts.append("NOT ready: " + ((v.get("blockers") or ["not ready"])[0]))
+    return "fresh: " + ", ".join(parts)
 
 
 #: Lines of a failing step's log ``job`` prints by default.
@@ -1173,6 +1262,7 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
         return 0
     try:
         if args.cmd == "gate":
+            seen: dict = {}
             code, line = gate(
                 runner,
                 args.repo,
@@ -1183,8 +1273,9 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
                 probe,
                 ready=args.ready,
                 entry_check=lambda: entry_checks(
-                    args.repo, args.pr, args.base, args.mergeable_out
+                    args.repo, args.pr, args.base, args.mergeable_out, seen
                 ),
+                recheck=lambda: freshness(args.base, seen.get("fingerprint")),
             )
         elif args.cmd == "trigger":
             code, line = 0, trigger(runner, args.repo, args.pr, probe)

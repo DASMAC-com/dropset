@@ -399,7 +399,7 @@ class GateTest(unittest.TestCase):
 
     def gate(
         self, resign, probe=lambda: SIGNED, verdict=None, fake=None, ready=False,
-        local=(0, LOCAL_GREEN), env=None, entry_check=None,
+        local=(0, LOCAL_GREEN), env=None, entry_check=None, recheck=None,
     ):  # fmt: skip
         import resign_branch
 
@@ -433,10 +433,89 @@ class GateTest(unittest.TestCase):
             self.fake, REPO, 7, "main", "s.diff", self.out, probe, resigner, wait,
             ready=ready, local=racer, env={} if env is None else env,
             record=lambda facts, since: self.records.append(facts),
-            clock=lambda: next(ticks), entry_check=entry_check,
+            clock=lambda: next(ticks), entry_check=entry_check, recheck=recheck,
         )  # fmt: skip
 
     GREEN_VERDICT = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
+
+    def test_a_green_line_carries_the_counts_and_the_recheck(self):
+        verdict = {**self.GREEN_VERDICT, "counts": {"pass": 12, "fail": 0}}
+        code, line = self.gate(
+            (0, "resign-branch | x"), verdict=verdict,
+            recheck=lambda: "fresh: base fresh, fingerprint unchanged",
+        )  # fmt: skip
+        self.assertEqual(code, 0, line)
+        self.assertIn("-> green: print | pass 12, fail 0 | verdict: ", line)
+        self.assertTrue(line.endswith(" | fresh: base fresh, fingerprint unchanged"))
+
+    def test_a_red_line_names_the_failures_and_runs_no_recheck(self):
+        steps = [
+            {"check": f"c{i}", "step": "test", "next_command": f"cmd {i}"}
+            for i in range(4)
+        ]
+        verdict = {
+            "conclusion": "fail",
+            "hint": {"gate": "blocking", "do": "fix"},
+            "failing": [{"name": "tools"}, {"name": "lint"}],
+            "failed_steps": steps,
+            "unregistered_required": ["sdk"],
+        }
+        recheck = mock.Mock(return_value="fresh: x")
+        code, line = self.gate(
+            (0, "resign-branch | x"), verdict=verdict, recheck=recheck
+        )
+        self.assertEqual(code, 1, line)
+        recheck.assert_not_called()
+        self.assertIn("| failing: tools, lint | c0 / test: cmd 0 |", line)
+        self.assertIn("c2 / test: cmd 2 | 1 more failed step(s) in the file", line)
+        self.assertNotIn("cmd 3", line)
+        self.assertIn("| never registered: sdk", line)
+
+    def freshness(self, reply, reviewed="ff"):
+        with mock.patch.object(ci_runs, "tool_json", return_value=reply) as read:
+            seg = ci_runs.freshness("main", reviewed)
+        read.assert_called_once_with(
+            ci_runs.REVIEW_TOOL, ["--base", "main", "--gate-only"], "the re-check"
+        )
+        return seg
+
+    def test_freshness_reports_a_fresh_base_and_the_fingerprint(self):
+        fresh = {"base_fresh": True, "fingerprint": "ff", "ready": True}
+        self.assertEqual(
+            self.freshness(fresh), "fresh: base fresh, fingerprint unchanged"
+        )
+        moved = dict(fresh, fingerprint="ee")
+        self.assertIn("fingerprint CHANGED to ee", self.freshness(moved))
+        self.assertIn("fresh, fingerprint ff", self.freshness(fresh, reviewed=None))
+
+    def test_freshness_reports_a_stale_base_and_its_reruns(self):
+        stale = {
+            "base_fresh": False,
+            "base_ahead": ["a x", "b y"],
+            "rebase_overlap": {
+                "rerun": {
+                    "lint": {"run": True},
+                    "skill_size": {"run": False},
+                    "may_enqueue_unverified": {"run": True},
+                }
+            },
+            "fingerprint": "ff",
+            "ready": False,
+            "blockers": ["base is stale"],
+        }
+        self.assertEqual(
+            self.freshness(stale),
+            "fresh: base STALE, 2 commit(s) behind, may enqueue unverified: yes, "
+            "re-run: lint, fingerprint unchanged, NOT ready: base is stale",
+        )
+
+    def test_freshness_says_when_it_cannot_read(self):
+        with mock.patch.object(
+            ci_runs, "tool_json", side_effect=ci_runs.Refused("the re-check boom")
+        ):
+            self.assertEqual(
+                ci_runs.freshness("main", "ff"), "fresh: unread, the re-check boom"
+            )
 
     def test_a_entry_check_segment_leads_the_line(self):
         code, line = self.gate(
@@ -1078,8 +1157,11 @@ class EntryChecksTest(unittest.TestCase):
 
     def test_with_no_mergeable_out_only_the_capture_runs(self):
         root = self.stubs(self.READY, self.GREEN)
-        line = ci_runs.entry_checks(REPO, 7, "main", None)
+        seen: dict = {}
+        line = ci_runs.entry_checks(REPO, 7, "main", None, seen)
         self.assertNotIn("mergeable", line)
+        # The post-wait re-check compares against this fingerprint.
+        self.assertEqual(seen, {"fingerprint": "f" * 64})
         self.assertIsNone(self.argv(root, "wait.py"))
 
     def test_a_blocked_capture_refuses_before_the_mergeable_read(self):

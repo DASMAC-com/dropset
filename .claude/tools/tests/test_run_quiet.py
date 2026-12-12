@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 import run_quiet as rq
 
@@ -426,6 +427,71 @@ class Run(unittest.TestCase):
         self.assertNotIn("⏳", out)
         self.assertNotIn("Compiling", out)
         self.assertNotIn("waited on a cargo file lock", out)
+
+
+class TreeDrift(unittest.TestCase):
+    """The start-and-exit tree read, over a fixture checkout."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = os.path.realpath(tmp.name)
+        cwd = os.getcwd()
+        os.chdir(self.repo)
+        self.addCleanup(os.chdir, cwd)
+        self.git("init", "-q", "-b", "main")
+        with open("a.txt", "w", encoding="utf-8") as fh:
+            fh.write("a\n")
+        self.git("add", "a.txt")
+        self.git("commit", "-q", "-m", "a")
+
+    def git(self, *args):
+        import subprocess
+
+        subprocess.run(
+            ["git", "-c", "user.name=T", "-c", "user.email=t@example.com",
+             "-c", "commit.gpgsign=false", *args],
+            check=True, capture_output=True,
+        )  # fmt: skip
+
+    def _run(self, cmd):
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = rq.run(0, "suite", cmd)
+        return code, out.getvalue()
+
+    def test_a_held_tree_prints_no_warning(self):
+        code, out = self._run([PY, "-c", "print('ok')"])
+        self.assertEqual(code, 0)
+        self.assertNotIn("tree changed", out)
+
+    def test_an_edit_mid_run_warns_after_the_summary(self):
+        edit = "open('a.txt', 'w').write('b\\n')"
+        code, out = self._run([PY, "-c", edit])
+        self.assertEqual(code, 0)
+        lines = out.splitlines()
+        self.assertTrue(lines[0].startswith("✓ suite (exit 0,"))
+        self.assertIn("tree changed during run (the working tree was edited)", lines[1])
+
+    def test_a_moved_head_names_both_shas_on_a_red_run_too(self):
+        move = (
+            "import subprocess, sys; subprocess.run(['git', '-c', 'user.name=T', "
+            "'-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', "
+            "'commit', '-q', '--allow-empty', '-m', 'b']); sys.exit(1)"
+        )
+        code, out = self._run([PY, "-c", move])
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"HEAD moved [0-9a-f]{12} -> [0-9a-f]{12}")
+
+    def test_an_untracked_file_arriving_counts(self):
+        code, out = self._run([PY, "-c", "open('new.txt', 'w').write('x')"])
+        self.assertIn("the working tree was edited", out)
+
+    def test_outside_a_checkout_the_check_is_skipped(self):
+        self.assertIsNone(rq.drift_line(None, ("h", "d")))
+        self.assertIsNone(rq.drift_line(("h", "d"), ("h", "d")))
+        with mock.patch.object(rq, "_git_out", return_value=None):
+            self.assertIsNone(rq.tree_state())
 
 
 class SanitizeForEcho(unittest.TestCase):

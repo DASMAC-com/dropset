@@ -38,6 +38,11 @@ first step that fails::
 5. **Cancel** the runs the push superseded (``resign_branch.cancel_superseded``,
    which finds the branch's open PR itself) and **count** the unsigned commits
    since ``origin/<base>`` — both best-effort, reported on the line.
+6. With ``--fresh``, **re-check** the base: the line ends with the
+   ``review_diff.py --base <base> --gate-only`` verdict's ``fresh:`` segment
+   (``ci_runs.freshness``: base freshness, the fingerprint, any blocker), the
+   call a checkpoint that re-gates used to make as a turn of its own.
+   Best-effort: it never changes the exit.
 
 Prints one line starting ``commit-push |``. Exit 0 when pushed; **1 when the
 commit landed but the push failed** — an unpushed-state alarm, the sha is on
@@ -430,8 +435,10 @@ def checkpoint(
     count: Callable[[str], tuple[int, str]] | None = None,
     fix: Callable[[list[str]], str | None] | None = None,
     format_first: bool = True,
+    fresh: Callable[[str], str] | None = None,
 ) -> str:
-    """Run the checkpoint; return the success line's tail or raise ``Stop``."""
+    """Run the checkpoint; return the success line's tail or raise ``Stop``.
+    ``fresh`` (``--fresh``: :func:`base_freshness`) adds its segment last."""
     import resign_branch
 
     cancel = cancel or resign_branch.cancel_superseded
@@ -476,7 +483,22 @@ def checkpoint(
         counted = counted.removeprefix(resign_branch.PREFIX).strip()
     except Exception as exc:
         counted = f"unsigned count failed: {exc}"
-    return f"{done} | {pushed} | {cancelled} | {counted}"
+    line = f"{done} | {pushed} | {cancelled} | {counted}"
+    if fresh is not None:
+        try:
+            line += f" | {fresh(base)}"
+        except Exception as exc:  # best-effort: the push has landed
+            line += f" | fresh: unread, {exc}"
+    return line
+
+
+def base_freshness(base: str) -> str:
+    """``ci_runs.freshness`` with no reviewed fingerprint: the gate-only
+    re-check's segment, imported lazily so a plain checkpoint loads none of
+    the CI tooling."""
+    import ci_runs
+
+    return ci_runs.freshness(base, None)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -496,6 +518,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="skip the fixer run over the staged files",
     )
+    parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="after the push, end the line with review_diff.py --gate-only's "
+        "freshness segment (base fresh or stale, fingerprint, blockers)",
+    )
     args = parser.parse_args(argv)
     try:
         code, line = (
@@ -506,6 +534,7 @@ def main(argv: list[str] | None = None) -> int:
                 not args.no_sign,
                 args.base,
                 format_first=not args.no_format,
+                fresh=base_freshness if args.fresh else None,
             ),
         )
     except Stop as exc:

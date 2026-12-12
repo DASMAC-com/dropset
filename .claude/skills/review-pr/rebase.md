@@ -1,8 +1,21 @@
 # `review-pr` step 2: conflicts and the triage's `rerun` block
 
-Step 2 of [`SKILL.md`](SKILL.md), read when the rebase stops on a
-conflict (exit 4, a predicted one included; exit 3 is the WASM hold) or
-the triage prints a `rerun` block to act on.
+Step 2 of [`SKILL.md`](SKILL.md), read when the rebase exits non-zero
+or the triage prints a `rerun` block to act on.
+
+## Exit codes
+
+- **1**: git failed or refused, nothing in progress.
+- **3**, **held** (a predicted WASM-binary conflict, nothing moved): do
+  its `next`.
+- **4**, stopped mid-rebase, a predicted conflict included: resolve,
+  `git rebase --continue`, then run its `next` (the `--audit` merge
+  check; add `--verify` at a re-rebase), never a hand rebase first.
+- **5**, rebased, but an overlap file's merge lost a line one side added
+  (`completeness`): read it.
+- **6**, `--verify` not green: the rebase is kept, unpushed.
+- **7**, rebased (and verified) but the push failed: its `push:` segment
+  names the fix; a diverged remote is reconciled by hand, never forced.
 
 ## Resolving a conflict
 
