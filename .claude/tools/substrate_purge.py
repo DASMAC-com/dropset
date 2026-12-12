@@ -9,17 +9,19 @@ and goes only under the same ``--apply``. Each rule fails toward keeping: a
 false keep costs a few bytes, a false delete can reopen a paused session on
 the wrong substrate or tier, or orphan a cost row.
 
-* **Launch markers** — ``<n>``, ``<n>.class``, ``<n>.tier``, ``<n>.token``
-  (the launcher in ``.claude/shell/init.zsh``), and the legacy ``eng-<n>``
-  the launcher still reads when ``<n>`` is absent. All of a number's files go
+* **Launch markers** — ``<n>``, ``<n>.class``, ``<n>.tier``, ``<n>.token``,
+  ``<n>.claude`` (the launcher in ``.claude/shell/init.zsh``), and the legacy
+  ``eng-<n>`` the launcher still reads when ``<n>`` is absent. All of a
+  number's files go
   together, and only when the caller names the issue **resolved** (its status
   type completed or canceled, read from Linear by the caller; an unread status
   keeps it), no worktree of that number exists, and nothing of that number —
   its markers, or a transcript in its worktree's projects directory — was
   written within :data:`MARKER_QUIET_DAYS`. The quiet span covers the cost
   report: ``fleet_cost.py local`` reads ``<n>``, ``<n>.tier`` and
-  ``<n>.token`` for every transcript in its last ``LOCAL_DAYS`` complete local
-  days, a window reaching back up to one day further than that from now. A
+  ``<n>.token`` and ``<n>.claude`` for every transcript in its last
+  ``LOCAL_DAYS`` complete local days, a window reaching back up to one day
+  further than that from now. A
   base-checkout session (a chore) leaves no worktree transcript to read, and
   its markers record only its last launch, so the span adds an allowance for
   a session still running days after that launch.
@@ -52,8 +54,8 @@ SUBSTRATE_DIR = Path(".claude") / "session-substrate"
 WORKTREES_DIR = Path(".claude") / "worktrees"
 
 #: The suffixes a launch writes beside the bare ``<n>`` marker.
-MARKER_SUFFIXES = (".class", ".tier", ".token")
-_MARKER_RE = re.compile(r"(?:eng-(\d+)|(\d+)(\.class|\.tier|\.token)?)")
+MARKER_SUFFIXES = (".class", ".tier", ".token", ".claude")
+_MARKER_RE = re.compile(r"(?:eng-(\d+)|(\d+)(\.class|\.tier|\.token|\.claude)?)")
 
 #: `fleet_cost.LOCAL_DAYS` plus one (its seven complete local days start at a
 #: midnight up to eight days back from now), plus :data:`SESSION_ALLOWANCE_DAYS`

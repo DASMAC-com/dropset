@@ -981,7 +981,7 @@ def render_manifest(
         if category in GROUPED_NOUNS:
             # Session records: one line per transcript they follow, since a
             # purged slug can hold many sessions. Launch markers: one line per
-            # issue number, which holds up to five files.
+            # issue number, which holds up to six files.
             per_tag: dict[str, int] = {}
             for r in tagged:
                 per_tag[r.tag] = per_tag.get(r.tag, 0) + 1

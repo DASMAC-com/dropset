@@ -87,7 +87,7 @@
         "^eng-\\d+$"
       ],
       "name": "launch markers",
-      "purge": "issue Done or Canceled, no session of it for 7 days",
+      "purge": "the purge's launch-marker bucket: issue Done or Canceled, no worktree, nothing of it written for 14 days, with its .class, .tier, .token and .claude",
       "reader": "the prune, the close, the load probe",
       "writer": "the session verbs (.claude/shell/init.zsh)"
     },
@@ -101,7 +101,7 @@
         "^sessions$"
       ],
       "name": "per-session records and kick-off files",
-      "purge": "records go with their transcript; a kick-off never launched at 7 days",
+      "purge": "per-number files with their launch marker; session records and sidecars with their transcript; a kick-off at 7 days; a per-number .load none yet",
       "reader": "the load probe, session_metrics.py, fleet_cost.py",
       "writer": "the session verbs, session_dispatch.py, fleet_cost.py backfill-claude"
     },
@@ -114,7 +114,7 @@
         "^(curate-cycle-pending|plan-cycle-snooze|start)$"
       ],
       "name": "daily counters and markers",
-      "purge": "14 days",
+      "purge": "the purge's daily-counter bucket: plan-cycle, curate-cycle and plan-prelaunch days at 14 days; the rest none yet",
       "reader": "the session verbs, plan_cycle.py",
       "writer": "the session verbs, plan_cycle.py"
     },
@@ -127,7 +127,7 @@
         "^ci-verdicts\\.jsonl$"
       ],
       "name": "load log and CI verdicts",
-      "purge": "capped in place",
+      "purge": "the purge's log bucket: rows older than 30 days trimmed in place",
       "reader": "the scheduler",
       "writer": "machine_load.py, ci_verdicts.py"
     },
@@ -192,7 +192,7 @@
         "^true-up\\.jsonl$"
       ],
       "name": "cost history and true-up",
-      "purge": "history capped at 30; true-up capped in place",
+      "purge": "history capped at 30; true-up trimmed in place to its newest 365 rows by the purge",
       "reader": "the metrics tools",
       "writer": "session_metrics.py, true_up.py"
     },

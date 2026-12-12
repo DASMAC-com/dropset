@@ -1228,6 +1228,7 @@ class SubstrateStoresRunTests(unittest.TestCase):
             "100.class": self.AGED_S,
             "100.tier": self.AGED_S,
             "100.token": self.AGED_S,
+            "100.claude": self.AGED_S,
             "eng-100": self.AGED_S,
             # Resolved, quiet markers, but a transcript two days old.
             "101": self.AGED_S,
@@ -1298,8 +1299,8 @@ class SubstrateStoresRunTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out, state, _trees = self._run(tmp)
             self.assertTrue((state / "100").exists())
-        self.assertIn("launch markers (issue resolved, 14 quiet days): 5 file(s)", out)
-        self.assertIn("    - 100: 5 file(s)", out)
+        self.assertIn("launch markers (issue resolved, 14 quiet days): 6 file(s)", out)
+        self.assertIn("    - 100: 6 file(s)", out)
         self.assertIn("daily counters (older than 14 days): 2 file(s)", out)
         self.assertIn("leftover kick-off files (older than 7 days): 1 file(s)", out)
         self.assertIn("    - 200.kickoff.md", out)

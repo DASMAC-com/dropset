@@ -20,7 +20,14 @@ NOW = datetime.datetime(2026, 12, 11, 12, tzinfo=datetime.timezone.utc).timestam
 
 class MarkerNameTests(unittest.TestCase):
     def test_every_launch_marker_shape_keys_on_its_number(self):
-        for name in ("2410", "2410.class", "2410.tier", "2410.token", "eng-2410"):
+        for name in (
+            "2410",
+            "2410.class",
+            "2410.tier",
+            "2410.token",
+            "2410.claude",
+            "eng-2410",
+        ):
             with self.subTest(name=name):
                 self.assertEqual(sp.marker_number(name), 2410)
 
