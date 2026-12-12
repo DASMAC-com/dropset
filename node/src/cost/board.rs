@@ -38,9 +38,9 @@ struct Inner {
 /// What the fee table is worked out from.
 #[derive(Debug, Default)]
 struct Inputs {
-    /// The manifest's revision, for its hand fees, and when the caller
-    /// loaded it: the `observed` of a setting.
-    manifest: Option<(Arc<Manifest>, UnixMicros)>,
+    /// The manifest's revision, for its hand fees and the time each was
+    /// set: the `observed` of a setting.
+    manifest: Option<Arc<Manifest>>,
     /// Each listed market's exchange.
     listed: BTreeMap<MarketId, Exchange>,
     /// The last reading per market from the exchange in this run.
@@ -65,11 +65,11 @@ impl CostBoard {
         self.lock().dropped
     }
 
-    /// The manifest loader's write, at load and at every reload. `loaded`
-    /// is when the caller read this revision; a hand fee carries it as its
-    /// `observed`. Every entry and kept reading of a market no longer
-    /// listed is dropped, and the fee table is worked out again.
-    pub fn set_manifest(&self, manifest: Arc<Manifest>, loaded: UnixMicros) {
+    /// The manifest loader's write, at load and at every reload. A hand
+    /// fee's `observed` is its row's `created_at`, so no clock is read.
+    /// Every entry and kept reading of a market no longer listed is
+    /// dropped, and the fee table is worked out again.
+    pub fn set_manifest(&self, manifest: Arc<Manifest>) {
         let mut inner = self.lock();
         let listed: BTreeMap<MarketId, Exchange> = manifest
             .venues
@@ -87,7 +87,7 @@ impl CostBoard {
             .stored
             .retain(|market, _| listed.contains_key(market));
         inputs.listed = listed;
-        inputs.manifest = Some((manifest, loaded));
+        inputs.manifest = Some(manifest);
         let fees = Arc::new(fee_table(&inner.inputs));
         let chain = Arc::new(
             inner
@@ -188,9 +188,9 @@ fn fee_table(inputs: &Inputs) -> FeeTable {
                 source,
                 observed,
             };
-            let setting = inputs.manifest.as_ref().and_then(|(manifest, loaded)| {
-                let rate = manifest.hand_fee(market)?;
-                Some(fee(rate, FeeSource::Setting, *loaded))
+            let setting = inputs.manifest.as_ref().and_then(|manifest| {
+                let hand = manifest.hand_fee(market)?;
+                Some(fee(hand.taker, FeeSource::Setting, hand.created_at))
             });
             let reading = |store: &BTreeMap<MarketId, FeeReading>, source| {
                 store
@@ -217,7 +217,6 @@ mod tests {
     const KRAKEN: &str = "kraken:BTC-USD";
     const COINBASE: &str = "coinbase:EURC-USDC";
     const POOL: &str = "orca:So11111111111111111111111111111111111111112";
-    const LOADED: UnixMicros = UnixMicros(5);
 
     fn market(id: &str) -> MarketId {
         MarketId::parse(id).unwrap()
@@ -277,11 +276,17 @@ mod tests {
         Arc::new(manifest)
     }
 
+    /// When a test's hand fee of `ppb` was set: a time of its own per fee.
+    fn set_at(ppb: u32) -> UnixMicros {
+        UnixMicros(u64::from(ppb).saturating_mul(1_000))
+    }
+
     fn hand(venue_name: &str, market_id: Option<&str>, ppb: u32) -> HandFee {
         HandFee {
             venue: VenueId::parse(venue_name).unwrap(),
             market: market_id.map(market),
             taker: rate(ppb),
+            created_at: set_at(ppb),
         }
     }
 
@@ -309,7 +314,8 @@ mod tests {
         let kraken = market(KRAKEN);
         let on_market = || hand("kraken", Some(KRAKEN), 10);
         let on_venue = || hand("kraken", None, 20);
-        let setting = |ppb| Some((ppb, FeeSource::Setting, LOADED.0));
+        // A setting is observed at its row's time, never at the load.
+        let setting = |ppb: u32| Some((ppb, FeeSource::Setting, set_at(ppb).0));
         // (case, hand fees, venue reading?, stored reading?, the fee
         // expected as ppb, source and observed).
         let cases = [
@@ -359,7 +365,7 @@ mod tests {
         ];
         for (case, fees, venue_read, stored_read, expected) in cases {
             let board = CostBoard::new();
-            board.set_manifest(manifest(&[KRAKEN], fees), LOADED);
+            board.set_manifest(manifest(&[KRAKEN], fees));
             if stored_read {
                 board.set_stored_fees([(kraken.clone(), reading(40, 900))]);
             }
@@ -383,7 +389,7 @@ mod tests {
     #[test]
     fn a_reading_from_this_run_beats_a_newer_stored_one() {
         let board = CostBoard::new();
-        board.set_manifest(manifest(&[COINBASE], vec![]), LOADED);
+        board.set_manifest(manifest(&[COINBASE], vec![]));
         let coinbase = market(COINBASE);
         board.set_venue_fees([(coinbase.clone(), reading(30, 1))]);
         board.set_stored_fees([(coinbase.clone(), reading(40, 999))]);
@@ -399,11 +405,11 @@ mod tests {
     fn removing_a_setting_at_a_reload_shows_the_kept_reading() {
         let board = CostBoard::new();
         let kraken = market(KRAKEN);
-        board.set_manifest(manifest(&[KRAKEN], vec![hand("kraken", None, 10)]), LOADED);
+        board.set_manifest(manifest(&[KRAKEN], vec![hand("kraken", None, 10)]));
         board.set_venue_fees([(kraken.clone(), reading(30, 7))]);
         let fee = board.current().venue_fee(&kraken).unwrap();
         assert_eq!(fee.source, FeeSource::Setting);
-        board.set_manifest(manifest(&[KRAKEN], vec![]), UnixMicros(8));
+        board.set_manifest(manifest(&[KRAKEN], vec![]));
         let fee = board.current().venue_fee(&kraken).unwrap();
         assert_eq!(
             (fee.rate, fee.source, fee.observed),
@@ -414,7 +420,7 @@ mod tests {
     #[test]
     fn an_on_chain_market_has_no_fee_entry() {
         let board = CostBoard::new();
-        board.set_manifest(manifest(&[POOL], vec![hand("orca", None, 10)]), LOADED);
+        board.set_manifest(manifest(&[POOL], vec![hand("orca", None, 10)]));
         board.set_venue_fees([(market(POOL), reading(30, 1))]);
         assert_eq!(board.current().venue_fee(&market(POOL)), None);
         assert_eq!(board.dropped_writes(), 1);
@@ -424,7 +430,7 @@ mod tests {
     fn a_state_taken_before_a_write_does_not_change() {
         let board = CostBoard::new();
         let (kraken, pool) = (market(KRAKEN), market(POOL));
-        board.set_manifest(manifest(&[KRAKEN, POOL], vec![]), LOADED);
+        board.set_manifest(manifest(&[KRAKEN, POOL], vec![]));
         let before = board.current();
         board.set_venue_fees([(kraken.clone(), reading(30, 1))]);
         let after_fee = board.current();
@@ -441,7 +447,7 @@ mod tests {
     #[test]
     fn a_write_for_an_unlisted_market_is_dropped_and_counted() {
         let board = CostBoard::new();
-        board.set_manifest(manifest(&[KRAKEN], vec![]), LOADED);
+        board.set_manifest(manifest(&[KRAKEN], vec![]));
         board.set_venue_fees([(market(COINBASE), reading(30, 1))]);
         board.set_stored_fees([(market(COINBASE), reading(30, 1))]);
         board.set_chain_costs([(market(POOL), costs(5)), (market(KRAKEN), costs(5))]);
@@ -455,7 +461,7 @@ mod tests {
         let board = CostBoard::new();
         let (kraken, coinbase, pool) = (market(KRAKEN), market(COINBASE), market(POOL));
         let all = [KRAKEN, COINBASE, POOL];
-        board.set_manifest(manifest(&all, vec![]), LOADED);
+        board.set_manifest(manifest(&all, vec![]));
         board.set_venue_fees([(kraken.clone(), reading(30, 1))]);
         board.set_stored_fees([(coinbase.clone(), reading(40, 1))]);
         board.set_chain_costs([(pool.clone(), costs(5))]);
@@ -467,17 +473,17 @@ mod tests {
                 state.chain_costs(&pool).cloned(),
             )
         };
-        board.set_manifest(manifest(&[], vec![]), LOADED);
+        board.set_manifest(manifest(&[], vec![]));
         assert_eq!(unlisted(&board), (None, None, None));
         // Listed again, the market's dropped readings do not come back.
-        board.set_manifest(manifest(&all, vec![]), LOADED);
+        board.set_manifest(manifest(&all, vec![]));
         assert_eq!(unlisted(&board), (None, None, None));
     }
 
     #[test]
     fn a_poisoned_lock_is_recovered() {
         let board = Arc::new(CostBoard::new());
-        board.set_manifest(manifest(&[KRAKEN], vec![]), LOADED);
+        board.set_manifest(manifest(&[KRAKEN], vec![]));
         let holder = Arc::clone(&board);
         let panicked = thread::spawn(move || {
             let _guard = holder.inner.lock();
@@ -516,7 +522,7 @@ mod tests {
     #[test]
     fn two_fee_writers_lose_no_write() {
         let board = Arc::new(CostBoard::new());
-        board.set_manifest(manifest(&[KRAKEN, COINBASE], vec![]), LOADED);
+        board.set_manifest(manifest(&[KRAKEN, COINBASE], vec![]));
         race(&board, kraken_round, |board, round| {
             board.set_stored_fees([(market(COINBASE), reading(2, round))]);
             let observed = board
@@ -539,7 +545,7 @@ mod tests {
     #[test]
     fn a_fee_writer_and_a_chain_writer_lose_no_write() {
         let board = Arc::new(CostBoard::new());
-        board.set_manifest(manifest(&[KRAKEN, POOL], vec![]), LOADED);
+        board.set_manifest(manifest(&[KRAKEN, POOL], vec![]));
         race(&board, kraken_round, |board, round| {
             board.set_chain_costs([(market(POOL), costs(u128::from(round)))]);
             let held = board.current().chain_costs(&market(POOL)).cloned();

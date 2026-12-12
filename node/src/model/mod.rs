@@ -64,6 +64,9 @@ pub use cost::{Cost, CostSource, CostState, Costs, FeeTable};
 pub use decimal::{format_decimal, parse_amount, parse_decimal, parse_price, DecimalError};
 pub use error::AdapterError;
 pub use fee::FeeRate;
+/// The shape test the names are parsed by, shared with the manifest's
+/// checks so each shape has one definition.
+pub(crate) use id::{is_letter_or_digit, is_lower, is_lower_or_digit, shaped};
 pub use id::{AssetId, ChainName, Exchange, MarketId, Token, VenueId};
 #[expect(
     unused_imports,

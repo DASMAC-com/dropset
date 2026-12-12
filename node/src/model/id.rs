@@ -9,7 +9,7 @@ use std::sync::Arc;
 /// Whether `text` is `min` to `max` bytes, the first character passing
 /// `first` and every other passing `rest`. Every predicate here accepts
 /// ASCII only, so a passing text's bytes are its characters.
-fn shaped(
+pub(crate) fn shaped(
     text: &str,
     min: usize,
     max: usize,
@@ -20,19 +20,19 @@ fn shaped(
     (min..=max).contains(&text.len()) && chars.next().is_some_and(first) && chars.all(rest)
 }
 
-fn is_letter(c: char) -> bool {
+pub(crate) fn is_letter(c: char) -> bool {
     c.is_ascii_alphabetic()
 }
 
-fn is_letter_or_digit(c: char) -> bool {
+pub(crate) fn is_letter_or_digit(c: char) -> bool {
     c.is_ascii_alphanumeric()
 }
 
-fn is_lower(c: char) -> bool {
+pub(crate) fn is_lower(c: char) -> bool {
     c.is_ascii_lowercase()
 }
 
-fn is_lower_or_digit(c: char) -> bool {
+pub(crate) fn is_lower_or_digit(c: char) -> bool {
     c.is_ascii_lowercase() || c.is_ascii_digit()
 }
 

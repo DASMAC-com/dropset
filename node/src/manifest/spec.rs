@@ -7,7 +7,7 @@ use std::fmt;
 
 use super::Address;
 use crate::logger::Line;
-use crate::model::{AssetId, ChainName, Exchange, FeeRate, MarketId, Token, VenueId};
+use crate::model::{AssetId, ChainName, Exchange, FeeRate, MarketId, Token, UnixMicros, VenueId};
 
 /// One revision of the manifest, shared as `Arc<Manifest>`. `chains` and
 /// `venues` hold only what a switched-on market leads to; `fees` and
@@ -136,11 +136,13 @@ pub struct V4Key {
 }
 
 /// A taker fee set by hand, for a whole venue or one of its markets.
+/// `created_at` is its row's: when it was set, a setting's `observed`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HandFee {
     pub venue: VenueId,
     pub market: Option<MarketId>,
     pub taker: FeeRate,
+    pub created_at: UnixMicros,
 }
 
 /// How long a venue's records are kept whole, for one venue or, with no
@@ -177,7 +179,7 @@ impl Manifest {
 
     /// The market's own hand fee if it has one, else its venue's, else
     /// `None`: the fee is then read from the exchange.
-    pub fn hand_fee(&self, market: &MarketId) -> Option<FeeRate> {
+    pub fn hand_fee(&self, market: &MarketId) -> Option<&HandFee> {
         let venue = market.venue();
         let own = self
             .fees
@@ -188,7 +190,7 @@ impl Manifest {
                 .iter()
                 .find(|fee| fee.market.is_none() && fee.venue == venue)
         };
-        own.or_else(venue_wide).map(|fee| fee.taker)
+        own.or_else(venue_wide)
     }
 
     /// Whether the venue's raw messages are recorded. The rules that apply
@@ -279,6 +281,7 @@ mod tests {
             venue: venue(venue_id),
             market: market_id.map(market),
             taker: fee(ppb),
+            created_at: UnixMicros(u64::from(ppb)),
         }
     }
 
@@ -323,11 +326,11 @@ mod tests {
         ];
         assert_eq!(
             manifest.hand_fee(&market("kraken:tGBP-USD")),
-            Some(fee(1_000_000))
+            Some(&manifest.fees[1])
         );
         assert_eq!(
             manifest.hand_fee(&market("kraken:EURC-USD")),
-            Some(fee(2_600_000))
+            Some(&manifest.fees[0])
         );
         assert_eq!(manifest.hand_fee(&market("coinbase:EURC-USDC")), None);
         // Another market's own fee is not its venue's.
