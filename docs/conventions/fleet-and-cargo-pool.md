@@ -157,8 +157,7 @@ Its costs:
 waiting cargo, so it sees an imbalanced lane) says when to add a lane,
 and the probe's memory-refusal count says when to drop one. A memory
 refusal every day means one lane fewer: one config line, read at the next
-`cd` into a checkout (`cargo_lanes.py` still reads the profile's exported
-`DS_CARGO_LANES` until it moves to the file, so change both meanwhile).
+`cd` into a checkout and by `cargo_lanes.py` at its next run.
 
 **The off switch** is `[cargo_pool] enabled = false` in the dev config, read at
 every `cd` into a checkout, so an edit takes effect at the next one.
@@ -405,8 +404,8 @@ is held; a run nested in a holder inherits its slot through
   the pool-lock wait is re-probed once first (the probe is one
   snapshot). The load limit holds builders only; kernel pressure and the
   memory reserve hold every class. Every slot, free or building, spends
-  the same `DS_FLEET_TOTAL`. An architect also spends one of the
-  optional `DROPSET_FLEET_ARCHITECT_TOTAL`, counted from live,
+  the same `fleet.total`. An architect also spends one of the
+  optional `fleet.architect_total`, counted from live,
   issue-keyed `.class` records whose `.tier` reads `advisor`, plus those
   the batch already admitted and any gate reserved inside the reservation
   TTL (the ledger names them);

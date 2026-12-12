@@ -30,6 +30,7 @@ import iterm_api
 import secrets_handoff
 import session_dispatch
 import verb_check
+from tests import dev_config_fixture
 from tests.test_session_dispatch import (
     FLEET,
     Readings,
@@ -43,14 +44,14 @@ LINEAR = "lin_api_STUB_VALUE_1"
 GITHUB = "github_pat_STUB_VALUE_2"
 BEDROCK = "BEDROCK_STUB_VALUE_3"
 STUBS = (LINEAR, GITHUB, BEDROCK)
-#: The two keys, with the Bedrock token's slots and the off switch blanked, so
-#: a session running this suite on Bedrock never hands its own token over.
+#: The two keys, with the Bedrock token's slots blanked, so a session running
+#: this suite on Bedrock never hands its own token over. The off switch is the
+#: run fixture's: unset, so the hand-off is on.
 ENV = {
     "LINEAR_API_KEY": LINEAR,
     "GITHUB_MCP_PAT": GITHUB,
     "AWS_BEARER_TOKEN_BEDROCK": "",
     secrets_handoff.HANDOVER: "",
-    secrets_handoff.SWITCH: "",
 }
 TWO_KEYS = f"LINEAR_API_KEY={LINEAR}\nGITHUB_MCP_PAT={GITHUB}\n"
 
@@ -130,11 +131,24 @@ class Payload(unittest.TestCase):
         self.assertNotIn(b"other_STUB_VALUE_4", data)
 
     def test_the_off_switch_hands_nothing_over(self):
-        env = {**ENV, "AWS_BEARER_TOKEN_BEDROCK": BEDROCK, secrets_handoff.SWITCH: "0"}
-        self.assertEqual(secrets_handoff.payload(env), (b"", []))
+        env = {**ENV, "AWS_BEARER_TOKEN_BEDROCK": BEDROCK}
+        for off in (0, "0"):
+            with self.subTest(off=off):
+                with dev_config_fixture.applied({"fleet.secrets_handoff": off}):
+                    self.assertEqual(secrets_handoff.payload(env), (b"", []))
         # Any other value leaves it on, default on.
-        _, names = secrets_handoff.payload({**env, secrets_handoff.SWITCH: "1"})
-        self.assertEqual(names, list(secrets_handoff.NAMES))
+        for on in (None, 1, "1", "on"):
+            with self.subTest(on=on):
+                values = {} if on is None else {"fleet.secrets_handoff": on}
+                with dev_config_fixture.applied(values):
+                    _, names = secrets_handoff.payload(env)
+                self.assertEqual(names, list(secrets_handoff.NAMES))
+
+    def test_an_unreadable_dev_config_hands_nothing_over(self):
+        # Off is the safe side: the launcher reads 1Password itself.
+        with dev_config_fixture.applied() as path:
+            path.write_text("[fleet\n", encoding="utf-8")
+            self.assertEqual(secrets_handoff.payload(ENV), (b"", []))
 
     def test_a_secret_the_process_lacks_is_left_to_the_launcher(self):
         data, names = secrets_handoff.payload({"GITHUB_MCP_PAT": GITHUB})
@@ -422,17 +436,11 @@ class Givers(Base):
 
     def fleet(self, state: Path, apply: bool = True):
         """Run `fleet_resume.py` over one in-flight issue. As in
-        `test_fleet_resume.Cli`, the runtime config is a path that does not
-        exist and the machine reads green, so the gate keeps the patched knobs
-        rather than the real profile's."""
+        `test_fleet_resume.Cli`, the dev config holds the fixture's knobs and
+        the machine reads green."""
         out, err = io.StringIO(), io.StringIO()
         with (
-            unittest.mock.patch.dict(os.environ, {**FLEET}),
-            unittest.mock.patch.object(
-                session_dispatch,
-                "runtime_config_path",
-                lambda: state / "absent-zshrc",
-            ),
+            dev_config_fixture.applied({**dev_config_fixture.LINEAR, **FLEET}),
             unittest.mock.patch.object(session_dispatch, "probe", Readings(reading())),
             unittest.mock.patch.object(
                 fleet_resume,

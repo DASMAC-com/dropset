@@ -16,6 +16,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import machine_load as ml
+from tests import dev_config_fixture
 
 GIB = ml.GIB
 
@@ -87,14 +88,20 @@ def reading(**kw):
     return ml.read_machine(runner(**kw), state_dir=None)
 
 
-#: The required knobs, as the operator's runtime config sets them; a test
-#: unsets one by passing "".
-FLEET = {"DS_FLEET_TOTAL": "16", "DS_FLEET_CPU_LOAD_MAX": "16"}
+#: The required knobs, as the operator's dev config sets them.
+FLEET = {"fleet.total": 16, "fleet.cpu_load_max": 16}
 
 
-def knobs(r, **env):
-    merged = {**FLEET, **{k: str(v) for k, v in env.items()}}
-    return ml.read_knobs(merged, r.memory.physical)
+def fleet(**kw):
+    """The dev config values: FLEET with each ``name=value`` as
+    ``fleet.<name>``, and ``""`` leaving a key unset."""
+    merged = {**FLEET, **{f"fleet.{k}": v for k, v in kw.items()}}
+    return {k: v for k, v in merged.items() if v != ""}
+
+
+def knobs(r, **kw):
+    with dev_config_fixture.applied(fleet(**kw)):
+        return ml.read_knobs(r.memory.physical)
 
 
 class Parsing(unittest.TestCase):
@@ -180,9 +187,7 @@ class Verdict(unittest.TestCase):
 
     def test_anyone_waiting_admits_one_at_a_time(self):
         r = reading()
-        self.assertEqual(
-            ml.verdict(r, knobs(r, DS_FLEET_BUILD_WAIT_S=600), "building"), (1, [])
-        )
+        self.assertEqual(ml.verdict(r, knobs(r, build_wait_s=600), "building"), (1, []))
 
     def test_an_empty_queue_admits_up_to_the_total(self):
         quiet = [
@@ -191,15 +196,15 @@ class Verdict(unittest.TestCase):
             if not line.endswith(("cargo", "cargo-clippy"))
         ]
         r = reading(ps="\n".join(quiet))
-        self.assertEqual(ml.verdict(r, knobs(r, DS_FLEET_TOTAL=5), "building"), (3, []))
+        self.assertEqual(ml.verdict(r, knobs(r, total=5), "building"), (3, []))
 
     def test_the_total_bounds_a_free_verb(self):
         r = reading()
-        self.assertEqual(ml.verdict(r, knobs(r, DS_FLEET_TOTAL=3), "free"), (1, []))
+        self.assertEqual(ml.verdict(r, knobs(r, total=3), "free"), (1, []))
 
     def test_the_total_refuses_both_classes(self):
         r = reading()
-        k = knobs(r, DS_FLEET_TOTAL=2, DS_FLEET_BUILD_WAIT_S=600)
+        k = knobs(r, total=2, build_wait_s=600)
         for cls in ("building", "free"):
             with self.subTest(cls=cls):
                 self.assertEqual(ml.verdict(r, k, cls), (0, ["total"]))
@@ -207,40 +212,40 @@ class Verdict(unittest.TestCase):
     def test_the_load_gate_refuses_only_above_its_limit(self):
         for load, reasons in (("16.00", []), ("16.01", ["load"])):
             r = reading(ctl=sysctl(load=load))
-            k = knobs(r, DS_FLEET_BUILD_WAIT_S=600)
+            k = knobs(r, build_wait_s=600)
             with self.subTest(load=load):
                 self.assertEqual(ml.verdict(r, k, "building")[1], reasons)
 
     def test_the_load_gate_refuses_only_a_builder(self):
         r = reading(ctl=sysctl(load="28.00"))
-        k = knobs(r, DS_FLEET_BUILD_WAIT_S=600)
+        k = knobs(r, build_wait_s=600)
         self.assertEqual(ml.verdict(r, k, "building"), (0, ["load"]))
         # A free session never builds: the total's room is its.
         self.assertEqual(ml.verdict(r, k, "free"), (14, []))
 
     def test_load_with_a_machine_check_holds_free_on_that_check_alone(self):
         r = reading(ctl=sysctl(load="28.00", pressure=4))
-        k = knobs(r, DS_FLEET_BUILD_WAIT_S=600)
+        k = knobs(r, build_wait_s=600)
         self.assertEqual(ml.verdict(r, k, "free"), (0, ["pressure"]))
         self.assertEqual(ml.verdict(r, k, "building"), (0, ["pressure", "load"]))
 
     def test_swap_is_reported_not_refused(self):
         r = reading(ctl=sysctl(swap="43.00M"))
-        k = knobs(r, DS_FLEET_BUILD_WAIT_S=600)
+        k = knobs(r, build_wait_s=600)
         self.assertEqual(ml.verdict(r, k, "free"), (14, []))
         self.assertEqual(ml.verdict(r, k, "building"), (1, []))
         self.assertEqual(r.sysctl.swap_used, 43 * 1024**2)
 
     def test_kernel_pressure_refuses_both_classes(self):
         r = reading(ctl=sysctl(pressure=4))
-        k = knobs(r, DS_FLEET_BUILD_WAIT_S=600)
+        k = knobs(r, build_wait_s=600)
         for cls in ("building", "free"):
             with self.subTest(cls=cls):
                 self.assertEqual(ml.verdict(r, k, cls), (0, ["pressure"]))
 
     def test_memory_reserve_refuses_both_classes(self):
         r = reading()
-        k = knobs(r, DS_FLEET_RESERVE_GB=14, DS_FLEET_BUILD_WAIT_S=600)
+        k = knobs(r, reserve_gb=14, build_wait_s=600)
         self.assertEqual(ml.verdict(r, k, "free"), (0, ["memory"]))
         self.assertEqual(ml.verdict(r, k, "building"), (0, ["memory"]))
         self.assertEqual(ml.headroom(r, k), 0)
@@ -251,19 +256,33 @@ class Verdict(unittest.TestCase):
 
     def test_a_bad_optional_knob_falls_back_with_a_note(self):
         r = reading()
-        k = knobs(r, DS_FLEET_BUILD_WAIT_S="lots", DS_FLEET_RESERVE_GB="inf")
+        k = knobs(r, build_wait_s="lots", reserve_gb="inf")
         self.assertEqual((k.build_wait_s, k.reserve), (120, 6 * GIB))
         self.assertEqual(len(k.notes), 2)
-        self.assertIn("DS_FLEET_BUILD_WAIT_S", k.notes[0])
+        self.assertIn("fleet.build_wait_s", k.notes[0])
 
     def test_an_unset_or_bad_required_knob_is_no_reading_naming_it(self):
         r = reading()
-        for var in FLEET:
-            for raw in ("", "lots", "nan"):
-                with self.subTest(var=var, raw=raw):
+        for name in ("total", "cpu_load_max"):
+            for raw in ("", "lots", "nan", -1):
+                with self.subTest(name=name, raw=raw):
                     with self.assertRaises(ml.NoReading) as caught:
-                        knobs(r, **{var: raw})
-                    self.assertIn(var, str(caught.exception))
+                        knobs(r, **{name: raw})
+                    self.assertIn(f"fleet.{name}", str(caught.exception))
+
+    def test_the_knobs_are_read_from_the_dev_config_at_call_time(self):
+        r = reading()
+        self.assertEqual(knobs(r).total, 16)
+        # A value raised in the file since the last read is the next read's.
+        self.assertEqual(knobs(r, total=20).total, 20)
+
+    def test_an_unreadable_dev_config_is_no_reading(self):
+        r = reading()
+        with dev_config_fixture.applied(FLEET) as path:
+            path.write_text("[fleet\n", encoding="utf-8")
+            with self.assertRaises(ml.NoReading) as caught:
+                ml.read_knobs(r.memory.physical)
+        self.assertIn("the dev config is unreadable", str(caught.exception))
 
     def test_status(self):
         self.assertEqual(ml.status(3, 3), ml.GREEN)
@@ -287,18 +306,15 @@ class Sessions(unittest.TestCase):
 
 
 class Main(unittest.TestCase):
-    def call(self, *argv, fake=None, env=None):
+    def call(self, *argv, fake=None, knob=None):
         out, err = io.StringIO(), io.StringIO()
         with (
             tempfile.TemporaryDirectory() as tmp,
+            dev_config_fixture.applied(fleet(**(knob or {}))),
             redirect_stdout(out),
             redirect_stderr(err),
         ):
-            code = ml.main(
-                [*argv, "--state-dir", tmp],
-                runner=fake or runner(),
-                env={**FLEET, **(env or {})},
-            )
+            code = ml.main([*argv, "--state-dir", tmp], runner=fake or runner())
             log = Path(tmp, ml.SAMPLE_LOG)
             sample = log.read_text() if log.exists() else None
         return code, out.getvalue(), err.getvalue(), sample
@@ -317,22 +333,18 @@ class Main(unittest.TestCase):
         self.assertIn("free: 14 slots", out)
 
     def test_an_unset_knob_exits_no_reading_naming_it(self):
-        code, out, err, _ = self.call(env={"DS_FLEET_TOTAL": ""})
+        code, out, err, _ = self.call(knob={"total": ""})
         self.assertEqual(code, ml.NO_READING)
-        self.assertIn("DS_FLEET_TOTAL is unset", err)
+        self.assertIn("fleet.total is unset", err)
         self.assertEqual(out, "")
 
     def test_amber_when_fewer_fit_than_asked(self):
-        code, out, _, _ = self.call(
-            "--sessions", "3", env={"DS_FLEET_BUILD_WAIT_S": "600"}
-        )
+        code, out, _, _ = self.call("--sessions", "3", knob={"build_wait_s": 600})
         self.assertEqual(code, ml.AMBER)
         self.assertIn("AMBER - 1 slot for building (3 asked)", out)
 
     def test_a_machine_refusal_renders_for_both_classes(self):
-        code, out, _, _ = self.call(
-            "--class", "free", env={"DS_FLEET_RESERVE_GB": "14"}
-        )
+        code, out, _, _ = self.call("--class", "free", knob={"reserve_gb": 14})
         self.assertEqual(code, ml.RED)
         self.assertIn("would free a slot: memory headroom; the longest wait", out)
         self.assertIn("free: refused on memory (headroom 0.0 GiB)", out)
@@ -341,7 +353,7 @@ class Main(unittest.TestCase):
         code, out, _, _ = self.call(
             "--class",
             "free",
-            env={"DS_FLEET_TOTAL": "2", "DS_FLEET_CPU_LOAD_MAX": "10"},
+            knob={"total": 2, "cpu_load_max": 10},
         )
         self.assertEqual(code, ml.RED)
         # The load limit holds builders only: free is refused on the total.
@@ -406,20 +418,28 @@ class Main(unittest.TestCase):
 
 
 class LaunchRecord(unittest.TestCase):
-    def record(self, *argv, fake=None, env=None):
-        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+    def setUp(self):
+        dev_config_fixture.use(self, FLEET)
+
+    def record(self, *argv, fake=None, extra=None):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            dev_config_fixture.applied({**FLEET, **(extra or {})}),
+            redirect_stdout(io.StringIO()),
+        ):
             path = Path(tmp, "sessions", "abc.load")
             for _ in range(2):
                 code = ml.main(
                     [*argv, "--state-dir", tmp, "--record", str(path)],
                     runner=fake or runner(),
-                    env={**FLEET, **(env or {})},
                 )
             lines = path.read_text().splitlines()
         return code, [json.loads(line) for line in lines]
 
     def test_each_launch_appends_the_reading(self):
-        _, lines = self.record("--json", "--class", "free", env={"DS_CARGO_LANES": "2"})
+        _, lines = self.record(
+            "--json", "--class", "free", extra={"cargo_pool.lanes": 2}
+        )
         self.assertEqual(len(lines), 2)
         rec = lines[0]
         self.assertRegex(rec["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
@@ -445,8 +465,14 @@ class LaunchRecord(unittest.TestCase):
     def test_the_verdict_is_the_launching_class(self):
         _, lines = self.record()
         self.assertEqual(lines[0]["verdict"], {"slots": 0, "reasons": ["wait"]})
-        # Required from the runtime config: unset records null, never a guess.
+        # Required from the dev config: unset records null, never a guess.
         self.assertIsNone(lines[0]["lanes"])
+
+    def test_a_malformed_lane_count_records_null(self):
+        for lanes in ("two", 1.5):
+            with self.subTest(lanes=lanes):
+                _, lines = self.record(extra={"cargo_pool.lanes": lanes})
+                self.assertIsNone(lines[0]["lanes"])
 
     def test_the_launch_call_samples_and_records_together(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
@@ -454,7 +480,6 @@ class LaunchRecord(unittest.TestCase):
             code = ml.main(
                 ["--json", "--sample", "--state-dir", tmp, "--record", str(path)],
                 runner=runner(),
-                env=FLEET,
             )
             self.assertEqual(len(Path(tmp, ml.SAMPLE_LOG).read_text().splitlines()), 1)
             self.assertEqual(len(path.read_text().splitlines()), 1)
@@ -471,7 +496,6 @@ class LaunchRecord(unittest.TestCase):
             code = ml.main(
                 ["--json", "--state-dir", tmp, "--record", str(blocker / "x.load")],
                 runner=runner(),
-                env=FLEET,
             )
         self.assertEqual(code, ml.RED)
         self.assertEqual(json.loads(out.getvalue())["status"], "red")

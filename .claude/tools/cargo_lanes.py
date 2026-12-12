@@ -3,7 +3,7 @@
 """Report the cargo pool's lanes, and on ``--apply`` wipe every idle one.
 
 The pool (``_ds_cargo_pool`` in ``.claude/shell/init.zsh``) points every dropset
-checkout's cargo at one of ``DS_CARGO_LANES`` directories under the cargo target
+checkout's cargo at one of ``cargo_pool.lanes`` directories under the cargo target
 root — ``dropset`` for lane 0, ``dropset-<i>`` for lane ``i``. Nothing else ever
 removes from them, and they grow without bound (see
 ``docs/conventions/fleet-and-cargo-pool.md`` → "Where a lane lives, why it
@@ -112,12 +112,14 @@ def target_root(env: dict[str, str]) -> Path:
     return Path(home) / "target"
 
 
-def lane_count(env: dict[str, str]) -> int:
-    """``DS_CARGO_LANES`` as the hook reads it: 1 (the single pool) when it is
-    unset or not a whole number of at least 1. The runtime config is required
-    to set it, so the fallback is a bare shell's, never a fleet's."""
-    raw = env.get("DS_CARGO_LANES", "")
-    return int(raw) if raw.isdecimal() and int(raw) >= 1 else 1
+def lane_count() -> int:
+    """``cargo_pool.lanes`` from the dev config, as the hook reads it: 1 (the
+    single pool) when it is unset, not a whole number of at least 1, or the
+    file cannot be read. The dev config is required to set it while the pool
+    is on, so the fallback is a bare shell's, never a fleet's; every lane is
+    a cache, so a lane the fallback miscounts is only wiped while idle."""
+    count = machine_load.lane_count()
+    return count if count is not None and count >= 1 else 1
 
 
 def lane_names(count: int) -> list[str]:
@@ -430,7 +432,7 @@ def report(
     private_apply: bool = False,
 ) -> dict:
     root = target_root(env)
-    count = lane_count(env)
+    count = lane_count()
     entries = scan(root, count, run)
     # Probed after the sizing, which is the slow part, so the renames follow
     # the read by milliseconds rather than by the length of a `du` walk.
