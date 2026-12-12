@@ -1488,21 +1488,24 @@ class PassTests(unittest.TestCase):
 
     def test_an_unknown_store_entry_is_one_operator_item_each(self):
         row = {"path": ".claude/plan-1.json", "bytes": 2048, "capped": False}
+        other = {"path": ".claude/stray.log", "bytes": 5, "capped": False}
         out = {
-            "line": "9 entries in 3 store(s); 1 unknown",
+            "line": "9 entries in 3 store(s); 2 unknown",
             "known": 9,
-            "unknown": [{**row, "age_days": 4.0}],
+            "unknown": [{**row, "age_days": 4.0}, {**other, "age_days": 1.0}],
         }
         ctx, step = self._stores_step(1, out)
         self.assertTrue(step["ok"])
         self.assertEqual(step["kind"], upkeep.ATTENTION)
         items = [i for i in upkeep.analyst_items(ctx.steps) if i["row"] == "stores"]
-        self.assertEqual(len(items), 1)
-        self.assertEqual(items[0]["kind"], upkeep.OPERATOR)
-        self.assertEqual(
-            items[0]["text"],
-            "stores: unknown .claude/plan-1.json (2.0K, 4 days old)",
+        self.assertEqual([i["kind"] for i in items], [upkeep.OPERATOR] * 2)
+        self.assertTrue(
+            items[0]["text"].startswith(
+                "stores: unknown .claude/plan-1.json (2.0K, 4 days old): give it a row"
+            )
         )
+        self.assertIn("or fix the writer that leaked it", items[0]["text"])
+        self.assertIn(".claude/stray.log (5B, 1 days old)", items[1]["text"])
         self.assertNotIn("command", items[0])
 
     def test_a_clean_store_walk_makes_no_item(self):

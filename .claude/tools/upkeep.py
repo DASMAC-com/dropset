@@ -2473,8 +2473,12 @@ def _disk(s: dict) -> list[dict]:
 def _stores(s: dict) -> list[dict]:
     """One `operator` item per entry no store names: a new store to give a
     manifest row and a purge rule, or a leak whose writer to fix."""
+    step = (
+        "give it a row and a purge rule in .claude/config/stores.manifest.json,"
+        " or fix the writer that leaked it and remove it"
+    )
     return [
-        _item("stores", OPERATOR, f"stores: unknown {entry}")
+        _item("stores", OPERATOR, f"stores: unknown {entry}: {step}")
         for entry in s.get("unknown") or []
     ]
 

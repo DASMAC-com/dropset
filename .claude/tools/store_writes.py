@@ -25,8 +25,12 @@ store's directory itself) before it leaves the tracked tree. A tracked path
 argument, an f-string, ``os.path.join`` over variables, a directory constant
 joined far from its ``.claude`` root, such as a sub-directory name later
 joined onto the substrate directory), and every write under the home
-directory, whose stores the client owns. Those are the morning walk's to
-catch. A line carrying ``store-writes: ok`` is exempt.
+directory, whose stores the client owns. Nor can it tell which checkout a
+tool runs in, so it takes ``.claude/scratch/`` as a worktree's own scratch
+and passes any path under it; in the base checkout only per-session
+directories and the close log belong there, which the morning walk checks.
+Those are the morning walk's to catch. A line carrying ``store-writes: ok``
+is exempt.
 
 Scope is the caller's (pre-commit's ``files:``); naming the manifest itself
 re-checks every tool, since an edit there can drop a row one relies on.
@@ -142,6 +146,8 @@ def tracked_tree(root: Path) -> set[str]:
         timeout=store_check.TIMEOUT_GIT,
         check=False,
     )
+    if proc.returncode != 0:
+        raise RuntimeError(f"git ls-files failed: {proc.stderr.strip()[:200]}")
     out: set[str] = set()
     for path in proc.stdout.split("\0"):
         bits = parts(path)
@@ -185,7 +191,11 @@ def run(argv: list[str]) -> int:
     except store_check.ManifestError as e:
         print(f"store-writes: invalid manifest: {e}", file=sys.stderr)
         return 2
-    tracked = tracked_tree(args.repo)
+    try:
+        tracked = tracked_tree(args.repo)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+        print(f"store-writes: {e}", file=sys.stderr)
+        return 2
     targets = list(args.paths)
     # A manifest edit can drop a row a tool relies on: re-check every tool.
     if any(Path(p).name == args.manifest.name for p in targets):

@@ -31,7 +31,8 @@ to match a planted sentinel name, so a pattern can never quietly accept
 anything.
 
 Exit 0 when every entry is accounted for, 1 when any is unknown, 2 on an
-unreadable or invalid manifest. Stdlib only; tests in
+unreadable or invalid manifest or a failed walk (git failing, or no projects
+directory found for this checkout). Stdlib only; tests in
 ``tests/test_store_check.py``.
 """
 
@@ -155,7 +156,9 @@ def untracked(root: Path, run=subprocess.run) -> list[str]:
     """Untracked and ignored paths under the agent directory, relative to the
     root, a wholly untracked directory collapsed to one path."""
     out: set[str] = set()
-    for extra in ([], ["--ignored", "--exclude-standard"]):
+    # Untracked-but-not-ignored, then ignored: two disjoint lists, so a nested
+    # ignored path inside an untracked directory is never listed twice.
+    for extra in (["--exclude-standard"], ["--ignored", "--exclude-standard"]):
         proc = run(
             [
                 "git",
@@ -234,14 +237,21 @@ def walk_checkout(
 
 
 def project_dirs(projects: Path, root: Path) -> list[Path]:
-    """This checkout's projects directories: its own and its worktrees'."""
+    """This checkout's projects directories: its own and its worktrees'.
+
+    Finding none is an error, never an empty walk: an unreadable projects
+    tree, or a slug that no longer matches the client's scheme, would
+    otherwise read as a clean home half."""
     slug = slugify(root)
     worktrees = slug + "--claude-worktrees-"
     try:
         names = sorted(os.listdir(projects))
-    except OSError:
-        return []
-    return [projects / n for n in names if n == slug or n.startswith(worktrees)]
+    except OSError as e:
+        raise RuntimeError(f"projects tree unreadable: {e}") from e
+    found = [projects / n for n in names if n == slug or n.startswith(worktrees)]
+    if not found:
+        raise RuntimeError(f"no projects directory named {slug} under {projects}")
+    return found
 
 
 def walk_home(
@@ -279,12 +289,14 @@ def entry_text(row: dict) -> str:
 
 def check(root: Path, projects: Path | None, stores: list[Store], now: float) -> dict:
     known, unknown = walk_checkout(root, stores, now)
+    home = ""
     if projects is not None:
         home_known, home_unknown = walk_home(projects, root, stores, now)
         known += home_known
         unknown += home_unknown
+        home = f" ({home_known} under the home projects tree)"
     noun = "entry" if known == 1 else "entries"
-    line = f"{known} {noun} in {len(stores)} store(s)"
+    line = f"{known} {noun}{home} in {len(stores)} store(s)"
     line += f"; {len(unknown)} unknown" if unknown else "; every entry accounted for"
     return {"line": line, "known": known, "unknown": unknown}
 

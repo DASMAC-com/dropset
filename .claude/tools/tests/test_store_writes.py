@@ -1,6 +1,7 @@
 """Tests for store_writes.py — the lint on a tool naming an unlisted store."""
 
 import io
+import subprocess
 import tempfile
 import textwrap
 import unittest
@@ -100,6 +101,32 @@ class RunTests(unittest.TestCase):
             """
         )
         self.assertEqual(rc, 0)
+
+    def test_naming_the_manifest_re_checks_every_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            tools = repo / ".claude" / "tools"
+            tools.mkdir(parents=True)
+            (tools / "leaky.py").write_text(
+                'def f(base):\n    return base / ".claude" / ".leak.json"\n'
+            )
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                rc = run(
+                    [
+                        "--repo",
+                        str(repo),
+                        str(store_check.MANIFEST),
+                    ]
+                )
+            # Not a git checkout: the tracked set is unreadable, a usage error.
+            self.assertEqual(rc, 2)
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                rc = run(["--repo", str(repo), str(store_check.MANIFEST)])
+            self.assertEqual(rc, 1)
+            self.assertIn("leaky.py:2: .claude/.leak.json", out.getvalue())
 
 
 if __name__ == "__main__":

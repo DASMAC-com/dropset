@@ -230,6 +230,19 @@ class RunTests(unittest.TestCase):
             rc, text = self._run("--repo", str(repo.root), "--no-home")
             self.assertEqual(rc, 1)
             self.assertIn("unknown: .claude/leak.json", text)
+            # The upkeep step reads the JSON on exit 1, so it must still print.
+            rc, text = self._run("--repo", str(repo.root), "--no-home", "--json")
+            self.assertEqual(rc, 1)
+            paths = [r["path"] for r in json.loads(text)["unknown"]]
+            self.assertEqual(paths, [".claude/leak.json"])
+            # A home walk that finds no projects directory fails, never reads clean.
+            empty = Path(tmp) / "projects"
+            empty.mkdir()
+            rc, text = self._run(
+                "--repo", str(repo.root), "--projects", str(empty), "--json"
+            )
+            self.assertEqual(rc, 2)
+            self.assertIn("no projects directory", text)
             bad = write(Path(tmp) / "bad.json", "{")
             rc, text = self._run("--repo", str(repo.root), "--manifest", str(bad))
             self.assertEqual(rc, 2)

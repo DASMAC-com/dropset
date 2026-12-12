@@ -7,7 +7,7 @@
       "purge": "left to the client"
     },
     {
-      "name": "temp directories: client scratchpads, tool logs, test directories",
+      "name": "temp directories: ad hoc role directories, client scratchpads, tool logs, test directories",
       "place": "the system and per-user temp roots",
       "purge": "left to the reboot; reported when over 1G"
     },

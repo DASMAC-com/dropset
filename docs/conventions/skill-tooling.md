@@ -234,14 +234,14 @@ glue lives **with what it serves**, not in a tooling tree:
 
 ### A tool that writes local state adds its store to the manifest
 
-Local agent state lives in three places: the client's stores under the
-home directory, the untracked part of the checkout's agent directory,
-and the dev config. Every store there is a row in
+Local agent state lives in two places: the client's stores under the
+home directory, and the untracked part of the checkout's agent
+directory, the dev config included. Every store there is a row in
 `.claude/config/stores.manifest.json`, giving the directories it sits
 in, an anchored pattern for its entries, its writer, its reader and its
 purge rule. The known outliers (the temp roots, the cargo lanes, the
 pull-throttle stamp, the terminal integration's files) are listed there
-too, so they are known and never purged by the check.
+too, for the record; the walk does not cover them.
 
 **A tool that starts writing a new file or directory there adds its row
 in the same PR**, with a purge rule, even one another task implements.
@@ -251,14 +251,17 @@ Two checks hold the rule:
   path constants (a `.claude/…` literal, or a `/` chain through
   `".claude"` over literals and module constants) name state no row
   covers. It cannot see a path built from a runtime value, or writes
-  under the home directory; mark a path that is not state with
+  under the home directory, and it passes any path under
+  `.claude/scratch/` (a worktree's own scratch), since it cannot tell
+  which checkout a tool runs in; mark a path that is not state with
   `store-writes: ok`.
 - **The morning walk** (`store_check.py`, the upkeep pass's `stores`
   step) lists the untracked entries of the checkout's agent directory
   and the project's transcript directories, and reports each one that
   matches no store, with its path, size and age, as an `operator` item
   in the analyst's ask. It deletes nothing. An unknown entry is either
-  a new store that needs a row, or a leak whose writer needs fixing.
+  a new store that needs a row, or a leak whose writer needs fixing;
+  the item names both steps, and its tick means one is done.
   It opens a store's directory one level and no deeper, so a worktree
   is one entry.
 
