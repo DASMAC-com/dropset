@@ -556,9 +556,8 @@ with the worker-thread setting, and the pid file.
 
 `node/src/model/` holds the types the rest of the node counts in, the label,
 status and state every market carries, the error every task returns and the
-trait every adapter implements; so far only the storage signal uses one,
-`UnixMicros`. It is not named `core`, since a module of that name in the crate
-root hides Rust's own `core` there.
+trait every adapter implements. It is not named `core`, since a module of that
+name in the crate root hides Rust's own `core` there.
 
 - **`Amount(pub u128)`** is a count of a token's smallest units, as one
   market counts them: the unit belongs to the market, not the asset, so

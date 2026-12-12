@@ -74,7 +74,7 @@ impl MarketState {
     expect(dead_code, reason = "only the adapters build it, for the state store")
 )]
 pub enum Publish {
-    /// The market's copy is being built again.
+    /// The market's copy is being built, at first or after it was lost.
     Syncing,
     /// A new copy, ready to read.
     Live(Arc<Snapshot>),
