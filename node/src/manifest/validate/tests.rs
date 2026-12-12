@@ -181,10 +181,10 @@ fn one_mistake_gives_one_line() {
     assert_eq!(lines(&rows).len(), 1);
 
     // A fee row naming no venue is not also judged against that venue.
-    let rows = broken(|r| r.fees.push(fee("krakn", Some("kraken:ETH-USD"), 0)));
+    let rows = broken(|r| r.fees.push(fee("nowhere", Some("kraken:ETH-USD"), 0)));
     assert_eq!(
         lines(&rows),
-        ["error: V1: fee kraken:ETH-USD: krakn is not a venue"]
+        ["error: V1: fee kraken:ETH-USD: nowhere is not a venue"]
     );
 
     // An interval that is not above zero is not also an interval set.
