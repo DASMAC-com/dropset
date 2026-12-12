@@ -447,6 +447,13 @@ type are on `*`: the task definition's describe and deregister, and three
 read-only log describes. Once the stack and its branch exist, set the
 environment's sync switch on the foundation to `true`.
 
+**After prod's first deploy, switch on the revert check.** Once
+`python3 .claude/tools/node_deploy.py status prod` first reads `AGREE`, set
+`deployed = true` under `[node]` in the base checkout's dev config. Until then
+the rehearse-revert check skips every PR adding a node migration
+(`docs/node-deploy.md`, "`rehearse-revert`"), and `status prod` prints a note
+saying so on each `AGREE`.
+
 **With `ImageTag` empty the stack holds only the log group**
 (`/dropset-node/<env>`, 30-day retention). A set tag adds the cluster
 (`<env>-cluster`), the task definition (`<env>-node`) and the service

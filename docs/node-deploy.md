@@ -59,7 +59,7 @@ denied or failed, an AWS login that needs renewing included, is
 
 ### The notes after the verdict
 
-Two `note:` lines follow the verdict when they apply, and change
+Three `note:` lines follow the verdict when they apply, and change
 neither the verdict nor the exit:
 
 - The stack is in `UPDATE_ROLLBACK_FAILED`: the note prints the one AWS
@@ -71,6 +71,10 @@ neither the verdict nor the exit:
   refusing binary knows. Until the rollback run moves the branch it
   names the newer image; once it names the refusing image itself, which
   holds no down files, the note prints `<newer tag>` instead.
+- `status prod` reads `AGREE` while the dev config's `node.deployed` is
+  still false: the note says to set `deployed = true` under `[node]` in
+  the base checkout's dev config, which makes the rehearse-revert check
+  bind (below). A dev config that cannot be read gets a note saying so.
 
 ## `exec`
 
@@ -268,7 +272,8 @@ identity. Every PR adding a migration takes a staging turn, release or
 not. Until the node's first deploy there is no clone to rehearse
 against, so the check reports `skipped` and the PR says it merges under
 the skip (`docs/conventions/node-staging.md`, "Which PRs take a
-turn").
+turn"). The skip ends when `node.deployed` is set after that deploy,
+which `status prod` reminds of on every `AGREE` until it is.
 
 **Who may run it.** The agent identity, through the
 `dropset-node-staging-rehearse` policy in `node-foundation.yml`: the

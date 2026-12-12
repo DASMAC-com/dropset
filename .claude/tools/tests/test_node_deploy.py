@@ -15,6 +15,8 @@ import os
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from typing import Callable
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -132,11 +134,12 @@ def synced_behind(files: dict[tuple[str, str], str]) -> FakeShell:
     return FakeShell(sync=sync, contents=contents_by_ref(files))
 
 
-def run_status(shell: FakeShell, *extra: str) -> tuple[int, str]:
+def run_status(shell: FakeShell, *extra: str, env: str = "prod",
+               deployed: Callable[[], bool] = lambda: True) -> tuple[int, str]:  # fmt: skip
     out = io.StringIO()
-    deploy = nd.Deploy(nd.Names("prod"), runner=shell)
+    deploy = nd.Deploy(nd.Names(env), runner=shell, deployed=deployed)
     with redirect_stdout(out):
-        code = nd.main(["status", "prod", "--profile", "", *extra], deploy=deploy)
+        code = nd.main(["status", env, "--profile", "", *extra], deploy=deploy)
     return code, out.getvalue()
 
 
@@ -321,7 +324,7 @@ class StatusTests(unittest.TestCase):
 
     def test_profile_defaults_to_the_environment(self) -> None:
         shell = FakeShell()
-        deploy = nd.Deploy(nd.Names("prod"), runner=shell)
+        deploy = nd.Deploy(nd.Names("prod"), runner=shell, deployed=lambda: True)
         old = os.environ.get("DS_AWS_PROFILE")
         os.environ["DS_AWS_PROFILE"] = "from-env"
         try:
@@ -346,7 +349,7 @@ class StatusTests(unittest.TestCase):
 
     def test_profile_is_passed(self) -> None:
         shell = FakeShell()
-        deploy = nd.Deploy(nd.Names("prod"), runner=shell)
+        deploy = nd.Deploy(nd.Names("prod"), runner=shell, deployed=lambda: True)
         with redirect_stdout(io.StringIO()):
             nd.main(["status", "prod", "--profile", "ds"], deploy=deploy)
         aws_calls = [c for c in shell.calls if c[0] == "aws"]
@@ -888,6 +891,58 @@ class StatusNoteTests(unittest.TestCase):
         self.assertEqual(code, nd.EXIT_OK)
         self.assertNotIn("note:", out)
         self.assertFalse(any("STOPPED" in c for c in shell.calls))
+
+
+class FirstDeployNoteTests(unittest.TestCase):
+    NOTE = f"{nd.DEPLOYED_KEY} is still false"
+
+    def test_a_prod_agree_with_the_toggle_off_says_to_set_it(self) -> None:
+        code, out = run_status(FakeShell(), deployed=lambda: False)
+        self.assertEqual(code, nd.EXIT_OK)
+        self.assertIn(self.NOTE, out)
+        self.assertIn("set deployed = true under [node]", out)
+
+    def test_the_note_rides_in_the_json_notes(self) -> None:
+        _, out = run_status(FakeShell(), "--json", deployed=lambda: False)
+        self.assertTrue(any(self.NOTE in n for n in json.loads(out)["notes"]))
+
+    def test_the_toggle_on_prints_no_note(self) -> None:
+        _, out = run_status(FakeShell())
+        self.assertNotIn(self.NOTE, out)
+
+    def test_a_disagree_is_not_asked_about_the_toggle(self) -> None:
+        stack = json.dumps({"Stacks": [{
+            "StackStatus": "UPDATE_ROLLBACK_FAILED",
+            "Parameters": [{"ParameterKey": "ImageTag", "ParameterValue": TAG}],
+        }]})  # fmt: skip
+
+        def never() -> bool:
+            raise AssertionError("the toggle was read on a DISAGREE")
+
+        code, out = run_status(FakeShell(stack=stack), deployed=never)
+        self.assertEqual(code, nd.EXIT_DISAGREE)
+        self.assertNotIn(self.NOTE, out)
+
+    def test_staging_is_not_asked_about_the_toggle(self) -> None:
+        deploy = nd.Deploy(nd.Names("staging"), deployed=lambda: False)
+        self.assertEqual(deploy.first_deploy_notes(), [])
+
+    def test_the_default_reader_takes_only_a_true_toggle(self) -> None:
+        deploy = nd.Deploy(nd.Names("prod"))
+        with mock.patch.object(nd.dev_config, "get", return_value=True) as get:
+            self.assertEqual(deploy.first_deploy_notes(), [])
+        get.assert_called_once_with(nd.DEPLOYED_KEY)
+        with mock.patch.object(nd.dev_config, "get", return_value=False):
+            self.assertIn(self.NOTE, deploy.first_deploy_notes()[0])
+
+    def test_an_unreadable_config_is_noted_not_raised(self) -> None:
+        def broken() -> bool:
+            raise nd.dev_config.DevConfigError("dev config unreadable")
+
+        deploy = nd.Deploy(nd.Names("prod"), deployed=broken)
+        self.assertEqual(deploy.first_deploy_notes(),
+                         [f"note: {nd.DEPLOYED_KEY} was not read: "
+                          "dev config unreadable"])  # fmt: skip
 
 
 if __name__ == "__main__":
