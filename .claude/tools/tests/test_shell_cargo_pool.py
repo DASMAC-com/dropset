@@ -11,13 +11,14 @@ workspace from two checkouts into one shared build directory, the lane's
 shape, and shows a sibling's build is never reused under per-checkout wrappers
 — and is under a shared one, which is what makes the first assertion mean
 something. The binary part repeats the build-lane binary race against the
-hook's own exports. The dylib part shows the hook's hash switch gives each
-checkout its own slot for a cdylib-plus-rlib crate. Skipped where ``zsh`` or a
-cargo with build-dir is absent.
+hook's own exports. The cdylib part shows each checkout gets its own unit
+directory for a cdylib-plus-rlib crate with no hash switch exported. Skipped
+where ``zsh`` or a cargo with build-dir is absent.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -34,12 +35,13 @@ from tests import shell_config
 SHELL = Path(__file__).resolve().parents[2] / "shell"
 INIT = SHELL / "init.zsh"
 WRAPPER = SHELL / "rustc-workspace-wrapper"
+TOOLCHAIN = Path(__file__).resolve().parents[3] / "rust-toolchain.toml"
 KEYS = ("CARGO_BUILD_BUILD_DIR", "RUSTC_WORKSPACE_WRAPPER", "CLIPPY_CONF_DIR")
-#: Restores the hash on a dylib-type crate's rlib (cargo-internal).
+#: The retired hash switch (cargo-internal), which an older hook exported.
 LIB_METADATA = "__CARGO_DEFAULT_LIB_METADATA"
-#: What a launch is probed for: the keys, the hash switch, and the target dir
-#: the hook must not export (the lane is the build dir, so final artifacts stay
-#: per checkout).
+#: What a launch is probed for: the keys, plus two the hook must not export:
+#: the retired hash switch, and the target dir (the lane is the build dir, so
+#: final artifacts stay per checkout).
 PROBED = (*KEYS, LIB_METADATA, "CARGO_TARGET_DIR")
 
 _PROBE = "; ".join(f'print -r -- "{k}=${{{k}-}}"' for k in PROBED)
@@ -123,7 +125,7 @@ class LaunchKeysTest(unittest.TestCase):
             "CARGO_BUILD_BUILD_DIR": f"{self.tmp.name}/.cargo/target/dropset{lane}",
             "RUSTC_WORKSPACE_WRAPPER": str(root / ".claude" / "shell" / WRAPPER.name),
             "CLIPPY_CONF_DIR": str(root),
-            LIB_METADATA: "dropset-pool",
+            LIB_METADATA: "",
             "CARGO_TARGET_DIR": "",
         }
 
@@ -429,15 +431,16 @@ class OwnBinaryTest(HookPool, unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 @unittest.skipUnless(HAS_BUILD_DIR, "needs cargo with build-dir")
-class HashedDylibSlotTest(HookPool, unittest.TestCase):
-    """The tripwire for the cdylib workspace crates' hashed slots. Cargo
-    names a dylib-type crate's library output without a hash, so without the
-    hook's `__CARGO_DEFAULT_LIB_METADATA` every checkout on a lane shares one
-    `deps/` rlib, which a sibling's build rewrites under a doctest. Two
-    worktrees on one lane each build a cdylib-plus-rlib crate under the
-    hook's exports: each must get its own hashed rlib, and no unhashed one may
-    appear. A cargo release that drops the variable fails this test, never a
-    skip; the control shows the unhashed name is what cargo writes without it.
+class CdylibUnitDirTest(HookPool, unittest.TestCase):
+    """The tripwire for the cdylib workspace crates. Cargo names a
+    dylib-type crate's library output without a hash, so what keeps two
+    checkouts on one lane apart is cargo 1.100's unit directory,
+    `build/<package>/<hash>/`, whose hash takes the wrapper key. Two
+    worktrees, each pinned to the repo's toolchain, build a cdylib-plus-rlib
+    crate under the hook's exports, which carry no hash switch: each must get
+    its own directory, and the second build must leave the first's rlib as it
+    was. A cargo whose layout drops the per-unit directory fails this test; the
+    control shows the wrapper key is what separates the two.
     """
 
     def setUp(self) -> None:
@@ -449,6 +452,8 @@ class HashedDylibSlotTest(HookPool, unittest.TestCase):
             wt = self.wt(tag)
             (wt / ".claude" / "shell").mkdir(parents=True)
             shutil.copy(WRAPPER, wt / ".claude" / "shell" / WRAPPER.name)
+            # A real worktree carries the pin, so the build runs on it.
+            shutil.copy(TOOLCHAIN, wt / TOOLCHAIN.name)
             (wt / "src").mkdir()
             (wt / "Cargo.toml").write_text(
                 '[package]\nname = "unhashed"\nversion = "0.1.0"\n'
@@ -457,38 +462,42 @@ class HashedDylibSlotTest(HookPool, unittest.TestCase):
             )
             (wt / "src" / "lib.rs").write_text(f'pub const TAG: &str = "wt-{tag}";\n')
 
-    def rlibs(self, pools: dict[str, dict[str, str]]) -> list[str]:
-        """Build both worktrees, then list every `unhashed` rlib on the lane,
-        as a path relative to it (so a failure shows where each landed)."""
-        for tag in ("2", "3"):
-            self.cargo(tag, pools[tag], "build")
+    def rlibs(self, lane: Path) -> dict[Path, tuple[int, str]]:
+        """Every `unhashed` rlib on the lane, mapped to its mtime and digest."""
+        return {
+            p.relative_to(lane): (
+                p.stat().st_mtime_ns,
+                hashlib.sha256(p.read_bytes()).hexdigest(),
+            )
+            for p in lane.rglob("libunhashed*.rlib")
+        }
+
+    def build_both(self, pools: dict[str, dict[str, str]]) -> tuple[dict, dict]:
+        """Build worktree 2, then 3; the lane's rlibs after each."""
         lane = Path(pools["2"]["CARGO_BUILD_BUILD_DIR"])
-        return sorted(str(p.relative_to(lane)) for p in lane.rglob("libunhashed*.rlib"))
+        self.cargo("2", pools["2"], "build")
+        first = self.rlibs(lane)
+        self.cargo("3", pools["3"], "build")
+        return first, self.rlibs(lane)
 
-    def test_each_checkout_gets_its_own_hashed_slot(self) -> None:
+    def test_each_checkout_gets_its_own_unit_dir(self) -> None:
         pools = {tag: self.hook_env(tag) for tag in ("2", "3")}
-        self.assertEqual(pools["2"][LIB_METADATA], "dropset-pool")
-        paths = self.rlibs(pools)
-        names = {Path(p).name for p in paths}
-        self.assertNotIn("libunhashed.rlib", names, paths)
-        self.assertEqual(len(names), 2, paths)
-        self.assertTrue(
-            all(re.fullmatch(r"libunhashed-\w+\.rlib", n) for n in names), paths
-        )
+        self.assertNotIn(LIB_METADATA, pools["2"])
+        first, after = self.build_both(pools)
+        self.assertEqual(len(first), 1, sorted(map(str, first)))
+        self.assertEqual(len({p.parent for p in after}), 2, sorted(map(str, after)))
+        ((path, stamp),) = first.items()
+        self.assertEqual(after.get(path), stamp, "worktree 3 rewrote 2's rlib")
 
-    def test_without_the_variable_cargo_writes_the_unhashed_name(self) -> None:
-        # The control: the pre-change shape. Only the unhashed name appears,
-        # which is what makes the alarm's "no unhashed rlib" mean something.
-        # Where it lands is cargo's layout: one shared file on the measured
-        # macOS lanes, but a Linux CI runner was seen writing one per checkout.
-        pools = {}
-        for tag in ("2", "3"):
-            pool = self.hook_env(tag)
-            pool.pop(LIB_METADATA)
-            pools[tag] = pool
-        paths = self.rlibs(pools)
-        self.assertTrue(paths)
-        self.assertEqual({Path(p).name for p in paths}, {"libunhashed.rlib"}, paths)
+    def test_a_shared_key_shares_the_unit_dir(self) -> None:
+        # The control: worktree 3 under 2's keys gets no directory of its own.
+        # It lands in 2's and, its source older than 2's build, reuses 2's
+        # rlib (`TwoCheckoutsTest`'s false fresh), so the separate directories
+        # above are the key's doing.
+        pool = self.hook_env("2")
+        first, after = self.build_both({"2": pool, "3": pool})
+        self.assertEqual(len(first), 1, sorted(map(str, first)))
+        self.assertEqual(after, first, sorted(map(str, after)))
 
 
 if __name__ == "__main__":
