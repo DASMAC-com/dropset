@@ -23,9 +23,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import node_deploy as nd  # noqa: E402
 
 CANDIDATE, PROD = "0.3.0-rc.1", "0.2.0"
-REPO_URI = "111122223333.dkr.ecr.us-east-1.amazonaws.com/docker-hub/dasmac/dropset-node"
-TD = "arn:aws:ecs:us-east-1:111122223333:task-definition/dropset-node-staging-"
-TASK = "arn:aws:ecs:us-east-1:111122223333:task/dropset-node-staging-cluster/"
+# Placeholders, never a real ARN or account id: the tool reads each one
+# from AWS at run time, so none is a constant here.
+REPO_URI = "registry.example/docker-hub/dasmac/dropset-node"
+TD = "task-definition/dropset-node-staging-"
+TASK = "task/dropset-node-staging-cluster/"
+SERVICE_ROLE = "the-service-execution-role"
+REVERT_ROLE = "the-revert-execution-role-from-the-outputs"
+SECRETS = [{"name": "DROPSET_NODE_KRAKEN_SECRET", "valueFrom": "kraken/secret"}]
 PROD_FILE = f"---\nparameters:\n  ImageTag: '{PROD}'\n...\n"
 AHEAD = "dropset-node db status: database 7, binary 6, database-ahead"
 MATCH = "dropset-node db status: database 6, binary 6, match"
@@ -82,11 +87,22 @@ class RehearseShell:
     def _describe_task_definition(self, argv):
         return {"taskDefinition": {
             "family": "dropset-node-staging-node", "cpu": "256",
+            "executionRoleArn": SERVICE_ROLE,
             "containerDefinitions": [{
                 "name": "node", "image": f"{REPO_URI}:{CANDIDATE}",
                 "healthCheck": {"command": ["CMD", "dropset-node", "health"]},
+                "environment": [{"name": "DROPSET_NODE_RUN_DIR", "value": "/tmp"}],
+                "secrets": SECRETS,
             }],
         }}  # fmt: skip
+
+    def _describe_stacks(self, argv):
+        stack = argv[argv.index("--stack-name") + 1]
+        assert stack == "dropset-node-foundation", stack
+        return {"Stacks": [{"Outputs": [
+            {"OutputKey": "StagingTaskExecutionRoleArn", "OutputValue": SERVICE_ROLE},
+            {"OutputKey": "StagingRevertExecutionRoleArn", "OutputValue": REVERT_ROLE},
+        ]}]}  # fmt: skip
 
     def _describe_images(self, argv):
         return {"imageDetails": [{}]}
@@ -195,6 +211,42 @@ class RehearseTests(unittest.TestCase):
             '"--to", "6", "--apply"', apply_call[apply_call.index("--overrides") + 1]
         )
         self.assertEqual(shell.registered[0]["family"], "dropset-node-staging-revert")
+
+    def test_staging_one_offs_take_the_revert_role_and_no_secret(self) -> None:
+        shell = RehearseShell()
+        code, _, err = run(shell)
+        self.assertEqual(code, nd.EXIT_OK, err)
+        self.assertEqual(len(shell.registered), 2)
+        for spec in shell.registered:
+            self.assertEqual(spec["executionRoleArn"], REVERT_ROLE)
+            node = spec["containerDefinitions"][0]
+            self.assertNotIn("secrets", node)
+            self.assertEqual(node["environment"][0]["name"], "DROPSET_NODE_RUN_DIR")
+        # The outputs are read once, however many one-offs register.
+        reads = [
+            c for c in shell.calls if c[1:3] == ["cloudformation", "describe-stacks"]
+        ]
+        self.assertEqual(len(reads), 1)
+
+    def test_a_missing_revert_role_output_fails_before_the_stop(self) -> None:
+        shell = RehearseShell(fail={"describe-stacks": (0, json.dumps(
+            {"Stacks": [{"Outputs": []}]}), "")})  # fmt: skip
+        err = self.assert_failed_at(shell, "probe", [])
+        self.assertIn("StagingRevertExecutionRoleArn", err)
+        self.assertEqual(shell.registered, [])
+
+    def test_prod_one_offs_keep_the_service_role_and_drop_secrets(self) -> None:
+        shell = RehearseShell()
+        deploy = nd.Deploy(nd.Names("prod"), runner=shell)
+        definition = shell._describe_task_definition([])["taskDefinition"]
+        deploy.register_one_off(definition, f"{REPO_URI}:{PROD}",
+                                nd.node_command("db", "status"))  # fmt: skip
+        spec = shell.registered[0]
+        self.assertEqual(spec["executionRoleArn"], SERVICE_ROLE)
+        self.assertEqual(spec["family"], "dropset-node-prod-revert")
+        self.assertNotIn("secrets", spec["containerDefinitions"][0])
+        self.assertEqual(definition["containerDefinitions"][0]["secrets"], SECRETS)
+        self.assertFalse(any(c[1] == "cloudformation" for c in shell.calls))
 
     def test_the_verdict_line_shape(self) -> None:
         _, out, _ = run(RehearseShell())
