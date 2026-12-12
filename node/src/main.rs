@@ -29,12 +29,15 @@ compile_error!(
      makes impossible"
 );
 
-// Scaffolding: no fee task, chain task or quote reads or writes the board
-// yet, and the manifest loader does not call it; the first of those builds
-// removes this.
+// Scaffolding: the manifest loader and the fee and chain tasks write the
+// cost board and the quote reads it; none is built yet, so only tests reach
+// it. The first of those builds removes this.
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "written by the fee and chain tasks")
+    expect(
+        dead_code,
+        reason = "written by the fee and chain tasks, read by the quote"
+    )
 )]
 mod cost;
 mod db;

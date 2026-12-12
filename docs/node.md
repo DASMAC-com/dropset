@@ -782,24 +782,27 @@ reads the rows prints them at start and after each reload.
 ## The cost board
 
 `node/src/cost/` holds the one `CostBoard`, the node's current fees and
-chain costs. `current()` hands out the current `Arc<CostState>`. Each
-writer replaces one part and publishes a new state that shares the other
-part's `Arc`, so a reader never sees a half-written state and a state
-already handed out never changes. One standard-library mutex guards the
-inputs and the current state together; it is never held across an await,
-and a poisoned lock is recovered. Nothing calls the board yet.
+chain costs. `current()` hands out the current `Arc<CostState>`. Each fee
+or chain writer replaces one part and publishes a new state that shares the
+other part's `Arc`, and `set_manifest` rebuilds both, so a reader never
+sees a half-written state and a state already handed out never changes. One
+standard-library mutex guards the inputs and the current state together;
+it is never held across an await, and a poisoned lock is recovered.
 
-The writers are `set_manifest(manifest, loaded)`, by the manifest loader at
-load and at each reload; `set_venue_fees(readings)`, by a fee task after a
-good read; `set_stored_fees(readings)`, by the stored read; and
-`set_chain_costs(entries)`, by a chain task. A fee writer hands in a
+There are four writers, and nothing calls them yet:
+`set_manifest(manifest, loaded)`, for the manifest loader at load and at
+each reload; `set_venue_fees(readings)`, for a fee task after a good read;
+`set_stored_fees(readings)`, for the stored read; and
+`set_chain_costs(entries)`, for a chain task. A fee writer hands in a
 `FeeReading` (a rate and when it was read) per market. The last three
 replace the entries they name and leave every other market's alone. The
 board holds listed markets only: `set_manifest` drops every entry and kept
 reading of a market no longer listed, and a write naming a market that is
 not listed, or of the wrong kind, is dropped and counted
-(`dropped_writes`), not an error. A chain writer hands in a market's
-`Costs` only once every part that applies is known.
+(`dropped_writes`), not an error. So the stored read must follow the first
+`set_manifest`, and a market a later reload newly lists has no stored
+reading until the stored read runs again. A chain writer hands in a
+market's `Costs` only once every part that applies is known.
 
 After each fee write the board works the table out again, in one function
 with no clock and no I/O. An exchange market's fee is the first of: its
@@ -807,9 +810,9 @@ hand fee (the market's own row, else its venue's), with `source` `Setting`
 and `observed` the `loaded` time the loader passed; the exchange's last
 reading in this run, however old; and the stored reading. A reading from
 this run beats a stored one whatever their times, and a reading under a
-setting is kept, so removing the setting at a reload shows it at once.
-None of the three leaves no entry. `paid_in` and `rounds` come from the
-exchange's `fee_terms`.
+setting is kept, so removing the setting at a reload shows it at once. A
+market with none of the three has no entry. `paid_in` and `rounds` come
+from the exchange's `fee_terms`.
 
 ## The load counters
 
