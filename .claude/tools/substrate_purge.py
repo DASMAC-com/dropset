@@ -19,7 +19,10 @@ the wrong substrate or tier, or orphan a cost row.
   written within :data:`MARKER_QUIET_DAYS`. The quiet span covers the cost
   report: ``fleet_cost.py local`` reads ``<n>``, ``<n>.tier`` and
   ``<n>.token`` for every transcript in its last ``LOCAL_DAYS`` complete local
-  days, a window reaching back up to one day further than that from now.
+  days, a window reaching back up to one day further than that from now. A
+  base-checkout session (a chore) leaves no worktree transcript to read, and
+  its markers record only its last launch, so the span adds an allowance for
+  a session still running days after that launch.
 * **Daily counters** — ``plan-cycle-<day>``, ``curate-cycle-<day>``,
   ``plan-prelaunch-<day>``: deleted once the day in the name is more than
   :data:`COUNTER_AGE_DAYS` old. A name whose day does not parse stays.
@@ -52,9 +55,11 @@ WORKTREES_DIR = Path(".claude") / "worktrees"
 MARKER_SUFFIXES = (".class", ".tier", ".token")
 _MARKER_RE = re.compile(r"(?:eng-(\d+)|(\d+)(\.class|\.tier|\.token)?)")
 
-#: One more than `fleet_cost.LOCAL_DAYS`: its seven complete local days start
-#: at a midnight up to eight days back from now.
-MARKER_QUIET_DAYS = 8
+#: `fleet_cost.LOCAL_DAYS` plus one (its seven complete local days start at a
+#: midnight up to eight days back from now), plus :data:`SESSION_ALLOWANCE_DAYS`
+#: for a session running that long past the launch its markers record.
+SESSION_ALLOWANCE_DAYS = 6
+MARKER_QUIET_DAYS = 7 + 1 + SESSION_ALLOWANCE_DAYS
 
 COUNTER_PREFIXES = ("plan-cycle-", "curate-cycle-", "plan-prelaunch-")
 COUNTER_AGE_DAYS = 14
@@ -253,18 +258,24 @@ def plan_trim(path: Path, cap: LogCap, now: float) -> TrimPlan | None:
 
 def apply_trim(path: Path, cap: LogCap, now: float) -> int:
     """Cap ``path`` in place; returns bytes freed. Re-plans from the file as it
-    is now, writes a sibling and renames it over the log — skipping (0) when
-    the log grew in between, so a concurrent append is never lost; the next
-    run trims it."""
+    is now, writes a sibling with the log's mode and renames it over the log —
+    skipping (0) when the log grew in between; the next run trims it.
+
+    The appenders take no lock, so this **narrows** the window rather than
+    closing it: a row appended between the size check and the rename, or
+    through a handle opened on the old file before it, is lost. One launch's
+    sample or one CI verdict, on a race the daily apply rarely meets."""
     plan = plan_trim(path, cap, now)
     if plan is None:
         return 0
     tmp = path.with_name(f".{path.name}.trim")
     tmp.write_bytes(plan.kept_text.encode("utf-8", errors="surrogateescape"))
     try:
-        if path.stat().st_size != plan.read_size:
+        st = path.stat()
+        if st.st_size != plan.read_size:
             tmp.unlink()
             return 0
+        os.chmod(tmp, st.st_mode & 0o7777)
         os.replace(tmp, path)
     except OSError:
         tmp.unlink(missing_ok=True)

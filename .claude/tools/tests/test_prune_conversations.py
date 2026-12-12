@@ -470,6 +470,19 @@ class SafeDeleteTests(unittest.TestCase):
             path=path, category="dropset-old", delete=True, reason="", size=size
         )
 
+    def test_an_empty_worktree_written_into_since_the_dry_run_stays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "root"
+            victim = root / "9999"
+            victim.mkdir(parents=True)
+            (victim / "new").write_text("x", encoding="utf-8")
+            record = Record(victim, "empty-worktree", True, "", 0)
+            self.assertEqual(safe_delete(record, [root]), 0)
+            self.assertTrue((victim / "new").exists())
+            (victim / "new").unlink()
+            safe_delete(record, [root])
+            self.assertFalse(victim.exists())
+
     def test_deletes_real_dir_under_root_and_returns_size(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "root"
@@ -827,8 +840,7 @@ class RunWiringTests(unittest.TestCase):
         """The same tree plus a session substrate record per case: one whose
         transcript this run purges, one whose transcript is kept, an aged
         orphan, and a fresh orphan whose transcript is not written yet — and
-        an aged estimate sidecar sharing the directory, which is not a
-        record."""
+        the aged orphan's estimate sidecar, which ages out with its record."""
         markers = Path(tmp) / "markers"
         markers.mkdir()
         for name in ("gone-session", "live-session", "aged-orphan", "fresh-orphan"):
@@ -1286,7 +1298,7 @@ class SubstrateStoresRunTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out, state, _trees = self._run(tmp)
             self.assertTrue((state / "100").exists())
-        self.assertIn("launch markers (issue resolved, 8 quiet days): 5 file(s)", out)
+        self.assertIn("launch markers (issue resolved, 14 quiet days): 5 file(s)", out)
         self.assertIn("    - 100: 5 file(s)", out)
         self.assertIn("daily counters (older than 14 days): 2 file(s)", out)
         self.assertIn("leftover kick-off files (older than 7 days): 1 file(s)", out)
@@ -1297,7 +1309,7 @@ class SubstrateStoresRunTests(unittest.TestCase):
             "append-only log rows past their cap (trimmed in place): 1 log(s)", out
         )
         self.assertIn("    - fleet-load.log: 1 row(s)", out)
-        self.assertIn("a session within 8 days: 3", out)  # 101's two, 104
+        self.assertIn("a session within 14 days: 3", out)  # 101's two, 104
         self.assertIn("issue open or status unread: 1", out)
         self.assertIn("worktree still exists: 2", out)
 

@@ -78,8 +78,22 @@ class DecideLaunchMarkerTests(unittest.TestCase):
         self.assertFalse(self._decide(newest=self.CUTOFF + 1)[0])
 
     def test_the_quiet_span_covers_the_cost_reports_window(self):
-        # Its complete local days open at a midnight up to one day further back.
-        self.assertGreaterEqual(sp.MARKER_QUIET_DAYS, fleet_cost.LOCAL_DAYS + 1)
+        # Its complete local days open at a midnight up to one day further back,
+        # and a chore still running days past its last launch is allowed for.
+        self.assertEqual(
+            sp.MARKER_QUIET_DAYS,
+            fleet_cost.LOCAL_DAYS + 1 + sp.SESSION_ALLOWANCE_DAYS,
+        )
+
+    def test_a_chore_launched_ten_days_ago_keeps_its_markers(self):
+        # Its transcript is the base checkout's, never read here; its markers'
+        # mtime is its last launch, which the cost window can still reach past.
+        self.assertFalse(self._decide(newest=NOW - 10 * DAY)[0])
+
+    def test_a_worktree_name_carries_its_number_in_either_shape(self):
+        self.assertEqual(sp.worktree_number("2963"), 2963)
+        self.assertEqual(sp.worktree_number("eng-2963"), 2963)
+        self.assertIsNone(sp.worktree_number("scratch"))
 
 
 class CounterTests(unittest.TestCase):
@@ -147,10 +161,12 @@ class TrimTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "x.log"
             path.write_text("".join(self._lines()), encoding="utf-8")
+            os.chmod(path, 0o640)
             plan = sp.plan_trim(path, self.AGE, NOW)
             self.assertEqual(plan.dropped, 2)
             freed = sp.apply_trim(path, self.AGE, NOW)
             self.assertEqual(freed, plan.freed)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o640)
             self.assertEqual(
                 path.read_text(encoding="utf-8"),
                 "garbage\n2026-12-01T00:00:00Z builders=2\n",

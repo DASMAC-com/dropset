@@ -39,9 +39,9 @@ which ``scratch_path.py dir`` hands a base-checkout session): each directory
 goes once nothing under it was written for 7 days, on its own rule rather than
 ``--age-days``, the current session's always kept.
 
-The rest of the base checkout's **session substrate**
-(``.claude/session-substrate/``) and its empty ``.claude/worktrees/``
-directories are five more groups, decided by ``substrate_purge`` (its
+The seventh and eighth roots are the rest of the base checkout's **session
+substrate** (``.claude/session-substrate/``) and its ``.claude/worktrees/``,
+holding five more groups, decided by ``substrate_purge`` (its
 docstring holds the rules): the per-issue **launch markers**, eligible only for
 an issue the caller names in ``--resolved-issues`` (none named keeps them all),
 the **daily counters**, leftover **kick-off files**, **empty worktree
@@ -88,10 +88,12 @@ explicit ("live worktree") instead of incidental ("within age").
 Safety invariant: the tool only ever deletes a directory, or a digest or
 substrate file, that resolves **under** one of the eight known roots,
 never follows a symlink, refuses any entry that escapes its root, and never
-touches the current session. The only other files it deletes are deleted
-sessions' **estimate sidecars**, which the launcher's exit epilogue writes
-beside the substrate record; each goes with the transcript it priced. Dry-run
-is the default; deletion requires ``--apply``. Standard library only.
+touches the current session. The only other files it deletes are a session's
+**sidecars** beside its substrate record (``.estimate``, ``.changed``,
+``.load``, ``.class``), each going with its transcript or, for an orphan, with
+its record; and the only files it rewrites are the append-only logs, trimmed
+in place. Dry-run is the default; deletion requires ``--apply``. Standard
+library only.
 """
 
 from __future__ import annotations
@@ -577,10 +579,10 @@ SIDECAR_SUFFIXES = (ESTIMATE_SUFFIX, ".changed", ".load", ".class")
 
 
 def estimate_sidecars(base: Path, records: list[Record]) -> dict[Path, list[Path]]:
-    """The estimate sidecars of every session whose projects directory is being
-    deleted, keyed by that directory, so a sidecar is pruned only with the
-    transcript it priced. Read before the directories go, by the same join
-    ``file-history`` uses."""
+    """The sidecars (every ``SIDECAR_SUFFIXES`` file) of every session whose
+    projects directory is being deleted, keyed by that directory, so a sidecar
+    is pruned only with its transcript. Read before the directories go, by the
+    same join ``file-history`` uses."""
     root = base / ESTIMATE_DIR
     found: dict[Path, list[Path]] = {}
     for record in records:
@@ -786,10 +788,16 @@ def scan_substrate_stores(
                 continue
             if entry.stat().st_mtime < stale_cutoff:
                 records.append(
-                    Record(entry, "empty-worktree", True, "empty, 7 days", 0)
+                    Record(
+                        entry, "empty-worktree", True, f"empty, {sp.STALE_DAYS} days", 0
+                    )
                 )
             else:
-                records.append(Record(entry, "kept", False, "empty, within 7 days", 0))
+                records.append(
+                    Record(
+                        entry, "kept", False, f"empty, within {sp.STALE_DAYS} days", 0
+                    )
+                )
     for cap in sp.LOG_CAPS:
         path = base / cap.path
         plan = sp.plan_trim(path, cap, now)

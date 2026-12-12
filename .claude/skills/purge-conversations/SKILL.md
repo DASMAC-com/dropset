@@ -49,7 +49,7 @@ fix is a per-session rule rather than a whole-slug age rule;
 do not reach for it by dropping the live-worktree
 protection.
 
-## Two mechanisms, six roots
+## Two mechanisms, eight roots
 
 1. **Slug-partitioned** — `~/.claude/projects` **and** the
    CLI cache `~/Library/Caches/claude-cli-nodejs` both name
@@ -100,8 +100,9 @@ rules):
   `<n>.token`, legacy `eng-<n>`), all of a number's together,
   only for an issue passed in `--resolved-issues` (the upkeep
   pass reads Linear for it; none passed keeps every marker),
-  with no worktree and nothing written for 8 days: the cost
-  report's seven-day rows read them;
+  with no worktree and nothing written for 14 days: the cost
+  report's seven-day rows read them, and a chore's markers
+  record only its last launch;
 - **daily counters** (`plan-cycle-`, `curate-cycle-`,
   `plan-prelaunch-<day>`), once the day is 14 days old;
 - **leftover kick-off files** (`<n>.kickoff.md`) and **empty
