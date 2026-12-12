@@ -47,6 +47,9 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
                     records_dropped_total: 9,
                     records_dropped_kept: 1,
                     records_dropped_kept_total: 4,
+                    batches: 12,
+                    records_written: 8_400,
+                    write_ms_p99: Some(38),
                 }),
             ],
             include_str!("fixtures/heartbeat.jsonl"),
@@ -142,6 +145,15 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             }],
             include_str!("fixtures/records_dropped.jsonl"),
         ),
+        Msg::BatchRejected => (
+            vec![Line::BatchRejected {
+                records: 1_000,
+                first_seq: 1_204,
+                last_seq: 2_203,
+                error: "value too long for type character varying(64)".to_owned(),
+            }],
+            include_str!("fixtures/batch_rejected.jsonl"),
+        ),
         Msg::RecordsGapClosed => (
             vec![Line::RecordsGapClosed {
                 dropped_raw: 310,
@@ -226,12 +238,20 @@ fn every_line_matches_its_fixture() {
 #[test]
 fn names_follow_the_format() {
     let word = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase());
+    // A field's word may end in digits after a letter, as in `p99`.
+    let field_word = |w: &str| {
+        let letters = w.trim_end_matches(|c: char| c.is_ascii_digit());
+        word(letters)
+    };
     for &msg in Msg::ALL {
         let name = msg.as_str();
         assert!(name.split(' ').all(word), "msg {name:?}");
         for line in sample(msg).0 {
             for (field, _) in line.fields() {
-                assert!(field.split('_').all(word), "field {field:?} of {name:?}");
+                assert!(
+                    field.split('_').all(field_word),
+                    "field {field:?} of {name:?}"
+                );
             }
         }
     }

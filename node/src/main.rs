@@ -66,9 +66,9 @@ mod logger;
     reason = "built by the manifest's validation and reader"
 )]
 mod manifest;
-// Scaffolding: no task kind is registered yet, so no task reads a topic
-// outside the tests, and no task sends or takes a command. The first task
-// kind's build removes this.
+// Scaffolding: the writer, the one task kind registered, reads no topic
+// and sends or takes no command, so only the tests do. The first task
+// kind that does removes this.
 #[cfg_attr(not(test), expect(dead_code, reason = "used by the task kinds"))]
 mod messaging;
 // Scaffolding: only the storage signal uses a model type yet; the rest
@@ -81,21 +81,22 @@ mod messaging;
 mod model;
 mod node_log;
 mod pid_file;
-// Scaffolding: the queue is built at setup, but no task sends a record
-// and no writer takes one yet. The first task kind's build removes this.
+// Scaffolding: the queue is built at setup and the writer takes from it,
+// but no task sends a record yet. The first sending task's build removes
+// this.
 #[cfg_attr(not(test), expect(dead_code, reason = "sent by the task kinds"))]
 mod records;
 mod runtime;
 mod secrets;
 mod settings;
-// Scaffolding: no task kind is registered yet, so much of the supervisor
-// is called only from its tests. The first task kind's build removes this.
+// Scaffolding: the writer is the one task kind registered, so much of the
+// supervisor is called only from its tests. The next task kind's build
+// removes this.
 #[cfg_attr(not(test), expect(dead_code, reason = "called by the task kinds"))]
 mod supervisor;
-// Scaffolding: only the writer's loop, not built yet, marks an accepted
-// batch, so that mark and the `storage up` line are reached only from
-// tests; the supervisor's writer-failure mark is live.
-#[cfg_attr(not(test), expect(dead_code, reason = "set by the writer's loop"))]
+// Scaffolding: parts of the storage signal are read only by the tasks
+// that watch it, none built yet.
+#[cfg_attr(not(test), expect(dead_code, reason = "read by the task kinds"))]
 mod writer;
 
 use std::io::Write;
@@ -362,15 +363,28 @@ fn run() -> ExitCode {
     else {
         return fatal(&log, FatalError::Runtime);
     };
-    // No task sends a record and no writer takes them yet; both ends are
-    // held for the run, so a send would queue rather than find the queue
-    // closed.
+    // No task sends a record yet; the sender is held for the run, so the
+    // writer's queue never closes under it.
     let node_log::Setup {
         effects,
-        records: _records,
-        queue: _queue,
+        records,
+        queue,
+        writer_figures,
     } = node_log::setup(&log, settings.queue_bytes());
-    let (supervisor, handle) = Supervisor::new(effects);
+    let (mut supervisor, handle) = Supervisor::new(effects);
+    let parts = writer::WriterParts {
+        queue: Arc::new(tokio::sync::Mutex::new(queue)),
+        records,
+        storage: supervisor.storage_marks(),
+        figures: writer_figures,
+        in_hand: writer::InHandSlot::default(),
+        // Nothing reads the manifest's venue kinds yet, and no task sends
+        // a raw message.
+        kind_of: Arc::new(|_| None),
+    };
+    if let Err(error) = writer::run::register(&mut supervisor, settings.modules(), parts) {
+        unreachable!("a new supervisor takes its one writer: {error}");
+    }
 
     // After the handlers, so a signal sent by whoever reads the file is
     // caught; before `started`, so the file is there once that line shows.

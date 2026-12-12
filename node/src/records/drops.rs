@@ -124,6 +124,8 @@ pub(super) struct DropState {
     since_take: Drops,
     /// What the last take carried, until a clear closes it.
     taken: Option<Drops>,
+    /// A `batch rejected` line has been written since the last clear.
+    rejected_logged: bool,
 }
 
 /// What a clear closed, and the run it left open, if any drop came after
@@ -138,7 +140,14 @@ impl DropState {
         open: Drops::NONE,
         since_take: Drops::NONE,
         taken: None,
+        rejected_logged: false,
     };
+
+    /// True for the first rejected batch since the last clear, which
+    /// alone writes `batch rejected`; false for every later one.
+    pub fn first_rejection(&mut self) -> bool {
+        !std::mem::replace(&mut self.rejected_logged, true)
+    }
 
     /// The open run.
     pub fn open(&self) -> Drops {
@@ -173,6 +182,7 @@ impl DropState {
     pub fn clear(&mut self) -> Option<Cleared> {
         let closed = self.taken.take()?;
         self.open = self.since_take;
+        self.rejected_logged = false;
         let open = (!self.open.is_empty()).then_some(self.open);
         Some(Cleared { closed, open })
     }

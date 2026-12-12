@@ -15,6 +15,7 @@ use tokio::time::Instant;
 use super::run_loop::Counts;
 use crate::logger::Beat;
 use crate::records::RecordTotals;
+use crate::writer::WriterTotals;
 
 /// What the heartbeat remembers between beats.
 #[derive(Debug)]
@@ -30,6 +31,8 @@ pub struct Heartbeat {
     dropped_printed: u64,
     /// The kept-for-good drop total the previous beat printed.
     dropped_kept_printed: u64,
+    /// The writer's totals the previous beat printed from.
+    writer_printed: WriterTotals,
 }
 
 impl Heartbeat {
@@ -44,6 +47,7 @@ impl Heartbeat {
             restarts_printed: 0,
             dropped_printed: 0,
             dropped_kept_printed: 0,
+            writer_printed: WriterTotals::default(),
         }
     }
 
@@ -52,16 +56,18 @@ impl Heartbeat {
     }
 
     /// The next beat, written at `now` with the loop's `counts`, the whole
-    /// seconds storage has been down (`None` while it is up) and the
-    /// queue's `records` figures. The number rises by exactly one per
-    /// beat, however late it is.
+    /// seconds storage has been down (`None` while it is up), the queue's
+    /// `records` figures and the `writer`'s totals. The number rises by
+    /// exactly one per beat, however late it is.
     pub fn beat(
         &mut self,
         now: Instant,
         counts: Counts,
         storage_down_secs: Option<u64>,
         records: RecordTotals,
+        writer: WriterTotals,
     ) -> Beat {
+        let printed = &self.writer_printed;
         let millis = now.saturating_duration_since(self.last_at).as_millis();
         let beat = Beat {
             n: self.next_n,
@@ -80,12 +86,16 @@ impl Heartbeat {
                 .dropped_kept_total
                 .saturating_sub(self.dropped_kept_printed),
             records_dropped_kept_total: records.dropped_kept_total,
+            batches: writer.batches_total.saturating_sub(printed.batches_total),
+            records_written: writer.records_total.saturating_sub(printed.records_total),
+            write_ms_p99: writer.writes.since(&printed.writes).p99_millis(),
         };
         self.next_n += 1;
         self.last_at = now;
         self.restarts_printed = counts.restarts;
         self.dropped_printed = records.dropped_total;
         self.dropped_kept_printed = records.dropped_kept_total;
+        self.writer_printed = writer;
         beat
     }
 }
@@ -93,13 +103,60 @@ impl Heartbeat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::records::fixtures;
+    use crate::writer::WriterFigures;
+
+    /// No write yet.
+    fn none() -> WriterTotals {
+        WriterTotals::default()
+    }
+
+    #[test]
+    fn writer_counts_are_the_difference_and_the_p99_is_left_out_with_no_write() {
+        let started = Instant::now();
+        let mut heart = Heartbeat::new(Duration::from_secs(1), started);
+        let figures = WriterFigures::default();
+        let batch = [
+            fixtures::stamped(fixtures::node()),
+            fixtures::stamped(fixtures::raw()),
+        ];
+        let mut beat = |i: u64| {
+            let at = started + Duration::from_secs(i);
+            heart.beat(
+                at,
+                Counts::default(),
+                None,
+                RecordTotals::default(),
+                figures.read(),
+            )
+        };
+        let zero = beat(0);
+        figures.write_timed(Duration::from_millis(40));
+        figures.write_timed(Duration::from_millis(3));
+        figures.accepted(&batch, &[10, 10]);
+        let one = beat(1);
+        let two = beat(2);
+        let seen: Vec<(u64, u64, Option<u64>)> = [zero, one, two]
+            .iter()
+            .map(|b| (b.batches, b.records_written, b.write_ms_p99))
+            .collect();
+        // The p99 is the top of the bucket 40 ms lands in, 2^15.5
+        // microseconds, rounded up to whole milliseconds.
+        assert_eq!(seen, [(0, 0, None), (1, 2, Some(47)), (0, 0, None)]);
+    }
 
     #[test]
     fn beat_zero_counts_from_started() {
         let started = Instant::now();
         let mut heart = Heartbeat::new(Duration::from_secs(60), started);
         let at = started + Duration::from_millis(2);
-        let beat = heart.beat(at, Counts::default(), Some(0), RecordTotals::default());
+        let beat = heart.beat(
+            at,
+            Counts::default(),
+            Some(0),
+            RecordTotals::default(),
+            none(),
+        );
         assert_eq!(
             beat,
             Beat {
@@ -126,7 +183,7 @@ mod tests {
             .enumerate()
             .map(|(i, &total)| {
                 let at = started + Duration::from_millis(1_500 * i as u64);
-                heart.beat(at, counts(total), None, RecordTotals::default())
+                heart.beat(at, counts(total), None, RecordTotals::default(), none())
             })
             .collect();
         let restarts: Vec<(u64, u64)> = beats
@@ -157,7 +214,7 @@ mod tests {
                     dropped_kept_total,
                 };
                 let at = started + Duration::from_secs(i as u64);
-                heart.beat(at, Counts::default(), None, records)
+                heart.beat(at, Counts::default(), None, records, none())
             })
             .collect();
         let seen: Vec<(u64, u64, u64, u64)> = beats

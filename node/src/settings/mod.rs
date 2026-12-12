@@ -77,6 +77,12 @@ impl Modules {
     pub fn has(&self, module: Module) -> bool {
         self.0.contains(&module)
     }
+
+    /// Just `modules` switched on, for a test.
+    #[cfg(test)]
+    pub fn of(modules: &[Module]) -> Self {
+        Self(modules.iter().copied().collect())
+    }
 }
 
 /// How the node logs in to its database.

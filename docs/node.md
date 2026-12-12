@@ -237,6 +237,7 @@ their usage and database errors to standard error ("The database"),
 | `storage down`             | error | `error`, `since`                                             | storage goes down ("The storage signal")                |
 | `storage up`               | info  | `down_secs`                                                  | storage goes up ("The storage signal")                  |
 | `records dropped`          | error | `dropped_raw`, `dropped_kept`, `first_seq`                   | once per run of drops ("The records")                   |
+| `batch rejected`           | error | `records`, `first_seq`, `last_seq`, `error`                  | the first rejected batch since a clear ("The writer")   |
 | `records gap closed`       | warn  | the gap's seven fields                                       | a stored gap record is cleared ("The records")          |
 | `manifest row left out`    | warn  | `table`, `key`                                               | at a manifest load ("The manifest in memory")           |
 | `market`                   | info  | `id`, `base_decimals`, `quote_decimals`, `address` on a pool | at a manifest load, one per market that is on           |
@@ -259,18 +260,21 @@ their usage and database errors to standard error ("The database"),
   `path` and the system's text for the failure as `error`, which names
   no secret ("The pid file", "The health check").
 - A line whose event does not exist yet is listed, with its fixture,
-  and first written by the build that creates the event: the writer's
-  loop writes the two storage lines, and `records dropped` and
-  `records gap closed` wait on the first task that sends a record and
-  the writer's loop. Their fields are the build's own until the
-  event-lines design gives them: `records dropped` carries the run's
-  two counts and its first `seq` as the line is written, and
-  `records gap closed` the closed gap's `dropped_raw`, `dropped_kept`,
-  `dropped_bytes`, `first_seq`, `last_seq`, `from` and `to`, the two
-  times written like `ts`. The build that reads the manifest's rows
-  prints the three manifest lines. The node already writes
-  `shutdown stage overran` and `stop already in progress`, but each
-  needs a task that holds the stop up, and none is registered yet.
+  and first written by the build that creates the event. The writer's
+  loop writes the two storage lines and `batch rejected`, but no task
+  sends a record yet, so none is written; `records gap closed` waits
+  on the gap record's write too. Their fields are the build's own
+  until the event-lines design gives them: `records dropped` carries
+  the run's two counts and its first `seq` as the line is written,
+  `batch rejected` the batch's record count, its first and last `seq`
+  and the sink's text, and `records gap closed` the closed gap's
+  `dropped_raw`, `dropped_kept`, `dropped_bytes`, `first_seq`,
+  `last_seq`, `from` and `to`, the two times written like `ts`. The
+  build that reads the manifest's rows prints the three manifest lines.
+  The node already writes `shutdown stage overran` and
+  `stop already in progress`, but each needs a task that holds the
+  stop up, and the one registered task, the writer, ends at once when
+  stopped holding no batch.
 
 The table is held to the node's list of lines by a test. Every line also
 has a fixture under `node/src/logger/fixtures/`.
@@ -415,6 +419,9 @@ blocked no beat is written.
 | `records_dropped_total`      | records dropped since start                                    |
 | `records_dropped_kept`       | of those, the kept-for-good kinds, since the previous beat     |
 | `records_dropped_kept_total` | the kept-for-good kinds dropped since start                    |
+| `batches`                    | batches the sink accepted since the previous beat              |
+| `records_written`            | records in those batches                                       |
+| `write_ms_p99`               | the p99 time of writes since the previous beat; none: left out |
 
 The record figures are read off the queue with no lock: its byte count
 and the two drop totals, which are never reset ("The records"). A
@@ -451,8 +458,8 @@ start, and it outlives every run of the writer task.
 - When the writer task fails (not when it is stopped), the supervisor
   marks it `Down`, `since` the failure, unless it is down already.
 - With the `record` module off there is no writer, and it stays `Down`
-  for the whole run. No writer is built yet, so every run reads this
-  way.
+  for the whole run. With it on, no task sends a record yet, so the
+  writer never writes and it stays `Down` too.
 
 It is a topic ("Topics and commands"): every task reads it through
 `topics.storage()`, whose reader returns the state now or waits for the
@@ -472,9 +479,9 @@ written each time it goes up, the first time in a run included, with
 
 `node/src/writer/sink/` holds the `Sink` trait the writer sends batches
 through, with one call, `write`, taking a batch of `Stamped` records and
-answering `Ok` or a `SinkError`. There is no `flush`. The writer will be
+answering `Ok` or a `SinkError`. There is no `flush`. The writer is
 generic over `Sink`, so nothing boxes it; `write` returns a `Send` future,
-so the writer can run on a spawned task. The writer's loop is not built yet.
+so the writer can run on a spawned task.
 
 - **`Ok`** means every record of the batch is stored, and would survive the
   node dying, before `write` returns.
@@ -493,10 +500,50 @@ owes in return, is stated once, on the trait's doc comments.
 
 `CountingSink` accepts every batch, stores nothing and cannot fail. It counts
 batches and records, read through a `SinkCounts` handle taken before the sink is
-given away. The writer will run with it until a real store exists. A scripted
+given away. The writer runs with it until a real store exists. A scripted
 sink, compiled for tests only, answers each call from a script (accept,
 unavailable, rejected, or wait and then answer) and records every batch it was
 handed.
+
+## The writer
+
+`node/src/writer/run.rs` is the writer task: one task, registered with a
+`CountingSink` when the `record` module is on, never otherwise. Each run
+borrows the queue's receiving end, which the supervisor lends under a lock, and
+writes batch after batch. The gap record's write and the stop come next: for
+now a run ends at a stop it sees while it holds no batch.
+
+- **Batching.** A batch opens with the first record taken off the queue and
+  closes at the first of three limits, each a constant: 1,000 records; 4 MB,
+  summed from the sizes that travel with each entry, never measured again; or
+  250 ms since its first record was taken. A record that would take it past 4
+  MB closes it and opens the next; one larger than 4 MB is a batch of one. A
+  closed batch goes to the sink at once, and the next opens as soon as the
+  sink answers. While it holds a batch the writer takes nothing more.
+- **`Unavailable`**, or a `write` with no answer in 10 seconds, which is
+  cancelled by dropping its future: the same batch goes again, the same records
+  in the same order, after a wait of 1 s doubling to 30 s and then 30 s for as
+  long as it takes, with no random part. The wait starts over at 1 s after a
+  batch is accepted or rejected. The writer never drops a record by giving up.
+  Each failure calls the storage signal's failed-write mark with the sink's
+  text, or `the write timed out after 10 s`.
+- **`Rejected`**: the batch is discarded whole, with no wait. Its records join
+  the drop state by their own kind, size and `seq`, and its bytes come off the
+  queue's count at the same moment ("The records"). Neither storage mark is
+  called. The first rejection since the drop state was last cleared writes
+  `batch rejected` beside `records dropped`; later ones write nothing.
+- **`Ok`**: the batch's bytes come off the queue's count, and the accepted
+  mark is called.
+- **The in-hand note.** Before each call the writer writes its note where the
+  supervisor can read it: record count, bytes, first and last `seq`. It stays
+  through every retry and is cleared at the accept, or after a rejected batch
+  has joined the drop state.
+- **Totals**, never reset: every `write` is timed from the call to its answer,
+  a cancelled one counting its 10 seconds, into a histogram the heartbeat reads
+  without zeroing; batches and records accepted; and each venue's carried bytes
+  in accepted batches, a raw message counting to its venue and a status or
+  print to its market's, the node record and a gap to none. The heartbeat
+  prints `batches`, `records_written` and `write_ms_p99` from them.
 
 ## Signals, the stop and the exit codes
 
@@ -518,9 +565,9 @@ aborts what is still running, writes one `shutdown stage overran` line naming
 the stage, the tasks and the deadline, and the next stage starts; an abort lands
 only at the task's next await, and the exit ends a task that never reaches one.
 Stage 3 does not yet send the `Node Stopped` record or close the record queue
-before waiting for the writer: the queue is built, but no writer takes from it
-yet. The 15, 2 and 25 seconds are constants, not settings, sized to a host that
-waits 30 seconds before it kills the node. Then the pid file is removed,
+before waiting for the writer; the writer's stop is not built yet ("The
+writer"). The 15, 2 and 25 seconds are constants, not settings, sized to a host
+that waits 30 seconds before it kills the node. Then the pid file is removed,
 `shutting down` is written with `records_unwritten`, and the node exits 0.
 
 During the stop the signals are still read. Every further SIGTERM or SIGINT is
@@ -1144,8 +1191,8 @@ and command:
 ## The records
 
 `node/src/records/` holds what the node sends to storage and the queue it goes
-down. Setup builds the queue; no task sends a record and no writer takes one
-yet.
+down. Setup builds the queue and the writer takes from it ("The writer"); no
+task sends a record yet.
 
 - **The stamp** wraps each record as a `Stamped`. The sender sets `run` to the
   run's start, the same on every record of a run, and `seq` from 1 in each run,
@@ -1198,6 +1245,10 @@ yet.
   manifest's venue kind, which the supervisor passes, is an exchange. A gap
   record in the batch is passed over: it was never counted, and its run stays
   open for the next take.
+- **A rejected batch** (`RecordSender::batch_rejected`) is the writer's call
+  for a batch the sink refused, with the same accounting. The first since the
+  last clear also writes `batch rejected`, after any `records dropped` it
+  opened; a clear lets the next rejection write it again.
 - **The gap** closes a run. A run has ended once it holds drops and none has
   been added for one second; `take_gap` then returns a stamped `Gap` record,
   and `take_gap_at_stop` returns it without waiting out the second, for the
