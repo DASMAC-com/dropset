@@ -45,6 +45,16 @@ mod health;
 )]
 mod load;
 mod logger;
+// Scaffolding: nothing reads the manifest's rows yet, so only tests build
+// one, and some variants are built only by its validation; the build that
+// reads the rows from the database removes this. An allow, not an expect:
+// what is unused differs between the test build and the binary.
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "built by the manifest's validation and reader"
+)]
+mod manifest;
 // Scaffolding: no task kind is registered yet, so no task reads a topic
 // outside the tests, and no task sends or takes a command. The first task
 // kind's build removes this.

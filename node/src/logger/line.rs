@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use super::{time, Level, Value};
 
 /// Every line the node writes, with its fields.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Line {
     /// Once, when setup is over: the first line of every run that gets
     /// that far.
@@ -83,6 +83,39 @@ pub enum Line {
         last_seq: u64,
         from: SystemTime,
         to: SystemTime,
+    },
+    /// At each manifest load, before the `market` lines: a fee or
+    /// retention row dropped because its venue's exchange is one this
+    /// binary does not know. `table` is the table's name without
+    /// `manifest_`; `key` is the row's venue.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "printed by the manifest's reader")
+    )]
+    ManifestRowLeftOut { table: &'static str, key: String },
+    /// At each manifest load, one per switched-on market in id order.
+    /// `address` is a pool market's pool, left out on an exchange.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "printed by the manifest's reader")
+    )]
+    Market {
+        id: String,
+        base_decimals: u8,
+        quote_decimals: u8,
+        address: Option<String>,
+    },
+    /// At each manifest load, after the `market` lines; at `warn` when no
+    /// market is on.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "printed by the manifest's reader")
+    )]
+    ManifestLoaded {
+        rev: u64,
+        chains: u64,
+        venues: u64,
+        markets: u64,
     },
 }
 
@@ -215,6 +248,9 @@ msgs! {
     StorageUp => "storage up",
     RecordsDropped => "records dropped",
     RecordsGapClosed => "records gap closed",
+    ManifestRowLeftOut => "manifest row left out",
+    Market => "market",
+    ManifestLoaded => "manifest loaded",
 }
 
 impl Line {
@@ -234,22 +270,29 @@ impl Line {
             Line::StorageUp { .. } => Msg::StorageUp,
             Line::RecordsDropped { .. } => Msg::RecordsDropped,
             Line::RecordsGapClosed { .. } => Msg::RecordsGapClosed,
+            Line::ManifestRowLeftOut { .. } => Msg::ManifestRowLeftOut,
+            Line::Market { .. } => Msg::Market,
+            Line::ManifestLoaded { .. } => Msg::ManifestLoaded,
         }
     }
 
     pub fn level(&self) -> Level {
         match self {
+            Line::ManifestLoaded { markets: 0, .. } => Level::Warn,
             Line::Started { .. }
             | Line::Heartbeat(_)
             | Line::Stopping { .. }
             | Line::ShuttingDown { .. }
             | Line::StopAlreadyInProgress { .. }
-            | Line::StorageUp { .. } => Level::Info,
+            | Line::StorageUp { .. }
+            | Line::Market { .. }
+            | Line::ManifestLoaded { .. } => Level::Info,
             Line::ShutdownStageOverran { .. }
             | Line::PidFileFailed { .. }
             | Line::PidFileRemovalFailed { .. }
             | Line::HealthFileFailed { .. }
-            | Line::RecordsGapClosed { .. } => Level::Warn,
+            | Line::RecordsGapClosed { .. }
+            | Line::ManifestRowLeftOut { .. } => Level::Warn,
             Line::Fatal { .. } | Line::StorageDown { .. } | Line::RecordsDropped { .. } => {
                 Level::Error
             }
@@ -373,6 +416,36 @@ impl Line {
                 ("last_seq", number(*last_seq)),
                 ("from", Value::Text(time::rfc3339_micros(*from))),
                 ("to", Value::Text(time::rfc3339_micros(*to))),
+            ],
+            Line::ManifestRowLeftOut { table, key } => {
+                vec![("table", text(table)), ("key", text(key))]
+            }
+            Line::Market {
+                id,
+                base_decimals,
+                quote_decimals,
+                address,
+            } => {
+                let mut fields = vec![
+                    ("id", text(id)),
+                    ("base_decimals", number(u64::from(*base_decimals))),
+                    ("quote_decimals", number(u64::from(*quote_decimals))),
+                ];
+                if let Some(address) = address {
+                    fields.push(("address", text(address)));
+                }
+                fields
+            }
+            Line::ManifestLoaded {
+                rev,
+                chains,
+                venues,
+                markets,
+            } => vec![
+                ("rev", number(*rev)),
+                ("chains", number(*chains)),
+                ("venues", number(*venues)),
+                ("markets", number(*markets)),
             ],
         }
     }
