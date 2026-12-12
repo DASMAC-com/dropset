@@ -12,7 +12,7 @@ or the triage prints a `rerun` block to act on.
   `git rebase --continue`, then run its `next` (the `--audit` merge
   check; add `--verify` at a re-rebase), never a hand rebase first.
 - **5**, rebased, but an overlap file's merge lost a line one side added
-  (`completeness`): read it.
+  (`completeness`): read it; the rebase is kept, unpushed.
 - **6**, `--verify` not green: the rebase is kept, unpushed.
 - **7**, rebased (and verified) but the push failed: its `push:` segment
   names the fix; a diverged remote is reconciled by hand, never forced.

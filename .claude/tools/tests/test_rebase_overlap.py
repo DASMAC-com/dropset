@@ -903,6 +903,45 @@ class FetchModeTests(unittest.TestCase):
         pushed.assert_not_called()
         self.assertNotIn("push", printed)
 
+    def _audit(self, keep_ours: bool):
+        argv = self._resolved_stop(keep_ours)
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(
+                ro, "push_rebased", return_value={"pushed": True, "detail": "p"}
+            ) as pushed,
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = ro.run(argv)
+        return code, json.loads(out.getvalue()), pushed
+
+    def test_a_clean_audit_pushes_the_resolved_rebase(self):
+        code, printed, pushed = self._audit(keep_ours=True)
+        self.assertEqual(code, 0)
+        pushed.assert_called_once_with()
+        self.assertTrue(printed["push"]["pushed"])
+
+    def test_an_incomplete_audit_keeps_the_rebase_unpushed(self):
+        code, printed, pushed = self._audit(keep_ours=False)
+        self.assertEqual(code, ro.EXIT_INCOMPLETE)
+        pushed.assert_not_called()
+        self.assertEqual(printed["push"]["skipped"], "an overlap merge is incomplete")
+
+    def test_a_diverged_push_says_reconcile_never_force(self):
+        line = ro.push_summary(
+            {"pushed": False, "detail": "push failed (x)", "diverged": True}
+        )
+        self.assertIn("UNPUSHED; the remote holds work this branch lacks", line)
+        self.assertIn("never force", line)
+
+    def test_an_unexpected_push_error_is_reported_never_raised(self):
+        import commit_push
+
+        with mock.patch.object(commit_push, "push", side_effect=OSError("gone")):
+            block = ro.push_rebased()
+        self.assertEqual(block, {"pushed": False, "detail": "OSError: gone"})
+
     def test_no_push_without_a_rebase_is_a_usage_error(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             ro.run(["rebase_overlap.py", "--base", "main", "--no-push"])

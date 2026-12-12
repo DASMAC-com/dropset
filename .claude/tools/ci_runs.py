@@ -875,7 +875,10 @@ def _gate(
         f"| verdict: {verdict_out}"
     )
     if tone == "green" and recheck is not None:
-        line += f" | {recheck()}"
+        try:
+            line += f" | {recheck()}"
+        except Exception as exc:  # noqa: BLE001 — a re-check never moves the exit
+            line += f" | fresh: unread, {exc}"
     return (0 if tone == "green" else 1), line
 
 
@@ -886,8 +889,10 @@ FAILED_STEPS_SHOWN = 3
 def decisive(verdict: dict) -> str:
     """The wait verdict's fields a caller used to read from the file with
     ``read_result.py`` straight after the gate: the counts, the failing
-    checks, each failed step's ``next_command`` (capped) and any required
-    context that never registered. Empty fields add nothing."""
+    checks, each failed step's ``next_command`` (capped), any required
+    context that never registered and a ``conflicting`` verdict's
+    ``base_gained_total``. Empty fields add nothing; the external links and
+    the commit list stay in the file."""
     out = ""
     counts = verdict.get("counts")
     if isinstance(counts, dict) and counts:
@@ -904,6 +909,8 @@ def decisive(verdict: dict) -> str:
     unregistered = verdict.get("unregistered_required") or []
     if unregistered:
         out += f" | never registered: {', '.join(unregistered)}"
+    if verdict.get("base_gained_total"):
+        out += f" | base gained {verdict['base_gained_total']} commit(s)"
     return out
 
 

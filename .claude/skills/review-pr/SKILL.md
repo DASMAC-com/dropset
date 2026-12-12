@@ -287,7 +287,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    severity, claim); re-read it, never re-derive.
 
 1. **Fix blocking issues** that are mechanical, staged by path and
-   committed (`commit_push.py --fresh`); a design decision stays a warning.
+   committed (`commit_push.py --fresh`: a `STALE` or `NOT ready` there is
+   step 6's re-rebase); a design decision stays a warning.
 
    - **A doc fix is a new claim**: verify it; a CLI default against
      `--help`.
@@ -341,12 +342,12 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
 1. **Run the test suite (mirror CI)** after its own awaited
    `review_diff.py --base <base> --gate-only`, before any push or suite; step
-   4's green `--gate-out` run is that check when its gate line's `head=` is
-   HEAD, as is a `--fresh` commit's `fresh:`. `targets` is `null` while a rebase
-   is due: re-check with `--rebase --verify`. Otherwise run each `run: true`
-   entry through `run_quiet.py` (`make test` is step 17's
-   `verify_head.py --full`) and record each skip's `reason`; never re-derive the
-   list (rules: the tool's docstring). `merge_group` runs everything.
+   4's green `--gate-out` run is that check when its gate line's `head=` is HEAD
+   (the JSON at the path). `targets` is `null` while a rebase is due: re-check
+   with `--rebase --verify`. Otherwise run each `run: true` entry through
+   `run_quiet.py` (`make test` is step 17's `verify_head.py --full`) and record
+   each skip's `reason`; never re-derive the list (rules: the tool's docstring).
+   `merge_group` runs everything.
 
    - Outside the list: run a check reachable from a changed path its
      trigger misses; a `.github/`-only diff green on head takes CI as
@@ -441,8 +442,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    The line carries the verdict's fields and, on green, a `fresh:` re-check
    (step 20's), so neither `read_result.py` nor a re-diff follows it. Exit 0:
-   the summary. 1: per step 18, from the line (`no verdict written` → its
-   wait). 2: a refusal, blocking (`capture not ready` or
+   the summary. 1: per step 18, from the line (`ci.json` for links and past
+   three failed steps; `no verdict written` → its wait). 2: a refusal, blocking (`capture not ready` or
    `mergeable … blocking` → step 2's rebase, re-run from there;
    `local HEAD … is not the PR head` → push (or pull) per step 12, re-run;
    `unverified` → re-run). 3 (`LOCKED`): trigger held;

@@ -448,6 +448,24 @@ class GateTest(unittest.TestCase):
         self.assertIn("-> green: print | pass 12, fail 0 | verdict: ", line)
         self.assertTrue(line.endswith(" | fresh: base fresh, fingerprint unchanged"))
 
+    def test_a_raising_recheck_keeps_the_green_exit_and_the_record(self):
+        def boom():
+            raise AttributeError("'str' object has no attribute 'get'")
+
+        code, line = self.gate(
+            (0, "resign-branch | x"), verdict=self.GREEN_VERDICT, recheck=boom
+        )
+        self.assertEqual(code, 0, line)
+        self.assertTrue(line.endswith("| fresh: unread, 'str' object has no "
+                                      "attribute 'get'"), line)  # fmt: skip
+        self.assertEqual(len(self.records), 1)
+
+    def test_a_conflicting_line_names_the_base_gain(self):
+        verdict = {"conclusion": "conflicting", "base_gained_total": 4,
+                   "hint": {"gate": "blocking", "do": "rebase"}}  # fmt: skip
+        _, line = self.gate((0, "resign-branch | x"), verdict=verdict)
+        self.assertIn("| base gained 4 commit(s) |", line)
+
     def test_a_red_line_names_the_failures_and_runs_no_recheck(self):
         steps = [
             {"check": f"c{i}", "step": "test", "next_command": f"cmd {i}"}

@@ -774,11 +774,13 @@ def push_rebased() -> dict:
     late. Never raises: a failure is the block's ``detail``."""
     import commit_push
 
-    branch = _git(["symbolic-ref", "--short", "HEAD"]).strip()
     try:
+        branch = _git(["symbolic-ref", "--short", "HEAD"]).strip()
         return {"pushed": True, "detail": commit_push.push(branch)}
     except commit_push.Stop as exc:
         return {"pushed": False, "detail": str(exc), "diverged": exc.diverged}
+    except Exception as exc:  # noqa: BLE001 — the rebase landed; report, never raise
+        return {"pushed": False, "detail": f"{type(exc).__name__}: {exc}"}
 
 
 def push_summary(block: dict) -> str:
@@ -1001,7 +1003,7 @@ def run(argv: list[str]) -> int:
         "--no-push",
         action="store_true",
         help="with --rebase or --audit: leave a landed rebase unpushed (by "
-        "default it is pushed with the lease, once --verify is green)",
+        "default it is pushed with the lease; under --verify, only once green)",
     )
     parser.add_argument(
         "--pr",
@@ -1072,11 +1074,10 @@ def run(argv: list[str]) -> int:
         if args.no_push:
             result["push"] = {"pushed": False, "skipped": "--no-push"}
         elif code != 0:
-            why = (
-                "the rebased head is not verified"
-                if code == EXIT_UNVERIFIED
-                else "an overlap merge is incomplete"
-            )
+            why = {
+                EXIT_UNVERIFIED: "the rebased head is not verified",
+                EXIT_INCOMPLETE: "an overlap merge is incomplete",
+            }.get(code, f"the rebase exited {code}")
             result["push"] = {"pushed": False, "skipped": why}
         else:
             result["push"] = push_rebased()

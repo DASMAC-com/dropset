@@ -59,7 +59,7 @@ gate, see :func:`spawn_check`; writes nothing), ``--print-grep-excludes``
 re-gate of the rebased tree: :func:`rebase_and_recheck`), ``--verify`` (with
 ``--rebase``: the landed rebase's ``verify_head.py`` run too, passed through),
 ``--no-push`` (with ``--rebase``: leave the landed rebase unpushed; by default
-that tool pushes it with the lease, after a green verify).
+that tool pushes it with the lease, under ``--verify`` only once green).
 
 A stale base always carries ``rebase_overlap``, that tool's compact triage
 (:func:`rebase_triage`), its summary line on stderr, so no second call is
@@ -2721,7 +2721,8 @@ def run(argv: list[str]) -> int:
         "--no-push",
         action="store_true",
         help="with --rebase: leave the landed rebase unpushed (by default it "
-        "is pushed with the lease once --verify is green; exit 7 on a failure)",
+        "is pushed with the lease, under --verify only once green; exit 7 on "
+        "a failure)",
     )
     args = parser.parse_args(argv[1:])
     if args.verify and not args.rebase:

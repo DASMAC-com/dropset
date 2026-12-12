@@ -688,6 +688,10 @@ class GateTests(unittest.TestCase):
             with mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
                 rd.run(["review_diff.py", "--rebase", extra])
 
+    def test_no_push_needs_rebase(self):
+        with mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+            rd.run(["review_diff.py", "--gate-only", "--no-push"])
+
     def test_run_rebase_tool_raises_on_a_reply_with_no_verdict(self):
         for stdout in ("not json", "[1, 2]"):
             reply = subprocess.CompletedProcess([], 2, stdout, "usage: boom\n")
