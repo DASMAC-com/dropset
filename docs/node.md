@@ -554,10 +554,10 @@ with the worker-thread setting, and the pid file.
 
 ## The model
 
-`node/src/model/` holds the types the rest of the node counts in, the label and
-status every market carries and the error every task returns; so far only the
-storage signal uses one, `UnixMicros`. It is not named `core`, since a module of
-that name in the crate root hides Rust's own `core` there.
+`node/src/model/` holds the types the rest of the node counts in, the label,
+status and state every market carries, the error every task returns and the
+trait every adapter implements. It is not named `core`, since a module of that
+name in the crate root hides Rust's own `core` there.
 
 - **`Amount(pub u128)`** is a count of a token's smallest units, as one
   market counts them: the unit belongs to the market, not the asset, so
@@ -708,6 +708,27 @@ that name in the crate root hides Rust's own `core` there.
   or above the best ask). A size off the step and a side past the depth limit
   are not refused. The book adapter is to turn `Crossed` into
   `Excluded(Crossed)` and any other refusal into `Excluded(InvalidMessage)`.
+- **`MarketState`** (`state.rs`) is what the node holds for one market:
+  `Syncing { since }`, `Live { snapshot, since }` or
+  `Excluded { reason, since }`. Only `Live` holds a copy, an
+  `Arc<Snapshot>` never changed after it is built, so a live market with no
+  copy, or a set-aside one with an old copy, cannot be written. `since` is
+  when the market entered its status, not when it last changed: a live
+  market on its thousandth copy keeps the `since` of its first, and a change
+  of reason is a change of status with a new `since`. The state store
+  stamps it. `status()` gives the `Status`, `since()` the time, and
+  `snapshot()` the copy, `Some` only when live.
+- **`Publish`** is the update an adapter hands the state store: `Syncing`,
+  `Live(Arc<Snapshot>)` or `Excluded(Reason)`. It carries no `since`.
+- **`Adapter`** (`adapter.rs`) is the trait every venue's adapter
+  implements, one method, `run(self, ctx: TaskContext)`, returning a
+  sendable future of `Result<(), AdapterError>`. It has no `venue()` or
+  `markets()`, since the supervisor has both from the manifest. `run`
+  connects, loads, follows the venue and rebuilds a copy it can no longer
+  follow; it returns only when told to stop (`Ok(())`) or on an error it
+  cannot recover from; once its stop has fired it returns `Ok(())` within
+  the deadline the runtime gives; and while it runs it is the only writer
+  of its markets' state. Placing orders is not on this trait.
 
 The node keeps no float. Clippy denies float arithmetic for the whole
 crate (`node/Cargo.toml`), and a line outside the model may allow it only

@@ -4,8 +4,9 @@
 //! markets, and the parser that turns a venue's decimal text into a
 //! whole number and back; the label on each copy of a market, its status
 //! and the error a task returns; what a quote is asked, the fee it lists
-//! and how it fails; and an exchange's order book, checked when it is
-//! built (`docs/node.md`, "The model").
+//! and how it fails; an exchange's order book, checked when it is built;
+//! and a market's state, the update an adapter publishes and the trait
+//! every adapter implements (`docs/node.md`, "The model").
 //!
 //! Nothing in this module may panic or lose a value quietly. So beyond the
 //! crate's own settings it refuses plain integer arithmetic that could
@@ -27,6 +28,7 @@
     clippy::unwrap_used
 )]
 
+mod adapter;
 mod amount;
 mod book;
 mod cost;
@@ -40,10 +42,13 @@ mod id;
 )]
 mod quote;
 mod side;
+mod state;
 mod status;
 mod time;
 mod version;
 
+#[expect(unused_imports, reason = "implemented by the venue adapters")]
+pub use adapter::Adapter;
 pub use amount::Amount;
 #[expect(
     unused_imports,
@@ -57,7 +62,6 @@ pub use book::{BookError, BookParts, BookSnapshot, Level, OrderRules, Snapshot};
 pub use cost::{Cost, CostSource, CostState, Costs, FeeTable};
 #[expect(unused_imports, reason = "used by the adapters")]
 pub use decimal::{format_decimal, parse_amount, parse_decimal, parse_price, DecimalError};
-#[expect(unused_imports, reason = "returned by the task kinds")]
 pub use error::AdapterError;
 pub use fee::FeeRate;
 pub use id::{AssetId, ChainName, Exchange, MarketId, Token, VenueId};
@@ -70,10 +74,8 @@ pub use quote::{
     QuoteRequest, Specified, VenueFee,
 };
 pub use side::Side;
-#[cfg_attr(
-    not(test),
-    expect(unused_imports, reason = "`Reason` is used by the market state")
-)]
+#[expect(unused_imports, reason = "held and published by the state store")]
+pub use state::{MarketState, Publish};
 pub use status::{Reason, Status};
 pub use time::UnixMicros;
 #[cfg_attr(
