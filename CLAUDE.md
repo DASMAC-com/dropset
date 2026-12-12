@@ -51,13 +51,12 @@ one into an MCP call takes one bare
 `python3 .claude/tools/dev_config.py get <key>` per key. A worktree
 branch and its Linear issue share one `ENG-###`.
 
-Linear's MCP is reached **two ways**: the hosted `claude.ai Linear`
-connector never reaches a **Bedrock** session; a **locally configured**
-server at the same URL, user scope, sending
-`Authorization: Bearer ${LINEAR_API_KEY}`, is expected to reach every
-session. The Python board tools take that key **bare** —
-confusing the two forms gives a convincing false negative. Detail:
-`linear-automation.md`.
+Linear's MCP is reached **two ways**: the hosted `claude.ai Linear` connector
+never reaches a **Bedrock** session; a **locally configured** server at the same
+URL, user scope, sending `Authorization: Bearer ${LINEAR_API_KEY}`, reaches
+every session whose MCP server set names it. The Python board tools take that
+key **bare** — confusing the two forms gives a convincing false negative.
+Detail: `linear-automation.md`.
 
 ### Scheduler sessions
 
@@ -402,6 +401,12 @@ Linear ids, fleet knobs and the like) stays untracked, in the base checkout's
 never exported, its shape the committed `.claude/config/dev.manifest.json`, held
 to the code by `dev_config_check.py`. Detail:
 `docs/conventions/local-integrations.md`.
+
+**Every launch loads only its session's MCP server set**: `_ds_claude`
+passes `--strict-mcp-config` and one mode-600 set file that
+`mcp_server_set.py` resolves from the role's `mcp_servers.<role>`
+dev config knob. The hosted connectors stay off. A changed set means quit and
+reopen, never `/mcp`. Detail: `session-helpers.md` → "MCP server sets".
 
 ### Session substrate: capability, not attendance
 

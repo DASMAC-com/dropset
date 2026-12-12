@@ -56,6 +56,7 @@ for fn in _ds_base _ds_secrets _ds_substrate_enter \\
 done
 _ds_tier() {{ print model; print bedrock; }}
 _ds_new_sid() {{ print sid-1; }}
+_ds_mcp_args() {{ reply=(); }}
 claude() {{ print -- '--in--'; {_PROBE}; print -r -- "ARGV=$*"; }}
 cd "$2" || exit 8
 {{ eval "$3" }}

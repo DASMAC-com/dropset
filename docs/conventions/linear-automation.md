@@ -110,10 +110,11 @@ which way a session gets decides whether it has Linear at all.
   session receives every locally configured server and neither claude.ai
   connector, with the matching "Managed settings (remote): not fetched"
   line in its MCP status output.
-- **A locally configured server** at the same URL, authenticated with a
-  personal API key in a `Bearer` header. Locally configured servers
-  reach every session whatever the model substrate, so this is the form
-  that gives a Bedrock session first-class Linear access.
+- **A locally configured server** at the same URL, authenticated with a personal
+  API key in a `Bearer` header. A locally configured MCP server reaches any
+  session whose MCP server set names it, whatever the model substrate
+  (`session-helpers.md` → "MCP server sets"), so this is the form that gives a
+  Bedrock session first-class Linear access.
 
 Register it exactly the way the GitHub server is registered
 (`github-mcp.md` → "Authentication (PAT header, not OAuth)") — user

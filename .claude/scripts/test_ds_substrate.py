@@ -65,6 +65,8 @@ class SubstrateHarness(unittest.TestCase):
             f'source "{INIT}" 2>/dev/null; '
             f'_DS_REPO="{self.repo}"; '
             f'_DS_SUBSTRATE_DIR="{self.repo}/.claude/session-substrate"; '
+            # The MCP server set is test_shell_launcher's `McpServerSetTest`.
+            "_ds_mcp_args() { reply=(); }; "
             f"{body}"
         )
         # `_ds_session` globs the projects tree for a session id, so a case must

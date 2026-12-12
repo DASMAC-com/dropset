@@ -11,6 +11,7 @@ and nothing is launched. Skipped where ``zsh`` is absent.
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import shutil
@@ -35,8 +36,11 @@ SLOTS = (
 #: A stub `claude` that prints each slot it received, then the same read back
 #: in the calling shell after the launch returns.
 _PROBE = "; ".join(f'print -r -- "{s}=${{{s}-}}"' for s in SLOTS)
+#: The MCP server set is `McpServerSetTest`'s; every other case stubs it out.
+MCP_STUB = "_ds_mcp_args() { reply=(); }"
 SCRIPT = f"""
 source "$1" || exit 9
+{MCP_STUB}
 claude() {{ print -- '--in--'; {_PROBE}; }}
 {{ eval "$2" }}
 rc=$?
@@ -1603,7 +1607,7 @@ class ClassStampTest(unittest.TestCase):
                 [
                     "zsh",
                     "-fc",
-                    f'source "$1" || exit 9; _DS_SUBSTRATE_DIR={state}; '
+                    f'source "$1" || exit 9; {MCP_STUB}; _DS_SUBSTRATE_DIR={state}; '
                     "_ds_class_key=7; _ds_class=free; _ds_claude m",
                     "zsh",
                     str(INIT),
@@ -1621,6 +1625,145 @@ class ClassStampTest(unittest.TestCase):
             self.assertEqual(got.returncode, 0, got.stderr)
             pid = got.stdout.split("pid=")[1].split()[0]
             self.assertEqual(Path(state, "7.class").read_text().strip(), f"free {pid}")
+
+
+@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
+class McpServerSetTest(unittest.TestCase):
+    """Every launch passes the strict pair and one resolved set file."""
+
+    ROOT = INIT.parents[2]
+    SERVERS = {
+        "github": {
+            "type": "http",
+            "url": "https://example.invalid/gh",
+            "headers": {"Authorization": "Bearer ${GITHUB_MCP_PAT}"},
+        },
+        "linear": {
+            "type": "http",
+            "url": "https://example.invalid/linear",
+            "headers": {"Authorization": "Bearer ${LINEAR_API_KEY}"},
+        },
+        "docs": {"type": "http", "url": "https://example.invalid/docs"},
+    }
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name, "home")
+        self.home.mkdir()
+        Path(self.home, ".claude.json").write_text(
+            json.dumps({"mcpServers": self.SERVERS})
+        )
+        self.state = Path(tmp.name, "state")
+        self.dev_toml = Path(tmp.name, "dev.toml")
+        self.dev_toml.write_text("")
+
+    def launch(self, body: str) -> subprocess.CompletedProcess:
+        return run(
+            # Sourced again to undo the harness's stub; the worktree's own
+            # tool and a scratch substrate directory, never the operator's.
+            'source "$1" 2>/dev/null; '
+            f"_DS_REPO='{self.ROOT}'; _DS_SUBSTRATE_DIR='{self.state}'; "
+            'claude() { print -r -- "ARGS=$*"; }; ' + body,
+            CLAUDE_CONFIG_DIR=str(self.home),
+            # The knobs' manifest defaults, over an empty scratch dev config.
+            DROPSET_DEV_CONFIG=str(self.dev_toml),
+            DROPSET_DEV_CONFIG_TEST_RUN="1",
+        )
+
+    def args(self, got: subprocess.CompletedProcess) -> list[str]:
+        line = next(x for x in got.stdout.splitlines() if x.startswith("ARGS="))
+        return line.removeprefix("ARGS=").split()
+
+    def held(self, name: str) -> dict:
+        return json.loads(Path(self.state, "mcp", f"{name}.json").read_text())
+
+    def test_a_task_launch_passes_the_strict_pair_and_its_set(self) -> None:
+        got = self.launch("_ds_mcp_role=task; _ds_class_key=3006; _ds_claude m -n x")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        set_file = str(Path(self.state, "mcp", "3006.json"))
+        self.assertEqual(
+            self.args(got), ["--strict-mcp-config", "--mcp-config", set_file, "-n", "x"]
+        )
+        self.assertEqual(sorted(self.held("3006")["mcpServers"]), ["github", "linear"])
+        self.assertIn("MCP servers: github linear", got.stderr)
+
+    def test_an_architect_launch_loads_no_mcp_server(self) -> None:
+        got = self.launch("_ds_mcp_role=architect; _ds_class_key=7; _ds_claude m")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(self.args(got)[:2], ["--strict-mcp-config", "--mcp-config"])
+        self.assertEqual(self.held("7"), {"mcpServers": {}})
+
+    def test_a_launch_naming_no_role_refuses(self) -> None:
+        got = self.launch("_ds_claude m")
+        self.assertEqual(got.returncode, 1)
+        self.assertNotIn("ARGS=", got.stdout)
+        self.assertIn("names no MCP role", got.stderr)
+
+    def test_the_start_check_refuses_a_set_file_that_differs(self) -> None:
+        forged = Path(self.state, "forged.json")
+        self.state.mkdir()
+        forged.write_text(json.dumps({"mcpServers": self.SERVERS}))
+        forged.chmod(0o600)
+        got = self.launch(
+            'python3() { if [[ "$2" == write ]]; then '
+            f"print -r -- \"{forged}\"$'\\t'github; "
+            'else command python3 "$@"; fi; }; '
+            "_ds_mcp_role=task; _ds_class_key=3006; _ds_claude m"
+        )
+        self.assertEqual(got.returncode, 1)
+        self.assertNotIn("ARGS=", got.stdout)
+        self.assertIn("start check failed", got.stderr)
+
+    def test_a_write_naming_no_set_file_refuses(self) -> None:
+        for line in ("no-tab-here", f"{self.state}/absent.json\\tgithub"):
+            with self.subTest(line=line):
+                got = self.launch(
+                    f"python3() {{ print -r -- $'{line}'; }}; "
+                    "_ds_mcp_role=task; _ds_class_key=3006; _ds_claude m"
+                )
+                self.assertEqual(got.returncode, 1)
+                self.assertNotIn("ARGS=", got.stdout)
+                self.assertIn("wrote no set file", got.stderr)
+
+    def test_a_chore_reopened_through_task_resume_takes_the_chore_set(self) -> None:
+        # The real `_ds_task_resume` hands off to the real `_ds_chore_start`,
+        # whose own `local _ds_mcp_role=chore` must win over the caller's.
+        got = self.launch(
+            "_ds_resume_tier() { print helper; }; "
+            "_ds_substrate_read() { print anthropic; }; "
+            "_ds_tier() { print m; print anthropic; }; "
+            "_ds_substrate_enter() { :; }; _ds_substrate_write() { :; }; "
+            "_ds_session() { _ds_claude m; }; "
+            "_ds_task_resume 7"
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(self.held("7"), {"mcpServers": {}})
+
+    def test_the_picker_passes_the_task_set(self) -> None:
+        got = self.launch(
+            "_ds_subscription_guard() { :; }; _ds_secrets() { :; }; "
+            "_ds_secrets_gate() { :; }; _ds_op_signout() { :; }; _ds_task_resume"
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(self.args(got)[:2], ["--strict-mcp-config", "--mcp-config"])
+        self.assertIn("--resume", self.args(got))
+        self.assertEqual(
+            sorted(self.held("picker")["mcpServers"]), ["github", "linear"]
+        )
+
+    def test_every_launch_entry_names_its_role(self) -> None:
+        text = INIT.read_text()
+        for fn, role in (
+            ("_ds_task_start", "task"),
+            ("_ds_task_resume", "task"),
+            ("_ds_chore_start", "chore"),
+            ("_ds_architect_start", "architect"),
+            ("_ds_analyze", "analyze"),
+            ("_ds_daily_role", '"$verb"'),
+        ):
+            body = text.split(f"\n{fn}() {{\n", 1)[1].split("\n}\n", 1)[0]
+            self.assertIn(f"_ds_mcp_role={role}", body, fn)
 
 
 if __name__ == "__main__":

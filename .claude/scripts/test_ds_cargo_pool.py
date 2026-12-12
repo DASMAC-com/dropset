@@ -469,6 +469,7 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
                 "_ds_op_signout",
             )
         )
+        stubs += "_ds_mcp_args() { reply=(); }; "
         pin = (
             stubs
             + '_ds_base() { cd "$_DS_REPO"; }; '
