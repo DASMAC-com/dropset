@@ -203,16 +203,17 @@ through the credentialed server. The rules:
   roles below actually matter. Do not vendor the toolkit's skills into
   the repo; the server retrieves them on demand.
 
-  **`aws-mcp` has been failing to connect, and the CLI is the
-  fallback.** Reproduced across sessions, most recently 2026-09-10 with
-  `MCP error -32602: Invalid request parameters` at startup, having also
-  failed in a planning bootstrap and during the Bedrock spike. Treat a
-  failure as this server's own bug — **not** as a substrate problem: it
-  is locally configured, so it is offered on Bedrock and subscription
-  sessions alike (see "Hosted versus locally configured" below). Until
-  it is fixed, do account work with the AWS CLI under an SSO profile,
-  which covers the same actions; the Bedrock work has been CLI-first
-  throughout. What has no CLI equivalent, and so is the real loss, is
+  **`aws-mcp` has been failing to connect, and the CLI is the fallback.**
+  Reproduced across sessions, most recently 2026-09-10 with
+  `MCP error -32602: Invalid request parameters` at startup, having also failed
+  in a planning bootstrap and during the Bedrock spike. Treat a failure as this
+  server's own bug — **not** as a substrate problem: it is locally configured,
+  so it is offered on Bedrock and subscription sessions alike (see "Hosted
+  versus locally configured" below) — once the session's MCP server set names
+  it, which no role default does (`session-helpers.md` → "MCP server sets").
+  Until it is fixed, do account work with the AWS CLI under an SSO profile,
+  which covers the same actions; the Bedrock work has been CLI-first throughout.
+  What has no CLI equivalent, and so is the real loss, is
   `aws___retrieve_skill`.
 
   **CLI-first is the standing preference, not just the outage
@@ -309,10 +310,12 @@ proposal to retire MCP servers wholesale.
 
 A **locally configured** server (added with `claude mcp add`, as both AWS
 servers above are) is wired into user-local settings and is therefore
-**substrate-independent**: it is offered to a Bedrock session and a
-subscription session alike. A **claude.ai-hosted connector** rides
-claude.ai account authentication, which a Bedrock session does not hold,
-so it is **structurally absent** there — not misconfigured, absent.
+**substrate-independent**: it is offered to a Bedrock session and a subscription
+session alike, whenever the session's MCP server set names it. A
+**claude.ai-hosted connector** rides claude.ai account authentication, which a
+Bedrock session does not hold, so it is **structurally absent** there — not
+misconfigured, absent — and every managed launch now drops it on either
+substrate (`session-helpers.md` → "MCP server sets").
 
 Verified by an exact hosted-versus-local split across the two
 substrates: every locally configured server connected on both, while the

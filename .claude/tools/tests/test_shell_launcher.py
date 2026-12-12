@@ -1715,6 +1715,31 @@ class McpServerSetTest(unittest.TestCase):
         self.assertNotIn("ARGS=", got.stdout)
         self.assertIn("start check failed", got.stderr)
 
+    def test_a_write_naming_no_set_file_refuses(self) -> None:
+        for line in ("no-tab-here", f"{self.state}/absent.json\\tgithub"):
+            with self.subTest(line=line):
+                got = self.launch(
+                    f"python3() {{ print -r -- $'{line}'; }}; "
+                    "_ds_mcp_role=task; _ds_class_key=3006; _ds_claude m"
+                )
+                self.assertEqual(got.returncode, 1)
+                self.assertNotIn("ARGS=", got.stdout)
+                self.assertIn("wrote no set file", got.stderr)
+
+    def test_a_chore_reopened_through_task_resume_takes_the_chore_set(self) -> None:
+        # The real `_ds_task_resume` hands off to the real `_ds_chore_start`,
+        # whose own `local _ds_mcp_role=chore` must win over the caller's.
+        got = self.launch(
+            "_ds_resume_tier() { print helper; }; "
+            "_ds_substrate_read() { print anthropic; }; "
+            "_ds_tier() { print m; print anthropic; }; "
+            "_ds_substrate_enter() { :; }; _ds_substrate_write() { :; }; "
+            "_ds_session() { _ds_claude m; }; "
+            "_ds_task_resume 7"
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(self.held("7"), {"mcpServers": {}})
+
     def test_the_picker_passes_the_task_set(self) -> None:
         got = self.launch(
             "_ds_subscription_guard() { :; }; _ds_secrets() { :; }; "

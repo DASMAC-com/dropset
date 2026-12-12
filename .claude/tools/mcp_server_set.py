@@ -63,7 +63,13 @@ KNOB_KEYS: dict[str, str] = {
 HOSTED_PREFIX = "claude.ai "
 
 #: A whole `${NAME}` (or `${NAME:-default}`) variable reference.
-_REF = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}")
+_REF = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
+#: A reference with a fallback, `${NAME:-default}`: the default is literal text.
+_REF_DEFAULT = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:-([^}]*)\}")
+#: The authorization scheme words a referenced credential may follow.
+_SCHEME = re.compile(r"\b(?:bearer|basic|token)\b", re.I)
+#: The flags that pass one HTTP header as the next argument (`Name: value`).
+_HEADER_FLAG = re.compile(r"^(?:-H|--header)$")
 #: A header, env, flag or query name that carries a credential.
 _SECRET_NAME = re.compile(
     r"auth|token|key|secret|password|cookie|credential|bearer|session", re.I
@@ -137,7 +143,12 @@ def resolve(*sources: Iterable[str]) -> list[str]:
 
 
 def _literal(value: str) -> bool:
-    return not _REF.search(value)
+    """True when `value` carries text beyond `${NAME}` references and an
+    authorization scheme word: a literal, or a `${NAME:-default}` fallback,
+    sitting where a credential belongs."""
+    rest = _REF_DEFAULT.sub(r"\1", value)
+    rest = _SCHEME.sub("", _REF.sub("", rest))
+    return bool(re.search(r"[A-Za-z0-9]", rest))
 
 
 def literal_secrets(entry: Mapping) -> list[str]:
@@ -148,40 +159,50 @@ def literal_secrets(entry: Mapping) -> list[str]:
         if isinstance(value, str) and _SECRET_SHAPE.search(_REF.sub("", value)):
             found.append(where)
 
+    def named(where: str, name: str, value: str) -> bool:
+        """A credential-named pair holding a literal: recorded, True."""
+        if _SECRET_NAME.search(name) and value and _literal(value):
+            found.append(where)
+            return True
+        return False
+
     for table in ("headers", "env"):
         for name, value in (entry.get(table) or {}).items():
             where = f"{table}.{name}"
-            if not isinstance(value, str):
-                continue
-            if _SECRET_NAME.search(name) and value and _literal(value):
-                found.append(where)
-            else:
+            if isinstance(value, str) and not named(where, str(name), value):
                 shaped(where, value)
     args = [a for a in entry.get("args") or [] if isinstance(a, str)]
     for i, arg in enumerate(args):
-        flag, eq, value = arg.partition("=")
-        if eq and flag.startswith("-") and _SECRET_NAME.search(flag):
-            if value and _literal(value):
-                found.append(f"args[{i}]")
-                continue
+        where = f"args[{i}]"
         prev = args[i - 1] if i else ""
+        # `--api-key=v`, and an `-e NAME=v` environment pair.
+        flag, eq, value = arg.partition("=")
+        if eq and named(where, flag, value):
+            continue
+        # A header passed whole after `-H` / `--header`: `Name: value`.
+        name, colon, value = arg.partition(":")
+        if _HEADER_FLAG.match(prev) and colon and named(where, name, value):
+            continue
+        # `--token v`: a credential-named flag, its value the next argument.
         if (
             prev.startswith("-")
             and "=" not in prev
-            and _SECRET_NAME.search(prev)
             and not arg.startswith("-")
-            and _literal(arg)
+            and named(where, prev, arg)
         ):
-            found.append(f"args[{i}]")
             continue
-        shaped(f"args[{i}]", arg)
+        shaped(where, arg)
     url = entry.get("url")
     if isinstance(url, str):
-        query = url.partition("?")[2]
+        before_query, _, query = url.partition("?")
+        authority = before_query.partition("://")[2].partition("/")[0]
+        userinfo, at, _ = authority.rpartition("@")
+        password = userinfo.partition(":")[2] if at else ""
+        if password and _literal(password):
+            found.append("url userinfo")
         for pair in query.split("&") if query else []:
             name, _, value = pair.partition("=")
-            if _SECRET_NAME.search(name) and value and _literal(value):
-                found.append(f"url query {name}")
+            if named(f"url query {name}", name, value):
                 break
         else:
             shaped("url", url)
@@ -203,7 +224,19 @@ def build(names: list[str], servers: Mapping[str, dict]) -> dict:
             f"no configured MCP server named {' '.join(unknown)} — configured: {listed}"
         )
     for name in names:
-        where = literal_secrets(servers[name])
+        entry = servers[name]
+        bad = (
+            [t for t in ("headers", "env") if not isinstance(entry.get(t) or {}, dict)]
+            if isinstance(entry, dict)
+            else []
+        )
+        if not isinstance(entry, dict) or bad:
+            raise Refusal(
+                f"MCP server {name}'s entry in the user config is malformed"
+                f"{' (' + ', '.join(bad) + ' is not an object)' if bad else ''}"
+                " — fix it there"
+            )
+        where = literal_secrets(entry)
         if where:
             raise Refusal(
                 f"MCP server {name} holds a literal secret in {', '.join(where)}"

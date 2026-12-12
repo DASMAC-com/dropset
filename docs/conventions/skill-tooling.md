@@ -306,20 +306,19 @@ and sat in a report.
 
 ### Name a skill's deferred tools in one entry `select:`
 
-A skill that calls a **deferred** tool (`SendMessage`, the Linear and
-GitHub MCP tools) carries one line under its title naming those tools,
-comma-joined into one `ToolSearch` `select:<a>,<b>,…` query at entry
-(listed, since a joined query outgrows the strict line cap). Without it
-the session loads each schema at its first use, one round each, and a
-keyword search for one tool returns a long list of unrelated schemas.
-The line names only the tools the skill **calls**, never the ones it
-mentions to forbid, and the Linear names use the local server's
-`mcp__linear__*` prefix, the one that reaches every session. A tool a
-skill delegates through another skill (a follow-up filed through
-`linear-task`) stays on that skill's line, and a tool reached only on a
-failure fallback (`init-pr`'s `get_issue` when the spec spill failed)
-loads at that fallback. The lists differ per skill, so the line has no
-`.claude/shared/` source.
+A skill that calls a **deferred** tool (`SendMessage`, the Linear and GitHub MCP
+tools) carries one line under its title naming those tools, comma-joined into
+one `ToolSearch` `select:<a>,<b>,…` query at entry (listed, since a joined query
+outgrows the strict line cap). Without it the session loads each schema at its
+first use, one round each, and a keyword search for one tool returns a long list
+of unrelated schemas. The line names only the tools the skill **calls**, never
+the ones it mentions to forbid, and the Linear names use the local server's
+`mcp__linear__*` prefix, the one every session with `linear` in its MCP server
+set reaches. A tool a skill delegates through another skill (a follow-up filed
+through `linear-task`) stays on that skill's line, and a tool reached only on a
+failure fallback (`init-pr`'s `get_issue` when the spec spill failed) loads at
+that fallback. The lists differ per skill, so the line has no `.claude/shared/`
+source.
 
 ## Repeated prose gets one source and a freshness gate
 

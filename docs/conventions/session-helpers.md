@@ -389,26 +389,30 @@ empty means none:
 | `curate`                               | `mcp_servers.curate`   | `linear`        |
 | architect, chore                       | none                   | empty           |
 
-`_ds_claude`, where every launch ends, asks
-`.claude/tools/mcp_server_set.py` to write the set file — the named
-user-scope entries from the client's user config, in the `mcpServers`
-shape, at `.claude/session-substrate/mcp/<key>.json`, mode 600 — then
-runs its `check` as the start check, refusing a file that differs from
-the resolved set, and passes `--strict-mcp-config --mcp-config <file>`.
-The `issue resume` picker, which skips `_ds_claude`, passes the task
-set. A launch naming no role refuses rather than loading every MCP
-server. The tool refuses a name no configured MCP server carries
-(listing those that are) and an entry holding a literal secret in a
-header, argument, environment value or URL query: the fix is a
-`${NAME}` reference, which the client expands from the launch
-environment, so no secret reaches the set file. The hosted (claude.ai)
-connectors are off for every session (the strict pair drops them) and
-cannot be named for one.
+`_ds_claude`, where every launch ends, asks `.claude/tools/mcp_server_set.py` to
+write the set file — the named user-scope entries from the client's user config,
+in the `mcpServers` shape, at `.claude/session-substrate/mcp/<key>.json` (the
+session's marker key, `/` and other unsafe characters turned to `-`), mode 600 —
+then runs its `check` as the start check, refusing a file that differs from the
+resolved set, and passes `--strict-mcp-config --mcp-config <file>`. The
+`issue resume` picker, which skips `_ds_claude`, passes the task set. A launch
+naming no role refuses rather than loading every MCP server. The tool refuses a
+name no configured MCP server carries (listing those that are) and an entry
+holding a literal secret in a header, argument, environment value, URL query or
+URL userinfo (a `${NAME:-default}` fallback counts as literal): the fix is a
+`${NAME}` reference, which the client expands from the launch environment, so no
+secret reaches the set file. The hosted (claude.ai) connectors are off for every
+session (the strict pair drops them) and cannot be named for one.
 
 The set is fixed for the client's life: changing it is a quit and a
 reopen, which resumes the session under the new set with its history
 intact. Never use the in-session `/mcp` toggle — it is written per
 project path and outlives the session.
+
+No role default names `aws-docs` or `aws-mcp`, so an AWS task reaches
+neither until the issue body's `**Servers**:` line is read. Until then
+the route is the operator's: add the names to `mcp_servers.task` in the
+dev config, and launch or reopen the session.
 
 ## The exit estimate
 

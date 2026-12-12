@@ -132,16 +132,46 @@ class LiteralSecretsTest(unittest.TestCase):
             "args[2]": {"args": ["serve", "--token", "plaintext"]},
             "url query apiKey": {"url": "https://x.invalid/mcp?apiKey=plaintext"},
             "env.ENDPOINT": {"env": {"ENDPOINT": "ghp_abcdefghijklmnop"}},
+            "args[2]-env-pair": {"args": ["run", "-e", "API_KEY=plaintext"]},
+            "args[3]-header": {
+                "args": ["mcp-remote", "u", "--header", "Authorization: Bearer plain"]
+            },
+            "url userinfo": {"url": "https://user:plaintext@x.invalid/mcp"},
+            "headers.Authorization-mixed": {
+                "headers": {"Authorization": "Bearer plain ${X}"}
+            },
+            "env.API_TOKEN-fallback": {"env": {"API_TOKEN": "${T:-plaintext}"}},
         }
-        for where, entry in cases.items():
-            self.assertEqual(mss.literal_secrets(entry), [where], where)
+        # A label's `-suffix` only keeps two cases of one place apart.
+        for label, entry in cases.items():
+            where = {
+                "args[2]-env-pair": "args[2]",
+                "args[3]-header": "args[3]",
+                "headers.Authorization-mixed": "headers.Authorization",
+                "env.API_TOKEN-fallback": "env.API_TOKEN",
+            }.get(label, label)
+            self.assertEqual(mss.literal_secrets(entry), [where], label)
 
     def test_a_referenced_flag_value_passes(self) -> None:
         entry = {
-            "args": ["--token", "${TOKEN}", "--api-key=${KEY}"],
+            "args": [
+                "--token",
+                "${TOKEN}",
+                "--api-key=${KEY}",
+                "-e",
+                "API_KEY=${KEY}",
+                "--header",
+                "Authorization: Bearer ${TOKEN}",
+            ],
             "env": {"API_TOKEN": "${T}"},
+            "url": "https://user:${PASS}@x.invalid/mcp",
         }
         self.assertEqual(mss.literal_secrets(entry), [])
+
+    def test_a_malformed_entry_is_refused_with_the_fix(self) -> None:
+        for entry in ("not-an-object", {"headers": ["Authorization: x"]}):
+            with self.assertRaisesRegex(mss.Refusal, "malformed"):
+                mss.build(["bad"], {"bad": entry})
 
 
 class WriteAndCheckTest(unittest.TestCase):
@@ -200,6 +230,28 @@ class WriteAndCheckTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("start check failed", err)
         self.assertIn("['github']", err)
+
+    def test_the_start_check_refuses_changed_definitions_under_the_same_names(
+        self,
+    ) -> None:
+        _, out, _ = self.call("write", "--role", "task", "--key", "d")
+        path = Path(out.split("\t")[0])
+        held = json.loads(path.read_text())
+        held["mcpServers"]["linear"]["url"] = "https://elsewhere.invalid/linear"
+        path.write_text(json.dumps(held))
+        rc, _, err = self.call(
+            "check", "--role", "task", "--key", "d", "--file", str(path)
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn("differs from the resolved set's definitions", err)
+
+    def test_the_start_check_refuses_a_missing_file(self) -> None:
+        missing = str(self.dir / "mcp" / "absent.json")
+        rc, _, err = self.call(
+            "check", "--role", "task", "--key", "e", "--file", missing
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn("cannot read", err)
 
     def test_the_start_check_refuses_a_readable_file(self) -> None:
         _, out, _ = self.call("write", "--role", "task", "--key", "b")

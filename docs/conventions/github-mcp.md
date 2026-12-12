@@ -311,12 +311,13 @@ reads.
 
 ## Authentication (PAT header, not OAuth)
 
-**Remote, but locally configured — which is what makes it usable
-everywhere.** The server runs at a GitHub URL, yet it is registered in
-user-local settings with our own credential rather than riding claude.ai
-account auth. That distinction, not MCP-vs-CLI, is the one that
-determines availability: a locally configured server is offered to a
-**Bedrock** session and a subscription session alike, while a
+**Remote, but locally configured — which is what makes it usable on either
+substrate.** The server runs at a GitHub URL, yet it is registered in user-local
+settings with our own credential rather than riding claude.ai account auth. That
+distinction, not MCP-vs-CLI, is the one that determines availability: a locally
+configured MCP server is offered to a **Bedrock** session and a subscription
+session alike whenever the session's MCP server set names it (`github` is in the
+task and `analyze` sets: `session-helpers.md` → "MCP server sets"), while a
 claude.ai-hosted connector is structurally absent on Bedrock.
 
 So **this server stays as-is**, and an operator-reported failure of it on
