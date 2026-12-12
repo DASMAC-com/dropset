@@ -195,6 +195,8 @@ def size_of(path: Path) -> tuple[int, bool]:
             try:
                 total += (Path(here) / n).lstat().st_size
             except OSError:
+                # A file a live session removed mid-walk: it only lowers a
+                # reported size, never a reason to fail the morning check.
                 pass
     return total, False
 
