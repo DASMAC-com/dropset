@@ -278,9 +278,11 @@ The reminders neither states:
   The SDK's type-check is the `tsc-sdk` hook; the `tsc` hook covers
   only the frontend.
 
-  **When the edit adds comments, doc comments or markdown, run the
-  spelling pre-flight first**, so every unknown word comes back in
-  one listing rather than one lint round each:
+  **Every commit checkpoint spell-checks its staged files**:
+  `commit_push.py` refuses naming every unknown word at once, so fix
+  the list and re-run it. To check before a checkpoint, when the edit
+  adds comments, doc comments or markdown, run the pre-flight over the
+  branch's changed set:
 
   ```sh
   python3 .claude/tools/run_quiet.py -- \
@@ -301,7 +303,9 @@ The reminders neither states:
   edit, and on any MD013 (or yamllint line-length) failure, run
   `python3 .claude/tools/rewrap.py <path> --line N` on the edited
   line, which re-flows its whole paragraph or comment block in one
-  call, never a hand fix of the single line
+  call, never a hand fix of the single line; add `--changed-only`
+  when the paragraph is wrapped narrower than the cap, so only the
+  over-cap line onward re-flows
   (`docs/conventions/docs-and-style.md` → "Line length").
 
 - **Don't re-derive a diff.** Read a diff `review_diff.py` captured

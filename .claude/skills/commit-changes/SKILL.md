@@ -240,6 +240,11 @@ the analyst's purge ask).
      rewrite never lands after a green lint as its
      own commit. A partly staged file is left to
      lint; `--no-format` skips the run.
+   - **The spell check.** Then it runs the `cspell`
+     hook over the same files and refuses (exit 2,
+     nothing committed) naming every unknown word
+     with its `path:line`: fix them all, re-run.
+     `--no-spell` skips it.
    - **Signing.** It tries `-S` and, when that
      fails, commits `--no-gpg-sign` — **never stop,
      never wait for an unlock**

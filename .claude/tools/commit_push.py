@@ -18,7 +18,10 @@ first step that fails::
    with the lint config's fixers (:data:`FIXER_HOOKS`, one pre-commit run)
    and restage what they rewrote (:func:`format_staged`; ``--no-format``
    skips it), so a formatter rewrite lands here, never as a commit after a
-   green lint. Then refuse when a staged skill file's rendered region
+   green lint. **Spell-check** the same files with the config's ``cspell``
+   hook and refuse naming every unknown word at once (:func:`spell_staged`;
+   ``--no-spell`` skips it), so a coined word never reaches the first lint
+   round. Then refuse when a staged skill file's rendered region
    differs from its ``.claude/shared/`` source (:func:`render_drift`, which
    names the source to edit instead).
 3. **Commit** ``-S --cleanup=verbatim -F <file>``; when the signed commit
@@ -48,7 +51,8 @@ Prints one line starting ``commit-push |``. Exit 0 when pushed; **1 when the
 commit landed but the push failed** — an unpushed-state alarm, the sha is on
 the line and a re-run of ``git push`` lands it; 2 when nothing was committed
 (a missing or subject-less message, an attribution, a failed ``git add``,
-nothing staged, a rendered region's drift, a detached HEAD, or a commit that failed even unsigned). A
+nothing staged, an unknown word, a rendered region's drift, a detached HEAD,
+or a commit that failed even unsigned). A
 git call that times out counts as failed, so a signer hung on its prompt
 falls through to the unsigned commit. The bare ``git push`` runs only when
 the upstream is ``origin/<branch>``; any other upstream (a branch cut from
@@ -130,6 +134,21 @@ _HOOK_ID = re.compile(r"^\s+(?:- )?id: '([\w-]+)'$", re.M)
 
 #: Seconds the fixer run may take; a first run installs its environments.
 FIXER_TIMEOUT_S = 300
+
+#: The spelling hook of :data:`LINT_CONFIG`, run over the staged files once
+#: the fixers have: an unknown word refuses the commit, so a coined word costs
+#: this call, not a red lint round.
+SPELL_HOOK = "cspell"
+
+#: A cspell finding, ``path:line:col - Unknown word (word)``, once the color
+#: codes are stripped.
+_UNKNOWN_WORD = re.compile(
+    r"^(?P<path>\S+?):(?P<line>\d+):\d+ - Unknown word \((?P<word>[^)]+)\)", re.M
+)
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+#: How many unknown words the refusal names before it counts the rest.
+SPELL_LIST_MAX = 20
 
 
 class Stop(Exception):
@@ -220,6 +239,17 @@ def run_fixers(files: list[str]) -> str | None:
     timed out, or pre-commit's own failure (exit 3, an environment that will
     not install). A timeout stops only pre-commit itself, not a fixer it
     spawned; a rewrite either made is still restaged."""
+    done = _run_hooks(files, FIXER_HOOKS)
+    return done if isinstance(done, str) else None
+
+
+def _run_hooks(
+    files: list[str], hooks: frozenset[str]
+) -> subprocess.CompletedProcess | str:
+    """One pre-commit run of ``hooks`` over ``files``, every other hook of
+    :data:`LINT_CONFIG` in ``SKIP``. The finished run (exit 0 or 1), else why
+    it did not run whole: no config, no pre-commit, a timeout, or pre-commit's
+    own failure."""
     config = Path(LINT_CONFIG)
     if not config.is_file():
         return f"no {LINT_CONFIG}"
@@ -227,14 +257,71 @@ def run_fixers(files: list[str]) -> str | None:
         return "pre-commit not on PATH"
     ids = set(_HOOK_ID.findall(config.read_text(encoding="utf-8")))
     prior = [s for s in os.environ.get("SKIP", "").split(",") if s]
-    env = {**os.environ, "SKIP": ",".join(prior + sorted(ids - FIXER_HOOKS))}
+    env = {**os.environ, "SKIP": ",".join(prior + sorted(ids - hooks))}
     argv = ["pre-commit", "run", "--config", LINT_CONFIG, "--files", *files]
     done = _run(argv, FIXER_TIMEOUT_S, env)
     if done.returncode == 124:
         return f"timed out after {FIXER_TIMEOUT_S}s"
     if done.returncode not in (0, 1):
         return f"pre-commit failed: {_tail(done, 100)}"
-    return None
+    return done
+
+
+def unknown_words(output: str) -> list[str]:
+    """Each distinct unknown word in a cspell run's ``output``, as
+    ``word (path:line)`` at its first sighting, in output order."""
+    seen: dict[str, str] = {}
+    for m in _UNKNOWN_WORD.finditer(_ANSI.sub("", output)):
+        seen.setdefault(m["word"], f"{m['word']} ({m['path']}:{m['line']})")
+    return list(seen.values())
+
+
+def run_spelling(files: list[str]) -> tuple[list[str], str | None]:
+    """Run :data:`SPELL_HOOK` over ``files``: the unknown words it names, and
+    why it did not run when it did not. A failed run that names no word (a
+    config error, say) is a reason, never a refusal: ``make lint`` reports it."""
+    done = _run_hooks(files, frozenset({SPELL_HOOK}))
+    if isinstance(done, str):
+        return [], done
+    output = done.stdout + done.stderr
+    words = unknown_words(output)
+    if done.returncode == 1 and not words:
+        return [], f"{SPELL_HOOK} failed naming no word: {_tail(done, 100)}"
+    return words, None
+
+
+def _wholly_staged() -> tuple[list[str], int]:
+    """The staged, undeleted files with no unstaged change too, and how many
+    staged files were left out for being partly staged."""
+    staged = _names("diff", "--cached", "--name-only", "--diff-filter=d", "-z")
+    unstaged = set(_names("diff", "--name-only", "-z"))
+    whole = [n for n in staged if n not in unstaged]
+    return whole, len(staged) - len(whole)
+
+
+def spell_staged(
+    spell: Callable[[list[str]], tuple[list[str], str | None]] | None = None,
+) -> str:
+    """Check the wholly staged files' spelling; refuse the commit naming every
+    unknown word at once, so one fix clears them all. A partly staged file is
+    left to lint, as for the fixers: its working copy is not what commits.
+    Returns the line's note."""
+    whole, _ = _wholly_staged()
+    if not whole:
+        return "spelling: nothing wholly staged"
+    words, why_not = (spell or run_spelling)(whole)
+    if words:
+        shown = ", ".join(words[:SPELL_LIST_MAX])
+        more = len(words) - SPELL_LIST_MAX
+        rest = f", and {more} more" if more > 0 else ""
+        raise Stop(
+            2,
+            f"{len(words)} unknown word(s): {shown}{rest} — fix the spelling, "
+            "or escape a one-file word with a top-of-file `cspell:word` "
+            "(`cfg/dictionary.txt` is for words in two or more files), "
+            "stage it; nothing committed",
+        )
+    return f"spelling skipped ({why_not})" if why_not else "spelling clean"
 
 
 def format_staged(fix: Callable[[list[str]], str | None] | None = None) -> str:
@@ -243,10 +330,7 @@ def format_staged(fix: Callable[[list[str]], str | None] | None = None) -> str:
     surfacing after a green lint as a commit of its own. A file with unstaged
     changes too is left alone (restaging it would commit those changes), and
     so is a deleted one. Returns the line's note."""
-    staged = _names("diff", "--cached", "--name-only", "--diff-filter=d", "-z")
-    unstaged = set(_names("diff", "--name-only", "-z"))
-    whole = [n for n in staged if n not in unstaged]
-    partial = len(staged) - len(whole)
+    whole, partial = _wholly_staged()
     tail = f", {partial} partly staged file(s) left to lint" if partial else ""
     if not whole:
         return f"fixers: nothing wholly staged{tail}"
@@ -436,9 +520,12 @@ def checkpoint(
     fix: Callable[[list[str]], str | None] | None = None,
     format_first: bool = True,
     fresh: Callable[[str], str] | None = None,
+    spell: Callable[[list[str]], tuple[list[str], str | None]] | None = None,
+    spell_first: bool = True,
 ) -> str:
     """Run the checkpoint; return the success line's tail or raise ``Stop``.
-    ``fresh`` (``--fresh``: :func:`base_freshness`) adds its segment last."""
+    ``fresh`` (``--fresh``: :func:`base_freshness`) adds its segment last;
+    ``spell`` stands in for :func:`run_spelling`."""
     import resign_branch
 
     cancel = cancel or resign_branch.cancel_superseded
@@ -451,6 +538,7 @@ def checkpoint(
     if _git("diff", "--cached", "--quiet").returncode == 0:
         raise Stop(2, "nothing staged; name the paths to commit")
     formatted = format_staged(fix) if format_first else "fixers off"
+    spelled = spell_staged(spell) if spell_first else "spelling off"
     drift = render_drift()
     if drift:
         raise Stop(
@@ -463,7 +551,7 @@ def checkpoint(
         raise Stop(2, "HEAD is detached; check out the branch, nothing committed")
     signed = commit(message, sign)
     head = _git("rev-parse", "HEAD").stdout.strip()
-    done = f"{head[:12]} {subject} | {signed} | {formatted}"
+    done = f"{head[:12]} {subject} | {signed} | {formatted} | {spelled}"
     try:
         pushed = push(branch)
     except Stop as exc:
@@ -519,6 +607,11 @@ def main(argv: list[str] | None = None) -> int:
         help="skip the fixer run over the staged files",
     )
     parser.add_argument(
+        "--no-spell",
+        action="store_true",
+        help="skip the cspell run over the staged files",
+    )
+    parser.add_argument(
         "--fresh",
         action="store_true",
         help="after the push, end the line with review_diff.py --gate-only's "
@@ -534,6 +627,7 @@ def main(argv: list[str] | None = None) -> int:
                 not args.no_sign,
                 args.base,
                 format_first=not args.no_format,
+                spell_first=not args.no_spell,
                 fresh=base_freshness if args.fresh else None,
             ),
         )
