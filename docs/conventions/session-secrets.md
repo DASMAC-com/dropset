@@ -388,7 +388,7 @@ included — `_ds_claude` runs `op signout --account` once, before `claude` star
 read did, so a key pinned by hand costs no signout. A refusal inside
 `_ds_claude`, the secrets gate's included, signs out first, and `issue` signs
 out on every exit, its starts' early refusals included; a daily verb refusing
-before it (the `schedule` pre-launch's AWS gate) or never reaching it (the
+before it (the `dev` pre-launch's AWS gate) or never reaching it (the
 pre-launch, whose tabs open elsewhere) leaves the tab warm until a later launch
 signs out or it idles out; no agent starts there. A failed signout warns and
 does not stop the launch. Agents still use 1Password through the make targets

@@ -213,6 +213,17 @@ class Grammar(unittest.TestCase):
             with self.subTest(argv=argv), self.assertRaises(ValueError):
                 session_dispatch.validate(argv)
 
+    def test_dev_validates_beside_schedule(self):
+        self.assertEqual(session_dispatch.validate(["dev"]), ["dev"])
+        self.assertEqual(
+            session_dispatch.validate(["dev", "anthropic"]), ["dev", "anthropic"]
+        )
+        for argv in (["dev", "1234"], ["dev", "bedrock", "extra"]):
+            with self.subTest(argv=argv), self.assertRaises(ValueError):
+                session_dispatch.validate(argv)
+        self.assertEqual(session_dispatch.handoff_key(["dev"]), "dev")
+        self.assertEqual(session_dispatch.VERB_CLASS["dev"], session_dispatch.FREE)
+
     def test_curate_validates_beside_schedule(self):
         self.assertEqual(session_dispatch.validate(["curate"]), ["curate"])
         self.assertEqual(

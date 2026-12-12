@@ -261,9 +261,9 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("RC=1", out)
         self.assertNotIn("MODEL=", out)
 
-    def test_the_dev_verb_is_schedule_with_its_arguments(self):
-        # The operator's start verb: every form `schedule` takes or refuses,
-        # `dev` takes or refuses the same way, to the same launch.
+    def test_dev_on_a_started_day_reopens_the_scheduler(self):
+        # A warm day (the stub above): every form `schedule` takes or refuses,
+        # `dev` takes or refuses the same way, to the same scheduler launch.
         for words in ("", " bedrock", " anthropic", " local", " anthropic extra"):
             with self.subTest(words=words):
                 _, want = self._launch("schedule" + words, env=self._TOKEN)
@@ -278,7 +278,7 @@ class VerbLaunch(SubstrateHarness):
             ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
         )
 
-    def test_a_plan_reopen_lands_on_the_mornings_substrate(self):
+    def test_a_plan_reopen_lands_on_the_development_sessions_substrate(self):
         # The day's `schedule anthropic` recorded the subscription; a bare reopen must
         # not drift onto the Bedrock default mid-day.
         self._launch("schedule anthropic")
@@ -1689,9 +1689,9 @@ class BedrockGateHint(SubstrateHarness):
 class VerbSurface(unittest.TestCase):
     """The retired verbs are gone and the new ones exist — a clean cut.
 
-    Ratified as one alias (`dev`, for `schedule`, on the operator's word):
-    the family is small and every launcher is the operator's own muscle
-    memory, so any other second name for a verb is the outcome to avoid.
+    No aliases: the family is small and every launcher is the operator's
+    own muscle memory, so a second name for a verb is the outcome to avoid.
+    `dev`, which starts the development session, is a verb of its own.
     """
 
     def _defined(self, name):

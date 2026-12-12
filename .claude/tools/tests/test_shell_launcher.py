@@ -846,15 +846,15 @@ class HandoffTakeTest(unittest.TestCase):
         on a refusal before the client, so none stays exported in the tab."""
         for key, command in (
             ("1234", "_ds_issue_line() { return 1; }; issue 1234"),
+            ("schedule", "_ds_daily_role() { return 1; }; schedule"),
             (
-                "schedule",
-                "_ds_plan_fresh_day() { return 1; }; "
-                "_ds_daily_role() { return 1; }; schedule",
+                "dev",
+                "_ds_plan_fresh_day() { return 1; }; _ds_daily_role() { return 1; }; dev",
             ),
             # The fresh-day pre-launch, refused at its sign-in gate.
             (
-                "schedule",
-                "_ds_plan_fresh_day() { :; }; _ds_op_gate() { return 1; }; schedule",
+                "dev",
+                "_ds_plan_fresh_day() { :; }; _ds_op_gate() { return 1; }; dev",
             ),
             ("curate", "_ds_daily_role() { return 1; }; curate"),
             ("analyze", "_ds_op_gate() { return 1; }; analyze"),

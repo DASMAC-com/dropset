@@ -40,10 +40,11 @@ there.
 
 ## The verb table
 
-Every verb says the job, with **one alias**: `dev`, the word the operator types
-to start the development session, runs `schedule` unchanged (operator,
-2026-12-09). The family is small and every launcher is the operator's own muscle
-memory, so any other second name for one verb is the outcome to avoid.
+Every verb says the job, with **no alias**: the family is small and every
+launcher is the operator's own muscle memory, so a second name for one verb is
+the outcome to avoid. `dev` starts the development session; each role verb
+starts its role alone, after a one-line notice when no pass ran today, and never
+refuses for that (operator, 2026-12-09).
 
 | Verb                   | Job                                             | Substrate             | Tier      | Sub-agents          | Issue token               |
 | ---------------------- | ----------------------------------------------- | --------------------- | --------- | ------------------- | ------------------------- |
@@ -51,8 +52,8 @@ memory, so any other second name for one verb is the outcome to avoid.
 | `issue <n>`, chore     | minor non-repo job, base checkout, no PR        | the token's, recorded | helper    | executor if Bedrock | `[Chore/<Substrate>]`     |
 | `issue <n>`, architect | design or survey; read-only, temp               | the token's, recorded | advisor   | executor if Bedrock | `[Architect/<Substrate>]` |
 | `issue resume`         | the resume picker                               | as picked             | —         | —                   | —                         |
-| `schedule [a]`         | fresh day: pass + role tabs; else the scheduler | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
-| `dev [a]`              | `schedule [a]`, the same path and arguments     | as `schedule`         | advisor   | executor if Bedrock | — (no issue)              |
+| `dev [a]`              | fresh day: pass + role tabs; else the scheduler | as `schedule`         | advisor   | executor if Bedrock | — (no issue)              |
+| `schedule [a]`         | the scheduler alone, no pass                    | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
 | `curate [a]`           | the curator: Backlog→Todo review, no PR         | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
 | `analyze [a]`          | the analyst, base checkout, no PR               | Bedrock, or `[a]`     | executor  | the session's       | — (no issue)              |
 | `fleet [go]`           | batch resume                                    | per-window            | re-pinned | per-window          | —                         |
@@ -104,7 +105,7 @@ table. The table names verbs and tiers only, never a model class or id.
 **base-repo** verb — it touches the board, not a branch.
 
 **There is no `housekeeping` verb.** Upkeep is `upkeep.py`, which the
-`schedule` pre-launch runs before the session starts; its approvals ride
+`dev` pre-launch runs before the session starts; its approvals ride
 the analyst's one ask, and `upkeep.py prune --apply` can also run by
 hand.
 

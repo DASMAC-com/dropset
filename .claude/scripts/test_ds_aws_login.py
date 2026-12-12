@@ -510,7 +510,7 @@ class GatedVerbSurface(unittest.TestCase):
         # clears inherited Bedrock exports before its gate.
         body = self.source.index("_ds_plan_prelaunch() {")
         unset = self.source.index("_ds_substrate_unset", body)
-        early = self.source.index("_ds_aws_login 'schedule' || return 1", body)
+        early = self.source.index("_ds_aws_login 'dev' || return 1", body)
         self.assertLess(unset, early, "the pre-launch probes before clearing")
 
     def test_architect_is_deliberately_not_gated(self):
@@ -523,12 +523,13 @@ class GatedVerbSurface(unittest.TestCase):
         # kind in the shared body, and nowhere else.
         self.assertNotIn("_ds_aws_login 'curate'", self.source)
         # The shared body's gate call sits INSIDE the scheduler-only guard,
-        # before its fi; the only other is the scheduler's own pre-launch.
+        # before its fi; the only other is `dev`'s pre-launch.
         guard = self.source.index('if [[ "$kind" == plan ]]; then')
         gate = self.source.index("if ! _ds_aws_login 'schedule'; then")
         close = self.source.index("\n  fi\n", guard)
-        self.assertEqual(self.source.count("_ds_aws_login 'schedule'"), 2)
-        self.assertIn("_ds_aws_login 'schedule' || return 1", self.source)
+        self.assertEqual(self.source.count("_ds_aws_login 'schedule'"), 1)
+        self.assertEqual(self.source.count("_ds_aws_login 'dev'"), 1)
+        self.assertIn("_ds_aws_login 'dev' || return 1", self.source)
         self.assertLess(guard, gate)
         self.assertLess(gate, close)
 

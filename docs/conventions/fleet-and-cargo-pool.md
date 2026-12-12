@@ -223,8 +223,8 @@ pre-launch and started a build is the usual cause, and that lane waits for the
 close-out wipe, or the upkeep wipe when there is none. **The wipe applies
 whether or not upkeep is armed**: it is a cache clean, not a destructive item,
 so `upkeep.armed` gates only the worktree prune. A build the process table
-missed fails and reruns; the lane is a cache. The `schedule` pre-launch runs
-upkeep, so a bare `schedule` triggers the wipe each development session. The
+missed fails and reruns; the lane is a cache. The `dev` pre-launch runs
+upkeep, so a fresh day's `dev` triggers the wipe each development session. The
 first build on each lane that day pays a cold dependency build of about five
 minutes, and every later build is incremental.
 
@@ -311,7 +311,7 @@ slot is held; a run nested in a holder inherits its slot through
 
 ## The fleet verbs
 
-- **`fleet down`** — the evening's wind-down listing
+- **`fleet down`** — the development session's wind-down listing
   (`.claude/tools/fleet_winddown.py`, read-only): In Review finishes, an In
   Progress PR waiting only on its checks finishes on green, everything else
   pauses, each live PR's mergeability, checks and queue entry beside it, then

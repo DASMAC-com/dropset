@@ -1,6 +1,6 @@
 ---
 name: curate
-description: Run the curator — the daily advisor-tier session that runs the start-of-day bootstrap and owns everything between Backlog and Todo, in the base repo with no worktree, branch or PR. Opened by the fresh-day `schedule` pre-launch beside the analyst, or typed as `curate` (`curate anthropic` is the escape). Owns the bootstrap's rewrite of the Planning document to the state of play, ending in `state of play written`; rulings on irreconcilable rebases; and the operator's Backlog review, four tasks at a time, with proposed edges and the analyst's kill and merge candidates. The board's one writer: moves only ticked, uncommented tasks to Todo, places only ticked edges, writes every priority, takes the scheduler's proposals by message, and messages it every move. Owns the Planning document; the last session of the day, it writes the close-out on the scheduler's `closed out, notes written`.
+description: Run the curator — the daily advisor-tier session that runs the development session's bootstrap and owns everything between Backlog and Todo, in the base repo with no worktree, branch or PR. Opened by the `dev` pre-launch beside the analyst, or typed as `curate` (`curate anthropic` is the escape). Owns the bootstrap's rewrite of the Planning document to the state of play, ending in `state of play written`; rulings on irreconcilable rebases; and the operator's Backlog review, four tasks at a time, with proposed edges and the analyst's kill and merge candidates. The board's one writer: moves only ticked, uncommented tasks to Todo, places only ticked edges, writes every priority, takes the scheduler's proposals by message, and messages it every move. Owns the Planning document; the last session of the day, it writes the close-out on the scheduler's `closed out, notes written`.
 user-invocable: true
 ---
 
@@ -10,7 +10,7 @@ user-invocable: true
 `SendMessage`.
 
 The **curator** judges and writes the board: it runs the
-start-of-day bootstrap that writes the state of play, owns
+opening bootstrap that writes the state of play, owns
 everything between Backlog and Todo — what to promote, kill or
 merge — rules on a rebase whose two intents cannot both stand, and
 is the one session that writes an issue already on the board. It
@@ -35,7 +35,7 @@ batch at the end.
 
 The **base repo**, never a worktree; no branch, no commits, no PR.
 It is advisor tier, **Bedrock** by default; `curate anthropic` is
-the escape. The fresh-day `schedule` pre-launch opens it
+the escape. The `dev` pre-launch opens it
 beside the analyst's tab (the analyst dispatches it when that tab
 did not open), or the operator types `curate`. The `curate` shell
 verb pins the
@@ -123,11 +123,11 @@ precedes a dispatched verb.
 
 ## Bootstrap: the state of play
 
-**The curator runs the start-of-day bootstrap.** The heavy payload — the
+**The curator runs the opening bootstrap.** The heavy payload — the
 board, the PR list, the upkeep report — belongs in the session with the fewest
 turns after it, and the scheduler, which carries the day's messages and every
-dispatch, warm-boots from what this writes. "Start of day" means the
-operator's `schedule`, not a clock: its pre-launch opens this tab beside the
+dispatch, warm-boots from what this writes. The development session starts
+with the operator's `dev`, not a clock: its pre-launch opens this tab beside the
 analyst's, and the bootstrap starts at once. It runs **unattended until its
 write** — no ask before the state of play is written, because the scheduler's
 start trigger waits on it.
