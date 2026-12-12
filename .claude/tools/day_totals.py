@@ -4,12 +4,19 @@
 The last thing the `schedule` close-out says, after its closing message to the
 curator, is today's progress as three counts taken since local midnight::
 
-    Today's progress: 7 PRs merged, 2 specs drafted, 3 chores completed.
+    Today's progress: 7 PRs merged (2 Claude), 2 specs drafted (1 Claude),
+    3 chores completed (0 Claude).
+
+Each count is followed by its share of ``Claude:`` work
+(``issue_title.is_claude``).
 
 * **PRs merged** — first-parent commits on ``origin/main`` (fetched first,
   best-effort) committed since midnight whose subject ends in a squash-merge
   ``(#N)`` suffix. The git log is the merge record; Linear makes no state
-  transition on merge.
+  transition on merge. The share reads the titles of the issues the
+  subjects' ``type(ENG-###):`` scopes name, in one Linear call; a subject
+  with no issue number counts as not Claude, and a failed read prints
+  ``(Claude n/a)``, never a wrong number.
 * **Specs drafted** — ``[Architect…]``-token issues with a history entry
   today moving them into In Review or Done; an issue counts once, however
   many such moves it made.
@@ -39,10 +46,14 @@ import subprocess
 import sys
 from datetime import date, datetime, time, timedelta, tzinfo
 
+import issue_title
 import linear_api
 
 #: A squash-merge subject: the PR number GitHub appends.
 _MERGE_SUFFIX = re.compile(r"\(#\d+\)\s*\Z")
+
+#: A merge subject's ``type(ENG-###):`` scope, issue number captured.
+_SCOPE = re.compile(r"\A\s*[a-z]+\(ENG-(\d+)\)!?:", re.IGNORECASE)
 
 #: A title's leading launch token, verb captured, substrate optional.
 _TOKEN = re.compile(r"\A\s*\[(architect|chore)(?:/[A-Za-z]+)?\]", re.IGNORECASE)
@@ -96,19 +107,39 @@ def day_window(
     return midnight(today), midnight(today + timedelta(days=1))
 
 
-def count_merges(log: str, start: datetime, end: datetime) -> int:
-    """Merge subjects in ``git log --format=%ct%x09%s`` output inside the
-    window. The epoch column is re-checked because ``--since`` alone leaves
-    the window's upper bound open."""
-    count = 0
+def merged_issues(log: str, start: datetime, end: datetime) -> list[int | None]:
+    """One entry per merge subject in ``git log --format=%ct%x09%s`` output
+    inside the window: the issue number its ``type(ENG-###):`` scope names,
+    or ``None``. The epoch column is re-checked because ``--since`` alone
+    leaves the window's upper bound open."""
+    found: list[int | None] = []
     for line in log.splitlines():
         stamp, _, subject = line.partition("\t")
         if not stamp.strip().isdigit() or not _MERGE_SUFFIX.search(subject):
             continue
         when = datetime.fromtimestamp(int(stamp), tz=start.tzinfo)
         if start <= when < end:
-            count += 1
-    return count
+            scope = _SCOPE.match(subject)
+            found.append(int(scope.group(1)) if scope else None)
+    return found
+
+
+def count_merges(log: str, start: datetime, end: datetime) -> int:
+    """Merge subjects inside the window (:func:`merged_issues`)."""
+    return len(merged_issues(log, start, end))
+
+
+def claude_merges(numbers: list[int | None], titles: dict[int, str]) -> int:
+    """The merges whose issue's title is Claude work; a subject with no issue
+    number, or an issue the read did not return, counts as not Claude."""
+    return sum(
+        1 for n in numbers if n is not None and issue_title.is_claude(titles.get(n))
+    )
+
+
+def fetch_titles(api_key: str, team_id: str, numbers: list[int]) -> dict[int, str]:
+    """The titles of the team's issues ``numbers`` (``issue_title``'s read)."""
+    return issue_title.fetch_titles(api_key, team_id, numbers, error=DayTotalsError)
 
 
 def git_log(start: datetime, *, fetch: bool) -> str:
@@ -149,12 +180,16 @@ def parse_time(raw: object) -> datetime | None:
         return None
 
 
-def count_issues(issues: list[dict], start: datetime, end: datetime) -> dict[str, int]:
-    """Per token verb, the issues with a history entry inside the window
-    moving them into one of that verb's target states."""
-    counts = {verb: 0 for verb in TARGETS}
+def count_issues(
+    issues: list[dict], start: datetime, end: datetime
+) -> dict[str, tuple[int, int]]:
+    """Per token verb, ``(all, claude)``: the issues with a history entry
+    inside the window moving them into one of that verb's target states, and
+    how many of them are Claude work."""
+    counts = {verb: [0, 0] for verb in TARGETS}
     for issue in issues:
-        match = _TOKEN.match(issue.get("title") or "")
+        title = issue.get("title") or ""
+        match = _TOKEN.match(title)
         if match is None:
             continue
         verb = match.group(1).lower()
@@ -162,9 +197,10 @@ def count_issues(issues: list[dict], start: datetime, end: datetime) -> dict[str
             when = parse_time((node or {}).get("createdAt"))
             state = ((node or {}).get("toState") or {}).get("name")
             if when is not None and start <= when < end and state in TARGETS[verb]:
-                counts[verb] += 1
+                counts[verb][0] += 1
+                counts[verb][1] += issue_title.is_claude(title)
                 break
-    return counts
+    return {verb: (total, claude) for verb, (total, claude) in counts.items()}
 
 
 def fetch_issues(api_key: str, project_id: str, start: datetime) -> list[dict]:
@@ -201,13 +237,21 @@ def fetch_issues(api_key: str, project_id: str, start: datetime) -> list[dict]:
     raise DayTotalsError(f"more than {MAX_PAGES} pages of issues updated today")
 
 
-def render(merged: int | None, specs: int | None, chores: int | None) -> str:
-    """The one line, a count not taken shown as ``?``."""
+#: A count and its Claude share: ``None`` for a count not taken, a share of
+#: ``None`` for one whose titles could not be read.
+Count = tuple[int, int | None] | None
 
-    def show(value: int | None, noun: str, verb: str) -> str:
+
+def render(merged: Count, specs: Count, chores: Count) -> str:
+    """The one line, each count followed by its Claude share: a count not
+    taken shown as ``?``, a share not taken as ``(Claude n/a)``."""
+
+    def show(value: Count, noun: str, verb: str) -> str:
         if value is None:
             return f"? {noun}s {verb}"
-        return f"{value} {noun}{'' if value == 1 else 's'} {verb}"
+        total, claude = value
+        share = "Claude n/a" if claude is None else f"{claude} Claude"
+        return f"{total} {noun}{'' if total == 1 else 's'} {verb} ({share})"
 
     return (
         f"Today's progress: {show(merged, 'PR', 'merged')}, "
@@ -230,20 +274,38 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def run(argv: list[str], *, log_reader=git_log, issue_reader=None) -> int:
+def _read_titles(numbers: list[int]) -> dict[int, str]:
+    api_key = linear_api.env_var("LINEAR_API_KEY", error=DayTotalsError)
+    team = linear_api.team_id(error=DayTotalsError)
+    return fetch_titles(api_key, team, numbers)
+
+
+def run(
+    argv: list[str], *, log_reader=git_log, issue_reader=None, title_reader=None
+) -> int:
     args = _parse_args(argv)
     start, end = day_window(args.date)
     unknown = False
 
-    merged: int | None = None
+    merged = None
     try:
-        merged = count_merges(log_reader(start, fetch=not args.no_fetch), start, end)
+        numbers = merged_issues(log_reader(start, fetch=not args.no_fetch), start, end)
+        merged = (len(numbers), None)
+        wanted = [n for n in numbers if n is not None]
+        try:
+            titles = (title_reader or _read_titles)(wanted)
+            merged = (len(numbers), claude_merges(numbers, titles))
+        except DayTotalsError as exc:
+            # The share is unknown, never a wrong number; the count stands.
+            print(
+                f"day-totals: merged PRs' Claude share unknown — {exc}", file=sys.stderr
+            )
     except DayTotalsError as exc:
         print(f"day-totals: PRs merged unknown — {exc}", file=sys.stderr)
         unknown = True
 
-    specs: int | None = None
-    chores: int | None = None
+    specs = None
+    chores = None
     try:
         if issue_reader is None:
             api_key = linear_api.env_var("LINEAR_API_KEY", error=DayTotalsError)

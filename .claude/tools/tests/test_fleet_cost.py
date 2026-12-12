@@ -1177,6 +1177,7 @@ class ByVerbTest(unittest.TestCase):
     def test_the_breakdown_sums_both_substrates_costliest_first(self) -> None:
         meter = fc.walk(self.projects, [DAY])
         rows = fc.verb_breakdown(meter, DAY)
+        no_share = {"claude_dollars": 0.0, "claude_sessions": 0}
         # The task's sub-agent bills under its parent's verb.
         self.assertEqual(
             rows,
@@ -1188,6 +1189,7 @@ class ByVerbTest(unittest.TestCase):
                     "sessions": 1,
                     "unpriced": [],
                     "rated": True,
+                    **no_share,
                 },
                 {
                     "verb": "schedule",
@@ -1196,6 +1198,7 @@ class ByVerbTest(unittest.TestCase):
                     "sessions": 1,
                     "unpriced": [],
                     "rated": True,
+                    **no_share,
                 },
                 {
                     "verb": "unattributed",
@@ -1204,21 +1207,92 @@ class ByVerbTest(unittest.TestCase):
                     "sessions": 1,
                     "unpriced": [],
                     "rated": True,
+                    **no_share,
                 },
             ],
         )
-        # Each group has one member, so the row is one line naming it.
+        # Each group has one member, so the row is one line naming it; only
+        # the launch group carries a Claude share.
         self.assertEqual(
             fc.render_verbs(rows),
             [
-                "by verb: build (task) {} (1) · board (schedule) {} (1) · "
-                "other (unattributed) {} (1)".format(
+                "by verb: build (task) {} (1), Claude $0.00 (0) · board (schedule)"
+                " {} (1) · other (unattributed) {} (1)".format(
                     fc.money(2 * ONE_MESSAGE),
                     fc.money(ONE_MESSAGE),
                     fc.money(ONE_MESSAGE),
                 )
             ],
         )
+
+    def _flag(self, number: str, value: str) -> None:
+        (self.base / sm.SUBSTRATE_DIR / f"{number}.claude").write_text(value + "\n")
+
+    def test_a_flagged_launch_splits_its_group(self) -> None:
+        self._token("1651", "Task/Bedrock")
+        self._flag("1651", "yes")
+        self._token("2041", "Task/Bedrock")
+        self._flag("2041", "no")
+        worker = f"{self.base}/.claude/worktrees/2041"
+        (self.base / sm.SUBSTRATE_DIR / "2041").write_text("bedrock\n")
+        self._write(
+            "w2/other.jsonl", [prompt("/init-pr", worker), record("m7", worker)]
+        )
+        rows = fc.verb_breakdown(fc.walk(self.projects, [DAY]), DAY)
+        task = next(r for r in rows if r["verb"] == "Task/Bedrock")
+        self.assertEqual(task["sessions"], 2)
+        self.assertEqual(task["claude_sessions"], 1)
+        # The flagged session's two records (its sub-agent's included).
+        self.assertAlmostEqual(task["claude_dollars"], 2 * ONE_MESSAGE)
+        self.assertIn(
+            f"build (Task/Bedrock) {fc.money(3 * ONE_MESSAGE)} (2), "
+            f"Claude {fc.money(2 * ONE_MESSAGE)} (1)",
+            fc.render_verbs(rows)[0],
+        )
+
+    def test_a_flag_of_another_role_does_not_split(self) -> None:
+        """The token names a later chore launch; this session keys on its
+        prompt verb, so the chore's flag is not its own."""
+        self._token("1651", "Chore/Anthropic")
+        self._flag("1651", "yes")
+        rows = fc.verb_breakdown(fc.walk(self.projects, [DAY]), DAY)
+        task = next(r for r in rows if r["verb"] == "task")
+        self.assertEqual(task["claude_sessions"], 0)
+
+    def test_the_week_row_sums_the_share(self) -> None:
+        rows = [
+            {
+                "verb": "Task/Bedrock",
+                "group": "build",
+                "dollars": 10.0,
+                "sessions": 3,
+                "claude_dollars": 4.0,
+                "claude_sessions": 1,
+            },
+            {
+                "verb": "task",
+                "group": "build",
+                "dollars": 2.0,
+                "sessions": 1,
+                "claude_dollars": 1.5,
+                "claude_sessions": 1,
+            },
+            {
+                "verb": "curate",
+                "group": "board",
+                "dollars": 5.0,
+                "sessions": 1,
+                "claude_dollars": 0.0,
+                "claude_sessions": 0,
+            },
+        ]
+        tree = fc.verb_tree(rows)
+        self.assertEqual(tree[0], (0, "build $12.00 (4), Claude $5.50 (2)"))
+        self.assertEqual(tree[-1], (0, "board (curate) $5.00 (1)"))
+
+    def test_a_row_from_before_the_split_prints_no_share(self) -> None:
+        rows = [{"verb": "task", "dollars": 80.0, "sessions": 3}]
+        self.assertEqual(fc.render_verbs(rows), ["by verb: build (task) $80.00 (3)"])
 
     def test_the_recorded_token_wins_over_the_prompt(self) -> None:
         self._token("1651", "Task/Bedrock")
@@ -1279,7 +1353,9 @@ class ByVerbTest(unittest.TestCase):
         self._write("w2/old.jsonl", [prompt("/init-pr", worker), record("m6", worker)])
         lines = fc.render_verbs(fc.verb_breakdown(fc.walk(self.projects, [DAY]), DAY))
         self.assertTrue(
-            lines[0].startswith(f"by verb: build {fc.money(3 * ONE_MESSAGE)} (2) · "),
+            lines[0].startswith(
+                f"by verb: build {fc.money(3 * ONE_MESSAGE)} (2), Claude $0.00 (0) · "
+            ),
             lines[0],
         )
         # board and other have one member each, so only build gets a line.
@@ -1386,6 +1462,64 @@ class ByVerbTest(unittest.TestCase):
 
 
 @unittest.skipIf(PACIFIC is None, "no tz database")
+class BackfillClaudeTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.dir = self.root / sm.SUBSTRATE_DIR
+        self.dir.mkdir(parents=True)
+        for n in ("10", "11", "12", "13"):
+            (self.dir / f"{n}.token").write_text("Task/Bedrock\n")
+        (self.dir / "13.claude").write_text("no\n")
+        (self.dir / "sessions").mkdir()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _run(self, reader, dry_run=False) -> tuple[int, str]:
+        out = io.StringIO()
+        with (
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            code = fc.backfill_main(dry_run, reader=reader, root=self.root)
+        return code, out.getvalue()
+
+    def test_writes_each_unflagged_number_from_one_read(self) -> None:
+        reads = []
+
+        def reader(numbers):
+            reads.append(numbers)
+            return {10: "[Task/Bedrock] Claude: Meta", 11: "[Task/Bedrock] Product"}
+
+        code, out = self._run(reader)
+        self.assertEqual(code, 0)
+        self.assertEqual(reads, [[10, 11, 12]])
+        self.assertEqual((self.dir / "10.claude").read_text(), "yes\n")
+        self.assertEqual((self.dir / "11.claude").read_text(), "no\n")
+        # Not returned: left unflagged. Already flagged: never rewritten.
+        self.assertFalse((self.dir / "12.claude").exists())
+        self.assertEqual((self.dir / "13.claude").read_text(), "no\n")
+        self.assertIn("wrote 1 Claude and 1 other", out)
+        self.assertIn("no title read for 1: 12", out)
+
+    def test_dry_run_writes_nothing(self) -> None:
+        code, out = self._run(lambda n: {10: "Claude: x"}, dry_run=True)
+        self.assertEqual(code, 0)
+        self.assertFalse((self.dir / "10.claude").exists())
+        self.assertIn("would write 1 Claude", out)
+
+    def test_a_failed_read_writes_nothing(self) -> None:
+        def reader(numbers):
+            raise fc.linear_api.LinearApiError("unreachable")
+
+        code, _ = self._run(reader)
+        self.assertEqual(code, 2)
+        self.assertEqual(
+            sorted(p.name for p in self.dir.glob("*.claude")), ["13.claude"]
+        )
+
+
 class LocalDayTest(unittest.TestCase):
     def test_windows_keep_each_days_own_offset_across_dst(self) -> None:
         # 2026-11-01 is the fall-back day: 25 hours long in Pacific time.

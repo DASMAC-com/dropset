@@ -245,6 +245,7 @@ from pathlib import Path
 from typing import TextIO
 
 import board_batch
+import issue_title
 import machine_load
 import verb_check
 from linear_issue import TOKEN_SUBSTRATES, TOKEN_VERBS
@@ -544,7 +545,7 @@ def in_pool(issue: dict, pool: str) -> bool:
             str(state.get("name", "")).lower() == "backlog"
         )
     if pool == "operator":
-        tokens = [t.lower() for t in board_batch.title_token(issue.get("title", ""))]
+        tokens = [t.lower() for t in issue_title.token_run(issue.get("title", ""))]
         return (
             not milestone
             and str(state.get("name", "")).lower() == OPERATOR_STATE.lower()
@@ -569,9 +570,10 @@ def chore_title(issue: dict) -> str:
     token run carries no ``[Operator]``, or a ``[Verb/Substrate]`` token beside
     it that the swap would leave as a second launch line."""
     title = str(issue.get("title") or "")
-    end = board_batch._TITLE_TOKEN.match(title).end(1)
+    head = issue_title.parse(title)
+    end = head.brackets_end
     run = title[:end]
-    if any("/" in t for t in board_batch.title_token(title)):
+    if any("/" in t for t in head.brackets):
         raise RatifyError(
             f"{issue.get('identifier')}: the title already carries a "
             "[Verb/Substrate] token — fix the title by hand, not by a swap"
@@ -626,13 +628,13 @@ def _token_parts(title: str) -> tuple[str | None, str | None, list[str], bool, s
     first ``[X/Y]`` bracket, the first ``[Operator]`` spelling (every spelling
     is the one mark), the other brackets in order, the ``Claude:`` prefix,
     and the subject after the run."""
-    match = board_batch._TITLE_TOKEN.match(title)
-    brackets = re.findall(r"\[[^\]]*\]", match.group(1))
+    head = issue_title.parse(title)
+    brackets = head.brackets
     launch = next((b for b in brackets if "/" in b), None)
     marks = [b for b in brackets if b.lower() == OPERATOR_TOKEN]
     others = [b for b in brackets if b != launch and b not in marks]
-    rest = title[match.end() :].lstrip()
-    return launch, (marks[0] if marks else None), others, bool(match.group(2)), rest
+    rest = title[head.end :].lstrip()
+    return launch, (marks[0] if marks else None), others, head.claude, rest
 
 
 def _token_key(title: str) -> tuple:
@@ -720,7 +722,7 @@ NO_TOKEN_RUN = "(no token: task on Bedrock)"
 
 def token_run(title: str) -> str:
     """``title``'s leading token run as the retoken ask shows it."""
-    return " ".join(board_batch.title_token(title)) or NO_TOKEN_RUN
+    return " ".join(issue_title.token_run(title)) or NO_TOKEN_RUN
 
 
 def deferrals(comments: list[dict]) -> list[datetime.date]:

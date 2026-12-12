@@ -2030,7 +2030,10 @@ _ds_substrate_enter() {
 # `<key>.token` when the caller's `_ds_launch_token` is set — `issue`'s
 # new-launch path sets it, a reopen does not, so a resume never rewrites it and
 # a retitled issue keeps the token its money was spent as. `fleet_cost.py`'s
-# by-verb row keys a session on it before its bootstrap prompt.
+# by-verb row keys a session on it before its bootstrap prompt. Beside it,
+# `<key>.claude` holds `yes` or `no` from `_ds_launch_claude` (the title was
+# `Claude:` work), the same way: so a retitled issue keeps its launch flag,
+# which splits the by-verb row's Claude column.
 _ds_substrate_write() {
   local key="$1" substrate="$2" tier="$3"
   mkdir -p "$_DS_SUBSTRATE_DIR" 2>/dev/null || return 0
@@ -2042,6 +2045,9 @@ _ds_substrate_write() {
   fi
   if [[ -n "$_ds_launch_token" ]]; then
     print -r -- "$_ds_launch_token" >| "$_DS_SUBSTRATE_DIR/$key.token" 2>/dev/null
+  fi
+  if [[ -n "$_ds_launch_claude" ]]; then
+    print -r -- "$_ds_launch_claude" >| "$_DS_SUBSTRATE_DIR/$key.claude" 2>/dev/null
   fi
   return 0
 }
@@ -2591,7 +2597,8 @@ _ds_issue_launch() {
     fi
   fi
   _ds_issue_line "$tag" || return 1
-  role="${REPLY% *}" substrate="${REPLY#* }"
+  local -a words=(${=REPLY})
+  role="$words[1]" substrate="$words[2]"
   case "$role" in
     task|chore|architect) ;;
     *)
@@ -2601,8 +2608,11 @@ _ds_issue_launch() {
   esac
   print -r -- "$tag: $role on $substrate"
   # Read by `_ds_substrate_write` (dynamic scope): the token this launch ran
-  # under, recorded beside the marker. The reopen branch above never sets it.
+  # under, recorded beside the marker, and whether its title was Claude work
+  # (the guard's third word). The reopen branch above never sets them.
   local _ds_launch_token="${(C)role}/${(C)substrate}"
+  local _ds_launch_claude=no
+  [[ "$words[3]" == claude ]] && _ds_launch_claude=yes
   _ds_issue_mark "$role"
   "_ds_${role}_start" "$tag" "$substrate"
 }
@@ -2632,7 +2642,8 @@ _ds_issue_recorded() {
 }
 
 # Internal: the `<role> <substrate>` the title's issue token names for a NEW
-# `issue` launch, set in REPLY (read in the caller's shell, so the secrets it
+# `issue` launch (a third word, `claude`, when the title is `Claude:` work),
+# set in REPLY (read in the caller's shell, so the secrets it
 # reads are not lost in a subshell). Non-zero refuses, the guard's reason on
 # stderr; `issue`'s exit path signs the 1Password CLI out.
 _ds_issue_line() {

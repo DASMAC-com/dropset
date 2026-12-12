@@ -68,12 +68,19 @@ class IssueMode(unittest.TestCase):
     def test_each_token_prints_its_line(self):
         for title, line in (
             ("chore_anthropic", "chore anthropic\n"),
-            ("architect_bedrock", "architect bedrock\n"),
+            # A `Claude:` title adds the third word the launcher records.
+            ("architect_bedrock", "architect bedrock claude\n"),
             ("task_anthropic", "task anthropic\n"),
             ("operator_in_prose", "chore anthropic\n"),
         ):
             with self.subTest(title=title):
                 self.assertEqual(_issue("eng-1234", TITLES[title]), (0, line, ""))
+
+    def test_claude_in_the_subject_adds_no_word(self):
+        self.assertEqual(
+            _issue("1234", "[Task/Bedrock] Teach Claude: a trick"),
+            (0, "task bedrock\n", ""),
+        )
 
     def test_an_explicit_task_on_bedrock_prints_its_line(self):
         self.assertEqual(

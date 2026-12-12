@@ -83,6 +83,7 @@ import re
 import sys
 
 import grows_field
+import issue_title
 import linear_api
 
 ENDPOINT = linear_api.ENDPOINT
@@ -113,15 +114,6 @@ query MergeFetch($filter: IssueFilter, $first: Int!) {
 META_BASES = (".claude", "docs/conventions", "cfg")
 
 CLAUDE_PREFIX = "Claude: "
-
-# The ``[<Verb>/<Substrate>]`` (or substrate-less ``[Operator]``) launch-line
-# token a title may lead with, ahead of the ``Claude:`` prefix. The grammar is
-# ``docs/conventions/linear-automation.md``'s; ``linear_issue.py create``
-# writes it. Matched as the closed set, not any bracketed word, so a product
-# title such as ``[SDK] Add y`` keeps its bracket; keep this copy in sync.
-_TITLE_TOKEN_RE = re.compile(
-    r"(\[(?:Task|Chore|Architect)/(?:Bedrock|Anthropic)\]|\[Operator\]) +"
-)
 
 _NUM_RE = re.compile(r"(\d+)")
 
@@ -282,17 +274,9 @@ def extract_touches(body: str) -> tuple[str, list[str]]:
     return "\n".join(kept).rstrip() + "\n", globs
 
 
-def split_title_token(title: str) -> tuple[str, str]:
-    """Split a leading ``[<Verb>/<Substrate>]`` launch-line token off a title.
-
-    Returns ``(token, rest)``: ``token`` is ``""`` when the title has none,
-    and ``rest`` starts at the text after the token's space(s), which is
-    where the ``Claude:`` prefix sits (token first, prefix second).
-    """
-    match = _TITLE_TOKEN_RE.match(title)
-    if not match:
-        return "", title
-    return match.group(1), title[match.end() :]
+# The closed launch-line set, so a product title such as ``[SDK] Add y`` keeps
+# its bracket (``issue_title.split_launch_token``).
+split_title_token = issue_title.split_launch_token
 
 
 def strip_claude_prefix(title: str) -> str:
