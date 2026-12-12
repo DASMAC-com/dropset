@@ -89,6 +89,11 @@ class TestRecords(Fixture):
             ["record 3004: aws-docs", "record sessions/abc: linear github"],
         )
 
+    def test_an_undecodable_record_is_skipped(self):
+        path = self.repo / ".claude/session-substrate/9.servers"
+        path.write_bytes(b"\xff\xfe\x00")
+        self.assertEqual(self.audit(), [])
+
 
 class TestSettings(Fixture):
     def test_project_scope_servers_under_the_repo(self):
@@ -126,6 +131,34 @@ class TestSettings(Fixture):
     def test_an_unreadable_file_is_skipped(self):
         self.write(self.repo / ".mcp.json", "{not json")
         self.assertEqual(self.audit(), [])
+
+    def test_an_odd_shape_names_no_server(self):
+        # A client file of an unexpected shape is skipped, never a crash.
+        self.write(self.home / ".claude.json", {"projects": ["a", "b"]})
+        self.write(self.repo / ".mcp.json", {"mcpServers": True})
+        self.assertEqual(self.audit(), [])
+        projects = {str(self.repo): {"mcpServers": 1}}
+        self.write(self.home / ".claude.json", {"projects": projects})
+        self.assertEqual(self.audit(), [])
+
+
+class TestSetToolImport(unittest.TestCase):
+    def importing(self, exc):
+        def fake(name):
+            raise exc
+
+        original = mcp_audit.importlib.import_module
+        mcp_audit.importlib.import_module = fake
+        self.addCleanup(setattr, mcp_audit.importlib, "import_module", original)
+
+    def test_an_absent_set_tool_checks_no_knob(self):
+        self.importing(ModuleNotFoundError("no", name="mcp_server_set"))
+        self.assertEqual(mcp_audit.knob_findings(), [])
+
+    def test_a_broken_set_tool_is_one_finding(self):
+        self.importing(ImportError("cannot import name x", name="dev_config"))
+        (line,) = mcp_audit.knob_findings()
+        self.assertTrue(line.startswith("knob check unavailable: ImportError"))
 
 
 if __name__ == "__main__":

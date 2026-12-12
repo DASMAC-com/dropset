@@ -38,13 +38,20 @@ SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
 PROJECT_FLAGS = ("enableAllProjectMcpServers", "enabledMcpjsonServers")
 
 
+class Unavailable(Exception):
+    """The set tool exists but cannot be imported."""
+
+
 def _set_tool():
-    """``mcp_server_set``, or ``None`` while it does not exist."""
+    """``mcp_server_set``, or ``None`` while it does not exist; a present
+    tool that fails to import raises :class:`Unavailable`."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         mod = importlib.import_module("mcp_server_set")
-    except ImportError:
-        return None
+    except ImportError as exc:
+        if exc.name == "mcp_server_set":
+            return None
+        raise Unavailable(f"{type(exc).__name__}: {exc}") from exc
     finally:
         sys.path.pop(0)
     # A set tool predating these names checks no knob, rather than failing.
@@ -56,8 +63,13 @@ def _set_tool():
 def knob_findings(tool=None) -> list[str]:
     """Each role whose resolved knob (``role_default``: unset is the
     default, an empty string none) still names a server. An unreadable dev
-    config is the upkeep config row's to report, so it adds nothing here."""
-    tool = _set_tool() if tool is None else tool
+    config is the upkeep config row's to report, so it adds nothing here; a
+    set tool that will not import is one finding, so the records and settings
+    are still checked."""
+    try:
+        tool = _set_tool() if tool is None else tool
+    except Unavailable as exc:
+        return [f"knob check unavailable: {exc}"]
     if not tool:
         return []
     out = []
@@ -78,7 +90,7 @@ def record_findings(repo: Path) -> list[str]:
         for path in sorted(directory.glob(f"*{RECORD_SUFFIX}")):
             try:
                 names = path.read_text(encoding="utf-8").split()
-            except OSError:
+            except (OSError, ValueError):
                 continue
             if names:
                 key = path.relative_to(base).as_posix()[: -len(RECORD_SUFFIX)]
@@ -98,19 +110,27 @@ def _under(project: str, repo: Path) -> bool:
     return project == root or project.startswith(root + os.sep)
 
 
+def _servers(obj) -> list[str]:
+    """The server names of a JSON object's ``mcpServers``; any other shape
+    names none."""
+    servers = obj.get("mcpServers") if isinstance(obj, dict) else None
+    return sorted(servers) if isinstance(servers, dict) else []
+
+
 def setting_findings(repo: Path, home: Path) -> list[str]:
     out = []
     client = _load(home / ".claude.json")
     projects = client.get("projects") if isinstance(client, dict) else None
-    for project, entry in sorted((projects or {}).items()):
-        servers = entry.get("mcpServers") if isinstance(entry, dict) else None
-        if servers and _under(project, repo):
+    for project, entry in sorted(
+        (projects if isinstance(projects, dict) else {}).items()
+    ):
+        names = _servers(entry)
+        if names and _under(project, repo):
             rel = os.path.relpath(project, repo)
-            names = " ".join(sorted(servers))
-            out.append(f"setting ~/.claude.json project {rel}: {names}")
-    mcp = _load(repo / ".mcp.json")
-    if isinstance(mcp, dict) and mcp.get("mcpServers"):
-        out.append(f"setting .mcp.json: {' '.join(sorted(mcp['mcpServers']))}")
+            out.append(f"setting ~/.claude.json project {rel}: {' '.join(names)}")
+    names = _servers(_load(repo / ".mcp.json"))
+    if names:
+        out.append(f"setting .mcp.json: {' '.join(names)}")
     files = [("~/.claude/settings.json", home / ".claude/settings.json")]
     files += [(rel, repo / rel) for rel in SETTINGS]
     for label, path in files:

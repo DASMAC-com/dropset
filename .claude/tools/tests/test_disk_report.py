@@ -758,7 +758,7 @@ class PassItemsTest(unittest.TestCase):
         ),
         Row("rustup toolchains", 20 * GB, 0, "0 MB unpinned", disk_report.BELOW),
         Row("pnpm store", 2 * GB, 2 * GB, "all", "pnpm store prune"),
-        Row("slow", None, 0, "unavailable", "cargo clean"),
+        Row("slow", None, 0, "unavailable", disk_report.LANES_STEP),
     ]
 
     def test_each_bucket_maps_to_its_kind(self):

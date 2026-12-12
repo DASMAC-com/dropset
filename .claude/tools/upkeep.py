@@ -73,7 +73,8 @@ refuses the whole pass, since every later step assumes it.
     ``planning`` step) the Planning document's size in characters per top-level
     section and in total, an over-target line marked ``OVER`` against the
     advisory ``PLANNING_*_TARGET`` constants, never a failure;
-11. convention-reference check, hook-wiring check, the skill-size watch line
+11. convention-reference check, hook-wiring check, the MCP-server audit
+    (``mcp_audit --json``), the skill-size watch line
     (``skill_size --utilization``), allowlist cruft (the shared project-local
     file, then the user-level one, every ``over-broad`` rule named), and the
     monthly refresh gate — mining the recent session digests when due and

@@ -53,7 +53,7 @@ stacks, `dropset-node-connection`, `-foundation` and `-network`, pass
 `dropset-node`, and what exists once per environment inside them appends `-prod`
 or `-staging`; the per-environment service stacks pass `dropset-node-prod` and
 `dropset-node-staging` (the only values `node-service.yml` allows; the
-service-stack roles, still to come, are to reach only names under them), and
+service-stack roles reach only names under them), and
 import the shared stacks' exports through a `SharedStackName` parameter pinned
 to `dropset-node`. Every node resource that takes tags carries
 `project=dropset-node`. Three foundation names carry no prefix, by decision: AWS
