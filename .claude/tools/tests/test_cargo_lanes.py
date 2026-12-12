@@ -15,6 +15,7 @@ import unittest
 from pathlib import Path
 
 import cargo_lanes as cl
+from tests import dev_config_fixture
 
 # pid ppid rss etime stat comm — a `cargo` root with a rustc child, a waiting
 # `cargo-build-sbf` root, and the sbf root's own `cargo` child (not a root).
@@ -51,11 +52,17 @@ class FakeRun:
 
 class LaneNaming(unittest.TestCase):
     def test_the_count_mirrors_the_hook(self):
-        self.assertEqual(cl.lane_count({}), 1)
-        self.assertEqual(cl.lane_count({"DS_CARGO_LANES": "3"}), 3)
+        self.assertEqual(cl.lane_count(), 1)
         # The hook falls back to one lane on anything but a whole number >= 1.
-        self.assertEqual(cl.lane_count({"DS_CARGO_LANES": "0"}), 1)
-        self.assertEqual(cl.lane_count({"DS_CARGO_LANES": "two"}), 1)
+        for lanes, count in ((3, 3), ("3", 3), (0, 1), ("two", 1), (1.5, 1)):
+            with self.subTest(lanes=lanes):
+                with dev_config_fixture.applied({"cargo_pool.lanes": lanes}):
+                    self.assertEqual(cl.lane_count(), count)
+
+    def test_an_unreadable_dev_config_counts_one_lane(self):
+        with dev_config_fixture.applied() as path:
+            path.write_text("[cargo_pool\n", encoding="utf-8")
+            self.assertEqual(cl.lane_count(), 1)
 
     def test_lane_zero_is_the_bare_name(self):
         self.assertEqual(cl.lane_names(3), ["dropset", "dropset-1", "dropset-2"])
@@ -152,7 +159,8 @@ class Wipe(unittest.TestCase):
         self.root = self.home / "target"
         for name in ("dropset", "dropset-1", "a3", "dropset-7"):
             (self.root / name / "debug").mkdir(parents=True)
-        self.env = {"CARGO_HOME": str(self.home), "DS_CARGO_LANES": "3"}
+        self.env = {"CARGO_HOME": str(self.home)}
+        dev_config_fixture.use(self, {"cargo_pool.lanes": 3})
         self.sizes = {
             "dropset": 2 * 1024**2,
             "dropset-1": 1024**2,
@@ -260,7 +268,8 @@ class PrivateDirs(unittest.TestCase):
         self.root = self.home / "target"
         for name in ("dropset", "dropset-7", "dropset-2200", "dropset-2298"):
             (self.root / name / "debug").mkdir(parents=True)
-        self.env = {"CARGO_HOME": str(self.home), "DS_CARGO_LANES": "2"}
+        self.env = {"CARGO_HOME": str(self.home)}
+        dev_config_fixture.use(self, {"cargo_pool.lanes": 2})
         self.sizes = {"dropset": 1024, "dropset-7": 8, "dropset-2200": 4 * 1024**2}
 
     def run_report(self, closed, private_apply=False):

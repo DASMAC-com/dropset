@@ -72,7 +72,8 @@ kick-off is passed through untouched.
 and Bedrock token this process holds (the token from the hand-over variable on
 the subscription) over a one-shot pipe made before its verb is typed
 (`secrets_handoff`), so a dispatched tab raises no 1Password prompt for them.
-`DS_SECRETS_HANDOFF=0` turns it off. No mode prints a value.
+`fleet.secrets_handoff = 0` in the dev config turns it off. No mode prints a
+value.
 
 The iTerm driving itself lives in `iterm_api`, shared with `fleet_resume.py`;
 see there for the interpreter dance that keeps this repo's own Python
@@ -89,16 +90,17 @@ fits until the batch is placed or the time runs out, so a full fleet costs one
 call rather than a turn per retry. A hold
 on the total also names the **finished** sessions: an idle tab whose issue is
 In Review or Done, holding a slot until it closes. Every slot, free or
-building, spends one of `DS_FLEET_TOTAL`, the ceiling on live top-level
+building, spends one of `fleet.total`, the ceiling on live top-level
 clients the probe applies
 and nothing here overrides. `--over-budget` admits past every other check, as
 the operator's word in their own tab. A probe with no reading (exit 3) never
 halts the fleet: the batch is admitted under the total alone, and the dispatch
-says why — unless the total itself is unset, which holds the whole batch and
-names the variable. `fleet_resume.py` runs the same gate over its resume list,
-which is why the gate is public here rather than inlined in `run`.
+says why — unless the total itself is unset, or the dev config unreadable,
+which holds the whole batch and names the cause. `fleet_resume.py` runs the
+same gate over its resume list, which is why the gate is public here rather
+than inlined in `run`.
 
-**Architects have a cap of their own**, `DROPSET_FLEET_ARCHITECT_TOTAL`
+**Architects have a cap of their own**, `fleet.architect_total`
 (optional; unset, the total alone binds), since an architect needs the
 operator's attention more than a task does. An architect still spends one of
 the total. The live ones are counted from the launch records, not the probe,
@@ -108,8 +110,8 @@ a day-keyed scheduler or curator never counts — plus the architects this
 batch already admitted and those any gate reserved inside the TTL (the
 ledger's architects column, below), deduped by issue. A held one prints
 `architects (N of C)`, and its remedy names the idle architects whose issue
-is handed off. A malformed value, or a process table that cannot be read,
-holds every architect and says why; `--over-budget` lifts the cap like the
+is handed off. A malformed value, an unreadable dev config or a process table
+that cannot be read holds every architect and says why; `--over-budget` lifts the cap like the
 machine checks. **The `issue resume` picker is exempt**: its role is chosen in
 its tab after dispatch, so the gate cannot know it, and holding every picker
 would hold task reopens too. The operator picking in that tab is the
@@ -135,12 +137,10 @@ listing read earlier is not enough: an edge placed while its message to the
 dispatcher was in flight once launched a blocked issue. `--over-budget` lifts
 the machine gate only, never an edge; an unreadable read admits with a note.
 
-**The knobs are read at call time** from the runtime config (the profile the
-manifest `.claude/shell/runtime-config.manifest.json` describes), not from the
-calling shell, which holds whatever it was launched with: a long-lived
-scheduler tab would otherwise refuse every dispatch at a total raised since.
-A knob where the shell and the config disagree prints a note naming both; an
-unreadable config falls back to the environment.
+**The knobs are read at call time** from the dev config's `[fleet]` table
+(`dev_config.py`), never from the calling shell, which holds whatever it was
+launched with: a long-lived scheduler tab would otherwise refuse every
+dispatch at a total raised since.
 """
 
 from __future__ import annotations
@@ -159,6 +159,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import board_batch
+import dev_config
 import iterm_api
 import linear_issue
 import machine_load
@@ -670,130 +671,22 @@ def recorded_class(directory: Path, number: str) -> str:
 
 
 #: The architects' own cap, optional with no default: unset, the total alone
-#: binds. Named in the new prefix from the start (`DS_` → `DROPSET_`).
-ARCHITECT_KNOB = "DROPSET_FLEET_ARCHITECT_TOTAL"
+#: binds. Read from the dev config at call time, as every fleet knob is.
+ARCHITECT_KNOB = "fleet.architect_total"
 
-#: The gate's knobs, read from the runtime config at call time. One per line:
-#: the manifest check reads a `("NAME", value)` pair as a default.
-FLEET_KNOBS = (
-    "DS_FLEET_TOTAL",
-    "DS_FLEET_CPU_LOAD_MAX",
-    "DS_FLEET_BUILD_WAIT_S",
-    "DS_FLEET_RESERVE_GB",
-    ARCHITECT_KNOB,
-)
-
-#: A `DS_*` name (or `CARGO_BUILD_JOBS`, the one launch knob outside that
-#: family, or the architects' cap), and a value that is a plain literal once
-#: unquoted: a number, a word, a path. Anything else (`$`, a backtick, a
-#: substitution) is not read.
-_DS_NAME = re.compile(rf"DS_[A-Z0-9_]+|CARGO_BUILD_JOBS|{ARCHITECT_KNOB}")
-_LITERAL = re.compile(r"[A-Za-z0-9._/:+-]*")
-#: The builtins that assign (or clear) a variable in the current shell.
-_DECLARERS = ("export", "typeset", "declare", "local", "readonly")
+#: What a hold on a knob asks for.
+KNOB_REMEDY = "the knob set in the dev config"
 
 
-def runtime_config_path() -> Path:
-    """The untracked runtime config: the zsh profile that sources `init.zsh`."""
-    return Path(os.environ.get("ZDOTDIR") or Path.home()) / ".zshrc"
-
-
-def _first_command(line: str) -> list[str]:
-    """The words of the line's first command: quotes removed, a comment
-    dropped, stopped at `;` `&` `|`. Empty on a line the lexer refuses."""
-    lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|()")
-    lexer.whitespace_split = True
-    lexer.commenters = "#"
-    words: list[str] = []
+def architect_limit() -> tuple[str, str]:
+    """``(raw, error)``: the architects' cap as text (empty when unset), or
+    the reason no cap can be read — an unreadable dev config holds every
+    architect, as a malformed cap does."""
     try:
-        for word in lexer:
-            if word and all(ch in ";&|()" for ch in word):
-                break
-            words.append(word)
-    except ValueError:
-        return []
-    return words
-
-
-def read_runtime_config(path: Path) -> dict[str, str] | None:
-    """The literal `DS_*` (and `CARGO_BUILD_JOBS`) values the profile leaves
-    set, as zsh would, or `None` when it cannot be read.
-
-    Only COLUMN-ZERO lines count: an indented assignment is presumed to sit in
-    a function or conditional body, which a line scan cannot evaluate, so it is
-    left to the environment rather than guessed at. On each line only the
-    first command is read: `NAME=v`, or `export` / `typeset` / `declare` with
-    any number of `NAME=v` words (flags skipped), while `unset NAME` clears
-    one. A `NAME=v cmd` prefix sets the variable for that command alone, so it
-    is skipped; a value that is not a plain literal is skipped too.
-    """
-    try:
-        text = path.read_text(errors="replace")
-    except OSError:
-        return None
-    values: dict[str, str] = {}
-    for line in text.splitlines():
-        if not line[:1].isalpha():
-            continue
-        words = _first_command(line)
-        if words[:1] == ["unset"]:
-            for name in words[1:]:
-                values.pop(name, None)
-            continue
-        values.update(line_assignments(line))
-    return values
-
-
-def line_assignments(line: str) -> dict[str, str]:
-    """The literal values one profile line sets, as `read_runtime_config`
-    takes them: column zero, the first command only, `NAME=v` words or a
-    declarer's, and nothing from a `NAME=v cmd` prefix or an `unset`."""
-    if not line[:1].isalpha():
-        return {}
-    words = _first_command(line)
-    if not words:
-        return {}
-    if words[0] in _DECLARERS:
-        assigns = [w for w in words[1:] if not w.startswith("-")]
-    elif all("=" in w for w in words):
-        assigns = words
-    else:
-        return {}  # a command, an `unset`, or a `NAME=v cmd` prefix
-    values: dict[str, str] = {}
-    for word in assigns:
-        name, eq, value = word.partition("=")
-        if eq and _DS_NAME.fullmatch(name) and _LITERAL.fullmatch(value):
-            values[name] = value
-    return values
-
-
-def fleet_env(env, path: Path) -> tuple[dict[str, str], list[str]]:
-    """The environment with the fleet knobs taken from the runtime config.
-
-    A long-lived scheduler or curator tab holds the knobs it was launched
-    with, so a value raised in the config since then never reaches it through
-    the environment. The config wins for every knob it sets, and a knob where
-    the two disagree gets a note, so the stale shell is visible. An unreadable
-    config leaves the environment as it is, and says so.
-    """
-    merged = dict(env)
-    config = read_runtime_config(path)
-    if config is None:
-        return merged, [
-            f"runtime config {path} unreadable; fleet knobs from the environment"
-        ]
-    notes = []
-    for name in FLEET_KNOBS:
-        if name not in config:
-            continue
-        held = env.get(name)
-        if held is not None and held != config[name]:
-            notes.append(
-                f"{name}: this shell holds {held}, the runtime config "
-                f"{config[name]}; using {config[name]} (a stale tab, reopen it)"
-            )
-        merged[name] = config[name]
-    return merged, notes
+        value = dev_config.get("fleet.architect_total")
+    except dev_config.DevConfigError as exc:
+        return "", f"the dev config is unreadable ({exc})"
+    return dev_config.scalar_text(value).strip(), ""
 
 
 def live_claude_pids(runner=None) -> set[int]:
@@ -854,16 +747,19 @@ class ArchitectCap:
 
 
 def architect_cap(
-    env, directory: Path, placed=(), processes=None, recent=()
+    directory: Path, placed=(), processes=None, recent=()
 ) -> ArchitectCap:
-    """The architects' cap from `env`, its live count from the launch records.
+    """The architects' cap from the dev config, its live count from the
+    launch records.
 
     `placed` are slots this batch already launched, and `recent` the issue
     numbers any gate reserved inside the TTL (`recent_architects`), both
     counted though their client may not be live yet, deduped by issue.
     `processes` returns the live `claude` pids (`live_claude_pids` when
     `None`)."""
-    raw = (env.get(ARCHITECT_KNOB) or "").strip()
+    raw, error = architect_limit()
+    if error:
+        return ArchitectCap(limit=0, error=error, remedy=KNOB_REMEDY)
     if not raw:
         return ArchitectCap()
     # ASCII digits only: `isdigit` alone passes `²`, which `int` refuses.
@@ -871,7 +767,7 @@ def architect_cap(
         return ArchitectCap(
             limit=0,
             error=f"{ARCHITECT_KNOB}={raw!r} is not a non-negative whole number",
-            remedy="the knob set in the runtime config",
+            remedy=KNOB_REMEDY,
         )
     try:
         pids = (processes or live_claude_pids)()
@@ -887,9 +783,9 @@ def architect_cap(
     return ArchitectCap(limit=int(raw), live=live)
 
 
-def probe(slots: list[Slot], directory: Path, env=None) -> dict:
-    """One machine-load reading as the probe's JSON, the probe run under `env`
-    (this process's environment when `None`).
+def probe(slots: list[Slot], directory: Path) -> dict:
+    """One machine-load reading as the probe's JSON; the probe reads the
+    fleet knobs from the dev config itself.
 
     Anything that is not a reading — exit 3, a crash, a timeout, output that is
     not the JSON shape — comes back as the probe's own no-reading shape, so the
@@ -910,7 +806,6 @@ def probe(slots: list[Slot], directory: Path, env=None) -> dict:
             capture_output=True,
             text=True,
             timeout=60,
-            env=env,
         )
         reading = json.loads(proc.stdout)
         if isinstance(reading, dict) and ("verdict" in reading or "error" in reading):
@@ -1205,7 +1100,6 @@ def gate(
     directory: Path,
     *,
     over_budget: bool = False,
-    env: dict[str, str] | None = None,
     reader=None,
     reserve: bool = False,
     limit: int | None = None,
@@ -1228,25 +1122,23 @@ def gate(
     admission and the reservation run under `admission_lock`, so concurrent
     dispatchers and fleet resumes spend each slot once.
 
-    With no `env`, the fleet knobs come from the runtime config at call time
-    (`fleet_env`), and the probe runs under the result.
+    The fleet knobs are the dev config's, read at call time by the probe and
+    the cap alike, so a value raised there reaches a long-lived tab's next
+    gate with no reopen.
     """
     extra = {"placed": placed, "processes": processes}
     if reserve:
         with admission_lock(directory):
             return _gate(
-                slots, directory, over_budget, env, reader, True, limit, clock, **extra
+                slots, directory, over_budget, reader, True, limit, clock, **extra
             )
-    return _gate(
-        slots, directory, over_budget, env, reader, False, limit, clock, **extra
-    )
+    return _gate(slots, directory, over_budget, reader, False, limit, clock, **extra)
 
 
 def _gate(
     slots,
     directory,
     over_budget,
-    env,
     reader,
     reserving,
     limit,
@@ -1256,18 +1148,15 @@ def _gate(
 ) -> Gate:
     reader = reader or probe
     clock = clock or time.time
-    config_notes: list[str] = []
-    if env is None:
-        env, config_notes = fleet_env(os.environ, runtime_config_path())
     # Read once per gate, whatever the batch holds, so the clients line
     # counts the architects whenever the cap is set. Under `reserving` this
     # runs inside the lock, so the ledger's architects are another gate's
     # admissions, never a race with one.
     recent = recent_architects(directory, clock())
-    arch = architect_cap(env, directory, placed, processes, recent)
+    arch = architect_cap(directory, placed, processes, recent)
 
     def read() -> dict:
-        got = reader(slots, directory, env=env)
+        got = reader(slots, directory)
         if "verdict" in got:
             now = clock()
             got = with_pending(
@@ -1281,24 +1170,23 @@ def _gate(
     has_reading = "verdict" in reading
     if has_reading:
         total = int(reading["knobs"]["total"])
-        notes = list(config_notes)
+        notes = []
     else:
         # The probe's own knob parse, so the total means the same number in
         # both places; `physical` feeds only the memory reserve, unused here.
         try:
-            knobs = machine_load.read_knobs(env, 0)
+            knobs = machine_load.read_knobs(0)
         except machine_load.NoReading as exc:
-            # No total to admit under: hold the batch, naming the variable.
+            # No total to admit under: hold the batch, naming the key.
             return Gate(
                 admitted=[],
                 held=[(slot, str(exc)) for slot in slots],
-                remedies=["the knob set in the runtime config"],
-                notes=config_notes
-                + [f"no machine reading ({reading.get('error', 'unknown')})"],
+                remedies=[KNOB_REMEDY],
+                notes=[f"no machine reading ({reading.get('error', 'unknown')})"],
                 overridden=[],
             )
         total = knobs.total
-        notes = config_notes + list(knobs.notes)
+        notes = list(knobs.notes)
         notes.append(
             f"no machine reading ({reading.get('error', 'unknown')}); "
             f"admitting under the total {total} alone"
@@ -1606,7 +1494,7 @@ def place(
             if remaining:
                 sleep(STAGGER_S)
             continue
-        knob_only = last.remedies == ["the knob set in the runtime config"]
+        knob_only = last.remedies == [KNOB_REMEDY]
         # A blind hold is never waited out: its only count is the ledger,
         # which expires, and a poll past the TTL would admit to the total
         # again over clients nothing counted.

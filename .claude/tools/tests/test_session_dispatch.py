@@ -34,7 +34,7 @@ import machine_load
 import secrets_handoff
 import session_dispatch
 import verb_check
-from tests import issue_grammar
+from tests import dev_config_fixture, issue_grammar
 
 GIB = machine_load.GIB
 
@@ -82,8 +82,8 @@ def reading(
     }
 
 
-#: The required knobs, as the operator's runtime config sets them.
-FLEET = {"DS_FLEET_TOTAL": "16", "DS_FLEET_CPU_LOAD_MAX": "16"}
+#: The required knobs, as the operator's dev config sets them.
+FLEET = {"fleet.total": 16, "fleet.cpu_load_max": 16}
 
 
 NO_READING = {"status": "no-reading", "exit": 3, "error": "not Darwin (Linux)"}
@@ -118,15 +118,14 @@ def setUpModule():
         patcher = unittest.mock.patch.object(target, name, value)
         patcher.start()
         unittest.addModuleCleanup(patcher.stop)
-    # No hand-off unless a case asks for one (`SecretsHandoff`): a session
-    # running this suite holds real keys, and a pipe nobody reads would wait
-    # out its bound in every dispatch case. The off switch is the lever.
-    patcher = unittest.mock.patch.dict(os.environ, {secrets_handoff.SWITCH: "0"})
+    # No hand-off unless a case asks for one (`test_secrets_handoff`): a
+    # session running this suite holds real keys, and a pipe nobody reads
+    # would wait out its bound in every dispatch case. The off switch is the
+    # lever. The run fixture sets no architects' cap, so no case reads the
+    # real process table unless it sets one.
+    patcher = unittest.mock.patch.object(secrets_handoff, "switched_off", lambda: True)
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)
-    # Nor the operator's architects' cap: a case that wants one sets it, so
-    # no other case reads the real process table.
-    os.environ.pop(session_dispatch.ARCHITECT_KNOB, None)
 
 
 class Readings:
@@ -135,25 +134,20 @@ class Readings:
     def __init__(self, *readings):
         self.readings = list(readings)
         self.calls = 0
-        self.env = None
 
-    def __call__(self, _slots, _directory, env=None):
+    def __call__(self, _slots, _directory):
         self.calls += 1
-        self.env = env
         return self.readings[min(self.calls, len(self.readings)) - 1]
 
 
-def stub_gate(case, *readings, bodies=None, config="", blockers=None):
-    """Patch the probe, the state directory, the body fetch, the live blocker
-    read (`blockers` its `{number: [ids]}`) and the runtime config (`config`
-    its text, `None` for an unreadable one) for `run`."""
+def stub_gate(case, *readings, bodies=None, blockers=None):
+    """Patch the probe, the state directory, the body fetch and the live
+    blocker read (`blockers` its `{number: [ids]}`) for `run`. The knobs are
+    the case's dev config fixture, else the run's."""
     probe = Readings(*(readings or (reading(),)))
     scratch = tempfile.TemporaryDirectory()
     case.addCleanup(scratch.cleanup)
     directory = Path(scratch.name)
-    profile = directory / "zshrc"
-    if config is not None:
-        profile.write_text(config)
     bodies = bodies or {}
     for name, value in (
         ("STAGGER_S", 0),
@@ -161,7 +155,6 @@ def stub_gate(case, *readings, bodies=None, config="", blockers=None):
         ("state_dir", lambda: directory),
         ("fetch_body", lambda number: bodies.get(number, "")),
         ("open_blockers", lambda _numbers: (dict(blockers or {}), None)),
-        ("runtime_config_path", lambda: profile),
     ):
         original = getattr(session_dispatch, name)
         setattr(session_dispatch, name, value)
@@ -921,15 +914,14 @@ class IssueRole(unittest.TestCase):
         )
 
 
-def gate(slots, *readings, over_budget=False, env=None):
+def gate(slots, *readings, over_budget=False, config=None):
+    """The gate over stub readings, the dev config holding `config` (FLEET
+    when `None`)."""
     probe = Readings(*readings)
-    result = session_dispatch.gate(
-        slots,
-        Path("/nonexistent"),
-        over_budget=over_budget,
-        env=FLEET if env is None else env,
-        reader=probe,
-    )
+    with dev_config_fixture.applied(FLEET if config is None else config):
+        result = session_dispatch.gate(
+            slots, Path("/nonexistent"), over_budget=over_budget, reader=probe
+        )
     return result, probe
 
 
@@ -1113,8 +1105,7 @@ class Admission(unittest.TestCase):
         )
 
     def test_no_reading_admits_under_the_total_alone_and_says_why(self):
-        env = {**FLEET, "DS_FLEET_TOTAL": "1"}
-        result, _ = gate(batch(), NO_READING, env=env)
+        result, _ = gate(batch(), NO_READING, config={**FLEET, "fleet.total": 1})
         self.assertEqual(names(result.admitted), ["issue 2163"])
         self.assertEqual(
             result.notes,
@@ -1126,10 +1117,31 @@ class Admission(unittest.TestCase):
         self.assertEqual(result.clients, "")
 
     def test_no_reading_and_an_unset_total_holds_the_batch_naming_it(self):
-        result, _ = gate(batch(), NO_READING, env={})
+        result, _ = gate(batch(), NO_READING, config={})
         self.assertEqual(result.admitted, [])
         self.assertEqual(len(result.held), 5)
-        self.assertIn("DS_FLEET_TOTAL is unset", result.held[0][1])
+        self.assertIn("fleet.total is unset", result.held[0][1])
+        self.assertEqual(result.remedies, [session_dispatch.KNOB_REMEDY])
+
+    def test_a_raised_total_reaches_the_next_gate_with_no_reopen(self):
+        # A long-lived tab's gate reads the file each call, never its shell.
+        for total in (12, 20):
+            with self.subTest(total=total):
+                result, _ = gate(
+                    batch(), NO_READING, config={**FLEET, "fleet.total": total}
+                )
+                self.assertIn(
+                    f"admitting under the total {total} alone", result.notes[0]
+                )
+
+    def test_no_reading_and_an_unreadable_dev_config_holds_the_batch(self):
+        with dev_config_fixture.applied(FLEET) as path:
+            path.write_text("[fleet\n", encoding="utf-8")
+            result = session_dispatch.gate(
+                batch(), Path("/nonexistent"), reader=Readings(NO_READING)
+            )
+        self.assertEqual(result.admitted, [])
+        self.assertIn("the dev config is unreadable", result.held[0][1])
 
 
 class Probe(unittest.TestCase):
@@ -1179,39 +1191,39 @@ class Probe(unittest.TestCase):
         self.assertTrue(argv[1].endswith("machine_load.py"))
         self.assertEqual(argv[2:], ["--json", "--sessions", "2", "--state-dir", "/s"])
 
-    def test_the_probe_runs_under_the_env_it_is_handed(self):
-        # The stale-tab fix on the real-reading path: the merged knobs must
-        # reach the probe's own process, not only the in-process fallback.
-        env = {**FLEET, "DS_FLEET_TOTAL": "20"}
+    def test_the_probe_inherits_this_process_s_environment(self):
+        # No knob rides the environment: the child reads the dev config
+        # itself, the same file this process resolves.
         with unittest.mock.patch.object(
             session_dispatch.subprocess,
             "run",
             return_value=unittest.mock.Mock(stdout=""),
         ) as run:
-            session_dispatch.probe([slot(["issue", "1"])], Path("/s"), env=env)
-        self.assertEqual(run.call_args.kwargs["env"]["DS_FLEET_TOTAL"], "20")
+            session_dispatch.probe([slot(["issue", "1"])], Path("/s"))
+        self.assertNotIn("env", run.call_args.kwargs)
 
-    def test_the_wait_re_probe_runs_under_the_same_env(self):
+    def test_the_probe_child_reads_the_case_s_dev_config(self):
+        # The real probe, as a subprocess: off Darwin it is a no reading, and
+        # on Darwin an unset total is one, so either way it names no knob it
+        # did not read from the case's file.
+        with dev_config_fixture.applied({"fleet.cpu_load_max": 16}):
+            got = session_dispatch.probe([slot(["issue", "1"])], Path("/nonexistent"))
+        self.assertNotIn("verdict", got)
+        if session_dispatch.machine_load.platform.system() == "Darwin":
+            self.assertIn("fleet.total is unset", got["error"])
+
+    def test_the_wait_re_probe_reads_again(self):
         waiting = reading(slots=0, reasons=["wait"], longest=465, waiting=1)
-        seen = []
-
-        def reader(_slots, _directory, env=None):
-            seen.append(env)
-            return waiting
-
-        env = {**FLEET, "DS_FLEET_TOTAL": "20"}
-        session_dispatch.gate(
-            [slot(["issue", "1"])], Path("/s"), env=env, reader=reader
-        )
-        self.assertEqual(seen, [env, env])
+        probe = Readings(waiting)
+        with dev_config_fixture.applied(FLEET):
+            session_dispatch.gate([slot(["issue", "1"])], Path("/s"), reader=probe)
+        self.assertEqual(probe.calls, 2)
 
 
 class GatedRun(unittest.TestCase):
-    def _run(
-        self, *argv, readings=(), bodies=None, ttys=None, config="", blockers=None
-    ):
+    def _run(self, *argv, readings=(), bodies=None, ttys=None, blockers=None):
         self.probe, directory = stub_gate(
-            self, *readings, bodies=bodies, config=config, blockers=blockers
+            self, *readings, bodies=bodies, blockers=blockers
         )
         seen = []
 
@@ -1435,35 +1447,17 @@ class GatedRun(unittest.TestCase):
                 self.assertIn("must come BEFORE the verb", err)
 
     def test_no_reading_still_dispatches_and_says_why(self):
-        with unittest.mock.patch.dict(os.environ, FLEET):
-            rc, seen, _, err, _ = self._run("issue", "1", readings=(NO_READING,))
+        dev_config_fixture.use(self, FLEET)
+        rc, seen, _, err, _ = self._run("issue", "1", readings=(NO_READING,))
         self.assertEqual((rc, seen), (0, [["issue 1"]]))
         self.assertIn("no machine reading (not Darwin (Linux))", err)
 
-    def test_a_stale_shell_total_yields_to_the_runtime_config_and_says_so(self):
-        # The tab was launched at 12; the profile has since been raised to 20.
-        config = "export DS_FLEET_TOTAL=20  # raised\nDS_FLEET_CPU_LOAD_MAX='16'\n"
-        stale = {**FLEET, "DS_FLEET_TOTAL": "12"}
-        with unittest.mock.patch.dict(os.environ, stale):
-            rc, seen, _, err, _ = self._run(
-                "issue", "1", readings=(NO_READING,), config=config
-            )
+    def test_the_total_is_the_dev_config_s_at_dispatch_time(self):
+        # Raised in the file since the tab opened: this dispatch reads 20.
+        dev_config_fixture.use(self, {**FLEET, "fleet.total": 20})
+        rc, seen, _, err, _ = self._run("issue", "1", readings=(NO_READING,))
         self.assertEqual((rc, seen), (0, [["issue 1"]]))
-        self.assertEqual(self.probe.env["DS_FLEET_TOTAL"], "20")
-        self.assertIn("DS_FLEET_TOTAL: this shell holds 12, the runtime config 20", err)
         self.assertIn("admitting under the total 20 alone", err)
-        self.assertNotIn("DS_FLEET_CPU_LOAD_MAX:", err)
-
-    def test_an_unreadable_runtime_config_falls_back_to_the_environment(self):
-        stale = {**FLEET, "DS_FLEET_TOTAL": "12"}
-        with unittest.mock.patch.dict(os.environ, stale):
-            rc, _, _, err, _ = self._run(
-                "issue", "1", readings=(NO_READING,), config=None
-            )
-        self.assertEqual(rc, 0)
-        self.assertEqual(self.probe.env["DS_FLEET_TOTAL"], "12")
-        self.assertIn("unreadable; fleet knobs from the environment", err)
-        self.assertIn("admitting under the total 12 alone", err)
 
     def test_a_total_hold_names_the_finished_sessions(self):
         refused = reading(slots=0, reasons=["total"], building=20)
@@ -1596,7 +1590,7 @@ class Place(unittest.TestCase):
         self.assertEqual((placed, calls, err), ([], [0.0], ""))
 
     def test_an_unset_total_returns_at_once(self):
-        unset = _gated(True, remedies=["the knob set in the runtime config"])
+        unset = _gated(True, remedies=[session_dispatch.KNOB_REMEDY])
         placed, last, calls, _, err = self._place([unset])
         self.assertTrue(last.held)
         self.assertEqual((calls, err), ([0.0], ""))
@@ -1624,6 +1618,8 @@ class Reservations(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.directory = Path(scratch.name)
+        # The total binds only a no-reading gate; a reading carries its own.
+        dev_config_fixture.use(self, {**FLEET, "fleet.total": 3})
 
     def test_a_reservation_is_pending_until_live_or_expired(self):
         session_dispatch.reserve(self.directory, 20, 0, now=1000)
@@ -1652,14 +1648,12 @@ class Reservations(unittest.TestCase):
         live = reading(total=20, building=17, slots=3)
         launched: list[str] = []
 
-        def lagging(_slots, _directory, env=None):
+        def lagging(_slots, _directory):
             time.sleep(0.01)  # widen the read-to-admit window
             return live
 
         def gater(remaining, directory, **kw):
-            return session_dispatch.gate(
-                remaining, directory, env=dict(FLEET), reader=lagging, **kw
-            )
+            return session_dispatch.gate(remaining, directory, reader=lagging, **kw)
 
         def form(name, count):
             slots = [slot(["task", f"{name}{n}"]) for n in range(count)]
@@ -1698,11 +1692,7 @@ class Reservations(unittest.TestCase):
             self.directory,
             lambda s: launched.append(s.command),
             gater=lambda remaining, directory, **kw: session_dispatch.gate(
-                remaining,
-                directory,
-                env={**FLEET, "DS_FLEET_TOTAL": "3"},
-                reader=Readings(NO_READING),
-                **kw,
+                remaining, directory, reader=Readings(NO_READING), **kw
             ),
             sleep=lambda _s: None,
         )
@@ -1733,7 +1723,6 @@ class Reservations(unittest.TestCase):
             gater=lambda remaining, directory, **kw: session_dispatch.gate(
                 remaining,
                 directory,
-                env={**FLEET, "DS_FLEET_TOTAL": "3"},
                 reader=Readings(NO_READING),
                 clock=lambda: now[0],
                 **kw,
@@ -1754,7 +1743,7 @@ class Reservations(unittest.TestCase):
             self.directory,
             lambda s: launched.append(s.command),
             gater=lambda remaining, directory, **kw: session_dispatch.gate(
-                remaining, directory, env=dict(FLEET), reader=Readings(queued), **kw
+                remaining, directory, reader=Readings(queued), **kw
             ),
             sleep=lambda _s: None,
         )
@@ -1802,7 +1791,7 @@ class Reservations(unittest.TestCase):
             lambda s: None,
             over_budget=True,
             gater=lambda remaining, directory, **kw: session_dispatch.gate(
-                remaining, directory, env=dict(FLEET), reader=Readings(refused), **kw
+                remaining, directory, reader=Readings(refused), **kw
             ),
             sleep=lambda _s: None,
         )
@@ -1815,7 +1804,6 @@ class Reservations(unittest.TestCase):
         session_dispatch.gate(
             [slot(["task", "1"])],
             self.directory,
-            env=dict(FLEET),
             reader=Readings(reading()),
         )
         self.assertEqual(list(self.directory.iterdir()), [])
@@ -1965,9 +1953,12 @@ class LiveBlockers(unittest.TestCase):
 #: Architect issue numbers in `ROLES`, beyond the ones the batch fixture uses.
 ARCHITECTS = ("9", "11", "56", "1572")
 
+#: The architects' cap's dev config key.
+ARCHITECT_CAP = session_dispatch.ARCHITECT_KNOB
+
 
 class Architects(unittest.TestCase):
-    """The architects' cap (`DROPSET_FLEET_ARCHITECT_TOTAL`)."""
+    """The architects' cap (`fleet.architect_total`)."""
 
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
@@ -1982,21 +1973,16 @@ class Architects(unittest.TestCase):
         if live:
             self.pids.add(pid)
 
-    def gate(self, slots, *readings, cap="2", over_budget=False, **kw):
-        env = (
-            dict(FLEET)
-            if cap is None
-            else {**FLEET, "DROPSET_FLEET_ARCHITECT_TOTAL": cap}
-        )
-        return session_dispatch.gate(
-            slots,
-            self.dir,
-            over_budget=over_budget,
-            env=env,
-            reader=Readings(*(readings or (reading(),))),
-            processes=lambda: self.pids,
-            **kw,
-        )
+    def gate(self, slots, *readings, cap=2, over_budget=False, **kw):
+        config = dict(FLEET) if cap is None else {**FLEET, ARCHITECT_CAP: cap}
+        with dev_config_fixture.applied(config):
+            return session_dispatch.gate(
+                slots,
+                self.dir,
+                over_budget=over_budget,
+                reader=Readings(*(readings or (reading(),))),
+                **{"processes": lambda: self.pids, **kw},
+            )
 
     def architects(self, *numbers):
         return [slot(["issue", n]) for n in numbers]
@@ -2105,33 +2091,33 @@ class Architects(unittest.TestCase):
         self.assertEqual(names(result.admitted), ["issue 2163"])
         self.assertEqual(
             result.held[0][1],
-            "DROPSET_FLEET_ARCHITECT_TOTAL='four' is not a non-negative whole number",
+            "fleet.architect_total='four' is not a non-negative whole number",
         )
-        self.assertEqual(result.remedies, ["the knob set in the runtime config"])
+        self.assertEqual(result.remedies, [session_dispatch.KNOB_REMEDY])
         # A non-ASCII digit passes `str.isdigit` but not `int`: still refused.
         held = self.gate(self.architects("2230"), cap="²").held
         self.assertIn("is not a non-negative whole number", held[0][1])
 
-    def test_the_cap_is_read_from_the_runtime_config(self):
-        profile = self.dir / "zshrc"
-        profile.write_text("export DROPSET_FLEET_ARCHITECT_TOTAL=3\n")
-        env, notes = session_dispatch.fleet_env(
-            {**FLEET, "DROPSET_FLEET_ARCHITECT_TOTAL": "1"}, profile
-        )
-        self.assertEqual(env["DROPSET_FLEET_ARCHITECT_TOTAL"], "3")
-        self.assertIn("DROPSET_FLEET_ARCHITECT_TOTAL: this shell holds 1", notes[0])
+    def test_the_cap_is_read_from_the_dev_config_at_call_time(self):
+        self.record("9", 101)
+        for cap, admitted in ((1, []), (3, ["issue 2230"]), ("3", ["issue 2230"])):
+            with self.subTest(cap=cap):
+                result = self.gate(self.architects("2230"), cap=cap)
+                self.assertEqual(names(result.admitted), admitted)
+
+    def test_an_unreadable_dev_config_holds_every_architect(self):
+        with dev_config_fixture.applied(FLEET) as path:
+            path.write_text("[fleet\n", encoding="utf-8")
+            cap = session_dispatch.architect_cap(self.dir, processes=lambda: set())
+        self.assertIn("the dev config is unreadable", cap.error)
+        self.assertTrue(cap.holds(self.architects("2230")[0], []))
+        self.assertEqual(cap.remedy, session_dispatch.KNOB_REMEDY)
 
     def test_an_unreadable_process_table_holds_architects_and_says_why(self):
         def broken():
             raise machine_load.NoReading("ps exited 1")
 
-        result = session_dispatch.gate(
-            self.architects("2230"),
-            self.dir,
-            env={**FLEET, "DROPSET_FLEET_ARCHITECT_TOTAL": "2"},
-            reader=Readings(reading()),
-            processes=broken,
-        )
+        result = self.gate(self.architects("2230"), processes=broken)
         self.assertEqual(result.admitted, [])
         self.assertIn("could not be counted (ps exited 1)", result.held[0][1])
 
@@ -2181,11 +2167,7 @@ class Architects(unittest.TestCase):
             patcher = unittest.mock.patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = unittest.mock.patch.dict(
-            os.environ, {"DROPSET_FLEET_ARCHITECT_TOTAL": "1"}
-        )
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        dev_config_fixture.use(self, {**FLEET, ARCHITECT_CAP: 1})
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
             rc = session_dispatch.run(["issue", "2230"])
@@ -2243,64 +2225,6 @@ class Finished(unittest.TestCase):
             ["✳ 914"], api_key="k", post=lambda *_args: None
         )
         self.assertEqual(malformed, [])
-
-
-class RuntimeConfig(unittest.TestCase):
-    def _read(self, text):
-        with tempfile.TemporaryDirectory() as scratch:
-            path = Path(scratch) / "zshrc"
-            path.write_text(text)
-            return session_dispatch.read_runtime_config(path)
-
-    def test_literal_assignments_parse_and_the_last_wins(self):
-        got = self._read(
-            "DS_FLEET_TOTAL=8\n"
-            'export DS_FLEET_TOTAL="16"\n'
-            "typeset -x DS_FLEET_RESERVE_GB=6 # comment\n"
-            "# DS_FLEET_BUILD_WAIT_S=99\n"
-            "NOT_OURS=1\n"
-        )
-        self.assertEqual(got, {"DS_FLEET_TOTAL": "16", "DS_FLEET_RESERVE_GB": "6"})
-
-    def test_an_expansion_is_not_a_literal(self):
-        got = self._read('DS_FLEET_TOTAL=$(nproc)\nDS_FLEET_CPU_LOAD_MAX="$X"\n')
-        self.assertEqual(got, {})
-
-    def test_an_indented_assignment_in_a_body_is_left_to_the_environment(self):
-        # A line scan cannot evaluate a branch or a function, so the textually
-        # last assignment would win on every host or call; it is not read.
-        got = self._read(
-            "DS_FLEET_TOTAL=16\n"
-            "if [[ $HOST == mini ]]; then\n"
-            "  export DS_FLEET_TOTAL=8\n"
-            "fi\n"
-            "ds_low() {\n"
-            "  export DS_FLEET_TOTAL=4\n"
-            "}\n"
-        )
-        self.assertEqual(got, {"DS_FLEET_TOTAL": "16"})
-
-    def test_only_the_first_command_is_read_and_unset_clears(self):
-        got = self._read(
-            "DS_FLEET_TOTAL=20; echo hi\n"
-            "export DS_FLEET_CPU_LOAD_MAX=8 DS_FLEET_RESERVE_GB=6\n"
-            "DS_FLEET_BUILD_WAIT_S=30 some_command\n"
-            "unset DS_FLEET_RESERVE_GB\n"
-        )
-        self.assertEqual(got, {"DS_FLEET_TOTAL": "20", "DS_FLEET_CPU_LOAD_MAX": "8"})
-
-    def test_a_missing_file_is_unreadable(self):
-        self.assertIsNone(session_dispatch.read_runtime_config(Path("/nonexistent/z")))
-
-    def test_a_knob_the_config_leaves_unset_keeps_the_environment_s(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            path = Path(scratch) / "zshrc"
-            path.write_text("DS_FLEET_TOTAL=16\n")
-            env, notes = session_dispatch.fleet_env(
-                {"DS_FLEET_TOTAL": "16", "DS_FLEET_BUILD_WAIT_S": "30"}, path
-            )
-        self.assertEqual(env["DS_FLEET_BUILD_WAIT_S"], "30")
-        self.assertEqual(notes, [])
 
 
 if __name__ == "__main__":

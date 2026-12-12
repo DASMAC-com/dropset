@@ -815,7 +815,7 @@ def reclaim_private(
         root = cargo_lanes.target_root(env)
     number = int(issue.split("-")[1])
     # A number that could name a lane never has a private dir.
-    if number < max(cargo_lanes.PRIVATE_MIN, cargo_lanes.lane_count(env)):
+    if number < max(cargo_lanes.PRIVATE_MIN, cargo_lanes.lane_count()):
         return
     try:
         out = cargo_lanes.remove_private(root, number, apply)

@@ -40,8 +40,10 @@ variable is what a Bedrock launch reads. The payload names it
 ``AWS_BEARER_TOKEN_BEDROCK`` either way, and the taker parks it under
 ``HANDOVER`` until a Bedrock launch promotes it.
 
-**The off switch** is ``SWITCH`` set to ``0``: this side makes no pipe, the
-taker reads none, and every launch reads 1Password itself.
+**The off switch** is ``fleet.secrets_handoff = 0`` in the dev config, the
+key the taker reads too: this side makes no pipe, the taker reads none, and
+every launch reads 1Password itself. A dev config this side cannot read
+counts as off, the safe side: a launch handed nothing reads 1Password.
 
 **No value is ever shown.** A value moves only from this process's environment
 to the pipe. It is never an argument, a typed line or a file's content. Every
@@ -58,6 +60,8 @@ import threading
 import time
 from pathlib import Path
 
+import dev_config
+
 #: Every name a payload may carry. The taker's list in `.claude/shell/init.zsh`
 #: (`_DS_HANDOFF_NAMES`) must match it.
 NAMES = ("LINEAR_API_KEY", "GITHUB_MCP_PAT", "AWS_BEARER_TOKEN_BEDROCK")
@@ -68,9 +72,6 @@ HANDOVER = "_DS_HANDOFF_BEDROCK"
 
 #: The Bedrock token's payload name, read from ``HANDOVER`` when it is unset.
 BEDROCK = "AWS_BEARER_TOKEN_BEDROCK"
-
-#: The off switch, the same knob the taker reads: ``0`` turns the hand-off off.
-SWITCH = "DS_SECRETS_HANDOFF"
 
 #: The largest payload the taker accepts (`_DS_HANDOFF_MAX` in the shell).
 MAX_BYTES = 16384
@@ -101,15 +102,24 @@ def _printable(value: str) -> bool:
     return bool(value) and all("!" <= ch <= "~" for ch in value)
 
 
+def switched_off() -> bool:
+    """True when the dev config turns the hand-off off, or cannot be read."""
+    try:
+        value = dev_config.get("fleet.secrets_handoff")
+    except dev_config.DevConfigError:
+        return True
+    return dev_config.scalar_text(value).strip() == "0"
+
+
 def payload(env=None) -> tuple[bytes, list[str]]:
     """The bytes to hand over and the names they carry, from ``env``
     (this process's environment when `None`). A name that is unset, empty or
     not a printable token is left out, and the launcher reads it from 1Password.
     The Bedrock token is read from ``HANDOVER`` when its own name is unset. With
-    the off switch set, nothing is handed over.
+    the off switch set (`switched_off`), nothing is handed over.
     """
     env = os.environ if env is None else env
-    if env.get(SWITCH) == "0":
+    if switched_off():
         return b"", []
     values = {name: env.get(name, "") for name in NAMES}
     if not _printable(values[BEDROCK]):

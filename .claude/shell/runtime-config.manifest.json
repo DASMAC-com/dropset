@@ -20,17 +20,6 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
-      "default": null,
-      "kind": "knob",
-      "name": "DROPSET_FLEET_ARCHITECT_TOTAL",
-      "required": false,
-      "verbs": [
-        "every launch",
-        "session dispatch"
-      ]
-    },
-    {
       "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Gate slots",
       "default": null,
       "kind": "launcher-set",
@@ -67,32 +56,6 @@
       ]
     },
     {
-      "anchor": "docs/conventions/architect-sessions-and-gates.md \u2192 The AWS login gate",
-      "default": null,
-      "kind": "knob",
-      "name": "DS_AWS_PROFILE",
-      "required": false,
-      "successor": "DROPSET_AWS_PROFILE",
-      "verbs": [
-        "schedule"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Lanes",
-      "default": null,
-      "kind": "knob",
-      "name": "DS_CARGO_LANES",
-      "required": true,
-      "required_unless": {
-        "DS_CARGO_POOL": "0"
-      },
-      "successor": "DROPSET_CARGO_LANES",
-      "verbs": [
-        "every launch while the pool is on",
-        "upkeep"
-      ]
-    },
-    {
       "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Lanes",
       "default": "1",
       "kind": "toggle",
@@ -116,54 +79,6 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
-      "default": "120",
-      "kind": "knob",
-      "name": "DS_FLEET_BUILD_WAIT_S",
-      "required": false,
-      "successor": "DROPSET_FLEET_BUILD_WAIT_S",
-      "verbs": [
-        "every launch",
-        "session dispatch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
-      "default": null,
-      "kind": "knob",
-      "name": "DS_FLEET_CPU_LOAD_MAX",
-      "required": true,
-      "successor": "DROPSET_FLEET_CPU_LOAD_MAX",
-      "verbs": [
-        "every launch",
-        "session dispatch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
-      "default": "physical memory \u00f7 8",
-      "kind": "knob",
-      "name": "DS_FLEET_RESERVE_GB",
-      "required": false,
-      "successor": "DROPSET_FLEET_RESERVE_GB",
-      "verbs": [
-        "every launch",
-        "session dispatch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
-      "default": null,
-      "kind": "knob",
-      "name": "DS_FLEET_TOTAL",
-      "required": true,
-      "successor": "DROPSET_FLEET_TOTAL",
-      "verbs": [
-        "every launch",
-        "session dispatch"
-      ]
-    },
-    {
       "anchor": "docs/conventions/iterm-integration.md \u2192 iTerm2 tab-color integration",
       "default": null,
       "kind": "toggle",
@@ -172,19 +87,6 @@
       "successor": "DROPSET_ITERM_DISABLED",
       "verbs": [
         "session dispatch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/secrets-handoff.md \u2192 Secrets hand-off: the Bedrock token and the off switch",
-      "default": "on",
-      "kind": "knob",
-      "name": "DS_SECRETS_HANDOFF",
-      "required": false,
-      "successor": "DROPSET_SECRETS_HANDOFF",
-      "verbs": [
-        "every launch",
-        "fleet",
-        "schedule"
       ]
     },
     {

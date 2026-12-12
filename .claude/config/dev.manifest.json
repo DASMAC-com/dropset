@@ -57,6 +57,7 @@
       "env": "DS_AWS_PROFILE",
       "key": "aws.profile",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -106,6 +107,7 @@
       "env": "DS_CARGO_LANES",
       "key": "cargo_pool.lanes",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": true,
       "required_unless": {
@@ -122,6 +124,7 @@
       "env": "DROPSET_FLEET_ARCHITECT_TOTAL",
       "key": "fleet.architect_total",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -135,6 +138,7 @@
       "env": "DS_FLEET_BUILD_WAIT_S",
       "key": "fleet.build_wait_s",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -148,6 +152,7 @@
       "env": "DS_FLEET_CPU_LOAD_MAX",
       "key": "fleet.cpu_load_max",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": true,
       "verbs": [
@@ -174,6 +179,7 @@
       "env": "DS_FLEET_RESERVE_GB",
       "key": "fleet.reserve_gb",
       "kind": "knob",
+      "moved": true,
       "note": "unset means physical memory \u00f7 8, computed by the reader's caller",
       "pinned": false,
       "required": false,
@@ -188,6 +194,7 @@
       "env": "DS_SECRETS_HANDOFF",
       "key": "fleet.secrets_handoff",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -215,6 +222,7 @@
       "env": "DS_FLEET_TOTAL",
       "key": "fleet.total",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": true,
       "verbs": [

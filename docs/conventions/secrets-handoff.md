@@ -25,6 +25,6 @@ gate's re-read) and points here.
   typed launch's do. A retyped verb in that tab reads 1Password again,
   prompting once the tab's sign-in has ended; keeping the token for a
   prompt-free retry was the road not taken.
-- **The off switch** is `DS_SECRETS_HANDOFF=0`, an optional knob, default on,
-  read by both sides (the shell init exports it, so the giver sees it): no pipe
-  is made or read, and every launch reads 1Password itself.
+- **The off switch** is `[fleet] secrets_handoff = 0` in the dev config, default
+  on, read by both sides (an unreadable file is off to the giver): no pipe is
+  made or read, and every launch reads 1Password itself.

@@ -37,12 +37,15 @@ from tests.test_session_dispatch import FLEET, NO_READING, Readings, reading
 def setUpModule():
     # No hand-off unless a case asks for one (`test_secrets_handoff`): a session
     # running this suite holds real keys, and a pipe nobody reads would wait
-    # out its bound in every `--apply` case.
-    patcher = mock.patch.dict(os.environ, {secrets_handoff.SWITCH: "0"})
+    # out its bound in every `--apply` case. The run fixture sets no
+    # architects' cap: the cases that want one set it.
+    patcher = mock.patch.object(secrets_handoff, "switched_off", lambda: True)
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)
-    # Nor the operator's architects' cap: the cases that want one set it.
-    os.environ.pop(fr.session_dispatch.ARCHITECT_KNOB, None)
+
+
+#: The Cli cases' dev config: the Linear ids and the fleet's required knobs.
+CONFIG = {**dev_config_fixture.LINEAR, **FLEET}
 
 
 def _issue(identifier="ENG-889", state="In Progress", title="A task", priority=None):
@@ -473,21 +476,19 @@ class BranchPrs(unittest.TestCase):
 
 class Cli(unittest.TestCase):
     def setUp(self):
-        self._env = mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k", **FLEET})
+        self._env = mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"})
         self._env.start()
         self.addCleanup(self._env.stop)
+        dev_config_fixture.use(self, CONFIG)
         # A green machine unless a case says otherwise, and a scratch
         # substrate directory for the class records.
         self.probe = Readings(reading())
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.state = Path(scratch.name)
-        # The runtime config is a scratch path that does not exist, so the gate
-        # keeps the patched environment rather than reading the real profile.
         for name, value in (
             ("probe", self.probe),
             ("state_dir", lambda: self.state),
-            ("runtime_config_path", lambda: self.state / "absent-zshrc"),
         ):
             patcher = mock.patch.object(fr.session_dispatch, name, value)
             patcher.start()
@@ -788,9 +789,9 @@ class Cli(unittest.TestCase):
             _issue("ENG-102", priority=1),
             _issue("ENG-103", priority=2),
         ]
-        env = {fr.session_dispatch.ARCHITECT_KNOB: cap} if cap is not None else {}
+        knob = {fr.session_dispatch.ARCHITECT_KNOB: cap} if cap is not None else {}
         with (
-            mock.patch.dict(os.environ, env),
+            dev_config_fixture.applied({**CONFIG, **knob}),
             mock.patch.object(fr, "_post", return_value=_page(issues)),
             mock.patch.object(fr, "live_tags", return_value=set(live)),
             mock.patch.object(

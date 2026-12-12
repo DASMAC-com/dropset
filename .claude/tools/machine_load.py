@@ -19,8 +19,8 @@ on, memory, load, swap. One bare call reads all of it::
 ``sessions/<id>.load`` (the launcher's, on every create and every resume, so
 resumes accumulate): the time, the class, the build queue, memory in use and
 compressed, ``load1``, the building and free session counts, the lane count
-(``DS_CARGO_LANES``, required from the runtime config; null when unset or
-not a number) and the verdict for the class. A launch
+(``cargo_pool.lanes`` in the dev config; null when unset, not a whole number
+or unreadable) and the verdict for the class. A launch
 with no reading still appends a ``no-reading`` line. The digest's wait
 section reads them (``wait_ledger.py``).
 
@@ -58,7 +58,7 @@ neither hide a building session nor invent a free one; every live ``claude``
 without a ``free`` record counts as building, which is all of them until the
 launcher writes records.
 
-**One ceiling, every class.** ``DS_FLEET_TOTAL`` bounds the live ``claude``
+**One ceiling, every class.** ``fleet.total`` bounds the live ``claude``
 processes — top-level clients, since a sub-agent runs inside its parent's
 process — so a free slot and a building one spend the same number. Kernel
 pressure and the memory reserve refuse every class. A building session is
@@ -66,12 +66,13 @@ further refused on the load limit and the pool-lock wait, and admitted one at
 a time while any build waits: the load limit exists for sessions that build,
 so a free one is never held on it.
 
-**Knobs** come from the environment (the operator's untracked runtime config);
-the repo carries no machine literal. Two are **required**, with no default:
-``DS_FLEET_TOTAL`` and ``DS_FLEET_CPU_LOAD_MAX`` (the one-minute load average,
-read as cores in use, above which no new builder starts). An unset or malformed
-one is a no reading naming the variable. Two have defaults:
-``DS_FLEET_BUILD_WAIT_S`` (120) and ``DS_FLEET_RESERVE_GB`` (physical / 8).
+**Knobs** come from the dev config's ``[fleet]`` table (``dev_config.py``),
+read at call time; the repo carries no machine literal. Two are **required**,
+with no default: ``fleet.total`` and ``fleet.cpu_load_max`` (the one-minute
+load average, read as cores in use, above which no new builder starts). An
+unset or malformed one is a no reading naming the key, and an unreadable dev
+config one naming the cause. Two have defaults: ``fleet.build_wait_s`` (120)
+and ``fleet.reserve_gb`` (physical / 8).
 Swap is reported, never a refusal: macOS leaves a stale residue paged out
 long after the pressure that caused it has gone.
 
@@ -99,7 +100,9 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
+
+import dev_config
 
 GIB = 1024**3
 
@@ -436,39 +439,63 @@ def _number(raw: str, cast: Callable[[str], float]) -> float:
     return value
 
 
-def read_knobs(env, physical: int) -> Knobs:
-    """The knobs from `env`; an unset or malformed required one raises
-    `NoReading` naming the variable, so every caller refuses alike."""
+def read_knobs(physical: int) -> Knobs:
+    """The knobs from the dev config, read now; an unset or malformed required
+    one raises `NoReading` naming the key, and an unreadable file one naming
+    the cause, so every caller refuses alike."""
     notes: list[str] = []
+    try:
+        values = {
+            "fleet.build_wait_s": dev_config.get("fleet.build_wait_s"),
+            "fleet.total": dev_config.get("fleet.total"),
+            "fleet.reserve_gb": dev_config.get("fleet.reserve_gb"),
+            "fleet.cpu_load_max": dev_config.get("fleet.cpu_load_max"),
+        }
+    except dev_config.DevConfigError as exc:
+        raise NoReading(f"the dev config is unreadable ({exc})") from None
 
-    def required(name: str, cast: Callable[[str], float]) -> float:
-        raw = env.get(name, "").strip()
+    def text(key: str) -> str:
+        return dev_config.scalar_text(values[key]).strip()
+
+    def required(key: str, cast: Callable[[str], float]) -> float:
+        raw = text(key)
         if not raw:
-            raise NoReading(f"{name} is unset; set it in the runtime config")
+            raise NoReading(f"{key} is unset; set it in the dev config")
         try:
             return _number(raw, cast)
         except ValueError:
-            raise NoReading(f"{name}={raw!r} is not a non-negative number") from None
+            raise NoReading(f"{key}={raw!r} is not a non-negative number") from None
 
-    def knob(name: str, default: float, cast: Callable[[str], float]) -> float:
-        raw = env.get(name, "").strip()
+    def knob(key: str, default: float, cast: Callable[[str], float]) -> float:
+        raw = text(key)
         if not raw:
             return default
         try:
             return _number(raw, cast)
         except ValueError:
             notes.append(
-                f"{name}={raw!r} is not a non-negative number; using {default:g}"
+                f"{key}={raw!r} is not a non-negative number; using {default:g}"
             )
             return default
 
     return Knobs(
-        build_wait_s=knob("DS_FLEET_BUILD_WAIT_S", 120, float),
-        total=int(required("DS_FLEET_TOTAL", int)),
-        reserve=int(knob("DS_FLEET_RESERVE_GB", physical / 8 / GIB, float) * GIB),
-        cpu_load_max=required("DS_FLEET_CPU_LOAD_MAX", float),
+        build_wait_s=knob("fleet.build_wait_s", 120, float),
+        total=int(required("fleet.total", int)),
+        reserve=int(knob("fleet.reserve_gb", physical / 8 / GIB, float) * GIB),
+        cpu_load_max=required("fleet.cpu_load_max", float),
         notes=notes,
     )
+
+
+def lane_count() -> int | None:
+    """``cargo_pool.lanes`` for a launch record: `None` when it is unset, not
+    a whole number or the dev config is unreadable — a record never fails."""
+    try:
+        value: Any = dev_config.get("cargo_pool.lanes")
+    except dev_config.DevConfigError:
+        return None
+    raw = dev_config.scalar_text(value).strip()
+    return int(raw) if raw.isdecimal() else None
 
 
 def machine_refusals(r: Reading, k: Knobs, cls: str) -> list[str]:
@@ -675,16 +702,15 @@ def sample_line(r: Reading, now: datetime) -> str:
 
 
 def record_line(
-    r: Reading | None, k: Knobs | None, cls: str, now: datetime, env, error: str = ""
+    r: Reading | None, k: Knobs | None, cls: str, now: datetime, error: str = ""
 ) -> str:
     """One launch record: the reading a session started or resumed under, as
     one compact JSON line for its ``sessions/<id>.load``. A no-reading launch
     still leaves a line, so a gap in the record is never silent."""
-    lanes = env.get("DS_CARGO_LANES", "")
     rec: dict = {
         "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "class": cls,
-        "lanes": int(lanes) if lanes.isdecimal() else None,
+        "lanes": lane_count(),
     }
     if r is None or k is None:
         return json.dumps(
@@ -743,17 +769,15 @@ def no_reading(reason: str, as_json: bool) -> int:
     return NO_READING
 
 
-def _record_no_reading(opts, now: datetime, env, reason: str) -> None:
+def _record_no_reading(opts, now: datetime, reason: str) -> None:
     if opts.record:
         try:
-            append_record(
-                opts.record, record_line(None, None, opts.cls, now, env, reason)
-            )
+            append_record(opts.record, record_line(None, None, opts.cls, now, reason))
         except OSError:
             pass
 
 
-def main(argv: list[str] | None = None, runner: Runner = run, env=None) -> int:
+def main(argv: list[str] | None = None, runner: Runner = run) -> int:
     parser = _Parser(description=__doc__.splitlines()[0])
     parser.add_argument("--json", action="store_true", help="print the fields as JSON")
     parser.add_argument("--sessions", type=int, default=None, metavar="N")
@@ -777,13 +801,12 @@ def main(argv: list[str] | None = None, runner: Runner = run, env=None) -> int:
     if asked < 1:
         parser.error("--sessions must be at least 1")
     state_dir = opts.state_dir or default_state_dir()
-    env = os.environ if env is None else env
     now = datetime.now(timezone.utc)
     try:
         if platform.system() != "Darwin" and runner is run:
             raise NoReading(f"not Darwin ({platform.system()})")
         reading = read_machine(runner, state_dir)
-        knobs = read_knobs(env, reading.memory.physical)
+        knobs = read_knobs(reading.memory.physical)
         slots, _ = verdict(reading, knobs, opts.cls)
         out = (
             json.dumps(as_json(reading, knobs, opts.cls, asked), indent=2)
@@ -791,10 +814,10 @@ def main(argv: list[str] | None = None, runner: Runner = run, env=None) -> int:
             else render(reading, knobs, opts.cls, asked, asked_given)
         )
     except NoReading as exc:
-        _record_no_reading(opts, now, env, str(exc))
+        _record_no_reading(opts, now, str(exc))
         return no_reading(str(exc), opts.json)
     except Exception as exc:  # noqa: BLE001 — a crash must not exit 1 (AMBER)
-        _record_no_reading(opts, now, env, f"{type(exc).__name__}: {exc}")
+        _record_no_reading(opts, now, f"{type(exc).__name__}: {exc}")
         return no_reading(f"{type(exc).__name__}: {exc}", opts.json)
     # After the reading, not inside it: a log that cannot be written is a
     # warning, never a no-reading verdict on a reading that succeeded.
@@ -802,7 +825,7 @@ def main(argv: list[str] | None = None, runner: Runner = run, env=None) -> int:
     if opts.sample:
         writes.append((state_dir / SAMPLE_LOG, sample_line(reading, now)))
     if opts.record:
-        writes.append((opts.record, record_line(reading, knobs, opts.cls, now, env)))
+        writes.append((opts.record, record_line(reading, knobs, opts.cls, now)))
     for path, line in writes:
         try:
             append_record(path, line)

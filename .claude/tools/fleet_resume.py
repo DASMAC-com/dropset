@@ -45,13 +45,13 @@ over the resume list with each session's class read back from its launch
 record, never re-inspected. Resume runs before any new dispatch, so in-flight
 work takes the budget first; what the reading cannot admit is listed as held
 with the number that refused it, and ``--over-budget`` (``fleet go
---over-budget``) admits it anyway, ``DS_FLEET_TOTAL`` excepted. A resumed
+--over-budget``) admits it anyway, ``fleet.total`` excepted. A resumed
 session spends one of that total like a new one, and a resumed building
 session counts as a builder, since it builds again within minutes. The resume
 list is in Linear priority order (none last), so where a cap binds the urgent
 session resumes first; a resumed architect (its ``.tier`` reads ``advisor``)
-meets the architects' cap, ``DROPSET_FLEET_ARCHITECT_TOTAL``, and the rest are
-listed as held. Under
+meets the architects' cap, ``fleet.architect_total``, and the rest are
+listed as held. Both are read from the dev config at call time. Under
 ``--apply`` the reading runs under the dispatcher's machine-wide admission lock
 and reserves what it admits, so a dispatch racing the resume cannot spend the
 same free slots (see the dispatcher's "One admission at a time").

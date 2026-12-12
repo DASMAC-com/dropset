@@ -23,11 +23,12 @@ run is refused (``dev_config.run_vouched``).
 
 from __future__ import annotations
 
+import contextlib
 import os
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 from unittest import mock
 
 import dev_config
@@ -61,16 +62,21 @@ def use(case: unittest.TestCase, values: dict[str, Any] | None = None) -> Path:
     The file holds :data:`SAFE` and ``values`` only: pass ``{**LINEAR, ...}``
     to keep the ids. A subprocess inheriting the environment reads it too.
     """
-    tmp = tempfile.TemporaryDirectory()
-    case.addCleanup(tmp.cleanup)
-    path = Path(tmp.name) / "dev.toml"
-    path.write_text(
-        dev_config.render_toml({**SAFE, **(values or {})}), encoding="utf-8"
-    )
-    for patcher in (
-        mock.patch.dict(os.environ, {dev_config.ENV_OVERRIDE: str(path)}),
-        mock.patch.object(dev_config, "_default", dev_config.DevConfig(path=path)),
-    ):
-        patcher.start()
-        case.addCleanup(patcher.stop)
-    return path
+    stack = contextlib.ExitStack()
+    case.addCleanup(stack.close)
+    return stack.enter_context(applied(values))
+
+
+@contextlib.contextmanager
+def applied(values: dict[str, Any] | None = None) -> Iterator[Path]:
+    """:func:`use` for the ``with`` block alone, for a helper no case owns."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "dev.toml"
+        path.write_text(
+            dev_config.render_toml({**SAFE, **(values or {})}), encoding="utf-8"
+        )
+        with (
+            mock.patch.dict(os.environ, {dev_config.ENV_OVERRIDE: str(path)}),
+            mock.patch.object(dev_config, "_default", dev_config.DevConfig(path=path)),
+        ):
+            yield path

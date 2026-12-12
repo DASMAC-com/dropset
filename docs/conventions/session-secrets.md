@@ -159,21 +159,18 @@ the class its `<key>.class` record carries, to `sessions/<id>.load` and its
 sample line to `fleet-load.log`, both beside the substrate markers, and the
 daily digest's `## Wait` section reads them back. The probe's knobs sit in the
 same file. The first two are **required**: unset or malformed, the probe answers
-no reading naming the variable and the launcher refuses the launch, as it does
+no reading naming the key and the launcher refuses the launch, as it does
 an unset model tier. The cargo pool's two knobs are required in the same way
 while the pool is on (`fleet-and-cargo-pool.md` → "Both knobs are required").
 The launcher exports none of them: the probe reads the file itself, and only
 `CARGO_BUILD_JOBS`, which cargo reads from its environment, is exported once
 the gate passes.
 
-The dispatcher (`session_dispatch.py`, and `fleet_resume.py` through its
-gate) does not trust that export: a long-lived scheduler or curator tab
-holds the value it was launched with. It re-reads the four `DS_FLEET_*`
-knobs from the profile (`$ZDOTDIR/.zshrc`, else `~/.zshrc`) at call time,
-runs the probe under them, and prints a note naming both values when the
-shell disagrees. Only literal assignments at column zero are read, so a knob
-set inside a function or conditional, a knob the profile does not set, and
-an unreadable profile all fall back to the environment.
+The dispatcher (`session_dispatch.py`, and `fleet_resume.py` through its gate)
+reads the `[fleet]` knobs and the architects' cap from the file at each call,
+as the probe does, so a value raised there reaches a long-lived scheduler or
+curator tab's next dispatch with no reopen. An unreadable file holds the batch
+when the probe has no reading, naming the cause.
 
 A held verb is waited for in the tool, never retried by hand:
 `session_dispatch.py --wait <minutes>` re-reads the gate every 30 seconds
