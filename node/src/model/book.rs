@@ -150,7 +150,8 @@ impl Scale {
     fn most_within(self, price: u64, budget: Amount) -> Option<Amount> {
         let price = u128::from(price);
         match self {
-            // A unit worth more than 128 bits is worth more than any budget.
+            // Never reached while the scale is at most 10^19, since a u64
+            // price times that fits; a unit worth more would fit no budget.
             Scale::Up(factor) => match price.checked_mul(factor) {
                 Some(per_unit) => budget.mul_div_down(1, per_unit),
                 None => Some(Amount::ZERO),
@@ -165,7 +166,8 @@ impl Scale {
     fn least_reaching(self, price: u64, target: Amount) -> Option<Amount> {
         let price = u128::from(price);
         match self {
-            // A unit worth more than 128 bits covers any target alone.
+            // Never reached while the scale is at most 10^19, since a u64
+            // price times that fits; a unit worth more would cover any target.
             Scale::Up(factor) => match price.checked_mul(factor) {
                 Some(per_unit) => target.mul_div_up(1, per_unit),
                 None if target.is_zero() => Some(Amount::ZERO),
@@ -198,7 +200,9 @@ struct Walk {
     value: Amount,
     /// How many levels the order touched.
     levels: usize,
-    /// Whether the side gave less than was asked of it.
+    /// Whether the side was the limit: its reach was less than the base
+    /// asked for, all of it cost less than the budget, or the order is worth
+    /// less than the target. Rounding to the size step is never running out.
     ran_out: bool,
 }
 
@@ -736,8 +740,8 @@ mod tests {
         assert!(got.is_ok());
     }
 
-    /// The walks' fixture: base at 8 decimals, quote at 4, prices at 1, so
-    /// `e` is -5; a size step of 1,000.
+    /// The walks' fixture: base at 8 decimals, quote at 4, prices at 1
+    /// decimal, so `e` is -5; a size step of 1,000.
     fn walk_book() -> BookSnapshot {
         build(|p| {
             p.price_decimals = 1;
@@ -940,6 +944,41 @@ mod tests {
         assert_eq!(book.walk_sell_quote(some), Ok(walk(0, 0, 0, true)));
         assert_eq!(book.walk_sell_base(Amount::ZERO), Ok(walk(0, 0, 0, false)));
         assert_eq!(book.walk_buy_quote(Amount::ZERO), Ok(walk(0, 0, 0, false)));
+        assert_eq!(book.walk_buy_base(Amount::ZERO), Ok(walk(0, 0, 0, false)));
+        assert_eq!(book.walk_sell_quote(Amount::ZERO), Ok(walk(0, 0, 0, false)));
+    }
+
+    #[test]
+    fn the_walks_on_a_scale_that_multiplies() {
+        // e = 2 - 0 - 0 = 2: a unit at price p is worth 100 × p, exactly.
+        let book = build(|p| {
+            p.price_decimals = 0;
+            p.base_decimals = 0;
+            p.quote_decimals = 2;
+            p.rules.size_step = Amount(1);
+            p.bids = vec![level(5, 10), level(4, 10)];
+            p.asks = vec![level(6, 10), level(7, 10)];
+        })
+        .unwrap();
+        assert_eq!(book.scale, Scale::Up(100));
+        // 10 at 600 is 6,000; 1,450 more buys 2 at 700 (1,400).
+        assert_eq!(
+            book.walk_buy_quote(Amount(7_450)),
+            Ok(walk(12, 7_400, 2, false))
+        );
+        // 5,000 from the first bid; 1 at 400 covers the 300 still missing.
+        assert_eq!(
+            book.walk_sell_quote(Amount(5_300)),
+            Ok(walk(11, 5_400, 2, false))
+        );
+        assert_eq!(
+            book.walk_sell_base(Amount(12)),
+            Ok(walk(12, 5_800, 2, false))
+        );
+        assert_eq!(
+            book.walk_buy_base(Amount(25)),
+            Ok(walk(20, 13_000, 2, true))
+        );
     }
 
     #[test]

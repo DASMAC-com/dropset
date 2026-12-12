@@ -728,7 +728,7 @@ name in the crate root hides Rust's own `core` there.
   out (the reach was the lesser, the whole side costs less than the budget,
   or the order's value is under the target). It allocates nothing, reads a
   level at most twice and may give an order of zero; the fee, the minimums
-  and the public quote are built on it.
+  and the public quote are to be built on it.
 - **`MarketState`** (`state.rs`) is what the node holds for one market:
   `Syncing { since }`, `Live { snapshot, since }` or
   `Excluded { reason, since }`. Only `Live` holds a copy, an

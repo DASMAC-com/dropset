@@ -93,7 +93,8 @@ impl FeeRate {
     pub fn value_within_down(self, budget: Amount) -> Amount {
         // `budget × 1e9 ÷ (1e9 + ppb)`, rounded down, fits with the fee
         // rounded up, so with it rounded down too; the exact answer is at
-        // most one more, since the two differ by under one whole step.
+        // most one more, since its numerator is larger by 1e9 − 1, less than
+        // the divisor.
         let floor = self.value_within(budget);
         match floor.checked_add(Amount(1)) {
             Some(next) if self.gross_down(next).is_some_and(|gross| gross <= budget) => next,
@@ -101,10 +102,10 @@ impl FeeRate {
         }
     }
 
-    /// The smallest value `v` with `v − of_down(v) ≥ target`: zero for a
-    /// target of zero, else `⌊(target − 1) × 1,000,000,000 ÷ (1,000,000,000 −
-    /// ppb)⌋ + 1`. `None` at a rate of 100%, where nothing is left after the
-    /// fee, or when it does not fit.
+    /// The smallest value `v` with `v − of_down(v) ≥ target`. `None` at a
+    /// rate of 100%, where nothing is left after the fee, or when it does not
+    /// fit; else zero for a target of zero, and otherwise `⌊(target − 1) ×
+    /// 1,000,000,000 ÷ (1,000,000,000 − ppb)⌋ + 1`.
     pub fn value_to_net_down(self, target: Amount) -> Option<Amount> {
         let divisor = BILLION.checked_sub(self.0)?;
         if divisor == 0 {
@@ -365,7 +366,6 @@ mod tests {
         let all = FeeRate::from_ppb(BILLION).unwrap();
         assert_eq!(all.value_to_net_down(Amount(1)), None);
         assert_eq!(all.value_to_net_down(Amount::ZERO), None);
-        let all = FeeRate::from_ppb(BILLION).unwrap();
         assert_eq!(all.value_to_net(Amount(1)), None);
         assert_eq!(all.value_to_net(Amount::ZERO), None);
         assert_eq!(all.value_within(Amount(u128::MAX)), Amount(u128::MAX / 2));
