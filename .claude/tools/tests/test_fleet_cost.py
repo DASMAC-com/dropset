@@ -1259,6 +1259,28 @@ class ByVerbTest(unittest.TestCase):
         task = next(r for r in rows if r["verb"] == "task")
         self.assertEqual(task["claude_sessions"], 0)
 
+    def test_the_multi_day_breakdown_counts_a_flagged_session_once(self) -> None:
+        """The week row's path: a flagged session spanning two days sums its
+        dollars across both and counts one Claude session."""
+        nxt = "2026-10-14"
+        self._token("1651", "Task/Bedrock")
+        self._flag("1651", "yes")
+        worker = f"{self.base}/.claude/worktrees/1651"
+        self._write(
+            "w/task.jsonl",
+            [
+                prompt("/init-pr", worker),
+                record("m1", worker),
+                record("d2", worker, nxt),
+            ],
+        )
+        rows = fc.verb_breakdown(fc.walk(self.projects, [DAY, nxt]), [DAY, nxt])
+        task = next(r for r in rows if r["verb"] == "Task/Bedrock")
+        self.assertEqual((task["sessions"], task["claude_sessions"]), (1, 1))
+        # Two days' parent records plus the sub-agent's.
+        self.assertAlmostEqual(task["claude_dollars"], 3 * ONE_MESSAGE)
+        self.assertAlmostEqual(task["claude_dollars"], task["dollars"])
+
     def test_the_week_row_sums_the_share(self) -> None:
         rows = [
             {

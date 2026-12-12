@@ -240,7 +240,10 @@ class RenderTest(unittest.TestCase):
 
 class RunTest(unittest.TestCase):
     def _run(
-        self, log_reader, issue_reader, title_reader=lambda numbers: {}
+        self,
+        log_reader,
+        issue_reader,
+        title_reader=lambda numbers: {n: "[Task/Bedrock] Plain" for n in numbers},
     ) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
@@ -264,6 +267,29 @@ class RunTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("1 PR merged (Claude n/a)", out)
         self.assertIn("Claude share unknown", err)
+
+    def test_an_unread_scoped_issue_is_named_and_counted_not_claude(self) -> None:
+        def log_reader(start, *, fetch):
+            stamp = int(start.timestamp()) + 60
+            return f"{stamp}\tfeat(ENG-1): Ship (#1)\n{stamp}\tfeat(ENG-9): Gone (#2)\n"
+
+        code, out, err = self._run(
+            log_reader, lambda start: [], lambda numbers: {1: "Claude: Ship"}
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("2 PRs merged (1 Claude)", out)
+        self.assertIn("1 scoped merge issue(s) not read, counted as not Claude: 9", err)
+
+    def test_no_scoped_merge_reads_no_titles(self) -> None:
+        def log_reader(start, *, fetch):
+            return f"{int(start.timestamp()) + 60}\tchore: Direct (#1)\n"
+
+        def title_reader(numbers):
+            raise AssertionError("no scoped merge, so no read")
+
+        code, out, _ = self._run(log_reader, lambda start: [], title_reader)
+        self.assertEqual(code, 0)
+        self.assertIn("1 PR merged (0 Claude)", out)
 
     def test_the_merged_share_comes_from_the_title_read(self) -> None:
         def log_reader(start, *, fetch):

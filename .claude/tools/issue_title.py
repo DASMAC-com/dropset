@@ -3,10 +3,11 @@
 A launchable title leads with brackets (the ``[<Verb>/<Substrate>]`` issue
 token, an ``[Operator]`` mark) and then, for meta work, the ``Claude:``
 mark: ``[Task/Bedrock] Claude: Give the tool a read``. The grammar is
-``docs/conventions/linear-automation.md``'s. Every tool that reads the run
-imports it from here, so the board writer, the filer, the fold, the ratifier,
-the launcher's title check, the day report and the cost tool agree on what is
-Claude work. :func:`fetch_titles` is the one batched title read the day
+``docs/conventions/linear-automation.md``'s. Every tool that asks whether a
+title is Claude work, or splits its token run, imports it from here, so the
+board writer, the filer, the fold, the ratifier, the launcher's title check,
+the day report and the cost tool agree on what is Claude work. (The title
+check's and the day report's own launch-verb reads stay theirs.) :func:`fetch_titles` is the one batched title read the day
 report and the cost tool's flag backfill share.
 
 Library only; no command line.

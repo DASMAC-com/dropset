@@ -14,8 +14,9 @@ Each count is followed by its share of ``Claude:`` work
   best-effort) committed since midnight whose subject ends in a squash-merge
   ``(#N)`` suffix. The git log is the merge record; Linear makes no state
   transition on merge. The share reads the titles of the issues the
-  subjects' ``type(ENG-###):`` scopes name, in one Linear call; a subject
-  with no issue number counts as not Claude, and a failed read prints
+  subjects' ``type(ENG-###):`` scopes name, in one batched Linear read; a
+  subject with no issue number counts as not Claude, as does a scoped issue
+  the read does not return (named on stderr), and a failed read prints
   ``(Claude n/a)``, never a wrong number.
 * **Specs drafted** — ``[Architect…]``-token issues with a history entry
   today moving them into In Review or Done; an issue counts once, however
@@ -293,8 +294,18 @@ def run(
         merged = (len(numbers), None)
         wanted = [n for n in numbers if n is not None]
         try:
-            titles = (title_reader or _read_titles)(wanted)
+            # No scoped merge: the share is 0, with no read to fail.
+            titles = (title_reader or _read_titles)(wanted) if wanted else {}
             merged = (len(numbers), claude_merges(numbers, titles))
+            unread = sorted({n for n in wanted if n not in titles})
+            if unread:
+                # A scope naming no readable issue (moved, deleted, mistyped)
+                # counts as not Claude, as an unscoped subject does; said.
+                print(
+                    f"day-totals: {len(unread)} scoped merge issue(s) not read, "
+                    f"counted as not Claude: {', '.join(map(str, unread))}",
+                    file=sys.stderr,
+                )
         except DayTotalsError as exc:
             # The share is unknown, never a wrong number; the count stands.
             print(

@@ -413,8 +413,9 @@ def unflagged_numbers(state_dir: Path) -> list[int]:
 def backfill_claude(
     state_dir: Path, titles: dict[int, str], numbers: list[int], write: bool
 ) -> tuple[int, int, list[int]]:
-    """Write ``<n>.claude`` for each of ``numbers`` from its title, never over
-    an existing flag. ``(yes, no, missing)``: the flags written each way, and
+    """Write ``<n>.claude`` for each of ``numbers`` from its title, over any
+    flag there (the caller passes :func:`unflagged_numbers`, so the
+    subcommand never rewrites one). ``(yes, no, missing)``: the flags written each way, and
     the numbers the title read did not return (left unflagged)."""
     yes = no = 0
     missing: list[int] = []
