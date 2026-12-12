@@ -109,7 +109,8 @@ the analyst's purge ask).
       checklist item is done and nothing is left open; an open
       follow-up or an unticked item skips the ask and leaves In
       Review, naming why, after the `/session-metrics` steps (the
-      cost block is already on the issue). Otherwise
+      cost block is already on the issue), then ends as on a no,
+      below. Otherwise
       dry-run the end, which re-checks its gates and carries the
       `brief`, so there is no separate `session_metrics.py` call:
 
@@ -119,7 +120,8 @@ the analyst's purge ask).
       ```
 
       A `refused` line is an item: fix it and re-run, or leave In
-      Review naming why, after the tail as above. A `null` `brief` is
+      Review naming why, after the tail as above, ending as on a no.
+      A `null` `brief` is
       an unpriced session: run `/session-metrics` step 2 for the id and
       re-run the dry run with `--session-id <uuid>`.
 
@@ -141,9 +143,10 @@ the analyst's purge ask).
         --issue ENG-<n>
       ```
 
-   1. **On a no** (or a skipped ask), end the same way with no state
-      written, the issue left In Review — the cost line, the tab green
-      and leftmost, then the client:
+   1. **On a no** (or a skipped ask), append a resume brief, then end
+      the same way with no state written, the issue left In Review — the
+      cost line, the tab green and leftmost, then the client (a pause
+      whose body does not end in a brief is refused):
 
       ```sh
       python3 .claude/tools/close_session.py --end --issue ENG-<n>
