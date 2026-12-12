@@ -488,7 +488,11 @@ their sum (section 8 has the order and its flag). Before anything moves,
 it takes the reviewed fingerprint (`review_diff.py --gate-only`) and, with
 `--mergeable-out`, the mergeability read; either one short of green, or a
 read of a PR head other than the local HEAD (a head not yet pushed), refuses
-the gate with nothing signed or triggered. The race's rules there:
+the gate with nothing signed or triggered. After the wait, its line carries
+the verdict's decisive fields (counts, failing checks, each failed step's
+next command) and, on a green, a second `--gate-only` read's base freshness
+and fingerprint against the reviewed one, so no verdict-file read or re-diff
+follows. The race's rules there:
 
 - **Any red stops both sides.** A local red returns to the session once
   the gate has cancelled every unfinished run on the head, across all

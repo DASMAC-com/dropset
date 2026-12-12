@@ -57,7 +57,9 @@ gate, see :func:`spawn_check`; writes nothing), ``--print-grep-excludes``
 (print the exclude flags a hoisted repo-wide grep should reuse, and exit),
 ``--rebase`` (on a stale base, ``rebase_overlap.py``'s triaged rebase, then a
 re-gate of the rebased tree: :func:`rebase_and_recheck`), ``--verify`` (with
-``--rebase``: the landed rebase's ``verify_head.py`` run too, passed through).
+``--rebase``: the landed rebase's ``verify_head.py`` run too, passed through),
+``--no-push`` (with ``--rebase``: leave the landed rebase unpushed; by default
+that tool pushes it with the lease, under ``--verify`` only once green).
 
 A stale base always carries ``rebase_overlap``, that tool's compact triage
 (:func:`rebase_triage`), its summary line on stderr, so no second call is
@@ -1954,6 +1956,9 @@ REBASE_TOOL = Path(__file__).resolve().parent / "rebase_overlap.py"
 #: restated since that module is never imported here.
 REBASE_UNVERIFIED = 6
 
+#: Its ``EXIT_UNPUSHED``: the landed rebase's push failed.
+REBASE_UNPUSHED = 7
+
 
 def run_rebase_tool(argv: list[str]) -> tuple[int, dict, str]:
     """Run ``rebase_overlap.py`` with ``argv``: ``(exit, JSON, summary line)``.
@@ -1992,13 +1997,19 @@ def rebase_triage(base_ref: str, run=run_rebase_tool) -> dict:
 
 
 def rebase_and_recheck(
-    verdict: dict, recheck, run=run_rebase_tool, verify: bool = False
+    verdict: dict,
+    recheck,
+    run=run_rebase_tool,
+    verify: bool = False,
+    push: bool = True,
 ) -> tuple[int, dict]:
     """``--rebase``: run the triaged rebase a stale verdict asks for, then
     re-gate the rebased tree, so "stale, rebase, re-check" is one call.
     ``verify`` passes ``--verify`` through, so a landed rebase also runs
     ``verify_head.py``: its ``verify`` block rides the verdict and its exit
-    (``EXIT_UNVERIFIED``, 6) is the call's.
+    (``EXIT_UNVERIFIED``, 6) is the call's. That tool pushes the landed
+    rebase unless ``push`` is false (``--no-push``); its ``push`` block rides
+    the verdict, and a failed push (``EXIT_UNPUSHED``, 7) is a blocker.
 
     Returns ``(rebase exit, verdict)``. Nothing runs when the base is fresh
     or the fetch failed (freshness unverified). A rebase that did not land
@@ -2024,7 +2035,13 @@ def rebase_and_recheck(
             ],
         }
     code, out, line = run(
-        ["--base", verdict["base"], "--rebase", *(["--verify"] if verify else [])]
+        [
+            "--base",
+            verdict["base"],
+            "--rebase",
+            *(["--verify"] if verify else []),
+            *([] if push else ["--no-push"]),
+        ]
     )
     if not isinstance(out.get("rebase"), dict):
         raise ReviewDiffError(f"rebase_overlap.py --rebase reported no rebase: {line}")
@@ -2048,8 +2065,9 @@ def rebase_and_recheck(
         "rebase_overlap": triage,
         "rebase": block,
     }
-    if "verify" in out:
-        fresh["verify"] = out["verify"]
+    for key in ("verify", "push"):
+        if key in out:
+            fresh[key] = out[key]
     lost = block.get("completeness", {}).get("incomplete") or []
     if lost:
         files = ", ".join(f["path"] for f in lost)
@@ -2066,6 +2084,13 @@ def rebase_and_recheck(
             *fresh["blockers"],
             "the rebased HEAD is not verified (capture or verify_head.py not "
             "green); read `verify`",
+        ]
+        fresh["ready"] = False
+    if code == REBASE_UNPUSHED:
+        # The gate refuses an unpushed head, so the tree is not ready for it.
+        fresh["blockers"] = [
+            *fresh["blockers"],
+            "the rebased HEAD is not pushed; read `push`",
         ]
         fresh["ready"] = False
     return code, fresh
@@ -2476,8 +2501,10 @@ GATE_ONLY_FIELDS = (
     # counts).
     "rebase_overlap",
     "rebase",
-    # `--rebase --verify`'s capture and HEAD verify, two short lines.
+    # `--rebase --verify`'s capture and HEAD verify, two short lines, and the
+    # landed rebase's push.
     "verify",
+    "push",
     "diff_empty",
     # The gate records both for the enqueue's stale-review check: one hash
     # and the head it was taken at.
@@ -2690,9 +2717,18 @@ def run(argv: list[str]) -> int:
         help="with --rebase: pass --verify to rebase_overlap.py, so a landed "
         "rebase also runs verify_head.py (exit 6 when not green)",
     )
+    parser.add_argument(
+        "--no-push",
+        action="store_true",
+        help="with --rebase: leave the landed rebase unpushed (by default it "
+        "is pushed with the lease, under --verify only once green; exit 7 on "
+        "a failure)",
+    )
     args = parser.parse_args(argv[1:])
     if args.verify and not args.rebase:
         parser.error("--verify needs --rebase: it verifies the rebased tree")
+    if args.no_push and not args.rebase:
+        parser.error("--no-push needs --rebase: it governs the rebase's push")
     if args.rebase and (args.no_fetch or args.spawn_check or args.only):
         parser.error(
             "--rebase fetches and rewrites HEAD; drop --no-fetch / --spawn-check "
@@ -2736,6 +2772,7 @@ def run(argv: list[str]) -> int:
                 args.base, out, fetch=False, only=args.only, overlap=args.overlap
             ),
             verify=args.verify,
+            push=not args.no_push,
         )
         if "rebase" in verdict:
             print(verdict["rebase"]["summary"], file=sys.stderr)

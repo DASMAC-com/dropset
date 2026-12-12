@@ -74,19 +74,16 @@ The one `AskUserQuestion` exists only to opt down; reached through
    `git rebase --onto origin/main <old-base>`, `main` as `<base>` thereafter.
 
 1. **Clean tree, then rebase onto the base.** Uncommitted changes → stop; ask
-   for a commit. One call triages the base delta, probes the signer, rebases:
+   for a commit. One call triages the base delta, probes the signer, rebases
+   and pushes a landed rebase with the lease (`--no-push` opts out):
    `rebase_overlap.py --base <base> --pr --rebase`; a re-rebase (steps 5, 6,
    11, 20) is the stale `review_diff.py` re-run with `--rebase --verify`,
    backgrounded, which passes `--verify` through: on the base it re-captures
-   the fingerprint and runs `verify_head.py`, so neither is a turn of its own
-   (exit 6: not green). A `LOCKED` signer never stops it: it rebases
+   the fingerprint and runs `verify_head.py`, pushing only on green, so none
+   is a turn of its own. A `LOCKED` signer never stops it: it rebases
    `--no-gpg-sign` and step 17 signs once (`docs/conventions/commits-and-prs.md`
-   → "Signing defers to the merge gate"). Exit 1: git failed or refused, nothing
-   in progress; 3, **held** (a predicted WASM-binary conflict, nothing moved):
-   do its `next`; 4, stopped mid-rebase, a predicted conflict included: resolve,
-   `git rebase --continue`, then run its `next` (the `--audit` merge check; add
-   `--verify` at a re-rebase), never a hand rebase first; 5, rebased, but an
-   overlap file's merge lost a line one side added (`completeness`): read it.
+   → "Signing defers to the merge gate"). A non-zero exit: `rebase.md` →
+   "Exit codes".
    "Commit signed" below is `commit_push.py`. State the unsigned count at every
    gate (here, step 12, CI wait, handoff):
    `resign_branch.py count --base <base>`.
@@ -290,7 +287,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    severity, claim); re-read it, never re-derive.
 
 1. **Fix blocking issues** that are mechanical, staged by path and
-   committed; a design decision stays a warning.
+   committed (`commit_push.py --fresh`; `STALE` there → step 6's re-rebase);
+   a design decision stays a warning.
 
    - **A doc fix is a new claim**: verify it; a CLI default against
      `--help`.
@@ -343,14 +341,13 @@ The one `AskUserQuestion` exists only to opt down; reached through
    a file (a `psql -v` query, a tested tool).
 
 1. **Run the test suite (mirror CI)** after its own awaited
-   `review_diff.py --base <base> --gate-only`, before any push or
-   suite; step 4's green `--gate-out` run is that check when its gate
-   line's `head=` is HEAD (the JSON at the path). `targets` is `null`
-   while a rebase is due: re-check with
-   `--rebase --verify`. Otherwise run each `run: true` entry through
-   `run_quiet.py` (`make test` is step 17's `verify_head.py --full`)
-   and record each skip's `reason`; never re-derive the list (rules:
-   the tool's docstring). `merge_group` runs everything.
+   `review_diff.py --base <base> --gate-only`, before any push or suite; step
+   4's green `--gate-out` run is that check when its gate line's `head=` is HEAD
+   (the JSON at the path). `targets` is `null` while a rebase is due: re-check
+   with `--rebase --verify`. Otherwise run each `run: true` entry through
+   `run_quiet.py` (`make test` is step 17's `verify_head.py --full`) and record
+   each skip's `reason`; never re-derive the list (rules: the tool's docstring).
+   `merge_group` runs everything.
 
    - Outside the list: run a check reachable from a changed path its
      trigger misses; a `.github/`-only diff green on head takes CI as
@@ -443,8 +440,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
      --snapshot <scratch>/pre-wait.diff --verdict-out <scratch>/ci.json
    ```
 
-   Exit 0: the summary. 1: `ci.json` per step 18 (`no verdict written` →
-   step 18's wait). 2: a refusal, blocking (`capture not ready` or
+   The line carries the verdict's fields and, on green, step 20's `fresh:`;
+   no `read_result.py` or re-diff follows. Exit 0: the summary. 1: step 18
+   from the line (`ci.json` for links; `no verdict written` → its wait). 2: a
+   refusal, blocking (`capture not ready` or
    `mergeable … blocking` → step 2's rebase, re-run from there;
    `local HEAD … is not the PR head` → push (or pull) per step 12, re-run;
    `unverified` → re-run). 3 (`LOCKED`): trigger held;
@@ -529,6 +528,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
      (`migration_collisions.py --others-from-gh`): `collision` and
      `hold` stop; confirm a probable self-match. The number the shared
      dev DB applied keeps it; a wrong renumber wedges that database.
+   - **Freshness is the gate line's `fresh:`**, never a re-diff.
    - **A rebase-only re-run may enqueue unverified** when
      `rerun.may_enqueue_unverified` holds and the own diff is unchanged
      since its last green pass: step 17, enqueue, the summary saying

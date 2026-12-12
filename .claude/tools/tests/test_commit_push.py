@@ -72,7 +72,9 @@ class CheckpointTests(unittest.TestCase):
         self.cancels.append((branch, head))
         return "cancelled 0 of 0 active run(s)"
 
-    def run_checkpoint(self, *paths, text="feat: Add a\n", sign=True, fix=None):
+    def run_checkpoint(
+        self, *paths, text="feat: Add a\n", sign=True, fix=None, fresh=None
+    ):
         self.msg.write_text(text, encoding="utf-8")
         return cp.checkpoint(
             self.msg,
@@ -81,7 +83,37 @@ class CheckpointTests(unittest.TestCase):
             cancel=self.cancel,
             count=lambda base: (0, "resign-branch | 1 unsigned of 1"),
             fix=fix,
+            fresh=fresh,
         )
+
+    def test_fresh_ends_the_line_with_the_recheck_after_the_push(self):
+        bases = []
+
+        def fresh(base):
+            # Runs after the push: the remote already holds the commit.
+            bases.append((base, self.git("rev-parse", "origin/eng-1")))
+            return "fresh: base fresh, fingerprint ff"
+
+        line = self.run_checkpoint("a.txt", fresh=fresh)
+        self.assertTrue(line.endswith(" | fresh: base fresh, fingerprint ff"), line)
+        self.assertEqual(bases, [("main", self.git("rev-parse", "HEAD"))])
+
+    def test_a_failed_fresh_read_never_fails_the_checkpoint(self):
+        def boom(base):
+            raise RuntimeError("no review_diff")
+
+        line = self.run_checkpoint("a.txt", fresh=boom)
+        self.assertTrue(line.endswith(" | fresh: unread, no review_diff"), line)
+
+    def test_no_fresh_flag_adds_no_segment(self):
+        self.assertNotIn("fresh:", self.run_checkpoint("a.txt"))
+
+    def test_base_freshness_passes_no_reviewed_fingerprint(self):
+        import ci_runs
+
+        with mock.patch.object(ci_runs, "freshness", return_value="fresh: x") as f:
+            self.assertEqual(cp.base_freshness("main"), "fresh: x")
+        f.assert_called_once_with("main", None)
 
     def upcase(self, files):
         """A stand-in fixer: rewrites each file it is handed to upper case."""

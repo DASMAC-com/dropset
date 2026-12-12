@@ -53,6 +53,11 @@ Usage::
     # not green. Long-running, so a caller backgrounds it.
     python3 .claude/tools/rebase_overlap.py --base main --rebase --verify
 
+    # A landed rebase (`--audit`'s included), verified green under `--verify`,
+    # is then pushed with `commit_push.push`'s lease, since the merge gate
+    # refuses an unpushed head; exit 7 when the push fails. `--no-push` skips
+    # it; a red verify never pushes.
+
     # After resolving a stopped rebase and `git rebase --continue`: the merge
     # audit of each overlap file, the `next` a stop names (`--verify` too,
     # whose capture then fetches <base>). `--to` is the SHA the rebase landed
@@ -109,7 +114,8 @@ from ``--base``'s ``git fetch`` and ``--rebase``'s rebase: otherwise it runs
 only ``git merge-base``, ``git log``, ``git diff --name-only`` and (under
 ``--rebase``) ``git merge-tree`` and ``git show``, plus ``--pr``'s
 ``gh pr view --json``, and writes nothing; ``--verify`` adds the gate-only
-capture (a private diff that dies with the call) and ``verify_head.py``.
+capture (a private diff that dies with the call) and ``verify_head.py``, and a
+landed rebase adds its push.
 
 Standard library only. A Python skill-tool under ``.claude/tools/`` —
 deliberately **not** a Cargo workspace member (see ``CLAUDE.md`` → "Skill
@@ -159,6 +165,9 @@ EXIT_INCOMPLETE = 5
 # `--verify`: the branch sits on the base, but the re-capture is not ready or
 # the HEAD verify is not green. The rebase is kept.
 EXIT_UNVERIFIED = 6
+# The rebase landed (and, with `--verify`, verified green) but its push
+# failed: the merge gate refuses an unpushed head, so push before gating.
+EXIT_UNPUSHED = 7
 
 # The HEAD verify `--verify` runs after a landed rebase.
 VERIFY_TOOL = Path(__file__).resolve().parent / "verify_head.py"
@@ -757,6 +766,37 @@ def verify_summary(block: dict) -> str:
     return f"{line} | {block['verify_head']}"
 
 
+def push_rebased() -> dict:
+    """Push the rebased head with ``commit_push.push``, the checkpoint's own
+    push: its lease covers a branch this checkout rebased, and a remote holding
+    work ``HEAD`` lacks still refuses. The merge gate refuses a rebased head
+    that was never pushed, which every session used to learn one gate call
+    late. Never raises: a failure is the block's ``detail``."""
+    import commit_push
+
+    try:
+        branch = _git(["symbolic-ref", "--short", "HEAD"]).strip()
+        return {"pushed": True, "detail": commit_push.push(branch)}
+    except commit_push.Stop as exc:
+        return {"pushed": False, "detail": str(exc), "diverged": exc.diverged}
+    except Exception as exc:  # noqa: BLE001 — the rebase landed; report, never raise
+        return {"pushed": False, "detail": f"{type(exc).__name__}: {exc}"}
+
+
+def push_summary(block: dict) -> str:
+    """The ``push:`` segment of the summary line."""
+    if block["pushed"]:
+        return f"push: {block['detail']}"
+    if "skipped" in block:
+        return f"push: not run, {block['skipped']}"
+    then = (
+        "the remote holds work this branch lacks; reconcile by hand, never force"
+        if block.get("diverged")
+        else "re-run `git push`"
+    )
+    return f"push: FAILED, {block['detail']} — UNPUSHED; {then}"
+
+
 def completeness(
     paths: list[str],
     base: str,
@@ -960,6 +1000,12 @@ def run(argv: list[str]) -> int:
         "compares against (default main; a stop's `next` names it)",
     )
     parser.add_argument(
+        "--no-push",
+        action="store_true",
+        help="with --rebase or --audit: leave a landed rebase unpushed (by "
+        "default it is pushed with the lease; under --verify, only once green)",
+    )
+    parser.add_argument(
         "--pr",
         nargs="?",
         const="",
@@ -978,6 +1024,8 @@ def run(argv: list[str]) -> int:
         parser.error("--audit needs --from, the pre-rebase merge-base, on HEAD")
     if args.verify and not (args.rebase or args.audit):
         parser.error("--verify needs --rebase or --audit")
+    if args.no_push and not (args.rebase or args.audit):
+        parser.error("--no-push needs --rebase or --audit")
 
     pr = None
     if args.pr is not None:
@@ -1020,6 +1068,22 @@ def run(argv: list[str]) -> int:
         base = args.base or args.verify_base
         code, result["verify"] = verify(base, fetch=bool(args.audit))
         line += " | " + verify_summary(result["verify"])
+    # A rebase that landed rewrote HEAD; the gate refuses it until pushed.
+    landed = result.get("rebase", {}).get("outcome") in ("rebased", "audited")
+    if landed:
+        if args.no_push:
+            result["push"] = {"pushed": False, "skipped": "--no-push"}
+        elif code != 0:
+            why = {
+                EXIT_UNVERIFIED: "the rebased head is not verified",
+                EXIT_INCOMPLETE: "an overlap merge is incomplete",
+            }.get(code, f"the rebase exited {code}")
+            result["push"] = {"pushed": False, "skipped": why}
+        else:
+            result["push"] = push_rebased()
+            if not result["push"]["pushed"]:
+                code = EXIT_UNPUSHED
+        line += " | " + push_summary(result["push"])
     json.dump(result if args.full else compact(result), sys.stdout, indent=2)
     print()
     print(line, file=sys.stderr)

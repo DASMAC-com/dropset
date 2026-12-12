@@ -47,6 +47,11 @@ surfaces every failing hook regardless of where it sits.
 
 The child's exit code is propagated, so callers (and CI) still see pass/fail.
 
+**Tree drift.** The run reads ``HEAD`` and a hash of the dirty tree at start
+and at exit; when they differ (an edit, or a rebase landing, while a suite
+ran) a ``⚠ tree changed during run`` line follows the summary, so a green
+from a tree that has since moved is never counted unremarked.
+
 Usage::
 
     python3 .claude/tools/run_quiet.py [--tail N] [--label L] -- CMD ARGS...
@@ -110,6 +115,7 @@ repo's ``make tools-tests``.
 from __future__ import annotations
 
 import collections
+import hashlib
 import os
 import re
 import subprocess
@@ -207,6 +213,10 @@ INSPECT_VERB = "inspect"
 # over-broad pattern must degrade into "narrow your pattern" rather than into a
 # reproduction of the file.
 MAX_GREP_MATCHES = 40
+
+# Seconds each git read of the tree-drift check may take; a slower one skips
+# the check rather than stall the run's summary.
+GIT_STATE_TIMEOUT_S = 30
 
 
 class UsageError(Exception):
@@ -572,12 +582,69 @@ def write_failing_tests(summary):
             sys.stdout.write(line + "\n")
 
 
-def run(tail, label, cmd):
+def _git_out(*args):
+    """A git call's stdout bytes, or ``None`` when it fails or cannot run."""
+    try:
+        proc = subprocess.run(
+            ["git", *args], capture_output=True, timeout=GIT_STATE_TIMEOUT_S
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def tree_state():
+    """``(HEAD, dirty-tree hash)`` for the current directory's checkout, or
+    ``None`` outside one. The hash covers the tracked diff against ``HEAD``
+    and the status listing (so an untracked file's arrival counts, though not
+    its later edits). Compared at start and exit by :func:`run`."""
+    head = _git_out("rev-parse", "HEAD")
+    if head is None:
+        return None
+    diff = _git_out("diff", "HEAD", "--no-ext-diff", "--binary")
+    status = _git_out("status", "--porcelain", "-z")
+    if diff is None or status is None:
+        return None
+    digest = hashlib.sha256(diff + b"\0" + status).hexdigest()
+    return head.decode().strip(), digest
+
+
+def drift_line(before, after):
+    """The ``tree changed during run`` warning, or ``None`` when the tree held
+    (or either read failed). A command that writes the tree itself (a
+    generator) trips it by design; for a suite it means the result may
+    describe neither the tree it started on nor the one now checked out."""
+    if before is None or after is None or before == after:
+        return None
+    if before[0] != after[0]:
+        what = "HEAD moved %s -> %s" % (before[0][:12], after[0][:12])
+    else:
+        what = "the working tree was edited"
+    return (
+        "⚠ tree changed during run (%s): this result may not describe the "
+        "current tree; unless the command wrote it, re-run before counting it\n" % what
+    )
+
+
+def run(tail, label, cmd, state=tree_state):
     """Run `cmd`, capture output to a log, print a summary, return its exit code.
 
     A launch failure (missing binary, permission error) is reported and mapped
-    to LAUNCH_FAILURE_CODE rather than raising.
+    to LAUNCH_FAILURE_CODE rather than raising. ``state`` is read before and
+    after the command; a difference prints :func:`drift_line` under the
+    summary line, so a green from a stale tree never passes unremarked.
     """
+    before = state()
+    try:
+        return _run(tail, label, cmd)
+    finally:
+        warning = drift_line(before, state())
+        if warning:
+            sys.stdout.write(warning)
+
+
+def _run(tail, label, cmd):
+    """:func:`run`'s body."""
     display = label if label else " ".join(cmd)
     # A captured log can hold secrets a wrapped command surfaced (a token in a
     # failing build, an env dump), so keep the dir and file owner-only.

@@ -826,6 +826,125 @@ class FetchModeTests(unittest.TestCase):
     def test_review_diff_restates_the_unverified_exit(self):
         # review_diff never imports this module, so it restates the code.
         self.assertEqual(rd.REBASE_UNVERIFIED, ro.EXIT_UNVERIFIED)
+        self.assertEqual(rd.REBASE_UNPUSHED, ro.EXIT_UNPUSHED)
+
+    def _run(self, *flags: str):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(ro, "signing_probe", return_value=(1, "LOCKED")),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = ro.run(["rebase_overlap.py", "--base", "main", "--rebase", *flags])
+        return code, json.loads(out.getvalue()), err.getvalue()
+
+    def test_a_landed_rebase_pushes_the_rebased_head(self):
+        code, printed, err = self._run()
+        self.assertEqual(code, 0)
+        self.assertTrue(printed["push"]["pushed"])
+        head = self._git(self.clone, "rev-parse", "HEAD")
+        self.assertEqual(self._git(self.upstream, "rev-parse", "feature"), head)
+        self.assertIn("push: pushed origin/feature", err)
+
+    def test_a_rebase_pushed_before_is_pushed_again_with_the_lease(self):
+        self._git(self.clone, "push", "-q", "-u", "origin", "feature")
+        code, printed, err = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("with lease over", printed["push"]["detail"])
+        head = self._git(self.clone, "rev-parse", "HEAD")
+        self.assertEqual(self._git(self.upstream, "rev-parse", "feature"), head)
+
+    def test_no_push_leaves_the_landed_rebase_unpushed(self):
+        with mock.patch.object(ro, "push_rebased") as pushed:
+            code, printed, err = self._run("--no-push")
+        self.assertEqual(code, 0)
+        pushed.assert_not_called()
+        self.assertEqual(printed["push"], {"pushed": False, "skipped": "--no-push"})
+        self.assertIn("push: not run, --no-push", err)
+
+    def test_a_red_verify_never_pushes(self):
+        with mock.patch.object(ro, "push_rebased") as pushed:
+            code, printed, err, _, _ = self._verify_rebase(
+                self.READY, (1, "verify-head: RED lint")
+            )
+        self.assertEqual(code, ro.EXIT_UNVERIFIED)
+        pushed.assert_not_called()
+        self.assertFalse(printed["push"]["pushed"])
+        self.assertIn("push: not run, the rebased head is not verified", err)
+
+    def test_a_green_verify_pushes(self):
+        with mock.patch.object(
+            ro, "push_rebased", return_value={"pushed": True, "detail": "pushed x"}
+        ) as pushed:
+            code, printed, err, _, _ = self._verify_rebase(self.READY)
+        self.assertEqual(code, 0)
+        pushed.assert_called_once_with()
+        self.assertIn("verify-head: GREEN abc | push: pushed x", err)
+
+    def test_a_failed_push_exits_unpushed(self):
+        import commit_push
+
+        def refuse(branch):
+            raise commit_push.Stop(1, f"push failed ({branch} rejected)")
+
+        with mock.patch.object(commit_push, "push", side_effect=refuse):
+            code, printed, err = self._run()
+        self.assertEqual(code, ro.EXIT_UNPUSHED)
+        self.assertFalse(printed["push"]["pushed"])
+        self.assertIn("feature rejected", printed["push"]["detail"])
+        self.assertIn("UNPUSHED; re-run `git push`", err)
+
+    def test_an_up_to_date_branch_pushes_nothing(self):
+        self._git(self.clone, "fetch", "-q", "origin", "main")
+        self._git(self.clone, "rebase", "-q", "origin/main")
+        with mock.patch.object(ro, "push_rebased") as pushed:
+            code, printed, _ = self._run()
+        self.assertEqual(code, 0)
+        pushed.assert_not_called()
+        self.assertNotIn("push", printed)
+
+    def _audit(self, keep_ours: bool):
+        argv = self._resolved_stop(keep_ours)
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(
+                ro, "push_rebased", return_value={"pushed": True, "detail": "p"}
+            ) as pushed,
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = ro.run(argv)
+        return code, json.loads(out.getvalue()), pushed
+
+    def test_a_clean_audit_pushes_the_resolved_rebase(self):
+        code, printed, pushed = self._audit(keep_ours=True)
+        self.assertEqual(code, 0)
+        pushed.assert_called_once_with()
+        self.assertTrue(printed["push"]["pushed"])
+
+    def test_an_incomplete_audit_keeps_the_rebase_unpushed(self):
+        code, printed, pushed = self._audit(keep_ours=False)
+        self.assertEqual(code, ro.EXIT_INCOMPLETE)
+        pushed.assert_not_called()
+        self.assertEqual(printed["push"]["skipped"], "an overlap merge is incomplete")
+
+    def test_a_diverged_push_says_reconcile_never_force(self):
+        line = ro.push_summary(
+            {"pushed": False, "detail": "push failed (x)", "diverged": True}
+        )
+        self.assertIn("UNPUSHED; the remote holds work this branch lacks", line)
+        self.assertIn("never force", line)
+
+    def test_an_unexpected_push_error_is_reported_never_raised(self):
+        import commit_push
+
+        with mock.patch.object(commit_push, "push", side_effect=OSError("gone")):
+            block = ro.push_rebased()
+        self.assertEqual(block, {"pushed": False, "detail": "OSError: gone"})
+
+    def test_no_push_without_a_rebase_is_a_usage_error(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ro.run(["rebase_overlap.py", "--base", "main", "--no-push"])
 
     def test_capture_reads_the_rebased_tree_without_a_fetch(self):
         self._git(self.clone, "fetch", "-q", "origin", "main")
