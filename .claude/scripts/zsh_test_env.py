@@ -97,9 +97,9 @@ def hermetic_env(
     vouched for by this run's held lock (`dev_config.hold_test_run`) so the
     zsh child's reader honours it; `iterm_api.py` reads `iterm.disabled`
     there, and `DS_ITERM_DISABLED` stays forced on beside it for the suites
-    that assert the variable. One thing outranks `env`: `GUARD_BIN` is prepended to
-    whatever PATH results, so a `du` of any path outside the temp root is
-    refused before it walks.
+    that assert the variable. One thing outranks `env`: `GUARD_BIN` is
+    prepended to whatever PATH results, so a `du` of any path outside the
+    temp root is refused before it walks.
     """
     drop = set(SCRUBBED_NAMES) | set(also_scrub) | CONFIG_NAMES
     child = {

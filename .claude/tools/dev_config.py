@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # cspell:word ABSK
 # cspell:word AKIA
+# cspell:word NONBLOCK
 # cspell:word RDONLY
 """The dev config reader: one untracked TOML file, typed by a manifest.
 
@@ -82,6 +83,8 @@ from typing import Any, Mapping
 ENV_OVERRIDE = "DROPSET_DEV_CONFIG"
 #: The run file a live test run holds locked, vouching for its subprocesses.
 RUN_ENV = "DROPSET_DEV_CONFIG_RUN"
+#: Every run file's name starts with it; no other file vouches.
+RUN_PREFIX = "dev-config-run-"
 
 CONFIG_DIR = Path(".claude/config")
 CONFIG_NAME = "dev.toml"
@@ -198,15 +201,18 @@ def run_vouched(environ: Mapping[str, str] | None = None) -> bool:
     """True while another process holds the lock on the run file
     ``DROPSET_DEV_CONFIG_RUN`` names: a live test run started this process.
 
-    The file is opened read-only, never created, and probed with a
-    non-blocking shared lock; getting it means no run holds the file.
+    The file must be one :func:`hold_test_run` names (its prefix), so no
+    other locked file (a held gate slot) vouches. It is opened read-only and
+    non-blocking (a FIFO never hangs the read), never created, and probed
+    with a non-blocking shared lock; getting it means no run holds the file.
     """
     env = os.environ if environ is None else environ
     run = env.get(RUN_ENV)
-    if not run:
+    if not run or not Path(run).name.startswith(RUN_PREFIX):
         return False
+    flags = os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0)
     try:
-        fd = os.open(run, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        fd = os.open(run, flags)
     except OSError:
         return False
     try:
@@ -246,7 +252,7 @@ def hold_test_run() -> Path:
         import atexit
         import tempfile
 
-        fd, name = tempfile.mkstemp(prefix="dev-config-run-", suffix=".lock")
+        fd, name = tempfile.mkstemp(prefix=RUN_PREFIX, suffix=".lock")
         fcntl.flock(fd, fcntl.LOCK_EX)
         _run_lock = (fd, Path(name))
         atexit.register(os.unlink, name)

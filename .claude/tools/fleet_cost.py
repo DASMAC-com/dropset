@@ -131,9 +131,9 @@ Usage::
 
 The AWS reads run the CLI under ``aws.profile`` in the dev config
 (``dev_config.py``) when it is set, else the CLI's own default; an unreadable
-dev config fails the read rather than run under the default. Stdlib only; a Python skill-tool under ``.claude/tools/`` —
-deliberately not a Cargo workspace member. Tests live in
-``tests/test_fleet_cost.py``.
+dev config fails the read rather than run under the default. Stdlib only; a
+Python skill-tool under ``.claude/tools/`` — deliberately not a Cargo
+workspace member. Tests live in ``tests/test_fleet_cost.py``.
 """
 
 from __future__ import annotations

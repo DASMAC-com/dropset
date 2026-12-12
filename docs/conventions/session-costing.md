@@ -83,7 +83,9 @@ line reads `no record`.
 Add the model's entry to `models.rates` in the dev config. If its rates are not
 known, wait one settled day on which it billed. The upkeep report and the digest
 header then print the figures the bill implies, for a model with no entry or one
-whose entry missed, ready to copy in. Nothing writes the dev config for you.
+whose entry missed, as one packed line (model id, then the four figures in the
+order above), which you enter as the entry's four fields. Nothing writes the dev
+config for you.
 
 ## The two thresholds
 

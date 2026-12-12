@@ -11,6 +11,7 @@ file, so nothing depends on the real config.
 
 from __future__ import annotations
 
+import fcntl
 import io
 import json
 import os
@@ -361,10 +362,11 @@ class TestSubprocess(unittest.TestCase):
             check=False,
         )
 
-    def unlocked(self) -> str:
+    def unlocked(self, name: str = dc.RUN_PREFIX + "x.lock") -> str:
+        """A file named like a run file that no run holds."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        path = Path(tmp.name) / "run.lock"
+        path = Path(tmp.name) / name
         path.touch()
         return str(path)
 
@@ -389,6 +391,21 @@ class TestSubprocess(unittest.TestCase):
         self.assertFalse(dc.run_vouched({dc.RUN_ENV: self.unlocked()}))
         self.assertFalse(dc.run_vouched({dc.RUN_ENV: "/nonexistent/run.lock"}))
         self.assertFalse(dc.run_vouched({}))
+
+    def test_a_held_lock_on_another_file_does_not_vouch(self) -> None:
+        # A gate slot, say: exclusively locked, but not a run file.
+        other = self.unlocked("slot-0.lock")
+        fd = os.open(other, os.O_WRONLY)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        self.assertFalse(dc.run_vouched({dc.RUN_ENV: other}))
+
+    def test_a_fifo_named_as_the_run_file_is_refused_not_waited_on(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        fifo = Path(tmp.name) / (dc.RUN_PREFIX + "fifo")
+        os.mkfifo(fifo)
+        self.assertFalse(dc.run_vouched({dc.RUN_ENV: str(fifo)}))
 
 
 class TestSecrets(Fixture):

@@ -146,13 +146,14 @@ import argparse
 import contextlib
 import difflib
 import hashlib
-import dev_config
 import os
 import re
 import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import dev_config
 
 MARKER = re.compile(r"NEEDS-(CONFIRM|FEEDBACK)")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")

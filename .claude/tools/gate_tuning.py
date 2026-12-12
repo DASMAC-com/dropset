@@ -31,6 +31,7 @@ from __future__ import annotations
 import statistics
 import textwrap
 from datetime import datetime, timedelta
+
 import ci_runs
 import ci_verdicts
 

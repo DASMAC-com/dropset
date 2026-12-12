@@ -57,8 +57,9 @@ trigger, then the local gate races the remote run on the trigger commit
 (``--remote-started``). ``false``: the local gate first, then re-sign,
 trigger, wait. A locked signer takes the ``false`` order for that gate
 whatever the flag says: the local gate runs, and the trigger holds. An
-unreadable dev config refuses the gate before anything moves. **Any required red ends it
-on both sides**: a local red, or a remote red the race read, cancels every
+unreadable dev config refuses the gate before anything moves. **Any
+required red ends it on both sides**: a local red, or a remote red the race
+read, cancels every
 unfinished run on the trigger commit (:func:`cancel_head`, every workflow,
 the failed job's own run included); a failed cancel is reported on the line,
 never a refusal. A local green waits for the remote, as before; a remote
