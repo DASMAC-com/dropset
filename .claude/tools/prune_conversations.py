@@ -1407,7 +1407,14 @@ def run(argv: list[str]) -> int:
             owner = purged.get(r.path.name)
             if r.category == "substrate-marker" and owner and owner.path.exists():
                 continue
-            got = safe_delete(r, roots)
+            # Only an empty-directory record may resolve under the worktrees
+            # root: no tree delete is ever contained by it.
+            allowed = (
+                roots
+                if r.category == "empty-worktree"
+                else [x for x in roots if x != worktree_dirs]
+            )
+            got = safe_delete(r, allowed)
             freed += got
             # An empty directory frees no bytes, so count what is gone.
             if got or (r.category == "empty-worktree" and not r.path.exists()):

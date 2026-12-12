@@ -37,7 +37,7 @@
         "^eng-\\d+$"
       ],
       "name": "worktrees",
-      "purge": "the analyst's prune, once the issue is Done or Canceled",
+      "purge": "the analyst's prune, once the issue is Done or Canceled; an empty directory, any name, by the purge's empty-worktree bucket at 7 days",
       "reader": "the session",
       "writer": "the issue launcher (.claude/shell/init.zsh)"
     },
@@ -101,7 +101,7 @@
         "^sessions$"
       ],
       "name": "per-session records and kick-off files",
-      "purge": "per-number files with their launch marker; session records and sidecars with their transcript; a kick-off at 7 days; a per-number .load none yet",
+      "purge": "per-number files with their launch marker; session records and sidecars with their transcript, or an orphan's on the purge's age rule over the newest of its files; a kick-off at 7 days; a per-number .load none yet",
       "reader": "the load probe, session_metrics.py, fleet_cost.py",
       "writer": "the session verbs, session_dispatch.py, fleet_cost.py backfill-claude"
     },
