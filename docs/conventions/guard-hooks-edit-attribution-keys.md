@@ -203,17 +203,16 @@ brief:
    binary also refuses an agent shell itself (`CLAUDECODE` non-empty).
 1. Mutation of the four **reference files** — `tui/private-keys.env`,
    `infra/localnet/secrets.local.env`, `frontend/.env.local` and
-   `~/.config/1Password/ssh/agent.toml` — or of `.claude/config/dev.toml`
-   (group 1's deny-list; its writer `dev_config.py import-env` is denied
-   too) through `Edit` / `Write` /
-   `MultiEdit`, a Bash redirection, or a mutating command (`rm`, `mv`,
-   `cp`, `ln`, `tee`, `sed -i`, …, a directory destination included).
-   Paths match by suffix after `~` / `$HOME` expansion and resolution
-   against the checkout, the edit-path guard's approach, so the base
-   copy, every worktree's copy and a `../../../` spelling all match.
-   Reading them is allowed: the env files hold `op://` references and
-   `agent.toml` names which keys the agent offers; none holds key
-   material.
+   `~/.config/1Password/ssh/agent.toml` — or of `.claude/config/dev.toml` (group
+   1's deny-list; the retired writer `dev_config.py import-env`, still in an
+   older checkout's reader, is denied too) through `Edit` / `Write` /
+   `MultiEdit`, a Bash redirection, or a mutating command (`rm`, `mv`, `cp`,
+   `ln`, `tee`, `sed -i`, …, a directory destination included). Paths match by
+   suffix after `~` / `$HOME` expansion and resolution against the checkout, the
+   edit-path guard's approach, so the base copy, every worktree's copy and a
+   `../../../` spelling all match. Reading them is allowed: the env files hold
+   `op://` references and `agent.toml` names which keys the agent offers; none
+   holds key material.
 
 The hook tokenizes the whole command once with the shared tokenizer
 (`guard-hooks.md` → "The guards' shared shell tokenizer"), so a quoted string

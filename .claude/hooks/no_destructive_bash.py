@@ -1337,13 +1337,17 @@ _DUMP_DECLARERS = frozenset({"export", "declare", "typeset"})
 # (`docs/conventions/session-secrets.md`). A named read of one prints it
 # into the transcript as surely as a dump does, so `printenv <one of these>`
 # and a single-variable echo of one are denied too. `_DS_HANDOFF_BEDROCK` is
-# the Bedrock token under the name a subscription session carries it by.
+# the Bedrock token under the name a subscription session carries it by. The
+# two retired names stay denied: a shell opened before the rename, or one
+# sourcing an older checkout's init, still holds the live key under them.
 SESSION_SECRETS = frozenset(
     {
         "DROPSET_LINEAR_API_KEY",
         "DROPSET_GITHUB_MCP_PAT",
         "AWS_BEARER_TOKEN_BEDROCK",
         "_DS_HANDOFF_BEDROCK",
+        "LINEAR_API_KEY",
+        "GITHUB_MCP_PAT",
     }
 )
 SECRET_REASON = "a read of the session secret `%s`"
@@ -2416,6 +2420,9 @@ def _self_test():
         # A named read of a session secret is denied; other names pass.
         ("printenv DROPSET_LINEAR_API_KEY", True),
         ("printenv DROPSET_GITHUB_MCP_PAT", True),
+        ("printenv LINEAR_API_KEY", True),
+        ('echo "$GITHUB_MCP_PAT"', True),
+        ("printenv LINEAR_API_KEY_HINT", False),
         ("printenv AWS_BEARER_TOKEN_BEDROCK", True),
         ("printenv _DS_HANDOFF_BEDROCK", True),
         ('echo "$_DS_HANDOFF_BEDROCK"', True),

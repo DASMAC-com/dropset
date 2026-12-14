@@ -684,7 +684,7 @@ class TestFromText(Fixture):
             },
         )
 
-    def test_the_retired_subcommand_is_gone(self) -> None:
+    def test_import_env_is_gone(self) -> None:
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             dc.main(["--manifest", str(self.manifest), "import-env"])
 

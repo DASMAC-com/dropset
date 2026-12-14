@@ -499,6 +499,51 @@ class LiveTest(unittest.TestCase):
             data["line"].startswith("config: PROFILE SETS DS_FLEET_TOTAL; ")
         )
 
+    def test_every_assignment_and_export_form_is_caught(self) -> None:
+        for line in (
+            "DS_FLEET_TOTAL+=1",
+            "DS_FLEET_TOTAL[1]=x",
+            "typeset -gx DS_FLEET_TOTAL=6",
+            "declare -x DS_FLEET_TOTAL",
+            "export OTHER DS_FLEET_TOTAL",
+            "true; export DS_FLEET_TOTAL=6  # set for the fleet",
+        ):
+            with self.subTest(line=line):
+                code, out = self.profile(line + "\n")
+                self.assertIn("profile sets: DS_FLEET_TOTAL\n", out)
+
+    def test_a_trailing_comment_naming_a_name_is_no_assignment(self) -> None:
+        code, out = self.profile("source ~/x.zsh  # was: export LINEAR_API_KEY=1\n")
+        self.assertEqual(code, 0, out)
+
+    def test_zshenv_and_zprofile_are_read_too(self) -> None:
+        home = self.root / "home"
+        home.mkdir()
+        (home / ".zshenv").write_text("export DS_FLEET_TOTAL=6\n", encoding="utf-8")
+        (home / ".zprofile").write_text("LINEAR_API_KEY=x\n", encoding="utf-8")
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text, env={"HOME": str(home)})
+        self.assertIn("profile sets: DS_FLEET_TOTAL\n", out)
+        self.assertIn("profile sets: LINEAR_API_KEY\n", out)
+
+    def test_an_explicit_profile_is_the_one_file_read(self) -> None:
+        home = self.root / "home"
+        home.mkdir()
+        (home / ".zshrc").write_text("export DS_FLEET_TOTAL=6\n", encoding="utf-8")
+        other = self.root / "profile.zsh"
+        other.write_text("export LINEAR_API_KEY=x\n", encoding="utf-8")
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text, "--profile", str(other), env={"HOME": str(home)})
+        self.assertIn("profile sets: LINEAR_API_KEY\n", out)
+        self.assertNotIn("DS_FLEET_TOTAL", out)
+
+    def test_an_unreadable_profile_is_an_unreadable_config_in_json(self) -> None:
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text, "--profile", str(self.root), "--json")
+        data = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertIn("unreadable (IsADirectoryError)", data["error"])
+
     def test_verbose_prints_knobs_only(self) -> None:
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
         code, out = self.live(text, "--verbose")

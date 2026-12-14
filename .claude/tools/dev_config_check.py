@@ -36,11 +36,13 @@ masked, since a rate table's keys are model ids). A model id, a rate, a
 coordinate, a guard name or a Linear id is never printed: only a knob or
 toggle value appears, and only under ``--verbose``.
 
-``--live`` also reads the shell profile (``--profile``, else
-``$ZDOTDIR/.zshrc`` or ``$HOME/.zshrc``; an absent file is clean) and fails on
-each manifest name it sets or exports, an ``environment`` or ``retired`` name
-on a non-comment line: the profile holds one line, the guarded source of the
-shell init, and the config lives in the file. Names only, never a value.
+``--live`` also reads the shell profile (``--profile`` names one file, else
+``.zshenv``, ``.zprofile`` and ``.zshrc`` under ``$ZDOTDIR``, else ``$HOME``;
+an absent file is clean, any other unreadable one fails as an unreadable
+config) and fails on each manifest name it sets or exports, an
+``environment`` or ``retired`` name outside a comment: the profile holds one
+line, the guarded source of the shell init, and the config lives in the file.
+A file the profile sources is not followed. Names only, never a value.
 
 ``--live --json`` prints one object instead, for the upkeep pass's ``config``
 step: ``line`` (leading with any missing row or profile name), ``missing``,
@@ -74,8 +76,9 @@ PYTHON_DIRS = (Path(".claude/tools"), Path(".claude/hooks"))
 SKILLS_DIR = Path(".claude/skills")
 #: Files that name every row without reading one.
 NOT_READERS = frozenset({"dev_config.py", "dev_config_check.py"})
-#: The shell profile, under ``$ZDOTDIR`` else ``$HOME``.
-PROFILE_NAME = ".zshrc"
+#: The zsh startup files a login or interactive shell reads, under
+#: ``$ZDOTDIR`` else ``$HOME``: each is the profile's to keep clean.
+PROFILE_NAMES = (".zshenv", ".zprofile", ".zshrc")
 
 #: Kinds that may carry a default.
 DEFAULTED = (dc.KNOB, dc.TOGGLE)
@@ -323,37 +326,51 @@ def _lifted(config: dc.DevConfig, raw: dict) -> bool:
     )
 
 
-def profile_path(environ: dict[str, str]) -> Path | None:
-    """The shell profile ``environ`` names, or ``None`` with neither
-    ``ZDOTDIR`` nor ``HOME`` set (a test's bare environment reads none)."""
+def profile_paths(environ: dict[str, str]) -> list[Path]:
+    """The zsh startup files ``environ`` names, under ``ZDOTDIR`` else
+    ``HOME``; none with neither set (a test's bare environment reads none)."""
     home = environ.get("ZDOTDIR") or environ.get("HOME")
-    return Path(home) / PROFILE_NAME if home else None
+    return [Path(home) / name for name in PROFILE_NAMES] if home else []
 
 
-def profile_names(manifest: Manifest, path: Path | None) -> list[str]:
-    """Each manifest name the profile at ``path`` sets or exports, sorted.
+#: A comment: a `#` opening the line or after whitespace.
+COMMENT = re.compile(r"(?:^|\s)#.*")
 
-    A non-comment line assigning one (``NAME=``, after ``export`` or not) or
-    exporting one by name (``export NAME``) counts. An absent file sets none.
+
+def profile_names(manifest: Manifest, paths: list[Path]) -> list[str]:
+    """Each manifest name the files at ``paths`` set or export, sorted.
+
+    A line assigning one (``NAME=``, ``NAME+=``, ``NAME[k]=``, after
+    ``export`` or not) or exporting one by name (``export A B``) counts, its
+    comment stripped first. An absent file sets none; any other unreadable
+    one raises, naming the path, never its text.
     """
-    if path is None:
-        return []
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except (FileNotFoundError, NotADirectoryError):
-        return []
     alt = "|".join(map(re.escape, sorted(manifest.names))) or r"(?!)"
     assigned = re.compile(rf"(?<![\w$.{{/-])({alt})(?:\[[^\]]*\])?\+?=")
-    exported = re.compile(r"\b(?:export|typeset|declare)\b([^;&|#\n]*)")
+    exported = re.compile(r"\b(?:export|typeset|declare)\b([^;&|\n]*)")
     name = re.compile(rf"(?<![\w$.{{/=-])({alt})(?!\w)")
     found: set[str] = set()
-    for line in text.splitlines():
-        if line.lstrip().startswith("#"):
+    for path in paths:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except (FileNotFoundError, NotADirectoryError):
             continue
+        except OSError as err:
+            raise dc.DevConfigError(
+                f"profile {path} unreadable ({type(err).__name__})"
+            ) from None
+        found.update(_profile_line_names(text, assigned, exported, name))
+    return sorted(found)
+
+
+def _profile_line_names(text, assigned, exported, name) -> set[str]:
+    found: set[str] = set()
+    for line in text.splitlines():
+        line = COMMENT.sub("", line)
         found.update(assigned.findall(line))
         for words in exported.findall(line):
             found.update(name.findall(words))
-    return sorted(found)
+    return found
 
 
 def live_report(
@@ -388,7 +405,10 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
         "--file", type=Path, help="the dev config (live; default: the reader's)"
     )
     parser.add_argument(
-        "--profile", type=Path, help="live: the shell profile (default: ~/.zshrc)"
+        "--profile",
+        type=Path,
+        help="live: one shell profile to read (default: .zshenv, .zprofile and"
+        " .zshrc under $ZDOTDIR, else $HOME)",
     )
     parser.add_argument("--verbose", action="store_true", help="live: every set row")
     parser.add_argument(
@@ -411,8 +431,9 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
         return 1 if problems else 0
     config = _reader(root, manifest, args.file)
     environ = dict(os.environ) if env is None else env
-    profile = profile_names(manifest, args.profile or profile_path(environ))
+    paths = [args.profile] if args.profile else profile_paths(environ)
     try:
+        profile = profile_names(manifest, paths)
         missing, set_lines, unknown = live_report(manifest, config)
     except dc.DevConfigError as err:
         if args.json:
