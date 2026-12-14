@@ -539,10 +539,30 @@ class LiveTest(unittest.TestCase):
 
     def test_an_unreadable_profile_is_an_unreadable_config_in_json(self) -> None:
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
-        code, out = self.live(text, "--profile", str(self.root), "--json")
+        home = self.root / "home"
+        (home / ".zshrc").mkdir(parents=True)
+        code, out = self.live(text, "--json", env={"HOME": str(home)})
         data = json.loads(out)
         self.assertEqual(code, 1)
         self.assertIn("unreadable (IsADirectoryError)", data["error"])
+
+    def test_an_explicit_profile_that_is_no_file_fails(self) -> None:
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        for path in (self.root / "typo.zsh", self.root):
+            with self.subTest(path=path):
+                code, out = self.live(text, "--profile", str(path), "--json")
+                self.assertEqual(code, 1)
+                self.assertIn("is not a file", json.loads(out)["error"])
+
+    def test_home_zshenv_is_read_when_zdotdir_points_elsewhere(self) -> None:
+        home, config_dir = self.root / "home", self.root / "config-dir"
+        home.mkdir()
+        config_dir.mkdir()
+        (home / ".zshenv").write_text("export DS_FLEET_TOTAL=6\n", encoding="utf-8")
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        env = {"HOME": str(home), "ZDOTDIR": str(config_dir)}
+        code, out = self.live(text, env=env)
+        self.assertIn("profile sets: DS_FLEET_TOTAL\n", out)
 
     def test_verbose_prints_knobs_only(self) -> None:
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'

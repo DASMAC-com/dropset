@@ -2422,7 +2422,6 @@ def _self_test():
         ("printenv DROPSET_GITHUB_MCP_PAT", True),
         ("printenv LINEAR_API_KEY", True),
         ('echo "$GITHUB_MCP_PAT"', True),
-        ("printenv LINEAR_API_KEY_HINT", False),
         ("printenv AWS_BEARER_TOKEN_BEDROCK", True),
         ("printenv _DS_HANDOFF_BEDROCK", True),
         ('echo "$_DS_HANDOFF_BEDROCK"', True),

@@ -328,9 +328,19 @@ def _lifted(config: dc.DevConfig, raw: dict) -> bool:
 
 def profile_paths(environ: dict[str, str]) -> list[Path]:
     """The zsh startup files ``environ`` names, under ``ZDOTDIR`` else
-    ``HOME``; none with neither set (a test's bare environment reads none)."""
-    home = environ.get("ZDOTDIR") or environ.get("HOME")
-    return [Path(home) / name for name in PROFILE_NAMES] if home else []
+    ``HOME``; none with neither set (a test's bare environment reads none).
+
+    ``$HOME/.zshenv`` is read too when ``ZDOTDIR`` points elsewhere: zsh
+    reads it first, and it is where ``ZDOTDIR`` itself is usually set.
+    """
+    home, zdotdir = environ.get("HOME"), environ.get("ZDOTDIR")
+    base = zdotdir or home
+    if not base:
+        return []
+    paths = [Path(base) / name for name in PROFILE_NAMES]
+    if zdotdir and home and Path(home) != Path(zdotdir):
+        paths.insert(0, Path(home) / ".zshenv")
+    return paths
 
 
 #: A comment: a `#` opening the line or after whitespace.
@@ -433,6 +443,8 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
     environ = dict(os.environ) if env is None else env
     paths = [args.profile] if args.profile else profile_paths(environ)
     try:
+        if args.profile and not args.profile.is_file():
+            raise dc.DevConfigError(f"profile {args.profile} is not a file")
         profile = profile_names(manifest, paths)
         missing, set_lines, unknown = live_report(manifest, config)
     except dc.DevConfigError as err:
