@@ -356,11 +356,11 @@ refuses the launch without dropping a working key.
    the next launch reads.
 1. Revoke the old token.
 1. Nothing else. Each MCP server's registration expands the variable
-   (`${DROPSET_GITHUB_MCP_PAT}`, `${DROPSET_LINEAR_API_KEY}`) when a session starts, so
-   the next launch from any tab picks up the new value: a fresh tab
-   reads it, and a tab still holding the old value has it rejected by
-   the gate and re-read. A session already running keeps the value it
-   started with; relaunch it.
+   (`${DROPSET_GITHUB_MCP_PAT}`, `${DROPSET_LINEAR_API_KEY}`) when a session
+   starts, so the next launch from any tab picks up the new value: a fresh tab
+   reads it, and a tab still holding the old value has it rejected by the gate
+   and re-read. A session already running keeps the value it started with;
+   relaunch it.
 
 **The launcher signs the CLI out after its own reads.** The CLI's desktop-app
 authorization is "confined to a terminal session but extends to sub-shell
