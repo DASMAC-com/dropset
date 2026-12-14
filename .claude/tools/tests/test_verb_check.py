@@ -48,7 +48,7 @@ def _run(argv, title=None, *, error=None, key="lin_api_test"):
             raise verb_check.VerbCheckError(error)
         return title
 
-    env = {"LINEAR_API_KEY": key} if key else {}
+    env = {"DROPSET_LINEAR_API_KEY": key} if key else {}
     err = io.StringIO()
     with mock.patch.dict(os.environ, env, clear=True), redirect_stderr(err):
         code = verb_check.run(argv, fetch=fetch)
@@ -114,7 +114,7 @@ class IssueMode(unittest.TestCase):
     def test_an_unreadable_title_refuses(self):
         for kwargs, why in (
             ({"error": "timed out"}, "title not read (timed out)"),
-            ({"key": ""}, "LINEAR_API_KEY is unset"),
+            ({"key": ""}, "DROPSET_LINEAR_API_KEY is unset"),
         ):
             with self.subTest(why=why):
                 code, out, err = _issue("1234", **kwargs)
@@ -136,7 +136,7 @@ class IssueMode(unittest.TestCase):
             return "[Task/Bedrock] x"
 
         with (
-            mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}, clear=True),
+            mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}, clear=True),
             redirect_stdout(io.StringIO()),
         ):
             verb_check.run(["eng-0123"], fetch=fetch)
@@ -164,7 +164,7 @@ class Resolve(unittest.TestCase):
                 raise verb_check.VerbCheckError(error)
             return title
 
-        env = {"LINEAR_API_KEY": key} if key else {}
+        env = {"DROPSET_LINEAR_API_KEY": key} if key else {}
         with mock.patch.dict(os.environ, env, clear=True):
             return verb_check.resolve("1234", fetch)
 
@@ -179,7 +179,7 @@ class Resolve(unittest.TestCase):
             ({"title": TITLES["operator"]}, "no agent"),
             ({"title": TITLES["discussion_after_token"]}, "reply on the issue"),
             ({"error": "timed out"}, "title not read (timed out)"),
-            ({"key": ""}, "LINEAR_API_KEY is unset"),
+            ({"key": ""}, "DROPSET_LINEAR_API_KEY is unset"),
         ):
             with self.subTest(why=why):
                 with self.assertRaises(verb_check.VerbCheckError) as caught:

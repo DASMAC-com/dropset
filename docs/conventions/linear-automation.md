@@ -19,7 +19,7 @@ assignee_id = "…"
 planning_doc_id = "…"
 ```
 
-`LINEAR_API_KEY` is not set there: it is a secret, resolved from
+`DROPSET_LINEAR_API_KEY` is not set there: it is a secret, resolved from
 1Password at session launch (`session-secrets.md` → "Launch-time
 resolution"). It has two consumers. The Python board tools talk to
 the GraphQL API directly with the key sent **bare** in the
@@ -88,7 +88,7 @@ dedup), `compose` (batch bodies from a parts file) and `skill-size`
 The `session-metrics` skill drives its measurement tool via
 `make session-metrics`, which reduces to a
 `Bash(make session-metrics:*)` allow-rule. That tool needs **no**
-`LINEAR_API_KEY` — it only parses the local transcript and makes no
+`DROPSET_LINEAR_API_KEY` — it only parses the local transcript and makes no
 network call.
 
 **Nothing files a collision link**, at filing time or on a sweep. A
@@ -124,10 +124,10 @@ committed file or `~/.claude.json`:
 ```sh
 claude mcp add --transport http --scope user linear \
   https://mcp.linear.app/mcp \
-  --header 'Authorization: Bearer ${LINEAR_API_KEY}'
+  --header 'Authorization: Bearer ${DROPSET_LINEAR_API_KEY}'
 ```
 
-`LINEAR_API_KEY` already resolves into every session from 1Password
+`DROPSET_LINEAR_API_KEY` already resolves into every session from 1Password
 (session-secrets.md → "The resolver"), so this adds no secret,
 no new coordinate, and no custody question.
 
@@ -171,7 +171,7 @@ issue, no body.
 
 **What this verification does and does not establish.** The registration
 above was confirmed `✔ Connected` at user scope, which proves the
-credential, the endpoint and the `${LINEAR_API_KEY}` expansion. It was
+credential, the endpoint and the `${DROPSET_LINEAR_API_KEY}` expansion. It was
 first confirmed from a **subscription** session, not a Bedrock one, so
 that Bedrock sessions receive it was initially an inference from the
 spike's established fact that they receive all locally configured

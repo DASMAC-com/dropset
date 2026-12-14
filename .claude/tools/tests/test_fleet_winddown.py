@@ -219,7 +219,7 @@ class Summary(unittest.TestCase):
 
 class Cli(unittest.TestCase):
     def test_json_run_reads_once_and_survives_a_failed_pr_read(self):
-        env = {"LINEAR_API_KEY": "k"}
+        env = {"DROPSET_LINEAR_API_KEY": "k"}
         out = io.StringIO()
         failing = mock.MagicMock(side_effect=fw.fleet_resume.FleetResumeError("down"))
         with (

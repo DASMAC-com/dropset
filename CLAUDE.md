@@ -53,9 +53,9 @@ branch and its Linear issue share one `ENG-###`.
 
 Linear's MCP is reached **two ways**: the hosted `claude.ai Linear` connector
 never reaches a **Bedrock** session; a **locally configured** server at the same
-URL, user scope, sending `Authorization: Bearer ${LINEAR_API_KEY}`, reaches
-every session whose MCP server set names it. The Python board tools take that
-key **bare** — confusing the two forms gives a convincing false negative.
+URL, user scope, sending `Authorization: Bearer ${DROPSET_LINEAR_API_KEY}`,
+reaches every session whose MCP server set names it. The Python board tools take
+that key **bare** — confusing the two forms gives a convincing false negative.
 Detail: `linear-automation.md`.
 
 ### Scheduler sessions

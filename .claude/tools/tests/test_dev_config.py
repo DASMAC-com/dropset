@@ -32,32 +32,28 @@ GUARD_VAULT = "Mainnet Vault Fixture"
 
 MANIFEST = {
     "rows": [
-        {"key": "fleet.total", "kind": "knob", "default": 6, "env": "DS_FLEET_TOTAL"},
-        {"key": "fleet.label", "kind": "knob", "default": None, "env": "DS_LABEL"},
+        {"key": "fleet.total", "kind": "knob", "default": 6},
+        {"key": "fleet.label", "kind": "knob", "default": None},
         {
             "key": "iterm.rightmost",
             "kind": "toggle",
             "default": True,
-            "env": "DS_RIGHTMOST",
         },
-        {"key": "linear.team_id", "kind": "linear-id", "env": "DS_LINEAR_TEAM"},
+        {"key": "linear.team_id", "kind": "linear-id"},
         {
             "key": "models.advisor",
             "kind": "model-id",
             "pinned": True,
-            "env": "DS_MODEL_ADVISOR",
         },
-        {"key": "models.rates", "kind": "rate-table", "env": "DS_MODEL_RATES"},
+        {"key": "models.rates", "kind": "rate-table"},
         {
             "key": "secrets.linear_api_key_ref",
             "kind": "secret-ref",
             "pinned": True,
-            "env": "DS_LINEAR_REF",
         },
         {
             "key": "mainnet_key_guard.vault_names",
             "kind": "deny-list",
-            "env": "DS_GUARD_VAULTS",
         },
         # A printable kind under the guard's section: refused by section.
         {"key": "mainnet_key_guard.enabled", "kind": "toggle", "default": True},
@@ -129,7 +125,7 @@ class Fixture(unittest.TestCase):
     def config(self) -> dc.DevConfig:
         return dc.DevConfig(manifest=self.manifest)
 
-    def run_cli(self, *argv: str, environ: dict | None = None) -> tuple[int, str, str]:
+    def run_cli(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         # Another suite's garbage collected mid-capture can print a
         # ResourceWarning to stderr; only this tool's own output counts.
@@ -139,7 +135,7 @@ class Fixture(unittest.TestCase):
             redirect_stderr(err),
         ):
             warnings.simplefilter("ignore", ResourceWarning)
-            code = dc.main(["--manifest", str(self.manifest), *argv], environ=environ)
+            code = dc.main(["--manifest", str(self.manifest), *argv])
         return code, out.getvalue(), err.getvalue()
 
 
@@ -632,85 +628,48 @@ class TestGetCommand(Fixture):
         self.assertIn("fleet.stray", err)
 
 
-class TestImportEnv(Fixture):
-    ENV = {
-        "DS_FLEET_TOTAL": "7",
-        "DS_LABEL": 'a "label"',
-        "DS_RIGHTMOST": "0",
-        "DS_LINEAR_TEAM": "team-uuid",
-        "DS_MODEL_ADVISOR": "claude-advisor",
-        "DS_MODEL_RATES": "anthropic.claude:v1 5 25 0.5 10\n\nother 1 2 0.1 2\n",
-        "DS_LINEAR_REF": REF,
-        "DS_GUARD_VAULTS": f"{GUARD_VAULT}, Second; Third",
-        "UNRELATED": "ignored",
-    }
+class TestFromText(Fixture):
+    """``from_text``: a row's value written as text, typed as the file holds it."""
 
-    def test_it_writes_typed_values_and_prints_only_key_names(self) -> None:
-        code, out, err = self.run_cli("import-env", environ=self.ENV)
-        self.assertEqual((code, err), (0, ""))
-        self.assertEqual(
-            sorted(out.splitlines()),
-            sorted(row["key"] for row in MANIFEST["rows"] if "env" in row),
+    def typed(self, key: str, text: str):
+        return dc.from_text(self.config().rows[key], text)
+
+    def test_each_kind_is_typed(self) -> None:
+        self.assertEqual(self.typed("fleet.total", " 7\n"), 7)
+        self.assertEqual(self.typed("fleet.label", 'a "label"'), 'a "label"')
+        self.assertIs(self.typed("iterm.rightmost", "0"), False)
+        rates = self.typed(
+            "models.rates", "anthropic.claude:v1 5 25 0.5 10\n\nother 1 2 0.1 2\n"
         )
-        for value in (REF, GUARD_VAULT, "claude-advisor", "team-uuid"):
-            self.assertNotIn(value, out)
-        config = self.config()
-        self.assertEqual(config.get("fleet.total"), 7)
-        self.assertEqual(config.get("fleet.label"), 'a "label"')
-        self.assertIs(config.get("iterm.rightmost"), False)
-        self.assertEqual(config.get("models.rates")["other"]["cache_read"], 0.1)
-        self.assertEqual(config.get("secrets.linear_api_key_ref"), REF)
+        self.assertEqual(rates["other"]["cache_read"], 0.1)
         self.assertEqual(
-            config.get("mainnet_key_guard.vault_names"),
+            self.typed(
+                "mainnet_key_guard.vault_names", f"{GUARD_VAULT}, Second; Third"
+            ),
             [GUARD_VAULT, "Second", "Third"],
         )
-        self.assertEqual(config.get("cargo_pool.lanes"), 2)
-        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.typed("linear.team_id", " team-uuid\n"), "team-uuid")
+        self.assertEqual(self.typed("secrets.linear_api_key_ref", REF + "\n"), REF)
 
-    def test_an_unset_name_is_not_written(self) -> None:
-        code, out, _ = self.run_cli("import-env", environ={"DS_FLEET_TOTAL": "3"})
-        self.assertEqual((code, out), (0, "fleet.total\n"))
-        self.assertEqual(self.path.read_text(), "[fleet]\ntotal = 3\n")
-
-    def test_an_existing_file_needs_force(self) -> None:
-        self.write()
-        code, out, err = self.run_cli("import-env", environ={"DS_FLEET_TOTAL": "3"})
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn("--force", err)
-        self.assertEqual(self.path.read_text(), FILE)
-        code, _, _ = self.run_cli(
-            "import-env", "--force", environ={"DS_FLEET_TOTAL": "3"}
-        )
-        self.assertEqual(code, 0)
-        self.assertEqual(self.config().get("fleet.total"), 3)
-
-    def test_a_token_in_a_secret_name_is_refused_and_not_echoed(self) -> None:
+    def test_a_token_for_a_coordinate_is_refused_and_not_echoed(self) -> None:
         token = "ghp_" + "q" * 36
-        code, out, err = self.run_cli("import-env", environ={"DS_LINEAR_REF": token})
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn("secrets.linear_api_key_ref", err)
-        self.assertNotIn(token, err)
-        self.assertFalse(self.path.exists())
+        with self.assertRaises(dc.DevConfigError) as caught:
+            self.typed("secrets.linear_api_key_ref", token)
+        self.assertIn("secrets.linear_api_key_ref", str(caught.exception))
+        self.assertNotIn(token, str(caught.exception))
 
-    def test_each_malformed_value_is_refused_naming_its_variable(self) -> None:
-        for name, text in (
-            ("DS_MODEL_RATES", "model 1 2 3\n"),
-            ("DS_MODEL_RATES", "m 1 2 3 4\nm 1 2 3 4\n"),
-            ("DS_MODEL_RATES", "m 1 two 3 4\n"),
-            ("DS_MODEL_RATES", "m 1 -2 3 4\n"),
-            ("DS_RIGHTMOST", "maybe"),
+    def test_each_malformed_value_is_refused_naming_its_key(self) -> None:
+        for key, text in (
+            ("models.rates", "model 1 2 3\n"),
+            ("models.rates", "m 1 2 3 4\nm 1 2 3 4\n"),
+            ("models.rates", "m 1 two 3 4\n"),
+            ("models.rates", "m 1 -2 3 4\n"),
+            ("iterm.rightmost", "maybe"),
         ):
-            with self.subTest(name=name, text=text):
-                code, out, err = self.run_cli("import-env", environ={name: text})
-                self.assertEqual((code, out), (1, ""))
-                self.assertIn(name, err)
-                self.assertFalse(self.path.exists())
-
-    def test_an_empty_name_is_not_written(self) -> None:
-        environ = {"DS_FLEET_TOTAL": "", "DS_LINEAR_REF": "  ", "DS_LABEL": "x"}
-        code, out, _ = self.run_cli("import-env", environ=environ)
-        self.assertEqual((code, out), (0, "fleet.label\n"))
-        self.assertEqual(self.config().get("fleet.total"), 6)
+            with self.subTest(key=key, text=text):
+                with self.assertRaises(dc.DevConfigError) as caught:
+                    self.typed(key, text)
+                self.assertIn(key, str(caught.exception))
 
     def test_control_and_astral_characters_round_trip(self) -> None:
         values = {
@@ -725,35 +684,9 @@ class TestImportEnv(Fixture):
             },
         )
 
-    def test_a_value_that_is_not_utf8_is_refused_naming_its_variable(self) -> None:
-        code, out, err = self.run_cli(
-            "import-env", environ={"DS_LABEL": "bad " + chr(0xDC80) + " byte"}
-        )
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn("DS_LABEL", err)
-        self.assertFalse(self.path.exists())
-
-    def test_a_stale_tmp_is_replaced_not_reused(self) -> None:
-        tmp = self.path.with_name(self.path.name + ".tmp")
-        tmp.write_text("stale")
-        tmp.chmod(0o644)
-        code, _, _ = self.run_cli("import-env", environ={"DS_FLEET_TOTAL": "3"})
-        self.assertEqual(code, 0)
-        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
-        self.assertFalse(tmp.exists())
-
-    def test_a_failed_write_leaves_no_tmp(self) -> None:
-        with mock.patch.object(dc.os, "replace", side_effect=OSError("disk")):
-            code, out, err = self.run_cli("import-env", environ={"DS_FLEET_TOTAL": "3"})
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn("nothing written", err)
-        self.assertEqual(list(self.dir.glob("dev.toml*")), [])
-
-    def test_ids_are_written_without_surrounding_whitespace(self) -> None:
-        environ = {"DS_LINEAR_TEAM": " team-uuid\n", "DS_LINEAR_REF": REF + "\n"}
-        self.assertEqual(self.run_cli("import-env", environ=environ)[0], 0)
-        self.assertEqual(self.config().get("linear.team_id"), "team-uuid")
-        self.assertEqual(self.config().get("secrets.linear_api_key_ref"), REF)
+    def test_the_retired_subcommand_is_gone(self) -> None:
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            dc.main(["--manifest", str(self.manifest), "import-env"])
 
 
 if __name__ == "__main__":

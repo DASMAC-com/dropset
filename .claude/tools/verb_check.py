@@ -150,7 +150,7 @@ def _number(target: str) -> str | None:
 def _title(number: str, fetch: Callable[[str, str], str]) -> tuple[str | None, str]:
     """The title, or ``None`` and the printable reason Linear did not answer."""
     try:
-        api_key = linear_api.env_var("LINEAR_API_KEY", error=VerbCheckError)
+        api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=VerbCheckError)
         return fetch(api_key, f"ENG-{number}"), ""
     except VerbCheckError as exc:
         # The reason can quote a server's error body, so only printable

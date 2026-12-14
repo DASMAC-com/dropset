@@ -581,7 +581,7 @@ def build_parser() -> argparse.ArgumentParser:
 def run(argv: list[str]) -> int:
     args = build_parser().parse_args(argv)
     try:
-        api_key = linear_api.env_var("LINEAR_API_KEY", error=LinearPatchError)
+        api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=LinearPatchError)
         if args.command == "read":
             line = cmd_read(api_key, args.identifier, args.out)
         elif args.command == "patch":

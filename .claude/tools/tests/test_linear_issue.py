@@ -312,13 +312,13 @@ class FindMany(_Stubbed):
 
     def setUp(self):
         super().setUp()
-        saved = os.environ.get("LINEAR_API_KEY")
-        os.environ["LINEAR_API_KEY"] = "k"
+        saved = os.environ.get("DROPSET_LINEAR_API_KEY")
+        os.environ["DROPSET_LINEAR_API_KEY"] = "k"
         self.addCleanup(
             lambda: (
-                os.environ.pop("LINEAR_API_KEY")
+                os.environ.pop("DROPSET_LINEAR_API_KEY")
                 if saved is None
-                else os.environ.__setitem__("LINEAR_API_KEY", saved)
+                else os.environ.__setitem__("DROPSET_LINEAR_API_KEY", saved)
             )
         )
 
@@ -1215,7 +1215,7 @@ class BodyDir(_Stubbed):
             )
 
     def run_cli(self, argv):
-        env = {"LINEAR_API_KEY": "k"}
+        env = {"DROPSET_LINEAR_API_KEY": "k"}
         out = io.StringIO()
         with (
             mock.patch.dict(os.environ, env),
@@ -1513,7 +1513,7 @@ class NewSubcommandCli(_Stubbed):
 
     def _run(self, *argv):
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             with redirect_stdout(out), redirect_stderr(io.StringIO()):
                 code = li.run(["prog", *argv])
         return code, out.getvalue()
@@ -1649,7 +1649,7 @@ class Read(unittest.TestCase):
         ):
             with (
                 self.subTest(argv=argv),
-                mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}),
+                mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}),
             ):
                 with self.assertRaisesRegex(li.LinearIssueError, "once"):
                     li.run(["prog", *argv])
@@ -1694,7 +1694,7 @@ class InputShapeExamples(unittest.TestCase):
         self.assertIn(li.BODY_FILE_EXAMPLE, str(caught.exception))
 
     def test_find_with_no_query_shows_the_flags(self):
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             with self.assertRaises(li.LinearIssueError) as caught:
                 li.run(["prog", "find"])
         self.assertIn(li.FIND_EXAMPLE, str(caught.exception))

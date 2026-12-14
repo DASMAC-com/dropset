@@ -3,14 +3,12 @@
 
 ``.claude/config/dev.manifest.json`` holds one row per key of the untracked
 ``dev.toml`` (read by ``dev_config.py``): its kind, default, whether it is
-required, whether it is ``pinned`` (read once, by the launcher) and, during
-the migration, ``env``, the environment name the code still reads. A row
-marked ``moved`` has left the environment. Launcher-set session state stays
-keyed by environment name, in the manifest's ``environment`` list.
+required and whether it is ``pinned`` (read once, by the launcher).
+Launcher-set session state stays keyed by environment name, in the
+manifest's ``environment`` list, and ``retired`` lists the environment names
+the shell profile set before the config moved to the file.
 
-``--static`` reads only committed files, so CI enforces it (a lint hook
-beside the old ``runtime-config-check``, which keeps running until the
-migration's last step):
+``--static`` reads only committed files, so CI enforces it (a lint hook):
 
 * every getter call names a row: ``dev_config.get`` / ``require`` with a
   literal key anywhere, and, in a file importing the module, any ``get`` /
@@ -21,37 +19,36 @@ migration's last step):
   Any other call split across lines is not seen; a non-config call shaped
   like one (``d.get("models.x")``) in an importing file reports an unknown
   key, failing loud rather than open;
-* every row is read, by a getter or still by its ``env`` name (a whole name
-  on a non-comment shell init line, a quoted literal in a tool or hook, a
-  ``printenv`` in a skill);
-* a knob or toggle row's default equals every literal default the code
-  applies to its ``env`` name (``${NAME:-d}``, ``("NAME", d)``), compared as
-  the reader types it, and a row with no default has none in the code;
+* every row is read by a getter;
 * the example file sets every row, sets nothing else, and passes the reader's
   own validation;
 * ``[secrets]`` names end in ``_ref`` (the reader's manifest load refuses any
   other, reported as a manifest error);
 * no getter call for a pinned key sits outside the launcher's path (the
-  shell init); a pinned row's ``env`` read is not held to it, since the
-  readers still on the environment move in later steps;
-* a row marked ``moved`` has no remaining ``env`` read.
+  shell init).
 
 ``--live`` reads the file (the reader's own resolution, or ``--file``): each
 required row set or ``MISSING`` (a ``required_unless`` map lifts it while
-another key holds that value), each optional row at default or set, each key
-the file sets that the manifest does not know (an unknown table named once,
-not walked, and any name segment that is not a plain lowercase name masked,
-since a rate table's keys are model ids), and each key whose file value
-differs from the environment's ``env`` value, by name only (an unset toggle
-equals ``0``). A model id, a rate, a coordinate, a guard name or a Linear id
-is never printed: only a knob or toggle value appears, and only under
-``--verbose``. ``--live --json`` prints one object instead, for the upkeep
-pass's ``config`` step: ``line`` (leading with any missing row), ``missing``,
-``unknown`` and ``differs``, or ``line`` and ``error`` for an unreadable file.
+another key holds that value), each optional row at default or set, and each
+key the file sets that the manifest does not know (an unknown table named
+once, not walked, and any name segment that is not a plain lowercase name
+masked, since a rate table's keys are model ids). A model id, a rate, a
+coordinate, a guard name or a Linear id is never printed: only a knob or
+toggle value appears, and only under ``--verbose``.
 
-Exit 0 clean, 1 drift (static) or a missing required row or unreadable file
-(live), 2 on an unreadable or malformed manifest. Standard library only.
-Tests live in ``tests/test_dev_config_check.py``.
+``--live`` also reads the shell profile (``--profile``, else
+``$ZDOTDIR/.zshrc`` or ``$HOME/.zshrc``; an absent file is clean) and fails on
+each manifest name it sets or exports, an ``environment`` or ``retired`` name
+on a non-comment line: the profile holds one line, the guarded source of the
+shell init, and the config lives in the file. Names only, never a value.
+
+``--live --json`` prints one object instead, for the upkeep pass's ``config``
+step: ``line`` (leading with any missing row or profile name), ``missing``,
+``unknown`` and ``profile``, or ``line`` and ``error`` for an unreadable file.
+
+Exit 0 clean, 1 drift (static), or a missing required row, an unreadable file
+or a profile that sets a manifest name (live), 2 on an unreadable or malformed
+manifest. Standard library only. Tests live in ``tests/test_dev_config_check.py``.
 """
 
 from __future__ import annotations
@@ -64,7 +61,6 @@ import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 import dev_config as dc
 
@@ -77,11 +73,11 @@ LAUNCHER_FILES = SHELL_FILES
 PYTHON_DIRS = (Path(".claude/tools"), Path(".claude/hooks"))
 SKILLS_DIR = Path(".claude/skills")
 #: Files that name every row without reading one.
-NOT_READERS = frozenset(
-    {"dev_config.py", "dev_config_check.py", "runtime_config_check.py"}
-)
+NOT_READERS = frozenset({"dev_config.py", "dev_config_check.py"})
+#: The shell profile, under ``$ZDOTDIR`` else ``$HOME``.
+PROFILE_NAME = ".zshrc"
 
-#: Kinds whose default the code's literal defaults are held to.
+#: Kinds that may carry a default.
 DEFAULTED = (dc.KNOB, dc.TOGGLE)
 #: Kinds `--live` may print a value of, under --verbose.
 SHOWN = (dc.KNOB, dc.TOGGLE)
@@ -114,10 +110,16 @@ class Manifest:
     rows: dict[str, dc.Row]
     raw: dict[str, dict]
     environment: set[str]
+    retired: set[str] = field(default_factory=set)
 
     @property
     def sections(self) -> set[str]:
         return {row.top for row in self.rows.values()}
+
+    @property
+    def names(self) -> set[str]:
+        """Every environment name the manifest carries: none is the profile's."""
+        return self.environment | self.retired
 
 
 def load(path: Path) -> Manifest:
@@ -128,25 +130,16 @@ def load(path: Path) -> Manifest:
         raise ManifestError(str(err)) from None
     data = json.loads(path.read_text(encoding="utf-8"))
     raw = {r["key"]: r for r in data["rows"]}
-    envs: dict[str, str] = {}
     for key, r in raw.items():
         row = rows[key]
         if not isinstance(r.get("required"), bool):
             raise ManifestError(f"{key}: `required` must be true or false")
-        if not isinstance(r.get("pinned", False), bool) or not isinstance(
-            r.get("moved", False), bool
-        ):
-            raise ManifestError(f"{key}: `pinned` and `moved` are true or false")
+        if not isinstance(r.get("pinned", False), bool):
+            raise ManifestError(f"{key}: `pinned` is true or false")
         if row.default is not None and (r["required"] or row.kind not in DEFAULTED):
             raise ManifestError(
                 f"{key}: only an optional knob or toggle carries a default"
             )
-        if row.env is not None:
-            if not isinstance(row.env, str) or not ENV_NAME.fullmatch(row.env):
-                raise ManifestError(f"{key}: `env` is an environment name")
-            if row.env in envs:
-                raise ManifestError(f"{key}: `env` {row.env} is {envs[row.env]}'s")
-            envs[row.env] = key
         unless = r.get("required_unless", {})
         if not isinstance(unless, dict) or (unless and not r["required"]):
             raise ManifestError(f"{key}: `required_unless` is a map on a required row")
@@ -160,21 +153,27 @@ def load(path: Path) -> Manifest:
         name = entry.get("name") if isinstance(entry, dict) else None
         if not isinstance(name, str) or not ENV_NAME.fullmatch(name):
             raise ManifestError(f"environment: {name!r} is not an environment name")
-        if name in envs:
-            raise ManifestError(f"environment: {name} is {envs[name]}'s env too")
         if name in environment:
             raise ManifestError(f"environment: {name} is listed twice")
         environment.add(name)
-    return Manifest(rows=rows, raw=raw, environment=environment)
+    retired = data.get("retired", [])
+    if not isinstance(retired, list):
+        raise ManifestError("retired: a list of environment names")
+    for name in retired:
+        if not isinstance(name, str) or not ENV_NAME.fullmatch(name):
+            raise ManifestError(f"retired: {name!r} is not an environment name")
+        if name in environment:
+            raise ManifestError(f"retired: {name} is a launcher-set name too")
+    if len(set(retired)) != len(retired):
+        raise ManifestError("retired: a name is listed twice")
+    return Manifest(rows=rows, raw=raw, environment=environment, retired=set(retired))
 
 
 @dataclass
 class Reads:
-    """Getter sites per key, env-read sites and literal defaults per name."""
+    """Getter sites per key."""
 
     getters: dict[str, list[str]] = field(default_factory=dict)
-    env: dict[str, list[str]] = field(default_factory=dict)
-    defaults: dict[str, set[str]] = field(default_factory=dict)
 
     def getter(self, key: str, where: str) -> None:
         self.getters.setdefault(key, []).append(where)
@@ -211,28 +210,9 @@ def _joined(lines):
 
 def scan(root: Path, manifest: Manifest) -> Reads:
     reads = Reads()
-    names = sorted({r.env for r in manifest.rows.values() if r.env})
-    alt = "|".join(map(re.escape, names)) or r"(?!)"
-    word = re.compile(rf"(?<![A-Za-z0-9_])({alt})(?![A-Za-z0-9_])")
-    quoted = re.compile(rf"""["']({alt})["']""")
-    shell_default = re.compile(rf"\$\{{({alt}):-([^}}]*)\}}")
-    tool_default = re.compile(
-        rf"""\(\s*["']({alt})["']\s*,\s*(\d+(?:\.\d+)?|"[^"]*"|'[^']*')\s*[,)]"""
-    )
-    printenv = re.compile(rf"printenv\s+({alt})(?![A-Za-z0-9_])")
-
-    def default(name: str, value: str) -> None:
-        reads.defaults.setdefault(name, set()).add(value.strip("\"'"))
-
     for rel in SHELL_FILES:
         if not (root / rel).exists():
             continue
-        for n, line in _lines(root / rel, "#"):
-            where = f"{rel}:{n}"
-            for name in word.findall(line):
-                reads.env.setdefault(name, []).append(where)
-            for name, value in shell_default.findall(line):
-                default(name, value)
         for n, line in _joined(_lines(root / rel, "#")):
             for key in _cli_keys(line, (CLI_CALL, SHELL_CALL)):
                 reads.getter(key, f"{rel}:{n}")
@@ -245,10 +225,6 @@ def scan(root: Path, manifest: Manifest) -> Reads:
             imports = PY_IMPORT.search(text) is not None
             for n, line in enumerate(text.splitlines(), 1):
                 where = f"{rel}:{n}"
-                for name in quoted.findall(line):
-                    reads.env.setdefault(name, []).append(where)
-                for name, value in tool_default.findall(line):
-                    default(name, value)
                 keys = PY_QUALIFIED.findall(line)
                 if imports:
                     keys += [
@@ -261,19 +237,9 @@ def scan(root: Path, manifest: Manifest) -> Reads:
     for path in sorted((root / SKILLS_DIR).rglob("*.md")):
         rel = path.relative_to(root)
         for n, line in _lines(path, None):
-            where = f"{rel}:{n}"
-            for name in printenv.findall(line):
-                reads.env.setdefault(name, []).append(where)
             for key in _cli_keys(line):
-                reads.getter(key, where)
+                reads.getter(key, f"{rel}:{n}")
     return reads
-
-
-def _typed(row: dc.Row, text: str) -> Any:
-    try:
-        return dc._from_env(row, text)
-    except dc.DevConfigError:
-        return text
 
 
 def static_problems(root: Path, manifest: Manifest, reads: Reads) -> list[str]:
@@ -283,34 +249,15 @@ def static_problems(root: Path, manifest: Manifest, reads: Reads) -> list[str]:
         if key not in rows:
             problems.append(f"unknown key: {key} ({reads.getters[key][0]})")
     for key, row in sorted(rows.items()):
-        env_sites = reads.env.get(row.env, []) if row.env else []
         getters = reads.getters.get(key, [])
-        if not getters and not env_sites:
+        if not getters:
             problems.append(f"stale row: {key} is read nowhere")
-        if manifest.raw[key].get("moved") and env_sites:
-            problems.append(
-                f"moved row: {key} still read as {row.env} ({env_sites[0]})"
-            )
         if row.pinned:
             for site in getters:
                 if Path(site.rsplit(":", 1)[0]) not in LAUNCHER_FILES:
                     problems.append(
                         f"pinned read: {key} is read outside the launcher ({site})"
                     )
-        if row.kind in DEFAULTED and row.env:
-            code = reads.defaults.get(row.env, set()) - {""}
-            if row.default is None and code:
-                problems.append(
-                    f"default drift: {key} has none, the code applies {sorted(code)}"
-                    f" to {row.env}"
-                )
-            elif row.default is not None and any(
-                _typed(row, d) != row.default for d in code
-            ):
-                problems.append(
-                    f"default drift: {key} manifest {row.default!r}, code"
-                    f" {sorted(code)} for {row.env}"
-                )
     problems += example_problems(root, manifest)
     return problems
 
@@ -376,12 +323,45 @@ def _lifted(config: dc.DevConfig, raw: dict) -> bool:
     )
 
 
+def profile_path(environ: dict[str, str]) -> Path | None:
+    """The shell profile ``environ`` names, or ``None`` with neither
+    ``ZDOTDIR`` nor ``HOME`` set (a test's bare environment reads none)."""
+    home = environ.get("ZDOTDIR") or environ.get("HOME")
+    return Path(home) / PROFILE_NAME if home else None
+
+
+def profile_names(manifest: Manifest, path: Path | None) -> list[str]:
+    """Each manifest name the profile at ``path`` sets or exports, sorted.
+
+    A non-comment line assigning one (``NAME=``, after ``export`` or not) or
+    exporting one by name (``export NAME``) counts. An absent file sets none.
+    """
+    if path is None:
+        return []
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    alt = "|".join(map(re.escape, sorted(manifest.names))) or r"(?!)"
+    assigned = re.compile(rf"(?<![\w$.{{/-])({alt})(?:\[[^\]]*\])?\+?=")
+    exported = re.compile(r"\b(?:export|typeset|declare)\b([^;&|#\n]*)")
+    name = re.compile(rf"(?<![\w$.{{/=-])({alt})(?!\w)")
+    found: set[str] = set()
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        found.update(assigned.findall(line))
+        for words in exported.findall(line):
+            found.update(name.findall(words))
+    return sorted(found)
+
+
 def live_report(
-    manifest: Manifest, config: dc.DevConfig, environ: dict[str, str]
-) -> tuple[list[str], list[str], list[str], list[str]]:
-    """``(missing, set_lines, unknown, differs)``; raises on an unreadable file."""
+    manifest: Manifest, config: dc.DevConfig
+) -> tuple[list[str], list[str], list[str]]:
+    """``(missing, set_lines, unknown)``; raises on an unreadable file."""
     data = config.data()
-    missing, set_lines, differs = [], [], []
+    missing, set_lines = [], []
     for key, row in sorted(manifest.rows.items()):
         raw = manifest.raw[key]
         found, value = dc._lookup(data, key)
@@ -395,19 +375,8 @@ def live_report(
             )
         else:
             set_lines.append(f"set: {key}")
-        text = environ.get(row.env, "") if row.env else ""
-        if text.strip():
-            try:
-                theirs, ours = dc._from_env(row, text), config.get(key)
-            except dc.DevConfigError:
-                theirs, ours = text, None
-            if row.kind == dc.TOGGLE:
-                # An unset toggle is off, the meaning the shell gives `0`.
-                theirs, ours = bool(theirs), bool(ours)
-            if theirs != ours:
-                differs.append(f"{key} ({row.env})")
     unknown = _leaves(data, set(manifest.rows))
-    return missing, set_lines, unknown, differs
+    return missing, set_lines, unknown
 
 
 def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
@@ -417,6 +386,9 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
     mode.add_argument("--live", action="store_true", help="the file vs the manifest")
     parser.add_argument(
         "--file", type=Path, help="the dev config (live; default: the reader's)"
+    )
+    parser.add_argument(
+        "--profile", type=Path, help="live: the shell profile (default: ~/.zshrc)"
     )
     parser.add_argument("--verbose", action="store_true", help="live: every set row")
     parser.add_argument(
@@ -439,8 +411,9 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
         return 1 if problems else 0
     config = _reader(root, manifest, args.file)
     environ = dict(os.environ) if env is None else env
+    profile = profile_names(manifest, args.profile or profile_path(environ))
     try:
-        missing, set_lines, unknown, differs = live_report(manifest, config, environ)
+        missing, set_lines, unknown = live_report(manifest, config)
     except dc.DevConfigError as err:
         if args.json:
             line = f"config: unreadable: {err}"
@@ -451,25 +424,27 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
     summary = (
         f"{len(missing)} required missing, {len(set_lines)} set,"
         f" {len(manifest.rows) - len(set_lines) - len(missing)} at default or unset,"
-        f" {len(unknown)} unknown, {len(differs)} differ from the environment"
+        f" {len(unknown)} unknown, {len(profile)} set in the profile"
     )
+    failed = 1 if missing or profile else 0
     if args.json:
-        # One line leading with what is missing; names only, never a value.
+        # One line leading with what fails; names only, never a value.
         lead = f"MISSING {', '.join(missing)}; " if missing else ""
+        lead += f"PROFILE SETS {', '.join(profile)}; " if profile else ""
         out = {"line": f"config: {lead}{summary}", "missing": missing}
-        print(json.dumps({**out, "unknown": unknown, "differs": differs}))
-        return 1 if missing else 0
+        print(json.dumps({**out, "unknown": unknown, "profile": profile}))
+        return failed
     print(f"dev-config-check: {summary}")
     for key in missing:
         print(f"MISSING: {key}")
+    for name in profile:
+        print(f"profile sets: {name}")
     for key in unknown:
         print(f"unknown: {key}")
-    for item in differs:
-        print(f"differs: {item}")
     if args.verbose:
         for line in set_lines:
             print(line)
-    return 1 if missing else 0
+    return failed
 
 
 if __name__ == "__main__":

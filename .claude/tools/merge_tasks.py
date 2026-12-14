@@ -676,10 +676,10 @@ def run(argv: list[str]) -> int:
     if args.cmd == "plan":
         result = plan(args.tokens, args.survivor)
     elif args.cmd == "fetch":
-        api_key = os.environ.get("LINEAR_API_KEY", "").strip()
+        api_key = os.environ.get("DROPSET_LINEAR_API_KEY", "").strip()
         if not api_key:
             raise MergeTasksError(
-                "LINEAR_API_KEY is unset — the fetch mode reads the bodies "
+                "DROPSET_LINEAR_API_KEY is unset — the fetch mode reads the bodies "
                 "itself, so it needs the key (see "
                 "docs/conventions/linear-automation.md)"
             )

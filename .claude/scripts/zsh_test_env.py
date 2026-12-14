@@ -39,14 +39,12 @@ SCRUBBED_PREFIXES = ("DS_", "_DS_", "ANTHROPIC_", "AWS_", "CLAUDE_CODE_", "OP_")
 #: Single names outside those families that change what a launcher does.
 SCRUBBED_NAMES = ("CLAUDE_CONFIG_DIR", "ENABLE_PROMPT_CACHING_1H")
 
-#: Every old config name the dev config manifest lists, whatever its prefix
+#: Every retired config name the dev config manifest lists, whatever its prefix
 #: (`DROPSET_*`, `LINEAR_*`): config is read from the fixture file alone.
 CONFIG_NAMES = frozenset(
-    row["env"]
-    for row in json.loads(
+    json.loads(
         (_TOOLS.parent / "config" / "dev.manifest.json").read_text(encoding="utf-8")
-    )["rows"]
-    if row.get("env")
+    )["retired"]
 )
 
 #: The fixture every case starts from: no case can reach a real iTerm tab, and
@@ -61,7 +59,7 @@ def typed_config(entries: Mapping[str, str]) -> dict[str, Any]:
     the key unset, which is how a case exercises a refusal."""
     rows = dev_config.load_manifest(dev_config.default_manifest())
     return {
-        key: dev_config._from_env(rows[key], text) if text != "" else None
+        key: dev_config.from_text(rows[key], text) if text != "" else None
         for key, text in entries.items()
     }
 

@@ -276,7 +276,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def _read_titles(numbers: list[int]) -> dict[int, str]:
-    api_key = linear_api.env_var("LINEAR_API_KEY", error=DayTotalsError)
+    api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=DayTotalsError)
     team = linear_api.team_id(error=DayTotalsError)
     return fetch_titles(api_key, team, numbers)
 
@@ -319,7 +319,7 @@ def run(
     chores = None
     try:
         if issue_reader is None:
-            api_key = linear_api.env_var("LINEAR_API_KEY", error=DayTotalsError)
+            api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=DayTotalsError)
             project_id = linear_api.project_id(error=DayTotalsError)
             issues = fetch_issues(api_key, project_id, start)
         else:

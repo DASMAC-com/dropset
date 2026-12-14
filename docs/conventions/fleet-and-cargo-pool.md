@@ -431,7 +431,7 @@ is held; a run nested in a holder inherits its slot through
   was being decided still binds; `--over-budget` never lifts it. The
   edge read is bounded and paged as the board listing's is: an issue
   with more edges than one page has the rest read to the end, never
-  judged from the first page. An unreadable read (no `LINEAR_API_KEY`,
+  judged from the first page. An unreadable read (no `DROPSET_LINEAR_API_KEY`,
   Linear down, a completion that fails) admits the batch with a note,
   never halting the fleet.
 

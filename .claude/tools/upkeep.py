@@ -483,7 +483,7 @@ def eligible_branches(
 
 def linear_lookup(numbers: list[int]) -> dict[int, str]:
     """Status type per ENG number, through the bare-key GraphQL path."""
-    key = linear_api.env_var("LINEAR_API_KEY")
+    key = linear_api.env_var("DROPSET_LINEAR_API_KEY")
     project = linear_api.project_id()
     out: dict[int, str] = {}
     for issue in board_batch.fetch_issues_by_number(key, project, numbers):
@@ -496,7 +496,7 @@ def linear_lookup(numbers: list[int]) -> dict[int, str]:
 
 def linear_parked() -> dict[str, int]:
     """Open issues per parking milestone, in one read."""
-    key = linear_api.env_var("LINEAR_API_KEY")
+    key = linear_api.env_var("DROPSET_LINEAR_API_KEY")
     project = linear_api.project_id()
     counts = dict.fromkeys(PARKED_MILESTONES, 0)
     for issue in board_batch.fetch_open_in_milestones(
@@ -510,7 +510,7 @@ def linear_parked() -> dict[str, int]:
 
 def linear_planning() -> str:
     """The Planning document's stored body, through the bare-key path."""
-    key = linear_api.env_var("LINEAR_API_KEY")
+    key = linear_api.env_var("DROPSET_LINEAR_API_KEY")
     _, content = planning_doc.fetch(key, linear_api.planning_doc_id())
     return content
 
@@ -1595,8 +1595,9 @@ def step_deps(ctx: Ctx) -> None:
 
 def step_config(ctx: Ctx) -> None:
     # The dev config file against its manifest. Exit 1 is a missing required
-    # row or an unreadable file, which still prints the JSON; the line leads
-    # with it. Key names only, never a model id or a secret reference.
+    # row, a manifest name the shell profile sets or an unreadable file, which
+    # still prints the JSON; the line leads with it. Names only, never a
+    # model id or a secret reference.
     data = _json_tool(ctx, "config", "dev_config_check.py", "--live", "--json")
     if data is None:
         return
@@ -1604,7 +1605,7 @@ def step_config(ctx: Ctx) -> None:
     ctx.record(
         "config",
         data["line"].removeprefix("config: "),
-        ok=not (data["missing"] or data.get("error")),
+        ok=not (data["missing"] or data.get("profile") or data.get("error")),
         # A missing row is the operator's to set in the file, not a failed read.
         config_missing=bool(data["missing"]),
     )
@@ -1755,7 +1756,7 @@ GH_STEPS = ("prs", "board", "notifications", "deps")
 LINEAR_STEPS = ("board", "prune", "parked", "planning")
 REAUTH = {
     "gh": "gh auth login",
-    "linear": "export LINEAR_API_KEY",
+    "linear": "export DROPSET_LINEAR_API_KEY",
     "aws": "aws sso login --use-device-code --no-browser",
 }
 
@@ -1787,7 +1788,7 @@ def auth_preflight(ctx: Ctx, aws: bool = True) -> dict[str, str | None]:
         # The scope check reads the same output rather than probing again.
         ctx.data["gh_status"] = f"{out}\n{err}"
     try:
-        linear_api.env_var("LINEAR_API_KEY")
+        linear_api.env_var("DROPSET_LINEAR_API_KEY")
         found["linear"] = None
     except linear_api.LinearApiError as e:
         found["linear"] = first_line(str(e))
@@ -2737,7 +2738,7 @@ def write_report(report: str) -> None:
     """Replace the report heading in the Planning document. Read and write sit
     back to back to keep the window for a concurrent edit as small as possible;
     Linear offers no conditional write to close it outright."""
-    key = linear_api.env_var("LINEAR_API_KEY")
+    key = linear_api.env_var("DROPSET_LINEAR_API_KEY")
     doc_id = linear_api.planning_doc_id()
     _, content = planning_doc.fetch(key, doc_id)
     updated = splice_section(content, REPORT_HEADING, defang(report))

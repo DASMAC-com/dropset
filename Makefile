@@ -1521,16 +1521,9 @@ upkeep:
 render-check:
 	python3 .claude/tools/render_skills.py --check
 
-# Check the runtime-config manifest against what the shell init and the tools
-# read (also a lint hook, so CI enforces it). Exits 0 in sync / 1 drift / 2 on
-# a malformed manifest. `--live` instead reads this shell's exported variables.
-.PHONY: runtime-config-check
-runtime-config-check:
-	python3 .claude/tools/runtime_config_check.py --static
-
-# Check the dev config manifest against the getter calls and the old env reads
-# (also a lint hook). Exits 0 in sync / 1 drift / 2 on a malformed manifest.
-# `--live` instead reads the base checkout's dev.toml.
+# Check the dev config manifest against the getter calls (also a lint hook, so
+# CI enforces it). Exits 0 in sync / 1 drift / 2 on a malformed manifest.
+# `--live` instead reads the base checkout's dev.toml and the shell profile.
 .PHONY: dev-config-check
 dev-config-check:
 	python3 .claude/tools/dev_config_check.py --static

@@ -533,7 +533,7 @@ def run(argv: list[str]) -> int:
     parser.add_argument("--state-dir", type=Path, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args(argv[1:])
 
-    api_key = _env("LINEAR_API_KEY")
+    api_key = _env("DROPSET_LINEAR_API_KEY")
     project_id = linear_project()
 
     result = plan(api_key, project_id)

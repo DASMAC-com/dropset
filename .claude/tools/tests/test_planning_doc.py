@@ -43,7 +43,7 @@ DOC = "\n".join(
     ]
 )
 
-ENV = {"LINEAR_API_KEY": "k"}
+ENV = {"DROPSET_LINEAR_API_KEY": "k"}
 
 
 class _Stubbed(unittest.TestCase):

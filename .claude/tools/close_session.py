@@ -744,7 +744,7 @@ def locate(run: Runner) -> tuple[str, str, str, str]:
 def write_state(issue: str, state: str, dry_run: bool) -> None:
     """One state write through ``board_batch``; a dry run resolves the state
     name without writing. Raises on any failure."""
-    api_key = board_batch.env_var("LINEAR_API_KEY")
+    api_key = board_batch.env_var("DROPSET_LINEAR_API_KEY")
     project = board_batch.linear_project()
     updates = {issue: {"state": state}}
     by_number = board_batch.index_by_number(
@@ -890,13 +890,15 @@ def remove(
 def append_line(issue: str, line: str) -> None:
     """The cost line, through the zero-echo body append. Raises on failure."""
     linear_issue.append_body(
-        board_batch.env_var("LINEAR_API_KEY"), issue, line, dry_run=False
+        board_batch.env_var("DROPSET_LINEAR_API_KEY"), issue, line, dry_run=False
     )
 
 
 def read_body(issue: str) -> str:
     """The issue body, fetched zero-echo, for the park's brief gate."""
-    found = linear_issue.fetch_issue_body(board_batch.env_var("LINEAR_API_KEY"), issue)
+    found = linear_issue.fetch_issue_body(
+        board_batch.env_var("DROPSET_LINEAR_API_KEY"), issue
+    )
     return found.get("description") or ""
 
 

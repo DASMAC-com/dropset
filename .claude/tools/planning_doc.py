@@ -425,7 +425,7 @@ def run_stamps(argv: list[str]) -> int:
     )
     args = parser.parse_args(argv)
     doc_id = args.id or planning_doc_id()
-    api_key = linear_api.env_var("LINEAR_API_KEY", error=PlanningDocError)
+    api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=PlanningDocError)
     _, content = fetch(api_key, doc_id)
     found = stamps(content)
     dates = " | ".join(f"{k} {v or 'none'}" for k, v in found.items())
@@ -507,7 +507,7 @@ def run_replace(argv: list[str]) -> int:
         return out, n
 
     doc_id = args.id or planning_doc_id()
-    api_key = linear_api.env_var("LINEAR_API_KEY", error=PlanningDocError)
+    api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=PlanningDocError)
     title, stored = fetch(api_key, doc_id)
     composed, count = compose(stored)
     if composed == stored:
@@ -743,7 +743,7 @@ def run_patch(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     doc_id = args.id or planning_doc_id()
-    api_key = linear_api.env_var("LINEAR_API_KEY", error=PlanningDocError)
+    api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=PlanningDocError)
     if args.verify_file is not None:
         try:
             with open(args.verify_file, encoding="utf-8") as fh:
@@ -968,7 +968,7 @@ def run_append_under(argv: list[str]) -> int:
             "written:\n  " + "\n  ".join(problems)
         )
     doc_id = args.id or planning_doc_id()
-    api_key = linear_api.env_var("LINEAR_API_KEY", error=PlanningDocError)
+    api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=PlanningDocError)
     title, stored = fetch(api_key, doc_id)
     composed = append_under(stored, args.heading, note)
     summary = (
@@ -1164,7 +1164,7 @@ def run(argv: list[str]) -> int:
         parser.error("--window takes a positive character count")
 
     doc_id = args.id or planning_doc_id()
-    api_key = linear_api.env_var("LINEAR_API_KEY", error=PlanningDocError)
+    api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=PlanningDocError)
     title, content = fetch(api_key, doc_id)
     lines = content.splitlines()
 

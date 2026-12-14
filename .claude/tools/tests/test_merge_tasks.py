@@ -872,7 +872,7 @@ class FetchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             out_path = os.path.join(d, "issues.json")
             with (
-                mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}),
+                mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}),
                 mock.patch.object(mt, "_post", return_value=self._nodes(615, 620)),
             ):
                 buf = io.StringIO()
@@ -903,7 +903,7 @@ class FetchTests(unittest.TestCase):
 
     def test_the_cli_refuses_without_an_api_key(self):
         with tempfile.TemporaryDirectory() as d:
-            with mock.patch.dict(os.environ, {"LINEAR_API_KEY": ""}):
+            with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": ""}):
                 with self.assertRaises(MergeTasksError) as caught:
                     mt.run(
                         [
@@ -916,7 +916,7 @@ class FetchTests(unittest.TestCase):
                             "615",
                         ]
                     )
-        self.assertIn("LINEAR_API_KEY", str(caught.exception))
+        self.assertIn("DROPSET_LINEAR_API_KEY", str(caught.exception))
 
 
 if __name__ == "__main__":

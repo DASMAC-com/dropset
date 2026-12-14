@@ -442,7 +442,7 @@ def backfill_main(dry_run: bool, reader=None, root: Path | None = None) -> int:
         return 0
     try:
         if reader is None:
-            api_key = linear_api.env_var("LINEAR_API_KEY")
+            api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY")
             titles = issue_title.fetch_titles(api_key, linear_api.team_id(), numbers)
         else:
             titles = reader(numbers)

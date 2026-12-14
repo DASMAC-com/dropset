@@ -762,12 +762,12 @@ class VerbClass(unittest.TestCase):
         self.assertEqual(built.shown, "issue 4 (chore, builds: --class)")
 
     def test_a_shell_without_the_key_reads_as_unreadable(self):
-        with unittest.mock.patch.dict("os.environ", {"LINEAR_API_KEY": ""}):
+        with unittest.mock.patch.dict("os.environ", {"DROPSET_LINEAR_API_KEY": ""}):
             self.assertIsNone(session_dispatch.fetch_body("1"))
 
     def test_a_failed_fetch_reads_as_unreadable(self):
         with (
-            unittest.mock.patch.dict("os.environ", {"LINEAR_API_KEY": "k"}),
+            unittest.mock.patch.dict("os.environ", {"DROPSET_LINEAR_API_KEY": "k"}),
             unittest.mock.patch.object(
                 session_dispatch.linear_issue,
                 "fetch_issue_body",
@@ -874,7 +874,7 @@ class IssueRole(unittest.TestCase):
             )
 
         with (
-            unittest.mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}),
+            unittest.mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}),
             self.assertRaises(verb_check.VerbCheckError) as caught,
         ):
             session_dispatch.issue_role("14", self.dir, resolve)
@@ -1840,7 +1840,7 @@ class LiveBlockers(unittest.TestCase):
         self.assertEqual(got, {})
         self.assertIn("Linear unread: down", note)
         got, note = session_dispatch.open_blockers(["1"], api_key="")
-        self.assertIn("no LINEAR_API_KEY", note)
+        self.assertIn("no DROPSET_LINEAR_API_KEY", note)
         self.assertEqual(session_dispatch.open_blockers([None], api_key=""), ({}, None))
 
     def test_a_null_alias_is_a_skipped_check_never_unblocked(self):

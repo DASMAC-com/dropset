@@ -484,7 +484,7 @@ class PreLaunch(unittest.TestCase):
                 "secrets.onepassword_account_ref": "acct",
                 "secrets.linear_api_key_ref": "op://v/i/credential",
             },
-            LINEAR_API_KEY="held",
+            DROPSET_LINEAR_API_KEY="held",
         )
         self.assertEqual(proc.returncode, 1)
         self.assertEqual(calls, ["op read"])
@@ -778,7 +778,9 @@ class SignInGate(unittest.TestCase):
 
     def _run(self, verb: str, word: str = "", config=None, **extra: str):
         config = typed_config({**_KNOBS, **_OP_CONFIG, **(config or {})})
-        env = hermetic_env(self.home, "LINEAR_API_KEY", "GITHUB_MCP_PAT", config=config)
+        env = hermetic_env(
+            self.home, "DROPSET_LINEAR_API_KEY", "DROPSET_GITHUB_MCP_PAT", config=config
+        )
         env |= {
             "INIT": str(INIT),
             "REPO": str(REPO),
@@ -811,8 +813,8 @@ class SignInGate(unittest.TestCase):
     def test_a_probe_that_never_answers_refuses_within_the_bound(self):
         # The refusal names the secret whose reference the probe read.
         for ref, name in (
-            ("secrets.linear_api_key_ref", "LINEAR_API_KEY"),
-            ("secrets.github_mcp_pat_ref", "GITHUB_MCP_PAT"),
+            ("secrets.linear_api_key_ref", "DROPSET_LINEAR_API_KEY"),
+            ("secrets.github_mcp_pat_ref", "DROPSET_GITHUB_MCP_PAT"),
             ("secrets.bedrock_api_key_ref", "AWS_BEARER_TOKEN_BEDROCK"),
         ):
             with self.subTest(ref=ref):
@@ -843,7 +845,9 @@ class SignInGate(unittest.TestCase):
         proc, _ = self._run("curate", OP_RC="1", config=_COORDS)
         self.assertNotIn("curate anthropic", proc.stderr)
         coords = {"secrets.bedrock_api_key_ref": "op://v/b/c", **_COORDS}
-        proc, _ = self._run("curate", OP_RC="1", LINEAR_API_KEY="held", config=coords)
+        proc, _ = self._run(
+            "curate", OP_RC="1", DROPSET_LINEAR_API_KEY="held", config=coords
+        )
         self.assertIn("launch `curate anthropic` instead", proc.stderr)
 
     def test_a_development_session_role_holds_its_starting_mark_while_it_runs(self):
@@ -861,7 +865,7 @@ class SignInGate(unittest.TestCase):
         self.assertEqual(list(self.state.glob("*-starting-*")), [])
 
     def test_no_pending_read_means_no_probe(self):
-        _, calls = self._run("curate", LINEAR_API_KEY="held", config=_COORDS)
+        _, calls = self._run("curate", DROPSET_LINEAR_API_KEY="held", config=_COORDS)
         self.assertEqual(calls[0], "enter")
 
     def test_anthropic_does_not_wait_on_the_bedrock_token(self):

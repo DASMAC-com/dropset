@@ -476,7 +476,7 @@ class BranchPrs(unittest.TestCase):
 
 class Cli(unittest.TestCase):
     def setUp(self):
-        self._env = mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"})
+        self._env = mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"})
         self._env.start()
         self.addCleanup(self._env.stop)
         dev_config_fixture.use(self, CONFIG)
@@ -833,19 +833,19 @@ class Cli(unittest.TestCase):
         )
 
     def test_a_missing_env_var_raises_a_user_facing_error(self):
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": ""}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": ""}):
             with self.assertRaises(fr.FleetResumeError) as caught:
                 fr.run(["fleet_resume.py"])
-        self.assertIn("LINEAR_API_KEY", str(caught.exception))
+        self.assertIn("DROPSET_LINEAR_API_KEY", str(caught.exception))
 
     def test_main_maps_that_error_to_exit_one_rather_than_a_traceback(self):
         err = io.StringIO()
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": ""}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": ""}):
             with mock.patch.object(fr.sys, "argv", ["fleet_resume.py"]):
                 with redirect_stderr(err):
                     code = fr.main()
         self.assertEqual(code, 1)
-        self.assertIn("LINEAR_API_KEY", err.getvalue())
+        self.assertIn("DROPSET_LINEAR_API_KEY", err.getvalue())
 
 
 if __name__ == "__main__":

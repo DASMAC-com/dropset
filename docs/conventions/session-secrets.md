@@ -5,7 +5,7 @@
 The attend toggle needs a stable session→tty map. The profile holds the
 shell's own setup only: the project's runtime config (model ids, the
 1Password coordinates, the Linear ids, the fleet knobs) is the dev
-config file ("The resolver and its config", below), and `LINEAR_API_KEY`
+config file ("The resolver and its config", below), and `DROPSET_LINEAR_API_KEY`
 is a secret, resolved separately ("Session secrets", below).
 
 - **Session→tty registration**, keyed by the *stable* session UUID:
@@ -71,11 +71,10 @@ below), so **a refusal naming a service is the signal**: fix the
 credential and re-run, and do not read a later MCP error as the
 primary fault.
 
-`LINEAR_API_KEY` and `GITHUB_MCP_PAT` are secrets, so unlike the ids
-above they are never written into a config file. A `_ds_secrets` helper
-resolves them from 1Password, and every session-*starting* helper calls
-it before launching Claude Code (`cdds` does not — it only changes
-directory).
+`DROPSET_LINEAR_API_KEY` and `DROPSET_GITHUB_MCP_PAT` are secrets, so unlike the
+ids above they are never written into a config file. A `_ds_secrets` helper
+resolves them from 1Password, and every session-*starting* helper calls it
+before launching Claude Code (`cdds` does not — it only changes directory).
 
 **The function is committed; its coordinates are not.** `_ds_secrets`
 lives in `.claude/shell/init.zsh` with the rest of the family, and reads
@@ -119,29 +118,19 @@ launcher, so they reach the next launch.
 `.claude/config/dev.manifest.json` has one row per key: kind, default,
 required or not, pinned or not, the verbs that need it, and the anchor
 documenting it. `dev_config_check.py --static` (a lint hook, so CI
-enforces it) fails on a read of an unknown key, a stale row, a knob
-default that disagrees with the code, a pinned key read outside the
-launcher, or an example that sets a key no row has or omits one.
-`--live` reads the file: each required row set or `MISSING`, each key
-the file sets that no row knows, and each key whose file value differs
-from the old environment name it replaced, by name only; a model id,
+enforces it) fails on a read of an unknown key, a stale row, a pinned
+key read outside the launcher, or an example that sets a key no row has
+or omits one. `--live` reads the file: each required row set or
+`MISSING`, and each key the file sets that no row knows; a model id,
 coordinate or Linear id is never printed. The upkeep pass runs it
 (`--live --json`) as its `config` step. The check exists so a knob set
 in the file always has a record in the repo.
 
-**The names are mid-migration from `DS_` to `DROPSET_`.** Each live
-`DS_` row carries a `successor`, the same suffix under the new prefix,
-which the check knows but nothing reads yet; the four retired names get
-none, and `LINEAR_*` and `CARGO_*` stay as they are. Until the rename
-lands, the profile sets both names to the same value, and the example
-shows the new line above the old one. `--live` is the way to see what is
-left: it lists each new name still lacking where its old one is set,
-each pair whose values differ (by name, never by value), and each new
-name set while its old one is not, which does nothing yet. Launcher-set
-rows are left out, and it prints one summary line when nothing is left.
-`--static` fails on a successor read early, so no code reads a new name
-before the rename task moves it, and on a live `DS_` row with no
-successor, so a row added mid-migration carries its new name too.
+**The profile sets no manifest name.** The manifest lists the
+launcher-set names (`environment`) and the names the profile set before
+the config moved to the file (`retired`); `--live` reads the shell
+profile too and fails on each of them it sets or exports, by name, never
+by value.
 
 ### The fleet budget and dispatch
 
@@ -252,8 +241,8 @@ for them to disagree, and the failure is silent — the stale copy wins
 and the wrong credential resolves. The dev config is the one home.
 
 With no coordinates set at all the helper resolves nothing and warns; an
-already-exported `LINEAR_API_KEY` / `GITHUB_MCP_PAT` still wins, so
-pinning a key by hand remains the escape hatch.
+already-exported `DROPSET_LINEAR_API_KEY` / `DROPSET_GITHUB_MCP_PAT` still wins,
+so pinning a key by hand remains the escape hatch.
 
 **Migrating off an in-profile copy — a one-time operator step.** A
 profile that defines its **own** `_ds_secrets` function overrides the
@@ -264,9 +253,9 @@ whether the migration is done, and note that **neither is a count of
 
 - **No personal `_ds_secrets` function definition remains** in the
   profile — only the single guarded line that sources `init.zsh`.
-- **No direct exports of `LINEAR_API_KEY` or `GITHUB_MCP_PAT`.** A
-  *secret* assigned in a config file is the thing this boundary exists
-  to prevent; a `[secrets]` *pointer* is not.
+- **No direct exports of `DROPSET_LINEAR_API_KEY` or `DROPSET_GITHUB_MCP_PAT`.**
+  A *secret* assigned in a config file is the thing this boundary exists to
+  prevent; a `[secrets]` *pointer* is not.
 
 Nothing in the repo can do this step: `~/.zshrc` is untracked and
 machine-local by design.
@@ -304,7 +293,7 @@ GitHub's `GET /user` with the PAT as `Bearer`, and, for a Bedrock token
 the dispatcher handed over (below), Bedrock's one-result
 `ListInferenceProfiles` — and prints one line per
 service, `pass` or `FAIL — <reason>`; the reasons, listed in the tool's
-docstring, include `LINEAR_API_KEY unset`, `rejected (HTTP 401)`,
+docstring, include `DROPSET_LINEAR_API_KEY unset`, `rejected (HTTP 401)`,
 another HTTP status and `unreachable (<error class>)`. **No line
 carries a value**, and the probe runs in the launching shell, before
 the session exists, so nothing reaches its history. On any failure the
@@ -367,7 +356,7 @@ refuses the launch without dropping a working key.
    the next launch reads.
 1. Revoke the old token.
 1. Nothing else. Each MCP server's registration expands the variable
-   (`${GITHUB_MCP_PAT}`, `${LINEAR_API_KEY}`) when a session starts, so
+   (`${DROPSET_GITHUB_MCP_PAT}`, `${DROPSET_LINEAR_API_KEY}`) when a session starts, so
    the next launch from any tab picks up the new value: a fresh tab
    reads it, and a tab still holding the old value has it rejected by
    the gate and re-read. A session already running keeps the value it
@@ -420,7 +409,7 @@ in the shell init (the taker):
   once and removes it. A few seconds after its verb is typed
   (`WRITE_TIMEOUT_S`), a pipe nobody opened is removed. Nothing is ever at
   rest.
-- **The fixed list** is `LINEAR_API_KEY`, `GITHUB_MCP_PAT` and
+- **The fixed list** is `DROPSET_LINEAR_API_KEY`, `DROPSET_GITHUB_MCP_PAT` and
   `AWS_BEARER_TOKEN_BEDROCK`, in code on both sides, and all three travel.
   Adding a name is a design change, not a patch.
 - **The Bedrock token and the off switch:** `secrets-handoff.md`.

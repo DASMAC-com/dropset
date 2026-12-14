@@ -1467,6 +1467,18 @@ class PassTests(unittest.TestCase):
         step = self._config_step(1, {"line": line, "missing": [], "error": "no file"})
         self.assertFalse(step["ok"])
 
+    def test_a_manifest_name_in_the_profile_is_a_failed_config_line(self):
+        line = "config: PROFILE SETS DS_FLEET_TOTAL; 0 required missing"
+        out = {
+            "line": line,
+            "missing": [],
+            "unknown": [],
+            "profile": ["DS_FLEET_TOTAL"],
+        }
+        step = self._config_step(1, out)
+        self.assertFalse(step["ok"])
+        self.assertFalse(step.get("config_missing"))
+
     def test_a_complete_config_is_a_passing_line_ahead_of_the_cost_table(self):
         line = "config: 0 required missing, 30 set, 0 unknown"
         step = self._config_step(0, {"line": line, "missing": [], "unknown": []})
@@ -2982,7 +2994,7 @@ class PreflightTests(unittest.TestCase):
 
     def test_everything_signed_in_skips_nothing(self):
         run, _ = self.fake()
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             ctx = make_ctx(run)
             ctx.preflight = True
             run_pass(ctx, ("pull",))
@@ -2994,7 +3006,7 @@ class PreflightTests(unittest.TestCase):
             gh_rc=1,
             gh_err="github.com\n  X Failed to log in to github.com: token is invalid",
         )
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             ctx = make_ctx(run)
             ctx.preflight = True
             result = run_pass(ctx, ("prs", "board", "notifications", "deps", "digest"))
@@ -3017,16 +3029,16 @@ class PreflightTests(unittest.TestCase):
 
     def test_a_timed_out_gh_reads_as_a_timeout(self):
         run, _ = self.fake(gh_rc=124)
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             auth = upkeep.auth_preflight(make_ctx(run))
         self.assertIn("timed out after 15s", auth["gh"])
 
     def test_a_missing_linear_key_and_an_expired_aws_session_skip_their_steps(self):
         run, _ = self.fake(aws_rc=255)
-        env = {k: v for k, v in os.environ.items() if k != "LINEAR_API_KEY"}
+        env = {k: v for k, v in os.environ.items() if k != "DROPSET_LINEAR_API_KEY"}
         with mock.patch.dict(os.environ, env, clear=True):
             auth = upkeep.auth_preflight(make_ctx(run))
-        self.assertIn("LINEAR_API_KEY is unset", auth["linear"])
+        self.assertIn("DROPSET_LINEAR_API_KEY is unset", auth["linear"])
         self.assertIn("expired", auth["aws"])
         # AWS gates no whole step: the reconcile is skipped inside `step_cost`.
         # The prune reads status from Linear, so it skips too, fail closed.
@@ -3037,7 +3049,7 @@ class PreflightTests(unittest.TestCase):
 
     def test_an_expired_aws_session_skips_the_reconcile_but_keeps_the_local_day(self):
         run, calls = self.fake(aws_rc=255)
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             ctx = make_ctx(run)
             ctx.preflight = True
             run_pass(ctx, ("cost",))
@@ -3051,7 +3063,7 @@ class PreflightTests(unittest.TestCase):
 
     def test_a_pass_with_no_cost_step_never_probes_aws(self):
         run, calls = self.fake()
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             ctx = make_ctx(run)
             ctx.preflight = True
             run_pass(ctx, upkeep.PRUNE_STEPS)
@@ -3060,14 +3072,14 @@ class PreflightTests(unittest.TestCase):
 
     def test_gh_is_probed_for_the_active_account_only(self):
         run, calls = self.fake()
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             upkeep.auth_preflight(make_ctx(run), aws=False)
         self.assertIn(["gh", "auth", "status", "--active"], calls)
 
     def test_the_aws_probe_honors_the_configured_profile(self):
         run, calls = self.fake()
         dev_config_fixture.use(self, {"aws.profile": "ops"})
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             upkeep.auth_preflight(make_ctx(run))
         aws = next(c for c in calls if c[0] == "aws")
         self.assertEqual(aws[-2:], ["--profile", "ops"])
@@ -3076,7 +3088,7 @@ class PreflightTests(unittest.TestCase):
         # A string is no valid toggle, so the whole file fails validation.
         run, calls = self.fake()
         dev_config_fixture.use(self, {"upkeep.armed": "yes"})
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             found = upkeep.auth_preflight(make_ctx(run))
         self.assertFalse([c for c in calls if c[0] == "aws"])
         self.assertIn("upkeep.armed", found["aws"])
@@ -3117,7 +3129,7 @@ class ScopePreflightTests(unittest.TestCase):
                 return 0, replies.pop(0) if len(replies) > 1 else replies[0], ""
             return 0, "", ""
 
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             ctx = make_ctx(run)
             ctx.preflight = True
             ctx.refresh = refresh
@@ -3181,7 +3193,7 @@ class ScopePreflightTests(unittest.TestCase):
                 return replies.pop(0)
             return 0, "", ""
 
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             ctx = make_ctx(run)
             ctx.preflight = True
             ctx.refresh = lambda argv: 0
@@ -3202,7 +3214,7 @@ class ScopePreflightTests(unittest.TestCase):
         def run(cmd, timeout, cwd=None):
             return (1, "", "not logged in") if cmd[0] == "gh" else (0, "", "")
 
-        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+        with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             ctx = make_ctx(run)
             ctx.preflight = True
             run_pass(ctx, ("pull",))

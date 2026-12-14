@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import spec_tree as st  # noqa: E402
 
-ENV = {"LINEAR_API_KEY": "k"}
+ENV = {"DROPSET_LINEAR_API_KEY": "k"}
 
 DONE = ("Done", "completed")
 CANCELED = ("Canceled", "canceled")

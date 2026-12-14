@@ -48,12 +48,12 @@ STUBS = (LINEAR, GITHUB, BEDROCK)
 #: this suite on Bedrock never hands its own token over. The off switch is the
 #: run fixture's: unset, so the hand-off is on.
 ENV = {
-    "LINEAR_API_KEY": LINEAR,
-    "GITHUB_MCP_PAT": GITHUB,
+    "DROPSET_LINEAR_API_KEY": LINEAR,
+    "DROPSET_GITHUB_MCP_PAT": GITHUB,
     "AWS_BEARER_TOKEN_BEDROCK": "",
     secrets_handoff.HANDOVER: "",
 }
-TWO_KEYS = f"LINEAR_API_KEY={LINEAR}\nGITHUB_MCP_PAT={GITHUB}\n"
+TWO_KEYS = f"DROPSET_LINEAR_API_KEY={LINEAR}\nDROPSET_GITHUB_MCP_PAT={GITHUB}\n"
 
 
 class Reader:
@@ -98,7 +98,7 @@ class Base(unittest.TestCase):
 class Payload(unittest.TestCase):
     def test_carries_what_the_process_holds(self):
         data, names = secrets_handoff.payload(ENV)
-        self.assertEqual(names, ["LINEAR_API_KEY", "GITHUB_MCP_PAT"])
+        self.assertEqual(names, ["DROPSET_LINEAR_API_KEY", "DROPSET_GITHUB_MCP_PAT"])
         self.assertEqual(data, TWO_KEYS.encode())
 
     def test_a_bedrock_session_hands_its_token_over(self):
@@ -151,19 +151,21 @@ class Payload(unittest.TestCase):
             self.assertEqual(secrets_handoff.payload(ENV), (b"", []))
 
     def test_a_secret_the_process_lacks_is_left_to_the_launcher(self):
-        data, names = secrets_handoff.payload({"GITHUB_MCP_PAT": GITHUB})
-        self.assertEqual(names, ["GITHUB_MCP_PAT"])
+        data, names = secrets_handoff.payload({"DROPSET_GITHUB_MCP_PAT": GITHUB})
+        self.assertEqual(names, ["DROPSET_GITHUB_MCP_PAT"])
         self.assertNotIn(b"LINEAR", data)
 
     def test_a_value_that_is_not_one_printable_token_is_not_sent(self):
         for bad in ("", "two words", "line\nbreak", "café"):
             with self.subTest(bad=bad):
-                _, names = secrets_handoff.payload({"LINEAR_API_KEY": bad})
+                _, names = secrets_handoff.payload({"DROPSET_LINEAR_API_KEY": bad})
                 self.assertEqual(names, [])
 
     def test_an_oversized_payload_sends_nothing(self):
         huge = "x" * (secrets_handoff.MAX_BYTES + 1)
-        self.assertEqual(secrets_handoff.payload({"LINEAR_API_KEY": huge}), (b"", []))
+        self.assertEqual(
+            secrets_handoff.payload({"DROPSET_LINEAR_API_KEY": huge}), (b"", [])
+        )
 
     def test_the_bedrock_token_is_on_the_fixed_list(self):
         self.assertIn(secrets_handoff.BEDROCK, secrets_handoff.NAMES)
@@ -190,12 +192,14 @@ class HandoffTest(Base):
             for key in ("1234", "schedule")
         ]
         notes = handoff.finish()
-        expected = f"LINEAR_API_KEY={LINEAR}\nGITHUB_MCP_PAT={GITHUB}\n".encode()
+        expected = f"DROPSET_LINEAR_API_KEY={LINEAR}\nDROPSET_GITHUB_MCP_PAT={GITHUB}\n".encode()
         self.assertEqual([r.join() for r in readers], [expected, expected])
         self.assertEqual(list(directory.iterdir()), [])
         self.assertEqual(
             notes,
-            ["secrets handed to 1234, schedule (LINEAR_API_KEY, GITHUB_MCP_PAT)"],
+            [
+                "secrets handed to 1234, schedule (DROPSET_LINEAR_API_KEY, DROPSET_GITHUB_MCP_PAT)"
+            ],
         )
         self.assert_shows_no_value(*notes)
 
@@ -210,7 +214,9 @@ class HandoffTest(Base):
         self.assertEqual(handoff.taken, ["schedule", "1234"])
         self.assertEqual(
             notes,
-            ["secrets handed to 1234, schedule (LINEAR_API_KEY, GITHUB_MCP_PAT)"],
+            [
+                "secrets handed to 1234, schedule (DROPSET_LINEAR_API_KEY, DROPSET_GITHUB_MCP_PAT)"
+            ],
         )
 
     def test_no_reader_times_out_and_removes_the_pipe(self):
@@ -220,7 +226,7 @@ class HandoffTest(Base):
         self.assertFalse(secrets_handoff.fifo_path(self.state, "1234").exists())
         self.assertEqual(len(notes), 1)
         self.assertIn(
-            "1234 (LINEAR_API_KEY, GITHUB_MCP_PAT) not taken within 0.3s; pipe removed",
+            "1234 (DROPSET_LINEAR_API_KEY, DROPSET_GITHUB_MCP_PAT) not taken within 0.3s; pipe removed",
             notes[0],
         )
         self.assert_shows_no_value(*notes)
@@ -251,7 +257,7 @@ class HandoffTest(Base):
         handoff.open()
         reader = Reader(stale)
         handoff.finish()
-        self.assertIn(b"GITHUB_MCP_PAT=", reader.join())
+        self.assertIn(b"DROPSET_GITHUB_MCP_PAT=", reader.join())
 
     def test_nothing_to_hand_over_makes_no_pipe(self):
         handoff = self.handoff(["1234"], env={})
@@ -299,9 +305,11 @@ class HandoffTest(Base):
         secrets_handoff.fifo_path(self.state, "1234").unlink()
         reader = Reader(secrets_handoff.fifo_path(self.state, "56"))
         notes = handoff.finish()
-        self.assertIn(b"LINEAR_API_KEY=", reader.join())
+        self.assertIn(b"DROPSET_LINEAR_API_KEY=", reader.join())
         self.assertEqual(handoff.taken, ["56"])
-        self.assertIn("for 1234 (LINEAR_API_KEY, GITHUB_MCP_PAT) lost", notes[0])
+        self.assertIn(
+            "for 1234 (DROPSET_LINEAR_API_KEY, DROPSET_GITHUB_MCP_PAT) lost", notes[0]
+        )
         self.assertFalse(any("failed" in note for note in notes))
         self.assert_shows_no_value(*notes)
 
@@ -383,7 +391,7 @@ class Givers(Base):
         rc, out, err = self.dispatch(["issue", "1234"])
         self.assertEqual(rc, 0, err)
         self.assertIn(
-            "1234 (LINEAR_API_KEY, GITHUB_MCP_PAT) not taken within 0.3s; pipe removed",
+            "1234 (DROPSET_LINEAR_API_KEY, DROPSET_GITHUB_MCP_PAT) not taken within 0.3s; pipe removed",
             err,
         )
         self.assertFalse(secrets_handoff.fifo_path(state, "1234").exists())
@@ -393,7 +401,7 @@ class Givers(Base):
         _, state = stub_gate(self)
         rc, out, err = self.dispatch(["--dry-run", "issue", "1234"])
         self.assertEqual(rc, 0, err)
-        self.assertIn("handed LINEAR_API_KEY, GITHUB_MCP_PAT", err)
+        self.assertIn("handed DROPSET_LINEAR_API_KEY, DROPSET_GITHUB_MCP_PAT", err)
         self.assertFalse(secrets_handoff.handoff_dir(state).exists())
         self.assert_shows_no_value(out, err)
 
@@ -504,7 +512,9 @@ class Givers(Base):
         self.tabs(self.state, launch=False)
         rc, out, err = self.fleet(self.state)
         self.assertEqual(rc, 0, err)
-        self.assertIn("889 (LINEAR_API_KEY, GITHUB_MCP_PAT) not taken", err)
+        self.assertIn(
+            "889 (DROPSET_LINEAR_API_KEY, DROPSET_GITHUB_MCP_PAT) not taken", err
+        )
         self.assertFalse(secrets_handoff.fifo_path(self.state, "889").exists())
         self.assert_shows_no_value(out, err)
 
