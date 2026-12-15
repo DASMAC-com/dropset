@@ -112,7 +112,7 @@ issue closes — the analyst's `upkeep.py prune --apply`, or by hand);
 `linear_state` — say so; `install` — re-run
 `python3 .claude/tools/run_quiet.py -- pnpm --dir frontend install` by hand,
 since the `biome` and `tsc` hooks fail the first full `make lint` without it;
-`spec` — fall back to `get_issue`.
+`spec` — fall back to `linear_issue.py read --out <path>`.
 
 **`facts.pnpm: absent`** means the binary is off PATH, and
 `facts.pnpm_command` holds the `npx --yes pnpm@<pin>` fallback (any
@@ -359,14 +359,13 @@ The reminders neither states:
   (`docs/conventions/context-economy-commands.md` → "A compiler or
   test log is a cascade").
 
-- **Write the issue body on the zero-echo path.** The bootstrap read
-  it without an echo; keep it that way. A body **append** (a progress
-  or deferral note) goes through
+- **Write the issue body on the zero-echo path.** The bootstrap read it without
+  an echo; keep it that way. A body **append** (a progress or deferral note)
+  goes through
   `python3 .claude/tools/linear_issue.py append --id <ENG-###> --file <path>`,
-  never `save_issue`, which echoes the whole body again, larger
-  each time it grows. Only an **anchored** edit stays on the MCP
-  `patch`, where the abort is worth the echo — checklist ticks
-  excepted, via `linear_issue.py tick`.
+  and an **anchored** edit through `linear_patch.py patch --ops <path> ENG-###`,
+  which keeps the atomic abort with no echo — checklist ticks via
+  `linear_issue.py tick`.
 
 - **A commit checkpoint is one call**, `commit-changes`'s
   `python3 .claude/tools/commit_push.py --message <file> <path> ...`:
@@ -393,16 +392,15 @@ The reminders neither states:
 
 1. **Surface the task when no other context was given.**
 
-   - **Read the spec from the manifest's `spec_path` — once, whole,
-     to plan.** The bootstrap wrote it there with zero echo; after
-     that, Grep its `^#` headings and slice-read a section, never the
-     whole file again. Use `get_issue` only if the `spec` step
-     failed. Do pull the comments — acceptance criteria sometimes
-     live in an anchored one — zero-echo, beside the spec, never
-     through `list_comments`:
-     `linear_issue.py comments --out <scratch>/comments.md ENG-<n>`.
-     It prints `N comment(s), B bytes`; read the file only when N > 0.
-     `review-pr` reuses it.
+   - **Read the spec from the manifest's `spec_path` — once, whole, to plan.**
+     The bootstrap wrote it there with zero echo; after that, Grep its `^#`
+     headings and slice-read a section, never the whole file again. Use
+     `linear_issue.py read --out` only if the `spec` step failed. Do pull the
+     comments — acceptance criteria sometimes live in an anchored one —
+     zero-echo, beside the spec, never through `list_comments`:
+     `linear_issue.py comments --out <scratch>/comments.md ENG-<n>`. It prints
+     `N comment(s), B bytes`; read the file only when N > 0. `review-pr` reuses
+     it.
 
    - **An ambiguous tag gets an `AskUserQuestion`, never a
      speculative fetch of candidates.**

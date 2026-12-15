@@ -51,15 +51,12 @@ resolver re-reads a number the project filter missed once, after a
 short wait, because a just-filed issue lags that filter; `edges` on a
 fresh issue goes through the same lookup.
 
-**ANCHORED body edits stay on the MCP `patch` path**, and that is a
-deliberate boundary rather than an unfinished job. Linear's API has no
-patch primitive — `description` is a whole string — so a Python
-body-writer would have to fetch, apply locally, and write back
-**wholesale**. For an anchored edit that reintroduces the round-trip
-corruption hazard documented in `linear-patch.md` → "Write-mangle rules
-for every body you file", and it throws away the part worth keeping: the
-MCP `patch` does anchor matching with **atomic abort on ambiguity**,
-safety that has correctly refused writes whose anchor matched two
+**ANCHORED body edits go through `linear_patch.py patch`.** Linear's API
+has no patch primitive — `description` is a whole string — so the tool
+fetches, applies the ops locally and writes back wholesale, all inside
+its own process: the round-trip hazard in `linear-patch.md` →
+"Write-mangle rules for every body you file" is met by its **atomic
+abort on ambiguity**, which refuses a write whose anchor matched two
 locations rather than guessing.
 
 **An `append` is the exception, and the distinction is anchoring.** An

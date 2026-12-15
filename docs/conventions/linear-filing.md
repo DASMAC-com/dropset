@@ -84,10 +84,9 @@ key, not the topic.
 
 **And never re-fetch a body that has already been echoed.** The same
 session followed that listing with a `get_issue` for a body the
-listing had just returned — paying twice for one payload. Every write
-echoes the full description back (see `linear-patch.md` → "Partial
-edits — the `patch` argument"), so after any `save_issue` the body
-is already in hand; read it from that response.
+listing had just returned — paying twice for one payload. The zero-echo
+writers print one line, never the body (`linear-patch.md` → "Partial
+edits — the `patch` argument"), so hold the copy already spilled.
 For a long body, spill it once with
 `linear_patch.py read --out <file>` and slice the file thereafter
 rather than re-reading the field.
@@ -358,13 +357,10 @@ rewrites, redirects, or removes one — with **no** exception. Hand-placed
 blocking edges collide on files too, and no mechanical rule
 distinguishes them from artifacts.
 
-The mechanics, for when a human does ask for an edge: `save_issue`
-takes `blockedBy` (the `ENG-###`s that must land first) and `blocks`
-(the `ENG-###`s this one gates), both by identifier; they are
-**append-only** — they add edges and never clear existing ones, so use
-`removeBlockedBy` / `removeBlocks` to drop one. When the blocker is
-filed in the same run, file it first so its `ENG-###` exists, then
-reference it.
+The mechanics, for when a human does ask for an edge:
+`board_batch.py edges --blocker ENG-<a> --blocked ENG-<b>` (or `--pairs <file>`)
+places it, and `--remove` drops one. When the blocker is filed in the same run,
+file it first so its `ENG-###` exists, then reference it.
 
 Two things that are **not** blocking edges:
 

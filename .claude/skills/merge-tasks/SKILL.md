@@ -187,7 +187,7 @@ not relations. When the fold has to carry
 one call prints a line per relation, no body:
 
 ```sh
-python3 .claude/tools/linear_issue.py relations 615 622 623 624
+python3 .claude/tools/linear_issue.py relations ENG-615 ENG-622 ENG-623
 ```
 
 Skip it when no issue in the set has relations worth carrying.
