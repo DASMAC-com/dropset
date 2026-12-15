@@ -1,4 +1,5 @@
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,9 +29,6 @@ class FakeSetTool:
         return value
 
 
-EMPTY = FakeSetTool()
-
-
 class Fixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -45,37 +43,43 @@ class Fixture(unittest.TestCase):
         text = data if isinstance(data, str) else json.dumps(data)
         path.write_text(text, encoding="utf-8")
 
-    def audit(self, tool=EMPTY):
-        return mcp_audit.audit(self.repo, self.home, tool)
+    def audit(self):
+        return mcp_audit.audit(self.repo, self.home)
 
 
 class TestSilent(Fixture):
     def test_nothing_found_is_an_empty_list(self):
-        # Every knob emptied, an empty record, the user-scope definitions
-        # (the set's source) and a settings file with neither flag.
+        # An empty record, the user-scope definitions (the set's source) and
+        # a settings file with neither flag.
         self.write(self.repo / ".claude/session-substrate/3004.servers", "\n")
         self.write(self.home / ".claude.json", {"mcpServers": {"github": {}}})
         self.write(self.repo / ".claude/settings.json", {"permissions": {}})
         self.assertEqual(self.audit(), [])
 
-    def test_no_set_tool_checks_no_knob(self):
-        self.assertEqual(mcp_audit.knob_findings(False), [])
-
 
 class TestKnobs(Fixture):
-    def test_each_role_still_naming_a_server(self):
-        tool = FakeSetTool(task=["github", "linear"], curate=["linear"])
-        self.assertEqual(
-            self.audit(tool),
-            [
-                "knob mcp_servers.curate (curate): linear",
-                "knob mcp_servers.task (task): github linear",
-            ],
+    """A role's knob is the launch set: a server it names is configured."""
+
+    def knobs(self, tool):
+        """Install ``tool`` as the set tool a stale audit would have read."""
+        original = sys.modules.get("mcp_server_set")
+        sys.modules["mcp_server_set"] = tool
+        self.addCleanup(
+            lambda: (
+                sys.modules.__setitem__("mcp_server_set", original)
+                if original
+                else sys.modules.pop("mcp_server_set", None)
+            )
         )
 
-    def test_a_refused_read_adds_nothing(self):
-        tool = FakeSetTool(task=FakeSetTool.Refusal("dev.toml unreadable"))
-        self.assertEqual(self.audit(tool), [])
+    def test_a_server_a_knob_names_is_not_listed(self):
+        self.knobs(FakeSetTool(task=["github", "linear"], curate=["linear"]))
+        self.assertEqual(self.audit(), [])
+
+    def test_only_a_server_outside_the_knob_is_listed(self):
+        self.knobs(FakeSetTool(task=["github", "linear"]))
+        self.write(self.repo / ".claude/session-substrate/3004.servers", "aws-docs\n")
+        self.assertEqual(self.audit(), ["record 3004: aws-docs"])
 
 
 class TestRecords(Fixture):
@@ -140,25 +144,6 @@ class TestSettings(Fixture):
         projects = {str(self.repo): {"mcpServers": 1}}
         self.write(self.home / ".claude.json", {"projects": projects})
         self.assertEqual(self.audit(), [])
-
-
-class TestSetToolImport(unittest.TestCase):
-    def importing(self, exc):
-        def fake(name):
-            raise exc
-
-        original = mcp_audit.importlib.import_module
-        mcp_audit.importlib.import_module = fake
-        self.addCleanup(setattr, mcp_audit.importlib, "import_module", original)
-
-    def test_an_absent_set_tool_checks_no_knob(self):
-        self.importing(ModuleNotFoundError("no", name="mcp_server_set"))
-        self.assertEqual(mcp_audit.knob_findings(), [])
-
-    def test_a_broken_set_tool_is_one_finding(self):
-        self.importing(ImportError("cannot import name x", name="dev_config"))
-        (line,) = mcp_audit.knob_findings()
-        self.assertTrue(line.startswith("knob check unavailable: ImportError"))
 
 
 if __name__ == "__main__":

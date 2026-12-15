@@ -3,11 +3,9 @@
 
 The upkeep pass's ``mcp-servers`` row (its checks step) runs this with
 ``--json`` and hands the findings to the analyst as one item, shown only when
-there is at least one. It READS; it never changes a setting. Three kinds:
+there is at least one. It READS; it never changes a setting. Two kinds, each a
+server that connected OUTSIDE the role's knob:
 
-* ``knob``: a role knob (the dev config's ``mcp_servers.<role>``) whose set
-  is not yet empty, resolved by ``mcp_server_set.role_default`` (unset is the
-  role's default). Until that tool exists, no knob is checked.
 * ``record``: a session record naming added MCP servers, one
   ``<key>.servers`` file (a name per line) beside the session's substrate
   marker, under ``.claude/session-substrate/`` or its ``sessions/``.
@@ -18,6 +16,11 @@ there is at least one. It READS; it never changes a setting. Three kinds:
   file. The user-scope ``mcpServers`` is not one: it is the set tool's
   definition source, and every launch passes ``--strict-mcp-config``.
 
+A role's own knob (the dev config's ``mcp_servers.<role>``) is the launch set
+itself: a server it names is configured, not surplus, so it is never listed
+here. Whether a role still needs the server its knob names is an attended
+read of a managed session's server list.
+
 ``--repo`` (the base checkout, default this file's) and ``--home`` locate the
 records and settings.
 """
@@ -25,7 +28,6 @@ records and settings.
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
 import sys
@@ -36,51 +38,6 @@ SUBSTRATE = Path(".claude/session-substrate")
 RECORD_SUFFIX = ".servers"
 SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
 PROJECT_FLAGS = ("enableAllProjectMcpServers", "enabledMcpjsonServers")
-
-
-class Unavailable(Exception):
-    """The set tool exists but cannot be imported."""
-
-
-def _set_tool():
-    """``mcp_server_set``, or ``None`` while it does not exist; a present
-    tool that fails to import raises :class:`Unavailable`."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    try:
-        mod = importlib.import_module("mcp_server_set")
-    except ImportError as exc:
-        if exc.name == "mcp_server_set":
-            return None
-        raise Unavailable(f"{type(exc).__name__}: {exc}") from exc
-    finally:
-        sys.path.pop(0)
-    # A set tool predating these names checks no knob, rather than failing.
-    if all(hasattr(mod, n) for n in ("KNOB_KEYS", "role_default", "Refusal")):
-        return mod
-    return None
-
-
-def knob_findings(tool=None) -> list[str]:
-    """Each role whose resolved knob (``role_default``: unset is the
-    default, an empty string none) still names a server. An unreadable dev
-    config is the upkeep config row's to report, so it adds nothing here; a
-    set tool that will not import is one finding, so the records and settings
-    are still checked."""
-    try:
-        tool = _set_tool() if tool is None else tool
-    except Unavailable as exc:
-        return [f"knob check unavailable: {exc}"]
-    if not tool:
-        return []
-    out = []
-    for role, key in sorted(tool.KNOB_KEYS.items()):
-        try:
-            names = list(tool.role_default(role))
-        except tool.Refusal:
-            continue
-        if names:
-            out.append(f"knob {key} ({role}): {' '.join(names)}")
-    return out
 
 
 def record_findings(repo: Path) -> list[str]:
@@ -143,10 +100,9 @@ def setting_findings(repo: Path, home: Path) -> list[str]:
     return out
 
 
-def audit(repo: Path, home: Path, tool=None) -> list[str]:
-    """Every finding; ``tool`` stands in for ``mcp_server_set`` (``False``:
-    absent)."""
-    return knob_findings(tool) + record_findings(repo) + setting_findings(repo, home)
+def audit(repo: Path, home: Path) -> list[str]:
+    """Every finding: a server connected outside the role's knob."""
+    return record_findings(repo) + setting_findings(repo, home)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from zsh_test_env import GUARD_BIN, hermetic_env
+from zsh_test_env import GUARD_BIN, LAUNCHER_SET_NAMES, hermetic_env
 
 import dev_config  # on sys.path once zsh_test_env is imported
 
@@ -56,6 +56,23 @@ class HermeticEnv(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 self.assertNotIn(name, child)
+
+    def test_a_launcher_set_name_in_the_parent_is_absent_from_the_child(self):
+        """Read from the manifest, not listed by hand: a live key, token or
+        plan date under a new name must not reach the suite's children."""
+        self.assertIn("DROPSET_LINEAR_API_KEY", LAUNCHER_SET_NAMES)
+        self.assertIn("DROPSET_GITHUB_MCP_PAT", LAUNCHER_SET_NAMES)
+        self.assertIn("DROPSET_PLAN_DATE", LAUNCHER_SET_NAMES)
+        live = {name: "live" for name in LAUNCHER_SET_NAMES}
+        with mock.patch.dict(os.environ, {**_OPERATOR, **live}, clear=True):
+            child = hermetic_env(self.home)
+        for name in LAUNCHER_SET_NAMES:
+            with self.subTest(name=name):
+                self.assertNotIn(name, child)
+
+    def test_a_suite_sets_a_launcher_set_name_after_the_scrub(self):
+        child = self.build(env={"DROPSET_LINEAR_API_KEY": "held"})
+        self.assertEqual(child["DROPSET_LINEAR_API_KEY"], "held")
 
     def test_the_transcript_tree_is_the_scratch_one(self):
         self.assertEqual(self.build()["CLAUDE_CONFIG_DIR"], self.home)

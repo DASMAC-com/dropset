@@ -45,11 +45,13 @@ bucketed by the machine's own day:
     The upkeep pass's two spend-guard lines. Yesterday's (UTC) Bedrock gross,
     before credits, beside the estimate and the stack's ``SpendCapUsd``; and
     the **rate ceiling** check: the deployed ``TokenRate*`` values against the
-    dearest rate, per counter, among the models the runtime config names for
-    its tiers (``DS_MODEL_<TIER>``), priced through
+    dearest rate, per counter, among the models the dev config names for its
+    tiers (``models.<tier>``, read here under the named exception in
+    ``dev_config_check``: the pass runs outside any launcher), priced through
     ``session_metrics.rates_for``. A deployed rate below that prints the four
     values to enter and where; a configured model with no rates line is named
-    unpriced. Reads only, and writes nothing.
+    unpriced; no configured model at all is flagged, never a pass. Reads only,
+    and writes nothing.
 
 ``rates``
     For one day, the per-million rate each Bedrock-edition service billed per
@@ -191,15 +193,6 @@ RATE_FIELD_OF = {
     "TokenRateCacheWrite": "cache_write_1h",
 }
 SPEND_CAP_PARAM = "SpendCapUsd"
-# The tiers whose models a Bedrock launch can run, by the runtime-config
-# variable naming each. The upkeep launcher hands them over; a by-hand run
-# sees them only when the profile exports them.
-TIER_VARS = {
-    "advisor": "DS_MODEL_ADVISOR",
-    "executor": "DS_MODEL_EXECUTOR",
-    "helper": "DS_MODEL_HELPER",
-    "background": "DS_MODEL_BACKGROUND",
-}
 CEILING_WHERE = (
     f"CloudFormation console, the {SPEND_CAP_STACK} stack, Update, "
     "use the current template"
@@ -1387,15 +1380,26 @@ def bare_model(model: str) -> str:
     return sm.normalize_model_id(model.split("[", 1)[0].strip())
 
 
-def configured_models(env: dict[str, str] | None = None) -> dict[str, str]:
-    """``{tier: model}`` for every tier the runtime config names a model for."""
-    env = os.environ if env is None else env
-    out = {}
-    for tier, name in TIER_VARS.items():
-        model = env.get(name, "").strip()
-        if model:
-            out[tier] = model
-    return out
+def configured_models(
+    get: Callable[[str], object] | None = None,
+) -> dict[str, str]:
+    """``{tier: model}`` for every tier the dev config names a model for.
+
+    The four ``models.*`` rows are pinned (the launcher reads them once); this
+    check runs in the upkeep pass, outside any launcher, so it reads them
+    itself, under the named exception in ``dev_config_check``
+    (``PINNED_READ_EXCEPTIONS``): read-only, and no other tool gains it. Each
+    key is a literal so that check sees the read. ``get`` stands in for the
+    dev config's reader; an unreadable config raises ``DevConfigError``.
+    """
+    get = dev_config.get if get is None else get
+    raw = {
+        "advisor": get("models.advisor"),
+        "executor": get("models.executor"),
+        "helper": get("models.helper"),
+        "background": get("models.background"),
+    }
+    return {tier: str(v).strip() for tier, v in raw.items() if v and str(v).strip()}
 
 
 def ceiling_check(
@@ -1473,7 +1477,12 @@ def guard_main(day: str, provisional: bool, as_json: bool) -> int:
         print(f"fleet_cost: {exc}", file=sys.stderr)
         return 2
     deployed = {p: params[p] for p in RATE_FIELD_OF}
-    check = ceiling_check(deployed, configured_models())
+    try:
+        models = configured_models()
+    except dev_config.DevConfigError as exc:
+        print(f"fleet_cost: {exc}", file=sys.stderr)
+        return 2
+    check = ceiling_check(deployed, models)
     spend = (
         f"{day[5:]}{' provisional' if provisional else ''} (UTC): "
         f"{money(gross)} Bedrock before credits, estimate {money(estimate)}, "

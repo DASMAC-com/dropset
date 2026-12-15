@@ -264,6 +264,27 @@ class StaticTest(unittest.TestCase):
         )
         self.assertNotIn(".claude/shell/init.zsh", out)
 
+    def test_the_cost_check_alone_may_read_a_pinned_key(self) -> None:
+        """The named exception is by tool and key: `fleet_cost.py` reads a
+        model tier, while the same read from any other tool is refused."""
+        tree = Tree(self.root)
+        read = TOOL + 'm = dev_config.get("models.advisor")\n'
+        for name in ("fleet_cost.py", "other.py"):
+            (self.root / ".claude/tools" / name).write_text(read, encoding="utf-8")
+        code, out = tree.run("--static")
+        self.assertEqual(code, 1)
+        self.assertIn("is read outside the launcher (.claude/tools/other.py:3)", out)
+        self.assertNotIn("fleet_cost.py", out)
+
+    def test_the_exception_names_the_four_model_tiers_and_nothing_else(self) -> None:
+        self.assertEqual(
+            {(p.name, k) for p, k in dcc.PINNED_READ_EXCEPTIONS},
+            {
+                ("fleet_cost.py", f"models.{t}")
+                for t in ("advisor", "background", "executor", "helper")
+            },
+        )
+
     def test_example_gap(self) -> None:
         example = EXAMPLE.replace("[gate]\nslots = 4\n", "")
         code, out = self.static(example=example)
