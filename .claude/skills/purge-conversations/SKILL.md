@@ -34,20 +34,20 @@ dir alone was 151M** (main / housekeeping sessions, never
 PR-linked). So the real lever is the age rule on dropset,
 not a non-dropset sweep.
 
-**That 151M is no longer reclaimable here, deliberately.**
-The base checkout is a live worktree, so it is now kept
-unconditionally. In practice we expect this to change
-nothing: that one directory holds *every* session ever
-started from the base repo, so its mtime should stay fresh
-and the age rule is unlikely ever to have fired on it — the
-outcome the same, stated as "live worktree" rather than
-"within age". **That is reasoning about mtime, not a
-measurement over months** — unlike the verified claims
-elsewhere in this file, and worth reading as the weaker
-thing it is. If the directory does grow without bound, the
-fix is a per-session rule rather than a whole-slug age rule;
-do not reach for it by dropping the live-worktree
-protection.
+**The base checkout's slug is kept whole at the slug level**
+(a live worktree), but **inside it each session is classified
+on its own**: a transcript, with its sub-agent directory,
+file-history and substrate record, is purged when **all**
+hold: it is at least **7 days old** by its last write; it is
+not the current session nor one whose substrate record was
+written in the last 7 days (a live session); and **the
+daily digest has read it** (written before the latest digest
+window's close, as `upkeep.undigested` decides). An unknown
+digest state keeps it, so after a gap nothing goes until the
+next digest has read it. The same digested condition holds
+the `completed` and `dropset-old` slugs. The dry run shows
+the bucket as "base checkout transcripts". A week of curator
+and scheduler history stays on hand by this rule.
 
 ## Two mechanisms, eight roots
 
