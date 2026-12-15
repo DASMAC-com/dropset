@@ -287,10 +287,17 @@ impl World {
     /// Bring the whole localnet up: validator, funded keys, registry, market,
     /// one vault quoting a small ladder, and an agent holding the role keys.
     pub fn up() -> Result<Self> {
+        Self::up_checked(|_| Ok(()))
+    }
+
+    /// [`World::up`], running `before` on the validator once it answers and
+    /// before anything is created on it.
+    pub fn up_checked(before: impl FnOnce(&Localnet) -> Result<()>) -> Result<Self> {
         let admin = Keypair::new();
         let leader = Keypair::new();
         let quote = Keypair::new();
         let net = Localnet::start(&program_path(), &admin.pubkey())?;
+        before(&net)?;
         for key in [&admin, &leader, &quote] {
             net.airdrop(&key.pubkey(), AIRDROP_LAMPORTS)?;
         }

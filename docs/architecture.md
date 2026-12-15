@@ -207,8 +207,8 @@ the invariants and rationale, not the field-by-field types:
   `market_count`, then the bump, then a 140-byte reserve. The admin tail
   starts at byte 238 of the account data (8-byte discriminator, the
   header, the slab's 4-byte length), so with one admin the account is
-  270 bytes, funded to the rent minimum for 270 bytes at the current
-  rate. **Carve options:**
+  270 bytes, funded to its rent minimum at the current rate. **Carve
+  options:**
   registry-level defaults for the per-market caps a market header may
   carve, and a default expiry-tier policy. A registry-level global
   pause was considered and **rejected**: the registry would then sit on
@@ -1248,9 +1248,9 @@ The byte-exact layout is owned by
   identity (`market`, `sector_idx`, `owner`), then the basis pair
   (`entry_ref_price` at the 4-aligned offset 68, `entry_vps`), then the
   ledger (`shares`, the principal measures, `opened_at`, the three
-  realized accumulators), then the bump, then a 79-byte reserve. Rent
-  per position is the rent minimum for its size at the current rate,
-  refunded on close. **Carve
+  realized accumulators), then the bump, then a 79-byte reserve. Each
+  position is funded to its rent minimum at the current rate, refunded
+  on close. **Carve
   options:** sized for six nameable fields, doubled.
 
 The cost basis is a shares-weighted average over deposits:

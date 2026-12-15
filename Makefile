@@ -659,9 +659,10 @@ tui-ceremony-e2e: program
 admin-localnet-test: program
 	cargo test -p dropset-admin --test localnet -- --ignored --nocapture
 
-# The registry, market and vault creates, with no top-up, each fund their
-# account to exactly the RPC's rent minimum on a real local validator, whose
-# per-byte rate the test asserts first.
+# The registry, market and vault creates each fund their account to exactly
+# the RPC's rent minimum on a real local validator, whose per-byte rate the
+# test asserts first. Ignored by plain `cargo test` because it needs the
+# validator, ssh-agent and the artifact.
 .PHONY: admin-rent-test
 admin-rent-test: program
 	cargo test -p dropset-admin --test rent -- --ignored --nocapture

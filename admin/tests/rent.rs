@@ -1,6 +1,6 @@
-//! Every create the admin tool sends funds its account to exactly the rent
-//! minimum, against a real local validator's rent check rather than the
-//! in-process VM's. Ignored by a plain `cargo test`: it needs the validator
+//! Every create, the harness's and the admin tool's, funds its account to
+//! exactly the rent minimum, against a real local validator's rent check
+//! rather than the in-process VM's. Ignored by a plain `cargo test`: it needs the validator
 //! and the program build. `make admin-rent-test` runs it.
 
 mod common;
@@ -67,19 +67,18 @@ fn drive(world: &World, op: &dyn dropset_admin::shell::Operation) {
 #[test]
 #[ignore = "needs solana-test-validator, ssh-agent and `make program`"]
 fn every_create_funds_exactly_the_rent_minimum() {
-    // The harness sends the registry, market and vault creates with no
-    // top-up; a create the validator's rent check refused fails here.
-    let world = World::up().expect("the localnet comes up");
-    let overhead = world
-        .net
-        .client
-        .get_minimum_balance_for_rent_exemption(0)
-        .unwrap();
-    assert_eq!(
-        overhead,
-        PINNED_LAMPORTS_PER_BYTE * ACCOUNT_STORAGE_OVERHEAD,
-        "the validator reports a rate other than the pinned one"
-    );
+    // The rate is checked before anything is created. The harness then
+    // sends the registry, market and vault creates with no top-up; a create
+    // the validator's rent check refused fails here.
+    let world = World::up_checked(|net| {
+        let overhead = net.client.get_minimum_balance_for_rent_exemption(0)?;
+        anyhow::ensure!(
+            overhead == PINNED_LAMPORTS_PER_BYTE * ACCOUNT_STORAGE_OVERHEAD,
+            "the validator reports {overhead} lamports for 0 bytes, not the pinned rate's"
+        );
+        Ok(())
+    })
+    .expect("the localnet comes up at the pinned rate");
 
     let registry = registry_pda(&Deployment::Localnet.program_id()).0;
     assert_exactly_rent_exempt(&world, "the registry", &registry);
@@ -103,6 +102,8 @@ fn every_create_funds_exactly_the_rent_minimum() {
     );
     assert_exactly_rent_exempt(&world, "a market the admin tool created", &market);
 
+    let size = |account: &Pubkey| world.net.client.get_account(account).unwrap().data.len();
+    let before = size(&world.market);
     drive(
         &world,
         &CreateVault {
@@ -113,6 +114,7 @@ fn every_create_funds_exactly_the_rent_minimum() {
         },
     );
     assert!(world.read_vault_seq(2).is_some(), "vault #2 exists");
+    assert!(size(&world.market) > before, "vault #2 grew the market");
     assert_exactly_rent_exempt(&world, "the market grown by a vault", &world.market);
     assert_exactly_rent_exempt(&world, "the registry after the creates", &registry);
 }
