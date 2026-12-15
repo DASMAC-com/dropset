@@ -139,6 +139,14 @@ impl Lent {
     }
 }
 
+/// Three raw messages of a quarter of 4 MB each, then one of half: the
+/// half does not fit their batch.
+fn three_quarters_and_a_half() -> Vec<Record> {
+    let mut records: Vec<Record> = (0..3).map(|_| raw_sized(BATCH_BYTES / 4)).collect();
+    records.push(raw_sized(BATCH_BYTES / 2));
+    records
+}
+
 /// The carried size of `n` status records.
 fn bytes_of(n: usize) -> u64 {
     u64::try_from(n * fixtures::status().size()).unwrap()
@@ -157,29 +165,29 @@ async fn a_sink_panic_loses_the_batch_in_hand_and_nothing_queued_behind_it() {
 
 #[tokio::test(start_paused = true)]
 async fn a_record_carried_past_the_lost_batch_opens_the_next_run() {
-    let quarter = BATCH_BYTES / 4;
     let lent = Lent::new([Fail::Before]);
-    // Four quarters close a batch; the fifth is carried to the next.
-    lent.send((0..5).map(|_| raw_sized(quarter)));
+    // The half would take three quarters past 4 MB: it is taken off the
+    // queue and carried to the next batch.
+    lent.send(three_quarters_and_a_half());
     sleep(10 * SECOND).await;
-    assert_eq!(lent.stored(), [5]);
-    let four = u64::try_from(4 * quarter).unwrap();
-    assert_eq!(lent.gaps(), [(4, four, 1, 4)]);
+    assert_eq!(lent.stored(), [4]);
+    let three = u64::try_from(3 * (BATCH_BYTES / 4)).unwrap();
+    assert_eq!(lent.gaps(), [(3, three, 1, 3)]);
     assert_eq!(lent.queued(), 0);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_record_carried_when_the_gap_write_fails_is_kept_for_the_next_run() {
-    let quarter = BATCH_BYTES / 4;
     // The first batch is lost, so a gap is due; the first gap write fails.
     let lent = Lent::failing_gaps([Fail::Before], 1);
     lent.send(smalls(3));
     // Past the lost batch at 250 ms and the restart a second later.
     sleep(1_500 * MS).await;
-    // Four quarters are stored and the fifth carried as the gap write fails.
-    lent.send((0..5).map(|_| raw_sized(quarter)));
+    // The three quarters are stored and the half carried as the gap write
+    // fails.
+    lent.send(three_quarters_and_a_half());
     sleep(10 * SECOND).await;
-    assert_eq!(lent.stored(), [4, 5, 6, 7, 8]);
+    assert_eq!(lent.stored(), [4, 5, 6, 7]);
     assert_eq!(lent.gaps(), [(3, bytes_of(3), 1, 3)]);
     assert_eq!(lent.queued(), 0);
 }
