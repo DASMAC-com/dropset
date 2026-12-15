@@ -40,9 +40,10 @@ const FLIP_SPREAD: u32 = 600;
 /// Per-level share of each leg, largest at the nominal and tapering
 /// outward: one half of a bell, mirrored on the other side. Σ = 10000.
 const BELL_BPS: [u16; N_LEVELS] = [2_200, 1_900, 1_500, 1_300, 1_100, 900, 600, 500];
-/// Entries a single take may cross. A take buffers one `FillEvent` per leg
-/// in the bump heap, which holds about ten (`flip.rs` measures it), so the
-/// taker clips its limit at the sixth entry and leaves headroom for ties.
+/// Entries a single take may cross. The program fills at most
+/// `MAX_LEGS_PER_SWAP` (19) legs, which `flip.rs` pins as fitting the
+/// default heap; this test clips the taker's limit at the sixth entry so
+/// each take crosses a known, small set of levels, ties included.
 const MAX_LEGS: usize = 6;
 /// A non-zero market taker fee, so the run shows it landing in the
 /// market's accrued counters and nowhere in the vault's capture.

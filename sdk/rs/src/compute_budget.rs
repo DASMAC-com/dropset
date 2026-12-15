@@ -1,57 +1,63 @@
-//! The compute-unit limit a client sets on a single-instruction `swap`
-//! transaction.
+//! The compute budget a client sets on a single-instruction `swap`
+//! transaction: a compute-unit limit and a heap frame.
 //!
 //! With no `SetComputeUnitLimit`, the runtime grants 200k CU per non-builtin
-//! instruction, shared across the transaction. A transaction that is a bare
-//! `swap` therefore gets 200k. A take's cost is the entries it visits:
-//! the legs it fills, at most `MAX_LEGS_PER_SWAP`, plus the entries it skips at
-//! about 2.4k CU each. A take ends its walk once its own remaining input is
-//! dust (one input atom that prices to zero at the next level), so a dust
-//! taker no longer walks the book. An entry is still skipped when its level
-//! or vault is empty, or when its level or vault cap is so small the leg
-//! prices to zero input, since the taker keeps budget a later level may
-//! fill. A book quoted with such dust-sized levels throughout can still cost
-//! a no-fill walk over every entry: roughly the 404k a one-atom sell walking
-//! the fully flipped ten-vault book cost before a dust taker's walk ended,
-//! an estimate never re-measured on a dust-quoted book.
+//! instruction, shared across the transaction, so a bare `swap` gets 200k. A
+//! take's cost is the entries it visits: the legs it fills, at most
+//! `MAX_LEGS_PER_SWAP` (19), plus the entries it skips. It ends its walk once
+//! its own remaining input is dust, but an entry whose level or vault cap
+//! prices to zero input is still skipped, so a book quoted with dust-sized
+//! levels makes a take pay for entries it never fills.
 //!
-//! Measured on the ten-vault book in `programs/dropset/tests/flip.rs`, whose
-//! levels are not dust-sized:
+//! Measured in `programs/dropset/tests/flip.rs` on a ten-vault book, the
+//! default vault cap, each figure the same on every run because the test
+//! fixture's keys are fixed per test:
 //!
-//! - the costliest take: a cold book (every vault flushed in the same
-//!   transaction) taken to the leg cap, nineteen legs, with or without a
-//!   one-atom remainder left over or a budget for the whole book, about 215k
-//!   to 245k CU (it varies with the keys a run derives) — over the 200k a
-//!   bare `swap` gets, which covers the first fourteen or fifteen legs (the
-//!   test pins at least fourteen), and under [`SWAP_COMPUTE_UNIT_LIMIT`]. A
-//!   remainder stranded a leg short of the cap adds no walk, since it ends
-//!   the take (the test pins its eighteen legs under 300k CU), and the
-//!   cap ends a whole-book take at nineteen legs;
-//! - a one-atom sell on a fully flipped book (160 entries, nothing filled):
-//!   about 70k CU, since the walk ends at the first entry.
+//! - **the worst take**, 491,887 CU: 128 one-atom dust entries skipped before
+//!   19 filled legs, with the platform fee, on a book already flushed;
+//! - nine vaults quoting one-atom bids ahead of one honest vault, taken by a
+//!   Sell on a cold book: 329,017 CU;
+//! - the fee-bearing take at the leg cap on a fully flipped book: 236,485 CU,
+//!   245,887 on a Token-2022 quote leg.
 //!
-//! [`SWAP_COMPUTE_UNIT_LIMIT`] covers the dust-quoted full-book walk above
-//! as well, so a bare `swap` into such a book completes empty rather than
-//! failing. A priority fee is charged on the requested limit, not the units
-//! consumed, so the gap between this limit and an ordinary take is paid on
-//! every swap; sizing the limit per take from simulation is the planned
-//! fix. Raising the vault cap scales the flush and the walk, by up to
-//! sixteen entries a vault, so a cap change re-runs those tests first.
+//! The ordinary fully flipped take is over the 200k a bare `swap` gets, so
+//! every Rust client sends [`SWAP_COMPUTE_UNIT_LIMIT`]: the worst take plus a
+//! margin of 58,113 CU (about 12%). The margin covers a program-address bump
+//! search that costs another 1,500 CU step on different keys, and the budget
+//! instructions' own small charge. One static limit, not one sized per take
+//! from simulation, is the ruled design. A priority fee is charged on the
+//! requested limit, not the units consumed, so the gap between the limit and
+//! an ordinary take is paid on every swap, and the limit is no higher than
+//! the worst take needs. Raising the vault cap scales the flush and the walk,
+//! by up to sixteen entries a vault, so a cap change re-measures those tests
+//! and this limit first.
 //!
 //! The limit does **not** lift the leg cap: a take fills at most
-//! `MAX_LEGS_PER_SWAP` legs whatever its compute budget, and keeps the
-//! budget it could not spend past them, so a client sweeping deeper sends
-//! another swap rather than assuming one transaction clears the book.
+//! `MAX_LEGS_PER_SWAP` legs whatever its compute budget, and keeps the budget
+//! it could not spend past them, so a client sweeping deeper sends another
+//! swap rather than assuming one transaction clears the book.
 //!
-//! It binds the taker bot and the TUI's swap probe, which each send a bare
-//! `swap`. Two paths set no limit on purpose. The frontend leaves the budget
-//! to the wallet, whose priority fee a preset limit would suppress, and its
-//! transaction carries two ATA creates beside the swap, so it gets 600k
-//! regardless. A routed swap is an aggregator's: the [`crate::adapters`]
-//! hand it one swap instruction inside a transaction it composes and
-//! budgets.
+//! Beside the limit, every Rust client sends a `RequestHeapFrame` of
+//! [`SWAP_HEAP_FRAME_BYTES`]. The program's allocator reads the real frame
+//! size, so the request raises the heap bound: the fee-bearing take at the leg
+//! cap fits ten vaults in the 32 KiB default heap and faults at eleven, and
+//! completes on eleven to seventeen behind a 256 KiB frame. The frame costs 8
+//! CU per 32 KiB past the first, 56 CU at the maximum, inside the margin.
+//!
+//! Both bind the taker bot and the TUI's swap probe, which each send a bare
+//! `swap`. Two paths set neither on purpose. The frontend's direct swap sets
+//! no limit and relies on the default budget of its three instructions (two
+//! ATA creates beside the swap, 600k less what the creates use), because a
+//! preset limit would suppress the wallet's priority fee. A routed swap is an
+//! aggregator's: the [`crate::adapters`] hand it one swap instruction inside
+//! a transaction it composes and budgets.
 
-/// The `SetComputeUnitLimit` a client sends ahead of a bare `swap`. See the
-/// module docs for the measurement it is sized from and which clients it
-/// binds.
-pub const SWAP_COMPUTE_UNIT_LIMIT: u32 = 600_000;
+/// The `SetComputeUnitLimit` a client sends ahead of a bare `swap`: the
+/// measured worst take, 491,887 CU, plus a 58,113 CU margin. See the module
+/// docs for the measurements and which clients it binds.
+pub const SWAP_COMPUTE_UNIT_LIMIT: u32 = 550_000;
+
+/// The `RequestHeapFrame` a client sends ahead of a bare `swap`: 256 KiB, the
+/// runtime's maximum, which the program's allocator uses in full. See the
+/// module docs.
+pub const SWAP_HEAP_FRAME_BYTES: u32 = 256 * 1024;

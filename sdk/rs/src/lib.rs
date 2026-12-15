@@ -58,4 +58,4 @@ pub use generated::programs::DROPSET_ID;
 pub use cluster::{
     Deployment, LocalnetIdOffLocalnet, SelfCpiAccount, SelfCpiAccountMismatch, DROPSET_MAINNET_ID,
 };
-pub use compute_budget::SWAP_COMPUTE_UNIT_LIMIT;
+pub use compute_budget::{SWAP_COMPUTE_UNIT_LIMIT, SWAP_HEAP_FRAME_BYTES};
