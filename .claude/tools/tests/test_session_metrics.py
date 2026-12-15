@@ -2682,6 +2682,49 @@ class FrictionLines(unittest.TestCase):
         self.assertTrue(report["rebases_unknown"])
         self.assertEqual([e.phase for e in report["rebase_episodes"]], ["review"])
 
+    def test_an_errored_gate_leaves_the_episode_open(self):
+        rec = json.loads(text_result("t2", "gate: not ready"))
+        rec["message"]["content"][0]["is_error"] = True
+        steps = self._episode_steps()
+        steps[4] = (steps[4][0], json.dumps(rec))
+        first, _ = self._finish(steps)["rebase_episodes"]
+        self.assertTrue(first.open)
+
+    def test_a_re_enqueue_is_a_queue_episode_and_closes_the_one_before(self):
+        enqueue = bash("t4", "gh pr merge 9 --auto --squash")
+        again = bash("t6", "gh pr merge 9 --auto --squash")
+        steps = self._episode_steps()[:5] + [
+            ("2026-10-26T10:03:00Z", self._turn("m4", enqueue)),
+            ("2026-10-26T10:03:10Z", text_result("t4", "enqueued")),
+            ("2026-10-26T10:04:00Z", self._turn("m5", bash("t5", "git rebase main"))),
+            ("2026-10-26T10:04:10Z", text_result("t5", "Successfully rebased")),
+            ("2026-10-26T10:05:00Z", self._turn("m6", again)),
+            ("2026-10-26T10:05:10Z", text_result("t6", "enqueued")),
+            ("2026-10-26T10:06:00Z", self._turn("m7")),
+        ]
+        _, rebase, requeue = self._finish(steps)["rebase_episodes"]
+        self.assertEqual((rebase.phase, rebase.open, rebase.turns), ("queue", False, 1))
+        self.assertEqual(
+            (requeue.kind, requeue.phase, requeue.open), ("re-enqueue", "queue", True)
+        )
+
+    def test_a_bootstrap_that_never_reached_its_rebase_records_nothing(self):
+        report = self._finish(
+            [
+                (
+                    "2026-10-26T10:00:00Z",
+                    self._turn(
+                        "m1",
+                        bash(
+                            "t1", "python3 .claude/tools/init_pr_bootstrap.py --tag 9"
+                        ),
+                    ),
+                ),
+                ("2026-10-26T10:00:05Z", text_result("t1", '{"stopped_at": "auth"}')),
+            ]
+        )
+        self.assertEqual(report["rebase_episodes"], [])
+
     def test_the_json_carries_the_episode_records(self):
         parsed = json.loads(sm.to_json(self._finish(self._episode_steps())))
         record = parsed["rebase_episodes"][0]

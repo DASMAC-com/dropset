@@ -977,9 +977,10 @@ class Friction:
                     moved = bool(_TOOL_REBASED_RE.search(text))
                 else:
                     step = _BOOTSTRAP_REBASED_RE.search(text)
-                    moved = bool(step) and not any(
-                        marker in step.group(1) for marker in _REBASE_NOOPS
-                    )
+                    if step is None:
+                        # The bootstrap never reached its rebase step.
+                        return
+                    moved = not any(marker in step.group(1) for marker in _REBASE_NOOPS)
                 found = "rebase"
             elif found == "rebase":
                 moved = not any(marker in text for marker in _REBASE_NOOPS)
