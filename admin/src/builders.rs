@@ -23,15 +23,8 @@ use dropset_util::localnet::{
     associated_token_address, create_ata_idempotent_ix, ATA_PROGRAM_ID, SPL_TOKEN_PROGRAM_ID,
     SYSTEM_PROGRAM_ID,
 };
-use solana_instruction::{AccountMeta, Instruction};
+use solana_instruction::Instruction;
 use solana_pubkey::Pubkey;
-
-/// The program-created slabs' rent top-up, sent in the same transaction as
-/// each create: the program's `init` under-funds a slab against a real
-/// validator's post-execution rent check, which the cockpit's bootstrap and
-/// the localnet harness work around the same way. The excess is reclaimed
-/// when the slab is closed.
-pub const RENT_TOPUP_LAMPORTS: u64 = 20_000_000;
 
 /// Token-2022's program id: a mint it owns is a valid market leg.
 pub const TOKEN_2022_PROGRAM_ID: Pubkey =
@@ -49,17 +42,6 @@ pub fn market_pda(cluster: Cluster, base: &Pubkey, quote: &Pubkey) -> Pubkey {
 
 fn event_authority(cluster: Cluster) -> Pubkey {
     sdk_cluster::event_authority(&cluster.program_id())
-}
-
-/// A System `transfer` of `lamports` from `from` (a signer) to `to`.
-pub fn transfer_ix(from: &Pubkey, to: &Pubkey, lamports: u64) -> Instruction {
-    let mut data = 2u32.to_le_bytes().to_vec();
-    data.extend_from_slice(&lamports.to_le_bytes());
-    Instruction::new_with_bytes(
-        SYSTEM_PROGRAM_ID,
-        &data,
-        vec![AccountMeta::new(*from, true), AccountMeta::new(*to, false)],
-    )
 }
 
 /// The fee-source account an admin create names: never read, since an

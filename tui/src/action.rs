@@ -2052,14 +2052,7 @@ pub(crate) fn do_init(
     let fee_atoms = chain::create_fee_atoms(cluster);
     log.log(format!("create fee: {fee_atoms} atoms"));
     let ix = chain::build_init_ix(cluster, &wallet.pubkey(), &fee_mint, fee_atoms);
-    // Trailing rent top-up for the registry PDA — see RENT_TOPUP_LAMPORTS.
-    let topup = chain::system_transfer_ix(
-        &wallet.pubkey(),
-        &chain::registry_pda(cluster),
-        chain::RENT_TOPUP_LAMPORTS,
-    );
-    chain::send_logged(client, wallet, &[wallet], &[ix, topup], "init", log)
-        .context("send init")?;
+    chain::send_logged(client, wallet, &[wallet], &[ix], "init", log).context("send init")?;
     log.accounts_changed();
     // Read the registry back: the record states what the chain holds. The
     // genesis admin needs no read — `init` itself refuses a payer that is not
@@ -2124,21 +2117,8 @@ pub(crate) fn do_create_market(
         &registry.fee_mint,
         &registry.fee_token_program,
     );
-    // Trailing rent top-up for the market PDA — see RENT_TOPUP_LAMPORTS.
-    let topup = chain::system_transfer_ix(
-        &wallet.pubkey(),
-        &chain::market_pda(cluster, &base_mint, &quote_mint),
-        chain::RENT_TOPUP_LAMPORTS,
-    );
-    chain::send_logged(
-        client,
-        wallet,
-        &[wallet],
-        &[ix, topup],
-        "create_market",
-        log,
-    )
-    .context("send create_market")?;
+    chain::send_logged(client, wallet, &[wallet], &[ix], "create_market", log)
+        .context("send create_market")?;
     log.accounts_changed();
     Ok(Outcome::Done(format!(
         "{} market created",
@@ -2231,14 +2211,7 @@ pub(crate) fn do_create_vault(
         quote,
         name,
     );
-    // Trailing rent top-up for the market PDA, which create_vault grows —
-    // see RENT_TOPUP_LAMPORTS.
-    let topup = chain::system_transfer_ix(
-        &wallet.pubkey(),
-        &market_address,
-        chain::RENT_TOPUP_LAMPORTS,
-    );
-    chain::send_logged(client, wallet, &[wallet], &[ix, topup], "create_vault", log)
+    chain::send_logged(client, wallet, &[wallet], &[ix], "create_vault", log)
         .context("send create_vault")?;
     // After the send, so the record holds only a name a vault was created with.
     log.record(

@@ -1,9 +1,7 @@
 //! `create-market`: create the market for a `(base, quote)` mint pair,
 //! signed and paid by the admin key, its create fee waived.
 
-use crate::builders::{
-    create_market_ix, is_token_program, market_pda, transfer_ix, RENT_TOPUP_LAMPORTS,
-};
+use crate::builders::{create_market_ix, is_token_program, market_pda};
 use crate::chain::Chain;
 use crate::config::Config;
 use crate::registry::RegistryRead;
@@ -96,10 +94,6 @@ impl Operation for CreateMarket {
                 "quote mint {} (token program {quote_program})",
                 self.quote_mint
             ),
-            format!(
-                "the admin key also tops the market up by {RENT_TOPUP_LAMPORTS} lamports of \
-                 rent, reclaimed when it closes"
-            ),
         ];
         if market != config.market() {
             lines.push(
@@ -117,19 +111,16 @@ impl Operation for CreateMarket {
             txs: vec![PlannedTx {
                 label: "create_market".into(),
                 signers: vec![("admin", config.admin)],
-                instructions: vec![
-                    create_market_ix(
-                        config.cluster,
-                        &config.admin,
-                        &self.base_mint,
-                        &base_program,
-                        &self.quote_mint,
-                        &quote_program,
-                        &fee.mint,
-                        &fee.token_program,
-                    ),
-                    transfer_ix(&config.admin, &market, RENT_TOPUP_LAMPORTS),
-                ],
+                instructions: vec![create_market_ix(
+                    config.cluster,
+                    &config.admin,
+                    &self.base_mint,
+                    &base_program,
+                    &self.quote_mint,
+                    &quote_program,
+                    &fee.mint,
+                    &fee.token_program,
+                )],
             }],
             state,
             log_fields: vec![("market", market.to_string())],

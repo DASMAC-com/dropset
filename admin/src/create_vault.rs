@@ -3,7 +3,7 @@
 //! override, and its create fee is waived. Outside deposits start closed
 //! (`open-vault` opens them).
 
-use crate::builders::{create_vault_ix, transfer_ix, NewVault, RENT_TOPUP_LAMPORTS};
+use crate::builders::{create_vault_ix, NewVault};
 use crate::chain::Chain;
 use crate::config::Config;
 use crate::market::MarketRead;
@@ -131,31 +131,24 @@ impl Operation for CreateVault {
                     percent(self.perf_fee_ppm)
                 ),
                 "outside deposits start closed; the create fee is waived".to_string(),
-                format!(
-                    "the admin key also tops the market up by {RENT_TOPUP_LAMPORTS} lamports of \
-                     rent, reclaimed when it closes"
-                ),
             ],
             permanent: false,
             txs: vec![PlannedTx {
                 label: "create_vault".into(),
                 signers: vec![("admin", config.admin)],
-                instructions: vec![
-                    create_vault_ix(
-                        config.cluster,
-                        &config.admin,
-                        &market.address,
-                        &fee_mint,
-                        &fee_program,
-                        &NewVault {
-                            leader: self.leader,
-                            quote_authority: self.quote_authority,
-                            perf_fee_rate: self.perf_fee_ppm,
-                            name: &self.name,
-                        },
-                    ),
-                    transfer_ix(&config.admin, &market.address, RENT_TOPUP_LAMPORTS),
-                ],
+                instructions: vec![create_vault_ix(
+                    config.cluster,
+                    &config.admin,
+                    &market.address,
+                    &fee_mint,
+                    &fee_program,
+                    &NewVault {
+                        leader: self.leader,
+                        quote_authority: self.quote_authority,
+                        perf_fee_rate: self.perf_fee_ppm,
+                        name: &self.name,
+                    },
+                )],
             }],
             state,
             log_fields: vec![
