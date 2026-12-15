@@ -1,7 +1,8 @@
-//! What is wrong with a manifest's rows, and the first of validation's two
-//! passes: the rules that hold for every row, switched on or not
-//! (`docs/node.md`, "The manifest rows"). No database, no network, no
-//! environment, no clock and no log.
+//! The one function that decides whether a manifest's rows are valid,
+//! what is wrong with them, and the first of validation's two passes: the
+//! rules that hold for every row, switched on or not (`docs/node.md`,
+//! "The manifest rows"). No database, no network, no environment, no
+//! clock and no log.
 //!
 //! One mistake gives one line: a row that fails a rule about its own
 //! shape is not judged by the rules that build on that shape, and a row
@@ -12,15 +13,40 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use super::rows::{AssetRow, ChainRow, ManifestRows, MarketRow, RetentionRow, VenueRow};
-use super::{Address, Table};
+use super::{Address, Manifest, Table};
 use crate::model::{
     is_letter_or_digit, is_lower, is_lower_or_digit, shaped, AssetId, ChainName, Exchange,
 };
+
+mod build;
+mod on;
 
 #[cfg(test)]
 pub(crate) mod cases;
 #[cfg(test)]
 mod tests;
+
+/// Judges `rows` and builds the manifest of what is switched on.
+/// `rpc_chains` names the chains that have an RPC variable, the one fact
+/// about the surroundings a rule reads (`V16`). Every violation of both
+/// passes is returned, sorted; with none, the manifest. An empty list
+/// means rows passed both passes and still did not convert: a rule that
+/// should have refused them did not, a fault in this binary, not the rows.
+pub fn validate(
+    rows: &ManifestRows,
+    rpc_chains: &BTreeSet<String>,
+) -> Result<Manifest, Vec<Violation>> {
+    let mut violations = every_row(rows);
+    let second = on::switched_on(rows, rpc_chains, &violations);
+    violations.extend(second);
+    if violations.is_empty() {
+        // Never empty for rows that pass both passes: every conversion
+        // the build makes is one a rule guarantees.
+        build::build(rows).ok_or_else(Vec::new)
+    } else {
+        Err(sorted(violations))
+    }
+}
 
 /// The rule a violation breaks, by its id in the design. The gaps are ids
 /// that do not exist; the order is the ids' number order.

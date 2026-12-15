@@ -945,16 +945,16 @@ reads the rows prints them at start and after each reload.
 
 ## The manifest rows
 
-One function decides whether a manifest is valid; startup, a reload, every
-command and the import will call it, and nothing does yet. It is handed
-**`ManifestRows`** (`node/src/manifest/rows.rs`): the revision, passed through
-and judged by no rule, and one list per table, whose order means nothing. A row
-holds every column of its table under the column's name, as stored: text is a
-`String`, a column that may be unset an `Option`, the numbers stay signed
-(`i16`, `i32`, `i64`) and a yes-or-no is a `bool`, so a negative value is
-reported by its rule rather than refused by a type. No row holds an id type. A
-venue's `contracts` is a map of name to address text. Of the `created_at`
-columns only the fee row's is kept, for the hand fee's time.
+One function, `validate`, decides whether a manifest is valid; startup, a
+reload, every command and the import will call it, and nothing does yet. It is
+handed **`ManifestRows`** (`node/src/manifest/rows.rs`): the revision, passed
+through and judged by no rule, and one list per table, whose order means
+nothing. A row holds every column of its table under the column's name, as
+stored: text is a `String`, a column that may be unset an `Option`, the numbers
+stay signed (`i16`, `i32`, `i64`) and a yes-or-no is a `bool`, so a negative
+value is reported by its rule rather than refused by a type. No row holds an id
+type. A venue's `contracts` is a map of name to address text. Of the
+`created_at` columns only the fee row's is kept, for the hand fee's time.
 
 **The violation.** What is wrong is a list of `Violation`s, each a `Rule`
 (the design's ids: `V1`, `V2`, `V5`, `V7` to `V16`, `V24`, `V25`), a table,
@@ -1000,10 +1000,63 @@ database, network, environment or clock, and logs nothing.
   later row is reported.
 
 Whether an exchange, a chain kind or a data-fee word is known is not judged
-here, so an older binary starts beside a row it never loads; those rules,
-and the public `validate`, are the second pass's. The pass's tests and a
-container test share one table of cases, so each `V1` line is held both to
-its text and to the migration refusing the same rows by the check's name.
+here, so an older binary starts beside a row it never loads; those rules are
+the second pass's. The pass's tests and a container test share one table of
+cases, so each `V1` line is held both to its text and to the migration
+refusing the same rows by the check's name.
+
+**`validate`** (`validate(rows, rpc_chains)`, the one function) runs the
+every-row pass, then the switched-on pass (`node/src/manifest/validate/on.rs`),
+and returns every violation of both, sorted as above, or with none the
+`Manifest`. An empty list of violations means rows that broke no rule still did
+not convert, a fault in the binary. `rpc_chains`, the chains that have an RPC
+variable, is the one fact about its surroundings it is told. A row the every-row
+pass reported is not judged again, nor is a rule that builds on it: a market is
+judged only on a venue whose exchange, chain and chain kind are known and fit,
+and a pool id only from token rows and an address that are sound.
+
+**What is judged.** A market is **on** when it and its venue are active. A
+market is judged when it is on, and a venue or a chain when a market that is on
+leads to it; a token row is read then, for `V12` and `V13`. An active venue with
+no market on counts as off. All else is the every-row pass's alone, so a venue
+that is off may name an exchange this binary does not know, and a chain nothing
+uses may have an unknown kind.
+
+- **`V9`**: a venue's exchange is one this binary knows.
+- **`V10`**: a chain's kind is `evm` or `solana`; `chain_id` is set on `evm`
+  and unset on `solana`.
+- **`V24`**: `data_fee` is `none` or `op_stack`, and `none` on `solana`.
+- **`V25`**: `poll_secs` is unset on `solana`.
+- **`V11`**: the exchange fits the chain: `orca` on `solana`; `uniswap-v3`,
+  `uniswap-v4` and `aerodrome` on `evm`; `kraken` and `coinbase` on none.
+- **`V12`**: on a venue with a chain, a market has an address, no decimals and
+  a token row on that chain for its base and its quote; on one with none, no
+  address and both decimals.
+- **`V13`**: a `uniswap-v4` market has both key columns, `key_fee` at most
+  1,000,000 and `key_tick_spacing` at most 32,767 (v4-core's limits), and its
+  address is the pool id of its tokens' addresses and its key. The limits are
+  judged first, and a key past one gets no pool id line. A key on any other
+  exchange is refused. The lower bounds are `V1`'s.
+- **`V14`**: a venue's `contracts` holds exactly the names its exchange needs,
+  one table in the module (`contract_names`): `uniswap-v3` `factory`,
+  `quoter`, `tick_lens`; `uniswap-v4` `pool_manager`, `state_view`, `quoter`;
+  `aerodrome` `factory`, `quoter`; the rest none.
+- **`V15`**: `depth` is set only on `kraken`, at 10, 25, 100, 500 or 1000;
+  `reconcile_secs` is unset on `kraken` and `coinbase`.
+- **`V16`**: a chain in use has an RPC variable.
+
+There is no `V17`: two active markets with one pair on one venue have one id,
+which `V1` refuses. No rule needs the network; those checks are each adapter's,
+when it starts a market.
+
+**The build.** `chains` and `venues` hold only what a market that is on leads
+to, a venue's markets in id order. Defaults are applied there: Kraken's `depth`
+is 100; `reconcile_secs` is 60 on `orca` and 300 on an EVM venue. A pool
+market's decimals and token addresses are its token rows', and its `v4_key` is
+set on `uniswap-v4` alone. `fees` and `retention` keep every row whose venue's
+exchange is known, on or off, and the retention rows with no venue. A fee or
+retention row whose venue's exchange is unknown is named in `left_out` instead,
+not refused.
 
 ## The cost board
 

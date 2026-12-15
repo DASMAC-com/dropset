@@ -32,7 +32,7 @@ pub use spec::{
     ChainKind, ChainSpec, DataFee, HandFee, Keep, LeftOut, Manifest, MarketSpec, PoolRef,
     RetentionRule, Table, V4Key, VenueSpec,
 };
-pub use validate::{Rule, Violation};
+pub use validate::{validate, Rule, Violation};
 
 /// The valid rows and the cases that break them, for the database's
 /// agreement test.
