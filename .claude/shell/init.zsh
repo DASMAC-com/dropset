@@ -1574,6 +1574,13 @@ _ds_session() {
           --adopt-session "$sid" --worktree "$wt_dir" >/dev/null || return 1
       fi
       cd "$wt_dir" || return 1
+      # The analyst's purge drops an idle worktree's node_modules, so a resume
+      # reinstalls them before the session runs its first pnpm command. A
+      # no-op when they are present; a failure is said, never a stop.
+      python3 "$_DS_REPO/.claude/tools/ensure_node_modules.py" \
+        --worktree-root "$wt_dir" >&2 ||
+        print -u2 "dropset: node_modules reinstall failed in $wt_dir —" \
+          "run \`pnpm --dir frontend install\` before a pnpm command."
     fi
     # A resume passes no `-w`, so a worktree that has since been pruned is NOT
     # re-created: the session reopens with its cwd in the base checkout while
