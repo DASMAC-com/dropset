@@ -150,26 +150,31 @@ ten (see **Order matching** → **Implementation notes — heap and capacity**).
 The measured figures, each the same on every run because the test
 fixture's keys are fixed per test: the fee-bearing take at the leg cap on
 a fully flipped ten-vault book costs 236.5k CU, 245.9k on a Token-2022
-quote leg. The worst take the suite builds skips 128 one-atom dust
-entries (guard 1f) before filling 19 legs with the platform fee, on a book
-already flushed (a flush resets flipped entries); it costs 491.9k. Nine
-vaults quoting one-atom bids ahead of one honest vault on a cold book cost
-a Sell 329.0k. Each has a ceiling in `tests/flip.rs`.
+quote leg. The dust takes skip one-atom entries (guard 1f) on a book
+already flushed (a flush resets flipped entries), then fill with the
+platform fee. Eight hostile vaults ahead of two honest ones: 128 skips and
+19 legs, 491.9k. Nine hostile vaults ahead of one honest one: 144 skips and
+16 legs, 505.0k. Nine vaults quoting one-atom bids ahead of one honest
+vault on a cold book cost a Sell 329.0k. Each has a ceiling in
+`tests/flip.rs`.
 
 The compute budget Rust clients send ahead of a bare `swap` (the taker bot and
 the TUI's swap probe) is two constants in the Rust SDK's `compute_budget`
 module. `SWAP_HEAP_FRAME_BYTES` is a 256 KiB `RequestHeapFrame`, which raises
 the program's heap bound (see **Order matching** → **Implementation notes — heap
 and capacity**). Its heap cost, 56 CU, is charged on every program invocation in
-the transaction, CPIs included, so the costliest take above costs 493.6k behind
-it, 1.7k more. `SWAP_COMPUTE_UNIT_LIMIT` is 550,000 CU: that framed take plus a
-56,396 CU margin (about 11%). The suite does not show its costliest take to be
-the worst shape: nine hostile vaults ahead of one honest one would skip 144
-entries and fill 16 legs, about 504k by its per-entry costs, more on a
-Token-2022 quote leg, and the margin covers that estimate with about 35k to
-spare. It is one static limit, re-sized from these measurements; sizing it per
-take from simulation is rejected. A priority fee is charged on the requested
-limit, so the limit stays no higher than that margin needs. The frontend's
+the transaction, CPIs included, so behind it the eight-hostile take costs 493.6k
+and the nine-hostile one 506.6k. On a Token-2022 quote leg behind the frame they
+cost 513.8k and 522.2k, the costliest take measured. `SWAP_COMPUTE_UNIT_LIMIT`
+is 550,000 CU, sized from the framed eight-hostile take; it clears the costliest
+by 27,787 CU (about 5%). A Token-2022 leg can carry a transfer hook or a
+transfer fee, since `create_market` admits any extension set, but neither adds
+compute a take must budget: a hooked leg's transfers never complete (the
+market's CPI carries no hook accounts), and an active fee fails every inbound
+leg with `TransferShortfall` (`tests/token_2022_extensions.rs`). It is one
+static limit, re-sized from these measurements; sizing it per take from
+simulation is rejected. A priority fee is charged on the requested limit, so the
+limit stays no higher than that margin needs. The frontend's
 direct swap sets no limit and no frame: it relies on the default budget of its
 three instructions, two ATA creates beside the swap, 600k CU less what the
 creates use, so that the wallet keeps its priority fee. A routed swap is

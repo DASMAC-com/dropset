@@ -13,9 +13,14 @@
 //! default vault cap, each figure the same on every run because the test
 //! fixture's keys are fixed per test:
 //!
-//! - the costliest take the suite builds, 128 one-atom dust entries skipped
-//!   before 19 filled legs with the platform fee: 491,886 CU, and 493,604
-//!   behind the [`SWAP_HEAP_FRAME_BYTES`] frame clients send;
+//! - eight hostile vaults' one-atom dust ahead of two honest vaults, 128
+//!   entries skipped before 19 filled legs with the platform fee: 491,886
+//!   CU, and 493,604 behind the [`SWAP_HEAP_FRAME_BYTES`] frame clients send;
+//! - nine hostile vaults ahead of one honest one, 144 skipped before 16
+//!   legs: 505,012 CU, and 506,562 behind the frame;
+//! - on a Token-2022 quote leg behind the frame, the eight-hostile take
+//!   costs 513,755 CU and the nine-hostile one 522,213, the costliest take
+//!   measured;
 //! - nine vaults quoting one-atom bids ahead of one honest vault, taken by a
 //!   Sell on a cold book: 329,017 CU;
 //! - the fee-bearing take at the leg cap on a fully flipped book: 236,485 CU,
@@ -23,12 +28,13 @@
 //! - a cold take fits fifteen legs in the 200k a bare `swap` gets, the
 //!   sixteenth crossing it, so no take at the leg cap fits it.
 //!
-//! [`SWAP_COMPUTE_UNIT_LIMIT`] is the framed costliest take plus a margin of
-//! 56,396 CU (about 11%). The suite does not show that take to be the worst
-//! shape: nine hostile vaults ahead of one honest one would skip 144 entries
-//! and fill 16 legs, about 504k CU by its per-entry costs, more on a
-//! Token-2022 quote leg. The margin covers that estimate with about 35k CU to
-//! spare. One static limit, not one sized per take from simulation, is the
+//! [`SWAP_COMPUTE_UNIT_LIMIT`] was sized as the framed eight-hostile take
+//! plus a 56,396 CU margin; it clears the costliest measured take by 27,787
+//! CU (about 5%). A transfer hook or fee on a Token-2022 leg adds no
+//! compute a take must budget: a hooked leg's transfers never complete,
+//! and an active fee fails every inbound leg (see
+//! `programs/dropset/tests/token_2022_extensions.rs`). One static limit,
+//! not one sized per take from simulation, is the
 //! ruled design. A priority fee is charged on the requested limit, not the
 //! units consumed, so the gap between the limit and an ordinary take is paid
 //! on every swap, and the limit is no higher than that margin needs. Raising
@@ -47,7 +53,7 @@
 //! KiB default heap and faults at eleven, and completes on eleven to
 //! seventeen behind a 256 KiB frame. The frame costs 8 CU per 32 KiB past the
 //! first, 56 CU, on every program invocation in the transaction, CPIs
-//! included: 1,718 CU on the costliest take.
+//! included: 1,718 CU on the eight-hostile take.
 //!
 //! Both bind the taker bot and the TUI's swap probe, which each send a bare
 //! `swap`. Two paths set neither on purpose. The frontend's direct swap sets
@@ -57,10 +63,10 @@
 //! aggregator's: the [`crate::adapters`] hand it one swap instruction inside
 //! a transaction it composes and budgets.
 
-/// The `SetComputeUnitLimit` a client sends ahead of a bare `swap`: the
-/// costliest measured take behind the client heap frame, 493,604 CU, plus a
-/// 56,396 CU margin. See the module docs for the measurements and which
-/// clients it binds.
+/// The `SetComputeUnitLimit` a client sends ahead of a bare `swap`, 27,787
+/// CU over the costliest measured take behind the client heap frame
+/// (522,213 CU). See the module docs for the measurements and which clients
+/// it binds.
 pub const SWAP_COMPUTE_UNIT_LIMIT: u32 = 550_000;
 
 /// The `RequestHeapFrame` a client sends ahead of a bare `swap`: 256 KiB, the
