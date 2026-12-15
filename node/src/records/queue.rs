@@ -84,7 +84,6 @@ struct Shared {
     bytes: QueueBytes,
     /// Every drop since start, read by the heartbeat with no lock.
     totals: Arc<DropTotals>,
-    queue: mpsc::UnboundedSender<Queued>,
     /// The drops' time.
     clock: fn() -> UnixMicros,
     /// Where the drop lines go, written once the lock is let go.
@@ -97,6 +96,9 @@ struct State {
     /// The last `seq` taken; 0 before the first send.
     seq: u64,
     drops: DropState,
+    /// The channel's one sending side, every clone of the sender sharing
+    /// it; `None` once the stop has closed it.
+    queue: Option<mpsc::UnboundedSender<Queued>>,
 }
 
 /// The one way into the queue. Cheap to clone and `Send`; every clone
@@ -121,7 +123,7 @@ pub fn queue(
 }
 
 /// `queue`, with the clock the drops are timed by.
-fn queue_with_clock(
+pub(crate) fn queue_with_clock(
     bound: usize,
     run: UnixMicros,
     clock: fn() -> UnixMicros,
@@ -134,12 +136,12 @@ fn queue_with_clock(
         raw_limit: bound.saturating_sub(bound.div_ceil(10)),
         bytes: QueueBytes(Arc::new(AtomicUsize::new(0))),
         totals: Arc::default(),
-        queue,
         clock,
         log,
         state: Mutex::new(State {
             seq: 0,
             drops: DropState::NONE,
+            queue: Some(queue),
         }),
     };
     let sender = RecordSender {
@@ -182,6 +184,19 @@ impl RecordSender {
         self.lock().drops.open()
     }
 
+    /// The time on the clock the drops are timed by, which `take_gap`
+    /// measures the second against.
+    pub fn now(&self) -> UnixMicros {
+        (self.shared.clock)()
+    }
+
+    /// Closes the queue's sending side for every clone, at the stop: the
+    /// writer takes what is queued, then sees the queue end. A record sent
+    /// after this is a drop.
+    pub fn close(&self) {
+        self.lock().queue = None;
+    }
+
     /// Stamps `record` and queues it, or drops it and notes the drop.
     /// Never waits: nothing under the lock can.
     pub fn send(&self, record: Record) {
@@ -214,11 +229,17 @@ impl RecordSender {
                     seq,
                     record,
                 };
-                match shared.queue.send(Queued { stamped, size }) {
-                    Ok(()) => return,
-                    // The receiving end is gone: a drop like any other.
-                    Err(_) => shared.bytes.take_off(size),
+                let queued = Queued { stamped, size };
+                // The receiving end is gone, or the stop closed the sending
+                // side: a drop like any other.
+                let sent = state
+                    .queue
+                    .as_ref()
+                    .is_some_and(|queue| queue.send(queued).is_ok());
+                if sent {
+                    return;
                 }
+                shared.bytes.take_off(size);
             }
             let at = (shared.clock)();
             self.note(&mut state, exchange_raw, size, seq, at)

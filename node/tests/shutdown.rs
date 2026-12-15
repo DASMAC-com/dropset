@@ -1,5 +1,6 @@
 //! The node, sent the terminate signal (a host's stop) or the interrupt
-//! signal (Ctrl-C), logs `stopping`, then `shutting down`, and exits with
+//! signal (Ctrl-C), logs `stopping`, then `storage up` as its writer
+//! stores `Node Stopped`, then `shutting down`, and exits with
 //! success, without waiting for the next heartbeat. SIGHUP neither stops
 //! it nor writes a line. Given a bad environment, it prints every error on
 //! standard error and exits with status 2 before any log line. Every line
@@ -137,9 +138,14 @@ fn assert_signal_shuts_down(signal: &str, name: &str, test: &str) {
     kill(signal, node.id());
 
     let (msgs, lines) = node.rest();
-    assert_eq!(msgs, ["stopping", "shutting down"], "after {signal}");
+    // The writer stores `Node Stopped`, the first record the store takes.
+    assert_eq!(
+        msgs,
+        ["stopping", "storage up", "shutting down"],
+        "after {signal}"
+    );
     assert_eq!(lines[0]["signal"], name, "the signal");
-    assert_eq!(lines[1]["records_unwritten"], 0, "records unwritten");
+    assert_eq!(lines[2]["records_unwritten"], 0, "records unwritten");
 
     let exit = node.node.0.wait().expect("wait for dropset-node");
     assert_eq!(exit.code(), Some(0), "after {signal}");
@@ -178,7 +184,7 @@ fn hang_up_neither_stops_the_node_nor_writes_a_line() {
     // A loaded host may write one more beat before the stop is handled.
     let (msgs, _) = node.rest();
     let msgs: Vec<String> = msgs.into_iter().skip_while(|m| m == "heartbeat").collect();
-    assert_eq!(msgs, ["stopping", "shutting down"]);
+    assert_eq!(msgs, ["stopping", "storage up", "shutting down"]);
     let exit = node.node.0.wait().expect("wait for dropset-node");
     assert_eq!(exit.code(), Some(0));
     assert_eq!(node.stderr(), "", "nothing on standard error");

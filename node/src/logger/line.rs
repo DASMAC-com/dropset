@@ -41,7 +41,8 @@ pub enum Line {
     PidFileRemovalFailed { path: String, error: String },
     /// The last line of a clean stop, before exit status 0.
     ShuttingDown {
-        /// Records still queued at exit: always 0 until there is a queue.
+        /// Records not stored at exit, counted once the writer has ended:
+        /// the entries still queued plus those the writer held.
         records_unwritten: u64,
     },
     /// The last line of a failed run, which then exits with the code the
@@ -81,10 +82,6 @@ pub enum Line {
         error: String,
     },
     /// When a stored gap record is cleared: the run it closed.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "written by the gap record's write")
-    )]
     RecordsGapClosed {
         dropped_raw: u64,
         dropped_kept: u64,

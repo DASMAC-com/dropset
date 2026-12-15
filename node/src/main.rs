@@ -363,8 +363,8 @@ fn run() -> ExitCode {
     else {
         return fatal(&log, FatalError::Runtime);
     };
-    // No task sends a record yet; the sender is held for the run, so the
-    // writer's queue never closes under it.
+    // The sender is held for the run; stage 3 of the stop closes it, which
+    // is the writer's stop.
     let node_log::Setup {
         effects,
         records,
@@ -382,6 +382,11 @@ fn run() -> ExitCode {
         // a raw message.
         kind_of: Arc::new(|_| None),
     };
+    let writer_stop = writer::run::WriterStop::new(
+        parts.records.clone(),
+        Arc::clone(&parts.queue),
+        parts.in_hand.clone(),
+    );
     if let Err(error) = writer::run::register(&mut supervisor, settings.modules(), parts) {
         unreachable!("a new supervisor takes its one writer: {error}");
     }
@@ -403,6 +408,7 @@ fn run() -> ExitCode {
         handle,
         signals,
         pid_file,
+        writer: writer_stop,
     }));
     // Without waiting for what is still running: an aborted task that
     // never reaches an await would hold a plain drop open past the stop's
