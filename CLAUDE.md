@@ -21,7 +21,7 @@ sync; the upkeep pass checks only that citations resolve).
   hand-authored. `.claude/hooks/no_ai_attribution.py` blocks a
   `git commit` or `gh` create / edit / comment carrying one (no escape
   marker), and `review-pr` and `pr-title-description` run its `--scan`
-  over a body they submit through the GitHub MCP.
+  over a body they submit by file.
 - Commit messages: imperative, capitalized first letter, no trailing
   period; an optional body explains the *why*, wrapped at 72 chars.
   Every session commit but the gate's one trigger commit ends with the

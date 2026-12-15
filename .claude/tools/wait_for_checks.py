@@ -1859,8 +1859,8 @@ def read_checks(pr: int, repo: str) -> list[dict]:
 def run_id_from_link(link: str) -> str:
     """The Actions run id embedded in a check's link, or ``""``.
 
-    Handed through so a failing check can be passed straight to the GitHub MCP's
-    ``get_job_logs`` without the caller re-parsing the URL.
+    Handed through so a failing check can be passed straight to
+    ``gh run view --log-failed`` without the caller re-parsing the URL.
     """
     match = _RUN_ID_RE.search(link or "")
     return match.group(1) if match else ""

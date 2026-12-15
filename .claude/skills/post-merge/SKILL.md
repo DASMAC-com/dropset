@@ -78,10 +78,12 @@ the analyst's purge ask).
      --hold-attention
    ```
 
-   Read that PR's conversation once (`gh pr view <n> --json comments,reviews`)
-   and give each a disposition: an answer posted on the PR, or a leftover
-   (step 4) when it asks for work. The close summary lists each with its
-   disposition, and the close dismisses them; never leave one unread to it.
+   Read that PR's conversation once (`gh pr view <n> --json comments,reviews`;
+   inline threads:
+   `gh api repos/DASMAC-com/dropset/pulls/<n>/comments --jq '.[].body'`) and
+   give each a disposition: an answer posted on the PR, or a leftover (step 4)
+   when it asks for work. The close summary lists each with its disposition, and
+   the close dismisses them; never leave one unread to it.
 
 1. **Git safety.** Nothing uncommitted, nothing unpushed:
 

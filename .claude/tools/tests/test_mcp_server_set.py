@@ -228,6 +228,7 @@ class WriteAndCheckTest(unittest.TestCase):
         rc, _, err = self.call("check", "--role", "task", "--key", "a", "--file", path)
         self.assertEqual(rc, 1)
         self.assertIn("start check failed", err)
+        self.assertIn("linear", err)
 
     def test_the_start_check_refuses_changed_definitions_under_the_same_names(
         self,

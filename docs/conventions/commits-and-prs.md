@@ -59,8 +59,8 @@
     gets a guard turned off.
   - **Committed script, user-local wiring**, like every other guard,
     so it is inert until wired; `make hook-wiring` reports it.
-- **A PR body created through the GitHub MCP never passes through
-  Bash**, so the guard cannot see it. `review-pr` (PR-readiness) and
+- **A PR body passed by `--body-file` is not on the command line**, so
+  the guard cannot see it. `review-pr` (PR-readiness) and
   `pr-title-description` therefore run
   `python3 .claude/hooks/no_ai_attribution.py --scan <file>` over the
   body before submitting it — the same patterns, one owner, rather
