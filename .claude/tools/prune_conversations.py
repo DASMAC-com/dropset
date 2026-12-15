@@ -77,13 +77,18 @@ belt-and-braces because the failure is unrecoverable:
 Every one of the three fails in the keep-more direction: the cost of a false
 keep is disk, the cost of a false delete is a session that cannot be resumed.
 
-One consequence worth stating, since it is a deliberate trade rather than an
-oversight: guard 2 protects the **main** worktree too, so the base checkout's
-project directory (the largest single slug dir here) is now never age-reclaimed
-by this tool. In practice it never was — that directory holds every session ever
-started from the base repo, so its mtime is refreshed by the newest of them and
-the age rule effectively never fired on it. The change makes the outcome
-explicit ("live worktree") instead of incidental ("within age").
+Guard 2 protects the **main** worktree's slug as a whole; its one exception is
+the per-session sweep inside that slug (``scan_base_transcripts``), which only
+ever takes a session that is aged, digested and not live. A transcript, with
+its sub-agent directory, file-history and substrate record, is purged when it
+is at least ``BASE_TRANSCRIPT_AGE_DAYS`` (7) old by its last write, is not the
+current session or one whose substrate record or sidecar was written inside
+that window (a live session), **and the daily digest has read it** (written
+before the latest digest window's close, read as ``upkeep.undigested`` reads
+it). An unknown digest state keeps it. The digested condition also holds the
+``completed`` and ``dropset-old`` slugs of other worktrees: no dropset
+transcript is purged undigested (a foreign slug is never digested, so it keeps
+its age rule).
 
 Safety invariant: the tool only ever deletes a directory, or a digest or
 substrate file, that resolves **under** one of the eight known roots,
@@ -107,6 +112,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import session_digest
 import substrate_purge as sp
 
 # Default age threshold (days). An entry whose directory mtime is older than
@@ -568,6 +574,129 @@ def session_uuids_in(slug_dir: Path) -> set[str]:
     return uuids
 
 
+# The base checkout's own project directory is classified per session, not kept
+# whole. A session's transcript there goes when ALL hold: it is at least this
+# many days old by its last write, it is neither the current session nor one
+# whose substrate record or sidecar was written inside the window (a reopen
+# appends to it), and the daily digest has read it. An unknown digest state
+# keeps it.
+BASE_TRANSCRIPT_AGE_DAYS = 7
+
+# Worktree-gone slugs holding dropset transcripts, which the same digested rule
+# holds. A foreign slug is never digested, so it keeps its plain age rule.
+DIGESTED_CATEGORIES = ("completed", "dropset-old")
+
+
+def digest_close_ts(base: Path) -> float | None:
+    """The latest digest window's close as a timestamp, or ``None`` when no
+    digest has run or its history cannot be read. Read the way the worktree
+    prune's ``upkeep.undigested`` reads it."""
+    try:
+        close = session_digest.last_close(base / session_digest.DIGEST_DIR)
+    except (OSError, ValueError):
+        return None
+    return None if close is None else close.timestamp()
+
+
+def is_undigested(newest_ts: float, close_ts: float | None) -> bool:
+    """A transcript written at or after the last digest close, or any
+    transcript when the close is unknown: the digest has not read it."""
+    return close_ts is None or newest_ts >= close_ts
+
+
+def newest_by_session(entries: list[Path]) -> dict[str, float]:
+    """Each session's newest ``sessions/`` file mtime, keyed by session id. A
+    session's files age together on the newest of them."""
+    newest: dict[str, float] = {}
+    for entry in entries:
+        stem = sidecar_stem(entry.name)
+        if stem is not None:
+            newest[stem] = max(newest.get(stem, 0.0), entry.stat().st_mtime)
+    return newest
+
+
+def hold_undigested(records: list[Record], close_ts: float | None) -> None:
+    """Keep every deletable dropset slug holding a transcript the digest has
+    not read, in place. A slug dir with no transcript has nothing to read."""
+    for r in records:
+        if not r.delete or r.category not in DIGESTED_CATEGORIES:
+            continue
+        try:
+            mtimes = [
+                p.stat().st_mtime for p in r.path.iterdir() if p.suffix == ".jsonl"
+            ]
+        except OSError:
+            mtimes = [float("inf")]  # unreadable: fail closed
+        if mtimes and is_undigested(max(mtimes), close_ts):
+            r.category, r.delete, r.size = "kept", False, 0
+            r.reason = "not yet digested"
+
+
+def scan_base_transcripts(
+    slug_dir: Path,
+    *,
+    sessions: Path,
+    current_uuid: str | None,
+    now: float,
+    close_ts: float | None,
+) -> list[Record]:
+    """Classify each session of the base checkout's project directory: its
+    ``<uuid>.jsonl`` (``base-transcript``) and its sub-agent directory beside
+    it (``base-transcript-dir``). A kept session is one record carrying the
+    reason. Every doubt keeps: an unreadable entry, an unknown digest."""
+    records: list[Record] = []
+    if not slug_dir.is_dir() or slug_dir.is_symlink():
+        return records
+    cutoff = now - BASE_TRANSCRIPT_AGE_DAYS * SECONDS_PER_DAY
+    try:
+        entries = sorted(slug_dir.iterdir())
+        record_files = (
+            [e for e in sessions.iterdir() if e.is_file() and not e.is_symlink()]
+            if sessions.is_dir()
+            else []
+        )
+        record_newest = newest_by_session(record_files)
+    except OSError:
+        return [Record(slug_dir, "kept", False, "base project unreadable", 0)]
+    for entry in entries:
+        if entry.suffix != ".jsonl" or not entry.is_file() or entry.is_symlink():
+            continue
+        uuid = entry.stem
+        try:
+            mtime = entry.stat().st_mtime
+            size = entry.stat().st_size
+        except OSError:
+            records.append(
+                Record(entry, "kept", False, "base transcript unreadable", 0)
+            )
+            continue
+        why = None
+        if current_uuid is not None and uuid == current_uuid:
+            why = "current session"
+        elif mtime >= cutoff:
+            why = f"base transcript within {BASE_TRANSCRIPT_AGE_DAYS} days"
+        elif record_newest.get(uuid, 0.0) >= cutoff:
+            why = "base session record written within the window (live)"
+        elif is_undigested(mtime, close_ts):
+            why = "not yet digested"
+        if why:
+            records.append(Record(entry, "kept", False, why, 0))
+            continue
+        records.append(Record(entry, "base-transcript", True, "digested, aged", size))
+        sub = slug_dir / uuid
+        if sub.is_dir() and not sub.is_symlink():
+            records.append(
+                Record(
+                    sub,
+                    "base-transcript-dir",
+                    True,
+                    "with its transcript",
+                    dir_size(sub),
+                )
+            )
+    return records
+
+
 #: Where the launcher's exit epilogue writes each session's estimate sidecar,
 #: relative to the base checkout — `_ds_exit_estimate` in `.claude/shell/init.zsh`.
 ESTIMATE_DIR = Path(".claude") / "session-substrate" / "sessions"
@@ -588,9 +717,14 @@ def estimate_sidecars(base: Path, records: list[Record]) -> dict[Path, list[Path
     for record in records:
         if not record.delete:
             continue
+        uuids = (
+            {record.path.stem}
+            if record.category == "base-transcript"
+            else session_uuids_in(record.path)
+        )
         paths = [
             path
-            for uuid in sorted(session_uuids_in(record.path))
+            for uuid in sorted(uuids)
             for suffix in SIDECAR_SUFFIXES
             if (path := root / f"{uuid}{suffix}").is_file() and not path.is_symlink()
         ]
@@ -827,11 +961,7 @@ def scan_marker_root(
     entries = [e for e in sorted(root.iterdir()) if e.is_file() and not e.is_symlink()]
     # A session's files age together on the newest of them: a resumed
     # session's `.load` is appended at every reopen, after its record.
-    newest: dict[str, float] = {}
-    for entry in entries:
-        stem = sidecar_stem(entry.name)
-        if stem is not None:
-            newest[stem] = max(newest.get(stem, 0.0), entry.stat().st_mtime)
+    newest = newest_by_session(entries)
     for entry in entries:
         stem = sidecar_stem(entry.name)
         if stem is None:
@@ -881,6 +1011,8 @@ CATEGORY_LABELS = {
     "non-dropset": "non-dropset transcripts",
     "file-history": "file-history (session UUID dirs)",
     "cli-cache": "CLI cache (aged)",
+    "base-transcript": "base checkout transcripts (7 days old, digested)",
+    "base-transcript-dir": "base checkout sub-agent dirs (with their transcript)",
     "digests": "session digests (aged)",
     "substrate-marker": "session substrate records (with their transcripts)",
     "scratch": "base-checkout session scratch (no write in 7 days)",
@@ -894,6 +1026,7 @@ CATEGORY_LABELS = {
 
 # The categories whose entries are files, not directories.
 FILE_CATEGORIES = (
+    "base-transcript",
     "digests",
     "substrate-marker",
     "launch-marker",
@@ -1322,6 +1455,18 @@ def run(argv: list[str]) -> int:
         active_slugs=active_slugs,
         former_prefix=former_prefix,
     )
+    close_ts = digest_close_ts(base)
+    hold_undigested(project_records, close_ts)
+    # The base checkout's own slug stays kept above, as a whole; inside it each
+    # session is classified on its own rule.
+    base_records = scan_base_transcripts(
+        proj / slugify(base),
+        sessions=markers,
+        current_uuid=current_uuid,
+        now=now,
+        close_ts=close_ts,
+    )
+    project_records += base_records
     records += project_records
     # Sessions belonging to a project directory we are keeping, so file-history
     # is protected on the same footing as the transcript it belongs to. Derived
@@ -1334,6 +1479,19 @@ def run(argv: list[str]) -> int:
             protected_uuids |= session_uuids_in(r.path)
         else:
             purged.update(dict.fromkeys(session_uuids_in(r.path), r))
+    # A purged base session leaves the kept set its slug put it in, so its
+    # file-history and substrate record go with it — unless a kept transcript
+    # of another slug holds the same session id.
+    base_slug_dir = proj / slugify(base)
+    elsewhere: set[str] = set()
+    for r in project_records:
+        if not r.delete and r.path != base_slug_dir:
+            elsewhere |= session_uuids_in(r.path)
+    for r in base_records:
+        if r.delete and r.category == "base-transcript":
+            if r.path.stem not in elsewhere:
+                protected_uuids.discard(r.path.stem)
+                purged[r.path.stem] = r
     # The CLI cache uses the same slug scheme; re-tag a deletable slug entry as
     # the cli-cache group so the manifest separates it from transcripts.
     for r in scan_slug_root(
@@ -1382,7 +1540,7 @@ def run(argv: list[str]) -> int:
     for r in records:
         groups.setdefault(r.category, []).append(r)
     protected = sum(1 for r in records if not r.delete)
-    sidecars = estimate_sidecars(base_worktree(worktrees), project_records)
+    sidecars = estimate_sidecars(base, project_records)
 
     if not args.apply:
         print(render_manifest(groups, protected, sum(map(len, sidecars.values()))))
@@ -1406,6 +1564,12 @@ def run(argv: list[str]) -> int:
             # `records`, so that outcome is already on disk here.
             owner = purged.get(r.path.name)
             if r.category == "substrate-marker" and owner and owner.path.exists():
+                continue
+            # A sub-agent directory goes only once its transcript is gone.
+            if (
+                r.category == "base-transcript-dir"
+                and r.path.with_name(f"{r.path.name}.jsonl").exists()
+            ):
                 continue
             # Only an empty-directory record may resolve under the worktrees
             # root: no tree delete is ever contained by it.

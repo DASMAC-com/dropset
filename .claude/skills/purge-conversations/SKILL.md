@@ -31,20 +31,20 @@ dir alone was 151M** (main / housekeeping sessions, never
 PR-linked). So the real lever is the age rule on dropset,
 not a non-dropset sweep.
 
-**That 151M is no longer reclaimable here, deliberately.**
-The base checkout is a live worktree, so it is now kept
-unconditionally. In practice we expect this to change
-nothing: that one directory holds *every* session ever
-started from the base repo, so its mtime should stay fresh
-and the age rule is unlikely ever to have fired on it — the
-outcome the same, stated as "live worktree" rather than
-"within age". **That is reasoning about mtime, not a
-measurement over months** — unlike the verified claims
-elsewhere in this file, and worth reading as the weaker
-thing it is. If the directory does grow without bound, the
-fix is a per-session rule rather than a whole-slug age rule;
-do not reach for it by dropping the live-worktree
-protection.
+**The base checkout's slug is kept whole at the slug level**
+(a live worktree), but **inside it each session is classified
+on its own**: a transcript, with its sub-agent directory,
+file-history and substrate record, is purged when **all**
+hold: it is at least **7 days old** by its last write; it is
+not the current session nor one whose substrate record or
+sidecar was written in the last 7 days (a live session); and **the
+daily digest has read it** (written before the latest digest
+window's close, as `upkeep.undigested` decides). An unknown
+digest state keeps it, so after a gap nothing goes until the
+next digest has read it. The same digested condition holds
+the `completed` and `dropset-old` slugs. The dry run shows
+the bucket as "base checkout transcripts". A week of curator
+and scheduler history stays on hand by this rule.
 
 ## Two mechanisms, eight roots
 
@@ -57,14 +57,15 @@ protection.
    activity**, then the age grace period — and only a slug that
    **fails** all of them is deleted. A slug whose **worktree still
    exists** is therefore kept unconditionally, whatever its age
-   and whatever its PR says. The CLI cache also carries stale
+   and whatever its PR says (the base slug's sessions are the
+   exception, above). The CLI cache also carries stale
    slugs for dead repos — good reclaim.
 
    Two riders on that summary, because "worktree gone ⇒ age
    rule" is *necessary* but not *sufficient*: recent prompt
    activity keeps a gone-worktree slug anyway, and a slug the
-   caller marks **completed** is deleted outright, skipping the
-   grace period. The activity rule applies to **every** slug, so
+   caller marks **completed** skips the grace period, once the
+   digest has read it. The activity rule applies to **every** slug, so
    a non-dropset slug is not age-only either.
 
 1. **Session-UUID** — `~/.claude/file-history` is one flat
@@ -131,14 +132,13 @@ repo's. The tool runs `git worktree list --porcelain` from
 `--dropset-repo` and takes the slug of each real worktree
 path → the dropset slug set.
 
-**An existing worktree is protection in itself**, whatever
-the PR says and whatever the age: a worktree on disk means a
-session someone intends to resume. The PR lookup this skill
-performs is now **belt-and-braces on top of that**, not the
-load-bearing protection it used to be. It still earns its
-place — "open PR" is the more useful reason to show a human —
-but a failure of this lookup can no longer reach a live
-session.
+**An existing worktree is protection in itself**, whatever the PR says and
+whatever the age: a worktree on disk means a session someone intends to resume
+(for its slug; the base checkout's aged, digested sessions are the one
+exception). The PR lookup this skill performs is now **belt-and-braces on top of
+that**, not the load-bearing protection it used to be. It still earns its place
+— "open PR" is the more useful reason to show a human — but a failure of this
+lookup can no longer reach a live session.
 
 Be precise about how much it adds, because the obvious
 stronger claim is false: the tool builds the protected set
@@ -170,7 +170,8 @@ invariant".
 - **Hard `rm`, no trash retention.** Move-to-trash was
   rejected (it doesn't free space until emptied). Instead:
   print a **dry-run manifest** grouped by category
-  (completed / dropset-old / non-dropset / file-history /
+  (completed / dropset-old / non-dropset / base checkout
+  transcripts and sub-agent dirs / file-history /
   CLI-cache / digests / substrate records / scratch / the five
   substrate stores) with per-group and
   total MB, **each dropset slug named by its issue tag**, plus
@@ -296,7 +297,7 @@ and their fresh mtime regardless.)
 **Pass `--completed-slug` for finished work.** A slug whose
 worktree no longer exists **and** whose branch's PR is merged
 or closed is done, so the age grace period protects nothing —
-this flag deletes it without waiting. Step 2 already computes
+this flag deletes it without waiting (once digested). Step 2 already computes
 exactly that set one step earlier; it simply was not being
 handed to the tool. An open PR still wins over a completed
 marking, so a mistake in the set arithmetic costs disk rather
@@ -326,9 +327,12 @@ more than one string:
 - `within age`
 - `worktree gone, within age`
 - `non-dropset, within age`
+- `base transcript within 7 days`,
+  `base session record written within the window (live)`, `not yet digested` (a
+  hold the next digest clears), and the two `… unreadable` keeps
 
 A run whose kept count is mostly age-rule reasons is
-reclaimable; one dominated by the other five is correctly
+reclaimable; one dominated by the others is correctly
 protected.
 
 **Read the named tags before approving anything.** Each

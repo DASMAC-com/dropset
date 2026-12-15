@@ -713,6 +713,9 @@ class RunWiringTests(unittest.TestCase):
         with (
             mock.patch.object(pc, "claude_home", return_value=home),
             mock.patch.object(pc, "cli_cache_root", return_value=cache),
+            # Every transcript here counts as digested; the digested rule has
+            # its own tests below.
+            mock.patch.object(pc, "digest_close_ts", return_value=1e12),
             mock.patch.object(
                 pc, "resolve_dropset_repo", return_value=self.BASE
             ) as resolve,
@@ -1358,6 +1361,258 @@ class SubstrateStoresRunTests(unittest.TestCase):
         markers = [r for r in records if r.category == "launch-marker"]
         self.assertTrue(markers)
         self.assertFalse(any(r.delete for r in markers))
+
+
+class BaseTranscriptTests(unittest.TestCase):
+    """The base checkout's project directory, classified per session."""
+
+    NOW = 100 * DAY
+    CLOSE = NOW - 8 * DAY  # the latest digest window's close
+
+    def _make(self, tmp, uuid, age_days, *, sub=False, record_age_days=None):
+        slug = Path(tmp) / "slug"
+        sessions = Path(tmp) / "sessions"
+        slug.mkdir(exist_ok=True)
+        sessions.mkdir(exist_ok=True)
+        path = slug / f"{uuid}.jsonl"
+        path.write_text("{}\n", encoding="utf-8")
+        os.utime(path, (self.NOW - age_days * DAY,) * 2)
+        if sub:
+            (slug / uuid).mkdir()
+            (slug / uuid / "agent.jsonl").write_text("{}\n", encoding="utf-8")
+        if record_age_days is not None:
+            record = sessions / f"{uuid}.load"
+            record.write_text("x", encoding="utf-8")
+            os.utime(record, (self.NOW - record_age_days * DAY,) * 2)
+        return slug, sessions
+
+    def _scan(self, slug, sessions, close=CLOSE, current=None):
+        return pc.scan_base_transcripts(
+            slug,
+            sessions=sessions,
+            current_uuid=current,
+            now=self.NOW,
+            close_ts=close,
+        )
+
+    def test_an_aged_digested_session_goes_with_its_subagent_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, sessions = self._make(tmp, "old", 9, sub=True)
+            recs = self._scan(slug, sessions)
+        self.assertEqual(
+            [(r.category, r.delete) for r in recs],
+            [("base-transcript", True), ("base-transcript-dir", True)],
+        )
+
+    def test_an_undigested_transcript_of_any_age_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Older than the window, but written after the digest's close.
+            slug, sessions = self._make(tmp, "late", 30)
+            recs = self._scan(slug, sessions, close=self.NOW - 40 * DAY)
+            self.assertEqual([r.reason for r in recs], ["not yet digested"])
+
+    def test_an_unknown_digest_state_keeps_everything(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, sessions = self._make(tmp, "old", 30)
+            recs = self._scan(slug, sessions, close=None)
+        self.assertEqual([r.delete for r in recs], [False])
+
+    def test_a_session_within_seven_days_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, sessions = self._make(tmp, "new", 5)
+            recs = self._scan(slug, sessions, close=self.NOW)
+        self.assertEqual([r.delete for r in recs], [False])
+
+    def test_the_current_session_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, sessions = self._make(tmp, "me", 30)
+            recs = self._scan(slug, sessions, current="me")
+        self.assertEqual([r.reason for r in recs], ["current session"])
+
+    def test_a_session_with_a_recent_record_is_live_and_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, sessions = self._make(tmp, "old", 30, record_age_days=1)
+            recs = self._scan(slug, sessions)
+        self.assertEqual([r.delete for r in recs], [False])
+
+    def test_an_unreadable_project_keeps_the_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, sessions = self._make(tmp, "old", 30)
+            with mock.patch.object(Path, "iterdir", side_effect=PermissionError):
+                recs = self._scan(slug, sessions)
+        self.assertEqual([r.delete for r in recs], [False])
+
+    def test_a_dropset_slug_with_an_undigested_transcript_is_held(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, _ = self._make(tmp, "s", 1)
+            record = pc.Record(slug, "completed", True, "gone", 5)
+            pc.hold_undigested([record], self.NOW - 40 * DAY)
+        self.assertEqual((record.delete, record.reason), (False, "not yet digested"))
+
+    def test_a_digested_dropset_slug_stays_deletable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, _ = self._make(tmp, "s", 10)
+            record = pc.Record(slug, "dropset-old", True, "gone", 5)
+            pc.hold_undigested([record], self.CLOSE)
+        self.assertTrue(record.delete)
+
+    def test_a_foreign_slug_is_never_held(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, _ = self._make(tmp, "s", 1)
+            record = pc.Record(slug, "non-dropset", True, "old", 5)
+            pc.hold_undigested([record], None)
+        self.assertTrue(record.delete)
+
+    def test_the_digest_close_read_falls_back_to_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            self.assertIsNone(pc.digest_close_ts(base))  # no digest dir
+            digests = base / pc.session_digest.DIGEST_DIR
+            digests.mkdir(parents=True)
+            self.assertIsNone(pc.digest_close_ts(base))  # no history
+            with mock.patch.object(
+                pc.session_digest, "last_close", side_effect=OSError
+            ):
+                self.assertIsNone(pc.digest_close_ts(base))
+
+    def test_a_dropset_slug_is_held_when_unreadable_or_the_digest_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, _ = self._make(tmp, "s", 30)
+            held = pc.Record(slug, "completed", True, "gone", 5)
+            pc.hold_undigested([held], None)
+            self.assertFalse(held.delete)
+            missing = pc.Record(Path(tmp) / "absent", "dropset-old", True, "gone", 5)
+            pc.hold_undigested([missing], self.CLOSE)
+            self.assertFalse(missing.delete)
+
+    def test_a_transcript_that_cannot_be_stat_ed_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, sessions = self._make(tmp, "old", 30)
+            real = Path.stat
+
+            def flaky(self_, *a, **k):
+                if self_.suffix == ".jsonl":
+                    raise PermissionError
+                return real(self_, *a, **k)
+
+            with mock.patch.object(Path, "stat", flaky):
+                recs = self._scan(slug, sessions)
+        self.assertEqual([r.reason for r in recs], ["base transcript unreadable"])
+
+    def test_run_lists_and_applies_the_base_bucket(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = str(Path(tmp) / "repo")
+            home = Path(tmp) / "claude"
+            slug = home / "projects" / slugify(Path(base))
+            slug.mkdir(parents=True)
+            cache = Path(tmp) / "cache"
+            cache.mkdir()
+            sessions = Path(base) / pc.ESTIMATE_DIR
+            sessions.mkdir(parents=True)
+            history = home / "file-history"
+            history.mkdir()
+            for name, age in (("old", 9), ("fresh", 1)):
+                (slug / f"{name}.jsonl").write_text("{}\n", encoding="utf-8")
+                (slug / name).mkdir()
+                (history / name).mkdir()
+                (sessions / name).write_text("r", encoding="utf-8")
+                for p in (slug / f"{name}.jsonl", history / name, sessions / name):
+                    os.utime(p, (self.NOW - age * DAY,) * 2)
+            transcript = slug / "old.jsonl"
+            argv = ["p.py", "--now", str(self.NOW), "--dropset-repo", base]
+            outputs = []
+            for extra in ([], ["--apply"]):
+                buf = io.StringIO()
+                with (
+                    mock.patch.object(pc, "claude_home", return_value=home),
+                    mock.patch.object(pc, "cli_cache_root", return_value=cache),
+                    mock.patch.object(pc, "resolve_dropset_repo", return_value=base),
+                    mock.patch.object(
+                        pc, "read_worktrees", return_value=[(base, "main")]
+                    ),
+                    mock.patch.object(pc, "digest_close_ts", return_value=self.CLOSE),
+                    redirect_stdout(buf),
+                ):
+                    self.assertEqual(pc.run(argv + extra), 0)
+                outputs.append(buf.getvalue())
+                if not extra:  # the dry run deletes nothing
+                    self.assertTrue(transcript.exists())
+                    self.assertTrue((history / "old").exists())
+            old_gone = [
+                p
+                for p in (transcript, slug / "old", history / "old", sessions / "old")
+                if p.exists()
+            ]
+            fresh_kept = all(
+                p.exists()
+                for p in (
+                    slug / "fresh.jsonl",
+                    slug / "fresh",
+                    history / "fresh",
+                    sessions / "fresh",
+                )
+            )
+        self.assertIn("base checkout transcripts", outputs[0])
+        self.assertEqual(old_gone, [])
+        self.assertTrue(fresh_kept)
+
+    def _apply_old_base_session(self, tmp, *, twin_in_live_slug=False, refuse=False):
+        """One aged, digested base session `old`, applied; returns its paths."""
+        base = str(Path(tmp) / "repo")
+        live = f"{base}/.claude/worktrees/eng-1"
+        home = Path(tmp) / "claude"
+        slug = home / "projects" / slugify(Path(base))
+        slug.mkdir(parents=True)
+        cache = Path(tmp) / "cache"
+        cache.mkdir()
+        sessions = Path(base) / pc.ESTIMATE_DIR
+        sessions.mkdir(parents=True)
+        history = home / "file-history"
+        (history / "old").mkdir(parents=True)
+        (slug / "old.jsonl").write_text("{}\n", encoding="utf-8")
+        (slug / "old").mkdir()
+        (sessions / "old").write_text("r", encoding="utf-8")
+        if twin_in_live_slug:
+            twin = home / "projects" / slugify(Path(live))
+            twin.mkdir()
+            (twin / "old.jsonl").write_text("{}\n", encoding="utf-8")
+        for p in (slug / "old.jsonl", history / "old", sessions / "old"):
+            os.utime(p, (self.NOW - 9 * DAY,) * 2)
+        real_delete = pc.safe_delete
+
+        def delete(record, roots):
+            if refuse and record.category == "base-transcript":
+                return 0
+            return real_delete(record, roots)
+
+        with (
+            mock.patch.object(pc, "claude_home", return_value=home),
+            mock.patch.object(pc, "cli_cache_root", return_value=cache),
+            mock.patch.object(pc, "resolve_dropset_repo", return_value=base),
+            mock.patch.object(
+                pc, "read_worktrees", return_value=[(base, "main"), (live, "eng-1")]
+            ),
+            mock.patch.object(pc, "digest_close_ts", return_value=self.CLOSE),
+            mock.patch.object(pc, "safe_delete", delete),
+            redirect_stdout(io.StringIO()),
+        ):
+            pc.run(["p.py", "--now", str(self.NOW), "--dropset-repo", base, "--apply"])
+        return slug, history, sessions
+
+    def test_a_session_id_held_by_a_kept_slug_keeps_its_history_and_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, history, sessions = self._apply_old_base_session(
+                tmp, twin_in_live_slug=True
+            )
+            self.assertFalse((slug / "old.jsonl").exists())
+            self.assertTrue((history / "old").exists())
+            self.assertTrue((sessions / "old").exists())
+
+    def test_a_refused_transcript_delete_keeps_its_subagent_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, _history, _sessions = self._apply_old_base_session(tmp, refuse=True)
+            self.assertTrue((slug / "old.jsonl").exists())
+            self.assertTrue((slug / "old").exists())
 
 
 if __name__ == "__main__":
