@@ -14,7 +14,7 @@ use super::super::cases::{
     asset, fee, market, market_mut, rule, token, venue, venue_mut, AERODROME_MARKET,
     AERODROME_POOL, BASE_EURC, BASE_USDC, ORCA_POOL, SOLANA_USDC, V4_POOL,
 };
-use crate::manifest::rows::{ChainRow, ManifestRows, MarketRow, TokenRow, VenueRow};
+use crate::manifest::rows::{ChainRow, FeeRow, ManifestRows, MarketRow, TokenRow, VenueRow};
 use crate::manifest::{
     validate, Address, ChainKind, ChainSpec, DataFee, HandFee, Keep, LeftOut, Manifest, MarketSpec,
     PoolRef, RetentionRule, Table, V4Key, VenueSpec,
@@ -27,6 +27,8 @@ const ETH_USDC: &str = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 const NATIVE_ETH: &str = "0x0000000000000000000000000000000000000000";
 /// The wrapped SOL mint.
 const SOL_MINT: &str = "So11111111111111111111111111111111111111112";
+/// When the market's own fee was set, apart from the venue's.
+const MARKET_FEE_SET_AT: u64 = 1_796_133_802_000_000;
 const V3_POOL: &str = "0x3333333333333333333333333333333333333333";
 const ORCA_MARKET: &str = "orca-solana:Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE";
 const V3_MARKET: &str = "uniswap-v3-base:0x3333333333333333333333333333333333333333";
@@ -111,16 +113,21 @@ fn rows() -> ManifestRows {
             ),
             with_contracts(venue("aerodrome", Some("base")), &["factory", "quoter"]),
         ],
+        // Kraken's two markets out of id order, which the build puts back.
         markets: vec![
-            decimals(market("kraken", "ETH", "USD", None), 8, 4),
             decimals(market("kraken", "EURC", "USD", None), 6, 4),
+            decimals(market("kraken", "ETH", "USD", None), 8, 4),
             market("orca-solana", "SOL", "USDC", Some(ORCA_POOL)),
             market("uniswap-v3-base", "EURC", "USDC", Some(V3_POOL)),
             v4,
             market("aerodrome-base", "EURC", "USDC", Some(AERODROME_POOL)),
         ],
+        // Each fee set at its own time.
         fees: vec![
-            fee("kraken", Some("kraken:ETH-USD"), 1_000_000),
+            FeeRow {
+                created_at: UnixMicros(MARKET_FEE_SET_AT),
+                ..fee("kraken", Some("kraken:ETH-USD"), 1_000_000)
+            },
             fee("kraken", None, 2_600_000),
         ],
         retention: vec![
@@ -524,6 +531,30 @@ fn a_row_the_first_pass_reports_is_not_judged_again() {
         lines.iter().all(|line| line.starts_with("error: V1:")),
         "{lines:?}"
     );
+    // A token row given twice: its `V1` line alone, no `V12` "no token
+    // row" on the two markets that use it.
+    let mut setup = Setup::new();
+    setup.rows.tokens.push(token("EURC", "base", BASE_EURC));
+    assert_eq!(
+        setup.lines(),
+        ["error: V1: token EURC@base: the asset has two rows on this chain"]
+    );
+}
+
+#[test]
+fn a_chain_is_judged_beside_a_venue_reported_for_its_own_column() {
+    // The v4 venue reported for its depth, its chain without an RPC
+    // variable: the chain's own line is given too.
+    let mut setup = Setup::new();
+    setup.venue("uniswap-v4-ethereum").depth = Some(0);
+    setup.rpc.remove("ethereum");
+    assert_eq!(
+        setup.lines(),
+        [
+            "error: V16: chain ethereum: the chain is in use and has no RPC variable",
+            "error: V1: venue uniswap-v4-ethereum: depth is not above zero",
+        ]
+    );
 }
 
 fn vid(text: &str) -> VenueId {
@@ -730,18 +761,17 @@ fn the_manifest_holds_each_field() {
 
     // The fees sorted by venue, then market, the venue-wide one first,
     // each keeping its row's `created_at`.
-    let at = UnixMicros(1_796_047_402_000_000);
-    let hand = |market: Option<&str>, ppb: u32| HandFee {
+    let hand = |market: Option<&str>, ppb: u32, at: u64| HandFee {
         venue: vid("kraken"),
         market: market.map(mid),
         taker: FeeRate::from_ppb(ppb).unwrap(),
-        created_at: at,
+        created_at: UnixMicros(at),
     };
     assert_eq!(
         manifest.fees,
         [
-            hand(None, 2_600_000),
-            hand(Some("kraken:ETH-USD"), 1_000_000)
+            hand(None, 2_600_000, 1_796_047_402_000_000),
+            hand(Some("kraken:ETH-USD"), 1_000_000, MARKET_FEE_SET_AT)
         ]
     );
 

@@ -1,9 +1,9 @@
 //! The second pass: the rules that hold only for what is switched on
 //! (`docs/node.md`, "The manifest rows"). A market is on when it and its
-//! venue are active; a venue, a chain or a token is judged when a market
-//! that is on leads to it, so an older binary starts beside a row naming
-//! an exchange, a kind or a word it does not know, as long as that row is
-//! off.
+//! venue are active; a venue or a chain is judged, and a token read, when a
+//! market that is on leads to it, so an older binary starts beside a row
+//! naming an exchange, a kind or a word it does not know, as long as that
+//! row is off.
 //!
 //! A row the every-row pass reported is not judged here, and neither is a
 //! rule that builds on a row that failed: a market is judged only on a
@@ -11,14 +11,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{repeated, unique, Out, Rule, Violation};
+use super::{unique, Out, Rule, Violation};
 use crate::manifest::rows::{ChainRow, ManifestRows, MarketRow, TokenRow, VenueRow};
 use crate::manifest::{Address, ChainKind, DataFee, Table};
 use crate::model::Exchange;
 
 /// The contracts each exchange's adapter is given, by name. An adapter's
 /// design changes its own line.
-pub(super) fn contract_names(exchange: Exchange) -> &'static [&'static str] {
+fn contract_names(exchange: Exchange) -> &'static [&'static str] {
     match exchange {
         Exchange::Kraken | Exchange::Coinbase | Exchange::Orca => &[],
         Exchange::UniswapV3 => &["factory", "quoter", "tick_lens"],
@@ -73,8 +73,10 @@ pub(super) fn parse_address(kind: ChainKind, word: bool, text: &str) -> Option<A
     }
 }
 
-/// The rows looked up by key, each key that appears once; a token by its
-/// asset and chain.
+/// The rows looked up by key: each chain and venue whose key appears
+/// once, and every token by its asset and chain. A repeated token is still
+/// found, so a market naming it is not also told it has none; the first
+/// pass reported it, and nothing builds on it.
 pub(super) struct Lookup<'a> {
     pub(super) chains: BTreeMap<&'a str, &'a ChainRow>,
     pub(super) venues: BTreeMap<&'a str, &'a VenueRow>,
@@ -83,14 +85,12 @@ pub(super) struct Lookup<'a> {
 
 impl<'a> Lookup<'a> {
     pub(super) fn new(rows: &'a ManifestRows) -> Lookup<'a> {
-        let twice = repeated(rows.tokens.iter().map(TokenRow::key));
         Lookup {
             chains: unique(&rows.chains, |c| &c.name, |_| true),
             venues: unique(&rows.venues, |v| &v.name, |_| true),
             tokens: rows
                 .tokens
                 .iter()
-                .filter(|t| !twice.contains(&t.key()))
                 .map(|t| ((t.asset.as_str(), t.chain.as_str()), t))
                 .collect(),
         }
@@ -147,22 +147,26 @@ pub(super) fn switched_on(
     let look = Lookup::new(rows);
     let mut out = Out::default();
     let on: Vec<(&MarketRow, &VenueRow)> = look.on_markets(rows).collect();
-    let venues: BTreeMap<&str, &VenueRow> = on
-        .iter()
-        .filter(|(_, v)| reported.judged(Table::Venue, &v.name))
-        .map(|(_, v)| (v.name.as_str(), *v))
-        .collect();
-    let mut chains: BTreeMap<&str, &ChainRow> = BTreeMap::new();
-    let mut fits: BTreeMap<&str, Fit<'_>> = BTreeMap::new();
-    for v in venues.values() {
-        let chain = v
-            .chain
+    let venues: BTreeMap<&str, &VenueRow> = on.iter().map(|(_, v)| (v.name.as_str(), *v)).collect();
+    // A chain's own rules build on no venue, so a chain is judged when a
+    // venue that is on names it, whether or not that venue was reported.
+    let chain_of = |v: &VenueRow| {
+        v.chain
             .as_deref()
             .and_then(|name| look.chains.get(name).copied())
-            .filter(|c| reported.judged(Table::Chain, &c.name));
-        if let Some(c) = chain {
-            chains.insert(c.name.as_str(), c);
-        }
+            .filter(|c| reported.judged(Table::Chain, &c.name))
+    };
+    let chains: BTreeMap<&str, &ChainRow> = venues
+        .values()
+        .filter_map(|v| chain_of(v))
+        .map(|c| (c.name.as_str(), c))
+        .collect();
+    let mut fits: BTreeMap<&str, Fit<'_>> = BTreeMap::new();
+    for v in venues
+        .values()
+        .filter(|v| reported.judged(Table::Venue, &v.name))
+    {
+        let chain = chain_of(v);
         let kind = chain.and_then(|c| Some((c.name.as_str(), chain_kind(&c.kind)?)));
         if let Some(fit) = venue(&mut out, v, kind) {
             fits.insert(v.name.as_str(), fit);

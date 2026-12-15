@@ -957,16 +957,19 @@ refusing the same rows by the check's name.
 **`validate`** (`validate(rows, rpc_chains)`, the one function) runs the
 every-row pass, then the switched-on pass (`node/src/manifest/validate/on.rs`),
 and returns every violation of both, sorted as above, or with none the
-`Manifest`. `rpc_chains`, the chains that have an RPC variable, is the one fact
-about its surroundings it is told. A row the every-row pass reported is not
-judged again, nor is a rule that builds on it: a market is judged only on a
-venue whose exchange, chain and chain kind are known and fit.
+`Manifest`. An empty list of violations means rows that broke no rule still did
+not convert, a fault in the binary. `rpc_chains`, the chains that have an RPC
+variable, is the one fact about its surroundings it is told. A row the every-row
+pass reported is not judged again, nor is a rule that builds on it: a market is
+judged only on a venue whose exchange, chain and chain kind are known and fit,
+and a pool id only from token rows and an address that are sound.
 
 **What is judged.** A market is **on** when it and its venue are active. A
-market is judged when it is on, and a venue, a chain or a token when a market
-that is on leads to it. An active venue with no market on counts as off. All
-else is the every-row pass's alone, so a venue that is off may name an exchange
-this binary does not know, and a chain nothing uses may have an unknown kind.
+market is judged when it is on, and a venue or a chain when a market that is on
+leads to it; a token row is read then, for `V12` and `V13`. An active venue with
+no market on counts as off. All else is the every-row pass's alone, so a venue
+that is off may name an exchange this binary does not know, and a chain nothing
+uses may have an unknown kind.
 
 - **`V9`**: a venue's exchange is one this binary knows.
 - **`V10`**: a chain's kind is `evm` or `solana`; `chain_id` is set on `evm`

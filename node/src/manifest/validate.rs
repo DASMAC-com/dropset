@@ -29,7 +29,9 @@ mod tests;
 /// Judges `rows` and builds the manifest of what is switched on.
 /// `rpc_chains` names the chains that have an RPC variable, the one fact
 /// about the surroundings a rule reads (`V16`). Every violation of both
-/// passes is returned, sorted; with none, the manifest.
+/// passes is returned, sorted; with none, the manifest. An empty list
+/// means rows passed both passes and still did not convert: a rule that
+/// should have refused them did not, a fault in this binary, not the rows.
 pub fn validate(
     rows: &ManifestRows,
     rpc_chains: &BTreeSet<String>,
@@ -38,8 +40,8 @@ pub fn validate(
     let second = on::switched_on(rows, rpc_chains, &violations);
     violations.extend(second);
     if violations.is_empty() {
-        // An empty list is never the answer for rows that build: every
-        // conversion the build makes is one a rule guarantees.
+        // Never empty for rows that pass both passes: every conversion
+        // the build makes is one a rule guarantees.
         build::build(rows).ok_or_else(Vec::new)
     } else {
         Err(sorted(violations))

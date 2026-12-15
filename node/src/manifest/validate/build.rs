@@ -17,9 +17,10 @@ use crate::model::{AssetId, ChainName, Exchange, FeeRate, MarketId, Token, Venue
 /// Kraken's book depth when its row states none.
 const KRAKEN_DEPTH: u32 = 100;
 
-/// The reconcile interval when the row states none: Orca's, and an EVM
-/// pool's.
+/// Orca's reconcile interval when its row states none.
 const ORCA_RECONCILE_SECS: u32 = 60;
+
+/// An EVM pool's reconcile interval when its row states none.
 const EVM_RECONCILE_SECS: u32 = 300;
 
 /// `Some(None)` when `value` is unset, `None` when it is set and does
