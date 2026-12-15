@@ -786,6 +786,8 @@ class VerbLaunch(SubstrateHarness):
                     env={**self._TOKEN, **knob},
                 )
                 self.assertIn(f"MODEL={model}[1m] USE=1", out, result.stderr)
+                # Review agents stay on the executor whatever the session's tier.
+                self.assertIn("SUB=work-model[1m]", out)
 
     def test_a_bad_task_tier_refuses_the_launch(self):
         result, out = self._launch(

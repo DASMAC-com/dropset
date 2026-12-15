@@ -520,7 +520,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
+      "anchor": "docs/conventions/session-helpers.md \u2192 The verb table",
       "default": "executor",
       "key": "models.claude_task_tier",
       "kind": "knob",
