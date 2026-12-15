@@ -159,13 +159,11 @@ class CycleLoop(unittest.TestCase):
     ) -> subprocess.CompletedProcess:
         # A suite run from inside a planning session inherits the launcher's
         # DROPSET_PLAN_DATE, which would mask a launcher that stopped passing it;
-        # `hermetic_env` drops it as the scrub names it.
+        # `hermetic_env` drops it with every launcher-set name in the manifest.
         env = hermetic_env(
             self.home,
             "MIDNIGHT",
             "CARGO_BUILD_JOBS",
-            "DROPSET_PLAN_DATE",
-            "DROPSET_DAILY_KIND",
             config=typed_config(_KNOBS if knobs is None else knobs),
         )
         if midnight:
@@ -821,9 +819,7 @@ class SignInGate(unittest.TestCase):
 
     def _run(self, verb: str, word: str = "", config=None, **extra: str):
         config = typed_config({**_KNOBS, **_OP_CONFIG, **(config or {})})
-        env = hermetic_env(
-            self.home, "DROPSET_LINEAR_API_KEY", "DROPSET_GITHUB_MCP_PAT", config=config
-        )
+        env = hermetic_env(self.home, config=config)
         env |= {
             "INIT": str(INIT),
             "REPO": str(REPO),

@@ -72,6 +72,13 @@ EXAMPLE = dc.CONFIG_DIR / dc.EXAMPLE_NAME
 SHELL_FILES = (Path(".claude/shell/init.zsh"),)
 #: Where a pinned key may be read: the launcher builds the launch there.
 LAUNCHER_FILES = SHELL_FILES
+#: The one named, read-only exception to the pinned rule, by tool and key: the
+#: cost check runs in the upkeep pass, outside any launcher, so none can hand
+#: it the model tiers. Nothing else gains it.
+PINNED_READ_EXCEPTIONS = frozenset(
+    (Path(".claude/tools/fleet_cost.py"), f"models.{tier}")
+    for tier in ("advisor", "background", "executor", "helper")
+)
 PYTHON_DIRS = (Path(".claude/tools"), Path(".claude/hooks"))
 SKILLS_DIR = Path(".claude/skills")
 #: Files that name every row without reading one.
@@ -265,7 +272,10 @@ def static_problems(root: Path, manifest: Manifest, reads: Reads) -> list[str]:
             problems.append(f"stale row: {key} is read nowhere")
         if row.pinned:
             for site in getters:
-                if Path(site.rsplit(":", 1)[0]) not in LAUNCHER_FILES:
+                where = Path(site.rsplit(":", 1)[0])
+                if (where, key) in PINNED_READ_EXCEPTIONS:
+                    continue
+                if where not in LAUNCHER_FILES:
                     problems.append(
                         f"pinned read: {key} is read outside the launcher ({site})"
                     )

@@ -124,6 +124,18 @@
         ".claude/session-substrate"
       ],
       "entries": [
+        "^mcp$"
+      ],
+      "name": "per-launch MCP server sets",
+      "purge": "none yet; one small mode-600 file per launch (<n>.json, sessions-<id>.json), rewritten in place by a relaunch",
+      "reader": "the launcher (_ds_claude), mcp_server_set.py",
+      "writer": "mcp_server_set.py"
+    },
+    {
+      "dirs": [
+        ".claude/session-substrate"
+      ],
+      "entries": [
         "^fleet-load\\.log$",
         "^ci-verdicts\\.jsonl$"
       ],

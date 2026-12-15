@@ -38,9 +38,14 @@ SLOTS = (
 _PROBE = "; ".join(f'print -r -- "{s}=${{{s}-}}"' for s in SLOTS)
 #: The MCP server set is `McpServerSetTest`'s; every other case stubs it out.
 MCP_STUB = "_ds_mcp_args() { reply=(); }"
+#: `_ds_worktree_ensure` runs `git worktree add -b eng-<n>` in the real
+#: checkout, so a start internal reaching it left a stray `eng-999995` branch
+#: there; no case here wants a real worktree.
+WORKTREE_STUB = "_ds_worktree_ensure() { :; }"
 SCRIPT = f"""
 source "$1" || exit 9
 {MCP_STUB}
+{WORKTREE_STUB}
 claude() {{ print -- '--in--'; {_PROBE}; }}
 {{ eval "$2" }}
 rc=$?
@@ -70,6 +75,42 @@ FLEET = {
 BASE_PATH = (
     f"{os.path.dirname(sys.executable)}:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
 )
+
+
+#: The test issue numbers' namespace (`999990`, `999995`, ...): no real issue
+#: lives here, so any entry under it in the checkout is a suite's leak.
+LEAK_GLOB = "eng-9999*"
+
+
+def leaked_state() -> set[str]:
+    """The checkout's `eng-9999*` branches and `9999*` worktree directories."""
+    root = INIT.parents[2]
+    refs = subprocess.run(
+        ["git", "for-each-ref", "--format=%(refname:short)", f"refs/heads/{LEAK_GLOB}"],
+        capture_output=True,
+        text=True,
+        cwd=root,
+        check=False,
+    ).stdout.split()
+    trees = (root / ".claude" / "worktrees").glob("9999*")
+    return set(refs) | {t.name for t in trees}
+
+
+_LEAKED_BEFORE: set[str] = set()
+
+
+def setUpModule() -> None:
+    _LEAKED_BEFORE.update(leaked_state())
+
+
+def tearDownModule() -> None:
+    """The suite leaves the real checkout as it found it: no test may create a
+    branch or worktree there, whatever number it launches."""
+    leaked = leaked_state() - _LEAKED_BEFORE
+    if leaked:
+        raise AssertionError(
+            f"the suite leaked into the real checkout: {sorted(leaked)}"
+        )
 
 
 def run(command: str, **env: str) -> subprocess.CompletedProcess:
@@ -1737,9 +1778,12 @@ class McpServerSetTest(unittest.TestCase):
 
     def launch(self, body: str) -> subprocess.CompletedProcess:
         return run(
-            # Sourced again to undo the harness's stub; the worktree's own
-            # tool and a scratch substrate directory, never the operator's.
+            # Sourced again to undo the harness's stub (the worktree stub
+            # re-applied, so no case here can add one to the real checkout);
+            # the worktree's own tool and a scratch substrate directory,
+            # never the operator's.
             'source "$1" 2>/dev/null; '
+            f"{WORKTREE_STUB}; "
             f"_DS_REPO='{self.ROOT}'; _DS_SUBSTRATE_DIR='{self.state}'; "
             'claude() { print -r -- "ARGS=$*"; }; ' + body,
             CLAUDE_CONFIG_DIR=str(self.home),

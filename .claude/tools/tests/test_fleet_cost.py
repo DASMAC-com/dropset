@@ -930,22 +930,63 @@ class GuardTest(unittest.TestCase):
     """The upkeep pass's spend line and rate-ceiling check."""
 
     _MODELS = {
-        "DS_MODEL_ADVISOR": "claude-dear-1[1m]",
-        "DS_MODEL_EXECUTOR": "us.anthropic.claude-cheap-1-v1:0",
+        "models.advisor": "claude-dear-1[1m]",
+        "models.executor": "us.anthropic.claude-cheap-1-v1:0",
     }
 
     def test_configured_models_read_each_set_tier(self) -> None:
-        env = {
-            "DS_MODEL_ADVISOR": "a",
-            "DS_MODEL_EXECUTOR": "b",
-            "DS_MODEL_HELPER": " ",
+        models = {
+            "models.advisor": "a",
+            "models.executor": "b",
+            "models.helper": " ",
         }
-        self.assertEqual(fc.configured_models(env), {"advisor": "a", "executor": "b"})
+        self.assertEqual(
+            fc.configured_models(models.get), {"advisor": "a", "executor": "b"}
+        )
+
+    def test_configured_models_default_to_the_dev_config(self) -> None:
+        with mock.patch.object(fc.dev_config, "get", self._MODELS.get):
+            got = fc.configured_models()
+        self.assertEqual(
+            got,
+            {
+                "advisor": "claude-dear-1[1m]",
+                "executor": self._MODELS["models.executor"],
+            },
+        )
+
+    def test_no_configured_model_fails_loudly_never_passes(self) -> None:
+        """A dev config naming no model is a flagged line and exit 1, not the
+        silent pass the retired environment read gave."""
+        self.assertEqual(fc.configured_models({}.get), {})
+        rc, report = self._guard({})
+        self.assertEqual(rc, 1)
+        self.assertTrue(report["ceiling"]["flagged"])
+        self.assertIn("rate ceiling not checked", report["ceiling"]["line"])
+
+    def test_an_unreadable_dev_config_exits_two(self) -> None:
+        def broken(key: str):
+            raise fc.dev_config.DevConfigError("dev.toml unreadable")
+
+        err = io.StringIO()
+        with (
+            rates_fixture.rates(_GUARD_RATES),
+            mock.patch.object(fc.dev_config, "get", broken),
+            mock.patch.object(fc, "aws", return_value=_STACK),
+            mock.patch.object(fc, "fetch_estimate", return_value={"2026-10-14": 1.0}),
+            mock.patch.object(
+                fc, "fetch_billed", return_value={"2026-10-14": {"Claude": 1.0}}
+            ),
+            contextlib.redirect_stderr(err),
+        ):
+            rc = fc.main(["guard", "--day", "2026-10-14", "--json"])
+        self.assertEqual(rc, 2)
+        self.assertIn("dev.toml unreadable", err.getvalue())
 
     def test_a_ceiling_at_the_dearest_model_passes(self) -> None:
         with rates_fixture.rates(_GUARD_RATES):
             check = fc.ceiling_check(
-                dict(_DEPLOYED), fc.configured_models(self._MODELS)
+                dict(_DEPLOYED), fc.configured_models(self._MODELS.get)
             )
         self.assertFalse(check["flagged"])
         self.assertEqual(check["models"], ["claude-cheap-1", "claude-dear-1"])
@@ -956,7 +997,7 @@ class GuardTest(unittest.TestCase):
     def test_a_short_counter_prints_the_four_values_and_where(self) -> None:
         deployed = {**_DEPLOYED, "TokenRateOutput": 25.0}
         with rates_fixture.rates(_GUARD_RATES):
-            check = fc.ceiling_check(deployed, fc.configured_models(self._MODELS))
+            check = fc.ceiling_check(deployed, fc.configured_models(self._MODELS.get))
         self.assertTrue(check["flagged"])
         self.assertEqual(check["short"], ["TokenRateOutput"])
         line, steps = fc.render_ceiling(check)
@@ -976,9 +1017,9 @@ class GuardTest(unittest.TestCase):
         )
 
     def test_a_model_with_no_rates_line_is_named_unpriced(self) -> None:
-        models = {**self._MODELS, "DS_MODEL_HELPER": "claude-new-2[1m]"}
+        models = {**self._MODELS, "models.helper": "claude-new-2[1m]"}
         with rates_fixture.rates(_GUARD_RATES):
-            check = fc.ceiling_check(dict(_DEPLOYED), fc.configured_models(models))
+            check = fc.ceiling_check(dict(_DEPLOYED), fc.configured_models(models.get))
         self.assertTrue(check["flagged"])
         self.assertEqual(check["unpriced"], ["claude-new-2 (helper)"])
         line, _ = fc.render_ceiling(check)
@@ -1028,22 +1069,32 @@ class GuardTest(unittest.TestCase):
         def fake_aws(args):
             return stack if args[0] == "cloudformation" else {}
 
-        # The operator's own tier ids must not reach the case.
-        tier_env = dict.fromkeys(fc.TIER_VARS.values(), "")
+        # The operator's own dev config must not reach the case: only the
+        # case's `models.*` keys resolve.
         out = io.StringIO()
-        with (
-            rates_fixture.rates(_GUARD_RATES),
-            mock.patch.dict(os.environ, {**tier_env, **env}),
-            mock.patch.object(fc, "aws", side_effect=fake_aws),
-            mock.patch.object(fc, "fetch_estimate", return_value={"2026-10-14": 410.0}),
-            mock.patch.object(
-                fc,
-                "fetch_billed",
-                return_value={"2026-10-14": {"Claude (Amazon Bedrock Edition)": 120.5}},
-            ),
-            contextlib.redirect_stdout(out),
-        ):
-            rc = fc.main(argv or ["guard", "--day", "2026-10-14", "--json"])
+        with rates_fixture.rates(_GUARD_RATES):
+            # The fixture serves `models.rates` through the same reader.
+            fixture_get = fc.dev_config.get
+
+            def get(key: str):
+                return env[key] if key in env else fixture_get(key)
+
+            with (
+                mock.patch.object(fc.dev_config, "get", get),
+                mock.patch.object(fc, "aws", side_effect=fake_aws),
+                mock.patch.object(
+                    fc, "fetch_estimate", return_value={"2026-10-14": 410.0}
+                ),
+                mock.patch.object(
+                    fc,
+                    "fetch_billed",
+                    return_value={
+                        "2026-10-14": {"Claude (Amazon Bedrock Edition)": 120.5}
+                    },
+                ),
+                contextlib.redirect_stdout(out),
+            ):
+                rc = fc.main(argv or ["guard", "--day", "2026-10-14", "--json"])
         return rc, json.loads(out.getvalue())
 
     def test_guard_reports_the_spend_line_beside_the_estimate_and_cap(self) -> None:

@@ -39,12 +39,19 @@ SCRUBBED_PREFIXES = ("DS_", "_DS_", "ANTHROPIC_", "AWS_", "CLAUDE_CODE_", "OP_")
 #: Single names outside those families that change what a launcher does.
 SCRUBBED_NAMES = ("CLAUDE_CONFIG_DIR", "ENABLE_PROMPT_CACHING_1H")
 
+_MANIFEST = json.loads(
+    (_TOOLS.parent / "config" / "dev.manifest.json").read_text(encoding="utf-8")
+)
+
 #: Every retired config name the dev config manifest lists, whatever its prefix
 #: (`DROPSET_*`, `LINEAR_*`): config is read from the fixture file alone.
-CONFIG_NAMES = frozenset(
-    json.loads(
-        (_TOOLS.parent / "config" / "dev.manifest.json").read_text(encoding="utf-8")
-    )["retired"]
+CONFIG_NAMES = frozenset(_MANIFEST["retired"])
+
+#: Every environment name the manifest says a launcher sets (a Linear key, a
+#: GitHub token, the plan date): a live one in the parent must not reach a
+#: child, so a suite that wants one sets it after the scrub, through `env`.
+LAUNCHER_SET_NAMES = frozenset(
+    row["name"] for row in _MANIFEST["environment"] if row["kind"] == "launcher-set"
 )
 
 #: The fixture every case starts from: no case can reach a real iTerm tab, and
@@ -89,7 +96,8 @@ def hermetic_env(
     suite's own extra variables (the cargo pool's `CARGO_*`, say). `env` is
     applied last and wins over all of it.
 
-    Config never rides the environment: every old config name is scrubbed, and
+    Config never rides the environment: every old config name and every
+    launcher-set name the manifest lists is scrubbed, and
     `BASE_CONFIG` overlaid with `config` (dotted keys, typed values) is written
     to `claude_home/dev.toml`, which `DROPSET_DEV_CONFIG` points the reader at,
     vouched for by this run's held lock (`dev_config.hold_test_run`) so the
@@ -99,7 +107,7 @@ def hermetic_env(
     prepended to whatever PATH results, so a `du` of any path outside the
     temp root is refused before it walks.
     """
-    drop = set(SCRUBBED_NAMES) | set(also_scrub) | CONFIG_NAMES
+    drop = set(SCRUBBED_NAMES) | set(also_scrub) | CONFIG_NAMES | LAUNCHER_SET_NAMES
     child = {
         name: value
         for name, value in os.environ.items()
