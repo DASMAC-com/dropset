@@ -60,6 +60,10 @@ refuses for that (operator, 2026-12-09).
 | `models [check]`       | print the tier table; `check` it for free       | —                     | —         | —                   | —                         |
 | `cdds [n]`             | not a session verb — navigation                 | —                     | —         | —                   | —                         |
 
+**The task tier knob**: a `[Task/Bedrock]` title carrying `Claude:` takes
+its tier from `models.claude_task_tier` (`executor`, the default, or
+`helper`; any other value refuses), read at a new launch only.
+
 **`issue <n>` is the one issue verb.** It types no role and no
 substrate word (nor `resume <n>` or `fresh`): the title's issue token
 names both (`linear-automation.md` → "The issue token"), **every
@@ -315,7 +319,9 @@ sits beside it (`advisor` from an architect, `helper` from a chore):
 present with no `.tier` reopens the executor tier, which is how
 `issue <n>` reads a recorded task. The architect and chore starts write
 that `.tier` file, and a task launch removes it; the tier is a separate
-file because `session_metrics.py` reads the marker as one bare word.
+file because `session_metrics.py` reads the marker as one bare word. A
+task records its own model tier in `<key>.task-tier` instead (`helper`
+in `.tier` would reopen it as a chore), and a reopen keeps it.
 The bare `issue resume` picker cannot know
 which session will be chosen, so it resumes unpinned.
 

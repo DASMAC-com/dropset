@@ -9,8 +9,9 @@ and goes only under the same ``--apply``. Each rule fails toward keeping: a
 false keep costs a few bytes, a false delete can reopen a paused session on
 the wrong substrate or tier, or orphan a cost row.
 
-* **Launch markers** — ``<n>``, ``<n>.class``, ``<n>.tier``, ``<n>.token``,
-  ``<n>.claude`` (the launcher in ``.claude/shell/init.zsh``), and the legacy
+* **Launch markers** — ``<n>``, ``<n>.class``, ``<n>.tier``,
+  ``<n>.task-tier``, ``<n>.token``, ``<n>.claude`` (the launcher in
+  ``.claude/shell/init.zsh``), and the legacy
   ``eng-<n>`` the launcher still reads when ``<n>`` is absent. All of a
   number's files go
   together, and only when the caller names the issue **resolved** (its status
@@ -54,8 +55,10 @@ SUBSTRATE_DIR = Path(".claude") / "session-substrate"
 WORKTREES_DIR = Path(".claude") / "worktrees"
 
 #: The suffixes a launch writes beside the bare ``<n>`` marker.
-MARKER_SUFFIXES = (".class", ".tier", ".token", ".claude")
-_MARKER_RE = re.compile(r"(?:eng-(\d+)|(\d+)(\.class|\.tier|\.token|\.claude)?)")
+MARKER_SUFFIXES = (".class", ".tier", ".task-tier", ".token", ".claude")
+_MARKER_RE = re.compile(
+    r"(?:eng-(\d+)|(\d+)(\.class|\.tier|\.task-tier|\.token|\.claude)?)"
+)
 
 #: `fleet_cost.LOCAL_DAYS` plus one (its seven complete local days start at a
 #: midnight up to eight days back from now), plus :data:`SESSION_ALLOWANCE_DAYS`

@@ -62,6 +62,7 @@ task = "github linear"
 advisor = "<advisor-model-id>"
 advisor_substrate = "anthropic"
 background = "<background-model-id>"
+claude_task_tier = "executor"
 executor = "<executor-model-id>"
 helper = "<helper-model-id>"
 

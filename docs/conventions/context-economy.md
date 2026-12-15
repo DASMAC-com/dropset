@@ -234,7 +234,11 @@ Three rulings, recorded here so they are not re-litigated per session:
   PRs and the levers below are the ratified levers instead. It scopes to
   implementers whose output lands in a PR: a read-only mechanical
   findings lane, whose error mode is a false positive a skeptic kills
-  downstream, may run on the helper tier (operator, 2026-10-22).
+  downstream, may run on the helper tier (operator, 2026-10-22). A
+  `Claude:` build's tier is the operator's runtime knob
+  (`models.claude_task_tier`, 2026-12-09): meta work is verified by use,
+  so a sloppy stretch is answered by a flip back. Review agents stay on
+  the executor, and no session proposes a downgrade as a lever.
 - **The Bedrock auto-mode classifier's overhead is accepted burn** —
   about 8% of the bill on Opus 5.5. It buys the substrate routing and
   is not a target for trimming.

@@ -2148,6 +2148,55 @@ _ds_resume_tier() {
   fi
 }
 
+# Internal: the model tier a NEW task launch of substrate $1 takes. Prints
+# `executor` or `helper`; non-zero refuses the launch. Only a `[Task/Bedrock]`
+# title carrying `Claude:` (`_ds_launch_claude`, set by `issue`) reads
+# `models.claude_task_tier` (unset is executor); any other task is executor.
+# A `[Task/Anthropic]` title stays on the executor: on the subscription a
+# review agent naming no model runs the session's own tier.
+_ds_task_tier_pick() {
+  if [[ "$_ds_launch_claude" != yes || "$1" != bedrock ]]; then
+    print -r -- executor
+    return 0
+  fi
+  local models_claude_task_tier
+  _ds_cfg models.claude_task_tier || return 1
+  case "${models_claude_task_tier:-executor}" in
+    executor | helper) print -r -- "${models_claude_task_tier:-executor}" ;;
+    *)
+      print -ru2 -- "issue: models.claude_task_tier" \
+        "('$models_claude_task_tier') must be executor or helper —" \
+        'refusing to launch.'
+      return 1
+      ;;
+  esac
+}
+
+# Internal: record, under `<key>.task-tier`, the tier task $1 launched on ($2).
+# NEVER the `.tier` file: `helper` there means a chore to the reopen path, the
+# cost tool (`fleet_cost._chore_marker`) and the pruner
+# (`prune_worktrees.tier_of`), so a task recorded that way would reopen as a
+# chore. Best-effort, like `_ds_substrate_write`.
+_ds_task_tier_write() {
+  mkdir -p "$_DS_SUBSTRATE_DIR" 2>/dev/null || return 0
+  print -r -- "$2" >| "$_DS_SUBSTRATE_DIR/$1.task-tier" 2>/dev/null
+  return 0
+}
+
+# Internal: the tier a task reopen re-pins for marker key $1. `helper` only
+# when its `.task-tier` says so; absent (a launch before the knob) or anything
+# else is executor.
+_ds_task_tier_read() {
+  local recorded=''
+  [[ -f "$_DS_SUBSTRATE_DIR/$1.task-tier" ]] \
+    && recorded="$(cat "$_DS_SUBSTRATE_DIR/$1.task-tier" 2>/dev/null)"
+  if [[ "$recorded" == helper ]]; then
+    print -r -- helper
+  else
+    print -r -- executor
+  fi
+}
+
 # Export the Bedrock environment, or fail loudly. Non-zero means DO NOT LAUNCH.
 #
 # This is the hard gate the substrate rule needs on the Bedrock side: launching
@@ -2668,7 +2717,9 @@ _ds_task_start() {
       "its title names — launch it with \`issue <n>\`"
     return 1
   fi
-  { read -r model; read -r substrate; } <<< "$(_ds_tier executor "$2")"
+  local tier
+  tier="$(_ds_task_tier_pick "$2")" || return 1
+  { read -r model; read -r substrate; } <<< "$(_ds_tier "$tier" "$2")"
   [[ -n "$substrate" ]] || return 1
 
   _ds_base || return 1
@@ -2691,6 +2742,7 @@ _ds_task_start() {
   # session, so an after-the-fact write would land whenever the operator
   # happened to quit — and never at all if the terminal were closed instead.
   _ds_substrate_write "$tag" "$substrate"
+  _ds_task_tier_write "$tag" "$tier"
   _ds_session_mark "$sid"
   _ds_load_record "$sid" building
 
@@ -2774,8 +2826,12 @@ _ds_task_resume() {
     return
   fi
   substrate="$(_ds_substrate_read "$key")"
+  # A task keeps the tier it launched on (`_ds_task_tier_read`), never today's
+  # `models.claude_task_tier`, so a flip reaches new launches only.
+  local tier="$(_ds_resume_tier "$key")"
+  [[ "$tier" == executor ]] && tier="$(_ds_task_tier_read "$key")"
   { read -r model; read -r substrate; } <<< \
-    "$(_ds_tier "$(_ds_resume_tier "$key")" "$substrate")"
+    "$(_ds_tier "$tier" "$substrate")"
   [[ -n "$substrate" ]] || return 1
   _ds_substrate_enter "$substrate" 'issue' || return 1
 
