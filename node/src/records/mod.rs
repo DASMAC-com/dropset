@@ -2,7 +2,8 @@
 //! one carries, how many bytes a record holds in memory, and the queue
 //! those bytes bound (`docs/node.md`, "The records").
 //!
-//! The sender assigns the stamp; no task sends a record yet.
+//! The sender assigns the stamp; no task sends a record yet, only stage
+//! 3 of the stop its `Node Stopped`.
 
 pub mod drops;
 #[cfg(test)]

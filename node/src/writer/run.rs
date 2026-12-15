@@ -55,6 +55,10 @@ pub const GAP_LOOK: Duration = Duration::from_secs(1);
 /// After a rejected gap record, how long before the writer makes another.
 pub const GAP_AFTER_REJECTION: Duration = Duration::from_secs(30);
 
+/// How long the count at exit waits for an aborted writer to let go of the
+/// queue.
+pub const UNWRITTEN_WAIT: Duration = Duration::from_secs(1);
+
 /// The `storage down` text of a cancelled `write`.
 const TIMED_OUT: &str = "the write timed out after 10 s";
 
@@ -88,15 +92,17 @@ pub struct InHand {
     pub last_seq: u64,
 }
 
-/// Where the writer keeps its note, and whether it holds a record taken
-/// off the queue for the next batch, for the supervisor to read.
+/// Where the writer keeps its note, and the count of the records it has
+/// taken off the queue, for the supervisor to read.
 #[derive(Clone, Debug, Default)]
 pub struct InHandSlot(Arc<Mutex<Held>>);
 
 #[derive(Debug, Default)]
 struct Held {
     note: Option<InHand>,
-    carried: bool,
+    /// Taken off the queue and not yet answered: the batch in hand, the
+    /// one being built, and a record carried to the next.
+    taken: u64,
 }
 
 impl InHandSlot {
@@ -106,20 +112,25 @@ impl InHandSlot {
         self.lock().note
     }
 
-    /// The records the writer took off the queue and has not had answered:
-    /// its batch's, and the one carried to the next batch.
+    /// The records the writer took off the queue and has not had answered,
+    /// counted as each is taken, so an abort at any await leaves it exact.
     pub fn held(&self) -> u64 {
-        let held = self.lock();
-        let batch = held.note.map_or(0, |note| note.records);
-        batch.saturating_add(u64::from(held.carried))
+        self.lock().taken
     }
 
     fn set(&self, note: Option<InHand>) {
         self.lock().note = note;
     }
 
-    fn carry(&self, carried: bool) {
-        self.lock().carried = carried;
+    fn took(&self) {
+        let mut held = self.lock();
+        held.taken = held.taken.saturating_add(1);
+    }
+
+    fn answered(&self, records: usize) {
+        let mut held = self.lock();
+        let records = u64::try_from(records).unwrap_or(u64::MAX);
+        held.taken = held.taken.saturating_sub(records);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Held> {
@@ -155,10 +166,14 @@ impl WriterStop {
 
     /// Once the writer has ended: the entries still on the queue plus what
     /// it held. A batch in hand at an abort counts, though the store may
-    /// have taken it. A writer still holding the queue, which an abort
-    /// should never leave, has its held records counted alone.
-    pub fn unwritten(&self) -> u64 {
-        let queued = self.queue.try_lock().map_or(0, |queue| queue.len());
+    /// have taken it. An aborted writer may still be ending when its stage
+    /// returns, so this waits for its hold on the queue, up to
+    /// `UNWRITTEN_WAIT`; past that, which only a writer that never reaches
+    /// an await leaves, the held records are counted alone.
+    pub async fn unwritten(&self) -> u64 {
+        let queued = timeout(UNWRITTEN_WAIT, self.queue.lock())
+            .await
+            .map_or(0, |queue| queue.len());
         let queued = u64::try_from(queued).unwrap_or(u64::MAX);
         queued.saturating_add(self.in_hand.held())
     }
@@ -262,11 +277,8 @@ impl WriterParts {
         // No new gap before this, after one was rejected.
         let mut no_gap_before: Option<Instant> = None;
         loop {
-            match next_batch(&mut queue, &mut carry).await {
-                Next::Batch(batch) => {
-                    self.in_hand.carry(carry.is_some());
-                    self.deliver(&mut sink, &queue, batch).await;
-                }
+            match next_batch(&mut queue, &mut carry, &self.in_hand).await {
+                Next::Batch(batch) => self.deliver(&mut sink, &queue, batch).await,
                 Next::Quiet => {}
                 Next::Closed => break,
             }
@@ -287,6 +299,7 @@ impl WriterParts {
                 self.records.bytes().take_off(batch.bytes);
                 self.figures.accepted(&batch.records, &batch.sizes);
                 self.in_hand.set(None);
+                self.in_hand.answered(batch.records.len());
                 self.storage.accepted();
             }
             // Neither storage mark: a refused batch says nothing about
@@ -296,6 +309,7 @@ impl WriterParts {
                 self.records
                     .batch_rejected(&batch.records, &batch.sizes, kind_of, &text);
                 self.in_hand.set(None);
+                self.in_hand.answered(batch.records.len());
             }
         }
     }
@@ -369,12 +383,20 @@ async fn wait_to_retry(queue: &QueueReceiver, wait: Duration) {
 
 /// The next batch, once one of its limits closes it or the queue has
 /// nothing more to give at the stop; `Quiet` after a second with nothing
-/// taken, `Closed` once the queue is closed and empty.
-async fn next_batch(queue: &mut QueueReceiver, carry: &mut Option<(Queued, Instant)>) -> Next {
+/// taken, `Closed` once the queue is closed and empty. Each record taken
+/// off the queue is counted in `slot` as it is taken.
+async fn next_batch(
+    queue: &mut QueueReceiver,
+    carry: &mut Option<(Queued, Instant)>,
+    slot: &InHandSlot,
+) -> Next {
     let (first, taken_at) = match carry.take() {
         Some(carried) => carried,
         None => match timeout(GAP_LOOK, queue.recv()).await {
-            Ok(Some(queued)) => (queued, Instant::now()),
+            Ok(Some(queued)) => {
+                slot.took();
+                (queued, Instant::now())
+            }
             Ok(None) => return Next::Closed,
             Err(_) => return Next::Quiet,
         },
@@ -393,6 +415,7 @@ async fn next_batch(queue: &mut QueueReceiver, carry: &mut Option<(Queued, Insta
                 None => break,
             },
         };
+        slot.took();
         if batch.bytes.saturating_add(queued.size) > BATCH_BYTES {
             // Its 250 ms runs from now, while this batch is delivered: after
             // a slow delivery the carried record goes at once, alone.

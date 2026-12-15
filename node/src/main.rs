@@ -82,8 +82,8 @@ mod model;
 mod node_log;
 mod pid_file;
 // Scaffolding: the queue is built at setup and the writer takes from it,
-// but no task sends a record yet. The first sending task's build removes
-// this.
+// but no task sends a record yet, only the stop its `Node Stopped`. The
+// first sending task's build removes this.
 #[cfg_attr(not(test), expect(dead_code, reason = "sent by the task kinds"))]
 mod records;
 mod runtime;

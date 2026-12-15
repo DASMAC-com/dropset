@@ -141,7 +141,7 @@ async fn a_stop_with_a_backlog_stores_everything_and_ends_with_the_gap() {
     assert_eq!(stopped.seq, 2_502);
     // Taken without waiting out the second, after `Node Stopped`.
     assert_eq!(gap_of(&batches[3][0]), (2_503, 1, 1, 1));
-    assert_eq!(stop.unwritten(), 0);
+    assert_eq!(stop.unwritten().await, 0);
     assert_eq!(rig.queued(), 0);
     assert!(rig.sender.drops().is_empty());
 }
@@ -166,8 +166,9 @@ async fn a_stop_with_the_store_down_retries_each_second_and_counts_what_is_left(
         "{intervals:?}"
     );
     assert!(rig.numbers().iter().all(|numbers| *numbers == [1, 2, 3]));
+    // Counted straight after the abort, which has not landed yet: the
+    // count waits for the writer to let go of the queue.
     rig.run.abort();
-    sleep(MS).await;
     // Two statuses and `Node Stopped` still queued, plus the note's three.
-    assert_eq!(stop.unwritten(), 6);
+    assert_eq!(stop.unwritten().await, 6);
 }

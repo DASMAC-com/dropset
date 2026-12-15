@@ -289,6 +289,10 @@ async fn stage_three_sends_node_stopped_once_and_the_closed_queue_ends_the_write
 #[tokio::test(start_paused = true)]
 async fn a_writer_aborted_at_the_stop_leaves_its_count_on_the_last_line() {
     let (fake, seen) = Fake::with_writer("store-down", vec![Answer::Unavailable; 40]);
+    // A full batch held through every retry, and 500 queued behind it.
+    for _ in 0..1_500 {
+        fake.parts.records.send(crate::records::fixtures::status());
+    }
     send_after(&fake.sender, SECOND, TERM);
     let (exit, capture, _) = fake.run().await;
 
@@ -297,15 +301,18 @@ async fn a_writer_aborted_at_the_stop_leaves_its_count_on_the_last_line() {
         capture.msgs(),
         [
             "started",
-            "stopping",
             "storage down",
+            "stopping",
             "shutdown stage overran",
             "shutting down",
         ]
     );
-    // Retried each second, `Node Stopped` alone in the batch it held.
-    assert!(seen.batches().len() >= 20);
-    assert_eq!(capture.the("shutting down")[0]["records_unwritten"], 1);
+    // Retried each second, the same batch of 1,000 held throughout.
+    let batches = seen.batches();
+    assert!(batches.len() >= 20);
+    assert!(batches.iter().all(|batch| batch.len() == 1_000));
+    // The batch in hand, the 500 behind it and `Node Stopped`.
+    assert_eq!(capture.the("shutting down")[0]["records_unwritten"], 1_501);
 }
 
 #[test]

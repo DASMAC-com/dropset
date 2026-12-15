@@ -456,8 +456,9 @@ start, and it outlives every run of the writer task.
 - When the writer task fails (not when it is stopped), the supervisor
   marks it `Down`, `since` the failure, unless it is down already.
 - With the `record` module off there is no writer, and it stays `Down`
-  for the whole run. With it on, no task sends a record yet, so the
-  writer never writes and it stays `Down` too.
+  for the whole run. With it on, no task sends a record yet, so it stays
+  `Down` until the stop, whose `Node Stopped` is the first record the
+  writer stores.
 
 It is a topic ("Topics and commands"): every task reads it through
 `topics.storage()`, whose reader returns the state now or waits for the
@@ -546,8 +547,8 @@ queue is closed and empty.
   marks. Accepted, it clears what it carried and writes `records gap closed`;
   drops that came after it was made stay, to form the next gap. Rejected, it is
   discarded, the drop state keeps everything, `batch rejected` follows its rule,
-  and no new gap, under a new `seq` and covering everything outstanding, is made
-  for 30 seconds.
+  and the next gap, under a new `seq` and covering everything outstanding, is
+  made no sooner than 30 seconds later.
 - **The stop** is the closed queue; the stop handle is not read, nor the stage's
   deadline. The writer keeps taking and writing until the queue is closed and
   empty. A batch then closes as soon as the queue has nothing more to give,
@@ -587,10 +588,11 @@ writer"); a record sent after that is a drop. The 15, 2 and 25 seconds are
 constants, not settings, sized to a host that waits 30 seconds before it kills
 the node. Then the pid file is removed, `shutting down` is written with
 `records_unwritten`, and the node exits 0. The supervisor counts
-`records_unwritten` once the writer has ended: the entries still on the queue
-plus the in-hand note's count, and a record the writer took off the queue for
-its next batch. A batch in hand at an abort is counted though the store may
-have taken it.
+`records_unwritten` once the writer has ended, waiting up to a second for an
+aborted one to let go of the queue: the entries still on the queue plus every
+record the writer took off it and had not had answered, counted as each was
+taken (the batch in hand, one being built, one carried to the next). A batch
+in hand at an abort is counted though the store may have taken it.
 
 During the stop the signals are still read. Every further SIGTERM or SIGINT is
 ignored, and the first such repeat writes one `stop already in progress` line

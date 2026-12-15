@@ -145,7 +145,7 @@ pub async fn run(node: Node<'_>) -> ExitCode {
         if let Cause::Signal(signal) = cause {
             log.log(&Line::Stopping { signal });
         }
-        return last_acts(log, cause, pid_file, writer.unwritten());
+        return last_acts(log, cause, pid_file, writer.unwritten().await);
     }
     let started_at = Instant::now();
     log.log(&Line::Started {
@@ -175,8 +175,10 @@ pub async fn run(node: Node<'_>) -> ExitCode {
         () = &mut supervised => return fatal(log, FatalError::SupervisorEnded),
         cause = stop(log, &handle, settings.modules(), &writer, cause, &mut signals) => cause,
     };
-    // Counted once the writer has ended: stage 3 has waited for it.
-    last_acts(log, cause, pid_file, writer.unwritten())
+    // Counted once the writer has ended: stage 3 has waited for it, and an
+    // aborted one is waited for here.
+    let unwritten = writer.unwritten().await;
+    last_acts(log, cause, pid_file, unwritten)
 }
 
 /// The pid file, its failure logged.
