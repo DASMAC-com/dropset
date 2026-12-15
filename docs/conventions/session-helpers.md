@@ -199,7 +199,6 @@ config"), read by the next launch:
 ```toml
 [models]
 advisor = "<model-id>[1m]"
-advisor_substrate = "anthropic"   # optional; the default; architect only
 executor = "<model-id>[1m]"
 helper = "<model-id>[1m]"
 background = "<model-id>"
@@ -216,8 +215,8 @@ are decisions rather than omissions:
   an override flips the provider without a second spelling. A
   Bedrock-form id still works on Bedrock; it is just not portable.
 
-- **Only the advisor tier has a substrate variable.** A task or chore
-  takes its issue token's. The background tier is Claude Code's
+- **No tier has a substrate setting.** A launch takes its issue
+  token's, or a daily verb's word. The background tier is Claude Code's
   small/fast slot, which its docs illustrate only with session title
   generation — a failure there degrades a nicety, never task output —
   and it goes to whichever provider the session is on. It is pinned on

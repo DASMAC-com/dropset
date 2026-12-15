@@ -118,11 +118,11 @@ class TierResolution(SubstrateHarness):
         return result, result.stdout.splitlines()
 
     def test_the_default_substrates(self):
-        # Advisor defaults to the subscription, executor to Bedrock — the
-        # ratified role mapping.
+        # No tier has a configured substrate: with none handed in (only the
+        # `models` listing does that) each reads Bedrock.
         result, lines = self._tier("advisor")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(lines, ["judge-model[1m]", "anthropic"])
+        self.assertEqual(lines, ["judge-model[1m]", "bedrock"])
         result, lines = self._tier("executor")
         self.assertEqual(lines, ["work-model[1m]", "bedrock"])
         result, lines = self._tier("helper")
@@ -142,33 +142,21 @@ class TierResolution(SubstrateHarness):
                 self.assertEqual(lines, [])
                 self.assertIn(f"{var} is unset", result.stderr)
 
-    def test_the_configured_model_and_substrate_win_verbatim(self):
+    def test_the_configured_model_wins_verbatim(self):
         # The runtime config is the one place a new model lands, so a
         # configured string must reach the launch untouched.
-        result, lines = self._tier(
-            "advisor",
-            env={
-                "models.advisor": "next-model[1m]",
-                "models.advisor_substrate": "bedrock",
-            },
-        )
+        result, lines = self._tier("advisor", env={"models.advisor": "next-model[1m]"})
         self.assertEqual(lines, ["next-model[1m]", "bedrock"])
 
-    def test_a_bad_configured_advisor_substrate_names_its_variable(self):
-        result, _ = self._tier("advisor", env={"models.advisor_substrate": "local"})
-        self.assertIn("models.advisor_substrate ('local')", result.stderr)
-
-    def test_the_override_beats_the_configured_substrate(self):
-        # An `[Architect/Bedrock]` token beats the config: no config edit.
-        result, lines = self._tier(
-            "advisor", "bedrock", env={"models.advisor_substrate": "anthropic"}
-        )
-        self.assertEqual(lines, ["judge-model[1m]", "bedrock"])
+    def test_the_handed_in_substrate_is_the_one_used(self):
+        # An `[Architect/Anthropic]` token or a daily verb's word: no config.
+        result, lines = self._tier("advisor", "anthropic")
+        self.assertEqual(lines, ["judge-model[1m]", "anthropic"])
 
     def test_an_unknown_substrate_refuses_to_launch(self):
         # The pre-session half of fail-fast: refuse offline, before a session
         # starts and fails on its first turn.
-        result, lines = self._tier("advisor", env={"models.advisor_substrate": "local"})
+        result, lines = self._tier("advisor", "local")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(lines, [])
         self.assertIn("must be anthropic or bedrock", result.stderr)
@@ -188,7 +176,7 @@ class TierResolution(SubstrateHarness):
 
     def test_config_escapes_are_echoed_literally(self):
         # The refusal echoes operator config, so `print -r`: no escape expands.
-        result, _ = self._tier("advisor", env={"models.advisor_substrate": "x\\tbad"})
+        result, _ = self._tier("advisor", "x\\tbad")
         self.assertIn("x\\tbad", result.stderr)
 
     def test_an_unsuffixed_model_on_bedrock_warns_but_is_honored(self):
@@ -243,10 +231,7 @@ class VerbLaunch(SubstrateHarness):
         return result, result.stdout
 
     def test_plan_launches_the_advisor_tier_on_bedrock(self):
-        # Whatever the advisor config says: that governs `architect` alone.
-        result, out = self._launch(
-            "schedule", env={**self._TOKEN, "models.advisor_substrate": "anthropic"}
-        )
+        result, out = self._launch("schedule", env=self._TOKEN)
         self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
         # No `--model` flag: the environment is the one delivery mechanism.
         self.assertNotIn("--model", out)
@@ -1075,8 +1060,10 @@ class ModelsVerb(SubstrateHarness):
 
     def test_the_table_is_offline_and_complete(self):
         result, out = self._models("")
-        self.assertIn("advisor  judge-model[1m]  (anthropic)", out, result.stderr)
-        # Not a configured value: a task or chore takes its issue token's.
+        # Not a configured value: a launch takes its verb's word or issue token's.
+        self.assertIn(
+            "advisor  judge-model[1m]  (the launch's substrate)", out, result.stderr
+        )
         self.assertIn("executor  work-model[1m]  (the issue token's)", out)
         self.assertIn("helper  help-model[1m]  (the issue token's)", out)
         self.assertIn("background  bg-profile-id", out)

@@ -79,7 +79,6 @@
     "DS_ITERM_DISABLED",
     "DS_ITERM_PERM_DEBOUNCE_SECONDS",
     "DS_MODEL_ADVISOR",
-    "DS_MODEL_ADVISOR_SUBSTRATE",
     "DS_MODEL_BACKGROUND",
     "DS_MODEL_EXECUTOR",
     "DS_MODEL_HELPER",
@@ -95,12 +94,10 @@
     "DS_PULL_DEBUG",
     "DS_SECRETS_HANDOFF",
     "DS_SECRETS_VERIFY",
-    "DS_SKIP_UPKEEP",
     "DS_SPEC_MAX_LINES",
     "DS_SPEC_MAX_OPEN_ITEMS",
     "DS_SPEC_MAX_ROUNDS",
     "DS_TODO_AGE_BUMP_DAYS",
-    "DS_UPKEEP_ARMED",
     "GITHUB_MCP_PAT",
     "LINEAR_API_KEY",
     "LINEAR_ASSIGNEE_ID",
@@ -507,19 +504,6 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
-      "default": "anthropic",
-      "key": "models.advisor_substrate",
-      "kind": "knob",
-      "pinned": true,
-      "required": false,
-      "verbs": [
-        "schedule",
-        "curate",
-        "architect"
-      ]
-    },
-    {
       "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
       "key": "models.background",
@@ -726,28 +710,6 @@
       "required": false,
       "verbs": [
         "every launch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
-      "default": null,
-      "key": "upkeep.armed",
-      "kind": "toggle",
-      "pinned": false,
-      "required": false,
-      "verbs": [
-        "upkeep"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
-      "default": null,
-      "key": "upkeep.skip",
-      "kind": "toggle",
-      "pinned": false,
-      "required": false,
-      "verbs": [
-        "schedule"
       ]
     }
   ]

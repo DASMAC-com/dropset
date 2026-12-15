@@ -106,13 +106,12 @@ credential coordinates, the rest because they name one machine's setup.
 `CARGO_BUILD_JOBS`, cargo's own name, stays the operator's line in the
 shell profile.
 
-**Nothing is exported.** The shell init reads each value at its point of
-use through the reader's `shell` subcommand, into function locals
-(`_ds_cfg`), so no child inherits config, and a tool or hook reads the
-file itself (`dev_config.get`). An edit to the file reaches the next
-read; a launch's pinned rows (the model tiers, the advisor substrate,
-the Bedrock region, the `[secrets]` coordinates) are read once, by the
-launcher, so they reach the next launch.
+**Nothing is exported.** The shell init reads each value at its point of use
+through the reader's `shell` subcommand, into function locals (`_ds_cfg`), so no
+child inherits config, and a tool or hook reads the file itself
+(`dev_config.get`). An edit to the file reaches the next read; a launch's pinned
+rows (the model tiers, the Bedrock region, the `[secrets]` coordinates) are read
+once, by the launcher, so they reach the next launch.
 
 **The config's shape is committed; its values are not.**
 `.claude/config/dev.manifest.json` has one row per key: kind, default,

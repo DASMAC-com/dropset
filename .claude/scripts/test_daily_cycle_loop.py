@@ -976,13 +976,6 @@ class UpkeepHelper(unittest.TestCase):
         self.assertIn("upkeep interrupted", proc.stderr)
         self.assertNotIn("failed", proc.stderr)
 
-    def test_the_off_switch_runs_nothing(self):
-        proc, calls = self._upkeep(config={"upkeep.skip": "1"})
-        self.assertEqual(proc.returncode, 0)
-        # Only the script's own trailing probe line; no python3 call at all.
-        self.assertEqual(calls, "AFTER=\n")
-        self.assertIn("upkeep.skip is on", proc.stderr)
-
 
 if __name__ == "__main__":
     unittest.main()

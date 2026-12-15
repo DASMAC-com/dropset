@@ -432,6 +432,21 @@ class LiveTest(unittest.TestCase):
         self.assertIn("unknown: fleet.nonexistent", out)
         self.assertIn("unknown: fleet.extra\n", out)
 
+    def test_a_file_still_carrying_a_retired_row_is_named_not_refused(self) -> None:
+        # The operator deletes `[upkeep]` and `models.advisor_substrate` from
+        # the file at leisure; until then the check names them and passes.
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        text += "[upkeep]\narmed = false\nskip = false\n"
+        text = text.replace("[models]\n", '[models]\nadvisor_substrate = "anthropic"\n')
+        code, out = self.live(text)
+        self.assertEqual(code, 0, out)
+        # An unknown table is named once, not walked.
+        for key in ("upkeep", "models.advisor_substrate"):
+            self.assertIn(f"unknown: {key}\n", out)
+        code, out = self.live(FILE + '\n[linear]\nteam_id = "team-uuid-value"\n')
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("unknown:", out)
+
     def test_a_mistyped_rate_table_never_prints_a_model_id(self) -> None:
         text = FILE + '\n[models.rate]\n"vendor.model-v1:0" = { input = 1.0 }\n'
         text += '[models.rates]\n"vendor.model-v2:0" = { input = 1.0, output = 2.0,'

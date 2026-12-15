@@ -13,16 +13,13 @@ Usage (from the base repo root; a worktree is refused):
     python3 .claude/tools/upkeep.py fold-stamp --batches N [--folds M]
     python3 .claude/tools/upkeep.py fold-today
 
-``prune`` runs steps 4–7 alone, disarmed unless ``--apply`` — the operator's
-by-hand cleanup on a machine whose pass is not armed, and the analyst's apply
-on the operator's yes, applying the one rule below rather than a second one
-that drifts.
+``prune`` runs steps 4–7 alone, a dry run unless ``--apply`` — the operator's
+by-hand cleanup, and the analyst's unasked apply, applying the one
+rule below rather than a second one that drifts.
 
 ``step`` runs one step alone (after the steps it reads from, ``STEP_NEEDS``),
 writing no document section, no stamp and no item list — a ``failed`` item's
-retry. It is armed as ``run`` is (``DS_UPKEEP_ARMED`` from the runtime config),
-so ``step prune`` removes for real only in a shell that exports it. It prints
-the full report.
+retry. It is a dry run as ``run`` is. It prints the full report.
 
 ``fold-stamp`` is the analyst's record that the day's lever fold ran, written
 beside this pass's stamp; ``fold-today`` prints the scheduler's line for it
@@ -59,11 +56,11 @@ refuses the whole pass, since every later step assumes it.
     ignored first and any other's subscription kept;
  8. the cargo lanes (``cargo_lanes``): each lane under the cargo target root
     and every non-lane entry there, sized, with whether a build is running on
-    it; every idle one is wiped, armed or not — the bound on the lanes' growth.
+    it; every idle one is wiped — the bound on the lanes' growth.
     A session's private target directory (``dropset-<issue>``) is the
     exception: held while its issue lives (or its status is unread), and an
-    orphan — its issue completed or canceled, the step-5 rule — goes only when
-    armed, a ``would remove`` row otherwise.
+    orphan — its issue completed or canceled, the step-5 rule — is a
+    ``would remove`` row, removed only by its ``fix`` item's tick.
     Beside the other cleanup, so the report's length cap cannot cut it;
  9. the dev config file (``dev_config_check --live``) against its committed
     manifest: one line leading with any missing required row, then the set,
@@ -125,15 +122,17 @@ or still leaves one missing, it is one ``operator`` item carrying the command,
 and the pass carries on. A fine-grained token reports no scopes, so the auth
 line calls them unknown, never missing.
 
-**Arming.** Step 6 runs as a dry run and touches nothing unless
-the dev config sets ``upkeep.armed = true``. Steps 7
-and 8 are always armed in ``run``: with the board gate gone, every PR's
-threads are dismissible on sight, and a dismissal destroys nothing; the lane
-wipe is a cache clean, not a destructive item, and a lane
+**Applying.** ``run`` never removes a worktree, branch or private target
+directory: step 6 is a dry run and touches nothing (the analyst's own
+``prune --apply`` removes what it listed), and step 8's orphaned private
+directories arrive as a ``fix`` item (``cargo_lanes``), run only on a tick.
+Steps 7 and 8's other work is always applied in ``run``: with the board gate
+gone, every PR's threads are dismissible on sight, and a dismissal destroys
+nothing; the lane wipe is a cache clean, not a destructive item, and a lane
 with a build on it is held by the process table. The open-PR guard holds
-even when armed, and the purge never arms — its apply stays an operator
-approval at the analyst's prune ask. ``prune`` arms steps 6 and 7 only
-under ``--apply``; it never runs step 8.
+even under ``--apply``, and the purge never applies — its apply stays an
+operator approval at the analyst's prune ask. ``prune`` applies steps 6 and 7
+only under ``--apply``; it never runs step 8.
 
 **Report.** The printed report is three bold blocks under the header, so the
 operator need not read it: **Sign-Ins** (AWS, GitHub, Linear, one line each,
@@ -1638,9 +1637,11 @@ def step_lanes(ctx: Ctx) -> None:
     #
     # A session's private target directory (`dropset-<issue>`) is the one
     # exception: it goes only once its issue's status type is completed or
-    # canceled, the worktree rule, and only when armed — the orphan prune is a
-    # dry run by default. An unreadable status holds every one.
+    # canceled, the worktree rule, and only on a tick — the pass reports the
+    # orphans and its `fix` item applies them. An unreadable status holds every
+    # one.
     args = ["--json", "--apply"]
+    orphans: list[int] = []
     root = cargo_lanes.target_root(
         ctx.cargo_env if ctx.cargo_env is not None else dict(os.environ)
     )
@@ -1656,8 +1657,7 @@ def step_lanes(ctx: Ctx) -> None:
         else:
             closed = [n for n in numbers if status.get(n) in RESOLVED_TYPES]
             args += ["--closed-issues", ",".join(map(str, closed))]
-            if ctx.armed:
-                args.append("--private-apply")
+            orphans = sorted(closed)
     result = _json_tool(
         ctx, "lanes", "cargo_lanes.py", *args, ok_rcs=(0,), timeout=TIMEOUT_LANES
     )
@@ -1673,6 +1673,7 @@ def step_lanes(ctx: Ctx) -> None:
         ok=result.get("probe") == "ok" and not failed and status_note is None,
         kind=CHANGED if result.get("freed") else CLEAN,
         rows=cargo_lanes.rows(result),
+        orphans=orphans,
     )
 
 
@@ -1810,16 +1811,6 @@ def auth_preflight(ctx: Ctx, aws: bool = True) -> dict[str, str | None]:
             else _auth_reason(rc, out, err, "aws sts get-caller-identity")
         )
     return found
-
-
-def armed() -> bool:
-    """``upkeep.armed``, failing closed: an unreadable dev config is a dry run.
-    The same error names itself in the preflight's AWS line and in each Linear
-    step, so the report never shows the dry run without the cause."""
-    try:
-        return bool(dev_config.get("upkeep.armed"))
-    except dev_config.DevConfigError:
-        return False
 
 
 def scope_check(ctx: Ctx, say: Callable[[str], None]) -> str | None:
@@ -2513,10 +2504,30 @@ def _board(s: dict) -> list[dict]:
 
 
 def _prune(s: dict) -> list[dict]:
-    # What the analyst's own prune cannot clear: a live lock or a name that
-    # matches nothing. A digest hold goes at the next pass by itself.
+    # The dry run's would-remove set rides no item: the analyst's own unasked
+    # `prune --apply` (operator ruling) removes it. What that cannot clear: a
+    # live lock or a name that matches nothing. A digest hold goes at the next
+    # pass by itself.
     left = list(s.get("skipped") or []) + list(s.get("unmatched") or [])
     return [_item("prune", HAND, f"prune: {x}") for x in left]
+
+
+def _lanes(s: dict) -> list[dict]:
+    """One ``fix`` applying the private target directories of closed issues,
+    the wipe the lanes step only reports until it is ticked."""
+    orphans = s.get("orphans") or []
+    if not orphans:
+        return []
+    command = tool_argv(
+        "cargo_lanes.py",
+        "--json",
+        "--apply",
+        "--private-apply",
+        "--closed-issues",
+        ",".join(map(str, orphans)),
+    )
+    text = "lanes: remove the private target directories of closed issues"
+    return [_item("lanes", FIX, text, command, [f"dropset-{n}" for n in orphans])]
 
 
 # Each healthy row's items; a row not named here makes none. A failed row is a
@@ -2524,6 +2535,7 @@ def _prune(s: dict) -> list[dict]:
 ROW_RULES: dict[str, Callable[[dict], list[dict]]] = {
     "board": _board,
     "prune": _prune,
+    "lanes": _lanes,
     "fleet-cost": _attention(HAND, text_key="drift"),
     "rate-ceiling": _attention(OPERATOR, "findings"),
     "true-up": _listed(OPERATOR, "parts"),
@@ -3164,7 +3176,7 @@ def run(argv: list[str]) -> int:
     checking = args.cmd == "recheck"
     ctx = Ctx(
         base=base,
-        armed=False if checking else armed(),
+        armed=False,
         now=now,
         dismiss=not checking,
         lookup=linear_lookup,

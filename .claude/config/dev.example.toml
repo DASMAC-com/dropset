@@ -63,7 +63,6 @@ task = "linear"
 
 [models]
 advisor = "<advisor-model-id>"
-advisor_substrate = "anthropic"
 background = "<background-model-id>"
 claude_task_tier = "executor"
 executor = "<executor-model-id>"
@@ -96,7 +95,3 @@ max_ticks = 20
 [timeouts]
 handoff_read_s = 5
 op_read_s = 60
-
-[upkeep]
-armed = false
-skip = false
