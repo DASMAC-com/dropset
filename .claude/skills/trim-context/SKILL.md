@@ -42,6 +42,18 @@ the analyst's purge ask).
 
 ## Input
 
+<!-- render:begin pr-target -->
+
+**The planned PR size is the dev config's `breakdown.pr_target_lines`**: read
+it with `python3 .claude/tools/dev_config.py get breakdown.pr_target_lines`,
+and plan each PR at or under it. It binds when work is planned, never on a PR
+in flight, and no session asks about size at review or whether to review,
+split or go on: a PR past it goes into the regular review. A task's
+`**Estimate**` line past it is said to the curator, who decides whether it
+splits before it starts.
+
+<!-- render:end pr-target -->
+
 The digest is the newest
 `<base>/.claude/session-metrics/digest-<YYYY-MM-DD>.md`; the upkeep
 report names it only as a `failed` item when the pass wrote none. No

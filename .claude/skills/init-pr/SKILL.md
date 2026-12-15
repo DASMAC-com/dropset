@@ -149,6 +149,18 @@ whoever works there's job.
 
 ## Input
 
+<!-- render:begin pr-target -->
+
+**The planned PR size is the dev config's `breakdown.pr_target_lines`**: read
+it with `python3 .claude/tools/dev_config.py get breakdown.pr_target_lines`,
+and plan each PR at or under it. It binds when work is planned, never on a PR
+in flight, and no session asks about size at review or whether to review,
+split or go on: a PR past it goes into the regular review. A task's
+`**Estimate**` line past it is said to the curator, who decides whether it
+splits before it starts.
+
+<!-- render:end pr-target -->
+
 An optional Linear tag like `eng-123`; otherwise infer it from the
 worktree directory name — the bare number (`123`), or `eng-123` in
 a pre-rename worktree; the tool normalizes either to `eng-123`,
@@ -444,13 +456,12 @@ The reminders neither states:
      identity, so a subject change found later costs a split, a
      retitle and a force-push.
 
-   - **Check the declared parts against the scope band** (4–5 parts, 300–800
-     lines, split at 1,000; `docs/conventions/context-economy.md` → "The line
-     band"). A **test-heavy or prose-deletion** overage settles without asking:
-     keep one PR, since a split would ship inert code, and say so in passing.
-     Any other overage asks via `AskUserQuestion` before implementing: message
-     the live curator the split now (the scheduler copied), or keep one PR.
-     **Never a second PR on this issue** later
+   - **Check the declared parts against the planned size** (4–5 parts, the
+     `breakdown.pr_target_lines` above; `docs/conventions/context-economy.md`
+     → "The line band"). An overage is said, not asked: message the live
+     curator (the scheduler copied) and go on, and a **test-heavy or
+     prose-deletion** one needs no message, since a split would ship inert
+     code. **Never a second PR on this issue** later
      (`commits-and-prs.md` → "Every PR is linked to its own task").
 
      **Size honestly, and from the parts.** Estimate new Rust at
@@ -511,18 +522,17 @@ The reminders neither states:
    `base_drift.disjoint: false` still leaves `files` correct; the
    rebase it asks for is `review-pr` step 2's, so go on anyway.
 
-   **An in-band Todo task enters `/review-pr` unasked** at the regular
-   tier (`docs/conventions/commits-and-prs.md` → "The PR workflow and
-   skill handoffs"): the bootstrap's `linear_state` step moved the
-   issue from `[Todo]`, the diff is over the reduced-tier threshold
-   below and at most 1,000 changed lines, and no design question is
-   open. That ratification is the pre-approval, so say one line ("in
-   band, entering `/review-pr`") and route straight in, however long
-   the implement phase ran: no skill suggests a fresh session for
-   review ([`history.md`](history.md) → "Review on a long prefix").
-   Auto mode can deny the in-band unasked enqueue; review-pr then asks
-   once and retries once. The operator's switch to accept-edits mode
-   cleared one such denial; no allow-rule is verified to.
+   **An in-band Todo task enters `/review-pr` unasked** at the regular tier
+   (`docs/conventions/commits-and-prs.md` → "The PR workflow and skill
+   handoffs"): the bootstrap's `linear_state` step moved the issue from
+   `[Todo]`, the diff is over the reduced-tier threshold below, and no design
+   question is open. That ratification is the pre-approval, so say one line ("in
+   band, entering `/review-pr`") and route straight in, however long the
+   implement phase ran: no skill suggests a fresh session for review
+   ([`history.md`](history.md) → "Review on a long prefix"). Auto mode can deny
+   the in-band unasked enqueue; review-pr then asks once and retries once. The
+   operator's switch to accept-edits mode cleared one such denial; no allow-rule
+   is verified to.
 
    Otherwise ask via `AskUserQuestion` whether to run `/review-pr`
    now. **This question is `review-pr`'s entry gate** — a yes is the

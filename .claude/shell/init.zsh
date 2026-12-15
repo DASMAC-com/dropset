@@ -1231,11 +1231,17 @@ _ds_claude() {
   # `iterm_deploy.py --restart` to replace the monitor. A launch output, not
   # config: the hooks' own name, scoped to this one command.
   local iterm_perm_debounce_seconds=5 models_background
-  _ds_cfg iterm.perm_debounce_seconds models.background || {
+  local session_autocompact_window=1000000
+  _ds_cfg iterm.perm_debounce_seconds models.background \
+    session.autocompact_window || {
     _ds_substrate_unset
     return 1
   }
   local -x ITERM_PERM_DEBOUNCE_SECONDS="$iterm_perm_debounce_seconds"
+  # The client's auto-compact window, from `session.autocompact_window`: a
+  # launch output on this one command's environment, never exported into the
+  # shell (see session-helpers.md, "The auto-compact window").
+  local -x CLAUDE_CODE_AUTO_COMPACT_WINDOW="$session_autocompact_window"
   # The id this launch seeded or resumes, exported so the session's metrics
   # tail resolves it on its first path whatever the verb. `--resume <tag>` (a
   # picker filter) and `--continue` name no id, so an inherited one is blanked
@@ -2802,6 +2808,9 @@ _ds_task_resume() {
     _ds_op_signout
     (( secrets_ok )) || return 1
     _ds_mcp_args task picker || return 1
+    local session_autocompact_window=1000000
+    _ds_cfg session.autocompact_window || return 1
+    local -x CLAUDE_CODE_AUTO_COMPACT_WINDOW="$session_autocompact_window"
     claude "${reply[@]}" --resume --permission-mode auto
     return
   fi

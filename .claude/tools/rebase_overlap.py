@@ -134,6 +134,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
+import dev_config
 import merge_completeness
 from review_diff import (
     ReviewDiffError,
@@ -589,8 +590,27 @@ def unmerged_files() -> list[str]:
     return sorted({p for p in out.splitlines() if p.strip()})
 
 
-def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dict]:
+def opening_rebase_on() -> bool:
+    """Whether ``review.opening_rebase`` is on (the default).
+
+    An unreadable config reads as on: the rebase is the safe side of the toggle.
+    """
+    try:
+        value = dev_config.get("review.opening_rebase")
+    except dev_config.DevConfigError:
+        return True
+    return value is None or bool(value)
+
+
+def rebase_onto(
+    result: dict, base: str, branch: str = "HEAD", opening: bool = False
+) -> tuple[int, dict]:
     """Perform the rebase the triage cleared. Returns ``(exit code, block)``.
+
+    ``opening`` marks the review's second-step rebase, the one
+    ``review.opening_rebase`` governs: switched off, it skips unless the
+    branch's overlap predicts a conflict (outcome ``switched-off``, nothing
+    run), and a re-rebase later in the review never consults the toggle.
 
     Up to date (0 base commits): nothing runs. Otherwise the signing probe
     picks the form — signed, or ``--no-gpg-sign`` on a locked signer, which
@@ -614,6 +634,12 @@ def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dic
     target = f"origin/{base}"
     if not result["base_commits"]:
         return 0, {"ran": False, "outcome": "up-to-date"}
+    if (
+        opening
+        and not opening_rebase_on()
+        and not (result["overlap"] and predicted_conflicts(target, branch))
+    ):
+        return 0, {"ran": False, "outcome": "switched-off"}
     # Before the probe and the prediction: with a rebase already stopped here,
     # any `next` command would be refused, so the only answer is to finish it.
     if rebase_in_progress():
@@ -850,7 +876,12 @@ def rebase_summary(block: dict, base: str) -> str:
     """The ``rebase:`` segment of the one summary line."""
     outcome = block["outcome"]
     if outcome == "up-to-date":
-        return f"rebase: already on origin/{base}"
+        return f"rebase: nothing to replay, already on origin/{base}"
+    if outcome == "switched-off":
+        return (
+            "rebase: SKIPPED, review.opening_rebase is off and the branch "
+            f"does not conflict with origin/{base}"
+        )
     if outcome == "held":
         files = ", ".join(block["conflicts"])
         return f"rebase: HELD, predicted conflict in {files}; {block['next']}"
@@ -981,6 +1012,12 @@ def run(argv: list[str]) -> int:
         "into the stop on a predicted conflict (held only on the WASM binary)",
     )
     parser.add_argument(
+        "--opening",
+        action="store_true",
+        help="with --rebase: this is the review's opening rebase, which "
+        "review.opening_rebase may switch off (skipped unless it conflicts)",
+    )
+    parser.add_argument(
         "--audit",
         metavar="ORIG",
         help="with --from: audit a resolved rebase's overlap merges, ORIG being "
@@ -1024,6 +1061,8 @@ def run(argv: list[str]) -> int:
         parser.error("--audit needs --from, the pre-rebase merge-base, on HEAD")
     if args.verify and not (args.rebase or args.audit):
         parser.error("--verify needs --rebase or --audit")
+    if args.opening and not args.rebase:
+        parser.error("--opening needs --rebase")
     if args.no_push and not (args.rebase or args.audit):
         parser.error("--no-push needs --rebase or --audit")
 
@@ -1057,7 +1096,9 @@ def run(argv: list[str]) -> int:
         result["pr"] = pr
         line += " | " + pr_summary(pr)
     if args.rebase:
-        code, result["rebase"] = rebase_onto(result, args.base, args.branch)
+        code, result["rebase"] = rebase_onto(
+            result, args.base, args.branch, opening=args.opening
+        )
         line += " | " + rebase_summary(result["rebase"], args.base)
     elif args.audit:
         code, result["rebase"] = audit_resolved(result, args.audit, new_base)

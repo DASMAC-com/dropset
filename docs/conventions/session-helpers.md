@@ -422,6 +422,32 @@ neither until the issue body's `**Servers**:` line is read. Until then
 the route is the operator's: add the names to `mcp_servers.task` in the
 dev config, and launch or reopen the session.
 
+## The auto-compact window
+
+The client's auto-compact window is the dev config's
+`session.autocompact_window` (default 1,000,000), one value for every
+role. `_ds_claude` and the `issue resume` picker set the client's
+`CLAUDE_CODE_AUTO_COMPACT_WINDOW` on that one command's environment
+(`local -x`), never exported into the shell, so the shell still exports no
+config value. The intent: with million-token models and the cycle check, a
+daily session should almost never reach auto-compaction, and an
+auto-compaction stays a defect.
+
+Measured first-hand (12-14, client probe with debug output): a window of
+5,000,000 reported `effectiveWindow=980000`, so a value above the model's
+context is clamped to it less a reserve, never honored. The default
+therefore means "the model's whole window" on a million-token model.
+
+The window must stay above the highest cycle threshold, so a cycle is always
+due before a compaction: `plan_cycle.py`'s `TOKEN_THRESHOLD` is 250,000,
+moving up `SNOOZE_TOKENS` (50,000) per snooze, and 980,000 clears it by
+fourteen snoozes. The thresholds are a sibling task's keys; when they move,
+this relation is the check.
+
+`dev_config_check.py --profile` fails while the shell profile still sets the
+variable: delete that line (the attended profile chore), since an exported
+value would override the launch's own.
+
 ## The exit estimate
 
 **Every launch prints its session's cost estimate when `claude`

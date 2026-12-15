@@ -222,6 +222,7 @@ class VerbLaunch(SubstrateHarness):
         # Through `printenv`, a child process, so only an EXPORT is seen.
         " SUB=$(printenv CLAUDE_CODE_SUBAGENT_MODEL || print unset)"
         " SONNET=$(printenv ANTHROPIC_DEFAULT_SONNET_MODEL || print unset)"
+        " WINDOW=$(printenv CLAUDE_CODE_AUTO_COMPACT_WINDOW || print unset)"
         ' ARGS=$*"; }; '
         "_ds_base() { :; }; _ds_secrets() { :; }; _ds_aws_login() { :; }; "
         "_ds_pull() { :; }; "
@@ -253,6 +254,22 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("AFTER=unset", out)
         result, out = self._launch("schedule bedrock", env=self._TOKEN)
         self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
+
+    def test_every_launch_sets_the_auto_compact_window_for_the_client_only(self):
+        # Unset key: the manifest default. A set key: its value. Either way the
+        # client's process sees it and the shell, afterwards, does not.
+        _, out = self._launch("schedule", env=self._TOKEN)
+        self.assertIn("WINDOW=1000000 ", out)
+        _, out = self._launch(
+            "schedule", env={**self._TOKEN, "session.autocompact_window": "400000"}
+        )
+        self.assertIn("WINDOW=400000 ", out)
+        _, out = self._launch(
+            'schedule; print -r -- "SHELL=$(printenv CLAUDE_CODE_AUTO_COMPACT_WINDOW'
+            ' || print unset)"',
+            env=self._TOKEN,
+        )
+        self.assertIn("SHELL=unset", out)
 
     def test_plan_anthropic_is_the_subscription_override(self):
         result, out = self._launch("schedule anthropic", env=self._TOKEN)

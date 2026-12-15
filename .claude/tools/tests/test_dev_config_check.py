@@ -616,6 +616,17 @@ class CommittedTest(unittest.TestCase):
             {"DROPSET_LINEAR_API_KEY", "DROPSET_GITHUB_MCP_PAT"}, manifest.environment
         )
 
+    def test_a_profile_still_setting_the_compact_window_is_told_the_fix(self) -> None:
+        name = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+        manifest = dcc.load(dcc.REPO / dcc.MANIFEST)
+        self.assertIn(name, manifest.environment)
+        profile = Path(tempfile.mkdtemp()) / ".zshrc"
+        self.addCleanup(profile.parent.rmdir)
+        self.addCleanup(profile.unlink)
+        profile.write_text(f"export {name}=700000\n", encoding="utf-8")
+        self.assertEqual(dcc.profile_names(manifest, [profile]), [name])
+        self.assertIn("session.autocompact_window", dcc.PROFILE_HINTS[name])
+
     def test_real_tree_passes_static(self) -> None:
         out = io.StringIO()
         with redirect_stdout(out):

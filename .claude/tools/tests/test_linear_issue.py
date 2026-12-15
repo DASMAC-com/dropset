@@ -1099,6 +1099,20 @@ class BodyDir(_Stubbed):
         )
         self.assertIn("**Grows**: ./CLAUDE.md +~9", body)
 
+    def test_an_estimate_line_is_accepted_and_a_malformed_one_refused(self):
+        for line in (
+            "**Estimate**: ~580 changed lines",
+            r"**Estimate**: \~580 changed lines",
+        ):
+            _, body = li.parse_body_file(f"title: t\n\nbody\n\n{line}", "f.md")
+            self.assertIn(line, body)
+        for line in ("**Estimate**: 580", "**Estimate**: ~580 lines"):
+            with self.assertRaisesRegex(li.LinearIssueError, r"f\.md: .*Estimate"):
+                li.parse_body_file(f"title: t\n\nbody\n\n{line}", "f.md")
+
+    def test_a_body_with_no_estimate_line_is_not_refused(self):
+        li.check_estimate("body only")
+
     def test_one_bad_file_refuses_before_any_filing(self):
         tmp = self.write_dir({"a.md": "title: A\n\nbody", "b.md": "no header"})
         rec = self.install([])
