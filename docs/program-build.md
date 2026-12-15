@@ -41,8 +41,8 @@ recipe that produced them, so nobody has to re-measure them.
   under the install-toolchain action).
 - **Agave 4.4 or later** for `solana-cli` and `solana-test-validator`
   (`make check-solana`; CI runs v4.5.0). Anza publishes v4.5.0 for Linux
-  x86_64 only, so on macOS it is a source build (`cargo build --release --bin solana-test-validator --bin solana` at the `v4.5.0` tag); 4.4.2
-  stays the latest prebuilt there.
+  x86_64 only, so macOS stays on 4.4.2, the latest prebuilt there, until
+  a macOS 4.5 build is published.
 - **The program builds for v3**, the CLI's default; no make target passes
   `--arch`. Loading that ELF needs the Agave 4.x runtime: Agave 3.1's sBPF v3
   (SIMD-0178, -0179, -0189) predates the SIMD-0377 encoding that
