@@ -32,7 +32,7 @@
 //! open-access endpoint permits caching and commercial currency-conversion use
 //! but **prohibits re-distribution**, and requires attribution wherever the rates
 //! are shown. Storing readings here and consuming them to compute a fair value
-//! is squarely the permitted use; surfacing them *raw* through the public indexer
+//! is squarely the permitted use; surfacing them *raw* through a public read
 //! API or an externally shared dashboard is not — and both read this same store.
 
 use dropset_feeds::{

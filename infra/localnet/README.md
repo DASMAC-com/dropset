@@ -6,8 +6,8 @@ the localnet MVP, each as a compose service, against a **host-run**
 `dropset-tui` control plane owns its lifecycle):
 
 - a local **Solana Explorer** (`make explorer`),
-- the **event indexer** — Postgres + worker + `/v1` API
-  (`make indexer-up`, see [`docs/indexer.md`](../../docs/indexer.md) §8),
+- the **market-data collectors** with the shared Postgres
+  (`make collectors-up`),
 - the **maker + taker bots** (`make bots-up`).
 
 The container services reach the host validator over

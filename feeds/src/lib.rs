@@ -12,7 +12,7 @@
 //!   bot path).
 //!
 //! Transports are feature-gated ([`HttpClient`] behind `http`,
-//! [`RpcPollSource`] behind `rpc`, [`ChannelSource`] behind `stream`) so a
+//! `RpcPollSource` behind `rpc`, [`ChannelSource`] behind `stream`) so a
 //! consumer compiles only the transport it uses. The concrete venue adapters
 //! built on them live in [`venues`] — written once here rather than stranded
 //! in whichever app needed one first, so a collector and a bot share the same

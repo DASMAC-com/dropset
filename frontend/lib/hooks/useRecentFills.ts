@@ -147,8 +147,8 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
  * What this still cannot show is history from before the socket opened: a live
  * subscription has no past, so a fresh page load starts every tape empty and
  * fills in from the next trade. Backfilling that would mean walking
- * `getSignaturesForAddress` and decoding each transaction — the indexer's job,
- * not the pane's.
+ * `getSignaturesForAddress` and decoding each transaction — a job for an
+ * off-chain history service, not the pane.
  *
  * The socket stays subscribed on a hidden tab, but its reads do not. Each
  * notification costs a `getTransaction`, and those go through a bounded queue

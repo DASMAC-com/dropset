@@ -58,8 +58,7 @@ pub fn connect_lazy(url: &str) -> Result<PgPool> {
 /// How a consumer turns its typed records into rows. The framework owns the
 /// transaction and the cursor; the consumer owns the record → table mapping,
 /// which it writes idempotently (`ON CONFLICT DO NOTHING`) inside the passed
-/// transaction. This is the seam the indexer's `write_events` becomes when it
-/// migrates (docs/data-feeds.md §2, §6).
+/// transaction (docs/data-feeds.md §2, §6).
 #[async_trait]
 pub trait StoreWriter: Send + Sync {
     type Record: Send + Sync;

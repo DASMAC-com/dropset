@@ -29,7 +29,7 @@
 # Schema provisioning belongs to `dropset-migrate`, the single schema owner
 # (§8), so this crate ships no migrate runner. It enables `feeds`' `http` +
 # `store` features, plus `orca` for the one collector that reads chain state —
-# which brings in the Solana client and Orca's SDK, but never the indexer's
+# which brings in the Solana client and Orca's SDK, but never the
 # `rpc` signature walk, the streaming seam, or the on-chain program.
 #
 # Each binary is declared rather than left to `src/bin` auto-discovery, so the

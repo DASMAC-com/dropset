@@ -117,7 +117,7 @@ pub enum ReadError {
 /// The one RPC call this adapter makes, behind a seam so the failover order and
 /// the poll path are testable without a cluster.
 ///
-/// The same idea as the indexer transport's `RpcTransport` (`crate::rpc`), but
+/// The same idea as the RPC-poll transport's `RpcTransport` (`crate::rpc`), but
 /// its own trait: that one lives behind the `rpc` feature, which this adapter
 /// does not pull in, and models a signature walk rather than an account read.
 #[async_trait]

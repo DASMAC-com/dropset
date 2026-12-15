@@ -36,9 +36,9 @@ import {
 import { type ArrangedSection, arrangeVaultsTable } from "@/lib/vaults/table";
 
 // The table shows only what the chain gives. APR, 24h volume and the pair's
-// 24h figures need trade history, so they return with the indexer rather than
-// rendering blank here; a depositor's PnL stays on their position, marked at
-// the vault's reference price (vaultRefPrice).
+// 24h figures need trade history the chain does not serve, so they are left
+// out rather than rendering blank here; a depositor's PnL stays on their
+// position, marked at the vault's reference price (vaultRefPrice).
 
 // Pin the generic shared header to this table's metric keys so the literal
 // `sortKey` props type-check against `sort` / `onToggle`.

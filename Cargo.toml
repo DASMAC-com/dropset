@@ -20,7 +20,6 @@ members = [
   "db-schema",
   "fair-value",
   "feeds",
-  "indexer",
   "market-data",
   "node",
   "programs/cpi-caller",

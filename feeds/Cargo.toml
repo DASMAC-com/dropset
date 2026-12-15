@@ -39,7 +39,7 @@ orca_whirlpools_client = { version = "8", default-features = false, optional = t
 orca_whirlpools_core = { version = "2.1", default-features = false, features = [
   "floats",
 ], optional = true }
-# Same 3.x solana line as the indexer and maker-bot so there is one `Pubkey`
+# Same 3.x solana line as the maker-bot so there is one `Pubkey`
 # type across decode and RPC.
 solana-client = { version = "~3.1", optional = true }
 solana-commitment-config = { version = "3", optional = true }
@@ -117,7 +117,7 @@ store = ["dep:sqlx"]
 # `venues` (Pyth Hermes, Coinbase candles + ticker, Kraken, CoinGecko,
 # CoinMarketCap, ECB/Frankfurter).
 http = ["dep:reqwest"]
-# The RPC-poll transport (the eCLOB indexer).
+# The RPC-poll transport: a program's signature walk.
 rpc = [
   "dep:solana-client",
   "dep:solana-commitment-config",
@@ -128,8 +128,8 @@ rpc = [
 ]
 # The Orca Whirlpool spot adapter (`venues::orca`): reads pool and mint
 # accounts over JSON-RPC, so it carries the Solana client and Orca's SDK rather
-# than riding `http`. Kept apart from `rpc`, which is the indexer's signature
-# walk and needs none of the SDK.
+# than riding `http`. Kept apart from `rpc`, which is a signature walk and
+# needs none of the SDK.
 #
 # The client's `core-types` feature is its account-to-facade conversions
 # (`Whirlpool` into `WhirlpoolFacade` and the like), which
@@ -148,7 +148,7 @@ orca = [
 stream = []
 
 [package]
-description = "Shared data-ingestion framework for Dropset market data, the indexer, and bots."
+description = "Shared data-ingestion framework for Dropset market data and bots."
 name = "dropset-feeds"
 publish = false
 edition.workspace = true

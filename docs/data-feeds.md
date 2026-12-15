@@ -45,15 +45,12 @@ computed over that history to calibrate maker logic. The same source
 serves both — a collector persists it for later analysis while a bot
 reads the live tail to quote against.
 
-**Doc boundary.** Sections 1–6 are the framework: infrastructure shared
-by the off-chain event indexer ([`indexer.md`](indexer.md)), the
-market-data collectors, and the maker / taker bots. They define *how*
-data is sourced and delivered, never *what* a consumer does with it —
-the indexer's `/v1` and the bots' quoting logic
-([`market-making.md`](market-making.md)) stay with the
-consumers. Sections 7–12 are market-data collection: what is collected,
-where it lands, and what is computed over it. Section 13 carries the
-open questions of both.
+**Doc boundary.** Sections 1–6 are the framework: infrastructure shared by the
+market-data collectors and the maker / taker bots. They define *how* data is
+sourced and delivered, never *what* a consumer does with it — the bots' quoting
+logic ([`market-making.md`](market-making.md)) stays with the consumers.
+Sections 7–12 are market-data collection: what is collected, where it lands, and
+what is computed over it. Section 13 carries the open questions of both.
 
 **Terminology.** The component is **market-data collection** — the
 `market-data/` crate, collector binaries plus analytics. The store is
@@ -74,10 +71,10 @@ CoinMarketCap, ECB/Frankfurter — available to both sink paths, rather
 than one per app. The collector polls Coinbase candles and the maker
 polls the rest today; what changed is that either could use any of them.
 The FX-anchor and basis **primaries** (§9) are now among them, so the
-maker no longer quotes off the fallback tier alone. The eCLOB indexer has
-since migrated onto the framework
-too (§6), so every ingestion path in the repo now runs on one drive
-loop. The collector crate now lives at `market-data/`.
+maker no longer quotes off the fallback tier alone. The prototype eCLOB
+indexer migrated onto the framework too (§6) before it was removed, so
+every ingestion path in the repo runs on one drive loop. The collector
+crate now lives at `market-data/`.
 
 ______________________________________________________________________
 
@@ -98,8 +95,7 @@ collector feed nor a bot's price feed re-solves it. Crucially, the
   push, for bot-latency consumers).
 - **`Sink`s** that consume records, fanned out per source:
   - a **store sink** — idempotent Postgres persistence behind a
-    resumable cursor (the durable path: market-data collectors, the
-    indexer);
+    resumable cursor (the durable path: market-data collectors);
   - a **live sink** — an in-process channel that forwards records to a
     subscriber with minimal latency and no persistence (the bot path).
 - A **runner** that drives a source and fans each batch to its sinks:
@@ -112,9 +108,9 @@ collector feed nor a bot's price feed re-solves it. Crucially, the
 
 **Non-goals:**
 
-- **The consumers' own logic** — the indexer's aggregation and `/v1`,
-  and above all the **bots' quoting / trading decisions**. The framework
-  delivers records; a bot decides what to do with them.
+- **The consumers' own logic** — above all the **bots' quoting /
+  trading decisions**. The framework delivers records; a bot decides
+  what to do with them.
 - **The store destination beyond Postgres.** The store sink targets a
   `PgPool` and the connection string decides local vs. cloud; the
   staged promotion to Aurora and the S3 archival tier are §12, not the
@@ -130,15 +126,14 @@ framework lifts the common shape out of them:
 
 - **Indexer — durable RPC poll.** The indexer's own `RpcPollSource`
   polled `getSignaturesForAddress` + `getTransaction` at `finalized` and
-  returned base58-decoded inner-instruction blobs; `Store`
-  (`indexer/src/store.rs`) is the `sqlx` pool + idempotent `ON CONFLICT`
-  writers (it ran its own `sqlx::migrate!` until §8's single schema owner
-  took that over); `Cursor` is a typed watermark. Its own comment named
-  the seam: *"the geyser path would implement the same `poll` shape
-  behind the same decode + store seam."* That is the poll source + store
-  sink — and the migration in §6 has since landed, so the transport now
-  lives in `feeds/src/rpc.rs` and the indexer keeps only its event
-  decode, the row writers, the aggregator, and `/v1`.
+  returned base58-decoded inner-instruction blobs; its `Store` was the
+  `sqlx` pool + idempotent `ON CONFLICT` writers (it ran its own
+  `sqlx::migrate!` until §8's single schema owner took that over);
+  `Cursor` was a typed watermark. Its own comment named the seam: *"the
+  geyser path would implement the same `poll` shape behind the same
+  decode + store seam."* That is the poll source + store sink — the
+  migration in §6 moved the transport into `feeds/src/rpc.rs`, and the
+  indexer itself has since been removed.
 - **Maker bot — a live price source and a live fill source.** The
   maker bot already composes a price feed (a CoinGecko → FX-rate →
   static cascade) to build a fair mid, and subscribes to fills via a
@@ -243,8 +238,8 @@ same source to a forward sink and quotes off it.
   cursor, then emit oldest-first, fetching each transaction at
   `finalized` and flattening inner instructions into ordered, decoded
   blobs. It is generic over an `RpcTransport` seam — the shape a geyser
-  transport would implement. Consumer: the
-  eCLOB indexer.
+  transport would implement. Its one consumer, the prototype eCLOB
+  indexer, has been removed.
 - **Streaming / WebSocket** (`feature = "stream"`) — a subscribe source
   for the low-latency bot path (a CEX ticker socket, an RPC
   `logsSubscribe`, or geyser). The first concrete adapter is the maker's
@@ -458,16 +453,16 @@ ______________________________________________________________________
   feed to migrate: it is a stochastic flow generator sizing orders against
   the live on-chain book, so it stays as the *producer* of the fills the
   maker now consumes.
-- **The eCLOB indexer (store sink, landed).** The indexer runs on the
-  RPC source + store sink + cursor and keeps its own writers, aggregator,
-  and `/v1`. Its writers became a `StoreWriter` (decode-and-write inside
-  the framework's batch transaction) and its aggregator a second `Sink`
-  ordered after the store sink, so one batch's ingest and fold stay in
-  step exactly as the hand-rolled worker had them. The migration also
-  made ingest **resumable**: the old loop always started from the
-  present, so a restart skipped whatever landed while it was down, and
-  the framework's `feed_cursors` position closes that. It brought no DDL
-  — the cursor table is §8's carve-out and already exists.
+- **The eCLOB indexer (store sink, landed, since removed).** The prototype
+  indexer ran on the RPC source + store sink + cursor and kept its own writers,
+  aggregator, and `/v1`. Its writers became a `StoreWriter` (decode-and-write
+  inside the framework's batch transaction) and its aggregator a second `Sink`
+  ordered after the store sink, so one batch's ingest and fold stay in step
+  exactly as the hand-rolled worker had them. The migration also made ingest
+  **resumable**: the old loop always started from the present, so a restart
+  skipped whatever landed while it was down, and the framework's `feed_cursors`
+  position closes that. It brought no DDL — the cursor table is §8's carve-out
+  and already exists.
 
 ______________________________________________________________________
 
@@ -506,13 +501,13 @@ ______________________________________________________________________
 
 ## 8. The shared `dropset` database
 
-**One Postgres instance, named `dropset`**, holds everything: indexer
-tables (on-chain activity), market-data tables (external prices),
-maker go-between tables (parameters, telemetry), and the derived
-analytics. One instance rather than one per app, because the joins that
-matter cross the boundary — attributing realized PnL means joining
-indexer fills against the external price history at fill time, and that
-should be a query, not an export.
+**One Postgres instance, named `dropset`**, holds everything: indexer tables
+(on-chain activity, unwritten since the prototype indexer's removal),
+market-data tables (external prices), maker go-between tables (parameters,
+telemetry), and the derived analytics. One instance rather than one per app,
+because the joins that matter cross the boundary — attributing realized PnL
+means joining indexer fills against the external price history at fill time, and
+that should be a query, not an export.
 
 **Single schema owner.** Only the migration runner issues DDL, and
 migrations are versioned and additive-only. No app creates its own
@@ -533,7 +528,7 @@ is what forced the consolidation.
 Two properties are load-bearing:
 
 - **Additive-only, enforced by a `>=` fence.** DB-primary apps (the
-  indexer, the collectors) call `require_schema` at startup, which
+  collectors) call `require_schema` at startup, which
   asserts the database's applied history *covers* the version the binary
   was compiled against. The comparison is `>=`, never `==`: during a
   deploy an old binary may briefly run against a newer schema, and that
@@ -636,7 +631,7 @@ for rendering, that document for intent.
 | `basis_series` *(planned)*                                         | market-data         | Derived per-market basis series                                                                |
 | `vol_estimates` *(planned)*                                        | market-data         | Realized volatility by market and window                                                       |
 | `regimes` *(planned)*                                              | market-data         | Regime tags every other stat is sliced by                                                      |
-| `fill_events`, `events`, `takes`, `market_stats`, `indexer_cursor` | indexer             | On-chain event capture and its rollups                                                         |
+| `fill_events`, `events`, `takes`, `market_stats`, `indexer_cursor` | indexer (removed)   | On-chain event capture and its rollups                                                         |
 | `maker_telemetry`, `maker_legs`                                    | maker bot           | Per-tick quoting state (incl. the fair series), and each feed leg's reading and fused estimate |
 | `maker_leg_contributions`                                          | maker bot           | Per-source fusion weights behind each leg's fused estimate                                     |
 | `feed_health`                                                      | maker bot *(today)* | Polled-source feed liveness, upserted in place                                                 |
@@ -1621,7 +1616,7 @@ instant the venue states. Neither quoting path moved.
 and commercial currency-conversion use, **prohibits re-distribution**,
 and requires attribution wherever the rates are shown. Storing readings
 and computing a fair value from them is the permitted use. Surfacing
-them **raw** through the public indexer API or an externally shared
+them **raw** through a public read API or an externally shared
 dashboard is not — and both read the same store, so this binds any new
 read surface rather than the adapter alone. Unlike the Yahoo rejection
 above, which forbade *storage* itself and was therefore fatal, this
@@ -1867,7 +1862,6 @@ be allocated rather than assumed.
 | `kraken` ticks          | 15 s, batched across the roster   | Collector                              |
 | `pyth` ticks            | 15 s, batched across the roster   | Collector                              |
 | Issuer / peg rates      | Order of a day                    | Collector                              |
-| On-chain (indexer RPC)  | Framework poll interval           | Indexer                                |
 
 The FX session / week instants deliberately have **no row here**: they
 are generated from a committed rule table rather than fetched from a
@@ -2229,10 +2223,9 @@ so the thing demoed is the thing deployed.
 That compose file is `infra/localnet/docker-compose.yml`, and it holds
 exactly one Postgres. The collectors used to run a second one in their own
 compose file; consolidating them is what makes a cross-boundary join a
-query rather than an export. Its data sits on a **named volume**: the
-indexer could always re-sync from chain, but a CEX backfill window is
-finite, so collected price history that scrolls out of it is
-unrecoverable. Stopping services keeps the volume, and so does
+query rather than an export. Its data sits on a **named volume**: a CEX
+backfill window is finite, so collected price history that scrolls out
+of it is unrecoverable. Stopping services keeps the volume, and so does
 `make clean-docker` — which removes every container, local image and the
 build cache, but deliberately not the data. Only `make clean-docker-volume`
 discards it, and nothing else reaches that target.
@@ -2452,7 +2445,7 @@ ______________________________________________________________________
   Cursor **lag** is deliberately not reported as a number: only a source
   knows whether its position is a timestamp, a slot, or a signature, so
   the framework exposes `caught_up` and leaves the lag derivation to the
-  recorder. The indexer is the first consumer.
+  recorder. The removed prototype indexer was its first consumer.
 
   A ready-made recorder now ships beside the trait: `HealthReporter`
   forwards each turn's liveness onto a channel for a consumer to persist

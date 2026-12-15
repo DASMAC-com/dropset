@@ -1158,15 +1158,15 @@ error: doctest failed, to rerun pass `-p dropset-feeds --doc`
 #: The crate-compile form, from the 2382 session's log tail: rustdoc failed
 #: compiling the crate itself, so no doctest ran and no failure block exists.
 CRATE_COMPILE_LOG = """\
-cargo_scope: cargo test -p dropset-indexer
-     Running lib target src/lib.rs (target/debug/deps/dropset_indexer-9f8e)
+cargo_scope: cargo test -p dropset-archive
+     Running lib target src/lib.rs (target/debug/deps/dropset_archive-9f8e)
 
 running 40 tests
 test result: ok. 40 passed; 0 failed; 0 ignored
 
-   Doc-tests dropset_indexer
+   Doc-tests dropset_archive
 error[E0463]: can't find crate for `dropset_sdk`
-  --> indexer/src/decode.rs:14:5
+  --> archive/src/decode.rs:14:5
    |
 14 | use dropset_sdk::generated::accounts;
    |     ^^^^^^^^^^^ can't find crate
@@ -1174,7 +1174,7 @@ error[E0463]: can't find crate for `dropset_sdk`
 error: aborting due to 1 previous error
 
 For more information about this error, try `rustc --explain E0463`.
-error: doctest failed, to rerun pass `-p dropset-indexer --doc`
+error: doctest failed, to rerun pass `-p dropset-archive --doc`
 """
 
 LANE_ENV = {
@@ -1182,11 +1182,11 @@ LANE_ENV = {
     "RUSTC_WORKSPACE_WRAPPER": "/repo/.claude/worktrees/2382/wrap",
 }
 
-#: A trimmed ``cargo metadata``: the indexer's lib sets ``doctest = false``,
+#: A trimmed ``cargo metadata``: the archive crate's lib sets ``doctest = false``,
 #: the feeds lib does not, a bin's flag is not a lib's, a proc-macro is a
 #: lib, and a non-member's flag is never read.
 DOC_OFF_METADATA = {
-    "workspace_members": ["indexer-id", "feeds-id", "bot-id", "macros-id"],
+    "workspace_members": ["archive-id", "feeds-id", "bot-id", "macros-id"],
     "packages": [
         {
             "id": "macros-id",
@@ -1194,8 +1194,8 @@ DOC_OFF_METADATA = {
             "targets": [{"kind": ["proc-macro"], "doctest": False}],
         },
         {
-            "id": "indexer-id",
-            "name": "dropset-indexer",
+            "id": "archive-id",
+            "name": "dropset-archive",
             "targets": [
                 {"kind": ["lib"], "doctest": False},
                 {"kind": ["bin"], "doctest": False},
@@ -1408,7 +1408,7 @@ class DoctestRaceTest(unittest.TestCase):
     def test_only_a_member_lib_with_doctests_off_is_skipped(self):
         self.assertEqual(
             vh.doc_off_packages(DOC_OFF_METADATA),
-            {"dropset-indexer", "dropset-macros"},
+            {"dropset-archive", "dropset-macros"},
         )
         self.assertEqual(vh.doc_off_packages(None), set())
 
@@ -1420,7 +1420,7 @@ class DoctestRaceTest(unittest.TestCase):
                 "test",
                 "--workspace",
                 "--exclude",
-                "dropset-indexer",
+                "dropset-archive",
                 "--exclude",
                 "dropset-macros",
                 "--doc",
@@ -1440,8 +1440,8 @@ class DoctestRaceTest(unittest.TestCase):
 
     def test_the_scoped_retry_drops_a_doc_off_crate_and_its_features(self):
         log = self.log(
-            "cargo_scope: cargo test -p dropset-feeds -p dropset-indexer"
-            " --features dropset-feeds/http,dropset-indexer/live\n"
+            "cargo_scope: cargo test -p dropset-feeds -p dropset-archive"
+            " --features dropset-feeds/http,dropset-archive/live\n"
         )
         self.assertEqual(
             vh.doctest_retry_cmd(log, DOC_OFF_METADATA),
@@ -1457,7 +1457,7 @@ class DoctestRaceTest(unittest.TestCase):
         )
 
     def test_a_scope_of_only_doc_off_crates_reruns_nothing(self):
-        log = self.log("cargo_scope: cargo test -p dropset-indexer\n")
+        log = self.log("cargo_scope: cargo test -p dropset-archive\n")
         self.assertEqual(vh.doctest_retry_cmd(log, DOC_OFF_METADATA), ["true"])
 
     def test_the_race_is_retried_once_and_the_retry_settles(self):

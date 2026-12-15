@@ -22,7 +22,7 @@ GATE = '#[ignore = "requires a Docker daemon (Postgres container)"]\n'
 #: The shape the real Makefile has: a conditional recipe over the variable.
 MAKEFILE = (
     "POSTGRES_TEST_CRATES := dropset-feeds \\\n"
-    "\tdropset-indexer\n"
+    "\tdropset-archive\n"
     "\n"
     ".PHONY: test-postgres\n"
     "test-postgres: $(if $(strip $(POSTGRES_TEST_CRATES)),check-nextest)\n"
@@ -117,7 +117,7 @@ class WiringTests(unittest.TestCase):
         # No gated crate and an empty list is a legitimate state, not a drifted
         # spelling.
         self.write(
-            "Makefile", MAKEFILE.replace(" dropset-feeds \\\n\tdropset-indexer", "")
+            "Makefile", MAKEFILE.replace(" dropset-feeds \\\n\tdropset-archive", "")
         )
         self.write("feeds/tests/store.rs", "fn t() {}\n")
         self.assertEqual(self.check(), [])
@@ -188,7 +188,7 @@ class ParsingTests(unittest.TestCase):
     def test_variable_joins_continuations(self):
         self.assertEqual(
             pcw.variable(MAKEFILE, "POSTGRES_TEST_CRATES"),
-            ["dropset-feeds", "dropset-indexer"],
+            ["dropset-feeds", "dropset-archive"],
         )
 
     def test_an_empty_variable_is_an_empty_list_not_absent(self):

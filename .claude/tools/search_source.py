@@ -87,7 +87,7 @@ was measured: getting the section map of **three named docs** cost 3.0k because
 ~200 headings across 18 files — ~60 of them from one architecture spec nobody
 wanted. ``--dir`` picks *subtrees*; ``--glob`` picks *files*::
 
-    --glob docs/fx-survey.md,docs/indexer.md    # exactly these two
+    --glob docs/fx-survey.md,docs/node.md    # exactly these two
     --glob 'programs/**/state.rs'               # by shape, at any depth
     --glob '*.toml'                             # a bare pattern also
                                                 # matches on basename

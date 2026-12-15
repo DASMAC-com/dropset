@@ -8,10 +8,10 @@
 
 # Dropset Interface Spec
 
-The **consumer/client contract** for Dropset: the on-chain events the indexer
+The **consumer/client contract** for Dropset: the on-chain events an indexer
 consumes, their wire representation, the order-book venue mapping, the
-integrator surfaces, the REST API, and the SDK. It is the home for everything
-an outside consumer or client touches.
+integrator surfaces, and the SDK. It is the home for everything an outside
+consumer or client touches.
 
 **Doc boundary.** Dependency flows one way: **`interface.md` → `program/` →
 IDL**. This document references *down* into the protocol spec (`program/`) and
@@ -22,8 +22,8 @@ that schema for human readers.
 
 **Status.** The core flows — `create_vault` / `deposit` / `withdraw` / `swap` —
 are implemented and emit the events below; this spec is the consumer contract
-for those events plus the not-yet-built integrator, REST, and SDK surfaces
-(§4–§6). Items marked **(open: x)** depend on a decision tracked in
+for those events plus the not-yet-built integrator and SDK surfaces (§4,
+§6). Items marked **(open: x)** depend on a decision tracked in
 **§7, Open decisions affecting this contract**.
 
 ______________________________________________________________________
@@ -254,8 +254,7 @@ optional.
 
 **Price / amount encoding (open: f).** Choose one representation (string vs
 scaled integer vs decimal) as the single source of truth shared by the
-`#[event]` structs, the SDK, and the OpenAPI types; CI asserts `/v1` types match
-SDK-generated types.
+`#[event]` structs, the SDK, and any owned REST surface's types.
 
 ______________________________________________________________________
 
@@ -272,7 +271,7 @@ Dropset is an **order-book venue**, not a constant-product pool:
   inventory across active **and tombstoned** vaults, **plus** the market's
   accrued protocol fee — total custody, not matchable liquidity and not
   even all depositor-owned; see **program/market-header.md → MarketHeader**).
-  Its USD figure depends on the conditional price feed (§5, price feed).
+  Its USD figure depends on the conditional price feed (§4, price feed).
 - **Fee taxonomy:** only `taker_fee_rate` maps to a vendor "swap fee" field;
   the one-time `vault_open_fee` and the leader `perf_fee` are protocol-revenue /
   leader-economics, **not** per-trade fees.
@@ -328,37 +327,40 @@ ______________________________________________________________________
 This is the **single home** for how every outside consumer integrates —
 the aggregator vendors, the routers, and our own frontend / bots — split
 by **how each ingests** and whether the integration is in our control.
-`indexer.md` §11 owns only the *net-new `/v1` surfaces* the
-transform-over-`/v1` vendors drive; the per-vendor scoping here is
-authoritative.
+The per-vendor scoping here is authoritative. `/v1` below names an owned,
+read-only REST surface (raw state plus rollups, described by OpenAPI 3.1);
+nothing serves one today, since the prototype indexer that did was removed.
 
-Checked against each vendor's current (2025–2026) onboarding, §5's "thin
+Checked against each vendor's current (2025–2026) onboarding, the "thin
 transforms over `/v1`" framing holds cleanly for essentially **one** path
 (CoinGecko), partly for a **second** (DeFiLlama's volume adapter), and
 **not at all** for the other five — they either never touch `/v1` or need
-surfaces it does not yet expose. The seven aggregator vendors fall into
-**three integration shapes** (DeFiLlama spans two — its volume and TVL
-adapters differ), and only the first is the indexer's to serve.
+surfaces beyond it. The seven aggregator vendors fall into **three
+integration shapes** (DeFiLlama spans two — its volume and TVL adapters
+differ), and only the first is an owned REST surface's to serve. Volume
+flavor is per consumer: raw fills to OHLCV / order-book vendors,
+self-trade-adjusted to wash-sensitive ones.
 
-| Consumer                              | Integration shape                                                                                                                                                                                    | Feeds from               | Control / adapter owner                               | Needs from us                                                              |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------- | -------------------------------------------------------------------------- |
-| **CoinGecko / GeckoTerminal**         | Project-hosted, read-only REST adapter conforming to GeckoTerminal's non-EVM on-chain DEX spec (`/latest-block`, `/asset`, `/pair`, `/events`); the vendor polls it. Order-book shaped.              | **`/v1`**                | **Ours — fixtures-ready** (most listable Solana path) | GeckoTerminal on-chain DEX endpoints + new `/v1` surfaces (indexer.md §11) |
-| **DeFiLlama** (volume / fees)         | `dimension-adapters` **JS PR** whose per-day `fetch` may call `/v1`. Report **self-trade-adjusted `dailyVolume`** (DeFiLlama de-washes) + `dailyFees`; OHLCV / order-book vendors get **raw** fills. | **`/v1`**                | Ours (PR + their review)                              | de-washed `dailyVolume` + `dailyFees`                                      |
-| **DeFiLlama** (TVL)                   | `DefiLlama-Adapters` **JS PR**                                                                                                                                                                       | **on-chain vault reads** | Ours (PR)                                             | vault balances (the deferred TVL rollup)                                   |
-| **DEXScreener**                       | Vendor-side crawler / partner request                                                                                                                                                                | on-chain (their parser)  | **Out of our control — "live on vendor"**             | listing packet: program id + audit + decoder                               |
-| **Birdeye**                           | Vendor-side crawler / BD partner                                                                                                                                                                     | on-chain (their parser)  | **Out of our control — "live on vendor"**             | same listing packet                                                        |
-| **Jupiter**                           | Off-chain **quoting Rust adapter (B1)** implementing the `Amm` trait                                                                                                                                 | **on-chain state**       | Ours (SDK) + Jupiter onboarding                       | slippage-bounded take ix + stable account metas                            |
-| **DFlow**                             | Routing venue (aggregator); same off-chain-quote + on-chain-swap shape                                                                                                                               | **on-chain state**       | Ours (SDK) + DFlow BD                                 | same as Jupiter                                                            |
-| **Titan**                             | Own off-chain venue module + an on-chain adapter module, both from a public template; no stated audit or traction bar.                                                                               | **on-chain state**       | Ours (SDK + adapter module) + Titan review            | `swap_exact_in` + an allocation-free, exact quote                          |
-| **beethoven**                         | A library a calling program links; it brings no aggregator flow. **No handler is built**; a calling program takes through `swap_exact_in`.                                                           | on-chain CPI             | None — not an integration                             | —                                                                          |
-| **Dropset frontend**                  | Consumes `/v1` (vaults, positions, prices).                                                                                                                                                          | **`/v1`**                | Ours                                                  | —                                                                          |
-| **MM bots** (incl. the reference bot) | Read book / vault / fill state from `/v1`; drive quoting via the SDK.                                                                                                                                | **`/v1`** + SDK          | Ours / community                                      | —                                                                          |
+| Consumer                              | Integration shape                                                                                                                                                                                    | Feeds from               | Control / adapter owner                               | Needs from us                                             |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------- | --------------------------------------------------------- |
+| **CoinGecko / GeckoTerminal**         | Project-hosted, read-only REST adapter conforming to GeckoTerminal's non-EVM on-chain DEX spec (`/latest-block`, `/asset`, `/pair`, `/events`); the vendor polls it. Order-book shaped.              | **`/v1`**                | **Ours — fixtures-ready** (most listable Solana path) | GeckoTerminal on-chain DEX endpoints + new `/v1` surfaces |
+| **DeFiLlama** (volume / fees)         | `dimension-adapters` **JS PR** whose per-day `fetch` may call `/v1`. Report **self-trade-adjusted `dailyVolume`** (DeFiLlama de-washes) + `dailyFees`; OHLCV / order-book vendors get **raw** fills. | **`/v1`**                | Ours (PR + their review)                              | de-washed `dailyVolume` + `dailyFees`                     |
+| **DeFiLlama** (TVL)                   | `DefiLlama-Adapters` **JS PR**                                                                                                                                                                       | **on-chain vault reads** | Ours (PR)                                             | vault balances (the deferred TVL rollup)                  |
+| **DEXScreener**                       | Vendor-side crawler / partner request                                                                                                                                                                | on-chain (their parser)  | **Out of our control — "live on vendor"**             | listing packet: program id + audit + decoder              |
+| **Birdeye**                           | Vendor-side crawler / BD partner                                                                                                                                                                     | on-chain (their parser)  | **Out of our control — "live on vendor"**             | same listing packet                                       |
+| **Jupiter**                           | Off-chain **quoting Rust adapter (B1)** implementing the `Amm` trait                                                                                                                                 | **on-chain state**       | Ours (SDK) + Jupiter onboarding                       | slippage-bounded take ix + stable account metas           |
+| **DFlow**                             | Routing venue (aggregator); same off-chain-quote + on-chain-swap shape                                                                                                                               | **on-chain state**       | Ours (SDK) + DFlow BD                                 | same as Jupiter                                           |
+| **Titan**                             | Own off-chain venue module + an on-chain adapter module, both from a public template; no stated audit or traction bar.                                                                               | **on-chain state**       | Ours (SDK + adapter module) + Titan review            | `swap_exact_in` + an allocation-free, exact quote         |
+| **beethoven**                         | A library a calling program links; it brings no aggregator flow. **No handler is built**; a calling program takes through `swap_exact_in`.                                                           | on-chain CPI             | None — not an integration                             | —                                                         |
+| **Dropset frontend**                  | Reads vaults, positions and fills straight off the market accounts and the program's transactions.                                                                                                   | **on-chain state**       | Ours                                                  | —                                                         |
+| **MM bots** (incl. the reference bot) | Read book / vault / fill state over RPC; drive quoting via the SDK.                                                                                                                                  | **on-chain state** + SDK | Ours / community                                      | —                                                         |
 
 ### Transforms over `/v1` — the listable path (CoinGecko, DeFiLlama volume)
 
 Only **CoinGecko / GeckoTerminal** and **DeFiLlama's volume adapter** are
-genuine transforms over `/v1`, and both need `/v1` to grow first (the
-net-new surfaces are tracked in **indexer.md §11**).
+genuine transforms over `/v1`, and both need surfaces beyond raw state and
+rollups. Each is authored against the vendor's **published spec** and
+validated against **the vendor's fixtures** (not self-authored guesses).
 
 - **CoinGecko / GeckoTerminal.** Non-EVM Solana venues are not
   auto-crawled, so the listable path is a small **project-hosted,
@@ -542,22 +544,6 @@ aggregator-listed market has a USD-stable quote leg**; any non-USD-quote
 flagship requires a USD reference feed (GeckoTerminal needs USD reserve/volume
 to display). The *quoting* feed used by makers lives in the **MM-bot layer**,
 not the protocol or indexer.
-
-______________________________________________________________________
-
-## 5. API surface
-
-- **One REST service.** The prototype ships **`/v1` only** (frontend + bots):
-  vaults, positions, prices, book/depth, fills. Heavy derivation (APR, PnL,
-  FX-pair grouping) stays client-side; `/v1` returns raw state + rollups.
-- **Aggregator namespaces** (e.g. the GeckoTerminal endpoints) are **thin
-  transforms over `/v1`**, authored against each vendor's **published spec** and
-  validated against **the vendor's fixtures** (not self-authored guesses).
-- **OpenAPI 3.1** describes the owned surface — primarily the frontend `/v1`
-  contract, where Dropset owns both ends and can codegen typed clients + a mock
-  server. It is not a spec the aggregators "consume."
-- **Volume flavor per consumer:** raw fills to OHLCV/order-book vendors;
-  self-trade-adjusted to DeFiLlama-style wash-sensitive consumers.
 
 ______________________________________________________________________
 
