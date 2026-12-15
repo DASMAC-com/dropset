@@ -1408,12 +1408,8 @@ class BaseTranscriptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             # Older than the window, but written after the digest's close.
             slug, sessions = self._make(tmp, "late", 30)
-            self.assertTrue(
-                all(
-                    r.reason == "not yet digested"
-                    for r in self._scan(slug, sessions, close=self.NOW - 40 * DAY)
-                )
-            )
+            recs = self._scan(slug, sessions, close=self.NOW - 40 * DAY)
+            self.assertEqual([r.reason for r in recs], ["not yet digested"])
 
     def test_an_unknown_digest_state_keeps_everything(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1467,18 +1463,62 @@ class BaseTranscriptTests(unittest.TestCase):
             pc.hold_undigested([record], None)
         self.assertTrue(record.delete)
 
-    def test_run_lists_and_applies_the_base_bucket(self):
-        base = "/repos/dropset"
+    def test_the_digest_close_read_falls_back_to_unknown(self):
         with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            self.assertIsNone(pc.digest_close_ts(base))  # no digest dir
+            digests = base / pc.session_digest.DIGEST_DIR
+            digests.mkdir(parents=True)
+            self.assertIsNone(pc.digest_close_ts(base))  # no history
+            with mock.patch.object(
+                pc.session_digest, "last_close", side_effect=OSError
+            ):
+                self.assertIsNone(pc.digest_close_ts(base))
+
+    def test_a_dropset_slug_is_held_when_unreadable_or_the_digest_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, _ = self._make(tmp, "s", 30)
+            held = pc.Record(slug, "completed", True, "gone", 5)
+            pc.hold_undigested([held], None)
+            self.assertFalse(held.delete)
+            missing = pc.Record(Path(tmp) / "absent", "dropset-old", True, "gone", 5)
+            pc.hold_undigested([missing], self.CLOSE)
+            self.assertFalse(missing.delete)
+
+    def test_a_transcript_that_cannot_be_stat_ed_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, sessions = self._make(tmp, "old", 30)
+            real = Path.stat
+
+            def flaky(self_, *a, **k):
+                if self_.suffix == ".jsonl":
+                    raise PermissionError
+                return real(self_, *a, **k)
+
+            with mock.patch.object(Path, "stat", flaky):
+                recs = self._scan(slug, sessions)
+        self.assertEqual([r.reason for r in recs], ["base transcript unreadable"])
+
+    def test_run_lists_and_applies_the_base_bucket(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = str(Path(tmp) / "repo")
             home = Path(tmp) / "claude"
             slug = home / "projects" / slugify(Path(base))
             slug.mkdir(parents=True)
             cache = Path(tmp) / "cache"
             cache.mkdir()
+            sessions = Path(base) / pc.ESTIMATE_DIR
+            sessions.mkdir(parents=True)
+            history = home / "file-history"
+            history.mkdir()
+            for name, age in (("old", 9), ("fresh", 1)):
+                (slug / f"{name}.jsonl").write_text("{}\n", encoding="utf-8")
+                (slug / name).mkdir()
+                (history / name).mkdir()
+                (sessions / name).write_text("r", encoding="utf-8")
+                for p in (slug / f"{name}.jsonl", history / name, sessions / name):
+                    os.utime(p, (self.NOW - age * DAY,) * 2)
             transcript = slug / "old.jsonl"
-            transcript.write_text("{}\n", encoding="utf-8")
-            (slug / "old").mkdir()
-            os.utime(transcript, (self.NOW - 9 * DAY,) * 2)
             argv = ["p.py", "--now", str(self.NOW), "--dropset-repo", base]
             outputs = []
             for extra in ([], ["--apply"]):
@@ -1495,9 +1535,26 @@ class BaseTranscriptTests(unittest.TestCase):
                 ):
                     self.assertEqual(pc.run(argv + extra), 0)
                 outputs.append(buf.getvalue())
-            gone = not transcript.exists() and not (slug / "old").exists()
+                if not extra:  # the dry run deletes nothing
+                    self.assertTrue(transcript.exists())
+                    self.assertTrue((history / "old").exists())
+            old_gone = [
+                p
+                for p in (transcript, slug / "old", history / "old", sessions / "old")
+                if p.exists()
+            ]
+            fresh_kept = all(
+                p.exists()
+                for p in (
+                    slug / "fresh.jsonl",
+                    slug / "fresh",
+                    history / "fresh",
+                    sessions / "fresh",
+                )
+            )
         self.assertIn("base checkout transcripts", outputs[0])
-        self.assertTrue(gone)
+        self.assertEqual(old_gone, [])
+        self.assertTrue(fresh_kept)
 
 
 if __name__ == "__main__":

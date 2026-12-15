@@ -77,17 +77,18 @@ belt-and-braces because the failure is unrecoverable:
 Every one of the three fails in the keep-more direction: the cost of a false
 keep is disk, the cost of a false delete is a session that cannot be resumed.
 
-Guard 2 protects the **main** worktree's slug as a whole, so the age rule never
-fires on the base checkout's project directory (its mtime follows its newest
-session). Inside that slug each session is classified on its own
-(``scan_base_transcripts``): a transcript, with its sub-agent directory,
-file-history and substrate record, is purged when it is at least
-``BASE_TRANSCRIPT_AGE_DAYS`` (7) old by its last write, is not the current
-session or one whose substrate record was written inside that window (a live
-session), **and the daily digest has read it** (written before the latest
-digest window's close, read as ``upkeep.undigested`` reads it). An unknown
-digest state keeps it. The digested condition also holds the ``completed`` and
-``dropset-old`` slugs of other worktrees: nothing is purged undigested.
+Guard 2 protects the **main** worktree's slug as a whole; its one exception is
+the per-session sweep inside that slug (``scan_base_transcripts``), which only
+ever takes a session that is aged, digested and not live. A transcript, with
+its sub-agent directory, file-history and substrate record, is purged when it
+is at least ``BASE_TRANSCRIPT_AGE_DAYS`` (7) old by its last write, is not the
+current session or one whose substrate record or sidecar was written inside
+that window (a live session), **and the daily digest has read it** (written
+before the latest digest window's close, read as ``upkeep.undigested`` reads
+it). An unknown digest state keeps it. The digested condition also holds the
+``completed`` and ``dropset-old`` slugs of other worktrees: no dropset
+transcript is purged undigested (a foreign slug is never digested, so it keeps
+its age rule).
 
 Safety invariant: the tool only ever deletes a directory, or a digest or
 substrate file, that resolves **under** one of the eight known roots,
@@ -573,13 +574,12 @@ def session_uuids_in(slug_dir: Path) -> set[str]:
     return uuids
 
 
-#: Where the launcher's exit epilogue writes each session's estimate sidecar,
-#: relative to the base checkout — `_ds_exit_estimate` in `.claude/shell/init.zsh`.
 # The base checkout's own project directory is classified per session, not kept
 # whole. A session's transcript there goes when ALL hold: it is at least this
 # many days old by its last write, it is neither the current session nor one
-# whose substrate record was written inside the window (a reopen appends to
-# it), and the daily digest has read it. An unknown digest state keeps it.
+# whose substrate record or sidecar was written inside the window (a reopen
+# appends to it), and the daily digest has read it. An unknown digest state
+# keeps it.
 BASE_TRANSCRIPT_AGE_DAYS = 7
 
 # Worktree-gone slugs holding dropset transcripts, which the same digested rule
@@ -697,6 +697,8 @@ def scan_base_transcripts(
     return records
 
 
+#: Where the launcher's exit epilogue writes each session's estimate sidecar,
+#: relative to the base checkout — `_ds_exit_estimate` in `.claude/shell/init.zsh`.
 ESTIMATE_DIR = Path(".claude") / "session-substrate" / "sessions"
 ESTIMATE_SUFFIX = ".estimate"
 #: Every per-session sidecar in that directory: the estimate, the changed
@@ -1478,11 +1480,18 @@ def run(argv: list[str]) -> int:
         else:
             purged.update(dict.fromkeys(session_uuids_in(r.path), r))
     # A purged base session leaves the kept set its slug put it in, so its
-    # file-history and substrate record go with it.
+    # file-history and substrate record go with it — unless a kept transcript
+    # of another slug holds the same session id.
+    base_slug_dir = proj / slugify(base)
+    elsewhere: set[str] = set()
+    for r in project_records:
+        if not r.delete and r.path != base_slug_dir:
+            elsewhere |= session_uuids_in(r.path)
     for r in base_records:
         if r.delete and r.category == "base-transcript":
-            protected_uuids.discard(r.path.stem)
-            purged[r.path.stem] = r
+            if r.path.stem not in elsewhere:
+                protected_uuids.discard(r.path.stem)
+                purged[r.path.stem] = r
     # The CLI cache uses the same slug scheme; re-tag a deletable slug entry as
     # the cli-cache group so the manifest separates it from transcripts.
     for r in scan_slug_root(
@@ -1555,6 +1564,12 @@ def run(argv: list[str]) -> int:
             # `records`, so that outcome is already on disk here.
             owner = purged.get(r.path.name)
             if r.category == "substrate-marker" and owner and owner.path.exists():
+                continue
+            # A sub-agent directory goes only once its transcript is gone.
+            if (
+                r.category == "base-transcript-dir"
+                and r.path.with_name(f"{r.path.name}.jsonl").exists()
+            ):
                 continue
             # Only an empty-directory record may resolve under the worktrees
             # root: no tree delete is ever contained by it.
