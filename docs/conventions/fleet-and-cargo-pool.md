@@ -41,25 +41,25 @@ so the session — and every Bash command its agent runs — inherits the pool
   cargo 1.100 each unit sits in `build/<package>/<hash>/`, whose hash takes the
   wrapper key (below), so the key separates every workspace crate. The hook once
   exported the cargo-internal `__CARGO_DEFAULT_LIB_METADATA` to restore the
-  hash; it no longer exports it, and a session launched before that still
-  carries it, harmlessly. Every SBF build target and the TUI's deploy strip it
-  (`programs/dropset/release/sbf_build.py`, `tui/src/deploy.rs`), since its
-  value changes the program's bytes. `test_shell_cargo_pool.py` turns red if
-  cargo's layout stops giving each checkout its own directory. **A known cost:**
-  the Solana platform tools carry their own cargo (1.95 on 2026-12-09), set by
-  the platform-tools version, never `rust-toolchain.toml`, and it keeps the old
-  naming. The program's SBF build is one shared file per lane, so it rebuilds on
-  each change of builder. No doctest reads an SBF artifact and the `.so` is
-  copied out under the lock, so this costs time, never correctness. Read a
-  platform-tools bump against it: one carrying cargo 1.100 or newer gets the new
-  layout by itself. The indexer's `doctest = false` predates the fix and stays.
-  `verify_head.py` still retries an `E0463`-only doctest red once, by re-running
-  `cargo test --doc` less every crate whose lib sets `doctest = false` (read
-  from `cargo metadata`; unreadable metadata skips none), and its verdict line
-  records the lane, the key and each missing crate
-  (`race=lane:…,key:…,crate:…`). A key naming another checkout points at a
-  shared key; one naming its own checkout points at a slot the key cannot reach:
-  a cargo before 1.100, or a layout change the pool test flags.
+  hash; it no longer exports it, but a tab opened before that still carries it,
+  as does one that sets it by hand. Every SBF build target and the TUI's deploy
+  strip it (`programs/dropset/release/sbf_build.py`, `tui/src/deploy.rs`): on
+  the platform tools' cargo its value still changes the program's bytes.
+  `test_shell_cargo_pool.py` turns red if cargo's layout stops giving each
+  checkout its own directory. **A known cost:** the Solana platform tools carry
+  their own cargo (1.95 on 2026-12-09), set by the platform-tools version, never
+  `rust-toolchain.toml`, and it keeps the old naming. The program's SBF build is
+  one shared file per lane, so it rebuilds on each change of builder. No doctest
+  reads an SBF artifact and the `.so` is copied out under the lock, so this
+  costs time, never correctness. Read a platform-tools bump against it: one
+  carrying cargo 1.100 or newer gets the new layout by itself. The indexer's
+  `doctest = false` predates the fix and stays. `verify_head.py` still retries
+  an `E0463`-only doctest red once, by re-running `cargo test --doc` less every
+  crate whose lib sets `doctest = false` (read from `cargo metadata`; unreadable
+  metadata skips none), and its verdict line records the lane, the key and each
+  missing crate (`race=lane:…,key:…,crate:…`). A key naming another checkout
+  points at a shared key; one naming its own checkout points at a slot the key
+  cannot reach: a cargo before 1.100, or a layout change the pool test flags.
 - **`CARGO_BUILD_JOBS`** comes from the runtime config, **required**
   like the lane count (see "Lanes" below); the hook does not derive
   it. Exported, it also bounds any cargo outside the lock.
