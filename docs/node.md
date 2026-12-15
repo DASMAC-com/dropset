@@ -257,7 +257,7 @@ their usage and database errors to standard error ("The database"),
 | `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`                              | a stop stage passed its deadline                        |
 | `pid file failed`          | warn  | `path`, `error`                                              | just after `started`, if the pid file was not written   |
 | `pid file removal failed`  | warn  | `path`, `error`                                              | just before `shutting down`, if it could not be removed |
-| `shutting down`            | info  | `records_unwritten`, 0 for now                               | the last line of a clean stop                           |
+| `shutting down`            | info  | `records_unwritten`                                          | the last line of a clean stop                           |
 | `fatal`                    | error | `error`, `location`, `exit_code`                             | the last line of a failed run                           |
 | `stop already in progress` | info  | `stage`, `remaining_ms`                                      | a second stop signal during the stop                    |
 | `health file failed`       | warn  | `path`, `error`                                              | a write failed, at the first or after one that worked   |
@@ -286,22 +286,20 @@ their usage and database errors to standard error ("The database"),
 - The two pid file lines and `health file failed` carry the file's
   `path` and the system's text for the failure as `error`, which names
   no secret ("The pid file", "The health check").
-- A line whose event does not exist yet is listed, with its fixture,
-  and first written by the build that creates the event. The writer's
-  loop writes the two storage lines and `batch rejected`, but no task
-  sends a record yet, so none is written; `records gap closed` waits
-  on the gap record's write too. Their fields are the build's own
-  until the event-lines design gives them: `records dropped` carries
-  the run's two counts and its first `seq` as the line is written,
-  `batch rejected` the batch's record count, its first and last `seq`
-  and the sink's text, and `records gap closed` the closed gap's
-  `dropped_raw`, `dropped_kept`, `dropped_bytes`, `first_seq`,
-  `last_seq`, `from` and `to`, the two times written like `ts`. The
-  build that reads the manifest's rows prints the three manifest lines.
-  The node already writes `shutdown stage overran` and
-  `stop already in progress`, but each needs a task that holds the
-  stop up, and the one registered task, the writer, ends at once when
-  stopped holding no batch.
+- A line whose event does not exist yet is listed, with its fixture, and first
+  written by the build that creates the event. The writer's loop writes the two
+  storage lines, `batch rejected` and `records gap closed`, though the one
+  record sent yet is stage 3's `Node Stopped` ("Signals, the stop and the exit
+  codes"). Their fields are the build's own until the event-lines design gives
+  them: `records dropped` carries the run's two counts and its first `seq` as
+  the line is written, `batch rejected` the batch's record count, its first and
+  last `seq` and the sink's text, and `records gap closed` the closed gap's
+  `dropped_raw`, `dropped_kept`, `dropped_bytes`, `first_seq`, `last_seq`,
+  `from` and `to`, the two times written like `ts`. The build that reads the
+  manifest's rows prints the three manifest lines. The node already writes
+  `shutdown stage overran` and `stop already in progress`, but each needs a task
+  that holds the stop up, and the one registered task, the writer, does so only
+  while the store is down.
 
 The table is held to the node's list of lines by a test. Every line also
 has a fixture under `node/src/logger/fixtures/`.
@@ -485,8 +483,9 @@ start, and it outlives every run of the writer task.
 - When the writer task fails (not when it is stopped), the supervisor
   marks it `Down`, `since` the failure, unless it is down already.
 - With the `record` module off there is no writer, and it stays `Down`
-  for the whole run. With it on, no task sends a record yet, so the
-  writer never writes and it stays `Down` too.
+  for the whole run. With it on, no task sends a record yet, so it stays
+  `Down` until the stop, whose `Node Stopped` is the first record the
+  writer stores.
 
 It is a topic ("Topics and commands"): every task reads it through
 `topics.storage()`, whose reader returns the state now or waits for the
@@ -537,8 +536,8 @@ handed.
 `node/src/writer/run.rs` is the writer task: one task, registered with a
 `CountingSink` when the `record` module is on, never otherwise. Each run
 borrows the queue's receiving end, which the supervisor lends under a lock, and
-writes batch after batch. The gap record's write and the stop come next: for
-now a run ends at a stop it sees while it holds no batch.
+writes batch after batch, and a gap record after each run of drops, until the
+queue is closed and empty.
 
 - **Batching.** A batch opens with the first record taken off the queue and
   closes at the first of three limits, each a constant: 1,000 records; 4 MB,
@@ -565,6 +564,25 @@ now a run ends at a stop it sees while it holds no batch.
   supervisor can read it: record count, bytes, first and last `seq`. It stays
   through every retry and is cleared at the accept, or after a rejected batch
   has joined the drop state.
+- **The gap record.** The writer looks at the drop state after each batch the
+  sink accepts or rejects, and once a second while it has nothing to write. A
+  run that has ended ("The records") gets one gap record, taken under the
+  sender's lock with the next `seq` and handed to the sink alone, as a batch of
+  one, apart from the batch path: it never goes through the queue, adds nothing
+  to the byte count and has no note. It never changes, so every try sends the
+  same record. `Unavailable` is retried with the batch's waits and failed-write
+  marks. Accepted, it clears what it carried and writes `records gap closed`;
+  drops that came after it was made stay, to form the next gap. Rejected, it is
+  discarded, the drop state keeps everything, `batch rejected` follows its rule,
+  and the next gap, under a new `seq` and covering everything outstanding, is
+  made no sooner than 30 seconds later.
+- **The stop** is the closed queue; the stop handle is not read, nor the stage's
+  deadline. The writer keeps taking and writing until the queue is closed and
+  empty. A batch then closes as soon as the queue has nothing more to give,
+  never waiting out its 250 ms, and the wait between tries is 1 second flat.
+  Its last act is a gap for any drops outstanding, the second not waited out,
+  tried like any batch; it may carry a higher `seq` than `Node Stopped`. Then
+  it returns `Ok` and its sink is dropped, unless the stage aborts it first.
 - **Totals**, never reset: every `write` is timed from the call to its answer,
   a cancelled one counting its 10 seconds, into a histogram the heartbeat reads
   without zeroing; batches and records accepted; and each venue's carried bytes
@@ -591,11 +609,17 @@ with nothing to stop takes no time and writes no line. A stage past its deadline
 aborts what is still running, writes one `shutdown stage overran` line naming
 the stage, the tasks and the deadline, and the next stage starts; an abort lands
 only at the task's next await, and the exit ends a task that never reaches one.
-Stage 3 does not yet send the `Node Stopped` record or close the record queue
-before waiting for the writer; the writer's stop is not built yet ("The
-writer"). The 15, 2 and 25 seconds are constants, not settings, sized to a host
-that waits 30 seconds before it kills the node. Then the pid file is removed,
-`shutting down` is written with `records_unwritten`, and the node exits 0.
+Before waiting for the writer, stage 3 sends the `Node Stopped` record and
+closes the record queue's sending side, which is the writer's stop ("The
+writer"); a record sent after that is a drop. The 15, 2 and 25 seconds are
+constants, not settings, sized to a host that waits 30 seconds before it kills
+the node. Then the pid file is removed, `shutting down` is written with
+`records_unwritten`, and the node exits 0. The supervisor counts
+`records_unwritten` once the writer has ended, waiting up to a second for an
+aborted one to let go of the queue: the entries still on the queue plus every
+record the writer took off it and had not had answered, counted as each was
+taken (the batch in hand, one being built, one carried to the next). A batch
+in hand at an abort is counted though the store may have taken it.
 
 During the stop the signals are still read. Every further SIGTERM or SIGINT is
 ignored, and the first such repeat writes one `stop already in progress` line

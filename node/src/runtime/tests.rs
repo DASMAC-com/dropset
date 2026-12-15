@@ -13,9 +13,13 @@ use serde_json::Value;
 
 use super::*;
 use crate::node_log;
+use crate::records::{NodeEvent, Record};
 use crate::supervisor::panic_hook::{self, child};
 use crate::supervisor::task::{TaskContext, TaskSpec};
 use crate::supervisor::{Runs, TaskId};
+use crate::writer;
+use crate::writer::run::{InHandSlot, WriterParts};
+use crate::writer::sink::scripted::{Answer, ScriptedSink, Seen};
 
 /// The least valid settings with `DROPSET_NODE_ENABLE` set to `enable`,
 /// and a run directory of the test's own.
@@ -135,6 +139,8 @@ struct Fake {
     sender: UnboundedSender<Signal>,
     signals: UnboundedReceiver<Signal>,
     run_dir: PathBuf,
+    writer: WriterStop,
+    parts: WriterParts,
 }
 
 impl Fake {
@@ -146,11 +152,24 @@ impl Fake {
         ));
         let run_dir = scratch(test);
         let settings = settings(enable, run_dir.to_str().unwrap());
-        let effects = node_log::setup(&log, settings.queue_bytes()).effects;
-        let (mut supervisor, handle) = Supervisor::with_random(effects, || 0);
+        let setup = node_log::setup(&log, settings.queue_bytes());
+        let (mut supervisor, handle) = Supervisor::with_random(setup.effects, || 0);
         for spec in specs {
             supervisor.register(spec).unwrap();
         }
+        let parts = WriterParts {
+            queue: Arc::new(tokio::sync::Mutex::new(setup.queue)),
+            records: setup.records,
+            storage: supervisor.storage_marks(),
+            figures: setup.writer_figures,
+            in_hand: InHandSlot::default(),
+            kind_of: Arc::new(|_| None),
+        };
+        let writer = WriterStop::new(
+            parts.records.clone(),
+            Arc::clone(&parts.queue),
+            parts.in_hand.clone(),
+        );
         let (sender, signals) = mpsc::unbounded_channel();
         Fake {
             capture,
@@ -161,7 +180,23 @@ impl Fake {
             sender,
             signals,
             run_dir,
+            writer,
+            parts,
         }
+    }
+
+    /// A node whose writer is the real one, its sink answering every write
+    /// from `script`; the batches it was handed are in what is returned.
+    fn with_writer(test: &str, script: Vec<Answer>) -> (Fake, Seen) {
+        let mut fake = Fake::new(test, "ingest,record", vec![]);
+        let sink = ScriptedSink::new(script);
+        let seen = sink.seen();
+        let one = Mutex::new(Some(sink));
+        let spec = writer::run::spec(fake.parts.clone(), move || {
+            one.lock().unwrap().take().expect("one run of the writer")
+        });
+        fake.supervisor.register(spec).unwrap();
+        (fake, seen)
     }
 
     async fn run(self) -> (ExitCode, Capture, PathBuf) {
@@ -174,6 +209,8 @@ impl Fake {
             sender,
             signals,
             run_dir,
+            writer,
+            parts: _,
         } = self;
         // The test keeps no sender, so `sender` is the stream's only one.
         drop(sender);
@@ -187,6 +224,7 @@ impl Fake {
             handle,
             signals,
             pid_file,
+            writer,
         })
         .await;
         (exit, capture, run_dir)
@@ -216,6 +254,65 @@ fn stage_three_stops_the_writer_only_with_the_record_module() {
     assert_eq!(three, [TaskKind::Writer]);
     let [_, _, three] = stage_kinds(settings("ingest", "/tmp").modules());
     assert!(three.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn stage_three_sends_node_stopped_once_and_the_closed_queue_ends_the_writer() {
+    let (fake, seen) = Fake::with_writer("node-stopped", vec![Answer::Accept]);
+    send_after(&fake.sender, SECOND, TERM);
+    let (exit, capture, _) = fake.run().await;
+
+    assert_eq!(exit, ExitCode::SUCCESS);
+    // No overrun: the writer ended on its own, its stop handle unread.
+    assert_eq!(
+        capture.msgs(),
+        ["started", "stopping", "storage up", "shutting down"]
+    );
+    let stopped = seen
+        .batches()
+        .concat()
+        .into_iter()
+        .filter(|stamped| {
+            matches!(
+                stamped.record,
+                Record::Node {
+                    event: NodeEvent::Stopped,
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(stopped, 1);
+    assert_eq!(capture.the("shutting down")[0]["records_unwritten"], 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_writer_aborted_at_the_stop_leaves_its_count_on_the_last_line() {
+    let (fake, seen) = Fake::with_writer("store-down", vec![Answer::Unavailable; 40]);
+    // A full batch held through every retry, and 500 queued behind it.
+    for _ in 0..1_500 {
+        fake.parts.records.send(crate::records::fixtures::status());
+    }
+    send_after(&fake.sender, SECOND, TERM);
+    let (exit, capture, _) = fake.run().await;
+
+    assert_eq!(exit, ExitCode::SUCCESS);
+    assert_eq!(
+        capture.msgs(),
+        [
+            "started",
+            "storage down",
+            "stopping",
+            "shutdown stage overran",
+            "shutting down",
+        ]
+    );
+    // Retried each second, the same batch of 1,000 held throughout.
+    let batches = seen.batches();
+    assert!(batches.len() >= 20);
+    assert!(batches.iter().all(|batch| batch.len() == 1_000));
+    // The batch in hand, the 500 behind it and `Node Stopped`.
+    assert_eq!(capture.the("shutting down")[0]["records_unwritten"], 1_501);
 }
 
 #[test]

@@ -1,5 +1,7 @@
 //! The writer's loop on the paused clock, against the scripted sink.
 
+mod gap;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -10,6 +12,7 @@ use tokio::time::{sleep, Instant};
 use super::*;
 use crate::logger::Line;
 use crate::records::drops::fake::Kept as RecordsKept;
+use crate::records::queue::queue_with_clock;
 use crate::records::{fixtures, queue, Record};
 use crate::settings::{Module, Modules};
 use crate::supervisor::effects::fake::Journal;
@@ -42,7 +45,32 @@ struct Rig {
     calls: Arc<Mutex<Vec<Instant>>>,
     storage_lines: StorageKept,
     records_lines: RecordsKept,
-    _run: JoinHandle<()>,
+    run: JoinHandle<()>,
+}
+
+/// A drops clock reading `START` plus the paused clock's time since the
+/// rig was built, on the test's own thread.
+mod paused {
+    use std::cell::Cell;
+
+    use tokio::time::Instant;
+
+    use crate::model::UnixMicros;
+    use crate::writer::signal::fake::START;
+
+    thread_local! {
+        static ORIGIN: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+
+    pub fn start() {
+        ORIGIN.with(|origin| origin.set(Some(Instant::now())));
+    }
+
+    pub fn now() -> UnixMicros {
+        let origin = ORIGIN.with(Cell::get).expect("started");
+        let elapsed = u64::try_from(origin.elapsed().as_micros()).unwrap_or(u64::MAX);
+        UnixMicros(START.0 + elapsed)
+    }
 }
 
 impl Rig {
@@ -54,6 +82,26 @@ impl Rig {
     fn with_kinds(script: impl IntoIterator<Item = Answer>, kind_of: KindOf) -> Self {
         let records_lines = RecordsKept::default();
         let (sender, receiver) = queue(usize::MAX, START, Arc::new(records_lines.clone()));
+        Self::over(sender, receiver, records_lines, script, kind_of)
+    }
+
+    /// A rig over a queue bounded at `bound` bytes, its drops timed by the
+    /// paused clock, so a run of drops ends as the test sleeps.
+    fn bounded(bound: usize, script: impl IntoIterator<Item = Answer>) -> Self {
+        let records_lines = RecordsKept::default();
+        paused::start();
+        let log = Arc::new(records_lines.clone());
+        let (sender, receiver) = queue_with_clock(bound, START, paused::now, log);
+        Self::over(sender, receiver, records_lines, script, Arc::new(|_| None))
+    }
+
+    fn over(
+        sender: RecordSender,
+        receiver: QueueReceiver,
+        records_lines: RecordsKept,
+        script: impl IntoIterator<Item = Answer>,
+        kind_of: KindOf,
+    ) -> Self {
         let storage_lines = StorageKept::default();
         let parts = WriterParts {
             queue: Arc::new(tokio::sync::Mutex::new(receiver)),
@@ -71,7 +119,7 @@ impl Rig {
             calls: Arc::clone(&calls),
         };
         let running = parts.clone();
-        let run = tokio::spawn(async move { running.run(sink, Stop::default()).await });
+        let run = tokio::spawn(async move { running.run(sink).await });
         Self {
             sender,
             parts,
@@ -79,8 +127,15 @@ impl Rig {
             calls,
             storage_lines,
             records_lines,
-            _run: run,
+            run,
         }
+    }
+
+    /// The batches the sink was handed, each as its records' `seq`.
+    fn numbers(&self) -> Vec<Vec<u64>> {
+        let batches = self.seen.batches();
+        let numbers = |batch: &Vec<Stamped>| batch.iter().map(|stamped| stamped.seq).collect();
+        batches.iter().map(numbers).collect()
     }
 
     fn send(&self, records: impl IntoIterator<Item = Record>) {

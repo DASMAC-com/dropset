@@ -1,13 +1,13 @@
 //! The writer's loop: it takes records off the queue into batches, hands
 //! each to its sink, sends a batch again until the store takes it, and
-//! discards one the store refuses. See `docs/node.md`, "The writer".
-//!
-//! The gap record's write and the stop are not built yet: a run ends at a
-//! stop it sees while it holds no batch.
+//! discards one the store refuses. After a run of drops it hands the sink
+//! the run's gap record, and at the stop it stores what is queued, then
+//! ends. See `docs/node.md`, "The writer".
 
 #[cfg(test)]
 mod tests;
 
+use std::slice;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -16,12 +16,12 @@ use tokio::time::{sleep, sleep_until, timeout, Instant};
 use super::figures::WriterFigures;
 use super::signal::StorageMarks;
 use super::sink::{CountingSink, Sink, SinkError};
-use crate::model::VenueId;
+use crate::model::{UnixMicros, VenueId};
 use crate::records::queue::{Queued, VenueKind};
-use crate::records::{QueueReceiver, RecordSender, Stamped};
+use crate::records::{NodeEvent, QueueReceiver, Record, RecordSender, Stamped};
 use crate::settings::{Module, Modules};
 use crate::supervisor::run_loop::{RegisterError, Supervisor};
-use crate::supervisor::task::{Stop, TaskSpec};
+use crate::supervisor::task::TaskSpec;
 use crate::supervisor::{Runs, TaskError, TaskId, TaskKind};
 
 /// A batch closes at this many records.
@@ -41,9 +41,23 @@ pub const FIRST_RETRY: Duration = Duration::from_secs(1);
 /// The wait doubles to this, then stays.
 pub const LAST_RETRY: Duration = Duration::from_secs(30);
 
+/// The wait between tries once the queue is closed, at the stop.
+pub const STOP_RETRY: Duration = Duration::from_secs(1);
+
 /// A `write` with no answer by then is cancelled and counts as
 /// `Unavailable`.
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How often the writer looks at the drop state while it has nothing to
+/// write.
+pub const GAP_LOOK: Duration = Duration::from_secs(1);
+
+/// After a rejected gap record, how long before the writer makes another.
+pub const GAP_AFTER_REJECTION: Duration = Duration::from_secs(30);
+
+/// How long the count at exit waits for an aborted writer to let go of the
+/// queue.
+pub const UNWRITTEN_WAIT: Duration = Duration::from_secs(1);
 
 /// The `storage down` text of a cancelled `write`.
 const TIMED_OUT: &str = "the write timed out after 10 s";
@@ -69,7 +83,7 @@ pub struct WriterParts {
 
 /// The note of the batch the writer holds: written before each call to
 /// the sink, kept through every retry, cleared once the batch is accepted
-/// or rejected.
+/// or rejected. A gap record has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InHand {
     pub records: u64,
@@ -78,23 +92,90 @@ pub struct InHand {
     pub last_seq: u64,
 }
 
-/// Where the writer keeps its note, for the supervisor to read.
+/// Where the writer keeps its note, and the count of the records it has
+/// taken off the queue, for the supervisor to read.
 #[derive(Clone, Debug, Default)]
-pub struct InHandSlot(Arc<Mutex<Option<InHand>>>);
+pub struct InHandSlot(Arc<Mutex<Held>>);
+
+#[derive(Debug, Default)]
+struct Held {
+    note: Option<InHand>,
+    /// Taken off the queue and not yet answered: the batch in hand, the
+    /// one being built, and a record carried to the next.
+    taken: u64,
+}
 
 impl InHandSlot {
     /// The note now, `None` while the writer holds no batch.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read at the stop"))]
+    #[cfg(test)]
     pub fn read(&self) -> Option<InHand> {
-        *self.lock()
+        self.lock().note
+    }
+
+    /// The records the writer took off the queue and has not had answered,
+    /// counted as each is taken, so an abort at any await leaves it exact.
+    pub fn held(&self) -> u64 {
+        self.lock().taken
     }
 
     fn set(&self, note: Option<InHand>) {
-        *self.lock() = note;
+        self.lock().note = note;
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<InHand>> {
+    fn took(&self) {
+        let mut held = self.lock();
+        held.taken = held.taken.saturating_add(1);
+    }
+
+    fn answered(&self, records: usize) {
+        let mut held = self.lock();
+        let records = u64::try_from(records).unwrap_or(u64::MAX);
+        held.taken = held.taken.saturating_sub(records);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Held> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What stage 3 of the stop needs of the writer: the queue's sending side
+/// to close, and the count of what was not stored once the writer ended.
+#[derive(Clone)]
+pub struct WriterStop {
+    records: RecordSender,
+    queue: LentQueue,
+    in_hand: InHandSlot,
+}
+
+impl WriterStop {
+    pub fn new(records: RecordSender, queue: LentQueue, in_hand: InHandSlot) -> Self {
+        WriterStop {
+            records,
+            queue,
+            in_hand,
+        }
+    }
+
+    /// Sends the `Node Stopped` record and closes the queue's sending side,
+    /// so the writer stores what is queued and ends.
+    pub fn close(&self) {
+        let at = UnixMicros::now();
+        self.records.send(Record::node(NodeEvent::Stopped, at));
+        self.records.close();
+    }
+
+    /// Once the writer has ended: the entries still on the queue plus what
+    /// it held. A batch in hand at an abort counts, though the store may
+    /// have taken it. An aborted writer may still be ending when its stage
+    /// returns, so this waits for its hold on the queue, up to
+    /// `UNWRITTEN_WAIT`; past that, which only a writer that never reaches
+    /// an await leaves, the held records are counted alone.
+    pub async fn unwritten(&self) -> u64 {
+        let queued = timeout(UNWRITTEN_WAIT, self.queue.lock())
+            .await
+            .map_or(0, |queue| queue.len());
+        let queued = u64::try_from(queued).unwrap_or(u64::MAX);
+        queued.saturating_add(self.in_hand.held())
     }
 }
 
@@ -129,6 +210,21 @@ impl Batch {
     }
 }
 
+/// What the queue gave the writer.
+enum Next {
+    Batch(Batch),
+    /// Nothing for a second.
+    Quiet,
+    /// The queue is closed and empty: the stop.
+    Closed,
+}
+
+/// The sink's last answer to a write it was given again until it gave one.
+enum Answered {
+    Accepted,
+    Rejected(String),
+}
+
 /// Registers the writer, running with a counting sink, when the `record`
 /// module is on; true if it did. With it off there is no writer, and the
 /// storage signal stays down for the whole run.
@@ -144,7 +240,9 @@ pub fn register(
     Ok(true)
 }
 
-/// The writer's task, with a sink from `make_sink` for each run.
+/// The writer's task, with a sink from `make_sink` for each run. Its stop
+/// handle is not read: the writer's stop is the closed queue, and the
+/// stage's deadline is the supervisor's to apply.
 pub fn spec<S: Sink>(
     parts: WriterParts,
     make_sink: impl Fn() -> S + Send + Sync + 'static,
@@ -155,11 +253,11 @@ pub fn spec<S: Sink>(
         TaskKind::Writer,
         vec![],
         Runs::Forever,
-        move |context| {
+        move |_context| {
             let parts = parts.clone();
             let sink = make_sink();
             async move {
-                parts.run(sink, context.stop).await;
+                parts.run(sink).await;
                 Ok::<(), TaskError>(())
             }
         },
@@ -168,64 +266,139 @@ pub fn spec<S: Sink>(
 
 impl WriterParts {
     /// One run: borrows the queue for its length and writes batch after
-    /// batch until a stop finds it holding none, or the queue closes.
-    pub async fn run<S: Sink>(&self, mut sink: S, stop: Stop) {
+    /// batch, and the gap record after each run of drops, until the queue
+    /// is closed and empty. Its last act is a gap for any drops still
+    /// outstanding, the second not waited out.
+    pub async fn run<S: Sink>(&self, mut sink: S) {
         let mut queue = self.queue.lock().await;
         // A record taken off the queue that did not fit the batch before
         // it, and when it was taken: it opens the next.
         let mut carry: Option<(Queued, Instant)> = None;
-        while let Some(batch) = next_batch(&mut queue, &mut carry, &stop).await {
-            self.deliver(&mut sink, batch).await;
+        // No new gap before this, after one was rejected.
+        let mut no_gap_before: Option<Instant> = None;
+        loop {
+            match next_batch(&mut queue, &mut carry, &self.in_hand).await {
+                Next::Batch(batch) => self.deliver(&mut sink, &queue, batch).await,
+                Next::Quiet => {}
+                Next::Closed => break,
+            }
+            if no_gap_before.is_none_or(|at| Instant::now() >= at) {
+                let gap = self.records.take_gap(self.records.now());
+                no_gap_before = self.write_gap(&mut sink, &queue, gap).await;
+            }
         }
+        let gap = self.records.take_gap_at_stop();
+        self.write_gap(&mut sink, &queue, gap).await;
     }
 
     /// Sends `batch` until the sink accepts or rejects it.
-    async fn deliver<S: Sink>(&self, sink: &mut S, batch: Batch) {
+    async fn deliver<S: Sink>(&self, sink: &mut S, queue: &QueueReceiver, batch: Batch) {
         self.in_hand.set(Some(batch.note()));
+        match self.write(sink, queue, &batch.records).await {
+            Answered::Accepted => {
+                self.records.bytes().take_off(batch.bytes);
+                self.figures.accepted(&batch.records, &batch.sizes);
+                self.in_hand.set(None);
+                self.in_hand.answered(batch.records.len());
+                self.storage.accepted();
+            }
+            // Neither storage mark: a refused batch says nothing about
+            // whether the store can be reached.
+            Answered::Rejected(text) => {
+                let kind_of = |venue: &VenueId| (self.kind_of)(venue);
+                self.records
+                    .batch_rejected(&batch.records, &batch.sizes, kind_of, &text);
+                self.in_hand.set(None);
+                self.in_hand.answered(batch.records.len());
+            }
+        }
+    }
+
+    /// Sends `gap`, if any, alone and apart from the batch path: no note,
+    /// nothing off the byte count, the same record on every try. Accepted,
+    /// it clears what it carried; rejected, the drops stay whole and the
+    /// time before which no new gap is made is returned.
+    async fn write_gap<S: Sink>(
+        &self,
+        sink: &mut S,
+        queue: &QueueReceiver,
+        gap: Option<Stamped>,
+    ) -> Option<Instant> {
+        let gap = gap?;
+        match self.write(sink, queue, slice::from_ref(&gap)).await {
+            Answered::Accepted => {
+                self.records.gap_stored();
+                self.storage.accepted();
+                None
+            }
+            Answered::Rejected(text) => {
+                // Notes no drop: the gap is passed over, its rule for
+                // `batch rejected` kept.
+                let kind_of = |venue: &VenueId| (self.kind_of)(venue);
+                self.records
+                    .batch_rejected(slice::from_ref(&gap), &[0], kind_of, &text);
+                Some(Instant::now() + GAP_AFTER_REJECTION)
+            }
+        }
+    }
+
+    /// Hands `records` to the sink until it accepts or rejects them, each
+    /// `Unavailable` or timed-out call marked a failed write.
+    async fn write<S: Sink>(
+        &self,
+        sink: &mut S,
+        queue: &QueueReceiver,
+        records: &[Stamped],
+    ) -> Answered {
         let mut wait = FIRST_RETRY;
         loop {
             let called = Instant::now();
-            let answer = timeout(WRITE_TIMEOUT, sink.write(&batch.records)).await;
+            let answer = timeout(WRITE_TIMEOUT, sink.write(records)).await;
             self.figures.write_timed(called.elapsed());
             match answer {
-                Ok(Ok(())) => {
-                    self.records.bytes().take_off(batch.bytes);
-                    self.figures.accepted(&batch.records, &batch.sizes);
-                    self.in_hand.set(None);
-                    self.storage.accepted();
-                    return;
-                }
-                // Neither storage mark: a refused batch says nothing about
-                // whether the store can be reached.
-                Ok(Err(SinkError::Rejected(text))) => {
-                    let kind_of = |venue: &VenueId| (self.kind_of)(venue);
-                    self.records
-                        .batch_rejected(&batch.records, &batch.sizes, kind_of, &text);
-                    self.in_hand.set(None);
-                    return;
-                }
+                Ok(Ok(())) => return Answered::Accepted,
+                Ok(Err(SinkError::Rejected(text))) => return Answered::Rejected(text),
                 Ok(Err(SinkError::Unavailable(text))) => self.storage.failed(&text),
                 Err(_) => self.storage.failed(TIMED_OUT),
             }
-            sleep(wait).await;
+            wait_to_retry(queue, wait).await;
             wait = wait.saturating_mul(2).min(LAST_RETRY);
         }
     }
 }
 
-/// The next batch, once one of its limits closes it; `None` at a stop
-/// seen with nothing taken, or once the queue has closed and is empty.
+/// Waits `wait` in steps of `STOP_RETRY`, ending at the first step that
+/// finds the queue closed: at the stop, the wait is 1 second flat.
+async fn wait_to_retry(queue: &QueueReceiver, wait: Duration) {
+    let mut left = wait;
+    while !left.is_zero() {
+        let step = left.min(STOP_RETRY);
+        sleep(step).await;
+        left = left.saturating_sub(step);
+        if queue.is_closed() {
+            return;
+        }
+    }
+}
+
+/// The next batch, once one of its limits closes it or the queue has
+/// nothing more to give at the stop; `Quiet` after a second with nothing
+/// taken, `Closed` once the queue is closed and empty. Each record taken
+/// off the queue is counted in `slot` as it is taken.
 async fn next_batch(
     queue: &mut QueueReceiver,
     carry: &mut Option<(Queued, Instant)>,
-    stop: &Stop,
-) -> Option<Batch> {
+    slot: &InHandSlot,
+) -> Next {
     let (first, taken_at) = match carry.take() {
         Some(carried) => carried,
-        None => tokio::select! {
-            biased;
-            () = stop.wait() => return None,
-            queued = queue.recv() => (queued?, Instant::now()),
+        None => match timeout(GAP_LOOK, queue.recv()).await {
+            Ok(Some(queued)) => {
+                slot.took();
+                (queued, Instant::now())
+            }
+            Ok(None) => return Next::Closed,
+            Err(_) => return Next::Quiet,
         },
     };
     let mut batch = Batch::default();
@@ -235,11 +408,14 @@ async fn next_batch(
         let queued = tokio::select! {
             biased;
             () = sleep_until(closes_at) => break,
+            // A closed queue gives `None` at once when empty, so at the
+            // stop the batch never waits out its 250 ms.
             queued = queue.recv() => match queued {
                 Some(queued) => queued,
                 None => break,
             },
         };
+        slot.took();
         if batch.bytes.saturating_add(queued.size) > BATCH_BYTES {
             // Its 250 ms runs from now, while this batch is delivered: after
             // a slow delivery the carried record goes at once, alone.
@@ -248,5 +424,5 @@ async fn next_batch(
         }
         batch.push(queued);
     }
-    Some(batch)
+    Next::Batch(batch)
 }

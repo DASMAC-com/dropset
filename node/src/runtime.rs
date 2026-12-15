@@ -22,6 +22,7 @@ use crate::settings::{Module, Modules, Settings};
 use crate::supervisor::heartbeat::Heartbeat;
 use crate::supervisor::run_loop::{Handle, Supervisor};
 use crate::supervisor::TaskKind;
+use crate::writer::run::WriterStop;
 
 /// What the signal thread sends the node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +90,9 @@ pub struct Node<'a> {
     pub signals: UnboundedReceiver<Signal>,
     /// Written in setup; a failure is logged just after `started`.
     pub pid_file: Result<PidFile, WriteError>,
+    /// The queue's sending side, closed in stage 3, and the count of what
+    /// the writer did not store.
+    pub writer: WriterStop,
 }
 
 /// What the exit follows: what started the stop, or a panic of the
@@ -134,13 +138,14 @@ pub async fn run(node: Node<'_>) -> ExitCode {
         handle,
         mut signals,
         pid_file,
+        writer,
     } = node;
     if let Some(cause) = waiting_cause(&mut signals) {
         let pid_file = logged_pid_file(log, pid_file);
         if let Cause::Signal(signal) = cause {
             log.log(&Line::Stopping { signal });
         }
-        return last_acts(log, cause, pid_file);
+        return last_acts(log, cause, pid_file, writer.unwritten().await);
     }
     let started_at = Instant::now();
     log.log(&Line::Started {
@@ -168,9 +173,12 @@ pub async fn run(node: Node<'_>) -> ExitCode {
     };
     let cause = tokio::select! {
         () = &mut supervised => return fatal(log, FatalError::SupervisorEnded),
-        cause = stop(log, &handle, settings.modules(), cause, &mut signals) => cause,
+        cause = stop(log, &handle, settings.modules(), &writer, cause, &mut signals) => cause,
     };
-    last_acts(log, cause, pid_file)
+    // Counted once the writer has ended: stage 3 has waited for it, and an
+    // aborted one is waited for here.
+    let unwritten = writer.unwritten().await;
+    last_acts(log, cause, pid_file, unwritten)
 }
 
 /// The pid file, its failure logged.
@@ -212,8 +220,9 @@ async fn next_cause(signals: &mut UnboundedReceiver<Signal>) -> Cause {
 
 /// After the stages: the exit the cause names. Only a stop on a signal
 /// removes the pid file (the last act before the last line) and writes
-/// `shutting down`; on any other exit the file stays.
-fn last_acts(log: &Logger, cause: Cause, pid_file: Option<PidFile>) -> ExitCode {
+/// `shutting down`, with the `unwritten` records; on any other exit the
+/// file stays.
+fn last_acts(log: &Logger, cause: Cause, pid_file: Option<PidFile>, unwritten: u64) -> ExitCode {
     match cause {
         Cause::Signal(_) => {}
         // A host reads exit 0 or `shutting down` as a clean stop.
@@ -232,10 +241,8 @@ fn last_acts(log: &Logger, cause: Cause, pid_file: Option<PidFile>) -> ExitCode 
             });
         }
     }
-    // Still 0 when a stage overran: the loss is on the overrun line, and
-    // no task sends a record yet, so none is left on the queue.
     log.log(&Line::ShuttingDown {
-        records_unwritten: 0,
+        records_unwritten: unwritten,
     });
     ExitCode::SUCCESS
 }
@@ -275,6 +282,7 @@ async fn stop(
     log: &Logger,
     handle: &Handle,
     modules: &Modules,
+    writer: &WriterStop,
     mut cause: Cause,
     signals: &mut UnboundedReceiver<Signal>,
 ) -> Cause {
@@ -284,7 +292,7 @@ async fn stop(
     if let Cause::Signal(signal) = cause {
         log.log(&Line::Stopping { signal });
     }
-    let stages = stages(log, handle, modules, clock, &stage);
+    let stages = stages(log, handle, modules, writer, clock, &stage);
     tokio::pin!(stages);
     // An ended stream has nothing more to send.
     let mut listening = cause != Cause::StreamEnded;
@@ -324,6 +332,7 @@ async fn stages(
     log: &Logger,
     handle: &Handle,
     modules: &Modules,
+    writer: &WriterStop,
     clock: Instant,
     current: &Cell<u64>,
 ) {
@@ -335,10 +344,12 @@ async fn stages(
         let deadline = match number {
             1 => STAGE_ONE,
             2 => STAGE_TWO,
-            // The one gap in stage 3: the `Node Stopped` record is not sent
-            // and no sending side is closed before the writer is waited
-            // for. The writer's stop adds both here.
-            _ => STOP_LIMIT.saturating_sub(clock.elapsed()),
+            // Before the writer is waited for: `Node Stopped` is sent and
+            // the queue's sending side closed, which is the writer's stop.
+            _ => {
+                writer.close();
+                STOP_LIMIT.saturating_sub(clock.elapsed())
+            }
         };
         let aborted = handle.stage(&kinds, deadline).await;
         if !aborted.is_empty() {
