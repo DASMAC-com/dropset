@@ -3317,6 +3317,34 @@ class CliTests(unittest.TestCase):
                     upkeep.run(["upkeep.py", *argv])
         self.assertEqual(seen, [(False, True), (False, False), (True, True)])
 
+    def test_the_retired_env_names_arm_nothing(self):
+        # A shell still exporting either retired name changes nothing: `run`
+        # builds its context disarmed, and that disarmed context's steps
+        # prune dry and never pass `--private-apply`.
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            (base / ".claude").mkdir()
+            upkeep.check_base = lambda run, cwd: (base, [], "")
+            upkeep.write_report = lambda report: None
+            seen = []
+
+            def fake_pass(ctx, only=None):
+                seen.append(ctx.armed)
+                return {"ran_at": "t", "armed": ctx.armed, "steps": []}
+
+            upkeep.run_pass = fake_pass
+            env = {"DS_UPKEEP_ARMED": "1", "DS_SKIP_UPKEEP": "1"}
+            with mock.patch.dict(os.environ, env):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    upkeep.run(["upkeep.py", "run", "--no-doc"])
+        self.assertEqual(seen, [False])
+        run = FakeRun()
+        with mock.patch.dict(os.environ, env):
+            run_pass(make_ctx(run, armed=False))
+        self.assertIn("--dry-run", tool_calls(run, "prune_worktrees.py")[0])
+        for call in tool_calls(run, "cargo_lanes.py"):
+            self.assertNotIn("--private-apply", call)
+
     def test_a_written_report_stamps_the_run(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
