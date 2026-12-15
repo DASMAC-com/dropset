@@ -8,9 +8,8 @@
 //! The fee probe: a temporary program for the attended check, which
 //! confirms against the real exchanges what the fee design assumes. It makes
 //! five signed requests and prints only their fee and permission fields.
-//! It is not a command of the node and nothing in the node calls it. Once the
-//! check has verified the requests, they move out of this file into a crate,
-//! and this file is deleted (`docs/node.md`, "The fee probe").
+//! It is not a command of the node and nothing in the node calls it
+//! (`docs/node.md`, "The fee probe").
 //!
 //! It signs with the node's own signer, `src/secrets/sign.rs`, compiled in by
 //! path. The two credential types below copy the node's, so that file is
@@ -27,11 +26,11 @@ mod sign;
 
 use std::fmt;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -65,6 +64,8 @@ const COINBASE_PREVIEW_PATH: &str = "/api/v3/brokerage/orders/preview";
 /// The preview's size, in units of the product's quote currency.
 const PREVIEW_QUOTE_SIZE: &str = "100";
 const JSON: &str = "application/json";
+/// How long one call may take, connecting included, before it fails.
+const CALL_TIMEOUT_SECS: u64 = 30;
 
 /// Kraken's API key pair, as the node holds it (`src/secrets/mod.rs`).
 #[derive(Debug)]
@@ -338,13 +339,12 @@ fn coinbase_fee_request(
     credentials: &CoinbaseCredentials,
     now: UnixSecs,
 ) -> Result<Request, ProbeError> {
-    let query = Some(COINBASE_FEE_QUERY);
     coinbase_request(
         client,
         credentials,
         Method::GET,
         COINBASE_FEE_PATH,
-        query,
+        Some(COINBASE_FEE_QUERY),
         None,
         now,
     )
@@ -363,12 +363,11 @@ fn coinbase_preview_request(
         "product_id": product,
         "side": "BUY",
     });
-    let path = COINBASE_PREVIEW_PATH;
     coinbase_request(
         client,
         credentials,
         Method::POST,
-        path,
+        COINBASE_PREVIEW_PATH,
         None,
         Some(body),
         now,
@@ -450,34 +449,48 @@ enum Exchange {
     Coinbase,
 }
 
-/// A string field as its raw text; a boolean as `true` or `false`.
+/// A string field as its raw text, each control character replaced by `?`
+/// so an answer cannot drive the terminal; a boolean as `true` or `false`.
 fn show(value: Option<&Value>) -> String {
     match value {
         None => "absent".to_owned(),
-        Some(Value::String(text)) => text.clone(),
+        Some(Value::String(text)) => text
+            .chars()
+            .map(|c| if c.is_control() { '?' } else { c })
+            .collect(),
         Some(Value::Bool(flag)) => flag.to_string(),
         Some(_) => "not a string".to_owned(),
     }
 }
 
-/// The error text of a failed answer: Kraken's `error` list, Coinbase's
-/// `error` and `message`.
+/// The error list an answer can carry even on HTTP 200: Kraken's `error`,
+/// and a Coinbase preview's `errs`.
+fn in_band_errors(exchange: Exchange, body: &Value) -> Vec<String> {
+    let key = match exchange {
+        Exchange::Kraken => "error",
+        Exchange::Coinbase => "errs",
+    };
+    body.get(key)
+        .and_then(Value::as_array)
+        .map(|errors| errors.iter().map(|e| show(Some(e))).collect())
+        .unwrap_or_default()
+}
+
+/// The error text of a failed answer: Kraken's `error` list; Coinbase's
+/// `error`, `message` and `errs`.
 fn error_text(exchange: Exchange, body: Option<&Value>) -> String {
     let Some(body) = body else {
         return "the body is not JSON".to_owned();
     };
-    let parts: Vec<String> = match exchange {
-        Exchange::Kraken => body
-            .get("error")
-            .and_then(Value::as_array)
-            .map(|errors| errors.iter().map(|e| show(Some(e))).collect())
-            .unwrap_or_default(),
+    let mut parts: Vec<String> = match exchange {
+        Exchange::Kraken => Vec::new(),
         Exchange::Coinbase => ["error", "message"]
             .iter()
             .filter_map(|key| body.get(key))
             .map(|e| show(Some(e)))
             .collect(),
     };
+    parts.extend(in_band_errors(exchange, body));
     if parts.is_empty() {
         "no error text".to_owned()
     } else {
@@ -486,8 +499,8 @@ fn error_text(exchange: Exchange, body: Option<&Value>) -> String {
 }
 
 /// One call's printed lines: its picked fields, or for a failed call its
-/// HTTP status and error text. Kraken fails with an `error` list even on
-/// HTTP 200.
+/// HTTP status and error text. A non-empty in-band error list fails a call
+/// even on HTTP 200.
 fn report(
     name: &str,
     exchange: Exchange,
@@ -499,14 +512,11 @@ fn report(
         Err(error) => return vec![format!("{name}: failed: {error}")],
     };
     let body: Option<Value> = serde_json::from_str(&answer.body).ok();
-    let kraken_error = matches!(exchange, Exchange::Kraken)
-        && body
-            .as_ref()
-            .and_then(|body| body.get("error"))
-            .and_then(Value::as_array)
-            .is_some_and(|errors| !errors.is_empty());
+    let in_band = body
+        .as_ref()
+        .is_some_and(|body| !in_band_errors(exchange, body).is_empty());
     match &body {
-        Some(body) if answer.status.is_success() && !kraken_error => pick(body)
+        Some(body) if answer.status.is_success() && !in_band => pick(body)
             .into_iter()
             .map(|line| format!("{name}: {line}"))
             .collect(),
@@ -575,7 +585,11 @@ fn coinbase_preview_fields(body: &Value) -> Vec<String> {
 
 /// Makes the five calls in order and returns the printed lines.
 async fn probe(keys: &Keys, pair: &str, product: &str) -> Vec<String> {
-    let client = match Client::builder().https_only(true).build() {
+    let client = Client::builder()
+        .https_only(true)
+        .no_proxy()
+        .timeout(Duration::from_secs(CALL_TIMEOUT_SECS));
+    let client = match client.build() {
         Ok(client) => client,
         Err(error) => {
             return vec![format!(
@@ -615,12 +629,11 @@ async fn probe(keys: &Keys, pair: &str, product: &str) -> Vec<String> {
         coinbase_fee_fields,
     ));
     let outcome = coinbase_order_preview(&client, &keys.coinbase, product, now()).await;
-    let pick = coinbase_preview_fields;
     lines.extend(report(
         "coinbase preview",
         Exchange::Coinbase,
         &outcome,
-        pick,
+        coinbase_preview_fields,
     ));
     lines
 }
@@ -664,9 +677,20 @@ fn command(args: &[String]) -> Option<Command> {
     }
 }
 
+/// The key file's text, read into a buffer sized from the file's length
+/// first, so no growth leaves a copy behind that is never wiped, and wiped
+/// when it drops.
+fn read_key_file(path: &Path) -> io::Result<Zeroizing<String>> {
+    let mut file = fs::File::open(path)?;
+    let len = usize::try_from(file.metadata()?.len()).unwrap_or(0);
+    let mut text = Zeroizing::new(String::with_capacity(len.saturating_add(1)));
+    file.read_to_string(&mut text)?;
+    Ok(text)
+}
+
 fn run_probe(key_file: &Path, pair: &str, product: &str) -> ExitCode {
-    let text = match fs::read_to_string(key_file) {
-        Ok(text) => Zeroizing::new(text),
+    let text = match read_key_file(key_file) {
+        Ok(text) => text,
         Err(error) => {
             eprintln!("cannot read the key file: {error}");
             return ExitCode::FAILURE;
@@ -696,8 +720,12 @@ fn run_probe(key_file: &Path, pair: &str, product: &str) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match command(&args) {
+    // An argument that is not UTF-8 gets the usage line, not a panic.
+    let args: Option<Vec<String>> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.into_string().ok())
+        .collect();
+    match args.as_deref().and_then(command) {
         Some(Command::Template(path)) => match write_template(&path) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -790,6 +818,7 @@ mod tests {
             );
             assert_eq!(body(request), expected);
             assert_eq!(header(request, "content-type"), JSON);
+            assert_eq!(header(request, "accept"), JSON);
             assert_eq!(header(request, "api-key"), KRAKEN_ID);
             let sent =
                 std::str::from_utf8(request.body().and_then(|b| b.as_bytes()).expect("a body"))
@@ -854,7 +883,8 @@ mod tests {
         assert_eq!(nonces.after(500), 1_002);
         assert_eq!(nonces.after(5_000), 5_000);
         let (a, b) = (nonces.take(), nonces.take());
-        assert!(5_000 < a && a < b);
+        // A clock read in microseconds: past 2020 at that scale.
+        assert!(1_600_000_000_000_000 < a && a < b);
     }
 
     #[test]
@@ -995,9 +1025,12 @@ mod tests {
 
     #[test]
     fn a_failed_call_prints_its_status_and_error_text() {
-        let kraken = json!({"error": ["EGeneral:Permission denied"], "result": {"volume": "1"}});
+        let kraken = json!({"error": ["EGeneral:\u{1b}[2JDenied"], "result": {"volume": "1"}});
         let coinbase =
             json!({"error": "PERMISSION_DENIED", "message": "missing view", "portfolio_uuid": "P"});
+        let preview = json!({
+            "commission_total": "0", "order_total": "0", "errs": ["PREVIEW_INSUFFICIENT_FUND"],
+        });
         let not_json = Ok(Answer {
             status: StatusCode::BAD_GATEWAY,
             body: "<html>".to_owned(),
@@ -1017,13 +1050,20 @@ mod tests {
                     &answer(403, &coinbase),
                     coinbase_key_fields
                 ),
+                report(
+                    "p",
+                    Exchange::Coinbase,
+                    &answer(200, &preview),
+                    coinbase_preview_fields
+                ),
                 report("c", Exchange::Coinbase, &not_json, coinbase_key_fields),
                 report("c", Exchange::Coinbase, &sign, coinbase_key_fields),
             ]
             .concat(),
             [
-                "k: failed: HTTP 200: EGeneral:Permission denied",
+                "k: failed: HTTP 200: EGeneral:?[2JDenied",
                 "c: failed: HTTP 403: PERMISSION_DENIED; missing view",
+                "p: failed: HTTP 200: PREVIEW_INSUFFICIENT_FUND",
                 "c: failed: HTTP 502: the body is not JSON",
                 "c: failed: cannot sign: the request's method, host or path cannot be signed",
             ]
