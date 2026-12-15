@@ -9,15 +9,14 @@ user-invocable: true
 # `review-pr`
 
 Deferred tools, one `ToolSearch` `select:` at entry: `SendMessage`,
-`mcp__linear__get_issue`, `mcp__github__update_pull_request`,
-`mcp__github__pull_request_read`.
+`mcp__linear__get_issue`.
 
 Review adversarially before the human does; mark ready only when clean. The
-issue goes In Progress on invocation (even from In Review) and In Review
-only at the merge-queue handoff. GitHub goes through the MCP bar the `gh`
-exceptions in `docs/conventions/github-mcp.md` → "the deliberate
-exceptions". Each rule's provenance is in
-[`history.md`](history.md), indexed by step; never read it on invocation.
+issue goes In Progress on invocation (even from In Review) and In Review only at
+the merge-queue handoff. GitHub goes through `gh`
+(`docs/conventions/github-mcp.md` → "The CI-wait and PR-state reads"). Each
+rule's provenance is in [`history.md`](history.md), indexed by step; never read
+it on invocation.
 
 **A permission denial of `review_diff.py` (any step) or the enqueue is no
 verdict**: ask once ("yes, retry the review diff" or "… the enqueue" first;
@@ -70,7 +69,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
    another base refuses, naming it: check that base for a merge
    (`gh pr view <baseRefName> --json number,state,mergedAt`), unmerged re-run
    with its `--base`. On `MERGED`, now or mid-review, retarget:
-   `mcp__github__update_pull_request` with `base: "main"`,
+   `gh pr edit <number> --base main`,
    `git rebase --onto origin/main <old-base>`, `main` as `<base>` thereafter.
 
 1. **Clean tree, then rebase onto the base.** Uncommitted changes → stop; ask

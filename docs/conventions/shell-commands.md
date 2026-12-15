@@ -204,12 +204,9 @@ Concrete rules:
   content to a file with the Write tool and hand the command its path
   via the matching `--*-file` flag — `git commit -F <scratch>/<f>.txt`
   — so only a stable, globbable path rides the command line and the
-  call reduces to a `prefix:*` rule. (PR
-  titles and bodies are **no longer** a shell concern: they go through
-  the GitHub MCP as structured tool arguments — see
-  [GitHub via MCP](github-mcp.md) → "the deliberate exceptions" — so
-  there is no `--body-file`
-  workaround to manage.)
+  call reduces to a `prefix:*` rule. (A PR
+  body goes the same way, `gh pr edit --body-file` — see
+  [GitHub via gh](github-mcp.md) → "The CI-wait and PR-state reads".)
 
   **`<scratch>` is the directory `scratch_path.py dir` prints**, the
   session's git-ignored scratch, because a temp root and the client

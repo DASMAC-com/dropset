@@ -45,10 +45,10 @@ import dev_config as dc
 #: Every launch role, and the read of the dev config knob holding its default
 #: set (`[mcp_servers]`; the manifest holds each default). Each read names its
 #: key as a literal, which is how `dev_config_check.py` finds it. A role with
-#: no knob (architect, chore) has an empty default.
+#: no knob (analyze, architect, chore) has an empty default.
 ROLE_KNOBS: dict[str, Callable[[Any], Any] | None] = {
     "task": lambda config: config.get("mcp_servers.task"),
-    "analyze": lambda config: config.get("mcp_servers.analyze"),
+    "analyze": None,
     "schedule": lambda config: config.get("mcp_servers.schedule"),
     "curate": lambda config: config.get("mcp_servers.curate"),
     "architect": None,

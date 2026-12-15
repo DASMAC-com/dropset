@@ -6,9 +6,6 @@ user-invocable: true
 
 # `pr-title-description`
 
-**Deferred tools, loaded in one `ToolSearch` `select:` at entry:**
-`mcp__github__list_pull_requests`, `mcp__github__update_pull_request`.
-
 Write (or update) the title and description
 for the pull request on the current branch.
 
@@ -17,9 +14,8 @@ mark the PR as ready — that is handled by
 `/review-pr` after lint and adversarial review
 pass.
 
-All GitHub reads and writes go through the **GitHub
-MCP**. This repo is `DASMAC-com/dropset`, so every call
-takes `owner: "DASMAC-com"`, `repo: "dropset"`.
+All GitHub reads and writes go through **`gh`**, run from
+this worktree (it resolves the repo itself).
 
 <!-- render:begin task-scratch -->
 
@@ -44,16 +40,10 @@ the analyst's purge ask).
 
 1. Identify the current branch
    (`git branch --show-current`) and its PR, if one
-   exists, with `mcp__github__list_pull_requests` —
-   the `head` filter is `owner:branch`:
+   exists, with one field-named read:
 
-   ```txt
-   mcp__github__list_pull_requests(
-     owner: "DASMAC-com",
-     repo: "dropset",
-     head: "DASMAC-com:<branch>",
-     state: "open",
-   )
+   ```sh
+   gh pr list --head <branch> --state open --json number,url,title --jq '.[0]'
    ```
 
 1. Get the branch's own diff, against the **remote** ref with
@@ -149,7 +139,7 @@ the analyst's purge ask).
    `semantic-pr` and stays.
 
 1. **Scan the body for AI attribution before submitting
-   it.** Write the title and description to
+   it.** Write the description to
    `<scratch>/body.md` and run the guard over it:
 
    ```sh
@@ -170,9 +160,9 @@ the analyst's purge ask).
    prose; never quote the strings themselves.
 
    This step exists because the `PreToolUse` guard that
-   enforces the rule inspects **Bash** commands, and the
-   write below goes through the **GitHub MCP** — so the
-   body never passes the guard. The rule itself is
+   enforces the rule sees only the `gh` command line, and the
+   body travels in a file — so the body never passes the
+   guard. The rule itself is
    absolute (`CLAUDE.md` → "Commits and PRs"): no
    `Co-Authored-By:` trailer naming Claude or Anthropic,
    no "Generated with Claude Code" footer. A
@@ -182,32 +172,17 @@ the analyst's purge ask).
    not a formality. Calling the guard rather than
    eyeballing it keeps one owner of the patterns.
 
-1. If a PR already exists for the branch, update it with
-   `mcp__github__update_pull_request`. The title and body
-   are **structured tool arguments**, so the whole
-   description — backticks, code fences, braces and all —
-   passes straight through; there is no shell quoting to
-   trip and no `/tmp` body-file workaround:
+1. If a PR already exists for the branch, update it from
+   the body file the scan just cleared (`<scratch>/body.md`,
+   the description alone). The body goes **by file**, never
+   on the command line, so backticks, code fences and braces
+   pass untouched; `gh` has no title-file flag, so the short
+   conventional title is the one inline argument:
 
-   ```txt
-   mcp__github__update_pull_request(
-     owner: "DASMAC-com",
-     repo: "dropset",
-     pullNumber: <number>,
-     title: "<conventional title>",
-     body: "<full markdown description>",
-   )
+   ```sh
+   gh pr edit <number> --title "<conventional title>" \
+     --body-file <scratch>/body.md
    ```
-
-   One caveat, learned the hard way: the MCP write path
-   **strips raw angle-bracket sequences** from the body —
-   a literal `<!-- … -->` HTML comment or an unknown
-   `<tag>` (e.g. a `<path>` placeholder), **even inside
-   backticks**, vanishes from the stored body. So don't
-   put literal `<…>` in the description: write placeholders
-   without angle brackets (`PATH`, `N`) and describe HTML
-   comments in prose rather than pasting a literal
-   `<!-- … -->`.
 
    If no PR exists, report the title and description so
    the user can create one.

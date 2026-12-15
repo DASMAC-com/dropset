@@ -119,7 +119,7 @@ than one that is not trusted:
   (`git commit -F <file>`, `gh … --body-file`), which it reads and
   scans. A commit written in an editor, or a message on stdin
   (`-F -`), is invisible to it.
-- A PR created through the **GitHub MCP** never passes through `Bash`.
+- A PR body passed by `--body-file` is not on the `Bash` command line.
   That is why `review-pr` and `pr-title-description` run the guard's
   `--scan` mode over a body before submitting it —
   `python3 .claude/hooks/no_ai_attribution.py --scan <file>`, exit 1 iff

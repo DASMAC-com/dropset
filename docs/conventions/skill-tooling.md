@@ -339,7 +339,7 @@ and sat in a report.
 
 ### Name a skill's deferred tools in one entry `select:`
 
-A skill that calls a **deferred** tool (`SendMessage`, the Linear and GitHub MCP
+A skill that calls a **deferred** tool (`SendMessage`, the Linear MCP
 tools) carries one line under its title naming those tools, comma-joined into
 one `ToolSearch` `select:<a>,<b>,…` query at entry (listed, since a joined query
 outgrows the strict line cap). Without it the session loads each schema at its

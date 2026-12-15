@@ -1307,7 +1307,7 @@ to move and by how much.
   echo in every implementation session — was dropped, along with the
   ordering against an auto-transition and the gap where a session died
   before the write-back ran.
-- **Notification list cost.** `mcp__github__list_notifications`
+- **Notification list cost.** The GitHub MCP's notification list
   returned **3.7k tokens in one call** — that session's 6th-largest
   result — because it embeds the complete repository object, every
   `*_url` template, once per notification, three times over. The

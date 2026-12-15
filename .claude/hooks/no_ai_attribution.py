@@ -54,7 +54,7 @@ one that is not trusted at all:
 * Like the other guards, the script is committed and its ``PreToolUse`` wiring
   is user-local, so it is INERT until wired — ``make hook-wiring`` is the only
   statement of what is live on a given machine.
-* A PR created through the GitHub MCP does not pass through Bash at all. That
+* A PR body passed by ``--body-file`` is not on the Bash command line. That
   is why ``review-pr`` and ``pr-title-description`` call ``--scan`` on the body
   they are about to submit; this guard covers the ``gh`` path only.
 
@@ -431,7 +431,7 @@ def _scan(path):
     """Scan a text file (or stdin for ``-``). Exit 1 iff attribution is found.
 
     The second entry point, for `review-pr` and `pr-title-description`: a PR
-    body created through the GitHub MCP never passes through Bash, so the skill
+    body passed by file is not on the Bash command line, so the skill
     checks it here rather than against a second copy of these patterns.
     """
     if path is None:
