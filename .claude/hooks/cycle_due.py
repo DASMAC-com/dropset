@@ -118,12 +118,14 @@ def record(payload: dict, env, result, repo=None) -> None:
 
     if env.get(pc.KIND_ENV) not in pc.CYCLING_KINDS:
         return
-    if payload.get("agent_id"):
-        outcome = "skipped"
+    if result:
+        outcome = "fired"
     else:
-        outcome = "fired" if result else "none"
+        outcome = "skipped" if payload.get("agent_id") else "none"
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     event = str(payload.get("hook_event_name"))
+    if not event.isalpha():
+        event = "other"
     row = f"{stamp} event={event} agent_id={bool(payload.get('agent_id'))} nudge={outcome}\n"
     path = (repo or pc.default_repo()) / LOG_PATH
     path.parent.mkdir(parents=True, exist_ok=True)

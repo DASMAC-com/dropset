@@ -767,6 +767,15 @@ class HookTests(unittest.TestCase):
             (row,) = self._log(repo)
         self.assertIn("event=PostToolUse agent_id=True nudge=skipped", row)
 
+    def test_a_fired_line_is_logged_even_with_agent_id_and_odd_events(self):
+        env = {pc.KIND_ENV: "curate", self.hook.LOG_ENV: "1"}
+        payload = {"hook_event_name": "Post\nTool", "agent_id": "a1"}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self.hook.record(payload, env, ("PostToolUse", "x"), repo)
+            (row,) = self._log(repo)
+        self.assertIn("event=other agent_id=True nudge=fired", row)
+
     def test_a_parent_call_over_the_threshold_logs_fired(self):
         env = {pc.KIND_ENV: "curate", self.hook.LOG_ENV: "1"}
         payload = {"hook_event_name": "PostToolUse"}
