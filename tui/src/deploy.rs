@@ -70,8 +70,7 @@ pub fn deploy_program(
     // switch is dropped, as `programs/dropset/release/sbf_build.py` drops it
     // for `make tui-prebuild`: a tab opened before its export was removed
     // still carries it, and its value still changes the `.so`'s bytes on
-    // the platform tools' cargo, so a deploy must never build with it set
-    // (that module's doc says when both strips go).
+    // the platform tools' cargo, so a deploy must never build with it set.
     let mut build = Command::new("anchor");
     build
         .args(["build", "--no-idl"])
