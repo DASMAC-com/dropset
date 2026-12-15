@@ -28,6 +28,13 @@ names a cycling kind (`schedule`, `curate`, and the retired `plan`), which the l
 no-op in every other session. It fails open: any error writes nothing and exits
 0, so it never wedges a session.
 
+With `DROPSET_CYCLE_HOOK_LOG=1` in the launching environment (off by default),
+each call of a cycling kind appends one row to
+`.claude/session-substrate/cycle-due-hook.log`: time, event, whether the
+payload carried `agent_id`, and whether a line fired. It settles whether a
+sub-agent call ever reaches a nudge: a row with `agent_id=True` should read
+`nudge=skipped`.
+
 Run the built-in cases with `--self-test` (no stdin needed).
 """
 
@@ -42,6 +49,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 ADVISED_EVENTS = ("PostToolUse", "UserPromptSubmit")
 ASK_TOOL = "AskUserQuestion"
+LOG_ENV = "DROPSET_CYCLE_HOOK_LOG"
+LOG_PATH = Path(".claude") / "session-substrate" / "cycle-due-hook.log"
 
 
 def evaluate(
@@ -93,6 +102,35 @@ def render(result: tuple[str, str] | None) -> str:
     else:
         spec = {"additionalContext": line}
     return json.dumps({"hookSpecificOutput": {"hookEventName": event, **spec}}) + "\n"
+
+
+def record(payload: dict, env, result, repo=None) -> None:
+    """Append one row to the opt-in call log; a no-op unless the knob is on.
+
+    The row is the time, the event, whether the payload carried `agent_id` and
+    whether a line fired (`skipped` for a sub-agent call): no payload content.
+    """
+    if env.get(LOG_ENV) != "1":
+        return
+    import datetime
+
+    import daily_cycle as pc
+
+    if env.get(pc.KIND_ENV) not in pc.CYCLING_KINDS:
+        return
+    if result:
+        outcome = "fired"
+    else:
+        outcome = "skipped" if payload.get("agent_id") else "none"
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    event = str(payload.get("hook_event_name"))
+    if not event.isalpha():
+        event = "other"
+    row = f"{stamp} event={event} agent_id={bool(payload.get('agent_id'))} nudge={outcome}\n"
+    path = (repo or pc.default_repo()) / LOG_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as fh:
+        fh.write(row)
 
 
 def _self_test() -> int:
@@ -148,7 +186,13 @@ def main(argv) -> int:
     if "--self-test" in argv:
         return _self_test()
     try:
-        sys.stdout.write(render(evaluate(json.loads(sys.stdin.read()), os.environ)))
+        payload = json.loads(sys.stdin.read())
+        result = evaluate(payload, os.environ)
+        try:
+            record(payload, os.environ, result)
+        except Exception:
+            pass  # The log is a probe; its failure never costs the nudge.
+        sys.stdout.write(render(result))
     except Exception:
         pass  # Fail open: a read, parse or check problem never wedges a session.
     return 0

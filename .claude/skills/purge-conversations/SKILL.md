@@ -106,9 +106,9 @@ rules):
 - **leftover kick-off files** (`<n>.kickoff.md`) and **empty
   worktree directories** under `.claude/worktrees/`, after 7
   days;
-- **append-only logs**, trimmed in place: `fleet-load.log` and
-  `ci-verdicts.jsonl` to 30 days, the true-up record to its
-  newest 365 rows.
+- **append-only logs**, trimmed in place: `fleet-load.log`, `ci-verdicts.jsonl`
+  and `cycle-due-hook.log` to 30 days, the true-up record to its newest 365
+  rows.
 
 Its **session scratch** (`.claude/scratch/<session>/`, which
 `scratch_path.py dir` hands a base-checkout session) is the
