@@ -2487,6 +2487,11 @@ def bash(tid: str, command: str) -> str:
     return tool_use(tid, "Bash", json.dumps({"command": command}))
 
 
+def text_result(tid: str, text: str) -> str:
+    """A tool result carrying plain ``text``."""
+    return tool_result(tid, json.dumps(text))
+
+
 class FrictionLines(unittest.TestCase):
     """Rebases and the day span, each with the main-session spend after it."""
 
@@ -2576,6 +2581,195 @@ class FrictionLines(unittest.TestCase):
         )
         self.assertEqual(parsed["rebases"][1]["after_tokens"], 1_000_000)
         self.assertEqual(parsed["rebases"][1]["after"][MODEL]["input"], 1_000_000)
+
+    GATE = "python3 .claude/tools/review_diff.py --base main --gate-only"
+    OPENING = "python3 .claude/tools/rebase_overlap.py --base main --pr --rebase"
+
+    def _episode_steps(self):
+        """An opening rebase, two turns, a gate pass, a later hand rebase and
+        one turn, with no gate or enqueue after it."""
+        return [
+            ("2026-10-26T10:00:00Z", self._turn("m1", bash("t1", self.OPENING))),
+            (
+                "2026-10-26T10:00:05Z",
+                text_result("t1", "rebase: onto main, 2 replayed"),
+            ),
+            ("2026-10-26T10:01:00Z", self._turn("m2")),
+            ("2026-10-26T10:02:00Z", self._turn("m3", bash("t2", self.GATE))),
+            ("2026-10-26T10:02:30Z", text_result("t2", "gate: ready")),
+            ("2026-10-26T10:03:00Z", self._turn("m4")),
+            (
+                "2026-10-26T10:04:00Z",
+                self._turn("m5", bash("t3", "git rebase origin/main")),
+            ),
+            ("2026-10-26T10:04:10Z", text_result("t3", "Successfully rebased")),
+            ("2026-10-26T10:05:00Z", self._turn("m6")),
+        ]
+
+    def test_an_episode_sums_only_the_turns_between_its_markers(self):
+        first, second = self._finish(self._episode_steps())["rebase_episodes"]
+        # m2 and m3 (the turn that ran the gate) precede the pass; m4 is after.
+        self.assertEqual((first.turns, first.open), (2, False))
+        self.assertAlmostEqual(first.cost, 2 * self.ONE)
+        self.assertEqual(first.input, 2_000_000)
+        self.assertEqual(first.seconds, 145)
+        self.assertEqual(first.prefix, 1_000_000)
+        self.assertAlmostEqual(first.after_cost, 5 * self.ONE)
+        # No gate or enqueue after the second: it runs to the end, open.
+        self.assertEqual((second.turns, second.open), (1, True))
+        self.assertAlmostEqual(second.cost, self.ONE)
+        self.assertEqual(second.seconds, 50)
+
+    def test_the_opening_rebase_and_a_later_one_are_one_of_each_class(self):
+        first, second = self._finish(self._episode_steps())["rebase_episodes"]
+        self.assertEqual((first.phase, second.phase), ("opening", "review"))
+        self.assertFalse(first.forced())
+        self.assertTrue(second.forced())
+
+    def test_the_lint_gate_run_is_not_the_merge_gate(self):
+        lint = "python3 .claude/tools/verify_head.py --gate-out g.json --base main"
+        retry = "python3 .claude/tools/verify_head.py --print-doctest-retry x.log"
+        steps = [
+            ("2026-10-26T10:00:00Z", self._turn("m1", bash("t1", "git rebase main"))),
+            ("2026-10-26T10:00:05Z", text_result("t1", "Successfully rebased")),
+            ("2026-10-26T10:01:00Z", self._turn("m2", bash("t2", lint))),
+            (
+                "2026-10-26T10:01:05Z",
+                text_result("t2", "Command running in background with ID: b1."),
+            ),
+            ("2026-10-26T10:02:00Z", self._turn("m3", bash("t3", retry))),
+            ("2026-10-26T10:02:05Z", text_result("t3", "retry: cargo test")),
+            ("2026-10-26T10:03:00Z", self._turn("m4", bash("t4", "git rebase main"))),
+            ("2026-10-26T10:03:05Z", text_result("t4", "Successfully rebased")),
+        ]
+        first, second = self._finish(steps)["rebase_episodes"]
+        self.assertEqual((first.phase, second.phase), ("opening", "review"))
+        # Neither a backgrounded lint nor a retry hint is a gate pass.
+        self.assertTrue(first.open)
+
+    def test_a_fresh_gate_probe_is_a_gate_pass_and_no_rebase(self):
+        probe = "python3 .claude/tools/review_diff.py --base main --gate-only --rebase --verify"
+        steps = self._episode_steps()[:3] + [
+            ("2026-10-26T10:02:00Z", self._turn("m3", bash("t2", probe))),
+            (
+                "2026-10-26T10:02:30Z",
+                text_result("t2", "rebase: already on origin/main"),
+            ),
+            ("2026-10-26T10:03:00Z", self._turn("m4")),
+        ]
+        [episode] = self._finish(steps)["rebase_episodes"]
+        self.assertEqual((episode.open, episode.turns), (False, 2))
+
+    def test_the_gate_and_queue_phases_follow_the_merge_gate_and_the_enqueue(self):
+        verify = "python3 .claude/tools/ci_runs.py gate --pr 9 --base main --ready"
+        steps = self._episode_steps()[:5] + [
+            ("2026-10-26T10:03:00Z", self._turn("m4", bash("t4", verify))),
+            ("2026-10-26T10:03:30Z", text_result("t4", "verify: ok")),
+            ("2026-10-26T10:04:00Z", self._turn("m5", bash("t5", "git rebase main"))),
+            ("2026-10-26T10:04:10Z", text_result("t5", "Successfully rebased")),
+            (
+                "2026-10-26T10:05:00Z",
+                self._turn("m6", bash("t6", "gh pr merge 9 --auto --squash")),
+            ),
+            ("2026-10-26T10:05:10Z", text_result("t6", "enqueued")),
+            ("2026-10-26T10:06:00Z", self._turn("m7", bash("t7", "git rebase main"))),
+            ("2026-10-26T10:06:10Z", text_result("t7", "Successfully rebased")),
+            ("2026-10-26T10:07:00Z", self._turn("m8")),
+        ]
+        phases = [e.phase for e in self._finish(steps)["rebase_episodes"]]
+        self.assertEqual(phases, ["opening", "gate", "queue"])
+
+    def test_a_rebase_that_moved_nothing_is_recorded_and_counted_nowhere(self):
+        report = self._finish(
+            [
+                (
+                    "2026-10-26T10:00:00Z",
+                    self._turn("m1", bash("t1", "git rebase origin/main")),
+                ),
+                (
+                    "2026-10-26T10:00:05Z",
+                    text_result("t1", "Current branch x is up to date."),
+                ),
+                ("2026-10-26T10:01:00Z", self._turn("m2")),
+            ]
+        )
+        [episode] = report["rebase_episodes"]
+        self.assertFalse(episode.moved)
+        self.assertEqual(report["rebases"], [])
+
+    def test_a_stopped_rebase_is_conflicted(self):
+        steps = self._episode_steps()
+        steps[1] = (
+            steps[1][0],
+            text_result("t1", '{"outcome": "stopped"} rebase: onto main'),
+        )
+        first, _ = self._finish(steps)["rebase_episodes"]
+        self.assertTrue(first.conflicted)
+
+    def test_a_backgrounded_rebase_tool_leaves_no_episode_and_the_count_unknown(self):
+        steps = self._episode_steps()
+        steps[1] = (
+            steps[1][0],
+            text_result("t1", "Command running in background with ID: b1."),
+        )
+        report = self._finish(steps)
+        self.assertTrue(report["rebases_unknown"])
+        self.assertEqual([e.phase for e in report["rebase_episodes"]], ["review"])
+
+    def test_an_errored_gate_leaves_the_episode_open(self):
+        rec = json.loads(text_result("t2", "gate: not ready"))
+        rec["message"]["content"][0]["is_error"] = True
+        steps = self._episode_steps()
+        steps[4] = (steps[4][0], json.dumps(rec))
+        first, _ = self._finish(steps)["rebase_episodes"]
+        self.assertTrue(first.open)
+
+    def test_a_re_enqueue_is_a_queue_episode_and_closes_the_one_before(self):
+        enqueue = bash("t4", "gh pr merge 9 --auto --squash")
+        again = bash("t6", "gh pr merge 9 --auto --squash")
+        steps = self._episode_steps()[:5] + [
+            ("2026-10-26T10:03:00Z", self._turn("m4", enqueue)),
+            ("2026-10-26T10:03:10Z", text_result("t4", "enqueued")),
+            ("2026-10-26T10:04:00Z", self._turn("m5", bash("t5", "git rebase main"))),
+            ("2026-10-26T10:04:10Z", text_result("t5", "Successfully rebased")),
+            ("2026-10-26T10:05:00Z", self._turn("m6", again)),
+            ("2026-10-26T10:05:10Z", text_result("t6", "enqueued")),
+            ("2026-10-26T10:06:00Z", self._turn("m7")),
+        ]
+        _, rebase, requeue = self._finish(steps)["rebase_episodes"]
+        self.assertEqual((rebase.phase, rebase.open, rebase.turns), ("queue", False, 1))
+        self.assertEqual(
+            (requeue.kind, requeue.phase, requeue.open), ("re-enqueue", "queue", True)
+        )
+
+    def test_a_bootstrap_that_never_reached_its_rebase_records_nothing(self):
+        report = self._finish(
+            [
+                (
+                    "2026-10-26T10:00:00Z",
+                    self._turn(
+                        "m1",
+                        bash(
+                            "t1", "python3 .claude/tools/init_pr_bootstrap.py --tag 9"
+                        ),
+                    ),
+                ),
+                ("2026-10-26T10:00:05Z", text_result("t1", '{"stopped_at": "auth"}')),
+            ]
+        )
+        self.assertEqual(report["rebase_episodes"], [])
+
+    def test_the_json_carries_the_episode_records(self):
+        parsed = json.loads(sm.to_json(self._finish(self._episode_steps())))
+        record = parsed["rebase_episodes"][0]
+        self.assertEqual(
+            set(record),
+            {
+                "kind", "phase", "conflicted", "moved", "at", "seconds", "turns",
+                "cost", "input", "output", "cache_creation", "cache_read",
+                "prefix", "after_cost", "open", "live",
+            },
+        )  # fmt: skip
 
     def test_an_api_request_blob_is_skipped(self):
         # Claude Code writes the blob, unstamped, before the stamped user
