@@ -2,7 +2,7 @@ import type { VaultPosition } from "./positions";
 import type { Vault } from "./vaults";
 
 // Display-only PnL decomposition for a depositor position, per
-// docs/architecture.md → "Depositor positions and cost basis". The protocol
+// docs/program/shares.md → "Depositor positions and cost basis". The protocol
 // stores cost basis on-chain, not PnL; a UI marks the position to a display
 // price `refNow` (the live ReferencePrice, or an external FX feed) and splits
 // the result into the FX-neutral yield (leader skill / spread capture) and the
@@ -85,7 +85,7 @@ export type AllTimePnl = {
 // + unrealized (the current marked position). Split the same two ways. The
 // return % divides by grossDeposited (lifetime in), the stable denominator, so
 // it doesn't jump when a withdrawal shrinks the remaining cost basis. See
-// docs/architecture.md → "Depositor positions and cost basis" → All-time PnL.
+// docs/program/shares.md → "Depositor positions and cost basis" → All-time PnL.
 export const allTimePnl = (
   position: VaultPosition,
   vault: Vault,

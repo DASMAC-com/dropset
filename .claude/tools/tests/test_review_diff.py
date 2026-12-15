@@ -196,7 +196,7 @@ class SliceForTests(unittest.TestCase):
     """Which per-lens slice a changed path lands in."""
 
     def test_docs(self):
-        self.assertEqual(rd.slice_for("docs/architecture.md"), "docs")
+        self.assertEqual(rd.slice_for("docs/interface.md"), "docs")
         self.assertEqual(rd.slice_for("README.md"), "docs")
         self.assertEqual(rd.slice_for("decks/demo-v1-spec.md"), "docs")
 

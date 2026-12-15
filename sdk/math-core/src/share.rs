@@ -412,7 +412,7 @@ pub struct CrystallizeResult {
 /// accumulators, the post-burn `shares` / `net_deposits`, and the
 /// `realized_pnl` delta.
 ///
-/// Realized PnL math, per docs/architecture.md
+/// Realized PnL math, per docs/program/depositor-operations.md
 /// § Depositor operations → Withdraw (the realized-PnL formula block):
 ///   realized_price += slice_base × (ref_now − entry_ref)
 ///   realized_yield += slice_quote + slice_base × entry_ref − released_basis

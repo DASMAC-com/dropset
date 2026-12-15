@@ -333,7 +333,7 @@ pub fn try_decode_event_payload(payload: &[u8]) -> Result<DropsetEvent, DecodeEr
 /// [`DecodeError::TrailingBytes`] that would explain it. The short
 /// direction is strict too: a body missing a tail fails as
 /// [`DecodeError::BodyDecode`] rather than defaulting it, since a changed
-/// Borsh body renames the event (`architecture.md`, "Cold-path events are
+/// Borsh body renames the event (`program/events-and-emission.md`, "Cold-path events are
 /// frozen after the first mainnet publish").
 pub fn decode_event_payload(payload: &[u8]) -> Option<DropsetEvent> {
     try_decode_event_payload(payload).ok()
@@ -617,7 +617,7 @@ mod tests {
 
     /// The other direction of the same contract: a body missing its last
     /// field is rejected, never decoded with that field defaulted. A
-    /// changed Borsh body renames the event (`architecture.md`, "Cold-path
+    /// changed Borsh body renames the event (`program/events-and-emission.md`, "Cold-path
     /// events are frozen after the first mainnet publish"), so no decoder
     /// carries a tolerant-tail path. The TS mirror is "a Borsh event body
     /// missing its last field is rejected, not defaulted" in

@@ -143,7 +143,7 @@ fn leader_may_revoke_delegation_to_self() {
 
 #[test]
 fn leader_may_rotate_on_a_frozen_vault() {
-    // SetQuoteAuthority is leader-only (architecture.md § Caller mechanics →
+    // SetQuoteAuthority is leader-only (program/caller-mechanics.md § Caller mechanics →
     // Authority), NOT a quote-mutating ix, so — unlike SetReferencePrice /
     // SetLiquidityProfile — it is deliberately NOT gated on `!frozen`.
     // Freezing must not trap a leader from rotating away a compromised quote

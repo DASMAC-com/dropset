@@ -65,7 +65,7 @@ read against them:
    Postgres is a soft dependency of the bot, always.
 
 **Doc boundary.** Dependency flows one way: **`market-making.md` →
-`architecture.md`**. This document references *down* into the protocol
+`program/`**. This document references *down* into the protocol
 spec (`LiquidityProfile`, `SetReferencePrice`, `SetLiquidityProfile`,
 `FreezeVault`, flush math) and never the other way around. Nothing in
 the protocol depends on this strategy — a different leader can run a
@@ -611,8 +611,8 @@ ______________________________________________________________________
 
 ## 2. Profile math
 
-Relevant protocol facts (see **architecture.md → LiquidityProfile** and
-**→ Flush**):
+Relevant protocol facts (see **program/liquidity-profile.md → LiquidityProfile**
+and **→ Flush**):
 
 - `N_LEVELS = 8` bids + 8 asks per vault.
 
@@ -808,7 +808,7 @@ when **any** of:
 
 Expected: **2–6 calls per minute** in calm conditions. The
 `quote_slot` argument can be pre-signed at an older slot if relay
-latency matters (see **architecture.md → SetReferencePrice**;
+latency matters (see **program/set-reference-price.md → SetReferencePrice**;
 `MAX_BACKDATE = 50 slots ≈ 20 s`).
 
 ### `SetLiquidityProfile` triggers (cold path)
@@ -847,12 +847,12 @@ configured one: on first deploy, after a halt, or after a ladder change.
 
 ### Per-level expiry — two offsets
 
-Expiry is **dual-domain** (architecture.md → **Expiry — the dual gate**):
-each level carries a wall offset and a slot offset, and rests only while
-it is inside both. The wall column is the policy that used to be
-expressed in slots at the ~0.4 s/slot pace mainnet then ran at; the
-nominal lives are unchanged, but they now hold **through a halt**, where
-slots stop ticking and wall time does not.
+Expiry is **dual-domain** (program/set-reference-price.md → **Expiry — the dual
+gate**): each level carries a wall offset and a slot offset, and rests only
+while it is inside both. The wall column is the policy that used to be expressed
+in slots at the ~0.4 s/slot pace mainnet then ran at; the nominal lives are
+unchanged, but they now hold **through a halt**, where slots stop ticking and
+wall time does not.
 
 | Level | secs  | wall-clock | slots    | passive (wall / slots) |
 | ----- | ----- | ---------- | -------- | ---------------------- |
@@ -873,7 +873,7 @@ Top-of-book expires fast so a dead bot doesn't bleed against stale
 prices; deep levels live longer because they rarely fill and we don't
 want to churn `SetReferencePrice` just to keep them alive. Per-level
 expiry stratification is an explicit feature of the protocol (see
-**architecture.md → LiquidityProfile → Flush**).
+**program/liquidity-profile.md → LiquidityProfile → Flush**).
 
 **Why the slot column exists.** The cluster clock is second-denominated
 and accurate to only a few seconds, which floors any wall TIF at ~15 s —
@@ -911,12 +911,12 @@ tick and retry on the next one.
 
 ### Fill detection
 
-Hot-path ix emit nothing — see **architecture.md → Events and emission**.
-The bot detects fills by subscribing to the `take` ix events emitted via
-`emit_cpi!` (full fidelity, never dropped). One subscription covers every
+Hot-path ix emit nothing — see **program/events-and-emission.md → Events and
+emission**. The bot detects fills by subscribing to the `take` ix events emitted
+via `emit_cpi!` (full fidelity, never dropped). One subscription covers every
 market the leader quotes; the supervisor routes each fill to its market by
-`event.market`. A per-tick vault-read state diff is the fallback. **Do
-not poll account state for fills** — it is too slow.
+`event.market`. A per-tick vault-read state diff is the fallback. **Do not poll
+account state for fills** — it is too slow.
 
 ______________________________________________________________________
 
@@ -953,7 +953,7 @@ restart, a chain halt, feeds gone dark — is a window in which takers can
 fill against a price the bot no longer stands behind.
 
 The bot closes that window without needing `FreezeVault`. Matching skips
-any vault failing `has_valid_reference_price()` (**architecture.md →
+any vault failing `has_valid_reference_price()` (**program/order-matching.md →
 Order matching → Book construction**), and the zero sentinel fails it, so
 one `SetReferencePrice` at `price = 0` — the ordinary quote-authority hot
 path — takes the whole vault's book dark while leaving the
@@ -1007,8 +1007,8 @@ This is the unconditional half of the halt / pick-off mitigation — it
 holds regardless of the runtime's `Clock` behavior, so it stays required
 alongside the program-side dual expiry gate. That matters more than it
 sounds: which conjunct binds after a restart depends on the cluster's
-clock design (architecture.md → **Expiry — the dual gate**), and this
-mitigation depends on neither.
+clock design (program/set-reference-price.md → **Expiry — the dual gate**), and
+this mitigation depends on neither.
 
 ______________________________________________________________________
 

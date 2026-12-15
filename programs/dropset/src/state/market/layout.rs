@@ -578,7 +578,7 @@ const _: () = assert!(core::mem::offset_of!(MarketHeader, _reserved) == 261);
 // single fused `ldxdw`/`stxdw` rather than two `ldxw`/`stxw` pairs. This
 // is the general hot-path rule — *registers take a full `u64`, so
 // adjacent 32-bit fields move as one 64-bit copy wherever layout allows*
-// — recorded in architecture.md § **SetReferencePrice → ASM fast path**.
+// — recorded in program/set-reference-price.md § **SetReferencePrice → ASM fast path**.
 //
 // The `ReferencePrice` pin is load-bearing in a way the size asserts
 // above are not: a reorder that split that pair would leave every size

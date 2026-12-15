@@ -11,7 +11,7 @@ import { amountUsd, detailRow, tokenLabel } from "./parts";
 // Read-side position detail: the all-time PnL headline (with return %), the
 // deposited / current-cost-basis figures, current value and unrealized net PnL
 // split into the yield (spread capture) and FX-move legs, the FX-neutral yield
-// % since open, and the per-leg holding. See docs/architecture.md →
+// % since open, and the per-leg holding. See docs/program/shares.md →
 // "Depositor positions and cost basis".
 export function PositionDetail({
   market,

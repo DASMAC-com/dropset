@@ -1,7 +1,7 @@
 //! Teardown / rent reclamation — the single source of truth.
 //!
 //! [`run`] reclaims every rent-bearing **application** artifact that currently
-//! exists, in the spec's prescribed dependency order (architecture.md §
+//! exists, in the spec's prescribed dependency order (program/account-lifecycle.md §
 //! Account lifecycle and rent reclamation → Teardown ordering): a live market
 //! is drained and closed first (per-depositor `force_withdraw_depositor` →
 //! per-leader `force_withdraw_leader` → per-leg `close_market_treasury` →

@@ -5,7 +5,7 @@
 //! The headline test drives a full build-up — `init` → `create_market`
 //! → `create_vault` → seed → outside `deposit` — and then the complete
 //! teardown in the spec's prescribed order
-//! (architecture.md § Account lifecycle and rent reclamation → Teardown
+//! (program/account-lifecycle.md § Account lifecycle and rent reclamation → Teardown
 //! ordering):
 //!
 //!   force_withdraw_depositor (per depositor)

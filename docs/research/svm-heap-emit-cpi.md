@@ -9,7 +9,7 @@
 # SVM heap + Anchor event-cpi: deep-research synthesis
 
 Source-grounded notes feeding the **Order matching** and **Events and
-emission** sections of `docs/architecture.md`. Every load-bearing
+emission** sections of `docs/program/`. Every load-bearing
 claim cites a GitHub permalink to a specific file:line range in
 `anza-xyz/agave`, `anza-xyz/sbpf`, `anza-xyz/pinocchio`,
 `solana-foundation/anchor`, or a published crate at a pinned tag.
@@ -137,7 +137,7 @@ vault rests up to `2 × N_LEVELS` entries, own plus flipped. At
 ([`programs/dropset/src/state/registry.rs:19`](https://github.com/DASMAC-com/dropset/blob/399148c5025044c88bd3fa7f6f3b5a941e8af4ac/programs/dropset/src/state/registry.rs#L19))
 that is 160 entries × ~40 B ≈ **6.25 KiB**, pre-sized in one
 allocation. The book alone fits the 32 KiB default heap, but it is not
-what binds: the per-leg fill bookkeeping is (`docs/architecture.md` →
+what binds: the per-leg fill bookkeeping is (`docs/program/order-matching.md` →
 **Order matching** → **Implementation notes — heap and capacity**).
 
 **When to `request_heap_frame`.** Measured, not estimated: the
@@ -216,7 +216,7 @@ tears down the entire heap region. No explicit `dealloc` is run
 - **Key inversion mistake.** Don't sort on `Price` directly and flip
   the comparator — translate to a `u32` key (`as_u32()` / `bid_key()`)
   at push time and sort on the key, as the shipped `HeapEntry` does.
-- **FLUSH_BIT masking.** Per **architecture.md → Order matching →
+- **FLUSH_BIT masking.** Per **program/order-matching.md → Order matching →
   Book construction**: mask `stamp & !FLUSH_BIT` at push time (when
   the `nonce` key is captured), not at compare time.
 - **Stack pressure from event literal.** `emit_cpi!(FillEvent { .. })`
@@ -454,7 +454,7 @@ Build the next CPI when adding the next leg would exceed
 
 ## 7. Architecture-spec coherence checks
 
-| Spec claim (architecture.md section)                                                      | Status                                     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Spec claim (program spec section)                                                         | Status                                     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ephemeral book on SVM program heap (**Order matching**)                                   | **CONFIRMED**                              | Default 32 KiB heap covers the 10-vault × `N_LEVELS = 8` case at the §3 entry layout (~2.5 KiB; wide margin).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Cross-vault price-time priority for bids (**Order matching → Book construction**)         | **CONFIRMED — shipped as a sorted `Vec`**  | Shipped builds a flat `Vec<HeapEntry>` and runs one `sort_by_key((price_key, nonce, sector_idx, level_idx))`, where `price_key` is `price.bid_key()` for bids / `price.as_u32()` for asks ([`sdk/price-core/src/matching.rs:113-127`](https://github.com/DASMAC-com/dropset/blob/fac006594ae37b61f46cd7d5429ea4b4ad07d857/sdk/price-core/src/matching.rs#L113-L127) builds the flat `Vec<Lvl>` and runs the sort; the `sort_key` comparator lives at [`sdk/price-core/src/matching_math.rs:66-72`](https://github.com/DASMAC-com/dropset/blob/fac006594ae37b61f46cd7d5429ea4b4ad07d857/sdk/price-core/src/matching_math.rs#L66-L72)) — **not** the `BinaryHeap`/`pop_min` originally drafted in §2–§3, which is kept there as a rejected alternative. The `bid_key` trick still keeps both sides on one ascending comparator. |

@@ -58,6 +58,7 @@ cksum
 claudecode
 clickhouse
 clippy
+clmm
 clob
 cngn
 codama
