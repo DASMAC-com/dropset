@@ -774,8 +774,31 @@ name in the crate root hides Rust's own `core` there.
   gives the order, its value, the levels touched and whether the side ran
   out (the reach was the lesser, the whole side costs less than the budget,
   or the order's value is under the target). It allocates nothing, reads a
-  level at most twice and may give an order of zero; the fee, the minimums
-  and the public quote are to be built on it.
+  level at most twice and may give an order of zero.
+- **`BookSnapshot::quote_with(&QuoteRequest, &VenueFee)`** turns a walk into
+  a **`BookQuote`**: `amount_in`, `amount_out`, the `FeeCharge`, the `Fill`
+  and the `steps` (levels touched). It is pure and never panics. Selling
+  `ExactIn` or buying `ExactOut` fixes base; the other two fix quote. The
+  fee sits on `paid_in.side_for(side)` and is worked out once, on that
+  side's traded amount, rounded as the fee's `rounds` says (`of_up` or
+  `of_down`). A fee on the fixed end moves the walk's input: `ExactIn(x)`
+  with the fee on the input walks `value_within(x)`, a budget left room for
+  the fee, and `ExactOut(y)` with it on the output walks `value_to_net(y)`,
+  a target grown to net it (each `_down` when the fee rounds down;
+  `value_to_net` giving no answer is `Overflow`); otherwise the walk is
+  given the request. A fee on the input is added to
+  `amount_in`, one on the output taken from `amount_out`, so a fee in base
+  leaves the base amount off the size step. The minimums apply to the order
+  and its value before any fee: an order of zero or under `min_size` is
+  `BelowMinimum` in base with `min` the smallest size that passes
+  (`min_size` stepped up, at least one step); then a value under
+  `min_value` is `BelowMinimum` in quote; then an answer amount of zero is
+  `BelowMinimum` of one unit in its token. An empty side is `EmptyBook`
+  before any minimum. A side that ran out is `Partial(DepthLimit)` when it
+  holds at least `depth_limit` levels, else `Partial(BookExhausted)`. The
+  error given is the first found in this order: `ZeroAmount`, `EmptyBook`,
+  `BelowMinimum`, `Overflow`, save a sum past 128 bits before a minimum can
+  be judged, which is `Overflow`.
 - **`MarketState`** (`state.rs`) is what the node holds for one market:
   `Syncing { since }`, `Live { snapshot, since }` or
   `Excluded { reason, since }`. Only `Live` holds a copy, an
