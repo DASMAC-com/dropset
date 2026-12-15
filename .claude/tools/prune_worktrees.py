@@ -492,8 +492,11 @@ def drop_node_modules(
     held: list[dict] = []
     linked: list[str] = []
     failed: list[dict] = []
-    for tree in parse_worktrees(out):
-        if is_base(tree) or tree.get("branch") is None:
+    # git lists the primary checkout first, whatever branch it is on, so it is
+    # skipped by position as well as by ref: a base switched off main is still
+    # never touched.
+    for i, tree in enumerate(parse_worktrees(out)):
+        if i == 0 or is_base(tree) or tree.get("branch") is None:
             continue
         path = tree["path"]
         lock = tree.get("locked")
