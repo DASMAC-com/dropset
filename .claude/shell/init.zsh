@@ -1741,7 +1741,7 @@ _ds_topic_sid() {
 #                schedule, curate                default substrate: bedrock
 #   EXECUTOR     issue <n>, task                 substrate: the token's
 #                analyze                         default substrate: bedrock
-#                sub-agents                      (Bedrock launches only)
+#                sub-agents (not a task's)       (Bedrock launches only)
 #                the `opus` alias                (Bedrock launches only)
 #   HELPER       issue <n>, chore                substrate: the token's
 #                the `sonnet` alias              (Bedrock launches only)
@@ -1790,7 +1790,7 @@ _ds_topic_sid() {
 #
 #   Agent `model:`  slot                              tier
 #   (none)          CLAUDE_CODE_SUBAGENT_MODEL        executor (a task: its own)
-#   opus           ANTHROPIC_DEFAULT_OPUS_MODEL      executor
+#   opus            ANTHROPIC_DEFAULT_OPUS_MODEL      executor
 #   sonnet          ANTHROPIC_DEFAULT_SONNET_MODEL    helper
 #   haiku           ANTHROPIC_DEFAULT_HAIKU_MODEL     background
 #

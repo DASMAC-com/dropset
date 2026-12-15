@@ -833,6 +833,15 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("MODEL=help-model[1m] USE=1", out, result.stderr)
         self.assertNotIn("chore", out + result.stderr)
 
+    def test_a_helper_task_reopens_with_helper_sub_agents(self):
+        self._launch(
+            self._CLAUDE + "_ds_task_start 7 bedrock",
+            env={**self._TOKEN, **self._HELPER},
+        )
+        result, out = self._launch("_ds_task_resume 7", env=self._TOKEN)
+        self.assertIn("MODEL=help-model[1m]", out, result.stderr)
+        self.assertIn("SUB=help-model[1m]", out)
+
     def test_every_resume_form_keeps_the_permission_mode(self):
         # Omitting it on a resume silently drops to the saved default on every
         # reopen, and `fleet` types `issue <n>` for every worker session.
