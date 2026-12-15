@@ -234,10 +234,12 @@ are decisions rather than omissions:
 
   | Agent `model:` | Slot                             | Tier       |
   | -------------- | -------------------------------- | ---------- |
-  | (none)         | `CLAUDE_CODE_SUBAGENT_MODEL`     | executor   |
+  | (none)         | `CLAUDE_CODE_SUBAGENT_MODEL`     | executor\* |
   | `opus`         | `ANTHROPIC_DEFAULT_OPUS_MODEL`   | executor   |
   | `sonnet`       | `ANTHROPIC_DEFAULT_SONNET_MODEL` | helper     |
   | `haiku`        | `ANTHROPIC_DEFAULT_HAIKU_MODEL`  | background |
+
+  \* A task launch's sub-agents inherit the session's own tier.
 
   The slot words are Claude Code's, not ours: its Agent tool accepts
   `opus`, `sonnet`, `haiku` or a raw model id, with no `helper` or
@@ -320,7 +322,8 @@ present with no `.tier` reopens the executor tier, which is how
 that `.tier` file, and a task launch removes it; the tier is a separate
 file because `session_metrics.py` reads the marker as one bare word. A
 task records its own model tier in `<key>.task-tier` instead (`helper`
-in `.tier` would reopen it as a chore), and a reopen keeps it.
+in `.tier` would reopen it as a chore), and a reopen keeps it; its
+second line, `subagent-tier=`, records the sub-agent tier.
 The bare `issue resume` picker cannot know
 which session will be chosen, so it resumes unpinned.
 

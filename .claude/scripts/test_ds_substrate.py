@@ -788,8 +788,8 @@ class VerbLaunch(SubstrateHarness):
                     env={**self._TOKEN, **knob},
                 )
                 self.assertIn(f"MODEL={model}[1m] USE=1", out, result.stderr)
-                # Review agents stay on the executor whatever the session's tier.
-                self.assertIn("SUB=work-model[1m]", out)
+                # Review agents inherit the session's own tier.
+                self.assertIn(f"SUB={model}[1m]", out)
 
     def test_a_bad_task_tier_refuses_the_launch(self):
         result, out = self._launch(
@@ -817,7 +817,10 @@ class VerbLaunch(SubstrateHarness):
             env={**self._TOKEN, **self._HELPER},
         )
         substrate = self.repo / ".claude" / "session-substrate"
-        self.assertEqual((substrate / "7.task-tier").read_text(), "helper\n")
+        self.assertEqual(
+            (substrate / "7.task-tier").read_text(),
+            "helper\nsubagent-tier=helper\n",
+        )
         # Never `.tier`: `helper` there reopens a chore.
         self.assertFalse((substrate / "7.tier").exists())
         result = self._zsh("_ds_resume_tier 7")
