@@ -791,6 +791,12 @@ refuses a sector reused before the send:
 - `add-admin --address <pubkey>`, `remove-admin --address <pubkey>`: change the
   registry's admin set; the admin key signs. `remove-admin` refuses the
   configured admin key itself and the last admin.
+- `set-vault-cap --cap <n>`: set the registry's cap on active vaults per
+  market, which every market's create reads live; the admin key signs. The plan
+  prints the current cap and the config's market's active vault count. Refused
+  outside the program's `1` to `10` and when the cap is unchanged. A cap under
+  a market's count closes nothing; that market's creates refuse until closes
+  bring the count under it.
 - `rotate-leader --vault <n> --new-leader <pubkey>`: hand vault `#n` to a new
   leader key in one transaction, the old leader paying and the new one
   co-signing, so the SSH agent must serve both. Refused when the vault is

@@ -15,9 +15,10 @@ use dropset_sdk::instructions::{
     CreateVault, CreateVaultInstructionArgs, DepositLeader, DepositLeaderInstructionArgs,
     FreezeVault, FreezeVaultInstructionArgs, RemoveAdmin, RemoveAdminInstructionArgs,
     SetAllowOutsideDepositors, SetAllowOutsideDepositorsInstructionArgs, SetLeader,
-    SetLeaderInstructionArgs, SetMinLeaderShare, SetMinLeaderShareInstructionArgs,
-    SetOutsideDepositsApproved, SetOutsideDepositsApprovedInstructionArgs, SetQuoteAuthority,
-    SetQuoteAuthorityInstructionArgs, WithdrawLeader, WithdrawLeaderInstructionArgs,
+    SetLeaderInstructionArgs, SetMaxVaultsPerMarket, SetMaxVaultsPerMarketInstructionArgs,
+    SetMinLeaderShare, SetMinLeaderShareInstructionArgs, SetOutsideDepositsApproved,
+    SetOutsideDepositsApprovedInstructionArgs, SetQuoteAuthority, SetQuoteAuthorityInstructionArgs,
+    WithdrawLeader, WithdrawLeaderInstructionArgs,
 };
 use dropset_util::localnet::{
     associated_token_address, create_ata_idempotent_ix, ATA_PROGRAM_ID, SPL_TOKEN_PROGRAM_ID,
@@ -240,6 +241,23 @@ pub fn add_admin_ix(cluster: Cluster, admin: &Pubkey, new_admin: &Pubkey) -> Ins
         cluster.deployment(),
         AddAdminInstructionArgs {
             new_admin: *new_admin,
+        },
+    )
+}
+
+/// `set_max_vaults_per_market`: a registry `admin` sets the registry-wide
+/// cap on active vaults per market, read live by every `create_vault`.
+pub fn set_max_vaults_per_market_ix(cluster: Cluster, admin: &Pubkey, cap: u8) -> Instruction {
+    SetMaxVaultsPerMarket {
+        admin: *admin,
+        registry: registry_pda(cluster),
+        event_authority: event_authority(cluster),
+        program: cluster.program_id(),
+    }
+    .instruction(
+        cluster.deployment(),
+        SetMaxVaultsPerMarketInstructionArgs {
+            max_vaults_per_market: cap,
         },
     )
 }
