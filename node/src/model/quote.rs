@@ -283,7 +283,9 @@ mod tests {
     use super::*;
 
     /// A test-only market that trades one for one, less the venue's fee on
-    /// the output.
+    /// the output. It quotes `ExactIn` only, refusing `ExactOut` once the
+    /// earlier errors are checked, and its minimum assumes the 0.1% fee the
+    /// tests hand it.
     struct Flat {
         market: MarketId,
         version: StateVersion,
@@ -315,12 +317,19 @@ mod tests {
             let fee = costs
                 .venue_fee(&self.market)
                 .ok_or(QuoteError::FeeUnknown)?;
+            if matches!(req.amount, Specified::ExactOut(_)) {
+                return Err(QuoteError::Unsupported(
+                    "the flat test market quotes ExactIn only",
+                ));
+            }
             let charged = fee.rate.of_up(amount);
+            // At 0.1% rounded up, one unit's fee is the whole unit, so two is
+            // the smallest amount that leaves an output.
             let amount_out = amount
                 .checked_sub(charged)
                 .filter(|out| !out.is_zero())
                 .ok_or(QuoteError::BelowMinimum {
-                    min: amount,
+                    min: Amount(2),
                     unit: MinUnit::Base,
                 })?;
             Ok(QuoteAnswer {
@@ -394,6 +403,14 @@ mod tests {
         let costs = costs_for(snapshot.market());
         assert_eq!(
             snapshot.quote(&request(0), &costs),
+            Err(QuoteError::ZeroAmount)
+        );
+        let exact_out_zero = QuoteRequest {
+            amount: Specified::ExactOut(Amount::ZERO),
+            ..request(0)
+        };
+        assert_eq!(
+            snapshot.quote(&exact_out_zero, &costs),
             Err(QuoteError::ZeroAmount)
         );
     }
