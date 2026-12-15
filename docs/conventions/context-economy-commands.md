@@ -67,12 +67,11 @@ The search, read and image levers live in sibling files, indexed there.
     does not, and lacks a field the key query returns. When the
     question names a key, query by key — a listing is for when you do
     not know the key.
-  - **`mcp__github__get_latest_release`** overflows the tool-result
+  - **A release getter** overflows the tool-result
     cap: release payloads embed every asset object. For a version or tag
     lookup use the field-selected `gh api` form — see
     `docs/conventions/github-mcp.md` → "A single-scalar commit or
-    metadata lookup", which names single-scalar
-    lookups as a documented exception to the all-through-MCP rule.
+    metadata lookup".
 
 - **When a change renumbers or renames a referenced identifier, write
   the annotate script first — don't open with a pattern sweep.** A
@@ -338,8 +337,7 @@ The search, read and image levers live in sibling files, indexed there.
   read polled across a CI / merge wait is paid per poll *and* per
   later turn — that's why `review-pr`'s waits use the compact `gh`
   reads ([`github-mcp.md`](github-mcp.md) → "The CI-wait and PR-state
-  reads") rather than the full-object
-  MCP calls.
+  reads") with their fields named.
 
 - **When the question is "does property P hold across N sites",
   write the checker — do not dump the sites.** This is the one lever

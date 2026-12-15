@@ -1,25 +1,28 @@
 <!-- cspell:word Toolsets -->
 
-# GitHub via MCP
+# GitHub via gh
 
 All GitHub operations — opening PRs, updating titles and bodies,
 reading the diff, watching checks, pulling failing-job logs — go
-through the **GitHub MCP server** (`mcp__github__*`), not the `gh`
-CLI, **with the deliberate exceptions below**. The skills (`init-pr`,
-`pr-title-description`, `review-pr`, `linear-task`)
-are written against it. `gh` survives in the cases enumerated below
-(count them from the list, never from a number here):
+through the **`gh` CLI**. No session loads the GitHub MCP server by
+default (the file keeps its path so citations hold). Every read names
+its `--json` fields, with `--jq` (a flag, not a pipe) where one value
+is wanted; a diff or file list is read by `gh pr diff --name-only`
+first and sliced after; a title or body is passed by file
+(`--body-file`), never on the command line, and the attribution guard's
+`--scan` runs on the body file first. A read a skill makes more than
+once is a tool under `.claude/tools/` that prints a short summary. The
+cases below are the established forms, each with its reason (count them
+from the list, never from a number here):
+
+## The merge-queue handoff
 
 - **The merge-queue handoff** — the enqueue (a `gh pr merge` write,
   plain where the `merge_queue` rule is active and `--auto` otherwise
   or as its fallback, **no** strategy flag: this repo's merge queue
   sets the strategy, so a `--squash` only warns) and a read-only
   dequeue probe (a `gh api graphql … mergeQueueEntry` read), both made
-  inside `wait_for_checks.py --enqueue`. The enqueue stays on
-  `gh` because the server exposes no auto-merge / merge-queue tool
-  (`merge_pull_request` does an *immediate* merge, which bypasses the
-  queue); the probe stays on `gh` because the server's
-  `pull_request_read` omits the merge-queue state — and on a
+  inside `wait_for_checks.py --enqueue`. On a
   merge-queue repo a still-queued PR reports `autoMergeRequest: null`,
   so the probe must read `mergeQueueEntry` (non-null while queued)
   over GraphQL to tell a still-queued PR from one that was dequeued.
@@ -63,35 +66,29 @@ are written against it. `gh` survives in the cases enumerated below
   `AWAITING_CHECKS` one that otherwise polls a merged PR indefinitely
   ([evidence](github-mcp-evidence.md)).
 
+## The CI-wait and PR-state reads
+
 - **The CI-wait and PR-state reads** — conditional `gh api -i` REST
   reads for the CI-wait and queue polls (an unchanged poll answers
   `304`, which the rate limit does not count), `gh pr checks --json`
   for the CI verdict, and `gh pr view <number> --json <fields>` for
   the one-shot `mergeable` / PR-lookup reads. These reads are
-  **polled repeatedly**, and the MCP equivalents (`pull_request_read`
-  `get` / `get_check_runs`) return the **full** PR object or check
-  array on every poll, a payload replayed on every later turn.
-  The polls run inside the
+  **polled repeatedly**, and a payload that repeats is replayed on
+  every later turn. The polls run inside the
   tool and land in its log, never in context; `--json <fields>`
   selects only what the decision needs. `--json` / `--jq` are command
   **flags**, not shell pipes, so they reduce to `Bash(gh pr checks:*)`
-  / `Bash(gh pr view:*)` allow-rules. This is the one place a `gh` read
-  is preferred *over* the MCP: when the call repeats and the payload —
-  not the transport — is the cost. `review-pr` issues them through
+  / `Bash(gh pr view:*)` allow-rules. `review-pr` issues them through
   `wait_for_checks.py` (`--pr`, `--mergeable`), which owns the pacing,
   never a shell `while … sleep` loop or a `jq` filter; its failure path
   names a per-step `next_command` (a `gh run view --log-failed` through
-  the quiet runner) rather than `get_job_logs`.
+  the quiet runner).
 
 - **Any INVENTORY read** — a few fields across many PRs: which PRs are
-  open, what files they touch, what their heads are. The carve-out above
-  reads as being about *CI polling*, so an open-PR inventory question
-  routes to the MCP by default, and the cost there does not scale with
-  the fields wanted but with the **number of PRs**: an MCP list response
-  carries a full repository object per item, and `minimal_output: true`
-  does **not** remove it (3.7k against a two-line `gh` result). So take
-  the field-selected form, and take `--jq` with it, since that is what
-  makes it cheap and is the part most easily left off:
+  open, what files they touch, what their heads are. The cost scales
+  with the **number of PRs**, so take the field-selected form, and take
+  `--jq` with it, since that is what makes it cheap and is the part
+  most easily left off:
 
   ```sh
   gh pr list --state open --json number,files --limit 30 --jq '<filter>'
@@ -104,11 +101,7 @@ are written against it. `gh` survives in the cases enumerated below
   `review_diff.py --overlap`, which exist so the per-PR file lists never
   reach a transcript at all.)
 
-  When the MCP list is the right call anyway, select **scalar fields
-  only** (`number`, `title`, `merged_at`, `closed_at`) and leave out
-  `head` and `base` unless the branch name is the question: each one
-  embeds the full repository object (name, description, URL templates)
-  again per PR, roughly quadrupling the call.
+## Notification dismissal
 
 - **The queue-exit notification dismissal** (`review-pr`) — done **inside**
   `wait_for_checks.py --queue`, which on every exit but `probe_failed` calls
@@ -118,9 +111,8 @@ are written against it. `gh` survives in the cases enumerated below
   ignored (`PUT /notifications/threads/{id}/subscription`, `ignored=true`) so a
   later bot comment cannot re-create it; a PR still open keeps its subscription,
   which is what brings its thread back on new activity. That leaves no turn
-  between the outcome and the dismissal, and no list payload in any transcript
-  (`list_notifications` embeds the full repository object per notification). The
-  dismissal is best-effort — a failure is reported in the verdict's
+  between the outcome and the dismissal, and no list payload in any transcript.
+  The dismissal is best-effort — a failure is reported in the verdict's
   `notifications` field, and the repo-wide sweep below is the fallback. **On a
   merge, a thread that wants a reply is held, not dismissed**
   (`--hold-attention`: a mention, a review request, an assignment, or a
@@ -166,11 +158,8 @@ are written against it. `gh` survives in the cases enumerated below
 
 - **Unsubscribing from a new PR's notifications** (`init-pr`) — right
   after the draft PR is created, so its lifecycle (CI, assignment,
-  merge) doesn't ping the author in this solo / agent-driven flow. No
-  MCP tool covers a per-PR subscription —
-  `manage_notification_subscription` needs an existing thread and
-  `manage_repository_notification_subscription` is repo-wide — so `gh`
-  is the only path. The plausible **REST**
+  merge) doesn't ping the author in this solo / agent-driven flow. The
+  plausible **REST**
   `PUT …/issues/{n}/subscription` route **does not exist** (it `404`s,
   as a missing `notifications` scope also does);
   the working path is the GraphQL `updateSubscription` mutation, keyed
@@ -196,29 +185,25 @@ are written against it. `gh` survives in the cases enumerated below
   catch-all. Both commands run inside `init_pr_bootstrap.py`'s own process,
   under the tools-directory rule, so no new permission is needed.
 
+## Bootstrap reads and field selection
+
 - **The draft PR at bootstrap** (`init_pr_bootstrap.py`) and **the
   ready flip at the merge gate** (`ci_runs.py gate --ready`) —
   `gh pr create --draft` and `gh pr ready`. Each is one tool run so
-  that none of its deterministic acts costs a turn, and a tool process
-  cannot call the MCP. The flip runs after the gate's trigger lands,
-  never ahead of it. Both touch only the PR's own title, body and
-  draft state, the low blast radius of `create_pull_request`.
+  that none of its deterministic acts costs a turn. The flip runs
+  after the gate's trigger lands, never ahead of it. Both touch only
+  the PR's own title, body and draft state.
 
 - **The credential pre-check** (`init_pr_bootstrap.py`'s `auth`
   step) — `gh auth status --active`, run before anything that mutates the
-  worktree. The question *is* whether the `gh` CLI holds a working
-  credential; the server carries its own PAT ("Authentication" below)
-  and stays connected while `gh`'s token is expired, so an MCP call
-  would give a **false all-clear**. The same output
-  reports the **scope set**, checked against `gh_scopes.py`'s needed
-  set. Run in-process, as is the bootstrap's next read.
+  worktree. It also reports the **scope set**, checked against
+  `gh_scopes.py`'s needed set. Run in-process, as is the bootstrap's
+  next read.
 
 - **The merged-PR pre-check** (`init_pr_bootstrap.py`'s
   `merged_check` step) — `gh pr list --search <ENG-###> --state all`
-  with a `--json` field selection, a few rows. Same reasoning as the
-  `upkeep.py` read below (only the fields the decision needs), and
-  in-process for the same reason as the draft PR: a tool cannot call
-  the MCP.
+  with a `--json` field selection, a few rows: only the fields the
+  decision needs, in-process.
 
 - **The field-selected `gh pr list --json` read** (`upkeep.py`) — it
   replaces a list-every-closed-PR call of full bodies *plus* the per-PR
@@ -229,8 +214,8 @@ are written against it. `gh` survives in the cases enumerated below
   test. It reduces to the `Bash(gh pr list:*)` allow-rule.
 
 - **A single-scalar commit or metadata lookup, field-selected through
-  `gh api --jq`.** When the answer is one field, an MCP getter that
-  returns the whole object is the wrong transport by two orders of
+  `gh api --jq`.** When the answer is one field, a getter that
+  returns the whole object is the wrong shape by two orders of
   magnitude (a release payload embeds every asset object and can
   overflow the tool-result cap). So for a version, a tag, a SHA, a
   timestamp or a single boolean, use the field-selected form:
@@ -240,11 +225,8 @@ are written against it. `gh` survives in the cases enumerated below
     --jq '.commit.verification.verified'
   ```
 
-  This is a **narrowness** exception, not a capability one: the MCP call
-  would work, it just costs the whole object. Reach for the MCP getter
-  when you genuinely want several fields. `--jq` is a flag rather than a
-  pipe, so this stays inside the shell rules and reduces to a
-  `Bash(gh api:*)` allow-rule.
+  `--jq` is a flag rather than a pipe, so this stays inside the shell
+  rules and reduces to a `Bash(gh api:*)` allow-rule.
 
 - **The Git sync deploy wait** (`deploy_wait.py`) — a
   `gh workflow run` dispatch, then the polled `gh run list` /
@@ -261,7 +243,7 @@ collection-valued field reintroduces the payload.** The rules above
 read as "name your fields and the cost goes away", and that is false for
 any field which is itself a per-item list — `files`, `commits`,
 `comments`, `reviews`. Selecting one of those across N items multiplies
-rather than narrows, on both transports.
+rather than narrows.
 
 So when you field-select, ask what shape each field returns:
 
@@ -276,11 +258,10 @@ So when you field-select, ask what shape each field returns:
 
 The one carve-out worth naming: a **path-only** file list for a single
 PR is small and legitimately useful (`--json files --jq '.files[].path'`
-for one PR), because the per-file additions/deletions/patch objects are
-what make the full form expensive. Take it **instead of**
-`pull_request_read` `get_files`, whose `minimal_output: true` reads as
-protection and is not: it still returns every file's full **patch
-text**.
+for one PR, or `gh pr diff <n> --name-only`), because the per-file
+additions/deletions/patch objects are what make the full form
+expensive. A diff itself is read by `gh pr diff` after the name list,
+and sliced.
 
 **A `gh api` log fetch needs the escape-sequences flag, and silence
 here is dangerous.** `gh api` refuses a response carrying terminal
@@ -298,32 +279,18 @@ rules follow, and the second is the general one:
   report the first as an error rather than a result. This applies to any
   scan-and-count over a fallible fetch, not only to logs.
 
-Everything else stays MCP-first; `gh` is not a general-purpose escape
-hatch.
-
-Every tool takes `owner` and `repo`. This repo is
-`DASMAC-com/dropset`, so pass `owner: "DASMAC-com"`, `repo: "dropset"`
-on every call. The server collapses most reads into a single tool
-dispatched by a `method` enum — `pull_request_read` covers `get` /
-`get_diff` / `get_files` / `get_check_runs` / …, and `actions_list` /
-`actions_get` do the same for Actions — so one tool name covers many
-reads.
+`gh` resolves the repo (`DASMAC-com/dropset`) from the worktree.
 
 ## Authentication (PAT header, not OAuth)
 
-**Remote, but locally configured — which is what makes it usable on either
-substrate.** The server runs at a GitHub URL, yet it is registered in user-local
-settings with our own credential rather than riding claude.ai account auth. That
-distinction, not MCP-vs-CLI, is the one that determines availability: a locally
-configured MCP server is offered to a **Bedrock** session and a subscription
-session alike whenever the session's MCP server set names it (`github` is in the
-task and `analyze` sets: `session-helpers.md` → "MCP server sets"), while a
-claude.ai-hosted connector is structurally absent on Bedrock.
-
-So **this server stays as-is**, and an operator-reported failure of it on
-a Bedrock session should be diagnosed against that split before anyone
-edits config ([aws-infra](aws-infra.md) → "Hosted versus locally
-configured").
+**How to add the GitHub MCP server for one session.** No role's set
+names `github` (`session-helpers.md` → "MCP server sets"); a session
+that needs it names it in its issue body or launch line. The server
+runs at a GitHub URL, yet it is registered in user-local settings with
+our own credential rather than riding claude.ai account auth, so a
+**Bedrock** session reaches it like any other ([aws-infra](aws-infra.md)
+→ "Hosted versus locally configured"). The pointer-branch guard keeps
+its `mcp__github__` matcher, inert while the server is off.
 
 The server is added at **user scope** with a PAT in an `Authorization`
 header, read from `DROPSET_GITHUB_MCP_PAT` — never a committed file or
@@ -370,22 +337,15 @@ notifications, …); per-tool permission prompts are the backstop.
 
 ## Permission rules
 
-Pre-approve the **reads** *and* the routine **PR-authoring writes** so
-they don't re-prompt, and leave the genuinely destructive / irreversible
-writes to confirm-on-use:
+Pre-approve the **reads** so they don't re-prompt; **writes keep
+asking** unless already allowed:
 
-- **Pre-approve (reads):** `pull_request_read`, `list_pull_requests`,
-  `actions_list`, `actions_get`, `get_job_logs`, `get_me`, and the
-  `search_*` family.
-
-- **Pre-approve (the companion `gh` reads, as `Bash(…)` rules):**
-  `Bash(gh pr checks:*)`, `Bash(gh pr view:*)`,
-  `Bash(gh api graphql:*)`, and `Bash(gh pr list:*)` — the polled /
-  field-selected reads used in place of the full-object MCP calls
-  (above). `init-pr`'s bootstrap makes its `gh` calls inside its own
-  process, under the tools-directory rule, so it needs none of these.
-  They're pre-approved on the same rationale (routine,
-  low-blast-radius calls).
+- **Pre-approve (`gh` reads, as `Bash(…)` rules):**
+  `Bash(gh pr checks:*)`, `Bash(gh pr view:*)`, `Bash(gh pr list:*)`,
+  `Bash(gh pr diff:*)` and `Bash(gh api graphql:*)` — the polled /
+  field-selected reads (routine, low-blast-radius). `init-pr`'s
+  bootstrap makes its `gh` calls inside its own process, under the
+  tools-directory rule, so it needs none of these.
 
 - **Pre-approve (the `gh api` REST reads):** `Bash(gh api repos/:*)` —
   a third `gh` shape, distinct from `gh api graphql` above and easy to
@@ -405,29 +365,14 @@ writes to confirm-on-use:
   run, move the filtering into the consuming tool rather than drop the
   carve-out.
 
-- **Pre-approve (routine PR-authoring writes):** `create_pull_request`
-  (`init-pr`'s fallback when the bootstrap's `pr` step stops twice —
-  its `stopped_at` table) and `update_pull_request`
-  (pr-title-description, review-pr). They touch only the PR's own
-  title / body / draft-state, so a confirm prompt each run buys no
-  safety. Pre-approving them is deliberate.
+- **Writes** (`gh pr edit`, `gh pr ready`, `gh pr merge`) keep
+  asking unless already allowed; the attribution guard blocks a
+  `gh` create, edit or comment carrying AI attribution.
 
-- **Confirm-on-use (merges, deletes, pushes, issue/actions
-  mutations):** `merge_pull_request`, `delete_file`, `push_files`,
-  `create_or_update_file`, `issue_write`, `actions_run_trigger`. These
-  either land code, delete content, or mutate issues/workflows — the
-  irreversible or far-reaching writes that warrant a per-use confirm.
-
-The split, in one line: **pre-approve reads + the routine PR-authoring
-writes; confirm-on-use for merges, deletes, pushes, and issue/actions
-mutations.**
-
-The MCP entries are `mcp__github__<tool>` permission strings, and one
-allow-rule per read tool covers all of its methods. They go in
-`settings.local.json`, **one shared file resolved through worktrees to
-the main checkout**, so firming one makes it live in every worktree
-(`guard-hooks.md` → "How settings files resolve across
-worktrees"). Write one with
+The rules go in `settings.local.json`, **one shared file resolved
+through worktrees to the main checkout**, so firming one makes it live
+in every worktree (`guard-hooks.md` → "How settings files resolve
+across worktrees"). Write one with
 `python3 .claude/tools/allowlist.py add '<rule>'`.
 
 ## Actions: secrets, variables, and required checks

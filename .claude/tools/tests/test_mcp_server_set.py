@@ -53,20 +53,19 @@ class ResolveTest(unittest.TestCase):
 
     def test_each_role_takes_its_knob_default(self) -> None:
         config = self.config()
-        self.assertEqual(mss.role_default("task", config), ["github", "linear"])
-        self.assertEqual(mss.role_default("analyze", config), ["github"])
+        self.assertEqual(mss.role_default("task", config), ["linear"])
         self.assertEqual(mss.role_default("schedule", config), ["linear"])
         self.assertEqual(mss.role_default("curate", config), ["linear"])
 
-    def test_architect_and_chore_have_an_empty_default(self) -> None:
+    def test_analyze_architect_and_chore_have_an_empty_default(self) -> None:
         config = self.config('[mcp_servers]\ntask = "docs"\n')
-        for role in ("architect", "chore"):
+        for role in ("analyze", "architect", "chore"):
             self.assertEqual(mss.role_default(role, config), [])
 
     def test_a_set_knob_wins_and_an_empty_one_is_an_empty_set(self) -> None:
-        config = self.config('[mcp_servers]\ntask = "linear"\nanalyze = ""\n')
-        self.assertEqual(mss.role_default("task", config), ["linear"])
-        self.assertEqual(mss.role_default("analyze", config), [])
+        config = self.config('[mcp_servers]\ntask = "docs"\nschedule = ""\n')
+        self.assertEqual(mss.role_default("task", config), ["docs"])
+        self.assertEqual(mss.role_default("schedule", config), [])
 
     def test_an_unreadable_dev_config_is_refused(self) -> None:
         config = dc.DevConfig(path=Path("/nonexistent/dev.toml"))
@@ -79,7 +78,7 @@ class ResolveTest(unittest.TestCase):
 
     def test_every_knob_key_is_a_manifest_row(self) -> None:
         rows = dc.load_manifest(dc.default_manifest())
-        self.assertEqual(set(mss.KNOB_KEYS), {"task", "analyze", "schedule", "curate"})
+        self.assertEqual(set(mss.KNOB_KEYS), {"task", "schedule", "curate"})
         for key in mss.KNOB_KEYS.values():
             self.assertEqual(rows[key].kind, "knob", key)
             self.assertIsInstance(rows[key].default, str, key)
@@ -198,10 +197,10 @@ class WriteAndCheckTest(unittest.TestCase):
         rc, out, _ = self.call("write", "--role", "task", "--key", "sessions/abc")
         self.assertEqual(rc, 0)
         path = self.dir / "mcp" / "sessions-abc.json"
-        self.assertEqual(out, f"{path}\tgithub linear\n")
+        self.assertEqual(out, f"{path}\tlinear\n")
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         held = json.loads(path.read_text())
-        self.assertEqual(sorted(held["mcpServers"]), ["github", "linear"])
+        self.assertEqual(sorted(held["mcpServers"]), ["linear"])
 
     def test_a_rewrite_over_a_wider_file_stays_mode_600(self) -> None:
         path = self.dir / "mcp" / "7.json"
@@ -224,12 +223,11 @@ class WriteAndCheckTest(unittest.TestCase):
         )
 
     def test_the_start_check_refuses_a_file_that_differs(self) -> None:
-        _, out, _ = self.call("write", "--role", "analyze", "--key", "a")
+        _, out, _ = self.call("write", "--role", "architect", "--key", "a")
         path = out.split("\t")[0]
         rc, _, err = self.call("check", "--role", "task", "--key", "a", "--file", path)
         self.assertEqual(rc, 1)
         self.assertIn("start check failed", err)
-        self.assertIn("['github']", err)
 
     def test_the_start_check_refuses_changed_definitions_under_the_same_names(
         self,

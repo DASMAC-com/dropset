@@ -8,7 +8,7 @@ user-invocable: true
 # `analyze`
 
 **Deferred tools, loaded in one `ToolSearch` `select:` at entry:**
-`SendMessage`, `mcp__github__list_pull_requests`.
+`SendMessage`.
 
 The **analyst** runs the start-up work. The pre-launch (a
 fresh-day `dev` in the typed tab) ran the AWS gate and the upkeep
@@ -292,10 +292,9 @@ there). Before the ask:
 - **The purge item, re-dried.** Its stored argv can go stale when a PR opens
   after the pass, so take the open-PR set again
   (`git worktree list --porcelain`, then per other branch
-  `mcp__github__list_pull_requests`, its `head` the `DASMAC-com:<branch>` ref,
-  `state` open; a failed lookup is said aloud, never a reason to drop a
-  `--protected-branch`) and re-run its dry run,
-  `prune_conversations.py --dropset-repo <path>` (the `refs/heads/main`
+  `gh pr list --head <branch> --state open --json number`; a failed lookup is
+  said aloud, never a reason to drop a `--protected-branch`) and re-run its dry
+  run, `prune_conversations.py --dropset-repo <path>` (the `refs/heads/main`
   worktree), one `--protected-branch` per open-PR branch and one
   `--completed-slug` per worktree step 1 pruned (its path with every `/` and `.`
   turned into `-`; a live worktree is never one). Read the kept breakout by

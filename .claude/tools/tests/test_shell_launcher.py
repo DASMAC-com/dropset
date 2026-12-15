@@ -1723,8 +1723,8 @@ class McpServerSetTest(unittest.TestCase):
         self.assertEqual(
             self.args(got), ["--strict-mcp-config", "--mcp-config", set_file, "-n", "x"]
         )
-        self.assertEqual(sorted(self.held("3006")["mcpServers"]), ["github", "linear"])
-        self.assertIn("MCP servers: github linear", got.stderr)
+        self.assertEqual(sorted(self.held("3006")["mcpServers"]), ["linear"])
+        self.assertIn("MCP servers: linear", got.stderr)
 
     def test_an_architect_launch_loads_no_mcp_server(self) -> None:
         got = self.launch("_ds_mcp_role=architect; _ds_class_key=7; _ds_claude m")
@@ -1786,9 +1786,7 @@ class McpServerSetTest(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(self.args(got)[:2], ["--strict-mcp-config", "--mcp-config"])
         self.assertIn("--resume", self.args(got))
-        self.assertEqual(
-            sorted(self.held("picker")["mcpServers"]), ["github", "linear"]
-        )
+        self.assertEqual(sorted(self.held("picker")["mcpServers"]), ["linear"])
 
     def test_every_launch_entry_names_its_role(self) -> None:
         text = INIT.read_text()

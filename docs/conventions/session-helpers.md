@@ -390,13 +390,12 @@ land). Each role default is a dev config knob under `[mcp_servers]`, a
 space-separated list of MCP server names; unset means the default,
 empty means none:
 
-| Role                                   | Knob                   | Default         |
-| -------------------------------------- | ---------------------- | --------------- |
-| task (`issue <n>`, and `issue resume`) | `mcp_servers.task`     | `github linear` |
-| `analyze`                              | `mcp_servers.analyze`  | `github`        |
-| `schedule`                             | `mcp_servers.schedule` | `linear`        |
-| `curate`                               | `mcp_servers.curate`   | `linear`        |
-| architect, chore                       | none                   | empty           |
+| Role                                   | Knob                   | Default  |
+| -------------------------------------- | ---------------------- | -------- |
+| task (`issue <n>`, and `issue resume`) | `mcp_servers.task`     | `linear` |
+| `schedule`                             | `mcp_servers.schedule` | `linear` |
+| `curate`                               | `mcp_servers.curate`   | `linear` |
+| analyze, architect, chore              | none                   | empty    |
 
 `_ds_claude`, where every launch ends, asks `.claude/tools/mcp_server_set.py` to
 write the set file — the named user-scope entries from the client's user config,

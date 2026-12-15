@@ -439,17 +439,6 @@
     },
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 MCP server sets",
-      "default": "github",
-      "key": "mcp_servers.analyze",
-      "kind": "knob",
-      "pinned": false,
-      "required": false,
-      "verbs": [
-        "analyze"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-helpers.md \u2192 MCP server sets",
       "default": "linear",
       "key": "mcp_servers.curate",
       "kind": "knob",
@@ -472,7 +461,7 @@
     },
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 MCP server sets",
-      "default": "github linear",
+      "default": "linear",
       "key": "mcp_servers.task",
       "kind": "knob",
       "pinned": false,

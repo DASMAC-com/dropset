@@ -53,10 +53,9 @@ vault_names = ["<mainnet-key-vault>"]
 
 # Each role's MCP server set: space-separated MCP server names, "" for none.
 [mcp_servers]
-analyze = "github"
 curate = "linear"
 schedule = "linear"
-task = "github linear"
+task = "linear"
 
 [models]
 advisor = "<advisor-model-id>"

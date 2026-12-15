@@ -7,9 +7,6 @@ user-invocable: true
 
 # `purge-conversations`
 
-**Deferred tools, loaded in one `ToolSearch` `select:` at entry:**
-`mcp__github__list_pull_requests`.
-
 Reclaim disk from Claude Code's **local state** — the
 session transcripts and adjacent caches that pile up as
 you work — with an **age rule** guarded by **open-PR
@@ -257,17 +254,11 @@ base repo (`<dropset-repo>`). Collect the other worktrees'
 branch names.
 
 **2. Find which branches have an open PR.** For each
-worktree branch, read its PR through the GitHub MCP (this
-repo is `DASMAC-com/dropset`; the `head` filter is
-`owner:branch`) and note the ones whose PR is **open**:
+worktree branch, read its PR with `gh` and note the ones
+whose PR is **open**:
 
-```txt
-mcp__github__list_pull_requests(
-  owner: "DASMAC-com",
-  repo: "dropset",
-  head: "DASMAC-com:<branch>",
-  state: "open",
-)
+```sh
+gh pr list --head <branch> --state open --json number
 ```
 
 A branch with a returned open PR is **protected**; a branch

@@ -71,10 +71,8 @@ Prints JSON::
 (best-effort, run continued) / ``stopped`` (the run ended here). Exit 0 when
 ``stopped_at`` is null, else 1.
 
-The draft PR is opened with ``gh pr create`` rather than the GitHub MCP, a
-documented carve-out (``docs/conventions/github-mcp.md``): an MCP call cannot
-run inside a tool, and putting it back in the skill would restore the turn this
-tool exists to remove.
+The draft PR is opened with ``gh pr create`` (``docs/conventions/github-mcp.md``):
+a tool process makes the call, so the skill spends no turn on it.
 
 Stdlib only. This is a Python skill-tool under ``.claude/tools/`` — deliberately
 **not** a Cargo workspace member (see ``CLAUDE.md`` → "Skill tooling").

@@ -72,5 +72,5 @@ timings, the failing step's failure lines and its tail, in one read.
 `fetch_failed` is not "nothing found"; a `lint_hook` reproduces via
 `lint_paths.py`; file list:
 `gh pr view <number> --json files --jq '.files[].path'`. Re-draft
-(`mcp__github__update_pull_request`, `draft: true`), leave the issue where it
+(`gh pr ready <number> --undo`), leave the issue where it
 is, report, never call the run finished.

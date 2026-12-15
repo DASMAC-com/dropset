@@ -224,16 +224,15 @@ collision link, save the overlap edge; reconciling it is the scheduler's work,
 judged on content. Detail: `docs/conventions/linear-filing.md` → "Blocking
 relations" and `linear-filing.md` → "Proposals and human-placed edges".
 
-## GitHub via MCP
+## GitHub via gh
 
-All GitHub operations go through the **GitHub MCP** (`mcp__github__*`),
-passing `owner: "DASMAC-com"`, `repo: "dropset"`. The deliberate `gh`
-exceptions (the merge-queue enqueue + dequeue probe, and the polled
-CI / PR-state reads `gh api` / `gh pr checks` / `gh pr view --json`) live
-in `docs/conventions/github-mcp.md` → "the deliberate exceptions", the
-PAT-not-OAuth auth setup in `github-mcp.md` → "Authentication (PAT
-header, not OAuth)", and the read/write permission split in
-`github-mcp.md` → "Permission rules".
+All GitHub operations go through **`gh`**, never a default MCP server. Every
+read names its `--json` fields (`--jq` a flag, not a pipe); a title or body goes
+by file, the attribution `--scan` run first. The forms live in
+`docs/conventions/github-mcp.md` → "The CI-wait and PR-state reads", the
+optional per-session MCP server setup in `github-mcp.md` → "Authentication (PAT
+header, not OAuth)", and the read-allow rules in `github-mcp.md` → "Permission
+rules".
 
 **Actions configuration lives in `docs/conventions/github-actions.md`**:
 the secrets inventory; the rule that a value is **a secret when it must

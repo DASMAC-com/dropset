@@ -7,8 +7,7 @@ user-invocable: true
 # `linear-task`
 
 **Deferred tools, loaded in one `ToolSearch` `select:` at entry:**
-`mcp__linear__get_issue`, `mcp__linear__save_issue`,
-`mcp__github__list_pull_requests`.
+`mcp__linear__get_issue`, `mcp__linear__save_issue`.
 
 File a deferred to-do into Linear via the
 Linear MCP. The common case: while
@@ -154,21 +153,14 @@ what to file.
    - If the to-do came out of an open PR or branch,
      add a `links` entry to that PR so the issue
      traces back to where the blocker surfaced. Resolve
-     the PR's `html_url` through the GitHub MCP — this
-     repo is `DASMAC-com/dropset`, and the `head` filter
-     is `owner:branch`:
+     the PR's URL with `gh`:
 
-     ```txt
-     mcp__github__list_pull_requests(
-       owner: "DASMAC-com",
-       repo: "dropset",
-       head: "DASMAC-com:<branch>",
-       state: "open",
-     )
+     ```sh
+     gh pr list --head <branch> --state open --json url --jq '.[0].url'
      ```
 
-     Take the matching PR's `html_url`; skip the link if
-     no PR exists for the branch.
+     Skip the link if it prints nothing (no PR for the
+     branch).
 
    - **Dependencies** — a blocking edge is
      **human-curated** (per `CLAUDE.md` → "Blocking
