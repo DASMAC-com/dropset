@@ -478,6 +478,41 @@ pub fn create_token2022_mint_with(
     mint
 }
 
+/// A transfer-fee config at `bps`, uncapped, with `auth` as both of its
+/// authorities. Pass `0` to seed a book before [`activate_transfer_fee`]
+/// makes the fee bite.
+#[allow(dead_code)]
+pub fn transfer_fee_config_ix(mint: &Pubkey, auth: &Pubkey, bps: u16) -> Instruction {
+    spl_token_2022_interface::extension::transfer_fee::instruction::initialize_transfer_fee_config(
+        &TOKEN_2022_PROGRAM_ID,
+        mint,
+        Some(auth),
+        Some(auth),
+        bps,
+        u64::MAX,
+    )
+    .unwrap()
+}
+
+/// Raise `mint`'s transfer fee to `bps`, uncapped, and advance two epochs:
+/// Token-2022 schedules a new fee for the epoch after next.
+#[allow(dead_code)]
+pub fn activate_transfer_fee(svm: &mut LiteSVM, authority: &Keypair, mint: &Pubkey, bps: u16) {
+    let ix = spl_token_2022_interface::extension::transfer_fee::instruction::set_transfer_fee(
+        &TOKEN_2022_PROGRAM_ID,
+        mint,
+        &authority.pubkey(),
+        &[],
+        bps,
+        u64::MAX,
+    )
+    .unwrap();
+    send_signed(svm, &[authority], &[ix]);
+    let mut clock = svm.get_sysvar::<solana_clock::Clock>();
+    clock.epoch += 2;
+    svm.set_sysvar::<solana_clock::Clock>(&clock);
+}
+
 /// Freeze (`freeze == true`) or thaw a token account under its mint's
 /// freeze authority — the issuer lever over a pooled treasury.
 #[allow(dead_code)]

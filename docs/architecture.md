@@ -164,17 +164,22 @@ module. `SWAP_HEAP_FRAME_BYTES` is a 256 KiB `RequestHeapFrame`, which raises
 the program's heap bound (see **Order matching** → **Implementation notes — heap
 and capacity**). Its heap cost, 56 CU, is charged on every program invocation in
 the transaction, CPIs included, so behind it the eight-hostile take costs 493.6k
-and the nine-hostile one 506.6k. On a Token-2022 quote leg behind the frame they
-cost 513.8k and 522.2k, the costliest take measured. `SWAP_COMPUTE_UNIT_LIMIT`
-is 550,000 CU, sized from the framed eight-hostile take; it clears the costliest
-by 27,787 CU (about 5%). A Token-2022 leg can carry a transfer hook or a
-transfer fee, since `create_market` admits any extension set, but neither adds
-compute a take must budget: a hooked leg's transfers never complete (the
-market's CPI carries no hook accounts), and an active fee fails every inbound
-leg with `TransferShortfall` (`tests/token_2022_extensions.rs`). It is one
-static limit, re-sized from these measurements; sizing it per take from
-simulation is rejected. A priority fee is charged on the requested limit, so the
-limit stays no higher than that margin needs. The frontend's
+and the nine-hostile one 506.6k. With Token-2022 legs behind the frame (the
+quote leg, the base leg, or both) the two shapes cost 500.3k to 523.5k. A 1%
+transfer fee on the quote leg costs more: the Sell pays SPL base in, so it
+settles, and its quote payouts and platform fee pay the fee. Its nine-hostile
+take, at 529.9k, is the costliest measured. These Token-2022 keys are not ground
+to first-bump ATAs, so each reading carries the rejected bumps its keys draw, at
+1,500 CU each (one take read 513.8k and 500.3k on two draws).
+`SWAP_COMPUTE_UNIT_LIMIT` is 550,000 CU, sized from the framed eight-hostile
+take plus a 56,396 CU margin; it clears the costliest by 20,060 CU (about 4%).
+`create_market` admits a transfer-hook mint, but no hook runs inside a take,
+whenever its program is set: the leg CPIs pass `transfer_checked` no hook
+accounts, so Token-2022 refuses a hooked transfer
+(`tests/token_2022_extensions.rs`). It is one static limit, re-sized from these
+measurements; sizing it per take from simulation is rejected. A priority fee is
+charged on the requested limit, so the limit stays no higher than that margin
+needs. The frontend's
 direct swap sets no limit and no frame: it relies on the default budget of its
 three instructions, two ATA creates beside the swap, 600k CU less what the
 creates use, so that the wallet keeps its priority fee. A routed swap is

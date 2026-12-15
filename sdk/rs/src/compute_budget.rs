@@ -18,26 +18,29 @@
 //!   CU, and 493,604 behind the [`SWAP_HEAP_FRAME_BYTES`] frame clients send;
 //! - nine hostile vaults ahead of one honest one, 144 skipped before 16
 //!   legs: 505,012 CU, and 506,562 behind the frame;
-//! - on a Token-2022 quote leg behind the frame, the eight-hostile take
-//!   costs 513,755 CU and the nine-hostile one 522,213, the costliest take
-//!   measured;
+//! - both shapes behind the frame with Token-2022 legs (quote, base or
+//!   both): 500,255 to 523,465 CU, on keys not ground to first-bump ATAs,
+//!   so each reading carries its keys' rejected bumps at 1,500 CU each;
+//! - the nine-hostile take on a quote leg with an active 1% transfer fee,
+//!   which a Sell pays on its quote payouts and still settles: 529,940 CU,
+//!   the costliest take measured;
 //! - nine vaults quoting one-atom bids ahead of one honest vault, taken by a
-//!   Sell on a cold book: 329,017 CU;
+//!   Sell on a cold book: 329,016 CU;
 //! - the fee-bearing take at the leg cap on a fully flipped book: 236,485 CU,
 //!   245,887 on a Token-2022 quote leg;
 //! - a cold take fits fifteen legs in the 200k a bare `swap` gets, the
 //!   sixteenth crossing it, so no take at the leg cap fits it.
 //!
 //! [`SWAP_COMPUTE_UNIT_LIMIT`] was sized as the framed eight-hostile take
-//! plus a 56,396 CU margin; it clears the costliest measured take by 27,787
-//! CU (about 5%). A transfer hook or fee on a Token-2022 leg adds no
-//! compute a take must budget: a hooked leg's transfers never complete,
-//! and an active fee fails every inbound leg (see
+//! plus a 56,396 CU margin; it clears the costliest measured take by 20,060
+//! CU (about 4%). No transfer hook runs inside a take, whenever its program
+//! is set: the leg CPIs pass `transfer_checked` no hook accounts, so
+//! Token-2022 refuses a hooked transfer (see
 //! `programs/dropset/tests/token_2022_extensions.rs`). One static limit,
-//! not one sized per take from simulation, is the
-//! ruled design. A priority fee is charged on the requested limit, not the
-//! units consumed, so the gap between the limit and an ordinary take is paid
-//! on every swap, and the limit is no higher than that margin needs. Raising
+//! not one sized per take from simulation, is the ruled design. A priority
+//! fee is charged on the requested limit, not the units consumed, so the
+//! gap between the limit and an ordinary take is paid on every swap, and
+//! the limit is no higher than the 56,396 CU margin needs. Raising
 //! the vault cap scales the flush and the walk, by up to sixteen entries a
 //! vault, so a cap change re-measures those tests and this limit first.
 //!
@@ -63,9 +66,9 @@
 //! aggregator's: the [`crate::adapters`] hand it one swap instruction inside
 //! a transaction it composes and budgets.
 
-/// The `SetComputeUnitLimit` a client sends ahead of a bare `swap`, 27,787
+/// The `SetComputeUnitLimit` a client sends ahead of a bare `swap`, 20,060
 /// CU over the costliest measured take behind the client heap frame
-/// (522,213 CU). See the module docs for the measurements and which clients
+/// (529,940 CU). See the module docs for the measurements and which clients
 /// it binds.
 pub const SWAP_COMPUTE_UNIT_LIMIT: u32 = 550_000;
 
