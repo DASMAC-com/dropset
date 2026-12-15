@@ -323,7 +323,8 @@ that `.tier` file, and a task launch removes it; the tier is a separate
 file because `session_metrics.py` reads the marker as one bare word. A
 task records its own model tier in `<key>.task-tier` instead (`helper`
 in `.tier` would reopen it as a chore), and a reopen keeps it; its
-second line, `subagent-tier=`, records the sub-agent tier.
+second line, `subagent-tier=`, records the sub-agent tier for the
+digest (a reopen derives it from line one).
 The bare `issue resume` picker cannot know
 which session will be chosen, so it resumes unpinned.
 
