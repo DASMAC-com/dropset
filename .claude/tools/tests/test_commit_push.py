@@ -309,7 +309,7 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(
             line,
             "overlap: PR 7 shares a.py, b.py, c.py +1 "
-            "(in the merge queue: expect it to land first)",
+            "(enqueued or set to auto-merge: may land first)",
         )
         quiet = {"checked": True, "error": None, "prs": []}
         unread = {"checked": False, "error": "no gh", "prs": []}

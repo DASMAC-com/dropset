@@ -632,7 +632,7 @@ def overlap_segment(base: str) -> str:
             f" +{len(shared) - 3}" if len(shared) > 3 else ""
         )
         queue = (
-            " (in the merge queue: expect it to land first)" if hit["queued"] else ""
+            " (enqueued or set to auto-merge: may land first)" if hit["queued"] else ""
         )
         lines.append(f"overlap: PR {hit['number']} shares {shown}{queue}")
     return "\n".join(lines)
