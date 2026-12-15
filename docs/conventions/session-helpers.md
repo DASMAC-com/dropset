@@ -439,10 +439,12 @@ context is clamped to it less a reserve, never honored. The default
 therefore means "the model's whole window" on a million-token model.
 
 The window must stay above the highest cycle threshold, so a cycle is always
-due before a compaction: `plan_cycle.py`'s `TOKEN_THRESHOLD` is 250,000,
-moving up `SNOOZE_TOKENS` (50,000) per snooze, and 980,000 clears it by
-fourteen snoozes. The thresholds are a sibling task's keys; when they move,
-this relation is the check.
+due before a compaction: the daily roles' thresholds are the dev config's
+`cycle.scheduler_prefix_tokens` and `cycle.curator_prefix_tokens` (default
+250,000 each, `daily_cycle.py`), each snooze moving the due point up by a
+fifth of its threshold, and 980,000 clears the default by fourteen snoozes.
+Raise either key past the window less its snoozes and a compaction comes
+first; this relation is the check when they move.
 
 `dev_config_check.py --profile` fails while the shell profile still sets the
 variable: delete that line (the attended profile chore), since an exported
