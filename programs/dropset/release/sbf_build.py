@@ -14,11 +14,15 @@ stdout. The exit status is the build's own when it failed; otherwise 1 when
 any stack-overflow line was seen, else 0.
 
 The build runs without ``__CARGO_DEFAULT_LIB_METADATA``, which the dropset
-shell's cargo pool once exported and a session launched before its removal
-still carries: cargo mixes its value into every unit's hash, which changes
-the program's bytes (measured on a ``make program``). Dropping it keeps the
-artifact what a build outside the pool produces
-(``docs/conventions/fleet-and-cargo-pool.md`` → "The cargo pool").
+shell's cargo pool exported until 2026-12-12. A session started in a tab
+opened before then still carries it, as does one that sets it by hand. The
+SBF build runs on the platform tools' own cargo, not the pinned toolchain,
+and cargo mixes the value into every unit's hash, so it still changes the
+program's bytes (re-measured on a ``make program`` on 2026-12-14). Dropping
+it keeps the artifact what a build outside the pool produces. The strip goes
+once no tab predates the export's removal, after the same two builds show
+equal hashes (``docs/conventions/fleet-and-cargo-pool.md`` → "The cargo
+pool").
 """
 
 import os
