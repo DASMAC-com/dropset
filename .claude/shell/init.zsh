@@ -7,6 +7,7 @@
 # cspell:word uuidgen
 # cspell:word noxtrace
 # cspell:word noverbose
+# cspell:word PYTHONUNBUFFERED
 #
 # Dropset session helpers — source this from ~/.zshrc:
 #
@@ -971,15 +972,17 @@ _ds_op_gate() {
 #     default, which is the common case. Naming a profile in a committed file
 #     would hard-code one machine's SSO config — and this account's profile
 #     names carry the account id.
-#   * **The login is `aws sso login --use-device-code --no-browser`.** The
-#     plain flow opens the default browser, which silently signs in as
-#     whichever identity that browser already holds — an admin login can
-#     complete as the PowerUser and then fails at role-credential fetch. The
-#     device-code flow prints a URL and an eight-character code to type on the
-#     AWS page, and `--no-browser` keeps the CLI from opening that URL itself,
-#     so the operator chooses the browser (incognito if need be) and with it
-#     the identity — and nothing long is pasted back into the terminal, which
-#     is why it replaced `aws login --remote` (operator direction, 2026-10).
+#   * **The login is `aws sso login --use-device-code --no-browser`, its output
+#     piped through `_ds_aws_login_filter`, which opens the browser.** The
+#     filter opens the link that fills the code in (the line carrying
+#     `user_code=`) in the default browser itself, so which link opens does not
+#     depend on the CLI's version, and prints two lines: `If no browser opened:
+#     <link>` and the CLI's success line. The bare link, the code and the CLI's
+#     sentences are dropped; a line the filter does not recognize prints as it
+#     is, so a changed CLI shows more, never less. The browser opens because an
+#     admin sign-in is done by hand in a private window, and the default
+#     browser's identity is the right one for sessions. Nothing long is pasted
+#     back into the terminal, which is why this replaced `aws login --remote`.
 #
 # **The profile must be SSO-shaped, and a profile that is not is refused, not
 # routed elsewhere.** `aws sso login` only refreshes a profile carrying
@@ -1024,7 +1027,10 @@ _ds_aws_login() {
   fi
 
   print -u2 "$verb: AWS session expired or absent — logging in before launch."
-  aws sso login --use-device-code --no-browser "${profile[@]}"
+  # The login's own status is unread: the re-probe below decides. Unbuffered,
+  # so the link shows while the CLI waits rather than after it exits.
+  PYTHONUNBUFFERED=1 aws sso login --use-device-code --no-browser \
+    "${profile[@]}" 2>&1 | _ds_aws_login_filter
 
   if aws sts get-caller-identity "${profile[@]}" >/dev/null 2>&1; then
     return 0
@@ -1077,6 +1083,39 @@ _ds_aws_login() {
     "once \`aws sso login --use-device-code\` succeeds, or check" \
     "aws.profile in the dev config."
   return 1
+}
+
+# Internal: the filter `_ds_aws_login` pipes the CLI's login output through.
+# The line with `user_code=` carries the link that fills the code in: it is
+# opened in the default browser (`open`, else `xdg-open`) and printed as
+# `If no browser opened: <link>`. The CLI's own bare link, code and sentences
+# are dropped; any other line, the success line included, prints as it is.
+_ds_aws_login_filter() {
+  setopt localoptions extendedglob noxtrace noverbose
+  local line url opener
+  for opener in open xdg-open; do
+    command -v "$opener" >/dev/null 2>&1 && break
+    opener=
+  done
+  while IFS= read -r line; do
+    case "$line" in
+      *user_code=*)
+        if [[ "$line" =~ 'https?://[^[:space:]]+' ]]; then
+          url="$MATCH"
+          [[ -n "$opener" ]] && "$opener" "$url" >/dev/null 2>&1
+          print -u2 -r -- "If no browser opened: $url"
+        else
+          print -u2 -r -- "$line"
+        fi
+        ;;
+      [[:space:]]# | 'Browser will not be automatically opened'* | \
+        'Please visit the following URL'* | 'Then enter the code'* | \
+        'Alternatively, you may visit'* | http(|s)://[^[:space:]]## | \
+        [A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9]-[A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9])
+        ;;
+      *) print -u2 -r -- "$line" ;;
+    esac
+  done
 }
 
 # Internal: a deterministic per-day session UUID, seeded by kind + full date.
@@ -2979,7 +3018,7 @@ _ds_upkeep() {
 # upkeep report's first block (bare, when the pass is skipped). This is the ONE
 # place a pre-launch check — a disk-usage report, a sign-in probe — adds its
 # line: print it here, one line each, so the development session's tab reads top to bottom
-# as header, these lines, then Sign-Ins. None yet.
+# as header, these lines, then Sign-ins. None yet.
 _ds_prelaunch_notes() {
   :
 }
@@ -3258,11 +3297,11 @@ _ds_plan_fresh_day() {
 # helper exports as `DROPSET_ANALYZE_SCHEDULER`. What opened is read back from the
 # dispatch's own per-tab lines, failure listing included, and so is what the
 # machine gate HELD: a hold is the gate's refusal, so it is said out loud and
-# never overridden by a fallback here. On a clean dispatch the per-tab,
-# roll-call and client-count lines fold into two closing lines (a hold or a
-# driver failure still prints as the tool wrote it): `Opened:` with each tab's
-# tty and the client count, then what the development session waits on — once an analyst is
-# up; a held analyst is itself the wait.
+# never overridden by a fallback here. What the dispatch said prints as one
+# `Handoffs` block after a blank line: the `Opened` line (each tab's tty and
+# the client count), a secrets line per tab, any hold or driver failure as the
+# tool wrote it, and last what the development session waits on — once an
+# analyst is up; a held analyst is itself the wait.
 # FALLBACKS, for a tab that neither opened nor was held: an analyst that did
 # not open runs in this tab instead; a curator that did not open is dispatched
 # by the analyst as its first act, which finds no `curate-<day>` live.
@@ -3289,8 +3328,13 @@ _ds_plan_prelaunch() {
   out="$(python3 "$_DS_REPO/.claude/tools/session_dispatch.py" \
     curate + analyze 2>&1)"
   rc=$?
-  # The per-tab, roll-call and client-count lines fold into the one `Opened:`
-  # line; anything else (a hold, a driver failure) prints as the tool wrote it.
+  # The per-tab, roll-call and client-count lines fold into the one `Opened`
+  # line and each tab's good secrets hand-off into `Secrets handed to <tab>.`
+  # (keys named only by a failed one); anything else (a hold, a failed
+  # hand-off, a driver failure) rides the block as the tool wrote it, less its
+  # prefix. All of it lands in the Handoffs block, the waiting line last.
+  local text fallback=''
+  local -a block secrets other
   for line in "${(@f)out}"; do
     [[ "$line" == [[:space:]]#curate(| *)' -> '* ]] && curate_tab=opened
     [[ "$line" == [[:space:]]#analyze(| *)' -> '* ]] && analyze_tab=opened
@@ -3300,35 +3344,45 @@ _ds_plan_prelaunch() {
       opened+=("${${line## #}%% *} (${${line##* -> }#/dev/})")
     elif [[ "$line" == 'clients '<->' of '<->* ]]; then
       clients="${${line#clients }%% \(*}"
+    elif [[ "$line" == 'session-dispatch: secrets handed to '* ]]; then
+      text="${line#session-dispatch: secrets handed to }"
+      secrets+=("Secrets handed to ${text%% \(*}.")
     elif [[ "$line" != 'sessions now open: '* ]]; then
-      print -r -- "$line"
+      text="${line#session-dispatch: }"
+      [[ "$text" == secrets* ]] && text="${(U)text[1]}${text[2,-1]}"
+      other+=("$text")
     fi
   done
-  (( $#opened )) && print -r -- "Opened: ${(j:, :)opened}.${clients:+ $clients clients.}"
-  [[ "$curate_tab" == held ]] && print -u2 'dev: the machine gate held the' \
-    'curator — type `curate` once a slot frees.'
-  [[ "$analyze_tab" == held ]] && print -u2 'dev: the machine gate held the' \
-    "analyst — type \`analyze\` once a slot frees; the scheduler waits on it."
+  (( $#opened )) && block+=("Opened ${(j:, :)opened}.${clients:+ $clients clients.}")
+  block+=("${secrets[@]}" "${other[@]}")
+  [[ "$curate_tab" == held ]] && block+=('The machine gate held the curator — type `curate` once a slot frees.')
+  [[ "$analyze_tab" == held ]] && block+=('The machine gate held the analyst — type `analyze` once a slot frees; the scheduler waits on it.')
   if [[ "$analyze_tab" == held ]]; then
-    [[ -z "$curate_tab" ]] && print -u2 "dev: the curator's tab did not" \
-      "open (dispatch exit $rc) — type \`curate\` in a new tab."
-    return 0
-  fi
-  if [[ "$analyze_tab" == opened ]]; then
-    [[ -z "$curate_tab" ]] && print -u2 "dev: the curator's tab did not" \
-      "open (dispatch exit $rc) — the analyst dispatches it first."
-    print -u2 -r -- "$wait"
-    return 0
-  fi
-  if [[ -n "$curate_tab" ]]; then
-    print -u2 "dev: the analyst's tab did not open (dispatch exit $rc) —" \
-      'running it in this tab.'
+    [[ -z "$curate_tab" ]] && block+=("The curator's tab did not open" \
+      "(dispatch exit $rc) — type \`curate\` in a new tab.")
+  elif [[ "$analyze_tab" == opened ]]; then
+    [[ -z "$curate_tab" ]] && block+=("The curator's tab did not open" \
+      "(dispatch exit $rc) — the analyst dispatches it first.")
+    block+=("$wait")
   else
-    print -u2 "dev: neither tab opened (dispatch exit $rc) — running the" \
-      'analyst in this tab; it dispatches the curator first.'
+    fallback=1
+    if [[ -n "$curate_tab" ]]; then
+      block+=("The analyst's tab did not open (dispatch exit $rc) —" \
+        'running it in this tab.')
+    else
+      block+=("Neither tab opened (dispatch exit $rc) — running the analyst" \
+        'in this tab; it dispatches the curator first.')
+    fi
+    block+=("$wait")
   fi
-  print -u2 -r -- "$wait"
-  analyze
+  print
+  if [[ -t 1 ]]; then print $'\e[1mHandoffs\e[0m'; else print 'Handoffs'; fi
+  print -r -- "${(F)${(@)block/#/  }}"
+  if [[ -n "$fallback" ]]; then
+    analyze
+    return
+  fi
+  return 0
 }
 
 # Internal: refuse to resume daily role $2 (display name; $1 the verb, for the

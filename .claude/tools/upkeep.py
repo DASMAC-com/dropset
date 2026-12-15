@@ -134,10 +134,11 @@ even under ``--apply``, and the purge never applies — its apply stays an
 operator approval at the analyst's prune ask. ``prune`` applies steps 6 and 7
 only under ``--apply``; it never runs step 8.
 
-**Report.** The printed report is three bold blocks under the header, so the
-operator need not read it: **Sign-Ins** (AWS, GitHub, Linear, one line each,
-a failure with its re-authentication command), **Cost** (the local-day table
-and the drift line) and **For the analyst** — each row that needs something
+**Report.** The printed report is two bold blocks under the header, so the
+operator need not read it: **Sign-ins** (AWS, GitHub, Linear, one line each,
+a failure with its re-authentication command) and **Cost** (the local-day
+table and the drift line); the shell prints a third, **Handoffs**. The
+Planning document's copy adds **For the analyst** — each row that needs something
 as one or more typed items (:func:`analyst_items`): ``fix`` (a tick runs its
 command), ``operator`` (only the operator can act), ``hand`` (a line for the
 curator to file) or ``failed`` (a step that did not run; a tick re-runs it
@@ -273,7 +274,7 @@ COST_STEPS = ("local-cost", "fleet-cost")
 # done; a `hand` tick sends the curator one line to file; a `failed` step's
 # tick runs that step again (`upkeep.py step <name>`).
 FIX, OPERATOR, HAND, FAILED = "fix", "operator", "hand", "failed"
-# The rows whose failure is a sign-in, said in the Sign-Ins block.
+# The rows whose failure is a sign-in, said in the Sign-ins block.
 SIGN_IN_ROWS = ("auth", "gh_scopes")
 # The rows that never become an item: the parked counts and the advisories are
 # read elsewhere, and the memory findings feed the judged-memory question.
@@ -1758,7 +1759,7 @@ LINEAR_STEPS = ("board", "prune", "parked", "planning")
 REAUTH = {
     "gh": "gh auth login",
     "linear": "export DROPSET_LINEAR_API_KEY",
-    "aws": "aws sso login --use-device-code --no-browser",
+    "aws": "aws sso login --use-device-code",
 }
 
 
@@ -2604,7 +2605,7 @@ def item_lines(items: list[dict], doc: bool) -> list[str]:
     return out
 
 
-# The Sign-Ins block's rows, in the operator's order.
+# The Sign-ins block's rows, in the operator's order.
 SIGN_INS = (("aws", "AWS"), ("gh", "GitHub"), ("linear", "Linear"))
 
 
@@ -2645,20 +2646,23 @@ def render_brief(
     notes: tuple[str, ...] | list[str] = (),
     bold: Callable[[str], str] | None = None,
 ) -> str:
-    """The brief report, the last block the analyst's rather than the
-    operator's: the header, then Sign-Ins, Cost and For the analyst. Each heading is Markdown bold in the document
-    copy and ``bold`` on a terminal (plain text when None). The cap cuts from
-    the bottom, as :func:`render`'s does."""
+    """The brief report: the header, then Sign-ins and Cost, and in the
+    document copy For the analyst — the item block, which the terminal print
+    leaves out (the analyst reads the items file and the document). Each
+    heading is Markdown bold in the document copy and ``bold`` on a terminal
+    (plain text when None). The cap cuts from the bottom, as :func:`render`'s
+    does."""
     strong = markdown_bold if doc else bold or (lambda h: h)
     items = result["items"] if "items" in result else analyst_items(result["steps"])
     lines = [header_line(result), ""]
     if notes:
         lines += [one_line(n) for n in notes] + [""]
-    lines += [strong("Sign-Ins"), ""] + sign_in_lines(result) + [""]
+    lines += [strong("Sign-ins"), ""] + sign_in_lines(result) + [""]
     cost = cost_lines(result["steps"], doc, title="")
     if cost:
         lines += [strong("Cost"), ""] + cost + [""]
-    lines += [strong("For the analyst"), ""] + item_lines(items, doc)
+    if doc:
+        lines += [strong("For the analyst"), ""] + item_lines(items, doc)
     text = "\n".join(line_width.fit_all(lines)).rstrip("\n")
     if len(text) > cap:
         text = text[: cap - 40].rsplit("\n", 1)[0] + "\n(report truncated at the cap)"

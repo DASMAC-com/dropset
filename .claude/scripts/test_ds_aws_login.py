@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # cspell:word testverb
+# cspell:word EFGH
 """`_ds_aws_login` — the AWS login gate the daily-role verbs launch behind.
 
 Every case stubs `aws` as a shell function, so no case can trigger a real
@@ -84,11 +85,35 @@ _STUB = (
     '(( LOGIN_HELP_RC == 0 )) && print -r -- "$HELP_TEXT"; '
     "return $LOGIN_HELP_RC; fi; "
     'case "$1" in '
-    "sts) return $STS_RC ;; "
-    "sso) STS_RC=$POST_LOGIN_STS_RC; return $LOGIN_RC ;; "
+    # The login runs on the left of a pipe, in a subshell, so its effect on the
+    # probe rides a file rather than a variable; it also prints `LOGIN_OUT`, the
+    # CLI's output the filter reads, and `open` records the links it is given.
+    'sts) [[ -f "$CALLS.sts" ]] && STS_RC="$(<"$CALLS.sts")"; return $STS_RC ;; '
+    'sso) print -r -- "$LOGIN_OUT"; print -r -- "$POST_LOGIN_STS_RC" >| "$CALLS.sts"; '
+    "return $LOGIN_RC ;; "
     "*) return 42 ;; "
     "esac }; "
 )
+
+
+# A stub `open` (the filter's browser opener) that records each link it is given.
+_OPEN_STUB = 'open() { print -r -- "$1" >> "$CALLS.open"; }; '
+
+# What `aws sso login --use-device-code --no-browser` printed on aws-cli 2.x:
+# the bare link, the code, the code-filling link and the success line.
+_CLI_SAMPLE = """\
+Browser will not be automatically opened.
+Please visit the following URL:
+
+https://example.awsapps.com/start/#/device
+
+Then enter the code:
+
+ABCD-EFGH
+
+Alternatively, you may visit the following URL which will autofill the code upon loading:
+https://example.awsapps.com/start/#/device?user_code=ABCD-EFGH
+Successfully logged into Start URL: https://example.awsapps.com/start"""
 
 
 def _logins(recorded):
@@ -119,7 +144,7 @@ class GateHarness(unittest.TestCase):
         stub=True,
     ):
         """Run `_ds_aws_login` against the stub and return (rc, recorded calls)."""
-        body = _STUB if stub else ""
+        body = _STUB + _OPEN_STUB if stub else ""
         script = 'source "%s" 2>/dev/null; %s_ds_aws_login testverb' % (INIT, body)
         child_env = hermetic_env(
             f"{self.calls}.claude-home",
@@ -200,6 +225,43 @@ class ExpiredSessionLogsInOnce(GateHarness):
         _, recorded = self._gate(sts_rc=1, login_rc=0, post_login_sts_rc=0)
         probes = [args for _, args in recorded if args[0] == "sts"]
         self.assertEqual(len(probes), 2, recorded)
+
+
+class LoginOutputIsFiltered(GateHarness):
+    """The CLI's output is cut to the link and the success line, and the link
+    that fills the code in is opened."""
+
+    FILLING = "https://example.awsapps.com/start/#/device?user_code=ABCD-EFGH"
+    SUCCESS = "Successfully logged into Start URL: https://example.awsapps.com/start"
+
+    def _opened(self):
+        path = Path(f"{self.calls}.open")
+        return path.read_text("utf-8").splitlines() if path.exists() else []
+
+    def test_a_captured_sample_prints_two_lines_and_opens_the_filling_link(self):
+        result, _ = self._gate(
+            sts_rc=1, post_login_sts_rc=0, env={"LOGIN_OUT": _CLI_SAMPLE}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        shown = [ln for ln in result.stderr.splitlines() if "logging in" not in ln]
+        self.assertEqual(shown, [f"If no browser opened: {self.FILLING}", self.SUCCESS])
+        self.assertEqual(self._opened(), [self.FILLING])
+
+    def test_unrecognized_lines_print_as_they_are(self):
+        out = "A new sentence this CLI adds.\n" + _CLI_SAMPLE + "\nAnd a trailer."
+        result, _ = self._gate(sts_rc=1, post_login_sts_rc=0, env={"LOGIN_OUT": out})
+        self.assertIn("A new sentence this CLI adds.", result.stderr)
+        self.assertIn("And a trailer.", result.stderr)
+        self.assertIn(self.SUCCESS, result.stderr)
+        self.assertNotIn("Please visit", result.stderr)
+        self.assertNotIn("Then enter the code", result.stderr)
+
+    def test_a_changed_cli_with_no_filling_link_shows_every_line(self):
+        out = "Open https://example.com/x and approve.\nDone."
+        result, _ = self._gate(sts_rc=1, post_login_sts_rc=0, env={"LOGIN_OUT": out})
+        self.assertIn("Open https://example.com/x and approve.", result.stderr)
+        self.assertIn("Done.", result.stderr)
+        self.assertEqual(self._opened(), [])
 
 
 class PostLoginProbeDecides(GateHarness):
