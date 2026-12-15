@@ -12,7 +12,7 @@ inputs:
   sbf-version:
     description: >-
       Exact crates.io cargo-build-sbf version to install (e.g. 4.6.0), which
-      shadows the copy in the Agave bundle
+      shadows any copy in the Agave bundle
     required: true
   solana-version:
     description: 'Solana CLI version to install (e.g. v4.5.0)'

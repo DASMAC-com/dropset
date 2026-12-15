@@ -29,10 +29,10 @@ recipe that produced them, so nobody has to re-measure them.
   exactly (`SBF_VERSION` in the Tests workflow). Install it locally with
   `cargo install cargo-build-sbf --version 4.6.0 --locked --force`. The
   install refuses to build while a bundle's copy (cargo-build-sbf 4.5.0 in
-  Agave 4.4.x; the 4.5.0 bundle ships none) sits earlier on `PATH`, since
+  Agave 4.4.2; the 4.5.0 bundle ships none) sits earlier on `PATH`, since
   that copy would shadow it: put `~/.cargo/bin` before the Solana
   `active_release/bin`, or move the bundled binary out of that directory
-  (every 4.4.x `agave-install` restores it, after which `make check-sbf`
+  (every 4.4.2 `agave-install` restores it, after which `make check-sbf`
   fails until it is moved again). Its
   `--install-only` resolves the platform-tools release through the
   unauthenticated GitHub REST API, so a rate-limited host fails it with
@@ -41,8 +41,8 @@ recipe that produced them, so nobody has to re-measure them.
   under the install-toolchain action).
 - **Agave 4.4 or later** for `solana-cli` and `solana-test-validator`
   (`make check-solana`; CI runs v4.5.0). Anza publishes v4.5.0 for Linux
-  x86_64 only, so macOS stays on 4.4.2, the latest prebuilt there, until
-  a macOS 4.5 build is published.
+  x86_64 only, so Apple-silicon macOS stays on 4.4.2, the latest stable
+  prebuilt there, until a stable macOS 4.5 build is published.
 - **The program builds for v3**, the CLI's default; no make target passes
   `--arch`. Loading that ELF needs the Agave 4.x runtime: Agave 3.1's sBPF v3
   (SIMD-0178, -0179, -0189) predates the SIMD-0377 encoding that

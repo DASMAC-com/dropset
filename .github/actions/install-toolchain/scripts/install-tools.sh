@@ -10,9 +10,10 @@ SBF_VERSION="$4"
 sh -c "$(curl -sSfL "https://release.anza.xyz/${SOLANA_VERSION}/install")"
 
 # Install the SBF builder from crates.io at its exact pin, as Anza directs,
-# rather than relying on the copy in the Agave bundle. It lands in
-# ~/.cargo/bin, which set-path-vars.sh puts ahead of the bundle's bin dir,
-# so its copy shadows the bundle's; `make check-sbf` proves which one wins.
+# rather than relying on any copy in the Agave bundle (4.4.2 ships one, 4.5.0
+# none). It lands in ~/.cargo/bin, which set-path-vars.sh puts ahead of the
+# bundle's bin dir, so it shadows a bundled copy; `make check-sbf` proves
+# which one wins.
 cargo install cargo-build-sbf --version "$SBF_VERSION" --locked --force
 
 # Install the platform-tools release the pinned anchor-cli builds with, which
