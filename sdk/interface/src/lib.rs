@@ -42,5 +42,8 @@ pub mod layout;
 #[cfg(feature = "simulate")]
 pub mod matching;
 
+#[cfg(feature = "simulate")]
+pub mod take_ladder;
+
 #[cfg(feature = "wasm")]
 pub mod wasm;
