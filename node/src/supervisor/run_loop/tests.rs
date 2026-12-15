@@ -22,7 +22,7 @@ const SECOND: Duration = Duration::from_secs(1);
 /// What one run of a fake task does.
 #[derive(Clone)]
 enum Act {
-    Fail(TaskError),
+    Fail(AdapterError),
     Panic,
     /// Panics in `run`, before a future exists.
     PanicInRun,
@@ -30,13 +30,13 @@ enum Act {
     /// Runs this long, then fails.
     FailAfter(Duration),
     /// Waits for its stop, then returns this.
-    UntilStop(Result<(), TaskError>),
+    UntilStop(Result<(), AdapterError>),
     /// Ignores its stop and waits on a timer for good.
     IgnoreStop,
 }
 
 fn failed(text: &str) -> Act {
-    Act::Fail(TaskError::Failed(text.into()))
+    Act::Fail(AdapterError::Failed(text.into()))
 }
 
 fn ingest(name: &str) -> TaskId {
@@ -72,7 +72,7 @@ fn fake(journal: &Journal, id: &TaskId, runs: Runs, acts: Vec<Act>) -> TaskSpec 
                 Act::ReturnOk | Act::PanicInRun => Ok(()),
                 Act::FailAfter(ran_for) => {
                     tokio::time::sleep(ran_for).await;
-                    Err(TaskError::Failed("late".into()))
+                    Err(AdapterError::Failed("late".into()))
                 }
                 Act::UntilStop(result) => {
                     context.stop.wait().await;
@@ -282,8 +282,8 @@ async fn config_and_auth_park_until_the_retry_call() {
     let journal = Journal::new();
     let id = ingest("kraken");
     let acts = vec![
-        Act::Fail(TaskError::Config("bad product".into())),
-        Act::Fail(TaskError::Auth("key refused".into())),
+        Act::Fail(AdapterError::Config("bad product".into())),
+        Act::Fail(AdapterError::Auth("key refused".into())),
         Act::UntilStop(Ok(())),
     ];
     let handle = start(&journal, vec![forever(&journal, &id, acts)]);
@@ -320,7 +320,9 @@ async fn config_and_auth_park_until_the_retry_call() {
 async fn after_a_stop_an_error_ending_is_silent() {
     let journal = Journal::new();
     let id = ingest("kraken");
-    let acts = vec![Act::UntilStop(Err(TaskError::Failed("torn down".into())))];
+    let acts = vec![Act::UntilStop(Err(AdapterError::Failed(
+        "torn down".into(),
+    )))];
     let handle = start(&journal, vec![forever(&journal, &id, acts)]);
     journal.until(1, is_ran).await;
 
@@ -492,7 +494,7 @@ async fn counts_follow_every_state_and_restart() {
         forever(
             &journal,
             &ingest("c"),
-            vec![Act::Fail(TaskError::Auth("no".into()))],
+            vec![Act::Fail(AdapterError::Auth("no".into()))],
         ),
     ];
     let handle = start(&journal, specs);
@@ -571,7 +573,7 @@ async fn every_run_sees_its_own_task_id() {
         let in_run = current_task().unwrap();
         async move {
             let in_future = current_task().unwrap();
-            Err(TaskError::Failed(format!("{in_run} {in_future}")))
+            Err(AdapterError::Failed(format!("{in_run} {in_future}")))
         }
     });
     start(&journal, vec![spec]);
@@ -594,7 +596,7 @@ async fn the_loop_returns_once_every_handle_is_gone_and_nothing_runs() {
     let journal = Journal::new();
     let id = ingest("kraken");
     let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0);
-    let acts = vec![Act::Fail(TaskError::Config("bad".into()))];
+    let acts = vec![Act::Fail(AdapterError::Config("bad".into()))];
     supervisor.register(forever(&journal, &id, acts)).unwrap();
     drop(handle);
     supervisor.run().await;

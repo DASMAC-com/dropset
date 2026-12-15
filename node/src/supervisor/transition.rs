@@ -23,7 +23,8 @@
 //! Any other pair cannot happen, and comes back as an `Unreachable`
 //! value, never a panic.
 
-use super::{ErrorKind, Runs, TaskError, TaskKind, TaskState};
+use super::{ErrorKind, Runs, TaskKind, TaskState};
+use crate::model::AdapterError;
 
 /// What happened to a task.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -32,7 +33,7 @@ pub enum Event {
     /// once a stop was asked.
     Started,
     /// Its future returned an error.
-    Failed(TaskError),
+    Failed(AdapterError),
     /// It panicked, in its future or in the `run` that builds it.
     Panicked,
     /// Its future returned `Ok`.
@@ -231,7 +232,7 @@ fn ended(task: &Task, event: &Event) -> Outcome {
             );
         }
         (Event::ReturnedOk, Runs::Forever) => Some(ErrorKind::Returned),
-        (Event::Failed(error), _) => Some(error.kind()),
+        (Event::Failed(error), _) => Some(ErrorKind::of(error)),
         _ => None,
     };
     let failures = task.failures.saturating_add(1);
@@ -290,11 +291,11 @@ mod tests {
     }
 
     fn config() -> Event {
-        Event::Failed(TaskError::Config("bad address".into()))
+        Event::Failed(AdapterError::Config("bad address".into()))
     }
 
     fn failed() -> Event {
-        Event::Failed(TaskError::Failed("socket closed".into()))
+        Event::Failed(AdapterError::Failed("socket closed".into()))
     }
 
     fn rec(
@@ -310,7 +311,7 @@ mod tests {
         vec![
             Event::Started,
             config(),
-            Event::Failed(TaskError::Auth("refused".into())),
+            Event::Failed(AdapterError::Auth("refused".into())),
             failed(),
             Event::Panicked,
             Event::ReturnedOk,
@@ -528,7 +529,7 @@ mod tests {
             };
             let parks = matches!(
                 event,
-                Event::Failed(TaskError::Config(_) | TaskError::Auth(_))
+                Event::Failed(AdapterError::Config(_) | AdapterError::Auth(_))
             );
             if event != Event::StopAsked {
                 assert_eq!(outcome.state == Parked, parks, "{event:?}");
@@ -550,7 +551,7 @@ mod tests {
 
     #[test]
     fn only_ingest_tasks_and_refreshers_park() {
-        let auth = Event::Failed(TaskError::Auth("refused".into()));
+        let auth = Event::Failed(AdapterError::Auth("refused".into()));
         for kind in [
             TaskKind::Writer,
             TaskKind::Sampler,

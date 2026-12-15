@@ -10,7 +10,7 @@ use crate::model::{UnixMicros, VenueId};
 use crate::records::drops::fake::Kept;
 use crate::records::drops::RUN_ENDS_AFTER_MICROS;
 use crate::records::queue::{queue_with_clock, QueueReceiver, Queued, RecordSender, VenueKind};
-use crate::records::{fixtures, Record, RecordTotals};
+use crate::records::{fixtures, Record, RecordTotals, Stamped};
 
 /// A queue bounded at 1,000 bytes, with the lines it writes kept.
 fn kept() -> (RecordSender, QueueReceiver, Kept) {
@@ -29,6 +29,14 @@ fn entries(receiver: &mut QueueReceiver) -> Vec<Queued> {
 
 fn every_venue(kind: Option<VenueKind>) -> impl Fn(&VenueId) -> Option<VenueKind> {
     move |_| kind
+}
+
+/// `batch_lost` over queue entries, split into records and sizes as the
+/// writer holds a batch.
+fn lose(sender: &RecordSender, batch: &[Queued], kind_of: impl Fn(&VenueId) -> Option<VenueKind>) {
+    let records: Vec<Stamped> = batch.iter().map(|queued| queued.stamped.clone()).collect();
+    let sizes: Vec<usize> = batch.iter().map(|queued| queued.size).collect();
+    sender.batch_lost(&records, &sizes, kind_of);
 }
 
 /// A drop that cannot fit: the bound is 1,000 bytes.
@@ -51,7 +59,7 @@ fn drops_at_send_and_from_a_lost_batch_join_one_run() {
     assert!(sender.bytes().queued() > 0);
 
     // The writer failed holding `seq` 1 and 2, older than the drop at 3.
-    sender.batch_lost(&batch, every_venue(Some(VenueKind::Exchange)));
+    lose(&sender, &batch, every_venue(Some(VenueKind::Exchange)));
     assert_eq!(sender.bytes().queued(), 0, "the batch's bytes came off");
     let drops = sender.drops();
     assert_eq!((drops.dropped_raw, drops.dropped_kept), (2, 1));
@@ -70,7 +78,7 @@ fn a_lost_raw_message_is_kept_for_good_unless_its_venue_is_an_exchange() {
     ] {
         let (sender, mut receiver, _) = kept();
         sender.send(fixtures::raw());
-        sender.batch_lost(&entries(&mut receiver), every_venue(kind));
+        lose(&sender, &entries(&mut receiver), every_venue(kind));
         let drops = sender.drops();
         assert_eq!((drops.dropped_raw, drops.dropped_kept), split, "{kind:?}");
     }
@@ -87,7 +95,7 @@ fn a_gap_record_in_a_lost_batch_is_not_a_drop() {
     let mut batch = entries(&mut receiver);
     batch.truncate(1);
     batch.push(Queued { stamped, size: 64 });
-    sender.batch_lost(&batch, every_venue(None));
+    lose(&sender, &batch, every_venue(None));
     assert_eq!(sender.drops().dropped_kept, 2, "the drop and one status");
     assert_eq!(sender.figures().read().dropped_total, 2);
     assert_eq!(
@@ -276,7 +284,7 @@ fn the_totals_never_fall() {
     let exchange = sender.for_venue(Some(VenueKind::Exchange));
     exchange.send(too_big());
     sender.send(fixtures::status());
-    sender.batch_lost(&entries(&mut receiver), every_venue(None));
+    lose(&sender, &entries(&mut receiver), every_venue(None));
     let totals = RecordTotals {
         queue_bytes: 0,
         dropped_total: 2,

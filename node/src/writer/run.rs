@@ -16,13 +16,13 @@ use tokio::time::{sleep, sleep_until, timeout, Instant};
 use super::figures::WriterFigures;
 use super::signal::StorageMarks;
 use super::sink::{CountingSink, Sink, SinkError};
-use crate::model::{UnixMicros, VenueId};
+use crate::model::{AdapterError, UnixMicros, VenueId};
 use crate::records::queue::{Queued, VenueKind};
 use crate::records::{NodeEvent, QueueReceiver, Record, RecordSender, Stamped};
 use crate::settings::{Module, Modules};
 use crate::supervisor::run_loop::{RegisterError, Supervisor};
 use crate::supervisor::task::TaskSpec;
-use crate::supervisor::{Runs, TaskError, TaskId, TaskKind};
+use crate::supervisor::{Runs, TaskId, TaskKind};
 
 /// A batch closes at this many records.
 pub const BATCH_RECORDS: usize = 1_000;
@@ -81,9 +81,10 @@ pub struct WriterParts {
     pub kind_of: KindOf,
 }
 
-/// The note of the batch the writer holds: written before each call to
-/// the sink, kept through every retry, cleared once the batch is accepted
-/// or rejected. A gap record has none.
+/// The note of the batch the writer holds, read from the batch itself:
+/// written before each call to the sink, kept through every retry,
+/// cleared once the batch is accepted or rejected. A gap record has none.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InHand {
     pub records: u64,
@@ -92,14 +93,19 @@ pub struct InHand {
     pub last_seq: u64,
 }
 
-/// Where the writer keeps its note, and the count of the records it has
-/// taken off the queue, for the supervisor to read.
+/// Where the writer keeps the batch it holds, whose note is read from it,
+/// a record carried to the next batch, and the count of the records it
+/// has taken off the queue: all outlive a failed run, for the supervisor
+/// to read and the next run to go on from.
 #[derive(Clone, Debug, Default)]
 pub struct InHandSlot(Arc<Mutex<Held>>);
 
 #[derive(Debug, Default)]
 struct Held {
-    note: Option<InHand>,
+    batch: Option<Arc<Batch>>,
+    /// Taken off the queue, and when, to open the next batch: a failed run
+    /// leaves it here for the next.
+    carry: Option<(Queued, Instant)>,
     /// Taken off the queue and not yet answered: the batch in hand, the
     /// one being built, and a record carried to the next.
     taken: u64,
@@ -109,7 +115,7 @@ impl InHandSlot {
     /// The note now, `None` while the writer holds no batch.
     #[cfg(test)]
     pub fn read(&self) -> Option<InHand> {
-        self.lock().note
+        self.lock().batch.as_ref().map(|batch| batch.note())
     }
 
     /// The records the writer took off the queue and has not had answered,
@@ -118,19 +124,38 @@ impl InHandSlot {
         self.lock().taken
     }
 
-    fn set(&self, note: Option<InHand>) {
-        self.lock().note = note;
+    /// Notes `batch` as in hand, before the sink is called.
+    fn hold(&self, batch: Arc<Batch>) {
+        self.lock().batch = Some(batch);
+    }
+
+    /// Clears the note once the sink has answered, the batch's records no
+    /// longer held.
+    fn release(&self) {
+        drop(self.take_batch());
+    }
+
+    /// The batch in hand, taken out with its records no longer held: a
+    /// failed run's, which the supervisor counts as lost.
+    fn take_batch(&self) -> Option<Arc<Batch>> {
+        let mut held = self.lock();
+        let batch = held.batch.take()?;
+        let records = u64::try_from(batch.records.len()).unwrap_or(u64::MAX);
+        held.taken = held.taken.saturating_sub(records);
+        Some(batch)
+    }
+
+    fn park_carry(&self, carry: Option<(Queued, Instant)>) {
+        self.lock().carry = carry;
+    }
+
+    fn take_carry(&self) -> Option<(Queued, Instant)> {
+        self.lock().carry.take()
     }
 
     fn took(&self) {
         let mut held = self.lock();
         held.taken = held.taken.saturating_add(1);
-    }
-
-    fn answered(&self, records: usize) {
-        let mut held = self.lock();
-        let records = u64::try_from(records).unwrap_or(u64::MAX);
-        held.taken = held.taken.saturating_sub(records);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Held> {
@@ -199,6 +224,7 @@ impl Batch {
         self.records.len() >= BATCH_RECORDS || self.bytes >= BATCH_BYTES
     }
 
+    #[cfg(test)]
     fn note(&self) -> InHand {
         let seq = |stamped: Option<&Stamped>| stamped.map_or(0, |stamped| stamped.seq);
         InHand {
@@ -242,12 +268,14 @@ pub fn register(
 
 /// The writer's task, with a sink from `make_sink` for each run. Its stop
 /// handle is not read: the writer's stop is the closed queue, and the
-/// stage's deadline is the supervisor's to apply.
+/// stage's deadline is the supervisor's to apply. On a failure the
+/// supervisor counts the batch in hand as lost.
 pub fn spec<S: Sink>(
     parts: WriterParts,
     make_sink: impl Fn() -> S + Send + Sync + 'static,
 ) -> TaskSpec {
     let id = TaskId::new(TaskKind::Writer, None).unwrap_or_else(|_| unreachable!("no name"));
+    let failed = parts.clone();
     TaskSpec::new(
         id,
         TaskKind::Writer,
@@ -258,27 +286,35 @@ pub fn spec<S: Sink>(
             let sink = make_sink();
             async move {
                 parts.run(sink).await;
-                Ok::<(), TaskError>(())
+                Ok::<(), AdapterError>(())
             }
         },
     )
+    .on_failure(move || failed.lose_in_hand())
 }
 
 impl WriterParts {
     /// One run: borrows the queue for its length and writes batch after
     /// batch, and the gap record after each run of drops, until the queue
     /// is closed and empty. Its last act is a gap for any drops still
-    /// outstanding, the second not waited out.
+    /// outstanding, the second not waited out. A record a failed run
+    /// carried opens this run's first batch.
     pub async fn run<S: Sink>(&self, mut sink: S) {
         let mut queue = self.queue.lock().await;
         // A record taken off the queue that did not fit the batch before
         // it, and when it was taken: it opens the next.
-        let mut carry: Option<(Queued, Instant)> = None;
+        let mut carry = self.in_hand.take_carry();
         // No new gap before this, after one was rejected.
         let mut no_gap_before: Option<Instant> = None;
         loop {
             match next_batch(&mut queue, &mut carry, &self.in_hand).await {
-                Next::Batch(batch) => self.deliver(&mut sink, &queue, batch).await,
+                Next::Batch(batch) => {
+                    // Kept where a failure in the sink leaves it for the
+                    // next run, rather than lost with this one.
+                    self.in_hand.park_carry(carry.take());
+                    self.deliver(&mut sink, &queue, batch).await;
+                    carry = self.in_hand.take_carry();
+                }
                 Next::Quiet => {}
                 Next::Closed => break,
             }
@@ -293,13 +329,15 @@ impl WriterParts {
 
     /// Sends `batch` until the sink accepts or rejects it.
     async fn deliver<S: Sink>(&self, sink: &mut S, queue: &QueueReceiver, batch: Batch) {
-        self.in_hand.set(Some(batch.note()));
+        let batch = Arc::new(batch);
+        self.in_hand.hold(Arc::clone(&batch));
         match self.write(sink, queue, &batch.records).await {
             Answered::Accepted => {
+                // The note goes and the bytes come off with nothing between
+                // that can fail, so a failure never counts them twice.
+                self.in_hand.release();
                 self.records.bytes().take_off(batch.bytes);
                 self.figures.accepted(&batch.records, &batch.sizes);
-                self.in_hand.set(None);
-                self.in_hand.answered(batch.records.len());
                 self.storage.accepted();
             }
             // Neither storage mark: a refused batch says nothing about
@@ -308,10 +346,22 @@ impl WriterParts {
                 let kind_of = |venue: &VenueId| (self.kind_of)(venue);
                 self.records
                     .batch_rejected(&batch.records, &batch.sizes, kind_of, &text);
-                self.in_hand.set(None);
-                self.in_hand.answered(batch.records.len());
+                self.in_hand.release();
             }
         }
+    }
+
+    /// The supervisor's act on a failed run: the batch in hand, if any,
+    /// joins the drop state and its bytes come off the queue's count. One
+    /// the sink accepted before the run failed, its note not yet cleared,
+    /// is counted lost too.
+    fn lose_in_hand(&self) {
+        let Some(batch) = self.in_hand.take_batch() else {
+            return;
+        };
+        let kind_of = |venue: &VenueId| (self.kind_of)(venue);
+        self.records
+            .batch_lost(&batch.records, &batch.sizes, kind_of);
     }
 
     /// Sends `gap`, if any, alone and apart from the batch path: no note,

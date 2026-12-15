@@ -566,10 +566,22 @@ queue is closed and empty.
   `batch rejected` beside `records dropped`; later ones write nothing.
 - **`Ok`**: the batch's bytes come off the queue's count, and the accepted
   mark is called.
-- **The in-hand note.** Before each call the writer writes its note where the
-  supervisor can read it: record count, bytes, first and last `seq`. It stays
-  through every retry and is cleared at the accept, or after a rejected batch
-  has joined the drop state.
+- **The in-hand note.** Before each call the writer puts the batch it holds
+  where the supervisor can read it, and with it the note: record count, bytes,
+  first and last `seq`. It stays through every retry and is cleared at the
+  accept, with nothing that can fail between it and the bytes coming off, or
+  after a rejected batch has joined the drop state. A record carried to the
+  next batch is kept in the same place while a batch is delivered.
+- **A failed run.** The writer's task spec gives the supervisor a call for each
+  failure: the batch in hand, if any, is a lost batch (`batch_lost`, "The
+  records"), joining the drop state and so the next gap record, its bytes off
+  the queue's count. Repeated failures never leave the count too high. A batch
+  the sink accepted before the run failed, its note not yet cleared, is
+  counted as dropped too, an overstatement accepted. Nothing else is lost: the
+  queue and what is on it are untouched, and the next run, under the
+  supervisor's usual wait, takes the lock, then any carried record first. The
+  writer never parks and owns no markets. After a stop there is no such call,
+  and the count at exit counts the batch in hand instead.
 - **The gap record.** The writer looks at the drop state after each batch the
   sink accepts or rejects, and once a second while it has nothing to write. A
   run that has ended ("The records") gets one gap record, taken under the
@@ -1267,9 +1279,11 @@ text fits the shape, so it is never refused. It takes text, not a `VenueId` or
 a `ChainName`, which keeps the task id free of the manifest's types. The one
 colon in an id is the one after its kind, which the loop's kind check reads.
 
-A failure is an error returned, a panic, or a return from a task meant
-to run for good. On a failure the task's markets are excluded first,
-then one line is logged, then the restart is scheduled. Only an ingest
+A failure is an `AdapterError` returned, a panic, or a return from a
+task meant to run for good. On a failure the task's markets are
+excluded first, then the task spec's own failure call runs if it has
+one (the writer's, "The writer"), then one line is logged, then the
+restart is scheduled. Only an ingest
 task or a refresher returning `Config` or `Auth` parks; a reload, or a
 node restart, tries every parked task again. Once a stop is asked,
 however a task ends is `Stopped`, with no market excluded, no failure

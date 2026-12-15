@@ -19,9 +19,10 @@ use super::heartbeat::Heartbeat;
 use super::panic_hook::NoteSlot;
 use super::task::{with_current_task, Stop, TaskContext, TaskSpec};
 use super::transition::{transition, Action, Event, Task};
-use super::{TaskError, TaskId, TaskKind, TaskState};
+use super::{TaskId, TaskKind, TaskState};
 use crate::health::HealthFile;
 use crate::messaging::Topics;
+use crate::model::AdapterError;
 use crate::writer::StorageMarks;
 
 /// Why a task was refused. The caller turns either into a setup failure.
@@ -172,7 +173,7 @@ impl Handle {
 /// error's text, or what ended the run.
 fn writer_failure(event: &Event) -> String {
     match event {
-        Event::Failed(error) => format!("the writer failed: {}", error.text()),
+        Event::Failed(error) => format!("the writer failed: {error}"),
         Event::Panicked => "the writer panicked".to_owned(),
         _ => "the writer returned".to_owned(),
     }
@@ -201,7 +202,7 @@ struct PendingStage {
 /// on; it is never spawned, so a panic in it reaches `main`.
 pub struct Supervisor {
     slots: Vec<Slot>,
-    running: JoinSet<Result<(), TaskError>>,
+    running: JoinSet<Result<(), AdapterError>>,
     effects: Effects,
     random: Box<dyn FnMut() -> u32 + Send>,
     node_stop: Stop,
@@ -545,7 +546,7 @@ impl Supervisor {
         }
     }
 
-    fn ended(&mut self, joined: Result<(tokio::task::Id, Result<(), TaskError>), JoinError>) {
+    fn ended(&mut self, joined: Result<(tokio::task::Id, Result<(), AdapterError>), JoinError>) {
         let (tokio_id, event) = match joined {
             Ok((id, Ok(()))) => (id, Event::ReturnedOk),
             Ok((id, Err(error))) => (id, Event::Failed(error)),
@@ -553,7 +554,7 @@ impl Supervisor {
             // Only a stopped task is aborted, so this ending is `Stopped`.
             Err(error) => (
                 error.id(),
-                Event::Failed(TaskError::Failed("aborted".into())),
+                Event::Failed(AdapterError::Failed("aborted".into())),
             ),
         };
         let Some(index) = self.slots.iter().position(|slot| {
@@ -586,7 +587,7 @@ impl Supervisor {
             _ => None,
         });
         let error = match &event {
-            Event::Failed(error) => Some(error.text().to_owned()),
+            Event::Failed(error) => Some(error.to_string()),
             _ => None,
         };
         // After a stop the table writes no line, and the note is dropped.
@@ -604,6 +605,11 @@ impl Supervisor {
                     // failed writer marks storage down here, never on a stop.
                     if slot.spec.kind == TaskKind::Writer {
                         self.storage.failed(&writer_failure(&event));
+                    }
+                    // The run has ended, so nothing of it still writes what
+                    // this reads.
+                    if let Some(failed) = &slot.spec.on_failure {
+                        failed();
                     }
                 }
                 Action::Log(line) => self.effects.log.write(&TaskLine {

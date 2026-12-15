@@ -251,14 +251,20 @@ impl RecordSender {
     }
 
     /// The supervisor's call for a batch the writer had in hand when it
-    /// failed: its bytes come off the count, and each record is noted as
-    /// a drop by its own kind, size and `seq`. `kind_of` gives a raw
-    /// message's venue kind from the manifest, since no field on the
-    /// record says; only an exchange's counts as `dropped_raw`. A gap
-    /// record in the batch is passed over: it added nothing to the count,
-    /// and until it is stored its run stays open for the next take.
-    pub fn batch_lost(&self, batch: &[Queued], kind_of: impl Fn(&VenueId) -> Option<VenueKind>) {
-        let entries = batch.iter().map(|queued| (&queued.stamped, queued.size));
+    /// failed, `records` with their carried `sizes`: its bytes come off
+    /// the count, and each record is noted as a drop by its own kind, size
+    /// and `seq`. `kind_of` gives a raw message's venue kind from the
+    /// manifest, since no field on the record says; only an exchange's
+    /// counts as `dropped_raw`. A gap record in the batch is passed over:
+    /// it added nothing to the count, and until it is stored its run stays
+    /// open for the next take.
+    pub fn batch_lost(
+        &self,
+        records: &[Stamped],
+        sizes: &[usize],
+        kind_of: impl Fn(&VenueId) -> Option<VenueKind>,
+    ) {
+        let entries = records.iter().zip(sizes.iter().copied());
         let (opened, _) = self.lose(entries, &kind_of, false);
         if let Some(line) = opened {
             self.shared.log.write(&line);

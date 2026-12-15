@@ -1,6 +1,7 @@
 //! The writer's loop on the paused clock, against the scripted sink.
 
 mod gap;
+mod lent;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
