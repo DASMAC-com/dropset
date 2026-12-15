@@ -406,7 +406,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    ```
 
    The line carries the verdict's fields and, on green, step 20's `fresh:`;
-   no `read_result.py` or re-diff follows. Exit 0: the summary. 1: step 18
+   no `read_result.py` or re-diff follows (a backgrounded run's output file
+   goes to the summary as `--gate-output <file>`, which heads it with that
+   file's last line). Exit 0: the summary. 1: step 18
    from the line (`ci.json` for links; `no verdict written` → its wait). 2: a
    refusal, blocking (`capture not ready` or
    `mergeable … blocking` → step 2's rebase, re-run from there;

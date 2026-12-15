@@ -321,21 +321,15 @@ The reminders neither states:
   it has one (`docs/conventions/context-economy-commands.md` →
   "on a generated artifact").
 
-- **Probe in-flight overlap before building on a shared surface.**
-  When the work reaches past the issue's own surface — the SDK, a
-  generated artifact, a shared type — commit the first edit there as
-  a checkpoint (`commit-changes`, so it carries the skip trailer),
-  then run the probe (it reads committed changes only) and read
-  `overlapping_prs`:
-
-  ```sh
-  python3 .claude/tools/review_diff.py --base main \
-    --out <scratch>/overlap.txt --overlap
-  ```
-
-  When an open PR already shapes the same surface, build on its shape
-  and tell the live scheduler, rather than learning it at `review-pr`
-  step 5 ([`history.md`](history.md) → "Late overlap").
+- **Read the overlap line of the first checkpoint.** `commit_push.py` probes
+  open PRs once, at the session's first checkpoint, and ends its line with
+  `overlap: none` or an `overlap: PR <n> shares …` line per PR (flagged when it
+  is in the merge queue). Commit the first edit on a shared surface (the SDK, a
+  generated artifact, a shared type) as that checkpoint. When an open PR already
+  shapes the same surface, build on its shape and tell the live scheduler,
+  rather than learning it at `review-pr` step 5 ([`history.md`](history.md) →
+  "Late overlap"). A later re-probe is
+  `review_diff.py --base main --out <scratch>/overlap.txt --overlap`.
 
 - **Size a file at another ref without printing it.**
   `git show <ref>:<path>` prints the whole blob — `--stat` and
@@ -376,37 +370,12 @@ The reminders neither states:
   (`docs/conventions/fleet-and-cargo-pool.md` → "A false error on
   code you just wrote").
 
-- **`replace_all` is safe only when search and replacement are
-  disjoint.** A replacement that contains the search string rewrites
-  sites already renamed (`MAX_ATTEMPTS` → `REALIZED_FILL_MAX_ATTEMPTS`
-  mangles an existing import), and surfaces as an error naming the
-  *correct* symbol.
-
-- **A Makefile edit is verified by `make -n` on every target that
-  expands the changed variable or recipe, re-run after each edit.**
-  Lint (the Makefile linter included), the suites and CI all pass a
-  lazily expanded `=` variable that fails to parse (before GNU make
-  4.3, macOS's 3.81 included, a bare `#` inside `$(shell …)` starts a
-  comment); only the recipes that expand it fail
-  ([`history.md`](history.md) → "Makefile dry-run").
-
-- **Run a rename or retirement sweep as one census, then one context
-  pass per tree.** Take
-  `python3 .claude/tools/search_source.py '<term>' --all-text --files-only`
-  once, then one `--all-text --context 2 --dir <tree>` pass per tree
-  the census reported, as a repo-root path (`.claude/tools`,
-  `.claude/skills`, `docs`), and batch the `Edit` calls per file. A
-  re-census or a per-file context grep buys the same lines again
-  ([`history.md`](history.md) → "Retirement sweep").
-
-- **Map a session verb's marker sharers and re-entry paths before
-  editing it** in `.claude/shell/init.zsh`: every verb writing the
-  same substrate marker key, and every path that re-enters its
-  sessions (`issue <n>`, `fleet`, `session_dispatch.py`'s grammar).
-  Its tests are `.claude/scripts/test_ds_substrate.py`, outside the
-  `.claude/tools/tests` tree a scoped search reaches
-  (`docs/conventions/session-helpers.md` → "Substrate
-  stickiness"; [`history.md`](history.md) → "Verb edits").
+- **Before a `replace_all`, a Makefile edit, a rename sweep or a session
+  verb edit**, read the matching section of
+  [`edit-reminders.md`](edit-reminders.md): a `replace_all` whose
+  replacement contains its search string, a lazily expanded Makefile
+  variable `make -n` must check, a one-census sweep, and a verb's marker
+  sharers.
 
 ## Steps
 

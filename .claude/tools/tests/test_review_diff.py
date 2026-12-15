@@ -1984,6 +1984,11 @@ class OverlappingPrsTests(unittest.TestCase):
         self.assertEqual([p["number"] for p in result["prs"]], [12])
         self.assertEqual(result["prs"][0]["shared_files"], ["src/lib.rs"])
 
+    def test_a_queued_pr_is_marked(self):
+        rows = [{**self.ROWS[0], "mergeStateStatus": "QUEUED"}, self.ROWS[1]]
+        self.assertTrue(self._run(["src/lib.rs"], rows)["prs"][0]["queued"])
+        self.assertFalse(self._run(["src/lib.rs"])["prs"][0]["queued"])
+
     def test_a_non_intersecting_pr_is_not_reported(self):
         result = self._run(["src/only_mine.rs"])
         self.assertEqual(result["prs"], [])

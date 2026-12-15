@@ -83,6 +83,7 @@ class CheckpointTests(unittest.TestCase):
         fix=None,
         fresh=None,
         spell=None,
+        overlap=None,
     ):
         self.msg.write_text(text, encoding="utf-8")
         return cp.checkpoint(
@@ -94,6 +95,7 @@ class CheckpointTests(unittest.TestCase):
             fix=fix,
             fresh=fresh,
             spell=spell,
+            overlap=overlap,
         )
 
     def test_an_unknown_word_refuses_the_commit_naming_every_word(self):
@@ -256,6 +258,67 @@ class CheckpointTests(unittest.TestCase):
 
         line = self.run_checkpoint("a.txt", fresh=boom)
         self.assertTrue(line.endswith(" | fresh: unread, no review_diff"), line)
+
+    def test_the_first_checkpoint_appends_the_overlap_read(self):
+        with mock.patch.object(cp, "first_checkpoint", return_value=True):
+            clean = self.run_checkpoint("a.txt", overlap=lambda base: "overlap: none")
+        self.assertTrue(clean.endswith(" | overlap: none"), clean)
+
+    def test_each_overlapping_pr_gets_a_line(self):
+        found = "overlap: PR 7 shares x.py\noverlap: PR 8 shares y.py"
+        with mock.patch.object(cp, "first_checkpoint", return_value=True):
+            line = self.run_checkpoint("a.txt", overlap=lambda base: found)
+        self.assertTrue(line.endswith("\n" + found), line)
+
+    def test_a_later_checkpoint_runs_no_probe(self):
+        probe = mock.Mock(return_value="overlap: none")
+        with mock.patch.object(cp, "first_checkpoint", return_value=False):
+            line = self.run_checkpoint("a.txt", overlap=probe)
+        probe.assert_not_called()
+        self.assertNotIn("overlap:", line)
+
+    def test_a_failed_probe_never_fails_the_checkpoint(self):
+        def boom(base):
+            raise RuntimeError("no gh")
+
+        with mock.patch.object(cp, "first_checkpoint", return_value=True):
+            line = self.run_checkpoint("a.txt", overlap=boom)
+        self.assertTrue(line.endswith(" | overlap: unread, no gh"), line)
+
+    def test_first_checkpoint_counts_the_bootstrap_and_this_commit(self):
+        for count, first in (("1", True), ("2", True), ("3", False)):
+            done = subprocess.CompletedProcess([], 0, stdout=count + "\n")
+            with mock.patch.object(cp, "_git", return_value=done):
+                self.assertEqual(cp.first_checkpoint("main"), first)
+
+    def test_overlap_segment_names_the_pr_files_and_queue_state(self):
+        import review_diff
+
+        diff = subprocess.CompletedProcess([], 0, stdout="a.py\nb.py\n")
+        hit = {
+            "number": 7,
+            "shared_files": ["a.py", "b.py", "c.py", "d.py"],
+            "queued": True,
+        }
+        probe = {"checked": True, "error": None, "prs": [hit]}
+        with (
+            mock.patch.object(cp, "_git", return_value=diff),
+            mock.patch.object(review_diff, "overlapping_prs", return_value=probe),
+        ):
+            line = cp.overlap_segment("main")
+        self.assertEqual(
+            line,
+            "overlap: PR 7 shares a.py, b.py, c.py +1 "
+            "(in the merge queue: expect it to land first)",
+        )
+        quiet = {"checked": True, "error": None, "prs": []}
+        unread = {"checked": False, "error": "no gh", "prs": []}
+        for result, said in ((quiet, "overlap: none"), (unread, "unchecked (no gh)")):
+            with (
+                mock.patch.object(cp, "_git", return_value=diff),
+                mock.patch.object(review_diff, "overlapping_prs", return_value=result),
+            ):
+                self.assertIn(said, cp.overlap_segment("main"))
 
     def test_no_fresh_flag_adds_no_segment(self):
         self.assertNotIn("fresh:", self.run_checkpoint("a.txt"))

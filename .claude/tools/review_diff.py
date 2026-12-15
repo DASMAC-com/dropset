@@ -1745,7 +1745,7 @@ def overlapping_prs(paths: list[str], limit: int = 30) -> dict:
                 "--limit",
                 str(limit),
                 "--json",
-                "number,title,headRefName,files",
+                "number,title,headRefName,files,autoMergeRequest,mergeStateStatus",
             ],
             capture_output=True,
             text=True,
@@ -1781,6 +1781,9 @@ def overlapping_prs(paths: list[str], limit: int = 30) -> dict:
                     "branch": row.get("headRefName"),
                     "shared_files": shared,
                     "shared_count": len(shared),
+                    # In the merge queue (or set to auto-merge): about to land.
+                    "queued": bool(row.get("autoMergeRequest"))
+                    or row.get("mergeStateStatus") == "QUEUED",
                 }
             )
     hits.sort(key=lambda h: h["shared_count"], reverse=True)
