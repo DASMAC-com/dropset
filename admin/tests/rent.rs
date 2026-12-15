@@ -1,7 +1,8 @@
 //! Every create, the harness's and the admin tool's, funds its account to
 //! exactly the rent minimum, against a real local validator's rent check
-//! rather than the in-process VM's. Ignored by a plain `cargo test`: it needs the validator
-//! and the program build. `make admin-rent-test` runs it.
+//! rather than the in-process VM's. Ignored by a plain `cargo test`: it
+//! needs the validator and the program build. `make admin-rent-test` runs
+//! it.
 
 mod common;
 
