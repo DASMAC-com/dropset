@@ -17,9 +17,9 @@ The build runs without ``__CARGO_DEFAULT_LIB_METADATA``, which the dropset
 shell's cargo pool exported until 2026-12-12. A session started in a tab
 opened before then still carries it, as does one that sets it by hand. The
 SBF build runs on the platform tools' own cargo, not the pinned toolchain,
-and cargo mixes the value into every unit's hash, so it still changes the
-program's bytes (re-measured on a ``make program`` on 2026-12-14). Dropping
-it keeps the artifact what a build outside the pool produces
+and that cargo still lets the value change ``dropset.so``'s bytes
+(re-measured on a ``make program`` on 2026-12-14). Dropping it keeps the
+artifact what a build outside the pool produces
 (``docs/conventions/fleet-and-cargo-pool.md`` → "The cargo pool").
 """
 
