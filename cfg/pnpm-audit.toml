@@ -6,6 +6,7 @@
 # an id without a reason or an expiry fails the tool's tests.
 [advisories]
 ignore = [
+  "GHSA-c6wh-w8c3-cv3g", # until 2027-03-14: glob 7 via spectacle's broadcast-channel>rimraf 3, which needs glob 7's callback API; rimraf never passes the ignore option the advisory concerns, and only broadcast-channel's Node method imports rimraf, which its browser builds never load, so glob never reaches the client-only deck
   "GHSA-qr28-fpjm-wq7f", # until 2027-03-06: decode-uri-component via spectacle's CJS query-string 7, which cannot take the ESM-only fix; the deck is client-only (ssr: false), so at worst a visitor's own tab hangs
   "GHSA-vcc3-ghjq-m6fr", # until 2027-03-06: decode-uri-component via spectacle's CJS query-string 7, which cannot take the ESM-only fix; the deck is client-only (ssr: false), so at worst a visitor's own tab hangs
 ]
