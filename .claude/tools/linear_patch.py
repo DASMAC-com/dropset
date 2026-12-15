@@ -452,6 +452,32 @@ def cmd_patch(api_key: str, identifier: str, ops_path: str, dry_run: bool) -> st
     )
 
 
+def cmd_body(api_key: str, identifier: str, body_path: str, dry_run: bool) -> str:
+    """Replace the whole description from a file: the fallback for a fold whose
+    ops cannot anchor safely. One line out, never the body."""
+    body = _read_text(body_path)
+    if not body.strip():
+        raise LinearPatchError(f"{body_path} is empty — refusing to blank a body")
+    issue = _fetch(api_key, identifier)
+    stored = issue.get("description") or ""
+    if body == stored:
+        raise LinearPatchError("the file equals the stored body — nothing to write")
+    if dry_run:
+        return (
+            f"WOULD REPLACE {issue['identifier']} body | "
+            f"{len(stored)} -> {len(body)} chars"
+        )
+    data = _post(api_key, _UPDATE_MUTATION, {"id": issue["id"], "description": body})
+    result = data.get("issueUpdate") or {}
+    if not result.get("success"):
+        raise LinearPatchError(f"issueUpdate failed for {issue['identifier']}")
+    updated = result.get("issue") or {}
+    return (
+        f"REPLACED {updated.get('identifier')} {updated.get('url')} | "
+        f"{len(stored)} -> {len(body)} chars"
+    )
+
+
 def cmd_comment(
     api_key: str,
     identifier: str,
@@ -560,6 +586,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     patch.add_argument("--dry-run", action="store_true")
 
+    body = sub.add_parser(
+        "body", help="replace the whole description from a file (wholesale fallback)"
+    )
+    body.add_argument("identifier")
+    body.add_argument("--file", required=True, help="file holding the new body")
+    body.add_argument("--dry-run", action="store_true")
+
     comment = sub.add_parser("comment", help="add a comment from a file")
     comment.add_argument("identifier")
     comment.add_argument("--body", required=True, help="file holding the comment text")
@@ -586,6 +619,8 @@ def run(argv: list[str]) -> int:
             line = cmd_read(api_key, args.identifier, args.out)
         elif args.command == "patch":
             line = cmd_patch(api_key, args.identifier, args.ops, args.dry_run)
+        elif args.command == "body":
+            line = cmd_body(api_key, args.identifier, args.file, args.dry_run)
         elif args.command == "comment":
             line = cmd_comment(
                 api_key, args.identifier, args.body, args.dry_run, args.reply_to

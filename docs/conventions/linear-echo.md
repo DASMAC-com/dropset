@@ -291,15 +291,13 @@ is recorded here rather than treated as a bug to fix:
 
 So: assume a floor of **two full echoes per issue per session** on a long
 consolidated body — and read that as the floor **on the MCP path**,
-which is the only place it still binds. The lever that actually removes
-the cost is a write path that does not echo the body at all, and for
-three shapes it now exists: non-body field writes go through
-`board_batch.py`, body **appends** and title-only searches through
-`linear_issue.py`, and the high-volume filing pipelines have their own
-carve-out (`linear-patch.md` → "Carve-out: a high-volume automated
-pipeline may bypass the MCP"). What remains on the MCP, and is
-therefore still floored, is the **anchored** body edit — where `patch`'s
-ambiguity abort is worth what the echo costs.
+which no session now takes. The lever that removes the cost is a write
+path that does not echo the body at all, and every write has one:
+non-body field writes go through `board_batch.py`, body **appends**,
+creations and title-only searches through `linear_issue.py`, and an
+**anchored** body edit through `linear_patch.py patch`, which keeps
+`patch`'s ambiguity abort (`linear-patch.md` → "Carve-out: a high-volume
+automated pipeline may bypass the MCP").
 
 Say that precisely rather than as a general claim about the API. An
 earlier reading of this section concluded the only lever was upstream of

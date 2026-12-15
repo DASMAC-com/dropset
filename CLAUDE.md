@@ -51,12 +51,10 @@ one into an MCP call takes one bare
 `python3 .claude/tools/dev_config.py get <key>` per key. A worktree
 branch and its Linear issue share one `ENG-###`.
 
-Linear's MCP is reached **two ways**: the hosted `claude.ai Linear` connector
-never reaches a **Bedrock** session; a **locally configured** server at the same
-URL, user scope, sending `Authorization: Bearer ${DROPSET_LINEAR_API_KEY}`,
-reaches every session whose MCP server set names it. The Python board tools take
-that key **bare** — confusing the two forms gives a convincing false negative.
-Detail: `linear-automation.md`.
+Linear is reached through the **board tools**, which send
+`DROPSET_LINEAR_API_KEY` **bare** to its API; no role loads a Linear MCP server
+(`linear-automation.md` → "Reaching Linear: the API key" keeps how to add one
+for a single session).
 
 ### Scheduler sessions
 
@@ -152,25 +150,20 @@ other work by title or a plain GitHub link. The two carve-outs (the
 `type(ENG-###):` title scope, terminal / TUI output):
 `linear-automation.md`.
 
-### Partial edits — use `patch`, don't re-send the body
+### Partial edits — use a patch ops file, don't re-send the body
 
-`save_issue` / `save_document` take a **`patch`** array (`append`,
-`prepend`, `insert_before`, `insert_after`, `replace`, `replace_range`)
-applied in order and atomically, so amending part of a body **never**
-requires re-sending it. `patch` is **update-only**, never passed
-alongside `description` / `content` (which replace wholesale), and
-capped at 50 ops; each op's argument names are tabled in the convention
-doc. Every `save_issue` call echoes the
-full body, `patch` or not, so a body **append** goes through the zero-echo
-`.claude/tools/linear_issue.py append`, a checklist tick through
-`linear_issue.py tick`, and a **fold**'s ops file through
-`linear_patch.py patch --ops <path> ENG-###` (same ops,
-same atomic abort, no echo). Other **anchored** one-off edits stay on
-the MCP `patch`, where the abort is worth the echo. Non-body field
-writes go through `board_batch.py` (`state` is a single-issue alias).
-Anchors must match the **stored** text exactly once; Linear rewrites an
-`ENG-###` into a mention node, so never anchor on one. Detail:
-`linear-patch.md` → "Partial edits", `linear-echo.md` → "Field-only".
+A body is amended with an ops file (`append`, `prepend`, `insert_before`,
+`insert_after`, `replace`, `replace_range`), applied in order and atomically,
+capped at 50 ops, so amending part of a body **never** requires re-sending it;
+each op's argument names are tabled in the convention doc. A body **append**
+goes through the zero-echo `.claude/tools/linear_issue.py append`, a checklist
+tick through `linear_issue.py tick`, and any **anchored** edit, a fold
+included, through `linear_patch.py patch --ops <path> ENG-###` (the Planning
+document: `planning_doc.py patch`). Non-body field writes go through
+`board_batch.py` (`state` is a single-issue alias). Anchors must match the
+**stored** text exactly once; Linear rewrites an `ENG-###` into a mention node,
+so never anchor on one. Detail: `linear-patch.md` → "Partial edits",
+`linear-echo.md` → "Field-only".
 
 ### Backlog reviews, Todo pulls
 
@@ -410,8 +403,8 @@ to the code by `dev_config_check.py`. Detail:
 
 **Every launch loads only its session's MCP server set**: `_ds_claude`
 passes `--strict-mcp-config` and one mode-600 set file that
-`mcp_server_set.py` resolves from the role's `mcp_servers.<role>`
-dev config knob. The hosted connectors stay off. A changed set means quit and
+`mcp_server_set.py` resolves (every role's default is empty). The hosted
+connectors stay off. A changed set means quit and
 reopen, never `/mcp`. Detail: `session-helpers.md` → "MCP server sets".
 
 ### Session substrate: capability, not attendance

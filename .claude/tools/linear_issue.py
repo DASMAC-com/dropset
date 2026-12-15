@@ -841,6 +841,58 @@ def grep_paragraphs(blocks: list[str], pattern: str) -> list[str]:
     return hits
 
 
+_RELATIONS_QUERY = """
+query IssueRelations($id: String!) {
+  issue(id: $id) {
+    identifier
+    relations(first: 100) { nodes { type relatedIssue { identifier } } }
+    inverseRelations(first: 100) { nodes { type issue { identifier } } }
+  }
+}
+"""
+
+# Linear stores a relation once, on its source; the line is phrased from the
+# asked issue's side whichever end it sits on.
+_RELATION_FORWARD = {
+    "blocks": "blocks",
+    "related": "related",
+    "duplicate": "duplicates",
+}
+_RELATION_INVERSE = {
+    "blocks": "blocked-by",
+    "related": "related",
+    "duplicate": "duplicated-by",
+}
+
+
+def relation_lines(api_key: str, identifiers: list[str]) -> list[str]:
+    """``ENG-### <blocks|blocked-by|related|…> ENG-###`` per relation.
+
+    Replaces the MCP ``get_issue`` with ``includeRelations``, which echoed each
+    whole body to read a few edges: a merge's union needs only these lines.
+    """
+    wanted = list(dict.fromkeys(i.strip() for i in identifiers if i.strip()))
+    if not wanted:
+        raise LinearIssueError("relations needs at least one identifier")
+    lines: list[str] = []
+    for ident in wanted:
+        issue = (_post(api_key, _RELATIONS_QUERY, {"id": ident})).get("issue") or {}
+        if not issue.get("identifier"):
+            raise LinearIssueError(f"{ident} did not resolve")
+        name = issue["identifier"]
+        for node in (issue.get("relations") or {}).get("nodes") or []:
+            kind = _RELATION_FORWARD.get(node.get("type"), str(node.get("type")))
+            other = (node.get("relatedIssue") or {}).get("identifier")
+            lines.append(f"{name} {kind} {other}")
+        for node in (issue.get("inverseRelations") or {}).get("nodes") or []:
+            kind = _RELATION_INVERSE.get(node.get("type"), str(node.get("type")))
+            other = (node.get("issue") or {}).get("identifier")
+            lines.append(f"{name} {kind} {other}")
+        if not any(line.startswith(f"{name} ") for line in lines):
+            lines.append(f"{name} (no relations)")
+    return lines
+
+
 def _state_query(count: int) -> str:
     """One aliased ``issue(id:)`` lookup per identifier, in one round trip."""
     params = ", ".join(f"$i{n}: String!" for n in range(count))
@@ -1435,6 +1487,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     )
     state_cmd.add_argument("identifiers", nargs="+", help="ENG-### identifiers")
 
+    relations_cmd = subs.add_parser(
+        "relations", help="one line per relation of each issue, no body"
+    )
+    relations_cmd.add_argument("identifiers", nargs="+", help="ENG-### identifiers")
+
     create = subs.add_parser(
         "create",
         help="file issues, zero echo",
@@ -1561,6 +1618,11 @@ def run(argv: list[str]) -> int:
 
     if args.command == "state":
         for line in state_lines(api_key, args.identifiers):
+            print(line)
+        return 0
+
+    if args.command == "relations":
+        for line in relation_lines(api_key, args.identifiers):
             print(line)
         return 0
 

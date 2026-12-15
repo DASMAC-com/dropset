@@ -21,15 +21,13 @@ planning_doc_id = "…"
 
 `DROPSET_LINEAR_API_KEY` is not set there: it is a secret, resolved from
 1Password at session launch (`session-secrets.md` → "Launch-time
-resolution"). It has two consumers. The Python board tools talk to
-the GraphQL API directly with the key sent **bare** in the
-Authorization header; the locally configured Linear MCP server needs
-the same key prefixed with `Bearer` ("Two ways to reach Linear's MCP"
-below), and the bare form 401s there.
+resolution"). The Python board tools talk to the GraphQL API
+directly with the key sent **bare** in the Authorization header
+("Reaching Linear: the API key" below).
 
 **A tool reads the ids itself** (`linear_issue.py create`,
-`planning_doc.py`), so a skill fetches an id only to type it into an
-MCP call, with one bare `get` per key, the one key `get` takes:
+`planning_doc.py`), so a skill fetches an id only to type it into a
+command, with one bare `get` per key, the one key `get` takes:
 `python3 .claude/tools/dev_config.py get linear.team_id`. `get`
 prints a knob, a toggle or a Linear id and refuses anything else. A
 new Linear-filing skill follows the same pattern: reference the key
@@ -98,28 +96,22 @@ work**, done from the ordinary board read, merge-group proposals
 included. Relations already on the board stay as inert history:
 nothing deletes a relation.
 
-## Two ways to reach Linear's MCP, and the credential each takes
+## Reaching Linear: the API key
 
-`https://mcp.linear.app/mcp` is **one server reachable two ways**, and
-which way a session gets decides whether it has Linear at all.
+Every session reaches Linear through the **board tools** (`linear_issue.py`,
+`linear_patch.py`, `board_batch.py`, `planning_doc.py`), which send
+`DROPSET_LINEAR_API_KEY` **bare** (`Authorization: <key>`) to Linear's
+GraphQL API. The key resolves into every session from 1Password
+(session-secrets.md → "The resolver"), whatever the model substrate, so a
+Bedrock session reaches Linear as a subscription one does. No role loads a
+Linear MCP server (`session-helpers.md` → "MCP server sets"); the hosted
+`claude.ai Linear` connector never reaches a Bedrock session.
 
-- **The hosted `claude.ai Linear` connector** rides claude.ai account
-  authentication. A session holding no claude.ai session — a **Bedrock**
-  session authenticates to AWS — does not receive it, and no config edit
-  makes the hosted connector appear. Verified by the Bedrock spike: such a
-  session receives every locally configured server and neither claude.ai
-  connector, with the matching "Managed settings (remote): not fetched"
-  line in its MCP status output.
-- **A locally configured server** at the same URL, authenticated with a personal
-  API key in a `Bearer` header. A locally configured MCP server reaches any
-  session whose MCP server set names it, whatever the model substrate
-  (`session-helpers.md` → "MCP server sets"), so this is the form that gives a
-  Bedrock session first-class Linear access.
-
-Register it exactly the way the GitHub server is registered
-(`github-mcp.md` → "Authentication (PAT header, not OAuth)") — user
-scope, the credential referenced by **variable**, never written into a
-committed file or `~/.claude.json`:
+To add the server for **one session**, register it once at user scope with
+the key referenced by **variable**, never written into a committed file or
+`~/.claude.json`, and name it in that session's set. The MCP endpoint takes
+the key as `Bearer <key>`; the bare form draws an OAuth `invalid_token`
+challenge, a convincing false negative:
 
 ```sh
 claude mcp add --transport http --scope user linear \
@@ -127,67 +119,9 @@ claude mcp add --transport http --scope user linear \
   --header 'Authorization: Bearer ${DROPSET_LINEAR_API_KEY}'
 ```
 
-`DROPSET_LINEAR_API_KEY` already resolves into every session from 1Password
-(session-secrets.md → "The resolver"), so this adds no secret,
-no new coordinate, and no custody question.
-
-### The `Bearer` prefix is the whole trick
-
-Its absence is a **convincing false negative**, which is why it gets its
-own heading. Linear's GraphQL API takes the key **bare** —
-`Authorization: <key>`, which is what `linear_api.post` sends — but the
-MCP endpoint rejects that same form with
-
-```txt
-401  WWW-Authenticate: Bearer realm="OAuth", …, error="invalid_token"
-```
-
-An OAuth challenge naming no usable key path reads like the wall the
-GitHub server hit — a different mechanism (there, OAuth failing for lack
-of dynamic client registration), but the same impression — and would
-justify concluding that no key-based path exists and a bespoke tool must
-be built instead. It does exist: the identical key sent as `Bearer <key>`
-returns a clean `initialize`. Measured 2026-09-08.
-
-Two further facts from that probe. The legacy `/sse` endpoint is **gone**
-(404 under either header form), so `/mcp` is the only endpoint. And the
-tool surface is identical rather than merely similar: a `tools/list` over
-the API-key session returns **73** tools, one-for-one the same set the
-hosted connector exposes. That is the same server answering, reached with
-a different credential.
-
-`list_comments` was the one worth naming. The committed zero-echo tools
-covered state transitions and body edits, so a session without Linear MCP
-could run most of the flow — but none of them read comments, and
-acceptance criteria sometimes live in an anchored comment rather than the
-issue body. Such a session could believe it held the whole spec while
-missing a criterion, with nothing signalling the omission. That gap is now
-closed by `linear_issue.py comments --out <path> ENG-###`, which spills
-the comments to a file and prints only their count and size; it is also
-the default over `list_comments`, whose whole payload lands early in a
-session and is replayed on every later turn. Its sibling
-`linear_issue.py state ENG-### …` answers "is it Done?" in one line per
-issue, no body.
-
-**What this verification does and does not establish.** The registration
-above was confirmed `✔ Connected` at user scope, which proves the
-credential, the endpoint and the `${DROPSET_LINEAR_API_KEY}` expansion. It was
-first confirmed from a **subscription** session, not a Bedrock one, so
-that Bedrock sessions receive it was initially an inference from the
-spike's established fact that they receive all locally configured
-servers.
-
-**Confirmed directly on Bedrock, 2026-09-10.** A worktree session running
-with `CLAUDE_CODE_USE_BEDROCK=1` on the `us.`-profile Opus 5 model
-received the locally configured `linear` server and drove the whole
-Linear half of its work through it — `save_issue` state transitions, two
-anchored body `patch` writes, and `list_comments`. So the inference is now
-an observation, and the `list_comments` gap named above was closed for a
-Bedrock session that has this server registered: the tool the zero-echo
-writers could not then replace is the one that was exercised.
-
-That session also received all nine locally configured servers and
-neither claude.ai connector, which is the same split the spike measured.
+Comments are read with `linear_issue.py comments --out <path> ENG-###`
+(count and size only), state with `linear_issue.py state ENG-### …` (one
+line per issue) and relations with `linear_issue.py relations ENG-### …`.
 
 ## Filing fields and edges
 

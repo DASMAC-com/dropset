@@ -865,6 +865,52 @@ class EdgesTests(unittest.TestCase):
         )
         self.assertEqual(lines, ["LINKED ENG-10 blocks ENG-11"])
 
+    def test_related_places_a_related_link_unless_one_is_held(self):
+        calls = []
+
+        def fake_post(api_key, query, variables):
+            calls.append(variables)
+            return {"issueRelationCreate": {"success": True}}
+
+        with mock.patch.object(bb, "_post", side_effect=fake_post):
+            lines = place_edges(
+                "k",
+                [{"blocker": 10, "blocked": 11}],
+                self.by_number,
+                relation_type="related",
+            )
+        self.assertEqual(calls[-1]["input"]["type"], "related")
+        self.assertEqual(lines, ["LINKED ENG-10 relates to ENG-11"])
+        # Held in the reverse direction counts as present: no create posted.
+        held = {
+            "issue": {
+                "relations": {
+                    "nodes": [
+                        {
+                            "id": "r",
+                            "type": "related",
+                            "relatedIssue": {"id": "uuid-10", "identifier": "ENG-10"},
+                        }
+                    ]
+                }
+            }
+        }
+        queries = []
+
+        def held_post(api_key, query, variables):
+            queries.append(query)
+            return held if variables.get("id") == "uuid-11" else {"issue": {}}
+
+        with mock.patch.object(bb, "_post", side_effect=held_post):
+            lines = place_edges(
+                "k",
+                [{"blocker": 10, "blocked": 11}],
+                self.by_number,
+                relation_type="related",
+            )
+        self.assertTrue(lines[0].startswith("PRESENT"))
+        self.assertFalse(any("issueRelationCreate" in q for q in queries))
+
     @staticmethod
     def _relations(*ids: str) -> dict:
         """A relations read holding ``ENG-10 blocks ENG-11`` once per id."""

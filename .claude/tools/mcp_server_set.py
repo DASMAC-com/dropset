@@ -3,7 +3,7 @@
 """Resolve and write the MCP server set one session launches with.
 
 A session's MCP server set is the union of three inputs and nothing else: its
-role's default (a dev config knob, `mcp_servers.<role>`), the
+role's default (empty for every role), the
 `**Servers**:` line of its issue body, and its per-session record. The last two
 are empty inputs here (`body_servers`, `record_servers`); their readers are the
 next task's.
@@ -36,29 +36,18 @@ import re
 import stat
 import sys
 import tempfile
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-import dev_config as dc
+#: Every launch role. Each has an empty default set: the last knob (`linear`
+#: for task, schedule and curate) is gone, so a set is the issue body's and the
+#: record's additions alone.
+ROLES = ("task", "analyze", "schedule", "curate", "architect", "chore")
 
-#: Every launch role, and the read of the dev config knob holding its default
-#: set (`[mcp_servers]`; the manifest holds each default). Each read names its
-#: key as a literal, which is how `dev_config_check.py` finds it. A role with
-#: no knob (analyze, architect, chore) has an empty default.
-ROLE_KNOBS: dict[str, Callable[[Any], Any] | None] = {
-    "task": lambda config: config.get("mcp_servers.task"),
-    "analyze": None,
-    "schedule": lambda config: config.get("mcp_servers.schedule"),
-    "curate": lambda config: config.get("mcp_servers.curate"),
-    "architect": None,
-    "chore": None,
-}
-
-#: Each knobbed role's dev config key, for a reader that audits the knobs.
-KNOB_KEYS: dict[str, str] = {
-    role: f"mcp_servers.{role}" for role, read in ROLE_KNOBS.items() if read
-}
+#: Each knobbed role's dev config key, for a reader that audits the knobs
+#: (`mcp_audit.py`); empty while no role has one.
+KNOB_KEYS: dict[str, str] = {}
 
 HOSTED_PREFIX = "claude.ai "
 
@@ -101,24 +90,13 @@ def configured_servers(path: Path) -> dict[str, dict]:
     return servers
 
 
-def split_names(value: str) -> list[str]:
-    return value.split()
-
-
 def role_default(role: str, config: Any = None) -> list[str]:
-    """The role's knob as names: unset is the manifest default, empty is none.
-    `config` is a `dev_config.DevConfig`, this checkout's reader when None."""
-    if role not in ROLE_KNOBS:
-        raise Refusal(f"unknown role {role!r} — one of: {' '.join(sorted(ROLE_KNOBS))}")
-    read = ROLE_KNOBS[role]
-    if read is None:
-        return []
-    try:
-        # The module's own `get` reads this checkout's file.
-        value = read(dc if config is None else config)
-    except dc.DevConfigError as exc:
-        raise Refusal(str(exc)) from None
-    return split_names(str(value or ""))
+    """The role's default set: empty for every role (no knob remains).
+    `config` is kept for the caller's signature and read by no role."""
+    del config
+    if role not in ROLES:
+        raise Refusal(f"unknown role {role!r} — one of: {' '.join(sorted(ROLES))}")
+    return []
 
 
 def body_servers(key: str) -> list[str]:

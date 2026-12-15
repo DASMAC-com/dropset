@@ -1,7 +1,7 @@
 {
   "files": {
     "docs/conventions/linear-automation.md": {
-      "ceiling": 29328,
+      "ceiling": 25611,
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-curator.md#the curator owns review": {
@@ -9,7 +9,7 @@
       "issue": "ENG-2782"
     },
     "docs/conventions/linear-patch.md#partial edits \u2014 the patch argument": {
-      "ceiling": 18175,
+      "ceiling": 15460,
       "issue": "ENG-2783"
     }
   }

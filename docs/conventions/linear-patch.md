@@ -8,22 +8,16 @@ out of [`linear-automation.md`](linear-automation.md).
 
 ## Partial edits — the `patch` argument
 
-`save_issue` and `save_document` both accept a **`patch`** array as an
-alternative to the full `description` / `content` field, so a caller can
-add to or amend part of a body without re-sending it. Passing
-`description` / `content` **does** replace the body wholesale — that
-much is true — but it is not the only option. The ops are `append`,
-`prepend`, `insert_before`, `insert_after`, `replace` and
-`replace_range`; they apply in order and **atomically** (one failing op
-aborts the whole save), up to 50 per call. `patch` is **update-only**
-and mutually exclusive with the full-content field — pass one or the
-other, never both.
+An issue body or the Planning document is amended with a **`patch`**
+ops file, so a caller adds to or amends part of a body without
+re-sending it. The ops are `append`, `prepend`, `insert_before`,
+`insert_after`, `replace` and `replace_range`; they apply in order and
+**atomically** (one failing op aborts the whole write), up to 50 per
+file. `linear_patch.py body --file <path> ENG-###` replaces a body
+wholesale, for a fold whose ops cannot anchor safely.
 
-Each op carries `op` plus its own fields. The literal argument names
-matter and are easy to guess wrong — only the `replace` shape is
-memorable, so `append` gets handed an `old_string` and is rejected.
-That cost three wasted round trips across two sessions, each one
-paying the fixed full-body echo for nothing:
+Each op carries `op` plus its own fields, and the literal argument
+names matter: `append` handed an `old_string` is rejected.
 
 | `op`            | arguments                                          |
 | --------------- | -------------------------------------------------- |
@@ -39,8 +33,7 @@ escape sequence `\n`.
 
 The committed **zero-echo writers** have spellings of their own, and
 they differ in whether the issue is a flag or a positional. Guessed
-wrong, each call exits 2, usually on the fallback path after an MCP
-failure, which is the worst moment for it:
+wrong, each call exits 2:
 
 | call                       | arguments                                      |
 | -------------------------- | ---------------------------------------------- |
@@ -50,6 +43,7 @@ failure, which is the worst moment for it:
 | `linear_issue.py create`   | `--title` + `--body-file`, or `--body-dir`     |
 | `linear_patch.py read`     | `ENG-###` (positional), `--out <file>`         |
 | `linear_patch.py patch`    | `ENG-###` (positional), `--ops <file>`         |
+| `linear_patch.py body`     | `ENG-###` (positional), `--file <file>`        |
 | `linear_patch.py comment`  | `ENG-###` (positional), `--body <file>`        |
 | `linear_gate.py resolve`   | comment id, optional resolving id (positional) |
 | `linear_gate.py approvals` | `ENG-###` … (positional, one or more)          |
@@ -59,7 +53,7 @@ Every one takes `--dry-run` except the two `read`s and
 `priorities` and `edges` each take one write as flags in place of
 the file (`--id` with `--set FIELD=VALUE` / `--priority N|name`;
 `--blocker` with `--blocked`). `linear_gate.py` covers the
-dispatch gate's calls the MCP cannot reach: `approvals` is the
+dispatch gate's calls: `approvals` is the
 gate's read half, exiting non-zero on any state other than Todo and
 printing each issue's open-thread count as information only, never a
 refusal (the gate itself is state Todo plus unblocked — see
@@ -92,37 +86,14 @@ issues, each costing a follow-up patch write to repair. The asymmetry is
 what decides it: one newline too many is an invisible blank line, one too
 few silently rewrites prose into a heading.
 
-What `patch` buys:
+What `patch` buys: the write payload scales with the edit, not the body;
+no transcription risk, since the tool applies the edit; a pure `append`
+needs no prior read; and a non-matching anchor aborts the whole write
+with a short error rather than a mangled body.
 
-- **The write payload scales with the edit, not the body.** A wholesale
-  save of a 60KB document spends 60KB of input tokens to add one entry;
-  the equivalent `append` spends the length of that entry.
-- **No transcription risk.** The server applies the edit, so a
-  hand-rebuilt body can't garble the parts it wasn't meant to touch.
-- **A pure `append` needs no prior read.** There is nothing to anchor
-  against, so the fetch a full-body rebuild depends on can be skipped
-  outright.
-- **Failure is cheap and safe.** A non-matching anchor aborts the whole
-  save and returns a short error, so a stale anchor costs one small
-  error rather than a mangled body.
-
-What `patch` does **not** buy is **a smaller response echo**. Both calls
-echo the saved object back regardless of how the write was expressed:
-`save_issue` returns the **full** `description` whether it was sent
-wholesale, sent as a `patch`, or not sent at all — a state-only
-transition echoes the whole body too — and `save_document` returns a
-**truncated** `content` in every one of those cases. The echo is a fixed
-cost per call, so the lever on it is **fewer calls**, not `patch`.
-
-**Patch reduces what you SEND, never what you RECEIVE — so on a large
-body, new narrative goes in a COMMENT.** This is the practical rule the
-sentence above implies and which kept being missed: a comment is
-additive and chronological, and creating one echoes **no body at all**.
-Measured: ten saves against one large-bodied issue cost **~41.1k** in
-echoes to add ~2k of new content, and one of those was a bare state
-transition paying the full echo for a one-field write.
-
-So split by what the write actually is:
+**On a large body, new narrative goes in a COMMENT.** A comment is
+additive and chronological, and creating one echoes no body at all. So
+split by what the write is:
 
 - **Narrative** — a progress note, a disposition, a finding, a summary
   of what a session did → a **comment**.
@@ -130,29 +101,14 @@ So split by what the write actually is:
   supersession, an edit to the spec itself → a **body** edit, because a
   comment cannot change what the body says.
 
-And for the automated paths, use the zero-echo writer rather than either:
-`.claude/tools/linear_patch.py` applies patch ops, adds comments, and
-makes state transitions while printing **one line**. See the carve-out
-below.
-
 ### Carve-out: a high-volume automated pipeline may bypass the MCP
 
-The rule above — body edits go through the MCP `patch` path — governs
-**interactive filing and planning flows**, where a human is reading along
-and the echo is the confirmation that the write landed as intended. It is
-not a claim that the echo is unavoidable.
-
-For a pipeline that writes many small bodies unattended, the echo is pure
-waste, and the lever is a raw-GraphQL tool that prints one line per
-write, doing its read-modify-write **inside the tool process** so a
-growing body never enters a transcript. The analyst files through
-`linear_issue.py create` / `append` this way.
-
-Two conditions on using this carve-out: the write must be **automated and
-repeated** (a one-off interactive edit stays on the MCP path, where the
-echo is worth its cost), and the tool must **print enough to confirm the
-write** — identifier and url — so the saving is in the body, not in the
-audit trail.
+Every write goes through a **zero-echo** tool: a raw-GraphQL tool that
+prints one line per write, doing its read-modify-write **inside the tool
+process** so a growing body never enters a transcript. The analyst files
+through `linear_issue.py create` / `append` this way. The tool must
+**print enough to confirm the write** — identifier and url — so the
+saving is in the body, not in the audit trail.
 
 **The general writer: `.claude/tools/linear_patch.py`** works against
 **any** issue:
@@ -164,11 +120,10 @@ python3 .claude/tools/linear_patch.py comment ENG-942 --body <scratch>/note.md
 python3 .claude/tools/linear_patch.py state ENG-942 --state 'In Review'
 ```
 
-The ops file is the same vocabulary as the MCP `patch` array (`append`,
-`prepend`, `insert_before`, `insert_after`, `replace`, `replace_range`),
-applied in order and atomically, capped at 50. Its `replace_range` is
-end-exclusive like the MCP's, so the end anchor survives, and a refusal
-numbers ops from 1, as the ops file reads.
+The ops file holds the vocabulary above, applied in order and
+atomically, capped at 50. Its `replace_range` is end-exclusive, so the
+end anchor survives, and a refusal numbers ops from 1, as the ops file
+reads.
 
 **The pre-read stays; only the echo goes.** Anchors must match the
 stored text, so `patch` still fetches the body — but into its own

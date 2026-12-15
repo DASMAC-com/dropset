@@ -309,6 +309,46 @@ class ZeroEchoTests(unittest.TestCase):
         self.assertIn("PATCHED", printed)
         self.assertIn("chars", printed)
 
+    def test_body_replaces_wholesale_and_prints_one_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            new = os.path.join(d, "new.md")
+            with open(new, "w", encoding="utf-8") as handle:
+                handle.write("NEW-BODY-SENTINEL")
+            printed = self._run(
+                ["body", "ENG-942", "--file", new],
+                [
+                    {"issue": self._issue(self.SECRET)},
+                    {
+                        "issueUpdate": {
+                            "success": True,
+                            "issue": {"identifier": "ENG-942", "url": "u"},
+                        }
+                    },
+                ],
+            )
+        self.assertIn("REPLACED", printed)
+        self.assertNotIn(self.SECRET, printed)
+        self.assertNotIn("NEW-BODY-SENTINEL", printed)
+
+    def test_body_dry_run_writes_nothing_and_blank_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            new = os.path.join(d, "new.md")
+            with open(new, "w", encoding="utf-8") as handle:
+                handle.write("x")
+            printed = self._run(
+                ["body", "ENG-942", "--file", new, "--dry-run"],
+                [{"issue": self._issue(self.SECRET)}],
+            )
+            self.assertIn("WOULD REPLACE", printed)
+            with open(new, "w", encoding="utf-8") as handle:
+                handle.write("  \n")
+            with (
+                mock.patch.object(lp, "_post") as posted,
+                self.assertRaises(LinearPatchError),
+            ):
+                lp.cmd_body("k", "ENG-942", new, False)
+            posted.assert_not_called()
+
     def test_read_writes_the_body_to_a_file_and_prints_only_its_size(self):
         with tempfile.TemporaryDirectory() as d:
             out_path = os.path.join(d, "body.md")
