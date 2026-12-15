@@ -333,12 +333,14 @@ impl WriterParts {
                 self.storage.accepted();
             }
             // Neither storage mark: a refused batch says nothing about
-            // whether the store can be reached.
+            // whether the store can be reached. Released first:
+            // `batch_rejected` takes the bytes off before anything in it can
+            // fail, so a failure after never counts the batch again.
             Answered::Rejected(text) => {
+                self.in_hand.release();
                 let kind_of = |venue: &VenueId| (self.kind_of)(venue);
                 self.records
                     .batch_rejected(&batch.records, &batch.sizes, kind_of, &text);
-                self.in_hand.release();
             }
         }
     }

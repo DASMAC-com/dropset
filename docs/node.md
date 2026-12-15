@@ -570,8 +570,9 @@ queue is closed and empty.
   where the supervisor can read it, and with it the note: record count, bytes,
   first and last `seq`. It stays through every retry and is cleared at the
   accept, with nothing that can fail between it and the bytes coming off, or
-  after a rejected batch has joined the drop state. A record carried to the
-  next batch is kept in the same place until it opens that batch.
+  just before a rejected batch joins the drop state, whose bytes come off
+  first. A record carried to the next batch is kept in the same place until it
+  opens that batch.
 - **A failed run.** The writer's task spec gives the supervisor a call for each
   failure: the batch in hand, if any, is a lost batch (`batch_lost`, "The
   records"), joining the drop state and so the next gap record, its bytes off
