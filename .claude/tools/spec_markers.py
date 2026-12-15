@@ -1174,7 +1174,12 @@ def comment_hunks(old: str, new: str) -> list[tuple[str, int, int, str]]:
             continue
         text = "\n".join(new_lines[j1:j2])
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:6]
-        hunks.append((f"c{digest}", j1 + 1, j2, text))
+        ident = f"c{digest}"
+        # Two comments with identical text stay separately addressable.
+        copies = sum(1 for h in hunks if h[0].split("-")[0] == ident)
+        if copies:
+            ident = f"{ident}-{copies + 1}"
+        hunks.append((ident, j1 + 1, j2, text))
     return hunks
 
 
@@ -1191,7 +1196,7 @@ def run_comments(argv: list[str]) -> int:
         print(f"spec-markers | {args.file}: no comments since the snapshot")
         return 0
     for ident, first, last, text in hunks:
-        head = text.splitlines()[0] if text else ""
+        head = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
         span = f"{first}" if first == last else f"{first}-{last}"
         print(f"{ident}  L{span}  {head[:70]}")
     return 0

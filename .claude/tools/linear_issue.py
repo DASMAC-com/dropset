@@ -704,7 +704,7 @@ def spill_comments(
     advances to the newest comment seen: a round's read-back of an unchanged
     thread prints ``no new comments`` and leaves ``out`` alone. An
     architect spec loop keeps it beside the spec's round counter
-    (``<scratch>/<spec>.comments-seen``).
+    (``<scratch>/<spec>.seen``).
 
     With ``grep``, the line is followed by the paragraphs matching it (see
     `grep_paragraphs`), so a session after one scope line of a long thread
@@ -732,8 +732,6 @@ def spill_comments(
         seen = read_seen(since_file)
         newest = max((str(n.get("createdAt") or "") for n in nodes), default="")
         nodes = [n for n in nodes if str(n.get("createdAt") or "") > seen]
-        if newest > seen:
-            write_seen(since_file, newest)
         if not nodes:
             return f"COMMENTS {issue['identifier']}: no new comments"
     text = render_comments(nodes)
@@ -745,6 +743,9 @@ def spill_comments(
             handle.write(text)
     except OSError as exc:
         raise LinearIssueError(f"cannot write {out}: {exc}") from exc
+    if since_file is not None and newest > seen:
+        # Only after the spill landed, so a failed write loses nothing.
+        write_seen(since_file, newest)
     more = (
         f" (TRUNCATED at {MAX_COMMENTS}; more exist)"
         if (page.get("pageInfo") or {}).get("hasNextPage")

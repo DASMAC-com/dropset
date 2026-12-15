@@ -531,6 +531,27 @@ class SnapshotTests(unittest.TestCase):
         with open(self.path, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "# Spec\n\nline one\nline two\nfolded B\n")
 
+    def test_comments_preview_skips_blank_lines_and_ids_stay_unique(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        self.write("# Spec\n\nSAME\n\nline one\nline two\nSAME\n")
+        _, out, _ = self.invoke("comments", self.path, "--store", self.store)
+        self.assertIn("SAME", out.splitlines()[0])
+        ids = [line.split()[0] for line in out.splitlines()]
+        self.assertEqual(len(set(ids)), 2)
+
+    def test_comments_with_nothing_new_and_no_snapshot(self):
+        code, _, err = self.invoke("comments", self.path, "--store", self.store)
+        self.assertEqual((code, "no snapshot" in err), (2, True))
+        self.invoke("snapshot", self.path, "--store", self.store)
+        code, out, _ = self.invoke("comments", self.path, "--store", self.store)
+        self.assertEqual(code, 0)
+        self.assertIn("no comments", out)
+
+    def test_resolve_needs_a_target(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        code, _, _ = self.invoke("resolve", self.path, "--store", self.store)
+        self.assertEqual(code, 2)
+
     def test_resolve_refuses_an_unknown_id(self):
         self.invoke("snapshot", self.path, "--store", self.store)
         code, _, err = self.invoke(
