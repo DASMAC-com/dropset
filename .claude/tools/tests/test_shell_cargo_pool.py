@@ -12,8 +12,8 @@ shape, and shows a sibling's build is never reused under per-checkout wrappers
 — and is under a shared one, which is what makes the first assertion mean
 something. The binary part repeats the build-lane binary race against the
 hook's own exports. The cdylib part shows each checkout gets its own unit
-directory for a cdylib-plus-rlib crate with no hash switch exported. Skipped
-where ``zsh`` or a cargo with build-dir is absent.
+directory for a cdylib-plus-rlib crate. Skipped where ``zsh`` or a cargo with
+build-dir is absent.
 """
 
 from __future__ import annotations
@@ -37,12 +37,10 @@ INIT = SHELL / "init.zsh"
 WRAPPER = SHELL / "rustc-workspace-wrapper"
 TOOLCHAIN = Path(__file__).resolve().parents[3] / "rust-toolchain.toml"
 KEYS = ("CARGO_BUILD_BUILD_DIR", "RUSTC_WORKSPACE_WRAPPER", "CLIPPY_CONF_DIR")
-#: The retired hash switch (cargo-internal), which an older hook exported.
-LIB_METADATA = "__CARGO_DEFAULT_LIB_METADATA"
-#: What a launch is probed for: the keys, plus two the hook must not export:
-#: the retired hash switch, and the target dir (the lane is the build dir, so
-#: final artifacts stay per checkout).
-PROBED = (*KEYS, LIB_METADATA, "CARGO_TARGET_DIR")
+#: What a launch is probed for: the keys, plus the target dir, which the hook
+#: must not export (the lane is the build dir, so final artifacts stay per
+#: checkout).
+PROBED = (*KEYS, "CARGO_TARGET_DIR")
 
 _PROBE = "; ".join(f'print -r -- "{k}=${{{k}-}}"' for k in PROBED)
 #: Every step of `_ds_task_start` that reaches outside the shell is stubbed,
@@ -126,7 +124,6 @@ class LaunchKeysTest(unittest.TestCase):
             "CARGO_BUILD_BUILD_DIR": f"{self.tmp.name}/.cargo/target/dropset{lane}",
             "RUSTC_WORKSPACE_WRAPPER": str(root / ".claude" / "shell" / WRAPPER.name),
             "CLIPPY_CONF_DIR": str(root),
-            LIB_METADATA: "",
             "CARGO_TARGET_DIR": "",
         }
 
@@ -438,10 +435,10 @@ class CdylibUnitDirTest(HookPool, unittest.TestCase):
     checkouts on one lane apart is cargo 1.100's unit directory,
     `build/<package>/<hash>/`, whose hash takes the wrapper key. Two
     worktrees, each pinned to the repo's toolchain, build a cdylib-plus-rlib
-    crate under the hook's exports, which carry no hash switch: each must get
-    its own directory, and the second build must leave the first's rlib as it
-    was. A cargo whose layout drops the per-unit directory fails this test; the
-    control shows the wrapper key is what separates the two.
+    crate under the hook's exports: each must get its own directory, and the
+    second build must leave the first's rlib as it was. A cargo whose layout
+    drops the per-unit directory fails this test; the control shows the
+    wrapper key is what separates the two.
     """
 
     def setUp(self) -> None:
@@ -483,7 +480,6 @@ class CdylibUnitDirTest(HookPool, unittest.TestCase):
 
     def test_each_checkout_gets_its_own_unit_dir(self) -> None:
         pools = {tag: self.hook_env(tag) for tag in ("2", "3")}
-        self.assertNotIn(LIB_METADATA, pools["2"])
         first, after = self.build_both(pools)
         self.assertEqual(len(first), 1, sorted(map(str, first)))
         self.assertEqual(len({p.parent for p in after}), 2, sorted(map(str, after)))

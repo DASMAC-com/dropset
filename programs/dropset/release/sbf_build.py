@@ -12,19 +12,8 @@ through this wrapper so that line fails the build:
 The build's stdout and stderr are streamed through unchanged, merged into
 stdout. The exit status is the build's own when it failed; otherwise 1 when
 any stack-overflow line was seen, else 0.
-
-The build runs without ``__CARGO_DEFAULT_LIB_METADATA``, which the dropset
-shell's cargo pool exported until 2026-12-12. A session started in a tab
-whose shell loaded the pool before its removal still carries it, as does one
-that sets it by hand. The
-SBF build runs on the platform tools' own cargo, not the pinned toolchain,
-and that cargo still lets the value change ``dropset.so``'s bytes
-(re-measured on a ``make program`` on 2026-12-14). Dropping it keeps the
-artifact what a build outside the pool produces
-(``docs/conventions/fleet-and-cargo-pool.md`` → "The cargo pool").
 """
 
-import os
 import re
 import subprocess
 import sys
@@ -53,22 +42,11 @@ def overflowing_functions(lines: Iterable[str]) -> list[str]:
     return found
 
 
-#: The cargo pool's hash switch, kept out of the program build (module doc).
-POOL_HASH_SWITCH = "__CARGO_DEFAULT_LIB_METADATA"
-
-
-def build_env(environ=None) -> dict[str, str]:
-    """``environ`` (default: this process's) less the pool's hash switch."""
-    environ = os.environ if environ is None else environ
-    return {k: v for k, v in environ.items() if k != POOL_HASH_SWITCH}
-
-
 def run(cmd: list[str]) -> int:
     """Run ``cmd``, echo its output, and return the wrapper's exit status."""
     seen = []
     with subprocess.Popen(
         cmd,
-        env=build_env(),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         encoding="utf-8",

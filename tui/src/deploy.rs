@@ -66,17 +66,11 @@ pub fn deploy_program(
     // to extract the IDL. Deploy only needs the `.so`, and the IDL is
     // already checked in (sdk/idl/dropset.json). `SBF_OUT_PATH` (read by
     // cargo build-sbf) keeps the `.so` in this worktree whatever the target
-    // dir, as the Makefile's export does. The hash switch the cargo pool no
-    // longer exports is dropped, as `programs/dropset/release/sbf_build.py`
-    // drops it for `make tui-prebuild`: a tab opened before its export was
-    // removed still carries it, as does one that sets it by hand, and its
-    // value still changes the `.so`'s bytes on the platform tools' cargo, so
-    // a deploy must never build with it set.
+    // dir, as the Makefile's export does.
     let mut build = Command::new("anchor");
     build
         .args(["build", "--no-idl"])
         .env("SBF_OUT_PATH", &deploy_dir)
-        .env_remove("__CARGO_DEFAULT_LIB_METADATA")
         .current_dir(repo_root);
     job::run_streaming(log, "anchor build --no-idl", build)?;
 
