@@ -111,7 +111,8 @@
       ],
       "entries": [
         "^(curate-cycle|curate-starting|plan-cycle|plan-prelaunch|schedule-cycle)-\\d{8}$",
-        "^(curate-cycle-pending|plan-cycle-snooze|schedule-cycle-snooze|start)$"
+        "^(curate|plan|schedule)-(cycle-(pending|snooze|nudged|held)|compact-trigger)$",
+        "^start$"
       ],
       "name": "daily counters and markers",
       "purge": "the purge's daily-counter bucket: plan-cycle, schedule-cycle, curate-cycle and plan-prelaunch days at 14 days; the rest none yet",
