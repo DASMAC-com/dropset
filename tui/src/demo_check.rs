@@ -1401,8 +1401,17 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
             let (mut conn, _) = listener.accept().unwrap();
+            // Read the whole request before answering: the probe writes it in
+            // several calls, and closing on a partial read resets the
+            // connection under the probe's next write (a broken pipe).
+            let mut request = Vec::new();
             let mut buf = [0u8; 256];
-            let _ = conn.read(&mut buf);
+            while !request.ends_with(b"\r\n\r\n") {
+                match conn.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => request.extend_from_slice(&buf[..n]),
+                }
+            }
             conn.write_all(b"HTTP/1.1 307 Temporary Redirect\r\n\r\n")
                 .unwrap();
         });
