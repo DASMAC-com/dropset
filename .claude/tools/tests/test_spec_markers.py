@@ -547,6 +547,18 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("no comments", out)
 
+    def test_resolve_refuses_to_drop_an_edit_of_a_spec_line(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        self.write("# Spec\n\nline one (why?)\nline two\n")
+        _, out, _ = self.invoke("comments", self.path, "--store", self.store)
+        self.assertIn("[edit]", out)
+        ident = out.split()[0]
+        code, _, err = self.invoke(
+            "resolve", self.path, "--store", self.store, "--drop", ident
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("edit existing spec lines", err)
+
     def test_resolve_needs_a_target(self):
         self.invoke("snapshot", self.path, "--store", self.store)
         code, _, _ = self.invoke("resolve", self.path, "--store", self.store)

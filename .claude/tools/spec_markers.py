@@ -130,7 +130,9 @@ subcommands name them instead::
 ``<id>  L<first>-<last>  <first line>``; the id is a hash of the text, so it
 survives a sibling's removal. ``resolve`` deletes each ``--drop`` comment and
 replaces each ``--pairs`` one (JSON ``{id: replacement}``, ``""`` drops it)
-in one write, leaving the snapshot for ``fold``. Exit 2 is an unknown id.
+in one write, leaving the snapshot for ``fold``. A run that rewrote an
+existing line is tagged ``[edit]`` and refuses a bare ``--drop`` (it would
+delete spec text); give it a replacement. Exit 2 is an unknown id.
 
 **One call per fold round.** After folding the operator's edits, a round
 stripped each answered marker by hand (one session made ten edit calls), then
@@ -1161,7 +1163,7 @@ def report(path: str, text: str, store: str | None, quiet: bool) -> bool:
     return bool(failures)
 
 
-def comment_hunks(old: str, new: str) -> list[tuple[str, int, int, str]]:
+def comment_hunks(old: str, new: str) -> list[tuple[str, int, int, str, bool]]:
     """The operator's inline comments: each run of lines added or changed
     since the snapshot, as ``(id, first, last, text)`` — 1-based inclusive
     line numbers in the spec. The id is a short hash of the text, so it
@@ -1170,6 +1172,7 @@ def comment_hunks(old: str, new: str) -> list[tuple[str, int, int, str]]:
     matcher = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
     hunks = []
     for tag, _, _, j1, j2 in matcher.get_opcodes():
+        # `replace` rewrites spec lines that existed: an edit, not a note.
         if tag not in ("insert", "replace"):
             continue
         text = "\n".join(new_lines[j1:j2])
@@ -1179,7 +1182,7 @@ def comment_hunks(old: str, new: str) -> list[tuple[str, int, int, str]]:
         copies = sum(1 for h in hunks if h[0].split("-")[0] == ident)
         if copies:
             ident = f"{ident}-{copies + 1}"
-        hunks.append((ident, j1 + 1, j2, text))
+        hunks.append((ident, j1 + 1, j2, text, tag == "replace"))
     return hunks
 
 
@@ -1195,10 +1198,11 @@ def run_comments(argv: list[str]) -> int:
     if not hunks:
         print(f"spec-markers | {args.file}: no comments since the snapshot")
         return 0
-    for ident, first, last, text in hunks:
+    for ident, first, last, text, edited in hunks:
         head = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
         span = f"{first}" if first == last else f"{first}-{last}"
-        print(f"{ident}  L{span}  {head[:70]}")
+        tag = "  [edit]" if edited else ""
+        print(f"{ident}  L{span}{tag}  {head[:70]}")
     return 0
 
 
@@ -1266,9 +1270,18 @@ def run_resolve(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 2
+    unsafe = sorted(i for i in args.drop if hunks[i][4])
+    if unsafe:
+        print(
+            f"error: {args.file}: {', '.join(unsafe)} edit existing spec "
+            "lines ([edit]); a bare --drop would delete them — give each a "
+            "replacement in --pairs",
+            file=sys.stderr,
+        )
+        return 2
     lines = new.splitlines()
     for ident in sorted(replacements, key=lambda i: hunks[i][1], reverse=True):
-        _, first, last, _ = hunks[ident]
+        _, first, last, _, _ = hunks[ident]
         body = replacements[ident]
         lines[first - 1 : last] = body.splitlines() if body else []
     out = "\n".join(lines) + ("\n" if new.endswith("\n") and lines else "")

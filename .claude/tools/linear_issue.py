@@ -722,6 +722,11 @@ def spill_comments(
     """
     if grep is not None:
         grep_paragraphs([], grep)  # a bad pattern refuses before the fetch
+        if since_file is not None:
+            raise LinearIssueError(
+                "--since-file and --grep do not combine: the stamp would "
+                "consume comments the grep never showed"
+            )
     data = _post(api_key, _COMMENTS_QUERY, {"id": identifier, "first": MAX_COMMENTS})
     issue = data.get("issue") or {}
     if not issue.get("identifier"):
