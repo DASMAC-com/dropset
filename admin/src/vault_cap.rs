@@ -14,14 +14,16 @@ use solana_pubkey::Pubkey;
 
 /// The highest cap the program accepts: its `MAX_VAULTS_PER_MARKET_BOUND`,
 /// copied here because the tool does not depend on the program crate. A
-/// higher one is rejected with `InvalidMaxVaultsPerMarket`.
+/// higher one is rejected with `InvalidMaxVaultsPerMarket`. [`HELP`] and
+/// docs/interface.md spell the range out, so a change here changes both.
 pub const MAX_VAULT_CAP: u8 = 10;
 
 /// The help text the command prints.
 pub const HELP: &str = "set-vault-cap --cap <count>: set the registry's cap on active vaults \
      per market, 1 to 10, signed and paid by the admin key. It applies to every market at once; \
-     a cap under a market's active count closes nothing, but refuses its creates until closes \
-     bring the count under it. Reversible: set it again.";
+     a cap at or under a market's active count closes nothing, but refuses its creates until \
+     closes bring the count under it. Refuses an unchanged cap, and needs the config's market. \
+     Reversible: set it again.";
 
 pub struct SetVaultCap {
     pub cap: u8,
@@ -58,7 +60,7 @@ impl Operation for SetVaultCap {
             format!("market {}: {active} active vault(s)", market.address),
             format!("sets the cap to {}, on every market", self.cap),
         ];
-        if active > u32::from(self.cap) {
+        if active >= u32::from(self.cap) {
             lines.push(format!(
                 "this market's {active} vaults stay open, but its creates refuse until closes \
                  bring the count under {}",

@@ -563,9 +563,15 @@ fn set_vault_cap_plans_the_current_cap_and_count_and_notes_a_cap_under_it() {
     assert_eq!(ix, &set_max_vaults_per_market_ix(config.cluster, &admin, 3));
     assert_eq!(ix.data.last(), Some(&3));
 
-    // At or under the cap the note is left out.
+    // At the cap the market is full, so the note stays; above it, it goes.
     let p = plan(
         &SetVaultCap { cap: 5 },
+        &config,
+        &with_active_count(&config, admin, 5),
+    );
+    assert!(p.lines.join("\n").contains("stay open"));
+    let p = plan(
+        &SetVaultCap { cap: 6 },
         &config,
         &with_active_count(&config, admin, 5),
     );

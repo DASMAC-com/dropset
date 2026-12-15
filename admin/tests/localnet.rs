@@ -332,6 +332,8 @@ fn vault_cap(world: &World) -> u8 {
 fn set_vault_cap_lowers_the_cap_create_vault_honors_and_raises_it_back() {
     let world = World::up().expect("the localnet comes up");
     let before = vault_cap(&world);
+    // The raise at the end puts back the registry's default, the top of the range.
+    assert_eq!(before, MAX_VAULT_CAP);
     let lower = SetVaultCap { cap: 1 };
     let (outcome, out) = drive(&world, &lower, &[&world.admin], "yes\n");
     assert_eq!(confirmed(outcome, &out).len(), 1);
