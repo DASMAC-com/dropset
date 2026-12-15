@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# cspell:word autojunk
 """Check that a spec's open-items index and its inline markers agree.
 
 The architect process marks every open item in a spec file with
@@ -117,6 +118,20 @@ restart the count::
 
     python3 .claude/tools/spec_markers.py reset-rounds <spec>
 
+**Folding comments by id, not by text.** A round that cut each operator
+note by copying its text out of the diff paid an edit per note. Two more
+subcommands name them instead::
+
+    python3 .claude/tools/spec_markers.py comments <spec>
+    python3 .claude/tools/spec_markers.py resolve <spec> --drop c1a2b3c \
+      --pairs <scratch>/pairs.json
+
+``comments`` lists each run of lines added or changed since the snapshot as
+``<id>  L<first>-<last>  <first line>``; the id is a hash of the text, so it
+survives a sibling's removal. ``resolve`` deletes each ``--drop`` comment and
+replaces each ``--pairs`` one (JSON ``{id: replacement}``, ``""`` drops it)
+in one write, leaving the snapshot for ``fold``. Exit 2 is an unknown id.
+
 **One call per fold round.** After folding the operator's edits, a round
 stripped each answered marker by hand (one session made ten edit calls), then
 ran the check, the snapshot and the issue's spec replace as three calls (one
@@ -146,6 +161,7 @@ import argparse
 import contextlib
 import difflib
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -839,6 +855,7 @@ def add_store(parser: argparse.ArgumentParser) -> None:
 DESCRIPTIONS = {
     "snapshot": "Copy a spec to the store after an agent write.",
     "diff": "Print the operator's edits since the last snapshot.",
+    "comments": "List each inline operator comment since the last snapshot.",
     "reset-rounds": "Restart the round counter after an accepted break-down.",
 }
 
@@ -1144,7 +1161,134 @@ def report(path: str, text: str, store: str | None, quiet: bool) -> bool:
     return bool(failures)
 
 
+def comment_hunks(old: str, new: str) -> list[tuple[str, int, int, str]]:
+    """The operator's inline comments: each run of lines added or changed
+    since the snapshot, as ``(id, first, last, text)`` — 1-based inclusive
+    line numbers in the spec. The id is a short hash of the text, so it
+    survives a sibling comment's removal moving the line numbers."""
+    old_lines, new_lines = old.splitlines(), new.splitlines()
+    matcher = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
+    hunks = []
+    for tag, _, _, j1, j2 in matcher.get_opcodes():
+        if tag not in ("insert", "replace"):
+            continue
+        text = "\n".join(new_lines[j1:j2])
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:6]
+        hunks.append((f"c{digest}", j1 + 1, j2, text))
+    return hunks
+
+
+def run_comments(argv: list[str]) -> int:
+    """``comments``: list each inline operator comment, one line apiece."""
+    parser = build_snapshot_parser("comments")
+    args = parser.parse_args(argv)
+    loaded = load_pair(args.file, args.store)
+    if loaded is None:
+        return 2
+    old, new, _ = loaded
+    hunks = comment_hunks(old, new)
+    if not hunks:
+        print(f"spec-markers | {args.file}: no comments since the snapshot")
+        return 0
+    for ident, first, last, text in hunks:
+        head = text.splitlines()[0] if text else ""
+        span = f"{first}" if first == last else f"{first}-{last}"
+        print(f"{ident}  L{span}  {head[:70]}")
+    return 0
+
+
+def load_pair(path: str, store_arg: str | None) -> tuple[str, str, str] | None:
+    """``(snapshot, spec, store)``, or None after printing why not."""
+    new = read(path)
+    if new is None:
+        return None
+    store = store_of(path, store_arg)
+    target = snapshot_path(path, store)
+    if not os.path.exists(target):
+        print(
+            f"error: no snapshot at {target} — run `spec_markers.py snapshot "
+            f"{path}` after the agent's write",
+            file=sys.stderr,
+        )
+        return None
+    old = read(target)
+    if old is None:
+        return None
+    return old, new, store
+
+
+def run_resolve(argv: list[str]) -> int:
+    """``resolve``: drop named comments, or replace each one's text from a
+    pairs file (JSON ``{id: replacement}``; an empty string drops it)."""
+    parser = argparse.ArgumentParser(
+        prog="spec_markers.py resolve",
+        description=(
+            "Remove operator comments by id, or replace each comment's lines "
+            "from a JSON pairs file; the snapshot is left for `fold`."
+        ),
+    )
+    parser.add_argument("file", help="the spec file")
+    parser.add_argument("--drop", action="append", default=[], metavar="ID")
+    parser.add_argument("--pairs", metavar="FILE", help="JSON {id: replacement}")
+    add_store(parser)
+    args = parser.parse_args(argv)
+    replacements: dict[str, str] = {ident: "" for ident in args.drop}
+    if args.pairs:
+        try:
+            with open(args.pairs, encoding="utf-8") as handle:
+                pairs = json.load(handle)
+            if not isinstance(pairs, dict) or not all(
+                isinstance(v, str) for v in pairs.values()
+            ):
+                raise ValueError("expected a JSON object of id -> string")
+        except (OSError, ValueError) as exc:
+            print(f"error: cannot read {args.pairs}: {exc}", file=sys.stderr)
+            return 2
+        replacements.update(pairs)
+    if not replacements:
+        print("error: name a comment with --drop or --pairs", file=sys.stderr)
+        return 2
+    loaded = load_pair(args.file, args.store)
+    if loaded is None:
+        return 2
+    old, new, _ = loaded
+    hunks = {h[0]: h for h in comment_hunks(old, new)}
+    unknown = sorted(set(replacements) - set(hunks))
+    if unknown:
+        print(
+            f"error: {args.file}: no comment {', '.join(unknown)} "
+            "(run `spec_markers.py comments` for the ids)",
+            file=sys.stderr,
+        )
+        return 2
+    lines = new.splitlines()
+    for ident in sorted(replacements, key=lambda i: hunks[i][1], reverse=True):
+        _, first, last, _ = hunks[ident]
+        body = replacements[ident]
+        lines[first - 1 : last] = body.splitlines() if body else []
+    out = "\n".join(lines) + ("\n" if new.endswith("\n") and lines else "")
+    partial = args.file + ".fold-tmp"
+    try:
+        with open(partial, "w", encoding="utf-8") as handle:
+            handle.write(out)
+        os.replace(partial, args.file)
+    except OSError as exc:
+        with contextlib.suppress(OSError):
+            os.unlink(partial)
+        print(f"error: cannot write {args.file}: {exc}", file=sys.stderr)
+        return 2
+    print(
+        f"spec-markers | resolve {args.file}: {len(replacements)} comment(s) "
+        "folded; run `fold` to check and snapshot"
+    )
+    return 0
+
+
 def run(argv: list[str]) -> int:
+    if len(argv) > 1 and argv[1] == "comments":
+        return run_comments(argv[2:])
+    if len(argv) > 1 and argv[1] == "resolve":
+        return run_resolve(argv[2:])
     if len(argv) > 1 and argv[1] == "fold":
         return run_fold(argv[2:])
     if len(argv) > 1 and argv[1] in SUBCOMMANDS:
