@@ -192,6 +192,33 @@ caller's.
   query signs its bare path and sends the query alongside, which no
   attended call has yet confirmed.
 
+### The fee probe
+
+`node/examples/fee_probe.rs` is a temporary program for the attended
+check that confirms the fee design against the real exchanges. It is an
+example, not a command of the node, and nothing in the node calls it.
+It makes five signed calls: Kraken's `GetApiKeyInfo` and `TradeVolume`,
+and Coinbase's `key_permissions`, `transaction_summary` (spot) and an
+order preview of a market buy of 100 units of the quote currency, which
+places nothing. It signs with `sign.rs`, compiled in by path, so that
+file is still the only one that unwraps a secret.
+
+```sh
+cargo run -p dropset-node --example fee_probe -- --write-template keys.env
+cargo run -p dropset-node --example fee_probe -- --key-file keys.env \
+  --kraken-pair XBTUSD --coinbase-product BTC-USD
+```
+
+The first form creates a file readable by its owner alone, holding the
+four credential variables with empty values. The second reads the keys
+from that file, never the environment, and uses no proxy. It prints
+only the permission and fee fields and each preview total, as raw
+strings; for a failed call, including one answering HTTP 200 with an
+in-band error list, it prints the HTTP status and the exchange's own
+error text. No field it picks is a key id, a portfolio id, a balance or
+a volume. Control characters in anything printed become `?`, and each
+call times out after 30 seconds.
+
 ## What it prints
 
 The node logs to standard output, one JSON object per line (the
