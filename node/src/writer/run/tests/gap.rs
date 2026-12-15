@@ -147,6 +147,38 @@ async fn a_stop_with_a_backlog_stores_everything_and_ends_with_the_gap() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_rejected_batch_is_answered_and_leaves_nothing_unwritten() {
+    let script = [Answer::Rejected, Answer::Accept, Answer::Accept];
+    let rig = Rig::bounded(BOUND, script);
+    rig.send(smalls(3));
+    sleep(300 * MS).await;
+    let stop = rig.stop();
+    stop.close();
+    sleep(MS).await;
+    assert!(rig.run.is_finished());
+    // The rejected batch, `Node Stopped`, then the gap for the three.
+    assert_eq!(rig.lengths(), [3, 1, 1]);
+    assert_eq!(gap_of(&rig.seen.batches()[2][0]), (5, 1, 3, 3));
+    assert_eq!(stop.unwritten().await, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_record_carried_to_the_next_batch_is_counted_at_an_abort() {
+    let rig = Rig::bounded(64 * BATCH_BYTES, vec![Answer::Unavailable; 20]);
+    // Three quarters, then a half that would pass 4 MB: it is carried.
+    rig.send((0..3).map(|_| raw_sized(BATCH_BYTES / 4)));
+    rig.send([raw_sized(BATCH_BYTES / 2)]);
+    sleep(MS).await;
+    assert_eq!(rig.lengths(), [3]);
+    let stop = rig.stop();
+    stop.close();
+    sleep(3 * SECOND).await;
+    rig.run.abort();
+    // The batch's three, the carried half and `Node Stopped` queued.
+    assert_eq!(stop.unwritten().await, 5);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_stop_with_the_store_down_retries_each_second_and_counts_what_is_left() {
     let rig = Rig::bounded(BOUND, vec![Answer::Unavailable; 40]);
     rig.send(smalls(3));
