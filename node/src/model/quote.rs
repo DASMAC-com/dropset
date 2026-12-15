@@ -1,10 +1,11 @@
 //! The plain data a quote is built from: what it is asked, the fee a venue
-//! charges and how an answer lists it, whether a fill was partial, and every
-//! way a quote can fail (`docs/node.md`, "The model").
+//! charges and how an answer lists it, whether a fill was partial, every
+//! way a quote can fail, the answer a quote returns and the trait every
+//! snapshot quotes through (`docs/node.md`, "The model").
 
 use std::fmt;
 
-use super::{Amount, FeeRate, Side, UnixMicros};
+use super::{Amount, CostState, Costs, FeeRate, MarketId, Side, StateVersion, UnixMicros};
 
 /// What a quote is asked. `now` is passed in; nothing here reads a clock.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -208,9 +209,203 @@ impl fmt::Display for QuoteError {
 
 impl std::error::Error for QuoteError {}
 
+/// What a quote returns.
+///
+/// Its promises, which every `Quote` implementation keeps:
+///
+/// - Neither amount is ever zero.
+/// - `amount_in` rounds up and `amount_out` rounds down.
+/// - `Full` with `ExactIn`: `amount_in` is at most the request, under it by
+///   less than one size step's worth.
+/// - `Full` with `ExactOut`: `amount_out` is at least the request, over it by
+///   less than one size step's worth.
+/// - `Partial` with `ExactIn`: `amount_in` is under the request by more than
+///   rounding.
+/// - `Partial` with `ExactOut`: `amount_out` is under the request.
+///
+/// Two answers compare equal field by field, so a replay can check one
+/// against another.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct QuoteAnswer {
+    /// The market quoted.
+    pub market: MarketId,
+    /// The state quoted.
+    pub version: StateVersion,
+    /// Everything that leaves the taker's balance at the venue, in the input
+    /// token's units, the venue's fee included when it is paid in the input
+    /// token.
+    pub amount_in: Amount,
+    /// Everything that arrives, in the output token's units, after the
+    /// venue's fee when it is paid in the output token.
+    pub amount_out: Amount,
+    /// Whether the request is met.
+    pub fill: Fill,
+    /// The venue's fee, already inside one of the two amounts.
+    pub venue_fee: FeeCharge,
+    /// The chain fee and the tip, beside the amounts and never inside them.
+    /// On an exchange with no chain both are `None`, meaning "does not
+    /// apply".
+    pub costs: Costs,
+    /// The levels or ticks touched, a diagnostic.
+    pub steps: u32,
+}
+
+/// A copy of one market's state that can be quoted.
+pub trait Quote {
+    /// Which market this snapshot is of.
+    fn market(&self) -> &MarketId;
+
+    /// The state this snapshot represents.
+    fn version(&self) -> &StateVersion;
+
+    /// When the node received the last message applied.
+    fn received(&self) -> UnixMicros;
+
+    /// The venue's own time on the last message applied; `None` where the
+    /// venue sends none.
+    fn venue_time(&self) -> Option<UnixMicros>;
+
+    /// Quotes `req` against this snapshot and `costs`.
+    ///
+    /// Pure: the same snapshot, request and cost state always give an equal
+    /// answer. No network, no clock, no logging. It never panics; every
+    /// failure is a `QuoteError`. On a book, the one thing it reads from
+    /// `costs` is `CostState::venue_fee`.
+    fn quote(&self, req: &QuoteRequest, costs: &CostState) -> Result<QuoteAnswer, QuoteError>;
+}
+
 #[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "a test panics to fail")]
 mod tests {
+    use std::sync::Arc;
+
+    use super::super::{FeeTable, Mark};
     use super::*;
+
+    /// A test-only market that trades one for one, less the venue's fee on
+    /// the output.
+    struct Flat {
+        market: MarketId,
+        version: StateVersion,
+        received: UnixMicros,
+    }
+
+    impl Quote for Flat {
+        fn market(&self) -> &MarketId {
+            &self.market
+        }
+
+        fn version(&self) -> &StateVersion {
+            &self.version
+        }
+
+        fn received(&self) -> UnixMicros {
+            self.received
+        }
+
+        fn venue_time(&self) -> Option<UnixMicros> {
+            None
+        }
+
+        fn quote(&self, req: &QuoteRequest, costs: &CostState) -> Result<QuoteAnswer, QuoteError> {
+            let (Specified::ExactIn(amount) | Specified::ExactOut(amount)) = req.amount;
+            if amount.is_zero() {
+                return Err(QuoteError::ZeroAmount);
+            }
+            let fee = costs
+                .venue_fee(&self.market)
+                .ok_or(QuoteError::FeeUnknown)?;
+            let charged = fee.rate.of_up(amount);
+            let amount_out = amount
+                .checked_sub(charged)
+                .filter(|out| !out.is_zero())
+                .ok_or(QuoteError::BelowMinimum {
+                    min: amount,
+                    unit: MinUnit::Base,
+                })?;
+            Ok(QuoteAnswer {
+                market: self.market.clone(),
+                version: self.version,
+                amount_in: amount,
+                amount_out,
+                fill: Fill::Full,
+                venue_fee: FeeCharge {
+                    amount: charged,
+                    of: FeeSide::Output,
+                    rate: fee.rate,
+                    source: fee.source,
+                    observed: fee.observed,
+                },
+                costs: Costs::NONE,
+                steps: 1,
+            })
+        }
+    }
+
+    fn flat() -> Flat {
+        Flat {
+            market: MarketId::parse("coinbase:EURC-USDC").unwrap(),
+            version: StateVersion {
+                generation: 0,
+                count: 3,
+                mark: Mark::Sequence(41),
+            },
+            received: UnixMicros(1_000),
+        }
+    }
+
+    fn costs_for(market: &MarketId) -> CostState {
+        let fee = VenueFee {
+            rate: FeeRate::from_millionths(1_000).unwrap(),
+            paid_in: FeeToken::Output,
+            rounds: FeeRounding::Up,
+            source: FeeSource::Setting,
+            observed: UnixMicros(500),
+        };
+        let fees: FeeTable = [(market.clone(), fee)].into_iter().collect();
+        CostState::new(Arc::new(fees), Arc::default())
+    }
+
+    fn request(amount: u128) -> QuoteRequest {
+        QuoteRequest {
+            side: Side::SellBase,
+            amount: Specified::ExactIn(Amount(amount)),
+            now: UnixMicros(2_000),
+        }
+    }
+
+    #[test]
+    fn the_same_inputs_give_an_equal_answer() {
+        let snapshot = flat();
+        let costs = costs_for(snapshot.market());
+        let first = snapshot.quote(&request(10_000), &costs).unwrap();
+        let second = snapshot.quote(&request(10_000), &costs).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(first.amount_in, Amount(10_000));
+        assert_eq!(first.amount_out, Amount(9_990));
+        assert_eq!(first.venue_fee.amount, Amount(10));
+        assert_eq!(&first.market, snapshot.market());
+        assert_eq!(&first.version, snapshot.version());
+    }
+
+    #[test]
+    fn a_zero_amount_is_an_error_not_a_panic() {
+        let snapshot = flat();
+        let costs = costs_for(snapshot.market());
+        assert_eq!(
+            snapshot.quote(&request(0), &costs),
+            Err(QuoteError::ZeroAmount)
+        );
+    }
+
+    #[test]
+    fn a_market_with_no_fee_is_fee_unknown() {
+        let snapshot = flat();
+        assert_eq!(
+            snapshot.quote(&request(10_000), &CostState::default()),
+            Err(QuoteError::FeeUnknown)
+        );
+    }
 
     #[test]
     fn side_for_maps_every_token_and_side() {

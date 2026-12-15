@@ -782,6 +782,24 @@ name in the crate root hides Rust's own `core` there.
   (pools only), `ChainCostUnknown` (pools only), `Unsupported`, `EmptyBook`,
   `BelowMinimum { min, unit }` (`min` is the smallest amount that passes, in the
   `MinUnit`, base or quote), `Overflow` and `Model`.
+- **`QuoteAnswer`** is what a quote returns: the `market` and `version`
+  quoted, `amount_in` (all that leaves the taker's balance at the venue, the
+  fee included when paid in the input token), `amount_out` (all that arrives,
+  after the fee when paid in the output token), the `Fill`, the `FeeCharge`,
+  the `Costs` (beside the amounts, never inside; both `None` on an exchange)
+  and `steps`, the levels or ticks touched. Neither amount is zero; in rounds
+  up, out rounds down. A full `ExactIn` answer spends at most the request and
+  a full `ExactOut` one delivers at least it, each off by under one size
+  step's worth; a partial `ExactIn` answer spends less than the request by
+  more than rounding, and a partial `ExactOut` one delivers less. Answers
+  compare equal field by field, so a replay can check one.
+- **The `Quote` trait** is what every snapshot implements: its `market`, its
+  `version`, when the node `received` the last message applied, the venue's
+  own `venue_time` on it (`None` where it sends none), and
+  `quote(&QuoteRequest, &CostState)`. `quote` is pure (the same snapshot,
+  request and cost state give an equal answer; no network, clock or logging),
+  never panics, and returns every failure as a `QuoteError`. On a book the
+  only cost it reads is `CostState::venue_fee`.
 - **The order rules and a level** (`book.rs`): **`OrderRules`** is a
   `size_step` (above zero) and a `min_size` (zero when the exchange states
   none), both in base units, and an optional `min_value` in quote units before
