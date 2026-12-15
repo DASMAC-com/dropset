@@ -530,10 +530,13 @@ def checkpoint(
     fresh: Callable[[str], str] | None = None,
     spell: Callable[[list[str]], tuple[list[str], str | None]] | None = None,
     spell_first: bool = True,
+    overlap: Callable[[str], str] | None = None,
 ) -> str:
     """Run the checkpoint; return the success line's tail or raise ``Stop``.
     ``fresh`` (``--fresh``: :func:`base_freshness`) adds its segment last;
-    ``spell`` stands in for :func:`run_spelling`."""
+    ``spell`` stands in for :func:`run_spelling`; ``overlap``
+    (:func:`overlap_segment`) adds the in-flight overlap read at the
+    session's first checkpoint only."""
     import resign_branch
 
     cancel = cancel or resign_branch.cancel_superseded
@@ -586,7 +589,53 @@ def checkpoint(
             line += f" | {fresh(base)}"
         except Exception as exc:  # best-effort: the push has landed
             line += f" | fresh: unread, {exc}"
+    if overlap is not None:
+        try:
+            if first_checkpoint(base):
+                found = overlap(base)
+                line += ("\n" if "\n" in found else " | ") + found
+        except Exception as exc:  # best-effort: the push has landed
+            line += f" | overlap: unread, {exc}"
     return line
+
+
+def first_checkpoint(base: str) -> bool:
+    """Whether the branch holds at most the bootstrap commit and this one past
+    ``origin/<base>``: the session's first checkpoint, where the overlap probe
+    runs once."""
+    counted = _git("rev-list", "--count", f"origin/{base}..HEAD")
+    return counted.returncode == 0 and counted.stdout.strip() in ("1", "2")
+
+
+def overlap_segment(base: str) -> str:
+    """In-flight overlap with open PRs, for the first checkpoint.
+
+    A clean probe is one ``overlap: none`` segment; each overlapping PR gets a
+    line of its own (number, shared files, and whether it is in the merge
+    queue), so a near-merge PR gets a state read before more code goes on top.
+    Advisory: an unreadable probe says so and never fails the checkpoint.
+    """
+    import review_diff
+
+    listed = _git("diff", "--name-only", f"origin/{base}...HEAD")
+    paths = [name for name in listed.stdout.splitlines() if name]
+    result = review_diff.overlapping_prs(paths)
+    if not result["checked"]:
+        return f"overlap: unchecked ({result['error']})"
+    hits = result["prs"]
+    if not hits:
+        return "overlap: none"
+    lines = []
+    for hit in hits:
+        shared = hit["shared_files"]
+        shown = ", ".join(shared[:3]) + (
+            f" +{len(shared) - 3}" if len(shared) > 3 else ""
+        )
+        queue = (
+            " (enqueued or set to auto-merge: may land first)" if hit["queued"] else ""
+        )
+        lines.append(f"overlap: PR {hit['number']} shares {shown}{queue}")
+    return "\n".join(lines)
 
 
 def base_freshness(base: str) -> str:
@@ -621,6 +670,11 @@ def main(argv: list[str] | None = None) -> int:
         help="skip the cspell run over the staged files",
     )
     parser.add_argument(
+        "--no-overlap",
+        action="store_true",
+        help="skip the open-PR overlap read at the session's first checkpoint",
+    )
+    parser.add_argument(
         "--fresh",
         action="store_true",
         help="after the push, end the line with review_diff.py --gate-only's "
@@ -638,6 +692,7 @@ def main(argv: list[str] | None = None) -> int:
                 format_first=not args.no_format,
                 spell_first=not args.no_spell,
                 fresh=base_freshness if args.fresh else None,
+                overlap=None if args.no_overlap else overlap_segment,
             ),
         )
     except Stop as exc:

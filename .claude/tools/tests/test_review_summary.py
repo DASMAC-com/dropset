@@ -198,6 +198,28 @@ class CliTests(unittest.TestCase):
             with redirect_stderr(io.StringIO()):
                 self.assertEqual(rs.main(["--facts", str(facts)]), 2)
 
+    def test_gate_output_heads_the_summary_with_its_last_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            facts, ci, merge, log = (
+                Path(tmp) / n for n in ("f.json", "c.json", "m.json", "g.output")
+            )
+            facts.write_text(json.dumps(FACTS))
+            ci.write_text(json.dumps(CI))
+            merge.write_text(json.dumps(MERGE))
+            log.write_text("waiting\ngate | green | fresh: base fresh\n\n")
+            argv = ["--facts", str(facts), "--ci", str(ci), "--mergeable", str(merge)]
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(rs.main([*argv, "--gate-output", str(log)]), 0)
+            self.assertTrue(
+                out.getvalue().startswith("Gate: gate | green | fresh: base fresh\n")
+            )
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                code = rs.main([*argv, "--gate-output", str(Path(tmp) / "none")])
+            self.assertEqual(code, 2)
+            self.assertIn("cannot read", err.getvalue())
+
     def test_schema_names_every_facts_key(self):
         out = io.StringIO()
         with redirect_stdout(out):

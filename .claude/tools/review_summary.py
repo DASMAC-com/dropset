@@ -421,6 +421,19 @@ def load_results(specs: list[str]) -> list[dict]:
     return out
 
 
+def gate_line(path: Path) -> str:
+    """``Gate: <last line>\\n`` of a background run's output file, unwrapped as
+    ``read_result.py`` does; empty when the file holds no line."""
+    import read_result
+
+    try:
+        text = read_result.payload(path, None)
+    except read_result.ReadResultError as exc:
+        raise SummaryError(str(exc)) from exc
+    lines = [line for line in text.splitlines() if line.strip()]
+    return f"Gate: {lines[-1].strip()}\n" if lines else ""
+
+
 def render_dedup(groups: list[dict], total: int) -> str:
     """One markdown row per group, then a count line."""
     lines = []
@@ -557,6 +570,12 @@ def main(argv: list[str] | None = None) -> int:
         help="group duplicate lens findings from these JSON lists or lens "
         "reports (their ```findings blocks) and exit",
     )
+    parser.add_argument(
+        "--gate-output",
+        type=Path,
+        help="a background gate or wait run's output file: its last line "
+        "heads the summary, so no `read_result.py --tail` turn precedes it",
+    )
     args = parser.parse_args(argv)
     if args.schema:
         print(schema())
@@ -579,10 +598,11 @@ def main(argv: list[str] | None = None) -> int:
             _load(args.ci, "CI verdict"),
             _load(args.mergeable, "mergeable verdict"),
         )
+        gate = gate_line(args.gate_output) if args.gate_output else ""
     except SummaryError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    sys.stdout.write(text)
+    sys.stdout.write(gate + text)
     return 0 if converged else 1
 
 

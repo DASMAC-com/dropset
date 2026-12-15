@@ -65,3 +65,13 @@ topic:
   (`session-verbs.md` → "Why `schedule` computes a session id").
 - [`headless-browser.md`](headless-browser.md) — driving a headless
   browser.
+
+## The headroom hook (advisory, opt-in)
+
+`.claude/hooks/skill_size_headroom.py` is a `PostToolUse` hook, not a
+guard: after an `Edit`, `Write` or `MultiEdit` of a markdown file it
+hands the model `skill_size.py --path <file>`'s one line (bytes, limit,
+room, a warning past 95%), so a capped file's room is known before
+lint. Wire it under `"matcher": "Edit|Write|MultiEdit"` in
+`PostToolUse`; it never blocks and fails open. `make hook-wiring`
+names it until wired.

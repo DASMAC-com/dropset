@@ -18,6 +18,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import skill_size as ss
 
@@ -414,6 +415,12 @@ class Changed(Fixture):
         self.commit("base")
         self.git("checkout", "-q", "-b", "work")
 
+    def run_tool(self, *args: str) -> tuple[int, str, str]:
+        # The fixture has no remote, so its base is the local `main`.
+        if not any(a.startswith("--base") for a in args):
+            args = (*args, "--base", "main")
+        return super().run_tool(*args)
+
     def commit(self, message: str) -> None:
         self.git("add", "-A")
         identity = ("-c", "user.name=t", "-c", "user.email=t@t")
@@ -494,6 +501,36 @@ class Changed(Fixture):
         code, _, err = self.run_tool("--changed", "--base", "nope")
         self.assertEqual(code, 2)
         self.assertIn("no merge base", err)
+
+
+class PathHeadroom(Fixture):
+    def test_an_over_cap_file_reports_its_overage(self):
+        code, out, _ = self.run_tool("--path", str(self.root / self.big_key()))
+        self.assertEqual(code, 0)
+        self.assertIn("500 bytes over", out)
+
+    def test_a_file_past_the_watch_mark_warns(self):
+        self.shrink_big(int(ss.ENTRY_CAP * 0.96))
+        _, out, _ = self.run_tool("--path", str(self.root / self.big_key()))
+        self.assertIn("past 95%", out)
+        self.assertIn("room", out)
+
+    def test_a_roomy_file_reports_room_without_a_warning(self):
+        small = self.root / ".claude/skills/small/SKILL.md"
+        _, out, _ = self.run_tool("--path", str(small))
+        self.assertIn("1,000 / 32,000 cap", out)
+        self.assertNotIn("past", out)
+
+    def test_an_uncapped_or_outside_file_prints_nothing(self):
+        self.put("notes.md", "x")
+        for target in (self.root / "notes.md", Path("/elsewhere/x.md")):
+            code, out, _ = self.run_tool("--path", str(target))
+            self.assertEqual((code, out), (0, ""))
+
+    def test_the_default_base_is_origin_main(self):
+        with mock.patch.object(ss, "changed", return_value=0) as changed:
+            self.run_tool("--changed")
+        self.assertEqual(changed.call_args.args[1], "origin/main")
 
 
 if __name__ == "__main__":

@@ -218,6 +218,12 @@ the analyst's purge ask).
    checkpoint's report. What it does, so nothing
    needs re-checking by hand:
 
+   - **The overlap read, at the session's first checkpoint only.** It ends the
+     line with `overlap: none` or one `overlap: PR <n> shares <files>` line per
+     open PR sharing a file, marked when that PR is in the merge queue. A
+     near-merge PR gets a state read before more code goes on top
+     (`--no-overlap` skips it).
+
    - **The skip trailer.** Every commit ends with
      `skip-checks: true` after **two** empty lines
      and is committed `--cleanup=verbatim -F`, so
@@ -225,12 +231,14 @@ the analyst's purge ask).
      "8. Local-first remote runs"); a second `-m`
      collapses the blank line and ran all five
      workflows on PR 771.
+
    - **The attribution scan.** The guard hook sees
      only Bash commands, never the commit this tool
      makes, so the tool runs the guard's own
      patterns on the message and refuses one
      carrying attribution (exit 2, nothing
      committed).
+
    - **The fixers.** Before committing it runs the
      lint config's fixers (ruff, mdformat, rustfmt,
      biome, the markdown and file fixers, taplo,
@@ -240,11 +248,13 @@ the analyst's purge ask).
      rewrite never lands after a green lint as its
      own commit. A partly staged file is left to
      lint; `--no-format` skips the run.
+
    - **The spell check.** Then it runs the `cspell`
      hook over the same files and refuses (exit 2,
      nothing committed) naming every unknown word
      with its `path:line`: fix them all, re-run.
      `--no-spell` skips it.
+
    - **Signing.** It tries `-S` and, when that
      fails, commits `--no-gpg-sign` — **never stop,
      never wait for an unlock**
@@ -257,6 +267,7 @@ the analyst's purge ask).
      at the gate. Pass `--no-sign` once the line has
      shown the signer locked, to skip the doomed
      attempt.
+
    - **The push** runs only after the commit
      succeeded (so a failed commit can never push
      the tree without its change), with

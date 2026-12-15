@@ -538,6 +538,36 @@ def changed(root: Path, base: str) -> int:
     return 1 if over else 0
 
 
+def headroom_line(root: Path, path: Path) -> str | None:
+    """One line for the capped file at ``path``: its bytes, limit and room, with
+    a warning past the watch mark; ``None`` for a file no cap measures.
+
+    The edit-time read the ``skill_size_headroom.py`` hook prints, so a session
+    learns a file's room right after the edit, not from a lint failure.
+    """
+    try:
+        rel = path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return None
+    for subject in collect(root):
+        if subject.key != rel:
+            continue
+        limit = subject.ceiling if subject.ceiling is not None else subject.cap
+        kind = "ceiling" if subject.ceiling is not None else "cap"
+        room = limit - subject.size
+        used = 100 * subject.size / limit
+        warn = ""
+        if room < 0:
+            warn = f" — {-room:,} bytes over, lint will fail"
+        elif used > WATCH_PERCENT:
+            warn = f" — past {WATCH_PERCENT}%, trim before the next edit"
+        return (
+            f"skill-size: {rel}: {subject.size:,} / {limit:,} {kind} "
+            f"({used:.1f}%), room {room:,}{warn}"
+        )
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="skill_size.py",
@@ -573,8 +603,17 @@ def main(argv: list[str] | None = None) -> int:
         help="size, delta against the merge base, limit and room for each "
         "capped subject the branch touches",
     )
+    mode.add_argument(
+        "--path",
+        type=Path,
+        help="one line of bytes, limit and room for this file, when a cap "
+        "measures it (prints nothing otherwise)",
+    )
     parser.add_argument(
-        "--base", default="main", help="with --changed: the base ref (default main)"
+        "--base",
+        default="origin/main",
+        help="with --changed: the base ref (default origin/main, which a stale "
+        "local main cannot skew)",
     )
     parser.add_argument(
         "--all", action="store_true", help="with --report: every row, not the top 10"
@@ -595,6 +634,12 @@ def main(argv: list[str] | None = None) -> int:
         if tightened != entries:
             dump_baseline(args.root / DOC_BASELINE, tightened)
         print(f"skill-size: {len(tightened)} doc-baseline entries in {DOC_BASELINE}")
+        return 0
+
+    if args.path is not None:
+        line = headroom_line(args.root, args.path)
+        if line:
+            print(line)
         return 0
 
     if args.changed:

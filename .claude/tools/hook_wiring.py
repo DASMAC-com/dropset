@@ -150,6 +150,7 @@ EXPECTED_TOOLS = {
     "no_compound_bash.py": frozenset({"Bash"}),
     "no_git_grep.py": frozenset({"Bash"}),
     "no_destructive_bash.py": frozenset({"Bash"}),
+    "skill_size_headroom.py": frozenset({"Edit", "Write", "MultiEdit"}),
     "worktree_edit_guard.py": frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"}),
     "no_private_key_access.py": frozenset({"Bash", "Edit", "Write", "MultiEdit"}),
     # One GitHub MCP write stands for the family: a matcher selecting it
