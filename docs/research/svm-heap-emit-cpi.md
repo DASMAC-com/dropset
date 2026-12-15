@@ -135,9 +135,9 @@ under `#[repr(C)]`). The book is **`N_LEVELS = 8`** levels/side
 vault rests up to `2 × N_LEVELS` entries, own plus flipped. At
 `DEFAULT_MAX_VAULTS_PER_MARKET = 10`
 ([`programs/dropset/src/state/registry.rs:19`](https://github.com/DASMAC-com/dropset/blob/399148c5025044c88bd3fa7f6f3b5a941e8af4ac/programs/dropset/src/state/registry.rs#L19))
-that is 160 entries × ~40 B ≈ **6.25 KiB**, pre-sized in one
-allocation. The book alone fits the 32 KiB default heap, but it is not
-what binds: the per-leg fill bookkeeping is (`docs/program/order-matching.md` →
+that is 160 entries × ~40 B ≈ **6.25 KiB**, pre-sized in one allocation.
+The book alone fits the 32 KiB default heap, but it is not what binds:
+the per-leg fill bookkeeping is (`docs/program/order-matching.md` →
 **Order matching** → **Implementation notes — heap and capacity**).
 
 **When to `request_heap_frame`.** Measured, not estimated: the

@@ -611,8 +611,8 @@ ______________________________________________________________________
 
 ## 2. Profile math
 
-Relevant protocol facts (see **program/liquidity-profile.md → LiquidityProfile**
-and **→ Flush**):
+Relevant protocol facts (see **program/liquidity-profile.md →
+LiquidityProfile** and **→ Flush**):
 
 - `N_LEVELS = 8` bids + 8 asks per vault.
 
@@ -847,12 +847,12 @@ configured one: on first deploy, after a halt, or after a ladder change.
 
 ### Per-level expiry — two offsets
 
-Expiry is **dual-domain** (program/set-reference-price.md → **Expiry — the dual
-gate**): each level carries a wall offset and a slot offset, and rests only
-while it is inside both. The wall column is the policy that used to be expressed
-in slots at the ~0.4 s/slot pace mainnet then ran at; the nominal lives are
-unchanged, but they now hold **through a halt**, where slots stop ticking and
-wall time does not.
+Expiry is **dual-domain** (program/set-reference-price.md → **Expiry —
+the dual gate**): each level carries a wall offset and a slot offset,
+and rests only while it is inside both. The wall column is the policy
+that used to be expressed in slots at the ~0.4 s/slot pace mainnet then
+ran at; the nominal lives are unchanged, but they now hold **through a
+halt**, where slots stop ticking and wall time does not.
 
 | Level | secs  | wall-clock | slots    | passive (wall / slots) |
 | ----- | ----- | ---------- | -------- | ---------------------- |
@@ -911,12 +911,13 @@ tick and retry on the next one.
 
 ### Fill detection
 
-Hot-path ix emit nothing — see **program/events-and-emission.md → Events and
-emission**. The bot detects fills by subscribing to the `take` ix events emitted
-via `emit_cpi!` (full fidelity, never dropped). One subscription covers every
-market the leader quotes; the supervisor routes each fill to its market by
-`event.market`. A per-tick vault-read state diff is the fallback. **Do not poll
-account state for fills** — it is too slow.
+Hot-path ix emit nothing — see **program/events-and-emission.md → Events
+and emission**. The bot detects fills by subscribing to the `take` ix
+events emitted via `emit_cpi!` (full fidelity, never dropped). One
+subscription covers every market the leader quotes; the supervisor
+routes each fill to its market by `event.market`. A per-tick vault-read
+state diff is the fallback. **Do not poll account state for fills** — it
+is too slow.
 
 ______________________________________________________________________
 
@@ -1007,8 +1008,8 @@ This is the unconditional half of the halt / pick-off mitigation — it
 holds regardless of the runtime's `Clock` behavior, so it stays required
 alongside the program-side dual expiry gate. That matters more than it
 sounds: which conjunct binds after a restart depends on the cluster's
-clock design (program/set-reference-price.md → **Expiry — the dual gate**), and
-this mitigation depends on neither.
+clock design (program/set-reference-price.md → **Expiry — the dual
+gate**), and this mitigation depends on neither.
 
 ______________________________________________________________________
 

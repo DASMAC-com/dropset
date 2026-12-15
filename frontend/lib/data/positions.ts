@@ -20,7 +20,8 @@ export type VaultPosition = {
   // Monotonic lifetime contributions: grows on every deposit, never reduced on
   // withdraw, so it's the stable denominator for an all-time return % and
   // doubles as "total deposited". Always ≥ netDeposits; equal until the first
-  // withdrawal. See docs/program/shares.md → "Depositor positions and cost basis".
+  // withdrawal. See docs/program/shares.md → "Depositor positions and cost
+  // basis".
   grossDeposited: number;
   // Shares-weighted average reference price (quote per base) across deposits.
   entryRefPrice: number;
@@ -33,7 +34,8 @@ export type VaultPosition = {
   // each withdrawal as the released slice's gains are booked. 0 for a position
   // that's never been withdrawn from; they only reset on a full exit, when the
   // VaultDepositor account closes. All-time PnL = realized + unrealized. See
-  // docs/program/shares.md → "Depositor positions and cost basis" → All-time PnL.
+  // docs/program/shares.md → "Depositor positions and cost basis" →
+  // All-time PnL.
   realizedPnl: number;
   realizedYield: number;
   realizedPrice: number;

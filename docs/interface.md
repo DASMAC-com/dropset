@@ -15,10 +15,10 @@ an outside consumer or client touches.
 
 **Doc boundary.** Dependency flows one way: **`interface.md` → `program/` →
 IDL**. This document references *down* into the protocol spec (`program/`) and
-the generated IDL; `program/` is self-contained and never references this file.
-The canonical event schema is the program's
-Anchor `#[event]` structs as surfaced in the IDL — the field lists below
-**mirror** that schema for human readers.
+the generated IDL; `program/` is self-contained and cites this file only for
+decode strictness (§2). The canonical event schema is the program's Anchor
+`#[event]` structs as surfaced in the IDL — the field lists below **mirror**
+that schema for human readers.
 
 **Status.** The core flows — `create_vault` / `deposit` / `withdraw` / `swap` —
 are implemented and emit the events below; this spec is the consumer contract

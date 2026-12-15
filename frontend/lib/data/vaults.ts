@@ -23,7 +23,8 @@ export type Vault = {
   baseReserve: number;
   quoteReserve: number;
   // Total outstanding depositor shares; a position's `shares / totalShares` is
-  // its claim on the reserves (see docs/program/shares.md → Depositor positions).
+  // its claim on the reserves (see docs/program/shares.md → Depositor
+  // positions).
   totalShares: number;
   // The leader's own (non-SPL) stake, included in totalShares. Its ratio to
   // totalShares is the skin-in-the-game number the min_leader_share floor

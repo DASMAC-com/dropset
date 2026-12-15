@@ -2,7 +2,7 @@
 //!
 //! The program quotes *relatively*: a single `reference_price` plus a
 //! [`LiquidityProfile`] of per-level ppm offsets and bps sizes
-//! (program/liquidity-profile.md § LiquidityProfile). This module adds the **native
+//! (docs/program/liquidity-profile.md). This module adds the **native
 //! CLOB** direction — a leader (or MM bot) specifies a full book of
 //! absolute price levels and atom sizes, and
 //! [`NativeBook::to_profile`] translates it into the relative profile the
