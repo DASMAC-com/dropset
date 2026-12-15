@@ -34,9 +34,10 @@ pub struct StateStore {
     shared: Arc<Shared>,
 }
 
-/// What every market's publish shares: the record sender, whose queue's
-/// own lock is the one lock all markets take, and only on a change of
-/// status; where the `market status` line goes; and the clock.
+/// What every market's publish shares: the record sender and where the
+/// `market status` line goes, whose two locks (the queue's and the
+/// logger's) are the only ones all markets take, and only on a change of
+/// status; and the clock.
 struct Shared {
     records: RecordSender,
     log: Arc<dyn RecordsLog>,
@@ -50,29 +51,30 @@ struct Entry {
     venue: VenueId,
     state: Publisher<MarketState>,
     load: VenueLoad,
-    side: Mutex<Side>,
+    side: Mutex<WriterSide>,
 }
 
 /// The writer's side of one market: the labels and the rebuild check's
 /// notes. Its lock is held across the whole of a publish, so two clones of
 /// a handle publishing one market keep their records in order.
 #[derive(Debug, Default)]
-struct Side {
+struct WriterSide {
     /// `None` until the first `new_generation` of this run of the node.
     generation: Option<u32>,
     /// The count the next `next_version` hands out.
     next_count: u64,
     /// The generation the last live copy carried.
     last_live: Option<u32>,
-    /// The market has left live for a rebuild since its last live copy, so
-    /// the next one must carry a higher generation.
+    /// Since its last live copy the market has changed into syncing, or
+    /// into excluded for any reason but a halt, or its task has ended, so
+    /// the next live copy must carry a higher generation.
     rebuild_due: bool,
 }
 
 impl Entry {
     /// The writer's side, through a poisoned lock too: every panic under
     /// it comes before the side or the state is changed.
-    fn lock(&self) -> MutexGuard<'_, Side> {
+    fn lock(&self) -> MutexGuard<'_, WriterSide> {
         self.side.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

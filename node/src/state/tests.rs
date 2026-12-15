@@ -232,6 +232,20 @@ async fn live_on_live_keeps_since_and_wakes_the_readers() {
 }
 
 #[test]
+fn a_live_copy_records_its_lag_at_the_publish_clock_reading() {
+    let mut fixture = Fixture::new();
+    let writer = fixture.writer();
+    // Received at BUILT, 5 s; published at 8 s: a lag of 3 s.
+    fixture.at(8_000_000);
+    go_live(&writer);
+    let lag = fixture.load.take_update_lag();
+    assert_eq!(lag.count(), 1);
+    // The percentile is a bucket's top, at most a fifth above the value.
+    let p99 = lag.p99_micros().unwrap();
+    assert!((3_000_000..=3_600_000).contains(&p99), "{p99}");
+}
+
+#[test]
 fn each_change_into_syncing_counts_a_resync() {
     let fixture = Fixture::new();
     let writer = fixture.writer();
@@ -341,8 +355,18 @@ fn a_task_ended_excludes_and_keeps_an_exclusion() {
         .publish(&usdt(), Publish::Excluded(Reason::Gap));
     fixture.statuses();
     fixture.at(9_000_000);
+    let before = fixture.lines.lines().len();
     fixture.store.task_ended(&[eurc(), usdt()]);
     let disconnected = Status::Excluded(Reason::Disconnected);
+    // One line, for the market it excluded, none for the one it kept.
+    let lines = fixture.lines.lines();
+    match &lines[before..] {
+        [Line::MarketStatus { market, status, .. }] => {
+            assert_eq!(market.as_str(), eurc().as_str());
+            assert_eq!(*status, disconnected);
+        }
+        other => panic!("{other:?}"),
+    }
     assert_eq!(
         fixture.statuses(),
         [(

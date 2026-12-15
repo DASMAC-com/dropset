@@ -1137,14 +1137,14 @@ build the store, so only its tests reach it.
 
 - **The store**, `StateStore`, shared as `Arc<StateStore>`, is built once
   before any task starts, from the manifest's markets, each with its venue's
-  load counters, and after the `Node Started` record, which so keeps the first
-  `seq`. Each market's entry is a topic holding its `MarketState`, its venue,
-  and the writer's side (the generation, the count, the rebuild check's notes)
-  behind the market's own lock, so a publish on one market never waits for one
-  on another; the record queue's lock, taken on a change of status, is the one
-  they share. A market's first state is `Syncing`, its `since` one clock
-  reading for every market, with one status record (`previous` none) and no
-  line.
+  load counters, and after the `Node Started` record, so that one keeps the
+  first `seq`. Each market's entry holds a topic of its `MarketState`, its
+  venue, its load counters, and the writer's side (the generation, the count,
+  the rebuild check's notes) behind the market's own lock, so a publish on one
+  market never waits for one on another; the only locks they share are the
+  record queue's and the logger's, taken on a change of status. A market's
+  first state is `Syncing`, its `since` one clock reading for every market,
+  with one status record (`previous` none) and no line.
 - **The handle**, `StateWriter`, is built for each run of a task from the
   markets it owns, and reaches them without the store's map. Its `publish`,
   `next_version` and `new_generation` panic, in every build, for a market it
@@ -1163,8 +1163,8 @@ build the store, so only its tests reach it.
 - **The labels**: a market has no generation until its first `new_generation`
   (generation 0, count 0); each later one returns the next generation, count
   0, and `next_version` the current generation and the next count. A
-  `next_version` before any `new_generation` in the run, and a generation or
-  count that would run out, panics.
+  `next_version` before any `new_generation` in this run of the node, and a
+  generation or count that would run out, panics.
 - **The rebuild check**: a change into syncing, or into excluded for any
   reason but `Halted`, and a `task_ended` naming the market, mark it for a
   rebuild, so its next live copy must carry a higher generation than the last

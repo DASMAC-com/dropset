@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::{status_line, Entry, Shared, Side};
+use super::{status_line, Entry, Shared, WriterSide};
 use crate::model::{
     Mark, MarketId, MarketState, Publish, Reason, Snapshot, StateVersion, Status, UnixMicros,
 };
@@ -90,7 +90,12 @@ impl StateWriter {
 /// A publish, its market's lock held. Reads the clock once; then compares
 /// the statuses, replaces the state (waking the readers), and on a change
 /// sends the status record and writes the line; then counts the load.
-pub(super) fn publish_locked(shared: &Shared, entry: &Entry, side: &mut Side, update: Publish) {
+pub(super) fn publish_locked(
+    shared: &Shared,
+    entry: &Entry,
+    side: &mut WriterSide,
+    update: Publish,
+) {
     let now = (shared.clock)();
     let current = entry.state.value();
     let status = match &update {
@@ -175,7 +180,7 @@ fn needs_rebuild(status: Status) -> bool {
 /// Panics, before anything is changed, when a live copy does not carry the
 /// market's current generation, or carries the same or an older one than
 /// the last live copy when a rebuild is due.
-fn check_rebuild(market: &MarketId, side: &Side, version: StateVersion) {
+fn check_rebuild(market: &MarketId, side: &WriterSide, version: StateVersion) {
     let generation = version.generation;
     if side.generation != Some(generation) {
         panic!(
