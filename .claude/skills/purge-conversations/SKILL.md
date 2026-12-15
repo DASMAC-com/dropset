@@ -135,15 +135,13 @@ repo's. The tool runs `git worktree list --porcelain` from
 `--dropset-repo` and takes the slug of each real worktree
 path → the dropset slug set.
 
-**An existing worktree is protection in itself**, whatever
-the PR says and whatever the age: a worktree on disk means a
-session someone intends to resume (for its slug; the base
-checkout's aged, digested sessions are the one exception). The PR lookup this skill
-performs is now **belt-and-braces on top of that**, not the
-load-bearing protection it used to be. It still earns its
-place — "open PR" is the more useful reason to show a human —
-but a failure of this lookup can no longer reach a live
-session.
+**An existing worktree is protection in itself**, whatever the PR says and
+whatever the age: a worktree on disk means a session someone intends to resume
+(for its slug; the base checkout's aged, digested sessions are the one
+exception). The PR lookup this skill performs is now **belt-and-braces on top of
+that**, not the load-bearing protection it used to be. It still earns its place
+— "open PR" is the more useful reason to show a human — but a failure of this
+lookup can no longer reach a live session.
 
 Be precise about how much it adds, because the obvious
 stronger claim is false: the tool builds the protected set
@@ -338,9 +336,9 @@ more than one string:
 - `within age`
 - `worktree gone, within age`
 - `non-dropset, within age`
-- `base transcript within 7 days`, `base session record written within the window (live)`, `not yet digested`
-  (a hold the next digest clears), and the two
-  `… unreadable` keeps
+- `base transcript within 7 days`,
+  `base session record written within the window (live)`, `not yet digested` (a
+  hold the next digest clears), and the two `… unreadable` keeps
 
 A run whose kept count is mostly age-rule reasons is
 reclaimable; one dominated by the others is correctly
