@@ -42,7 +42,6 @@ _SUITE_OWNED_ENV = (
     "CARGO_TARGET_DIR",
     "CLIPPY_CONF_DIR",
     "RUSTC_WORKSPACE_WRAPPER",
-    "__CARGO_DEFAULT_LIB_METADATA",
 )
 
 #: The per-checkout key, relative to a checkout root.
@@ -276,24 +275,6 @@ class EachCheckoutGetsItsOwnKeys(CargoPoolHarness):
             check=True,
         ).stdout
         self.assertEqual(out, "a b|c|")
-
-
-class TheHashSwitchIsRetired(CargoPoolHarness):
-    """The hook no longer exports `__CARGO_DEFAULT_LIB_METADATA` (cargo 1.100
-    keys the cdylib crates by unit directory; `test_shell_cargo_pool.py`'s
-    `CdylibUnitDirTest`), and a hand pin of it is left alone."""
-
-    VAR = ("__CARGO_DEFAULT_LIB_METADATA",)
-
-    def _meta(self, *dirs, **kwargs):
-        return self._pool(*dirs, names=self.VAR, **kwargs)
-
-    def test_a_checkout_does_not_export_it(self):
-        self.assertEqual(self._meta(REPO), (_UNSET,))
-
-    def test_a_pinned_value_survives_leaving_the_checkout(self):
-        pinned = {"__CARGO_DEFAULT_LIB_METADATA": "1"}
-        self.assertEqual(self._meta(REPO, self.outside, env=pinned), ("1",))
 
 
 class EachWorktreeGetsItsLane(CargoPoolHarness):

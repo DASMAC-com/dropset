@@ -39,12 +39,7 @@ so the session — and every Bash command its agent runs — inherits the pool
   such crate for every checkout, whatever the key. A sibling's build rewrote it,
   and a doctest pass failed `E0463` on a crate built against the old one. From
   cargo 1.100 each unit sits in `build/<package>/<hash>/`, whose hash takes the
-  wrapper key (below), so the key separates every workspace crate. The hook once
-  exported the cargo-internal `__CARGO_DEFAULT_LIB_METADATA` to restore the
-  hash; it no longer exports it, but a tab opened before that still carries it,
-  as does one that sets it by hand. Every SBF build target and the TUI's deploy
-  strip it (`programs/dropset/release/sbf_build.py`, `tui/src/deploy.rs`): on
-  the platform tools' cargo its value still changes the program's bytes.
+  wrapper key (below), so the key separates every workspace crate.
   `test_shell_cargo_pool.py` turns red if cargo's layout stops giving each
   checkout its own directory. **A known cost:** the Solana platform tools carry
   their own cargo (1.95 on 2026-12-09), set by the platform-tools version, never
