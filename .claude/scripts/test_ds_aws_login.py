@@ -431,7 +431,7 @@ class TheGateActuallyGates(unittest.TestCase):
             '_DS_SUBSTRATE_DIR="$CALLS.state"; '
             "_ds_subscription_guard() { : }; "
             # The scheduler's own gate, on a warm day; the pre-launch's gate is
-            # `test_plan_cycle_loop.PreLaunch`'s.
+            # `test_daily_cycle_loop.PreLaunch`'s.
             "_ds_plan_fresh_day() { return 1 }; "
             '_ds_session() { print -r -- "1|LAUNCHED" >> "$CALLS" }; '
             "%s" % (INIT, _STUB, verb)
@@ -524,7 +524,7 @@ class GatedVerbSurface(unittest.TestCase):
         self.assertNotIn("_ds_aws_login 'curate'", self.source)
         # The shared body's gate call sits INSIDE the scheduler-only guard,
         # before its fi; the only other is `dev`'s pre-launch.
-        guard = self.source.index('if [[ "$kind" == plan ]]; then')
+        guard = self.source.index('if [[ "$kind" == schedule ]]; then')
         gate = self.source.index("if ! _ds_aws_login 'schedule'; then")
         close = self.source.index("\n  fi\n", guard)
         self.assertEqual(self.source.count("_ds_aws_login 'schedule'"), 1)

@@ -588,7 +588,7 @@ two hand-off steps below. Today's
 `Bootstrap stamp` makes a relaunch warm: it releases its senders,
 re-lists the pool (the state) and carries on.
 
-**No hand-off is lost across a cycle.** Before `plan_cycle.py cycle`,
+**No hand-off is lost across a cycle.** Before `daily_cycle.py cycle`,
 land every message that arrived after the hold, unanswered, under
 `In-session notes` with its sender, so the successor reads it warm
 and acts on it. A sender that re-sends one of them after the release

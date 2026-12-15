@@ -1091,7 +1091,7 @@ _ds_aws_login() {
 # before cycling existed are unchanged. An optional $3 is the date (YYYYMMDD),
 # so `schedule` hashes the launch day it fixed rather than sampling `date` again.
 # resolve_session.py's `daily_session_id` mirrors this seed, and
-# .claude/scripts/test_plan_cycle_loop.py pins the two against each other.
+# .claude/scripts/test_daily_cycle_loop.py pins the two against each other.
 _ds_daily_sid() {
   local raw seed="dropset-$1-${3:-$(date +%Y%m%d)}"
   (( ${2:-0} > 0 )) && seed+="-c$2"
@@ -3031,9 +3031,9 @@ _ds_chore_start() {
   _ds_session "$(_ds_topic_sid chore "$tag")" "$tag" "/chore $tag" "$model" ''
 }
 
-# Internal: the current planning cycle recorded in counter file $1, or 0.
+# Internal: the current daily-role cycle recorded in counter file $1, or 0.
 # `10#` so a hand-edited `01` reads as 1, matching resolve_session's int().
-_ds_plan_cycle() {
+_ds_daily_cycle() {
   local cycle=0
   [[ -r "$1" ]] && cycle="$(<"$1")"
   [[ "$cycle" == <-> ]] && print -r -- $(( 10#$cycle )) || print -r -- 0
@@ -3120,10 +3120,10 @@ _ds_plan_cycle() {
 # still starts its role, after the one-line notice (`_ds_dev_notice`).
 #
 # THE CYCLE LOOP. A scheduler session that cycles (the `schedule` skill's "Cycling")
-# closes out, writes `plan-cycle-pending` beside the substrate markers and ends
+# closes out, writes `schedule-cycle-pending` beside the substrate markers and ends
 # its own client; this loop sees the marker and relaunches IN THIS TAB — no tab
 # opened or closed — under a fresh id (the launch day's counter,
-# `plan-cycle-<date>`, bumped) and the same display name, so worker addressing
+# `schedule-cycle-<date>`, bumped) and the same display name, so worker addressing
 # never changes. The launch day is fixed ONCE, before the loop: a cycle past
 # midnight keeps `schedule-<launch day>` and that day's ids rather than turning
 # into tomorrow's session under a new name. It refuses to relaunch while a live
@@ -3132,7 +3132,7 @@ _ds_plan_cycle() {
 # cargo knobs, read live from the dev config (`_ds_relaunch_knobs`), so a
 # value raised since the tab opened reaches the cycled session's gate. The
 # counter is per day, so a later bare `schedule` the same day resumes the latest
-# cycle; plan_cycle.py and resolve_session.py read the same counter, and
+# cycle; daily_cycle.py and resolve_session.py read the same counter, and
 # DROPSET_PLAN_DATE carries the launch day into the client.
 #
 # THE ROLE MARKER. Around the loop the tab carries the iTerm user variable
@@ -3146,9 +3146,9 @@ _ds_plan_cycle() {
 #
 # THE DISPLAY NAME is `schedule-<day>` — the verb-form word for the scheduler,
 # beside the curator's `curate-<day>` (operator, 2026-10-26). The verb and its
-# skill followed the name; the daily id seed, the cycle counter and markers
-# and the iTerm role are still keyed `plan`, the old name, so no resume breaks.
-# No `plan` alias remains: a stale name is what the rename removed.
+# skill followed the name, and so did the daily id seed, the cycle counter and
+# the markers (`schedule`; `daily_cycle.py` still reads the retired `plan`
+# kind for a session launched under it). The iTerm role stays `plan`.
 schedule() {
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
     print -u2 'Usage: schedule [anthropic|bedrock]   (the name is derived from the date)'
@@ -3159,7 +3159,7 @@ schedule() {
   {
     _ds_handoff_take
     _ds_dev_notice scheduler
-    _ds_daily_role plan schedule "$1"
+    _ds_daily_role schedule schedule "$1"
   } always {
     _ds_handoff_drop
   }
@@ -3183,7 +3183,7 @@ dev() {
       _ds_plan_prelaunch "$day" "$1"
       return
     fi
-    _ds_daily_role plan schedule "$1"
+    _ds_daily_role schedule schedule "$1"
   } always {
     _ds_handoff_drop
   }
@@ -3224,9 +3224,9 @@ _ds_dev_notice() {
 # still makes a pass that failed to stamp cost one pre-launch, not one per
 # `dev`.
 _ds_plan_fresh_day() {
-  local kind pid counter="$_DS_SUBSTRATE_DIR/plan-cycle-$1"
+  local kind pid counter="$_DS_SUBSTRATE_DIR/schedule-cycle-$1"
   if [[ -f "$_DS_SUBSTRATE_DIR/plan-prelaunch-$1" ]]; then
-    _ds_session_exists "$(_ds_daily_sid plan "$(_ds_plan_cycle "$counter")" "$1")" &&
+    _ds_session_exists "$(_ds_daily_sid schedule "$(_ds_daily_cycle "$counter")" "$1")" &&
       return 1
     for kind in curate analyze; do
       _ds_session_exists "$(_ds_daily_sid "$kind" 0 "$1")" && return 1
@@ -3335,11 +3335,11 @@ _ds_plan_prelaunch() {
 # so a second `schedule` forks the running session into a second client — measured
 # 2026-10-28, when a test harness's dispatched `schedule anthropic` did exactly that
 # to the live scheduler, twice. Refuses only on a positive answer from
-# `plan_cycle.py live-name` (0 held, 1 free); an unanswered check warns and
+# `daily_cycle.py live-name` (0 held, 1 free); an unanswered check warns and
 # proceeds, so a broken probe never locks the operator out of their own session.
 _ds_live_guard() {
   local rc
-  python3 "$_DS_REPO/.claude/tools/plan_cycle.py" live-name "$2" 2>/dev/null
+  python3 "$_DS_REPO/.claude/tools/daily_cycle.py" live-name "$2" 2>/dev/null
   rc=$?
   if (( rc == 0 )); then
     print -u2 "$1: $2 already has a live client — switch to its tab; a second" \
@@ -3355,15 +3355,15 @@ _ds_live_guard() {
 # `schedule` and `curate` share. $1 the kind (the id seed, the counter and
 # marker names and the iTerm role), $2 the verb (the display-name prefix, the
 # `/<verb>` prompt and the name every message carries), $3 the substrate word
-# or "". The scheduler's kind is `plan`, its verb's name before the rename, so
-# no resume breaks; the curator's are both `curate`. Everything `schedule`'s
+# or "". The scheduler's kind and verb are both `schedule`, the curator's both
+# `curate`. Everything `schedule`'s
 # header describes holds for both; the AWS gate is the scheduler's alone, and
 # the upkeep pass is the pre-launch's (`_ds_plan_prelaunch`), never a daily
 # role's.
 #
 # DROPSET_PLAN_DATE tells the session its LAUNCH day and DROPSET_DAILY_KIND its
-# kind, so plan_cycle.py and resolve_session.py name it after midnight, and a bare
-# `plan_cycle.py check` serves whichever daily role ran it.
+# kind, so daily_cycle.py and resolve_session.py name it after midnight, and a bare
+# `daily_cycle.py check` serves whichever daily role ran it.
 _ds_daily_role() {
   local kind="$1" verb="$2" model substrate day counter cycle name rc
   local relaunch='' word="$3" sid marker="$_DS_SUBSTRATE_DIR/$1-cycle-pending"
@@ -3371,7 +3371,14 @@ _ds_daily_role() {
   _ds_op_gate "$verb" "$word" || return 1
   day="$(date +%Y%m%d)" name="$verb-$(date +%-d)"
   counter="$_DS_SUBSTRATE_DIR/$kind-cycle-$day"
-  sid="$(_ds_daily_sid "$kind" "$(_ds_plan_cycle "$counter")" "$day")"
+  sid="$(_ds_daily_sid "$kind" "$(_ds_daily_cycle "$counter")" "$day")"
+  # For one day after the kind rename: a scheduler launched before it holds
+  # this display name under the retired `plan` id seed, so the guard below
+  # never sees it. Delete with `daily_cycle.py`'s legacy kind.
+  if [[ "$kind" == schedule ]] && _ds_session_exists "$(_ds_daily_sid plan \
+    "$(_ds_daily_cycle "$_DS_SUBSTRATE_DIR/plan-cycle-$day")" "$day")"; then
+    _ds_live_guard "$verb" "$name" || return 1
+  fi
   if _ds_session_exists "$sid"; then
     _ds_live_guard "$verb" "$name" || return 1
     local recorded="$(_ds_substrate_read "sessions/$sid")"
@@ -3388,7 +3395,7 @@ _ds_daily_role() {
     "$(_ds_tier advisor "${word:-bedrock}")"
   [[ -n "$substrate" ]] || return 1
   _ds_substrate_enter "$substrate" "$verb" || return 1
-  if [[ "$kind" == plan ]]; then
+  if [[ "$kind" == schedule ]]; then
     # A refused login must not leave a Bedrock launch's exports — the bearer
     # token included — behind in the tab with no session to show for them.
     if ! _ds_aws_login 'schedule'; then
@@ -3397,13 +3404,13 @@ _ds_daily_role() {
     fi
   fi
   _ds_cfg iterm.daily_tabs_rightmost
-  [[ "$iterm_daily_tabs_rightmost" == 1 ]] && _ds_iterm_role "$kind"
+  [[ "$iterm_daily_tabs_rightmost" == 1 ]] && _ds_iterm_role "${kind/schedule/plan}"
   {
   while true; do
-    cycle="$(_ds_plan_cycle "$counter")"
+    cycle="$(_ds_daily_cycle "$counter")"
     if [[ -n "$relaunch" ]]; then
       # Fail CLOSED: 0 is "held", 1 is "free", anything else is unanswered.
-      python3 "$_DS_REPO/.claude/tools/plan_cycle.py" live-name "$name"
+      python3 "$_DS_REPO/.claude/tools/daily_cycle.py" live-name "$name"
       rc=$?
       if (( rc != 1 )); then
         print -u2 "dropset: not cycling — a live $name session exists, or" \

@@ -170,6 +170,28 @@
       ]
     },
     {
+      "anchor": "docs/conventions/cycle-due-hook.md \u2192 The threshold",
+      "default": 250000,
+      "key": "cycle.curator_prefix_tokens",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "curate"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/cycle-due-hook.md \u2192 The threshold",
+      "default": 250000,
+      "key": "cycle.scheduler_prefix_tokens",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "schedule"
+      ]
+    },
+    {
       "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": null,
       "key": "fleet.architect_total",

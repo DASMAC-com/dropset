@@ -8,27 +8,27 @@ with its own senders.
   no ask.
 
 - **The trigger is a hook, not an idle point.** `.claude/hooks/cycle_due.py`
-  runs the busy-path check (`plan_cycle.nudge`) after every tool call and
+  runs the busy-path check (`daily_cycle.nudge`) after every tool call and
   arriving message, and withholds every ask while due until the hold is
   recorded; its `cycle due` line comes once per crossing, and whatever is
-  mid-flight, the hold and the ask come next. `due` fires on dollars (250k at
-  the advisor read rate; tokens if unpriced). Unwired (`make hook-wiring`;
-  wiring in `docs/conventions/cycle-due-hook.md`), run `plan_cycle.py check`
+  mid-flight, the hold and the ask come next. `due` fires on the prefix (the
+  role's `cycle.*_prefix_tokens`, 250k by default). Unwired (`make hook-wiring`;
+  wiring in `docs/conventions/cycle-due-hook.md`), run `daily_cycle.py check`
   by hand before every ask, filing and dispatch.
 
 - **The hold, then the ask.** Message each live sender the hold line the
-  `cycle due` line quotes, and `plan_cycle.py hold NAME...` (bare when none is
+  `cycle due` line quotes, and `daily_cycle.py hold NAME...` (bare when none is
   live). Senders: here the curator and every live worker; for `curate` the
   scheduler, the analyst and any session that handed it a filing today. Then ask
-  once: cycle now? — yes recommended. On no, `plan_cycle.py snooze`, then the
+  once: cycle now? — yes recommended. On no, `daily_cycle.py snooze`, then the
   release.
 
 - **The procedure.** Step 6's checkpoint, every buffered decision
   and open proposal landed under `In-session notes` and verified;
-  then `plan_cycle.py cycle`, which leaves the marker and ends
+  then `daily_cycle.py cycle`, which leaves the marker and ends
   the client.
 
-- **The release.** `plan_cycle.py release`, then send each name it
+- **The release.** `daily_cycle.py release`, then send each name it
   prints "Ready: re-send what you held." The hook prompts it on the
   relaunch's first start while any sender is held.
 

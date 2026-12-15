@@ -438,14 +438,20 @@ def adopt_session(
     return "linked", f"{source} -> {target}"
 
 
+#: A kind retired by a rename, mapped to the role that replaced it. A daily
+#: session live across the rename keeps its old seed, counter, marker and
+#: snooze names, so the old kind stays readable for the day after the merge.
+LEGACY_KINDS = {"plan": "schedule"}
+
 #: The kinds `.claude/shell/init.zsh` actually seeds a daily id with — the
-#: scheduler's `plan`, the curator's `curate` and the analyst's `analyze` (the
-#: `housekeeping` verb retired). Anything else has no session to name.
-DAILY_KINDS = ("plan", "curate", "analyze")
+#: scheduler's `schedule`, the curator's `curate` and the analyst's `analyze`
+#: (the `housekeeping` verb retired), then the legacy kinds. Anything else has
+#: no session to name.
+DAILY_KINDS = ("schedule", "curate", "analyze", *LEGACY_KINDS)
 
 #: The daily kinds that cycle; `analyze` always seeds cycle 0
 #: (`_ds_daily_sid analyze 0`), so no counter file can move it.
-CYCLING_KINDS = ("plan", "curate")
+CYCLING_KINDS = ("schedule", "curate", *LEGACY_KINDS)
 
 #: The kinds seeded by issue number instead of by day (`_ds_topic_sid chore
 #: <n>`), reached through ``--daily-id chore --tag <n>`` so a chore's tail has
@@ -460,7 +466,7 @@ _DAILY_DATE_RE = re.compile(r"^\d{8}$")
 STATE_DIR = Path(".claude") / "session-substrate"
 
 
-def cycle_counter_path(repo: Path, date: str, kind: str = "plan") -> Path:
+def cycle_counter_path(repo: Path, date: str, kind: str = "schedule") -> Path:
     """The per-day file holding how many times today's daily `kind` has cycled.
 
     Per DAY, so a reopen later the same day resumes the latest cycle rather
@@ -470,7 +476,7 @@ def cycle_counter_path(repo: Path, date: str, kind: str = "plan") -> Path:
     return repo / STATE_DIR / f"{kind}-cycle-{date}"
 
 
-def read_cycle(repo: Path, date: str, kind: str = "plan") -> int:
+def read_cycle(repo: Path, date: str, kind: str = "schedule") -> int:
     """Today's cycle number; an absent or garbled counter reads as 0, the
     pre-cycling id, so a missing file can only name the day's first session.
 
@@ -499,7 +505,7 @@ def launch_date() -> str:
 
 
 def daily_session_id(kind: str, date: str, cycle: int = 0) -> str:
-    """The session id a daily role (kind `plan` or `curate`) computes for itself.
+    """The session id a daily role (kind `schedule` or `curate`) computes for itself.
 
     A daily-role session's id is **deterministic**, not discovered: an md5 of
     ``dropset-<kind>-<YYYYMMDD>`` formatted as a UUID. So a session wanting its
@@ -588,7 +594,7 @@ def run(argv: list[str]) -> int:
         "--daily-id",
         default=None,
         metavar="KIND",
-        help="print the deterministic session id for a daily verb (plan, "
+        help="print the deterministic session id for a daily verb (schedule, "
         "curate, analyze), or a chore with --tag <n>, and "
         "exit — compute your own id rather than listing the "
         "projects directory to find it",

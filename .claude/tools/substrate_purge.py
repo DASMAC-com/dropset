@@ -66,7 +66,12 @@ _MARKER_RE = re.compile(
 SESSION_ALLOWANCE_DAYS = 6
 MARKER_QUIET_DAYS = 7 + 1 + SESSION_ALLOWANCE_DAYS
 
-COUNTER_PREFIXES = ("plan-cycle-", "curate-cycle-", "plan-prelaunch-")
+COUNTER_PREFIXES = (
+    "plan-cycle-",
+    "schedule-cycle-",
+    "curate-cycle-",
+    "plan-prelaunch-",
+)
 COUNTER_AGE_DAYS = 14
 
 KICKOFF_SUFFIX = ".kickoff.md"
