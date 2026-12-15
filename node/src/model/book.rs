@@ -5,7 +5,10 @@
 use std::fmt;
 use std::sync::Arc;
 
-use super::{Amount, MarketId, QuoteError, StateVersion, UnixMicros};
+use super::{
+    Amount, FeeCharge, FeeRounding, FeeSide, Fill, MarketId, MinUnit, PartialReason, QuoteError,
+    QuoteRequest, Side, Specified, StateVersion, UnixMicros, VenueFee,
+};
 
 /// The highest power of ten a level's value may be scaled by.
 const MAX_SCALE: i16 = 19;
@@ -206,6 +209,21 @@ struct Walk {
     ran_out: bool,
 }
 
+/// A book's answer to a quote, with the venue's fee applied.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct BookQuote {
+    /// What the taker gives, with the fee when it is paid on this side.
+    pub amount_in: Amount,
+    /// What the taker receives, less the fee when it is paid on this side.
+    pub amount_out: Amount,
+    /// The fee, already inside the amount it names.
+    pub fee: FeeCharge,
+    /// Whether the book met the whole request.
+    pub fill: Fill,
+    /// How many levels the order touched.
+    pub steps: u32,
+}
+
 /// One copy of an exchange's order book, checked when built.
 ///
 /// Its fields are private, so one can be made only by [`BookSnapshot::new`].
@@ -325,6 +343,131 @@ impl BookSnapshot {
     /// A side shorter than `n` gives all it has.
     pub fn top(&self, n: usize) -> (&[Level], &[Level]) {
         (first(&self.bids, n), first(&self.asks, n))
+    }
+
+    /// Answers `req` with `fee` applied: what the taker gives and receives,
+    /// the fee, whether the book ran out and how many levels it took. Pure:
+    /// it reads no clock and never panics.
+    ///
+    /// The fee is worked out once, on the traded amount of the token it is
+    /// paid in, and the walk is given the request less room for a fee on
+    /// the fixed end. The minimums apply to the order and its value before
+    /// any fee. The errors come in the order `ZeroAmount`, `EmptyBook`,
+    /// `BelowMinimum`, `Overflow`, save a sum that does not fit before a
+    /// minimum can be judged, which is `Overflow`.
+    pub fn quote_with(&self, req: &QuoteRequest, fee: &VenueFee) -> Result<BookQuote, QuoteError> {
+        let (requested, exact_in) = match req.amount {
+            Specified::ExactIn(amount) => (amount, true),
+            Specified::ExactOut(amount) => (amount, false),
+        };
+        if requested.is_zero() {
+            return Err(QuoteError::ZeroAmount);
+        }
+        let (side, unit_in, unit_out) = match req.side {
+            Side::SellBase => (&self.bids, MinUnit::Base, MinUnit::Quote),
+            Side::BuyBase => (&self.asks, MinUnit::Quote, MinUnit::Base),
+        };
+        if side.is_empty() {
+            return Err(QuoteError::EmptyBook);
+        }
+        let of = fee.paid_in.side_for(req.side);
+        let rate = fee.rate;
+        let down = fee.rounds == FeeRounding::Down;
+        let given = match (exact_in, of, down) {
+            (true, FeeSide::Input, false) => rate.value_within(requested),
+            (true, FeeSide::Input, true) => rate.value_within_down(requested),
+            (false, FeeSide::Output, false) => {
+                rate.value_to_net(requested).ok_or(QuoteError::Overflow)?
+            }
+            (false, FeeSide::Output, true) => rate
+                .value_to_net_down(requested)
+                .ok_or(QuoteError::Overflow)?,
+            _ => requested,
+        };
+        let walk = match (req.side, exact_in) {
+            (Side::SellBase, true) => self.walk_sell_base(given),
+            (Side::BuyBase, false) => self.walk_buy_base(given),
+            (Side::BuyBase, true) => self.walk_buy_quote(given),
+            (Side::SellBase, false) => self.walk_sell_quote(given),
+        }?;
+        self.check_minimums(&walk)?;
+        let (traded_in, traded_out) = match req.side {
+            Side::SellBase => (walk.order, walk.value),
+            Side::BuyBase => (walk.value, walk.order),
+        };
+        let charged = match of {
+            FeeSide::Input => traded_in,
+            FeeSide::Output => traded_out,
+        };
+        let amount = if down {
+            rate.of_down(charged)
+        } else {
+            rate.of_up(charged)
+        };
+        let (amount_in, amount_out) = match of {
+            FeeSide::Input => (traded_in.checked_add(amount), traded_out),
+            // Never short: the rate is at most 100%, so the fee is at most
+            // the amount it is taken from.
+            FeeSide::Output => (
+                Some(traded_in),
+                traded_out.checked_sub(amount).unwrap_or(Amount::ZERO),
+            ),
+        };
+        let nothing = |unit| QuoteError::BelowMinimum {
+            min: Amount(1),
+            unit,
+        };
+        if amount_in == Some(Amount::ZERO) {
+            return Err(nothing(unit_in));
+        }
+        if amount_out.is_zero() {
+            return Err(nothing(unit_out));
+        }
+        let amount_in = amount_in.ok_or(QuoteError::Overflow)?;
+        let fill = if !walk.ran_out {
+            Fill::Full
+        } else if self
+            .depth_limit
+            .is_some_and(|limit| side.len() >= usize::from(limit))
+        {
+            Fill::Partial(PartialReason::DepthLimit)
+        } else {
+            Fill::Partial(PartialReason::BookExhausted)
+        };
+        Ok(BookQuote {
+            amount_in,
+            amount_out,
+            fee: FeeCharge {
+                amount,
+                of,
+                rate,
+                source: fee.source,
+                observed: fee.observed,
+            },
+            fill,
+            steps: u32::try_from(walk.levels).map_err(|_| QuoteError::Overflow)?,
+        })
+    }
+
+    /// Refuses an order under the smallest size, then one whose value is
+    /// under the smallest value. Each `min` is the smallest order that
+    /// passes; a smallest size past 128 bits once stepped is `Overflow`.
+    fn check_minimums(&self, walk: &Walk) -> Result<(), QuoteError> {
+        let rules = self.rules;
+        if walk.order.is_zero() || walk.order < rules.min_size {
+            let min = step_up(rules.min_size, rules.size_step).ok_or(QuoteError::Overflow)?;
+            return Err(QuoteError::BelowMinimum {
+                min: min.max(rules.size_step),
+                unit: MinUnit::Base,
+            });
+        }
+        match rules.min_value {
+            Some(min) if walk.value < min => Err(QuoteError::BelowMinimum {
+                min,
+                unit: MinUnit::Quote,
+            }),
+            _ => Ok(()),
+        }
     }
 
     /// Selling `base` into the bids: `base` stepped down, or the reach if
@@ -524,7 +667,7 @@ pub enum Snapshot {
     reason = "the slow reference's arithmetic is plain on purpose"
 )]
 mod tests {
-    use super::super::Mark;
+    use super::super::{FeeRate, FeeSource, FeeToken, Mark};
     use super::*;
 
     fn level(price: u64, size: u128) -> Level {
@@ -992,5 +1135,673 @@ mod tests {
         assert_eq!((bids, asks), (book.bids(), book.asks()));
         let (bids, asks) = book.top(9);
         assert_eq!((bids, asks), (book.bids(), book.asks()));
+    }
+
+    /// The quote's fixture: the walks' book with a smallest size of 10,000
+    /// and a smallest value of 200,000, holding the whole book.
+    fn quote_book() -> BookSnapshot {
+        let book = walk_book();
+        let mut parts = book_parts(&book);
+        parts.rules.min_size = Amount(10_000);
+        parts.rules.min_value = Some(Amount(200_000));
+        parts.depth_limit = None;
+        BookSnapshot::new(parts).unwrap()
+    }
+
+    /// A snapshot's parts back, to build a changed copy.
+    fn book_parts(book: &BookSnapshot) -> BookParts {
+        BookParts {
+            market: book.market.clone(),
+            version: book.version,
+            venue_time: book.venue_time,
+            received: book.received,
+            price_decimals: book.price_decimals,
+            rules: book.rules,
+            base_decimals: book.base_decimals,
+            quote_decimals: book.quote_decimals,
+            bids: book.bids.to_vec(),
+            asks: book.asks.to_vec(),
+            depth_limit: book.depth_limit,
+        }
+    }
+
+    /// The agreed fee: 2,600,000 ppb, in `paid_in`, rounded as `rounds`.
+    fn fee(paid_in: FeeToken, rounds: FeeRounding) -> VenueFee {
+        VenueFee {
+            rate: FeeRate::from_ppb(2_600_000).unwrap(),
+            paid_in,
+            rounds,
+            source: FeeSource::Setting,
+            observed: UnixMicros(77),
+        }
+    }
+
+    fn request(side: Side, exact_in: bool, amount: u128) -> QuoteRequest {
+        QuoteRequest {
+            side,
+            amount: if exact_in {
+                Specified::ExactIn(Amount(amount))
+            } else {
+                Specified::ExactOut(Amount(amount))
+            },
+            now: UnixMicros(99),
+        }
+    }
+
+    fn quote(
+        book: &BookSnapshot,
+        side: Side,
+        exact_in: bool,
+        amount: u128,
+        fee: &VenueFee,
+    ) -> Result<BookQuote, QuoteError> {
+        book.quote_with(&request(side, exact_in, amount), fee)
+    }
+
+    /// The answer a worked example states, with the fee's other fields
+    /// copied from `with`.
+    fn answer(
+        amounts: (u128, u128),
+        charged: u128,
+        of: FeeSide,
+        fill: Fill,
+        steps: u32,
+        with: &VenueFee,
+    ) -> BookQuote {
+        BookQuote {
+            amount_in: Amount(amounts.0),
+            amount_out: Amount(amounts.1),
+            fee: FeeCharge {
+                amount: Amount(charged),
+                of,
+                rate: with.rate,
+                source: with.source,
+                observed: with.observed,
+            },
+            fill,
+            steps,
+        }
+    }
+
+    #[test]
+    fn the_worked_quotes() {
+        let book = quote_book();
+        let up = fee(FeeToken::Quote, FeeRounding::Up);
+        let in_base = fee(FeeToken::Base, FeeRounding::Up);
+        let down = fee(FeeToken::Quote, FeeRounding::Down);
+        let rows = [
+            // E1
+            (
+                quote(&book, Side::SellBase, true, 80_000_000, &up),
+                answer(
+                    (80_000_000, 773_984_893),
+                    2_017_607,
+                    FeeSide::Output,
+                    Fill::Full,
+                    2,
+                    &up,
+                ),
+            ),
+            // E2
+            (
+                quote(&book, Side::BuyBase, true, 1_000_000_000, &up),
+                answer(
+                    (999_993_046, 102_823_000),
+                    2_593_240,
+                    FeeSide::Input,
+                    Fill::Full,
+                    2,
+                    &up,
+                ),
+            ),
+            // E3
+            (
+                quote(&book, Side::SellBase, false, 600_000_000, &up),
+                answer(
+                    (62_017_000, 600_003_324),
+                    1_564_076,
+                    FeeSide::Output,
+                    Fill::Full,
+                    2,
+                    &up,
+                ),
+            ),
+            // E4
+            (
+                quote(&book, Side::BuyBase, false, 75_000_000, &up),
+                answer(
+                    (729_401_276, 75_000_000),
+                    1_891_526,
+                    FeeSide::Input,
+                    Fill::Full,
+                    2,
+                    &up,
+                ),
+            ),
+            // E5
+            (
+                quote(&book, Side::SellBase, true, 80_000_000, &in_base),
+                answer(
+                    (79_999_460, 773_984_900),
+                    207_460,
+                    FeeSide::Input,
+                    Fill::Full,
+                    2,
+                    &in_base,
+                ),
+            ),
+            // E6
+            (
+                quote(&book, Side::SellBase, true, 80_000_000, &down),
+                answer(
+                    (80_000_000, 773_984_894),
+                    2_017_606,
+                    FeeSide::Output,
+                    Fill::Full,
+                    2,
+                    &down,
+                ),
+            ),
+            // E8
+            (
+                quote(&book, Side::SellBase, true, 500_000_000, &up),
+                answer(
+                    (170_012_000, 1_644_831_188),
+                    4_287_710,
+                    FeeSide::Output,
+                    Fill::Partial(PartialReason::BookExhausted),
+                    3,
+                    &up,
+                ),
+            ),
+        ];
+        for (got, want) in rows {
+            assert_eq!(got, Ok(want));
+        }
+    }
+
+    #[test]
+    fn a_side_as_long_as_the_depth_limit_ran_out_at_it() {
+        // E9
+        let mut parts = book_parts(&quote_book());
+        parts.depth_limit = Some(3);
+        let book = BookSnapshot::new(parts).unwrap();
+        let up = fee(FeeToken::Quote, FeeRounding::Up);
+        let want = answer(
+            (170_012_000, 1_644_831_188),
+            4_287_710,
+            FeeSide::Output,
+            Fill::Partial(PartialReason::DepthLimit),
+            3,
+            &up,
+        );
+        assert_eq!(
+            quote(&book, Side::SellBase, true, 500_000_000, &up),
+            Ok(want)
+        );
+    }
+
+    #[test]
+    fn an_order_under_a_minimum_is_refused() {
+        let book = quote_book();
+        let up = fee(FeeToken::Quote, FeeRounding::Up);
+        // E10
+        for amount in [5_000, 500] {
+            assert_eq!(
+                quote(&book, Side::SellBase, true, amount, &up),
+                Err(QuoteError::BelowMinimum {
+                    min: Amount(10_000),
+                    unit: MinUnit::Base,
+                })
+            );
+        }
+        // E11
+        assert_eq!(
+            quote(&book, Side::SellBase, true, 20_000, &up),
+            Err(QuoteError::BelowMinimum {
+                min: Amount(200_000),
+                unit: MinUnit::Quote,
+            })
+        );
+    }
+
+    #[test]
+    fn a_zero_request_and_an_empty_side_are_refused() {
+        // E12
+        let up = fee(FeeToken::Quote, FeeRounding::Up);
+        let book = quote_book();
+        for (side, exact_in) in all_requests() {
+            assert_eq!(
+                quote(&book, side, exact_in, 0, &up),
+                Err(QuoteError::ZeroAmount)
+            );
+        }
+        let mut parts = book_parts(&book);
+        parts.asks.clear();
+        let no_asks = BookSnapshot::new(parts).unwrap();
+        for exact_in in [true, false] {
+            assert_eq!(
+                quote(&no_asks, Side::BuyBase, exact_in, 1_000_000, &up),
+                Err(QuoteError::EmptyBook)
+            );
+            assert_eq!(
+                quote(&no_asks, Side::BuyBase, exact_in, 0, &up),
+                Err(QuoteError::ZeroAmount)
+            );
+        }
+    }
+
+    #[test]
+    fn a_smallest_size_off_the_step_is_stepped_up_and_at_least_one_step() {
+        let mut parts = book_parts(&quote_book());
+        parts.rules.min_size = Amount(10_500);
+        let book = BookSnapshot::new(parts.clone()).unwrap();
+        let up = fee(FeeToken::Quote, FeeRounding::Up);
+        let below = |min| {
+            Err(QuoteError::BelowMinimum {
+                min: Amount(min),
+                unit: MinUnit::Base,
+            })
+        };
+        assert_eq!(
+            quote(&book, Side::SellBase, true, 10_900, &up),
+            below(11_000)
+        );
+        parts.rules.min_size = Amount(0);
+        parts.rules.min_value = None;
+        let book = BookSnapshot::new(parts).unwrap();
+        assert_eq!(quote(&book, Side::SellBase, true, 999, &up), below(1_000));
+    }
+
+    #[test]
+    fn a_fee_taking_the_whole_output_rounds_it_to_nothing() {
+        let book = quote_book();
+        let all = VenueFee {
+            rate: FeeRate::from_ppb(1_000_000_000).unwrap(),
+            ..fee(FeeToken::Output, FeeRounding::Up)
+        };
+        assert_eq!(
+            quote(&book, Side::SellBase, true, 80_000_000, &all),
+            Err(QuoteError::BelowMinimum {
+                min: Amount(1),
+                unit: MinUnit::Quote,
+            })
+        );
+        // Exact-out with the fee on the output has no answer at 100%.
+        assert_eq!(
+            quote(&book, Side::SellBase, false, 600_000_000, &all),
+            Err(QuoteError::Overflow)
+        );
+    }
+
+    /// The four requests, as (side, whether the input is fixed).
+    fn all_requests() -> [(Side, bool); 4] {
+        [
+            (Side::SellBase, true),
+            (Side::BuyBase, true),
+            (Side::BuyBase, false),
+            (Side::SellBase, false),
+        ]
+    }
+
+    /// Every fee: each token, each rounding.
+    fn all_fees() -> Vec<VenueFee> {
+        let tokens = [
+            FeeToken::Base,
+            FeeToken::Quote,
+            FeeToken::Input,
+            FeeToken::Output,
+        ];
+        tokens
+            .into_iter()
+            .flat_map(|token| [FeeRounding::Up, FeeRounding::Down].map(|r| fee(token, r)))
+            .collect()
+    }
+
+    #[test]
+    fn every_request_with_every_fee() {
+        // E13, as agreed: side, input fixed, fee token, rounding, amount_in,
+        // amount_out, fee, of.
+        use FeeRounding::{Down, Up};
+        use FeeSide::{Input as In, Output as Out};
+        use FeeToken::{Base, Input, Output, Quote};
+        use Side::{BuyBase as Buy, SellBase as Sell};
+        let table = [
+            (Sell, true, Base, Up, 79_999_460, 773_984_900, 207_460, In),
+            (Sell, true, Base, Down, 79_999_459, 773_984_900, 207_459, In),
+            (
+                Sell,
+                true,
+                Quote,
+                Up,
+                80_000_000,
+                773_984_893,
+                2_017_607,
+                Out,
+            ),
+            (
+                Sell,
+                true,
+                Quote,
+                Down,
+                80_000_000,
+                773_984_894,
+                2_017_606,
+                Out,
+            ),
+            (Sell, true, Input, Up, 79_999_460, 773_984_900, 207_460, In),
+            (
+                Sell,
+                true,
+                Input,
+                Down,
+                79_999_459,
+                773_984_900,
+                207_459,
+                In,
+            ),
+            (
+                Sell,
+                true,
+                Output,
+                Up,
+                80_000_000,
+                773_984_893,
+                2_017_607,
+                Out,
+            ),
+            (
+                Sell,
+                true,
+                Output,
+                Down,
+                80_000_000,
+                773_984_894,
+                2_017_606,
+                Out,
+            ),
+            (Buy, true, Base, Up, 999_999_473, 102_822_963, 268_037, Out),
+            (
+                Buy,
+                true,
+                Base,
+                Down,
+                999_999_473,
+                102_822_964,
+                268_036,
+                Out,
+            ),
+            (
+                Buy,
+                true,
+                Quote,
+                Up,
+                999_993_046,
+                102_823_000,
+                2_593_240,
+                In,
+            ),
+            (
+                Buy,
+                true,
+                Quote,
+                Down,
+                999_993_045,
+                102_823_000,
+                2_593_239,
+                In,
+            ),
+            (
+                Buy,
+                true,
+                Input,
+                Up,
+                999_993_046,
+                102_823_000,
+                2_593_240,
+                In,
+            ),
+            (
+                Buy,
+                true,
+                Input,
+                Down,
+                999_993_045,
+                102_823_000,
+                2_593_239,
+                In,
+            ),
+            (
+                Buy,
+                true,
+                Output,
+                Up,
+                999_999_473,
+                102_822_963,
+                268_037,
+                Out,
+            ),
+            (
+                Buy,
+                true,
+                Output,
+                Down,
+                999_999_473,
+                102_822_964,
+                268_036,
+                Out,
+            ),
+            (Buy, false, Base, Up, 729_410_999, 75_000_490, 195_510, Out),
+            (
+                Buy,
+                false,
+                Base,
+                Down,
+                729_410_999,
+                75_000_491,
+                195_509,
+                Out,
+            ),
+            (
+                Buy,
+                false,
+                Quote,
+                Up,
+                729_401_276,
+                75_000_000,
+                1_891_526,
+                In,
+            ),
+            (
+                Buy,
+                false,
+                Quote,
+                Down,
+                729_401_275,
+                75_000_000,
+                1_891_525,
+                In,
+            ),
+            (
+                Buy,
+                false,
+                Input,
+                Up,
+                729_401_276,
+                75_000_000,
+                1_891_526,
+                In,
+            ),
+            (
+                Buy,
+                false,
+                Input,
+                Down,
+                729_401_275,
+                75_000_000,
+                1_891_525,
+                In,
+            ),
+            (
+                Buy,
+                false,
+                Output,
+                Up,
+                729_410_999,
+                75_000_490,
+                195_510,
+                Out,
+            ),
+            (
+                Buy,
+                false,
+                Output,
+                Down,
+                729_410_999,
+                75_000_491,
+                195_509,
+                Out,
+            ),
+            (Sell, false, Base, Up, 62_016_826, 600_005_700, 160_826, In),
+            (
+                Sell,
+                false,
+                Base,
+                Down,
+                62_016_825,
+                600_005_700,
+                160_825,
+                In,
+            ),
+            (
+                Sell,
+                false,
+                Quote,
+                Up,
+                62_017_000,
+                600_003_324,
+                1_564_076,
+                Out,
+            ),
+            (
+                Sell,
+                false,
+                Quote,
+                Down,
+                62_017_000,
+                600_003_325,
+                1_564_075,
+                Out,
+            ),
+            (Sell, false, Input, Up, 62_016_826, 600_005_700, 160_826, In),
+            (
+                Sell,
+                false,
+                Input,
+                Down,
+                62_016_825,
+                600_005_700,
+                160_825,
+                In,
+            ),
+            (
+                Sell,
+                false,
+                Output,
+                Up,
+                62_017_000,
+                600_003_324,
+                1_564_076,
+                Out,
+            ),
+            (
+                Sell,
+                false,
+                Output,
+                Down,
+                62_017_000,
+                600_003_325,
+                1_564_075,
+                Out,
+            ),
+        ];
+        let book = quote_book();
+        for (side, exact_in, token, rounds, amount_in, amount_out, charged, of) in table {
+            let requested = match (side, exact_in) {
+                (Sell, true) => 80_000_000,
+                (Buy, true) => 1_000_000_000,
+                (Buy, false) => 75_000_000,
+                (Sell, false) => 600_000_000,
+            };
+            let with = fee(token, rounds);
+            let got = quote(&book, side, exact_in, requested, &with).unwrap();
+            let want = (Amount(amount_in), Amount(amount_out), Amount(charged), of);
+            assert_eq!(
+                (got.amount_in, got.amount_out, got.fee.amount, got.fee.of),
+                want,
+                "{side:?} {exact_in} {token:?} {rounds:?}"
+            );
+        }
+    }
+
+    /// Request amounts from below the smallest order to past the book's
+    /// depth, in base and quote units alike.
+    fn sweep() -> Vec<u128> {
+        let mut amounts = Vec::new();
+        let mut amount = 900;
+        while amount < 40_000_000_000 {
+            amounts.push(amount);
+            amount = amount * 13 / 10 + 7;
+        }
+        amounts
+    }
+
+    #[test]
+    fn a_quote_with_more_in_never_gives_less_out() {
+        let book = quote_book();
+        for (side, exact_in) in all_requests() {
+            for with in all_fees() {
+                let answers: Vec<BookQuote> = sweep()
+                    .into_iter()
+                    .filter_map(|amount| quote(&book, side, exact_in, amount, &with).ok())
+                    .collect();
+                assert!(answers.len() > 10, "{side:?} {exact_in} {with:?}");
+                for a in &answers {
+                    for b in &answers {
+                        if a.amount_in < b.amount_in {
+                            assert!(
+                                a.amount_out <= b.amount_out,
+                                "{side:?} {exact_in} {with:?}: {a:?} then {b:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Each exact-out request is paired with its exact-in twin, so the
+    /// round trip covers all 32 combinations of side, fixed end, fee token
+    /// and rounding.
+    #[test]
+    fn an_exact_out_answer_fed_back_as_exact_in_gives_at_least_as_much() {
+        let book = quote_book();
+        for side in [Side::SellBase, Side::BuyBase] {
+            for with in all_fees() {
+                let mut checked = 0;
+                for amount in sweep() {
+                    let Ok(out) = quote(&book, side, false, amount, &with) else {
+                        continue;
+                    };
+                    let back = quote(&book, side, true, out.amount_in.0, &with).unwrap();
+                    assert!(
+                        back.amount_out >= out.amount_out,
+                        "{side:?} {with:?}: {out:?} back as {back:?}"
+                    );
+                    checked += 1;
+                }
+                assert!(checked > 10, "{side:?} {with:?}");
+            }
+        }
     }
 }

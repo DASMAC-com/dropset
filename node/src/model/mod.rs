@@ -68,10 +68,6 @@ pub use fee::FeeRate;
 /// checks so each shape has one definition.
 pub(crate) use id::{is_letter_or_digit, is_lower, is_lower_or_digit, shaped};
 pub use id::{AssetId, ChainName, Exchange, MarketId, Token, VenueId};
-#[expect(
-    unused_imports,
-    reason = "used by the quote trait, the book and the pools"
-)]
 pub use quote::{
     FeeCharge, FeeRounding, FeeSide, FeeSource, FeeToken, Fill, MinUnit, PartialReason, QuoteError,
     QuoteRequest, Specified, VenueFee,
