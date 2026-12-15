@@ -71,9 +71,9 @@ pub struct LadderQuote {
     /// The walk consumed the whole input, so `swap_exact_in` would not
     /// short-fill against the same book at the same clock.
     pub filled: bool,
-    /// The level the marginal input atom trades at: the rung the walk
-    /// ended on, or for a zero input the first rung a fill can reach (the
-    /// spot level). `None` when the ladder is empty.
+    /// The level the marginal input atom trades at: the last rung the walk
+    /// filled, or the spot level ([`TakeLadder::spot`]) when no leg fills,
+    /// a zero input included. `None` only when the ladder is empty.
     pub marginal: Option<Price>,
 }
 
@@ -108,7 +108,7 @@ impl TakeLadder {
     /// reusing its storage. Allocates (the book reconstruction sorts); run
     /// it at state update, never in a quote. A book the engine
     /// hard-rejects (a corrupt active list) leaves the ladder empty, so
-    /// every quote reports nothing filled.
+    /// every non-zero quote reports nothing filled.
     pub fn rebuild(&mut self, market: &MarketView<'_>, now_slot: SlotTime, now_unix: WallTime) {
         self.rungs.clear();
         self.taker_fee_ppm = market.header.taker_fee_ppm.get() as u128;
@@ -133,7 +133,7 @@ impl TakeLadder {
             let depth = lvl.size.min(*left);
             // An empty level or drained vault never fills. Dropping it is
             // exact: where the walk would stop at it (the budget cannot buy
-            // one atom), it stops at the next, dearer rung too.
+            // one atom), it stops at the next rung too, which is no cheaper.
             if depth == 0 {
                 continue;
             }
@@ -214,7 +214,7 @@ impl TakeLadder {
             // engine aborts on it, so refuse as the simulator does.
             if fill_in > u64::MAX as u128 {
                 return LadderQuote {
-                    filled: false,
+                    marginal: self.spot(),
                     ..LadderQuote::empty()
                 };
             }
@@ -230,9 +230,11 @@ impl TakeLadder {
             left = 0;
             break;
         }
+        // No leg filled: report the spot level, so the rate stays positive
+        // on any non-empty book and never rises with size.
         if q.legs == 0 {
             return LadderQuote {
-                marginal: q.marginal,
+                marginal: self.spot(),
                 ..LadderQuote::empty()
             };
         }
@@ -244,7 +246,9 @@ impl TakeLadder {
     }
 
     /// The spot level: the first rung a fill can reach, skipping rungs the
-    /// engine passes over when not taker-bound.
+    /// engine passes over when not taker-bound. A ladder of only such rungs,
+    /// where no input fills, falls back to its first rung, so the spot is
+    /// `None` only for an empty ladder.
     pub fn spot(&self) -> Option<Price> {
         self.rungs
             .iter()
@@ -346,7 +350,7 @@ mod tests {
         }
     }
 
-    /// A random price between 0.0001 and 10_000.
+    /// A random price between 0.0001 and about 100_000.
     fn price(rng: &mut Rng) -> Price {
         let significand = 10_000_000 + rng.below(89_999_999) as u32;
         let exponent = rng.below(9) as i8 - 4;
@@ -421,7 +425,11 @@ mod tests {
         let mut cumulative = 0u64;
         for r in &ladder.rungs {
             cumulative = cumulative.saturating_add(r.full_in);
-            out.extend([cumulative.saturating_sub(1), cumulative, cumulative + 1]);
+            out.extend([
+                cumulative.saturating_sub(1),
+                cumulative,
+                cumulative.saturating_add(1),
+            ]);
         }
         out
     }
@@ -516,7 +524,8 @@ mod tests {
         }
     }
 
-    /// Average quote latency over a deep book (every vault and level live).
+    /// Average quote latency over one random book (18 rungs a side at this
+    /// seed).
     /// Timing is machine-bound, so this prints rather than asserts; run it
     /// in release with `--ignored`, showing output, to measure.
     #[test]
@@ -528,7 +537,11 @@ mod tests {
         let market = MarketView::load(&data).unwrap();
         for side in [SwapSide::Buy, SwapSide::Sell] {
             let ladder = TakeLadder::build(&market, side, SLOT, UNIX);
-            let depth: u64 = ladder.rungs.iter().map(|r| r.full_in).sum::<u64>().max(2);
+            let depth = ladder
+                .rungs
+                .iter()
+                .fold(0u64, |sum, r| sum.saturating_add(r.full_in))
+                .max(2);
             let inputs: Vec<u64> = (0..QUOTES).map(|_| 1 + rng.below(depth)).collect();
             let start = std::time::Instant::now();
             for &amount in &inputs {
@@ -571,11 +584,44 @@ mod tests {
         let q = ladder.quote(0);
         assert!(q.filled);
         assert_eq!((q.in_amount, q.out_amount, q.legs), (0, 0, 0));
+        assert!(ladder.spot().is_some(), "the fixture book must rest bids");
         assert_eq!(q.marginal, ladder.spot());
 
         let empty = TakeLadder::new(SwapSide::Buy);
         assert_eq!(empty.spot(), None);
         assert_eq!(empty.quote(5), LadderQuote::empty());
+    }
+
+    /// A non-zero input that fills no leg (a one-atom budget that cannot buy
+    /// one output atom) still carries the spot level, so a non-empty book
+    /// never reports a zero rate, and that rate is at least the rate of any
+    /// larger quote that fills.
+    #[test]
+    fn unfilled_dust_carries_the_spot_level() {
+        let mut rng = Rng(0x6475_7374);
+        let mut unfilled = 0usize;
+        for _ in 0..200 {
+            let data = random_market(&mut rng);
+            let market = MarketView::load(&data).unwrap();
+            for side in [SwapSide::Buy, SwapSide::Sell] {
+                let ladder = TakeLadder::build(&market, side, SLOT, UNIX);
+                let Some(spot) = ladder.spot() else {
+                    continue;
+                };
+                let dust = ladder.quote(1);
+                if dust.legs > 0 {
+                    continue;
+                }
+                unfilled += 1;
+                assert!(!dust.filled);
+                assert_eq!(dust.marginal, Some(spot), "{side:?}");
+                let big = ladder.quote(1 << 30);
+                if let Some(level) = big.marginal.filter(|_| big.legs > 0) {
+                    assert!(ladder.rate_at(level) <= ladder.rate_at(spot), "{side:?}");
+                }
+            }
+        }
+        assert!(unfilled > 20, "only {unfilled} unfilled dust quotes");
     }
 
     /// Over a fillable range the marginal rate is positive and never rises,

@@ -480,16 +480,16 @@ one whole output atom at the next level, that remainder is unspent input too,
 and the take reverts. Both token programs are accepted through the token
 interface, classic SPL Token and Token-2022 alike.
 
-The SDK adapter (`DropsetAmm`) builds `swap_exact_in` for every router, with
-the 13 accounts above (`SWAP_ACCOUNTS_LEN`), and its taker is whatever
-authority the router names for the token transfers, never assumed to be the
-end user. Its quote agrees with the instruction: an input the simulated walk
-would not fully consume (thin depth, the leg cap, a sub-atom remainder) is
-reported as **cannot fill** (`AmmError::CannotFill`), never as a partial
-amount. Whether an input fills whole is not monotone in its size (a sub-atom
-gap can sit at a level boundary), so a router's size search finds an input
-that lands, not necessarily the largest. The plain `swap`
-stays for direct callers (the TUI, the taker bot, tests), built from the
+The SDK adapter (`DropsetAmm`) builds `swap_exact_in` for every router, with the
+13 accounts above (`SWAP_ACCOUNTS_LEN`), and its taker is whatever authority the
+router names for the token transfers, never assumed to be the end user. Its
+quote agrees with the instruction: an input the simulated walk would not fully
+consume (thin depth, the leg cap, a sub-atom remainder) is reported as **cannot
+fill** (`AmmError::CannotFill`), never as a partial amount (Titan's wrapper
+reports it in Titan's form instead, below). Whether an input fills whole is not
+monotone in its size (a sub-atom gap can sit at a level boundary), so a router's
+size search finds an input that lands, not necessarily the largest. The plain
+`swap` stays for direct callers (the TUI, the taker bot, tests), built from the
 generated builder or `DropsetAmm::plain_swap_instruction`.
 
 The SDK adapter is built for a named **deployment** (the router traits carry
@@ -500,29 +500,29 @@ committed, would otherwise price a mainnet route from attacker data, even
 though the swap itself still targets the right program.
 
 **The Titan module.** Titan's venue module quotes through `TitanBook`
-(`adapters::titan`), not `DropsetAmm::quote`, since its template runs the
-quote and its bounds search under a no-allocation assertion and requires a
+(`adapters::titan`), not `DropsetAmm::quote`, since its template runs the quote
+and its bounds search under a no-allocation assertion and requires a
 one-microsecond average. At each state update `TitanBook::update` builds a
 **take ladder** per side (`take_ladder::TakeLadder`): the walk's rungs in
-price-time priority, each with the depth a fill can take there and its
-full-fill input, output and fee. A quote walks the rungs with scalar
-arithmetic and computes only the taker-bound last leg. A differential test
-holds it equal to `simulate_swap` with no limit and no platform fee; it
-allocates nothing and runs in a few hundred nanoseconds on a full book. The
-quote takes no clock. The ladders are a snapshot at the clock passed to the
-update, so a level that expires before the swap lands is skipped on chain:
-the take then fills worse levels, or short-fills and reverts. An input the
-book cannot fully consume is reported in Titan's own form, `Ok` with
-`not_enough_liquidity` set and the amount the walk consumed, never an error
-(every template error allocates). Each quote carries the marginal rate,
-in raw output atoms per raw input atom net of the taker fee, at the level
-its last atom trades at; a zero input carries the spot rate. The rate never
-rises with size. A chord between two quotes can beat the rate at its left
-end by up to one input atom's worth of output for each full leg it
-crosses, because the engine floors a full leg's input. Titan's suite allows
-two output atoms of slack, so a market where one input atom buys many
-output atoms (a high-value base with few decimals, sold) can fail its
-mean-value check on an interval that crosses a level boundary.
+price-time priority, each with the depth a fill can take there and its full-fill
+input, output and fee. A quote walks the rungs with scalar arithmetic and
+computes only the taker-bound last leg. A differential test holds it equal to
+`simulate_swap` with no limit and no platform fee; it allocates nothing and ran
+in a few hundred nanoseconds on an 18-rung book. The quote takes no clock. The
+ladders are a snapshot at the clock passed to the update, so a level that
+expires before the swap lands is skipped on chain: the take then fills worse
+levels, or short-fills and reverts. An input the book cannot fully consume is
+reported in Titan's own form, `Ok` with `not_enough_liquidity` set and the
+amount the walk consumed, never an error (every template error allocates). Each
+quote carries the marginal rate, in raw output atoms per raw input atom net of
+the taker fee, at the level its last atom trades at; an input that fills no leg,
+zero included, carries the spot rate. The rate never rises with size. A chord
+between two quotes can beat the rate at its left end by up to one input atom's
+worth of output, plus one fee atom, for each full leg it crosses, because the
+engine floors a full leg's input and its fee. Titan's suite allows two output
+atoms of slack, so a market where one input atom buys many output atoms (a
+high-value base with few decimals, sold) can fail its mean-value check on an
+interval that crosses a level boundary.
 
 ### MCP servers — orthogonal to listing
 

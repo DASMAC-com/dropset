@@ -22,9 +22,12 @@
 //!   `bounds`. `swap_exact_in` reverts on such an input
 //!   (`ExactInShortFill`), so Titan must not route it.
 //! - Every quote carries a marginal [`TitanQuote::price`] in raw output
-//!   atoms per raw input atom: positive, never rising with size, and
-//!   bracketing each chord of the output curve. A zero input carries the
-//!   spot rate.
+//!   atoms per raw input atom: positive on any non-empty book and never
+//!   rising with size. A zero input, or one that fills no leg, carries the
+//!   spot rate. Titan also checks that the price brackets each chord of
+//!   the output curve within two output atoms; a chord crossing a level
+//!   boundary can exceed that where one input atom buys many output atoms
+//!   (`docs/interface.md`, "The Titan module").
 //!
 //! | `TradingVenue` method        | Here                                       |
 //! | ---------------------------- | ------------------------------------------ |
@@ -72,7 +75,8 @@ pub struct TitanQuote {
     /// The book cannot consume the whole request.
     pub not_enough_liquidity: bool,
     /// Marginal rate at `amount`, raw output atoms per raw input atom; the
-    /// spot rate at zero. Zero only for an empty book.
+    /// spot rate when no leg fills, a zero input included. Zero only for an
+    /// empty book.
     pub price: f64,
 }
 
