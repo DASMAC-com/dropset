@@ -631,6 +631,28 @@ class PassTests(unittest.TestCase):
         line = next(s for s in ctx.steps if s["step"] == "notifications")["line"]
         self.assertEqual(line, "would dismiss 2 notification(s)")
 
+    def test_nothing_arms_the_daily_pass_and_it_removes_nothing_unasked(self):
+        # The prune and the private-dir wipe both stay dry; the prune's
+        # would-remove set makes no item (the analyst's own apply takes it).
+        removed = {
+            "removed": [
+                {"path": f"{BASE}/.claude/worktrees/eng-10", "branch": "eng-10"}
+            ],
+            "branches_removed": ["eng-12"],
+            "skipped": [],
+            "dry_run": True,
+        }
+        run = FakeRun(prune_out=removed)
+        ctx = make_ctx(run)
+        run_pass(ctx)
+        self.assertFalse(ctx.armed)
+        self.assertIn("--dry-run", tool_calls(run, "prune_worktrees.py")[0])
+        for call in tool_calls(run, "cargo_lanes.py"):
+            self.assertNotIn("--private-apply", call)
+        step = next(s for s in ctx.steps if s["step"] == "prune")
+        self.assertEqual(step["kind"], "attention")
+        self.assertEqual(upkeep.analyst_items([step]), [])
+
     def test_the_dismissal_is_armed_on_its_own_flag_without_a_board_gate(self):
         # eng-11's issue is still started (In Review, say), but its PR merged:
         # the sweep is not narrowed by the board, and it applies even
@@ -1378,7 +1400,7 @@ class PassTests(unittest.TestCase):
         plain = ["--json", "--apply", "--closed-issues", ""]
         self.assertEqual(calls, [plain, plain])
 
-    def _private_calls(self, armed, lookup):
+    def _private_calls(self, lookup):
         calls: list = []
         base_run = FakeRun()
 
@@ -1392,25 +1414,28 @@ class PassTests(unittest.TestCase):
             target = Path(home) / "target"
             for name in ("dropset", "dropset-1", "dropset-2200", "dropset-2298"):
                 (target / name).mkdir(parents=True)
-            ctx = make_ctx(run, armed=armed, lookup=lookup)
+            ctx = make_ctx(run, lookup=lookup)
             ctx.cargo_env = {"CARGO_HOME": home}
             run_pass(ctx)
         return calls, next(s for s in ctx.steps if s["step"] == "lanes")
 
-    def test_an_orphaned_private_dir_goes_only_when_armed(self):
+    def test_an_orphaned_private_dir_goes_only_on_its_ticked_item(self):
         seen: list = []
 
         def lookup(numbers):
             seen.append(numbers)
             return {2200: "completed", 2298: "started"}
 
-        calls, _ = self._private_calls(False, lookup)
+        calls, step = self._private_calls(lookup)
         self.assertIn([2200, 2298], seen)
         self.assertEqual(calls, [["--json", "--apply", "--closed-issues", "2200"]])
-        calls, _ = self._private_calls(True, lookup)
+        self.assertEqual(step["orphans"], [2200])
+        (item,) = upkeep.analyst_items([step])
+        self.assertEqual(item["kind"], "fix")
+        self.assertEqual(item["detail"], ["dropset-2200"])
         self.assertEqual(
-            calls,
-            [["--json", "--apply", "--closed-issues", "2200", "--private-apply"]],
+            item["command"][2:],
+            ["--json", "--apply", "--private-apply", "--closed-issues", "2200"],
         )
 
     def test_an_unreadable_status_holds_every_private_dir(self):
@@ -1419,7 +1444,7 @@ class PassTests(unittest.TestCase):
                 raise RuntimeError("linear down")
             return {10: "completed"}
 
-        calls, step = self._private_calls(True, lookup)
+        calls, step = self._private_calls(lookup)
         # No closed set at all: the tool holds every private dir as unread.
         self.assertEqual(calls, [["--json", "--apply"]])
         self.assertFalse(step["ok"])
@@ -3087,25 +3112,11 @@ class PreflightTests(unittest.TestCase):
     def test_an_unreadable_dev_config_skips_the_aws_probe_naming_it(self):
         # A string is no valid toggle, so the whole file fails validation.
         run, calls = self.fake()
-        dev_config_fixture.use(self, {"upkeep.armed": "yes"})
+        dev_config_fixture.use(self, {"node.deployed": "yes"})
         with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             found = upkeep.auth_preflight(make_ctx(run))
         self.assertFalse([c for c in calls if c[0] == "aws"])
-        self.assertIn("upkeep.armed", found["aws"])
-
-
-class ArmedTests(unittest.TestCase):
-    def test_the_dev_config_arms_the_pass(self):
-        dev_config_fixture.use(self, {"upkeep.armed": True})
-        self.assertTrue(upkeep.armed())
-
-    def test_unset_is_a_dry_run(self):
-        dev_config_fixture.use(self, {})
-        self.assertFalse(upkeep.armed())
-
-    def test_an_unreadable_dev_config_fails_closed(self):
-        dev_config_fixture.use(self, {"upkeep.armed": "yes"})
-        self.assertFalse(upkeep.armed())
+        self.assertIn("node.deployed", found["aws"])
 
 
 ALL_SCOPES = "  - Token scopes: 'gist', 'notifications', 'read:org', 'repo', 'workflow'"
@@ -3286,9 +3297,8 @@ class CliTests(unittest.TestCase):
 
     def test_the_daily_pass_always_dismisses_and_prune_only_under_apply(self):
         # The pre-launch's notifications line reads "dismissed": `run` arms the
-        # dismissal whatever upkeep.armed says, while `prune` arms both
+        # dismissal and never the prune, while `prune` arms both
         # steps on its own --apply alone.
-        dev_config_fixture.use(self, {"upkeep.armed": False})
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
@@ -3483,9 +3493,6 @@ class CliTests(unittest.TestCase):
             self.assertFalse(upkeep.items_path(base).exists())
 
     def test_recheck_reruns_unarmed_and_leaves_the_item_list_alone(self):
-        saved_armed = upkeep.armed
-        self.addCleanup(setattr, upkeep, "armed", saved_armed)
-        upkeep.armed = lambda: True
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()

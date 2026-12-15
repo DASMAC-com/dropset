@@ -246,8 +246,8 @@ naming table.)
   1Password sign-in gate (`architect-sessions-and-gates.md` → "The 1Password
   sign-in gate"), the AWS gate and then `.claude/tools/upkeep.py run --if-stale`
   in the typed tab: fast-forward, CLI upgrade, the prune of completed or
-  canceled issues' worktrees (a dry run unless the dev config sets
-  `upkeep.armed`), the dismissal of every merged or closed PR's notifications
+  canceled issues' worktrees (always a dry run: the analyst's own prune
+  removes them), the dismissal of every merged or closed PR's notifications
   (always armed — it destroys nothing), the cargo-lane report and wipe (always
   armed — a cache clean; see `fleet-and-cargo-pool.md` → "There are two wipes"),
   the settings checks and the purge dry-run. On a terminal the pass redraws two
@@ -284,8 +284,7 @@ naming table.)
   **Every later `dev` that day is warm** and starts or reopens the scheduler in
   the tab it was typed in, with no pass and no analyst. The marker is what stops
   a pass that failed to stamp from re-running the pre-launch on each `dev`.
-  `upkeep.skip` skips the pass and still opens the tabs; a failed pass warns and
-  the pre-launch proceeds.
+  A failed pass warns and the pre-launch proceeds.
 
   **Disk is a step of the pass, not a launch-tab print**
   (`.claude/tools/disk_report.py --json`, after the prune, so a
@@ -315,7 +314,7 @@ naming table.)
   then review between Backlog and Todo — the scheduler's companion, opened by
   the `dev` pre-launch beside the analyst. Built from the same parts as
   `schedule` (one shared `_ds_daily_role` body): the advisor tier, Bedrock by
-  default whatever `models.advisor_substrate` says, `anthropic` by word, a
+  default, `anthropic` by word, a
   reopen keeping the substrate its session recorded; the base repo, no worktree,
   no PR, no issue; display name `curate-<day>`, initial prompt `/curate`; the
   same idempotent create-or-resume and the same in-place cycle loop on its own

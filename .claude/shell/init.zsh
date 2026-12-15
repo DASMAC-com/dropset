@@ -1745,7 +1745,7 @@ _ds_topic_sid() {
 # model leaves the subscription. The verb → tier table is the code below, and
 # the tier → model + substrate table is the dev config's `[models]` section:
 #
-#   advisor,  advisor_substrate
+#   advisor                            (substrate: the verb's or token's)
 #   executor                           (substrate: the issue token's)
 #   helper                             (substrate: the issue token's)
 #   background                         (applied on Bedrock launches only)
@@ -1934,15 +1934,15 @@ _ds_advisor_may_mark() {
 # unsuffixed id to 200k without saying so.
 _ds_tier() {
   local tier="$1" override="$2" model substrate var="models.$1"
-  local src="the $tier substrate" models_advisor models_advisor_substrate
-  local models_executor models_helper
+  local src="the $tier substrate" models_advisor models_executor models_helper
   case "$tier" in
+    # A daily verb's substrate is its word (default Bedrock) and an
+    # architect's its issue token's, handed in as the override on every launch
+    # and reopen; only `models` passes none.
     advisor)
-      _ds_cfg models.advisor models.advisor_substrate || return 1
+      _ds_cfg models.advisor || return 1
       model="$models_advisor"
-      substrate="${override:-$models_advisor_substrate}"
-      # A bad value from the config names the key to fix.
-      [[ -z "$override" ]] && src=models.advisor_substrate
+      substrate="${override:-bedrock}"
       ;;
     # A task's or chore's substrate is its issue token's, handed in as the
     # override on every launch and reopen; only `models` passes none.
@@ -2916,8 +2916,7 @@ _ds_task_resume() {
 #
 # Secrets first: the pass reads the board and the PR set. `--if-stale` makes a
 # same-day reopen free — the tool's own stamp answers "ran today", and it stamps
-# only a run whose report reached the document. `[upkeep] skip = true` is the
-# off switch. A failure WARNS and the launch proceeds: upkeep is best-effort,
+# only a run whose report reached the document. A failure WARNS and the launch proceeds: upkeep is best-effort,
 # and a scheduler session must never be held hostage to it.
 #
 # The local INT trap is what makes Ctrl-C on a hung step mean "skip upkeep"
@@ -2931,14 +2930,8 @@ _ds_task_resume() {
 # nothing is handed to it here.
 _ds_upkeep() {
   setopt localoptions localtraps
-  local rc note interrupted='' upkeep_skip=0
+  local rc note interrupted=''
   local -a notes
-  _ds_cfg upkeep.skip
-  if [[ "$upkeep_skip" == 1 ]]; then
-    _ds_prelaunch_notes
-    print -u2 'dropset: upkeep.skip is on — skipping the upkeep pass.'
-    return 0
-  fi
   if ! cd "$_DS_REPO"; then
     _ds_prelaunch_notes
     print -u2 'dropset: no base checkout to run the upkeep pass in — skipping.'
@@ -3046,8 +3039,7 @@ _ds_daily_cycle() {
 #   schedule anthropic   the advisor tier on the subscription — the override
 #   schedule bedrock     the default, spelled out; a no-op
 #
-# BEDROCK BY DEFAULT, whatever `models.advisor_substrate` says (that governs
-# `architect` alone), so a scheduler session is priced like a worker rather
+# BEDROCK BY DEFAULT, so a scheduler session is priced like a worker rather
 # than vanishing into the subscription's opaque allowance. Its lever fold's
 # `model: opus` spawn lands on the executor model there (`_ds_claude`).
 #
@@ -3458,7 +3450,7 @@ _ds_relaunch_knobs() {
 #   curate anthropic   the advisor tier on the subscription — the override
 #   curate bedrock     the default, spelled out; a no-op
 #
-# Bedrock by default whatever `models.advisor_substrate` says, a reopen
+# Bedrock by default, a reopen
 # keeping the substrate its session recorded; the base repo, no worktree, no
 # PR; its own cycle counter and marker (`curate-cycle-<date>`,
 # `curate-cycle-pending`); display name `curate-<day>`, prompt `/curate`. A
@@ -3766,7 +3758,8 @@ models() {
     model='' substrate=''
     { read -r model; read -r substrate; } <<< "$(_ds_tier "$tier" '')"
     if [[ -n "$substrate" ]]; then
-      # A task's or chore's substrate is its issue token's, not a setting.
+      # A launch's substrate is its verb's word or issue token's, not a setting.
+      substrate="the launch's substrate"
       [[ "$tier" != advisor ]] && substrate="the issue token's"
       print -r -- "$tier  $model  ($substrate)"
     else

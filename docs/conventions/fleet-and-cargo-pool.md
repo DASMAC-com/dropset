@@ -219,9 +219,9 @@ two-hex-character directories of an older layout, a lane above the current
 count, a `.wipe-` tombstone left by an interrupted wipe. A lane with a build
 running is skipped and the line says so. A session that opened before the
 pre-launch and started a build is the usual cause, and that lane waits for the
-close-out wipe, or the upkeep wipe when there is none. **The wipe applies
-whether or not upkeep is armed**: it is a cache clean, not a destructive item,
-so `upkeep.armed` gates only the worktree prune. A build the process table
+close-out wipe, or the upkeep wipe when there is none. **The wipe always
+applies**: it is a cache clean, not a destructive item, so only a private
+directory's orphan removal waits on a ticked item. A build the process table
 missed fails and reruns; the lane is a cache. The `dev` pre-launch runs
 upkeep, so a fresh day's `dev` triggers the wipe each development session. The
 first build on each lane that day pays a cold dependency build of about five
