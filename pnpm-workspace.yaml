@@ -35,10 +35,12 @@ onlyBuiltDependencies:
 # entry once its parent's own range clears the advisory. Spectacle's
 # decode-uri-component has no override: the fixed line is ESM-only, which
 # its CJS query-string 7 cannot require, and query-string 9 drops the named
-# exports Spectacle imports. Nor has its glob: rimraf 3, which
+# exports Spectacle imports. Nor does Spectacle's glob: rimraf 3, which
 # broadcast-channel pins exactly, calls glob 7's callback API, gone from
 # the fixed line. Those three ids are standing exceptions in
-# cfg/pnpm-audit.toml, dropped once Spectacle's chain can take the fix.
+# cfg/pnpm-audit.toml: the decoder's two are dropped once Spectacle's
+# query-string can take the fixed decoder, and glob's once
+# broadcast-channel moves off rimraf 3.
 overrides:
   '@metamask/utils>uuid': '^11.1.1'
   '@types/react': '^19'
