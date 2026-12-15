@@ -15,7 +15,7 @@ inputs:
       shadows the copy in the Agave bundle
     required: true
   solana-version:
-    description: 'Solana CLI version to install (e.g. v4.4.2)'
+    description: 'Solana CLI version to install (e.g. v4.5.0)'
     required: true
 name: 'Install toolchain'
 runs:
