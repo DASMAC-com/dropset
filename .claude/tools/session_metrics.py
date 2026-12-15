@@ -671,6 +671,19 @@ _BOOTSTRAP_REBASED_RE = re.compile(
 )
 # A backgrounded call's result, which holds none of its output.
 _BACKGROUNDED = "running in background"
+# A gate run: review-pr's freshness check (`review_diff.py --gate-only` /
+# `--gate-out`, without `--rebase`) and step 17's `verify_head.py`. A green one
+# ends the rebase episodes open before it; the first one ends the opening phase
+# and `verify_head.py` begins the gate phase.
+_GATE_TOOL = "review_diff.py"
+_VERIFY_TOOL = "verify_head.py"
+# A rebase that stopped on a conflict: the tools' stopped outcome, or git's own.
+_CONFLICT_RE = re.compile(
+    r'"outcome":\s*"stopped"|CONFLICT|could not apply|Resolve all conflicts'
+)
+# The phases a rebase record names. Opening is the review's own choice (and
+# the bootstrap's, before any gate run); the rest are forced.
+PHASES = ("opening", "review", "gate", "queue")
 
 
 def friction_kind(command: str) -> str | None:
@@ -694,6 +707,12 @@ def friction_kind(command: str) -> str | None:
         script = Path(tokens[1]).name
         if script in _REBASE_TOOLS and "--rebase" in tokens:
             return "rebase-tool"
+        if script == _GATE_TOOL and any(
+            t == "--gate-only" or t.startswith("--gate-out") for t in tokens
+        ):
+            return "gate"
+        if script == _VERIFY_TOOL:
+            return "gate-verify"
         if script == _BOOTSTRAP_TOOL:
             return "rebase-bootstrap"
     if tokens[:3] == ["gh", "pr", "merge"]:
@@ -762,6 +781,59 @@ class FrictionEvent:
 
 
 @dataclass
+class RebaseEpisode:
+    """One rebase or re-enqueue and the main loop's spend from it to the next
+    gate pass or the next enqueue that takes (to the session's end, ``open``,
+    with neither). A rebase that moved nothing is recorded too (``moved``
+    false) and is in no count: ``Friction.events`` holds only the moved ones.
+    ``after_cost`` is the older upper bound, everything after the start.
+    ``live`` is the digest's: the build sessions live at ``at``."""
+
+    kind: str
+    phase: str
+    conflicted: bool
+    moved: bool
+    at: str | None
+    index: int
+    end_index: int | None = None
+    end_at: str | None = None
+    seconds: int | None = None
+    turns: int = 0
+    cost: float | None = None
+    input: int = 0
+    output: int = 0
+    cache_creation: int = 0
+    cache_read: int = 0
+    prefix: int = 0
+    after_cost: float | None = None
+    open: bool = True
+    live: int | None = None
+
+    def forced(self) -> bool:
+        return self.moved and self.phase != "opening"
+
+    def to_dict(self) -> dict:
+        return {
+            "kind": self.kind,
+            "phase": self.phase,
+            "conflicted": self.conflicted,
+            "moved": self.moved,
+            "at": self.at,
+            "seconds": self.seconds,
+            "turns": self.turns,
+            "cost": self.cost,
+            "input": self.input,
+            "output": self.output,
+            "cache_creation": self.cache_creation,
+            "cache_read": self.cache_read,
+            "prefix": self.prefix,
+            "after_cost": self.after_cost,
+            "open": self.open,
+            "live": self.live,
+        }
+
+
+@dataclass
 class DaySpan:
     """The session's first and last record stamps and its longest idle gap,
     with the main-session spend after that gap."""
@@ -821,6 +893,11 @@ class Friction:
         self._enqueued = False
         # A rebase tool ran in the background, so the count is not whole.
         self.rebase_unknown = False
+        # Every rebase and re-enqueue, moved or not; `events` keeps the moved.
+        self.episodes: list[RebaseEpisode] = []
+        self._open: list[RebaseEpisode] = []
+        self._gate_seen = False
+        self._at_gate = False
 
     def observe(self, rec: dict) -> None:
         if rec.get("type") == API_REQUEST_BLOB:
@@ -883,6 +960,13 @@ class Friction:
             if found is None:
                 return
             text = _result_text(item.get("content"))
+            moved = True
+            if found in ("gate", "gate-verify"):
+                self._gate_seen = True
+                self._at_gate = self._at_gate or found == "gate-verify"
+                if not item.get("is_error") and _BACKGROUNDED not in text:
+                    self._close_episodes(stamp)
+                return
             if found in ("rebase-tool", "rebase-bootstrap"):
                 if _BACKGROUNDED in text:
                     # Its output went to a file this walk never reads, so
@@ -896,12 +980,9 @@ class Friction:
                     moved = bool(step) and not any(
                         marker in step.group(1) for marker in _REBASE_NOOPS
                     )
-                if not moved:
-                    return
                 found = "rebase"
             elif found == "rebase":
-                if any(marker in text for marker in _REBASE_NOOPS):
-                    return
+                moved = not any(marker in text for marker in _REBASE_NOOPS)
             elif item.get("is_error"):
                 # An enqueue that errored never took, so the next is not a re-.
                 return
@@ -909,12 +990,70 @@ class Friction:
                 # The first enqueue, or the plain fallback for one whose
                 # `--auto` did not take: neither follows a dequeue.
                 self._enqueued = True
+                self._close_episodes(stamp)
                 return
             else:
                 found = "re-enqueue"
-            self.events.append(
-                FrictionEvent(kind=found, at=stamp, index=len(self.timeline))
+                self._close_episodes(stamp)
+            self._record(
+                found,
+                moved,
+                found == "rebase" and bool(_CONFLICT_RE.search(text)),
+                stamp,
             )
+
+    def _phase(self) -> str:
+        if self._enqueued:
+            return "queue"
+        if self._at_gate:
+            return "gate"
+        return "review" if self._gate_seen else "opening"
+
+    def _record(
+        self, kind: str, moved: bool, conflicted: bool, stamp: str | None
+    ) -> None:
+        index = len(self.timeline)
+        if moved:
+            self.events.append(FrictionEvent(kind=kind, at=stamp, index=index))
+        episode = RebaseEpisode(
+            kind=kind,
+            phase=self._phase(),
+            conflicted=conflicted,
+            moved=moved,
+            at=stamp,
+            index=index,
+        )
+        self.episodes.append(episode)
+        self._open.append(episode)
+
+    def _close_episodes(self, stamp: str | None) -> None:
+        """A gate pass or an enqueue that took ends every open episode."""
+        for episode in self._open:
+            episode.end_index = len(self.timeline)
+            episode.end_at = stamp
+        self._open = []
+
+    def _price_episodes(self) -> None:
+        for ep in self.episodes:
+            end = len(self.timeline) if ep.end_index is None else ep.end_index
+            span = self.timeline[ep.index : end]
+            ep.open = ep.end_index is None
+            ep.turns = len(span)
+            by_model = _sum_by_model(span)
+            ep.cost = price_or_none(by_model)
+            ep.input = sum(t.input for t in by_model.values())
+            ep.output = sum(t.output for t in by_model.values())
+            ep.cache_creation = sum(t.cache_creation for t in by_model.values())
+            ep.cache_read = sum(t.cache_read for t in by_model.values())
+            if ep.index:
+                _, _, before = self.timeline[ep.index - 1]
+                ep.prefix = before.input + before.cache_creation + before.cache_read
+            ep.after_cost = price_or_none(self.after(ep.index))
+            stop = self.last if ep.open else ep.end_at
+            if ep.at is not None and stop is not None:
+                ep.seconds = max(
+                    0, int((_parse_stamp(stop) - _parse_stamp(ep.at)).total_seconds())
+                )
 
     def after(self, index: int) -> dict[str, Tokens]:
         return _sum_by_model(self.timeline[index:])
@@ -934,6 +1073,7 @@ class Friction:
         return min(points) if points else None
 
     def finish(self) -> tuple[list[FrictionEvent], DaySpan]:
+        self._price_episodes()
         for event in self.events:
             event.after = self.after(event.index)
             event.cost = price_or_none(event.after)
@@ -1646,6 +1786,7 @@ class SessionAggregator:
             ),
             "rebases": rebases,
             "rebases_unknown": self.friction.rebase_unknown,
+            "rebase_episodes": self.friction.episodes,
             "day_span": day_span,
             "wait": self.wait.finish(),
             "days": dict(sorted(self.days.items())),
@@ -2388,6 +2529,8 @@ def to_json(report: dict) -> str:
                 "after_tokens": sum(_tier_sum(t) for t in obj.after.values()),
                 "cost": None if obj.cost is None else round(obj.cost, 6),
             }
+        if isinstance(obj, RebaseEpisode):
+            return obj.to_dict()
         if isinstance(obj, DaySpan):
             return {
                 "first": obj.first,

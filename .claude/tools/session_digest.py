@@ -1111,6 +1111,30 @@ def wait_section(
     )
 
 
+def episode_records(sessions: list[SessionDigest]) -> list[list[dict]]:
+    """Each session's rebase episodes as JSON records, in session order, with
+    ``live`` set to the build sessions whose first-to-last stamps span the
+    episode's time (itself included). A session with no stamps, or no
+    episodes, adds nothing; a report from before the record holds none."""
+    windows = []
+    for s in sessions:
+        span = s.report.get("day_span")
+        if sm.tag_from_cwd(s.report.get("cwd")) and span and span.first and span.last:
+            windows.append((span.first, span.last))
+    out = []
+    for s in sessions:
+        records = []
+        for ep in s.report.get("rebase_episodes") or []:
+            ep.live = (
+                None
+                if ep.at is None
+                else sum(1 for first, last in windows if first <= ep.at <= last)
+            )
+            records.append(ep.to_dict())
+        out.append(records)
+    return out
+
+
 def to_twin(
     date: str,
     since: str,
@@ -1124,6 +1148,7 @@ def to_twin(
     consumer read instead of re-aggregating transcripts. ``ci`` is the CI
     section's :func:`ci_metrics.day_report` (or its ``error``), the
     evidence for queue timing; ``wait`` the wait section's."""
+    episodes = episode_records(sessions)
     return {
         "date": date,
         "since": since,
@@ -1133,6 +1158,7 @@ def to_twin(
         "wait": wait,
         "sessions": [
             {
+                "rebase_episodes": episodes[i],
                 "session_id": s.session_id,
                 "verb": s.head.verb,
                 "issue": fleet_cost.issue_of(s.head.cwd) or s.head.issue,
@@ -1162,7 +1188,7 @@ def to_twin(
                     for c in s.report["hardening_candidates"]
                 ],
             }
-            for s in sessions
+            for i, s in enumerate(sessions)
         ],
     }
 

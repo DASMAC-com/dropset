@@ -1043,6 +1043,33 @@ class BuildFiguresTests(unittest.TestCase):
             (412_000, 58_000, 1, 1348),
         )
 
+    def test_the_twin_carries_each_sessions_episodes_with_the_live_count(self):
+        episode = sm.RebaseEpisode(
+            kind="rebase",
+            phase="review",
+            conflicted=False,
+            moved=True,
+            at="2026-10-26T10:30:00",
+            index=3,
+        )
+        a = self._digest("/r/.claude/worktrees/1", 10)
+        a.report["rebase_episodes"] = [episode]
+        a.report["day_span"] = sm.DaySpan(
+            first="2026-10-26T10:00:00", last="2026-10-26T11:00:00"
+        )
+        b = self._digest("/r/.claude/worktrees/2", 10)
+        b.report["day_span"] = sm.DaySpan(
+            first="2026-10-26T10:20:00", last="2026-10-26T12:00:00"
+        )
+        c = self._digest("/r/.claude/worktrees/3", 10)
+        c.report["day_span"] = sm.DaySpan(
+            first="2026-10-26T11:30:00", last="2026-10-26T12:00:00"
+        )
+        rows = sd.to_twin("d", "s", [a, b, c], {}, [])["sessions"]
+        [record] = rows[0]["rebase_episodes"]
+        self.assertEqual((record["phase"], record["live"]), ("review", 2))
+        self.assertEqual(rows[1]["rebase_episodes"], [])
+
     def test_a_session_with_no_branch_has_no_build_row(self):
         block = sd.session_block(self._digest("/r", None))
         self.assertFalse(any(ln.startswith("- **Build**") for ln in block), block)
