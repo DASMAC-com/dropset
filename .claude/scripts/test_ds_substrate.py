@@ -456,7 +456,7 @@ class VerbLaunch(SubstrateHarness):
         )
         self.assertIn(
             "MODEL=judge-model[1m] USE=1 SUB=work-model[1m] SONNET=help-model[1m]"
-            " ARGS=--resume 13 ",
+            " WINDOW=1000000 ARGS=--resume 13 ",
             out,
             result.stderr,
         )
