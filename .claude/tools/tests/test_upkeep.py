@@ -2954,34 +2954,43 @@ class BriefTests(unittest.TestCase):
             ],
         }
 
-    def test_three_blocks_in_the_operators_layout(self):
+    def test_the_terminal_print_has_two_blocks_and_no_items(self):
         text = upkeep.render_brief(self.result())
         blocks = text.split("\n\n")
         self.assertTrue(blocks[0].startswith("Upkeep 12-09 "))
-        self.assertEqual(blocks[1], "Sign-Ins")
+        self.assertEqual(blocks[1], "Sign-ins")
         self.assertEqual(
             blocks[2],
             "- AWS: aws sts failed: expired; run: "
-            "aws sso login --use-device-code --no-browser\n"
+            "aws sso login --use-device-code\n"
             "- GitHub: Ok\n- Linear: Ok",
         )
         self.assertEqual(blocks[3], "Cost")
         self.assertIn("drift: no settled day past 15% (12-07 at 4.5%)", blocks[4])
-        self.assertEqual(blocks[5], "For the analyst")
-        self.assertEqual(
-            blocks[6],
-            "1.  operator  aws down\n2.  fix       hook-wiring: 1 guard(s) cannot fire",
-        )
-        # No DONE or CLEAN block, and no parked line: those are `--all`'s.
-        for gone in ("DONE", "CLEAN", "NEEDS A LOOK", "Session pending"):
+        self.assertEqual(len(blocks), 5)
+        # No item block, DONE or CLEAN block, and no parked line.
+        for gone in (
+            "For the analyst",
+            "hook-wiring",
+            "DONE",
+            "CLEAN",
+            "NEEDS A LOOK",
+            "Session pending",
+        ):
             self.assertNotIn(gone, text)
+
+    def test_the_document_copy_keeps_the_items(self):
+        blocks = upkeep.render_brief(self.result(), doc=True).split("\n\n")
+        self.assertEqual(blocks[5], "**For the analyst**")
+        self.assertIn("1. operator: aws down", blocks[6])
+        self.assertIn("2. fix: hook-wiring: 1 guard(s) cannot fire", blocks[6])
 
     def test_bold_on_a_terminal_and_markdown_bold_in_the_doc(self):
         tty = upkeep.render_brief(self.result(), bold=upkeep.terminal_bold)
-        self.assertIn("\033[1mSign-Ins\033[0m", tty)
+        self.assertIn("\033[1mSign-ins\033[0m", tty)
         self.assertNotIn("**", tty)
         doc = upkeep.defang(upkeep.render_brief(self.result(), doc=True))
-        for heading in ("**Sign-Ins**", "**Cost**", "**For the analyst**"):
+        for heading in ("**Sign-ins**", "**Cost**", "**For the analyst**"):
             self.assertIn(f"\n{heading}\n", doc)
         # The doc copy is still readable by the analyst's section read.
         spliced = upkeep.splice_section("# Planning\n", upkeep.REPORT_HEADING, doc)
@@ -3000,7 +3009,10 @@ class BriefTests(unittest.TestCase):
     def test_sign_ins_never_probed_say_not_checked(self):
         text = upkeep.render_brief({"ran_at": "t", "armed": False, "steps": []})
         self.assertIn("- AWS: not checked\n- GitHub: not checked", text)
-        self.assertTrue(text.endswith("For the analyst\n\nnothing"))
+        doc = upkeep.render_brief(
+            {"ran_at": "t", "armed": False, "steps": []}, doc=True
+        )
+        self.assertTrue(doc.endswith("**For the analyst**\n\n- nothing"))
 
 
 class PreflightTests(unittest.TestCase):
@@ -3475,13 +3487,15 @@ class CliTests(unittest.TestCase):
             upkeep.write_report = boom
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 upkeep.run(["upkeep.py", "run"])
-            # A failed write is a `failed` item, its retry the whole pass.
-            items = out.getvalue().split("For the analyst\n\n")[1]
-            self.assertEqual(
-                items, "1.  failed    planning document: not written: Linear down\n"
-            )
+            # A failed write is a `failed` item, its retry the whole pass: in
+            # the items file, never in the terminal print.
+            self.assertNotIn("For the analyst", out.getvalue())
             self.assertFalse(upkeep.stamp_path(base).exists())
             written = json.loads(upkeep.items_path(base).read_text())
+            self.assertEqual(
+                written["items"][0]["text"],
+                "planning document: not written: Linear down",
+            )
             self.assertEqual(
                 written["items"][0]["command"],
                 ["python3", ".claude/tools/upkeep.py", "run"],

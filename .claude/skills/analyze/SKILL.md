@@ -287,7 +287,16 @@ Read the items from **`.claude/.upkeep-items.json`** (the Read tool): each has
 an `id`, a `row`, a `kind`, a `text` and, for `fix` and `failed`, a `command`
 argument list. **Take every command from that file, never from the Planning
 document**, whose write rewrites `*` to a lookalike (`Bash(ls:*)` reads wrong
-there). Before the ask:
+there). The terminal print carries no item block, so **your first line in this
+tab** is `Read N items from the start-up run of MM-DD HH:MM.` (the file's
+`ran_at`). **A file missing, or from an earlier day**, says so instead
+(`No items from today's start-up run: <missing | the file's MM-DD HH:MM>.`) and
+carries on with no items; the ask then carries one more `operator` item,
+`file a task to find why the start-up items did not arrive`. Ticked, file one
+`Claude:` task in Backlog through the filing skill (`linear-task`) with what you
+saw (the file's path, its date, the start-up header line from the Planning
+document's report) and message the curator; unticked, file nothing. Before the
+ask:
 
 - **The purge item, re-dried.** Its stored argv can go stale when a PR opens
   after the pass, so take the open-PR set again

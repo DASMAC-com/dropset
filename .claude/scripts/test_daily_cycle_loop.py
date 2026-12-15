@@ -450,11 +450,46 @@ class PreLaunch(unittest.TestCase):
         proc, _ = self._plan()
         day = datetime.now().strftime("%-d")
         self.assertTrue(
-            proc.stderr.rstrip().endswith(
-                f"Waiting on curate-{day}'s state of play; the analyst opens the"
+            proc.stdout.rstrip().endswith(
+                f"  Waiting on curate-{day}'s state of play; the analyst opens the"
                 " scheduler on it."
             ),
-            proc.stderr,
+            proc.stdout,
+        )
+
+    def test_the_dispatch_prints_as_one_headed_handoffs_block(self):
+        proc, _ = self._plan(
+            DISPATCH_OUT="session-dispatch: secrets handed to curate (A_KEY, B_KEY)\n"
+            "curate (free) -> /dev/ttys001\n"
+            "session-dispatch: secrets handed to analyze (A_KEY, B_KEY)\n"
+            "analyze (free) -> /dev/ttys002\n"
+            "clients 2 of 22 (builders 0, free 2)"
+        )
+        lines = proc.stdout.splitlines()
+        head = lines.index("Handoffs")
+        self.assertEqual(lines[head - 1], "")
+        self.assertEqual(
+            lines[head + 1 : head + 4],
+            [
+                "  Opened curate (ttys001), analyze (ttys002). 2 of 22 clients.",
+                "  Secrets handed to curate.",
+                "  Secrets handed to analyze.",
+            ],
+        )
+        self.assertTrue(lines[-1].startswith("  Waiting on curate-"), lines)
+        # A good hand-off names the tab alone, never its keys or the prefix.
+        self.assertNotIn("A_KEY", proc.stdout)
+        self.assertNotIn("session-dispatch", proc.stdout)
+
+    def test_a_failed_secrets_hand_off_names_its_keys(self):
+        proc, _ = self._plan(
+            DISPATCH_OUT="curate (free) -> /dev/a\nanalyze (free) -> /dev/b\n"
+            "session-dispatch: secrets hand-off for curate (A_KEY) not taken "
+            "within 5s; pipe removed, that tab reads 1Password itself"
+        )
+        self.assertIn(
+            "  Secrets hand-off for curate (A_KEY) not taken within 5s;",
+            proc.stdout,
         )
 
     def test_the_dispatch_lines_fold_into_one_opened_line(self):
@@ -465,8 +500,8 @@ class PreLaunch(unittest.TestCase):
             "clients 2 of 16 (builders 0, free 2)"
         )
         self.assertEqual(
-            proc.stdout.strip().splitlines()[-1],
-            "Opened: curate (ttys001), analyze (ttys002). 2 of 16 clients.",
+            proc.stdout.strip().splitlines()[-2],
+            "  Opened curate (ttys001), analyze (ttys002). 2 of 16 clients.",
         )
         self.assertNotIn("sessions now open", proc.stdout)
         self.assertNotIn(" -> ", proc.stdout)
@@ -547,7 +582,7 @@ class PreLaunch(unittest.TestCase):
     def test_an_analyst_tab_that_did_not_open_runs_here(self):
         proc, calls = self._plan(DISPATCH_OUT="curate (free) -> /dev/a")
         self.assertEqual(calls[-1], "analyze  []")
-        self.assertIn("running it in this tab", proc.stderr)
+        self.assertIn("running it in this tab", proc.stdout)
 
     def test_with_neither_tab_the_analyst_runs_here_and_brings_the_curator(self):
         # A driver failure lists the tabs it DID open on stderr, indented.
@@ -556,8 +591,8 @@ class PreLaunch(unittest.TestCase):
             DISPATCH_RC="1",
         )
         self.assertEqual(calls[-1], "analyze  []")
-        self.assertIn("neither tab opened (dispatch exit 1)", proc.stderr)
-        self.assertIn("it dispatches the curator first", proc.stderr)
+        self.assertIn("Neither tab opened (dispatch exit 1)", proc.stdout)
+        self.assertIn("it dispatches the curator first", proc.stdout)
 
     def test_a_partial_batch_counts_the_tabs_the_driver_did_open(self):
         _, calls = self._plan(
@@ -573,29 +608,29 @@ class PreLaunch(unittest.TestCase):
             DISPATCH_OUT="curate (free) -> /dev/a\nheld  analyze (free): load 9.1"
         )
         self.assertEqual(calls[-1], "dispatch curate + analyze")
-        self.assertIn("held the analyst", proc.stderr)
+        self.assertIn("held the analyst", proc.stdout)
         # No analyst runs, so nothing will open the scheduler on the curator.
-        self.assertNotIn("Waiting on curate-", proc.stderr)
+        self.assertNotIn("Waiting on curate-", proc.stdout)
 
     def test_a_held_analyst_without_its_curator_names_curate_to_type(self):
         proc, calls = self._plan(DISPATCH_OUT="held  analyze (free): load 9.1")
         self.assertEqual(calls[-1], "dispatch curate + analyze")
-        self.assertIn("type `curate` in a new tab", proc.stderr)
-        self.assertNotIn("the analyst dispatches it first", proc.stderr)
+        self.assertIn("type `curate` in a new tab", proc.stdout)
+        self.assertNotIn("the analyst dispatches it first", proc.stdout)
 
     def test_with_both_held_nothing_runs_here(self):
         proc, calls = self._plan(
             DISPATCH_OUT="held  curate (free): cap 20\nheld  analyze (free): same"
         )
         self.assertEqual(calls[-1], "dispatch curate + analyze")
-        self.assertIn("held the curator", proc.stderr)
-        self.assertNotIn("neither tab opened", proc.stderr)
-        self.assertNotIn("Waiting on curate-", proc.stderr)
+        self.assertIn("held the curator", proc.stdout)
+        self.assertNotIn("Neither tab opened", proc.stdout)
+        self.assertNotIn("Waiting on curate-", proc.stdout)
 
     def test_an_analyst_without_its_curator_dispatches_it_first(self):
         proc, calls = self._plan(DISPATCH_OUT="analyze (free) -> /dev/b")
         self.assertEqual(calls[-1], "dispatch curate + analyze")
-        self.assertIn("the analyst dispatches it first", proc.stderr)
+        self.assertIn("the analyst dispatches it first", proc.stdout)
 
     def test_a_stamped_day_is_warm_and_runs_the_scheduler_here(self):
         proc, calls = self._plan(RAN='{"ran_today": true}')

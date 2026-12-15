@@ -241,15 +241,13 @@ The gate is `_ds_aws_login` in the committed
    if the probe failed.
 1. **Re-probe**, and refuse the launch if *that* fails.
 
-**The login is the device-code flow, with the browser left to the
-operator.** The plain flow opens the default browser, which silently
-signs in as whichever identity that browser already holds: an admin
-login can complete as the PowerUser and then fails at role-credential
-fetch with no access. `--use-device-code` prints a URL and an
-eight-character code to type on the AWS page, and `--no-browser` keeps
-the CLI from opening the URL itself, so the operator picks the browser
-(incognito if need be) and with it the identity. A login you run by hand
-takes the same flags.
+**The login is the device-code flow, its output filtered.** The gate
+runs it with `--no-browser` and pipes the output through
+`_ds_aws_login_filter`, which opens the link that fills the code in in
+the default browser and prints `If no browser opened: <link>` and the
+CLI's success line. An admin sign-in is done by hand in a private
+window, and the default browser's identity is the right one for
+sessions. A login you run by hand drops `--no-browser` to open it.
 
 **The profile must be an SSO profile.** `aws sso login` refreshes only
 a profile carrying `sso_session` (or the legacy inline
