@@ -25,6 +25,7 @@ the Linux CI runner exactly as they do locally.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import unittest
@@ -93,6 +94,25 @@ class HookSelfTests(unittest.TestCase):
                     digits and max(digits) > 0,
                     f"{name} --self-test printed no case count: {result.stdout!r}",
                 )
+
+    def test_the_headroom_hook_reports_a_capped_file_through_its_own_checkout(self):
+        """The positive path the in-file self-test cannot reach: a capped
+        markdown edit yields the additionalContext line, rooted at the edited
+        file's checkout (never the hook's own)."""
+        target = HOOKS.parents[1] / "docs" / "conventions" / "local-integrations.md"
+        payload = {"tool_name": "Edit", "tool_input": {"file_path": str(target)}}
+        result = subprocess.run(
+            [sys.executable, str(HOOKS / "skill_size_headroom.py")],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        context = json.loads(result.stdout)["hookSpecificOutput"]
+        self.assertEqual(context["hookEventName"], "PostToolUse")
+        self.assertIn("local-integrations.md", context["additionalContext"])
+        self.assertIn("room", context["additionalContext"])
 
     def test_no_unlisted_hook_has_a_self_test(self):
         """The reverse drift: a guard that grows a self-test must be added to

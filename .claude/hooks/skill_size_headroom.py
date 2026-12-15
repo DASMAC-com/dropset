@@ -19,7 +19,20 @@ import subprocess
 import sys
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
-TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools")
+
+
+def _checkout_of(path):
+    """The checkout holding ``path`` (the nearest ancestor with the size tool),
+    so a worktree edit is measured by its own tree even when the hook is wired
+    by the base checkout's path. ``None`` when no ancestor has it."""
+    here = os.path.dirname(os.path.abspath(path))
+    while True:
+        if os.path.isfile(os.path.join(here, ".claude", "tools", "skill_size.py")):
+            return here
+        parent = os.path.dirname(here)
+        if parent == here:
+            return None
+        here = parent
 
 
 def headroom(payload):
@@ -31,16 +44,17 @@ def headroom(payload):
     if not isinstance(path, str) or not path.endswith(".md"):
         # Every capped subject is a markdown file; skip the subprocess otherwise.
         return ""
-    root = os.path.normpath(os.path.join(TOOL, "..", ".."))
+    root = _checkout_of(path)
+    if root is None:
+        return ""
     try:
         result = subprocess.run(
             [
                 sys.executable,
-                os.path.join(TOOL, "skill_size.py"),
+                os.path.join(root, ".claude", "tools", "skill_size.py"),
                 "--root",
                 root,
-                "--path",
-                path,
+                "--path=" + path,
             ],
             capture_output=True,
             text=True,

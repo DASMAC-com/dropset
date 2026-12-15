@@ -1985,7 +1985,7 @@ class OverlappingPrsTests(unittest.TestCase):
         self.assertEqual(result["prs"][0]["shared_files"], ["src/lib.rs"])
 
     def test_a_queued_pr_is_marked(self):
-        rows = [{**self.ROWS[0], "mergeStateStatus": "QUEUED"}, self.ROWS[1]]
+        rows = [{**self.ROWS[0], "autoMergeRequest": {"enabledAt": "x"}}, self.ROWS[1]]
         self.assertTrue(self._run(["src/lib.rs"], rows)["prs"][0]["queued"])
         self.assertFalse(self._run(["src/lib.rs"])["prs"][0]["queued"])
 
@@ -2771,7 +2771,7 @@ class RebaseHintTest(unittest.TestCase):
             ("main", True, True, True),
         )
 
-    def test_the_refusal_carries_the_command(self):
+    def test_the_command_names_the_base(self):
         self.assertIn("--gate-only --rebase --verify", rd.rebase_command("dev"))
         self.assertIn("--base dev", rd.rebase_command("dev"))
 

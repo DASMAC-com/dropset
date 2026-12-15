@@ -1745,7 +1745,7 @@ def overlapping_prs(paths: list[str], limit: int = 30) -> dict:
                 "--limit",
                 str(limit),
                 "--json",
-                "number,title,headRefName,files,autoMergeRequest,mergeStateStatus",
+                "number,title,headRefName,files,autoMergeRequest",
             ],
             capture_output=True,
             text=True,
@@ -1781,9 +1781,9 @@ def overlapping_prs(paths: list[str], limit: int = 30) -> dict:
                     "branch": row.get("headRefName"),
                     "shared_files": shared,
                     "shared_count": len(shared),
-                    # In the merge queue (or set to auto-merge): about to land.
-                    "queued": bool(row.get("autoMergeRequest"))
-                    or row.get("mergeStateStatus") == "QUEUED",
+                    # Enqueued or set to auto-merge (`gh` has no merge-queue
+                    # field; the enqueue sets `autoMergeRequest`): about to land.
+                    "queued": bool(row.get("autoMergeRequest")),
                 }
             )
     hits.sort(key=lambda h: h["shared_count"], reverse=True)
@@ -2026,7 +2026,7 @@ def rebase_and_recheck(
     if not triage or not verdict["fetched"]:
         return 0, verdict
     if "error" in triage:
-        # The stale blocker says "re-run with --rebase": say why that cannot
+        # The stale blocker names the `--rebase` command: say why that cannot
         # help, so the caller never loops on it.
         return 0, {
             **verdict,
