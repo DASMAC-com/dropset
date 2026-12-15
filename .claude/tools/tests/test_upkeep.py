@@ -766,6 +766,17 @@ class PassTests(unittest.TestCase):
                 self.assertIn("--drop-node-modules", fixes[0]["command"])
                 self.assertNotIn("--dry-run", fixes[0]["command"])
 
+    def test_a_broken_node_modules_pass_needs_a_look_and_names_itself(self):
+        for armed in (False, True):
+            run = FakeRun()
+            run.modules_out = {"unexpected": "shape"}
+            ctx = make_ctx(run, armed=armed)
+            run_pass(ctx, upkeep.PRUNE_STEPS)
+            step = next(s for s in ctx.steps if s["step"] == "prune")
+            self.assertEqual(upkeep.step_kind(step), upkeep.ATTENTION)
+            texts = [i["text"] for i in upkeep.row_items(step)]
+            self.assertTrue(any("node_modules drop" in t for t in texts), texts)
+
     def _held_pass(self, close: str | None, written: datetime | None):
         """One prune over eng-10 (a tree) and eng-12 (a stray branch), with
         eng-10's transcript written at ``written`` and the digest history's

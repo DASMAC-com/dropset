@@ -483,7 +483,8 @@ def drop_node_modules(
     (:func:`stale_lock`) is idle, and any other lock holds it, so an idle but
     live session keeps its modules. The base checkout is never touched. A
     symlinked ``node_modules`` is reported, not followed or removed. A resumed
-    session reinstalls (``ensure_node_modules.py``)."""
+    session reinstalls (``ensure_node_modules.py``). A detached-HEAD tree is
+    left alone, as in :func:`prune`."""
     rc, out, err = git(["worktree", "list", "--porcelain"])
     if rc != 0:
         raise RuntimeError(f"git worktree list failed: {err.strip()}")

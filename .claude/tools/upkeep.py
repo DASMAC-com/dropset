@@ -759,10 +759,13 @@ def prune_modules(ctx: Ctx) -> dict:
 
 def step_prune(ctx: Ctx) -> None:
     modules = prune_modules(ctx)
-    pending = len(modules.get("modules") or [])
+    # A failed pass is as much the operator's to look at as a pending drop.
+    pending = len(modules.get("modules") or []) or bool(modules.get("modules_failed"))
     suffix = ""
-    if pending:
-        suffix = f"; {pending} idle node_modules to drop"
+    if modules.get("modules_failed"):
+        suffix = f"; node_modules drop failed: {modules['modules_failed']}"
+    elif pending:
+        suffix = f"; {len(modules['modules'])} idle node_modules to drop"
     elif modules.get("modules_dropped"):
         suffix = f"; dropped {len(modules['modules_dropped'])} idle node_modules"
     eligible = sorted(
@@ -2545,8 +2548,9 @@ def _board(s: dict) -> list[dict]:
 
 
 def _prune(s: dict) -> list[dict]:
-    # The dry run's would-remove set rides no item: the analyst's own unasked
-    # `prune --apply` (operator ruling) removes it. What that cannot clear: a
+    # The dry run's would-remove worktree set rides no item: the analyst's own
+    # unasked `prune --apply` (operator ruling) removes it; an idle
+    # node_modules drop does ride one `fix` item. What that cannot clear: a
     # live lock or a name that matches nothing. A digest hold goes at the next
     # pass by itself.
     left = list(s.get("skipped") or []) + list(s.get("unmatched") or [])
