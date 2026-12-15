@@ -558,6 +558,13 @@ class SnapshotTests(unittest.TestCase):
         )
         self.assertEqual(code, 2)
         self.assertIn("edit existing spec lines", err)
+        pairs = os.path.join(self.tmp.name, "empty.json")
+        with open(pairs, "w", encoding="utf-8") as handle:
+            json.dump({ident: ""}, handle)
+        code, _, _ = self.invoke(
+            "resolve", self.path, "--store", self.store, "--pairs", pairs
+        )
+        self.assertEqual(code, 2)
 
     def test_resolve_needs_a_target(self):
         self.invoke("snapshot", self.path, "--store", self.store)

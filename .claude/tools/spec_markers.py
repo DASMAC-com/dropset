@@ -1165,9 +1165,12 @@ def report(path: str, text: str, store: str | None, quiet: bool) -> bool:
 
 def comment_hunks(old: str, new: str) -> list[tuple[str, int, int, str, bool]]:
     """The operator's inline comments: each run of lines added or changed
-    since the snapshot, as ``(id, first, last, text)`` — 1-based inclusive
-    line numbers in the spec. The id is a short hash of the text, so it
-    survives a sibling comment's removal moving the line numbers."""
+    since the snapshot, as ``(id, first, last, text, edited)`` — 1-based
+    inclusive line numbers in the spec, ``edited`` true when the run rewrote
+    lines the snapshot had. A deletion is not a comment and is not listed.
+    The id is a short hash of the text, so it survives a sibling comment's
+    removal moving the line numbers; two comments with identical text take
+    ``-2``, ``-3`` by position, so re-list after resolving one of those."""
     old_lines, new_lines = old.splitlines(), new.splitlines()
     matcher = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
     hunks = []
@@ -1270,7 +1273,7 @@ def run_resolve(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 2
-    unsafe = sorted(i for i in args.drop if hunks[i][4])
+    unsafe = sorted(i for i, body in replacements.items() if not body and hunks[i][4])
     if unsafe:
         print(
             f"error: {args.file}: {', '.join(unsafe)} edit existing spec "
