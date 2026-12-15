@@ -672,11 +672,13 @@ _BOOTSTRAP_REBASED_RE = re.compile(
 # A backgrounded call's result, which holds none of its output.
 _BACKGROUNDED = "running in background"
 # A gate run: review-pr's freshness check (`review_diff.py --gate-only` /
-# `--gate-out`, without `--rebase`) and step 17's `verify_head.py`. A green one
-# ends the rebase episodes open before it; the first one ends the opening phase
-# and `verify_head.py` begins the gate phase.
+# `--gate-out`, with `--rebase` only when it found the tree fresh) and the
+# lint's `verify_head.py`. A green one ends the rebase episodes open before it,
+# and the first ends the opening phase. The merge gate (`ci_runs.py gate`, whose
+# own `verify_head.py` runs in its subprocess) begins the gate phase.
 _GATE_TOOL = "review_diff.py"
 _VERIFY_TOOL = "verify_head.py"
+_MERGE_GATE_TOOL = "ci_runs.py"
 # A rebase that stopped on a conflict: the tools' stopped outcome, or git's own.
 _CONFLICT_RE = re.compile(
     r'"outcome":\s*"stopped"|CONFLICT|could not apply|Resolve all conflicts'
@@ -705,14 +707,20 @@ def friction_kind(command: str) -> str | None:
     tokens = _unwrap_run_quiet(tokens)
     if tokens and _INTERPRETER_RE.match(Path(tokens[0]).name) and len(tokens) > 1:
         script = Path(tokens[1]).name
-        if script in _REBASE_TOOLS and "--rebase" in tokens:
-            return "rebase-tool"
-        if script == _GATE_TOOL and any(
+        gate_flag = any(
             t == "--gate-only" or t.startswith("--gate-out") for t in tokens
-        ):
+        )
+        if script in _REBASE_TOOLS and "--rebase" in tokens:
+            # review-pr's freshness probe: a fresh tree is a gate pass.
+            return (
+                "rebase-gate" if script == _GATE_TOOL and gate_flag else "rebase-tool"
+            )
+        if script == _GATE_TOOL and gate_flag:
             return "gate"
-        if script == _VERIFY_TOOL:
-            return "gate-verify"
+        if script == _VERIFY_TOOL and "--print-doctest-retry" not in tokens:
+            return "gate"
+        if script == _MERGE_GATE_TOOL and "gate" in tokens[2:3]:
+            return "gate-merge"
         if script == _BOOTSTRAP_TOOL:
             return "rebase-bootstrap"
     if tokens[:3] == ["gh", "pr", "merge"]:
@@ -961,19 +969,20 @@ class Friction:
                 return
             text = _result_text(item.get("content"))
             moved = True
-            if found in ("gate", "gate-verify"):
+            if found in ("gate", "gate-merge"):
                 self._gate_seen = True
-                self._at_gate = self._at_gate or found == "gate-verify"
+                self._at_gate = self._at_gate or found == "gate-merge"
                 if not item.get("is_error") and _BACKGROUNDED not in text:
                     self._close_episodes(stamp)
                 return
-            if found in ("rebase-tool", "rebase-bootstrap"):
+            probe = found == "rebase-gate"
+            if found in ("rebase-tool", "rebase-gate", "rebase-bootstrap"):
                 if _BACKGROUNDED in text:
                     # Its output went to a file this walk never reads, so
                     # whether it rebased cannot be told.
                     self.rebase_unknown = True
                     return
-                if found == "rebase-tool":
+                if found in ("rebase-tool", "rebase-gate"):
                     moved = bool(_TOOL_REBASED_RE.search(text))
                 else:
                     step = _BOOTSTRAP_REBASED_RE.search(text)
@@ -982,6 +991,12 @@ class Friction:
                         return
                     moved = not any(marker in step.group(1) for marker in _REBASE_NOOPS)
                 found = "rebase"
+                if probe and not moved:
+                    # A fresh tree: the probe is a gate pass, not a rebase.
+                    self._gate_seen = True
+                    if not item.get("is_error"):
+                        self._close_episodes(stamp)
+                    return
             elif found == "rebase":
                 moved = not any(marker in text for marker in _REBASE_NOOPS)
             elif item.get("is_error"):
@@ -1002,6 +1017,8 @@ class Friction:
                 found == "rebase" and bool(_CONFLICT_RE.search(text)),
                 stamp,
             )
+            if probe:
+                self._gate_seen = True
 
     def _phase(self) -> str:
         if self._enqueued:

@@ -2626,8 +2626,42 @@ class FrictionLines(unittest.TestCase):
         self.assertFalse(first.forced())
         self.assertTrue(second.forced())
 
-    def test_the_gate_and_queue_phases_follow_verify_and_the_enqueue(self):
-        verify = "python3 .claude/tools/verify_head.py --base main"
+    def test_the_lint_gate_run_is_not_the_merge_gate(self):
+        lint = "python3 .claude/tools/verify_head.py --gate-out g.json --base main"
+        retry = "python3 .claude/tools/verify_head.py --print-doctest-retry x.log"
+        steps = [
+            ("2026-10-26T10:00:00Z", self._turn("m1", bash("t1", "git rebase main"))),
+            ("2026-10-26T10:00:05Z", text_result("t1", "Successfully rebased")),
+            ("2026-10-26T10:01:00Z", self._turn("m2", bash("t2", lint))),
+            (
+                "2026-10-26T10:01:05Z",
+                text_result("t2", "Command running in background with ID: b1."),
+            ),
+            ("2026-10-26T10:02:00Z", self._turn("m3", bash("t3", retry))),
+            ("2026-10-26T10:02:05Z", text_result("t3", "retry: cargo test")),
+            ("2026-10-26T10:03:00Z", self._turn("m4", bash("t4", "git rebase main"))),
+            ("2026-10-26T10:03:05Z", text_result("t4", "Successfully rebased")),
+        ]
+        first, second = self._finish(steps)["rebase_episodes"]
+        self.assertEqual((first.phase, second.phase), ("opening", "review"))
+        # Neither a backgrounded lint nor a retry hint is a gate pass.
+        self.assertTrue(first.open)
+
+    def test_a_fresh_gate_probe_is_a_gate_pass_and_no_rebase(self):
+        probe = "python3 .claude/tools/review_diff.py --base main --gate-only --rebase --verify"
+        steps = self._episode_steps()[:3] + [
+            ("2026-10-26T10:02:00Z", self._turn("m3", bash("t2", probe))),
+            (
+                "2026-10-26T10:02:30Z",
+                text_result("t2", "rebase: already on origin/main"),
+            ),
+            ("2026-10-26T10:03:00Z", self._turn("m4")),
+        ]
+        [episode] = self._finish(steps)["rebase_episodes"]
+        self.assertEqual((episode.open, episode.turns), (False, 2))
+
+    def test_the_gate_and_queue_phases_follow_the_merge_gate_and_the_enqueue(self):
+        verify = "python3 .claude/tools/ci_runs.py gate --pr 9 --base main --ready"
         steps = self._episode_steps()[:5] + [
             ("2026-10-26T10:03:00Z", self._turn("m4", bash("t4", verify))),
             ("2026-10-26T10:03:30Z", text_result("t4", "verify: ok")),
