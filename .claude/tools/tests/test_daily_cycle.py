@@ -776,6 +776,13 @@ class HookTests(unittest.TestCase):
             (row,) = self._log(repo)
         self.assertIn("event=other agent_id=True nudge=fired", row)
 
+    def test_the_call_log_skips_a_non_cycling_kind(self):
+        env = {pc.KIND_ENV: "analyze", self.hook.LOG_ENV: "1"}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self.hook.record({"hook_event_name": "PostToolUse"}, env, None, repo)
+            self.assertFalse((repo / ".claude").exists())
+
     def test_a_parent_call_over_the_threshold_logs_fired(self):
         env = {pc.KIND_ENV: "curate", self.hook.LOG_ENV: "1"}
         payload = {"hook_event_name": "PostToolUse"}
