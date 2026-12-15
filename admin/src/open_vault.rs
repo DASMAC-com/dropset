@@ -20,7 +20,8 @@ use solana_pubkey::Pubkey;
 /// The help text the command prints.
 pub const HELP: &str = "open-vault --vault <n>: open vault #n to outside depositors in two \
      transactions, the leader's allow, signed and paid by the leader key, then the admin's approval, signed and \
-     paid by the admin key. Run again after a failure, it sends only the missing half.";
+     paid by the admin key. Run again after a failure, it sends only the missing half. \
+     PERMANENT: no command closes them again.";
 
 pub struct OpenVault {
     pub vault: u64,

@@ -528,6 +528,17 @@ mod tests {
         );
         assert!(help.contains("the old quote key is not needed"), "{help}");
         assert!(help.contains("leader key. PERMANENT"), "{help}");
+        assert!(
+            help.contains("PERMANENT: undoing it needs the new key"),
+            "{help}"
+        );
+        assert!(help.contains("The program has no pause"), "{help}");
+        assert!(
+            help.contains("Matching skips it; leader-withdraw --percent 100"),
+            "{help}"
+        );
+        assert!(help.contains("set `quote` in the config"), "{help}");
+        assert!(help.contains("set `leader` in the config"), "{help}");
     }
 
     #[test]

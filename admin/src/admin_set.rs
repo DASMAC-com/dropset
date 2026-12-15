@@ -11,12 +11,13 @@ use solana_pubkey::Pubkey;
 
 /// The help text `add-admin` prints.
 pub const ADD_ADMIN_HELP: &str = "add-admin --address <pubkey>: add an address to the \
-     registry's admin set, signed and paid by the admin key.";
+     registry's admin set, signed and paid by the admin key. Reversible: remove-admin takes it \
+     out.";
 
 /// The help text `remove-admin` prints.
 pub const REMOVE_ADMIN_HELP: &str = "remove-admin --address <pubkey>: remove an address from \
      the registry's admin set, signed and paid by the admin key, which takes the rent refund. Refuses \
-     the configured admin key itself and the last admin.";
+     the configured admin key itself and the last admin. Reversible: add-admin puts it back.";
 
 pub struct AddAdmin {
     pub address: Pubkey,

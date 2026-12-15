@@ -20,12 +20,14 @@ pub const PPM: u32 = 1_000_000;
 /// The help text `set-leader-share` prints.
 pub const SET_LEADER_SHARE_HELP: &str = "set-leader-share --vault <n> --share-ppm <ppm>: set \
      vault #n's minimum leader share, in parts per million of total shares (1000000 is a \
-     leader-only vault), signed and paid by the admin key.";
+     leader-only vault), signed and paid by the admin key. Reversible: run it again with \
+     another share.";
 
 /// The help text `freeze-vault` prints.
 pub const FREEZE_VAULT_HELP: &str = "freeze-vault --vault <n>: freeze vault #n, signed and paid \
      by the admin key. PERMANENT: there is no unfreeze. The one stop that needs neither the \
-     leader nor the quote key.";
+     leader nor the quote key. Matching skips it; leader-withdraw --percent 100, signed by the \
+     leader key, then drains the leader's stake, the minimum leader share waived.";
 
 pub struct SetLeaderShare {
     pub vault: u64,
