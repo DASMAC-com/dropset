@@ -42,10 +42,6 @@ use tempfile::TempDir;
 const DEPLOYMENT: Deployment = Deployment::Localnet;
 /// SPL Token `Mint` size.
 const MINT_LEN: usize = 82;
-/// The program's `init` under-funds a slab against a real validator's
-/// rent check, so each create is topped up in the same transaction, as the
-/// cockpit's bootstrap does.
-const RENT_TOPUP_LAMPORTS: u64 = 20_000_000;
 const AIRDROP_LAMPORTS: u64 = 10_000_000_000;
 
 /// A child process killed and reaped on drop.
@@ -255,16 +251,6 @@ pub fn program_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/deploy/dropset.so")
 }
 
-fn transfer_ix(from: &Pubkey, to: &Pubkey, lamports: u64) -> Instruction {
-    let mut data = 2u32.to_le_bytes().to_vec();
-    data.extend_from_slice(&lamports.to_le_bytes());
-    Instruction::new_with_bytes(
-        SYSTEM_PROGRAM_ID,
-        &data,
-        vec![AccountMeta::new(*from, true), AccountMeta::new(*to, false)],
-    )
-}
-
 /// A fresh 6-decimal SPL mint with `payer` as its authority.
 pub fn create_mint(net: &Localnet, payer: &Keypair) -> Result<Pubkey> {
     let mint = Keypair::new();
@@ -330,8 +316,7 @@ impl World {
                 fee_atoms: 1_000_000,
             },
         );
-        let topup = transfer_ix(&admin.pubkey(), &registry, RENT_TOPUP_LAMPORTS);
-        net.send(&[&admin], &[init, topup]).context("init")?;
+        net.send(&[&admin], &[init]).context("init")?;
 
         // The market.
         let base_mint = create_mint(&net, &admin)?;
@@ -358,8 +343,7 @@ impl World {
             associated_token_program: ATA_PROGRAM_ID,
         }
         .instruction(DEPLOYMENT);
-        let topup = transfer_ix(&admin.pubkey(), &market, RENT_TOPUP_LAMPORTS);
-        net.send(&[&admin], &[create_market, topup])
+        net.send(&[&admin], &[create_market])
             .context("create_market")?;
 
         // One vault for the leader, quoted by the quote key.
@@ -385,8 +369,7 @@ impl World {
                 name: "TEST".to_string(),
             },
         );
-        let topup = transfer_ix(&admin.pubkey(), &market, RENT_TOPUP_LAMPORTS);
-        net.send(&[&admin], &[create_vault, topup])
+        net.send(&[&admin], &[create_vault])
             .context("create_vault")?;
         let vault = 1;
 

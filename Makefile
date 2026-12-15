@@ -659,6 +659,13 @@ tui-ceremony-e2e: program
 admin-localnet-test: program
 	cargo test -p dropset-admin --test localnet -- --ignored --nocapture
 
+# The registry, market and vault creates, with no top-up, each fund their
+# account to exactly the RPC's rent minimum on a real local validator, whose
+# per-byte rate the test asserts first.
+.PHONY: admin-rent-test
+admin-rent-test: program
+	cargo test -p dropset-admin --test rent -- --ignored --nocapture
+
 # Headless rent reclamation — the same teardown the TUI's "Teardown & reclaim"
 # action runs, with no UI. Defaults to localnet; pass WALLET to override the
 # admin keypair and ARGS for the rest (e.g. a real cluster, which prompts for

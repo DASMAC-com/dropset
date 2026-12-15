@@ -1357,8 +1357,8 @@ impl Swap {
     ///   `(fee_authority, mint, token_program)` and rejects any account
     ///   that isn't it — so this call is what pins the destination address,
     ///   and it also creates the account when the integrator has none yet.
-    ///   The taker funds that rent (~0.002 SOL, once per integrator/mint
-    ///   pair), the same tradeoff `deposit`'s first-time depositor makes.
+    ///   The taker funds its rent minimum, once per integrator/mint pair,
+    ///   the same tradeoff `deposit`'s first-time depositor makes.
     ///   Called unconditionally rather than behind a "does it exist?"
     ///   pre-check: the check that would let us skip the CPI is itself an
     ///   on-chain ATA derivation, so it buys nothing and would leave the

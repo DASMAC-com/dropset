@@ -207,7 +207,8 @@ the invariants and rationale, not the field-by-field types:
   `market_count`, then the bump, then a 140-byte reserve. The admin tail
   starts at byte 238 of the account data (8-byte discriminator, the
   header, the slab's 4-byte length), so with one admin the account is
-  270 bytes and its rent 2,770,080 lamports. **Carve options:**
+  270 bytes, funded to the rent minimum for 270 bytes at the current
+  rate. **Carve options:**
   registry-level defaults for the per-market caps a market header may
   carve, and a default expiry-tier policy. A registry-level global
   pause was considered and **rejected**: the registry would then sit on
@@ -1248,7 +1249,8 @@ The byte-exact layout is owned by
   (`entry_ref_price` at the 4-aligned offset 68, `entry_vps`), then the
   ledger (`shares`, the principal measures, `opened_at`, the three
   realized accumulators), then the bump, then a 79-byte reserve. Rent
-  per position is 2,449,920 lamports, refunded on close. **Carve
+  per position is the rent minimum for its size at the current rate,
+  refunded on close. **Carve
   options:** sized for six nameable fields, doubled.
 
 The cost basis is a shares-weighted average over deposits:
@@ -1394,7 +1396,8 @@ early-mainnet redeploy cycle; a later upgrade may remove it.
     never a possible payout target — funds always land with the
     `owner`, not the caller.
 - **ATA rent.** If `init_if_needed` allocates a fresh ATA for the
-  `owner`, the calling admin pays the ~2.04 mSOL ATA rent. This is
+  `owner`, the calling admin pays the ATA's rent (the rent minimum for
+  a token account at the current rate). This is
   a deliberate operational cost on the teardown wallet, not on the
   depositor — by symmetry with the rest of the teardown surface,
   the admin running the wind-down bears all the new-account rent.
@@ -2990,7 +2993,8 @@ no fee plumbing. When a fee *is*
 declared, the handler CPIs the ATA program's `create_idempotent` with
 the runtime-selected output mint — which both derives the canonical
 address (rejecting any other account) and creates it when missing,
-with the taker funding the ~0.002 SOL rent once per
+with the taker funding its rent (the rent minimum for a token account
+at the current rate) once per
 `(beneficiary, mint)` pair. This is deliberately *unlike* DFlow, whose
 `/order` rejects a request when the fee account doesn't exist.
 

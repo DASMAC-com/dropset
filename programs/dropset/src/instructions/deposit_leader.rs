@@ -7,7 +7,7 @@
 //! depositors must use [`super::deposit`] (which carries the
 //! `VaultDepositor` PDA).
 //!
-//! Avoiding the PDA on the leader path saves the ~0.0017 SOL rent
+//! Avoiding the PDA on the leader path saves the PDA's rent minimum
 //! per allocation that the old combined `deposit` instruction
 //! incurred (the leader's basis lives on `Vault.leader_shares`, not
 //! on a per-depositor PDA — see spec § Shares).
