@@ -1103,6 +1103,7 @@ class BodyDir(_Stubbed):
         for line in (
             "**Estimate**: ~580 changed lines",
             r"**Estimate**: \~580 changed lines",
+            "**Estimate**: ~1,200 changed lines",
         ):
             _, body = li.parse_body_file(f"title: t\n\nbody\n\n{line}", "f.md")
             self.assertIn(line, body)

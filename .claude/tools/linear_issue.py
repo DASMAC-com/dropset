@@ -995,7 +995,7 @@ def check_grows(body: str) -> None:
 
 #: A well-formed ``**Estimate**:`` line (``linear-filing.md`` → "The Estimate
 #: field"); the tilde may arrive backslash-escaped, as Linear stores it.
-ESTIMATE_LINE = re.compile(r"^\*\*Estimate\*\*: \\?~\d+ changed lines\s*$")
+ESTIMATE_LINE = re.compile(r"^\*\*Estimate\*\*: \\?~[\d,]+ changed lines\s*$")
 
 
 def check_estimate(body: str) -> None:

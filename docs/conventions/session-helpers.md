@@ -442,7 +442,8 @@ The window must stay above the highest cycle threshold, so a cycle is always
 due before a compaction: the daily roles' thresholds are the dev config's
 `cycle.scheduler_prefix_tokens` and `cycle.curator_prefix_tokens` (default
 250,000 each, `daily_cycle.py`), each snooze moving the due point up by a
-fifth of its threshold, and 980,000 clears the default by fourteen snoozes.
+fifth of its threshold, and 980,000 clears the default by fourteen snoozes
+(on a million-token model; a smaller model clamps the window lower).
 Raise either key past the window less its snoozes and a compaction comes
 first; this relation is the check when they move.
 
