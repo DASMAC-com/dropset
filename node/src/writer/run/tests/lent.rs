@@ -17,11 +17,12 @@ enum Fail {
 }
 
 /// A sink that stores every batch it is handed, failing the next batches
-/// of records as `script` says, across runs; a gap record alone is always
-/// stored.
+/// of records as `script` says, across runs; a gap record alone fails
+/// `Before` while `gap_fails` lasts, and is otherwise stored.
 #[derive(Clone, Default)]
 struct Failing {
     script: Arc<Mutex<VecDeque<Fail>>>,
+    gap_fails: Arc<Mutex<usize>>,
     stored: Arc<Mutex<Vec<Stamped>>>,
 }
 
@@ -35,7 +36,10 @@ impl Sink for Failing {
             }]
         );
         let fail = if gap {
-            None
+            let mut left = self.gap_fails.lock().unwrap();
+            let fails = *left > 0;
+            *left = left.saturating_sub(1);
+            fails.then_some(Fail::Before)
         } else {
             self.script.lock().unwrap().pop_front()
         };
@@ -57,6 +61,11 @@ struct Lent {
 
 impl Lent {
     fn new(script: impl IntoIterator<Item = Fail>) -> Self {
+        Self::failing_gaps(script, 0)
+    }
+
+    /// As `new`, the first `gap_fails` gap records failing too.
+    fn failing_gaps(script: impl IntoIterator<Item = Fail>, gap_fails: usize) -> Self {
         paused::start();
         let journal = Journal::new();
         let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0);
@@ -72,6 +81,7 @@ impl Lent {
         };
         let sink = Failing {
             script: Arc::new(Mutex::new(script.into_iter().collect())),
+            gap_fails: Arc::new(Mutex::new(gap_fails)),
             ..Failing::default()
         };
         let making = sink.clone();
@@ -155,6 +165,22 @@ async fn a_record_carried_past_the_lost_batch_opens_the_next_run() {
     assert_eq!(lent.stored(), [5]);
     let four = u64::try_from(4 * quarter).unwrap();
     assert_eq!(lent.gaps(), [(4, four, 1, 4)]);
+    assert_eq!(lent.queued(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_record_carried_when_the_gap_write_fails_is_kept_for_the_next_run() {
+    let quarter = BATCH_BYTES / 4;
+    // The first batch is lost, so a gap is due; the first gap write fails.
+    let lent = Lent::failing_gaps([Fail::Before], 1);
+    lent.send(smalls(3));
+    // Past the lost batch at 250 ms and the restart a second later.
+    sleep(1_500 * MS).await;
+    // Four quarters are stored and the fifth carried as the gap write fails.
+    lent.send((0..5).map(|_| raw_sized(quarter)));
+    sleep(10 * SECOND).await;
+    assert_eq!(lent.stored(), [4, 5, 6, 7, 8]);
+    assert_eq!(lent.gaps(), [(3, bytes_of(3), 1, 3)]);
     assert_eq!(lent.queued(), 0);
 }
 

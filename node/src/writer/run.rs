@@ -81,9 +81,10 @@ pub struct WriterParts {
     pub kind_of: KindOf,
 }
 
-/// The note of the batch the writer holds, read from the batch itself:
-/// written before each call to the sink, kept through every retry,
-/// cleared once the batch is accepted or rejected. A gap record has none.
+/// The tests' summary of the batch the writer holds, read from the batch
+/// itself, which is set before each call to the sink, kept through every
+/// retry and cleared once the batch is accepted or rejected. A gap record
+/// has none.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InHand {
@@ -145,8 +146,8 @@ impl InHandSlot {
         Some(batch)
     }
 
-    fn park_carry(&self, carry: Option<(Queued, Instant)>) {
-        self.lock().carry = carry;
+    fn park_carry(&self, carry: (Queued, Instant)) {
+        self.lock().carry = Some(carry);
     }
 
     fn take_carry(&self) -> Option<(Queued, Instant)> {
@@ -301,20 +302,11 @@ impl WriterParts {
     /// carried opens this run's first batch.
     pub async fn run<S: Sink>(&self, mut sink: S) {
         let mut queue = self.queue.lock().await;
-        // A record taken off the queue that did not fit the batch before
-        // it, and when it was taken: it opens the next.
-        let mut carry = self.in_hand.take_carry();
         // No new gap before this, after one was rejected.
         let mut no_gap_before: Option<Instant> = None;
         loop {
-            match next_batch(&mut queue, &mut carry, &self.in_hand).await {
-                Next::Batch(batch) => {
-                    // Kept where a failure in the sink leaves it for the
-                    // next run, rather than lost with this one.
-                    self.in_hand.park_carry(carry.take());
-                    self.deliver(&mut sink, &queue, batch).await;
-                    carry = self.in_hand.take_carry();
-                }
+            match next_batch(&mut queue, &self.in_hand).await {
+                Next::Batch(batch) => self.deliver(&mut sink, &queue, batch).await,
                 Next::Quiet => {}
                 Next::Closed => break,
             }
@@ -353,8 +345,8 @@ impl WriterParts {
 
     /// The supervisor's act on a failed run: the batch in hand, if any,
     /// joins the drop state and its bytes come off the queue's count. One
-    /// the sink accepted before the run failed, its note not yet cleared,
-    /// is counted lost too.
+    /// the sink stored but never answered, failing first, is counted lost
+    /// too.
     fn lose_in_hand(&self) {
         let Some(batch) = self.in_hand.take_batch() else {
             return;
@@ -434,13 +426,11 @@ async fn wait_to_retry(queue: &QueueReceiver, wait: Duration) {
 /// The next batch, once one of its limits closes it or the queue has
 /// nothing more to give at the stop; `Quiet` after a second with nothing
 /// taken, `Closed` once the queue is closed and empty. Each record taken
-/// off the queue is counted in `slot` as it is taken.
-async fn next_batch(
-    queue: &mut QueueReceiver,
-    carry: &mut Option<(Queued, Instant)>,
-    slot: &InHandSlot,
-) -> Next {
-    let (first, taken_at) = match carry.take() {
+/// off the queue is counted in `slot` as it is taken. A record that did not
+/// fit, and when it was taken, is kept in `slot` to open the next batch, so
+/// a run that fails anywhere after leaves it to the next run.
+async fn next_batch(queue: &mut QueueReceiver, slot: &InHandSlot) -> Next {
+    let (first, taken_at) = match slot.take_carry() {
         Some(carried) => carried,
         None => match timeout(GAP_LOOK, queue.recv()).await {
             Ok(Some(queued)) => {
@@ -469,7 +459,7 @@ async fn next_batch(
         if batch.bytes.saturating_add(queued.size) > BATCH_BYTES {
             // Its 250 ms runs from now, while this batch is delivered: after
             // a slow delivery the carried record goes at once, alone.
-            *carry = Some((queued, Instant::now()));
+            slot.park_carry((queued, Instant::now()));
             break;
         }
         batch.push(queued);

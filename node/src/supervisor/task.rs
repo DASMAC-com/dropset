@@ -21,9 +21,9 @@ pub type TaskFuture = Pin<Box<dyn Future<Output = Result<(), AdapterError>> + Se
 /// task, so a panic in it is a panic of the task.
 pub type RunFn = Arc<dyn Fn(TaskContext) -> TaskFuture + Send + Sync>;
 
-/// What the supervisor does for a task once a run of it has failed, the
-/// run already ended: never after a stop.
-pub type FailedFn = Arc<dyn Fn() + Send + Sync>;
+/// Called by the supervisor once a failed run has ended. Never called
+/// after a stop.
+pub type FailureFn = Arc<dyn Fn() + Send + Sync>;
 
 /// What the supervisor is given for each task.
 #[derive(Clone)]
@@ -36,8 +36,8 @@ pub struct TaskSpec {
     pub runs: Runs,
     pub run: RunFn,
     /// Called on each failure, after the markets are excluded and before
-    /// the line is logged: the writer's batch in hand is counted lost.
-    pub on_failure: Option<FailedFn>,
+    /// the line is logged; never after a stop.
+    pub on_failure: Option<FailureFn>,
 }
 
 impl TaskSpec {
@@ -64,9 +64,9 @@ impl TaskSpec {
         }
     }
 
-    /// The spec, with `failed` called on each of its failures.
-    pub fn on_failure(mut self, failed: impl Fn() + Send + Sync + 'static) -> Self {
-        self.on_failure = Some(Arc::new(failed));
+    /// The spec, with `on_failure` called on each of its failures.
+    pub fn on_failure(mut self, on_failure: impl Fn() + Send + Sync + 'static) -> Self {
+        self.on_failure = Some(Arc::new(on_failure));
         self
     }
 }
