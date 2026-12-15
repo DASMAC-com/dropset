@@ -1556,6 +1556,64 @@ class BaseTranscriptTests(unittest.TestCase):
         self.assertEqual(old_gone, [])
         self.assertTrue(fresh_kept)
 
+    def _apply_old_base_session(self, tmp, *, twin_in_live_slug=False, refuse=False):
+        """One aged, digested base session `old`, applied; returns its paths."""
+        base = str(Path(tmp) / "repo")
+        live = f"{base}/.claude/worktrees/eng-1"
+        home = Path(tmp) / "claude"
+        slug = home / "projects" / slugify(Path(base))
+        slug.mkdir(parents=True)
+        cache = Path(tmp) / "cache"
+        cache.mkdir()
+        sessions = Path(base) / pc.ESTIMATE_DIR
+        sessions.mkdir(parents=True)
+        history = home / "file-history"
+        (history / "old").mkdir(parents=True)
+        (slug / "old.jsonl").write_text("{}\n", encoding="utf-8")
+        (slug / "old").mkdir()
+        (sessions / "old").write_text("r", encoding="utf-8")
+        if twin_in_live_slug:
+            twin = home / "projects" / slugify(Path(live))
+            twin.mkdir()
+            (twin / "old.jsonl").write_text("{}\n", encoding="utf-8")
+        for p in (slug / "old.jsonl", history / "old", sessions / "old"):
+            os.utime(p, (self.NOW - 9 * DAY,) * 2)
+        real_delete = pc.safe_delete
+
+        def delete(record, roots):
+            if refuse and record.category == "base-transcript":
+                return 0
+            return real_delete(record, roots)
+
+        with (
+            mock.patch.object(pc, "claude_home", return_value=home),
+            mock.patch.object(pc, "cli_cache_root", return_value=cache),
+            mock.patch.object(pc, "resolve_dropset_repo", return_value=base),
+            mock.patch.object(
+                pc, "read_worktrees", return_value=[(base, "main"), (live, "eng-1")]
+            ),
+            mock.patch.object(pc, "digest_close_ts", return_value=self.CLOSE),
+            mock.patch.object(pc, "safe_delete", delete),
+            redirect_stdout(io.StringIO()),
+        ):
+            pc.run(["p.py", "--now", str(self.NOW), "--dropset-repo", base, "--apply"])
+        return slug, history, sessions
+
+    def test_a_session_id_held_by_a_kept_slug_keeps_its_history_and_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, history, sessions = self._apply_old_base_session(
+                tmp, twin_in_live_slug=True
+            )
+            self.assertFalse((slug / "old.jsonl").exists())
+            self.assertTrue((history / "old").exists())
+            self.assertTrue((sessions / "old").exists())
+
+    def test_a_refused_transcript_delete_keeps_its_subagent_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            slug, _history, _sessions = self._apply_old_base_session(tmp, refuse=True)
+            self.assertTrue((slug / "old.jsonl").exists())
+            self.assertTrue((slug / "old").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
