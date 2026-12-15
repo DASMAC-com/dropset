@@ -25,13 +25,14 @@ use solana_pubkey::Pubkey;
 /// The help text `rotate-leader` prints.
 pub const ROTATE_LEADER_HELP: &str = "rotate-leader --vault <n> --new-leader <pubkey>: hand \
      vault #n to a new leader key; the old and the new leader both sign, the old one paying, \
-     so the SSH agent must serve both. A lost leader key cannot be rotated away: cancel-quote \
-     and freeze-vault are the stops that still work.";
+     so the SSH agent must serve both. PERMANENT: undoing it needs the new key. A lost leader \
+     key cannot be rotated away: cancel-quote and freeze-vault are the stops that still work.";
 
 /// The help text `rotate-quote` prints.
 pub const ROTATE_QUOTE_HELP: &str = "rotate-quote --vault <n> --new-quote <pubkey>: set vault \
      #n's quote authority, signed and paid by the leader key alone. Use it when the quote key \
-     is in doubt: the old quote key is not needed.";
+     is in doubt: the old quote key is not needed. Reversible: the leader key can set it again. \
+     Next: cancel-quote is signed by the new quote key.";
 
 pub struct RotateLeader {
     pub vault: u64,

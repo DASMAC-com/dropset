@@ -43,7 +43,8 @@ pub const LEADER_DEPOSIT_HELP: &str = "leader-deposit --vault <n> --quote-atoms 
      the leader's stake in vault #n with that many quote atoms, the program deriving the base \
      leg; signed and paid by the leader key, from its own token accounts. A fill between the \
      plan and the `yes` refuses it: cancel-quote first on a quoted vault. After an unknown \
-     outcome, check the logged signature before running it again: a re-run deposits again.";
+     outcome, check the logged signature before running it again: a re-run deposits again. \
+     Reversible: leader-withdraw takes it back out.";
 
 /// The help text `leader-withdraw` prints.
 pub const LEADER_WITHDRAW_HELP: &str = "leader-withdraw --vault <n> --percent <1-100>: \
@@ -51,7 +52,8 @@ pub const LEADER_WITHDRAW_HELP: &str = "leader-withdraw --vault <n> --percent <1
      signed and paid by the leader key; 100 takes them all (fee shares minted at send stay \
      behind on an open vault). A fill between the plan and the `yes` refuses it: cancel-quote \
      first on a quoted vault. After an unknown outcome, check the logged signature before \
-     running it again: a re-run withdraws again.";
+     running it again: a re-run withdraws again. Reversible on an open vault: leader-deposit \
+     tops it up.";
 
 pub struct CloseVault {
     pub vault: u64,

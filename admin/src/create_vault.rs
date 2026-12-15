@@ -17,7 +17,8 @@ use solana_pubkey::Pubkey;
 pub const HELP: &str = "create-vault --name <name> --leader <pubkey> --quote <pubkey> \
      --perf-fee-ppm <ppm>: create a vault on the config's market for the leader, quoted by the \
      quote key, with a performance fee in parts per million; signed and paid by the admin key, \
-     its fee waived. Outside deposits start closed.";
+     its fee waived. Undone only by close-vault, which is PERMANENT. Outside deposits start \
+     closed: open-vault opens them.";
 
 /// A vault name's longest length, in bytes.
 pub const VAULT_NAME_LEN: usize = 32;

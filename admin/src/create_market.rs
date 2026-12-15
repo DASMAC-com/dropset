@@ -14,7 +14,8 @@ use solana_pubkey::Pubkey;
 
 /// The help text the command prints.
 pub const HELP: &str = "create-market --base-mint <pubkey> --quote-mint <pubkey>: create the \
-     market for the two mints, signed and paid by the admin key, its fee waived.";
+     market for the two mints, signed and paid by the admin key, its fee waived. PERMANENT: no \
+     command removes a market. Next: create-vault.";
 
 /// An SPL `Mint` account's size; Token-2022 mints with extensions are longer.
 const MINT_LEN: usize = 82;
