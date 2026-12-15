@@ -143,9 +143,12 @@ what binds: the per-leg fill bookkeeping is (`docs/architecture.md` →
 **When to `request_heap_frame`.** Measured, not estimated: the
 fee-bearing take at the leg cap on a fully flipped book fits ten vaults
 in the 32 KiB default and faults at eleven, so the default cap sits at
-the heap's edge (`programs/dropset/tests/flip.rs`). A 256 KiB request
-(8 CU per extra 32 KiB, 56 CU in all) lifts that to seventeen vaults,
-and the Rust SDK's swap clients send it (`SWAP_HEAP_FRAME_BYTES`).
+the heap's edge (`programs/dropset/tests/flip.rs`). Behind a 256 KiB
+request the same take completes on up to seventeen vaults, as far as
+measured. The request costs 8 CU per extra 32 KiB, 56 CU, on every
+program invocation in the transaction, CPIs included: 1,718 CU on the
+costliest take the suite builds. The taker bot and the TUI's swap probe
+send it (`SWAP_HEAP_FRAME_BYTES` in the Rust SDK).
 
 **v2 import note.** `lang-v2` is `#![no_std]`
 ([`anchor/lang-v2/src/lib.rs:5-6`](https://github.com/solana-foundation/anchor/blob/2a191379020f15c1d384bdadd41f23949734ce98/lang-v2/src/lib.rs#L5-L6)). The shipped matcher uses

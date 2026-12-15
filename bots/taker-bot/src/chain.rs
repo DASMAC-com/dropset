@@ -538,11 +538,11 @@ pub fn send_swap(
     send(client, taker, &[taker], &swap_with_compute_budget(ix))
 }
 
-/// `swap` behind the SDK's compute budget: a bare `swap` gets only 200k CU
-/// with no budget instruction, under a fully flipped take at the leg cap,
-/// so it leads with [`SWAP_COMPUTE_UNIT_LIMIT`], sized from the worst
-/// measured take, and a [`SWAP_HEAP_FRAME_BYTES`] heap frame, which gives
-/// the take heap headroom past the default.
+/// `swap` behind the SDK's compute budget. A bare `swap` gets only 200k CU
+/// with no budget instruction, less than a take at the leg cap costs, so it
+/// leads with a [`SWAP_HEAP_FRAME_BYTES`] heap frame, which gives the take
+/// heap headroom past the default, and [`SWAP_COMPUTE_UNIT_LIMIT`], sized
+/// from the costliest measured take behind that frame.
 fn swap_with_compute_budget(swap: Instruction) -> [Instruction; 3] {
     [
         ComputeBudgetInstruction::request_heap_frame(SWAP_HEAP_FRAME_BYTES),

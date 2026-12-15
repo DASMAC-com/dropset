@@ -13,36 +13,41 @@
 //! default vault cap, each figure the same on every run because the test
 //! fixture's keys are fixed per test:
 //!
-//! - **the worst take**, 491,887 CU: 128 one-atom dust entries skipped before
-//!   19 filled legs, with the platform fee, on a book already flushed;
+//! - the costliest take the suite builds, 128 one-atom dust entries skipped
+//!   before 19 filled legs with the platform fee: 491,886 CU, and 493,604
+//!   behind the [`SWAP_HEAP_FRAME_BYTES`] frame clients send;
 //! - nine vaults quoting one-atom bids ahead of one honest vault, taken by a
 //!   Sell on a cold book: 329,017 CU;
 //! - the fee-bearing take at the leg cap on a fully flipped book: 236,485 CU,
-//!   245,887 on a Token-2022 quote leg.
+//!   245,887 on a Token-2022 quote leg;
+//! - a cold take fits fifteen legs in the 200k a bare `swap` gets, the
+//!   sixteenth crossing it, so no take at the leg cap fits it.
 //!
-//! The ordinary fully flipped take is over the 200k a bare `swap` gets, so
-//! every Rust client sends [`SWAP_COMPUTE_UNIT_LIMIT`]: the worst take plus a
-//! margin of 58,113 CU (about 12%). The margin covers a program-address bump
-//! search that costs another 1,500 CU step on different keys, and the budget
-//! instructions' own small charge. One static limit, not one sized per take
-//! from simulation, is the ruled design. A priority fee is charged on the
-//! requested limit, not the units consumed, so the gap between the limit and
-//! an ordinary take is paid on every swap, and the limit is no higher than
-//! the worst take needs. Raising the vault cap scales the flush and the walk,
-//! by up to sixteen entries a vault, so a cap change re-measures those tests
-//! and this limit first.
+//! [`SWAP_COMPUTE_UNIT_LIMIT`] is the framed costliest take plus a margin of
+//! 56,396 CU (about 11%). The suite does not show that take to be the worst
+//! shape: nine hostile vaults ahead of one honest one would skip 144 entries
+//! and fill 16 legs, about 504k CU by its per-entry costs, more on a
+//! Token-2022 quote leg. The margin covers that estimate with about 35k CU to
+//! spare. One static limit, not one sized per take from simulation, is the
+//! ruled design. A priority fee is charged on the requested limit, not the
+//! units consumed, so the gap between the limit and an ordinary take is paid
+//! on every swap, and the limit is no higher than that margin needs. Raising
+//! the vault cap scales the flush and the walk, by up to sixteen entries a
+//! vault, so a cap change re-measures those tests and this limit first.
 //!
 //! The limit does **not** lift the leg cap: a take fills at most
 //! `MAX_LEGS_PER_SWAP` legs whatever its compute budget, and keeps the budget
 //! it could not spend past them, so a client sweeping deeper sends another
 //! swap rather than assuming one transaction clears the book.
 //!
-//! Beside the limit, every Rust client sends a `RequestHeapFrame` of
-//! [`SWAP_HEAP_FRAME_BYTES`]. The program's allocator reads the real frame
-//! size, so the request raises the heap bound: the fee-bearing take at the leg
-//! cap fits ten vaults in the 32 KiB default heap and faults at eleven, and
-//! completes on eleven to seventeen behind a 256 KiB frame. The frame costs 8
-//! CU per 32 KiB past the first, 56 CU at the maximum, inside the margin.
+//! Beside the limit, a client sends a `RequestHeapFrame` of
+//! [`SWAP_HEAP_FRAME_BYTES`]. The program's allocator ends at the 256 KiB
+//! maximum frame, so the request makes those bytes usable and raises the
+//! heap bound: the fee-bearing take at the leg cap fits ten vaults in the 32
+//! KiB default heap and faults at eleven, and completes on eleven to
+//! seventeen behind a 256 KiB frame. The frame costs 8 CU per 32 KiB past the
+//! first, 56 CU, on every program invocation in the transaction, CPIs
+//! included: 1,718 CU on the costliest take.
 //!
 //! Both bind the taker bot and the TUI's swap probe, which each send a bare
 //! `swap`. Two paths set neither on purpose. The frontend's direct swap sets
@@ -53,8 +58,9 @@
 //! a transaction it composes and budgets.
 
 /// The `SetComputeUnitLimit` a client sends ahead of a bare `swap`: the
-/// measured worst take, 491,887 CU, plus a 58,113 CU margin. See the module
-/// docs for the measurements and which clients it binds.
+/// costliest measured take behind the client heap frame, 493,604 CU, plus a
+/// 56,396 CU margin. See the module docs for the measurements and which
+/// clients it binds.
 pub const SWAP_COMPUTE_UNIT_LIMIT: u32 = 550_000;
 
 /// The `RequestHeapFrame` a client sends ahead of a bare `swap`: 256 KiB, the

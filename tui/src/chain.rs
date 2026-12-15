@@ -1218,7 +1218,7 @@ mod tests {
     use dropset_sdk::DROPSET_ID;
 
     #[test]
-    fn the_swap_compute_budget_is_the_sdk_figures() {
+    fn the_swap_compute_budget_uses_the_sdk_figures() {
         let [heap, limit] = build_swap_compute_budget_ixs();
         let budget = pubkey!("ComputeBudget111111111111111111111111111111");
         assert_eq!(heap.program_id, budget);
