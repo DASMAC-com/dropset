@@ -77,10 +77,12 @@ The digest's `## Flows` section answers it by measurement
 across the day's sessions, ranked by the prefix replay one tool run in
 their place would save.
 
-**The line band: target 300–800 changed lines per PR**, measured across the
-fleet's merged PRs against per-session cost. Read it as a shape, not as current
-dollars — each model's rate lives in the untracked dev config's `models.rates` —
-and as **two separate bounds**, not one curve:
+**The line band: the planned PR size, the dev config's
+`breakdown.pr_target_lines`** (read it with
+`python3 .claude/tools/dev_config.py get breakdown.pr_target_lines`), set from
+the fleet's merged PRs measured against per-session cost. Read it as a shape,
+not as current dollars — each model's rate lives in the untracked dev config's
+`models.rates` — and as **two separate bounds**, not one curve:
 
 **The LOWER bound is per-line, and it is what "smaller is not
 monotonically cheaper" means.** There is a per-PR overhead floor of
@@ -101,12 +103,14 @@ its band-mates' per-line cost.
 
 The operative numbers:
 
-- **Target 300–800** changed lines per PR.
+- **Plan each PR at or under `breakdown.pr_target_lines`.** It is a
+  planning input, read when work is broken into tasks, never a limit on
+  a PR in flight: a PR past it goes into the regular review, which asks
+  nothing about size. The figure is a **chosen** value rather than a
+  measured inflection.
 - **Floor around 150**, unless the change is trivially mechanical.
   Below that the fixed overhead dominates.
-- **1,000 changed lines is the split trigger** — a **chosen** threshold
-  rather than a measured inflection.
-- **The upper figures are ceilings, not targets.** Stage the smallest
+- **The target is a ceiling, not a goal.** Stage the smallest
   coherent PR that opens, builds, reviews and merges inside one
   two-to-three-hour session: PRs that waited over a weekend doubled or
   tripled in cost. An issue whose files sit in a live collision
@@ -185,9 +189,9 @@ How a session's spend is stated, reconciled and watched.
 
 ### Cost at close
 
-No cost is forecast before a session runs, and nothing is stamped at
-staging (operator, 2026-12-06): the scope band is applied when work is
-broken down, with no line on the issue. The one cost statement on an
+No cost is forecast before a session runs, and nothing is stamped at staging
+(operator, 2026-12-06): the planned PR size is applied when work is broken down,
+the issue carrying only its `**Estimate**` line. The one cost statement on an
 issue is the block its session writes at close.
 
 The close tool (`close_session.py`, its session id defaulting to

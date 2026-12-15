@@ -264,6 +264,7 @@ def append_body(api_key: str, identifier: str, text: str, *, dry_run: bool) -> s
     if not addition.strip():
         raise LinearIssueError("refusing to append empty text")
     check_grows(addition)
+    check_estimate(addition)
 
     if dry_run:
         return f"WOULD APPEND to {identifier} | {len(addition)} char(s)"
@@ -992,6 +993,26 @@ def check_grows(body: str) -> None:
         raise LinearIssueError(str(err)) from None
 
 
+#: A well-formed ``**Estimate**:`` line (``linear-filing.md`` → "The Estimate
+#: field"); the tilde may arrive backslash-escaped, as Linear stores it.
+ESTIMATE_LINE = re.compile(r"^\*\*Estimate\*\*: \\?~[\d,]+ changed lines\s*$")
+
+
+def check_estimate(body: str) -> None:
+    """Refuse a malformed ``**Estimate**:`` line before anything is filed.
+
+    Only the shape is checked, and a body with no such line passes: whether a
+    task carries one, and whether it passes the target, is the filer's and
+    the curator's judgment, never a filing refusal.
+    """
+    for line in body.splitlines():
+        if line.startswith("**Estimate**") and not ESTIMATE_LINE.match(line):
+            raise LinearIssueError(
+                f"malformed Estimate line {line!r}: write "
+                "`**Estimate**: ~<n> changed lines`"
+            )
+
+
 def create_issue(
     api_key: str,
     *,
@@ -1053,6 +1074,7 @@ def create_issue(
     if not body.strip():
         raise LinearIssueError("--body-file must not be empty")
     check_grows(body)
+    check_estimate(body)
     # A title that already leads with a well-formed token and names neither
     # flag keeps its own, rather than gaining the default ahead of it; any
     # other leading bracket (`[WIP]`, a half-token) gets the default.
@@ -1201,6 +1223,7 @@ def parse_body_file(text: str, path: str) -> tuple[dict, str]:
         raise LinearIssueError(f"{path}: the body after the header is empty")
     try:
         check_grows(body)
+        check_estimate(body)
     except LinearIssueError as err:
         raise LinearIssueError(f"{path}: {err}") from None
     return fields, body

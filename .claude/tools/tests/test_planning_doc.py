@@ -125,6 +125,37 @@ class ScopedReads(_Stubbed):
         self.assertEqual(bound, pd.SECTION_BOUND_DEFAULT)
         self.assertIn(pd.SECTION_BOUND_KEY, note)
 
+    def test_the_whole_document_past_its_bound_is_marked_over_never_refused(self):
+        dev_config_fixture.use(
+            self, {**dev_config_fixture.LINEAR, pd.TOTAL_BOUND_KEY: 40}
+        )
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, ENV, clear=True):
+            with redirect_stdout(out), redirect_stderr(err):
+                code = pd.run(["planning_doc.py", "--headings"])
+        self.assertEqual(code, 0)
+        self.assertRegex(err.getvalue(), r" B OVER 40;")
+
+    def test_the_whole_document_under_its_bound_is_not_marked(self):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, ENV, clear=True):
+            with redirect_stdout(out), redirect_stderr(err):
+                pd.run(["planning_doc.py", "--headings"])
+        self.assertNotIn(f"OVER {pd.TOTAL_BOUND_DEFAULT}", err.getvalue())
+
+    def test_a_bad_total_knob_falls_back_to_the_default_with_a_note(self):
+        for raw in ("lots", 0, -5, 1.5, True):
+            bound, note = pd.total_bound(raw)
+            self.assertEqual(bound, pd.TOTAL_BOUND_DEFAULT)
+            self.assertIn(pd.TOTAL_BOUND_KEY, note)
+        self.assertEqual(pd.total_bound(), (pd.TOTAL_BOUND_DEFAULT, None))
+
+    def test_the_manifest_rows_carry_the_committed_defaults(self):
+        manifest = Path(pd.__file__).resolve().parents[1] / ("config/dev.manifest.json")
+        rows = json.loads(manifest.read_text(encoding="utf-8"))["rows"]
+        row = next(r for r in rows if r["key"] == pd.TOTAL_BOUND_KEY)
+        self.assertEqual(row["default"], pd.TOTAL_BOUND_DEFAULT)
+
     def test_the_manifest_row_carries_the_committed_default(self):
         manifest = Path(pd.__file__).resolve().parents[1] / ("config/dev.manifest.json")
         rows = json.loads(manifest.read_text(encoding="utf-8"))["rows"]

@@ -40,7 +40,9 @@ since many sections are one long line per paragraph.
 
 ``--headings`` prints each section's size in bytes beside its line number,
 marking ``OVER <bound>`` past ``planning.section_max_bytes`` (default
-:data:`SECTION_BOUND_DEFAULT`); it reports and never refuses a write.
+:data:`SECTION_BOUND_DEFAULT`); it reports and never refuses a write. The
+summary line marks the whole document ``OVER <bound>`` the same way, past
+``planning.total_max_bytes`` (default :data:`TOTAL_BOUND_DEFAULT`).
 
 ``--out`` spills the whole content to a file and prints only a heading map, for
 when several sections are wanted: slice that file with ``read_result.py``
@@ -123,6 +125,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Callable
 from datetime import date
 
 import dev_config
@@ -141,6 +144,12 @@ HASH_LEN = 12
 SECTION_BOUND_KEY = "planning.section_max_bytes"
 #: Its committed default; the manifest row's ``default`` must equal it.
 SECTION_BOUND_DEFAULT = 16000
+#: The whole document's bound, beside the section one: past it the heading
+#: summary says the document is over, and no write is refused. Its default is
+#: the document's size when the key landed (61,139 B), rounded up to the next
+#: thousand, so it records that size and cuts nothing.
+TOTAL_BOUND_KEY = "planning.total_max_bytes"
+TOTAL_BOUND_DEFAULT = 62000
 
 _DOC_QUERY = """
 query Doc($id: String!) {
@@ -1046,8 +1055,10 @@ def clip_grep(out: list[str], pattern: str, window: int) -> tuple[list[str], int
     return kept, clipped
 
 
-def section_bound(raw: object = None) -> tuple[int, str | None]:
-    """The ``OVER`` bound in bytes, and a note when the knob was unusable.
+def _bound(
+    key: str, default: int, raw: object, read: Callable[[], object]
+) -> tuple[int, str | None]:
+    """A byte bound from knob ``key``, and a note when it was unusable.
 
     ``raw`` is the knob's value; ``None`` reads it from the dev config. The
     map only reports, so an unreadable config falls back with a note rather
@@ -1055,13 +1066,11 @@ def section_bound(raw: object = None) -> tuple[int, str | None]:
     """
     if raw is None:
         try:
-            raw = dev_config.get("planning.section_max_bytes")
+            raw = read()
         except dev_config.DevConfigError as err:
-            return SECTION_BOUND_DEFAULT, (
-                f"{err}; using {SECTION_BOUND_DEFAULT} for {SECTION_BOUND_KEY}"
-            )
+            return default, f"{err}; using {default} for {key}"
     if raw is None:
-        return SECTION_BOUND_DEFAULT, None
+        return default, None
     try:
         whole = isinstance(raw, (int, str)) and not isinstance(raw, bool)
         bound = int(raw) if whole else 0
@@ -1069,9 +1078,26 @@ def section_bound(raw: object = None) -> tuple[int, str | None]:
         bound = 0
     if bound > 0:
         return bound, None
-    return SECTION_BOUND_DEFAULT, (
-        f"{SECTION_BOUND_KEY} is {raw!r}, not a positive integer; "
-        f"using {SECTION_BOUND_DEFAULT}"
+    return default, f"{key} is {raw!r}, not a positive integer; using {default}"
+
+
+def section_bound(raw: object = None) -> tuple[int, str | None]:
+    """The section ``OVER`` bound in bytes, and a note when the knob failed."""
+    return _bound(
+        SECTION_BOUND_KEY,
+        SECTION_BOUND_DEFAULT,
+        raw,
+        lambda: dev_config.get("planning.section_max_bytes"),
+    )
+
+
+def total_bound(raw: object = None) -> tuple[int, str | None]:
+    """The whole-document bound in bytes, and a note when the knob failed."""
+    return _bound(
+        TOTAL_BOUND_KEY,
+        TOTAL_BOUND_DEFAULT,
+        raw,
+        lambda: dev_config.get("planning.total_max_bytes"),
     )
 
 
@@ -1197,9 +1223,14 @@ def run(argv: list[str]) -> int:
             print(f"planning-doc | {note}", file=sys.stderr)
         out = sized_headings(lines, bound)
         over = sum(line.endswith(f" OVER {bound}") for line in out)
+        total = len(content.encode("utf-8"))
+        total_cap, total_note = total_bound()
+        if total_note:
+            print(f"planning-doc | {total_note}", file=sys.stderr)
+        mark = f" OVER {total_cap}" if total > total_cap else ""
         summary = (
             f"{title} | {len(out)} heading(s) of {len(lines)} line(s), "
-            f"{len(content.encode('utf-8'))} B; {over} section(s) over {bound} B"
+            f"{total} B{mark}; {over} section(s) over {bound} B"
         )
     elif args.section is not None:
         block, start = read_result.section(lines, args.section)

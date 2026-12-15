@@ -1,6 +1,14 @@
 {
   "environment": [
     {
+      "anchor": "docs/conventions/session-helpers.md \u2192 The auto-compact window",
+      "kind": "launcher-set",
+      "name": "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+      "verbs": [
+        "every launch"
+      ]
+    },
+    {
       "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "kind": "launcher-set",
       "name": "DROPSET_ANALYZE_SCHEDULER",
@@ -138,6 +146,23 @@
       "verbs": [
         "every Bedrock launch",
         "models check"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/context-economy.md \u2192 The line band",
+      "default": 1000,
+      "key": "breakdown.pr_target_lines",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "architect",
+        "curate",
+        "init-pr",
+        "linear-task",
+        "merge-tasks",
+        "schedule",
+        "trim-context"
       ]
     },
     {
@@ -592,6 +617,19 @@
       ]
     },
     {
+      "anchor": ".claude/tools/planning_doc.py",
+      "default": 62000,
+      "key": "planning.total_max_bytes",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "curate",
+        "schedule",
+        "architect"
+      ]
+    },
+    {
       "anchor": "docs/conventions/linear-curator.md \u2192 Priorities: the curator writes them",
       "default": 14,
       "key": "planning.todo_age_bump_days",
@@ -600,6 +638,17 @@
       "required": false,
       "verbs": [
         "curate"
+      ]
+    },
+    {
+      "anchor": ".claude/skills/review-pr/SKILL.md",
+      "default": true,
+      "key": "review.opening_rebase",
+      "kind": "toggle",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "review-pr"
       ]
     },
     {
@@ -642,6 +691,17 @@
       "kind": "secret-ref",
       "pinned": true,
       "required": true,
+      "verbs": [
+        "every launch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 The auto-compact window",
+      "default": 1000000,
+      "key": "session.autocompact_window",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
       "verbs": [
         "every launch"
       ]

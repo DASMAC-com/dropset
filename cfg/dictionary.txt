@@ -26,6 +26,7 @@ atas
 audc
 audd
 audm
+autocompact
 autocorrelated
 autolaunch
 autoremove

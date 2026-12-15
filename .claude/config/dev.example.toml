@@ -14,6 +14,9 @@ profile = "<sso-profile>"
 probe = false
 region = "us-west-2"
 
+[breakdown]
+pr_target_lines = 1000
+
 [cargo_pool]
 enabled = true
 lanes = 4
@@ -79,12 +82,19 @@ deployed = false
 [planning]
 section_max_bytes = 16000
 todo_age_bump_days = 14
+total_max_bytes = 62000
+
+[review]
+opening_rebase = true
 
 [secrets]
 bedrock_api_key_ref = "op://<vault>/<bedrock-item>/credential"
 github_mcp_pat_ref = "op://<vault>/<github-item>/credential"
 linear_api_key_ref = "op://<vault>/<linear-item>/credential"
 onepassword_account_ref = "<account-sign-in-address>"
+
+[session]
+autocompact_window = 1000000
 
 [spec]
 max_lines = 400

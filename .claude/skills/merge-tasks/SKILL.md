@@ -46,6 +46,18 @@ the analyst's purge ask).
 
 ## Input
 
+<!-- render:begin pr-target -->
+
+**The planned PR size is the dev config's `breakdown.pr_target_lines`**: read
+it with `python3 .claude/tools/dev_config.py get breakdown.pr_target_lines`,
+and plan each PR at or under it. It binds when work is planned, never on a PR
+in flight, and no session asks about size at review or whether to review,
+split or go on: a PR past it goes into the regular review. A task's
+`**Estimate**` line past it is said to the curator, who decides whether it
+splits before it starts.
+
+<!-- render:end pr-target -->
+
 The issue numbers to merge — bare (`615`) or tagged
 (`ENG-615`), in any order, **deduped**:
 `/merge-tasks 615 622 623 624`. The **survivor** (the issue
@@ -219,7 +231,8 @@ The merged body is the survivor body + each non-survivor
 folded as a `# Part N — <title>` section (every fingerprint
 preserved, a consolidated `**Touches**:` line only if some
 folded body had one, every `**Grows**:` summed per path into
-one); the `title`
+one; the tool does not sum `**Estimate**:`, so raise the survivor's
+to the folded total by hand in the same write); the `title`
 carries the **`Claude:`** prefix when `all_meta` is true (per
 `CLAUDE.md` → "Claude: meta-work prefix"), and `cross_area`
 is set when the merge mixes meta-work with product code.

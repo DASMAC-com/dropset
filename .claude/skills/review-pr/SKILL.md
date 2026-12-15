@@ -73,19 +73,19 @@ The one `AskUserQuestion` exists only to opt down; reached through
    `git rebase --onto origin/main <old-base>`, `main` as `<base>` thereafter.
 
 1. **Clean tree, then rebase onto the base.** Uncommitted changes → stop; ask
-   for a commit. One call triages the base delta, probes the signer, rebases
-   and pushes a landed rebase with the lease (`--no-push` opts out):
-   `rebase_overlap.py --base <base> --pr --rebase`; a re-rebase (steps 5, 6,
-   11, 20) is the stale `review_diff.py` re-run with `--rebase --verify`,
-   backgrounded, which passes `--verify` through: on the base it re-captures
-   the fingerprint and runs `verify_head.py`, pushing only on green, so none
-   is a turn of its own. A `LOCKED` signer never stops it: it rebases
-   `--no-gpg-sign` and step 17 signs once (`docs/conventions/commits-and-prs.md`
-   → "Signing defers to the merge gate"). A non-zero exit: `rebase.md` →
-   "Exit codes".
-   "Commit signed" below is `commit_push.py`. State the unsigned count at every
-   gate (here, step 12, CI wait, handoff):
-   `resign_branch.py count --base <base>`.
+   for a commit. One call triages the base delta, probes the signer, rebases and
+   pushes a landed rebase with the lease (`--no-push` opts out):
+   `rebase_overlap.py --base <base> --pr --rebase --opening` (the dev config's
+   `review.opening_rebase` off skips it unless it conflicts, the summary saying
+   so); a re-rebase (steps 5, 6, 11, 20) is the stale `review_diff.py` re-run
+   with `--rebase --verify`, backgrounded, which passes `--verify` through: on
+   the base it re-captures the fingerprint and runs `verify_head.py`, pushing
+   only on green, so none is a turn of its own. A `LOCKED` signer never stops
+   it: it rebases `--no-gpg-sign` and step 17 signs once
+   (`docs/conventions/commits-and-prs.md` → "Signing defers to the merge gate").
+   A non-zero exit: `rebase.md` → "Exit codes". "Commit signed" below is
+   `commit_push.py`. State the unsigned count at every gate (here, step 12, CI
+   wait, handoff): `resign_branch.py count --base <base>`.
 
    **A conflict or `rerun` block: read [`rebase.md`](rebase.md)**; a clean
    rebase can still hide a semantic conflict (flag it for steps 5 and 11). Key a

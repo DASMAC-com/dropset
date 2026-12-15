@@ -100,6 +100,14 @@ CLI_CALL = re.compile(r"""dev_config\.py["']?\s+(?:shell|get)\s+([^\n;|&)`<>#]*)
 #: once the internal prefix is renamed), whose keys are what it reads.
 SHELL_CALL = re.compile(r"""\b_(?:ds|dropset)_cfg\s+([^\n;|&)`<>#]*)""")
 CLI_KEY = re.compile(rf"(?<![\w.-])({KEY})(?![\w.])")
+#: What a profile that still sets a launcher-set name is told to do, beside the
+#: failure: the work of the attended chore that removes the line.
+PROFILE_HINTS = {
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": (
+        "delete that export from the shell profile (the attended profile "
+        "chore): every launch sets it from session.autocompact_window"
+    ),
+}
 #: A name segment `--live` may print; any other (a model id) is masked.
 PLAIN_NAME = re.compile(r"[a-z_][a-z0-9_]*")
 
@@ -471,7 +479,8 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
     for key in missing:
         print(f"MISSING: {key}")
     for name in profile:
-        print(f"profile sets: {name}")
+        hint = PROFILE_HINTS.get(name)
+        print(f"profile sets: {name}" + (f" — {hint}" if hint else ""))
     for key in unknown:
         print(f"unknown: {key}")
     if args.verbose:

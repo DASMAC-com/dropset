@@ -91,8 +91,10 @@ proposals".
 ### Structured filing fields
 
 Every filed issue carries `**Fingerprint**: <domain-token>:<slug>`,
-the dedup key. Its first token is a **dotless domain token, never a
-bare `name.ext`** — Linear linkifies a hostname-valid basename and
+the dedup key, and **`**Estimate**: ~<n> changed lines`**, its expected size
+(`linear-filing.md` → "The Estimate field"). The fingerprint's first token is a
+**dotless domain token, never a bare `name.ext`** — Linear linkifies a
+hostname-valid basename and
 corrupts the key (`feeds-http:…`, not `http.rs:…`). A task adding
 text to a size-limited file also carries `**Grows**: <path> +~<bytes>`
 (a path with a directory), which the curator's review checks against
@@ -299,19 +301,18 @@ unknown entry as an `operator` item, deleting nothing (`skill-tooling.md`
 
 ## Context economy
 
-Every tool result is **replayed as input on every later turn**, so a
-fat early payload is paid many times over, and **session length is the
-largest cost lever** — cost is roughly **quadratic** in it. **Stage
-work so a session stays short** (~4–5 levers or findings per PR, target
-**300–800 changed lines**, floor ~150 unless trivially mechanical, split
-at 1,000), preferring an occasional **rebase** to a serial chain; this
-binds at *breakdown* time. **Smaller is not monotonically cheaper** (a
-per-PR overhead floor), but the upper bound is **absolute**. Lines
-proxy turns; the metric is **dollars**, and **every session states its
-own cost at close**. **Sonnet-tier task workers are rejected**, save a
-`Claude:` build, whose tier is the operator's runtime knob. Detail:
-`docs/conventions/context-economy.md` → "Session length is itself a
-cost lever"; the Sonnet ruling: same doc → "The ratified cost posture".
+Every tool result is **replayed as input on every later turn**, so a fat early
+payload is paid many times over, and **session length is the largest cost
+lever** — cost is roughly **quadratic** in it. **Stage work so a session stays
+short** (~4–5 levers or findings per PR, planned at or under the dev config's
+**`breakdown.pr_target_lines`**, floor ~150 unless trivially mechanical),
+preferring an occasional **rebase** to a serial chain; this binds at *breakdown*
+time. **Smaller is not monotonically cheaper** (a per-PR overhead floor), but
+the upper bound is **absolute**. Lines proxy turns; the metric is **dollars**,
+and **every session states its own cost at close**. **Sonnet-tier task workers
+are rejected**, save a `Claude:` build, whose tier is the operator's runtime
+knob. Detail: `docs/conventions/context-economy.md` → "Session length is itself
+a cost lever"; the Sonnet ruling: same doc → "The ratified cost posture".
 
 **Resident size is capped**: the `skill-size` lint hook caps skill entry
 files and this file at 32,000 bytes, descriptions at 1,024, with no
