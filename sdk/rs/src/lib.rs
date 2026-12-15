@@ -36,7 +36,7 @@ pub mod time;
 // downstream users get one import path. The `Price` codec + consensus math
 // live in `dropset-math-core`; the off-chain account-layout mirror + book
 // simulator live in `dropset-interface` (which depends on math-core).
-pub use dropset_interface::{layout, matching};
+pub use dropset_interface::{layout, matching, take_ladder};
 pub use dropset_math_core::price;
 // The two expiry clock domains. Re-exported at the crate root as well as
 // under `clock`, because they are the vocabulary the matcher entry points

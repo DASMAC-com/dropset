@@ -87,12 +87,12 @@ pub struct Quote {
 
 /// A live, matchable level pulled from a vault during book construction.
 #[derive(Copy, Clone)]
-struct Lvl {
+pub(crate) struct Lvl {
     /// Sort key: `price.as_u32()` (asks) or `price.bid_key()` (bids).
     key: u32,
-    price: Price,
+    pub(crate) price: Price,
     nonce: u64,
-    sector: u32,
+    pub(crate) sector: u32,
     level: u32,
     /// `false` for the consumed side's own `size`, `true` for the opposite
     /// array's flipped `flip_size` at the same index. The last sort
@@ -100,7 +100,7 @@ struct Lvl {
     flipped: bool,
     /// Allowance on the taker's output leg: base atoms on a Buy (an ask's
     /// `size`, a bid's `flip_size`), quote atoms on a Sell.
-    size: u64,
+    pub(crate) size: u64,
 }
 
 /// A resting level in the reconstructed book: an absolute `price` and the
@@ -465,7 +465,7 @@ pub fn resting_levels(
 /// [`MarketView::active_dll_is_corrupt`]), but an oversized flush side from
 /// an ordinary, correctly-signed profile write, since the profile is stored
 /// raw.
-fn collect_side_levels(
+pub(crate) fn collect_side_levels(
     market: &MarketView<'_>,
     is_buy: bool,
     now_slot: SlotTime,

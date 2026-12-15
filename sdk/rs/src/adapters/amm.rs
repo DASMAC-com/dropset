@@ -294,6 +294,11 @@ impl DropsetAmm {
             .any(|(_, v)| v.frozen == 0 && v.reference_price.price().is_matchable())
     }
 
+    /// The cached market account data, discriminator included.
+    pub(crate) fn data(&self) -> &[u8] {
+        &self.data
+    }
+
     /// Refresh the cached market account data (`update`).
     pub fn update(&mut self, data: &[u8]) -> Result<(), AmmError> {
         // Validate it decodes before swapping the cache in.
@@ -437,7 +442,7 @@ impl DropsetAmm {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::layout::{MarketHeader, Vault, NULL_SECTOR, VAULT_ALIGN};
     use crate::{DROPSET_ID, DROPSET_MAINNET_ID};
