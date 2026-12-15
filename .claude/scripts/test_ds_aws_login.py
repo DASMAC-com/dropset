@@ -209,10 +209,9 @@ class ExpiredSessionLogsInOnce(GateHarness):
         # `sso login`. Counting it would read as two logins.
         self.assertEqual(len(_logins(recorded)), 1, recorded)
 
-    def test_the_login_is_device_code_so_the_operator_picks_the_identity(self):
-        # The plain flow reuses whichever identity the default browser holds;
-        # the device code is typed in a browser the operator chooses, and
-        # `--no-browser` keeps the CLI from opening the default one itself.
+    def test_the_login_is_device_code_with_the_link_opened_by_the_filter(self):
+        # `--no-browser` keeps the CLI from opening its bare link; the filter
+        # opens the code-filling one in the default browser instead.
         _, recorded = self._gate(sts_rc=1, login_rc=0, post_login_sts_rc=0)
         logins = _logins(recorded)
         self.assertEqual(len(logins), 1, recorded)

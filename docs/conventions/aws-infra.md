@@ -290,10 +290,9 @@ profile (one carrying `sso_session`, or the legacy inline
 `sso_start_url`; convert one with `aws configure sso`). The plain flow
 reuses whichever identity the default browser is signed into, so an
 admin login can complete as the PowerUser and then fail at
-role-credential fetch; the device-code flow with no auto-opened browser
-lets the operator pick the browser, and so the identity, and the
-operator types a short code on the AWS page instead of pasting a long
-one back.
+role-credential fetch. The gate opens the code-filling link itself
+through its filter; by hand, `--no-browser` lets you choose where the
+link opens, and an admin sign-in is done in a private window.
 
 `aws sso login` caches a short-lived SSO token from which the CLI
 derives role credentials; the proxy

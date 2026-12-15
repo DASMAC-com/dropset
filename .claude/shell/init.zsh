@@ -3336,6 +3336,7 @@ _ds_plan_prelaunch() {
   local text fallback=''
   local -a block secrets other
   for line in "${(@f)out}"; do
+    [[ -z "${line//[[:space:]]/}" ]] && continue
     [[ "$line" == [[:space:]]#curate(| *)' -> '* ]] && curate_tab=opened
     [[ "$line" == [[:space:]]#analyze(| *)' -> '* ]] && analyze_tab=opened
     [[ "$line" == 'held  curate'(| *)':'* ]] && curate_tab=held
