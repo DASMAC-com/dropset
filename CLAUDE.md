@@ -309,7 +309,8 @@ at 1,000), preferring an occasional **rebase** to a serial chain; this
 binds at *breakdown* time. **Smaller is not monotonically cheaper** (a
 per-PR overhead floor), but the upper bound is **absolute**. Lines
 proxy turns; the metric is **dollars**, and **every session states its
-own cost at close**. **Sonnet-tier task workers are rejected.** Detail:
+own cost at close**. **Sonnet-tier task workers are rejected**, save a
+`Claude:` build, whose tier is the operator's runtime knob. Detail:
 `docs/conventions/context-economy.md` → "Session length is itself a
 cost lever"; the Sonnet ruling: same doc → "The ratified cost posture".
 

@@ -521,6 +521,17 @@
     },
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
+      "default": "executor",
+      "key": "models.claude_task_tier",
+      "kind": "knob",
+      "pinned": true,
+      "required": false,
+      "verbs": [
+        "task (a [Task/Bedrock] Claude: title, new launch)"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
       "key": "models.executor",
       "kind": "model-id",

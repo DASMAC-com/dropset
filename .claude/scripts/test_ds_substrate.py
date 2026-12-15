@@ -775,6 +775,57 @@ class VerbLaunch(SubstrateHarness):
         result, out = self._launch("_ds_task_resume 9")
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
 
+    _CLAUDE = "_ds_launch_claude=yes; "
+    _HELPER = {"models.claude_task_tier": "helper"}
+
+    def test_a_claude_bedrock_task_takes_its_tier_from_the_knob(self):
+        for knob, model in (({}, "work-model"), (self._HELPER, "help-model")):
+            with self.subTest(knob=knob):
+                result, out = self._launch(
+                    self._CLAUDE + "_ds_task_start 7 bedrock",
+                    env={**self._TOKEN, **knob},
+                )
+                self.assertIn(f"MODEL={model}[1m] USE=1", out, result.stderr)
+
+    def test_a_bad_task_tier_refuses_the_launch(self):
+        result, out = self._launch(
+            self._CLAUDE + "_ds_task_start 7 bedrock",
+            env={**self._TOKEN, "models.claude_task_tier": "advisor"},
+        )
+        self.assertIn("RC=1", out)
+        self.assertNotIn("MODEL=", out)
+        self.assertIn("must be executor or helper", result.stderr)
+
+    def test_the_knob_reaches_no_other_task(self):
+        # A non-Claude title, and a `[Task/Anthropic]` one (its review agents
+        # run the session's own tier there), stay on the executor.
+        for verb, use in (
+            ("_ds_launch_claude=no; _ds_task_start 7 bedrock", "1"),
+            (self._CLAUDE + "_ds_task_start 7 anthropic", "unset"),
+        ):
+            with self.subTest(verb=verb):
+                result, out = self._launch(verb, env={**self._TOKEN, **self._HELPER})
+                self.assertIn(f"MODEL=work-model[1m] USE={use}", out, result.stderr)
+
+    def test_a_helper_task_reopens_as_a_task_on_its_tier_after_a_flip(self):
+        self._launch(
+            self._CLAUDE + "_ds_task_start 7 bedrock",
+            env={**self._TOKEN, **self._HELPER},
+        )
+        substrate = self.repo / ".claude" / "session-substrate"
+        self.assertEqual((substrate / "7.task-tier").read_text(), "helper\n")
+        # Never `.tier`: `helper` there reopens a chore.
+        self.assertFalse((substrate / "7.tier").exists())
+        result = self._zsh("_ds_resume_tier 7")
+        self.assertEqual(result.stdout, "executor\n", result.stderr)
+        # The knob flipped back: the reopen keeps the tier it launched on.
+        result, out = self._launch(
+            "_ds_task_resume 7",
+            env={**self._TOKEN, "models.claude_task_tier": "executor"},
+        )
+        self.assertIn("MODEL=help-model[1m] USE=1", out, result.stderr)
+        self.assertNotIn("chore", out + result.stderr)
+
     def test_every_resume_form_keeps_the_permission_mode(self):
         # Omitting it on a resume silently drops to the saved default on every
         # reopen, and `fleet` types `issue <n>` for every worker session.
