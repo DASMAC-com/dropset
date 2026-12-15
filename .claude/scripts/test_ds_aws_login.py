@@ -255,6 +255,17 @@ class LoginOutputIsFiltered(GateHarness):
         self.assertNotIn("Please visit", result.stderr)
         self.assertNotIn("Then enter the code", result.stderr)
 
+    def test_a_cli_with_no_filling_link_still_shows_the_bare_link_and_code(self):
+        out = (
+            "Please visit the following URL:\n\n"
+            "https://example.awsapps.com/start/#/device\n\n"
+            "Then enter the code:\n\nABCD-EFGH"
+        )
+        result, _ = self._gate(sts_rc=1, post_login_sts_rc=0, env={"LOGIN_OUT": out})
+        self.assertIn("https://example.awsapps.com/start/#/device", result.stderr)
+        self.assertIn("ABCD-EFGH", result.stderr)
+        self.assertEqual(self._opened(), [])
+
     def test_a_changed_cli_with_no_filling_link_shows_every_line(self):
         out = "Open https://example.com/x and approve.\nDone."
         result, _ = self._gate(sts_rc=1, post_login_sts_rc=0, env={"LOGIN_OUT": out})

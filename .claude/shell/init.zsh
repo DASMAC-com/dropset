@@ -1089,33 +1089,68 @@ _ds_aws_login() {
 # The line with `user_code=` carries the link that fills the code in: it is
 # opened in the default browser (`open`, else `xdg-open`) and printed as
 # `If no browser opened: <link>`. The CLI's own bare link, code and sentences
-# are dropped; any other line, the success line included, prints as it is.
+# are dropped once that link shows, and printed after a quiet second when it
+# does not; any other line, the success line included, prints as it is.
 _ds_aws_login_filter() {
   setopt localoptions extendedglob noxtrace noverbose
   local line url opener
+  local -a held
+  local saw='' flushed='' rc
   for opener in open xdg-open; do
     command -v "$opener" >/dev/null 2>&1 && break
     opener=
   done
-  while IFS= read -r line; do
+  while true; do
+    # While lines are held and no code-filling link has shown, the read is
+    # timed: a quiet second means the CLI is waiting on the operator, and the
+    # held lines (the bare link and code) are printed then, never at the end.
+    if (( $#held )); then
+      IFS= read -r -t 1 line
+    else
+      IFS= read -r line
+    fi
+    rc=$?
+    if (( rc )); then
+      if (( $#held )); then
+        print -u2 -r -- "${(F)held}"
+        held=()
+        flushed=1
+        continue
+      fi
+      break
+    fi
     case "$line" in
       *user_code=*)
         if [[ "$line" =~ 'https?://[^[:space:]]+' ]]; then
           url="$MATCH"
-          [[ -n "$opener" ]] && "$opener" "$url" >/dev/null 2>&1
+          saw=1
+          held=()
+          # stdin from /dev/null: an opener must not read the CLI's pipe.
+          [[ -n "$opener" ]] && "$opener" "$url" >/dev/null 2>&1 </dev/null
           print -u2 -r -- "If no browser opened: $url"
         else
           print -u2 -r -- "$line"
         fi
         ;;
-      [[:space:]]# | 'Browser will not be automatically opened'* | \
+      [[:space:]]#) ;;
+      # Held, not dropped, until the code-filling link shows: a CLI without it
+      # still gives the operator the bare link and the code.
+      'Browser will not be automatically opened'* | \
         'Please visit the following URL'* | 'Then enter the code'* | \
         'Alternatively, you may visit'* | http(|s)://[^[:space:]]## | \
         [A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9]-[A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9])
+        if [[ -n "$saw" ]]; then
+          :
+        elif [[ -n "$flushed" ]]; then
+          print -u2 -r -- "$line"
+        else
+          held+=("$line")
+        fi
         ;;
       *) print -u2 -r -- "$line" ;;
     esac
   done
+  return 0
 }
 
 # Internal: a deterministic per-day session UUID, seeded by kind + full date.

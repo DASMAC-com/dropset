@@ -247,7 +247,7 @@ runs it with `--no-browser` and pipes the output through
 the default browser and prints `If no browser opened: <link>` and the
 CLI's success line. An admin sign-in is done by hand in a private
 window, and the default browser's identity is the right one for
-sessions. A login you run by hand takes the same flags.
+sessions. A login you run by hand drops `--no-browser` to open it.
 
 **The profile must be an SSO profile.** `aws sso login` refreshes only
 a profile carrying `sso_session` (or the legacy inline
