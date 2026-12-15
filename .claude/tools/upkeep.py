@@ -14,7 +14,7 @@ Usage (from the base repo root; a worktree is refused):
     python3 .claude/tools/upkeep.py fold-today
 
 ``prune`` runs steps 4–7 alone, a dry run unless ``--apply`` — the operator's
-by-hand cleanup, and the analyst's apply on a ticked item, applying the one
+by-hand cleanup, and the analyst's unasked apply, applying the one
 rule below rather than a second one that drifts.
 
 ``step`` runs one step alone (after the steps it reads from, ``STEP_NEEDS``),
