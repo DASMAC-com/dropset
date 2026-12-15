@@ -26,7 +26,7 @@ use dropset_sdk::instructions::{
     SetVaultName, SetVaultNameInstructionArgs, Swap, SwapInstructionArgs, WithdrawLeader,
     WithdrawLeaderInstructionArgs,
 };
-use dropset_sdk::SWAP_COMPUTE_UNIT_LIMIT;
+use dropset_sdk::{SWAP_COMPUTE_UNIT_LIMIT, SWAP_HEAP_FRAME_BYTES};
 use dropset_util::localnet::{create_ata_idempotent_ix, mint_to_ix};
 use solana_client::rpc_client::RpcClient;
 use solana_client::rpc_config::RpcSimulateTransactionConfig;
@@ -597,12 +597,16 @@ pub fn build_swap_ix(
     )
 }
 
-/// The `SetComputeUnitLimit` that leads the swap probe, at the SDK's
-/// [`SWAP_COMPUTE_UNIT_LIMIT`]. Without it a take over the 200k default
-/// fails rather than reporting its cost, so the probe's CU reading would
-/// stop at the case it most needs to show.
-pub fn build_swap_compute_limit_ix() -> Instruction {
-    ComputeBudgetInstruction::set_compute_unit_limit(SWAP_COMPUTE_UNIT_LIMIT)
+/// The compute budget that leads the swap probe: a `RequestHeapFrame` of the
+/// SDK's [`SWAP_HEAP_FRAME_BYTES`], then a `SetComputeUnitLimit` at its
+/// [`SWAP_COMPUTE_UNIT_LIMIT`]. Without the limit a take over the 200k
+/// default fails rather than reporting its cost, so the probe's CU reading
+/// would stop at the case it most needs to show.
+pub fn build_swap_compute_budget_ixs() -> [Instruction; 2] {
+    [
+        ComputeBudgetInstruction::request_heap_frame(SWAP_HEAP_FRAME_BYTES),
+        ComputeBudgetInstruction::set_compute_unit_limit(SWAP_COMPUTE_UNIT_LIMIT),
+    ]
 }
 
 // ── Teardown instruction builders ────────────────────────────────────
@@ -1214,16 +1218,19 @@ mod tests {
     use dropset_sdk::DROPSET_ID;
 
     #[test]
-    fn the_swap_compute_limit_is_the_sdk_figure() {
-        let ix = build_swap_compute_limit_ix();
-        assert_eq!(
-            ix.program_id,
-            pubkey!("ComputeBudget111111111111111111111111111111")
-        );
+    fn the_swap_compute_budget_uses_the_sdk_figures() {
+        let [heap, limit] = build_swap_compute_budget_ixs();
+        let budget = pubkey!("ComputeBudget111111111111111111111111111111");
+        assert_eq!(heap.program_id, budget);
+        // `RequestHeapFrame` is discriminant 1, then the bytes as a LE u32.
+        let mut data = vec![1];
+        data.extend_from_slice(&SWAP_HEAP_FRAME_BYTES.to_le_bytes());
+        assert_eq!(heap.data, data);
+        assert_eq!(limit.program_id, budget);
         // `SetComputeUnitLimit` is discriminant 2, then the units as a LE u32.
         let mut data = vec![2];
         data.extend_from_slice(&SWAP_COMPUTE_UNIT_LIMIT.to_le_bytes());
-        assert_eq!(ix.data, data);
+        assert_eq!(limit.data, data);
     }
 
     fn mint_account(owner: Pubkey, decimals: u8, initialized: bool) -> FreshAccount {

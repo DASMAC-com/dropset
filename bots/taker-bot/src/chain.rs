@@ -20,7 +20,7 @@ use dropset_sdk::instructions::SwapBuilder;
 use dropset_sdk::layout::MarketView;
 use dropset_sdk::matching::{simulate_swap, SwapSide};
 use dropset_sdk::price::Price;
-use dropset_sdk::{Deployment, SWAP_COMPUTE_UNIT_LIMIT};
+use dropset_sdk::{Deployment, SWAP_COMPUTE_UNIT_LIMIT, SWAP_HEAP_FRAME_BYTES};
 use dropset_util::localnet::{
     associated_token_address, create_ata_idempotent_ix, mint_to_ix, SPL_TOKEN_PROGRAM_ID,
 };
@@ -497,7 +497,7 @@ pub fn size_order(
 }
 
 /// Build and send a `swap`, signed and paid by the taker, behind
-/// `swap_with_compute_limit`. Returns the transaction signature.
+/// `swap_with_compute_budget`. Returns the transaction signature.
 pub fn send_swap(
     client: &RpcClient,
     taker: &Keypair,
@@ -535,15 +535,17 @@ pub fn send_swap(
         // ride along inert.
         .platform_fee_bps(0)
         .instruction(DEPLOYMENT);
-    send(client, taker, &[taker], &swap_with_compute_limit(ix))
+    send(client, taker, &[taker], &swap_with_compute_budget(ix))
 }
 
-/// `swap` behind the SDK's [`SWAP_COMPUTE_UNIT_LIMIT`]: a bare `swap` gets
-/// only 200k CU with no budget instruction. An ordinary take fits that,
-/// but a take that fills to the per-swap leg cap and a no-fill walk
-/// over a book of dust-sized levels do not; the limit covers both.
-fn swap_with_compute_limit(swap: Instruction) -> [Instruction; 2] {
+/// `swap` behind the SDK's compute budget. A bare `swap` gets only 200k CU
+/// with no budget instruction, less than a take at the leg cap costs, so it
+/// leads with a [`SWAP_HEAP_FRAME_BYTES`] heap frame, which gives the take
+/// heap headroom past the default, and [`SWAP_COMPUTE_UNIT_LIMIT`], sized
+/// from the costliest measured take behind that frame.
+fn swap_with_compute_budget(swap: Instruction) -> [Instruction; 3] {
     [
+        ComputeBudgetInstruction::request_heap_frame(SWAP_HEAP_FRAME_BYTES),
         ComputeBudgetInstruction::set_compute_unit_limit(SWAP_COMPUTE_UNIT_LIMIT),
         swap,
     ]
@@ -584,13 +586,16 @@ mod tests {
     use dropset_sdk::DROPSET_ID;
 
     #[test]
-    fn a_swap_leads_with_the_sdk_compute_unit_limit() {
+    fn a_swap_leads_with_the_sdk_compute_budget() {
         let swap = Instruction::new_with_bytes(DROPSET_ID, &[7], vec![]);
-        let [limit, last] = swap_with_compute_limit(swap.clone());
-        assert_eq!(
-            limit.program_id,
-            Pubkey::from_str_const("ComputeBudget111111111111111111111111111111")
-        );
+        let [heap, limit, last] = swap_with_compute_budget(swap.clone());
+        let budget = Pubkey::from_str_const("ComputeBudget111111111111111111111111111111");
+        assert_eq!(heap.program_id, budget);
+        // `RequestHeapFrame` is discriminant 1, then the bytes as a LE u32.
+        let mut data = vec![1];
+        data.extend_from_slice(&SWAP_HEAP_FRAME_BYTES.to_le_bytes());
+        assert_eq!(heap.data, data);
+        assert_eq!(limit.program_id, budget);
         // `SetComputeUnitLimit` is discriminant 2, then the units as a LE u32.
         let mut data = vec![2];
         data.extend_from_slice(&SWAP_COMPUTE_UNIT_LIMIT.to_le_bytes());

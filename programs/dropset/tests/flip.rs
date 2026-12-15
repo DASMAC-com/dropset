@@ -15,7 +15,7 @@ use common::fixture::{flip_profile, ladder_profile, simple_profile, Fixture, PRO
 use dropset::{
     FillEvent, Price, Vault, LEG_KIND_FLIPPED, LEG_KIND_PRIMARY, MAX_LEGS_PER_SWAP, N_LEVELS,
 };
-use dropset_sdk::SWAP_COMPUTE_UNIT_LIMIT;
+use dropset_sdk::{SWAP_COMPUTE_UNIT_LIMIT, SWAP_HEAP_FRAME_BYTES};
 use litesvm::types::TransactionMetadata;
 
 const SEED_BASE: u64 = 1_000_000;
@@ -484,8 +484,9 @@ fn a_whole_book_take_on_a_fully_flipped_book_stops_at_the_leg_cap() {
 const FULL_FLIP_TAKE_CU: u64 = 250_000;
 
 /// Floor on the legs a cold take completes within what a bare `swap` gets
-/// with no budget instruction — the ordinary take, which must keep filling
-/// without one. Only a take that clears most of the book runs past it.
+/// with no budget instruction, for a caller that sends none; the taker bot
+/// and the TUI send [`SWAP_COMPUTE_UNIT_LIMIT`]. Only a take that clears
+/// most of the book runs past it.
 /// Fifteen fit on either side as measured, the sixteenth crossing 200k; the
 /// floor keeps one leg (~6k CU) of slack for program changes. The reading is
 /// the least the swap's four ATA searches can cost, because
@@ -842,7 +843,7 @@ fn the_worst_take_fits_the_swap_compute_budget() {
         honest,
         dust_resting,
         cu,
-    } = worst_take();
+    } = worst_take(None);
     println!(
         "worst take: {dust_resting} dust entries skipped, {legs} legs filled with the fee, \
          {cu} CU"
@@ -860,6 +861,25 @@ fn the_worst_take_fits_the_swap_compute_budget() {
     assert!(
         cu < WORST_TAKE_CU && cu < u64::from(SWAP_COMPUTE_UNIT_LIMIT),
         "the worst take used {cu} CU, over its {WORST_TAKE_CU} ceiling or the \
+         {SWAP_COMPUTE_UNIT_LIMIT} clients send"
+    );
+}
+
+/// [`worst_take`] sent the way the Rust clients send a swap, behind the
+/// SDK's [`SWAP_HEAP_FRAME_BYTES`] frame, whose heap cost every program
+/// invocation in the take pays, CPIs included. It must still fit the
+/// [`SWAP_COMPUTE_UNIT_LIMIT`] sent beside it.
+#[test]
+fn the_worst_take_behind_the_client_heap_frame_fits_the_limit() {
+    let DustTake { legs, cu, .. } = worst_take(Some(SWAP_HEAP_FRAME_BYTES));
+    println!("worst take behind the client heap frame: {legs} legs, {cu} CU");
+    assert_eq!(
+        legs, MAX_LEGS_PER_SWAP as usize,
+        "the take stops at the cap"
+    );
+    assert!(
+        cu < WORST_TAKE_CU && cu < u64::from(SWAP_COMPUTE_UNIT_LIMIT),
+        "the framed worst take used {cu} CU, over its {WORST_TAKE_CU} ceiling or the \
          {SWAP_COMPUTE_UNIT_LIMIT} clients send"
     );
 }
@@ -945,8 +965,13 @@ struct DustTake {
 /// sectors `0..honest_from`. A skip leaves an entry where it rests, so
 /// counting the hostile bid-side entries afterwards (own bids and asks
 /// flipped to bids) is what proves the take had that much dust to skip.
-fn sell_the_book(f: &mut Fixture, taker: &Keypair, honest_from: u32) -> DustTake {
-    let meta = fee_bearing_take(f, taker, SELL, None).expect("the take completes");
+fn sell_the_book(
+    f: &mut Fixture,
+    taker: &Keypair,
+    honest_from: u32,
+    heap_bytes: Option<u32>,
+) -> DustTake {
+    let meta = fee_bearing_take(f, taker, SELL, heap_bytes).expect("the take completes");
     let fills = common::events::fills(&meta);
     let honest = fills
         .iter()
@@ -980,15 +1005,16 @@ fn own_side_dust_take() -> DustTake {
     open_vaults(&mut f, 9, hostile_reference(), DUST_ATOMS, DUST_ATOMS);
     open_vaults(&mut f, 1, ref_bits(), SEED_BASE, SEED_QUOTE);
     let taker = f.first_bump_depositor(20_000_000, 50_000_000);
-    sell_the_book(&mut f, &taker, 9)
+    sell_the_book(&mut f, &taker, 9, None)
 }
 
 /// The most entries a take can skip on its way to the leg cap: eight
 /// hostile vaults, each with both bid-side counters of every level at one
 /// atom (own bids, plus asks bought one atom each so they flip to one-atom
 /// bids), ahead of two honest vaults flipped the same way. A Sell skips the
-/// 128 dust entries, then fills 19 legs on the honest vaults.
-fn worst_take() -> DustTake {
+/// 128 dust entries, then fills 19 legs on the honest vaults, behind a
+/// `RequestHeapFrame` for `heap_bytes` when given.
+fn worst_take(heap_bytes: Option<u32>) -> DustTake {
     let mut f = Fixture::bootstrap_first_bump();
     let taker = f.first_bump_depositor(20_000_000, 50_000_000);
     open_vaults(&mut f, 8, hostile_reference(), DUST_ATOMS, DUST_ATOMS);
@@ -1009,7 +1035,7 @@ fn worst_take() -> DustTake {
     for level in 0..N_LEVELS {
         assert_eq!(buy_level(&mut f, &taker, 8, level, 50_000_000), 2);
     }
-    sell_the_book(&mut f, &taker, 8)
+    sell_the_book(&mut f, &taker, 8, heap_bytes)
 }
 
 fn ref_bits() -> u32 {

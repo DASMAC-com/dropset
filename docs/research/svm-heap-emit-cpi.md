@@ -110,42 +110,45 @@ overflow; recursion bounded at 64.
 
 → **The ephemeral book is heap-allocated.** It's a dynamically-sized
 `Vec` whose length isn't known until the active-DLL walk finishes, and
-at the `max_vaults_per_market` ceiling it reaches ~64 KiB
-(255 × `N_LEVELS = 8` × 32 B) — far past the 4 KiB frame. Even at the
-default cap (~2.5 KiB, see below) a stack buffer would have to be
+at the `u8` ceiling of `max_vaults_per_market` it would reach ~160 KiB
+(2 × 255 × `N_LEVELS = 8` × ~40 B) — far past the 4 KiB frame. Even at
+the default cap (~6.25 KiB, see below) a stack buffer would have to be
 worst-case-sized and would crowd the frame's other locals, so the heap
 is the right home regardless.
 
 **Allocation idioms ranked.**
 
-| idiom                          | when                                                                                                                                                                                                                                            |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Vec` + `sort_by_key`          | **the shipped matching engine** — collect all live levels, sort once; cheapest when the whole book fits in one buffer                                                                                                                           |
-| `BinaryHeap::with_capacity(N)` | incremental `pop_min` without a full sort; considered for the matcher but not shipped (a single sort is simpler at `N_LEVELS = 8`)                                                                                                              |
-| `Box<[T; N]>`                  | fixed-size slab, no pop-min semantics; you'd reimplement sift-down                                                                                                                                                                              |
-| `Vec::with_capacity(N)`        | pre-sized collect-then-sort — avoids the realloc churn of `Vec::new()` if the book ever grows large                                                                                                                                             |
-| `Vec::new()` + push            | how the shipped `Vec` above is grown — starts empty and doubles; each doubling leaks the old buffer on the bump allocator, tolerable only because the count is small and bounded (≤ `max_vaults_per_market × N_LEVELS`, ~80 at the default cap) |
+| idiom                          | when                                                                                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Vec` + `sort_by_key`          | **the shipped matching engine** — collect all live levels, sort once; cheapest when the whole book fits in one buffer                                   |
+| `BinaryHeap::with_capacity(N)` | incremental `pop_min` without a full sort; considered for the matcher but not shipped (a single sort is simpler at `N_LEVELS = 8`)                      |
+| `Box<[T; N]>`                  | fixed-size slab, no pop-min semantics; you'd reimplement sift-down                                                                                      |
+| `Vec::with_capacity(N)`        | how the shipped `Vec` above is sized — one up-front allocation of `2 × N_LEVELS × active_count` entries, so the bump allocator leaks no outgrown buffer |
+| `Vec::new()` + push            | starts empty and doubles; each doubling leaks the old buffer on the bump allocator, which the heap-bound take cannot afford                             |
 
 **Capacity math.** The shipped `HeapEntry` (`swap.rs`) carries
-`(price_key:u32, price:Price, nonce:u64, sector_idx:u32, level_idx:u32, size:u64)` — roughly **32 B/entry** at 8-byte
-alignment (the original research used a tighter
-`(key, nonce, size, vault_idx:u16, level_idx:u8)` tuple, also ~32 B
+`(price_key:u32, price:Price, nonce:u64, sector_idx:u32, level_idx:u32, size:u64)` plus a `flipped: bool` — about **40 B/entry** at 8-byte alignment
+(the original research used a tighter
+`(key, nonce, size, vault_idx:u16, level_idx:u8)` tuple, ~32 B
 under `#[repr(C)]`). The book is **`N_LEVELS = 8`** levels/side
-(`state/market.rs`), not the 32/side the original draft assumed. At
+(`state/market.rs`), not the 32/side the original draft assumed, and a
+vault rests up to `2 × N_LEVELS` entries, own plus flipped. At
 `DEFAULT_MAX_VAULTS_PER_MARKET = 10`
 ([`programs/dropset/src/state/registry.rs:19`](https://github.com/DASMAC-com/dropset/blob/399148c5025044c88bd3fa7f6f3b5a941e8af4ac/programs/dropset/src/state/registry.rs#L19))
-× 8 levels/side = 80 entries × 32 B = **2,560 B** — comfortably
-inside the 32 KiB default heap even with the `Vec::new()` doubling
-churn (peak live + leaked ≈ a few KiB).
+that is 160 entries × ~40 B ≈ **6.25 KiB**, pre-sized in one
+allocation. The book alone fits the 32 KiB default heap, but it is not
+what binds: the per-leg fill bookkeeping is (`docs/architecture.md` →
+**Order matching** → **Implementation notes — heap and capacity**).
 
-**When to `request_heap_frame`.** Not needed at the default cap.
-`max_vaults_per_market` is a `u8`
-([`programs/dropset/src/state/registry.rs:67`](https://github.com/DASMAC-com/dropset/blob/399148c5025044c88bd3fa7f6f3b5a941e8af4ac/programs/dropset/src/state/registry.rs#L67));
-even the worst case of 255 × 8 levels/side × 32 B ≈ 64 KiB would
-exceed the 32 KiB default, but the realistic cap (10 vaults) sits at
-~2.5 KiB. Only a market configured near the `u8` ceiling would need a
-frame request (8 CU per extra 32 KiB), and the `Vec::new()` doubling
-would warrant pre-sizing with `Vec::with_capacity` at that point.
+**When to `request_heap_frame`.** Measured, not estimated: the
+fee-bearing take at the leg cap on a fully flipped book fits ten vaults
+in the 32 KiB default and faults at eleven, so the default cap sits at
+the heap's edge (`programs/dropset/tests/flip.rs`). Behind a 256 KiB
+request the same take completes on up to seventeen vaults, as far as
+measured. The request costs 8 CU per extra 32 KiB, 56 CU, on every
+program invocation in the transaction, CPIs included: 1,718 CU on the
+costliest take the suite builds. The taker bot and the TUI's swap probe
+send it (`SWAP_HEAP_FRAME_BYTES` in the Rust SDK).
 
 **v2 import note.** `lang-v2` is `#![no_std]`
 ([`anchor/lang-v2/src/lib.rs:5-6`](https://github.com/solana-foundation/anchor/blob/2a191379020f15c1d384bdadd41f23949734ce98/lang-v2/src/lib.rs#L5-L6)). The shipped matcher uses
@@ -187,13 +190,10 @@ loop needs it for the quote/base conversion — the sort reads
 sidestepped. `sector_idx` / `level_idx` are appended to the sort key
 as a deterministic final tiebreak after `(price_key, nonce)`.
 
-**Sizing.** The shipped code starts from `Vec::new()` and lets it
-grow. At `N_LEVELS = 8` the entry count is bounded at
-`max_vaults_per_market × 8` (~80 at the default cap), so the doubling
-churn stays within a few KiB of the 32 KiB heap. If the engine ever
-matched a much larger book, switch to
-`Vec::with_capacity(vaults × N_LEVELS)` for a single up-front
-allocation — the bump allocator never reclaims a doubled-away buffer
+**Sizing.** The shipped code pre-sizes the `Vec` with
+`Vec::with_capacity(2 × N_LEVELS × active_count)` (160 entries at the
+default cap) for a single up-front allocation, since the bump allocator
+never reclaims a doubled-away buffer
 ([`pinocchio/sdk/src/entrypoint/mod.rs:832-833`](https://github.com/anza-xyz/pinocchio/blob/009301423f920fd105bd32a25560d127b6f0bf4f/sdk/src/entrypoint/mod.rs#L832-L833)).
 
 **Why a sorted `Vec` over a `BinaryHeap` (considered, rejected).** A
@@ -490,11 +490,12 @@ Build the next CPI when adding the next leg would exceed
    `MAX_LEVELS_PER_SIDE` (assumed 32). No such constant was ever
    added; the program ships `N_LEVELS = 8` (`state/market.rs`) as the
    per-side level count, and the matcher is a sorted `Vec`, not a
-   capacity-sized `BinaryHeap`, so there is no `with_capacity` arg to
-   pin. The book is ≤ `max_vaults_per_market × N_LEVELS` (~80 at the
-   default cap of 10), ~2.5 KiB — well inside the 32 KiB heap, so no
-   build-time heap-fit assertion is wired. Use `N_LEVELS` anywhere the
-   old notes say `MAX_LEVELS_PER_SIDE`.
+   capacity-sized `BinaryHeap`. The book is ≤
+   `2 × max_vaults_per_market × N_LEVELS` entries (160 at the default
+   cap of 10), ~6.25 KiB. The heap fit is asserted by test, not at
+   build time: `programs/dropset/tests/flip.rs` pins that the
+   fee-bearing take at the leg cap fits ten vaults and faults at eleven.
+   Use `N_LEVELS` anywhere the old notes say `MAX_LEVELS_PER_SIDE`.
 1. **Bare self-CPI under v2's dispatcher.** v2's entrypoint matches
    the full 8-byte `EVENT_IX_TAG` before user dispatch
    ([`lang-v2/derive/src/lib.rs:4510-4546`](https://github.com/solana-foundation/anchor/blob/2a191379020f15c1d384bdadd41f23949734ce98/lang-v2/derive/src/lib.rs#L4510-L4546)). A bare self-CPI must use

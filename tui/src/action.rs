@@ -2459,8 +2459,9 @@ fn do_probe_swap(
         limit_price.as_u32(),
         0, // accept any output (probe)
     );
-    let limit = chain::build_swap_compute_limit_ix();
-    chain::send_logged(client, &taker, &[&taker], &[limit, ix], "swap", log).context("swap")?;
+    let [heap, limit] = chain::build_swap_compute_budget_ixs();
+    chain::send_logged(client, &taker, &[&taker], &[heap, limit, ix], "swap", log)
+        .context("swap")?;
     log.accounts_changed();
     Ok("Swap probe filled — see the CU pane".into())
 }

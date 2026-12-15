@@ -138,16 +138,14 @@ performance evolve; its bound is today's default of ten. A take's cost is the
 entries it visits: the legs it fills, at most `MAX_LEGS_PER_SWAP` (19), plus the
 entries it skips. It ends its walk once its own remainder is a single unfillable
 atom, so a dust taker no longer walks the book, but an entry whose level or
-vault cap prices to zero input is still skipped. Two budgets are sized for the
-default cap of ten vaults: an ordinary take (up to fourteen legs on a cold book)
-must fit the 200k CU a bare `swap` gets with no budget instruction, and both a
-take that fills to the leg cap and a no-fill walk over a book quoted with
-dust-sized levels throughout must fit the limit clients send ahead of a bare
-`swap` (`SWAP_COMPUTE_UNIT_LIMIT` in the Rust SDK). Tests in
-`programs/dropset/tests/flip.rs` pin the ordinary-book cases against a measured
-case, so raising the cap means re-measuring there first — including the leg cap,
-a heap bound that falls by about one leg per vault past ten (see **Order
-matching** → **Implementation notes — heap and capacity**).
+vault cap prices to zero input is still skipped. A bare `swap` gets 200k CU with
+no budget instruction: a cold take fits fifteen legs in it and the sixteenth
+crosses it, so no take at the leg cap fits, and every take the default cap of
+ten vaults allows must fit the one static limit the taker bot and the TUI's swap
+probe send ahead of a bare `swap`. Tests in `programs/dropset/tests/flip.rs` pin
+each case under a ceiling, so raising the cap means re-measuring there first —
+including the leg cap, a heap bound that falls by about one leg per vault past
+ten (see **Order matching** → **Implementation notes — heap and capacity**).
 
 The measured figures, each the same on every run because the test
 fixture's keys are fixed per test: the fee-bearing take at the leg cap on
@@ -156,15 +154,34 @@ quote leg. The worst take the suite builds skips 128 one-atom dust
 entries (guard 1f) before filling 19 legs with the platform fee, on a book
 already flushed (a flush resets flipped entries); it costs 491.9k. Nine
 vaults quoting one-atom bids ahead of one honest vault on a cold book cost
-a Sell 329.0k. Each is under `SWAP_COMPUTE_UNIT_LIMIT`, and each has a
-ceiling in `tests/flip.rs`. Off the take path, `tests/compute_table.rs`
-pins every instruction under a ceiling; the costliest is
-`ForceWithdrawLeader` at 77.3k. The cold paths that scan the slab grow
-per tombstoned sector by 17 CU (`CreateVault`), 28 (`SetVaultName`) and
-13 (`SetLeader`). A take and a draining withdraw grow only by the
-runtime's CPI charge for the market account's length, one CU per 250
-bytes on each token transfer the market signs: about 4 CU a 1,088-byte
-sector for a take's one, 9 for a withdraw's two.
+a Sell 329.0k. Each has a ceiling in `tests/flip.rs`.
+
+The compute budget Rust clients send ahead of a bare `swap` (the taker bot and
+the TUI's swap probe) is two constants in the Rust SDK's `compute_budget`
+module. `SWAP_HEAP_FRAME_BYTES` is a 256 KiB `RequestHeapFrame`, which raises
+the program's heap bound (see **Order matching** → **Implementation notes — heap
+and capacity**). Its heap cost, 56 CU, is charged on every program invocation in
+the transaction, CPIs included, so the costliest take above costs 493.6k behind
+it, 1.7k more. `SWAP_COMPUTE_UNIT_LIMIT` is 550,000 CU: that framed take plus a
+56,396 CU margin (about 11%). The suite does not show its costliest take to be
+the worst shape: nine hostile vaults ahead of one honest one would skip 144
+entries and fill 16 legs, about 504k by its per-entry costs, more on a
+Token-2022 quote leg, and the margin covers that estimate with about 35k to
+spare. It is one static limit, re-sized from these measurements; sizing it per
+take from simulation is rejected. A priority fee is charged on the requested
+limit, so the limit stays no higher than that margin needs. The frontend's
+direct swap sets no limit and no frame: it relies on the default budget of its
+three instructions, two ATA creates beside the swap, 600k CU less what the
+creates use, so that the wallet keeps its priority fee. A routed swap is
+budgeted by the aggregator that composes it.
+
+Off the take path, `tests/compute_table.rs` pins every instruction under a
+ceiling; the costliest is `ForceWithdrawLeader` at 77.3k. The cold paths that
+scan the slab grow per tombstoned sector by 17 CU (`CreateVault`), 28
+(`SetVaultName`) and 13 (`SetLeader`). A take and a draining withdraw grow only
+by the runtime's CPI charge for the market account's length, one CU per 250
+bytes on each token transfer the market signs: about 4 CU a 1,088-byte sector
+for a take's one, 9 for a withdraw's two.
 
 The byte-exact layout of both records is owned by
 [`state/registry.rs`](../programs/dropset/src/state/registry.rs)
@@ -2409,14 +2426,15 @@ is not stamped onto markets: `CreateVault` reads it from the registry on
 every call, so a write applies to every market at once.
 
 The value must lie in `1..=MAX_VAULTS_PER_MARKET_BOUND`, else
-`InvalidMaxVaultsPerMarket`. Zero would refuse every `CreateVault`. The
-bound is the heap's: on the default 32 KiB heap the fee-bearing take at
-the leg cap fits ten active vaults and faults at eleven (see **Order
-matching** → **Implementation notes — heap and capacity**), and clients
-send no heap-frame request, so `MAX_VAULTS_PER_MARKET_BOUND` is 10, the
-default. Today the instruction can lower the cap or restore it, not raise
-it past ten. The bound rises once takes request a larger heap frame and
-the compute ceilings are re-measured.
+`InvalidMaxVaultsPerMarket`. Zero would refuse every `CreateVault`. The bound is
+the heap's: on the default 32 KiB heap the fee-bearing take at the leg cap fits
+ten active vaults and faults at eleven (see **Order matching** →
+**Implementation notes — heap and capacity**), and not every client sends a
+heap-frame request (the taker bot and the TUI's swap probe do, the frontend and
+a routed swap do not), so `MAX_VAULTS_PER_MARKET_BOUND` is 10, the default.
+Today the instruction can lower the cap or restore it, not raise it past ten.
+The bound rises once every take path requests a larger heap frame and the
+compute ceilings are re-measured.
 
 Lowering the cap below a market's current `active_count` is allowed. No
 vault closes; that market's `CreateVault` refuses with `VaultCapExceeded`
@@ -2883,8 +2901,9 @@ design:
   bound: the installed allocator (Pinocchio's `default_allocator!`) ends at the
   256 KiB maximum frame, so the bytes of a requested frame are usable, and
   behind a 256 KiB request the fee-bearing take at the cap completes on eleven
-  to seventeen vaults (`tests/flip.rs`). Clients send no frame request today. A
-  floor on materialized level size, the only lever against the dust shape
+  to seventeen vaults (`tests/flip.rs`). The taker bot and the TUI's swap probe
+  send that request (`SWAP_HEAP_FRAME_BYTES`); the frontend and a routed swap do
+  not. A floor on materialized level size, the only lever against the dust shape
   itself, is a recorded product call, not built.
 - **Bump allocator, no reclaim.** The runtime's default allocator is a
   bump allocator whose `dealloc` is a no-op, so each `Vec` doubling
@@ -3080,15 +3099,14 @@ transaction), measured per side:
 | 19 legs, buy         | 217,048     | 216,898 | 214,885 |
 | 19 legs, sell        | 216,994     | 216,844 | 214,831 |
 
-Dropset's own reading is identical to the same take sent directly, so
-the CPI costs only the caller's 2,013 CU. A take at `MAX_LEGS_PER_SWAP`
-(19 legs) completes under the caller, so the cap's bound on the 32 KiB
-default program heap holds one invocation deeper. The capped take needs
-a compute budget past the 200k default, well within the
-`SWAP_COMPUTE_UNIT_LIMIT` (600k) clients send. Sent directly, a take the
-book could fill only across more than 19 legs fails with
-`ExactInShortFill` and moves nothing, while `swap` on the same state
-fills exactly 19 legs and keeps the change.
+Dropset's own reading is identical to the same take sent directly, so the CPI
+costs only the caller's 2,013 CU. A take at `MAX_LEGS_PER_SWAP` (19 legs)
+completes under the caller, so the cap's bound on the 32 KiB default program
+heap holds one invocation deeper. The capped take needs a compute budget past
+the 200k default, well within the `SWAP_COMPUTE_UNIT_LIMIT` (550k) the taker bot
+and the TUI send. Sent directly, a take the book could fill only across more
+than 19 legs fails with `ExactInShortFill` and moves nothing, while `swap` on
+the same state fills exactly 19 legs and keeps the change.
 
 ## Events and emission
 
