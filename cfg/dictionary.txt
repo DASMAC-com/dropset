@@ -420,9 +420,11 @@ worktree
 worktrees
 worldlibertyfi
 wronly
+xbtusd
 ysign
 zarp
 zaru
 zdotdir
 zeroable
+zeroizing
 zmodload

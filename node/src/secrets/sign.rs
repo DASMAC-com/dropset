@@ -1,5 +1,4 @@
 // cspell:word ordertype
-// cspell:word XBTUSD
 
 //! Site 1 of the two unwrap sites: signing. A credential is unwrapped here
 //! to compute a signature or a token, and what leaves is a header value

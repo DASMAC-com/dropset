@@ -1,5 +1,3 @@
-// cspell:word Zeroizing
-
 //! The node's secrets: the per-chain RPC lists and the exchange
 //! credentials, parsed from the text the settings loader borrows out of the
 //! environment snapshot and wrapped as each value is built, so no plain copy

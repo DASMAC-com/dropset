@@ -9,6 +9,12 @@
 name = "dropset-node"
 path = "src/main.rs"
 
+# The temporary fee probe (docs/node.md, "The fee probe"). `test` so the
+# workspace's test run covers its unit tests.
+[[example]]
+name = "fee_probe"
+test = true
+
 [dependencies]
 # The EVM chain client's address, hash and byte types (`src/evm/`). No
 # features: a log's fields parse from their hex text through `FromStr`, and
@@ -96,6 +102,11 @@ tokio-util = "0.7"
 url = "2"
 
 [dev-dependencies]
+# The fee probe's HTTPS client (`examples/fee_probe.rs`). A dev-dependency,
+# so the TLS feature reaches the examples and tests, never the node binary.
+reqwest = { version = "0.12", default-features = false, features = [
+  "rustls-tls",
+] }
 # Starts the PostgreSQL container the database test runs against.
 testcontainers = "0.28"
 # The paused clock the supervisor's timing tests run on.
