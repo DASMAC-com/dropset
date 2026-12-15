@@ -61,8 +61,8 @@ dominate these sessions, so a session's blended ratio sits well below
   its band-mates (13.5–15.0) from inside the same line band, because it
   was a verification-heavy walkthrough session against a small diff:
   same lines, double the rate, decided by session shape.
-- **The split trigger** is interpolation inside the table's largest
-  gap (688 → 2,408).
+- **The former split trigger** (now the planning target) was interpolation
+  inside the table's largest gap (688 → 2,408).
 - **The weekend wait.** PRs that waited over a weekend doubled or
   tripled in cost.
 

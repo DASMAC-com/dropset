@@ -189,9 +189,9 @@ How a session's spend is stated, reconciled and watched.
 
 ### Cost at close
 
-No cost is forecast before a session runs, and nothing is stamped at
-staging (operator, 2026-12-06): the scope band is applied when work is
-broken down, with no line on the issue. The one cost statement on an
+No cost is forecast before a session runs, and nothing is stamped at staging
+(operator, 2026-12-06): the planned PR size is applied when work is broken down,
+the issue carrying only its `**Estimate**` line. The one cost statement on an
 issue is the block its session writes at close.
 
 The close tool (`close_session.py`, its session id defaulting to

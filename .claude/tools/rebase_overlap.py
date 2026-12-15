@@ -634,16 +634,16 @@ def rebase_onto(
     target = f"origin/{base}"
     if not result["base_commits"]:
         return 0, {"ran": False, "outcome": "up-to-date"}
+    # Before the probe and the prediction: with a rebase already stopped here,
+    # any `next` command would be refused, so the only answer is to finish it.
+    if rebase_in_progress():
+        return 1, {"ran": False, "outcome": "in-progress"}
     if (
         opening
         and not opening_rebase_on()
         and not (result["overlap"] and predicted_conflicts(target, branch))
     ):
         return 0, {"ran": False, "outcome": "switched-off"}
-    # Before the probe and the prediction: with a rebase already stopped here,
-    # any `next` command would be refused, so the only answer is to finish it.
-    if rebase_in_progress():
-        return 1, {"ran": False, "outcome": "in-progress"}
     code, line = signing_probe()
     if code == 2:
         return 1, {"ran": False, "outcome": "probe-failed", "probe": line}

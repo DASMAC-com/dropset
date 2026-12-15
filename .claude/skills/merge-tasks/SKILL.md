@@ -231,7 +231,8 @@ The merged body is the survivor body + each non-survivor
 folded as a `# Part N — <title>` section (every fingerprint
 preserved, a consolidated `**Touches**:` line only if some
 folded body had one, every `**Grows**:` summed per path into
-one); the `title`
+one, the survivor's `**Estimate**:` raised to the sum of the folded
+estimates in the same write); the `title`
 carries the **`Claude:`** prefix when `all_meta` is true (per
 `CLAUDE.md` → "Claude: meta-work prefix"), and `cross_area`
 is set when the merge mixes meta-work with product code.

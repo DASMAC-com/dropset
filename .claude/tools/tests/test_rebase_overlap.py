@@ -1095,6 +1095,22 @@ class FetchModeTests(unittest.TestCase):
         self.assertEqual((code, block["outcome"]), (0, "up-to-date"))
         probe.assert_not_called()
 
+    def test_the_toggle_reader_reads_off_only_from_an_explicit_false(self):
+        for value, want in ((False, False), (True, True), (None, True)):
+            with mock.patch.object(ro.dev_config, "get", return_value=value):
+                self.assertIs(ro.opening_rebase_on(), want)
+        error = ro.dev_config.DevConfigError("unreadable")
+        with mock.patch.object(ro.dev_config, "get", side_effect=error):
+            self.assertTrue(ro.opening_rebase_on())
+
+    def test_a_stopped_rebase_beats_the_switched_off_skip(self):
+        with (
+            mock.patch.object(ro, "opening_rebase_on", return_value=False),
+            mock.patch.object(ro, "rebase_in_progress", return_value=True),
+        ):
+            code, block, _, _ = self._rebase(extra=("--opening",))
+        self.assertEqual((code, block["outcome"]), (1, "in-progress"))
+
     def test_a_probe_that_cannot_run_stops_before_the_rebase(self):
         code, block, _, _ = self._rebase(probe=(2, "signing-probe | cannot run: x"))
         self.assertEqual((code, block["outcome"]), (1, "probe-failed"))
