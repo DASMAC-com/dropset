@@ -114,6 +114,45 @@ class SharedLauncherTest(unittest.TestCase):
             },
         )
 
+    def test_a_task_launch_binds_sub_agents_to_its_own_tier(self) -> None:
+        for model in ("claude-help-1[1m]", "claude-exec-1[1m]"):
+            with self.subTest(model=model):
+                got = run(
+                    f'_ds_subagent_inherit=yes; _ds_claude "{model}"',
+                    CLAUDE_CODE_USE_BEDROCK="1",
+                    **TIERS,
+                )
+                self.assertEqual(got.returncode, 0, got.stderr)
+                seen = sections(got.stdout)["in"]
+                self.assertEqual(seen["CLAUDE_CODE_SUBAGENT_MODEL"], model)
+                # The per-call `opus` slot keeps its tier.
+                self.assertEqual(
+                    seen["ANTHROPIC_DEFAULT_OPUS_MODEL"], "claude-exec-1[1m]"
+                )
+
+    def test_a_non_task_launch_keeps_the_executor_for_sub_agents(self) -> None:
+        for role in ("chore", "architect", "schedule", "curate", "analyze"):
+            with self.subTest(role=role):
+                got = run(
+                    f'_ds_mcp_role={role}; _ds_claude "claude-help-1[1m]"',
+                    CLAUDE_CODE_USE_BEDROCK="1",
+                    **TIERS,
+                )
+                seen = sections(got.stdout)["in"]
+                self.assertEqual(
+                    seen["CLAUDE_CODE_SUBAGENT_MODEL"], "claude-exec-1[1m]"
+                )
+
+    def test_an_unresolved_tier_still_refuses_a_task_launch(self) -> None:
+        tiers = {k: v for k, v in TIERS.items() if k != "models.executor"}
+        got = run(
+            '_ds_subagent_inherit=yes; _ds_claude "claude-help-1[1m]"',
+            CLAUDE_CODE_USE_BEDROCK="1",
+            **tiers,
+        )
+        self.assertEqual(got.returncode, 1)
+        self.assertNotIn("in", sections(got.stdout))
+
     def test_no_slot_outlives_the_command(self) -> None:
         got = run('_ds_claude "claude-adv-1[1m]"', CLAUDE_CODE_USE_BEDROCK="1", **TIERS)
         self.assertEqual(set(sections(got.stdout)["after"].values()), {""})

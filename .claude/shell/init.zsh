@@ -1265,7 +1265,12 @@ _ds_claude() {
       _ds_substrate_unset
       return 1
     fi
-    local -x CLAUDE_CODE_SUBAGENT_MODEL="$executor"
+    # A task launch's sub-agents inherit the session's own tier; every other
+    # role keeps the executor. The `opus` slot is a per-call choice, not the
+    # no-model default, so it stays on the executor.
+    local subagent="$executor"
+    [[ "${_ds_subagent_inherit-}" == yes ]] && subagent="$ANTHROPIC_MODEL"
+    local -x CLAUDE_CODE_SUBAGENT_MODEL="$subagent"
     local -x ANTHROPIC_DEFAULT_OPUS_MODEL="$executor"
     local -x ANTHROPIC_DEFAULT_SONNET_MODEL="$helper"
     # Background only notes an unset value (`_ds_bedrock_env`); unbound, the
@@ -1736,7 +1741,7 @@ _ds_topic_sid() {
 #                schedule, curate                default substrate: bedrock
 #   EXECUTOR     issue <n>, task                 substrate: the token's
 #                analyze                         default substrate: bedrock
-#                sub-agents                      (Bedrock launches only)
+#                sub-agents (not a task's)       (Bedrock launches only)
 #                the `opus` alias                (Bedrock launches only)
 #   HELPER       issue <n>, chore                substrate: the token's
 #                the `sonnet` alias              (Bedrock launches only)
@@ -1784,7 +1789,7 @@ _ds_topic_sid() {
 # scoped to the one `claude` command as `ANTHROPIC_MODEL` is):
 #
 #   Agent `model:`  slot                              tier
-#   (none)          CLAUDE_CODE_SUBAGENT_MODEL        executor
+#   (none)          CLAUDE_CODE_SUBAGENT_MODEL        executor (a task: its own)
 #   opus            ANTHROPIC_DEFAULT_OPUS_MODEL      executor
 #   sonnet          ANTHROPIC_DEFAULT_SONNET_MODEL    helper
 #   haiku           ANTHROPIC_DEFAULT_HAIKU_MODEL     background
@@ -2185,7 +2190,9 @@ _ds_task_tier_pick() {
 # chore. Best-effort, like `_ds_substrate_write`.
 _ds_task_tier_write() {
   mkdir -p "$_DS_SUBSTRATE_DIR" 2>/dev/null || return 0
-  print -r -- "$2" >| "$_DS_SUBSTRATE_DIR/$1.task-tier" 2>/dev/null
+  # Line two records the sub-agent tier, which a task binds to its own.
+  printf '%s\nsubagent-tier=%s\n' "$2" "$2" \
+    >| "$_DS_SUBSTRATE_DIR/$1.task-tier" 2>/dev/null
   return 0
 }
 
@@ -2195,7 +2202,7 @@ _ds_task_tier_write() {
 _ds_task_tier_read() {
   local recorded=''
   [[ -f "$_DS_SUBSTRATE_DIR/$1.task-tier" ]] \
-    && recorded="$(cat "$_DS_SUBSTRATE_DIR/$1.task-tier" 2>/dev/null)"
+    && read -r recorded < "$_DS_SUBSTRATE_DIR/$1.task-tier" 2>/dev/null
   if [[ "$recorded" == helper ]]; then
     print -r -- helper
   else
@@ -2711,7 +2718,7 @@ _ds_issue_line() {
 # Internal: the worktree launch itself. $1 the issue number, $2 the substrate
 # the title's token named — `issue` has already read the title, the guard.
 _ds_task_start() {
-  local tag model substrate _ds_mcp_role=task
+  local tag model substrate _ds_mcp_role=task _ds_subagent_inherit=yes
   # Shared with the resume side, which is the whole point — see `_ds_tag_of`.
   tag="$(_ds_tag_of "$1")"
   # A WORKTREE IS NAMED FOR ITS ISSUE, NEVER A WORD (operator ruling,
@@ -2839,6 +2846,9 @@ _ds_task_resume() {
   # `models.claude_task_tier`, so a flip reaches new launches only.
   local tier="$(_ds_resume_tier "$key")"
   [[ "$tier" == executor ]] && tier="$(_ds_task_tier_read "$key")"
+  # An architect tree resumed here (advisor) keeps the executor for sub-agents.
+  local _ds_subagent_inherit=''
+  [[ "$tier" != advisor ]] && _ds_subagent_inherit=yes
   { read -r model; read -r substrate; } <<< \
     "$(_ds_tier "$tier" "$substrate")"
   [[ -n "$substrate" ]] || return 1

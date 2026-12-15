@@ -181,12 +181,12 @@ decides, the executor carries the work out — so the nouns describe the
 roles and outlive any model. **Helper** is the third role: minor
 non-repo jobs that merit neither, on a cheaper (Sonnet-class) model.
 
-| Tier         | Verbs                                                                     | Default substrate                                  | Unset                |
-| ------------ | ------------------------------------------------------------------------- | -------------------------------------------------- | -------------------- |
-| `ADVISOR`    | `schedule` `curate`, `issue <n>` architect                                | `schedule` `curate` bedrock; architect token's     | refuses to launch    |
-| `EXECUTOR`   | `issue <n>` task, `analyze`, Bedrock sub-agents, the Bedrock `opus` alias | task token's; `analyze`, sub-agents, alias bedrock | refuses to launch    |
-| `HELPER`     | `issue <n>` chore, the Bedrock `sonnet` alias                             | chore token's; the alias bedrock                   | refuses to launch    |
-| `BACKGROUND` | Claude Code's small slot                                                  | follows the session                                | warns (Bedrock only) |
+| Tier         | Verbs                                                                   | Default substrate                                  | Unset                |
+| ------------ | ----------------------------------------------------------------------- | -------------------------------------------------- | -------------------- |
+| `ADVISOR`    | `schedule` `curate`, `issue <n>` architect                              | `schedule` `curate` bedrock; architect token's     | refuses to launch    |
+| `EXECUTOR`   | `issue <n>` task, `analyze`, other sub-agents, the Bedrock `opus` alias | task token's; `analyze`, sub-agents, alias bedrock | refuses to launch    |
+| `HELPER`     | `issue <n>` chore, the Bedrock `sonnet` alias                           | chore token's; the alias bedrock                   | refuses to launch    |
+| `BACKGROUND` | Claude Code's small slot                                                | follows the session                                | warns (Bedrock only) |
 
 **The model id lives ONLY in the dev config, never in the repo.**
 Models ship every couple of months and the tiers exist to hot-swap
@@ -234,10 +234,12 @@ are decisions rather than omissions:
 
   | Agent `model:` | Slot                             | Tier       |
   | -------------- | -------------------------------- | ---------- |
-  | (none)         | `CLAUDE_CODE_SUBAGENT_MODEL`     | executor   |
+  | (none)         | `CLAUDE_CODE_SUBAGENT_MODEL`     | executor\* |
   | `opus`         | `ANTHROPIC_DEFAULT_OPUS_MODEL`   | executor   |
   | `sonnet`       | `ANTHROPIC_DEFAULT_SONNET_MODEL` | helper     |
   | `haiku`        | `ANTHROPIC_DEFAULT_HAIKU_MODEL`  | background |
+
+  \* A task launch's sub-agents inherit the session's own tier.
 
   The slot words are Claude Code's, not ours: its Agent tool accepts
   `opus`, `sonnet`, `haiku` or a raw model id, with no `helper` or
@@ -320,7 +322,9 @@ present with no `.tier` reopens the executor tier, which is how
 that `.tier` file, and a task launch removes it; the tier is a separate
 file because `session_metrics.py` reads the marker as one bare word. A
 task records its own model tier in `<key>.task-tier` instead (`helper`
-in `.tier` would reopen it as a chore), and a reopen keeps it.
+in `.tier` would reopen it as a chore), and a reopen keeps it; its
+second line, `subagent-tier=`, records the sub-agent tier for the
+digest (a reopen derives it from line one).
 The bare `issue resume` picker cannot know
 which session will be chosen, so it resumes unpinned.
 
