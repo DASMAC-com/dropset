@@ -350,8 +350,8 @@ impl BookSnapshot {
     /// it reads no clock and never panics.
     ///
     /// The fee is worked out once, on the traded amount of the token it is
-    /// paid in, and the walk is given the request less room for a fee on
-    /// the fixed end. The minimums apply to the order and its value before
+    /// paid in. A fee on the fixed end moves the walk's input: a budget
+    /// shrinks to leave room for it, a target grows to net it. The minimums apply to the order and its value before
     /// any fee. The errors come in the order `ZeroAmount`, `EmptyBook`,
     /// `BelowMinimum`, `Overflow`, save a sum that does not fit before a
     /// minimum can be judged, which is `Overflow`.
@@ -451,11 +451,13 @@ impl BookSnapshot {
 
     /// Refuses an order under the smallest size, then one whose value is
     /// under the smallest value. Each `min` is the smallest order that
-    /// passes; a smallest size past 128 bits once stepped is `Overflow`.
+    /// passes; where a smallest size stepped up passes 128 bits, no order
+    /// passes, and `min` is the largest multiple of the step.
     fn check_minimums(&self, walk: &Walk) -> Result<(), QuoteError> {
         let rules = self.rules;
         if walk.order.is_zero() || walk.order < rules.min_size {
-            let min = step_up(rules.min_size, rules.size_step).ok_or(QuoteError::Overflow)?;
+            let min = step_up(rules.min_size, rules.size_step)
+                .unwrap_or_else(|| step_down(Amount(u128::MAX), rules.size_step));
             return Err(QuoteError::BelowMinimum {
                 min: min.max(rules.size_step),
                 unit: MinUnit::Base,
@@ -1411,6 +1413,31 @@ mod tests {
         parts.rules.min_value = None;
         let book = BookSnapshot::new(parts).unwrap();
         assert_eq!(quote(&book, Side::SellBase, true, 999, &up), below(1_000));
+    }
+
+    #[test]
+    fn a_smallest_size_past_128_bits_once_stepped_is_still_below_minimum() {
+        let mut parts = book_parts(&quote_book());
+        parts.rules.min_size = Amount(u128::MAX);
+        let book = BookSnapshot::new(parts).unwrap();
+        let up = fee(FeeToken::Quote, FeeRounding::Up);
+        assert_eq!(
+            quote(&book, Side::SellBase, true, 80_000_000, &up),
+            Err(QuoteError::BelowMinimum {
+                min: Amount(u128::MAX - u128::MAX % 1_000),
+                unit: MinUnit::Base,
+            })
+        );
+    }
+
+    #[test]
+    fn a_side_shorter_than_the_depth_limit_ran_out_of_book() {
+        let mut parts = book_parts(&quote_book());
+        parts.depth_limit = Some(4);
+        let book = BookSnapshot::new(parts).unwrap();
+        let up = fee(FeeToken::Quote, FeeRounding::Up);
+        let got = quote(&book, Side::SellBase, true, 500_000_000, &up).unwrap();
+        assert_eq!(got.fill, Fill::Partial(PartialReason::BookExhausted));
     }
 
     #[test]
