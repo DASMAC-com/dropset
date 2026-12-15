@@ -47,6 +47,7 @@ Subcommands::
     linear_issue.py comments --out comments.md ENG-123   # count + size only
     linear_issue.py comments --out c.md --grep 'scope' ENG-123   # + matches
     linear_issue.py comments --out c.md --headings ENG-123   # + heading map
+    linear_issue.py comments --out c.md --since-file s.txt ENG-123  # new only
     linear_issue.py state  ENG-123 ENG-124   # state, type, milestone; no body
     linear_issue.py append --id ENG-123 --file notes.md
     linear_issue.py spec   --id ENG-123 --file spec.md   # one section, replaced
@@ -639,6 +640,24 @@ query IssueComments($id: String!, $first: Int!) {
 """
 
 
+def read_seen(path: str) -> str:
+    """The newest comment timestamp a ``--since-file`` recorded, else ``""``."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def write_seen(path: str, stamp: str) -> None:
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(stamp + "\n")
+    except OSError as exc:
+        raise LinearIssueError(f"cannot write {path}: {exc}") from exc
+
+
 def render_comments(nodes: list) -> str:
     """The spill file's markdown: one ``## Comment N`` heading per comment.
 
@@ -676,8 +695,16 @@ def spill_comments(
     out: str,
     grep: str | None = None,
     headings: bool = False,
+    since_file: str | None = None,
 ) -> str:
     """Write an issue's comments to ``out``; return a count-and-size line.
+
+    With ``since_file``, only comments newer than the timestamp that file
+    holds are spilled (all of them when it is absent), and the file then
+    advances to the newest comment seen: a round's read-back of an unchanged
+    thread prints ``no new comments`` and leaves ``out`` alone. An
+    architect spec loop keeps it beside the spec's round counter
+    (``<scratch>/<spec>.seen``).
 
     With ``grep``, the line is followed by the paragraphs matching it (see
     `grep_paragraphs`), so a session after one scope line of a long thread
@@ -695,12 +722,23 @@ def spill_comments(
     """
     if grep is not None:
         grep_paragraphs([], grep)  # a bad pattern refuses before the fetch
+        if since_file is not None:
+            raise LinearIssueError(
+                "--since-file and --grep do not combine: the stamp would "
+                "consume comments the grep never showed"
+            )
     data = _post(api_key, _COMMENTS_QUERY, {"id": identifier, "first": MAX_COMMENTS})
     issue = data.get("issue") or {}
     if not issue.get("identifier"):
         raise LinearIssueError(f"no issue {identifier}")
     page = issue.get("comments") or {}
     nodes = page.get("nodes") or []
+    if since_file is not None:
+        seen = read_seen(since_file)
+        newest = max((str(n.get("createdAt") or "") for n in nodes), default="")
+        nodes = [n for n in nodes if str(n.get("createdAt") or "") > seen]
+        if not nodes:
+            return f"COMMENTS {issue['identifier']}: no new comments"
     text = render_comments(nodes)
     try:
         os.makedirs(os.path.dirname(out) or ".", mode=0o700, exist_ok=True)
@@ -710,6 +748,9 @@ def spill_comments(
             handle.write(text)
     except OSError as exc:
         raise LinearIssueError(f"cannot write {out}: {exc}") from exc
+    if since_file is not None and newest > seen:
+        # Only after the spill landed, so a failed write loses nothing.
+        write_seen(since_file, newest)
     more = (
         f" (TRUNCATED at {MAX_COMMENTS}; more exist)"
         if (page.get("pageInfo") or {}).get("hasNextPage")
@@ -1345,6 +1386,13 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     comments_cmd.add_argument(
         "--out", required=True, help="file to write the comments into"
     )
+    comments_cmd.add_argument(
+        "--since-file",
+        default=None,
+        metavar="PATH",
+        help="spill only comments newer than the timestamp in PATH (all when "
+        "absent), then advance it; prints `no new comments` when none",
+    )
     comments_mode = comments_cmd.add_mutually_exclusive_group()
     comments_mode.add_argument(
         "--grep",
@@ -1477,7 +1525,14 @@ def run(argv: list[str]) -> int:
 
     if args.command == "comments":
         print(
-            spill_comments(api_key, args.identifier, args.out, args.grep, args.headings)
+            spill_comments(
+                api_key,
+                args.identifier,
+                args.out,
+                args.grep,
+                args.headings,
+                args.since_file,
+            )
         )
         return 0
 

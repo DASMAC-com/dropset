@@ -10,6 +10,7 @@ spec, and one with no markers at all, pass.
 from __future__ import annotations
 
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -505,6 +506,78 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(out, f"spec-markers | snapshot {target}\n")
         with open(target, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "# Spec\n\nline one\nline two\n")
+
+    def test_comments_list_and_resolve_by_id(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        self.write("# Spec\n\nNOTE A\n\nline one\nline two\nNOTE B\n")
+        code, out, _ = self.invoke("comments", self.path, "--store", self.store)
+        self.assertEqual(code, 0)
+        rows = [line.split() for line in out.splitlines()]
+        self.assertEqual([r[1] for r in rows], ["L2-3", "L7"])
+        pairs = os.path.join(self.tmp.name, "pairs.json")
+        with open(pairs, "w", encoding="utf-8") as handle:
+            json.dump({rows[1][0]: "folded B"}, handle)
+        code, _, _ = self.invoke(
+            "resolve",
+            self.path,
+            "--store",
+            self.store,
+            "--drop",
+            rows[0][0],
+            "--pairs",
+            pairs,
+        )
+        self.assertEqual(code, 0)
+        with open(self.path, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "# Spec\n\nline one\nline two\nfolded B\n")
+
+    def test_comments_preview_skips_blank_lines_and_ids_stay_unique(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        self.write("# Spec\n\nSAME\n\nline one\nline two\nSAME\n")
+        _, out, _ = self.invoke("comments", self.path, "--store", self.store)
+        self.assertIn("SAME", out.splitlines()[0])
+        ids = [line.split()[0] for line in out.splitlines()]
+        self.assertEqual(len(set(ids)), 2)
+
+    def test_comments_with_nothing_new_and_no_snapshot(self):
+        code, _, err = self.invoke("comments", self.path, "--store", self.store)
+        self.assertEqual((code, "no snapshot" in err), (2, True))
+        self.invoke("snapshot", self.path, "--store", self.store)
+        code, out, _ = self.invoke("comments", self.path, "--store", self.store)
+        self.assertEqual(code, 0)
+        self.assertIn("no comments", out)
+
+    def test_resolve_refuses_to_drop_an_edit_of_a_spec_line(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        self.write("# Spec\n\nline one (why?)\nline two\n")
+        _, out, _ = self.invoke("comments", self.path, "--store", self.store)
+        self.assertIn("[edit]", out)
+        ident = out.split()[0]
+        code, _, err = self.invoke(
+            "resolve", self.path, "--store", self.store, "--drop", ident
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("edit existing spec lines", err)
+        pairs = os.path.join(self.tmp.name, "empty.json")
+        with open(pairs, "w", encoding="utf-8") as handle:
+            json.dump({ident: ""}, handle)
+        code, _, _ = self.invoke(
+            "resolve", self.path, "--store", self.store, "--pairs", pairs
+        )
+        self.assertEqual(code, 2)
+
+    def test_resolve_needs_a_target(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        code, _, _ = self.invoke("resolve", self.path, "--store", self.store)
+        self.assertEqual(code, 2)
+
+    def test_resolve_refuses_an_unknown_id(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        code, _, err = self.invoke(
+            "resolve", self.path, "--store", self.store, "--drop", "c000000"
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("no comment c000000", err)
 
     def test_diff_unchanged_is_one_line(self):
         self.invoke("snapshot", self.path, "--store", self.store)

@@ -1302,6 +1302,34 @@ class Comments(_Stubbed):
         with open(self.out, encoding="utf-8") as fh:
             self.assertIn(secret, fh.read())
 
+    def test_since_file_spills_only_new_comments_then_goes_quiet(self):
+        old = {"body": "OLD", "createdAt": "2026-12-01T00:00:00Z"}
+        new = {"body": "NEW", "createdAt": "2026-12-02T00:00:00Z"}
+        seen = os.path.join(self.tmp, "seen.txt")
+        self.install([self.page([old])])
+        line = li.spill_comments("k", "ENG-1", self.out, since_file=seen)
+        self.assertIn("1 comment(s)", line)
+        self.install([self.page([old])])
+        line = li.spill_comments("k", "ENG-1", self.out, since_file=seen)
+        self.assertTrue(line.endswith("no new comments"))
+        self.install([self.page([old, new])])
+        line = li.spill_comments("k", "ENG-1", self.out, since_file=seen)
+        self.assertIn("1 comment(s)", line)
+        with open(self.out, encoding="utf-8") as fh:
+            body = fh.read()
+        self.assertIn("NEW", body)
+        self.assertNotIn("OLD", body)
+
+    def test_since_file_refuses_a_grep_and_keeps_the_stamp_on_a_failed_write(self):
+        seen = os.path.join(self.tmp, "seen.txt")
+        with self.assertRaisesRegex(li.LinearIssueError, "do not combine"):
+            li.spill_comments("k", "ENG-1", self.out, grep="x", since_file=seen)
+        node = {"body": "B", "createdAt": "2026-12-02T00:00:00Z"}
+        self.install([self.page([node])])
+        with self.assertRaises(li.LinearIssueError):
+            li.spill_comments("k", "ENG-1", self.tmp, since_file=seen)
+        self.assertFalse(os.path.exists(seen))
+
     def test_zero_comments_still_writes_an_empty_file_for_reuse(self):
         # `review-pr` reuses the spill, so a zero must leave a file behind
         # rather than nothing — absence would read as "never fetched".

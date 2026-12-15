@@ -369,8 +369,11 @@ survey's empty list skips stage 2).
    spec is agreed. A spec **file** is read back as a **diff** (a
    design in the issue body is read with the issue, as before).
    Their comments on the issue come through the same zero-echo
-   spill as at bootstrap (`linear_issue.py comments --out`), then
-   a slice read, never the MCP comment list.
+   spill as at bootstrap, with `--since-file <scratch>/<spec>.seen`
+   so a round reads only the new ones (`no new comments` otherwise),
+   then a slice read, never the MCP comment list.
+   Fold their inline notes by id: `spec_markers.py comments <spec>`,
+   then `resolve <spec> --drop <id> --pairs <file>`, never a rewrite.
    Since every agent write ends in `fold`, the diff is only their
    edits. After folding, one call strips the answered markers (by
    inline or index line), checks, snapshots and replaces the spec
@@ -537,9 +540,13 @@ challenge at staging time is `schedule`'s.)
 
 ## Close-out
 
-**The close-out is its own branch: read [`closeout.md`](closeout.md)
-before you hand off** — the governing issue's four states (never
-self-marked Done), the close tool and the two-channel handoff.
+**The close-out is its own branch, read by section, never whole**
+(`read_result.py .claude/skills/architect/closeout.md --section '<heading>'`,
+each of [`closeout.md`](closeout.md)'s three headings one load): "four states"
+for a state write or a filing / review / close yes (never self-marked Done);
+"hand off through two channels" for the handoff, the close ask, a park and a
+wind-down message; "Lifecycle" for the close tool, the spec line and the
+leftovers ledger, whether the close ask ends in Done or a park.
 
 ## A note on the shared substrate
 
