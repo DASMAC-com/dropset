@@ -26,8 +26,8 @@ pub const SET_LEADER_SHARE_HELP: &str = "set-leader-share --vault <n> --share-pp
 /// The help text `freeze-vault` prints.
 pub const FREEZE_VAULT_HELP: &str = "freeze-vault --vault <n>: freeze vault #n, signed and paid \
      by the admin key. PERMANENT: there is no unfreeze. The one stop that needs neither the \
-     leader nor the quote key. Matching skips it; leader-withdraw --percent 100 then drains the \
-     leader's stake, the minimum leader share waived.";
+     leader nor the quote key. Matching skips it; leader-withdraw --percent 100, signed by the \
+     leader key, then drains the leader's stake, the minimum leader share waived.";
 
 pub struct SetLeaderShare {
     pub vault: u64,

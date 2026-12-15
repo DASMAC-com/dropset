@@ -92,7 +92,7 @@ tGBP. The regime is named so you can say why, not to fail the run.
   every vault it creates. `O` opens the selected market's leader vault by
   hand, for one that was created closed; the vault row reads `O open (done)`
   once both are set. Mainnet mode offers the same key behind its typed-`yes`
-  prompt; on mainnet the admin tool's `open-vault` does the same
+  prompt, and the admin tool's `open-vault` does the same
   (`docs/interface.md`, "The admin tool").
 
 ## 4. Try it in the browser

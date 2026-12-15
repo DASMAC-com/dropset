@@ -18,8 +18,8 @@ use solana_pubkey::Pubkey;
 /// The help text the command prints.
 pub const HELP: &str = "cancel-quote --vault <n>: zero every level of vault #n's profile, \
      signed and paid by the quote key. Reversible: the node will quote again unless it is \
-     stopped first. The program has no pause: close-vault or freeze-vault is the stop that \
-     holds, and both are PERMANENT.";
+     stopped first. The program has no pause: close-vault and freeze-vault are the stops that \
+     hold, and both are PERMANENT.";
 
 pub struct CancelQuote {
     /// The vault's per-market number.

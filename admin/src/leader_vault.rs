@@ -52,8 +52,8 @@ pub const LEADER_WITHDRAW_HELP: &str = "leader-withdraw --vault <n> --percent <1
      signed and paid by the leader key; 100 takes them all (fee shares minted at send stay \
      behind on an open vault). A fill between the plan and the `yes` refuses it: cancel-quote \
      first on a quoted vault. After an unknown outcome, check the logged signature before \
-     running it again: a re-run withdraws again. Reversible on an open vault: leader-deposit \
-     tops it up.";
+     running it again: a re-run withdraws again. Reversible on an open vault (leader-deposit \
+     tops it up), unless the leader is its sole holder and withdraws all: that frees the vault.";
 
 pub struct CloseVault {
     pub vault: u64,

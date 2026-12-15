@@ -534,9 +534,11 @@ mod tests {
         );
         assert!(help.contains("The program has no pause"), "{help}");
         assert!(
-            help.contains("leader-withdraw --percent 100 then drains"),
+            help.contains("Matching skips it; leader-withdraw --percent 100"),
             "{help}"
         );
+        assert!(help.contains("set `quote` in the config"), "{help}");
+        assert!(help.contains("set `leader` in the config"), "{help}");
     }
 
     #[test]

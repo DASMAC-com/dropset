@@ -800,12 +800,14 @@ refuses a sector reused before the send:
 **Stopping a vault.** A vault's quotes outlive the node that wrote them, so
 stopping the node stops nothing; the stop is an on-chain write. `cancel-quote`
 (quote key) empties the book and is reversible: the next profile write re-arms
-it. The stops that hold are permanent: `close-vault` (leader key; its
+the ladder. The stops that hold are `PERMANENT`: `close-vault` (leader key; its
 depositors can still withdraw, then `leader-withdraw --percent 100` drains the
-leader) or `freeze-vault` (admin key alone). The program has no pause. For a
-key in doubt: a quote key in doubt is replaced by `rotate-quote`, which the
-leader key signs alone; a lost leader key cannot be rotated away, so
-`cancel-quote` and then `freeze-vault` stop its vault.
+leader) or `freeze-vault` (admin key alone). The program has no pause, so when
+the node cannot be stopped or the quote key cannot sign, go straight to one of
+those two. A quote key in doubt is replaced by `rotate-quote`, which the leader
+key signs alone; then set the config's `quote` to the new key. A lost leader
+key cannot be rotated away: `cancel-quote` and `freeze-vault` still stop its
+vault.
 
 **The stops** — each refuses with nothing sent, unless noted:
 
