@@ -1,0 +1,3 @@
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"market status","market":"kraken:tGBP-USD","venue":"kraken","status":"live","previous":"syncing","previous_secs":3}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"warn","msg":"market status","market":"kraken:tGBP-USD","venue":"kraken","status":"excluded","reason":"gap","previous":"live","previous_secs":2520}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"warn","msg":"market status","market":"kraken:tGBP-USD","venue":"kraken","status":"excluded","reason":"disconnected","previous":"excluded","previous_secs":0}

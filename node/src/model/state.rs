@@ -69,10 +69,6 @@ impl MarketState {
 /// The update an adapter publishes for one of its markets. It carries no
 /// `since`: the state store stamps that when the status changes.
 #[derive(Clone, Debug)]
-#[cfg_attr(
-    test,
-    expect(dead_code, reason = "only the adapters build it, for the state store")
-)]
 pub enum Publish {
     /// The market's copy is being built, at first or after it was lost.
     Syncing,

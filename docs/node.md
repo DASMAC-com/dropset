@@ -269,6 +269,7 @@ their usage and database errors to standard error ("The database"),
 | `manifest row left out`    | warn  | `table`, `key`                                               | at a manifest load ("The manifest in memory")           |
 | `market`                   | info  | `id`, `base_decimals`, `quote_decimals`, `address` on a pool | at a manifest load, one per market that is on           |
 | `manifest loaded`          | info  | `rev`, `chains`, `venues`, `markets`; warn at 0 markets      | at a manifest load, after the `market` lines            |
+| `market status`            | info  | the fields below; warn when the new status is excluded       | a market's status changes ("The state store")           |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -286,6 +287,11 @@ their usage and database errors to standard error ("The database"),
 - The two pid file lines and `health file failed` carry the file's
   `path` and the system's text for the failure as `error`, which names
   no secret ("The pid file", "The health check").
+- `market status` carries `market`, `venue`, `status` (`syncing`, `live` or
+  `excluded`), `reason` (the reason's name, only when excluded), `previous`
+  (the status before, without its reason, so a change of reason alone reads
+  `excluded` again) and `previous_secs` (how long the status before lasted, in
+  whole seconds). A market's first state writes none.
 - A line whose event does not exist yet is listed, with its fixture, and first
   written by the build that creates the event. The writer's loop writes the two
   storage lines, `batch rejected` and `records gap closed`, though the one
@@ -1095,8 +1101,8 @@ three has no entry. `paid_in` and `rounds` come from the exchange's `fee_terms`.
 ## The load counters
 
 `node/src/load/` holds how busy and how late each venue is. The state store
-will record into it inside `publish`, so no adapter carries telemetry code,
-and the heartbeat will read it; neither caller is built yet.
+records into it inside `publish`, so no adapter carries telemetry code, and
+the heartbeat will read it once it is built.
 
 - **The histogram** counts durations in microseconds in 105 fixed buckets,
   from 1 microsecond to 60 seconds, four to each doubling. A value under
@@ -1121,6 +1127,54 @@ and the heartbeat will read it; neither caller is built yet.
   has a venue time, a venue lag of `received` less that time. Both are
   wall-clock microseconds through `UnixMicros::since`, so a negative lag
   counts as zero. A change into syncing (`record_resync`) adds a resync.
+
+## The state store
+
+`node/src/state/` holds the one current copy of every market. An adapter
+publishes a new copy; each reader is woken to read the latest state and never
+receives every update. No adapter publishes yet and the supervisor does not
+build the store, so only its tests reach it.
+
+- **The store**, `StateStore`, shared as `Arc<StateStore>`, is built once
+  before any task starts, from the manifest's markets, each with its venue's
+  load counters, and after the `Node Started` record, which so keeps the first
+  `seq`. Each market's entry is a topic holding its `MarketState`, its venue,
+  and the writer's side (the generation, the count, the rebuild check's notes)
+  behind the market's own lock, so a publish on one market never waits for one
+  on another; the record queue's lock, taken on a change of status, is the one
+  they share. A market's first state is `Syncing`, its `since` one clock
+  reading for every market, with one status record (`previous` none) and no
+  line.
+- **The handle**, `StateWriter`, is built for each run of a task from the
+  markets it owns, and reaches them without the store's map. Its `publish`,
+  `next_version` and `new_generation` panic, in every build, for a market it
+  does not own. Once the task has ended, the supervisor's `task_ended`
+  publishes each market not already excluded as `Excluded(Disconnected)`; one
+  already excluded keeps its reason and its time.
+- **A publish** never waits and returns nothing. It reads the clock once; then,
+  under the market's lock, compares the statuses (a change of reason is a
+  change), stamps `since` on a change and keeps it otherwise, replaces the
+  topic's value, and on a change sends the status record (`at` the new
+  `since`) and writes `market status`; then counts the load: a live copy adds
+  an update and its lags, a change into syncing a resync. The status a market
+  already has changes nothing and wakes nobody, but a live copy on a live
+  market replaces the copy and keeps `since`. A record the queue refuses is
+  its drop: the state still changes and the line is still written.
+- **The labels**: a market has no generation until its first `new_generation`
+  (generation 0, count 0); each later one returns the next generation, count
+  0, and `next_version` the current generation and the next count. A
+  `next_version` before any `new_generation` in the run, and a generation or
+  count that would run out, panics.
+- **The rebuild check**: a change into syncing, or into excluded for any
+  reason but `Halted`, and a `task_ended` naming the market, mark it for a
+  rebuild, so its next live copy must carry a higher generation than the last
+  live copy did; every live copy must carry the current generation. A copy
+  breaking either is not published, and the call panics. A halted market goes
+  live again in the same generation.
+- **Reading**: `subscribe` returns a `MarketReader` on the messaging module's
+  generic reader, or `None` for a market the store does not have; `latest`
+  copies the state now and marks it seen, and `changed` waits for a newer one,
+  returning `MarketGone` once the entry is gone. `get` is a one-off read.
 
 ## The EVM chain client
 
