@@ -123,7 +123,7 @@ class UpdateInputTests(unittest.TestCase):
         self.assertIn("proirity", str(ctx.exception))
 
     def test_description_is_not_an_accepted_field(self):
-        """Body edits stay on the MCP patch path by design."""
+        """Body edits go through `linear_patch.py`, never a field write."""
         with self.assertRaises(BoardBatchError):
             build_update_input({"description": "nope"})
 

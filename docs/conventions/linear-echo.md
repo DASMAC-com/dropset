@@ -252,13 +252,10 @@ the one-task ruling makes it *more* common — which is exactly why the
 recurring side belongs in writing rather than being rediscovered per
 session.
 
-**Relations and state belong in the CREATING call.** `blockedBy`,
-`blocks`, `relatedTo`, `parentId` and `state` are all accepted at
-creation, so a filing that sets any of them and then issues a second
-`save_issue` to add them has bought a second full body echo for nothing.
-One measured session filed a single issue in two writes for exactly this
-— a create, then a follow-up purely to attach `blockedBy` (≈2k). There
-is no ordering constraint to respect: file it complete.
+**State and parent belong in the CREATING call.** `linear_issue.py create` takes
+`--state`, `--milestone`, `--priority` and `--parent`, so a filing never amends
+them afterward. A ratified edge goes by `board_batch.py edges`, which echoes
+nothing.
 
 ### The floor is structural — on the MCP path
 

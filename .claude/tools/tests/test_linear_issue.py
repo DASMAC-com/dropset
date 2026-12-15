@@ -1524,6 +1524,15 @@ class Relations(_Stubbed):
             ],
         )
 
+    def test_a_full_page_is_marked_truncated(self):
+        nodes = [{"type": "related", "relatedIssue": {"identifier": "ENG-9"}}] * 100
+        self.install(
+            [{"issue": {"identifier": "ENG-1", "relations": {"nodes": nodes}}}]
+        )
+        got = li.relation_lines("k", ["ENG-1"])
+        self.assertEqual(len(got), 101)
+        self.assertEqual(got[-1], "ENG-1 (truncated: relations hit the 100 cap)")
+
     def test_needs_an_identifier_and_a_resolving_issue(self):
         with self.assertRaises(li.LinearIssueError):
             li.relation_lines("k", [" "])

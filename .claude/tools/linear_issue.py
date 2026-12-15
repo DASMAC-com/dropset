@@ -888,6 +888,9 @@ def relation_lines(api_key: str, identifiers: list[str]) -> list[str]:
             kind = _RELATION_INVERSE.get(node.get("type"), str(node.get("type")))
             other = (node.get("issue") or {}).get("identifier")
             lines.append(f"{name} {kind} {other}")
+        for page in ("relations", "inverseRelations"):
+            if len((issue.get(page) or {}).get("nodes") or []) >= 100:
+                lines.append(f"{name} (truncated: {page} hit the 100 cap)")
         if not any(line.startswith(f"{name} ") for line in lines):
             lines.append(f"{name} (no relations)")
     return lines

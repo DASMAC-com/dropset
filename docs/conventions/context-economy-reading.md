@@ -207,8 +207,8 @@ sibling files, indexed there.
   which is a different axis from the width rules above.
 
   **A whole-issue read is for an issue's CONTENT; a decision that turns
-  on a field is a field-selected `list_issues`** (for example
-  `fields: ["title", "status", "statusType"]`). A whole read to learn
+  on a field is `board_batch.py read ENG-###`** (one line of state,
+  milestone, priority and title). A whole read to learn
   one enum can **overflow the tool-result cap**, and the failure scales
   the wrong way: the longer an issue's decision history, the likelier a
   whole read overflows, and long-running issues are exactly the ones
