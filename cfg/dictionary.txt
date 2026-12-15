@@ -295,6 +295,7 @@ retune
 retuned
 retunes
 rfind
+rimraf
 rlib
 rlibs
 rnaps
