@@ -1,4 +1,4 @@
-"""Tests for `.claude/tools/plan_cycle.py` — the planning hub's cycle mechanics.
+"""Tests for `.claude/tools/daily_cycle.py` — the planning hub's cycle mechanics.
 
 Run with: ``python3 -m unittest discover -s .claude/tools/tests``
 """
@@ -17,23 +17,22 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import plan_cycle as pc  # noqa: E402
+import daily_cycle as pc  # noqa: E402
 import resolve_session as rs  # noqa: E402
 import session_metrics as sm  # noqa: E402
 from tests import rates_fixture  # noqa: E402
 
 DATE = "20260910"
 
+#: A no moves the default line out by a fifth of it.
+SNOOZE_TOKENS = pc.DEFAULT_PREFIX_TOKENS // 5
+
 #: Placeholder model ids with lines set in the rates variable, so no test pins
-#: a real model. The advisor line carries the cache-read rate the dollar
-#: threshold derives from; round rates elsewhere keep the expected sums exact.
+#: a real model; round rates keep the expected sums exact.
 ADVISOR = "test-advisor"
 WORKER = "test-worker"
 RATES = {
-    # The cache-read rate at which the token and dollar thresholds coincide.
-    ADVISOR: sm.Rates(
-        10.0, 50.0, pc.USD_THRESHOLD * pc.PER_MTOK / pc.TOKEN_THRESHOLD, 20.0
-    ),
+    ADVISOR: sm.Rates(10.0, 50.0, 0.25, 20.0),
     WORKER: sm.Rates(4.0, 20.0, 0.5, 8.0),
 }
 RATES_TEXT = "\n".join(
@@ -80,7 +79,7 @@ class Fixture:
         self.env.stop()
 
     def transcript(self, records: list[dict], cycle: int = 0) -> Path:
-        sid = rs.daily_session_id("plan", DATE, cycle)
+        sid = rs.daily_session_id("schedule", DATE, cycle)
         path = self.home / "projects" / rs.slugify(self.repo) / f"{sid}.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("".join(json.dumps(r) + "\n" for r in records))
@@ -106,7 +105,14 @@ class Fixture:
         with mock.patch.object(pc.os, "kill", lambda pid, sig: sent.append((pid, sig))):
             with redirect_stdout(io.StringIO()):
                 rc = pc.run(
-                    ["plan_cycle.py", "--repo", str(self.repo), "--date", DATE, "cycle"]
+                    [
+                        "daily_cycle.py",
+                        "--repo",
+                        str(self.repo),
+                        "--date",
+                        DATE,
+                        "cycle",
+                    ]
                 )
         return rc, [pid for pid, sig in sent if sig == pc.signal.SIGTERM]
 
@@ -130,39 +136,59 @@ class PricedCheckTests(unittest.TestCase):
         self.assertAlmostEqual(got["session_usd"], 8.8 + 0.5 + 0.03996)
         self.assertNotIn("fallback", got)
 
-    def test_due_fires_at_the_derived_threshold_on_the_advisor_rate(self):
-        # A prefix-only turn on the advisor rate trips at the ratified 250k.
+    def test_due_fires_at_the_role_threshold_with_the_dollar_figure_beside_it(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
-            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD - 1, 0, ADVISOR)])
+            fx.transcript([assistant(0, pc.DEFAULT_PREFIX_TOKENS - 1, 0, ADVISOR)])
             self.assertFalse(pc.check(fx.repo, DATE)["due"])
-            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR)])
+            fx.transcript([assistant(0, pc.DEFAULT_PREFIX_TOKENS, 0, ADVISOR)])
             got = pc.check(fx.repo, DATE)
         self.assertTrue(got["due"])
-        self.assertEqual(got["usd_threshold"], 0.06875)
+        self.assertEqual(got["token_threshold"], 250_000)
+        self.assertAlmostEqual(got["replay_usd"], 0.0625)
+        self.assertNotIn("usd_threshold", got)
 
-    def test_due_fires_on_dollars_not_tokens(self):
-        # A pricier read rate trips well under 250k tokens.
+    def test_due_does_not_depend_on_the_read_rate(self):
+        # The pricier worker rate does not trip it under the threshold.
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
             fx.transcript([assistant(0, 150_000, 0, WORKER)])
             got = pc.check(fx.repo, DATE)
-        self.assertLess(got["prefix_tokens"], pc.TOKEN_THRESHOLD)
-        self.assertTrue(got["due"])
+        self.assertFalse(got["due"])
 
     def test_the_write_term_does_not_count_toward_due(self):
-        # A fresh session pays the write too, so a big one tips the marginal
-        # figure past the threshold without making the cycle due.
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
             fx.transcript([assistant(0, 200_000, 10_000, ADVISOR)])
             got = pc.check(fx.repo, DATE)
-        self.assertGreater(got["next_turn_usd"], got["usd_threshold"])
         self.assertFalse(got["due"])
+
+    def test_each_role_reads_its_own_key_and_a_missing_key_yields_250k(self):
+        values = {
+            "cycle.scheduler_prefix_tokens": 100,
+            "cycle.curator_prefix_tokens": 7,
+        }
+        with mock.patch.object(pc.dev_config, "get", side_effect=values.get):
+            self.assertEqual(pc.prefix_threshold("schedule"), 100)
+            self.assertEqual(pc.prefix_threshold("plan"), 100)
+            self.assertEqual(pc.prefix_threshold("curate"), 7)
+            self.assertEqual(pc.snooze_step("schedule"), 20)
+        with mock.patch.object(pc.dev_config, "get", return_value=None):
+            self.assertEqual(pc.prefix_threshold("curate"), 250_000)
+        err = pc.dev_config.DevConfigError("no config")
+        with mock.patch.object(pc.dev_config, "get", side_effect=err):
+            self.assertEqual(pc.prefix_threshold("schedule"), 250_000)
+        with mock.patch.object(pc.dev_config, "get", return_value=-5):
+            self.assertEqual(pc.prefix_threshold("schedule"), 250_000)
+
+    def test_the_retired_plan_kind_keeps_its_old_marker_names(self):
+        self.assertEqual(pc.marker_name("plan"), "plan-cycle-pending")
+        self.assertEqual(pc.role_of("plan"), "schedule")
+        self.assertIn("plan", pc.CYCLING_KINDS)
 
     def test_a_failed_last_request_does_not_hide_the_prefix(self):
         # A failed request is recorded as an all-zero `<synthetic>` record.
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
             fx.transcript(
                 [
-                    assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR),
+                    assistant(0, pc.DEFAULT_PREFIX_TOKENS, 0, ADVISOR),
                     {
                         "type": "assistant",
                         "message": {
@@ -174,7 +200,7 @@ class PricedCheckTests(unittest.TestCase):
             )
             got = pc.check(fx.repo, DATE)
         self.assertEqual(got["model"], ADVISOR)
-        self.assertEqual(got["prefix_tokens"], pc.TOKEN_THRESHOLD)
+        self.assertEqual(got["prefix_tokens"], pc.DEFAULT_PREFIX_TOKENS)
         self.assertTrue(got["due"])
 
     def test_an_unpriced_sub_agent_is_left_out_of_the_session_figure(self):
@@ -228,7 +254,7 @@ class FallbackCheckTests(unittest.TestCase):
 
     def test_due_on_tokens(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0)])
+            fx.transcript([assistant(0, pc.DEFAULT_PREFIX_TOKENS, 0)])
             self.assertTrue(pc.check(fx.repo, DATE)["due"])
 
 
@@ -253,7 +279,7 @@ class CheckTests(unittest.TestCase):
             out = io.StringIO()
             with redirect_stdout(out):
                 rc = pc.run(
-                    ["plan_cycle.py", "--repo", str(fx.repo), "--date", DATE, "check"]
+                    ["daily_cycle.py", "--repo", str(fx.repo), "--date", DATE, "check"]
                 )
         self.assertEqual(rc, 0)
         lines = out.getvalue().splitlines()
@@ -268,12 +294,12 @@ class CheckTests(unittest.TestCase):
             out = io.StringIO()
             with mock.patch.dict(os.environ, {"DROPSET_PLAN_DATE": DATE}):
                 with redirect_stdout(out):
-                    pc.run(["plan_cycle.py", "--repo", str(fx.repo), "check"])
+                    pc.run(["daily_cycle.py", "--repo", str(fx.repo), "check"])
         self.assertEqual(json.loads(out.getvalue())["prefix_tokens"], 4)
 
     def test_main_maps_a_tool_error_to_exit_2(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            argv = ["plan_cycle.py", "--repo", str(fx.repo), "--date", DATE, "check"]
+            argv = ["daily_cycle.py", "--repo", str(fx.repo), "--date", DATE, "check"]
             with mock.patch.object(pc.sys, "argv", argv):
                 with redirect_stderr(io.StringIO()):
                     self.assertEqual(pc.main(), 2)
@@ -287,56 +313,53 @@ class CheckTests(unittest.TestCase):
 
     def test_a_missing_transcript_is_an_error_not_zero(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            with self.assertRaises(pc.PlanCycleError):
+            with self.assertRaises(pc.DailyCycleError):
                 pc.check(fx.repo, DATE)
 
 
 class SnoozeTests(unittest.TestCase):
-    def test_snooze_adds_the_dollar_step_past_the_current_figure(self):
+    def test_snooze_moves_the_line_a_fifth_of_the_threshold_past_the_prefix(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
             fx.transcript([assistant(0, 260_000, 0, ADVISOR)])
             before = pc.check(fx.repo, DATE)
             pc.snooze(fx.repo, DATE)
             got = pc.check(fx.repo, DATE)
         self.assertTrue(before["due"])
-        self.assertAlmostEqual(
-            got["usd_threshold"], before["replay_usd"] + pc.SNOOZE_USD
-        )
-        self.assertEqual(got["token_threshold"], 260_000 + pc.SNOOZE_TOKENS)
+        self.assertEqual(got["token_threshold"], 260_000 + SNOOZE_TOKENS)
         self.assertFalse(got["due"])
 
-    def test_the_dollar_step_is_the_token_step_at_the_advisor_rate(self):
-        self.assertAlmostEqual(pc.SNOOZE_USD, 0.01375)
+    def test_the_step_follows_the_role_threshold(self):
+        with mock.patch.object(pc.dev_config, "get", return_value=100_000):
+            self.assertEqual(pc.snooze_step("curate"), 20_000)
 
-    def test_snooze_moves_the_token_threshold_on_the_fallback(self):
+    def test_snooze_moves_the_line_on_an_unpriced_model(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
             fx.transcript([assistant(0, 260_000, 0)])
             pc.snooze(fx.repo, DATE)
             got = pc.check(fx.repo, DATE)
-        self.assertEqual(got["token_threshold"], 260_000 + pc.SNOOZE_TOKENS)
-        self.assertAlmostEqual(got["usd_threshold"], pc.USD_THRESHOLD + pc.SNOOZE_USD)
+        self.assertEqual(got["token_threshold"], 260_000 + SNOOZE_TOKENS)
         self.assertFalse(got["due"])
 
     def test_a_retired_message_shape_snooze_reads_as_none(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
             fx.transcript([assistant(0, 1, 0)])
-            sid = rs.daily_session_id("plan", DATE, 0)
+            sid = rs.daily_session_id("schedule", DATE, 0)
             state = fx.repo / rs.STATE_DIR
             state.mkdir(parents=True)
-            (state / pc.SNOOZE).write_text(
+            (state / pc.snooze_name("schedule")).write_text(
                 json.dumps({"sid": sid, "tokens": 9, "messages": 55})
             )
             got = pc.check(fx.repo, DATE)
-        self.assertEqual(got["token_threshold"], pc.TOKEN_THRESHOLD)
+        self.assertEqual(got["token_threshold"], pc.DEFAULT_PREFIX_TOKENS)
 
     def test_a_non_object_snooze_file_reads_as_none(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
             fx.transcript([assistant(0, 1, 0)])
             state = fx.repo / rs.STATE_DIR
             state.mkdir(parents=True)
-            (state / pc.SNOOZE).write_text("[]\n")
+            (state / pc.snooze_name("schedule")).write_text("[]\n")
             got = pc.check(fx.repo, DATE)
-        self.assertEqual(got["token_threshold"], pc.TOKEN_THRESHOLD)
+        self.assertEqual(got["token_threshold"], pc.DEFAULT_PREFIX_TOKENS)
 
     def test_a_snooze_does_not_outlive_its_session(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
@@ -345,8 +368,23 @@ class SnoozeTests(unittest.TestCase):
             fx.transcript([assistant(0, 1, 0)], cycle=1)
             fx.set_cycle(1)
             self.assertEqual(
-                pc.check(fx.repo, DATE)["token_threshold"], pc.TOKEN_THRESHOLD
+                pc.check(fx.repo, DATE)["token_threshold"], pc.DEFAULT_PREFIX_TOKENS
             )
+
+
+class RetiredNameShimTests(unittest.TestCase):
+    def test_the_old_tool_name_still_runs_the_renamed_tool(self):
+        import subprocess
+
+        shim = Path(pc.__file__).with_name("plan_cycle.py")
+        done = subprocess.run(
+            [sys.executable, str(shim), "live-name", "no-such-session-name"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        # Exit 1 is `live-name`'s "free" answer, not a crash (2 or a traceback).
+        self.assertEqual(done.returncode, 1, done.stderr)
 
 
 class LiveAndCycleTests(unittest.TestCase):
@@ -363,8 +401,8 @@ class LiveAndCycleTests(unittest.TestCase):
     def test_live_name_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
             fx.register(os.getpid(), "plan-10", "a")
-            self.assertEqual(pc.run(["plan_cycle.py", "live-name", "plan-10"]), 0)
-            self.assertEqual(pc.run(["plan_cycle.py", "live-name", "plan-11"]), 1)
+            self.assertEqual(pc.run(["daily_cycle.py", "live-name", "plan-10"]), 0)
+            self.assertEqual(pc.run(["daily_cycle.py", "live-name", "plan-11"]), 1)
 
     def test_a_pid_owned_by_another_user_is_not_live(self):
         def kill(pid, sig):
@@ -377,12 +415,16 @@ class LiveAndCycleTests(unittest.TestCase):
 
     def test_cycle_writes_the_marker_and_signals_only_its_own_client(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            sid = rs.daily_session_id("plan", DATE, 0)
+            sid = rs.daily_session_id("schedule", DATE, 0)
             # The bystander's file sorts FIRST, so an unfiltered kill hits it.
             fx.register(1111, "eng-1", "other")
             fx.register(4242, "plan-10", sid)
             rc, killed = fx.cycle_cli()
-            marker = (fx.repo / rs.STATE_DIR / pc.MARKER).read_text().strip()
+            marker = (
+                (fx.repo / rs.STATE_DIR / pc.marker_name("schedule"))
+                .read_text()
+                .strip()
+            )
         self.assertEqual(rc, 0)
         self.assertEqual(marker, sid)
         self.assertEqual(killed, [4242])
@@ -391,7 +433,7 @@ class LiveAndCycleTests(unittest.TestCase):
         # A crashed earlier client of this deterministic id left its file,
         # and its pid is now someone else's: the newest entry is ours.
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            sid = rs.daily_session_id("plan", DATE, 0)
+            sid = rs.daily_session_id("schedule", DATE, 0)
             # The newer client sorts FIRST, so neither first- nor last-file
             # order can pass for the start-time rule.
             fx.register(1111, "plan-10", sid, started=200)
@@ -402,16 +444,18 @@ class LiveAndCycleTests(unittest.TestCase):
 
     def test_a_malformed_start_time_does_not_raise(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            sid = rs.daily_session_id("plan", DATE, 0)
+            sid = rs.daily_session_id("schedule", DATE, 0)
             fx.register(4242, "plan-10", sid, started="soon")
             _, killed = fx.cycle_cli()
         self.assertEqual(killed, [4242])
 
     def test_cycle_with_no_client_still_leaves_the_marker(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            with self.assertRaises(pc.PlanCycleError):
+            with self.assertRaises(pc.DailyCycleError):
                 pc.cycle(fx.repo, DATE)
-            self.assertTrue((fx.repo / rs.STATE_DIR / pc.MARKER).is_file())
+            self.assertTrue(
+                (fx.repo / rs.STATE_DIR / pc.marker_name("schedule")).is_file()
+            )
 
 
 class CuratorKindTests(unittest.TestCase):
@@ -425,12 +469,12 @@ class CuratorKindTests(unittest.TestCase):
             counter.write_text("2\n")
             sid = rs.daily_session_id("curate", DATE, 2)
             fx.register(4242, "curate-10", sid)
-            fx.register(1111, "schedule-10", rs.daily_session_id("plan", DATE, 0))
+            fx.register(1111, "schedule-10", rs.daily_session_id("schedule", DATE, 0))
             os.environ[pc.KIND_ENV] = "curate"
             rc, killed = fx.cycle_cli()
             state = fx.repo / rs.STATE_DIR
             marker = (state / "curate-cycle-pending").read_text().strip()
-            self.assertFalse((state / pc.MARKER).exists())
+            self.assertFalse((state / pc.marker_name("schedule")).exists())
         self.assertEqual(rc, 0)
         self.assertEqual(marker, sid)
         self.assertEqual(killed, [4242])
@@ -444,7 +488,7 @@ class CuratorKindTests(unittest.TestCase):
             saved = pc.snooze(fx.repo, DATE, "curate")
             state = fx.repo / rs.STATE_DIR
             self.assertTrue((state / pc.snooze_name("curate")).is_file())
-            self.assertFalse((state / pc.SNOOZE).exists())
+            self.assertFalse((state / pc.snooze_name("schedule")).exists())
         self.assertEqual(saved["sid"], sid)
 
     def test_the_curators_check_reads_its_own_snooze_only(self):
@@ -456,21 +500,21 @@ class CuratorKindTests(unittest.TestCase):
             state = fx.repo / rs.STATE_DIR
             state.mkdir(parents=True, exist_ok=True)
             # A scheduler snooze naming the curator's sid must not leak across.
-            (state / pc.SNOOZE).write_text(
+            (state / pc.snooze_name("schedule")).write_text(
                 json.dumps({"sid": sid, "usd": 99.0, "tokens": 9_999_999}) + "\n"
             )
             self.assertEqual(
                 pc.check(fx.repo, DATE, "curate")["token_threshold"],
-                pc.TOKEN_THRESHOLD,
+                pc.DEFAULT_PREFIX_TOKENS,
             )
             saved = pc.snooze(fx.repo, DATE, "curate")
             got = pc.check(fx.repo, DATE, "curate")
         self.assertEqual(got["token_threshold"], saved["tokens"])
-        self.assertGreater(got["token_threshold"], pc.TOKEN_THRESHOLD)
+        self.assertGreater(got["token_threshold"], pc.DEFAULT_PREFIX_TOKENS)
 
     def test_the_kind_flag_wins_over_the_env(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            os.environ[pc.KIND_ENV] = "plan"
+            os.environ[pc.KIND_ENV] = "schedule"
             sid = rs.daily_session_id("curate", DATE, 0)
             fx.register(4242, "curate-10", sid)
             sent = []
@@ -478,7 +522,7 @@ class CuratorKindTests(unittest.TestCase):
                 with redirect_stdout(io.StringIO()):
                     rc = pc.run(
                         [
-                            "plan_cycle.py",
+                            "daily_cycle.py",
                             "--repo",
                             str(fx.repo),
                             "--date",
@@ -496,10 +540,10 @@ class CuratorKindTests(unittest.TestCase):
     def test_an_unknown_env_kind_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
             os.environ[pc.KIND_ENV] = "architect"
-            with self.assertRaises(pc.PlanCycleError):
-                pc.run(["plan_cycle.py", "--repo", str(fx.repo), "check"])
+            with self.assertRaises(pc.DailyCycleError):
+                pc.run(["daily_cycle.py", "--repo", str(fx.repo), "check"])
             # live-name is name-keyed, so the stray kind cannot block the guard.
-            self.assertEqual(pc.run(["plan_cycle.py", "live-name", "curate-10"]), 1)
+            self.assertEqual(pc.run(["daily_cycle.py", "live-name", "curate-10"]), 1)
 
 
 def _probe(pid: int) -> None:
@@ -510,73 +554,73 @@ def _probe(pid: int) -> None:
 class NudgeTests(unittest.TestCase):
     def test_not_due_says_nothing(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
-            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD - 1, 0, ADVISOR)])
+            fx.transcript([assistant(0, pc.DEFAULT_PREFIX_TOKENS - 1, 0, ADVISOR)])
             self.assertIsNone(pc.nudge(fx.repo, DATE))
 
     def test_once_per_crossing_then_again_one_step_past(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
-            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR)])
+            fx.transcript([assistant(0, pc.DEFAULT_PREFIX_TOKENS, 0, ADVISOR)])
             first = pc.nudge(fx.repo, DATE)
             again = pc.nudge(fx.repo, DATE)
             fx.transcript(
-                [assistant(0, pc.TOKEN_THRESHOLD + pc.SNOOZE_TOKENS, 0, ADVISOR)]
+                [assistant(0, pc.DEFAULT_PREFIX_TOKENS + SNOOZE_TOKENS, 0, ADVISOR)]
             )
             later = pc.nudge(fx.repo, DATE)
         self.assertIn(pc.HOLD_LINE, first)
-        self.assertIn("plan_cycle.py hold", first)
+        self.assertIn("daily_cycle.py hold", first)
         self.assertIsNone(again)
         self.assertIsNotNone(later)
 
     def test_the_ask_gate_holds_every_ask_until_the_hold(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
-            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR)])
+            fx.transcript([assistant(0, pc.DEFAULT_PREFIX_TOKENS, 0, ADVISOR)])
             # The nudge spent the crossing; the gate still withholds the ask.
             self.assertIsNotNone(pc.nudge(fx.repo, DATE))
             self.assertIn("cycle due", pc.ask_gate(fx.repo, DATE))
             self.assertIsNotNone(pc.ask_gate(fx.repo, DATE))
-            pc.hold(fx.repo, DATE, "plan", [])  # no sender live
+            pc.hold(fx.repo, DATE, "schedule", [])  # no sender live
             self.assertIsNone(pc.ask_gate(fx.repo, DATE))
 
     def test_the_ask_gate_is_open_when_not_due(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
-            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD - 1, 0, ADVISOR)])
+            fx.transcript([assistant(0, pc.DEFAULT_PREFIX_TOKENS - 1, 0, ADVISOR)])
             self.assertIsNone(pc.ask_gate(fx.repo, DATE))
 
     def test_another_sessions_hold_does_not_open_the_gate(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
-            pc.hold(fx.repo, DATE, "plan", ["curate-2"])
+            pc.hold(fx.repo, DATE, "schedule", ["curate-2"])
             fx.set_cycle(1)
-            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR)], cycle=1)
+            fx.transcript([assistant(0, pc.DEFAULT_PREFIX_TOKENS, 0, ADVISOR)], cycle=1)
             self.assertIsNotNone(pc.ask_gate(fx.repo, DATE))
-            self.assertTrue(pc.pending_release(fx.repo, DATE, "plan"))
+            self.assertTrue(pc.pending_release(fx.repo, DATE, "schedule"))
 
     def test_a_compaction_re_arms_the_same_crossing(self):
         # Same sid and threshold; the prefix drops under it, then grows back.
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
-            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR)])
+            fx.transcript([assistant(0, pc.DEFAULT_PREFIX_TOKENS, 0, ADVISOR)])
             self.assertIsNotNone(pc.nudge(fx.repo, DATE))
             fx.transcript([assistant(0, 60_000, 0, ADVISOR)])
             self.assertIsNone(pc.nudge(fx.repo, DATE))
-            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR)])
+            fx.transcript([assistant(0, pc.DEFAULT_PREFIX_TOKENS, 0, ADVISOR)])
             self.assertIsNotNone(pc.nudge(fx.repo, DATE))
 
     def test_a_snooze_quiets_it_until_the_new_threshold(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
-            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR)])
+            fx.transcript([assistant(0, pc.DEFAULT_PREFIX_TOKENS, 0, ADVISOR)])
             pc.nudge(fx.repo, DATE)
             pc.snooze(fx.repo, DATE)
             self.assertIsNone(pc.nudge(fx.repo, DATE))
 
     def test_the_hook_path_skips_the_session_price(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
-            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR)])
+            fx.transcript([assistant(0, pc.DEFAULT_PREFIX_TOKENS, 0, ADVISOR)])
             with mock.patch.object(pc, "session_usd") as priced_session:
                 pc.nudge(fx.repo, DATE)
         priced_session.assert_not_called()
 
     def test_an_unpriced_model_nudges_on_tokens(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, "no-such-model")])
+            fx.transcript([assistant(0, pc.DEFAULT_PREFIX_TOKENS, 0, "no-such-model")])
             self.assertIn("tokens", pc.nudge(fx.repo, DATE))
 
 
@@ -586,36 +630,36 @@ class HoldTests(unittest.TestCase):
             pc.hold(fx.repo, DATE, "curate", ["schedule-3", "analyze-3"])
             got = pc.hold(fx.repo, DATE, "curate", ["task-2626", "schedule-3"])
             self.assertEqual(got, ["analyze-3", "task-2626", "schedule-3"])
-            self.assertEqual(pc.release(fx.repo, DATE, "plan"), [])
+            self.assertEqual(pc.release(fx.repo, DATE, "schedule"), [])
             self.assertEqual(pc.release(fx.repo, DATE, "curate"), got)
             self.assertEqual(pc.release(fx.repo, DATE, "curate"), [])
 
     def test_a_name_repeated_in_one_call_is_held_once(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            got = pc.hold(fx.repo, DATE, "plan", ["curate-2", "curate-2"])
+            got = pc.hold(fx.repo, DATE, "schedule", ["curate-2", "curate-2"])
         self.assertEqual(got, ["curate-2"])
 
     def test_a_corrupt_names_field_reads_as_empty(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            path = fx.repo / rs.STATE_DIR / pc.held_name("plan")
+            path = fx.repo / rs.STATE_DIR / pc.held_name("schedule")
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps({"date": DATE, "names": "curate-2"}))
-            self.assertEqual(pc.release(fx.repo, DATE, "plan"), [])
+            self.assertEqual(pc.release(fx.repo, DATE, "schedule"), [])
 
     def test_the_cli_refuses_free_text_as_a_name(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            base = ["plan_cycle.py", "--repo", str(fx.repo), "--date", DATE]
+            base = ["daily_cycle.py", "--repo", str(fx.repo), "--date", DATE]
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 pc.run([*base, "hold", "curate-2 and analyze-2"])
 
     def test_another_days_list_reads_as_empty(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            pc.hold(fx.repo, "20260909", "plan", ["curate-2"])
-            self.assertEqual(pc.release(fx.repo, DATE, "plan"), [])
+            pc.hold(fx.repo, "20260909", "schedule", ["curate-2"])
+            self.assertEqual(pc.release(fx.repo, DATE, "schedule"), [])
 
     def test_cli_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            base = ["plan_cycle.py", "--repo", str(fx.repo), "--date", DATE]
+            base = ["daily_cycle.py", "--repo", str(fx.repo), "--date", DATE]
             out = io.StringIO()
             with redirect_stdout(out):
                 pc.run([*base, "hold", "curate-2"])
@@ -649,7 +693,7 @@ class HookTests(unittest.TestCase):
             {"hookEventName": "PostToolUse", "additionalContext": "due for curate"},
         )
 
-    def _start(self, repo, source, kind="plan"):
+    def _start(self, repo, source, kind="schedule"):
         return self.hook.evaluate(
             {"hook_event_name": "SessionStart", "source": source},
             {pc.KIND_ENV: kind},
@@ -661,7 +705,7 @@ class HookTests(unittest.TestCase):
             repo = Path(tmp)
             self.hook.evaluate(
                 {"hook_event_name": "PreCompact", "trigger": "auto"},
-                {pc.KIND_ENV: "plan"},
+                {pc.KIND_ENV: "schedule"},
                 repo=repo,
             )
             got = self._start(repo, "compact")
@@ -686,12 +730,12 @@ class HookTests(unittest.TestCase):
             mock.patch.dict(os.environ, {"DROPSET_PLAN_DATE": DATE}),
         ):
             self.assertIsNone(self._start(fx.repo, "startup"))
-            pc.hold(fx.repo, DATE, "plan", ["curate-2"])
+            pc.hold(fx.repo, DATE, "schedule", ["curate-2"])
             # A resume of the holding session itself: finish, never release.
             self.assertIn("did not finish cycling", self._start(fx.repo, "resume")[1])
             fx.set_cycle(1)
             got = self._start(fx.repo, "startup")
-        self.assertIn("plan_cycle.py release", got[1])
+        self.assertIn("daily_cycle.py release", got[1])
         self.assertIn(pc.READY_LINE, got[1])
 
     def test_a_due_ask_is_withheld(self):
@@ -713,19 +757,19 @@ class HookTests(unittest.TestCase):
 
         got = self.hook.evaluate(
             {"hook_event_name": "PostToolUse", "agent_id": "a1"},
-            {pc.KIND_ENV: "plan"},
+            {pc.KIND_ENV: "schedule"},
             spent,
         )
         self.assertIsNone(got)
 
     def test_a_failing_check_fails_open(self):
         def broken(repo, date, kind):
-            raise pc.PlanCycleError("no transcript")
+            raise pc.DailyCycleError("no transcript")
 
         out = io.StringIO()
         payload = io.StringIO(json.dumps({"hook_event_name": "PostToolUse"}))
         with (
-            mock.patch.dict(os.environ, {pc.KIND_ENV: "plan"}),
+            mock.patch.dict(os.environ, {pc.KIND_ENV: "schedule"}),
             mock.patch.object(pc, "nudge", broken),
             mock.patch.object(sys, "stdin", payload),
             redirect_stdout(out),

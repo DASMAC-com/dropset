@@ -226,7 +226,7 @@ class VerbLaunch(SubstrateHarness):
         "_ds_base() { :; }; _ds_secrets() { :; }; _ds_aws_login() { :; }; "
         "_ds_pull() { :; }; "
         # A warm day: these cases test the scheduler's own launch, not the
-        # fresh-day pre-launch (`test_plan_cycle_loop.PreLaunch`).
+        # fresh-day pre-launch (`test_daily_cycle_loop.PreLaunch`).
         "_ds_plan_fresh_day() { return 1; }; "
         # The model probe's transport: argv and stdin logged apart, so a case
         # can tell where the token went; the reply is the env's to choose.
@@ -275,7 +275,7 @@ class VerbLaunch(SubstrateHarness):
     def _plan_transcript(self):
         """Write a transcript for today's first `plan` id, so the launch reopens."""
         return (
-            "sid=$(_ds_daily_sid plan 0 $(date +%Y%m%d)); "
+            "sid=$(_ds_daily_sid schedule 0 $(date +%Y%m%d)); "
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
             ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
         )
@@ -378,8 +378,8 @@ class VerbLaunch(SubstrateHarness):
         # After a cycle the day's live session is cycle 1, not cycle 0.
         result, out = self._launch(
             "day=$(date +%Y%m%d); mkdir -p $_DS_SUBSTRATE_DIR/sessions; "
-            "print -r -- 1 >| $_DS_SUBSTRATE_DIR/plan-cycle-$day; "
-            "sid=$(_ds_daily_sid plan 1 $day); "
+            "print -r -- 1 >| $_DS_SUBSTRATE_DIR/schedule-cycle-$day; "
+            "sid=$(_ds_daily_sid schedule 1 $day); "
             "print -r -- anthropic >| $_DS_SUBSTRATE_DIR/sessions/$sid; "
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
             ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
@@ -390,10 +390,10 @@ class VerbLaunch(SubstrateHarness):
         sid = out.split("SID=")[1].splitlines()[0]
         self.assertIn(f"--resume {sid} ", out)
 
-    def test_the_plan_cycle_reads_padded_and_garbage_counters(self):
+    def test_the_daily_cycle_reads_padded_and_garbage_counters(self):
         result = self._zsh(
-            "f=$_DS_REPO/c; _ds_plan_cycle $f; print -r -- 01 >| $f; "
-            "_ds_plan_cycle $f; print -r -- x >| $f; _ds_plan_cycle $f"
+            "f=$_DS_REPO/c; _ds_daily_cycle $f; print -r -- 01 >| $f; "
+            "_ds_daily_cycle $f; print -r -- x >| $f; _ds_daily_cycle $f"
         )
         self.assertEqual(result.stdout.split(), ["0", "1", "0"], result.stderr)
 

@@ -574,7 +574,7 @@ class DailySessionIdTests(unittest.TestCase):
         # Pinned against the `_ds_daily_sid` callers in
         # `.claude/shell/init.zsh`. If a second daily verb is added there, this
         # fails and points at the list that needs it.
-        self.assertEqual(rs.DAILY_KINDS, ("plan", "curate", "analyze"))
+        self.assertEqual(rs.DAILY_KINDS, ("schedule", "curate", "analyze", "plan"))
 
 
 def _shell(fn_call: str) -> str:
@@ -664,7 +664,7 @@ class CycleIdTests(unittest.TestCase):
     def test_the_cli_reads_the_launchers_counter(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            counter = rs.cycle_counter_path(repo, "20260910")
+            counter = rs.cycle_counter_path(repo, "20260910", "plan")
             counter.parent.mkdir(parents=True)
             counter.write_text("1\n")
             out = io.StringIO()

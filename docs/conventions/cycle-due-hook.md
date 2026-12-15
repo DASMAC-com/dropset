@@ -1,6 +1,6 @@
 # The cycle-due hook
 
-The scheduler and the curator cycle when `plan_cycle.py check` reads
+The scheduler and the curator cycle when `daily_cycle.py check` reads
 `due` (the `schedule` skill's "Cycling"). The skills once ran that
 check only at an idle point, and a curator that went batch to batch
 all day reached none: the check never ran and the harness compacted
@@ -18,7 +18,7 @@ guards in [`guard-hooks.md`](guard-hooks.md) → "A committed guard is
 inert until it is wired". The hook:
 
 - After **every tool call** (`PostToolUse`) and **every arriving
-  message** (`UserPromptSubmit`), runs `plan_cycle.nudge` — `check`
+  message** (`UserPromptSubmit`), runs `daily_cycle.nudge` — `check`
   without the whole-transcript session price — and on `due` hands the
   model a `cycle due` line as `additionalContext`, once per crossing:
   again one snooze step past it, re-armed by a snooze, and re-armed
@@ -27,7 +27,7 @@ inert until it is wired". The hook:
   after the line.
 - **Before an ask** (`PreToolUse` on `AskUserQuestion`), withholds
   every ask while the session is due and has recorded no hold of its
-  own (`plan_cycle.ask_gate`), the same line its reason. Context alone
+  own (`daily_cycle.ask_gate`), the same line its reason. Context alone
   is not enough: the line can be spent on an earlier call, and the
   transcript only shows a crossing once the call that crossed has run,
   so a crossing call that *is* the batch ask would land a call late.
@@ -45,21 +45,40 @@ inert until it is wired". The hook:
   of that session itself (a crash before `cycle`, a refused relaunch)
   gets no release but the line to finish the procedure.
 
-It skips a sub-agent's calls (a payload carrying `agent_id`), so a lens
-never spends the main session's crossing. It acts only when
-`$DROPSET_DAILY_KIND` is `plan` or `curate`, which the launchers set, so
-every other session pays one Python start per call and nothing else;
-`analyze` has no cycle loop. It fails open: any error writes nothing.
+It skips a sub-agent's calls (a payload carrying `agent_id`), so a lens never
+spends the main session's crossing. It acts only when `$DROPSET_DAILY_KIND` is
+`schedule` or `curate` (or the retired `plan`), set by the launchers, so every
+other session pays one Python start per call and nothing else; `analyze` has no
+cycle loop. It fails open: any error writes nothing.
+
+## The threshold
+
+`due` fires when the prefix reaches the role's threshold in tokens:
+`cycle.scheduler_prefix_tokens` or `cycle.curator_prefix_tokens` in the
+dev config, read through `dev_config`, each 250,000 by default. A key
+that is absent, unreadable or not a positive integer falls back to
+250,000, so a daily session never loses its check. A new daily role is a
+manifest row and a branch in `prefix_threshold`. The check prints the dollar
+cost per turn of replaying the prefix beside it, a figure and not a
+trigger. A no to the cycle ask moves the line out by a fifth of the
+role's threshold; that step has no key.
+
+**The retired names stay readable for the day after the rename.** The
+scheduler's kind was `plan`, and `plan_cycle.py` named the tool. A
+session launched under them keeps `plan-cycle-pending`, its snooze
+file and its id seed, so `daily_cycle.py` reads `plan` as the
+scheduler's kind (`LEGACY_KINDS`) and `plan_cycle.py` is a shim that
+runs it. Delete both the day after the merge.
 
 ## The hold
 
 On `due`, before the cycle ask (and on a typed `cycle`), the session
 messages each live sender "Hold your messages. I'm not ready. I need
 to cycle. Keep any hand-over and re-send it when my replacement says
-ready." and records them with `plan_cycle.py hold NAME...` (session
+ready." and records them with `daily_cycle.py hold NAME...` (session
 names only, bare when none is live; a day-keyed list under
 `.claude/session-substrate/` with the holding session's id, which
-survives the cycle). The replacement runs `plan_cycle.py release` at
+survives the cycle). The replacement runs `daily_cycle.py release` at
 its first start and sends each name it prints "Ready: re-send what
 you held."; a "No" to the ask does the same at once. A sender on a
 hold keeps the hand-over and re-sends it to the replacement, never
@@ -71,7 +90,7 @@ that handed it a filing today.
 
 The script carries a self-test
 (`python3 .claude/hooks/cycle_due.py --self-test`); its unit tests sit
-in `test_plan_cycle.py`, and `test_hook_wiring.py` holds the paste
+in `test_daily_cycle.py`, and `test_hook_wiring.py` holds the paste
 block below to the fail-open spelling. Wire it in
 `.claude/settings.json`:
 

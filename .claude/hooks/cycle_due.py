@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Run the daily roles' cycle check on the busy path, not only at idle points.
 
-The scheduler and the curator cycle when `plan_cycle.py check` reads `due`, and
+The scheduler and the curator cycle when `daily_cycle.py check` reads `due`, and
 the skills ran that check only at an idle point. A curator that went batch to
 batch all day reached none, so the check never ran and the harness compacted
 the session instead. A hook cannot be skipped by a session that never idles:
 
 * **`PreToolUse` on `AskUserQuestion`** withholds every ask while the session
-  is due and has recorded no hold of its own (`plan_cycle.ask_gate`), its
+  is due and has recorded no hold of its own (`daily_cycle.ask_gate`), its
   reason the busy-path cycle line, so no batch ask reaches the operator ahead
   of the cycle ask, whichever call first saw the crossing.
 * **`PostToolUse`** (every tool) and **`UserPromptSubmit`** (every operator
   turn and arriving message) hand the model the same line as context, so the
-  filings and dispatches after a crossing come after it. `plan_cycle.nudge`
+  filings and dispatches after a crossing come after it. `daily_cycle.nudge`
   dedups: one line per crossing.
 * **`PreCompact`** records its trigger, and **`SessionStart`** with `source:
   compact` hands the model the defect line on an `auto` one: a cycling verb
@@ -24,7 +24,7 @@ the session instead. A hook cannot be skipped by a session that never idles:
 
 A sub-agent's tool call (a payload carrying `agent_id`) is skipped, so a lens
 never uses up the main session's crossing. It acts only when `$DROPSET_DAILY_KIND`
-names a cycling kind (`plan`, `curate`), which the launchers set, so it is a
+names a cycling kind (`schedule`, `curate`, and the retired `plan`), which the launchers set, so it is a
 no-op in every other session. It fails open: any error writes nothing and exits
 0, so it never wedges a session.
 
@@ -48,7 +48,7 @@ def evaluate(
     payload: dict, env, nudge=None, repo=None, gate=None
 ) -> tuple[str, str] | None:
     """``(event, line)`` to hand the model, or ``None`` to write nothing."""
-    import plan_cycle as pc
+    import daily_cycle as pc
 
     kind = env.get(pc.KIND_ENV)
     if kind not in pc.CYCLING_KINDS or payload.get("agent_id"):

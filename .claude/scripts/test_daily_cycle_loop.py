@@ -1,6 +1,6 @@
 """The `schedule` launcher's cycle loop, run for real with the client stubbed.
 
-A cycled planning session leaves `plan-cycle-pending` and ends its client; the
+A cycled planning session leaves `schedule-cycle-pending` and ends its client; the
 loop must relaunch in place under a fresh id and the same name, bump the day's
 counter, and refuse when a live session already holds the name. Each case runs
 the real `schedule` with `_ds_session` replaced by a recorder.
@@ -44,7 +44,7 @@ _NEEDS_ZSH = "the session helpers are zsh; no zsh on this machine"
 
 #: Everything `schedule` touches before the launch, stubbed so a case tests only the
 #: loop. The recorder writes the marker for the first `$CYCLES` launches, the
-#: way a cycling session's `plan_cycle.py cycle` would before its client exits.
+#: way a cycling session's `daily_cycle.py cycle` would before its client exits.
 _SCRIPT = """
 source "$INIT" 2>/dev/null
 _DS_REPO="$REPO" _DS_SUBSTRATE_DIR="$STATE"
@@ -180,7 +180,7 @@ class CycleLoop(unittest.TestCase):
         env |= {
             "VERB": verb,
             # The scheduler's kind kept its verb's old name; the others match.
-            "KIND": "plan" if verb == "schedule" else verb,
+            "KIND": verb,
             "CLIENT_RC": str(client_rc),
             "INIT": str(INIT),
             "REPO": str(REPO),
@@ -198,7 +198,7 @@ class CycleLoop(unittest.TestCase):
     def test_no_marker_means_one_launch(self):
         self.assertEqual(self._plan(cycles=0).returncode, 0)
         self.assertEqual(len(self._launches()), 1)
-        self.assertFalse((self.state / f"plan-cycle-{self.day}").exists())
+        self.assertFalse((self.state / f"schedule-cycle-{self.day}").exists())
 
     def test_a_warm_day_scheduler_runs_no_pass(self):
         # The pass is the pre-launch's alone, so no cycle repeats it either.
@@ -234,15 +234,15 @@ class CycleLoop(unittest.TestCase):
             self._launches()
         )
         # The shell seed and resolve_session's must name the same sessions,
-        # or plan_cycle.py cannot find its own transcript or client.
-        self.assertEqual(sid0, rs.daily_session_id("plan", self.day, 0))
-        self.assertEqual(sid1, rs.daily_session_id("plan", self.day, 1))
+        # or daily_cycle.py cannot find its own transcript or client.
+        self.assertEqual(sid0, rs.daily_session_id("schedule", self.day, 0))
+        self.assertEqual(sid1, rs.daily_session_id("schedule", self.day, 1))
         self.assertEqual((name0, name1), (self.name, self.name))
         self.assertEqual((prompt0, prompt1), ("/schedule", "/schedule"))
         self.assertEqual((date0, date1), (self.day, self.day))
-        counter = self.state / f"plan-cycle-{self.day}"
+        counter = self.state / f"schedule-cycle-{self.day}"
         self.assertEqual(counter.read_text().strip(), "1")
-        self.assertFalse((self.state / "plan-cycle-pending").exists())
+        self.assertFalse((self.state / "schedule-cycle-pending").exists())
 
     def test_a_later_reopen_resumes_the_latest_cycle(self):
         self._plan(cycles=1)
@@ -259,9 +259,11 @@ class CycleLoop(unittest.TestCase):
         (sid0, name0, _, date0, _), (sid1, name1, _, date1, _) = self._launches()
         self.assertEqual((name0, name1), ("schedule-10", "schedule-10"))
         self.assertEqual((date0, date1), ("20260910", "20260910"))
-        self.assertEqual(sid0, rs.daily_session_id("plan", "20260910", 0))
-        self.assertEqual(sid1, rs.daily_session_id("plan", "20260910", 1))
-        self.assertEqual((self.state / "plan-cycle-20260910").read_text().strip(), "1")
+        self.assertEqual(sid0, rs.daily_session_id("schedule", "20260910", 0))
+        self.assertEqual(sid1, rs.daily_session_id("schedule", "20260910", 1))
+        self.assertEqual(
+            (self.state / "schedule-cycle-20260910").read_text().strip(), "1"
+        )
 
     def test_a_plain_exit_returns_the_clients_status(self):
         self.assertEqual(self._plan(cycles=0, client_rc=3).returncode, 3)
@@ -308,10 +310,10 @@ class CycleLoop(unittest.TestCase):
         self.assertEqual(len(self._launches()), 1)
 
     def test_a_reopen_refuses_while_the_session_has_a_live_client(self):
-        # Measured: a second `plan` (the verb's old name) resumed the live
+        # Measured: a second `schedule` resumed the live
         # scheduler by id and forked it into a second client. The scheduler and the analyst both refuse.
         for verb, kind, name in (
-            ("schedule", "plan", self.name),
+            ("schedule", "schedule", self.name),
             ("analyze", "analyze", f"analyze-{datetime.now().day}"),
         ):
             with self.subTest(verb=verb):
@@ -350,7 +352,7 @@ class CycleLoop(unittest.TestCase):
         )
         counter = self.state / f"curate-cycle-{self.day}"
         self.assertEqual(counter.read_text().strip(), "1")
-        self.assertFalse((self.state / f"plan-cycle-{self.day}").exists())
+        self.assertFalse((self.state / f"schedule-cycle-{self.day}").exists())
         self.assertFalse((self.state / "curate-cycle-pending").exists())
         # Only the pre-launch runs upkeep; the role is set and cleared.
         self.assertFalse((self.state / "upkeep-calls").exists())
@@ -359,7 +361,7 @@ class CycleLoop(unittest.TestCase):
 
     def test_schedule_marks_its_tab_and_its_kind(self):
         self.assertEqual(self._plan(cycles=0).returncode, 0)
-        self.assertEqual(self._launches()[0][4], "plan")
+        self.assertEqual(self._launches()[0][4], "schedule")
         roles = (self.state / "role-calls").read_text().splitlines()
         self.assertEqual(roles, ["role:plan", "role:"])
 
@@ -518,14 +520,14 @@ class PreLaunch(unittest.TestCase):
                 self.marker.write_text("schedule")
                 self._transcript(kind)
                 _, calls = self._plan()
-                self.assertEqual(calls, ["role plan schedule "])
+                self.assertEqual(calls, ["role schedule schedule "])
 
     def test_a_development_session_role_still_starting_keeps_the_day_warm(self):
         # Its tab waits on a 1Password prompt: no transcript yet, shell alive.
         self.marker.write_text("schedule")
         (self.state / f"analyze-starting-{self.day}").write_text(str(os.getpid()))
         _, calls = self._plan()
-        self.assertEqual(calls, ["role plan schedule "])
+        self.assertEqual(calls, ["role schedule schedule "])
 
     def test_a_starting_mark_whose_shell_is_gone_is_ignored(self):
         # A tab closed outright leaves its mark; a pid no longer running.
@@ -592,7 +594,7 @@ class PreLaunch(unittest.TestCase):
     def test_a_stamped_day_is_warm_and_runs_the_scheduler_here(self):
         proc, calls = self._plan(RAN='{"ran_today": true}')
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(calls, ["role plan schedule "])
+        self.assertEqual(calls, ["role schedule schedule "])
         self.assertNotIn("pre-launch", proc.stderr)
 
     def test_after_the_pre_launch_a_second_dev_is_warm(self):
@@ -601,13 +603,13 @@ class PreLaunch(unittest.TestCase):
         self.marker.write_text("")
         self._transcript("analyze")
         _, calls = self._plan()
-        self.assertEqual(calls, ["role plan schedule "])
+        self.assertEqual(calls, ["role schedule schedule "])
 
     def test_schedule_on_a_fresh_day_starts_the_scheduler_alone(self):
         # No pass, no tabs: the scheduler by hand, after the one-line notice.
         proc, calls = self._plan(VERB="schedule")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(calls, ["role plan schedule "])
+        self.assertEqual(calls, ["role schedule schedule "])
         self.assertNotIn("pre-launch", proc.stderr)
         self.assertIn(
             "Starting the scheduler by hand; no development session was started"
@@ -624,7 +626,7 @@ class PreLaunch(unittest.TestCase):
                 if marker:
                     self.marker.write_text("schedule")
                 proc, calls = self._plan(VERB="schedule", RAN=ran)
-                self.assertEqual(calls, ["role plan schedule "])
+                self.assertEqual(calls, ["role schedule schedule "])
                 self.assertNotIn("by hand", proc.stderr)
 
     def test_curate_and_analyze_say_the_same_on_a_fresh_day(self):
@@ -647,7 +649,7 @@ class PreLaunch(unittest.TestCase):
     def test_a_hand_schedule_then_dev_is_a_pre_launch(self):
         # The notice names `dev` for the pass and the tabs: a scheduler
         # started by hand, with no pass behind it, must not make `dev` warm.
-        self._transcript("plan")
+        self._transcript("schedule")
         proc, calls = self._plan()
         self.assertIn("dev: pre-launch", proc.stderr)
         self.assertEqual(calls, ["aws", "upkeep", "dispatch curate + analyze"])
@@ -660,9 +662,9 @@ class PreLaunch(unittest.TestCase):
                 (self.state / "calls").unlink(missing_ok=True)
                 if marker:
                     self.marker.write_text("schedule")
-                self._transcript("plan")
+                self._transcript("schedule")
                 _, calls = self._plan(RAN=ran)
-                self.assertEqual(calls, ["role plan schedule "])
+                self.assertEqual(calls, ["role schedule schedule "])
 
 
 #: The real `analyze` up to its client, which records the scheduler verb the
