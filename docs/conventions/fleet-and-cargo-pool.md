@@ -241,8 +241,8 @@ false error" below) is held while its issue lives or its status cannot
 be read, so the close-out wipe, which passes no issue status
 (`--closed-issues`), holds every one. An **orphan**, whose issue's status
 type is completed or canceled (the worktree rule, never PR-merged), goes
-at the upkeep wipe only when upkeep is armed. Disarmed, it is a
-`would remove` row. The closing session's own goes first, at
+at the upkeep wipe only through the lanes row's ticked `fix` item; until
+then it is a `would remove` row. The closing session's own goes first, at
 `close_session.py`'s Done or Canceled close, which removes it before the
 worktree and reports the bytes freed. The prune is the backstop for a
 session that never closed through the tool.

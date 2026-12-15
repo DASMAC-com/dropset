@@ -30,8 +30,8 @@ cargo pool"). ``close_session.py`` removes the closing issue's own
 ``--closed-issues`` (the numbers whose status type is completed or canceled,
 as upkeep's board step reads it), and without that flag the status is unread,
 so every private directory is held. A closed issue's directory goes only under
-``--private-apply`` as well as ``--apply`` — upkeep passes it only when armed,
-so the orphan prune is a dry run by default like the worktree prune.
+``--private-apply`` as well as ``--apply`` — upkeep's ``fix`` item passes it
+on a tick, so the orphan prune is a dry run by default like the worktree prune.
 
 **Busy is read from the build queue.** The cargo roots of the process table
 (``machine_load.cargo_roots``, the probe's own read) are each attributed to the

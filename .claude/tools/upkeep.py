@@ -125,14 +125,14 @@ line calls them unknown, never missing.
 **Applying.** ``run`` never removes a worktree, branch or private target
 directory: step 6 is a dry run and touches nothing (the analyst's own
 ``prune --apply`` removes what it listed), and step 8's orphaned private
-directories arrive as a ``fix`` item (``cargo_lanes``), run only on a tick. Steps 7
-and 8's other work is always applied in ``run``: with the board gate gone, every PR's
-threads are dismissible on sight, and a dismissal destroys nothing; the lane
-wipe is a cache clean, not a destructive item, and a lane
+directories arrive as a ``fix`` item (``cargo_lanes``), run only on a tick.
+Steps 7 and 8's other work is always applied in ``run``: with the board gate
+gone, every PR's threads are dismissible on sight, and a dismissal destroys
+nothing; the lane wipe is a cache clean, not a destructive item, and a lane
 with a build on it is held by the process table. The open-PR guard holds
-even when applied, and the purge never applies — its apply stays an operator
-approval at the analyst's prune ask. ``prune`` applies steps 6 and 7 only
-under ``--apply``; it never runs step 8.
+even under ``--apply``, and the purge never applies — its apply stays an
+operator approval at the analyst's prune ask. ``prune`` applies steps 6 and 7
+only under ``--apply``; it never runs step 8.
 
 **Report.** The printed report is three bold blocks under the header, so the
 operator need not read it: **Sign-Ins** (AWS, GitHub, Linear, one line each,
@@ -2513,8 +2513,8 @@ def _prune(s: dict) -> list[dict]:
 
 
 def _lanes(s: dict) -> list[dict]:
-    """One `fix` applying the private target directories of closed issues, the
-    wipe the lanes step only reports until it is ticked."""
+    """One ``fix`` applying the private target directories of closed issues,
+    the wipe the lanes step only reports until it is ticked."""
     orphans = s.get("orphans") or []
     if not orphans:
         return []

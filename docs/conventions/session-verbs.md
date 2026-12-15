@@ -314,21 +314,21 @@ naming table.)
   then review between Backlog and Todo — the scheduler's companion, opened by
   the `dev` pre-launch beside the analyst. Built from the same parts as
   `schedule` (one shared `_ds_daily_role` body): the advisor tier, Bedrock by
-  default, `anthropic` by word, a
-  reopen keeping the substrate its session recorded; the base repo, no worktree,
-  no PR, no issue; display name `curate-<day>`, initial prompt `/curate`; the
-  same idempotent create-or-resume and the same in-place cycle loop on its own
-  `curate-cycle-<YYYYMMDD>` counter and `curate-cycle-pending` marker, carrying
-  `DROPSET_DAILY_KIND=curate`. It is a **free** daily-role verb (class stamped
-  `free` through the shared resolver; lane 0, as the base checkout always is).
-  It runs the 1Password sign-in gate (`architect-sessions-and-gates.md` → "The
-  1Password sign-in gate") but **no AWS gate** (it reads no cost data) and **no
-  upkeep pass** (that is the `dev` pre-launch's). Its tab carries
-  `ds_role=curate` around the loop, cleared on every way out: `iterm-reorder.py`
-  rests it outermost, just right of the scheduler's tab, so `Cmd-9` lands on it,
-  and `session_dispatch.py` opens worker tabs left of both. Sourcing the init
-  warns once if a `curate` command on `PATH` is shadowed. `fleet` and
-  `issue <n>` leave it alone — it names no issue.
+  default, `anthropic` by word, a reopen keeping the substrate its session
+  recorded; the base repo, no worktree, no PR, no issue; display name
+  `curate-<day>`, initial prompt `/curate`; the same idempotent create-or-resume
+  and the same in-place cycle loop on its own `curate-cycle-<YYYYMMDD>` counter
+  and `curate-cycle-pending` marker, carrying `DROPSET_DAILY_KIND=curate`. It is
+  a **free** daily-role verb (class stamped `free` through the shared resolver;
+  lane 0, as the base checkout always is). It runs the 1Password sign-in gate
+  (`architect-sessions-and-gates.md` → "The 1Password sign-in gate") but **no
+  AWS gate** (it reads no cost data) and **no upkeep pass** (that is the `dev`
+  pre-launch's). Its tab carries `ds_role=curate` around the loop, cleared on
+  every way out: `iterm-reorder.py` rests it outermost, just right of the
+  scheduler's tab, so `Cmd-9` lands on it, and `session_dispatch.py` opens
+  worker tabs left of both. Sourcing the init warns once if a `curate` command
+  on `PATH` is shadowed. `fleet` and `issue <n>` leave it alone — it names no
+  issue.
 
 - **`analyze [anthropic|bedrock]`** — start **or resume** the day's **analyst**,
   the session the `dev` pre-launch opens beside the curator's tab to run

@@ -2916,8 +2916,9 @@ _ds_task_resume() {
 #
 # Secrets first: the pass reads the board and the PR set. `--if-stale` makes a
 # same-day reopen free — the tool's own stamp answers "ran today", and it stamps
-# only a run whose report reached the document. A failure WARNS and the launch proceeds: upkeep is best-effort,
-# and a scheduler session must never be held hostage to it.
+# only a run whose report reached the document. A failure WARNS and the
+# launch proceeds: upkeep is best-effort, and a scheduler session must never be
+# held hostage to it.
 #
 # The local INT trap is what makes Ctrl-C on a hung step mean "skip upkeep"
 # rather than "abort schedule": without it interactive zsh abandons the calling
@@ -2960,8 +2961,7 @@ _ds_upkeep() {
   if [[ -n "$interrupted" ]]; then
     print -u2 'dropset: upkeep interrupted — launching anyway.'
   elif (( rc != 0 )); then
-    print -u2 "dropset: the upkeep pass failed (exit $rc) — launching anyway;" \
-      '`[upkeep] skip = true` in the dev config skips it.'
+    print -u2 "dropset: the upkeep pass failed (exit $rc) — launching anyway."
   fi
   return 0
 }
@@ -3450,9 +3450,8 @@ _ds_relaunch_knobs() {
 #   curate anthropic   the advisor tier on the subscription — the override
 #   curate bedrock     the default, spelled out; a no-op
 #
-# Bedrock by default, a reopen
-# keeping the substrate its session recorded; the base repo, no worktree, no
-# PR; its own cycle counter and marker (`curate-cycle-<date>`,
+# Bedrock by default, a reopen keeping the substrate its session recorded; the
+# base repo, no worktree, no PR; its own cycle counter and marker (`curate-cycle-<date>`,
 # `curate-cycle-pending`); display name `curate-<day>`, prompt `/curate`. A
 # free, non-building daily-role verb, so its class is stamped `free` through the same
 # resolver and it builds on lane 0, as the base checkout always does.
