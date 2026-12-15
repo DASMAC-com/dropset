@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import linear_gate as lg  # noqa: E402
 
-ENV = {"LINEAR_API_KEY": "k"}
+ENV = {"DROPSET_LINEAR_API_KEY": "k"}
 
 OPEN = {"resolvedAt": None, "parent": None}
 RESOLVED = {"resolvedAt": "2026-10-21T01:00:00.000Z", "parent": None}
@@ -189,12 +189,14 @@ class MissingEnvTests(unittest.TestCase):
         code, out, err, post = _run(["approvals", "ENG-1"], [], env={})
         self.assertEqual(code, lg.EXIT_ERROR)
         self.assertEqual(out, "")
-        self.assertIn("LINEAR_API_KEY is unset", err)
+        self.assertIn("DROPSET_LINEAR_API_KEY is unset", err)
         post.assert_not_called()
 
     def test_approvals_no_longer_needs_the_assignee(self):
         code, _, _, _ = _run(
-            ["approvals", "ENG-1"], [_issue("ENG-1")], env={"LINEAR_API_KEY": "k"}
+            ["approvals", "ENG-1"],
+            [_issue("ENG-1")],
+            env={"DROPSET_LINEAR_API_KEY": "k"},
         )
         self.assertEqual(code, 0)
 

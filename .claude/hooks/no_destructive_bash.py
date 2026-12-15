@@ -45,14 +45,14 @@ payload or in a command substitution is still one; a failed import disables
 only this check.
 
 **A named read of a session secret** is denied the same way. The three
-secrets the shell setup resolves at launch — `LINEAR_API_KEY`,
-`GITHUB_MCP_PAT`, `AWS_BEARER_TOKEN_BEDROCK` — and `_DS_HANDOFF_BEDROCK`, the
+secrets the shell setup resolves at launch — `DROPSET_LINEAR_API_KEY`,
+`DROPSET_GITHUB_MCP_PAT`, `AWS_BEARER_TOKEN_BEDROCK` — and `_DS_HANDOFF_BEDROCK`, the
 token a subscription session carries to pass on (`SESSION_SECRETS`), are
 refused as a `printenv` operand and as a `$NAME` / `${NAME…}` word handed to
 `echo`, `printf` or `print`, through the same wrappers, pipelines and
 payloads. `printenv` on every other name still passes; the filing skills read
 the Linear ids that way. The tokenizer strips quotes, so a single-quoted
-literal (`echo '$LINEAR_API_KEY'`) is refused too. A script, a here-string or
+literal (`echo '$DROPSET_LINEAR_API_KEY'`) is refused too. A script, a here-string or
 a name reached through another variable gets through.
 
 Keying on the dumping builtins' names left every other printer open: a
@@ -1337,19 +1337,23 @@ _DUMP_DECLARERS = frozenset({"export", "declare", "typeset"})
 # (`docs/conventions/session-secrets.md`). A named read of one prints it
 # into the transcript as surely as a dump does, so `printenv <one of these>`
 # and a single-variable echo of one are denied too. `_DS_HANDOFF_BEDROCK` is
-# the Bedrock token under the name a subscription session carries it by.
+# the Bedrock token under the name a subscription session carries it by. The
+# two retired names stay denied: a shell opened before the rename, or one
+# sourcing an older checkout's init, still holds the live key under them.
 SESSION_SECRETS = frozenset(
     {
-        "LINEAR_API_KEY",
-        "GITHUB_MCP_PAT",
+        "DROPSET_LINEAR_API_KEY",
+        "DROPSET_GITHUB_MCP_PAT",
         "AWS_BEARER_TOKEN_BEDROCK",
         "_DS_HANDOFF_BEDROCK",
+        "LINEAR_API_KEY",
+        "GITHUB_MCP_PAT",
     }
 )
 SECRET_REASON = "a read of the session secret `%s`"
 _ECHOES = frozenset({"echo", "printf", "print"})
 # `$NAME` or `${NAME…}` anywhere in a word. The tokenizer strips quotes, so a
-# single-quoted literal (`echo '$LINEAR_API_KEY'`) matches too: the accepted
+# single-quoted literal (`echo '$DROPSET_LINEAR_API_KEY'`) matches too: the accepted
 # false positive of reading the word, not the shell's expansion.
 _SECRET_EXPANSION_RE = re.compile(
     r"\$\{?(" + "|".join(sorted(SESSION_SECRETS)) + r")(?![A-Za-z0-9_])"
@@ -2414,27 +2418,29 @@ def _self_test():
         ("eval env", True),
         ("printenv DS_MODEL_ADVISOR", False),
         # A named read of a session secret is denied; other names pass.
+        ("printenv DROPSET_LINEAR_API_KEY", True),
+        ("printenv DROPSET_GITHUB_MCP_PAT", True),
         ("printenv LINEAR_API_KEY", True),
-        ("printenv GITHUB_MCP_PAT", True),
+        ('echo "$GITHUB_MCP_PAT"', True),
         ("printenv AWS_BEARER_TOKEN_BEDROCK", True),
         ("printenv _DS_HANDOFF_BEDROCK", True),
         ('echo "$_DS_HANDOFF_BEDROCK"', True),
         ('printf "%s\\n" "${_DS_HANDOFF_BEDROCK:-}"', True),
-        ("printenv -- GITHUB_MCP_PAT 2>&1", True),
-        ("sudo printenv LINEAR_API_KEY", True),
+        ("printenv -- DROPSET_GITHUB_MCP_PAT 2>&1", True),
+        ("sudo printenv DROPSET_LINEAR_API_KEY", True),
         ("env FOO=1 printenv AWS_BEARER_TOKEN_BEDROCK", True),
-        ("bash -c 'printenv LINEAR_API_KEY'", True),
-        ('echo "$(printenv GITHUB_MCP_PAT)"', True),
-        ('echo "$LINEAR_API_KEY"', True),
-        ("echo ${GITHUB_MCP_PAT} | wc -c", True),
+        ("bash -c 'printenv DROPSET_LINEAR_API_KEY'", True),
+        ('echo "$(printenv DROPSET_GITHUB_MCP_PAT)"', True),
+        ('echo "$DROPSET_LINEAR_API_KEY"', True),
+        ("echo ${DROPSET_GITHUB_MCP_PAT} | wc -c", True),
         ('printf "%s\\n" "${AWS_BEARER_TOKEN_BEDROCK:-}"', True),
-        ('echo "key=$LINEAR_API_KEY."', True),
-        ('print -r -- "$GITHUB_MCP_PAT"', True),
+        ('echo "key=$DROPSET_LINEAR_API_KEY."', True),
+        ('print -r -- "$DROPSET_GITHUB_MCP_PAT"', True),
         ("printenv LINEAR_TEAM_ID", False),
         ("printenv LINEAR_API_KEY_HINT", False),
         ('echo "$LINEAR_API_KEY_HINT"', False),
         ('echo "$LINEAR_TEAM_ID"', False),
-        ('test -n "$LINEAR_API_KEY"', False),
+        ('test -n "$DROPSET_LINEAR_API_KEY"', False),
         ("env FOO=1 make lint", False),
         ("env -u HOME ls", False),
         ("env -S 'make lint'", False),

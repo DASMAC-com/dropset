@@ -38,7 +38,7 @@ def write(config: Mapping[str, str]) -> Path:
     values = {}
     for key, text in {**BASE, **config}.items():
         if text != "":
-            values[key] = dev_config._from_env(_ROWS[key], text)
+            values[key] = dev_config.from_text(_ROWS[key], text)
     path = _DIR / f"dev-{_COUNT}.toml"
     path.write_text(dev_config.render_toml(values), encoding="utf-8")
     return path

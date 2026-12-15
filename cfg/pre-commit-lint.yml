@@ -342,26 +342,12 @@ repos:
     pass_filenames: false
     verbose: true
   repo: 'local'
-# Runtime-config drift: every DS_* / LINEAR_* / CARGO_* variable the shell init
-# or a tool reads is a row of .claude/shell/runtime-config.manifest.json, every
-# row is read somewhere, a knob's default matches the code's, and the example
-# names every row. `always_run` because the drift is cross-file — a new read in
-# any tool, or a deleted one, changes the verdict without touching the
-# manifest. It reads only committed files, so CI's lint workflow enforces it.
-- hooks:
-  - always_run: true
-    entry: 'python3 .claude/tools/runtime_config_check.py --static'
-    id: 'runtime-config-check'
-    language: 'system'
-    name: 'The runtime-config manifest matches what the code reads'
-    pass_filenames: false
-  repo: 'local'
 # Dev-config drift: every dev_config getter call names a row of
-# .claude/config/dev.manifest.json, every row is read (by a getter or still by
-# its old env name), a knob or toggle's default matches the code's, the
-# example sets every row, and no getter call for a pinned key sits outside the
-# launcher. It runs beside the runtime-config check until the migration's last
-# step retires that one.
+# .claude/config/dev.manifest.json, every row is read by a getter, the example
+# sets every row, and no getter call for a pinned key sits outside the
+# launcher. `always_run` because the drift is cross-file — a new read in any
+# tool, or a deleted one, changes the verdict without touching the manifest.
+# It reads only committed files, so CI's lint workflow enforces it.
 - hooks:
   - always_run: true
     entry: 'python3 .claude/tools/dev_config_check.py --static'

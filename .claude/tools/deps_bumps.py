@@ -343,7 +343,7 @@ def run(argv: list[str], board=None, now: datetime | None = None) -> int:
         args.advisories, now or datetime.now(timezone.utc), args.max_age_hours
     )
     if board is None:
-        api_key = linear_api.env_var("LINEAR_API_KEY", error=DepsBumpsError)
+        api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=DepsBumpsError)
         team = linear_api.team_id(error=DepsBumpsError)
         project = linear_api.project_id(error=DepsBumpsError)
         assignee = linear_api.assignee_id(error=DepsBumpsError)

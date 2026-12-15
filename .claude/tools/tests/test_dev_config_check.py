@@ -2,10 +2,10 @@
 """Unit tests for ``dev_config_check.py`` (stdlib ``unittest``; no pytest).
 
 Each failure the check names has a fixture here: a small tree built in a
-temp directory (manifest, example, shell init, a tool, a skill), so nothing
-depends on the real manifest. Two cases run against the committed files: the
-new manifest carries exactly one row per live row of the old one, and the
-real tree passes ``--static``, the check CI makes.
+temp directory (manifest, example, shell init, a tool, a skill, a shell
+profile), so nothing depends on the real manifest. Two cases run against the
+committed files: the manifest loads with the retired secret names listed, and
+the real tree passes ``--static``, the check CI makes.
 """
 
 from __future__ import annotations
@@ -25,28 +25,24 @@ ROWS = [
         "key": "fleet.total",
         "kind": "knob",
         "default": None,
-        "env": "DS_FLEET_TOTAL",
         "required": True,
     },
     {
         "key": "gate.slots",
         "kind": "knob",
         "default": 4,
-        "env": "DS_GATE_SLOTS",
         "required": False,
     },
     {
         "key": "cargo_pool.enabled",
         "kind": "toggle",
         "default": True,
-        "env": "DS_CARGO_POOL",
         "required": False,
     },
     {
         "key": "cargo_pool.lanes",
         "kind": "knob",
         "default": None,
-        "env": "DS_CARGO_LANES",
         "required": True,
         "required_unless": {"cargo_pool.enabled": False},
     },
@@ -54,7 +50,6 @@ ROWS = [
         "key": "models.advisor",
         "kind": "model-id",
         "default": None,
-        "env": "DS_MODEL_ADVISOR",
         "pinned": True,
         "required": True,
     },
@@ -62,7 +57,6 @@ ROWS = [
         "key": "secrets.linear_api_key_ref",
         "kind": "secret-ref",
         "default": None,
-        "env": "DS_OP_LINEAR_REF",
         "pinned": True,
         "required": True,
     },
@@ -75,14 +69,14 @@ ROWS = [
 ]
 
 ENVIRONMENT = [{"kind": "launcher-set", "name": "DROPSET_PLAN_DATE"}]
+RETIRED = ["DS_FLEET_TOTAL", "LINEAR_API_KEY"]
 
 SHELL = """\
-# DS_GATE_SLOTS in a comment is not a read.
+# _ds_cfg fleet.missing in a comment is not a read.
 _ds_launch() {
-  slots="${DS_GATE_SLOTS:-4}"
-  [[ "${DS_CARGO_POOL:-1}" == 0 ]] || lanes="$DS_CARGO_LANES"
+  _ds_cfg gate.slots cargo_pool.enabled cargo_pool.lanes
   eval "$(python3 .claude/tools/dev_config.py shell models.advisor secrets.linear_api_key_ref)"
-  op read "$DS_OP_LINEAR_REF" "$DS_MODEL_ADVISOR"
+  op read "$secrets_linear_api_key_ref" "$models_advisor"
 }
 """
 
@@ -155,10 +149,11 @@ class Tree:
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_text(text, encoding="utf-8")
 
-    def write_manifest(self, rows, environment=None) -> None:
+    def write_manifest(self, rows, environment=None, retired=None) -> None:
         path = self.root / dcc.MANIFEST
         path.parent.mkdir(parents=True, exist_ok=True)
         body = {"rows": rows, "environment": environment or ENVIRONMENT}
+        body["retired"] = RETIRED if retired is None else retired
         path.write_text(json.dumps(body), encoding="utf-8")
 
     def run(self, *argv: str, env=None) -> tuple[int, str]:
@@ -242,30 +237,21 @@ class StaticTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("stale row: linear.team_id is read nowhere", out)
 
-    def test_env_read_alone_keeps_a_row_live(self) -> None:
-        code, out = self.static(
-            skill="Run `printenv LINEAR_TEAM_ID`.\n",
-            rows=rows_with("linear.team_id", env="LINEAR_TEAM_ID"),
-        )
-        self.assertEqual(code, 0, out)
+    def test_an_environment_read_does_not_keep_a_row_live(self) -> None:
+        code, out = self.static(skill="Run `printenv LINEAR_TEAM_ID`.\n")
+        self.assertEqual(code, 1)
+        self.assertIn("stale row: linear.team_id is read nowhere", out)
 
     def test_the_shell_helper_reads_across_a_continuation(self) -> None:
         shell = (
             "_ds_go() {\n  local x\n  _ds_cfg models.advisor \\\n"
             "    secrets.linear_api_key_ref fleet.nonexistent || return 1\n}\n"
         )
-        code, out = self.static(
-            shell=shell, rows=rows_with("gate.slots", env=None, default=None)
-        )
+        code, out = self.static(shell=shell)
         self.assertIn("unknown key: fleet.nonexistent (.claude/shell/init.zsh:3)", out)
         self.assertNotIn("models.advisor is read nowhere", out)
         self.assertNotIn("secrets.linear_api_key_ref is read nowhere", out)
         self.assertNotIn("pinned read", out)
-
-    def test_moved_row_still_read_by_env(self) -> None:
-        code, out = self.static(rows=rows_with("gate.slots", moved=True))
-        self.assertEqual(code, 1)
-        self.assertIn("moved row: gate.slots still read as DS_GATE_SLOTS", out)
 
     def test_pinned_read_outside_the_launcher(self) -> None:
         tool = TOOL + 'm = dev_config.get("models.advisor")\n'
@@ -277,23 +263,6 @@ class StaticTest(unittest.TestCase):
             out,
         )
         self.assertNotIn(".claude/shell/init.zsh", out)
-
-    def test_default_drift_against_a_shell_default(self) -> None:
-        code, out = self.static(rows=rows_with("gate.slots", default=5))
-        self.assertEqual(code, 1)
-        self.assertIn("default drift: gate.slots manifest 5, code ['4']", out)
-
-    def test_default_compares_typed(self) -> None:
-        # The shell's `1` is the toggle `true`, its `4` the knob 4.
-        code, out = self.static()
-        self.assertNotIn("default drift", out)
-
-    def test_default_drift_against_a_tool_default(self) -> None:
-        tool = TOOL + 'w = knob("DS_FLEET_TOTAL", 8)\n'
-        code, out = self.static(tool=tool)
-        self.assertIn(
-            "default drift: fleet.total has none, the code applies ['8']", out
-        )
 
     def test_example_gap(self) -> None:
         example = EXAMPLE.replace("[gate]\nslots = 4\n", "")
@@ -338,9 +307,11 @@ class ManifestTest(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def assert_manifest_error(self, rows, needle: str, environment=None) -> None:
+    def assert_manifest_error(
+        self, rows, needle: str, environment=None, retired=None
+    ) -> None:
         tree = Tree(self.root, rows)
-        tree.write_manifest(rows, environment)
+        tree.write_manifest(rows, environment, retired)
         code, out = tree.run("--static")
         self.assertEqual(code, 2, out)
         self.assertIn(needle, out)
@@ -362,26 +333,13 @@ class ManifestTest(unittest.TestCase):
             rows_with("fleet.total", default=6), "only an optional knob"
         )
 
-    def test_env_name_shared(self) -> None:
-        self.assert_manifest_error(
-            rows_with("gate.slots", env="DS_FLEET_TOTAL"), "DS_FLEET_TOTAL is"
-        )
-
     def test_required_unless_names_a_row(self) -> None:
         rows = rows_with("cargo_pool.lanes", required_unless={"pool.on": False})
         self.assert_manifest_error(rows, "names pool.on, not a row")
 
-    def test_pinned_and_moved_must_be_bools(self) -> None:
+    def test_pinned_must_be_a_bool(self) -> None:
         self.assert_manifest_error(
-            rows_with("gate.slots", pinned="yes"), "`pinned` and `moved`"
-        )
-        self.assert_manifest_error(
-            rows_with("gate.slots", moved=1), "`pinned` and `moved`"
-        )
-
-    def test_env_must_be_an_environment_name(self) -> None:
-        self.assert_manifest_error(
-            rows_with("gate.slots", env="ds_gate_slots"), "`env` is an environment"
+            rows_with("gate.slots", pinned="yes"), "`pinned` is true or false"
         )
 
     def test_required_unless_only_on_a_required_row(self) -> None:
@@ -404,11 +362,24 @@ class ManifestTest(unittest.TestCase):
             ROWS, "DROPSET_PLAN_DATE is listed twice", ENVIRONMENT + ENVIRONMENT
         )
 
-    def test_environment_name_collides_with_a_row_env(self) -> None:
+    def test_retired_name_must_be_an_environment_name(self) -> None:
+        self.assert_manifest_error(
+            ROWS, "retired: 'ds_old' is not an environment name", retired=["ds_old"]
+        )
+        self.assert_manifest_error(
+            ROWS, "retired: a list of environment names", retired="DS_OLD"
+        )
+
+    def test_retired_name_listed_twice(self) -> None:
+        self.assert_manifest_error(
+            ROWS, "retired: a name is listed twice", retired=["DS_A", "DS_A"]
+        )
+
+    def test_retired_name_collides_with_a_launcher_set_name(self) -> None:
         self.assert_manifest_error(
             ROWS,
-            "environment: DS_FLEET_TOTAL is fleet.total's env too",
-            [{"name": "DS_FLEET_TOTAL"}],
+            "retired: DROPSET_PLAN_DATE is a launcher-set name too",
+            retired=["DROPSET_PLAN_DATE"],
         )
 
     def test_unreadable_manifest(self) -> None:
@@ -432,6 +403,14 @@ class LiveTest(unittest.TestCase):
     def live(self, text: str, *extra: str, env=None) -> tuple[int, str]:
         self.file.write_text(text, encoding="utf-8")
         return self.tree.run("--live", "--file", str(self.file), *extra, env=env)
+
+    def profile(self, body: str, *extra: str) -> tuple[int, str]:
+        """A clean file, the profile ``body`` found under ``$HOME``."""
+        home = self.root / "home"
+        home.mkdir(exist_ok=True)
+        (home / ".zshrc").write_text(body, encoding="utf-8")
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        return self.live(text, *extra, env={"HOME": str(home)})
 
     def test_missing_required_row_fails(self) -> None:
         code, out = self.live(FILE)
@@ -469,40 +448,121 @@ class LiveTest(unittest.TestCase):
         self.assertIn("unknown: fleet.<key>", out)
         self.assertNotIn("vendor", out)
 
-    def test_an_unset_toggle_equals_an_environment_zero(self) -> None:
-        rows = ROWS + [
-            {
-                "key": "upkeep.skip",
-                "kind": "toggle",
-                "default": None,
-                "env": "DS_SKIP_UPKEEP",
-                "required": False,
-            }
-        ]
-        self.tree.write_manifest(rows)
-        code, out = self.live(FILE, env={"DS_SKIP_UPKEEP": "0"})
-        self.assertNotIn("upkeep.skip (", out)
-        code, out = self.live(FILE, env={"DS_SKIP_UPKEEP": "1"})
-        self.assertIn("differs: upkeep.skip (DS_SKIP_UPKEEP)", out)
+    def test_a_profile_setting_a_manifest_name_fails_naming_it(self) -> None:
+        body = (
+            "# export DS_FLEET_TOTAL=4 in a comment is no line\n"
+            "export DS_FLEET_TOTAL=6\n"
+            "DROPSET_PLAN_DATE='secret-plan-value'\n"
+            "export LINEAR_API_KEY\n"
+            "export CARGO_BUILD_JOBS=8\n"
+        )
+        code, out = self.profile(body)
+        self.assertEqual(code, 1, out)
+        self.assertIn("profile sets: DS_FLEET_TOTAL\n", out)
+        self.assertIn("profile sets: DROPSET_PLAN_DATE\n", out)
+        self.assertIn("profile sets: LINEAR_API_KEY\n", out)
+        self.assertIn("3 set in the profile", out)
+        self.assertNotIn("CARGO_BUILD_JOBS", out)
+        self.assertNotIn("secret-plan-value", out)
 
-    def test_an_unparsable_environment_value_differs_unprinted(self) -> None:
-        code, out = self.live(FILE, env={"DS_CARGO_POOL": "maybe-later"})
-        self.assertIn("differs: cargo_pool.enabled (DS_CARGO_POOL)", out)
-        self.assertNotIn("maybe-later", out)
+    def test_a_profile_naming_a_manifest_name_only_in_a_read_passes(self) -> None:
+        body = (
+            "# dropset: begin\n"
+            '[[ -r ~/repos/dropset/.claude/shell/init.zsh ]] && source "$_"\n'
+            "# dropset: end\n"
+            'echo "$DS_FLEET_TOTAL"\n'
+            "OTHER=${LINEAR_API_KEY:-x}\n"
+            "MY_DS_FLEET_TOTAL=1\n"
+        )
+        code, out = self.profile(body)
+        self.assertEqual(code, 0, out)
+        self.assertIn("0 set in the profile", out)
 
-    def test_differs_names_the_key_never_the_value(self) -> None:
-        env = {
-            "DS_GATE_SLOTS": "4",
-            "DS_FLEET_TOTAL": "6",
-            "DS_MODEL_ADVISOR": "other-model",
-            "DS_CARGO_POOL": "1",
-        }
-        code, out = self.live(FILE, env=env)
-        self.assertIn("differs: gate.slots (DS_GATE_SLOTS)", out)
-        self.assertIn("differs: models.advisor (DS_MODEL_ADVISOR)", out)
-        self.assertNotIn("fleet.total (", out)
-        self.assertNotIn("cargo_pool.enabled (", out)
-        self.assertNotIn("other-model", out)
+    def test_an_absent_profile_is_clean_and_zdotdir_wins(self) -> None:
+        config_dir = self.root / "config-dir"
+        config_dir.mkdir()
+        profile = config_dir / ".zshrc"
+        profile.write_text("export DS_FLEET_TOTAL=6\n", encoding="utf-8")
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        env = {"HOME": str(self.root / "no-home"), "ZDOTDIR": str(config_dir)}
+        code, out = self.live(text, env=env)
+        self.assertIn("profile sets: DS_FLEET_TOTAL", out)
+        code, out = self.live(text, env={"HOME": str(self.root / "no-home")})
+        self.assertEqual(code, 0, out)
+
+    def test_json_leads_with_the_profile_names(self) -> None:
+        code, out = self.profile("export DS_FLEET_TOTAL=6\n", "--json")
+        data = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertEqual(data["profile"], ["DS_FLEET_TOTAL"])
+        self.assertTrue(
+            data["line"].startswith("config: PROFILE SETS DS_FLEET_TOTAL; ")
+        )
+
+    def test_every_assignment_and_export_form_is_caught(self) -> None:
+        for line in (
+            "DS_FLEET_TOTAL+=1",
+            "DS_FLEET_TOTAL[1]=x",
+            "typeset -gx DS_FLEET_TOTAL=6",
+            "declare -x DS_FLEET_TOTAL",
+            "export OTHER DS_FLEET_TOTAL",
+            "true; export DS_FLEET_TOTAL=6  # set for the fleet",
+        ):
+            with self.subTest(line=line):
+                code, out = self.profile(line + "\n")
+                self.assertIn("profile sets: DS_FLEET_TOTAL\n", out)
+
+    def test_a_trailing_comment_naming_a_name_is_no_assignment(self) -> None:
+        code, out = self.profile("source ~/x.zsh  # was: export LINEAR_API_KEY=1\n")
+        self.assertEqual(code, 0, out)
+
+    def test_zshenv_and_zprofile_are_read_too(self) -> None:
+        home = self.root / "home"
+        home.mkdir()
+        (home / ".zshenv").write_text("export DS_FLEET_TOTAL=6\n", encoding="utf-8")
+        (home / ".zprofile").write_text("LINEAR_API_KEY=x\n", encoding="utf-8")
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text, env={"HOME": str(home)})
+        self.assertIn("profile sets: DS_FLEET_TOTAL\n", out)
+        self.assertIn("profile sets: LINEAR_API_KEY\n", out)
+
+    def test_an_explicit_profile_is_the_one_file_read(self) -> None:
+        home = self.root / "home"
+        home.mkdir()
+        (home / ".zshrc").write_text("export DS_FLEET_TOTAL=6\n", encoding="utf-8")
+        other = self.root / "profile.zsh"
+        other.write_text("export LINEAR_API_KEY=x\n", encoding="utf-8")
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text, "--profile", str(other), env={"HOME": str(home)})
+        self.assertIn("profile sets: LINEAR_API_KEY\n", out)
+        self.assertNotIn("DS_FLEET_TOTAL", out)
+
+    def test_an_unreadable_profile_is_an_unreadable_config_in_json(self) -> None:
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        home = self.root / "home"
+        (home / ".zshrc").mkdir(parents=True)
+        code, out = self.live(text, "--json", env={"HOME": str(home)})
+        data = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertIn("unreadable (IsADirectoryError)", data["error"])
+
+    def test_an_explicit_profile_that_is_no_file_fails(self) -> None:
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        for path in (self.root / "typo.zsh", self.root):
+            with self.subTest(path=path):
+                code, out = self.live(text, "--profile", str(path), "--json")
+                self.assertEqual(code, 1)
+                self.assertIn("is not a file", json.loads(out)["error"])
+
+    def test_home_zshenv_is_read_when_zdotdir_points_elsewhere(self) -> None:
+        home, config_dir = self.root / "home", self.root / "config-dir"
+        home.mkdir()
+        config_dir.mkdir()
+        (home / ".zshenv").write_text("export DS_FLEET_TOTAL=6\n", encoding="utf-8")
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        env = {"HOME": str(home), "ZDOTDIR": str(config_dir)}
+        code, out = self.live(text, env=env)
+        self.assertIn("profile sets: DS_FLEET_TOTAL\n", out)
 
     def test_verbose_prints_knobs_only(self) -> None:
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
@@ -549,25 +609,12 @@ class LiveTest(unittest.TestCase):
 
 
 class CommittedTest(unittest.TestCase):
-    OLD = dcc.REPO / ".claude/shell/runtime-config.manifest.json"
-
-    def test_every_live_old_row_has_exactly_one_new_row(self) -> None:
-        old = json.loads(self.OLD.read_text(encoding="utf-8"))
-        new = json.loads((dcc.REPO / dcc.MANIFEST).read_text(encoding="utf-8"))
-        envs = [r.get("env") for r in new["rows"]]
-        envs += [e["name"] for e in new["environment"]]
-        for row in old["variables"]:
-            name = row["name"]
-            if row["kind"] == "retired" or name in new["external"]:
-                continue
-            with self.subTest(name=name):
-                self.assertEqual(envs.count(name), 1)
-        live = {r["name"] for r in old["variables"] if r["kind"] != "retired"}
-        # A moved row has left the environment, so its old row is gone; it
-        # keeps its `env` name only for `import-env`.
-        moved = {r["env"] for r in new["rows"] if r.get("moved") and r.get("env")}
-        self.assertEqual(moved & live, set())
-        self.assertEqual({e for e in envs if e} - live - moved, set())
+    def test_the_retired_names_include_the_two_old_secret_names(self) -> None:
+        manifest = dcc.load(dcc.REPO / dcc.MANIFEST)
+        self.assertLessEqual({"LINEAR_API_KEY", "GITHUB_MCP_PAT"}, manifest.retired)
+        self.assertLessEqual(
+            {"DROPSET_LINEAR_API_KEY", "DROPSET_GITHUB_MCP_PAT"}, manifest.environment
+        )
 
     def test_real_tree_passes_static(self) -> None:
         out = io.StringIO()

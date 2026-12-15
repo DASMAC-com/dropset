@@ -470,7 +470,7 @@ _ds_base() {
   _ds_pull
 }
 
-# Resolve LINEAR_API_KEY and GITHUB_MCP_PAT from 1Password.
+# Resolve DROPSET_LINEAR_API_KEY and DROPSET_GITHUB_MCP_PAT from 1Password.
 #
 # The coordinates — and only the coordinates — come from the dev config's
 # `[secrets]` section, read here into this function's locals:
@@ -524,30 +524,30 @@ _ds_secrets() {
   # set without `export` still reaches the session.
   if [[ -n "$secrets_onepassword_account_ref" &&
     -n "$secrets_linear_api_key_ref" ]]; then
-    if [[ -z "$LINEAR_API_KEY" ]]; then
-      _ds_op_read LINEAR_API_KEY secrets_linear_api_key_ref || return 1
+    if [[ -z "$DROPSET_LINEAR_API_KEY" ]]; then
+      _ds_op_read DROPSET_LINEAR_API_KEY secrets_linear_api_key_ref || return 1
     fi
-    export LINEAR_API_KEY
+    export DROPSET_LINEAR_API_KEY
   fi
   if [[ -n "$secrets_onepassword_account_ref" &&
     -n "$secrets_github_mcp_pat_ref" ]]; then
-    if [[ -z "$GITHUB_MCP_PAT" ]]; then
-      _ds_op_read GITHUB_MCP_PAT secrets_github_mcp_pat_ref || return 1
+    if [[ -z "$DROPSET_GITHUB_MCP_PAT" ]]; then
+      _ds_op_read DROPSET_GITHUB_MCP_PAT secrets_github_mcp_pat_ref || return 1
     fi
-    export GITHUB_MCP_PAT
+    export DROPSET_GITHUB_MCP_PAT
   fi
 
-  [[ -z "$LINEAR_API_KEY" ]] &&
-    print -u2 '_ds_secrets: LINEAR_API_KEY unresolved'
-  [[ -z "$GITHUB_MCP_PAT" ]] &&
-    print -u2 '_ds_secrets: GITHUB_MCP_PAT unresolved'
+  [[ -z "$DROPSET_LINEAR_API_KEY" ]] &&
+    print -u2 '_ds_secrets: DROPSET_LINEAR_API_KEY unresolved'
+  [[ -z "$DROPSET_GITHUB_MCP_PAT" ]] &&
+    print -u2 '_ds_secrets: DROPSET_GITHUB_MCP_PAT unresolved'
   return 0
 }
 
 # The secrets hand-off's fixed list and size cap — `secrets_handoff.py`'s
 # `NAMES` and `MAX_BYTES`, which these must match. Adding a name is a design
 # change, not a patch.
-typeset -ga _DS_HANDOFF_NAMES=(LINEAR_API_KEY GITHUB_MCP_PAT AWS_BEARER_TOKEN_BEDROCK)
+typeset -ga _DS_HANDOFF_NAMES=(DROPSET_LINEAR_API_KEY DROPSET_GITHUB_MCP_PAT AWS_BEARER_TOKEN_BEDROCK)
 typeset -g _DS_HANDOFF_MAX=16384
 # The names this shell took from a hand-off, so the gate's re-read of a
 # rejected one can say the dispatcher holds a stale value.
@@ -638,7 +638,7 @@ _ds_handoff_take() {
       'whole; reading 1Password instead.'
     return 0
   fi
-  for name in LINEAR_API_KEY GITHUB_MCP_PAT; do
+  for name in DROPSET_LINEAR_API_KEY DROPSET_GITHUB_MCP_PAT; do
     [[ -n "${got[$name]}" && -z "${(P)name}" ]] || continue
     typeset -gx "$name=${got[$name]}"
     _ds_handed+=("$name")
@@ -776,8 +776,8 @@ _ds_secrets_gate() {
     return 0
   for svc in ${${(M)${(f)out}:#*: FAIL — rejected*}%%:*}; do
     case $svc in
-      linear) var=LINEAR_API_KEY ref=secrets_linear_api_key_ref ;;
-      github) var=GITHUB_MCP_PAT ref=secrets_github_mcp_pat_ref ;;
+      linear) var=DROPSET_LINEAR_API_KEY ref=secrets_linear_api_key_ref ;;
+      github) var=DROPSET_GITHUB_MCP_PAT ref=secrets_github_mcp_pat_ref ;;
       bedrock) var=AWS_BEARER_TOKEN_BEDROCK ref=secrets_bedrock_api_key_ref ;;
       *) continue ;;
     esac
@@ -889,16 +889,16 @@ _ds_op_gate() {
   bound="$timeouts_op_read_s"
   [[ -n "$secrets_onepassword_account_ref" ]] || return 0
   if [[ -z "$always" ]] &&
-    ! [[ ( -n "$secrets_linear_api_key_ref" && -z "$LINEAR_API_KEY" ) ||
-      ( -n "$secrets_github_mcp_pat_ref" && -z "$GITHUB_MCP_PAT" ) ||
+    ! [[ ( -n "$secrets_linear_api_key_ref" && -z "$DROPSET_LINEAR_API_KEY" ) ||
+      ( -n "$secrets_github_mcp_pat_ref" && -z "$DROPSET_GITHUB_MCP_PAT" ) ||
       ( "$word" != anthropic && -n "$secrets_bedrock_api_key_ref" &&
         -z "$AWS_BEARER_TOKEN_BEDROCK" ) ]]; then
     return 0
   fi
   if [[ -n "$secrets_linear_api_key_ref" ]]; then
-    ref="$secrets_linear_api_key_ref" name=LINEAR_API_KEY
+    ref="$secrets_linear_api_key_ref" name=DROPSET_LINEAR_API_KEY
   elif [[ -n "$secrets_github_mcp_pat_ref" ]]; then
-    ref="$secrets_github_mcp_pat_ref" name=GITHUB_MCP_PAT
+    ref="$secrets_github_mcp_pat_ref" name=DROPSET_GITHUB_MCP_PAT
   else
     ref="$secrets_bedrock_api_key_ref" name=AWS_BEARER_TOKEN_BEDROCK
   fi
@@ -921,8 +921,8 @@ _ds_op_gate() {
   # word, so there it never is.
   local alt=''
   [[ -z "$always" && "$word" != anthropic &&
-    ! ( -n "$secrets_linear_api_key_ref" && -z "$LINEAR_API_KEY" ) &&
-    ! ( -n "$secrets_github_mcp_pat_ref" && -z "$GITHUB_MCP_PAT" ) ]] &&
+    ! ( -n "$secrets_linear_api_key_ref" && -z "$DROPSET_LINEAR_API_KEY" ) &&
+    ! ( -n "$secrets_github_mcp_pat_ref" && -z "$DROPSET_GITHUB_MCP_PAT" ) ]] &&
     alt="; or launch \`$verb anthropic\` instead"
   print -u2 "$verb: the 1Password CLI cannot read — NOT launching. Unlock the" \
     '1Password app, check Settings → Developer → "Integrate with 1Password' \

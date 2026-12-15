@@ -1053,7 +1053,9 @@ def write_issue_spec(identifier: str, spec: str) -> str:
     import linear_api
     import linear_issue
 
-    api_key = linear_api.env_var("LINEAR_API_KEY", error=linear_issue.LinearIssueError)
+    api_key = linear_api.env_var(
+        "DROPSET_LINEAR_API_KEY", error=linear_issue.LinearIssueError
+    )
     return linear_issue.write_spec(api_key, identifier, spec, dry_run=False)
 
 

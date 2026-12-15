@@ -24,7 +24,7 @@ import secrets_probe as sp  # noqa: E402
 
 SECRET_L = "lin_api_hunter2"
 SECRET_G = "ghp_hunter2"
-ENV = {"LINEAR_API_KEY": SECRET_L, "GITHUB_MCP_PAT": SECRET_G}
+ENV = {"DROPSET_LINEAR_API_KEY": SECRET_L, "DROPSET_GITHUB_MCP_PAT": SECRET_G}
 SECRET_B = "bedrock_hunter2"
 BEDROCK_ENV = {"AWS_BEARER_TOKEN_BEDROCK": SECRET_B, "AWS_REGION": "us-west-2"}
 BEDROCK_URL = sp.BEDROCK_ENDPOINT.format(region="us-west-2")
@@ -66,9 +66,9 @@ class SecretsProbeTest(unittest.TestCase):
         self.assertEqual(out.splitlines(), ["linear: pass", "github: pass"])
 
     def test_an_unset_secret_fails_naming_the_variable(self) -> None:
-        rc, out = _run([], {"GITHUB_MCP_PAT": SECRET_G}, _ok)
+        rc, out = _run([], {"DROPSET_GITHUB_MCP_PAT": SECRET_G}, _ok)
         self.assertEqual(rc, 1)
-        self.assertIn("linear: FAIL — LINEAR_API_KEY unset", out)
+        self.assertIn("linear: FAIL — DROPSET_LINEAR_API_KEY unset", out)
         self.assertIn("github: pass", out)
 
     def test_a_rejected_token_fails_and_never_prints_the_value(self) -> None:
@@ -106,7 +106,7 @@ class SecretsProbeTest(unittest.TestCase):
 
     def test_a_non_printable_value_is_refused_before_sending(self) -> None:
         opener = mock.Mock()
-        rc, out = _run(["linear"], {"LINEAR_API_KEY": "a\nb"}, opener)
+        rc, out = _run(["linear"], {"DROPSET_LINEAR_API_KEY": "a\nb"}, opener)
         self.assertEqual(rc, 1)
         self.assertIn("not printable ASCII", out)
         opener.assert_not_called()

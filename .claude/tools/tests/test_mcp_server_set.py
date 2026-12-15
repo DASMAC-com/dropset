@@ -18,14 +18,14 @@ SERVERS = {
         "type": "http",
         "url": "https://example.invalid/gh",
         "headers": {
-            "Authorization": "Bearer ${GITHUB_MCP_PAT}",
+            "Authorization": "Bearer ${DROPSET_GITHUB_MCP_PAT}",
             "X-Mode": "all",
         },
     },
     "linear": {
         "type": "http",
         "url": "https://example.invalid/linear",
-        "headers": {"Authorization": "Bearer ${LINEAR_API_KEY}"},
+        "headers": {"Authorization": "Bearer ${DROPSET_LINEAR_API_KEY}"},
     },
     "docs": {
         "type": "stdio",

@@ -1449,7 +1449,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
 
 def run(argv: list[str]) -> int:
     args = _parse_args(argv)
-    api_key = linear_api.env_var("LINEAR_API_KEY", error=LinearIssueError)
+    api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=LinearIssueError)
 
     if args.command == "append":
         text = args.text if args.text is not None else _read_file(args.file)

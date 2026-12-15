@@ -10,12 +10,12 @@ the BASE checkout only, git-ignored. A worktree session reads the base's
 copy, so an edit there is seen by every worktree at its next read. Keys are
 lowercase and sectioned with no prefix (``fleet.total``). The committed
 manifest holds one row per key; this reader uses each row's ``key``,
-``kind``, ``default``, ``pinned`` and, during the migration, ``env`` (the
-old environment name), and ignores the rest (``verbs``, ``anchor``).
+``kind``, ``default`` and ``pinned``, and ignores the rest (``verbs``,
+``anchor``).
 
 This module is the one parser, and it is purely mechanical: a tool or hook
 imports it and calls :func:`get` / :func:`require` in-process, so nothing
-reaches a session's context. Three subcommands serve what cannot import it:
+reaches a session's context. Two subcommands serve what cannot import it:
 
 ``shell <key>...``
     zsh-quoted ``name=value`` lines a shell function reads into locals
@@ -29,11 +29,6 @@ reaches a session's context. Three subcommands serve what cannot import it:
     One value, for a session that must type it into an MCP call. Only a
     knob, a toggle or a Linear id prints; a secret coordinate, a model id,
     the rate table and anything under ``[mainnet_key_guard]`` are refused.
-``import-env``
-    Writes the file from the environment it is handed, by each row's old
-    ``env`` name, printing only the key names written. A name that is unset
-    or empty is not written. It never overwrites an existing file without
-    ``--force``.
 
 Secrets: ``[secrets]`` holds 1Password coordinates only, each key ending in
 ``_ref``. No subcommand writes a ``[secrets]`` or ``[mainnet_key_guard]``
@@ -287,7 +282,6 @@ class Row:
     # Read by the manifest's check (a pinned key is read only by the
     # launcher), not by this reader.
     pinned: bool = False
-    env: str | None = None
 
     @property
     def section(self) -> str:
@@ -331,7 +325,6 @@ def load_manifest(path: Path) -> dict[str, Row]:
             kind=kind,
             default=raw.get("default"),
             pinned=bool(raw.get("pinned", False)),
-            env=raw.get("env"),
         )
         if (row.top == SECRETS) != (kind == SECRET_REF):
             raise DevConfigError(
@@ -558,13 +551,14 @@ def get_line(config: DevConfig, key: str) -> str:
     return scalar_text(config.require(key))
 
 
-# --- import-env -------------------------------------------------------------
+# --- writing a file ---------------------------------------------------------
 
 
-def _from_env(row: Row, text: str) -> Any:
-    """The typed value of one old environment string.
+def from_text(row: Row, text: str) -> Any:
+    """The typed value of one row written as text (``"16"``, ``"1"``, packed
+    rate lines), the form the test fixtures write a case's config in.
 
-    Raises naming the variable (and, for a secret, the key), never the value.
+    Raises naming the key, never the value.
     """
     if row.kind == TOGGLE:
         lowered = text.strip().lower()
@@ -572,7 +566,7 @@ def _from_env(row: Row, text: str) -> Any:
             return True
         if lowered in ("0", "false", "no", "off"):
             return False
-        raise DevConfigError(f"{row.env} is not a toggle (1 or 0)")
+        raise DevConfigError(f"{row.key} is not a toggle (1 or 0)")
     if row.kind == KNOB:
         stripped = text.strip()
         if re.fullmatch(r"-?\d+", stripped):
@@ -591,23 +585,21 @@ def _from_env(row: Row, text: str) -> Any:
             if not fields:
                 continue
             if len(fields) != 1 + len(RATE_FIELDS) or fields[0] in table:
-                raise DevConfigError(f"{row.env} has a malformed or repeated line")
+                raise DevConfigError(f"{row.key} has a malformed or repeated line")
             try:
                 values = [float(f) for f in fields[1:]]
             except ValueError:
                 raise DevConfigError(
-                    f"{row.env} has a rate that is not a number"
+                    f"{row.key} has a rate that is not a number"
                 ) from None
             if any(not math.isfinite(v) or v < 0 for v in values):
-                raise DevConfigError(f"{row.env} has a negative or infinite rate")
+                raise DevConfigError(f"{row.key} has a negative or infinite rate")
             table[fields[0]] = dict(zip(RATE_FIELDS, values))
         return table
-    # An id or coordinate: a trailing newline from an export is not part of it.
+    # An id or coordinate: a trailing newline is not part of it.
     text = text.strip()
     if row.kind == SECRET_REF and token_shaped(text):
-        raise DevConfigError(
-            f"{row.env} holds a token, not a 1Password coordinate; {row.key} not written"
-        )
+        raise DevConfigError(f"{row.key} holds a token, not a 1Password coordinate")
     return text
 
 
@@ -671,54 +663,6 @@ def render_toml(values: dict[str, Any]) -> str:
     return "\n".join(blocks)
 
 
-def import_env(
-    config: DevConfig, environ: dict[str, str], force: bool = False
-) -> list[str]:
-    """Write the file from ``environ``; return the keys written."""
-    path = config.path
-    if path.exists() and not force:
-        raise DevConfigError(f"{path} exists; pass --force to overwrite it")
-    values: dict[str, Any] = {}
-    for key, row in sorted(config.rows.items()):
-        if not row.env or not environ.get(row.env, "").strip():
-            continue
-        text = environ[row.env]
-        try:
-            text.encode("utf-8")
-        except UnicodeEncodeError:
-            raise DevConfigError(
-                f"{row.env} is not valid UTF-8; {key} not written"
-            ) from None
-        values[key] = _from_env(row, text)
-    body = render_toml(values)
-    try:
-        tomllib.loads(body)
-    except tomllib.TOMLDecodeError:
-        raise DevConfigError(
-            "the rendered file does not parse; nothing written"
-        ) from None
-    tmp = path.with_name(path.name + ".tmp")
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.unlink(missing_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(tmp, flags, 0o600)
-    except OSError as err:
-        raise DevConfigError(f"cannot write {tmp}: {type(err).__name__}") from None
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(body)
-        os.replace(tmp, path)
-    except BaseException as err:
-        tmp.unlink(missing_ok=True)
-        if isinstance(err, OSError):
-            raise DevConfigError(
-                f"cannot write {path}: {type(err).__name__}; nothing written"
-            ) from None
-        raise
-    return list(values)
-
-
 # --- CLI --------------------------------------------------------------------
 
 
@@ -732,22 +676,17 @@ def build_parser() -> argparse.ArgumentParser:
     shell.add_argument("keys", nargs="+")
     one = sub.add_parser("get", help="print one knob, toggle or Linear id")
     one.add_argument("key")
-    imp = sub.add_parser("import-env", help="write the file from the environment")
-    imp.add_argument("--force", action="store_true", help="overwrite an existing file")
     return parser
 
 
-def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     config = DevConfig(manifest=args.manifest)
     try:
         if args.command == "shell":
             out = shell_lines(config, args.keys)
-        elif args.command == "get":
-            out = [get_line(config, args.key)]
         else:
-            env = dict(os.environ) if environ is None else environ
-            out = import_env(config, env, force=args.force)
+            out = [get_line(config, args.key)]
     except DevConfigError as err:
         print(f"dev-config: {err}", file=sys.stderr)
         return 1

@@ -329,7 +329,9 @@ def _config_write_reason(text):
 
     ``dev_config.py import-env`` rewrites the deny-list from the environment
     it is handed, so a session setting decoy values could turn rule 1 off
-    without failing closed. Denied in one segment, raw, quotes removed.
+    without failing closed. Denied in one segment, raw, quotes removed. The
+    current reader has no such subcommand, but an older checkout's copy does,
+    and it writes the same base-checkout file.
     """
     if CONFIG_WRITER_RE.search(_plain(text)):
         return "`dev_config.py import-env`, which rewrites this guard's deny-list"

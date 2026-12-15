@@ -335,7 +335,7 @@ class RunTest(unittest.TestCase):
             raise dt.DayTotalsError("fatal: bad revision 'origin/main'")
 
         def issue_reader(start):
-            raise dt.DayTotalsError("LINEAR_API_KEY is unset")
+            raise dt.DayTotalsError("DROPSET_LINEAR_API_KEY is unset")
 
         code, out, err = self._run(log_reader, issue_reader)
         self.assertEqual(code, 1)
@@ -344,7 +344,7 @@ class RunTest(unittest.TestCase):
             "Today's progress: ? PRs merged, ? specs drafted, ? chores completed.",
         )
         self.assertIn("bad revision", err)
-        self.assertIn("LINEAR_API_KEY", err)
+        self.assertIn("DROPSET_LINEAR_API_KEY", err)
 
 
 if __name__ == "__main__":

@@ -326,7 +326,7 @@ edits config ([aws-infra](aws-infra.md) → "Hosted versus locally
 configured").
 
 The server is added at **user scope** with a PAT in an `Authorization`
-header, read from `GITHUB_MCP_PAT` — never a committed file or
+header, read from `DROPSET_GITHUB_MCP_PAT` — never a committed file or
 `~/.claude.json`. Unlike the plain `LINEAR_*` ids, the token is a
 **secret**, so it is not written into `~/.zshrc` either: a
 `_ds_secrets` helper resolves it from 1Password at session launch (see
@@ -340,7 +340,7 @@ session secret").
 ```sh
 claude mcp add --transport http --scope user github \
   https://api.githubcopilot.com/mcp/ \
-  --header 'Authorization: Bearer ${GITHUB_MCP_PAT}' \
+  --header 'Authorization: Bearer ${DROPSET_GITHUB_MCP_PAT}' \
   --header 'X-MCP-Toolsets: all'
 ```
 

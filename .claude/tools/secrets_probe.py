@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify that the session secrets WORK, not merely that they are set.
 
-A session launch reads ``LINEAR_API_KEY`` and ``GITHUB_MCP_PAT`` from
+A session launch reads ``DROPSET_LINEAR_API_KEY`` and ``DROPSET_GITHUB_MCP_PAT`` from
 1Password, and both MCP servers take them from the launch environment. A read
 that returns nothing (an approval prompt nobody was at the machine to answer)
 or a value that no longer authenticates (a token rotated since the tab read
@@ -62,8 +62,8 @@ BEDROCK_ENDPOINT = (
 
 #: service -> the variable its credential is read from.
 SERVICES = {
-    "linear": "LINEAR_API_KEY",
-    "github": "GITHUB_MCP_PAT",
+    "linear": "DROPSET_LINEAR_API_KEY",
+    "github": "DROPSET_GITHUB_MCP_PAT",
     "bedrock": "AWS_BEARER_TOKEN_BEDROCK",
 }
 

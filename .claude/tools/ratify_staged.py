@@ -198,7 +198,7 @@ An "open thread" is a top-level comment that is not resolved. The fold
 protocol resolves each thread once its fold lands, so a task the session has
 fully folded reads ``APPROVED`` on the next round.
 
-Configuration: ``LINEAR_API_KEY`` and the dev config's ``linear.project_id``,
+Configuration: ``DROPSET_LINEAR_API_KEY`` and the dev config's ``linear.project_id``,
 as for ``board_batch.py``, whose resolver and field writer this reuses.
 
 Usage:
@@ -2141,13 +2141,13 @@ def run(argv: list[str]) -> int:
     if args.cmd == "retoken":
         return run_retoken(
             args,
-            board_batch.env_var("LINEAR_API_KEY"),
+            board_batch.env_var("DROPSET_LINEAR_API_KEY"),
             board_batch.linear_project(),
         )
     if args.cmd in ("resolve", "reply"):
         pairs = parse_pairs(load_json_arg(args.pairs))
         resolve_threads(
-            board_batch.env_var("LINEAR_API_KEY"),
+            board_batch.env_var("DROPSET_LINEAR_API_KEY"),
             pairs,
             dry_run=args.dry_run,
             resolve=args.cmd == "resolve",
@@ -2157,7 +2157,7 @@ def run(argv: list[str]) -> int:
         handler = run_mark if args.cmd in ("mark", "unmark") else run_discussion
         return handler(
             args,
-            board_batch.env_var("LINEAR_API_KEY"),
+            board_batch.env_var("DROPSET_LINEAR_API_KEY"),
             board_batch.linear_project(),
         )
     pool = args.pool
@@ -2185,7 +2185,7 @@ def run(argv: list[str]) -> int:
             f"--parent names an advisor session's staged set — the {pool} pool is "
             "reviewed by id, one task at a time"
         )
-    key = board_batch.env_var("LINEAR_API_KEY")
+    key = board_batch.env_var("DROPSET_LINEAR_API_KEY")
     project = board_batch.linear_project()
 
     def named() -> list[dict]:

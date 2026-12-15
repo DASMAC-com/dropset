@@ -281,7 +281,7 @@ class ZeroEchoTests(unittest.TestCase):
     def _run(self, argv: list[str], posts: list) -> str:
         out, err = io.StringIO(), io.StringIO()
         with (
-            mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}),
+            mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}),
             mock.patch.object(lp, "_post", side_effect=posts),
         ):
             with redirect_stdout(out), redirect_stderr(err):
@@ -394,7 +394,7 @@ class ZeroEchoTests(unittest.TestCase):
             with mock.patch.object(lp, "_post", side_effect=posts) as posted:
                 out = io.StringIO()
                 with (
-                    mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}),
+                    mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}),
                     redirect_stdout(out),
                 ):
                     lp.run(

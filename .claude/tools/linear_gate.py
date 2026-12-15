@@ -167,7 +167,7 @@ def build_parser() -> argparse.ArgumentParser:
 def run(argv: list[str]) -> int:
     args = build_parser().parse_args(argv)
     try:
-        api_key = linear_api.env_var("LINEAR_API_KEY", error=LinearGateError)
+        api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=LinearGateError)
         if args.command == "approvals":
             lines, all_approved = cmd_approvals(api_key, args.identifiers)
         else:

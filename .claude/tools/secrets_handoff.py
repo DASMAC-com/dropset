@@ -64,7 +64,7 @@ import dev_config
 
 #: Every name a payload may carry. The taker's list in `.claude/shell/init.zsh`
 #: (`_DS_HANDOFF_NAMES`) must match it.
-NAMES = ("LINEAR_API_KEY", "GITHUB_MCP_PAT", "AWS_BEARER_TOKEN_BEDROCK")
+NAMES = ("DROPSET_LINEAR_API_KEY", "DROPSET_GITHUB_MCP_PAT", "AWS_BEARER_TOKEN_BEDROCK")
 
 #: Where a subscription session holds the Bedrock token it carries only to pass
 #: on (`_DS_HANDOFF_BEDROCK` in the shell), so it cannot switch the substrate.

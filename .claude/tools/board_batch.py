@@ -76,7 +76,7 @@ raises ``unknown field(s)``, deliberately.
 
 Configuration:
 
-* ``LINEAR_API_KEY`` — a personal API key (the interactive claude.ai Linear MCP
+* ``DROPSET_LINEAR_API_KEY`` — a personal API key (the interactive claude.ai Linear MCP
   rides OAuth and won't authenticate from a script), sent verbatim as the
   ``Authorization`` header.
 * ``linear.project_id`` in the dev config (``dev_config.py``) — the Dropset
@@ -2399,7 +2399,7 @@ def run_inherit(api_key: str, project_id: str, args: argparse.Namespace) -> int:
 
 def run(argv: list[str]) -> int:
     args = _parse_args(argv)
-    api_key = env_var("LINEAR_API_KEY")
+    api_key = env_var("DROPSET_LINEAR_API_KEY")
     project_id = linear_project()
 
     if args.cmd == "aged":

@@ -352,11 +352,11 @@ def issue_number(tag: str) -> str:
 def fetch_body(number: str) -> str | None:
     """An issue's body through the issue tool's fetch, or ``None`` if unreadable.
 
-    Planning's shell holds `LINEAR_API_KEY`; a shell without it, Linear being
+    Planning's shell holds `DROPSET_LINEAR_API_KEY`; a shell without it, Linear being
     down, or any reply the tool rejects all read as unreadable, which the
     caller classes as building.
     """
-    api_key = os.environ.get("LINEAR_API_KEY", "").strip()
+    api_key = os.environ.get("DROPSET_LINEAR_API_KEY", "").strip()
     if not api_key:
         return None
     try:
@@ -1312,7 +1312,7 @@ def finished_sessions(
         if only is not None:
             tags = [tag for tag in tags if tag in only]
         if api_key is None:
-            api_key = os.environ.get("LINEAR_API_KEY", "")
+            api_key = os.environ.get("DROPSET_LINEAR_API_KEY", "")
         if not tags or not api_key:
             return []
         post = post or linear_issue._post
@@ -1395,9 +1395,9 @@ def open_blockers(
     if not numbers:
         return {}, None
     if api_key is None:
-        api_key = os.environ.get("LINEAR_API_KEY", "").strip()
+        api_key = os.environ.get("DROPSET_LINEAR_API_KEY", "").strip()
     if not api_key:
-        return {}, "blocker check skipped: no LINEAR_API_KEY in this shell"
+        return {}, "blocker check skipped: no DROPSET_LINEAR_API_KEY in this shell"
     try:
         post = post or linear_issue._post
         variables = {f"i{n}": f"ENG-{number}" for n, number in enumerate(numbers)}
