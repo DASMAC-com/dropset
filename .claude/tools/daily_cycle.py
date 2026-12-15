@@ -589,7 +589,7 @@ def run(argv: list[str]) -> int:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("check", help="report prefix, dollar figures and whether due")
-    sub.add_parser("snooze", help="push both thresholds out (the 'No' answer)")
+    sub.add_parser("snooze", help="push the threshold out (the 'No' answer)")
     sub.add_parser("cycle", help="write the marker and end this client")
     live = sub.add_parser("live-name", help="exit 0 iff a live session holds NAME")
     live.add_argument("name")

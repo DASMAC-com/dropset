@@ -100,7 +100,7 @@ rules):
   with no worktree and nothing written for 14 days: the cost
   report's seven-day rows read them, and a chore's markers
   record only its last launch;
-- **daily counters** (`plan-cycle-`, `curate-cycle-`,
+- **daily counters** (`schedule-cycle-`, `plan-cycle-`, `curate-cycle-`,
   `plan-prelaunch-<day>`), once the day is 14 days old;
 - **leftover kick-off files** (`<n>.kickoff.md`) and **empty
   worktree directories** under `.claude/worktrees/`, after 7

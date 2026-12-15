@@ -273,7 +273,7 @@ class VerbLaunch(SubstrateHarness):
                 self.assertEqual(got, want)
 
     def _plan_transcript(self):
-        """Write a transcript for today's first `plan` id, so the launch reopens."""
+        """Write a transcript for today's first `schedule` id, so the launch reopens."""
         return (
             "sid=$(_ds_daily_sid schedule 0 $(date +%Y%m%d)); "
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '

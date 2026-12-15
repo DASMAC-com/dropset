@@ -179,7 +179,7 @@ class CycleLoop(unittest.TestCase):
             env["NEXT_CONFIG"] = str(write_config(self.root / "next.toml", config))
         env |= {
             "VERB": verb,
-            # The scheduler's kind kept its verb's old name; the others match.
+            # The kind is the verb's own name for every daily role.
             "KIND": verb,
             "CLIENT_RC": str(client_rc),
             "INIT": str(INIT),
@@ -314,14 +314,20 @@ class CycleLoop(unittest.TestCase):
         # scheduler by id and forked it into a second client. The scheduler and the analyst both refuse.
         for verb, kind, name in (
             ("schedule", "schedule", self.name),
+            # A scheduler launched before the kind rename, still live.
+            ("schedule", "plan", self.name),
             ("analyze", "analyze", f"analyze-{datetime.now().day}"),
         ):
-            with self.subTest(verb=verb):
+            with self.subTest(verb=verb, kind=kind):
                 seed = f"dropset-{kind}-{self.day}".encode()
                 raw = hashlib.md5(seed).hexdigest()  # noqa: S324 - an id
                 sid = f"{raw[:8]}-{raw[8:12]}-{raw[12:16]}-{raw[16:20]}-{raw[20:]}"
                 project = self.home / "projects" / "x"
                 project.mkdir(parents=True, exist_ok=True)
+                # Only this case's session exists, so the legacy case proves
+                # the legacy guard and not the current id's.
+                for earlier in project.glob("*.jsonl"):
+                    earlier.unlink()
                 (project / f"{sid}.jsonl").write_text("")
                 (self.home / "sessions" / "1.json").write_text(
                     json.dumps({"pid": os.getpid(), "name": name, "sessionId": sid})

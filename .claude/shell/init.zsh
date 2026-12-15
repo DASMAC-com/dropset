@@ -3031,7 +3031,7 @@ _ds_chore_start() {
   _ds_session "$(_ds_topic_sid chore "$tag")" "$tag" "/chore $tag" "$model" ''
 }
 
-# Internal: the current planning cycle recorded in counter file $1, or 0.
+# Internal: the current daily-role cycle recorded in counter file $1, or 0.
 # `10#` so a hand-edited `01` reads as 1, matching resolve_session's int().
 _ds_daily_cycle() {
   local cycle=0
@@ -3372,6 +3372,13 @@ _ds_daily_role() {
   day="$(date +%Y%m%d)" name="$verb-$(date +%-d)"
   counter="$_DS_SUBSTRATE_DIR/$kind-cycle-$day"
   sid="$(_ds_daily_sid "$kind" "$(_ds_daily_cycle "$counter")" "$day")"
+  # For one day after the kind rename: a scheduler launched before it holds
+  # this display name under the retired `plan` id seed, so the guard below
+  # never sees it. Delete with `daily_cycle.py`'s legacy kind.
+  if [[ "$kind" == schedule ]] && _ds_session_exists "$(_ds_daily_sid plan \
+    "$(_ds_daily_cycle "$_DS_SUBSTRATE_DIR/plan-cycle-$day")" "$day")"; then
+    _ds_live_guard "$verb" "$name" || return 1
+  fi
   if _ds_session_exists "$sid"; then
     _ds_live_guard "$verb" "$name" || return 1
     local recorded="$(_ds_substrate_read "sessions/$sid")"

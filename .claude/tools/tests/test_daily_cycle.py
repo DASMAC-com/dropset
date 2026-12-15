@@ -1,4 +1,4 @@
-"""Tests for `.claude/tools/daily_cycle.py` — the planning hub's cycle mechanics.
+"""Tests for `.claude/tools/daily_cycle.py` — the daily roles' cycle mechanics.
 
 Run with: ``python3 -m unittest discover -s .claude/tools/tests``
 """
@@ -370,6 +370,56 @@ class SnoozeTests(unittest.TestCase):
             self.assertEqual(
                 pc.check(fx.repo, DATE)["token_threshold"], pc.DEFAULT_PREFIX_TOKENS
             )
+
+
+class LegacyPlanKindTests(unittest.TestCase):
+    """A session launched under the retired `plan` kind keeps working."""
+
+    def _plan_transcript(self, fx, prefix):
+        sid = rs.daily_session_id("plan", DATE, 0)
+        path = fx.home / "projects" / rs.slugify(fx.repo) / f"{sid}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(assistant(0, prefix, 0, ADVISOR)) + "\n")
+        return sid
+
+    def test_a_plan_session_reads_the_scheduler_threshold_and_old_snooze_shape(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
+            sid = self._plan_transcript(fx, 260_000)
+            self.assertTrue(pc.check(fx.repo, DATE, "plan")["due"])
+            state = fx.repo / rs.STATE_DIR
+            state.mkdir(parents=True, exist_ok=True)
+            # The pre-rename shape: dollars beside tokens, read by its tokens.
+            (state / "plan-cycle-snooze").write_text(
+                json.dumps({"sid": sid, "usd": 0.08, "tokens": 300_000}) + "\n"
+            )
+            got = pc.check(fx.repo, DATE, "plan")
+        self.assertEqual(got["sid"], sid)
+        self.assertEqual(got["token_threshold"], 300_000)
+        self.assertFalse(got["due"])
+
+    def test_a_plan_session_snoozes_and_nudges_under_its_old_file_names(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
+            self._plan_transcript(fx, 260_000)
+            line = pc.nudge(fx.repo, DATE, "plan")
+            pc.snooze(fx.repo, DATE, "plan")
+            state = fx.repo / rs.STATE_DIR
+            self.assertTrue((state / "plan-cycle-snooze").is_file())
+            self.assertTrue((state / "plan-cycle-nudged").is_file())
+            self.assertFalse((state / "schedule-cycle-snooze").exists())
+        self.assertIn("260000 tokens", line)
+
+    def test_the_due_line_carries_the_dollar_figure_when_priced(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
+            fx.transcript([assistant(0, 260_000, 0, ADVISOR)])
+            line = pc.nudge(fx.repo, DATE, "schedule")
+        self.assertIn("260000 tokens, $0.065 replay per turn", line)
+        self.assertIn("against 250000 tokens", line)
+
+    def test_a_bool_or_non_integer_key_falls_back_to_the_default(self):
+        for value in (True, "100", 1.5):
+            with self.subTest(value=value):
+                with mock.patch.object(pc.dev_config, "get", return_value=value):
+                    self.assertEqual(pc.prefix_threshold("curate"), 250_000)
 
 
 class RetiredNameShimTests(unittest.TestCase):
