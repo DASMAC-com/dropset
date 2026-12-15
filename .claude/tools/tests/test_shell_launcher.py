@@ -1778,9 +1778,12 @@ class McpServerSetTest(unittest.TestCase):
 
     def launch(self, body: str) -> subprocess.CompletedProcess:
         return run(
-            # Sourced again to undo the harness's stub; the worktree's own
-            # tool and a scratch substrate directory, never the operator's.
+            # Sourced again to undo the harness's stub (the worktree stub
+            # re-applied, so no case here can add one to the real checkout);
+            # the worktree's own tool and a scratch substrate directory,
+            # never the operator's.
             'source "$1" 2>/dev/null; '
+            f"{WORKTREE_STUB}; "
             f"_DS_REPO='{self.ROOT}'; _DS_SUBSTRATE_DIR='{self.state}'; "
             'claude() { print -r -- "ARGS=$*"; }; ' + body,
             CLAUDE_CONFIG_DIR=str(self.home),
