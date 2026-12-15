@@ -137,6 +137,18 @@
         ".claude/session-substrate"
       ],
       "entries": [
+        "^cycle-due-hook\\.log$"
+      ],
+      "name": "cycle-due hook call log",
+      "purge": "the purge's log bucket: rows older than 30 days trimmed in place",
+      "reader": "the analyst, a later chore",
+      "writer": "cycle_due.py, only under DROPSET_CYCLE_HOOK_LOG=1"
+    },
+    {
+      "dirs": [
+        ".claude/session-substrate"
+      ],
+      "entries": [
         "^admission\\.(ledger|lock)$",
         "^dispatch-wait\\.lock$",
         "^gate-slots$",

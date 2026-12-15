@@ -743,6 +743,40 @@ class HookTests(unittest.TestCase):
             {"hookEventName": "PostToolUse", "additionalContext": "due for curate"},
         )
 
+    def _log(self, repo):
+        path = repo / self.hook.LOG_PATH
+        return path.read_text().splitlines() if path.exists() else []
+
+    def test_the_call_log_is_off_by_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            payload = {"hook_event_name": "PostToolUse"}
+            self.hook.record(
+                payload, {pc.KIND_ENV: "curate"}, ("PostToolUse", "x"), repo
+            )
+            self.assertFalse((repo / ".claude").exists())
+
+    def test_a_sub_agent_call_logs_skipped_and_fires_nothing(self):
+        env = {pc.KIND_ENV: "curate", self.hook.LOG_ENV: "1"}
+        payload = {"hook_event_name": "PostToolUse", "agent_id": "a1"}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            got = self.hook.evaluate(payload, env, lambda r, d, k: "due", repo=repo)
+            self.assertIsNone(got)
+            self.hook.record(payload, env, got, repo)
+            (row,) = self._log(repo)
+        self.assertIn("event=PostToolUse agent_id=True nudge=skipped", row)
+
+    def test_a_parent_call_over_the_threshold_logs_fired(self):
+        env = {pc.KIND_ENV: "curate", self.hook.LOG_ENV: "1"}
+        payload = {"hook_event_name": "PostToolUse"}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            got = self.hook.evaluate(payload, env, lambda r, d, k: "due", repo=repo)
+            self.hook.record(payload, env, got, repo)
+            (row,) = self._log(repo)
+        self.assertIn("event=PostToolUse agent_id=False nudge=fired", row)
+
     def _start(self, repo, source, kind="schedule"):
         return self.hook.evaluate(
             {"hook_event_name": "SessionStart", "source": source},
