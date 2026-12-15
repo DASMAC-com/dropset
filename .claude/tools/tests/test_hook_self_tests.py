@@ -45,6 +45,7 @@ EXPECTED = (
     "no_git_grep.py",
     "no_pointer_branch_access.py",
     "no_private_key_access.py",
+    "skill_size_headroom.py",
     "worktree_edit_guard.py",
 )
 

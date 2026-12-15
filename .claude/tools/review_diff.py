@@ -2202,6 +2202,15 @@ def review_shape(
     }
 
 
+def rebase_command(base: str) -> str:
+    """The command a stale-base refusal names (``ci_runs.py gate`` has no
+    rebase flag of its own, so the hint must name this tool's)."""
+    return (
+        f"python3 .claude/tools/review_diff.py --base {base} --gate-only "
+        "--rebase --verify"
+    )
+
+
 def gate(
     base: str,
     out: Path,
@@ -2350,7 +2359,7 @@ def gate(
         blockers.append(
             f"{base_ref} has {len(base_ahead)} commit(s) HEAD lacks and they "
             f"interact with this branch ({'; '.join(reasons)}) — `rebase_overlap` "
-            f"holds the triage; re-run this gate with --rebase"
+            f"holds the triage; run `{rebase_command(base)}`"
         )
     if not files and only:
         # Checked BEFORE the bare no-files case: with `--only` the inventory is
@@ -2633,7 +2642,8 @@ def spawn_check(
     return {"spawn_ok": not missing, "missing": missing}
 
 
-def run(argv: list[str]) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """The command-line parser, split from :func:`run` so a test can read it."""
     parser = argparse.ArgumentParser(prog="review_diff.py")
     parser.add_argument("--base", default="main", help="base branch (default main)")
     parser.add_argument(
@@ -2724,6 +2734,11 @@ def run(argv: list[str]) -> int:
         "is pushed with the lease, under --verify only once green; exit 7 on "
         "a failure)",
     )
+    return parser
+
+
+def run(argv: list[str]) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv[1:])
     if args.verify and not args.rebase:
         parser.error("--verify needs --rebase: it verifies the rebased tree")
