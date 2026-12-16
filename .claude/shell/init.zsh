@@ -2137,6 +2137,14 @@ _ds_substrate_write() {
   fi
   if [[ -n "$_ds_launch_claude" ]]; then
     print -r -- "$_ds_launch_claude" >| "$_DS_SUBSTRATE_DIR/$key.claude" 2>/dev/null
+    # The filed estimate (`<key>.estimate`, changed lines): written when the
+    # launch's body stated one, cleared when it did not, so a retitled or
+    # re-estimated issue never keeps an earlier launch's figure.
+    if [[ -n "$_ds_launch_estimate" ]]; then
+      print -r -- "$_ds_launch_estimate" >| "$_DS_SUBSTRATE_DIR/$key.estimate" 2>/dev/null
+    else
+      rm -f "$_DS_SUBSTRATE_DIR/$key.estimate" 2>/dev/null
+    fi
   fi
   return 0
 }
@@ -2751,8 +2759,10 @@ _ds_issue_launch() {
   # under, recorded beside the marker, and whether its title was Claude work
   # (the guard's third word). The reopen branch above never sets them.
   local _ds_launch_token="${(C)role}/${(C)substrate}"
-  local _ds_launch_claude=no
+  local _ds_launch_claude=no _ds_launch_estimate=''
   [[ "$words[3]" == claude ]] && _ds_launch_claude=yes
+  # A task's filed size, the guard's `est=<n>` word, recorded beside the flag.
+  (( ${words[(I)est=<->]} )) && _ds_launch_estimate="${${words[(r)est=<->]}#est=}"
   _ds_issue_mark "$role"
   "_ds_${role}_start" "$tag" "$substrate"
 }

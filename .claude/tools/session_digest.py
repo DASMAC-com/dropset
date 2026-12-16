@@ -93,6 +93,7 @@ from pathlib import Path
 import cargo_lanes
 import ci_metrics
 import ci_verdicts
+import dev_config
 import fleet_cost
 import flow_shapes
 import gate_tuning
@@ -172,7 +173,29 @@ VERB_OF_COMMAND = {
     # with the newer ones.
     "plan": "schedule",
     "architect": "architect",
+    "curate": "curate",
+    "analyze": "analyze",
 }
+# The roles a session record names (the verbs above, bootstrap skill aside).
+ROLES = frozenset(VERB_OF_COMMAND.values())
+# A task is a Claude task or a product task by its launch's recorded flag
+# (`<n>.claude`, beside the substrate marker); a launch with no flag has no kind.
+KIND_CLAUDE = "claude"
+KIND_PRODUCT = "product"
+# The dev config keys the digest records the value in force of, once a day.
+KNOB_KEYS = (
+    "breakdown.pr_target_lines",
+    "review.opening_rebase",
+    "cycle.scheduler_prefix_tokens",
+    "cycle.curator_prefix_tokens",
+    "planning.section_max_bytes",
+    "planning.total_max_bytes",
+    "fleet.total",
+    "spec.max_lines",
+    "spec.max_open_items",
+    "spec.max_rounds",
+    "spec.max_ticks",
+)
 # Records the harness writes around a local command; never the bootstrap.
 LOCAL_COMMAND_MARKERS = ("<local-command-stdout>", "<local-command-caveat>")
 
@@ -364,6 +387,51 @@ def read_estimate(base: Path, session_id: str) -> float | None:
         return None
 
 
+def _marker_line(path: Path) -> str | None:
+    """A marker file's first line, or None when absent, unreadable or empty."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return None
+    return lines[0].strip() or None if lines else None
+
+
+def read_launch(base: Path, issue: str | None) -> dict:
+    """What the launch recorded for an issue beside its substrate marker, all
+    from the launcher's own records (no board read): the Claude flag as a
+    ``kind``, the launch ``tier`` (``<n>.task-tier``, else the chore or
+    architect ``<n>.tier``) and the filed ``estimate`` in changed lines
+    (``<n>.estimate``, from the verb check's print). Each is ``None`` when the
+    launch predates its record."""
+    match = re.fullmatch(r"ENG-(\d+)", issue or "")
+    launch: dict = {"kind": None, "tier": None, "estimate": None}
+    if not match:
+        return launch
+    root = base / sm.SUBSTRATE_DIR
+    number = match.group(1)
+    flag = _marker_line(root / f"{number}.claude")
+    launch["kind"] = {"yes": KIND_CLAUDE, "no": KIND_PRODUCT}.get(flag or "")
+    launch["tier"] = _marker_line(root / f"{number}.task-tier") or _marker_line(
+        root / f"{number}.tier"
+    )
+    estimate = _marker_line(root / f"{number}.estimate")
+    launch["estimate"] = int(estimate) if estimate and estimate.isdigit() else None
+    return launch
+
+
+def knob_values(read=None) -> dict:
+    """The value in force of each :data:`KNOB_KEYS` dev config key, a missing
+    key as its manifest default; ``None`` for a key the manifest does not (yet)
+    know or a config that cannot be read."""
+    values: dict = {}
+    for key in KNOB_KEYS:
+        try:
+            values[key] = (read or dev_config.get)(key)
+        except (dev_config.DevConfigError, KeyError, ValueError):
+            values[key] = None
+    return values
+
+
 # --------------------------------------------------------------------------- #
 # Pricing and the per-session record.
 # --------------------------------------------------------------------------- #
@@ -417,6 +485,8 @@ class SessionDigest:
     # The branch's changed lines (`sm.recorded_changed_lines`: live, else the
     # record a brief left before the worktree went), or `None` without either.
     changed: int | None = None
+    # `read_launch`: the launch's recorded kind, tier and filed estimate.
+    launch: dict = field(default_factory=dict)
 
     @property
     def window_dollars(self) -> float:
@@ -448,6 +518,7 @@ def digest_session(
         estimate=read_estimate(base, session_id),
         denials=permission_denials.scan(path, since, until),
         changed=sm.recorded_changed_lines(report.get("cwd"), session_id),
+        launch=read_launch(base, fleet_cost.issue_of(head.cwd) or head.issue),
     )
     for day, day_slice in report["days"].items():
         main = price_parts(day_slice.main, out.unpriced)
@@ -1135,6 +1206,84 @@ def episode_records(sessions: list[SessionDigest]) -> list[list[dict]]:
     return out
 
 
+def _tokens_record(tokens: sm.Tokens) -> dict:
+    return {
+        "input": tokens.input,
+        "output": tokens.output,
+        "cache_creation": tokens.cache_creation,
+        "cache_read": tokens.cache_read,
+    }
+
+
+def bootstrap_record(report: dict) -> dict | None:
+    """The bootstrap's cost, turns and the prefix after it. ``all`` marks a
+    session with no edit, board write or question: all bootstrap, flagged.
+    ``None`` for a report from before the record."""
+    boot = report.get("bootstrap")
+    if not boot:
+        return None
+    totals = boot["totals"]
+    return {
+        "ended_by": boot["ended_by"],
+        "all": boot["ended_by"] is None and totals.turns > 0,
+        "turns": totals.turns,
+        "cost": price(totals.by_model),
+        "prefix_after": boot["prefix_after"],
+    }
+
+
+def session_record(s: SessionDigest) -> dict:
+    """What a session was doing and the model it ran on, the two keys every
+    cost figure splits on: its role (a task also a Claude or product kind),
+    the main loop's heaviest model with each model's tokens, the launch tier
+    (kept, never a split key), turns and tokens, the filed estimate beside
+    the actual changed lines, and the bootstrap."""
+    totals = s.report["totals"]
+    models = sm._heaviest_models(totals.by_model)
+    role = s.head.verb if s.head.verb in ROLES else None
+    launch = s.launch or {}
+    return {
+        "role": role,
+        "kind": launch.get("kind") if role == "task" else None,
+        "model": models[0] if models else None,
+        "models": {m: _tokens_record(totals.by_model[m]) for m in models},
+        "tier": launch.get("tier"),
+        "turns": totals.turns,
+        **_tokens_record(totals),
+        "estimate_lines": launch.get("estimate"),
+        "bootstrap": bootstrap_record(s.report),
+    }
+
+
+# What an older twin lacks: the session fields `session_record` adds and the
+# day's knob table.
+SESSION_RECORD_FIELDS = (
+    "role",
+    "kind",
+    "model",
+    "models",
+    "tier",
+    "turns",
+    "input",
+    "output",
+    "cache_creation",
+    "cache_read",
+    "estimate_lines",
+    "bootstrap",
+)
+
+
+def load_twin(path: Path) -> dict:
+    """A digest's JSON, with the fields a later digest added filled as
+    absent (``None``; ``knobs`` empty), so a reader never branches on age."""
+    twin = json.loads(path.read_text(encoding="utf-8"))
+    twin.setdefault("knobs", {})
+    for session in twin.get("sessions", []):
+        for key in SESSION_RECORD_FIELDS:
+            session.setdefault(key, None)
+    return twin
+
+
 def to_twin(
     date: str,
     since: str,
@@ -1143,11 +1292,13 @@ def to_twin(
     flags: list,
     ci: dict | None = None,
     wait: dict | None = None,
+    knobs: dict | None = None,
 ) -> dict:
     """The JSON twin: what the allowlist-refresh mining and any later
     consumer read instead of re-aggregating transcripts. ``ci`` is the CI
     section's :func:`ci_metrics.day_report` (or its ``error``), the
-    evidence for queue timing; ``wait`` the wait section's."""
+    evidence for queue timing; ``wait`` the wait section's; ``knobs`` the
+    day's dev config values (:func:`knob_values`)."""
     episodes = episode_records(sessions)
     return {
         "date": date,
@@ -1156,8 +1307,10 @@ def to_twin(
         "flags": flags,
         "ci": ci,
         "wait": wait,
+        "knobs": knobs if knobs is not None else {},
         "sessions": [
             {
+                **session_record(s),
                 "rebase_episodes": episodes[i],
                 "session_id": s.session_id,
                 "verb": s.head.verb,
@@ -1328,7 +1481,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     md_path = directory / f"digest-{date}.md"
     md_path.write_text(text, encoding="utf-8")
-    twin = to_twin(date, since_text, sessions, figures, flags, ci, wait_twin)
+    twin = to_twin(
+        date, since_text, sessions, figures, flags, ci, wait_twin, knob_values()
+    )
     (directory / f"digest-{date}.json").write_text(
         json.dumps(twin, indent=2), encoding="utf-8"
     )

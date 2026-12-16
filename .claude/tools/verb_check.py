@@ -11,9 +11,13 @@ role and substrate ``issue <n>`` gives the issue (the grammar is in
 ``docs/conventions/linear-automation.md`` → "The issue token"), and every
 launchable title carries one.
 
-It prints ``<verb> <substrate>``, plus a third word ``claude`` when the title
-is ``Claude:`` work (``issue_title.is_claude``; the launcher records it as the
-launch's flag), and refuses everything else, naming the fix:
+It prints ``<verb> <substrate>``, plus a word ``claude`` when the title is
+``Claude:`` work (``issue_title.is_claude``; the launcher records it as the
+launch's flag) and, for a task, a last word ``est=<n>`` when the issue body
+carries its ``**Estimate**: ~<n> changed lines`` line (the launcher records
+it beside the flag, and the session record stores it; a body that cannot be
+read prints none, never refusing), and refuses everything else, naming the
+fix:
 
 ==========================================  ====================================
 title                                       outcome
@@ -70,6 +74,17 @@ query IssueTitle($id: String!) {
   issue(id: $id) { title }
 }
 """
+
+_BODY_QUERY = """
+query IssueBody($id: String!) {
+  issue(id: $id) { description }
+}
+"""
+
+#: The filed size line, as Linear stores it (the tilde may carry a backslash).
+_ESTIMATE = re.compile(
+    r"^\*\*Estimate\*\*: \\?~(\d[\d,]*) changed lines\s*$", re.MULTILINE
+)
 
 _NO_AGENT = (
     "this item has no agent; see docs/conventions/linear-automation.md"
@@ -139,6 +154,23 @@ def fetch_title(api_key: str, identifier: str) -> str:
     return title
 
 
+def fetch_description(api_key: str, identifier: str) -> str:
+    """The issue's body, one GraphQL request; any failure is ``VerbCheckError``."""
+    data = linear_api.post(
+        api_key, _BODY_QUERY, {"id": identifier}, error=VerbCheckError
+    )
+    issue = data.get("issue")
+    body = issue.get("description") if isinstance(issue, dict) else None
+    return body if isinstance(body, str) else ""
+
+
+def estimate_of(body: str) -> int | None:
+    """The changed-line count a body's ``**Estimate**`` line states, or
+    ``None`` when it carries none."""
+    match = _ESTIMATE.search(body or "")
+    return int(match.group(1).replace(",", "")) if match else None
+
+
 def _number(target: str) -> str | None:
     """The issue number a target names, unpadded, or ``None`` for a name."""
     number = target.lower().removeprefix("eng-")
@@ -184,7 +216,12 @@ def resolve(
     return resolve_title(number, fetch)[:2]
 
 
-def run(argv: list[str], *, fetch: Callable[[str, str], str] = fetch_title) -> int:
+def run(
+    argv: list[str],
+    *,
+    fetch: Callable[[str, str], str] = fetch_title,
+    fetch_body: Callable[[str, str], str] = fetch_description,
+) -> int:
     number = _number(argv[0]) if len(argv) == 1 else None
     if number is None:
         print("usage: verb_check.py <n>", file=sys.stderr)
@@ -200,8 +237,24 @@ def run(argv: list[str], *, fetch: Callable[[str, str], str] = fetch_title) -> i
         )
         print(f"issue: refusing ENG-{number} — {exc}{hint}", file=sys.stderr)
         return 1
-    print(f"{verb} {substrate}" + (" claude" if issue_title.is_claude(title) else ""))
+    words = [verb, substrate]
+    if issue_title.is_claude(title):
+        words.append("claude")
+    if verb == "task":
+        estimate = _estimate(number, fetch_body)
+        if estimate is not None:
+            words.append(f"est={estimate}")
+    print(" ".join(words))
     return 0
+
+
+def _estimate(number: str, fetch_body: Callable[[str, str], str]) -> int | None:
+    """The body's stated estimate; a body that cannot be read states none."""
+    try:
+        api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=VerbCheckError)
+        return estimate_of(fetch_body(api_key, f"ENG-{number}"))
+    except VerbCheckError:
+        return None
 
 
 def main() -> int:

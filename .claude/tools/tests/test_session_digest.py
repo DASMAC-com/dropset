@@ -1076,5 +1076,193 @@ class BuildFiguresTests(unittest.TestCase):
         self.assertIn("- **Final prefix**: 412K · **Output**: 58K", block)
 
 
+def turn(
+    n: int, cwd: str, tool: str | None = None, tool_input=None, model: str = MODEL
+) -> dict:
+    """One billed assistant turn, calling ``tool`` when given. Its prefix is
+    ``n`` thousand tokens, so a test reads which turn a figure came from."""
+    usage = {"cache_read_input_tokens": n * 1000, "output_tokens": 10}
+    rec = assistant(f"m{n}", f"2026-10-24T08:{n:02d}:00.000Z", cwd, usage)
+    rec["message"]["model"] = model
+    if tool:
+        rec["message"]["content"] = [
+            {"type": "tool_use", "id": f"t{n}", "name": tool, "input": tool_input or {}}
+        ]
+    return rec
+
+
+class SessionRecordTests(DigestFixture):
+    def session(self, session: str, command: str, cwd=None, turns=()) -> dict:
+        cwd = cwd or str(self.base)
+        self.write(
+            cwd,
+            session,
+            [
+                prompt(
+                    "2026-10-24T07:59:00.000Z",
+                    cwd,
+                    f"<command-name>/{command}</command-name>",
+                ),
+                *turns,
+            ],
+            mtime=WINDOW_MTIME,
+        )
+        self.run_digest()
+        [row] = [r for r in self.twin()["sessions"] if r["session_id"] == session]
+        return row
+
+    def launch(self, number: str, **files: str) -> None:
+        self.substrate_dir.mkdir(parents=True, exist_ok=True)
+        for suffix, text in files.items():
+            (self.substrate_dir / f"{number}.{suffix}").write_text(text)
+
+    def test_each_role_yields_its_role_model_and_tier(self):
+        self.launch(
+            "2170", **{"task-tier": "helper\nsubagent-tier=helper\n", "claude": "yes\n"}
+        )
+        cases = (
+            ("init-pr", "task", self.worktree, "helper"),
+            ("chore", "chore", None, None),
+            ("schedule", "schedule", None, None),
+            ("architect", "architect", None, None),
+            ("curate", "curate", None, None),
+            ("analyze", "analyze", None, None),
+        )
+        for i, (command, role, cwd, tier) in enumerate(cases):
+            with self.subTest(role=role):
+                row = self.session(f"s{i}-aaaa", command, cwd, [turn(1, cwd or "/x")])
+                self.assertEqual((row["role"], row["model"]), (role, MODEL))
+                self.assertEqual(row["tier"], tier)
+                self.assertEqual(row["turns"], 1)
+                self.assertEqual(row["cache_read"], 1000)
+
+    def test_a_task_is_a_claude_or_product_task_by_the_launch_flag(self):
+        for flag, kind in (("yes\n", "claude"), ("no\n", "product"), (None, None)):
+            with self.subTest(flag=flag):
+                (self.substrate_dir / "2170.claude").unlink(missing_ok=True)
+                if flag:
+                    self.launch("2170", claude=flag)
+                row = self.session(
+                    "s-kind", "init-pr", self.worktree, [turn(1, self.worktree)]
+                )
+                self.assertEqual((row["role"], row["kind"]), ("task", kind))
+
+    def test_a_chore_has_no_kind_whatever_its_flag(self):
+        self.launch("2001", claude="yes\n")
+        row = self.session("s-chore", "chore", turns=[turn(1, str(self.base))])
+        self.assertIsNone(row["kind"])
+
+    def test_a_session_that_changed_model_splits_on_its_heaviest_and_keeps_both(self):
+        cwd = self.worktree
+        row = self.session(
+            "s-split",
+            "init-pr",
+            cwd,
+            [
+                turn(1, cwd, model="claude-sonnet-5-5"),
+                turn(2, cwd),
+                turn(3, cwd),
+            ],
+        )
+        self.assertEqual(row["model"], MODEL)
+        self.assertEqual(set(row["models"]), {MODEL, "claude-sonnet-5-5"})
+        self.assertEqual(row["models"][MODEL]["cache_read"], 5000)
+
+    def test_the_estimate_is_the_launch_records_never_linear(self):
+        self.launch("2170", estimate="450\n")
+        with mock.patch.object(sd.sm, "recorded_changed_lines", return_value=500):
+            row = self.session(
+                "s-est", "init-pr", self.worktree, [turn(1, self.worktree)]
+            )
+        self.assertEqual((row["estimate_lines"], row["changed_lines"]), (450, 500))
+        (self.substrate_dir / "2170.estimate").unlink()
+        row = self.session("s-est", "init-pr", self.worktree, [turn(1, self.worktree)])
+        self.assertIsNone(row["estimate_lines"])
+
+    def bootstrap(self, *calls) -> dict:
+        """A session whose turn ``i`` makes ``calls[i]`` (a ``(tool, input)``
+        pair, or ``None``), followed by one more plain turn."""
+        cwd = self.worktree
+        turns = [
+            turn(i + 1, cwd, *(call or (None, None))) for i, call in enumerate(calls)
+        ]
+        turns.append(turn(len(calls) + 1, cwd))
+        return self.session("s-boot", "init-pr", cwd, turns)["bootstrap"]
+
+    def test_the_bootstrap_ends_at_a_file_edit(self):
+        boot = self.bootstrap(None, None, ("Edit", {}))
+        self.assertEqual(
+            (boot["ended_by"], boot["turns"], boot["all"]), ("edit", 3, False)
+        )
+        # The prefix after is the first request past the edit's own turn.
+        self.assertEqual(boot["prefix_after"], 4000)
+
+    def test_the_bootstrap_ends_at_a_board_write(self):
+        for call in (
+            ("mcp__linear__save_comment", {}),
+            (
+                "Bash",
+                {"command": "python3 .claude/tools/linear_issue.py append --id X"},
+            ),
+            ("Bash", {"command": "python3 .claude/tools/board_batch.py --ops o"}),
+        ):
+            with self.subTest(call=call):
+                boot = self.bootstrap(None, call)
+                self.assertEqual((boot["ended_by"], boot["turns"]), ("board", 2))
+                self.assertEqual(boot["prefix_after"], 3000)
+
+    def test_the_bootstrap_ends_at_a_question_to_the_operator(self):
+        boot = self.bootstrap(("AskUserQuestion", {}))
+        self.assertEqual((boot["ended_by"], boot["turns"]), ("question", 1))
+        self.assertEqual(boot["prefix_after"], 2000)
+
+    def test_the_earliest_marker_ends_it_and_the_bootstrap_tools_own_board_move_does_not(
+        self,
+    ):
+        own = (
+            "Bash",
+            {"command": "python3 .claude/tools/init_pr_bootstrap.py --tag 1"},
+        )
+        read = ("Bash", {"command": "python3 .claude/tools/linear_issue.py read X"})
+        boot = self.bootstrap(own, read, ("AskUserQuestion", {}), ("Edit", {}))
+        self.assertEqual((boot["ended_by"], boot["turns"]), ("question", 3))
+
+    def test_a_session_with_none_of_the_three_is_all_bootstrap_and_flagged(self):
+        boot = self.bootstrap(None, None)
+        self.assertEqual(
+            (boot["ended_by"], boot["all"], boot["turns"]), (None, True, 3)
+        )
+        self.assertIsNone(boot["prefix_after"])
+
+    def test_the_bootstrap_cost_is_its_turns_priced(self):
+        boot = self.bootstrap(None, ("Edit", {}))
+        priced = sm.Cost.price_by_model(
+            {MODEL: sm.Tokens(output=20, cache_read=3000)}
+        ).total()
+        self.assertAlmostEqual(boot["cost"], priced)
+
+    def test_the_twin_records_each_knob_once_and_a_missing_key_as_none(self):
+        def read(key):
+            if key == "fleet.total":
+                return 7
+            raise KeyError(key)
+
+        knobs = sd.knob_values(read)
+        self.assertEqual(set(knobs), set(sd.KNOB_KEYS))
+        self.assertEqual((knobs["fleet.total"], knobs["spec.max_ticks"]), (7, None))
+        self.assertEqual(sd.to_twin("d", "s", [], {}, [], knobs=knobs)["knobs"], knobs)
+
+    def test_an_old_digest_without_the_fields_still_loads(self):
+        old = {"date": "d", "sessions": [{"session_id": "s", "verb": "task"}]}
+        path = self.base / "old.json"
+        path.write_text(json.dumps(old))
+        twin = sd.load_twin(path)
+        self.assertEqual(twin["knobs"], {})
+        row = twin["sessions"][0]
+        for key in sd.SESSION_RECORD_FIELDS:
+            self.assertIsNone(row[key])
+        self.assertEqual(row["verb"], "task")
+
+
 if __name__ == "__main__":
     unittest.main()

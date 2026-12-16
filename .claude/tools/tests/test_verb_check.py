@@ -42,16 +42,23 @@ TITLES = {
 }
 
 
-def _run(argv, title=None, *, error=None, key="lin_api_test"):
+def _run(
+    argv, title=None, *, error=None, key="lin_api_test", body="", body_error=False
+):
     def fetch(api_key, identifier):
         if error is not None:
             raise verb_check.VerbCheckError(error)
         return title
 
+    def fetch_body(api_key, identifier):
+        if body_error:
+            raise verb_check.VerbCheckError("body not read")
+        return body
+
     env = {"DROPSET_LINEAR_API_KEY": key} if key else {}
     err = io.StringIO()
     with mock.patch.dict(os.environ, env, clear=True), redirect_stderr(err):
-        code = verb_check.run(argv, fetch=fetch)
+        code = verb_check.run(argv, fetch=fetch, fetch_body=fetch_body)
     return code, err.getvalue()
 
 
@@ -139,8 +146,37 @@ class IssueMode(unittest.TestCase):
             mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}, clear=True),
             redirect_stdout(io.StringIO()),
         ):
-            verb_check.run(["eng-0123"], fetch=fetch)
+            verb_check.run(["eng-0123"], fetch=fetch, fetch_body=lambda *_: "")
         self.assertEqual(seen, ["ENG-123"])
+
+    def test_a_task_prints_its_filed_estimate_last(self):
+        body = "Spec.\n\n**Estimate**: \\~450 changed lines\n\n**Fingerprint**: a:b"
+        for title, line in (
+            ("[Task/Bedrock] Do x", "task bedrock est=450\n"),
+            ("[Task/Bedrock] Claude: Do x", "task bedrock claude est=450\n"),
+            # Only a task carries an estimate to record.
+            ("[Chore/Anthropic] Do x", "chore anthropic\n"),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(_issue("1234", title, body=body), (0, line, ""))
+
+    def test_an_estimate_is_a_whole_line_and_a_thousands_comma_reads(self):
+        for body, line in (
+            ("**Estimate**: ~1,200 changed lines", "task bedrock est=1200\n"),
+            ("see **Estimate**: ~9 changed lines here", "task bedrock\n"),
+            ("**Estimate**: about 40 lines", "task bedrock\n"),
+            ("", "task bedrock\n"),
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(
+                    _issue("1234", "[Task/Bedrock] x", body=body), (0, line, "")
+                )
+
+    def test_an_unreadable_body_prints_no_estimate_and_never_refuses(self):
+        self.assertEqual(
+            _issue("1234", "[Task/Bedrock] x", body_error=True),
+            (0, "task bedrock\n", ""),
+        )
 
     def test_usage(self):
         # The removed check and print modes are usage errors now, a name too.
