@@ -896,6 +896,16 @@ def relation_lines(api_key: str, identifiers: list[str]) -> list[str]:
     return lines
 
 
+def issue_state(api_key: str, identifier: str) -> str | None:
+    """One issue's workflow state NAME (``In Review``), or ``None`` when the
+    issue is not found. A read for a tool's own branch, never a body."""
+    line = state_lines(api_key, [identifier])[0]
+    parts = line.split(" | ")
+    if len(parts) < 2 or parts[1].startswith("(not found"):
+        return None
+    return parts[1].rsplit(" (", 1)[0]
+
+
 def _state_query(count: int) -> str:
     """One aliased ``issue(id:)`` lookup per identifier, in one round trip."""
     params = ", ".join(f"$i{n}: String!" for n in range(count))

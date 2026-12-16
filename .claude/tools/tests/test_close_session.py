@@ -876,6 +876,8 @@ class ParkTests(unittest.TestCase):
         dry_run=False,
         no_exit=False,
         alive=lambda _pid: True,
+        issue_state="In Progress",
+        tier=None,
         **fake,
     ):
         fake.setdefault("prs", self.OPEN)
@@ -892,6 +894,8 @@ class ParkTests(unittest.TestCase):
             ),
             run=runner,
             writer=writer,
+            state_reader=lambda _issue: issue_state,
+            tier_reader=lambda _base, _worktree: tier,
             pid=1000,
             alive=alive,
             coster=lambda sid, _notes: f"cost {sid}\n" if sid else None,
@@ -921,6 +925,45 @@ class ParkTests(unittest.TestCase):
         self.assertEqual(
             result["notifications"], "dismissed 0 notification(s), unsubscribed 0"
         )
+
+    def test_park_of_an_in_review_session_with_an_open_pr_writes_in_progress(self):
+        # A remote red, conflict or dequeue ends terminal: the way back.
+        rc, result, _, writer, _ = self._park(issue_state="In Review")
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(writer.calls, [("ENG-1669", "In Progress", False)])
+        self.assertIn("left terminal", " ".join(result["notes"]))
+
+    def test_an_advisor_worktree_park_writes_no_state(self):
+        rc, result, _, writer, _ = self._park(issue_state="In Review", tier="advisor")
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(writer.calls, [])
+
+    def test_a_merged_prs_park_stays_in_review(self):
+        brief = "spec\n\n**Resume brief**: next step, finish the tail\n"
+        merged = [{"number": 503, "state": "MERGED", "headRefOid": "x"}]
+        rc, result, _, writer, _ = self._park(
+            body=brief, prs=merged, issue_state="In Review"
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(writer.calls, [])
+
+    def test_a_failed_state_write_on_a_park_is_a_note_never_a_refusal(self):
+        def boom(_issue):
+            raise RuntimeError("linear down")
+
+        rc, result = close(
+            ns(state=None, park=True, no_exit=False, session_id=None, dry_run=False),
+            run=NotifyingRun(prs=self.OPEN),
+            writer=Writer(),
+            state_reader=boom,
+            tier_reader=lambda _b, _w: None,
+            pid=1000,
+            alive=lambda _pid: True,
+            coster=lambda sid, _notes: None,
+            body_reader=lambda _issue: self.BRIEF,
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertTrue(any("terminal state not left" in n for n in result["notes"]))
 
     def test_park_marks_its_own_prs_threads_done_and_keeps_the_subscription(self):
         rc, result, runner, _, _ = self._park(threads=[("t1", 715), ("t2", 777)])

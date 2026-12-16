@@ -15,18 +15,23 @@ checkpoint; this document is the protocol, and `fleet down` is the verb.
 every in-flight issue (state type `started`, the set `fleet go`
 reopens) and splits it with **no time argument**:
 
-- **finish**: the issue is In Review, so `review-pr` has already
-  handed off at the queue, or an `architect` parent has put its
-  filing ask ([the parent's finisher rule](#the-parents-finisher-rule));
-  any other `architect` session listed here (an empty-list survey at
-  its close ask) parks at In Review as a pauser does;
-- **finish-on-green**: the issue is In Progress and its open PR only
-  waits on its checks: not a draft, `mergeable` exactly `MERGEABLE`,
-  `mergeStateStatus` `BLOCKED`, `CLEAN` or `HAS_HOOKS` (no rebase or
-  red check owed), its head commit's check rollup `PENDING` or
-  `SUCCESS`, and no review thread unresolved. An `UNKNOWN` mergeable
-  state, a draft, a head with no check run (the skip trailer) or an
-  unread PR column is pause;
+- **finish**: the issue is In Review. For a PR session that is
+  **terminal**: the merge gate wrote it at the local green, so only
+  waits and asks remain (remote checks, the enqueue, the queue, the
+  merge, the Done question). Each row names its stage: `on checks`,
+  `queued` or `merged`. An `architect` parent has put its filing ask
+  ([the parent's finisher rule](#the-parents-finisher-rule)); any other
+  `architect` session listed here (an empty-list survey at its close
+  ask) parks at In Review as a pauser does;
+- **finish-on-green**: the issue is In Progress and its open PR's head
+  is the **trigger commit** (the head message lacks the skip trailer),
+  `mergeable` exactly `MERGEABLE`, `mergeStateStatus` `BLOCKED`,
+  `CLEAN`, `DRAFT` or `HAS_HOOKS` (no rebase or red check owed), check
+  rollup `PENDING` or `SUCCESS`, and no review thread unresolved, **draft
+  or not**: the draft flag only holds the PR until the local green and is
+  never read. A session in this **race window** is not terminal yet. An
+  `UNKNOWN` mergeable state, a skip-trailer head or an unread PR column
+  is pause;
 - **pause**: everything else, chores included, however close the
   session thinks it is.
 
@@ -75,17 +80,19 @@ or **pause**, and points here. Do this, in order, and start nothing new:
    no park. The operator answers the question in your tab or parks you from it.
    An `architect` parent follows [its own rule](#the-parents-finisher-rule)
    instead.
-1. **Finish on green** (In Progress, your PR waiting only on its checks):
-   start no new work and wait for the checks until 1800 seconds after the
-   message, so a hung check cannot hold the wind-down open: await the gate's
-   backgrounded call if one is in flight, else make one
-   `wait_for_checks.py --pr <n> --timeout 1800` call. On green, carry on
-   through `review-pr` steps 19–20: the summary, the mergeability re-check, In
-   Review, the enqueue, asked unless the task is an in-band Todo (an unanswered
-   ask is answered in the tab or parked from it, as the Done question is). From
-   the enqueue you are a finisher, under step 1 and the linear-path rule. A red
-   check, a timeout, a needed rebase, uncommitted work, a dequeue, a review
-   thread or anything else wanting work: pause (step 3) and stand down.
+1. **Finish on green** (In Progress, your trigger head's checks running): send
+   the scheduler
+   `Local check running; terminal on its green, standing down on a red.` and do
+   exactly that, waiting at most 1800 seconds after the message so a hung check
+   cannot hold the wind-down open: await the gate's backgrounded call if one is
+   in flight, else make one `wait_for_checks.py --pr <n> --timeout 1800` call.
+   The gate's local green makes you terminal (In Review). On green, carry on
+   through `review-pr` steps 19–20: the summary, the mergeability re-check, the
+   enqueue, asked unless the task is an in-band Todo (an unanswered ask is
+   answered in the tab or parked from it, as the Done question is). From the
+   enqueue you are a finisher, under step 1 and the linear-path rule. A local
+   red, a red check, a timeout, a needed rebase, uncommitted work, a dequeue, a
+   review thread or anything else wanting work: pause (step 3) and stand down.
 1. **Pause** (everything else): reach your first safe point, push a
    checkpoint and write your next step as the resume brief
    ([Pausers](#pausers)).
@@ -100,14 +107,26 @@ or **pause**, and points here. Do this, in order, and start nothing new:
 
 After the wind-down message, an In Review session proceeds only while
 its remaining path to merge is **linear**: CI green or running,
-enqueue, queue run, merged, with no local work between. The first
-event needing local work or a retry is grounds to stand down at once:
+enqueue, queue run, merged, with no local work between. A terminal
+session waits for its checks, enqueues unasked once they are green and
+never rebases or fixes. The first event needing local work or a retry
+ends terminal and is grounds to stand down at once:
 
 - a rebase (the base moved; `mergeable` reads `CONFLICTING` or
   `DIRTY`);
 - CI red on the PR's own checks;
 - a dequeue of any kind, or any re-enqueue;
-- a lens finding that reopens the review.
+- a lens finding or a reopened review.
+
+The stand-down's park writes **In Progress** for an In Review issue
+whose PR is open and unmerged (`close_session.py --park`), so the board
+shows a paused session, not a handed-off one; an advisor-tier worktree
+(an `architect` session) writes no state, and a merged PR's park stays
+In Review. The gate, at entry, likewise writes In Progress for an issue
+reading In Review, so a later commit racing the gate again is not shown
+as terminal. A failed Linear write at the local green is a note on the
+gate's line and never changes its exit; a local red after the trigger
+writes no mark and the PR stays a draft.
 
 The rebase and the second review are tomorrow's, in one pass: a
 rebase at wind-down buys a second review, unsupervised after the

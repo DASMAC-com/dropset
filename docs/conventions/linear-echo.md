@@ -162,7 +162,7 @@ each skill must honor:
 
 **The nominal budget is three writes on the worktree's own issue**: In
 Progress at `init-pr` bootstrap, ticks-plus-state at `review-pr`, and In
-Review at the merge-queue handoff. Stating the number is what makes an
+Review at the gate's local green. Stating the number is what makes an
 overrun *detectable* — without one, a session can have the MCP writer as
 its second-costliest tool while every individual skill step is
 compliant, which is exactly how ≈20k went unremarked. `review-pr`

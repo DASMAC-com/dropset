@@ -4,9 +4,11 @@
 When the operator says the fleet is closing out, the scheduler (or the
 operator) runs this. It lists every in-flight issue (state type ``started``,
 the set ``fleet_resume`` reopens tomorrow), splits it with **no time
-argument** — **finish** when the issue is In Review (``review-pr`` has handed
-off at the queue), **finish-on-green** when it is In Progress with a PR that
-only waits on its checks (:func:`waits_only_on_checks`), **pause** for
+argument** — **finish** when the issue is In Review (terminal: only waits and
+asks remain, its stage ``on checks``, ``queued`` or ``merged``),
+**finish-on-green** when it is In Progress with a PR whose head is the trigger
+commit and that only waits on its checks (:func:`waits_only_on_checks`, draft
+or not), **pause** for
 everything else, chores included — and prints the three message texts the
 scheduler sends, one ``SendMessage`` per live session.
 
@@ -40,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 
 import fleet_resume
@@ -50,8 +53,11 @@ VERDICTS = (FINISH, FINISH_ON_GREEN, PAUSE)
 # The finish-on-green signal, In Progress only. `mergeable` must read exactly
 # MERGEABLE: UNKNOWN (GitHub still computing) pauses, as on the night of the
 # ruling. A merge state outside this set wants work first: DIRTY or BEHIND a
-# rebase, UNSTABLE a red check, DRAFT a draft (`isDraft` is read too).
-GREEN_MERGE_STATES = {"BLOCKED", "CLEAN", "HAS_HOOKS"}
+# rebase, UNSTABLE a red check. DRAFT is admitted: a draft is the hold before
+# the local green, not a wait for work (`isDraft` is never read to classify).
+GREEN_MERGE_STATES = {"BLOCKED", "CLEAN", "DRAFT", "HAS_HOOKS"}
+# The commit-message trailer that keeps a push from starting remote CI.
+SKIP_TRAILER_RE = re.compile(r"^skip-checks:\s*true\s*$", re.IGNORECASE | re.MULTILINE)
 # The head commit's check rollup: PENDING is checks running, SUCCESS is green
 # and only the enqueue left. EXPECTED is left out: a head pushed with the skip
 # trailer can read it with nothing running, and nothing would ever turn green.
@@ -80,10 +86,11 @@ def _message(verdict: str) -> str:
 
 FINISH_MESSAGE = _message(FINISH)
 PAUSE_MESSAGE = _message(PAUSE)
+LOCAL_CHECK_NOTE = "Local check running; terminal on its green, standing down on a red."
 FINISH_ON_GREEN_MESSAGE = (
-    f"Fleet wind-down, verdict {FINISH_ON_GREEN}: start nothing new; wait for "
-    f"checks {CHECKS_WAIT_SECONDS}s at most (--timeout {CHECKS_WAIT_SECONDS}); on "
-    f"green enqueue and finish, on anything else pause. Steps: {WINDDOWN_DOC}, section "
+    f"Fleet wind-down, verdict {FINISH_ON_GREEN}: send the scheduler "
+    f'"{LOCAL_CHECK_NOTE}" and do exactly that, waiting {CHECKS_WAIT_SECONDS}s '
+    f"at most (--timeout {CHECKS_WAIT_SECONDS}). Steps: {WINDDOWN_DOC}, section "
     f'"{STAND_DOWN_SECTION}".'
 )
 MESSAGES = {
@@ -106,14 +113,31 @@ def open_threads(pr: dict) -> int:
     return sum(1 for t in nodes if not t.get("isResolved"))
 
 
+def head_message(pr: dict) -> str:
+    """The head commit's message, or ``""`` when unread."""
+    nodes = (pr.get("commits") or {}).get("nodes") or []
+    commit = ((nodes[-1] if nodes else None) or {}).get("commit") or {}
+    return commit.get("message") or ""
+
+
+def head_is_trigger(pr: dict) -> bool:
+    """Whether the head is the trigger commit: the one commit without the
+    ``skip-checks: true`` trailer, so remote CI ran on it. An unread message
+    is no trigger."""
+    message = head_message(pr)
+    return bool(message) and not SKIP_TRAILER_RE.search(message)
+
+
 def waits_only_on_checks(pr: dict) -> bool:
     """Whether an open PR's one remaining wait is its checks (or none left).
 
-    Ready (not a draft), ``MERGEABLE`` (never UNKNOWN), no rebase or red
-    check owed, its checks running or green, and no review thread open.
+    The head is the trigger commit, ``MERGEABLE`` (never UNKNOWN), no rebase
+    or red check owed, its checks running or green, and no review thread
+    open. The draft flag is never read: a draft is the hold before the local
+    green, which a session in the race window still waits on.
     """
     return (
-        not pr.get("isDraft")
+        head_is_trigger(pr)
         and pr.get("mergeable") == "MERGEABLE"
         and pr.get("mergeStateStatus") in GREEN_MERGE_STATES
         and checks_state(pr) in GREEN_CHECK_STATES
@@ -123,7 +147,8 @@ def waits_only_on_checks(pr: dict) -> bool:
 
 def split(state: str | None, pr: dict | None = None) -> str:
     """``finish`` for In Review; ``finish-on-green`` for In Progress with an
-    open PR that only waits on its checks; ``pause`` for everything else,
+    open trigger-head PR that only waits on its checks; ``pause`` for
+    everything else,
     an unread PR (``pr`` None) included."""
     if state == "In Review":
         return FINISH
@@ -148,6 +173,16 @@ def doomed(row: dict) -> bool:
     return (
         row["mergeable"] in DOOMED_MERGEABLE or row["merge_state"] in DOOMED_MERGE_STATE
     )
+
+
+def stage(row: dict) -> str | None:
+    """Where a finisher's PR is: ``merged``, ``queued`` or ``on checks``;
+    ``None`` with no open PR to place (PR-less by design, or unread)."""
+    if row["merged"]:
+        return "merged"
+    if row["pr"] is None:
+        return None
+    return "queued" if row["queue"] else "on checks"
 
 
 def rows(issues: list[dict], live: set[str], prs: dict[str, list[dict]] | None):
@@ -177,6 +212,7 @@ def rows(issues: list[dict], live: set[str], prs: dict[str, list[dict]] | None):
             "threads": open_threads(pr) if pr else 0,
             "queue": queue.get("state"),
         }
+        row["stage"] = stage(row) if row["group"] == FINISH else None
         row["doomed"] = read and doomed(row)
         out.append(row)
     # Live first, then by verdict (finish, finish-on-green, pause), then number.
@@ -201,7 +237,8 @@ def line(row: dict) -> str:
         pr = "PR merged" if row["merged"] else "no PR"
     flag = " DOOMED: stands down at once" if row["doomed"] else ""
     where = "tab open" if row["live"] else "no tab"
-    return f"  {row['tag']} [{row['state']}] {where} | {pr}{flag}"
+    stage_ = f" {row['stage']}" if row.get("stage") else ""
+    return f"  {row['tag']} [{row['state']}{stage_}] {where} | {pr}{flag}"
 
 
 def summary(listed: list[dict], note: str | None) -> list[str]:
