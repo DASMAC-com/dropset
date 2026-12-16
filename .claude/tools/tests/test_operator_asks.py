@@ -3,15 +3,11 @@
 from __future__ import annotations
 
 import json
-import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-import operator_asks as oa  # noqa: E402
-import review_tier  # noqa: E402
+import operator_asks as oa
+import review_tier
 
 # Built by concatenation so this file's own text trips no integrity pattern.
 NOQA = "x = 1  # no" + "qa: E402"
