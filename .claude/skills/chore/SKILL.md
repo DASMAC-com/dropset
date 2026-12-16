@@ -134,7 +134,8 @@ the analyst's purge ask).
       Done and close?"* — **"Mark Done (Recommended)"** first, **"Leave
       In Progress"** second. A chore that cannot put the ask ends In
       Progress on the terminal brief; the fleet resume reopens it and
-      its first act is this ask. The figure excludes that turn and the close
+      its first act is this ask, any other work first replacing the terminal
+      brief's last line. The figure excludes that turn and the close
       call after it; the close's cost line and the exit estimate count
       them. On the yes, the session's **last** tool call
       **ends** it: Done, the cost line, the tab marked green and moved
@@ -147,9 +148,10 @@ the analyst's purge ask).
         --issue ENG-<n>
       ```
 
-   1. **On a no** (or a skipped ask), **replace the terminal brief**
-      with the real next step (a `linear_patch.py patch` `replace` op
-      on its last line, so no body is re-sent), then end the same way
+   1. **On a no**, **replace the terminal brief** with the real next
+      step (a `linear_patch.py patch` `replace` op on its last line, so
+      no body is re-sent); **on a skipped ask** none was appended, so
+      append a real resume brief instead. Then end the same way
       with no state written, the issue In Progress — the cost line, the
       tab green and leftmost, then the client (a pause whose body does
       not end in a brief is refused):

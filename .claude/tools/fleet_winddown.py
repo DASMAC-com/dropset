@@ -315,7 +315,8 @@ def run(argv: list[str]) -> int:
         prog="fleet_winddown.py",
         description=(
             "List the fleet for a wind-down: finish In Review, finish-on-green "
-            "an In Progress PR waiting only on checks, pause the rest."
+            "an In Progress PR waiting only on checks, list a chore on its "
+            "terminal brief as awaiting Done, pause the rest."
         ),
     )
     parser.add_argument("--json", action="store_true", help="every row, as JSON")
