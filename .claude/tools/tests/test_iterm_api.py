@@ -925,7 +925,7 @@ class DispatchPlacement(unittest.TestCase):
                 window, original, ["A", "B"], ttys, untyped, tab_roles
             )
         )
-        # Index 1 then 2: each insert pushes the planning tab right by one, so
+        # Index 1 then 2: each insert pushes the planning tab one later, so
         # A comes before B and both come before the planning tab.
         self.assertEqual(
             self.log,

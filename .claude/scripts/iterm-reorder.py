@@ -410,7 +410,7 @@ class Queue:
         return "neutral", 0
 
     def plan(self, views: list[TabView], now: float) -> list[int]:
-        """The indices of ``views`` (one window, current order) left to right."""
+        """The indices of ``views`` (one window, current order) first to last."""
         self._tick(now)
         ranked = []
         for index, view in enumerate(views):

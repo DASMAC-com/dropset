@@ -712,7 +712,7 @@ def insert_index(tab_roles: list[str | None], role: str | None) -> int | None:
     * Any other daily role goes just before the last curator tab, so a
       later one lands nearest the curator: the pre-launch's `curate + analyze`
       batch, then a dispatched `schedule`, rests as curate, plan, analyze from
-      the last, and any other order is the reorderer's to repair. With no
+      the end, and any other order is the reorderer's to repair. With no
       curator tab a daily role takes a worker's place.
     * Everything else goes just before the run of daily-role tabs resting
       last, so they stay last without waiting on a reorder pass. While the
