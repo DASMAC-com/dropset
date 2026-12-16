@@ -1275,7 +1275,9 @@ SESSION_RECORD_FIELDS = (
 
 def load_twin(path: Path) -> dict:
     """A digest's JSON, with the fields a later digest added filled as
-    absent (``None``; ``knobs`` empty), so a reader never branches on age."""
+    absent (``None``; ``knobs`` empty), so a reader never branches on age.
+    The reader for the later tables that consume the record; the existing
+    readers use ``.get`` and already tolerate the absence."""
     twin = json.loads(path.read_text(encoding="utf-8"))
     twin.setdefault("knobs", {})
     for session in twin.get("sessions", []):
