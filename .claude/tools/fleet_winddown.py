@@ -184,7 +184,7 @@ def doomed(row: dict) -> bool:
         return False
     if row["pr"] is None:
         # Merged (its tail is all that is left) or PR-less by design (an
-        # architect or chore handed off at In Review): nothing to doom.
+        # architect handed off at In Review): nothing to doom.
         return False
     return (
         row["mergeable"] in DOOMED_MERGEABLE or row["merge_state"] in DOOMED_MERGE_STATE
@@ -334,7 +334,8 @@ def run(argv: list[str]) -> int:
     try:
         briefs = terminal_chores(api_key, issues)
     except fleet_resume.FleetResumeError as exc:
-        briefs, note = set(), (note or "") + f" chore bodies unread ({exc})"
+        unread = f"chore bodies unread ({exc})"
+        briefs, note = set(), f"{note}; {unread}" if note else unread
     listed = rows(issues, live, prs, briefs)
     if args.json:
         payload = {

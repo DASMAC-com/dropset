@@ -1730,7 +1730,10 @@ def after_exit(
     exited = not alive(pid)
     tty = step.get("tty")
     checkable = bool(tty) and leader is not None and leader != pid
-    held = holds_tty(leader, tty, alive, ps) if checkable else None
+    try:
+        held = holds_tty(leader, tty, alive, ps) if checkable else None
+    except Exception:  # noqa: BLE001 — an unreadable tty never skips the exit log
+        held = None
     if step.get("log"):
         try:
             mark_exit(Path(step["log"]), step["record"]["id"], exited, held)

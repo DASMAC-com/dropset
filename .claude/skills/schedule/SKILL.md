@@ -208,7 +208,7 @@ clusters, the holds pending the operator's tick in the curator's tab. Then:
   kill. One that cannot be done in the moment is filed at Urgent
   (step 4) and the curator surfaces it once: `[Operator]`, held
   in Todo until the operator's Done, or a chore when a session can
-  do the surrounding work, run to In Review. There is no third
+  do the surrounding work, run to Done. There is no third
   path.
 - **Release chains** the state of play names as landed; confirm
   a link's state with `linear_issue.py state ENG-<a> …`, one line

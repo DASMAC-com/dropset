@@ -32,6 +32,8 @@ reopens) and splits it with **no time argument**:
   never read. A session in this **race window** is not terminal yet. An
   `UNKNOWN` mergeable state, a skip-trailer head or an unread PR column
   is pause;
+- **awaiting Done**: an In Progress chore whose issue ends in the terminal
+  brief; listed, never messaged, counted accounted for;
 - **pause**: everything else, chores included, however close the
   session thinks it is.
 
@@ -262,8 +264,10 @@ each miss, whether the client exited), and a line a detached child writes onto
 the tab once the client is gone (`session ended: tab green, leftmost`, the
 misses by name, or that the client outlived the SIGTERM). The tab line is
 skipped once the tab's own shell no longer holds its tty (no tty, a closed or a
-reused tab), the log alone then carrying the outcome; `client_exited` left
-`null` means no child recorded an exit (a kept client, or a child that died).
+reused tab), the log alone then carrying the outcome. Each line also holds the
+session's `role` and `tty_held`, whether that shell still held the tty; either
+`client_exited` or `tty_held` left `null` means no child recorded it (a kept
+client, a child that died, or no tty to check).
 A failed color or move is recorded and never stops the end.
 
 The order falls out of the hand-over, and no session waits on another's end:

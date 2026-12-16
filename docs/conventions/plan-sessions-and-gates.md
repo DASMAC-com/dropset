@@ -149,10 +149,10 @@ lands outside the repo (a key file, a local deploy, a one-off probe), on the
 read-only posture but **not the worktree**: it never produces a PR, so it
 launches in the **base checkout** with no worktree, branch or `init-pr`, and its
 only prompt is `/chore <n>` — the `chore` skill bootstraps from the issue, which
-is the whole brief, and closes by moving it to In Review and then asking once in
-the tab to mark it Done; the yes is `close_session.py --end`, the no-worktree
-end that also ends its client; a no or a pause is the same call with no state.
-**A Bedrock launch, resumes included, probes the model first** — one
+is the whole brief, and stays In Progress, appends a terminal brief and asks
+once in the tab to mark it Done; the yes is `close_session.py --end`, the
+no-worktree end that also ends its client; a no or a pause is the same call with
+no state. **A Bedrock launch, resumes included, probes the model first** — one
 `maxTokens: 1` Converse call with the agent key — and refuses with the error on
 anything but an answer (an alias, which Bedrock cannot resolve, is skipped with
 a note): a tab whose identity may not invoke the model otherwise 403s on every
