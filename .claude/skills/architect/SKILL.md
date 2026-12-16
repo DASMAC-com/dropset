@@ -493,6 +493,24 @@ at the cap is clear.
 - **A design with any box uses a spec file**, never the issue body
   alone, since the check reads only a file.
 
+### A message mid-review restates the state
+
+Assume the operator has not looked at the session since last giving
+feedback: they tend other sessions while a round waits. So **every
+message from another session that makes you print to the terminal or
+update a file** ends in a full printout, unasked, in this order:
+
+1. **One line** naming the sender and what it changed.
+1. **Where the round stands.**
+1. **What is new** since the operator's last feedback (before any
+   feedback, since the session began), each item marked `(new)`.
+1. **What the operator must look at or do now.**
+
+The printout **stands alone**: it replaces every earlier review request
+(an announcement, a tick ask, an `AskUserQuestion`) and never points
+back to one for the list. A message that changes nothing and prints
+nothing triggers none. This binds plan sessions only.
+
 ### Spec trees: outline first, break down when due
 
 **Round zero.** A design's first round is an **outline, not a spec**: its
