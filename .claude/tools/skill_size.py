@@ -641,9 +641,12 @@ def main(argv: list[str] | None = None) -> int:
         if line:
             print(line)
         # Lazy: convention_refs imports this module.
-        from convention_refs import pointer_line
+        try:
+            from convention_refs import pointer_line
 
-        pointed = pointer_line(args.root, args.path)
+            pointed = pointer_line(args.root, args.path)
+        except Exception:  # best-effort: the headroom line above stands alone
+            pointed = None
         if pointed:
             print(pointed)
         return 0

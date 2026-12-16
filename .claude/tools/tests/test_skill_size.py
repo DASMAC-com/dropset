@@ -534,6 +534,12 @@ class PathHeadroom(Fixture):
         self.assertIn("pointer-budget: docs/conventions/doc.md", out)
         self.assertIn("/ 8,000, room", out)
 
+    def test_a_cited_doc_past_the_budget_says_lint_will_fail(self):
+        self.put("docs/conventions/doc.md", "# Doc\n\n" + "w" * 8_100 + "\n")
+        self.put("CLAUDE.md", "See `docs/conventions/doc.md`.\n")
+        _, out, _ = self.run_tool("--path", str(self.root / "docs/conventions/doc.md"))
+        self.assertIn("bytes over, lint will fail", out)
+
     def test_a_doc_nothing_cites_has_no_pointer_line(self):
         self.put("docs/conventions/doc.md", "# Doc\n\nbody\n")
         _, out, _ = self.run_tool("--path", str(self.root / "docs/conventions/doc.md"))

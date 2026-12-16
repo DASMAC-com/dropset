@@ -748,7 +748,7 @@ def pointer_line(repo: Path, path: Path) -> str | None:
         return None
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
     best: tuple[int, str] | None = None
     for citer in iter_pointer_citers(repo):
@@ -756,7 +756,7 @@ def pointer_line(repo: Path, path: Path) -> str | None:
             continue
         try:
             found = pointers(citer.read_text(encoding="utf-8"), whole_files=True)
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             continue
         for pointer in found:
             target = resolve_target(repo, pointer.path, citer)

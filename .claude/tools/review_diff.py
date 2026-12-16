@@ -1720,6 +1720,7 @@ def _queue_entries(numbers: list[int]) -> dict[int, bool]:
     ``wait_for_checks``, which would widen the CI ``every`` class (that tool
     imports this module).
     """
+    numbers = [n for n in numbers if isinstance(n, int)]
     if not numbers:
         return {}
     fields = " ".join(

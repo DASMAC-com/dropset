@@ -369,25 +369,23 @@ Some text is paid for before any tool runs. Three residency classes:
 - **C — read at a trigger:** sibling files, convention docs, tool
   results. `session_metrics.py` already ranks these.
 
-`.claude/tools/skill_size.py` caps the committed members of A, and B, in
-bytes as `wc -c` reports
-them: **32,000** per entry file (frontmatter and rendered regions
-included), **1,024** per description, **32,000** for `CLAUDE.md`. It runs
-as the `skill-size` lint hook, so CI enforces it. **The caps are byte
-budgets, not token budgets at an assumed ratio**: a session's measured
-bytes per token feeds `session_metrics.py`'s token figures and is never
-grounds for moving a cap.
-`make skill-size ARGS=--report` ranks the skills with their siblings'
-total, then lists the bounded files below. **A size question at another
-ref takes the narrow form**: `wc -c` on the worktree file, or
+`.claude/tools/skill_size.py` caps the committed members of A, and B, in bytes
+as `wc -c` reports them: **32,000** per entry file (frontmatter and rendered
+regions included), **1,024** per description, **32,000** for `CLAUDE.md`. It
+runs as the `skill-size` lint hook, so CI enforces it. **The caps are byte
+budgets, not token budgets at an assumed ratio**: a session's measured bytes per
+token feeds `session_metrics.py`'s token figures and is never grounds for moving
+a cap. `make skill-size ARGS=--report` ranks the skills with their siblings'
+total, then lists the bounded files below. **A size question at another ref
+takes the narrow form**: `wc -c` on the worktree file, or
 `show_at_ref.py <ref> <path> --count` for the base. Never
-`git show <ref>:<path>`, which prints the whole blob whatever `--stat`
-or `--no-patch` says. **Editing a capped file, read its room in one
-call**: `skill_size.py --changed` (base `origin/main`) prints each touched
-subject's size, delta against the merge base, limit and room, and
-`--path <file>` one file's line (the optional `skill_size_headroom.py`
-hook prints it after each edit), never a `wc -c` after each edit;
-`convention_refs.py --extents <path>` maps one file's sections.
+`git show <ref>:<path>`, which prints the whole blob whatever `--stat` or
+`--no-patch` says. **Editing a capped file, read its room in one call**:
+`skill_size.py --changed` (base `origin/main`) prints each touched subject's
+size, delta against the merge base, limit and room, and `--path <file>` one
+file's line, plus its pointer-budget room when cited (the optional
+`skill_size_headroom.py` hook prints it after each edit), never a `wc -c` after
+each edit; `convention_refs.py --extents <path>` maps one file's sections.
 
 **There are no exceptions for A and B.** No baseline, ceiling or
 admission path exists for them, so the only remedies for an over-cap
