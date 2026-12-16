@@ -1588,10 +1588,11 @@ class PassTests(unittest.TestCase):
         self.assertEqual([i["kind"] for i in items], [upkeep.OPERATOR] * 2)
         self.assertTrue(
             items[0]["text"].startswith(
-                "stores: unknown .claude/plan-1.json (2.0K, 4 days old): give it a row"
+                "stores: .claude/plan-1.json (2.0K, 4 days old) is a path a tool wrote"
             )
         )
-        self.assertIn("or fix the writer that leaked it", items[0]["text"])
+        self.assertIn("nothing purges it; add a row and a purge rule", items[0]["text"])
+        self.assertIn("or fix the tool that wrote it", items[0]["text"])
         self.assertIn(".claude/stray.log (5B, 1 days old)", items[1]["text"])
         self.assertNotIn("command", items[0])
 

@@ -2534,11 +2534,12 @@ def _stores(s: dict) -> list[dict]:
     """One `operator` item per entry no store names: a new store to give a
     manifest row and a purge rule, or a leak whose writer to fix."""
     step = (
-        "give it a row and a purge rule in .claude/config/stores.manifest.json,"
-        " or fix the writer that leaked it and remove it"
+        "a path a tool wrote that .claude/config/stores.manifest.json does"
+        " not list, so nothing purges it; add a row and a purge rule for it"
+        " there, or fix the tool that wrote it and delete the directory"
     )
     return [
-        _item("stores", OPERATOR, f"stores: unknown {entry}: {step}")
+        _item("stores", OPERATOR, f"stores: {entry} is {step}")
         for entry in s.get("unknown") or []
     ]
 

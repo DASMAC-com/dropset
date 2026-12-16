@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 
+import disk_report
 import hook_wiring
 import upkeep_fixes
 
@@ -280,8 +281,25 @@ class DiskItemTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(self.ran, [["brew", "cleanup", "-s"], ["brew", "autoremove"]])
         self.assertEqual(
-            line, f"disk 2: freed 8.0 GB ({8 * 1024**3} bytes) — disk: Homebrew: 8.0 GB"
+            line,
+            f"disk 2: freed 8.0 GB ({8 * 1024**3} bytes) (free 10.0 GB -> 18.0 GB)"
+            " — disk: Homebrew: 8.0 GB",
         )
+
+    def test_a_delete_that_frees_nothing_says_so(self):
+        self.frees = iter([10 * 1024**3, 10 * 1024**3])
+        line, rc = self.item(2)
+        self.assertEqual(rc, 0)
+        self.assertIn("freed nothing (free 10.0 GB -> 10.0 GB)", line)
+
+    def test_a_snapshot_date_is_the_only_argument_the_table_takes(self):
+        argv = disk_report.expand([["tm-snapshot", "2026-12-02-091510"]], Path("/h"))
+        self.assertEqual(
+            argv, [["tmutil", "deletelocalsnapshots", "2026-12-02-091510"]]
+        )
+        for bad in ("/", "2026-12-02", "x; rm -rf /", "--all"):
+            with self.subTest(bad), self.assertRaises(disk_report.FixRefused):
+                disk_report.expand([["tm-snapshot", bad]], Path("/h"))
 
     def test_a_failed_command_stops_the_sequence(self):
         line, rc = self.item(2, self.runner(lambda argv: 1))

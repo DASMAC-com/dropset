@@ -193,10 +193,12 @@ FIXES: dict[str, tuple[tuple[str, ...], ...]] = {
     "brew-cleanup": (("brew", "cleanup", "-s"), ("brew", "autoremove")),
     "rustup-uninstall": (("rustup", "toolchain", "uninstall", ARG),),
     "remove": (("rm", "-rf", ARG),),
+    "tm-snapshot": (("tmutil", "deletelocalsnapshots", ARG),),
     "worktree-prune": (("git", "worktree", "prune"),),
     "upkeep-prune": (("python3", ".claude/tools/upkeep.py", "prune", "--apply"),),
 }
 TOOLCHAIN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+SNAPSHOT_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}-\d{6}")
 
 
 def remove_roots(home: Path, repo: Path | None) -> tuple[list[Path], list[Path]]:
@@ -248,6 +250,8 @@ def _removable(arg: str, home: Path, repo: Path | None = None) -> bool:
 ARG_CHECKS: dict[str, Callable[[str, Path, Path | None], bool]] = {
     "rustup-uninstall": lambda arg, home, repo: bool(TOOLCHAIN_RE.fullmatch(arg)),
     "remove": _removable,
+    # `tmutil listlocalsnapshots` prints `2026-12-02-091510` dates.
+    "tm-snapshot": lambda arg, home, repo: bool(SNAPSHOT_DATE_RE.fullmatch(arg)),
 }
 # A printed command with no computed argument, as its table entries.
 STATIC_FIXES = {
@@ -855,13 +859,14 @@ def pass_items(rows: list[Row], dates: list[str]) -> list[dict]:
     and one `operator` for the Time Machine snapshots."""
     items: list[dict] = []
     if dates:
-        steps = "; ".join(f"`tmutil deletelocalsnapshots {d}`" for d in dates)
         items.append(
             {
-                "kind": "operator",
+                "kind": "fix",
                 "bucket": "Time Machine snapshots",
-                "text": f"Time Machine: {len(dates)} local snapshot(s) pin deleted"
-                f" blocks (freed space may not show); in a terminal: {steps}",
+                "text": f"Time Machine: delete {len(dates)} local snapshot(s) that pin"
+                " deleted blocks; the space Disk Utility calls reclaimable may not"
+                " all free, and the line says if none did",
+                "fixes": [["tm-snapshot", d] for d in dates],
             }
         )
     for r in select(rows, show_all=True):
@@ -997,10 +1002,10 @@ def gather(
         if str(vm) in sizes:
             rows.append(
                 Row(
-                    "Cowork VM (reset it through the app)",
+                    "Cowork VM (no command resets it; the app owns it)",
                     sizes[str(vm)],
                     0,
-                    "unverified",
+                    "no command",
                     "",
                 )
             )

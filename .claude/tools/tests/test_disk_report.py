@@ -485,12 +485,15 @@ class GatherTest(unittest.TestCase):
         self.assertEqual(
             by["Claude app Cache"]["fixes"], [["remove", str(claude / "Cache")]]
         )
-        self.assertEqual(by["Time Machine snapshots"]["kind"], "operator")
-        self.assertIn(
-            "`tmutil deletelocalsnapshots 2026-12-02-091510`",
-            by["Time Machine snapshots"]["text"],
+        self.assertEqual(by["Time Machine snapshots"]["kind"], "fix")
+        self.assertEqual(
+            by["Time Machine snapshots"]["fixes"],
+            [
+                ["tm-snapshot", "2026-12-02-091510"],
+                ["tm-snapshot", "2026-12-02-101512"],
+            ],
         )
-        vm = by["Cowork VM (reset it through the app)"]
+        vm = by["Cowork VM (no command resets it; the app owns it)"]
         self.assertEqual((vm["kind"], "fixes" in vm), ("operator", False))
         self.assertEqual(
             by[next(b for b in by if b.startswith("cargo registry"))]["kind"],
@@ -542,7 +545,7 @@ class GatherTest(unittest.TestCase):
         )
         self.assertIn("Claude app Cache", out)
         self.assertIn("Quit an app before clearing its cache.", out)
-        self.assertIn("Cowork VM (reset it through the app)", out)
+        self.assertIn("Cowork VM (no command resets it; the app owns it)", out)
         self.assertIn("cargo registry", out)
         # A bucket named past the column takes its own line, the size under it.
         # (`\s+`: the long temp path may wrap under the name.)
@@ -767,7 +770,7 @@ class PassItemsTest(unittest.TestCase):
         self.assertEqual(
             got,
             [
-                ("Time Machine snapshots", "operator"),
+                ("Time Machine snapshots", "fix"),
                 ("App cache big", "fix"),
                 ("Homebrew", "fix"),
                 ("claude-cli-nodejs cache", "operator"),
