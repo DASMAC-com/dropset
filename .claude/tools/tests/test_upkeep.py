@@ -481,6 +481,7 @@ class FakeRun:
         self.closed_fails = closed_fails
         self.refresh_due = refresh_due
         self.metrics_out = metrics_out
+        self.modules_out = {"dropped": [], "held": [], "linked": [], "failed": []}
         self.prune_out = prune_out or {
             "removed": [],
             "branches_removed": [],
@@ -532,6 +533,8 @@ class FakeRun:
                 json.dumps({"summary": summary, "failed": [], "notice": None}),
                 "",
             )
+        if tool == "prune_worktrees.py" and "--drop-node-modules" in cmd:
+            return 0, json.dumps(self.modules_out), ""
         if tool == "prune_worktrees.py":
             return 0, json.dumps(self.prune_out), ""
         if tool == "allowlist.py" and "refresh-due" in cmd:
@@ -601,8 +604,16 @@ def tearDownModule():
     _SCRATCH.cleanup()
 
 
-def tool_calls(run, name):
-    return [c for c in run.calls if len(c) > 1 and Path(c[1]).name == name]
+def tool_calls(run, name, modules=False):
+    """The calls to a tool; the idle node_modules pass is its own call, left
+    out unless ``modules``."""
+    return [
+        c
+        for c in run.calls
+        if len(c) > 1
+        and Path(c[1]).name == name
+        and (modules or "--drop-node-modules" not in c)
+    ]
 
 
 class PassTests(unittest.TestCase):
@@ -736,6 +747,36 @@ class PassTests(unittest.TestCase):
         )
         self.assertEqual(ctx.data["eligible"], {"eng-10", "eng-12"})
 
+    def test_idle_node_modules_ride_one_fix_item_applied_only_when_armed(self):
+        paths = [f"{BASE}/.claude/worktrees/eng-11/frontend/node_modules"]
+        for armed in (False, True):
+            run = FakeRun()
+            run.modules_out = {**run.modules_out, "dropped": paths}
+            ctx = make_ctx(run, armed=armed)
+            run_pass(ctx, upkeep.PRUNE_STEPS)
+            step = next(s for s in ctx.steps if s["step"] == "prune")
+            calls = tool_calls(run, "prune_worktrees.py", modules=True)
+            drop = [c for c in calls if "--drop-node-modules" in c]
+            self.assertEqual(len(drop), 1)
+            self.assertEqual("--dry-run" in drop[0], not armed)
+            fixes = [i for i in upkeep.row_items(step) if i["kind"] == upkeep.FIX]
+            # Disarmed: one `fix` whose command applies it; armed: dropped.
+            self.assertEqual(len(fixes), 0 if armed else 1)
+            if not armed:
+                self.assertIn("--drop-node-modules", fixes[0]["command"])
+                self.assertNotIn("--dry-run", fixes[0]["command"])
+
+    def test_a_broken_node_modules_pass_needs_a_look_and_names_itself(self):
+        for armed in (False, True):
+            run = FakeRun()
+            run.modules_out = {"unexpected": "shape"}
+            ctx = make_ctx(run, armed=armed)
+            run_pass(ctx, upkeep.PRUNE_STEPS)
+            step = next(s for s in ctx.steps if s["step"] == "prune")
+            self.assertEqual(upkeep.step_kind(step), upkeep.ATTENTION)
+            texts = [i["text"] for i in upkeep.row_items(step)]
+            self.assertTrue(any("node_modules drop" in t for t in texts), texts)
+
     def _held_pass(self, close: str | None, written: datetime | None):
         """One prune over eng-10 (a tree) and eng-12 (a stray branch), with
         eng-10's transcript written at ``written`` and the digest history's
@@ -745,7 +786,11 @@ class PassTests(unittest.TestCase):
         sent: list[list[str]] = []
 
         def run(cmd, timeout, cwd=None):
-            if len(cmd) > 1 and Path(cmd[1]).name == "prune_worktrees.py":
+            if (
+                len(cmd) > 1
+                and Path(cmd[1]).name == "prune_worktrees.py"
+                and "--drop-node-modules" not in cmd
+            ):
                 path = cmd[cmd.index("--closed-file") + 1]
                 sent.append(Path(path).read_text().split())
             return base_run(cmd, timeout, cwd)

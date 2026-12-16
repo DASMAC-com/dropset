@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# cspell:word followlinks
 """Worktree-prune helper — the deterministic git side of ``upkeep.py``'s prune
 step: given the set of branches confirmed finished (the caller reads that from
 the board and ``gh pr list``), remove each one's worktree
@@ -61,6 +62,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -449,6 +451,79 @@ def prune(
     }
 
 
+# Directories a node_modules walk never enters: git's own store, the build
+# output, and the agent's scratch.
+_MODULES_SKIP = {".git", "target", ".claude"}
+
+
+def find_node_modules(root: str) -> tuple[list[str], list[str]]:
+    """Every ``node_modules`` directory under ``root`` (the frontend's and any
+    nested workspace's), and the symlinked ones left alone. Never follows a
+    symlink and never descends into a ``node_modules`` it found."""
+    found: list[str] = []
+    linked: list[str] = []
+    for here, dirs, _ in os.walk(root, followlinks=False):
+        keep = []
+        for d in dirs:
+            full = os.path.join(here, d)
+            if d == "node_modules":
+                (linked if os.path.islink(full) else found).append(full)
+            elif d not in _MODULES_SKIP and not os.path.islink(full):
+                keep.append(d)
+        dirs[:] = keep
+    return found, linked
+
+
+def drop_node_modules(
+    dry_run: bool, git=_real_git, alive=_real_alive, rmtree=shutil.rmtree
+) -> dict:
+    """Remove ``node_modules`` from every worktree with no live session.
+
+    Live is the session lock, never recency: a tree whose lock holder is gone
+    (:func:`stale_lock`) is idle, and any other lock holds it, so an idle but
+    live session keeps its modules. The base checkout is never touched. A
+    symlinked ``node_modules`` is reported, not followed or removed. A resumed
+    session reinstalls (``ensure_node_modules.py``). A detached-HEAD tree is
+    left alone, as in :func:`prune`."""
+    rc, out, err = git(["worktree", "list", "--porcelain"])
+    if rc != 0:
+        raise RuntimeError(f"git worktree list failed: {err.strip()}")
+    dropped: list[str] = []
+    held: list[dict] = []
+    linked: list[str] = []
+    failed: list[dict] = []
+    # git lists the primary checkout first, whatever branch it is on, so it is
+    # skipped by position as well as by ref: a base switched off main is still
+    # never touched.
+    for i, tree in enumerate(parse_worktrees(out)):
+        if i == 0 or is_base(tree) or tree.get("branch") is None:
+            continue
+        path = tree["path"]
+        lock = tree.get("locked")
+        if lock is not None and not stale_lock(lock, alive):
+            held.append({"path": path, "reason": "locked by a live session"})
+            continue
+        if not os.path.isdir(path):
+            continue
+        found, links = find_node_modules(path)
+        linked += links
+        for target in found:
+            if not dry_run:
+                try:
+                    rmtree(target)
+                except OSError as e:
+                    failed.append({"path": target, "reason": str(e)})
+                    continue
+            dropped.append(target)
+    return {
+        "dropped": dropped,
+        "held": held,
+        "linked": linked,
+        "failed": failed,
+        "dry_run": dry_run,
+    }
+
+
 def _read_names(names: list[str] | None, path: str | None) -> set[str]:
     out: list[str] = list(names or [])
     if path:
@@ -496,8 +571,18 @@ def run(argv: list[str]) -> int:
     parser.add_argument(
         "--dry-run", action="store_true", help="report what would be removed only"
     )
+    parser.add_argument(
+        "--drop-node-modules",
+        action="store_true",
+        help="instead of a prune, remove node_modules from every worktree with"
+        " no live session lock (--dry-run reports only)",
+    )
     args = parser.parse_args(argv[1:])
 
+    if args.drop_node_modules:
+        json.dump(drop_node_modules(args.dry_run), sys.stdout, indent=2)
+        sys.stdout.write("\n")
+        return 0
     merged = _read_merged(args)
     closed = _read_names(args.closed, args.closed_file)
     result = prune(merged, args.dry_run, closed=closed)

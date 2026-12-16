@@ -73,6 +73,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -87,6 +88,10 @@ MB = 1024**2
 # `--all`'s floor; the default print shows only buckets at or over SHOW_FLOOR.
 FLOOR = 500 * MB
 SHOW_FLOOR = 5 * GB
+# The agent's share of the temp roots is named only past this; report only,
+# since the reboot clears those directories.
+TEMP_FLOOR = GB
+AGENT_TEMP_PREFIX = "claude"
 TOP = 5
 BUCKET_COL = 44  # the bucket column's widest; a longer name sits on its own line
 # A command's indent under its row or list entry: a line led by it is wrapped as
@@ -803,6 +808,46 @@ def suspect_fixes(suspects: list[tuple[Path, str, str]]) -> tuple:
     return tuple(out)
 
 
+def agent_temp_dirs(roots: tuple[Path, ...]) -> list[Path]:
+    """The agent's directories directly under each temp root: the client's
+    per-user directory, the tool log directories and the ad hoc role
+    directories all lead with ``claude``. A symlink is never followed, and a
+    root two names reach (``/tmp`` on macOS) counts once."""
+    seen: set[str] = set()
+    out: list[Path] = []
+    for root in roots:
+        real = os.path.realpath(root)
+        if real in seen or not os.path.isdir(real):
+            continue
+        seen.add(real)
+        try:
+            entries = sorted(os.scandir(real), key=lambda e: e.name)
+        except OSError:
+            continue
+        out += [
+            Path(e.path)
+            for e in entries
+            if e.name.startswith(AGENT_TEMP_PREFIX) and e.is_dir(follow_symlinks=False)
+        ]
+    return out
+
+
+def temp_items(sizes: dict[str, int | None], dirs: list[Path]) -> list[dict]:
+    """One `operator` item naming the agent's share of the temp roots, only
+    past ``TEMP_FLOOR``; a directory whose probe failed counts for nothing."""
+    total = sum(sizes.get(str(d)) or 0 for d in dirs)
+    if total <= TEMP_FLOOR:
+        return []
+    return [
+        {
+            "kind": "operator",
+            "bucket": "Agent temp files",
+            "text": f"Agent temp files: {human(total)} across {len(dirs)}"
+            " temp directories; report only, left to the reboot",
+        }
+    ]
+
+
 def pass_items(rows: list[Row], dates: list[str]) -> list[dict]:
     """The disk step's items, ranked as ``--all`` ranks the buckets: a `fix`
     per bucket claiming ``ITEM_FLOOR`` or more with table pairs, an `operator`
@@ -860,6 +905,7 @@ def gather(
     board: Callable[[list[int]], tuple] = board_status,
     volume: str | None = None,
     as_json: bool = False,
+    temp_roots: tuple[Path, ...] = (),
 ) -> str:
     """Run every probe at once and render the digest (``as_json``: the pass's
     headline and items instead, ``show_all`` unread). ``budget`` (default
@@ -908,6 +954,8 @@ def gather(
             else []
         )
         paths += [d / "target" for d in wt_dirs]
+        temp_dirs = agent_temp_dirs(temp_roots)
+        paths += temp_dirs
         paths = [p for p in paths if p.exists() or p.is_symlink()]
         f_du = {str(p): pool.submit(du, run, p, timeout) for p in paths}
         numbers = sorted(
@@ -1051,7 +1099,7 @@ def gather(
         return json.dumps(
             {
                 "headline": head[0],
-                "items": pass_items(rows, dates),
+                "items": pass_items(rows, dates) + temp_items(sizes, temp_dirs),
                 "unavailable": unavailable,
             }
         )
@@ -1130,6 +1178,7 @@ def run_cli(argv: list[str]) -> int:
             args.all,
             budget=args.budget,
             as_json=args.json,
+            temp_roots=(Path(tempfile.gettempdir()), Path("/tmp")),
         )
     )
     return 0

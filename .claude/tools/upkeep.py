@@ -737,7 +737,37 @@ def undigested(ctx: Ctx, targets: list[str]) -> list[str]:
     return sorted(held)
 
 
+def prune_modules(ctx: Ctx) -> dict:
+    """The idle worktrees' ``node_modules`` pass, in the prune row's fields: a
+    dry run names what an apply would drop (``modules``, one `fix`), an armed
+    run drops it (``modules_dropped``). A failed pass is a field, never a stop."""
+    args = ["--drop-node-modules"] + ([] if ctx.armed else ["--dry-run"])
+    rc, out, err = ctx.tool("prune_worktrees.py", *args)
+    if rc != 0:
+        return {"modules_failed": first_line(err)}
+    try:
+        result = json.loads(out)
+        names = result["dropped"]
+        failed = "; ".join(f["path"] for f in result["failed"]) or None
+    except (ValueError, KeyError, TypeError):
+        return {"modules_failed": "pruner printed no usable JSON"}
+    return {
+        "modules_dropped" if ctx.armed else "modules": names,
+        "modules_failed": failed,
+    }
+
+
 def step_prune(ctx: Ctx) -> None:
+    modules = prune_modules(ctx)
+    # A failed pass is as much the operator's to look at as a pending drop.
+    pending = len(modules.get("modules") or []) or bool(modules.get("modules_failed"))
+    suffix = ""
+    if modules.get("modules_failed"):
+        suffix = f"; node_modules drop failed: {modules['modules_failed']}"
+    elif pending:
+        suffix = f"; {len(modules['modules'])} idle node_modules to drop"
+    elif modules.get("modules_dropped"):
+        suffix = f"; dropped {len(modules['modules_dropped'])} idle node_modules"
     eligible = sorted(
         ctx.data.get("eligible", set()) & ctx.data.get("local_traces", set())
     )
@@ -749,7 +779,14 @@ def step_prune(ctx: Ctx) -> None:
         if held:
             line += f"; {len(held)} held: not yet digested"
         # A held tree is a deferral this run made, so it is named under DONE.
-        ctx.record("prune", line, kind=CHANGED if held else CLEAN, held=held_lines)
+        changed = held or modules.get("modules_dropped")
+        ctx.record(
+            "prune",
+            line + suffix,
+            kind=ATTENTION if pending else CHANGED if changed else CLEAN,
+            held=held_lines,
+            **modules,
+        )
         return
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
         f.write("\n".join(targets))
@@ -777,8 +814,14 @@ def step_prune(ctx: Ctx) -> None:
         f"{verb} {len(result['removed'])} worktree(s) and "
         f"{len(result.get('branches_removed', []))} stray branch(es); "
         f"{len(result['skipped'])} held back"
-        + (f", {len(held)} held: not yet digested" if held else ""),
-        kind=ATTENTION if look else CHANGED if removed or held else CLEAN,
+        + (f", {len(held)} held: not yet digested" if held else "")
+        + suffix,
+        kind=ATTENTION
+        if look or pending
+        else CHANGED
+        if removed or held or modules.get("modules_dropped")
+        else CLEAN,
+        **modules,
         skipped=[f"{s['branch']}: {s['reason']}" for s in result["skipped"]],
         held=held_lines,
         ahead=[
@@ -2505,12 +2548,31 @@ def _board(s: dict) -> list[dict]:
 
 
 def _prune(s: dict) -> list[dict]:
-    # The dry run's would-remove set rides no item: the analyst's own unasked
-    # `prune --apply` (operator ruling) removes it. What that cannot clear: a
+    # The dry run's would-remove worktree set rides no item: the analyst's own
+    # unasked `prune --apply` (operator ruling) removes it; an idle
+    # node_modules drop does ride one `fix` item. What that cannot clear: a
     # live lock or a name that matches nothing. A digest hold goes at the next
     # pass by itself.
     left = list(s.get("skipped") or []) + list(s.get("unmatched") or [])
-    return [_item("prune", HAND, f"prune: {x}") for x in left]
+    items = [_item("prune", HAND, f"prune: {x}") for x in left]
+    # An idle tree's node_modules: one `fix`, applied only on a tick; a later
+    # resume reinstalls it.
+    modules = s.get("modules") or []
+    if modules:
+        items.append(
+            _item(
+                "prune",
+                FIX,
+                f"prune: drop {len(modules)} idle node_modules",
+                tool_argv("prune_worktrees.py", "--drop-node-modules"),
+                modules,
+            )
+        )
+    if s.get("modules_failed"):
+        items.append(
+            _item("prune", HAND, f"prune: node_modules drop: {s['modules_failed']}")
+        )
+    return items
 
 
 def _lanes(s: dict) -> list[dict]:
