@@ -314,8 +314,8 @@ role-typed `task`, `chore` and `architect` are removed with no alias.
 - **It precedes `Claude:`**: `[Chore/Anthropic] Claude: Rotate the …`.
   The two are independent — one routes the launch, the other batches
   agent-infra work.
-- **`[Operator]` takes no substrate.** It marks an item the operator
-  executes by hand with no agent session, so it names no role to launch.
+- **`[Operator]` takes no substrate.** It marks the rare item the operator
+  does alone with no session's help (a chore is preferred), so it names no role.
   **An operator action is asked for when it binds**: the session that
   needs it asks in its own tab through `AskUserQuestion` (the scheduler
   for a Done that releases an edge or a login the gate needs, a worker
@@ -387,8 +387,8 @@ per issue.
 
 **Who writes it.** `linear-task` asks for the verb and substrate, and the filer
 writes `[Task/Bedrock]` for a default task; `schedule` and the curator write
-`[Chore/Bedrock]` on operator-attended agent work and `[Operator]` on an item
-the operator executes; `architect` writes it on each task it files. Trim batches
+`[Chore/Bedrock]` on work for the operator to do and `[Operator]` only on an
+item done alone, its body saying why; `architect` files each task. Trim batches
 and merge outputs are default tasks, and a filing through `linear_issue.py`
 gives them `[Task/Bedrock]`. **The dispatcher reads it**: planning dispatches
 `issue <n>` by number, and the dispatcher resolves the token through the title

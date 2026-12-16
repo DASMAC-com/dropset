@@ -19,7 +19,8 @@ definitions are written; other docs cite it.
 A task agent runs on the executor tier, and on the helper tier only where the
 `Claude:` task tier knob says so, once that knob is in the tree. The token
 `Plan` is the name the issue token will carry; until the code changes, the
-token and skill still read `[Architect/…]` and `architect`.
+token and skill still read `[Architect/…]` and `architect`, and the auditor
+is the session the `analyze` skill runs today, still called the analyst there.
 
 ## Role
 
