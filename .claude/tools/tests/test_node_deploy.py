@@ -11,17 +11,14 @@ from __future__ import annotations
 import base64
 import io
 import json
-import os
-import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from typing import Callable
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import node_deploy as nd  # noqa: E402
-from tests import dev_config_fixture  # noqa: E402
+import node_deploy as nd
+from tests import dev_config_fixture
 
 SHA = "c" * 40
 OTHER_SHA = "d" * 40

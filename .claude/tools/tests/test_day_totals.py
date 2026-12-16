@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import io
 import os
-import sys
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -17,9 +16,8 @@ from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import day_totals as dt  # noqa: E402
+import day_totals as dt
 
 TZ = timezone(timedelta(hours=-5))
 DAY = date(2026, 12, 3)

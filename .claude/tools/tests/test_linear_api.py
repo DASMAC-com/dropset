@@ -16,16 +16,14 @@ from __future__ import annotations
 import io
 import json
 import os
-import sys
 import unittest
 import urllib.error
 import urllib.request
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import linear_api  # noqa: E402
-from tests import dev_config_fixture  # noqa: E402
+import linear_api
+from tests import dev_config_fixture
 
 
 def _response(payload: dict) -> mock.MagicMock:

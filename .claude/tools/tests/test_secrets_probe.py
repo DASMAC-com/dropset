@@ -11,16 +11,13 @@ from __future__ import annotations
 
 import io
 import json
-import os
-import sys
 import unittest
 import urllib.error
 from contextlib import redirect_stdout
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import secrets_probe as sp  # noqa: E402
+import secrets_probe as sp
 
 SECRET_L = "lin_api_hunter2"
 SECRET_G = "ghp_hunter2"

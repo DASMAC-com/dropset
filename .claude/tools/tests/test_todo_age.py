@@ -13,11 +13,10 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import board_batch as bb  # noqa: E402
-import todo_age  # noqa: E402
-from tests import dev_config_fixture  # noqa: E402
+import board_batch as bb
+import todo_age
+from tests import dev_config_fixture
 
 NOW = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
 TODO_ID = "todo-state"

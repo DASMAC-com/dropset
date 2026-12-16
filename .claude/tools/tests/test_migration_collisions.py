@@ -19,6 +19,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 import migration_collisions as mc
+from tests import git_fixture
 
 
 class MigrationNumber(unittest.TestCase):
@@ -603,9 +604,7 @@ class AddedMigrations(unittest.TestCase):
         self._cwd = os.getcwd()
         os.chdir(self.root)
         self.addCleanup(os.chdir, self._cwd)
-        self._git("init", "-q", "-b", "main")
-        self._git("config", "user.email", "t@example.com")
-        self._git("config", "user.name", "Test")
+        git_fixture.init_repo(self.root)
         os.makedirs(os.path.join(self.root, mc.DEFAULT_DIR))
         self._commit("0001_init.sql", "create table a();")
         self._git("checkout", "-q", "-b", "feature")
@@ -618,7 +617,7 @@ class AddedMigrations(unittest.TestCase):
         with open(os.path.join(self.root, rel), "w", encoding="utf-8") as fh:
             fh.write(body + "\n")
         self._git("add", rel)
-        self._git("commit", "-q", "-m", f"add {name}", "--no-gpg-sign")
+        self._git("commit", "-q", "-m", f"add {name}")
 
     def test_it_reports_only_this_branch_s_additions(self):
         self._commit("0002_new.sql", "create table b();")
@@ -635,7 +634,7 @@ class AddedMigrations(unittest.TestCase):
         with open(os.path.join(self.root, rel), "a", encoding="utf-8") as fh:
             fh.write("-- touched\n")
         self._git("add", rel)
-        self._git("commit", "-q", "-m", "edit", "--no-gpg-sign")
+        self._git("commit", "-q", "-m", "edit")
         self.assertEqual(mc.added_migrations("main"), [])
 
     def test_a_branch_touching_nothing_reports_nothing(self):
@@ -645,7 +644,7 @@ class AddedMigrations(unittest.TestCase):
         with open(os.path.join(self.root, "README.md"), "w", encoding="utf-8") as fh:
             fh.write("hi\n")
         self._git("add", "README.md")
-        self._git("commit", "-q", "-m", "readme", "--no-gpg-sign")
+        self._git("commit", "-q", "-m", "readme")
         self.assertEqual(mc.added_migrations("main"), [])
 
     def test_the_cli_exits_non_zero_on_a_collision(self):

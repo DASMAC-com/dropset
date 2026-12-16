@@ -20,10 +20,9 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import merge_completeness as mc  # noqa: E402
-from merge_completeness import audit, normalize, normalized_set, report, run  # noqa: E402
+import merge_completeness as mc
+from merge_completeness import audit, normalize, normalized_set, report, run
 
 
 class NormalizeTests(unittest.TestCase):

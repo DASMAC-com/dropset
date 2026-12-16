@@ -12,15 +12,12 @@ from __future__ import annotations
 import base64
 import io
 import json
-import os
-import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import node_deploy as nd  # noqa: E402
+import node_deploy as nd
 
 CANDIDATE, PROD = "0.3.0-rc.1", "0.2.0"
 # Placeholders, never a real ARN or account id: the tool reads each one

@@ -74,7 +74,6 @@ def sections(stdout: str) -> dict[str, dict[str, str]]:
     return out
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class LaunchKeysTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -360,7 +359,6 @@ class HookPool:
         ).stdout
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 @unittest.skipUnless(HAS_BUILD_DIR, "needs cargo with build-dir")
 class OwnBinaryTest(HookPool, unittest.TestCase):
     """The build-lane binary race, against the hook's own exports. Two
@@ -427,7 +425,6 @@ class OwnBinaryTest(HookPool, unittest.TestCase):
         self.assertIn("wt-3", self.race(pools))
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 @unittest.skipUnless(HAS_BUILD_DIR, "needs cargo with build-dir")
 class CdylibUnitDirTest(HookPool, unittest.TestCase):
     """The tripwire for the cdylib workspace crates. Cargo names a

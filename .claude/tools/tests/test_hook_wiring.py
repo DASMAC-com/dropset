@@ -14,9 +14,8 @@ from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import hook_wiring as hw  # noqa: E402
+import hook_wiring as hw
 
 
 def _settings(commands, event="PreToolUse", matcher="Bash", deny=None):

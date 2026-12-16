@@ -578,7 +578,6 @@ class ReclaimTests(unittest.TestCase):
             self.assertFalse(result["reclaimed"])
 
 
-@unittest.skipUnless(shutil.which("git"), "git not installed")
 class LeftoverTests(unittest.TestCase):
     """The ledger gate: every leftover filed, handed or dropped before a
     Done close, refused before any write otherwise."""

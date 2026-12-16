@@ -9,14 +9,12 @@ from __future__ import annotations
 
 import io
 import os
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import node_release_bump  # noqa: E402
+import node_release_bump
 
 MANIFEST = """\
 [[bin]]

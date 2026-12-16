@@ -13,15 +13,13 @@ from __future__ import annotations
 import io
 import os
 import subprocess
-import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import localnet_psql as lp  # noqa: E402
-from localnet_psql import LocalnetPsqlError, build_argv, run  # noqa: E402
+import localnet_psql as lp
+from localnet_psql import LocalnetPsqlError, build_argv, run
 
 
 def _argv(**kwargs):

@@ -11,7 +11,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,10 +19,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import resolve_session as rs  # noqa: E402
-from resolve_session import (  # noqa: E402
+import resolve_session as rs
+from resolve_session import (
     ResolveSessionError,
     normalize_tag,
     resolve,
@@ -590,7 +588,6 @@ def _shell(fn_call: str) -> str:
     return got.stdout.strip()
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class LaunchAndChoreIdTests(unittest.TestCase):
     """The analyst and a chore printed no estimate at close (measured
     2026-10-29) because neither id had a computed path. Both are pinned to the

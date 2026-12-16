@@ -20,10 +20,9 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import memory_audit  # noqa: E402
-from memory_audit import (  # noqa: E402
+import memory_audit
+from memory_audit import (
     MemoryAuditError,
     audit,
     index_pointers,

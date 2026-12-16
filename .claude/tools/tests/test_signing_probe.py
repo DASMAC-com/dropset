@@ -18,6 +18,7 @@ import unittest
 from unittest import mock
 
 import signing_probe as sp
+from tests import git_fixture
 
 
 class UnlockInstruction(unittest.TestCase):
@@ -40,7 +41,6 @@ class UnlockInstruction(unittest.TestCase):
         self.assertIn("gpg-agent", sp.unlock_instruction(None, None))
 
 
-@unittest.skipUnless(shutil.which("false"), "needs a `false` binary")
 class RealRepo(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -49,10 +49,8 @@ class RealRepo(unittest.TestCase):
         cwd = os.getcwd()
         os.chdir(self.root)
         self.addCleanup(os.chdir, cwd)
-        self._git("init", "-q", "-b", "main")
+        git_fixture.init_repo(self.root)
         for key, value in (
-            ("user.email", "t@example.com"),
-            ("user.name", "Test"),
             ("gpg.format", "ssh"),
             ("gpg.ssh.program", shutil.which("false")),
             ("user.signingkey", "key::ssh-ed25519 placeholder"),
@@ -70,7 +68,7 @@ class RealRepo(unittest.TestCase):
         self.assertNotIn("LOCKED", line)
 
     def test_a_failing_signer_reads_locked_and_moves_no_ref(self):
-        self._git("commit", "-q", "--allow-empty", "-m", "base", "--no-gpg-sign")
+        self._git("commit", "-q", "--allow-empty", "-m", "base")
         before = self._git("rev-parse", "HEAD")
         code, line = sp.probe()
         self.assertEqual(code, 1)

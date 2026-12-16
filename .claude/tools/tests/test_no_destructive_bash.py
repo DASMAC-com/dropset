@@ -19,19 +19,11 @@ Both were live bypasses found by adversarial review of this hook.
 
 from __future__ import annotations
 
-import os
-import sys
 import unittest
 
-sys.path.insert(
-    0,
-    os.path.join(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-        "hooks",
-    ),
-)
+from tests import hook_modules
 
-import no_destructive_bash as guard  # noqa: E402
+guard = hook_modules.load("no_destructive_bash")
 
 
 def _evaluate(command: str) -> int:

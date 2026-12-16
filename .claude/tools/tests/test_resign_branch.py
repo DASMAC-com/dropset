@@ -19,6 +19,7 @@ import tempfile
 import unittest
 
 import resign_branch as rb
+from tests import git_fixture
 
 STUB_SIGNER = """#!/bin/sh
 for last; do :; done
@@ -115,7 +116,6 @@ class CancelSuperseded(unittest.TestCase):
 OLD, NEW = "a" * 40, "b" * 40
 
 
-@unittest.skipUnless(shutil.which("false"), "needs a `false` binary")
 class RealRepo(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -132,13 +132,10 @@ class RealRepo(unittest.TestCase):
         cwd = os.getcwd()
         os.chdir(self.root)
         self.addCleanup(os.chdir, cwd)
-        self.git("init", "-q", "-b", "main")
+        git_fixture.init_repo(self.root)
         for key, value in (
-            ("user.email", "t@example.com"),
-            ("user.name", "Test"),
             ("gpg.format", "ssh"),
             ("user.signingkey", "key::ssh-ed25519 placeholder"),
-            ("commit.gpgsign", "false"),
         ):
             self.git("config", key, value)
         self.git("remote", "add", "origin", self.remote)
@@ -166,7 +163,7 @@ class RealRepo(unittest.TestCase):
         with open(name, "w") as f:
             f.write(name)
         self.git("add", name)
-        self.git("commit", "-q", "-S" if sign else "--no-gpg-sign", "-m", name)
+        self.git("commit", "-q", *(["-S"] if sign else []), "-m", name)
 
     def tree(self):
         return self.git("rev-parse", "HEAD^{tree}")
@@ -233,8 +230,7 @@ class RealRepo(unittest.TestCase):
         self.commit("m", sign=True)
         self.git("push", "-q")
         self.git("checkout", "-q", "eng-1")
-        # The flag after the upstream, as the bootstrap's rebase spells it.
-        self.git("rebase", "-q", "main", "--no-gpg-sign")
+        self.git("rebase", "-q", "main")
         self.assertIn("1 unsigned of 1", rb.count("main")[1])
         code, line = rb.resign("main", push=True)
         self.assertEqual(code, 0, line)
@@ -253,14 +249,14 @@ class RealRepo(unittest.TestCase):
         self.git("push", "-q", "-u", "origin", "eng-1")
         other = os.path.join(os.path.dirname(self.root), "other")
         self.git("clone", "-q", "-b", "eng-1", self.remote, other)
+        git_fixture.configure(other)
         with open(os.path.join(other, "b"), "w") as f:
             f.write("b")
         for args in (
             ("add", "b"),
-            ("-c", "user.name=O", "-c", "user.email=o@example.com",
-             "commit", "-q", "--no-gpg-sign", "-m", "b"),
+            ("commit", "-q", "-m", "b"),
             ("push", "-q"),
-        ):  # fmt: skip
+        ):
             self.git("-C", other, *args)
         # A fetch (here, or in any worktree sharing the repo) moves the
         # tracking ref onto the unseen commit; that must not read as seen.
@@ -292,7 +288,7 @@ class RealRepo(unittest.TestCase):
         self.commit("m", sign=True)
         self.git("push", "-q")
         self.git("checkout", "-q", "eng-1")
-        self.git("merge", "-q", "--no-gpg-sign", "--no-edit", "main")
+        self.git("merge", "-q", "--no-edit", "main")
         head = self.git("rev-parse", "HEAD")
         with self.assertRaisesRegex(rb.Refused, "merge commit"):
             rb.resign("main", push=False)

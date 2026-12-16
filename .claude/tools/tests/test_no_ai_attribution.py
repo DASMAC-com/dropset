@@ -16,12 +16,12 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-HOOKS = Path(__file__).resolve().parents[2] / "hooks"
+from tests import hook_modules
+
+HOOKS = hook_modules.HOOKS
 GUARD = HOOKS / "no_ai_attribution.py"
 
-sys.path.insert(0, str(HOOKS))
-
-import no_ai_attribution as guard  # noqa: E402
+guard = hook_modules.load("no_ai_attribution")
 
 TRAILER = "Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 FOOTER = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"

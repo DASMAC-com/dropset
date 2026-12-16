@@ -9,14 +9,11 @@ from __future__ import annotations
 
 import io
 import json
-import os
-import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import node_staging  # noqa: E402
+import node_staging
+from tests import hook_modules
 
 
 def _pr(number=12, head="eng-1", labels=(), state="OPEN"):
@@ -143,17 +140,7 @@ class NodeStagingTests(unittest.TestCase):
 
     def test_the_guard_lets_the_tool_through(self):
         """The tool's own invocation is an allowed neighbor of the guard."""
-        hooks = os.path.join(
-            os.path.dirname(
-                os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            ),
-            "hooks",
-        )
-        sys.path.insert(0, hooks)
-        try:
-            import no_pointer_branch_access as guard
-        finally:
-            sys.path.remove(hooks)
+        guard = hook_modules.load("no_pointer_branch_access")
         for command in ("request", "withdraw"):
             payload = {
                 "tool_name": "Bash",
