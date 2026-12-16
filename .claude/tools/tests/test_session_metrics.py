@@ -2842,6 +2842,61 @@ class FrictionLines(unittest.TestCase):
         self.assertEqual([e.kind for e in report["rebases"]], ["re-enqueue"])
         self.assertAlmostEqual(report["rebases"][0].cost, self.ONE)
 
+    def test_a_backgrounded_wait_tool_enqueue_reaches_the_queue_phase(self):
+        wait = (
+            "python3 .claude/tools/wait_for_checks.py --enqueue 5"
+            " --reviewed-fingerprint abc --then-watch"
+        )
+        bg = '"Command running in background with ID: b1. Output: x"'
+        report = self._finish(
+            [
+                ("2026-10-26T10:00:00Z", self._turn("m1", bash("t1", wait))),
+                ("2026-10-26T10:00:05Z", tool_result("t1", bg)),
+                (
+                    "2026-10-26T10:30:00Z",
+                    self._turn("m2", bash("t2", "git rebase origin/main")),
+                ),
+                ("2026-10-26T10:30:05Z", tool_result("t2", '"Successfully rebased"')),
+            ]
+        )
+        self.assertEqual([e.phase for e in report["rebase_episodes"]], ["queue"])
+        self.assertEqual(report["enqueues_unread"], 1)
+
+    def test_a_second_wait_tool_enqueue_counts_a_re_enqueue(self):
+        wait = (
+            "python3 .claude/tools/wait_for_checks.py --enqueue 5"
+            " --reviewed-fingerprint abc --then-watch"
+        )
+        bg = '"Command running in background with ID: b1. Output: x"'
+        report = self._finish(
+            [
+                ("2026-10-26T10:00:00Z", self._turn("m1", bash("t1", wait))),
+                ("2026-10-26T10:00:05Z", tool_result("t1", bg)),
+                ("2026-10-26T11:00:00Z", self._turn("m2", bash("t2", wait))),
+                ("2026-10-26T11:00:05Z", tool_result("t2", bg)),
+                ("2026-10-26T11:01:00Z", self._turn("m3")),
+            ]
+        )
+        self.assertEqual([e.kind for e in report["rebases"]], ["re-enqueue"])
+        self.assertEqual(report["enqueues_unread"], 2)
+
+    def test_two_backgrounded_rebase_tools_are_counted(self):
+        tool = "python3 .claude/tools/review_diff.py --base main --rebase --verify"
+        bg = '"Command running in background with ID: b1. Output: x"'
+        report = self._finish(
+            [
+                ("2026-10-26T10:00:00Z", self._turn("m1", bash("t1", tool))),
+                ("2026-10-26T10:00:05Z", tool_result("t1", bg)),
+                ("2026-10-26T10:10:00Z", self._turn("m2", bash("t2", tool))),
+                ("2026-10-26T10:10:05Z", tool_result("t2", bg)),
+                ("2026-10-26T10:11:00Z", self._turn("m3")),
+            ]
+        )
+        self.assertEqual(report["rebases_unknown_count"], 2)
+        self.assertIn(
+            "2 backgrounded rebase tools not counted", sm.to_markdown(report, "x")
+        )
+
     def test_a_plain_fallback_or_an_errored_enqueue_is_not_a_re_enqueue(self):
         failed = json.loads(tool_result("t1", '"GraphQL: error"'))
         failed["message"]["content"][0]["is_error"] = True
@@ -2965,6 +3020,9 @@ class FrictionLines(unittest.TestCase):
             "python3 .claude/tools/run_quiet.py -- git rebase main": "rebase",
             "gh pr merge 635 --auto #destructive-ok": "enqueue",
             "gh pr merge 635": "enqueue-fallback",
+            "python3 .claude/tools/wait_for_checks.py --enqueue 635"
+            " --reviewed-fingerprint abc --then-watch": "enqueue",
+            "python3 .claude/tools/wait_for_checks.py --pr 635": None,
             "gh pr view 635": None,
             "git log --grep rebase": None,
         }
