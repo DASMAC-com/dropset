@@ -214,9 +214,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    then `make render-skills`. Each `integrity` hit (past 20 listed,
    name the count) goes in the facts; `integrity.asks` go to the
    operator verbatim, one `AskUserQuestion` each (your read never
-   filters). A `deleted_with_subject` entry may instead quote the
-   issue line directing it in `justifications`
-   (`review_summary.py --issue-body`).
+   filters). A `deleted_with_subject` entry may quote its directing
+   issue line in `justifications` (`review_summary.py --issue-body --verdict`).
 
    Material is **one file every lens shares**
    (`<scratch>/lens-material.md`, shaped by the lenses' "What you are

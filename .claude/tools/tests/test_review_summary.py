@@ -498,6 +498,14 @@ class JustificationTests(unittest.TestCase):
                 [{"path": self.PATH, "quote": "Delete tests/test_gone.py along it."}]
             )
 
+    def test_a_one_word_or_multi_line_quote_is_refused(self):
+        for quote in (
+            "gone",
+            "Drop the gone tool.\nDelete tests/test_gone.py with it.",
+        ):
+            with self.assertRaisesRegex(rs.SummaryError, "one line"):
+                self._render([{"path": self.PATH, "quote": quote}])
+
     def test_a_path_the_verdict_does_not_pair_is_refused(self):
         with self.assertRaisesRegex(rs.SummaryError, "not a deleted-with-subject"):
             self._render(

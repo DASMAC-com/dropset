@@ -222,6 +222,8 @@ def _load(path: Path | None, what: str) -> dict | None:
 #: The answer kind a quoted justification is recorded as, distinct from the
 #: four options of an integrity ask, so the record of operator asks can count it.
 QUOTED_KIND = "quoted-justification"
+#: A quote shorter than this is a word, not a line that directs a deletion.
+MIN_QUOTE_WORDS = 4
 
 
 def _justification_lines(
@@ -242,10 +244,13 @@ def _justification_lines(
     if issue_body is None or verdict is None:
         raise SummaryError("justifications need --issue-body and --verdict")
     integrity = verdict.get("integrity")
+    listed = (
+        integrity.get("deleted_with_subject") if isinstance(integrity, dict) else []
+    )
     paired = {
         p["path"]: p["subject"]
-        for p in (integrity or {}).get("deleted_with_subject") or []
-        if isinstance(p, dict)
+        for p in listed or []
+        if isinstance(p, dict) and "path" in p and "subject" in p
     }
     lines = [f"- **Quoted justifications** (answer kind `{QUOTED_KIND}`):"]
     for entry in entries:
@@ -260,7 +265,13 @@ def _justification_lines(
             raise SummaryError(
                 f"justification path {entry['path']!r} is not a deleted-with-subject hit"
             )
-        if entry["quote"] not in issue_body:
+        quote = entry["quote"]
+        if "\n" in quote or len(quote.split()) < MIN_QUOTE_WORDS:
+            raise SummaryError(
+                f"justification quote for {entry['path']!r} must be one line "
+                f"of at least {MIN_QUOTE_WORDS} words"
+            )
+        if quote not in issue_body:
             raise SummaryError(
                 f"justification quote for {entry['path']!r} is not in the issue body"
             )
