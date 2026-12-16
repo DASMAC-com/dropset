@@ -13,9 +13,11 @@ use dropset_admin::create_vault::CreateVault;
 use dropset_admin::leader_vault::{CloseVault, LeaderDeposit, LeaderWithdraw};
 use dropset_admin::log::SendLog;
 use dropset_admin::open_vault::OpenVault;
+use dropset_admin::registry::RegistryRead;
 use dropset_admin::rotate::{RotateLeader, RotateQuote};
 use dropset_admin::shell::{run, Io, Outcome, Pacing};
 use dropset_admin::vault_admin::{FreezeVault, SetLeaderShare};
+use dropset_admin::vault_cap::{SetVaultCap, MAX_VAULT_CAP};
 use dropset_sdk::cluster::Deployment;
 use solana_keypair::Keypair;
 use solana_signer::Signer;
@@ -315,6 +317,55 @@ fn add_admin_then_remove_admin_and_the_configured_key_is_refused() {
     };
     let (again, out) = drive(&world, &itself, &[&world.admin], "yes\n");
     assert!(refused(again, &out).contains("the configured admin key"));
+}
+
+/// The registry's vault cap as the chain holds it now.
+fn vault_cap(world: &World) -> u8 {
+    RegistryRead::read(&world.config(), &world.net.client)
+        .unwrap_or_else(|_| panic!("the registry reads"))
+        .header
+        .max_vaults_per_market
+}
+
+#[test]
+#[ignore = "needs solana-test-validator, ssh-agent and `make program`"]
+fn set_vault_cap_lowers_the_cap_create_vault_honors_and_raises_it_back() {
+    let world = World::up().expect("the localnet comes up");
+    let before = vault_cap(&world);
+    // The raise at the end puts back the registry's default, the top of the range.
+    assert_eq!(before, MAX_VAULT_CAP);
+    let lower = SetVaultCap { cap: 1 };
+    let (outcome, out) = drive(&world, &lower, &[&world.admin], "yes\n");
+    assert_eq!(confirmed(outcome, &out).len(), 1);
+    assert!(out.contains(&format!("vault cap {before}")), "{out}");
+    assert!(out.contains("1 active vault(s)"), "{out}");
+    assert_eq!(vault_cap(&world), 1);
+
+    // The world's one vault fills the market at a cap of 1.
+    let create = CreateVault {
+        name: "SECOND".into(),
+        leader: Keypair::new().pubkey(),
+        quote_authority: Keypair::new().pubkey(),
+        perf_fee_ppm: 0,
+    };
+    let (again, out) = drive(&world, &create, &[&world.admin], "yes\n");
+    assert!(refused(again, &out).contains("the registry's cap of 1"));
+
+    let (again, out) = drive(&world, &lower, &[&world.admin], "yes\n");
+    assert!(refused(again, &out).contains("already 1"));
+    let over = SetVaultCap {
+        cap: MAX_VAULT_CAP + 1,
+    };
+    let (again, out) = drive(&world, &over, &[&world.admin], "yes\n");
+    assert!(refused(again, &out).contains("outside the program's"));
+
+    // The top of the range is one the program takes.
+    let raise = SetVaultCap { cap: MAX_VAULT_CAP };
+    let (outcome, out) = drive(&world, &raise, &[&world.admin], "yes\n");
+    assert_eq!(confirmed(outcome, &out).len(), 1);
+    assert_eq!(vault_cap(&world), MAX_VAULT_CAP);
+    let (outcome, out) = drive(&world, &create, &[&world.admin], "yes\n");
+    assert_eq!(confirmed(outcome, &out).len(), 1);
 }
 
 #[test]

@@ -4,7 +4,8 @@
 
 use crate::admin_set::{AddAdmin, RemoveAdmin};
 use crate::builders::{
-    freeze_vault_ix, registry_pda, set_min_leader_share_ix, set_outside_deposits_approved_ix,
+    freeze_vault_ix, registry_pda, set_max_vaults_per_market_ix, set_min_leader_share_ix,
+    set_outside_deposits_approved_ix,
 };
 use crate::chain::{Chain, FreshAccount, Simulation, Status};
 use crate::config::Config;
@@ -14,6 +15,7 @@ use crate::log::SendLog;
 use crate::open_vault::OpenVault;
 use crate::shell::{run, Io, Operation, Pacing, Plan, PlanError};
 use crate::vault_admin::{FreezeVault, SetLeaderShare};
+use crate::vault_cap::{SetVaultCap, MAX_VAULT_CAP};
 use anyhow::{anyhow, Result};
 use dropset_sdk::accounts::{RegistryHeader, REGISTRY_HEADER_DISCRIMINATOR};
 use dropset_sdk::layout::{MarketHeader, Vault, ACCOUNT_DISCRIMINATOR_LEN, VAULT_ALIGN};
@@ -509,4 +511,69 @@ fn create_vault_refuses_a_market_at_the_registry_vault_cap() {
     };
     let why = refusal(&op, &config, &chain);
     assert!(why.contains("the registry's cap of 10"), "{why}");
+}
+
+/// The standard chain with the market's active vault count set to `active`.
+fn with_active_count(config: &Config, admin: Pubkey, active: u32) -> Accounts {
+    let mut data = market(&[]);
+    let mut header = <MarketHeader as bytemuck::Zeroable>::zeroed();
+    header.active_count = active.into();
+    let at = ACCOUNT_DISCRIMINATOR_LEN;
+    data[at..at + std::mem::size_of::<MarketHeader>()].copy_from_slice(bytemuck::bytes_of(&header));
+    Accounts::new(config)
+        .with(registry_pda(config.cluster), vec![registry(&[admin])])
+        .with(config.market(), vec![data])
+}
+
+#[test]
+fn set_vault_cap_refuses_a_cap_the_program_rejects_and_an_unchanged_cap() {
+    let admin = Pubkey::new_unique();
+    let config = config(admin, Pubkey::new_unique());
+    let chain = Accounts::standard(&config, &[admin], &[]);
+    for cap in [0, MAX_VAULT_CAP + 1] {
+        let why = refusal(&SetVaultCap { cap }, &config, &chain);
+        assert!(why.contains("outside the program's 1 to 10"), "{why}");
+    }
+    // The fixture registry's cap is already 10.
+    let why = refusal(&SetVaultCap { cap: 10 }, &config, &chain);
+    assert!(why.contains("already 10"), "{why}");
+    // A key outside the admin set is refused before the cap is compared.
+    let stranger = self::config(Pubkey::new_unique(), Pubkey::new_unique());
+    let chain = Accounts::standard(&stranger, &[admin], &[]);
+    let why = refusal(&SetVaultCap { cap: 4 }, &stranger, &chain);
+    assert!(why.contains("not in the registry's admin set"), "{why}");
+}
+
+#[test]
+fn set_vault_cap_plans_the_current_cap_and_count_and_notes_a_cap_under_it() {
+    let admin = Pubkey::new_unique();
+    let config = config(admin, Pubkey::new_unique());
+    let p = plan(
+        &SetVaultCap { cap: 3 },
+        &config,
+        &with_active_count(&config, admin, 5),
+    );
+    let text = p.lines.join("\n");
+    assert!(text.contains("vault cap 10"), "{text}");
+    assert!(text.contains("5 active vault(s)"), "{text}");
+    assert!(text.contains("stay open"), "{text}");
+    assert_eq!(p.txs.len(), 1);
+    assert_eq!(p.txs[0].signers, vec![("admin", admin)]);
+    let ix = &p.txs[0].instructions[0];
+    assert_eq!(ix, &set_max_vaults_per_market_ix(config.cluster, &admin, 3));
+    assert_eq!(ix.data.last(), Some(&3));
+
+    // At the cap the market is full, so the note stays; above it, it goes.
+    let p = plan(
+        &SetVaultCap { cap: 5 },
+        &config,
+        &with_active_count(&config, admin, 5),
+    );
+    assert!(p.lines.join("\n").contains("stay open"));
+    let p = plan(
+        &SetVaultCap { cap: 6 },
+        &config,
+        &with_active_count(&config, admin, 5),
+    );
+    assert!(!p.lines.join("\n").contains("stay open"));
 }

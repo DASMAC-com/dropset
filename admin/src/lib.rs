@@ -29,6 +29,7 @@ pub mod registry;
 pub mod rotate;
 pub mod shell;
 pub mod vault_admin;
+pub mod vault_cap;
 
 #[cfg(test)]
 mod leader_plan_tests;
@@ -91,6 +92,9 @@ pub enum Command {
     RemoveAdmin {
         address: Pubkey,
     },
+    SetVaultCap {
+        cap: u8,
+    },
     RotateLeader {
         vault: u64,
         new_leader: Pubkey,
@@ -141,6 +145,7 @@ impl Command {
             Self::FreezeVault { vault } => Box::new(vault_admin::FreezeVault { vault }),
             Self::AddAdmin { address } => Box::new(admin_set::AddAdmin { address }),
             Self::RemoveAdmin { address } => Box::new(admin_set::RemoveAdmin { address }),
+            Self::SetVaultCap { cap } => Box::new(vault_cap::SetVaultCap { cap }),
             Self::RotateLeader { vault, new_leader } => {
                 Box::new(rotate::RotateLeader { vault, new_leader })
             }
@@ -159,7 +164,7 @@ impl Command {
 }
 
 /// Every command's name.
-const COMMANDS: [&str; 13] = [
+const COMMANDS: [&str; 14] = [
     "create-market",
     "create-vault",
     "open-vault",
@@ -167,6 +172,7 @@ const COMMANDS: [&str; 13] = [
     "freeze-vault",
     "add-admin",
     "remove-admin",
+    "set-vault-cap",
     "rotate-leader",
     "rotate-quote",
     "close-vault",
@@ -176,7 +182,7 @@ const COMMANDS: [&str; 13] = [
 ];
 
 /// Every value-taking flag but `--config`.
-const FLAGS: [&str; 13] = [
+const FLAGS: [&str; 14] = [
     "--vault",
     "--base-mint",
     "--quote-mint",
@@ -190,6 +196,7 @@ const FLAGS: [&str; 13] = [
     "--new-quote",
     "--quote-atoms",
     "--percent",
+    "--cap",
 ];
 
 /// The full help text.
@@ -202,6 +209,7 @@ pub fn help() -> String {
         vault_admin::FREEZE_VAULT_HELP,
         admin_set::ADD_ADMIN_HELP,
         admin_set::REMOVE_ADMIN_HELP,
+        vault_cap::HELP,
         rotate::ROTATE_LEADER_HELP,
         rotate::ROTATE_QUOTE_HELP,
         leader_vault::CLOSE_VAULT_HELP,
@@ -314,6 +322,9 @@ pub fn parse_args(args: &[String]) -> Result<Option<Cli>> {
         },
         "remove-admin" => Command::RemoveAdmin {
             address: f.address(name, "--address")?,
+        },
+        "set-vault-cap" => Command::SetVaultCap {
+            cap: f.number(name, "--cap", "vault count")?,
         },
         "rotate-leader" => Command::RotateLeader {
             vault: f.vault(name)?,
@@ -476,6 +487,10 @@ mod tests {
         assert_eq!(
             parsed(format!("--config c remove-admin --address {b}")),
             Command::RemoveAdmin { address: b }
+        );
+        assert_eq!(
+            parsed("--config c set-vault-cap --cap 4".into()),
+            Command::SetVaultCap { cap: 4 }
         );
     }
 
