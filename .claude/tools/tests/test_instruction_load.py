@@ -137,6 +137,34 @@ class Classification(unittest.TestCase):
         self.assertFalse(il.is_cold(gone, None))
 
 
+class WholeReadExemption(unittest.TestCase):
+    """The architect close-out file's whole read is not a side-count hit."""
+
+    def _whole_reads(self, rel: str) -> list[str]:
+        with tempfile.TemporaryDirectory() as root:
+            path = f"{root}/{rel}"
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("# T\n")
+            agg = sm.SessionAggregator()
+            for line in (
+                instructions("r" * 500),
+                assistant("m1", [use("t1", "Read", file_path=path)]),
+                result("t1", "x" * 9_000),
+            ):
+                agg.ingest_main_line(line)
+            return agg.finish(sm.SUBSTRATE_BEDROCK)["instruction_load"].whole_reads
+
+    def test_closeout_file_is_exempt(self):
+        self.assertEqual(self._whole_reads(".claude/skills/architect/closeout.md"), [])
+
+    def test_a_sibling_file_still_counts(self):
+        self.assertEqual(
+            self._whole_reads(".claude/skills/architect/other.md"),
+            [".claude/skills/architect/other.md"],
+        )
+
+
 class SessionFigure(unittest.TestCase):
     """One fixture session exercising every term and both side counts."""
 

@@ -47,6 +47,9 @@ from pathlib import Path
 # A whole read over this many bytes is the side count. Lowered only by a task
 # the operator ratifies, with the trend as its evidence.
 WHOLE_READ_BYTES = 8_000
+# Files whose whole read is the cheapest correct one (every use needs all of
+# it), so the side count skips them.
+WHOLE_READ_EXEMPT = (".claude/skills/architect/closeout.md",)
 # A verb's median more than this ratio over its trailing median is flagged.
 TREND_FLAG_RATIO = 1.2
 # The trailing median spans this many earlier digests, and needs this many
@@ -289,7 +292,11 @@ class Tracker:
             if short not in self._counted:
                 self._counted.add(short)
                 self.load.bounded_read_bytes += byte_len
-            if call.whole and byte_len > WHOLE_READ_BYTES:
+            if (
+                call.whole
+                and byte_len > WHOLE_READ_BYTES
+                and not str(call.path).endswith(WHOLE_READ_EXEMPT)
+            ):
                 self.load.whole_reads.append(short)
         if is_cold(call.path, text if isinstance(text, str) else None):
             self.load.cold_reads.append(short)

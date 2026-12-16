@@ -552,8 +552,9 @@ python3 .claude/tools/ratify_staged.py review --pool operator --ids <id>
   `docs/conventions/linear-curator.md` → "The curator's branch
   procedures".
 
-**Then one message to the scheduler for the batch** (`ListAgents`,
-then `SendMessage`), sent in the turn the writes land: every Todo
+**Then one message to the scheduler per review round** (the ask's whole
+outcome, never one per move; `ListAgents`, then `SendMessage`), sent in the
+turn the writes land: every Todo
 move, every operator Done, every item handed over as a chore (now
 the scheduler's to dispatch), every cancel, merge and retoken, every
 edge placed or declined, every Todo priority written with its

@@ -552,13 +552,12 @@ challenge at staging time is `schedule`'s.)
 
 ## Close-out
 
-**The close-out is its own branch, read by section, never whole**
-(`read_result.py .claude/skills/architect/closeout.md --section '<heading>'`,
-each of [`closeout.md`](closeout.md)'s three headings one load): "four states"
-for a state write or a filing / review / close yes (never self-marked Done);
-"hand off through two channels" for the handoff, the close ask, a park and a
-wind-down message; "Lifecycle" for the close tool, the spec line and the
-leftovers ledger, whether the close ask ends in Done or a park.
+**The close-out is its own branch: read [`closeout.md`](closeout.md) whole,
+once** (a close uses all three headings): "four states" for a state write or a
+filing / review / close yes (never self-marked Done); "hand off through two
+channels" for the handoff, the close ask, a park and a wind-down message;
+"Lifecycle" for the close tool, the spec line and the leftovers ledger, whether
+the close ask ends in Done or a park.
 
 ## A note on the shared substrate
 
