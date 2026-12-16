@@ -950,9 +950,6 @@ def leave_terminal(
     try:
         if read(result["issue"]) != "In Review":
             return
-        if result["dry_run"]:
-            result["notes"].append("dry run: would write In Progress (was In Review)")
-            return
         writer(result["issue"], "In Progress", False)
     except Exception as e:  # noqa: BLE001 — a park never stops on a mark
         result["notes"].append(f"terminal state not left (In Review kept): {e}")

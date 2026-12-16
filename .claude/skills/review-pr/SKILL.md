@@ -414,8 +414,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    `local HEAD … is not the PR head` → push (or pull) per step 12, re-run;
    `unverified` → re-run). 3 (`LOCKED`): trigger held;
    summary, then step 20's ask. 4: race not `GREEN`: fix or re-trigger.
-   The issue stays In Progress to step 20 (`CLAUDE.md` → "The Linear
-   state tracks the session, not the PR"). On a blocker, stay draft.
+   The gate writes In Review at the local green (`CLAUDE.md` → "The
+   Linear state tracks the session, not the PR"); a red, a refusal or a
+   `LOCKED` hold leaves it In Progress and the PR a draft.
 
 1. **Wait for GitHub CI to pass**; a later commit goes back through
    step 17. The standalone re-wait
@@ -504,8 +505,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    its yes re-running step 17's `gate` first (a re-sign keeps the
    fingerprint).
 
-   The issue is already In Review: step 17's gate wrote it at the local
-   green (its line's `terminal:` segment).
+   The issue is already In Review (step 17's gate, its `terminal:`
+   segment) unless the hold was `LOCKED`: the unlock re-run writes it.
 
    The ask names both identifiers (`ENG-536`, `#138`): "yes, add it to
    the merge queue" first, "skip, I'll merge by hand" second; locked,
