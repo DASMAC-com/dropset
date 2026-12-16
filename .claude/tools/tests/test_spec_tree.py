@@ -14,14 +14,12 @@ from __future__ import annotations
 
 import io
 import os
-import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import spec_tree as st  # noqa: E402
+import spec_tree as st
 
 ENV = {"DROPSET_LINEAR_API_KEY": "k"}
 

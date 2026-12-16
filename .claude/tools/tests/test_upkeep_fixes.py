@@ -4,17 +4,15 @@ from __future__ import annotations
 
 import io
 import json
-import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import hook_wiring  # noqa: E402
-import upkeep_fixes  # noqa: E402
+import hook_wiring
+import upkeep_fixes
 
 GUARDS = ("no_compound_bash.py", "worktree_edit_guard.py", "mystery_guard.py")
 

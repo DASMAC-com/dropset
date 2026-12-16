@@ -5,17 +5,15 @@ from __future__ import annotations
 
 import io
 import os
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import dev_config  # noqa: E402
-import rehearse_revert_check as rc  # noqa: E402
-from tests import dev_config_fixture  # noqa: E402
+import dev_config
+import rehearse_revert_check as rc
+from tests import dev_config_fixture
 
 UP = "node/migrations/0003_fills.up.sql"
 DOWN = "node/migrations/0003_fills.down.sql"

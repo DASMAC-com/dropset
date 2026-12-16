@@ -21,13 +21,10 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-HOOKS = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-    "hooks",
-)
-sys.path.insert(0, HOOKS)
+from tests import hook_modules
 
-import no_private_key_access as guard  # noqa: E402
+HOOKS = str(hook_modules.HOOKS)
+guard = hook_modules.load("no_private_key_access")
 
 dc = guard.dc
 

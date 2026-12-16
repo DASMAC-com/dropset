@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import os
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -138,7 +137,6 @@ def sections(stdout: str) -> dict[str, dict[str, str]]:
     return out
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class SharedLauncherTest(unittest.TestCase):
     def test_a_bedrock_launch_binds_every_slot_to_a_tier(self) -> None:
         got = run('_ds_claude "claude-adv-1[1m]"', CLAUDE_CODE_USE_BEDROCK="1", **TIERS)
@@ -357,7 +355,6 @@ OP_REFS = {
 }
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class OpSignoutTest(unittest.TestCase):
     def launch(
         self, command: str, **env: str
@@ -503,7 +500,6 @@ claude() { print -r -- claude >> "$OP_LOG"; }
 """
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class SecretsGateTest(unittest.TestCase):
     def launch(
         self, command: str, refs: bool = True, **env: str
@@ -683,7 +679,6 @@ PARKED = (
 TOOLS = Path(__file__).resolve().parents[1]
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class HandoffTakeTest(unittest.TestCase):
     """`_ds_handoff_take` against the real giver (`secrets_handoff.Handoff`)
     over a real pipe. The `op` stub logs every 1Password call, so a test reads
@@ -1185,7 +1180,6 @@ class HandoffTakeTest(unittest.TestCase):
         self.assertNotIn("claude", calls)
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class RemovedVerbsTest(unittest.TestCase):
     """`task`, `chore` and `architect` are gone with no alias or stub, and the
     start internals `issue` calls refuse anything but a number and a
@@ -1229,7 +1223,6 @@ class RemovedVerbsTest(unittest.TestCase):
                     self.assertIn("enter: anthropic", got.stderr)
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class IssueVerbTest(unittest.TestCase):
     """`issue <n>`: a recorded launch reopens, anything else reads the title
     and starts the role it names through its start internal."""
@@ -1476,7 +1469,6 @@ class IssueVerbTest(unittest.TestCase):
         self.assertNotIn("start:", got.stderr)
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class IssueRefusalSignoutTest(unittest.TestCase):
     """Every refusal `issue <n>` makes before `_ds_claude` signs the
     1Password CLI out exactly once, through the verb's one exit path, with
@@ -1594,7 +1586,6 @@ class IssueRefusalSignoutTest(unittest.TestCase):
         self.assertIn("launched", got.stderr)
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class FleetVerbTest(unittest.TestCase):
     """`fleet` hands each accepted form to the resume tool, and only those."""
 
@@ -1680,7 +1671,6 @@ class FleetVerbTest(unittest.TestCase):
                 self.assertIn("Usage: fleet [go [--over-budget] | down]", got.stderr)
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class ClassStampTest(unittest.TestCase):
     """The launcher's class record names the pid that runs `claude`."""
 
@@ -1745,7 +1735,6 @@ class ClassStampTest(unittest.TestCase):
             self.assertEqual(Path(state, "7.class").read_text().strip(), f"free {pid}")
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class McpServerSetTest(unittest.TestCase):
     """Every launch passes the strict pair and one resolved set file."""
 

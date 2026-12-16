@@ -18,16 +18,14 @@ from __future__ import annotations
 import io
 import json
 import os
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import linear_patch as lp  # noqa: E402
-from linear_patch import LinearPatchError  # noqa: E402
+import linear_patch as lp
+from linear_patch import LinearPatchError
 
 BODY = "# Title\n\nAlpha line\n\nBeta line\n\nGamma line\n"
 

@@ -15,12 +15,10 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-import daily_cycle as pc  # noqa: E402
-import resolve_session as rs  # noqa: E402
-import session_metrics as sm  # noqa: E402
-from tests import rates_fixture  # noqa: E402
+import daily_cycle as pc
+import resolve_session as rs
+import session_metrics as sm
+from tests import hook_modules, rates_fixture
 
 DATE = "20260910"
 
@@ -723,11 +721,7 @@ class HoldTests(unittest.TestCase):
 
 class HookTests(unittest.TestCase):
     def setUp(self):
-        hooks = Path(__file__).resolve().parents[2] / "hooks"
-        sys.path.insert(0, str(hooks))
-        import cycle_due
-
-        self.hook = cycle_due
+        self.hook = hook_modules.load("cycle_due")
 
     def test_due_line_routes_as_additional_context(self):
         with tempfile.TemporaryDirectory() as tmp:

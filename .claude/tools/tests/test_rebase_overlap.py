@@ -21,6 +21,7 @@ from unittest import mock
 import rebase_overlap as ro
 import review_diff as rd
 from review_diff import ReviewDiffError
+from tests import git_fixture
 
 
 class AnalyzeTests(unittest.TestCase):
@@ -469,9 +470,7 @@ class AncestorGuardTests(unittest.TestCase):
         self._cwd = os.getcwd()
         os.chdir(self.root)
         self.addCleanup(os.chdir, self._cwd)
-        self._git("init", "-q", "-b", "main")
-        self._git("config", "user.email", "t@example.com")
-        self._git("config", "user.name", "Test")
+        git_fixture.init_repo(self.root)
         self.fork_point = self._commit("base.md", "base\n")
         # main advances past the fork point.
         self._git("checkout", "-q", "-b", "feature")
@@ -486,7 +485,7 @@ class AncestorGuardTests(unittest.TestCase):
         with open(os.path.join(self.root, rel), "w", encoding="utf-8") as fh:
             fh.write(body)
         self._git("add", rel)
-        self._git("commit", "-q", "-m", f"add {rel}", "--no-gpg-sign")
+        self._git("commit", "-q", "-m", f"add {rel}")
         return subprocess.run(
             ["git", "rev-parse", "HEAD"],
             cwd=self.root,
@@ -539,13 +538,14 @@ class FetchModeTests(unittest.TestCase):
         self.upstream = os.path.join(tmp, "upstream")
         self.clone = os.path.join(tmp, "clone")
         os.mkdir(self.upstream)
-        self._git(self.upstream, "init", "-q", "-b", "main")
+        git_fixture.init_repo(self.upstream)
         self.fork_point = self._commit(self.upstream, "base.md")
         subprocess.run(
             ["git", "clone", "-q", self.upstream, self.clone],
             check=True,
             capture_output=True,
         )
+        git_fixture.configure(self.clone)
         self._git(self.clone, "checkout", "-q", "-b", "feature")
         self._commit(self.clone, "mine.md")
         # main moves upstream after the clone last fetched.
@@ -588,7 +588,7 @@ class FetchModeTests(unittest.TestCase):
         with open(os.path.join(cwd, rel), "w", encoding="utf-8") as fh:
             fh.write(rel + "\n")
         self._git(cwd, "add", rel)
-        self._git(cwd, "commit", "-q", "-m", f"add {rel}", "--no-gpg-sign")
+        self._git(cwd, "commit", "-q", "-m", f"add {rel}")
         return self._git(cwd, "rev-parse", "HEAD")
 
     def test_capture_reads_the_merge_base_then_fetches(self):
@@ -840,7 +840,7 @@ class FetchModeTests(unittest.TestCase):
 
     def test_branch_commit_files_keeps_a_file_a_later_commit_nets_back(self):
         self._conflicting_commit()
-        self._git(self.clone, "revert", "--no-edit", "--no-gpg-sign", "HEAD")
+        self._git(self.clone, "revert", "--no-edit", "HEAD")
         files = ro.branch_commit_files(f"{self.fork_point}..HEAD")
         self.assertIn("pnpm-lock.yaml", files)
         # The two-dot tree diff the audit used to read drops it.
@@ -998,7 +998,7 @@ class FetchModeTests(unittest.TestCase):
         with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
             fh.write("this branch's lock\n")
         self._git(self.clone, "add", "pnpm-lock.yaml")
-        self._git(self.clone, "commit", "-q", "-m", "lock", "--no-gpg-sign")
+        self._git(self.clone, "commit", "-q", "-m", "lock")
 
     def test_a_conflict_the_prediction_misses_stops_mid_rebase(self):
         self._conflicting_commit()
@@ -1032,7 +1032,7 @@ class FetchModeTests(unittest.TestCase):
         with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
             fh.write("pnpm-lock.yaml\n")  # the same bytes main added
         self._git(self.clone, "add", "pnpm-lock.yaml")
-        self._git(self.clone, "commit", "-q", "-m", "lock", "--no-gpg-sign")
+        self._git(self.clone, "commit", "-q", "-m", "lock")
         code, block, err, _ = self._rebase()
         self.assertEqual(code, 0)
         self.assertEqual(block["outcome"], "rebased")
@@ -1047,7 +1047,7 @@ class FetchModeTests(unittest.TestCase):
         with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
             fh.write("pnpm-lock.yaml\n")  # merges clean, as above
         self._git(self.clone, "add", "pnpm-lock.yaml")
-        self._git(self.clone, "commit", "-q", "-m", "lock", "--no-gpg-sign")
+        self._git(self.clone, "commit", "-q", "-m", "lock")
         lost = {"checked": 1, "skipped": [], "incomplete": [
             {"path": "pnpm-lock.yaml", "missing": ["x"]}
         ]}  # fmt: skip

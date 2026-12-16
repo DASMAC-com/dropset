@@ -10,15 +10,12 @@ from __future__ import annotations
 
 import io
 import json
-import os
-import sys
 import unittest
 from contextlib import redirect_stderr
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import deploy_wait as dw  # noqa: E402
-from tests import dev_config_fixture  # noqa: E402
+import deploy_wait as dw
+from tests import dev_config_fixture
 
 OLD_SHA = "a" * 40
 NEW_SHA = "b" * 40

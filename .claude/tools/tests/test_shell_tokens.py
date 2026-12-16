@@ -9,19 +9,13 @@ adversarial review round found misread before the parse was shared.
 
 from __future__ import annotations
 
-import os
-import sys
 import unittest
 
-HOOKS = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-    "hooks",
-)
-sys.path.insert(0, HOOKS)
+from tests import hook_modules
 
-import _shell_tokens as sh  # noqa: E402
-import no_git_grep  # noqa: E402
-import no_private_key_access  # noqa: E402
+sh = hook_modules.load("_shell_tokens")
+no_git_grep = hook_modules.load("no_git_grep")
+no_private_key_access = hook_modules.load("no_private_key_access")
 
 
 def _tokens(text):

@@ -10,18 +10,15 @@ from __future__ import annotations
 
 import io
 import json
-import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import ratify_staged as rs  # noqa: E402
-from ratify_staged import RatifyError, build_ask  # noqa: E402
-from tests.test_ratify_staged import FakeLinear, RunTests, _inbox  # noqa: E402
+import ratify_staged as rs
+from ratify_staged import RatifyError, build_ask
+from tests.test_ratify_staged import FakeLinear, RunTests, _inbox
 
 #: Embedded fixtures: the day's discussion and its first notes.
 TALK = "[Discussion] Monday"

@@ -13,14 +13,12 @@ from __future__ import annotations
 
 import io
 import os
-import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import linear_gate as lg  # noqa: E402
+import linear_gate as lg
 
 ENV = {"DROPSET_LINEAR_API_KEY": "k"}
 

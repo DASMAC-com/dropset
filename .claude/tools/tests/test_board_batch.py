@@ -12,17 +12,15 @@ from __future__ import annotations
 import io
 import json
 import os
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import board_batch as bb  # noqa: E402
-from board_batch import (  # noqa: E402
+import board_batch as bb
+from board_batch import (
     BoardBatchError,
     apply_fields,
     build_update_input,

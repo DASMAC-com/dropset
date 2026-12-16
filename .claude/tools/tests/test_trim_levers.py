@@ -18,11 +18,10 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import grows_field  # noqa: E402
-import trim_levers as tl  # noqa: E402
-from trim_levers import TrimLeversError, run, validate_fingerprint  # noqa: E402
+import grows_field
+import trim_levers as tl
+from trim_levers import TrimLeversError, run, validate_fingerprint
 
 ENV = {"DROPSET_LINEAR_API_KEY": "key"}
 

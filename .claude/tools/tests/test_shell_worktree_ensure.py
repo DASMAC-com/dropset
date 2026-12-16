@@ -23,7 +23,6 @@ def git(*args: str, cwd: Path) -> str:
     ).stdout
 
 
-@unittest.skipUnless(shutil.which("zsh") and shutil.which("git"), "needs zsh + git")
 class WorktreeEnsureTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

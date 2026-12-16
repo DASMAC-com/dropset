@@ -19,6 +19,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 import lint_paths as lp
+from tests import git_fixture
 
 
 def _git(*args: str, cwd: str) -> None:
@@ -96,13 +97,11 @@ class UntrackedFilesAreIncluded(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = os.path.realpath(self._tmp.name)
-        _git("init", "-q", cwd=self.root)
-        _git("config", "user.email", "t@example.com", cwd=self.root)
-        _git("config", "user.name", "Test", cwd=self.root)
+        git_fixture.init_repo(self.root)
         self._write("tracked.md", "tracked\n")
         self._write(".gitignore", "ignored.md\n")
         _git("add", "tracked.md", ".gitignore", cwd=self.root)
-        _git("commit", "-q", "-m", "init", "--no-gpg-sign", cwd=self.root)
+        _git("commit", "-q", "-m", "init", cwd=self.root)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -155,14 +154,12 @@ class ChangedNarrowsToTheBranch(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = os.path.realpath(self._tmp.name)
-        _git("init", "-q", "-b", "main", cwd=self.root)
-        _git("config", "user.email", "t@example.com", cwd=self.root)
-        _git("config", "user.name", "Test", cwd=self.root)
+        git_fixture.init_repo(self.root)
         self._write("base.md", "base\n")
         self._write("shared.md", "original\n")
         self._write(".gitignore", "ignored.md\n")
         _git("add", "-A", cwd=self.root)
-        _git("commit", "-q", "-m", "init", "--no-gpg-sign", cwd=self.root)
+        _git("commit", "-q", "-m", "init", cwd=self.root)
         _git("checkout", "-q", "-b", "feature", cwd=self.root)
 
     def tearDown(self):
@@ -175,7 +172,7 @@ class ChangedNarrowsToTheBranch(unittest.TestCase):
     def test_only_the_branch_s_own_files(self):
         self._write("shared.md", "edited on the branch\n")
         _git("add", "shared.md", cwd=self.root)
-        _git("commit", "-q", "-m", "edit", "--no-gpg-sign", cwd=self.root)
+        _git("commit", "-q", "-m", "edit", cwd=self.root)
         self.assertEqual(lp.changed_files(self.root, "main"), ["shared.md"])
 
     def test_the_base_s_own_commits_are_not_reported(self):
@@ -184,11 +181,11 @@ class ChangedNarrowsToTheBranch(unittest.TestCase):
         # against the tip would report it as one.
         self._write("shared.md", "edited on the branch\n")
         _git("add", "shared.md", cwd=self.root)
-        _git("commit", "-q", "-m", "edit", "--no-gpg-sign", cwd=self.root)
+        _git("commit", "-q", "-m", "edit", cwd=self.root)
         _git("checkout", "-q", "main", cwd=self.root)
         self._write("landed-later.md", "someone else's PR\n")
         _git("add", "landed-later.md", cwd=self.root)
-        _git("commit", "-q", "-m", "theirs", "--no-gpg-sign", cwd=self.root)
+        _git("commit", "-q", "-m", "theirs", cwd=self.root)
         _git("checkout", "-q", "feature", cwd=self.root)
         self.assertEqual(lp.changed_files(self.root, "main"), ["shared.md"])
 
