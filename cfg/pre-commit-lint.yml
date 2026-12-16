@@ -343,14 +343,15 @@ repos:
     verbose: true
   repo: 'local'
 # Dev-config drift: every dev_config getter call names a row of
-# .claude/config/dev.manifest.json, every row is read by a getter, the example
-# sets every row, and no getter call for a pinned key sits outside the
-# launcher. `always_run` because the drift is cross-file — a new read in any
-# tool, or a deleted one, changes the verdict without touching the manifest.
-# It reads only committed files, so CI's lint workflow enforces it.
+# .claude/config/dev.manifest.json, every row is read by a getter and has a
+# `desc`, the committed template is the one the manifest generates, and no
+# getter call for a pinned key sits outside the launcher. `always_run` because
+# the drift is cross-file — a new read in any tool, or a deleted one, changes
+# the verdict without touching the manifest. It reads only committed files, so
+# CI's lint workflow enforces it.
 - hooks:
   - always_run: true
-    entry: 'python3 .claude/tools/dev_config_check.py --static'
+    entry: 'python3 .claude/tools/dev_config.py check'
     id: 'dev-config-check'
     language: 'system'
     name: 'The dev config manifest matches what the code reads'

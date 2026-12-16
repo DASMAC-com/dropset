@@ -2,10 +2,10 @@
 """Unit tests for ``dev_config_check.py`` (stdlib ``unittest``; no pytest).
 
 Each failure the check names has a fixture here: a small tree built in a
-temp directory (manifest, example, shell init, a tool, a skill, a shell
+temp directory (manifest, template, shell init, a tool, a skill, a shell
 profile), so nothing depends on the real manifest. Two cases run against the
 committed files: the manifest loads with the retired secret names listed, and
-the real tree passes ``--static``, the check CI makes.
+the real tree passes ``check``, the check CI makes.
 """
 
 from __future__ import annotations
@@ -68,6 +68,9 @@ ROWS = [
     },
 ]
 
+for _row in ROWS:
+    _row["desc"] = f"The {_row['key']} test row"
+
 ENVIRONMENT = [{"kind": "launcher-set", "name": "DROPSET_PLAN_DATE"}]
 RETIRED = ["DS_FLEET_TOTAL", "LINEAR_API_KEY"]
 
@@ -87,27 +90,6 @@ total = dev_config.require("fleet.total")
 
 SKILL = """\
 Run `python3 .claude/tools/dev_config.py get linear.team_id` for the team.
-"""
-
-EXAMPLE = """\
-[cargo_pool]
-enabled = true
-lanes = 4
-
-[fleet]
-total = 6
-
-[gate]
-slots = 4
-
-[linear]
-team_id = "<team-uuid>"
-
-[models]
-advisor = "<advisor-model-id>"
-
-[secrets]
-linear_api_key_ref = "op://<vault>/<item>/credential"
 """
 
 FILE = """\
@@ -137,17 +119,25 @@ class Tree:
         self.root = root
         self.write_manifest(ROWS if rows is None else rows)
         names = {
-            "example": dcc.EXAMPLE,
+            "template": dcc.TEMPLATE,
             "shell": dcc.SHELL_FILES[0],
             "tool": Path(".claude/tools/reader.py"),
             "skill": Path(".claude/skills/team/SKILL.md"),
         }
-        texts = {"example": EXAMPLE, "shell": SHELL, "tool": TOOL, "skill": SKILL}
+        texts = {"template": self.generated(), "shell": SHELL, "tool": TOOL}
+        texts["skill"] = SKILL
         texts.update(parts)
         for part, text in texts.items():
             rel = names[part]
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_text(text, encoding="utf-8")
+
+    def generated(self) -> str:
+        """The template the manifest generates, empty when it cannot."""
+        try:
+            return dcc.generate(dcc.load(self.root / dcc.MANIFEST))
+        except (dcc.ManifestError, dcc.TemplateError, KeyError):
+            return ""
 
     def write_manifest(self, rows, environment=None, retired=None) -> None:
         path = self.root / dcc.MANIFEST
@@ -180,7 +170,7 @@ class StaticTest(unittest.TestCase):
         self._tmp.cleanup()
 
     def static(self, rows=None, **parts) -> tuple[int, str]:
-        return Tree(self.root, rows, **parts).run("--static")
+        return Tree(self.root, rows, **parts).run()
 
     def test_clean_tree_passes(self) -> None:
         code, out = self.static()
@@ -271,7 +261,7 @@ class StaticTest(unittest.TestCase):
         read = TOOL + 'm = dev_config.get("models.advisor")\n'
         for name in ("fleet_cost.py", "other.py"):
             (self.root / ".claude/tools" / name).write_text(read, encoding="utf-8")
-        code, out = tree.run("--static")
+        code, out = tree.run()
         self.assertEqual(code, 1)
         self.assertIn("is read outside the launcher (.claude/tools/other.py:3)", out)
         self.assertNotIn("fleet_cost.py", out)
@@ -285,39 +275,191 @@ class StaticTest(unittest.TestCase):
             },
         )
 
-    def test_example_gap(self) -> None:
-        example = EXAMPLE.replace("[gate]\nslots = 4\n", "")
-        code, out = self.static(example=example)
+    def test_template_one_byte_changed_is_stale(self) -> None:
+        template = Tree(self.root).generated()
+        code, out = self.static(template=template + " ")
         self.assertEqual(code, 1)
-        self.assertIn("example gap: gate.slots is not set", out)
+        self.assertIn("template stale:", out)
+        self.assertIn(dcc.REGENERATE, out)
 
-    def test_example_extra(self) -> None:
-        code, out = self.static(example=EXAMPLE + "\n[typo]\nkey = 1\n")
-        self.assertIn("example extra: typo in", out)
+    def test_row_added_with_no_regenerate_is_stale(self) -> None:
+        template = Tree(self.root).generated()
+        extra = {
+            "key": "gate.extra",
+            "kind": "knob",
+            "default": 1,
+            "required": False,
+            "desc": "Another row",
+        }
+        code, out = self.static(ROWS + [extra], template=template)
+        self.assertEqual(code, 1)
+        self.assertIn("template stale:", out)
 
-    def test_example_invalid(self) -> None:
-        example = EXAMPLE.replace("slots = 4", 'slots = ["4"]')
-        code, out = self.static(example=example)
-        self.assertIn("example invalid:", out)
-        self.assertIn("gate.slots is not a valid knob", out)
+    def test_template_unreadable(self) -> None:
+        tree = Tree(self.root)
+        (self.root / dcc.TEMPLATE).unlink()
+        code, out = tree.run()
+        self.assertEqual(code, 1)
+        self.assertIn("template unreadable:", out)
 
-    def test_example_with_a_pasted_token_is_invalid(self) -> None:
-        example = EXAMPLE.replace(
-            "op://<vault>/<item>/credential", "lin_api_" + "x" * 40
+    def test_desc_removed(self) -> None:
+        rows = copy.deepcopy(ROWS)
+        del rows[0]["desc"]
+        code, out = self.static(rows)
+        self.assertEqual(code, 1)
+        self.assertIn("desc missing: fleet.total", out)
+
+    def test_desc_empty_long_or_multiline(self) -> None:
+        for desc, needle in (
+            ("", "desc missing: gate.slots"),
+            ("x" * 73, "desc invalid: gate.slots is over 72 characters"),
+            ("a\nb", "desc invalid: gate.slots holds a newline"),
+        ):
+            with self.subTest(desc=desc[:5]):
+                code, out = self.static(rows_with("gate.slots", desc=desc))
+                self.assertEqual(code, 1)
+                self.assertIn(needle, out)
+
+    def test_a_72_character_desc_passes(self) -> None:
+        code, out = self.static(rows_with("gate.slots", desc="x" * 72))
+        self.assertEqual(code, 0, out)
+
+    def test_template_lines_stay_within_80_columns(self) -> None:
+        rows = rows_with("gate.slots", desc="word " * 14 + "end")
+        text = Tree(self.root, rows).generated()
+        self.assertLessEqual(max(map(len, text.splitlines())), dcc.WIDTH)
+
+    def test_desc_that_breaks_the_generated_line_is_refused(self) -> None:
+        for desc in ("[x] a table lookalike", "Ends with a period."):
+            with self.subTest(desc=desc):
+                code, out = self.static(rows_with("gate.slots", desc=desc))
+                self.assertEqual(code, 1)
+                self.assertIn("desc invalid: gate.slots starts with [ or ends", out)
+
+    def test_generated_shape(self) -> None:
+        text = Tree(self.root).generated()
+        self.assertTrue(text.startswith("# The dev config template, generated"))
+        self.assertIn(f"#   {dcc.REGENERATE}\n", text)
+        self.assertIn("# The fleet.total test row. Required, no default.\n", text)
+        self.assertIn("# total = <number>\n", text)
+        self.assertIn("slots = 4\n", text)
+        self.assertIn("Required unless cargo_pool.enabled is false.", text)
+        self.assertIn('# advisor = "<model ID>"\n', text)
+        self.assertIn('# team_id = "<UUID>"\n', text)
+        self.assertIn('# linear_api_key_ref = "op://<vault>/<item>/<field>"\n', text)
+
+    def test_required_unless_with_two_keys_reads_as_an_or(self) -> None:
+        unless = {"cargo_pool.enabled": False, "gate.slots": 0}
+        rows = rows_with("cargo_pool.lanes", required_unless=unless)
+        text = Tree(self.root, rows).generated()
+        flat = " ".join(line.removeprefix("# ") for line in text.splitlines())
+        self.assertIn(
+            "Required unless cargo_pool.enabled is false or gate.slots is 0.", flat
         )
-        code, out = self.static(example=example)
-        self.assertIn("holds a token", out)
-        self.assertNotIn("x" * 40, out)
 
-    def test_example_unreadable(self) -> None:
-        code, out = self.static(example="[gate\n")
-        self.assertIn("example unreadable:", out)
+    def test_a_toggle_without_default_shows_its_hint(self) -> None:
+        rows = rows_with("cargo_pool.enabled", default=None)
+        text = Tree(self.root, rows).generated()
+        self.assertIn("# enabled = <true or false>\n", text)
 
-    def test_example_with_a_value_for_a_section_is_invalid(self) -> None:
-        example = "gate = 4\n" + EXAMPLE.replace("[gate]\nslots = 4\n", "")
-        code, out = self.static(example=example)
+    def test_note_and_toggle_without_default(self) -> None:
+        rows = rows_with("gate.slots", note="a note")
+        rows.append(
+            {
+                "key": "gate.flag",
+                "kind": "toggle",
+                "default": None,
+                "required": False,
+                "desc": "A flag",
+            }
+        )
+        text = Tree(self.root, rows).generated()
+        self.assertIn("# Note: a note\nslots = 4\n", text)
+        self.assertIn("# A flag. No default: unset reads as off.\n", text)
+
+    def test_deny_list_and_rate_table_hints(self) -> None:
+        rows = [
+            {
+                "key": "mainnet_key_guard.item_names",
+                "kind": "deny-list",
+                "default": None,
+                "required": True,
+                "desc": "Names",
+            },
+            {
+                "key": "models.rates",
+                "kind": "rate-table",
+                "default": None,
+                "required": True,
+                "desc": "Prices",
+            },
+        ]
+        text = Tree(self.root, rows).generated()
+        self.assertIn('# item_names = [\n#   "<name>",\n# ]\n', text)
+        self.assertIn(
+            '# [models.rates."<model ID>"]\n# cache_read = <number>\n'
+            "# cache_write_1h = <number>\n# input = <number>\n# output = <number>\n",
+            text,
+        )
+        self.assertNotIn("\n[models.rates", text)
+
+    def test_a_list_default_is_refused_naming_the_row(self) -> None:
+        tree = Tree(self.root)
+        (self.root / dcc.MANIFEST).write_text(
+            json.dumps(
+                {
+                    "rows": rows_with("gate.slots", default=[1]),
+                    "environment": ENVIRONMENT,
+                    "retired": RETIRED,
+                }
+            ),
+            encoding="utf-8",
+        )
+        code, out = tree.run()
         self.assertEqual(code, 1)
-        self.assertIn("example invalid: gate is set as a value", out)
+        self.assertIn("gate.slots: a default is a number, string or boolean", out)
+
+    def test_filled_template_the_reader_refuses_is_invalid(self) -> None:
+        template = Tree(self.root).generated()
+        # A kind the reader types differently from the template's hint.
+        bad = template.replace("# total = <number>", "total = <number>")
+        code, out = self.static(template=bad)
+        self.assertEqual(code, 1)
+        self.assertIn("template stale:", out)
+        self.assertIn("template invalid:", out)
+
+    def test_template_with_a_row_missing_has_a_gap(self) -> None:
+        template = Tree(self.root).generated()
+        code, out = self.static(template=template.replace("# total = <number>\n", ""))
+        self.assertIn("template gap: fleet.total", out)
+
+    def test_template_subcommand_prints_and_writes(self) -> None:
+        tree = Tree(self.root)
+        args = dcc.dc.build_parser().parse_args(["template"])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(dcc.run(args, root=self.root), 0)
+        self.assertEqual(out.getvalue(), tree.generated())
+        (self.root / dcc.TEMPLATE).write_text("old", encoding="utf-8")
+        args = dcc.dc.build_parser().parse_args(["template", "--write"])
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(dcc.run(args, root=self.root), 0)
+        self.assertEqual(
+            (self.root / dcc.TEMPLATE).read_text(encoding="utf-8"), tree.generated()
+        )
+
+    def test_write_refuses_a_manifest_other_than_the_committed_one(self) -> None:
+        tree = Tree(self.root)
+        (self.root / dcc.TEMPLATE).write_text("old", encoding="utf-8")
+        args = dcc.dc.build_parser().parse_args(
+            ["--manifest", str(self.root / dcc.MANIFEST), "template", "--write"]
+        )
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(dcc.run(args, root=self.root), 1)
+        self.assertIn("drop --manifest", err.getvalue())
+        self.assertEqual((self.root / dcc.TEMPLATE).read_text(encoding="utf-8"), "old")
+        self.assertTrue(tree.generated())
 
 
 class ManifestTest(unittest.TestCase):
@@ -333,7 +475,7 @@ class ManifestTest(unittest.TestCase):
     ) -> None:
         tree = Tree(self.root, rows)
         tree.write_manifest(rows, environment, retired)
-        code, out = tree.run("--static")
+        code, out = tree.run()
         self.assertEqual(code, 2, out)
         self.assertIn(needle, out)
 
@@ -406,7 +548,7 @@ class ManifestTest(unittest.TestCase):
     def test_unreadable_manifest(self) -> None:
         tree = Tree(self.root)
         (self.root / dcc.MANIFEST).write_text("{", encoding="utf-8")
-        code, out = tree.run("--static")
+        code, out = tree.run()
         self.assertEqual(code, 2)
         self.assertIn("malformed", out)
 
@@ -616,10 +758,10 @@ class LiveTest(unittest.TestCase):
         self.assertIn("malformed TOML", out)
         self.assertNotIn("secret-model-name", out)
 
-    def test_absent_file_names_the_example(self) -> None:
+    def test_absent_file_names_the_template(self) -> None:
         code, out = self.tree.run("--live", "--file", str(self.root / "nope.toml"))
         self.assertEqual(code, 1)
-        self.assertIn("dev.example.toml", out)
+        self.assertIn("dev.template.toml", out)
 
     def test_json_leads_with_the_missing_row(self) -> None:
         code, out = self.live(FILE, "--json")
@@ -663,10 +805,10 @@ class CommittedTest(unittest.TestCase):
         self.assertEqual(dcc.profile_names(manifest, [profile]), [name])
         self.assertIn("session.autocompact_window", dcc.PROFILE_HINTS[name])
 
-    def test_real_tree_passes_static(self) -> None:
+    def test_real_tree_passes_check(self) -> None:
         out = io.StringIO()
         with redirect_stdout(out):
-            code = dcc.main(["--static"], env={})
+            code = dcc.main([], env={})
         self.assertEqual(code, 0, out.getvalue())
 
 

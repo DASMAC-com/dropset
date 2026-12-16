@@ -3037,7 +3037,7 @@ _ds_task_resume() {
 # still receives the signal — a trap, unlike an ignore, is reset across exec.
 #
 # The pass's `config` step checks the dev config file against its committed
-# manifest (`dev_config_check.py --live`), reading the file itself, so
+# manifest (`dev_config.py check --live`), reading the file itself, so
 # nothing is handed to it here.
 _ds_upkeep() {
   setopt localoptions localtraps

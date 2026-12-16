@@ -6,7 +6,7 @@ filing destination — team, project, assignee — from the **dev
 config**, never hard-coded UUIDs. (Skills that only **update**
 an existing issue by id — `init-pr`, `review-pr` — need no
 destination.) Set them once in the base checkout's untracked
-`.claude/config/dev.toml` (`dev.example.toml` beside it is the
+`.claude/config/dev.toml` (`dev.template.toml` beside it is the
 template):
 
 ```toml

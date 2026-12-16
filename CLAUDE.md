@@ -398,7 +398,7 @@ shell-profile line; only the runtime config (model ids, 1Password coordinates,
 Linear ids, fleet knobs and the like) stays untracked, in the base checkout's
 `.claude/config/dev.toml`, read at each point of use through `dev_config.py` and
 never exported, its shape the committed `.claude/config/dev.manifest.json`, held
-to the code by `dev_config_check.py`. Detail:
+to the code and its generated template by `dev_config.py check`. Detail:
 `docs/conventions/local-integrations.md`.
 
 **Every launch loads only its session's MCP server set**: `_ds_claude`

@@ -243,12 +243,12 @@ class TestBrokenFile(Fixture):
         self.assertIn(str(self.path), str(caught.exception))
         self.assertIn("line 3", str(caught.exception))
 
-    def test_an_absent_file_names_the_path_and_the_example(self) -> None:
+    def test_an_absent_file_names_the_path_and_the_template(self) -> None:
         with self.assertRaises(dc.DevConfigError) as caught:
             self.config().get("cargo_pool.lanes")
         message = str(caught.exception)
         self.assertIn(str(self.path), message)
-        self.assertIn(str(self.dir / dc.EXAMPLE_NAME), message)
+        self.assertIn(str(self.dir / dc.TEMPLATE_NAME), message)
 
 
 class TestResolution(unittest.TestCase):
