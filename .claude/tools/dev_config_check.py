@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Check the dev config manifest against the code, and the file against both.
 
+A module with no command line of its own: ``dev_config.py check`` and
+``dev_config.py template`` load it and call :func:`run`, so the reader every
+hook imports stays small.
+
 ``.claude/config/dev.manifest.json`` holds one row per key of the untracked
 ``dev.toml`` (read by ``dev_config.py``): its kind, default, whether it is
-required and whether it is ``pinned`` (read once, by the launcher).
-Launcher-set session state stays keyed by environment name, in the
-manifest's ``environment`` list, and ``retired`` lists the environment names
-the shell profile set before the config moved to the file.
+required, whether it is ``pinned`` (read once, by the launcher) and a one-line
+``desc`` the template prints. Launcher-set session state stays keyed by
+environment name, in the manifest's ``environment`` list, and ``retired``
+lists the environment names the shell profile set before the config moved to
+the file.
 
-``--static`` reads only committed files, so CI enforces it (a lint hook):
+``check`` reads only committed files, so CI enforces it (a lint hook):
 
 * every getter call names a row: ``dev_config.get`` / ``require`` with a
   literal key anywhere, and, in a file importing the module, any ``get`` /
@@ -20,14 +25,16 @@ the shell profile set before the config moved to the file.
   like one (``d.get("models.x")``) in an importing file reports an unknown
   key, failing loud rather than open;
 * every row is read by a getter;
-* the example file sets every row, sets nothing else, and passes the reader's
-  own validation;
+* every row has a ``desc``: one line, at most 72 characters;
+* the committed template equals the one generated from the manifest, byte for
+  byte, and, with each commented key line uncommented and its hint replaced by
+  a value of the kind, passes the reader's own validation;
 * ``[secrets]`` names end in ``_ref`` (the reader's manifest load refuses any
   other, reported as a manifest error);
 * no getter call for a pinned key sits outside the launcher's path (the
   shell init).
 
-``--live`` reads the file (the reader's own resolution, or ``--file``): each
+``check --live`` reads the file (the reader's own resolution, or ``--file``): each
 required row set or ``MISSING`` (a ``required_unless`` map lifts it while
 another key holds that value), each optional row at default or set, and each
 key the file sets that the manifest does not know (an unknown table named
@@ -60,6 +67,7 @@ import json
 import os
 import re
 import sys
+import textwrap
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -68,7 +76,13 @@ import dev_config as dc
 
 REPO = Path(__file__).resolve().parents[2]
 MANIFEST = dc.CONFIG_DIR / dc.MANIFEST_NAME
-EXAMPLE = dc.CONFIG_DIR / dc.EXAMPLE_NAME
+TEMPLATE = dc.CONFIG_DIR / dc.TEMPLATE_NAME
+#: The command that rewrites the committed template.
+REGENERATE = "python3 .claude/tools/dev_config.py template --write"
+#: A `desc` is one line of at most this many characters.
+DESC_MAX = 72
+#: taplo's column width (`cfg/taplo.toml`): no generated line passes it.
+WIDTH = 80
 SHELL_FILES = (Path(".claude/shell/init.zsh"),)
 #: Where a pinned key may be read: the launcher builds the launch there.
 LAUNCHER_FILES = SHELL_FILES
@@ -279,7 +293,7 @@ def static_problems(root: Path, manifest: Manifest, reads: Reads) -> list[str]:
                     problems.append(
                         f"pinned read: {key} is read outside the launcher ({site})"
                     )
-    problems += example_problems(root, manifest)
+    problems += template_problems(root, manifest)
     return problems
 
 
@@ -313,27 +327,152 @@ def _reader(root: Path, manifest: Manifest, path: Path | None) -> dc.DevConfig:
     return reader
 
 
-def example_problems(root: Path, manifest: Manifest) -> list[str]:
-    path = root / EXAMPLE
-    try:
-        with path.open("rb") as handle:
-            data = tomllib.load(handle)
-    except (OSError, tomllib.TOMLDecodeError) as err:
-        return [f"example unreadable: {EXAMPLE} ({type(err).__name__})"]
-    problems = []
+# --- the template -----------------------------------------------------------
+
+#: What a commented key line shows in place of a value, fixed per kind.
+HINTS = {
+    dc.KNOB: "<number>",
+    dc.TOGGLE: "<true or false>",
+    dc.LINEAR_ID: '"<UUID>"',
+    dc.MODEL_ID: '"<model ID>"',
+    dc.SECRET_REF: '"op://<vault>/<item>/<field>"',
+}
+MODEL_HINT = "<model ID>"
+#: A stand-in value per hint, for the check that the filled template parses.
+FILLS = {
+    "<number>": "1",
+    "<true or false>": "true",
+    '"<UUID>"': '"00000000-0000-0000-0000-000000000000"',
+    '"<model ID>"': '"model"',
+    '"op://<vault>/<item>/<field>"': '"op://vault/item/field"',
+}
+COMMENTED_KEY = re.compile(r"# ([a-z_][a-z0-9_]*) = (.+)")
+COMMENTED_TABLE = re.compile(r"# (\[.*\])")
+COMMENTED_ENTRY = re.compile(r'#   ("<name>",)')
+HEADER = (
+    "The dev config template, generated from dev.manifest.json by:",
+    f"  {REGENERATE}",
+    "Edit the manifest, never this file. Copy it to dev.toml beside it, in the",
+    "base checkout, and fill in each commented key. dev.toml is git-ignored;",
+    "never commit it.",
+)
+
+
+class TemplateError(Exception):
+    pass
+
+
+def _comment(text: str) -> list[str]:
+    wrapped = textwrap.wrap(
+        text, WIDTH - 2, break_long_words=False, break_on_hyphens=False
+    )
+    return [f"# {line}" for line in wrapped]
+
+
+def _status(raw: dict, row: dc.Row) -> str:
+    if row.default is not None:
+        return ""
+    if raw["required"]:
+        unless = raw.get("required_unless")
+        if unless:
+            ((other, value),) = unless.items()
+            return f"Required unless {other} is {dc.toml_value(value)}"
+        return "Required, no default"
+    if row.kind == dc.TOGGLE:
+        return "No default: unset reads as off"
+    return "No default"
+
+
+def _body(key: str, row: dc.Row) -> list[str]:
+    name = key.rpartition(".")[2]
+    if row.default is not None:
+        if not isinstance(row.default, (bool, int, float, str)):
+            raise TemplateError(f"{key}: a default is a number, string or boolean")
+        return [f"{name} = {dc.toml_value(row.default)}"]
+    if row.kind == dc.DENY_LIST:
+        return [f"# {name} = [", '#   "<name>",', "# ]"]
+    if row.kind == dc.RATE_TABLE:
+        fields = (f"# {f} = {HINTS[dc.KNOB]}" for f in sorted(dc.RATE_FIELDS))
+        return [f'# [{key}."{MODEL_HINT}"]', *fields]
+    return [f"# {name} = {HINTS[row.kind]}"]
+
+
+def generate(manifest: Manifest) -> str:
+    """The template: sections and keys sorted by key, one block per row."""
+    blocks: list[list[str]] = []
+    section = None
     for key in sorted(manifest.rows):
-        try:
-            found, _ = dc._lookup(data, key)
-        except dc.DevConfigError as err:
-            return [f"example invalid: {err}"]
-        if not found:
-            problems.append(f"example gap: {key} is not set in {EXAMPLE}")
-    for key in _leaves(data, set(manifest.rows)):
-        problems.append(f"example extra: {key} in {EXAMPLE} is no row")
+        row, raw = manifest.rows[key], manifest.raw[key]
+        if row.section != section:
+            section = row.section
+            blocks.append([f"[{section}]"])
+        desc, status = raw["desc"], _status(raw, row)
+        lines = _comment(f"{desc}. {status}." if status else desc)
+        if raw.get("note"):
+            lines += _comment(f"Note: {raw['note']}")
+        blocks[-1] += lines + _body(key, row)
+    head = [*(f"# {line}" for line in HEADER), ""]
+    return "\n".join(head + ["\n".join(b) + "\n" for b in blocks]).rstrip("\n") + "\n"
+
+
+def desc_problems(manifest: Manifest) -> list[str]:
+    problems = []
+    for key in sorted(manifest.raw):
+        desc = manifest.raw[key].get("desc")
+        if not isinstance(desc, str) or not desc.strip():
+            problems.append(f"desc missing: {key} has no `desc`")
+        elif "\n" in desc or "\r" in desc:
+            problems.append(f"desc invalid: {key} holds a newline")
+        elif len(desc) > DESC_MAX:
+            problems.append(f"desc invalid: {key} is over {DESC_MAX} characters")
+    return problems
+
+
+def _filled(text: str) -> str:
+    """The template with each commented key line live and its hint a value."""
+    out = []
+    for line in text.splitlines():
+        if (m := COMMENTED_KEY.fullmatch(line)) and (m[2] in FILLS or m[2] == "["):
+            line = f"{m[1]} = {FILLS.get(m[2], '[')}"
+        elif m := COMMENTED_TABLE.fullmatch(line):
+            line = m[1].replace(MODEL_HINT, "model")
+        elif m := COMMENTED_ENTRY.fullmatch(line):
+            line = '  "name",'
+        elif line == "# ]":
+            line = "]"
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def template_problems(root: Path, manifest: Manifest) -> list[str]:
+    problems = desc_problems(manifest)
+    if problems:
+        return problems
     try:
+        want = generate(manifest)
+    except TemplateError as err:
+        return [f"template: {err}"]
+    path = root / TEMPLATE
+    try:
+        have = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        return [f"template unreadable: {TEMPLATE} ({type(err).__name__})"]
+    if have != want:
+        problems.append(
+            f"template stale: {TEMPLATE} is not what the manifest generates;"
+            f" run `{REGENERATE}`"
+        )
+    try:
+        data = tomllib.loads(_filled(have))
+    except tomllib.TOMLDecodeError:
+        return problems + [f"template invalid: {TEMPLATE} does not parse filled in"]
+    try:
+        for key in sorted(manifest.rows):
+            if not dc._lookup(data, key)[0]:
+                problems.append(f"template gap: {key} is not in {TEMPLATE}")
         _reader(root, manifest, path)._validate(path, data)
     except dc.DevConfigError as err:
-        problems.append(f"example invalid: {err}")
+        problems.append(f"template invalid: {err}")
     return problems
 
 
@@ -424,31 +563,39 @@ def live_report(
     return missing, set_lines, unknown
 
 
+def _template(args: argparse.Namespace, root: Path, manifest: Manifest) -> int:
+    problems = desc_problems(manifest)
+    try:
+        text = "" if problems else generate(manifest)
+    except TemplateError as err:
+        problems.append(f"template: {err}")
+    if problems:
+        print("\n".join(problems), file=sys.stderr)
+        return 1
+    if args.write:
+        (root / TEMPLATE).write_text(text, encoding="utf-8")
+        print(f"dev-config: wrote {TEMPLATE}")
+    else:
+        print(text, end="")
+    return 0
+
+
 def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--static", action="store_true", help="manifest vs the code")
-    mode.add_argument("--live", action="store_true", help="the file vs the manifest")
-    parser.add_argument(
-        "--file", type=Path, help="the dev config (live; default: the reader's)"
-    )
-    parser.add_argument(
-        "--profile",
-        type=Path,
-        help="live: one shell profile to read (default: .zshenv, .zprofile and"
-        " .zshrc under $ZDOTDIR, else $HOME)",
-    )
-    parser.add_argument("--verbose", action="store_true", help="live: every set row")
-    parser.add_argument(
-        "--json", action="store_true", help="live: one object, the upkeep step's"
-    )
-    args = parser.parse_args(argv)
+    """``dev_config.py check``'s arguments parsed by its own parser (the tests'
+    entry; the command line is ``dev_config.py``'s alone)."""
+    return run(dc.build_parser().parse_args(["check", *(argv or [])]), env, root)
+
+
+def run(args: argparse.Namespace, env=None, root: Path = REPO) -> int:
+    """The ``template`` or ``check`` subcommand ``dev_config.py`` parsed."""
     try:
         manifest = load(root / MANIFEST)
     except (ManifestError, OSError, ValueError) as err:
         print(f"dev-config-check: manifest: {err}", file=sys.stderr)
         return 2
-    if args.static:
+    if args.command == "template":
+        return _template(args, root, manifest)
+    if not args.live:
         problems = static_problems(root, manifest, scan(root, manifest))
         for line in problems:
             print(line)
@@ -497,7 +644,3 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
         for line in set_lines:
             print(line)
     return failed
-
-
-if __name__ == "__main__":
-    sys.exit(main())

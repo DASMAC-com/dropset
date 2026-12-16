@@ -117,6 +117,7 @@
     {
       "anchor": "docs/conventions/architect-sessions-and-gates.md \u2192 The AWS login gate",
       "default": null,
+      "desc": "The AWS CLI profile the scheduler's login gate checks",
       "key": "aws.profile",
       "kind": "knob",
       "pinned": false,
@@ -128,6 +129,7 @@
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
       "default": null,
+      "desc": "When true, test the Bedrock connection before each Bedrock launch",
       "key": "bedrock.probe",
       "kind": "toggle",
       "pinned": false,
@@ -139,6 +141,7 @@
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
       "default": "us-west-2",
+      "desc": "The AWS region Bedrock launches use",
       "key": "bedrock.region",
       "kind": "knob",
       "pinned": true,
@@ -151,6 +154,7 @@
     {
       "anchor": "docs/conventions/context-economy.md \u2192 The line band",
       "default": 1000,
+      "desc": "The planned size of one PR, in changed lines",
       "key": "breakdown.pr_target_lines",
       "kind": "knob",
       "pinned": false,
@@ -168,6 +172,7 @@
     {
       "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Lanes",
       "default": true,
+      "desc": "Share one pool of cargo build lanes between sessions",
       "key": "cargo_pool.enabled",
       "kind": "toggle",
       "pinned": false,
@@ -179,6 +184,7 @@
     {
       "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Lanes",
       "default": null,
+      "desc": "How many build lanes (cargo target directories) the pool has",
       "key": "cargo_pool.lanes",
       "kind": "knob",
       "pinned": false,
@@ -194,6 +200,7 @@
     {
       "anchor": "docs/conventions/cycle-due-hook.md \u2192 The threshold",
       "default": 250000,
+      "desc": "Prefix tokens at which the curator's cycle check is due",
       "key": "cycle.curator_prefix_tokens",
       "kind": "knob",
       "pinned": false,
@@ -205,6 +212,7 @@
     {
       "anchor": "docs/conventions/cycle-due-hook.md \u2192 The threshold",
       "default": 250000,
+      "desc": "Prefix tokens at which the scheduler's cycle check is due",
       "key": "cycle.scheduler_prefix_tokens",
       "kind": "knob",
       "pinned": false,
@@ -216,6 +224,7 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": null,
+      "desc": "The most architect sessions live at once, within the total",
       "key": "fleet.architect_total",
       "kind": "knob",
       "pinned": false,
@@ -228,6 +237,7 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": 120,
+      "desc": "Seconds a builder waits for a pool lane before it is refused",
       "key": "fleet.build_wait_s",
       "kind": "knob",
       "pinned": false,
@@ -240,6 +250,7 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": null,
+      "desc": "One-minute load average above which no new builder starts",
       "key": "fleet.cpu_load_max",
       "kind": "knob",
       "pinned": false,
@@ -252,6 +263,7 @@
     {
       "anchor": "docs/conventions/session-verbs.md \u2192 The outcome is recorded",
       "default": null,
+      "desc": "Make cdds print why a fast-forward did or did not run",
       "key": "fleet.pull_debug",
       "kind": "toggle",
       "pinned": false,
@@ -263,6 +275,7 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": null,
+      "desc": "Memory in GB the fleet keeps free before refusing a launch",
       "key": "fleet.reserve_gb",
       "kind": "knob",
       "note": "unset means physical memory \u00f7 8, computed by the reader's caller",
@@ -276,6 +289,7 @@
     {
       "anchor": "docs/conventions/secrets-handoff.md \u2192 Secrets hand-off: the Bedrock token and the off switch",
       "default": "on",
+      "desc": "Hand a dispatched tab its dispatcher's secrets: on or off",
       "key": "fleet.secrets_handoff",
       "kind": "knob",
       "pinned": false,
@@ -289,6 +303,7 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 Launch-time resolution",
       "default": null,
+      "desc": "Probe the launch secrets before a session starts",
       "key": "fleet.secrets_verify",
       "kind": "toggle",
       "pinned": false,
@@ -300,6 +315,7 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": null,
+      "desc": "The most top-level sessions the fleet runs at once",
       "key": "fleet.total",
       "kind": "knob",
       "pinned": false,
@@ -312,6 +328,7 @@
     {
       "anchor": "docs/ci.md \u2192 8. Local-first remote runs",
       "default": 12,
+      "desc": "Queued CI runs at which the merge gate runs local checks first",
       "key": "gate.max_queued_remote_runs",
       "kind": "knob",
       "pinned": false,
@@ -323,6 +340,7 @@
     {
       "anchor": ".claude/skills/review-pr/SKILL.md",
       "default": 20,
+      "desc": "Seconds between polls of a PR or the merge queue",
       "key": "gate.pr_poll_s",
       "kind": "knob",
       "pinned": false,
@@ -334,6 +352,7 @@
     {
       "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Gate slots",
       "default": 4,
+      "desc": "The most heavy check runs at once on the machine",
       "key": "gate.slots",
       "kind": "knob",
       "pinned": false,
@@ -346,6 +365,7 @@
     {
       "anchor": "docs/ci.md \u2192 8. Local-first remote runs",
       "default": true,
+      "desc": "Trigger remote CI alongside the local merge gate",
       "key": "gate.start_together",
       "kind": "toggle",
       "pinned": false,
@@ -357,6 +377,7 @@
     {
       "anchor": "docs/conventions/iterm-integration.md \u2192 FIFO attention ordering",
       "default": true,
+      "desc": "Mark the daily tabs and keep them at the right",
       "key": "iterm.daily_tabs_rightmost",
       "kind": "toggle",
       "pinned": false,
@@ -370,6 +391,7 @@
     {
       "anchor": "docs/conventions/iterm-integration.md \u2192 iTerm2 tab-color integration",
       "default": null,
+      "desc": "Turn off all iTerm tab driving",
       "key": "iterm.disabled",
       "kind": "toggle",
       "pinned": false,
@@ -381,6 +403,7 @@
     {
       "anchor": "docs/conventions/iterm-integration.md \u2192 iTerm2 tab-color integration",
       "default": 5,
+      "desc": "Seconds a permission dialog waits before its tab turns yellow",
       "key": "iterm.perm_debounce_seconds",
       "kind": "knob",
       "maps_to": {
@@ -396,6 +419,7 @@
     {
       "anchor": "docs/conventions/iterm-integration.md \u2192 FIFO attention ordering",
       "default": null,
+      "desc": "Minutes a tab waits for the operator before it is promoted",
       "key": "iterm.tab_promote_minutes",
       "kind": "knob",
       "pinned": false,
@@ -408,6 +432,7 @@
     {
       "anchor": "docs/conventions/linear-automation.md",
       "default": null,
+      "desc": "The Linear user filed issues are assigned to",
       "key": "linear.assignee_id",
       "kind": "linear-id",
       "pinned": false,
@@ -421,6 +446,7 @@
     {
       "anchor": "docs/conventions/linear-automation.md",
       "default": null,
+      "desc": "The Linear ID of the Planning document",
       "key": "linear.planning_doc_id",
       "kind": "linear-id",
       "pinned": false,
@@ -435,6 +461,7 @@
     {
       "anchor": "docs/conventions/linear-automation.md",
       "default": null,
+      "desc": "The Linear project issues are filed into",
       "key": "linear.project_id",
       "kind": "linear-id",
       "pinned": false,
@@ -449,6 +476,7 @@
     {
       "anchor": "docs/conventions/linear-automation.md",
       "default": null,
+      "desc": "The Linear team issues are filed under",
       "key": "linear.team_id",
       "kind": "linear-id",
       "pinned": false,
@@ -462,6 +490,7 @@
     {
       "anchor": "docs/conventions/guard-hooks-edit-attribution-keys.md \u2192 Wiring the private-key guard",
       "default": null,
+      "desc": "Titles of the key items the private-key guard denies",
       "key": "mainnet_key_guard.item_names",
       "kind": "deny-list",
       "pinned": false,
@@ -473,6 +502,7 @@
     {
       "anchor": "docs/conventions/guard-hooks-edit-attribution-keys.md \u2192 Wiring the private-key guard",
       "default": null,
+      "desc": "Names or IDs of the vaults the private-key guard denies",
       "key": "mainnet_key_guard.vault_names",
       "kind": "deny-list",
       "pinned": false,
@@ -484,6 +514,7 @@
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
+      "desc": "The model ID of the advisor tier",
       "key": "models.advisor",
       "kind": "model-id",
       "pinned": true,
@@ -497,6 +528,7 @@
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
+      "desc": "The model ID of the background tier",
       "key": "models.background",
       "kind": "model-id",
       "pinned": true,
@@ -508,6 +540,7 @@
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 The verb table",
       "default": "executor",
+      "desc": "The model tier a Claude: task launch runs on",
       "key": "models.claude_task_tier",
       "kind": "knob",
       "pinned": true,
@@ -519,6 +552,7 @@
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
+      "desc": "The model ID of the executor tier",
       "key": "models.executor",
       "kind": "model-id",
       "pinned": true,
@@ -532,6 +566,7 @@
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
+      "desc": "The model ID of the helper tier",
       "key": "models.helper",
       "kind": "model-id",
       "pinned": true,
@@ -544,6 +579,7 @@
     {
       "anchor": "docs/conventions/context-economy.md \u2192 Cost at close",
       "default": null,
+      "desc": "Token prices per model, dollars per million tokens",
       "key": "models.rates",
       "kind": "rate-table",
       "pinned": false,
@@ -560,6 +596,7 @@
     {
       "anchor": "docs/conventions/node-staging.md \u2192 Which PRs take a turn",
       "default": false,
+      "desc": "Set true after the node's first deploy, so the revert check binds",
       "key": "node.deployed",
       "kind": "toggle",
       "pinned": false,
@@ -572,6 +609,7 @@
     {
       "anchor": ".claude/tools/planning_doc.py",
       "default": 16000,
+      "desc": "Bytes at which a Planning document section is marked over",
       "key": "planning.section_max_bytes",
       "kind": "knob",
       "pinned": false,
@@ -585,6 +623,7 @@
     {
       "anchor": ".claude/tools/planning_doc.py",
       "default": 62000,
+      "desc": "Bytes at which the whole Planning document is marked over",
       "key": "planning.total_max_bytes",
       "kind": "knob",
       "pinned": false,
@@ -598,6 +637,7 @@
     {
       "anchor": "docs/conventions/linear-curator.md \u2192 Priorities: the curator writes them",
       "default": 14,
+      "desc": "Days a Todo issue ages before the curator raises its priority",
       "key": "planning.todo_age_bump_days",
       "kind": "knob",
       "pinned": false,
@@ -609,6 +649,7 @@
     {
       "anchor": ".claude/skills/review-pr/SKILL.md",
       "default": true,
+      "desc": "Rebase onto main at review-pr's start; off skips it unless it conflicts",
       "key": "review.opening_rebase",
       "kind": "toggle",
       "pinned": false,
@@ -620,6 +661,7 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
       "default": null,
+      "desc": "Where the Bedrock API key lives in 1Password",
       "key": "secrets.bedrock_api_key_ref",
       "kind": "secret-ref",
       "pinned": true,
@@ -631,6 +673,7 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
       "default": null,
+      "desc": "Where the GitHub MCP access token lives in 1Password",
       "key": "secrets.github_mcp_pat_ref",
       "kind": "secret-ref",
       "pinned": true,
@@ -642,6 +685,7 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
       "default": null,
+      "desc": "Where the Linear API key lives in 1Password",
       "key": "secrets.linear_api_key_ref",
       "kind": "secret-ref",
       "pinned": true,
@@ -653,6 +697,7 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
       "default": null,
+      "desc": "The 1Password account launch-time secret reads use",
       "key": "secrets.onepassword_account_ref",
       "kind": "secret-ref",
       "pinned": true,
@@ -664,6 +709,7 @@
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 The auto-compact window",
       "default": 1000000,
+      "desc": "The auto-compaction window in tokens that every launch sets",
       "key": "session.autocompact_window",
       "kind": "knob",
       "pinned": false,
@@ -675,6 +721,7 @@
     {
       "anchor": ".claude/tools/spec_markers.py",
       "default": 400,
+      "desc": "Spec length in lines at which a break-down is advised",
       "key": "spec.max_lines",
       "kind": "knob",
       "pinned": false,
@@ -686,6 +733,7 @@
     {
       "anchor": ".claude/tools/spec_markers.py",
       "default": 8,
+      "desc": "The most open questions one spec round may ask",
       "key": "spec.max_open_items",
       "kind": "knob",
       "pinned": false,
@@ -697,6 +745,7 @@
     {
       "anchor": ".claude/tools/spec_markers.py",
       "default": 8,
+      "desc": "Read-back rounds at which a break-down is advised",
       "key": "spec.max_rounds",
       "kind": "knob",
       "pinned": false,
@@ -708,6 +757,7 @@
     {
       "anchor": ".claude/tools/spec_markers.py",
       "default": 20,
+      "desc": "The most unticked boxes one spec round may ask",
       "key": "spec.max_ticks",
       "kind": "knob",
       "pinned": false,
@@ -719,6 +769,7 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The hand-off to a dispatched tab",
       "default": 5,
+      "desc": "Seconds a dispatched tab waits for its secrets hand-off",
       "key": "timeouts.handoff_read_s",
       "kind": "knob",
       "pinned": false,
@@ -730,6 +781,7 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 Launch-time resolution",
       "default": 60,
+      "desc": "Seconds a launch-time 1Password read may wait",
       "key": "timeouts.op_read_s",
       "kind": "knob",
       "pinned": false,

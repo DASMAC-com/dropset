@@ -90,7 +90,7 @@ github_mcp_pat_ref = "op://<vault>/<github-item>/credential"
 
 **The dev config is one untracked file**, `.claude/config/dev.toml` in
 the base checkout (git-ignored; a worktree session reads the base's
-copy), with `dev.example.toml` beside it as the template. **One file,
+copy), with `dev.template.toml` beside it, generated. **One file,
 not two**: the function bodies are committed, so the file holds only
 values ("Deliberately one location only", below). Coordinates only: the
 reader refuses a `[secrets]` value shaped like a token, so a pasted
@@ -115,12 +115,15 @@ once, by the launcher, so they reach the next launch.
 
 **The config's shape is committed; its values are not.**
 `.claude/config/dev.manifest.json` has one row per key: kind, default,
-required or not, pinned or not, the verbs that need it, and the anchor
-documenting it. `dev_config_check.py --static` (a lint hook, so CI
-enforces it) fails on a read of an unknown key, a stale row, a pinned
-key read outside the launcher, or an example that sets a key no row has
-or omits one. `--live` reads the file: each required row set or
-`MISSING`, and each key the file sets that no row knows; a model id,
+required or not, pinned or not, the verbs that need it, the anchor
+documenting it, and a one-line `desc` (at most 72 characters).
+`dev_config.py template --write` generates `dev.template.toml` from it,
+and `dev_config.py check` (a lint hook, so CI enforces it) fails on a
+read of an unknown key, a stale row, a pinned key read outside the
+launcher, a row with no `desc`, or a template that is not byte for byte
+the generated one or that the reader would refuse once its commented key
+lines are filled in. `check --live` reads the file: each required row set
+or `MISSING`, and each key the file sets that no row knows; a model id,
 coordinate or Linear id is never printed. The upkeep pass runs it
 (`--live --json`) as its `config` step. The check exists so a knob set
 in the file always has a record in the repo.

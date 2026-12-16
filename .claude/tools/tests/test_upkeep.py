@@ -1514,8 +1514,12 @@ class PassTests(unittest.TestCase):
         base_run = FakeRun()
 
         def run(cmd, timeout, cwd=None):
-            if len(cmd) > 1 and Path(cmd[1]).name == "dev_config_check.py":
-                self.assertEqual(cmd[2:], ["--live", "--json"])
+            if (
+                len(cmd) > 2
+                and Path(cmd[1]).name == "dev_config.py"
+                and cmd[2] == "check"
+            ):
+                self.assertEqual(cmd[3:], ["--live", "--json"])
                 return rc, json.dumps(out), ""
             return base_run(cmd, timeout, cwd)
 

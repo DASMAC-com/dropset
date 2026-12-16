@@ -221,7 +221,7 @@ UNREAD_NOTE = """
 The guard cannot read its deny-list ({problem}), so it denies every `op`
 command and every `op://` reference until that is fixed. Tell the operator:
 the fix is `.claude/config/dev.toml` in the base checkout, and
-`python3 .claude/tools/dev_config_check.py --live` reports what is wrong."""
+`python3 .claude/tools/dev_config.py check --live` reports what is wrong."""
 
 
 def _vaults(values):
@@ -272,7 +272,7 @@ def deny_list(config=None, env=None):
     except Exception as err:
         return [], [], _problem_text(err)
     found, problems = {}, []
-    # Each key literal at its call, so `dev_config_check.py --static` sees it.
+    # Each key literal at its call, so `dev_config.py check` sees it.
     reads = (
         (VAULTS_KEY, _vaults, lambda: config.require("mainnet_key_guard.vault_names")),
         (

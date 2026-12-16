@@ -106,7 +106,7 @@ def env_var(name: str, *, error: type[Exception] = LinearApiError) -> str:
 
 
 # The Linear ids a tool resolves itself from the dev config, so no caller passes
-# one in. Each getter names its key literally, the form `dev_config_check.py`
+# one in. Each getter names its key literally, the form `dev_config.py check`
 # credits as a read. `dev_config` is imported on first use: the launcher's
 # probes import this module under an interpreter that may lack `tomllib`.
 

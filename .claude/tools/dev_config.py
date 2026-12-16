@@ -15,7 +15,7 @@ manifest holds one row per key; this reader uses each row's ``key``,
 
 This module is the one parser, and it is purely mechanical: a tool or hook
 imports it and calls :func:`get` / :func:`require` in-process, so nothing
-reaches a session's context. Two subcommands serve what cannot import it:
+reaches a session's context. Four subcommands serve what cannot import it:
 
 ``shell <key>...``
     zsh-quoted ``name=value`` lines a shell function reads into locals
@@ -29,6 +29,13 @@ reaches a session's context. Two subcommands serve what cannot import it:
     One value, for a session that must type it into an MCP call. Only a
     knob, a toggle or a Linear id prints; a secret coordinate, a model id,
     the rate table and anything under ``[mainnet_key_guard]`` are refused.
+``template``
+    The committed ``dev.template.toml`` generated from the manifest, printed.
+``check``
+    The manifest against the code and the template (a lint hook); with
+    ``--live``, the file against the manifest. Both live in
+    ``dev_config_check.py``, loaded only by these two, so this reader stays
+    small.
 
 Secrets: ``[secrets]`` holds 1Password coordinates only, each key ending in
 ``_ref``. No subcommand writes a ``[secrets]`` or ``[mainnet_key_guard]``
@@ -83,7 +90,7 @@ RUN_PREFIX = "dev-config-run-"
 
 CONFIG_DIR = Path(".claude/config")
 CONFIG_NAME = "dev.toml"
-EXAMPLE_NAME = "dev.example.toml"
+TEMPLATE_NAME = "dev.template.toml"
 MANIFEST_NAME = "dev.manifest.json"
 
 SECRETS = "secrets"
@@ -449,9 +456,9 @@ class DevConfig:
         try:
             st = path.stat()
         except FileNotFoundError:
-            example = path.with_name(EXAMPLE_NAME)
+            template = path.with_name(TEMPLATE_NAME)
             raise DevConfigError(
-                f"no dev config at {path}; copy {example} there and fill it in"
+                f"no dev config at {path}; copy {template} there and fill it in"
             ) from None
         except OSError as err:
             raise DevConfigError(f"cannot read {path}: {type(err).__name__}") from None
@@ -676,11 +683,37 @@ def build_parser() -> argparse.ArgumentParser:
     shell.add_argument("keys", nargs="+")
     one = sub.add_parser("get", help="print one knob, toggle or Linear id")
     one.add_argument("key")
+    template = sub.add_parser(
+        "template", help="print the template generated from the manifest"
+    )
+    template.add_argument(
+        "--write", action="store_true", help="rewrite the committed template instead"
+    )
+    check = sub.add_parser("check", help="the manifest vs the code (--live: the file)")
+    check.add_argument("--live", action="store_true", help="the file vs the manifest")
+    check.add_argument(
+        "--file", type=Path, help="the dev config (live; default: the reader's)"
+    )
+    check.add_argument(
+        "--profile",
+        type=Path,
+        help="live: one shell profile to read (default: .zshenv, .zprofile and"
+        " .zshrc under $ZDOTDIR, else $HOME)",
+    )
+    check.add_argument("--verbose", action="store_true", help="live: every set row")
+    check.add_argument(
+        "--json", action="store_true", help="live: one object, the upkeep step's"
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command in ("template", "check"):
+        # Loaded here only: every hook imports this module and needs neither.
+        import dev_config_check
+
+        return dev_config_check.run(args)
     config = DevConfig(manifest=args.manifest)
     try:
         if args.command == "shell":

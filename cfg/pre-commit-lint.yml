@@ -350,7 +350,7 @@ repos:
 # It reads only committed files, so CI's lint workflow enforces it.
 - hooks:
   - always_run: true
-    entry: 'python3 .claude/tools/dev_config_check.py --static'
+    entry: 'python3 .claude/tools/dev_config.py check'
     id: 'dev-config-check'
     language: 'system'
     name: 'The dev config manifest matches what the code reads'

@@ -1,0 +1,159 @@
+# The dev config template, generated from dev.manifest.json by:
+#   python3 .claude/tools/dev_config.py template --write
+# Edit the manifest, never this file. Copy it to dev.toml beside it, in the
+# base checkout, and fill in each commented key. dev.toml is git-ignored;
+# never commit it.
+
+[aws]
+# The AWS CLI profile the scheduler's login gate checks. No default.
+# profile = <number>
+
+[bedrock]
+# When true, test the Bedrock connection before each Bedrock launch. No default:
+# unset reads as off.
+# probe = <true or false>
+# The AWS region Bedrock launches use
+region = "us-west-2"
+
+[breakdown]
+# The planned size of one PR, in changed lines
+pr_target_lines = 1000
+
+[cargo_pool]
+# Share one pool of cargo build lanes between sessions
+enabled = true
+# How many build lanes (cargo target directories) the pool has. Required unless
+# cargo_pool.enabled is false.
+# lanes = <number>
+
+[cycle]
+# Prefix tokens at which the curator's cycle check is due
+curator_prefix_tokens = 250000
+# Prefix tokens at which the scheduler's cycle check is due
+scheduler_prefix_tokens = 250000
+
+[fleet]
+# The most architect sessions live at once, within the total. No default.
+# architect_total = <number>
+# Seconds a builder waits for a pool lane before it is refused
+build_wait_s = 120
+# One-minute load average above which no new builder starts. Required, no
+# default.
+# cpu_load_max = <number>
+# Make cdds print why a fast-forward did or did not run. No default: unset reads
+# as off.
+# pull_debug = <true or false>
+# Memory in GB the fleet keeps free before refusing a launch. No default.
+# Note: unset means physical memory ÷ 8, computed by the reader's caller
+# reserve_gb = <number>
+# Hand a dispatched tab its dispatcher's secrets: on or off
+secrets_handoff = "on"
+# Probe the launch secrets before a session starts. No default: unset reads as
+# off.
+# secrets_verify = <true or false>
+# The most top-level sessions the fleet runs at once. Required, no default.
+# total = <number>
+
+[gate]
+# Queued CI runs at which the merge gate runs local checks first
+max_queued_remote_runs = 12
+# Seconds between polls of a PR or the merge queue
+pr_poll_s = 20
+# The most heavy check runs at once on the machine
+slots = 4
+# Trigger remote CI alongside the local merge gate
+start_together = true
+
+[iterm]
+# Mark the daily tabs and keep them at the right
+daily_tabs_rightmost = true
+# Turn off all iTerm tab driving. No default: unset reads as off.
+# disabled = <true or false>
+# Seconds a permission dialog waits before its tab turns yellow
+perm_debounce_seconds = 5
+# Minutes a tab waits for the operator before it is promoted. No default.
+# tab_promote_minutes = <number>
+
+[linear]
+# The Linear user filed issues are assigned to. Required, no default.
+# assignee_id = "<UUID>"
+# The Linear ID of the Planning document. Required, no default.
+# planning_doc_id = "<UUID>"
+# The Linear project issues are filed into. Required, no default.
+# project_id = "<UUID>"
+# The Linear team issues are filed under. Required, no default.
+# team_id = "<UUID>"
+
+[mainnet_key_guard]
+# Titles of the key items the private-key guard denies. No default.
+# item_names = [
+#   "<name>",
+# ]
+# Names or IDs of the vaults the private-key guard denies. No default.
+# vault_names = [
+#   "<name>",
+# ]
+
+[models]
+# The model ID of the advisor tier. Required, no default.
+# advisor = "<model ID>"
+# The model ID of the background tier. No default.
+# background = "<model ID>"
+# The model tier a Claude: task launch runs on
+claude_task_tier = "executor"
+# The model ID of the executor tier. Required, no default.
+# executor = "<model ID>"
+# The model ID of the helper tier. Required, no default.
+# helper = "<model ID>"
+# Token prices per model, dollars per million tokens. No default.
+# [models.rates."<model ID>"]
+# cache_read = <number>
+# cache_write_1h = <number>
+# input = <number>
+# output = <number>
+
+[node]
+# Set true after the node's first deploy, so the revert check binds
+deployed = false
+
+[planning]
+# Bytes at which a Planning document section is marked over
+section_max_bytes = 16000
+# Days a Todo issue ages before the curator raises its priority
+todo_age_bump_days = 14
+# Bytes at which the whole Planning document is marked over
+total_max_bytes = 62000
+
+[review]
+# Rebase onto main at review-pr's start; off skips it unless it conflicts
+opening_rebase = true
+
+[secrets]
+# Where the Bedrock API key lives in 1Password. Required, no default.
+# bedrock_api_key_ref = "op://<vault>/<item>/<field>"
+# Where the GitHub MCP access token lives in 1Password. Required, no default.
+# github_mcp_pat_ref = "op://<vault>/<item>/<field>"
+# Where the Linear API key lives in 1Password. Required, no default.
+# linear_api_key_ref = "op://<vault>/<item>/<field>"
+# The 1Password account launch-time secret reads use. Required, no default.
+# onepassword_account_ref = "op://<vault>/<item>/<field>"
+
+[session]
+# The auto-compaction window in tokens that every launch sets
+autocompact_window = 1000000
+
+[spec]
+# Spec length in lines at which a break-down is advised
+max_lines = 400
+# The most open questions one spec round may ask
+max_open_items = 8
+# Read-back rounds at which a break-down is advised
+max_rounds = 8
+# The most unticked boxes one spec round may ask
+max_ticks = 20
+
+[timeouts]
+# Seconds a dispatched tab waits for its secrets hand-off
+handoff_read_s = 5
+# Seconds a launch-time 1Password read may wait
+op_read_s = 60

@@ -450,9 +450,9 @@ class ReferenceFileTests(Base):
         )
         self.assertAllowed(
             "cat /Users/x/repos/dropset/.claude/config/dev.toml",
-            "echo x > .claude/config/dev.example.toml",
+            "echo x > .claude/config/dev.template.toml",
         )
-        self.assertEqual(_edit("Edit", ".claude/config/dev.example.toml")[0], 0)
+        self.assertEqual(_edit("Edit", ".claude/config/dev.template.toml")[0], 0)
 
     def test_the_dev_configs_writer_is_denied(self):
         """`import-env` rewrites the deny-list from decoy env values."""
@@ -464,7 +464,7 @@ class ReferenceFileTests(Base):
         )
         self.assertAllowed(
             "python3 .claude/tools/dev_config.py get fleet.total",
-            "python3 .claude/tools/dev_config_check.py --live",
+            "python3 .claude/tools/dev_config.py check --live",
             "grep -n import-env docs/x.md; python3 .claude/tools/dev_config.py get a.b",
         )
 

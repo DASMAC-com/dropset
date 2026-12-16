@@ -441,7 +441,7 @@ fifth of its threshold, and 980,000 clears the default by fourteen snoozes
 Raise either key past the window less its snoozes and a compaction comes
 first; this relation is the check when they move.
 
-`dev_config_check.py --live` fails while the shell profile still sets the
+`dev_config.py check --live` fails while the shell profile still sets the
 variable: delete that line (the attended profile chore). The launch's own
 value wins inside a session, but the profile's would still reach every
 other process the shell starts.
