@@ -115,7 +115,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
      ```sh
      python3 .claude/tools/linear_issue.py tick --id <ENG-###> \
-       --box "<box text>" --box "<box text>"
+       --state "In Progress" --box "<box text>" --box "<box text>"
      ```
 
    - Ticks awaiting the fan-out go in one `tick --keep-state` at step 20; a body

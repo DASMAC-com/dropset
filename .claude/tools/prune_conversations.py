@@ -1201,6 +1201,30 @@ def render_manifest(
     return "\n".join(lines)
 
 
+def render_summary(groups: dict[str, list[Record]], sidecars: int = 0) -> str:
+    """``--summary``: per-bucket totals, the kept breakout by reason and the
+    named ``eng-####`` tags, with no per-entry lines — the dry run a daily
+    re-dry reads in one screen. The default manifest stays the full one."""
+    lines = ["purge-conversations — dry run summary (nothing deleted)"]
+    total, tags = 0, set()
+    for category, label in CATEGORY_LABELS.items():
+        recs = [r for r in groups.get(category, []) if r.delete]
+        if not recs:
+            continue
+        size = sum(r.size for r in recs)
+        total += size
+        tags.update(r.tag for r in recs if r.tag)
+        lines.append(f"  {label}: {len(recs)}, {_mb(size)}")
+    if sidecars:
+        lines.append(f"  sidecars: {sidecars} file(s)")
+    lines.append(f"  TOTAL to free: {_mb(total)}")
+    by_reason = kept_by_reason(groups)
+    lines.append(f"  kept: {sum(by_reason.values())}")
+    lines.extend(f"    {reason}: {count}" for reason, count in by_reason.items())
+    lines.append(f"  tags: {', '.join(sorted(tags)) or 'none'}")
+    return "\n".join(lines)
+
+
 def safe_delete(record: Record, roots: list[Path]) -> int:
     """Hard-delete one record's directory — or a digest's or substrate
     record's file — after re-checking the safety invariant: it must be a real
@@ -1448,6 +1472,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="hard-delete the manifest (default: dry-run only).",
     )
     p.add_argument(
+        "--summary",
+        action="store_true",
+        help="dry run only: per-bucket totals, the kept breakout by reason and "
+        "the named eng tags, without the per-entry manifest.",
+    )
+    p.add_argument(
         "--now",
         type=float,
         default=None,
@@ -1600,6 +1630,9 @@ def run(argv: list[str]) -> int:
     protected = sum(1 for r in records if not r.delete)
     sidecars = estimate_sidecars(base, project_records)
 
+    if not args.apply and args.summary:
+        print(render_summary(groups, sum(map(len, sidecars.values()))))
+        return 0
     if not args.apply:
         print(render_manifest(groups, protected, sum(map(len, sidecars.values()))))
         return 0

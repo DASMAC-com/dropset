@@ -213,6 +213,17 @@ DOC_RETRY = "test-doc"
 #: The ``recovered=`` value naming that recovery on the verdict line.
 DOCTEST_RACE = "doctest-e0463"
 
+#: The ``recovered=`` value for a stage rerun after the shared sbpf toolchain
+#: was briefly not found (another session touching it); a plain re-run was green.
+TOOLCHAIN_FLAKE = "sbpf-toolchain-missing"
+
+#: A log line saying the sbpf toolchain could not be found or is not installed.
+_TOOLCHAIN_MISSING = re.compile(
+    r"sbpf.*(not (found|installed)|no such|cannot find|could not find)"
+    r"|(not (found|installed)|no such|cannot find|could not find).*sbpf",
+    re.IGNORECASE,
+)
+
 #: Where cargo's doctest run for one crate begins in a ``cargo test`` log.
 _DOC_HEADER = re.compile(r"^\s*Doc-tests\s+\S+")
 
@@ -423,6 +434,16 @@ def is_doctest_race(log: Path) -> bool:
     # The crate-compile form: no doctest ran, so only E0463 errors may appear.
     codes = [m.group(1) for t in doc if (m := _ERROR_CODE.match(t.strip()))]
     return bool(codes) and all(c == "E0463" for c in codes)
+
+
+def is_toolchain_missing(log: Path) -> bool:
+    """Whether a red stage log names the sbpf toolchain as not found — the one
+    environment flake the gate re-runs (once per stage); nothing else is."""
+    try:
+        text = log.read_text(errors="replace")
+    except OSError:
+        return False
+    return any(_TOOLCHAIN_MISSING.search(line) for line in text.splitlines())
 
 
 def race_attribution(log: Path, env=None) -> str:
@@ -808,6 +829,7 @@ def race(
     next_ci = began
     current = None  # (name, Stage)
     retried = False  # The doctest-race retry was started (at most once).
+    toolchain_retried: set[str] = set()  # Stages rerun once for the sbpf flake.
 
     def stop_local(name: str | None = None) -> None:
         nonlocal current
@@ -868,6 +890,8 @@ def race(
                     # Named only once the retry itself settles the check: one
                     # killed by CI, HEAD moving or the timeout recovered nothing.
                     r.recovered = DOCTEST_RACE
+                if name in toolchain_retried:
+                    r.recovered = ",".join(filter(None, [r.recovered, TOOLCHAIN_FLAKE]))
                 if code == 0:
                     r.settled[name] = Settled("local", True, str(stage.log))
                     if polling and dirty():
@@ -878,6 +902,11 @@ def race(
                     retried = True
                     r.race = race_attribution(stage.log)
                     current = (name, start(DOC_RETRY))
+                elif name not in toolchain_retried and is_toolchain_missing(stage.log):
+                    # Once per stage, and only this signature: the retry is
+                    # stated on the verdict line as `recovered=`.
+                    toolchain_retried.add(name)
+                    current = (name, start(name))
                 else:
                     r.settled[name] = Settled("local", False, failure_line(stage.log))
                     r.outcome = "RED"

@@ -585,6 +585,29 @@ def branch_commit_files(rev_range: str) -> list[str]:
     return sorted({p for p in out.splitlines() if p.strip()})
 
 
+def rename_map(rev_range: str) -> dict[str, str]:
+    """Old path → new path for each file ``rev_range`` renamed (``-M``)."""
+    out = _git(["diff", "-M", "--name-status", "--diff-filter=R", rev_range])
+    pairs = (line.split("\t") for line in out.splitlines())
+    return {p[1]: p[2] for p in pairs if len(p) == 3}
+
+
+LANDING_CAP = 200
+
+
+def landed_text(base: str, ours: str) -> str:
+    """The head text of every file the branch added or renamed since ``base``
+    — where a deleted file's content may have moved (capped)."""
+    out = _git(["diff", "-M", "--name-only", "--diff-filter=AR", f"{base}..{ours}"])
+    texts = []
+    for path in out.splitlines()[:LANDING_CAP]:
+        try:
+            texts.append(merge_completeness.git_show("HEAD", path, Path(".")))
+        except UnicodeDecodeError:
+            continue
+    return "\n".join(texts)
+
+
 def unmerged_files() -> list[str]:
     """The paths a stopped rebase left conflicted in the index."""
     out = _git(["diff", "--name-only", "--diff-filter=U"])
@@ -842,8 +865,16 @@ def completeness(
     ours: str,
     theirs: str,
     show: Callable[[str, str], str] | None = None,
+    ours_renames: dict[str, str] | None = None,
+    theirs_renames: dict[str, str] | None = None,
+    landing: Callable[[], str] | None = None,
 ) -> dict:
     """``merge_completeness``'s audit over each overlap file a rebase merged.
+
+    ``ours_renames`` / ``theirs_renames`` map a path a side renamed to its new
+    one (``rename_map``), and ``landing`` yields the text of the files the
+    branch added or renamed, standing in for a file the branch deleted. Each
+    defaults to git's own answer when ``show`` is not injected.
 
     A clean rebase merged ``ours`` (the pre-rebase branch head) and
     ``theirs`` (the new base) onto ``HEAD`` with no conflict to resolve, so
@@ -857,13 +888,35 @@ def completeness(
         def show(rev: str, path: str) -> str:
             return merge_completeness.git_show(rev, path, Path("."))
 
+        if ours_renames is None:
+            ours_renames = rename_map(f"{base}..{ours}")
+        if theirs_renames is None:
+            theirs_renames = rename_map(f"{base}..{theirs}")
+        if landing is None:
+            landing = lambda: landed_text(base, ours)  # noqa: E731
+    ours_renames, theirs_renames = ours_renames or {}, theirs_renames or {}
+
     checked, skipped, incomplete = 0, [], []
     for path in paths:
         if path == WASM_BINARY:
             skipped.append(path)
             continue
+        # A side that renamed the file holds it at the new path, so each blob is
+        # read where its rev keeps it; HEAD carries both renames.
+        ours_at = ours_renames.get(path, path)
+        theirs_at = theirs_renames.get(path, path)
+        head_at = theirs_renames.get(ours_at, ours_at)
         try:
-            blobs = [show(rev, path) for rev in (base, ours, theirs, "HEAD")]
+            blobs = [
+                show(base, path),
+                show(ours, ours_at),
+                show(theirs, theirs_at),
+                show("HEAD", head_at),
+            ]
+            # A branch-side delete: the base's added lines are complete when
+            # they landed in a file the branch added or renamed instead.
+            if not blobs[3] and not blobs[1] and landing is not None:
+                blobs[3] = landing()
         except UnicodeDecodeError:
             skipped.append(path)
             continue

@@ -947,7 +947,7 @@ class Tick(_Stubbed):
 
     def test_in_review_is_reclaimed(self):
         recorder = self.install([self.issue(state=("In Review", "started")), self.ok()])
-        li.tick("k", "ENG-1", [])
+        li.tick("k", "ENG-1", [], reclaim=True)
         self.assertEqual(recorder.calls[-1][1]["input"], {"stateId": "s-ip"})
 
     def test_a_terminal_state_is_never_regressed(self):
@@ -955,6 +955,12 @@ class Tick(_Stubbed):
         line = li.tick("k", "ENG-1", ["One"])
         self.assertNotIn("stateId", recorder.calls[-1][1]["input"])
         self.assertIn("terminal", line)
+
+    def test_in_review_is_never_moved_back_and_the_line_says_so(self):
+        recorder = self.install([self.issue(state=("In Review", "started")), self.ok()])
+        line = li.tick("k", "ENG-1", ["One"])
+        self.assertNotIn("stateId", recorder.calls[-1][1]["input"])
+        self.assertIn("state write skipped", line)
 
     def test_canceled_is_terminal_too(self):
         recorder = self.install([self.issue(state=("Canceled", "canceled"))])

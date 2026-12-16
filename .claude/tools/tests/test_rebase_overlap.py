@@ -295,6 +295,33 @@ class CompletenessTests(unittest.TestCase):
         self.assertEqual(got["skipped"], [ro.WASM_BINARY])
         self.assertEqual(got["incomplete"], [{"path": "lost.yml", "missing": ["mine"]}])
 
+    def test_an_upstream_rename_is_followed_to_the_new_path(self):
+        blobs = {
+            "old.md": {"b": "a\n", "o": "a\nmine\n", "t": "", "HEAD": ""},
+            "new.md": {"b": "", "o": "", "t": "a\ntheirs\n",
+                       "HEAD": "a\nmine\ntheirs\n"},
+        }  # fmt: skip
+
+        def show(rev, path):
+            return blobs[path][rev]
+
+        got = ro.completeness(
+            ["old.md"], "b", "o", "t", show, theirs_renames={"old.md": "new.md"}
+        )
+        self.assertEqual(got["incomplete"], [])
+
+    def test_a_branch_delete_whose_content_landed_elsewhere_is_complete(self):
+        blobs = {"gone.md": {"b": "a\n", "o": "", "t": "a\ntheirs\n", "HEAD": ""}}
+        show = self._show(blobs)
+        moved = ro.completeness(
+            ["gone.md"], "b", "o", "t", show, landing=lambda: "x\ntheirs\n"
+        )
+        self.assertEqual(moved["incomplete"], [])
+        lost = ro.completeness(["gone.md"], "b", "o", "t", show, landing=lambda: "x\n")
+        self.assertEqual(
+            lost["incomplete"], [{"path": "gone.md", "missing": ["theirs"]}]
+        )
+
     def test_a_blob_that_is_not_text_is_skipped(self):
         def show(rev, path):
             raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")

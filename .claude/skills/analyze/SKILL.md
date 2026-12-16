@@ -303,13 +303,14 @@ ask:
   (`git worktree list --porcelain`, then per other branch
   `gh pr list --head <branch> --state open --json number`; a failed lookup is
   said aloud, never a reason to drop a `--protected-branch`) and re-run its dry
-  run, `prune_conversations.py --dropset-repo <path>` (the `refs/heads/main`
-  worktree), one `--protected-branch` per open-PR branch and one
-  `--completed-slug` per worktree step 1 pruned (its path with every `/` and `.`
-  turned into `-`; a live worktree is never one). Read the kept breakout by
-  reason and check every named `eng-####` tag against the work you know is live:
-  an unfinished one makes the purge's recommended answer no. Never invoke
-  `purge-conversations` (~15k resident bytes).
+  run, `prune_conversations.py --summary --dropset-repo <path>` (the
+  `refs/heads/main` worktree), one `--protected-branch` per open-PR branch and
+  one `--completed-slug` per worktree step 1 pruned (its path with every `/` and
+  `.` turned into `-`; a live worktree is never one). `--summary` prints the
+  bucket totals, the kept breakout by reason and the named tags, never the
+  per-entry manifest. Check every named `eng-####` tag against the work you know
+  is live: an unfinished one makes the purge's recommended answer no. Never
+  invoke `purge-conversations` (~15k resident bytes).
 - **Over-broad allowlist rules**, no item yet: one
   `python3 .claude/tools/upkeep_fixes.py plan` reads them under its **order
   guard**. A rule under `allowlist` (the shared project-local file) or
@@ -344,8 +345,8 @@ returns with the next pass if it still holds:
   space before and after, a `refused`, `still_missing` or `still_inert`). Group
   `upkeep_fixes.py deny` and `wire` items into one call each; `wire` refuses a
   guard with no settings entry to write, which is said with its file as a wire
-  by hand. **The purge** runs the dry run above with `--apply` added, then says
-  its final line. An over-broad tick is
+  by hand. **The purge** runs the dry run above, minus `--summary`, with
+  `--apply` added, then says its final line. An over-broad tick is
   `allowlist.py [--settings P] remove RULE` or the `narrow` rules'
   `allowlist.py add`, then one more `plan`: a removed rule is gone from
   `over_broad`, and a held one now reads `offer: remove` or says what still

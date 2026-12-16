@@ -1655,29 +1655,46 @@ node-version-check:
 	python3 .github/scripts/node_version_check.py \
 		--base origin/main --head HEAD --offline
 
-# Run ONE test module from any of the tools-tests trees — the inner-loop form
+# Run test modules from one of the tools-tests trees — the inner-loop form
 # after an edit; `make tools-tests` stays the checkpoint run. `T` is the
-# module (`T=test_session_metrics`, `.py` optional); a directory prefix
-# (`T=keys/test_x`) pins the tree, else the first tree holding it wins.
-# `K` optionally narrows to matching test names (`unittest -k`); quiet like
+# module (`T=test_session_metrics`, `.py` optional) or a space- or
+# comma-separated list of them (`T=test_a,test_b`, one discover run, one
+# tree); a directory prefix (`T=keys/test_x`) pins the tree, else the first
+# tree holding it wins.
+# `K` optionally narrows to matching test names (`unittest -k`; one module
+# only); quiet like
 # `tools-tests`, `VERBOSE=1` for the raw output. Resolves the
 # module's tree and its `-s` / `-t` pair, the part a hand-typed
 # `python3 -m unittest <path>` gets wrong ("Empty module name", "No module
 # named tests").
 TOOLS_TEST_DIRS := .claude/tools/tests .claude/scripts keys \
 	programs/dropset/release .github/scripts
-TOOLS_TEST_NAME = $(basename $(notdir $(T))).py
-TOOLS_TEST_PIN = $(patsubst %/,%,$(filter-out ./,$(dir $(patsubst ./%,%,$(T)))))
-TOOLS_TEST_FILE = $(firstword $(wildcard $(addsuffix /$(TOOLS_TEST_NAME), \
-	$(or $(TOOLS_TEST_PIN),$(TOOLS_TEST_DIRS)))))
-TOOLS_TEST_DIR = $(patsubst %/,%,$(dir $(TOOLS_TEST_FILE)))
+TOOLS_TEST_COMMA := ,
+TOOLS_TEST_LIST = $(subst $(TOOLS_TEST_COMMA), ,$(T))
+tools_test_name = $(basename $(notdir $(1))).py
+tools_test_pin = $(patsubst %/,%,$(filter-out ./,$(dir $(patsubst ./%,%,$(1)))))
+tools_test_file = $(firstword $(wildcard \
+	$(addsuffix /$(call tools_test_name,$(1)), \
+	$(or $(call tools_test_pin,$(1)),$(TOOLS_TEST_DIRS)))))
+TOOLS_TEST_FILES = $(foreach m,$(TOOLS_TEST_LIST),$(call tools_test_file,$(m)))
+TOOLS_TEST_TREES = $(sort $(patsubst %/,%,$(dir $(TOOLS_TEST_FILES))))
+TOOLS_TEST_DIR = $(firstword $(TOOLS_TEST_TREES))
+TOOLS_TEST_MULTI = $(word 2,$(TOOLS_TEST_LIST))
+TOOLS_TEST_ERR = $(strip \
+	$(if $(T),,usage: make tools-test T=test_<module>[,test_<more>] [K=<f>]) \
+	$(if $(T),$(if $(filter $(words $(TOOLS_TEST_LIST)), \
+		$(words $(TOOLS_TEST_FILES))),,a module in T=$(T) is not in a tree)) \
+	$(if $(word 2,$(TOOLS_TEST_TREES)),T=$(T) spans trees: one tree per run) \
+	$(if $(and $(TOOLS_TEST_MULTI),$(K)),K narrows one module: drop it))
+TOOLS_TEST_ARGS = $(if $(TOOLS_TEST_MULTI),-p 'test*.py' \
+	$(foreach m,$(TOOLS_TEST_LIST),-k '$(basename $(notdir $(m))).'), \
+	-p $(call tools_test_name,$(T)) $(if $(K),-k '$(K)'))
 .PHONY: tools-test
 tools-test:
-	$(if $(T),,$(error usage: make tools-test T=test_<module> [K=<filter>]))
-	$(if $(TOOLS_TEST_FILE),,$(error no $(TOOLS_TEST_NAME) in a tools tree))
+	$(if $(TOOLS_TEST_ERR),$(error $(TOOLS_TEST_ERR)))
 	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover -s $(TOOLS_TEST_DIR) \
 		$(if $(filter .claude/tools/tests,$(TOOLS_TEST_DIR)),-t .claude/tools) \
-		-p $(TOOLS_TEST_NAME) $(if $(K),-k '$(K)')
+		$(TOOLS_TEST_ARGS)
 
 # The stable crates.io anchor-cli, at the exact ANCHOR_CLI_VERSION. How it
 # relates to the program crate's anchor-lang pin: interface.md § SDK, CI
