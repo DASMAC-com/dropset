@@ -331,13 +331,13 @@ The per-vendor scoping here is authoritative. `/v1` below names an owned,
 read-only REST surface (raw state plus rollups, described by OpenAPI 3.1);
 nothing serves one today, since the prototype indexer that did was removed.
 
-Checked against each vendor's current (2025–2026) onboarding, the "thin
-transforms over `/v1`" framing holds cleanly for essentially **one** path
-(CoinGecko), partly for a **second** (DeFiLlama's volume adapter), and
-**not at all** for the other five — they either never touch `/v1` or need
-surfaces beyond it. The seven aggregator vendors fall into **three
-integration shapes** (DeFiLlama spans two — its volume and TVL adapters
-differ), and only the first is an owned REST surface's to serve. Volume
+Checked against each vendor's current (2025–2026) onboarding, framing an
+integration as a thin transform over `/v1` holds cleanly for essentially
+**one** path (CoinGecko), partly for a **second** (DeFiLlama's volume
+adapter), and **not at all** for the other five — they either never touch
+`/v1` or need surfaces beyond it. The seven aggregator vendors fall into
+**three integration shapes** (DeFiLlama spans two — its volume and TVL
+adapters differ), and only the first is served by `/v1`. Volume
 flavor is per consumer: raw fills to OHLCV / order-book vendors,
 self-trade-adjusted to wash-sensitive ones.
 
@@ -399,7 +399,7 @@ workable but bespoke on the vendor's side.
 A router integration is an **off-chain quoting adapter** that reads
 market-account state and prices a swap, backed by a **slippage-bounded
 take CPI** into the program — the SDK + on-chain layer (the "B1" note
-below), never the REST surface.
+below), never `/v1`.
 
 - **Jupiter.** Implement `jupiter-amm-interface`'s `Amm` trait
   (`from_keyed_account`, `get_accounts_to_update`, `update`, `quote`,
@@ -697,7 +697,8 @@ decisions that do not affect this contract.)
 - **(a)** Emit model — **resolved: per-leg emit.** Each matched leg is its own
   `emit_cpi!` `FillEvent` (see §1), so `event_ordinal` is the inner-instruction
   index and the PK `(slot, txn_index, signature, event_ordinal)` is frozen.
-- **(f)** Price/amount wire representation — shared by events, SDK, OpenAPI.
+- **(f)** Price/amount wire representation — shared by events, SDK, and any
+  owned REST surface's types.
 - **(h)** Price-feed conditional trigger — required once any non-USD-quote
   market is listed on an aggregator.
 

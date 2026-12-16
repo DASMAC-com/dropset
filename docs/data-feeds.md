@@ -506,8 +506,8 @@ ______________________________________________________________________
 market-data tables (external prices), maker go-between tables (parameters,
 telemetry), and the derived analytics. One instance rather than one per app,
 because the joins that matter cross the boundary — attributing realized PnL
-means joining indexer fills against the external price history at fill time, and
-that should be a query, not an export.
+means joining fills against the external price history at fill time, and that
+should be a query, not an export.
 
 **Single schema owner.** Only the migration runner issues DDL, and
 migrations are versioned and additive-only. No app creates its own

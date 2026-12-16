@@ -976,8 +976,8 @@ clean-docker-volume: check-docker
 # Market-data collectors: the shared Postgres + the schema migration + every
 # **keyless** feed (docs/data-feeds.md §5, §8), plus the fair-value estimator.
 # Independent of the validator — these poll public REST APIs — so they run
-# with or without a localnet up, and they share the one `dropset` database.
-# Stopping them leaves the recorded history on the volume.
+# with or without a localnet up, and they write the one shared `dropset`
+# database. Stopping them leaves the recorded history on the volume.
 #
 # The **estimator** is in this bring-up but is not a feed: it polls nothing, and
 # instead reads `cex_prices` and `spot_ticks` and publishes `fair_price` on its

@@ -483,6 +483,10 @@ mod tests {
         }
     }
 
+    /// Events the codec deliberately does not decode, each with why. Both
+    /// IDL-driven tests below skip these, so the way out stays one entry.
+    const EXEMPT: &[(&str, &str)] = &[];
+
     /// **The structural pin.** Read the IDL's own `events` list and require
     /// every entry to have a constant here carrying the discriminator the
     /// IDL records.
@@ -493,8 +497,9 @@ mod tests {
     /// this codec fall five events behind the program. It does **not** by
     /// itself prove `try_decode_event_payload` dispatches on those
     /// constants; deleting a `match disc` arm leaves this test green.
-    /// That mutation is caught by `every_idl_event_dispatches_from_a_zeroed_body`
-    /// below, which drives the decoder over every IDL event.
+    /// That mutation is caught by
+    /// `every_idl_event_dispatches_from_a_zeroed_body` below, which drives
+    /// the decoder over every IDL event.
     ///
     /// This is the test whose absence let the codec fall five events behind
     /// the program. `discriminators_match_anchor_scheme` cannot catch that:
@@ -508,9 +513,6 @@ mod tests {
     /// written reason. An unexplained gap is the failure this guards.
     #[test]
     fn every_idl_event_is_decoded() {
-        /// Events the codec deliberately does not decode, each with why.
-        const EXEMPT: &[(&str, &str)] = &[];
-
         let idl: serde_json::Value = serde_json::from_str(include_str!("../../idl/dropset.json"))
             .expect("the generated IDL parses");
         let events = idl["events"]
@@ -555,7 +557,8 @@ mod tests {
     /// `Price` is special-cased because the IDL records it as a struct with
     /// no fields: it is a `u32` alias whose anchor `IdlType` derive is
     /// gated off in the off-chain build, so it emits as raw `u32` bits
-    /// (see `sdk/rs/src/generated/types/price.rs`).
+    /// (see `sdk/rs/src/generated/types/price.rs`). The `Pod*` wrappers are
+    /// alignment-1 defined types that are exactly their integer on the wire.
     fn idl_field_size(ty: &serde_json::Value) -> usize {
         if let Some(name) = ty.as_str() {
             return match name {
@@ -604,6 +607,9 @@ mod tests {
 
         for event in events {
             let name = event["name"].as_str().expect("event name");
+            if EXEMPT.iter().any(|(exempt, _)| *exempt == name) {
+                continue;
+            }
             let mut payload: Vec<u8> = event["discriminator"]
                 .as_array()
                 .expect("event discriminator")

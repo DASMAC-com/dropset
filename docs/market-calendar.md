@@ -406,14 +406,14 @@ not closure.
 
 ### 4.1 Naming: do not call it `events`
 
-The shared database **already has an `events` table** — the indexer's
-on-chain event log, keyed by slot, transaction index, signature, and
-event ordinal. The original design proposed "an events table" for
-macro releases, which would have collided outright in the one shared
-`dropset` database. The data-feeds doc avoided that collision, naming
-its planned table `fx_events` — though note that row is now **moot in
-substance**, since §1.2 removes the dataset it was planned for; it is
-cited here only as the better naming choice, and §4.2 reconciles it.
+The shared database **already has an `events` table** — the removed prototype
+indexer's on-chain event log, unwritten since, keyed by slot, transaction index,
+signature, and event ordinal. The original design proposed "an events table" for
+macro releases, which would have collided outright in the one shared `dropset`
+database. The data-feeds doc avoided that collision, naming its planned table
+`fx_events` — though note that row is now **moot in substance**, since §1.2
+removes the dataset it was planned for; it is cited here only as the better
+naming choice, and §4.2 reconciles it.
 
 The macro table is out of scope here, so the collision is moot for
 now, but the name is reserved and the calendar's own table must not
