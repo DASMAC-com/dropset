@@ -936,6 +936,90 @@ class RunWiringTests(unittest.TestCase):
         self.assertEqual(deleted, ["old.load"])
         self.assertIn(("resumed", False), [(r.path.name, r.delete) for r in records])
 
+    def test_a_kept_sessions_load_and_class_go_once_quiet(self):
+        now = 100 * 86_400.0
+        old = now - (pc.sp.SESSION_RECORD_DAYS + 1) * 86_400
+        with tempfile.TemporaryDirectory() as tmp:
+            markers = Path(tmp) / "m"
+            markers.mkdir()
+            names = (
+                "quiet.load",
+                "quiet.class",
+                "quiet.estimate",
+                "running.load",
+                "running.class",
+                "fresh.load",
+            )
+            for name in names:
+                (markers / name).write_text("x\n", encoding="utf-8")
+                os.utime(markers / name, (old, old))
+            os.utime(markers / "fresh.load", (now, now))
+            records = pc.scan_marker_root(
+                markers,
+                current_uuid=None,
+                cutoff_ts=old - 1,
+                purged={},
+                kept_uuids={"quiet", "running", "fresh"},
+                now=now,
+                # A running session's transcript is written daily.
+                transcript_mtimes={"running": now, "quiet": old},
+            )
+        self.assertEqual(
+            sorted((r.path.name, r.category) for r in records if r.delete),
+            [("quiet.class", "session-record"), ("quiet.load", "session-record")],
+        )
+
+    def test_a_kept_session_with_no_transcript_mtime_keeps_its_files(self):
+        now = 100 * 86_400.0
+        old = now - (pc.sp.SESSION_RECORD_DAYS + 1) * 86_400
+        with tempfile.TemporaryDirectory() as tmp:
+            markers = Path(tmp) / "m"
+            markers.mkdir()
+            (markers / "unknown.load").write_text("x\n", encoding="utf-8")
+            os.utime(markers / "unknown.load", (old, old))
+            records = pc.scan_marker_root(
+                markers,
+                current_uuid=None,
+                cutoff_ts=old - 1,
+                purged={},
+                kept_uuids={"unknown"},
+                now=now,
+                transcript_mtimes={},
+            )
+        self.assertEqual(records, [])
+
+    def test_kept_transcript_mtimes_reads_only_kept_slugs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kept = Path(tmp) / "kept"
+            gone = Path(tmp) / "gone"
+            kept.mkdir()
+            gone.mkdir()
+            (kept / "a.jsonl").write_text("x\n", encoding="utf-8")
+            (kept / "notes.txt").write_text("x\n", encoding="utf-8")
+            (gone / "b.jsonl").write_text("x\n", encoding="utf-8")
+            os.utime(kept / "a.jsonl", (self.AGED, self.AGED))
+            records = [
+                pc.Record(kept, "kept", False, "kept", 0),
+                pc.Record(gone, "completed", True, "gone", 0),
+            ]
+            mtimes = pc.kept_transcript_mtimes(records)
+        self.assertEqual(mtimes, {"a": self.AGED})
+
+    def test_a_kept_sessions_files_stay_without_a_clock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            markers = Path(tmp) / "m"
+            markers.mkdir()
+            (markers / "kept.load").write_text("x\n", encoding="utf-8")
+            os.utime(markers / "kept.load", (self.AGED, self.AGED))
+            records = pc.scan_marker_root(
+                markers,
+                current_uuid=None,
+                cutoff_ts=self.AGED + 1,
+                purged={},
+                kept_uuids={"kept"},
+            )
+        self.assertEqual(records, [])
+
     def test_a_purged_sessions_load_and_class_go_with_its_transcript(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = self._sidecars(tmp)

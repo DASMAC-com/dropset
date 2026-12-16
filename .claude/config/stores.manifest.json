@@ -101,7 +101,7 @@
         "^sessions$"
       ],
       "name": "per-session records and kick-off files",
-      "purge": "per-number files with their launch marker; session records and sidecars with their transcript, or an orphan's on the purge's age rule over the newest of its files; a kick-off at 7 days; a per-number .load none yet",
+      "purge": "per-number files with their launch marker; session records and sidecars with their transcript, or an orphan's on the purge's age rule over the newest of its files; a kept session's .load and .class once it and its transcript were quiet 14 days (substrate_purge.py, its own group); a kick-off at 7 days; a per-number .load none yet",
       "reader": "the load probe, session_metrics.py, fleet_cost.py",
       "writer": "the session verbs, session_dispatch.py, fleet_cost.py backfill-claude"
     },

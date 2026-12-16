@@ -104,6 +104,30 @@ class DecideLaunchMarkerTests(unittest.TestCase):
         self.assertIsNone(sp.worktree_number("scratch"))
 
 
+class DecideSessionRecordTests(unittest.TestCase):
+    CUTOFF = NOW - sp.SESSION_RECORD_DAYS * DAY
+
+    def _decide(self, newest):
+        return sp.decide_session_record(newest, quiet_cutoff=self.CUTOFF)
+
+    def test_a_quiet_session_goes(self):
+        self.assertTrue(self._decide(self.CUTOFF - 1)[0])
+
+    def test_a_recently_written_session_keeps_its_files(self):
+        self.assertFalse(self._decide(self.CUTOFF + 1)[0])
+        self.assertFalse(self._decide(self.CUTOFF)[0])
+
+    def test_an_unreadable_age_keeps_them(self):
+        self.assertEqual(self._decide(0.0), (False, "age unreadable"))
+
+    def test_the_span_outlasts_the_digest_window(self):
+        # The digest reads a launch record only inside its one-day window.
+        self.assertGreater(sp.SESSION_RECORD_DAYS, 2)
+
+    def test_only_load_and_class_are_decided(self):
+        self.assertEqual(sp.SESSION_RECORD_SUFFIXES, (".load", ".class"))
+
+
 class CounterTests(unittest.TestCase):
     def test_a_counter_past_fourteen_days_expires(self):
         today = datetime.datetime.fromtimestamp(NOW).date()
