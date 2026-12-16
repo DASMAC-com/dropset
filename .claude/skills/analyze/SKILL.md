@@ -317,6 +317,11 @@ ask:
   `offer: remove`; at `add-narrow` the offer is its `narrow` rules' add (to the
   shared project-local file, whichever file held the rule), the removal waiting
   for a later run. Each joins the `fix` question labelled by its rule.
+- **Dead dev config keys**, no item yet: after step 1's prune, one
+  `python3 .claude/tools/dev_config.py compare --json`. Each `dead` key joins
+  the `fix` question as `config: delete KEY`, its command
+  `python3 .claude/tools/dev_config.py drop KEY`; a `held` key is said with its
+  worktrees and not offered.
 - **Memories**, from step 3: the whole store, each verdict with its fact beside
   the name.
 
@@ -344,7 +349,9 @@ returns with the next pass if it still holds:
   `allowlist.py [--settings P] remove RULE` or the `narrow` rules'
   `allowlist.py add`, then one more `plan`: a removed rule is gone from
   `over_broad`, and a held one now reads `offer: remove` or says what still
-  holds it.
+  holds it. A dead key's tick runs `drop KEY` and **nothing else** (never
+  `--force`, never a hand edit of the file) and says its one line, a refusal
+  included.
 - **`operator`**: show the item's exact step; the tick means the operator has
   done it.
 - **`hand`**: one `SendMessage` to the curator, one line per ticked item to file

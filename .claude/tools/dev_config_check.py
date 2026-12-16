@@ -63,7 +63,9 @@ A file the profile sources is not followed. Names only, never a value.
 
 ``compare --json`` prints one object instead, for the upkeep pass's ``config``
 step: ``line`` (leading with any missing row or profile name), ``missing``,
-``untracked``, ``retired`` and ``profile``, or ``line`` and ``error`` for an
+``untracked``, ``retired``, ``profile``, ``dead`` (the retired or untracked
+keys no checkout reads, which ``dev_config.py drop`` may delete) and ``held``
+(the others, each with the worktrees reading it), or ``line`` and ``error`` for an
 unreadable file.
 
 Exit 0 clean, 1 drift (check), or a missing required row, an untracked key, an
@@ -733,6 +735,11 @@ def _compare(args, root: Path, manifest: Manifest, env) -> int:
         lead += f"PROFILE SETS {', '.join(profile)}; " if profile else ""
         out = {"line": f"config: {lead}{summary}", "missing": missing}
         extra = {"untracked": untracked, "retired": retired, "profile": profile}
+        # What `drop` may delete (no checkout reads it) and what holds the rest.
+        named = [k for k in retired + untracked if "<key>" not in k]
+        readers = worktree_readers(named, args.worktrees or default_worktrees())
+        extra["dead"] = [k for k in named if not readers[k]]
+        extra["held"] = {k: v for k, v in readers.items() if v}
         print(json.dumps({**out, **extra}))
         return failed
     print(f"dev-config-check: manifest read: {args.manifest or root / MANIFEST}")
