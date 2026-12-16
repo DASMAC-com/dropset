@@ -111,9 +111,7 @@ model's standing in the true-up record, turns and
 cache-hit, the cold reloads (priced when every model in them has a
 rate), and, for a
 session with a branch, the lines changed against main
-(`docs/conventions/context-economy.md` → "Cost at close"). The brief
-leads with the same dollar figure and turns, cache-hit and cold-reload
-figures. A cold reload is a turn after a gap past the one-hour cache
+(`docs/conventions/context-economy.md` → "Cost at close"). A cold reload is a turn after a gap past the one-hour cache
 TTL that re-wrote at least half its prefix. Peak prefix is the full
 report's. An id that resolves to no transcript skips the block and
 says so.

@@ -1923,6 +1923,67 @@ class ExitBrief(unittest.TestCase):
         self.assertEqual(rows[1].split()[2:5], ["2", "11", "9m"])
         self.assertEqual(rows[2].split()[1:4], ["1", "4", "6m"])
 
+    def test_the_second_table_matches_the_spec_layout(self):
+        rows = [
+            ("Opening rebase", "1", 2, "1m", 1.09),
+            ("Forced rebases", "2", 11, "9m", 2.84),
+            ("Re-enqueues", "1", 4, "6m", 1.31),
+            ("After close", "", 3, "1m", 1.12),
+        ]
+        self.assertEqual(
+            sm._table(rows, 6.93),
+            "                  Count  Turns  Time  Cost   Share\n"
+            "  Opening rebase      1      2    1m  $1.09    16%\n"
+            "  Forced rebases      2     11    9m  $2.84    41%\n"
+            "  Re-enqueues         1      4    6m  $1.31    19%\n"
+            "  After close                3    1m  $1.12    16%\n",
+        )
+
+    def test_a_placeholder_stands_for_a_missing_time_or_cost(self):
+        text = sm._table([("Re-enqueues", "1", 4, sm.duration(None), None)], 6.93)
+        self.assertIn("-", text.splitlines()[1].split()[3])
+        self.assertEqual(text.splitlines()[1].split()[-2:], ["-", "-"])
+
+    def test_the_aggregator_marks_a_session_that_reached_review(self):
+        use = tool_use(
+            "g1",
+            "Bash",
+            json.dumps(
+                {"command": "python3 .claude/tools/verify_head.py --gate-out x"}
+            ),
+        )
+        agg = sm.SessionAggregator()
+        agg.ingest_main_line(assistant(self._USAGE, use))
+        agg.ingest_main_line(
+            json.dumps(
+                {
+                    "type": "user",
+                    "message": {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": "g1",
+                                "content": "ok",
+                            }
+                        ],
+                    },
+                }
+            )
+        )
+        self.assertTrue(agg.finish(sm.SUBSTRATE_BEDROCK)["reached_review"])
+        self.assertFalse(self._report(sm.SUBSTRATE_BEDROCK)["reached_review"])
+
+    def test_the_context_reads_the_target_and_the_opening_switch(self):
+        report = self._report(sm.SUBSTRATE_BEDROCK)
+        values = {"breakdown.pr_target_lines": 500, "review.opening_rebase": False}
+        with mock.patch.object(sm, "_config", values.get):
+            ctx = sm.brief_context(report, "sid", pathlib.Path("/none"), 9)
+        self.assertEqual((ctx.target, ctx.opening_off), (500, True))
+        with mock.patch.object(sm, "_config", lambda key: None):
+            ctx = sm.brief_context(report, "sid", pathlib.Path("/none"), 9)
+        self.assertEqual((ctx.target, ctx.opening_off), (1000, False))
+
     def test_no_row_carries_text_after_its_value(self):
         text = sm.to_brief(self._build_report(), "x", 1348, sm.BriefContext())
         first = text.split("\n\n")[0].splitlines()[1:]

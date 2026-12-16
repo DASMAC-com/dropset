@@ -23,12 +23,10 @@ agent, since its context is re-sent every turn; never compare the two.
 
 ``--brief`` prints the session metrics block (:func:`to_brief`), one layout
 wherever it prints — the closing message and the launcher's exit print alike:
-the total and the main loop's model (any model excluded for want of a
-``models.rates`` entry, :data:`RATES_KEY`, named beside it), turns,
-cold reloads and cache-hit, a build session's rebases and changed lines, the
-instructions figure, the final prefix and output, then the main loop and each
-sub-agent model's share. The brief labels no rate. Its top line is set off
-as a bold header and the rest prints plain: on a terminal in ANSI bold
+a pure table, one figure per row (``docs/conventions/context-economy.md`` →
+"The session metrics block"). A model excluded for want of a
+``models.rates`` entry, :data:`RATES_KEY`, is named on the cost row. The
+brief labels no rate. Its top line is set off as a bold header and the rest prints plain: on a terminal in ANSI bold
 (:func:`brief_for_terminal`), otherwise as markdown, a bold line over a
 ``text`` fence (:func:`brief_for_markdown`). ``--cost-line``
 prints the block a close appends to the issue (:func:`cost_line`): a
@@ -97,6 +95,7 @@ import shlex
 import subprocess
 import sys
 import time
+import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -3048,7 +3047,7 @@ def _heaviest_models(by_model: dict[str, Tokens]) -> list[str]:
 
 
 DEFAULT_PR_TARGET = 1_000
-LABEL_WIDTH = 16
+BRIEF_LABEL_WIDTH = 16
 # A daily role's verb as the brief's Role row names it; a task is named by its
 # launch kind too, and a verb outside the table prints as its own name.
 ROLE_NAMES = {
@@ -3120,7 +3119,10 @@ def _episode_rows(report: dict) -> list[tuple[str, str, int, str, float | None]]
             [
                 e
                 for e in episodes
-                if e.kind == "rebase" and e.moved and e.phase == "opening"
+                if report.get("reached_review")
+                and e.kind == "rebase"
+                and e.moved
+                and e.phase == "opening"
             ],
         ),
         ("Forced rebases", [e for e in episodes if e.kind == "rebase" and e.forced()]),
@@ -3169,7 +3171,7 @@ def _table(
     ]
     heads = ("Count", "Turns", "Time", "Cost", "Share")
     widths = [max(len(h), *(len(c[i + 1]) for c in cells)) for i, h in enumerate(heads)]
-    head = " " * (2 + LABEL_WIDTH)
+    head = " " * (2 + BRIEF_LABEL_WIDTH)
     head += "  ".join(
         h.ljust(widths[i]) if h == "Cost" else h.rjust(widths[i])
         for i, h in enumerate(heads)
@@ -3178,7 +3180,7 @@ def _table(
     for cell in cells:
         lines.append(
             "  "
-            + cell[0].ljust(LABEL_WIDTH)
+            + cell[0].ljust(BRIEF_LABEL_WIDTH)
             + "  ".join(cell[i + 1].rjust(widths[i]) for i in range(len(heads)))
         )
     return "\n".join(lines) + "\n"
@@ -3236,7 +3238,7 @@ def to_brief(
     """
     ctx = ctx or BriefContext()
     if changed is not None and ctx.changed is None:
-        ctx.changed = changed
+        ctx = dataclasses.replace(ctx, changed=changed)
     totals: Totals = report["totals"]
     total: Cost | None = report["total_cost"]
     unpriced = report["unpriced_models"]
@@ -3294,7 +3296,9 @@ def to_brief(
     for key, label in ARCHITECT_ROWS:
         if isinstance(record.get(key), int):
             rows.append((label, f"{record[key]:,}"))
-    body = "".join(f"  {label.ljust(LABEL_WIDTH)}{value}\n" for label, value in rows)
+    body = "".join(
+        f"  {label.ljust(BRIEF_LABEL_WIDTH)}{value}\n" for label, value in rows
+    )
     out = f"Session {session_label}\n{body}"
 
     money_total = None if total is None else total.total()
