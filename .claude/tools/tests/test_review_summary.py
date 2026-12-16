@@ -469,5 +469,49 @@ class LoadResultsTests(unittest.TestCase):
             rs.load_results([path])
 
 
+class JustificationTests(unittest.TestCase):
+    PATH = ".claude/tools/tests/test_gone.py"
+    BODY = "Drop the gone tool.\nDelete tests/test_gone.py with it.\n"
+    VERDICT = {
+        "integrity": {
+            "deleted_with_subject": [{"path": PATH, "subject": ".claude/tools/gone.py"}]
+        }
+    }
+
+    def _render(self, entries, body=BODY, verdict=VERDICT):
+        facts = copy.deepcopy(FACTS)
+        facts["justifications"] = entries
+        return rs.render(facts, CI, MERGE, body, verdict)[0]
+
+    def test_a_verbatim_quote_is_printed_beside_the_paths(self):
+        text = self._render(
+            [{"path": self.PATH, "quote": "Delete tests/test_gone.py with it."}]
+        )
+        self.assertIn("quoted-justification", text)
+        self.assertIn(self.PATH, text)
+        self.assertIn(".claude/tools/gone.py", text)
+        self.assertIn('"Delete tests/test_gone.py with it."', text)
+
+    def test_a_quote_differing_by_a_word_is_refused(self):
+        with self.assertRaisesRegex(rs.SummaryError, "not in the issue body"):
+            self._render(
+                [{"path": self.PATH, "quote": "Delete tests/test_gone.py along it."}]
+            )
+
+    def test_a_path_the_verdict_does_not_pair_is_refused(self):
+        with self.assertRaisesRegex(rs.SummaryError, "not a deleted-with-subject"):
+            self._render(
+                [{"path": "a/tests/test_x.py", "quote": "Drop the gone tool."}]
+            )
+
+    def test_a_quote_without_the_body_or_verdict_is_refused(self):
+        entry = [{"path": self.PATH, "quote": "Drop the gone tool."}]
+        with self.assertRaisesRegex(rs.SummaryError, "need --issue-body"):
+            self._render(entry, body=None)
+
+    def test_no_justifications_prints_nothing_extra(self):
+        self.assertNotIn("quoted-justification", self._render([]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -18,7 +18,12 @@ Usage::
     python3 .claude/tools/review_summary.py --facts <facts.json> \\
       --ci <ci-verdict.json> --mergeable <mergeable-verdict.json>
 
-``facts.json`` (``tier_proposed`` and ``integrity`` optional; every other key
+``justifications`` (optional) quotes the issue-body line that directs a
+whole-file test deletion the verdict marks ``deleted_with_subject``; it needs
+``--issue-body <file>`` and ``--verdict <file>``, and a quote not in the body, or
+a path the verdict does not pair, is exit 2.
+
+``facts.json`` (``tier_proposed``, ``integrity`` and ``justifications`` optional; every other key
 required, with the type shown — a missing key or a wrong shape is exit 2)::
 
     {
@@ -40,6 +45,7 @@ required, with the type shown — a missing key or a wrong shape is exit 2)::
       "warnings": ["path:12 — rationale"],
       "ready": true,
       "integrity": [{"item": 1, "ticked": true, "note": "…"}],
+      "justifications": [{"path": "<deleted test>", "quote": "<issue line>"}],
       "findings_paragraph": "…"
     }
 
@@ -211,6 +217,58 @@ def _load(path: Path | None, what: str) -> dict | None:
     if not isinstance(data, dict):
         raise SummaryError(f"{what} {path} is not a JSON object")
     return data
+
+
+#: The answer kind a quoted justification is recorded as, distinct from the
+#: four options of an integrity ask, so the record of operator asks can count it.
+QUOTED_KIND = "quoted-justification"
+
+
+def _justification_lines(
+    facts: dict, issue_body: str | None, verdict: dict | None
+) -> list[str]:
+    """The summary lines for ``facts["justifications"]``, each checked.
+
+    An entry is ``{"path", "quote"}``: ``path`` must be a deleted test file the
+    verdict's ``integrity.deleted_with_subject`` pairs with a deleted module
+    (a removal from a file that stays never qualifies), and ``quote`` must
+    occur verbatim in the issue body.
+    """
+    entries = facts.get("justifications") or []
+    if not isinstance(entries, list):
+        raise SummaryError("justifications must be a list of objects")
+    if not entries:
+        return []
+    if issue_body is None or verdict is None:
+        raise SummaryError("justifications need --issue-body and --verdict")
+    integrity = verdict.get("integrity")
+    paired = {
+        p["path"]: p["subject"]
+        for p in (integrity or {}).get("deleted_with_subject") or []
+        if isinstance(p, dict)
+    }
+    lines = [f"- **Quoted justifications** (answer kind `{QUOTED_KIND}`):"]
+    for entry in entries:
+        if not (
+            isinstance(entry, dict)
+            and isinstance(entry.get("path"), str)
+            and isinstance(entry.get("quote"), str)
+            and entry["quote"].strip()
+        ):
+            raise SummaryError(f"justification {entry!r} needs path and quote")
+        if entry["path"] not in paired:
+            raise SummaryError(
+                f"justification path {entry['path']!r} is not a deleted-with-subject hit"
+            )
+        if entry["quote"] not in issue_body:
+            raise SummaryError(
+                f"justification quote for {entry['path']!r} is not in the issue body"
+            )
+        lines.append(
+            f"  - `{entry['path']}` (with `{paired[entry['path']]}`): "
+            f'"{entry["quote"]}"'
+        )
+    return lines
 
 
 def _ci_line(ci: dict | None) -> tuple[str, bool]:
@@ -467,9 +525,16 @@ def render_dedup(groups: list[dict], total: int) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render(facts: dict, ci: dict | None, merge: dict | None) -> tuple[str, bool]:
+def render(
+    facts: dict,
+    ci: dict | None,
+    merge: dict | None,
+    issue_body: str | None = None,
+    verdict: dict | None = None,
+) -> tuple[str, bool]:
     """The summary markdown and whether the review converged."""
     _check_shape(facts)
+    quoted = _justification_lines(facts, issue_body, verdict)
     checklist = facts["checklist"]
     findings = facts["findings"]
     tests = facts["tests"]
@@ -563,6 +628,7 @@ def render(facts: dict, ci: dict | None, merge: dict | None) -> tuple[str, bool]
             + (f" — {i['note']}" if i.get("note") else "")
             for i in integrity
         ]
+    lines += quoted
     lines += ["", facts.get("findings_paragraph") or "", ""]
     return "\n".join(lines), converged
 
@@ -590,6 +656,18 @@ def main(argv: list[str] | None = None) -> int:
         help="a background gate or wait run's output file: its last line "
         "heads the summary, so no `read_result.py --tail` turn precedes it",
     )
+    parser.add_argument(
+        "--issue-body",
+        type=Path,
+        help="the Linear issue body's spilled file, which each "
+        "`justifications` quote must occur in verbatim",
+    )
+    parser.add_argument(
+        "--verdict",
+        type=Path,
+        help="the review_diff.py verdict file, whose integrity.deleted_with_subject "
+        "paths each `justifications` entry must name",
+    )
     args = parser.parse_args(argv)
     if args.schema:
         print(schema())
@@ -611,6 +689,8 @@ def main(argv: list[str] | None = None) -> int:
             facts,
             _load(args.ci, "CI verdict"),
             _load(args.mergeable, "mergeable verdict"),
+            args.issue_body.read_text() if args.issue_body else None,
+            _load(args.verdict, "verdict"),
         )
         gate = gate_line(args.gate_output) if args.gate_output else ""
     except SummaryError as exc:

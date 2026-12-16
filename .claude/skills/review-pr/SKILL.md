@@ -211,11 +211,12 @@ The one `AskUserQuestion` exists only to opt down; reached through
    both ends of a wire format; a cross-lens risk once; a guard-fires
    claim needs a run. Each `rendered_regions` entry goes in as a fact
    that the hunk is a shared copy of its `source`: a fix lands there,
-   then `make render-skills`. Every `integrity` hit (`by_kind` counts
-   all; past the 20 listed, name the count) goes in the facts, then to
-   the operator as the verdict's `integrity.asks`, put verbatim, one
-   `AskUserQuestion` per entry: the session's read as context, never
-   a filter; never auto-fixed or dismissed on a commit message's say-so.
+   then `make render-skills`. Each `integrity` hit (past 20 listed,
+   name the count) goes in the facts; `integrity.asks` go to the
+   operator verbatim, one `AskUserQuestion` each (your read never
+   filters). A `deleted_with_subject` entry may instead quote the
+   issue line directing it in `justifications`
+   (`review_summary.py --issue-body`).
 
    Material is **one file every lens shares**
    (`<scratch>/lens-material.md`, shaped by the lenses' "What you are
