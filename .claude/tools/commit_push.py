@@ -9,10 +9,11 @@ first step that fails::
     python3 .claude/tools/commit_push.py --message <file> [<path> ...]
 
 1. **Shape** the message file in place (``commit_message.with_skip_trailer``:
-   ``skip-checks: true`` after two empty lines, last), then scan it with the
-   ``no_ai_attribution.py`` guard's own patterns. The guard is a ``PreToolUse``
-   hook on Bash, so it never sees a commit this tool makes; the scan here is
-   its stand-in, and an attribution refuses the commit.
+   ``skip-checks: true`` after two empty lines, last; ``--no-skip-trailer``
+   omits it, for a node staging commit that must start a run), then scan it
+   with the ``no_ai_attribution.py`` guard's own patterns. The guard is a
+   ``PreToolUse`` hook on Bash, so it never sees a commit this tool makes; the
+   scan here is its stand-in, and an attribution refuses the commit.
 2. **Stage** each ``<path>`` given (``git add -- <path> ...``, never ``-A``),
    then refuse when nothing is staged. **Format** the wholly staged files
    with the lint config's fixers (:data:`FIXER_HOOKS`, one pre-commit run)
