@@ -1195,15 +1195,24 @@ repository by default, and the block shows as a run ending in
 `startup_failure` with no job evaluated: its one annotation, on the run's page
 and not in the API, names the Actions policy that would allow it. Every run
 the file made on it failed so. On `pull_request` the workflow file, and the
-reusable build it calls, run as the PR's head has them, so a writer's PR can
-edit what runs with the write token and the Docker Hub token. That adds no
-reach: any branch pushed here can already add a `pull_request` workflow
+reusable build it calls, run as the PR's merge commit has them, so a writer's
+PR can edit what runs with the write token and the Docker Hub token. That adds
+no reach: any branch pushed here can already add a `pull_request` workflow
 holding both, so who can stage is bounded by who can push a branch. A fork's
 run holds neither, which is why a fork's PR skips.
 
+Two limits come with `pull_request`. **A head carrying `skip-checks: true`
+starts no run** (section 8), so a candidate tag or its emptying pushed in a
+session commit stages or releases nothing until a push without the trailer. **A
+conflicted PR starts no run**, so removing its label or closing it releases
+nothing; the next stage's dead-holder release, or a hand `force_release`, frees
+it.
+
 Three jobs, and no job holding a write token or a secret checks out the PR
-(`decide` and `point` name the PR's base, since `pull_request`'s default ref
-is the merge commit):
+(`decide` and `point` check out the base branch's tip by name, since
+`pull_request`'s default ref is the merge commit and the payload's base commit
+can lag main; a PR changing a script and the workflow together stages with
+main's script):
 
 - `decide` holds read-only tokens (contents, pull requests, deployments) and
   runs `.github/scripts/staging_decide.py`, which the Lint workflow's
@@ -1230,13 +1239,13 @@ build fails, and the run ends red after the release. GitHub is expected
 `.github/workflows/`, so a PR that edits a workflow may not be stageable;
 `point` reports that as a refused push.
 
-The holder record is written as a transient deployment, so the success status
-of `point`'s own `staging` environment deployment never auto-inactivates it; a
+The holder record is written as a transient deployment, so the success status of
+`point`'s own `staging` environment deployment never auto-inactivates it; a
 release retires it explicitly. **The `staging` environment must not restrict
 deployment branches to `main`**: a PR's run deploys from its merge ref
-(`refs/pull/<n>/merge`), so a main-only rule would refuse every stage. It
-would guard nothing either, since an edited `point` already runs from a
-writer's PR. Creating the environment is the stack chore's.
+(`refs/pull/<n>/merge`), so a main-only rule would refuse every PR's run, a
+release included. It would guard nothing either, since an edited `point` already
+runs from a writer's PR. Creating the environment is the stack chore's.
 
 ## 13. Action pins
 

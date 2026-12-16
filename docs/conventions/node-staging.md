@@ -1,10 +1,10 @@
 # Node staging
 
-The node has two pointer branches that AWS watches, `prod` and `staging`.
-Only workflows on main move them: `node-image.yml` moves `prod` and rolls
-it back, behind the operator's approval in the `node-prod` environment,
-and `node-staging.yml` moves `staging`. A session takes staging by
-itself, one PR at a time, once it has agreed its turn with the scheduler.
+The node has two pointer branches that AWS watches, `prod` and `staging`. Only
+workflows move them: `node-image.yml`, on main, moves `prod` and rolls it back
+behind the operator's approval in the `node-prod` environment; a PR's
+`node-staging.yml` moves `staging`. A session takes staging by itself, one PR at
+a time, once it has agreed its turn with the scheduler.
 
 ## Vocabulary
 

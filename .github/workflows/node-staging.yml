@@ -10,14 +10,16 @@
 # `decide` is .github/scripts/staging_decide.py (tested by `make
 # tools-tests`). It reads the state through the API and never the event,
 # so a lost or repeated event does no harm. No job checks out the PR's
-# code: `decide` and `point` check out the PR's base for the scripts, and
-# the PR's code runs only inside the reusable image build.
+# code: `decide` and `point` check out main's tip for the scripts, and the
+# PR's code is built only inside the reusable image build.
 #
 # The trigger is `pull_request`, not `pull_request_target`, which GitHub
 # blocks on a public repository by default: every run of the file failed at
-# start-up, no job evaluated. So this file runs as the PR's head has it, and
-# the bound on who can stage is who can push a branch here; a fork's PR
-# skips, since its run holds no secret and no write token.
+# start-up, no job evaluated. So this file, and the reusable build, run as
+# the PR's merge commit has them, and the bound on who can stage is who can
+# push a branch here; a fork's PR skips, since its run holds no secret and
+# no write token. A `skip-checks: true` head, or a conflicted PR, starts no
+# run (docs/ci.md, "12. Node staging").
 #
 # Not a required check (docs/ci.md, "12. Node staging"). Runs start only for
 # a PR carrying the label, or the event that removed it, so other PRs start
@@ -71,13 +73,15 @@ jobs:
       pull-requests: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    # The PR's base, never the PR: `pull_request`'s default ref is the merge
-    # commit, so the ref is named. A dispatch has no PR and takes its own.
+    # The base branch's tip, never the PR: `pull_request`'s default ref is
+    # the merge commit, and the payload's `base.sha` can lag main, so the
+    # branch is named. A PR changing a script and this file together stages
+    # with main's script. A dispatch has no PR and takes its own ref.
     - uses: >- # v6.1.0
         actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
         persist-credentials: false
-        ref: '${{ github.event.pull_request.base.sha || github.sha }}'
+        ref: '${{ github.event.pull_request.base.ref || github.sha }}'
     - env:
         FORCE: '${{ inputs.force_release }}'
         GITHUB_TOKEN: '${{ github.token }}'
@@ -112,13 +116,14 @@ jobs:
       deployments: 'write'
     runs-on: 'ubuntu-latest'
     steps:
-    # The PR's base, never the PR (as in `decide`), with full history for the
-    # move's fast-forward check. The persisted token authenticates the push.
+    # The base branch's tip, never the PR (as in `decide`), with full history
+    # for the move's fast-forward check. The persisted token authenticates
+    # the push.
     - uses: >- # v6.1.0
         actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
         fetch-depth: 0
-        ref: '${{ github.event.pull_request.base.sha || github.sha }}'
+        ref: '${{ github.event.pull_request.base.ref || github.sha }}'
     # Every move is forced and leased on the tip `decide` read, so a move
     # made since the decision refuses rather than being overwritten; a move
     # whose target is already the tip is skipped, since the script refuses
