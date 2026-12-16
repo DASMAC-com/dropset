@@ -145,6 +145,12 @@ what to file.
      field". `create` refuses a malformed one, and the curator
      reads it in review.
 
+     **A task that plainly needs a documentation server**
+     its role lacks (AWS work always) may carry a
+     `**Servers**: <name>, <name>` line, per
+     `docs/conventions/linear-filing.md` → "The Servers
+     field".
+
      **Two shapes Linear's writer mangles**, so keep them
      out of the body:
 

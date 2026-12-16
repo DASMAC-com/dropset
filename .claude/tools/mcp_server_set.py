@@ -3,13 +3,21 @@
 """Resolve and write the MCP server set one session launches with.
 
 A session's MCP server set is the union of three inputs and nothing else: its
-role's default (empty for every role), the
-`**Servers**:` line of its issue body, and its per-session record. The last two
-are empty inputs here (`body_servers`, `record_servers`); their readers are the
-next task's.
+role's default (empty for every role), the `**Servers**:` line of its issue
+body, and its per-session record. The body line is read once, at a first launch
+(`verb_check.py`), and copied into the record, so the record is the one
+per-session input: `<key>.servers` in the session-substrate directory (a name
+per line; a daily role's key is `sessions/<id>`), which every launch and reopen
+reads.
 
     mcp_server_set.py write --role task --key 3006
     mcp_server_set.py check --role task --key 3006 --file <set file>
+    mcp_server_set.py record --key 3006 [--role task] [--from KEY] +aws-docs -linear
+    mcp_server_set.py body-names < body
+
+`record` applies a launch's trailing words to the record: `+<name>` adds a
+configured server, `-<name>` removes one the record holds. `body-names` prints
+the names on a body's `**Servers**:` line, comma-separated.
 
 `write` reads the user-scope MCP server definitions from the client's user
 config (`$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`), copies the
@@ -50,6 +58,9 @@ ROLES = ("task", "analyze", "schedule", "curate", "architect", "chore")
 KNOB_KEYS: dict[str, str] = {}
 
 HOSTED_PREFIX = "claude.ai "
+
+#: The git-ignored session-substrate directory.
+SUBSTRATE_DIR = Path(__file__).resolve().parents[1] / "session-substrate"
 
 #: A whole `${NAME}` (or `${NAME:-default}`) variable reference.
 _REF = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
@@ -99,16 +110,94 @@ def role_default(role: str, config: Any = None) -> list[str]:
     return []
 
 
-def body_servers(key: str) -> list[str]:
-    """The issue body's `**Servers**:` line — an empty input for now."""
-    del key
-    return []
+#: A server name as a launch word or a body line writes it: no dot (Linear
+#: linkifies a hostname-valid token and corrupts it), no leading dash.
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+#: The body's `**Servers**: <name>, <name>` line.
+_BODY_LINE = re.compile(r"^\*\*Servers\*\*:[ \t]*(.*)$", re.M)
 
 
-def record_servers(key: str) -> list[str]:
-    """The per-session record — an empty input for now."""
-    del key
-    return []
+def body_names(body: str) -> list[str]:
+    """The names on the body's `**Servers**:` line (the first one), else []."""
+    found = _BODY_LINE.search(body)
+    if not found:
+        return []
+    names: list[str] = []
+    # Backticks are tolerated; a note after the names (`aws-docs (for CFN)`)
+    # ends the list at its first token that is no name.
+    for token in re.split(r"[,\s]+", found.group(1).replace("`", " ").strip()):
+        if not token:
+            continue
+        if not NAME.fullmatch(token):
+            break
+        names.append(token)
+    return names
+
+
+def record_path(directory: Path, key: str) -> Path:
+    """The per-session record: `<key>.servers`, beside the `.tier` and `.token`
+    markers (a daily role's key is `sessions/<id>`)."""
+    if not key or key.startswith("/") or ".." in key.split("/"):
+        raise Refusal(f"{key!r} is not a session key")
+    return directory / f"{key}.servers"
+
+
+def record_servers(key: str, directory: Path | None = None) -> list[str]:
+    """The names the per-session record holds, [] when there is none."""
+    path = record_path(directory or SUBSTRATE_DIR, key)
+    try:
+        lines = path.read_text().splitlines()
+    except FileNotFoundError:
+        return []
+    return resolve(line.strip() for line in lines if line.strip())
+
+
+def parse_words(words: Iterable[str]) -> list[tuple[str, str]]:
+    """Each `+name` / `-name` launch word as `(sign, name)`, else a Refusal."""
+    parsed = []
+    for word in words:
+        if not (word[:1] in ("+", "-") and NAME.fullmatch(word[1:])):
+            raise Refusal(
+                f"{word!r} is not a server word — `+<name>` adds one,"
+                " `-<name>` removes one (a name has no dot)"
+            )
+        parsed.append((word[0], word[1:]))
+    return parsed
+
+
+def edit_record(
+    directory: Path,
+    key: str,
+    words: Iterable[str],
+    configured: Iterable[str],
+    defaults: Iterable[str] = (),
+    copy_from: str | None = None,
+) -> list[str]:
+    """Apply the launch words to the record, in order, and write it (removing
+    the file when it ends empty). `configured` names the servers `+` may add;
+    `defaults` the role's own, which a `-` cannot remove. Returns the names."""
+    path = record_path(directory, key)
+    names = record_servers(key, directory)
+    if copy_from and not names:
+        names = record_servers(copy_from, directory)
+    known = sorted(configured)
+    unknown = f"no configured MCP server named {{}} — configured: {' '.join(known) or '(none)'}"
+    for sign, name in parse_words(words):
+        if sign == "+":
+            if name not in known:
+                raise Refusal(unknown.format(name))
+            names = resolve(names, [name])
+        elif name in defaults:
+            raise Refusal(f"{name} is in this role's default set, not its record")
+        elif name not in names and name not in known:
+            raise Refusal(unknown.format(name))
+        else:
+            names = [n for n in names if n != name]
+    if names:
+        write_private(path, "".join(f"{n}\n" for n in names))
+    else:
+        path.unlink(missing_ok=True)
+    return names
 
 
 def resolve(*sources: Iterable[str]) -> list[str]:
@@ -248,9 +337,13 @@ def write_private(path: Path, text: str) -> None:
 
 
 def expected(
-    role: str, key: str, env: Mapping[str, str], config: Any = None
+    role: str,
+    key: str,
+    env: Mapping[str, str],
+    config: Any = None,
+    directory: Path | None = None,
 ) -> tuple[list[str], dict]:
-    names = resolve(role_default(role, config), body_servers(key), record_servers(key))
+    names = resolve(role_default(role, config), record_servers(key, directory))
     return names, build(names, configured_servers(user_config_path(env)))
 
 
@@ -289,14 +382,42 @@ def main(
         p.add_argument(
             "--dir",
             type=Path,
-            default=Path(__file__).resolve().parents[1] / "session-substrate",
+            default=SUBSTRATE_DIR,
             help="the session-substrate directory",
         )
         if cmd == "check":
             p.add_argument("--file", type=Path, required=True)
-    args = parser.parse_args(argv)
+    rec = sub.add_parser("record")
+    rec.add_argument("--key", required=True)
+    rec.add_argument("--role")
+    rec.add_argument("--from", dest="copy_from", help="a key seeding an empty record")
+    rec.add_argument("--dir", type=Path, default=SUBSTRATE_DIR)
+    rec.add_argument("words", nargs="*")
+    sub.add_parser("body-names")
+    # `-name` words look like options to argparse, so they come back as extras.
+    args, extra = parser.parse_known_args(argv)
+    if args.cmd == "body-names":
+        print(",".join(body_names(sys.stdin.read())))
+        return 0
+    if args.cmd == "record":
+        try:
+            names = edit_record(
+                args.dir,
+                args.key,
+                [*args.words, *extra],
+                configured_servers(user_config_path(env)),
+                role_default(args.role, config) if args.role else (),
+                args.copy_from,
+            )
+        except Refusal as exc:
+            print(f"mcp_server_set: {exc}. Refusing.", file=sys.stderr)
+            return 2
+        print(" ".join(names))
+        return 0
+    if extra:
+        parser.error(f"unrecognized arguments: {' '.join(extra)}")
     try:
-        names, doc = expected(args.role, args.key, env, config)
+        names, doc = expected(args.role, args.key, env, config, args.dir)
     except Refusal as exc:
         print(f"mcp_server_set: {exc}. Refusing.", file=sys.stderr)
         return 2

@@ -1247,6 +1247,16 @@ class IssueVerbTest(unittest.TestCase):
                 (state / "999995").write_text(marker + "\n")
             if tier:
                 (state / "999995.tier").write_text(tier + "\n")
+            (Path(d) / ".claude.json").write_text(
+                json.dumps(
+                    {
+                        "mcpServers": {
+                            n: {"type": "http", "url": "https://example.invalid/" + n}
+                            for n in issue_grammar.SERVERS
+                        }
+                    }
+                )
+            )
             return run(
                 f"_DS_SUBSTRATE_DIR={state}; {self.STARTS}{command}",
                 CLAUDE_CONFIG_DIR=d,
@@ -1255,9 +1265,15 @@ class IssueVerbTest(unittest.TestCase):
 
     def test_usage_and_a_word_refuse(self) -> None:
         for command, why in (
-            ("issue", "Usage: issue <n> | issue resume"),
-            ("issue bedrock 999995", "Usage: issue <n> | issue resume"),
-            ("issue 999995 fresh", "Usage: issue <n> | issue resume"),
+            ("issue", "Usage: issue <n> [+<server>|-<server>]... | issue resume"),
+            (
+                "issue bedrock 999995",
+                "Usage: issue <n> [+<server>|-<server>]... | issue resume",
+            ),
+            (
+                "issue 999995 fresh",
+                "Usage: issue <n> [+<server>|-<server>]... | issue resume",
+            ),
             ("issue resume 999995", "`issue resume` takes no number"),
             ("issue my-thing", "issue: takes a Linear issue number"),
         ):
@@ -1339,6 +1355,65 @@ class IssueVerbTest(unittest.TestCase):
                 self.assertEqual(got.returncode, 0, got.stderr)
                 self.assertIn("999995: task on bedrock\n", got.stdout)
                 self.assertIn(f"flag: {flag}\n", got.stdout)
+
+    #: A start printing the record the launch left, `none` when absent.
+    SHOW = (
+        '_ds_task_start() {{ print -r -- "record: $(cat '
+        '"$_DS_SUBSTRATE_DIR/$1.servers" 2>/dev/null | tr "\\n" " ")"; }}; '
+        "{extra}"
+    )
+
+    def test_the_body_line_reaches_the_record_at_first_launch(self) -> None:
+        got = self.issue(
+            self.SHOW.format(extra="")
+            + '_ds_issue_line() { REPLY="task bedrock claude servers=aws-docs"; }; '
+            "issue 999995"
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("record: aws-docs \n", got.stdout)
+
+    def test_typed_words_follow_the_body_line_and_an_unknown_name_refuses(self) -> None:
+        line = '_ds_issue_line() { REPLY="task bedrock servers=aws-docs"; }; '
+        got = self.issue(self.SHOW.format(extra="") + line + "issue 999995 +linear")
+        self.assertIn("record: aws-docs linear \n", got.stdout)
+        got = self.issue(self.SHOW.format(extra="") + line + "issue 999995 -aws-docs")
+        self.assertIn("record: \n", got.stdout)
+        got = self.issue(self.SHOW.format(extra="") + line + "issue 999995 +nope")
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("configured: aws-docs linear", got.stderr)
+        self.assertNotIn("record:", got.stdout)
+
+    def test_a_reopen_adds_to_the_record_and_a_bare_reopen_keeps_it(self) -> None:
+        show = (
+            '_ds_task_resume() { print -r -- "resume: $(cat '
+            '"$_DS_SUBSTRATE_DIR/999995.servers" 2>/dev/null | tr "\\n" " ")"; }; '
+            "_ds_issue_recorded() { return 0; }; "
+        )
+        got = self.issue(
+            show + "issue 999995 +aws-docs; issue 999995", marker="bedrock"
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(got.stdout.count("resume: aws-docs \n"), 2, got.stdout)
+
+    def test_resume_the_picker_takes_no_server_words(self) -> None:
+        got = self.issue("issue resume +aws-docs")
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("takes no server words", got.stderr)
+        self.assertNotIn("resume:", got.stderr)
+
+    def test_the_daily_verbs_split_the_words_off_the_substrate_word(self) -> None:
+        for verb in ("schedule", "curate", "analyze"):
+            with self.subTest(verb=verb):
+                got = self.issue(
+                    "_ds_handoff_take() { :; }; _ds_dev_notice() { :; }; "
+                    '_ds_dev_role_run() { shift; "$@"; }; '
+                    '_ds_daily_role() { print -r -- "role: $* [$_ds_mcp_edits]"; }; '
+                    '_ds_analyze() { print -r -- "role: analyze $* [$_ds_mcp_edits]"; }; '
+                    f"{verb} bedrock +aws-docs -linear"
+                )
+                self.assertEqual(got.returncode, 0, got.stderr)
+                self.assertIn("bedrock [+aws-docs -linear]", got.stdout)
+                self.assertNotIn("Usage", got.stderr)
 
     def test_a_reopen_never_rewrites_the_token(self) -> None:
         """The architect reopen re-enters its start, which rewrites the marker

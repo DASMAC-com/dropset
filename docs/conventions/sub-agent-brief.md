@@ -52,6 +52,9 @@ tool. Change both together.
 >   over — a diff, a commit log, a set of issues — is included in, or
 >   pointed to by, this prompt; start there, and you often won't need a
 >   shell at all.
+> - **Lacking an MCP server you need: stop.** Name it and print the reopen
+>   line (`issue <n> +<name>`). Never work around it — no web fetch of the
+>   same pages, no hand-built API call, no settings edit.
 > - To inspect files, prefer the **Read / Grep / Glob** tools over
 >   `cat` / `head` / `tail` / `sed` / `awk` / `find` / `grep` in Bash —
 >   they don't prompt for in-workspace paths, and they search other

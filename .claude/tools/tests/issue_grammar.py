@@ -44,6 +44,9 @@ def shell_only(*words: str, tag: str) -> Case:
     return Case(words, True, False, tag)
 
 
+#: The configured MCP server names both sides' tests stand up for the rows.
+SERVERS: tuple[str, ...] = ("aws-docs", "linear")
+
 CASES: tuple[Case, ...] = (
     both("1234", tag="1234"),
     both("eng-1234", tag="1234"),
@@ -76,6 +79,20 @@ CASES: tuple[Case, ...] = (
     neither("١٢٣"),
     neither("1234; echo pwned"),
     neither("$(whoami)"),
+    # Trailing server words, over the configured names in `SERVERS`: `+` adds,
+    # `-` removes; an unknown or dotted name, a bare sign, a word that is not
+    # last, or one after `resume` is no form.
+    both("1234", "+aws-docs", tag="1234"),
+    both("eng-1234", "+aws-docs", "+linear", tag="1234"),
+    both("1234", "+aws-docs", "-aws-docs", tag="1234"),
+    neither("1234", "+nope"),
+    neither("1234", "-nope"),
+    neither("1234", "+aws.docs"),
+    neither("1234", "+"),
+    neither("1234", "aws-docs"),
+    neither("+aws-docs", "1234"),
+    neither("+aws-docs"),
+    neither("resume", "+aws-docs"),
     # The shell lowercases and strips the pre-rename prefixes, so it reaches
     # an old worktree a hand-typed reopen names; the dispatcher never types one.
     shell_only("ENG-1234", tag="1234"),

@@ -138,19 +138,19 @@ naming table.)
   `plan-sessions-and-gates.md` → "Chore sessions: no worktree" for the
   shape.
 
-- **`schedule [anthropic|bedrock]`** — start **or resume** the **scheduler**'s
-  session alone, with no pass; `dev` (below) starts the development session.
-  Typed before any pass that day, it prints one line ("Starting the scheduler by
-  hand; no development session was started today", naming `dev`) and starts
-  anyway, as `curate` and `analyze` do with their own names. It derives the
-  session name `schedule-<day-of-month>` from today's date (run on the 14th →
-  `schedule-14`; the daily id seed, the cycle counter and markers and the iTerm
-  role stay keyed `plan`, the skill's old name, so existing ids keep resolving),
-  `cd`s to the base repo, and launches Claude Code on the advisor tier with
-  `/schedule` as the initial prompt, on Bedrock. The optional word is the
-  substrate override — `schedule anthropic` for the subscription; a reopen keeps
-  the substrate its session recorded. See `session-helpers.md` → "The substrate
-  override" for the retention line.
+- **`schedule [anthropic|bedrock] [+<server>|-<server>]...`** — start **or
+  resume** the **scheduler**'s session alone, with no pass; `dev` (below) starts
+  the development session. Typed before any pass that day, it prints one line
+  ("Starting the scheduler by hand; no development session was started today",
+  naming `dev`) and starts anyway, as `curate` and `analyze` do with their own
+  names. It derives the session name `schedule-<day-of-month>` from today's date
+  (run on the 14th → `schedule-14`; the daily id seed, the cycle counter and
+  markers and the iTerm role stay keyed `plan`, the skill's old name, so
+  existing ids keep resolving), `cd`s to the base repo, and launches Claude Code
+  on the advisor tier with `/schedule` as the initial prompt, on Bedrock. The
+  optional word is the substrate override — `schedule anthropic` for the
+  subscription; a reopen keeps the substrate its session recorded. See
+  `session-helpers.md` → "The substrate override" for the retention line.
 
   `schedule` is **idempotent by design** — if today's latest `schedule-<day>`
   session (see cycling below) exists it resumes it, otherwise it creates
@@ -312,53 +312,54 @@ naming table.)
   deletes nothing (`skill-tooling.md` → "A tool that writes local
   state adds its store to the manifest").
 
-- **`curate [anthropic|bedrock]`** — start **or resume** the **curator**'s daily
-  session: the development session's bootstrap that writes the state of play,
-  then review between Backlog and Todo — the scheduler's companion, opened by
-  the `dev` pre-launch beside the analyst. Built from the same parts as
-  `schedule` (one shared `_ds_daily_role` body): the advisor tier, Bedrock by
+- **`curate [anthropic|bedrock] [+<server>|-<server>]...`** — start **or
+  resume** the **curator**'s daily session: the development session's bootstrap
+  that writes the state of play, then review between Backlog and Todo — the
+  scheduler's companion, opened by the `dev` pre-launch beside the analyst.
+  Built from the same parts as `schedule` (one shared `_ds_daily_role` body):
+  the advisor tier, Bedrock by default, `anthropic` by word, a reopen keeping
+  the substrate its session recorded; the base repo, no worktree, no PR, no
+  issue; display name `curate-<day>`, initial prompt `/curate`; the same
+  idempotent create-or-resume and the same in-place cycle loop on its own
+  `curate-cycle-<YYYYMMDD>` counter and `curate-cycle-pending` marker, carrying
+  `DROPSET_DAILY_KIND=curate`. It is a **free** daily-role verb (class stamped
+  `free` through the shared resolver; lane 0, as the base checkout always is).
+  It runs the 1Password sign-in gate (`plan-sessions-and-gates.md` → "The
+  1Password sign-in gate") but **no AWS gate** (it reads no cost data) and **no
+  upkeep pass** (that is the `dev` pre-launch's). Its tab carries
+  `ds_role=curate` around the loop, cleared on every way out: `iterm-reorder.py`
+  rests it outermost, just right of the scheduler's tab, so `Cmd-9` lands on it,
+  and `session_dispatch.py` opens worker tabs left of both. Sourcing the init
+  warns once if a `curate` command on `PATH` is shadowed. `fleet` and
+  `issue <n>` leave it alone — it names no issue.
+
+- **`analyze [anthropic|bedrock] [+<server>|-<server>]...`** — start **or
+  resume** the day's **analyst**, the session the `dev` pre-launch opens beside
+  the curator's tab to run the start-up work: the **executor** tier, Bedrock by
   default, `anthropic` by word, a reopen keeping the substrate its session
   recorded; the base repo, no worktree, no PR, no issue; display name
-  `curate-<day>`, initial prompt `/curate`; the same idempotent create-or-resume
-  and the same in-place cycle loop on its own `curate-cycle-<YYYYMMDD>` counter
-  and `curate-cycle-pending` marker, carrying `DROPSET_DAILY_KIND=curate`. It is
-  a **free** daily-role verb (class stamped `free` through the shared resolver;
-  lane 0, as the base checkout always is). It runs the 1Password sign-in gate
-  (`plan-sessions-and-gates.md` → "The 1Password sign-in gate") but **no
-  AWS gate** (it reads no cost data) and **no upkeep pass** (that is the `dev`
-  pre-launch's). Its tab carries `ds_role=curate` around the loop, cleared on
-  every way out: `iterm-reorder.py` rests it outermost, just right of the
-  scheduler's tab, so `Cmd-9` lands on it, and `session_dispatch.py` opens
-  worker tabs left of both. Sourcing the init warns once if a `curate` command
-  on `PATH` is shadowed. `fleet` and `issue <n>` leave it alone — it names no
-  issue.
-
-- **`analyze [anthropic|bedrock]`** — start **or resume** the day's **analyst**,
-  the session the `dev` pre-launch opens beside the curator's tab to run
-  the start-up work: the **executor** tier, Bedrock by default, `anthropic` by
-  word, a reopen keeping the substrate its session recorded; the base repo, no
-  worktree, no PR, no issue; display name `analyze-<day>`, initial prompt
-  `/analyze`, a daily id seeded `analyze` with no cycle loop, carrying
-  `DROPSET_DAILY_KIND=analyze` (a daily tab to the painter; the cycle hook skips
-  it). Its per-session substrate record is written on create, so the pricing
-  tools meter it as any other session, and `fleet_cost.py` keys it `analyze`, in
-  `board`. A **free** daily-role verb, whose reopen refuses while a live client
-  holds it, as `schedule`'s does. It runs the 1Password sign-in gate but no AWS
-  gate and no upkeep pass (the pre-launch ran both). Its tab carries
-  `ds_role=analyze`: `iterm-reorder.py` rests it left of the scheduler's, and
-  `session_dispatch.py` opens worker tabs left of it. What the session does is
-  the `analyze` skill's: the day's lever fold in this visible tab (its stamp,
-  `.claude/.fold-last-run.json`, written by `upkeep.py fold-stamp` and said by
-  the scheduler through `upkeep.py fold-today`), the fold's hand-off to the
-  already-running curator, the scheduler's dispatch on the curator's
-  `state of play written` message, and the session's one destructive ask — the
-  upkeep pass's typed items, one question per kind and one tick per item, and
-  the judged memories, each applied only where the operator ticks it and each
-  ticked upkeep item re-checked (`upkeep.py recheck`). Two acts sit outside the
-  ask: the unasked prune and the daily memory judge, below. The session ends on
-  a stand-down ask, put only once the scheduler's tab is open; a yes ends the
-  session (`close_session.py --end`), the tab left green at the left edge for
-  the operator to close; "Keep it open" leaves it running.
+  `analyze-<day>`, initial prompt `/analyze`, a daily id seeded `analyze` with
+  no cycle loop, carrying `DROPSET_DAILY_KIND=analyze` (a daily tab to the
+  painter; the cycle hook skips it). Its per-session substrate record is written
+  on create, so the pricing tools meter it as any other session, and
+  `fleet_cost.py` keys it `analyze`, in `board`. A **free** daily-role verb,
+  whose reopen refuses while a live client holds it, as `schedule`'s does. It
+  runs the 1Password sign-in gate but no AWS gate and no upkeep pass (the
+  pre-launch ran both). Its tab carries `ds_role=analyze`: `iterm-reorder.py`
+  rests it left of the scheduler's, and `session_dispatch.py` opens worker tabs
+  left of it. What the session does is the `analyze` skill's: the day's lever
+  fold in this visible tab (its stamp, `.claude/.fold-last-run.json`, written by
+  `upkeep.py fold-stamp` and said by the scheduler through
+  `upkeep.py fold-today`), the fold's hand-off to the already-running curator,
+  the scheduler's dispatch on the curator's `state of play written` message, and
+  the session's one destructive ask — the upkeep pass's typed items, one
+  question per kind and one tick per item, and the judged memories, each applied
+  only where the operator ticks it and each ticked upkeep item re-checked
+  (`upkeep.py recheck`). Two acts sit outside the ask: the unasked prune and the
+  daily memory judge, below. The session ends on a stand-down ask, put only once
+  the scheduler's tab is open; a yes ends the session
+  (`close_session.py --end`), the tab left green at the left edge for the
+  operator to close; "Keep it open" leaves it running.
 
   **Done means prune.** An issue marked Done or Canceled releases
   everything attached to it, and the analyst prunes it without

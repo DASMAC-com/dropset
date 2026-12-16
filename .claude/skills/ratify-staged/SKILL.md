@@ -177,6 +177,8 @@ worker read a governing issue whole, about 9.9k tokens replayed for
 `**Grows**:` line**, its rule and shape per
 `docs/conventions/linear-filing.md` → "The Grows field";
 `create` refuses a malformed one. The curator reads it in review.
+A task touching AWS work carries `**Servers**: aws-docs` (`linear-filing.md`
+→ "The Servers field").
 
 Then file every task `Backlog` plus the **`Session pending`**
 milestone and its **proposed priority** (none stated for a `Claude:`

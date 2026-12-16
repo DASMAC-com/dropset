@@ -163,6 +163,7 @@ import dev_config
 import iterm_api
 import linear_issue
 import machine_load
+import mcp_server_set
 import secrets_handoff
 import verb_check
 
@@ -200,8 +201,26 @@ DAILY_VERBS = {
 }
 
 
-def validate(argv: list[str]) -> list[str]:
+def configured_server_names() -> list[str]:
+    """The MCP server names the launcher would accept, from the user config."""
+    try:
+        return sorted(
+            mcp_server_set.configured_servers(
+                mcp_server_set.user_config_path(os.environ)
+            )
+        )
+    except (mcp_server_set.Refusal, ValueError, OSError):
+        return []
+
+
+def validate(argv: list[str], configured: list[str] | None = None) -> list[str]:
     """Return the verb words to type, or raise ``ValueError`` naming the problem.
+
+    Any verb takes trailing server words (`+<name>` / `-<name>`), which the
+    shell reads into the session's server record. Each must name a configured
+    server (`configured`, the user config's when None), as the launcher
+    refuses an unknown one; the dispatcher also refuses a `-<name>` the
+    launcher would take for a server since dropped from the config.
 
     Mirrors the grammar in `.claude/shell/init.zsh`. The two must agree, and the
     failure of disagreement is one-directional and cheap: a form this rejects
@@ -216,6 +235,41 @@ def validate(argv: list[str]) -> list[str]:
     if not argv:
         raise ValueError("no verb given")
 
+    cut = len(argv)
+    while cut > 1 and _SERVER_WORD.fullmatch(argv[cut - 1]):
+        cut -= 1
+    argv, server_words = argv[:cut], argv[cut:]
+    if server_words:
+        if argv[:2] == ["issue", "resume"] or argv[0] in ("fleet", "dev"):
+            raise ValueError(f"`{' '.join(argv)}` takes no server words")
+        known = configured_server_names() if configured is None else configured
+        missing = [w[1:] for w in server_words if w[1:] not in known]
+        # The launcher refuses a `-<name>` of a role default; an `issue` is
+        # judged by the task set, the one role that has defaults.
+        role = argv[0] if argv[0] in DAILY_VERBS else "task"
+        try:
+            defaults = mcp_server_set.role_default(role)
+        except mcp_server_set.Refusal:
+            defaults = []
+        kept = [w for w in server_words if w[0] == "-" and w[1:] in defaults]
+        if kept:
+            raise ValueError(
+                f"{' '.join(kept)}: in the role's default set, not removable"
+            )
+        if missing:
+            raise ValueError(
+                f"no configured MCP server named {' '.join(missing)} — configured:"
+                f" {' '.join(sorted(known)) or '(none)'}"
+            )
+    return [*_validate_verb(argv), *server_words]
+
+
+#: A trailing server word: `+<name>` / `-<name>`, the name dotless.
+_SERVER_WORD = re.compile(r"[+-][A-Za-z0-9][A-Za-z0-9_-]*", re.ASCII)
+
+
+def _validate_verb(argv: list[str]) -> list[str]:
+    """`validate`'s grammar for the verb words alone."""
     verb, args = argv[0], argv[1:]
 
     if verb == "issue":
@@ -494,7 +548,7 @@ def kickoff_number(words: list[str]) -> str | None:
     """
     if words[0] not in KICKOFF_VERBS or words[1:2] == ["resume"]:
         return None
-    return issue_number(words[-1])
+    return issue_number(words[1])
 
 
 def parse_kickoffs(specs: list[str], groups: list[list[str]]) -> dict[str, str]:

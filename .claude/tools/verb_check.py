@@ -13,11 +13,13 @@ launchable title carries one.
 
 It prints ``<verb> <substrate>``, plus a word ``claude`` when the title is
 ``Claude:`` work (``issue_title.is_claude``; the launcher records it as the
-launch's flag) and, for a task, a last word ``est=<n>`` when the issue body
-carries its ``**Estimate**: ~<n> changed lines`` line (the launcher records
-it beside the flag, and the session record stores it; a body that cannot be
-read prints none, never refusing), and refuses everything else, naming the
-fix:
+launch's flag), for a task a word ``est=<n>`` when the issue body carries its
+``**Estimate**: ~<n> changed lines`` line (the launcher records it beside the
+flag, and the session record stores it) and a last ``servers=<name>,<name>``
+word when the body carries a ``**Servers**:`` line (the launcher copies it into
+the session's record). **A body that cannot be read refuses**: dropping its
+servers line would start the session without them. It refuses everything else
+too, naming the fix:
 
 ==========================================  ====================================
 title                                       outcome
@@ -50,6 +52,7 @@ from typing import Callable
 
 import issue_title
 import linear_api
+import mcp_server_set
 from linear_issue import TOKEN_SUBSTRATES, TOKEN_VERBS
 
 #: A leading bracket token: ``[Verb/Substrate]`` or a bare ``[Word]``.
@@ -228,6 +231,10 @@ def run(
         return 2
     try:
         verb, substrate, title = resolve_title(number, fetch)
+        # The body is read only for a launch, and a read that fails refuses:
+        # dropping its `**Servers**:` line would start the session without them.
+        api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=VerbCheckError)
+        body = fetch_body(api_key, f"ENG-{number}")
     except VerbCheckError as exc:
         hint = (
             " — a new session takes its role and substrate from the title; "
@@ -241,20 +248,14 @@ def run(
     if issue_title.is_claude(title):
         words.append("claude")
     if verb == "task":
-        estimate = _estimate(number, fetch_body)
+        estimate = estimate_of(body)
         if estimate is not None:
             words.append(f"est={estimate}")
+    servers = mcp_server_set.body_names(body)
+    if servers:
+        words.append(f"servers={','.join(servers)}")
     print(" ".join(words))
     return 0
-
-
-def _estimate(number: str, fetch_body: Callable[[str, str], str]) -> int | None:
-    """The body's stated estimate; a body that cannot be read states none."""
-    try:
-        api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=VerbCheckError)
-        return estimate_of(fetch_body(api_key, f"ENG-{number}"))
-    except VerbCheckError:
-        return None
 
 
 def main() -> int:

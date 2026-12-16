@@ -33,7 +33,8 @@ rule binding a filing skill binds it:
 
 - **The Todo / Backlog split** (step 1), **the `Claude:` prefix**,
   **the mandatory `**Fingerprint**:` line** and a `**Grows**:` line
-  where it applies — as `CLAUDE.md` states them. **File no
+  where it applies, and a `**Servers**:` line on AWS work — as
+  `CLAUDE.md` states them. **File no
   relations**: overlap is step 1's prose, an edge a proposal (step 3).
 
 - **The issue token.** File operator-attended agent work (a key file,
