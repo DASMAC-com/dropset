@@ -2002,7 +2002,8 @@ mod tests {
             now: UnixMicros(u64::MAX),
             ..early
         };
-        assert_eq!(book.quote(&early, &state), book.quote(&late, &state));
+        let answer = book.quote(&early, &state).unwrap();
+        assert_eq!(book.quote(&late, &state), Ok(answer));
     }
 
     #[test]
