@@ -47,9 +47,8 @@ inert until it is wired". The hook:
 
 It skips a sub-agent's calls (a payload carrying `agent_id`), so a lens never
 spends the main session's crossing. It acts only when `$DROPSET_DAILY_KIND` is
-`schedule` or `curate` (or the retired `plan`), set by the launchers, so every
-other session pays one Python start per call and nothing else; `analyze` has no
-cycle loop. It fails open: any error writes nothing. Launched with
+`schedule` or `curate`, set by the launchers, so every other session pays one
+Python start per call and nothing else; `analyze` has no cycle loop. It fails open: any error writes nothing. Launched with
 `DROPSET_CYCLE_HOOK_LOG=1`, it logs each call's event, `agent_id` presence and
 whether a line fired to `.claude/session-substrate/cycle-due-hook.log`.
 

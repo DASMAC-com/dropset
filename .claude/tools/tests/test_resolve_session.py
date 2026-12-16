@@ -500,39 +500,39 @@ class DailySessionIdTests(unittest.TestCase):
     seed, so it is a one-line computation.
     """
 
-    #: Pinned against `md5 -qs 'dropset-plan-20260910'`, run directly. This is the
+    #: Pinned against `md5 -qs 'dropset-schedule-20260910'`, run directly. This is the
     #: parity that matters: `_ds_daily_sid` in `.claude/shell/init.zsh` is what
     #: actually names the session at launch, so a drift here means the tool
     #: confidently reports an id no session ever had.
     def test_the_seed_matches_the_shell_launcher_byte_for_byte(self):
         self.assertEqual(
-            rs.daily_session_id("plan", "20260910"),
-            "90195a08-2348-adba-e976-f4b4a7aa6bf9",
+            rs.daily_session_id("schedule", "20260910"),
+            "2cab6a08-2de5-27d5-6b1b-bcf86cb2f473",
         )
 
     def test_the_shape_is_a_uuid(self):
-        got = rs.daily_session_id("plan", "20260101")
+        got = rs.daily_session_id("schedule", "20260101")
         self.assertRegex(got, r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 
     def test_the_date_changes_the_id(self):
         # The full date keeps `schedule-18` in August from colliding with September's.
-        base = rs.daily_session_id("plan", "20260910")
-        self.assertNotEqual(base, rs.daily_session_id("plan", "20260911"))
+        base = rs.daily_session_id("schedule", "20260910")
+        self.assertNotEqual(base, rs.daily_session_id("schedule", "20260911"))
 
     def test_the_cli_prints_just_the_id(self):
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
             rc = rs.run(
-                ["resolve_session.py", "--daily-id", "plan", "--date", "20260910"]
+                ["resolve_session.py", "--daily-id", "schedule", "--date", "20260910"]
             )
         self.assertEqual(rc, 0)
-        self.assertEqual(out.getvalue().strip(), "90195a08-2348-adba-e976-f4b4a7aa6bf9")
+        self.assertEqual(out.getvalue().strip(), "2cab6a08-2de5-27d5-6b1b-bcf86cb2f473")
 
     def test_daily_id_needs_no_tag(self):
         # The two modes are independent; requiring --tag here would defeat it.
         out = io.StringIO()
         with redirect_stdout(out):
-            rc = rs.run(["resolve_session.py", "--daily-id", "plan"])
+            rc = rs.run(["resolve_session.py", "--daily-id", "schedule"])
         self.assertEqual(rc, 0)
         self.assertTrue(out.getvalue().strip())
 
@@ -558,7 +558,7 @@ class DailySessionIdTests(unittest.TestCase):
     def test_a_malformed_DATE_is_refused(self):
         for date in ("2026-09-10", "20260910 ", "260910", "2026/09/10", "today", ""):
             with self.assertRaises(rs.ResolveSessionError, msg=date):
-                rs.daily_session_id("plan", date)
+                rs.daily_session_id("schedule", date)
 
     def test_every_launcher_kind_is_accepted(self):
         # The other half: the guard must not reject what the launcher really seeds.
@@ -572,7 +572,7 @@ class DailySessionIdTests(unittest.TestCase):
         # Pinned against the `_ds_daily_sid` callers in
         # `.claude/shell/init.zsh`. If a second daily verb is added there, this
         # fails and points at the list that needs it.
-        self.assertEqual(rs.DAILY_KINDS, ("schedule", "curate", "analyze", "plan"))
+        self.assertEqual(rs.DAILY_KINDS, ("schedule", "curate", "analyze"))
 
 
 def _shell(fn_call: str) -> str:
@@ -644,24 +644,24 @@ class LaunchAndChoreIdTests(unittest.TestCase):
 class CycleIdTests(unittest.TestCase):
     """A cycled scheduler session gets a fresh id under the same display name."""
 
-    #: Pinned against `md5 -qs 'dropset-plan-20260910-c1'`, the seed
-    #: `_ds_daily_sid plan 1` builds in `.claude/shell/init.zsh`.
+    #: Pinned against `md5 -qs 'dropset-schedule-20260910-c1'`, the seed
+    #: `_ds_daily_sid schedule 1` builds in `.claude/shell/init.zsh`.
     def test_cycle_one_matches_the_shell_seed(self):
         self.assertEqual(
-            rs.daily_session_id("plan", "20260910", 1),
-            "9d60ce20-44af-0b89-a8d0-9358a6d2fae9",
+            rs.daily_session_id("schedule", "20260910", 1),
+            "25c8a9fb-430a-ed63-6f0a-65c4f3e44806",
         )
 
     def test_cycle_zero_is_the_pre_cycling_id(self):
         self.assertEqual(
-            rs.daily_session_id("plan", "20260910", 0),
-            "90195a08-2348-adba-e976-f4b4a7aa6bf9",
+            rs.daily_session_id("schedule", "20260910", 0),
+            "2cab6a08-2de5-27d5-6b1b-bcf86cb2f473",
         )
 
     def test_the_cli_reads_the_launchers_counter(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            counter = rs.cycle_counter_path(repo, "20260910", "plan")
+            counter = rs.cycle_counter_path(repo, "20260910", "schedule")
             counter.parent.mkdir(parents=True)
             counter.write_text("1\n")
             out = io.StringIO()
@@ -670,7 +670,7 @@ class CycleIdTests(unittest.TestCase):
                     [
                         "resolve_session.py",
                         "--daily-id",
-                        "plan",
+                        "schedule",
                         "--date",
                         "20260910",
                         "--repo",
@@ -678,7 +678,7 @@ class CycleIdTests(unittest.TestCase):
                     ]
                 )
         self.assertEqual(rc, 0)
-        self.assertEqual(out.getvalue().strip(), "9d60ce20-44af-0b89-a8d0-9358a6d2fae9")
+        self.assertEqual(out.getvalue().strip(), "25c8a9fb-430a-ed63-6f0a-65c4f3e44806")
 
     #: Pinned against `md5 -qs 'dropset-curate-20260910-c1'`, the seed
     #: `_ds_daily_sid curate 1` builds.
@@ -731,8 +731,10 @@ class CycleIdTests(unittest.TestCase):
             out = io.StringIO()
             with mock.patch.dict(os.environ, {"DROPSET_PLAN_DATE": "20260910"}):
                 with redirect_stdout(out):
-                    rs.run(["resolve_session.py", "--daily-id", "plan", "--repo", tmp])
-        self.assertEqual(out.getvalue().strip(), "90195a08-2348-adba-e976-f4b4a7aa6bf9")
+                    rs.run(
+                        ["resolve_session.py", "--daily-id", "schedule", "--repo", tmp]
+                    )
+        self.assertEqual(out.getvalue().strip(), "2cab6a08-2de5-27d5-6b1b-bcf86cb2f473")
 
     def test_a_negative_cycle_is_refused(self):
         with self.assertRaises(rs.ResolveSessionError):
@@ -740,7 +742,7 @@ class CycleIdTests(unittest.TestCase):
                 [
                     "resolve_session.py",
                     "--daily-id",
-                    "plan",
+                    "schedule",
                     "--cycle",
                     "-1",
                     "--date",
