@@ -9,16 +9,21 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 use super::panic_hook::NoteSlot;
-use super::{Runs, TaskError, TaskId, TaskKind};
+use super::{Runs, TaskId, TaskKind};
 use crate::messaging::Topics;
+use crate::model::AdapterError;
 use crate::model::MarketId;
 
 /// The future one run of a task returns.
-pub type TaskFuture = Pin<Box<dyn Future<Output = Result<(), TaskError>> + Send>>;
+pub type TaskFuture = Pin<Box<dyn Future<Output = Result<(), AdapterError>> + Send>>;
 
 /// Builds one run of a task. Called once per start, inside the spawned
 /// task, so a panic in it is a panic of the task.
 pub type RunFn = Arc<dyn Fn(TaskContext) -> TaskFuture + Send + Sync>;
+
+/// Called by the supervisor once a failed run has ended. Never called
+/// after a stop.
+pub type FailureFn = Arc<dyn Fn() + Send + Sync>;
 
 /// What the supervisor is given for each task.
 #[derive(Clone)]
@@ -30,6 +35,9 @@ pub struct TaskSpec {
     pub markets: Vec<MarketId>,
     pub runs: Runs,
     pub run: RunFn,
+    /// Called on each failure, after the markets are excluded and before
+    /// the line is logged; never after a stop.
+    pub on_failure: Option<FailureFn>,
 }
 
 impl TaskSpec {
@@ -43,7 +51,7 @@ impl TaskSpec {
     ) -> Self
     where
         F: Fn(TaskContext) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<(), TaskError>> + Send + 'static,
+        Fut: Future<Output = Result<(), AdapterError>> + Send + 'static,
     {
         let run: RunFn = Arc::new(move |context| Box::pin(run(context)));
         Self {
@@ -52,7 +60,14 @@ impl TaskSpec {
             markets,
             runs,
             run,
+            on_failure: None,
         }
+    }
+
+    /// The spec, with `on_failure` called on each of its failures.
+    pub fn on_failure(mut self, on_failure: impl Fn() + Send + Sync + 'static) -> Self {
+        self.on_failure = Some(Arc::new(on_failure));
+        self
     }
 }
 

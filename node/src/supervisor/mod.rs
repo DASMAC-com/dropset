@@ -14,6 +14,8 @@ pub mod transition;
 use std::fmt;
 use std::sync::Arc;
 
+use crate::model::AdapterError;
+
 /// What a task does. Search, execute, quote and index are added by their
 /// own designs; the heartbeat is the supervisor's own loop, not a task.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -144,37 +146,6 @@ pub enum TaskState {
     Stopped,
 }
 
-/// The error a task's future returns.
-///
-/// A stand-in until the core types build lands `AdapterError`, which
-/// replaces it with the same three variants. The supervisor reads one
-/// thing from it: whether it is `Config` or `Auth`, which parks. No task
-/// can declare anything fatal to the node; `Failed` means "this run
-/// cannot go on; start me again".
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum TaskError {
-    Config(String),
-    Auth(String),
-    Failed(String),
-}
-
-impl TaskError {
-    pub fn kind(&self) -> ErrorKind {
-        match self {
-            Self::Config(_) => ErrorKind::Config,
-            Self::Auth(_) => ErrorKind::Auth,
-            Self::Failed(_) => ErrorKind::Failed,
-        }
-    }
-
-    /// The error's text, which goes to the log through the scrubber.
-    pub fn text(&self) -> &str {
-        match self {
-            Self::Config(text) | Self::Auth(text) | Self::Failed(text) => text,
-        }
-    }
-}
-
 /// The `error_kind` a failure line and a task-state record show.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ErrorKind {
@@ -187,6 +158,18 @@ pub enum ErrorKind {
 }
 
 impl ErrorKind {
+    /// The kind of the error a task's future returned. The supervisor
+    /// reads one thing from it: whether it is `Config` or `Auth`, which
+    /// parks. No task can declare anything fatal to the node; `Failed`
+    /// means "this run cannot go on; start me again".
+    pub fn of(error: &AdapterError) -> Self {
+        match error {
+            AdapterError::Config(_) => Self::Config,
+            AdapterError::Auth(_) => Self::Auth,
+            AdapterError::Failed(_) => Self::Failed,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Config => "config",
@@ -285,13 +268,13 @@ mod tests {
     #[test]
     fn error_kinds_read_as_their_log_text() {
         let texts = [
-            (TaskError::Config("c".into()), "config"),
-            (TaskError::Auth("a".into()), "auth"),
-            (TaskError::Failed("f".into()), "failed"),
+            (AdapterError::Config("c".into()), "config"),
+            (AdapterError::Auth("a".into()), "auth"),
+            (AdapterError::Failed("f".into()), "failed"),
         ];
         for (error, text) in texts {
-            assert_eq!(error.kind().as_str(), text);
-            assert_eq!(error.text().len(), 1);
+            assert_eq!(ErrorKind::of(&error).as_str(), text);
+            assert_eq!(error.to_string().len(), 1);
         }
         assert_eq!(ErrorKind::Returned.as_str(), "returned");
     }

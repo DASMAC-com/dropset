@@ -566,10 +566,23 @@ queue is closed and empty.
   `batch rejected` beside `records dropped`; later ones write nothing.
 - **`Ok`**: the batch's bytes come off the queue's count, and the accepted
   mark is called.
-- **The in-hand note.** Before each call the writer writes its note where the
-  supervisor can read it: record count, bytes, first and last `seq`. It stays
-  through every retry and is cleared at the accept, or after a rejected batch
-  has joined the drop state.
+- **The in-hand note.** Before each call the writer puts the batch it holds
+  where the supervisor can read it, and with it the note: record count, bytes,
+  first and last `seq`. It stays through every retry and is cleared at the
+  accept, with nothing that can fail between it and the bytes coming off, or
+  just before a rejected batch joins the drop state, whose bytes come off
+  first. A record carried to the next batch is kept in the same place until it
+  opens that batch.
+- **A failed run.** The writer's task spec gives the supervisor a call for each
+  failure: the batch in hand, if any, is a lost batch (`batch_lost`, "The
+  records"), joining the drop state and so the next gap record, its bytes off
+  the queue's count. Repeated failures never leave the count too high. A batch
+  the sink stored but never answered, failing first, is counted as dropped
+  too, an overstatement accepted. A failure in the sink loses nothing else:
+  the queue and what is on it are untouched, and the next run, under the
+  supervisor's usual wait, takes the lock, then any carried record first. The
+  writer never parks and owns no markets. After a stop there is no such call,
+  and the count at exit counts the batch in hand instead.
 - **The gap record.** The writer looks at the drop state after each batch the
   sink accepts or rejects, and once a second while it has nothing to write. A
   run that has ended ("The records") gets one gap record, taken under the
@@ -1267,9 +1280,11 @@ text fits the shape, so it is never refused. It takes text, not a `VenueId` or
 a `ChainName`, which keeps the task id free of the manifest's types. The one
 colon in an id is the one after its kind, which the loop's kind check reads.
 
-A failure is an error returned, a panic, or a return from a task meant
-to run for good. On a failure the task's markets are excluded first,
-then one line is logged, then the restart is scheduled. Only an ingest
+A failure is an `AdapterError` returned, a panic, or a return from a
+task meant to run for good. On a failure the task's markets are
+excluded first, then the task spec's own failure call runs if it has
+one (the writer's, "The writer"), then one line is logged, then the
+restart is scheduled. Only an ingest
 task or a refresher returning `Config` or `Auth` parks; a reload, or a
 node restart, tries every parked task again. Once a stop is asked,
 however a task ends is `Stopped`, with no market excluded, no failure
@@ -1437,13 +1452,14 @@ task sends a record yet.
   are read by the heartbeat with no lock. The record's sender is told nothing.
   The first drop of a run writes one `records dropped` line, once the lock is
   let go; a later drop of the same run writes none.
-- **A lost batch** (`RecordSender::batch_lost`) is the supervisor's call for a
-  batch the writer had in hand when it failed: its bytes come off the count
-  and each record is noted as a drop by its own kind, size and `seq`, joining
-  the same run. A raw message counts as `dropped_raw` only when the
-  manifest's venue kind, which the supervisor passes, is an exchange. A gap
-  record in the batch is passed over: it was never counted, and its run stays
-  open for the next take.
+- **A lost batch** (`RecordSender::batch_lost`) is the call, made through the
+  writer's failure call the supervisor runs, for a batch the writer had in
+  hand when it failed: its bytes come off the count and each record is noted
+  as a drop by its own kind, size and `seq`, joining the same run. A raw
+  message counts as `dropped_raw` only when the manifest's venue kind, which
+  the writer's call passes, is an exchange. A gap record in the batch is
+  passed over: it was never counted, and its run stays open for the next
+  take.
 - **A rejected batch** (`RecordSender::batch_rejected`) is the writer's call
   for a batch the sink refused, with the same accounting. The first since the
   last clear also writes `batch rejected`, after any `records dropped` it
