@@ -198,7 +198,7 @@ FIXES: dict[str, tuple[tuple[str, ...], ...]] = {
     "upkeep-prune": (("python3", ".claude/tools/upkeep.py", "prune", "--apply"),),
 }
 TOOLCHAIN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-SNAPSHOT_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}-\d{6}")
+SNAPSHOT_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}")
 
 
 def remove_roots(home: Path, repo: Path | None) -> tuple[list[Path], list[Path]]:
@@ -856,7 +856,7 @@ def pass_items(rows: list[Row], dates: list[str]) -> list[dict]:
     """The disk step's items, ranked as ``--all`` ranks the buckets: a `fix`
     per bucket claiming ``ITEM_FLOOR`` or more with table pairs, an `operator`
     per one that size with no runnable command (its text the printed step),
-    and one `operator` for the Time Machine snapshots."""
+    and one `fix` deleting the Time Machine snapshots."""
     items: list[dict] = []
     if dates:
         items.append(
