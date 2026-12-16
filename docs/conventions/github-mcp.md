@@ -324,7 +324,7 @@ Two gotchas:
 
 **This pattern generalizes — reach for it before building around a
 server.** Linear is registered the same way (`linear-automation.md` →
-"Two ways to reach Linear's MCP"). Both **MCP** endpoints take
+"Reaching Linear: the API key"). Both **MCP** endpoints take
 `Bearer <credential>`; Linear's GraphQL API takes the key bare, and
 that bare form sent to its MCP endpoint returns an OAuth challenge
 indistinguishable from OAuth-only. So try both shapes before concluding

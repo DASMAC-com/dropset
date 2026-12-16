@@ -34,7 +34,7 @@ WHAT IT DELIBERATELY DOES NOT CHECK. An ``ENG-###`` reference is **not** verifie
 even though a dangling one is exactly the staleness this step hunts. Issue
 existence lives in Linear, this is a stdlib-only offline tool, and a check that
 cannot run is worse than an absent one because its silence reads as a pass. Verify
-an ``ENG-###`` through the Linear MCP if a candidate's reason turns on one.
+an ``ENG-###`` with ``linear_issue.py state`` if a candidate's reason turns on one.
 
 The tool decides nothing and deletes nothing: the analyst's daily memory judge
 gives every memory a verdict (memorialize or drop), and the deletes are the

@@ -8,8 +8,7 @@ user-invocable: true
 
 # `review-pr`
 
-Deferred tools, one `ToolSearch` `select:` at entry: `SendMessage`,
-`mcp__linear__get_issue`.
+Deferred tool, one `ToolSearch` `select:` at entry: `SendMessage`.
 
 Review adversarially before the human does; mark ready only when clean. The
 issue goes In Progress on invocation (even from In Review) and In Review only at
@@ -96,7 +95,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
 1. **Check the Linear task, mark it In Progress, tick what's done.**
    The tag is the title scope, else the branch; with none, skip and
    say so. Hold the body once per session (`init-pr`'s copy and
-   `comments.md`, else `get_issue` plus
+   `comments.md`, else `linear_issue.py read --out <path>` plus
    `linear_issue.py comments --out <path> ENG-<n>`).
 
    - **Grade every requirement** (boxes, an `[x]` being a claim, and

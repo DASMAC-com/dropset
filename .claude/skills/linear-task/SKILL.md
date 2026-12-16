@@ -1,16 +1,13 @@
 ---
 name: linear-task
-description: File a follow-up to-do into Linear (Engineering team, Dropset project, assigned to the configured assignee) via the Linear MCP. Use for deferring blockers and clean-ups uncovered during a PR to do after it merges.
+description: File a follow-up to-do into Linear (Engineering team, Dropset project, assigned to the configured assignee) via the board tools. Use for deferring blockers and clean-ups uncovered during a PR to do after it merges.
 user-invocable: true
 ---
 
 # `linear-task`
 
-**Deferred tools, loaded in one `ToolSearch` `select:` at entry:**
-`mcp__linear__get_issue`, `mcp__linear__save_issue`.
-
-File a deferred to-do into Linear via the
-Linear MCP. The common case: while
+File a deferred to-do into Linear via
+`linear_issue.py`. The common case: while
 working a PR you uncover a blocker, follow-up, or
 clean-up that shouldn't hold up the current change —
 capture it as its own issue to pick up later.
@@ -145,11 +142,8 @@ what to file.
      carries a `**Grows**:` line** — which files, the
      shape and the rule per
      `docs/conventions/linear-filing.md` → "The Grows
-     field". `save_issue` never checks it, so run
-     \`python3 .claude/tools/grows_field.py check --file
-
-     <body>` on the written body first. The curator reads
-     it in review.
+     field". `create` refuses a malformed one, and the curator
+     reads it in review.
 
      **Two shapes Linear's writer mangles**, so keep them
      out of the body:
@@ -210,25 +204,8 @@ what to file.
    call. Search the open Backlog for the issue's subject
    before creating anything.
 
-   Ask for **titles**, not bodies. A dedup question is a
-   yes/no, and the MCP's response shape answers it at
-   thousands of tokens: one measured call returned 8 full
-   issue objects — each with a long truncated description —
-   for ≈3.0k, the 4th-costliest tool of that session, and
-   another spent ≈5.6k on a 15-result query.
-
-   **Capping `limit` is not enough, because nothing bounds the
-   row WIDTH.** A fully compliant probe — distinctive phrase,
-   project and state filters, `limit: 5` — still cost ≈1.9k:
-   five complete issue objects, each carrying a truncated
-   description plus the full scalar set (`slaBreachesAt`,
-   `gitBranchName`, `createdById`, team and project ids), to
-   answer a question the five **titles** answered alone. So
-   ≈1.9k is the floor for a careful call, not the price of a
-   careless one.
-
-   So use the title-only projection, which the MCP does not
-   offer:
+   Ask for **titles**, not bodies: a dedup question is a
+   yes/no, so use the title-only projection:
 
    ```sh
    python3 .claude/tools/linear_issue.py find \
@@ -244,32 +221,29 @@ what to file.
 
    Treat a **title** match as sufficient to investigate and
    a title mismatch as sufficient to proceed — only
-   `get_issue` a candidate that actually looks like the same
-   work. If one is a genuine duplicate, stop and amend that
+   `linear_issue.py read --out` a candidate that actually looks
+   like the same work. If one is a genuine duplicate, stop and amend that
    issue (or hand off to `/merge-tasks`) instead of filing a
    second.
 
-1. Create the issue with `save_issue` (do **not**
-   pass `id` — that's for updates only):
+1. Write the body to `<scratch>/task.md` (a line naming the
+   PR URL when there is one), then create the issue; team, project
+   and assignee default from the dev config, and it prints one
+   `FILED` line:
 
-   ```txt
-   mcp__linear__save_issue(
-     team: "<linear.team_id>",
-     project: "<linear.project_id>",
-     assignee: "<linear.assignee_id>",
-     state: "Backlog",  // no milestone (step 1)
-     title: "<title>",
-     description: "<markdown body>",
-     priority: 3,  // 1 for a Claude: title; 2 if the user calls it urgent
-     links: [{ url: "<pr-url>", title: "<pr-title>" }],  // omit if no PR
-     blockedBy: ["<ENG-###>"],  // ONLY if the user stated it or approved it
-     blocks: ["<ENG-###>"]      // ONLY if the user stated it or approved it
-   )
+   ```sh
+   python3 .claude/tools/linear_issue.py create \
+     --title '<title>' --body-file <scratch>/task.md \
+     --state Backlog --priority 3
    ```
 
-   **File no relations at all.** There is no
+   `--priority` is 1 for a `Claude:` title, 2 if the user calls it
+   urgent; add `--dry-run` to preview. An edge the user stated or
+   approved goes by `board_batch.py edges` afterward.
+
+   **File no relations on your own.** There is no
    collision-recording step: the automated file-overlap
-   machinery is retired, so `save_issue` is the whole
+   machinery is retired, so `create` is the whole
    write. If the to-do looks like a real dependency of
    another issue rather than incidental co-location, that
    is the moment to `AskUserQuestion` about a blocking

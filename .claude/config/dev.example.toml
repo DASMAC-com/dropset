@@ -58,12 +58,6 @@ team_id = "<team-uuid>"
 item_names = ["<mainnet-key-item>"]
 vault_names = ["<mainnet-key-vault>"]
 
-# Each role's MCP server set: space-separated MCP server names, "" for none.
-[mcp_servers]
-curate = "linear"
-schedule = "linear"
-task = "linear"
-
 [models]
 advisor = "<advisor-model-id>"
 background = "<background-model-id>"

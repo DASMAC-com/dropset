@@ -1,13 +1,10 @@
 ---
 name: merge-tasks
-description: Consolidate several Linear issues into one, given their numbers. Folds each non-survivor's body into the lowest-numbered survivor as a labeled # Part section (preserving every Fingerprint), carries a legacy Touches line forward as one consolidated union when the folded bodies have one (the field is retired, so nothing invents one), carries relatedTo append-only while surfacing every inherited blockedBy/blocks as a proposal for the user to approve (blocking is human-curated), applies the Claude: prefix when every issue is meta-work, and cancels the folded issues through the zero-echo field batch. Both writes stay off the body-echoing MCP path: the survivor's body goes through linear_patch.py and the cancels through board_batch.py. Files no collision links — the automated file-overlap machinery is retired. Confirms the plan via AskUserQuestion before any write. The deterministic parsing/assembly lives in the merge_tasks.py tool.
+description: Consolidate several Linear issues into one, given their numbers. Folds each non-survivor's body into the lowest-numbered survivor as a labeled # Part section (preserving every Fingerprint), carries a legacy Touches line forward as one consolidated union when the folded bodies have one (the field is retired, so nothing invents one), carries relatedTo append-only while surfacing every inherited blockedBy/blocks as a proposal for the user to approve (blocking is human-curated), applies the Claude: prefix when every issue is meta-work, and cancels the folded issues through the zero-echo field batch. Every write is zero-echo: the survivor's body goes through linear_patch.py and the title, edges and cancels through board_batch.py. Files no collision links — the automated file-overlap machinery is retired. Confirms the plan via AskUserQuestion before any write. The deterministic parsing/assembly lives in the merge_tasks.py tool.
 user-invocable: true
 ---
 
 # `merge-tasks`
-
-**Deferred tools, loaded in one `ToolSearch` `select:` at entry:**
-`mcp__linear__get_issue`, `mcp__linear__save_issue`.
 
 Consolidate several Linear issues into one — codifying the
 manual fold done by hand (e.g. rolling a cluster of
@@ -16,8 +13,8 @@ manual fold done by hand (e.g. rolling a cluster of
 resolution, body-section assembly, the `**Touches**:`
 union, and the `Claude:`-prefix decision) live in the
 committed Python tool `.claude/tools/merge_tasks.py` (per
-`CLAUDE.md` → "Skill tooling"); the skill drives the Linear
-MCP reads and writes around it.
+`CLAUDE.md` → "Skill tooling"); the skill drives the board-tool
+reads and writes around it.
 
 **The main caller is the curator's inbox review**, folding
 coupled pool members into **small themed batches** — so the
@@ -103,14 +100,11 @@ to override, the user names one explicitly (e.g. "merge
 
   The reason is **human**, not mechanical. An earlier version
   of this rule rested on cost and transcription risk — every
-  fold re-emitting the survivor's entire description, since
-  "`save_issue` replaces `description` wholesale and Linear
-  has no append API". The second half of that was wrong:
-  `save_issue` takes a `patch` array, so a fold *can* add a
-  `# Part` without re-sending the body, and the server applies
-  it atomically (no corruption risk) — see
-  `docs/conventions/linear-patch.md` → "Partial edits — the
-  `patch` argument". The advice survives anyway on the
+  fold re-emitting the survivor's entire description. That was
+  wrong: a patch ops file lets a fold add a `# Part` without
+  re-sending the body, applied atomically (no corruption
+  risk) — see `docs/conventions/linear-patch.md` → "Partial
+  edits". The advice survives anyway on the
   merit that actually matters: a 28KB issue with a dozen
   `# Part` sections is a bad artifact for a human to read,
   prioritize, or scope a PR from, however cheaply it was
@@ -160,7 +154,7 @@ It prints `{"survivor": "ENG-###", "ids": [...]}`. If the
 user named a survivor, append `--survivor <number>`. The
 tool errors if fewer than two distinct issues remain.
 
-**2. Fetch the bodies with the tool, not with `get_issue`.**
+**2. Fetch the bodies with the tool.**
 One bare command reads every body over GraphQL **in its own
 process** and writes the file step 3 consumes:
 
@@ -182,19 +176,21 @@ measured on a real pair, 68KB of body handled at zero
 context cost.
 
 The third is **structural and stays**: the ops go through
-the MCP `patch` path, whose anchor matching with atomic
-abort is load-bearing safety, and handing ops to an MCP call
-means reading them. It shrank anyway: a fold is appends
-only, save a `replace` of the survivor's `**Touches**:` or
-`**Grows**:` line.
+`linear_patch.py patch`, whose anchor matching with atomic
+abort is load-bearing safety. It shrank anyway: a fold is
+appends only, save a `replace` of the survivor's
+`**Touches**:` or `**Grows**:` line.
 
-**Relations still need `get_issue`.** The tool fetches
-bodies, not relations. When the fold has to carry
+**Relations are a separate read.** The tool fetches bodies,
+not relations. When the fold has to carry
 `blockedBy` / `blocks` / `relatedTo` (step 3's union below),
-call `mcp__linear__get_issue` with
-`includeRelations: true` for that — once per issue, no
-reloads. Skip it entirely when no issue in the set has
-relations worth carrying.
+one call prints a line per relation, no body:
+
+```sh
+python3 .claude/tools/linear_issue.py relations ENG-615 ENG-622 ENG-623
+```
+
+Skip it when no issue in the set has relations worth carrying.
 
 **3. Assemble the merged issue.** Run the tool over the file
 step 2 wrote, passing **both** `--out` and
@@ -311,16 +307,16 @@ Offer "yes, merge" (**first**, the recommended default) and
 **5. Write the survivor, then cancel the rest.** On
 approval:
 
-- Update the survivor with `mcp__linear__save_issue`
-  (id = survivor) — the new `title`, the body, the
-  `relatedTo` union, and **only the blocking edges the user
-  approved** in step 4 (these args are append-only, so
-  passing them is safe).
+- Update the survivor in three zero-echo writes: the new `title`
+  (`board_batch.py fields --id <survivor> --set title=<title>`), the
+  `relatedTo` union (`board_batch.py edges --related --pairs <file>`, a
+  `[{"blocker": "<survivor>", "blocked": "<other>"}]` list), and **only
+  the blocking edges the user approved** in step 4, by the same
+  `edges --pairs <file>` without `--related`.
 
-  **Apply the body through the ZERO-ECHO patch tool, not the
-  MCP.** When step 3 reported a `patch_ops_path`, hand that
-  path straight to the committed writer — never `Read` the ops
-  file to pass its array through the MCP:
+  **Apply the body through the patch tool.** When step 3
+  reported a `patch_ops_path`, hand that path straight to the
+  committed writer — never `Read` the ops file:
 
   ```sh
   python3 .claude/tools/linear_patch.py patch \
@@ -332,45 +328,32 @@ approval:
   tool reads it in its own process — that is what makes this
   zero-echo).
 
-  It applies the same ops and prints only a size. Two
-  body-sized transits disappear: reading the ops file into
-  context, and the MCP's echo of the survivor's whole stored
-  body. Measured on one fold — the ops file was **≈9.5k**, the
-  session's second-largest result, and the `save_issue` echo
-  **≈10.4k**, its largest; 24 `save_issue` calls totalled 35.1k
-  and were the costliest tool of that session. A later fold's
-  ops file reached **≈53k** (148 KB of folded bodies), where
-  reading it to pass it through was simply infeasible.
-
-  The MCP `patch`'s safety argument is preserved, not traded
-  away: the tool does the same anchor matching with the same
-  atomic abort, refusing the whole sequence if any single op
+  It applies the ops and prints only a size, so neither the
+  ops file nor the survivor's stored body enters context (one
+  fold's ops file reached **≈53k**). Anchor matching and the
+  atomic abort refuse the whole sequence if any single op
   cannot be applied.
-
-  **The op vocabulary is settled** — `linear_patch.py` now
-  accepts the MCP spellings (`old_string` / `new_string`,
-  `from` / `to`) as aliases, so an assembled ops file applies
-  either way. It did not always: a fold was once rejected on
-  its first op with `'replace' needs a string 'text'`.
 
   **A fold is appends only, save a field line.** A `replace`
   deletes the survivor's `**Touches**:` (legacy) or
   `**Grows**:` line, emitted only when the survivor carries
-  one, before the union or the sum is appended. That is why
-  the alias above mattered: the one op whose vocabulary
-  differed is the one such a fold needs.
+  one, before the union or the sum is appended.
 
   **Fall back to wholesale** when `patch_ops_path` is `null`:
-  `Read` `description_path` and pass its contents as
-  `description` through `save_issue`. `patch_fallback_reason`
-  says why the anchor couldn't be made safe; relay it in the
-  step-6 report so a recurring cause is visible rather than
-  silent. Note the `title` goes through `board_batch.py fields`
-  or the same `save_issue` — the patch tool governs the body
-  only.
+  hand `description_path` to the writer, which prints one
+  line:
+
+  ```sh
+  python3 .claude/tools/linear_patch.py body \
+    --file <description_path> <survivor>
+  ```
+
+  `patch_fallback_reason` says why the anchor couldn't be made
+  safe; relay it in the step-6 report so a recurring cause is
+  visible rather than silent.
 
 - **Cancel the non-survivors through the zero-echo field
-  batch, in one call** — never a `save_issue` per issue:
+  batch, in one call**:
 
   ```sh
   python3 .claude/tools/board_batch.py fields \
@@ -378,11 +361,6 @@ approval:
   ```
 
   with `{"<number>": {"state": "Canceled"}}` per non-survivor.
-  A `save_issue` cancel re-echoes the whole body to change one
-  enum: measured at ≈6.0k for one cancel plus ≈6.1k for the
-  `get_issue` before it, and a later fold would have paid
-  roughly **33k** to cancel a survivor whose body had reached
-  130 KB.
 
   **The `duplicateOf` marker is dropped deliberately.** It is
   not an issue field, so it cannot ride `fields`, and the

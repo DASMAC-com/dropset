@@ -9,6 +9,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import dev_config as dc
 import mcp_server_set as mss
@@ -43,45 +44,20 @@ class ResolveTest(unittest.TestCase):
             ["github", "linear", "docs"],
         )
 
-    def config(self, toml: str = "") -> dc.DevConfig:
-        """The committed manifest over a scratch dev config file."""
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        path = Path(tmp.name, "dev.toml")
-        path.write_text(toml)
-        return dc.DevConfig(path=path)
-
-    def test_each_role_takes_its_knob_default(self) -> None:
-        config = self.config()
-        self.assertEqual(mss.role_default("task", config), ["linear"])
-        self.assertEqual(mss.role_default("schedule", config), ["linear"])
-        self.assertEqual(mss.role_default("curate", config), ["linear"])
-
-    def test_analyze_architect_and_chore_have_an_empty_default(self) -> None:
-        config = self.config('[mcp_servers]\ntask = "docs"\n')
-        for role in ("analyze", "architect", "chore"):
-            self.assertEqual(mss.role_default(role, config), [])
-
-    def test_a_set_knob_wins_and_an_empty_one_is_an_empty_set(self) -> None:
-        config = self.config('[mcp_servers]\ntask = "docs"\nschedule = ""\n')
-        self.assertEqual(mss.role_default("task", config), ["docs"])
-        self.assertEqual(mss.role_default("schedule", config), [])
-
-    def test_an_unreadable_dev_config_is_refused(self) -> None:
-        config = dc.DevConfig(path=Path("/nonexistent/dev.toml"))
-        with self.assertRaisesRegex(mss.Refusal, "no dev config"):
-            mss.role_default("task", config)
+    def test_every_role_has_an_empty_default(self) -> None:
+        for role in mss.ROLES:
+            self.assertEqual(mss.role_default(role), [], role)
 
     def test_an_unknown_role_is_refused(self) -> None:
         with self.assertRaisesRegex(mss.Refusal, "unknown role"):
-            mss.role_default("reviewer", self.config())
+            mss.role_default("reviewer")
 
-    def test_every_knob_key_is_a_manifest_row(self) -> None:
+    def test_no_role_has_a_knob_and_every_knob_key_is_a_manifest_row(self) -> None:
         rows = dc.load_manifest(dc.default_manifest())
-        self.assertEqual(set(mss.KNOB_KEYS), {"task", "schedule", "curate"})
+        self.assertEqual(mss.KNOB_KEYS, {})
+        self.assertEqual([k for k in rows if k.startswith("mcp_servers.")], [])
         for key in mss.KNOB_KEYS.values():
             self.assertEqual(rows[key].kind, "knob", key)
-            self.assertIsInstance(rows[key].default, str, key)
 
 
 class BuildTest(unittest.TestCase):
@@ -185,6 +161,15 @@ class WriteAndCheckTest(unittest.TestCase):
         self.dir = self.root / "substrate"
         self.toml = self.root / "dev.toml"
         self.toml.write_text("")
+        # No role has a default set, so a launch's names come from the issue
+        # body's `**Servers**:` line; its reader is a stub, so the test names
+        # them here.
+        self.body = ["linear"]
+        patcher = mock.patch.object(
+            mss, "body_servers", side_effect=lambda key: list(self.body)
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def call(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
@@ -207,11 +192,13 @@ class WriteAndCheckTest(unittest.TestCase):
         path.parent.mkdir(parents=True)
         path.write_text("{}")
         path.chmod(0o644)
+        self.body = []
         self.call("write", "--role", "chore", "--key", "7")
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual(json.loads(path.read_text()), {"mcpServers": {}})
 
     def test_an_empty_set_prints_none(self) -> None:
+        self.body = []
         _, out, _ = self.call("write", "--role", "architect", "--key", "7")
         self.assertTrue(out.endswith("\t(none)\n"))
 
@@ -223,8 +210,10 @@ class WriteAndCheckTest(unittest.TestCase):
         )
 
     def test_the_start_check_refuses_a_file_that_differs(self) -> None:
+        self.body = []
         _, out, _ = self.call("write", "--role", "architect", "--key", "a")
         path = out.split("\t")[0]
+        self.body = ["linear"]
         rc, _, err = self.call("check", "--role", "task", "--key", "a", "--file", path)
         self.assertEqual(rc, 1)
         self.assertIn("start check failed", err)
@@ -262,8 +251,8 @@ class WriteAndCheckTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("mode 644", err)
 
-    def test_an_unknown_knob_name_refuses_and_writes_nothing(self) -> None:
-        self.toml.write_text('[mcp_servers]\ntask = "github jira"\n')
+    def test_an_unknown_server_name_refuses_and_writes_nothing(self) -> None:
+        self.body = ["github", "jira"]
         rc, out, err = self.call("write", "--role", "task", "--key", "c")
         self.assertEqual((rc, out), (2, ""))
         self.assertIn("no configured MCP server named jira", err)

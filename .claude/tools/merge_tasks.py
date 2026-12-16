@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """``merge-tasks`` consolidation helper — the deterministic parts of folding
 several Linear issues into one: number parsing/dedup, survivor resolution, body
-assembly, and the ``**Touches**:`` union. The skill drives the Linear MCP reads
+assembly, and the ``**Touches**:`` union. The skill drives the board-tool reads
 and writes; this tool never touches the network.
 
 **On ``**Touches**:``, which is retired.** No filing emits that field any more

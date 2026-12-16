@@ -123,7 +123,7 @@ class UpdateInputTests(unittest.TestCase):
         self.assertIn("proirity", str(ctx.exception))
 
     def test_description_is_not_an_accepted_field(self):
-        """Body edits stay on the MCP patch path by design."""
+        """Body edits go through `linear_patch.py`, never a field write."""
         with self.assertRaises(BoardBatchError):
             build_update_input({"description": "nope"})
 
@@ -864,6 +864,84 @@ class EdgesTests(unittest.TestCase):
             {"issueId": "uuid-10", "relatedIssueId": "uuid-11", "type": "blocks"},
         )
         self.assertEqual(lines, ["LINKED ENG-10 blocks ENG-11"])
+
+    def test_related_places_a_related_link_unless_one_is_held(self):
+        calls = []
+
+        def fake_post(api_key, query, variables):
+            calls.append(variables)
+            return {"issueRelationCreate": {"success": True}}
+
+        with mock.patch.object(bb, "_post", side_effect=fake_post):
+            lines = place_edges(
+                "k",
+                [{"blocker": 10, "blocked": 11}],
+                self.by_number,
+                relation_type="related",
+            )
+        self.assertEqual(calls[-1]["input"]["type"], "related")
+        self.assertEqual(lines, ["LINKED ENG-10 relates to ENG-11"])
+        # Held in the reverse direction counts as present: no create posted.
+        held = {
+            "issue": {
+                "relations": {
+                    "nodes": [
+                        {
+                            "id": "r",
+                            "type": "related",
+                            "relatedIssue": {"id": "uuid-10", "identifier": "ENG-10"},
+                        }
+                    ]
+                }
+            }
+        }
+        queries = []
+
+        def held_post(api_key, query, variables):
+            queries.append(query)
+            return held if variables.get("id") == "uuid-11" else {"issue": {}}
+
+        with mock.patch.object(bb, "_post", side_effect=held_post):
+            lines = place_edges(
+                "k",
+                [{"blocker": 10, "blocked": 11}],
+                self.by_number,
+                relation_type="related",
+            )
+        self.assertTrue(lines[0].startswith("PRESENT"))
+        self.assertFalse(any("issueRelationCreate" in q for q in queries))
+
+    def test_related_remove_deletes_a_link_held_in_either_direction(self):
+        deleted = []
+
+        def fake_post(api_key, query, variables):
+            if "relations" in query:
+                held = variables.get("id") == "uuid-11"
+                nodes = (
+                    [
+                        {
+                            "id": "rel-r",
+                            "type": "related",
+                            "relatedIssue": {"id": "uuid-10", "identifier": "ENG-10"},
+                        }
+                    ]
+                    if held
+                    else []
+                )
+                return {"issue": {"relations": {"nodes": nodes}}}
+            deleted.append(variables)
+            return {"issueRelationDelete": {"success": True}}
+
+        with mock.patch.object(bb, "_post", side_effect=fake_post):
+            lines = place_edges(
+                "k",
+                [{"blocker": 10, "blocked": 11}],
+                self.by_number,
+                remove=True,
+                relation_type="related",
+            )
+        self.assertEqual(lines, ["UNLINKED ENG-10 relates to ENG-11"])
+        self.assertEqual(deleted, [{"id": "rel-r"}])
 
     @staticmethod
     def _relations(*ids: str) -> dict:
@@ -1924,6 +2002,34 @@ class InlineFormTests(unittest.TestCase):
             ["edges", "--blocker", "ENG-1", "--blocked", "ENG-2"], target="place_edges"
         )
         self.assertEqual(got, [{"blocker": "ENG-1", "blocked": "ENG-2"}])
+
+    def _edges(self, argv):
+        env = {"DROPSET_LINEAR_API_KEY": "k"}
+        with (
+            mock.patch.object(bb, "env_var", side_effect=lambda n: env[n]),
+            mock.patch.object(
+                bb, "fetch_issues_by_number", return_value=[_issue(1), _issue(2)]
+            ),
+            mock.patch.object(bb, "place_edges") as placed,
+        ):
+            rc = bb.run(["prog", "edges", *argv])
+        return rc, placed
+
+    def test_related_passes_its_relation_type_and_dry_run(self):
+        rc, placed = self._edges(
+            ["--blocker", "ENG-1", "--blocked", "ENG-2", "--related", "--dry-run"]
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(placed.call_args.kwargs["relation_type"], "related")
+        self.assertTrue(placed.call_args.kwargs["dry_run"])
+
+    def test_without_related_the_type_stays_blocks(self):
+        _, placed = self._edges(["--blocker", "ENG-1", "--blocked", "ENG-2"])
+        self.assertEqual(placed.call_args.kwargs["relation_type"], "blocks")
+
+    def test_related_refuses_the_set_form(self):
+        with self.assertRaises(BoardBatchError):
+            self._edges(["--blocker", "ENG-1,ENG-2", "--blocked", "ENG-3", "--related"])
 
     def test_the_file_and_inline_forms_are_exclusive(self):
         for argv in (

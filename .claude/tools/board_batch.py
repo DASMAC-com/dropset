@@ -1518,8 +1518,13 @@ def place_edges(
     dry_run: bool = False,
     remove: bool = False,
     emit=None,
+    relation_type: str = "blocks",
 ) -> list[str]:
     """Add (or, with ``remove``, delete) operator-directed ``blocks`` edges.
+
+    ``relation_type="related"`` places a non-gating ``related`` link instead
+    (a fold carrying its folded issues' links); the pair's order is then
+    immaterial and an existing link either way counts as present.
 
     Refuses an empty list on purpose. This subcommand has no discovery mode and
     must never be handed a list it computed itself: an edge that nobody decided
@@ -1550,11 +1555,19 @@ def place_edges(
     emit = print if emit is None else emit
     lines = []
     for blocker, blocked in planned:
-        arrow = f"{blocker['identifier']} blocks {blocked['identifier']}"
+        verb = "blocks" if relation_type == "blocks" else "relates to"
+        arrow = f"{blocker['identifier']} {verb} {blocked['identifier']}"
+
+        def existing(blocker=blocker, blocked=blocked) -> list[str]:
+            ids = find_relation_ids(api_key, blocker, blocked, relation_type)
+            if relation_type != "blocks":
+                ids += find_relation_ids(api_key, blocked, blocker, relation_type)
+            return ids
+
         if dry_run:
             line = f"WOULD {'UNLINK' if remove else 'LINK'} {arrow}"
         elif remove:
-            relation_ids = find_relation_ids(api_key, blocker, blocked)
+            relation_ids = existing()
             if not relation_ids:
                 # Report rather than raise: removing an edge that is already
                 # gone is the operator's intended end state either way, and
@@ -1574,7 +1587,7 @@ def place_edges(
                 line = f"UNLINKED {arrow}" + (
                     f" ({copies} copies)" if copies > 1 else ""
                 )
-        elif find_relation_ids(api_key, blocker, blocked):
+        elif existing():
             # Skip rather than post a second relation: a repeated create is
             # how one pair comes to be held twice, and the edge is already the
             # operator's intended end state, as the set form treats it.
@@ -1587,7 +1600,7 @@ def place_edges(
                     "input": {
                         "issueId": blocker["id"],
                         "relatedIssueId": blocked["id"],
-                        "type": "blocks",
+                        "type": relation_type,
                     }
                 },
             )
@@ -2227,6 +2240,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="delete the named edges instead of creating them",
     )
+    edges.add_argument(
+        "--related",
+        action="store_true",
+        help="with --pairs or one --blocker/--blocked pair: place a non-gating "
+        "'related' link instead of a blocking edge",
+    )
     _add_dry_run(edges, top_level=False)
 
     inherit = sub.add_parser(
@@ -2488,6 +2507,8 @@ def run(argv: list[str]) -> int:
         blockers, blocked = inline_sets(args)
         if len(blockers) == 1 and len(blocked) == 1:
             pairs = [{"blocker": blockers[0], "blocked": blocked[0]}]
+        elif args.related:
+            raise BoardBatchError("--related takes --pairs or one single pair")
         else:
             by_number = index_by_number(
                 fetch_issues_by_number(
@@ -2518,7 +2539,14 @@ def run(argv: list[str]) -> int:
             api_key, project_id, referenced_numbers(pair_refs(pairs))
         )
     )
-    place_edges(api_key, pairs, by_number, dry_run=args.dry_run, remove=args.remove)
+    place_edges(
+        api_key,
+        pairs,
+        by_number,
+        dry_run=args.dry_run,
+        remove=args.remove,
+        relation_type="related" if args.related else "blocks",
+    )
     return 0
 
 

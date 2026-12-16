@@ -1485,6 +1485,62 @@ class Comments(_Stubbed):
         self.assertTrue(li._parse_args([*argv[:4], *argv[6:]]).headings)
 
 
+class Relations(_Stubbed):
+    def test_one_line_per_relation_from_the_asked_issues_side(self):
+        self.install(
+            [
+                {
+                    "issue": {
+                        "identifier": "ENG-1",
+                        "relations": {
+                            "nodes": [
+                                {
+                                    "type": "blocks",
+                                    "relatedIssue": {"identifier": "ENG-2"},
+                                },
+                                {
+                                    "type": "related",
+                                    "relatedIssue": {"identifier": "ENG-3"},
+                                },
+                            ]
+                        },
+                        "inverseRelations": {
+                            "nodes": [
+                                {"type": "blocks", "issue": {"identifier": "ENG-4"}}
+                            ]
+                        },
+                    }
+                },
+                {"issue": {"identifier": "ENG-5", "relations": {"nodes": []}}},
+            ]
+        )
+        self.assertEqual(
+            li.relation_lines("k", ["ENG-1", "ENG-5"]),
+            [
+                "ENG-1 blocks ENG-2",
+                "ENG-1 related ENG-3",
+                "ENG-1 blocked-by ENG-4",
+                "ENG-5 (no relations)",
+            ],
+        )
+
+    def test_a_full_page_is_marked_truncated(self):
+        nodes = [{"type": "related", "relatedIssue": {"identifier": "ENG-9"}}] * 100
+        self.install(
+            [{"issue": {"identifier": "ENG-1", "relations": {"nodes": nodes}}}]
+        )
+        got = li.relation_lines("k", ["ENG-1"])
+        self.assertEqual(len(got), 101)
+        self.assertEqual(got[-1], "ENG-1 (truncated: relations hit the 100 cap)")
+
+    def test_needs_an_identifier_and_a_resolving_issue(self):
+        with self.assertRaises(li.LinearIssueError):
+            li.relation_lines("k", [" "])
+        self.install([{"issue": None}])
+        with self.assertRaises(li.LinearIssueError):
+            li.relation_lines("k", ["ENG-404"])
+
+
 class State(_Stubbed):
     @staticmethod
     def issue(ident, state="Done", kind="completed", milestone=None, title="T"):

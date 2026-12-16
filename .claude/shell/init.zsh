@@ -1372,8 +1372,8 @@ _ds_claude() {
 # `_ds_mcp_role`, which every launch entry sets in dynamic scope (`task`,
 # `chore`, `architect`, `schedule`, `curate`, `analyze`) — and $2 the session
 # key the set file is named for. `mcp_server_set.py write` resolves the set
-# (the role's `mcp_servers.<role>` dev config knob, joined with the issue body's
-# and the session record's names) and writes the file; its `check` is the
+# (the role's empty default, joined with the issue body's and the session
+# record's names) and writes the file; its `check` is the
 # start check, refusing a file that differs from the resolved set. The strict
 # pair alone also drops the hosted (claude.ai) connectors. A launch naming no
 # role refuses rather than loading every MCP server. The set is fixed for the

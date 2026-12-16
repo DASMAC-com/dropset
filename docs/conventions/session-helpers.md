@@ -389,16 +389,9 @@ Every launch loads only the MCP servers its session needs. A session's
 **MCP server set** is the union of three inputs and nothing else: its
 role's default, the `**Servers**:` line of its issue body, and its
 per-session record (the last two are empty inputs until their readers
-land). Each role default is a dev config knob under `[mcp_servers]`, a
-space-separated list of MCP server names; unset means the default,
-empty means none:
-
-| Role                                   | Knob                   | Default  |
-| -------------------------------------- | ---------------------- | -------- |
-| task (`issue <n>`, and `issue resume`) | `mcp_servers.task`     | `linear` |
-| `schedule`                             | `mcp_servers.schedule` | `linear` |
-| `curate`                               | `mcp_servers.curate`   | `linear` |
-| analyze, architect, chore              | none                   | empty    |
+land). Every role's default is **empty**: the board tools reach Linear
+with the API key, so no role loads `linear`, and no role has a dev
+config knob.
 
 `_ds_claude`, where every launch ends, asks `.claude/tools/mcp_server_set.py` to
 write the set file — the named user-scope entries from the client's user config,
@@ -421,9 +414,7 @@ intact. Never use the in-session `/mcp` toggle — it is written per
 project path and outlives the session.
 
 No role default names `aws-docs` or `aws-mcp`, so an AWS task reaches
-neither until the issue body's `**Servers**:` line is read. Until then
-the route is the operator's: add the names to `mcp_servers.task` in the
-dev config, and launch or reopen the session.
+neither until the issue body's `**Servers**:` line is read.
 
 ## The auto-compact window
 

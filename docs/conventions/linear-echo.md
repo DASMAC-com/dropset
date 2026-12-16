@@ -51,15 +51,12 @@ resolver re-reads a number the project filter missed once, after a
 short wait, because a just-filed issue lags that filter; `edges` on a
 fresh issue goes through the same lookup.
 
-**ANCHORED body edits stay on the MCP `patch` path**, and that is a
-deliberate boundary rather than an unfinished job. Linear's API has no
-patch primitive — `description` is a whole string — so a Python
-body-writer would have to fetch, apply locally, and write back
-**wholesale**. For an anchored edit that reintroduces the round-trip
-corruption hazard documented in `linear-patch.md` → "Write-mangle rules
-for every body you file", and it throws away the part worth keeping: the
-MCP `patch` does anchor matching with **atomic abort on ambiguity**,
-safety that has correctly refused writes whose anchor matched two
+**ANCHORED body edits go through `linear_patch.py patch`.** Linear's API
+has no patch primitive — `description` is a whole string — so the tool
+fetches, applies the ops locally and writes back wholesale, all inside
+its own process: the round-trip hazard in `linear-patch.md` →
+"Write-mangle rules for every body you file" is met by its **atomic
+abort on ambiguity**, which refuses a write whose anchor matched two
 locations rather than guessing.
 
 **An `append` is the exception, and the distinction is anchoring.** An
@@ -255,13 +252,10 @@ the one-task ruling makes it *more* common — which is exactly why the
 recurring side belongs in writing rather than being rediscovered per
 session.
 
-**Relations and state belong in the CREATING call.** `blockedBy`,
-`blocks`, `relatedTo`, `parentId` and `state` are all accepted at
-creation, so a filing that sets any of them and then issues a second
-`save_issue` to add them has bought a second full body echo for nothing.
-One measured session filed a single issue in two writes for exactly this
-— a create, then a follow-up purely to attach `blockedBy` (≈2k). There
-is no ordering constraint to respect: file it complete.
+**State and parent belong in the CREATING call.** `linear_issue.py create` takes
+`--state`, `--milestone`, `--priority` and `--parent`, so a filing never amends
+them afterward. A ratified edge goes by `board_batch.py edges`, which echoes
+nothing.
 
 ### The floor is structural — on the MCP path
 
@@ -291,15 +285,13 @@ is recorded here rather than treated as a bug to fix:
 
 So: assume a floor of **two full echoes per issue per session** on a long
 consolidated body — and read that as the floor **on the MCP path**,
-which is the only place it still binds. The lever that actually removes
-the cost is a write path that does not echo the body at all, and for
-three shapes it now exists: non-body field writes go through
-`board_batch.py`, body **appends** and title-only searches through
-`linear_issue.py`, and the high-volume filing pipelines have their own
-carve-out (`linear-patch.md` → "Carve-out: a high-volume automated
-pipeline may bypass the MCP"). What remains on the MCP, and is
-therefore still floored, is the **anchored** body edit — where `patch`'s
-ambiguity abort is worth what the echo costs.
+which no session now takes. The lever that removes the cost is a write
+path that does not echo the body at all, and every write has one:
+non-body field writes go through `board_batch.py`, body **appends**,
+creations and title-only searches through `linear_issue.py`, and an
+**anchored** body edit through `linear_patch.py patch`, which keeps
+`patch`'s ambiguity abort (`linear-patch.md` → "Carve-out: a high-volume
+automated pipeline may bypass the MCP").
 
 Say that precisely rather than as a general claim about the API. An
 earlier reading of this section concluded the only lever was upstream of
