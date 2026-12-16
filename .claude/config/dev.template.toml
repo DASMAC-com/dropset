@@ -73,8 +73,8 @@ slots = 4
 start_together = true
 
 [iterm]
-# Mark the daily tabs and keep them at the right
-daily_tabs_rightmost = true
+# Mark the board tabs and keep them last
+board_tabs_last = true
 # Turn off all iTerm tab driving. No default: unset reads as off.
 # disabled = <true or false>
 # Seconds a permission dialog waits before its tab turns yellow
