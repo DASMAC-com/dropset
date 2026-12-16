@@ -448,6 +448,19 @@ class StaticTest(unittest.TestCase):
             (self.root / dcc.TEMPLATE).read_text(encoding="utf-8"), tree.generated()
         )
 
+    def test_write_refuses_a_manifest_other_than_the_committed_one(self) -> None:
+        tree = Tree(self.root)
+        (self.root / dcc.TEMPLATE).write_text("old", encoding="utf-8")
+        args = dcc.dc.build_parser().parse_args(
+            ["--manifest", str(self.root / dcc.MANIFEST), "template", "--write"]
+        )
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(dcc.run(args, root=self.root), 1)
+        self.assertIn("drop --manifest", err.getvalue())
+        self.assertEqual((self.root / dcc.TEMPLATE).read_text(encoding="utf-8"), "old")
+        self.assertTrue(tree.generated())
+
 
 class ManifestTest(unittest.TestCase):
     def setUp(self) -> None:

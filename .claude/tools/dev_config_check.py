@@ -576,6 +576,13 @@ def _template(args: argparse.Namespace, root: Path, manifest: Manifest) -> int:
         print("\n".join(problems), file=sys.stderr)
         return 1
     if args.write:
+        if getattr(args, "manifest", None):
+            print(
+                "dev-config: --write rewrites the committed template from the "
+                "committed manifest only; drop --manifest",
+                file=sys.stderr,
+            )
+            return 1
         (root / TEMPLATE).write_text(text, encoding="utf-8")
         print(f"dev-config: wrote {TEMPLATE}")
     else:
