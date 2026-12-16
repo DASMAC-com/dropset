@@ -291,6 +291,9 @@ class Row:
     # Read by the manifest's check (a pinned key is read only by the
     # launcher), not by this reader.
     pinned: bool = False
+    # Retired spellings of this key a file may still set, read when the
+    # file omits the key itself, so a rename lands before the file is edited.
+    aliases: tuple[str, ...] = ()
 
     @property
     def section(self) -> str:
@@ -303,6 +306,14 @@ class Row:
     @property
     def shell_name(self) -> str:
         return self.key.replace(".", "_")
+
+
+def _aliases(path: Path, key: str, raw: Any) -> tuple[str, ...]:
+    if not isinstance(raw, list) or not all(
+        isinstance(a, str) and KEY_SHAPE.fullmatch(a) for a in raw
+    ):
+        raise DevConfigError(f"{path}: {key}: aliases is a list of section.name keys")
+    return tuple(raw)
 
 
 def load_manifest(path: Path) -> dict[str, Row]:
@@ -334,6 +345,7 @@ def load_manifest(path: Path) -> dict[str, Row]:
             kind=kind,
             default=raw.get("default"),
             pinned=bool(raw.get("pinned", False)),
+            aliases=_aliases(path, key, raw.get("aliases", [])),
         )
         if (row.top == SECRETS) != (kind == SECRET_REF):
             raise DevConfigError(
@@ -442,14 +454,17 @@ class DevConfig:
     def _validate(self, path: Path, parsed: dict) -> None:
         """Every known key the file sets, type and secret shape, or raise."""
         for key, row in self.rows.items():
-            found, value = _lookup(parsed, key)
-            if not found:
+            for name in (key, *row.aliases):
+                found, value = _lookup(parsed, name)
+                if found:
+                    break
+            else:
                 continue
             if not _type_ok(row.kind, value):
-                raise DevConfigError(f"{path}: {key} is not a valid {row.kind}")
+                raise DevConfigError(f"{path}: {name} is not a valid {row.kind}")
             if row.kind == SECRET_REF and token_shaped(value):
                 raise DevConfigError(
-                    f"{path}: {key} holds a token, not a 1Password coordinate"
+                    f"{path}: {name} holds a token, not a 1Password coordinate"
                 )
 
     def data(self) -> dict:
@@ -485,7 +500,11 @@ class DevConfig:
     def get(self, key: str) -> Any:
         """The typed value, or the manifest default when the file omits it."""
         row = self.row(key)
-        found, value = _lookup(self.data(), key)
+        data = self.data()
+        for name in (key, *row.aliases):
+            found, value = _lookup(data, name)
+            if found:
+                break
         # A copy, so a caller mutating a table or list never edits the cache.
         return copy.deepcopy(value if found else row.default)
 

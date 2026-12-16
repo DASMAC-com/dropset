@@ -20,7 +20,7 @@ over every branch, its open PR's ``mergeable``, ``mergeStateStatus`` and merge
 queue entry, so a re-run after the messages shows which open finisher is already
 **doomed** — its path to merge is no longer linear, so the message's rule
 stands it down at once. An open tab is not proof of a live client: a parked
-tab stays open, green and leftmost, until the operator closes it, and nothing
+tab stays open, green and first, until the operator closes it, and nothing
 here can tell whether its client has exited. The park signal is each session's
 stand-down message, which the scheduler counts; the listing is re-run when one
 arrives, and nothing polls.

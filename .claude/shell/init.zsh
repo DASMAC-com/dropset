@@ -2702,8 +2702,8 @@ unfunction task chore architect 2>/dev/null
 # the tab with the role it resolved (`_ds_issue_mark`: `ds_role` set to
 # `task`, `chore` or `architect`, with the promotion cap beside it), which
 # `iterm-reorder.py` sorts a waiting tab by; the `always` block clears both on
-# every way out. Independent of `iterm.daily_tabs_rightmost`, which governs
-# only the daily roles' marker.
+# every way out. Independent of `iterm.board_tabs_last`, which governs
+# only the board roles' marker.
 issue() {
   { _ds_issue_launch "$@" } always {
     _ds_op_signout
@@ -3300,11 +3300,11 @@ _ds_daily_cycle() {
 #
 # THE ROLE MARKER. Around the loop the tab carries the iTerm user variable
 # `ds_role=plan`, which `iterm-reorder.py` reads to rest a planning tab just
-# left of the curator's, which is rightmost (Command-9), and
-# `session_dispatch.py` reads to open new tabs left of both. Set once
+# before the curator's, which is last (Command-9), and
+# `session_dispatch.py` reads to open new tabs before both. Set once
 # outside the loop, so a cycle relaunch inherits it, and cleared by the
-# `always` block on every way out. `[iterm] daily_tabs_rightmost = false` in
-# the dev config skips it for all three daily-role tabs, which then sort like
+# `always` block on every way out. `[iterm] board_tabs_last = false` in
+# the dev config skips it for all three board-role tabs, which then sort like
 # any other: a waiting one queues as an executor.
 #
 # THE DISPLAY NAME is `schedule-<day>` — the verb-form word for the scheduler,
@@ -3550,7 +3550,7 @@ _ds_live_guard() {
 _ds_daily_role() {
   local kind="$1" verb="$2" model substrate day counter cycle name rc
   local relaunch='' word="$3" sid marker="$_DS_SUBSTRATE_DIR/$1-cycle-pending"
-  local iterm_daily_tabs_rightmost=1 _ds_mcp_role="$verb" prev_key=''
+  local iterm_board_tabs_last=1 _ds_mcp_role="$verb" prev_key=''
   # The verb's server words; `dev`, which takes none, reaches here with none.
   (( ${+_ds_mcp_edits} )) || local -a _ds_mcp_edits=()
   _ds_op_gate "$verb" "$word" || return 1
@@ -3588,8 +3588,8 @@ _ds_daily_role() {
       return 1
     fi
   fi
-  _ds_cfg iterm.daily_tabs_rightmost
-  [[ "$iterm_daily_tabs_rightmost" == 1 ]] && _ds_iterm_role "${kind/schedule/plan}"
+  _ds_cfg iterm.board_tabs_last
+  [[ "$iterm_board_tabs_last" == 1 ]] && _ds_iterm_role "${kind/schedule/plan}"
   {
   while true; do
     cycle="$(_ds_daily_cycle "$counter")"
@@ -3666,8 +3666,8 @@ _ds_relaunch_knobs() {
 #
 # NO AWS GATE (it reads no cost data) and NO UPKEEP PASS (that is the `dev`
 # pre-launch's). Its tab carries `ds_role=curate`, which rests it
-# rightmost, right of the scheduler's (`iterm-reorder.py`), so Command-9
-# lands on it, and `session_dispatch.py` opens worker tabs left of both.
+# last, after the scheduler's (`iterm-reorder.py`), so Command-9
+# lands on it, and `session_dispatch.py` opens worker tabs before both.
 curate() {
   local -a _ds_mcp_edits
   _ds_mcp_split "$@"
@@ -3724,8 +3724,8 @@ fi
 # per-session substrate record is written on create (`_ds_session_mark`), the
 # marker the pricing tools read, and a reopen keeps the substrate it recorded. A
 # free daily-role verb, stamped `free`. Its tab carries `ds_role=analyze`, which
-# rests it left of the scheduler's (`iterm-reorder.py`) and keeps worker tabs
-# left of it (`session_dispatch.py`). NO AWS GATE and NO UPKEEP PASS — the
+# rests it before the scheduler's (`iterm-reorder.py`) and keeps worker tabs
+# before it (`session_dispatch.py`). NO AWS GATE and NO UPKEEP PASS — the
 # pre-launch ran both, or none ran (a hand start, after its notice).
 # `DROPSET_ANALYZE_SCHEDULER` names the scheduler verb the session dispatches on
 # the curator's `state of play written`: the caller's value when non-empty, else
@@ -3777,13 +3777,13 @@ _ds_analyze() {
     return 1
   fi
   local scheduler="${DROPSET_ANALYZE_SCHEDULER-}" mark="$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
-  local iterm_daily_tabs_rightmost=1
+  local iterm_board_tabs_last=1
   [[ -z "$scheduler" && -s "$mark" ]] && scheduler="$(<"$mark")"
   # A marker written before the verb's rename records `plan`, which no
   # longer launches anything; read it as the verb it named.
   [[ "$scheduler" == plan(| *) ]] && scheduler="schedule${scheduler#plan}"
-  _ds_cfg iterm.daily_tabs_rightmost
-  [[ "$iterm_daily_tabs_rightmost" == 1 ]] && _ds_iterm_role analyze
+  _ds_cfg iterm.board_tabs_last
+  [[ "$iterm_board_tabs_last" == 1 ]] && _ds_iterm_role analyze
   # The promotion cap rides on the tab whatever the switch: a waiting analyst
   # queues with the chores, and is promoted like one.
   _ds_iterm_promote

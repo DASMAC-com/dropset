@@ -411,10 +411,13 @@
       ]
     },
     {
+      "aliases": [
+        "iterm.daily_tabs_rightmost"
+      ],
       "anchor": "docs/conventions/iterm-integration.md \u2192 FIFO attention ordering",
       "default": true,
-      "desc": "Mark the daily tabs and keep them at the right",
-      "key": "iterm.daily_tabs_rightmost",
+      "desc": "Mark the board tabs and keep them last",
+      "key": "iterm.board_tabs_last",
       "kind": "toggle",
       "pinned": false,
       "required": false,

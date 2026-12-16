@@ -229,7 +229,7 @@ refuses the base checkout; only `--end` runs there):
 
 - **A chore** stands down with the resume brief, the printed line and
   its message to the scheduler, then the stateless
-  `close_session.py --end --issue ENG-<n>`: the tab green and leftmost,
+  `close_session.py --end --issue ENG-<n>`: the tab green and first,
   then the client ended, as every other terminal state ends. A tab
   signal on a client left running is repainted by its own hooks. A chore
   has no In Review: In Progress while it runs, is parked or has its one Done
@@ -257,11 +257,11 @@ refuses the base checkout; only `--end` runs there):
 `--end --state Done --issue ENG-<n>`, a park `--park`, and the analyst,
 scheduler and curator a bare `--end` (no issue, no state, the cost line only
 printed). The step signals the tab (the green parked mark, then the move
-leftmost), records the outcome, then ends the client. **The tab stays; the
+to first), records the outcome, then ends the client. **The tab stays; the
 operator closes it. No tool closes a tab.** The outcome is in two records: one
 line in `.claude/scratch/close-log.jsonl` in the main checkout (marked, moved,
 each miss, whether the client exited), and a line a detached child writes onto
-the tab once the client is gone (`session ended: tab green, leftmost`, the
+the tab once the client is gone (`session ended: tab green, first`, the
 misses by name, or that the client outlived the SIGTERM). The tab line is
 skipped once the tab's own shell no longer holds its tty (no tty, a closed or a
 reused tab), the log alone then carrying the outcome. Each line also holds the

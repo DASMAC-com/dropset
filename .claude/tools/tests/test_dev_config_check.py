@@ -718,6 +718,21 @@ class CompareTest(unittest.TestCase):
             "gate.slots: still read by eng-1 (unknown), eng-2 (unknown)\n", out
         )
 
+    def test_a_retired_alias_in_the_file_is_known_and_read(self) -> None:
+        rows = [
+            {**row, "aliases": ["gate.old_slots"]}
+            if row["key"] == "gate.slots"
+            else row
+            for row in ROWS
+        ]
+        self.tree.write_manifest(rows)
+        text = FILE.replace("slots = 9", "old_slots = 9")
+        text += '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("unknown:", out)
+        self.assertIn("6 set", out)
+
     def test_a_mistyped_rate_table_never_prints_a_model_id(self) -> None:
         text = FILE + '\n[models.rate]\n"vendor.model-v1:0" = { input = 1.0 }\n'
         text += '[models.rates]\n"vendor.model-v2:0" = { input = 1.0, output = 2.0,'

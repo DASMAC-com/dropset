@@ -188,8 +188,8 @@ _TAG = re.compile(r"\A(?:eng-)?\d+\Z", re.ASCII)
 _SUBSTRATES = ("anthropic", "bedrock")
 
 #: The daily-role verbs, each mapped to the iTerm role its tab will carry —
-#: which places the tab (`iterm_api.insert_index`): the curator's rightmost,
-#: the others just left of it. Every other verb's tab is a worker's. `dev`,
+#: which places the tab (`iterm_api.insert_index`): the curator's last,
+#: the others just before it. Every other verb's tab is a worker's. `dev`,
 #: which starts the development session, opens no role of its own: it runs
 #: the upkeep pass and dispatches the others, or on a started day reopens the
 #: scheduler, so its tab rests where the scheduler's does.
