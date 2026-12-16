@@ -12,7 +12,8 @@ deterministic acts in that loop:
   file. Titles and urls only — never a body. It takes any number of keys in one
   call, so a dedup probes a whole candidate set at once. It prints
   ``MATCH <fingerprint> <issue> …`` or ``NONE <fingerprint>`` per key, exiting
-  1 when any key is ``NONE``.
+  1 when any key is ``NONE``. A canceled ``ask:`` match prints ``CANCELED-ASK``
+  with ``canceled=<date>`` instead: it is no standing rejection (``match_line``).
 - ``compose`` — the batch bodies, from a parts file the analyst writes: one
   ``## <fingerprint> | <title>`` section per part. It numbers the parts, demotes
   their headings under ``# Part N``, carries exactly one ``**Fingerprint**:`` per
@@ -209,10 +210,36 @@ query LeverProbe($filter: IssueFilter, $first: Int!, $after: String) {
       description
       state { name type }
       projectMilestone { name }
+      canceledAt
     }
   }
 }
 """
+
+#: A fingerprint under this domain is an operator-ask lever (`operator_asks.py`).
+ASK_DOMAIN = "ask"
+
+
+def match_line(fingerprint: str, m: dict) -> str:
+    """One probe output line for an issue ``m`` carrying ``fingerprint``.
+
+    A canceled-type match is a standing rejection, except for an ``ask:``
+    fingerprint: the shape is filed again when it next crosses the threshold on
+    asks made after the cancel, so the line is ``CANCELED-ASK`` and carries the
+    cancel date the fold compares the asks against.
+    """
+    state = m.get("state") or {}
+    milestone = (m.get("projectMilestone") or {}).get("name") or "-"
+    verb = "MATCH"
+    tail = ""
+    if state.get("type") == "canceled" and fingerprint.startswith(f"{ASK_DOMAIN}:"):
+        verb = "CANCELED-ASK"
+        tail = f" canceled={(m.get('canceledAt') or 'unknown')[:10]}"
+    return (
+        f"{verb} {fingerprint} {m.get('identifier')} "
+        f"[{state.get('name')}:{state.get('type')}] [{milestone}]{tail} "
+        f"{m.get('url')} | {m.get('title')}"
+    )
 
 
 def _paged(api_key: str, issue_filter: dict, query: str = _PROBE_QUERY) -> list[dict]:
@@ -883,13 +910,7 @@ def run(argv: list[str]) -> int:
         for m in matches:
             # The type beside the name: a rejection is any `canceled`-type state
             # (Canceled, Duplicate), which the name alone does not say.
-            state = m.get("state") or {}
-            milestone = (m.get("projectMilestone") or {}).get("name") or "-"
-            print(
-                f"MATCH {fingerprint} {m.get('identifier')} "
-                f"[{state.get('name')}:{state.get('type')}] [{milestone}] "
-                f"{m.get('url')} | {m.get('title')}"
-            )
+            print(match_line(fingerprint, m))
     return 1 if missing else 0
 
 

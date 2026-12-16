@@ -213,10 +213,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    that the hunk is a shared copy of its `source`: a fix lands there,
    then `make render-skills`. Every `integrity` hit (`by_kind` counts
    all; past the 20 listed, name the count) goes in the facts, then to
-   the operator: one `AskUserQuestion` per kind (restore / keep as
-   justified / keep for another reason / leave open), the session's
-   read as context, never a filter; recorded, never auto-fixed, never
-   dismissed on a commit message's say-so.
+   the operator as the verdict's `integrity.asks`, put verbatim, one
+   `AskUserQuestion` per entry: the session's read as context, never
+   a filter; never auto-fixed or dismissed on a commit message's say-so.
 
    Material is **one file every lens shares**
    (`<scratch>/lens-material.md`, shaped by the lenses' "What you are

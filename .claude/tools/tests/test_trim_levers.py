@@ -313,6 +313,32 @@ GROUPS = [
 ]
 
 
+class MatchLineTests(unittest.TestCase):
+    def issue(self, state_type: str) -> dict:
+        return {
+            "identifier": "ENG-9",
+            "url": "https://x/ENG-9",
+            "title": "t",
+            "state": {"name": "Canceled", "type": state_type},
+            "projectMilestone": None,
+            "canceledAt": "2026-12-01T08:00:00.000Z",
+        }
+
+    def test_canceled_ask_reports_its_cancel_date(self):
+        line = tl.match_line("ask:suppression:noqa-e402", self.issue("canceled"))
+        self.assertTrue(line.startswith("CANCELED-ASK ask:suppression:noqa-e402 "))
+        self.assertIn("canceled=2026-12-01", line)
+
+    def test_canceled_non_ask_stays_a_standing_match(self):
+        line = tl.match_line("wait:ci:slow", self.issue("canceled"))
+        self.assertTrue(line.startswith("MATCH "))
+        self.assertNotIn("canceled=", line)
+
+    def test_open_ask_is_a_plain_match(self):
+        line = tl.match_line("ask:suppression:noqa-e402", self.issue("started"))
+        self.assertTrue(line.startswith("MATCH "))
+
+
 class SkillSizeTests(unittest.TestCase):
     def test_a_subject_key_becomes_a_dotless_lowercase_fingerprint(self):
         cases = {

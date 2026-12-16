@@ -169,6 +169,13 @@ their key.
   add nothing.
 - A **Done** match — the earlier fix shipped and the sink recurred;
   treat it as new, naming the shipped issue in the part.
+- **An `ask:` lever** (a digest `## Operator asks` shape marked
+  **lever**) is filed as a **refactor-first** task: the change to the
+  code that removes the shape, stating what the code stops doing, not
+  what it stops spelling. With no such change, say so and put the
+  alternative to the operator; never file "stop asking". A
+  `CANCELED-ASK` line is no rejection: file again only on asks dated
+  after `canceled=`; while one is open, fold new asks into it.
 
 Then check the **open Backlog by title**, since a near-duplicate under
 a different fingerprint is the likelier miss — **every candidate in one
