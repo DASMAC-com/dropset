@@ -22,12 +22,15 @@ The block is the one holding ``--line N`` or the single line containing the
   inside a fence or the front matter is refused, as is a block carrying a
   hard line break, a setext heading, a table, an indented code block, or a
   backtick no span closes.
-* **Everything else**: the ``#`` comment run around the line, its indent and
-  ``# `` kept, split into paragraphs at a bare ``#`` and at a ``-`` / ``*``
+* **Everything else**: the ``#`` comment run around the line (``//``, ``///``
+  or ``//!`` in a ``.rs`` file, one leader per run), its indent and leader
+  kept, split into paragraphs at a bare leader and at a ``-`` / ``*``
   bullet as markdown is. A tool directive (``# cspell:word x``) and an
-  indented example line are never joined into the prose. YAML (yamllint
-  ``line-length``), a Makefile, a Dockerfile and TOML take 80; any other file
-  needs ``--width``.
+  indented example line are never joined into the prose. In a ``.py`` file a
+  line that is not a ``#`` comment may be a triple-quoted docstring's interior
+  (the quote lines themselves are refused). YAML (yamllint ``line-length``), a
+  Makefile, a Dockerfile and TOML take 80, Rust 100 (rustfmt) and Python 88
+  (ruff); any other file needs ``--width``.
 
 Words are re-flowed greedily; a code span (`` `a b` ``, or ``` `` a ` b `` ```)
 is never broken, even one that crossed a line, and a wrapped line never
@@ -49,13 +52,24 @@ Standard library only; tests in ``tests/test_rewrap.py``.
 from __future__ import annotations
 
 import argparse
+import io
 import re
 import sys
+import tokenize
 from pathlib import Path
 
-#: The cap each linter applies, by suffix or basename.
+#: The cap each linter applies, by suffix or basename. Rust and Python have no
+#: linter cap on a comment: these are the formatters' own defaults (rustfmt's
+#: ``max_width``, ruff's ``line-length``), which the code beside it keeps.
 MARKDOWN_WIDTH = 80
-COMMENT_WIDTHS = {".yml": 80, ".yaml": 80, ".mk": 80, ".toml": 80}
+COMMENT_WIDTHS = {
+    ".yml": 80,
+    ".yaml": 80,
+    ".mk": 80,
+    ".toml": 80,
+    ".rs": 100,
+    ".py": 88,
+}
 COMMENT_FILENAMES = {"Makefile": 80, "Dockerfile": 80}
 
 #: A fence line: the run, then the rest (an info string on an opener).
@@ -280,32 +294,29 @@ def rewrap_markdown(
     return first, last, block[:over] + fill(tail_words, rest_prefix, rest_prefix, width)
 
 
-_COMMENT = re.compile(r"^(\s*)#(?: |$)")
+#: Comment leaders, longest first so `///` is never read as `//`.
+HASH_LEADERS = ("#",)
+SLASH_LEADERS = ("//!", "///", "//")
 
 
-def rewrap_comment(
-    lines: list[str], index: int, width: int, changed_only: bool = False
+def _leader(line: str, leaders: tuple[str, ...]) -> tuple[str, str] | None:
+    """``(indent, leader)`` when ``line`` is a comment line, else ``None``."""
+    stripped = line.lstrip()
+    indent = line[: len(line) - len(stripped)]
+    for leader in leaders:
+        if stripped.startswith(leader) and stripped[len(leader) :][:1] in ("", " "):
+            return indent, leader
+    return None
+
+
+def _rewrap_prose(
+    texts: list[str], at: int, width: int, changed_only: bool, lineno: int
 ) -> tuple[int, int, list[str]]:
-    match = _COMMENT.match(lines[index])
-    if not match:
-        raise RewrapError(f"line {index + 1} is not a `#` comment line")
-    indent = match.group(1)
-    prefix = f"{indent}#"
-
-    def in_run(i: int) -> bool:
-        m = _COMMENT.match(lines[i])
-        return bool(m) and m.group(1) == indent
-
-    top, bottom = index, index
-    while top > 0 and in_run(top - 1):
-        top -= 1
-    while bottom + 1 < len(lines) and in_run(bottom + 1):
-        bottom += 1
-    # The comment text, as markdown: a bare `#` is a blank line. A directive
+    """Rewrap the paragraph at ``texts[at]``: prefix-free lines of one run."""
+    # The text, as markdown: an empty leader line is a blank line. A directive
     # (`# cspell:word x`) and an indented example line (`#   make x`) are
     # blanked too, so neither joins the prose — except an indent that is a
     # list item's own continuation.
-    texts = [lines[i][len(prefix) + 1 :] for i in range(top, bottom + 1)]
     scan, item_indent = list(texts), None
     for n, text in enumerate(texts):
         marker = _MARKER.match(text)
@@ -316,18 +327,103 @@ def rewrap_comment(
             item_indent = None
         if _DIRECTIVE.match(text) or (not marker and lead >= 2 and lead != item_indent):
             scan[n] = ""
-    if not scan[index - top]:
+    if not scan[at]:
         raise RewrapError(
-            f"line {index + 1} is a directive or an indented example, not prose"
+            f"line {lineno} is a directive or an indented example, not prose"
         )
-    first, last, new = rewrap_markdown(
-        scan,
-        index - top,
-        width - len(prefix) - 1,
-        markdown=False,
-        changed_only=changed_only,
+    return rewrap_markdown(scan, at, width, markdown=False, changed_only=changed_only)
+
+
+def rewrap_comment(
+    lines: list[str],
+    index: int,
+    width: int,
+    changed_only: bool = False,
+    leaders: tuple[str, ...] = HASH_LEADERS,
+) -> tuple[int, int, list[str]]:
+    found = _leader(lines[index], leaders)
+    if not found:
+        shown = " / ".join(f"`{x}`" for x in leaders)
+        raise RewrapError(f"line {index + 1} is not a {shown} comment line")
+    indent, leader = found
+    prefix = f"{indent}{leader}"
+
+    def in_run(i: int) -> bool:
+        return _leader(lines[i], leaders) == (indent, leader)
+
+    top, bottom = index, index
+    while top > 0 and in_run(top - 1):
+        top -= 1
+    while bottom + 1 < len(lines) and in_run(bottom + 1):
+        bottom += 1
+    texts = [lines[i][len(prefix) + 1 :] for i in range(top, bottom + 1)]
+    first, last, new = _rewrap_prose(
+        texts, index - top, width - len(prefix) - 1, changed_only, index + 1
     )
     return top + first, top + last, [f"{prefix} {line}".rstrip() for line in new]
+
+
+def _docstring_rows(lines: list[str], index: int) -> tuple[int, int]:
+    """The 0-based interior rows ``(top, bottom)`` of the docstring at ``index``.
+
+    Interior means strictly between the opening and closing quote lines: those
+    two carry the quotes and are never reflowed.
+    """
+    source = "\n".join(lines) + "\n"
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError) as exc:
+        raise RewrapError(f"cannot tokenize the file: {exc}") from exc
+    for tok in tokens:
+        if tok.type != tokenize.STRING:
+            continue
+        (first_row, _), (last_row, _) = tok.start, tok.end
+        body = tok.string.lstrip("rRbBuUfF")
+        if not body.startswith(('"""', "'''")) or last_row - first_row < 2:
+            continue
+        if first_row <= index + 1 <= last_row:
+            if index + 1 in (first_row, last_row):
+                raise RewrapError(
+                    f"line {index + 1} holds a docstring's quotes; rewrap its "
+                    "interior lines or hand-wrap this one"
+                )
+            return first_row, last_row - 2
+    raise RewrapError(f"line {index + 1} is neither a comment nor a docstring line")
+
+
+def rewrap_docstring(
+    lines: list[str], index: int, width: int, changed_only: bool = False
+) -> tuple[int, int, list[str]]:
+    top, bottom = _docstring_rows(lines, index)
+    body = lines[top : bottom + 1]
+    indents = [len(x) - len(x.lstrip()) for x in body if x.strip()]
+    base = min(indents)
+    if not lines[index].strip():
+        raise RewrapError(f"line {index + 1} is blank")
+    texts = [x[base:] if x.strip() else "" for x in body]
+    first, last, new = _rewrap_prose(
+        texts, index - top, width - base, changed_only, index + 1
+    )
+    pad = " " * base
+    return top + first, top + last, [f"{pad}{line}".rstrip() for line in new]
+
+
+def rewrap_source(path: Path):
+    """The block function for a source file: its comment leaders, and for a
+    Python file a docstring's interior as the fallback."""
+    if path.suffix == ".rs":
+        return lambda lines, index, width, changed_only=False: rewrap_comment(
+            lines, index, width, changed_only, SLASH_LEADERS
+        )
+    if path.suffix == ".py":
+
+        def python(lines, index, width, changed_only=False):
+            if _leader(lines[index], HASH_LEADERS):
+                return rewrap_comment(lines, index, width, changed_only)
+            return rewrap_docstring(lines, index, width, changed_only)
+
+        return python
+    return rewrap_comment
 
 
 def width_for(path: Path, override: int | None) -> tuple[str, int]:
@@ -386,7 +482,7 @@ def run(argv: list[str]) -> int:
         lines.pop()
     kind, width = width_for(args.path, args.width)
     index = locate(lines, args.line, args.anchor)
-    rewrap = rewrap_markdown if kind == "markdown" else rewrap_comment
+    rewrap = rewrap_markdown if kind == "markdown" else rewrap_source(args.path)
     first, last, new = rewrap(lines, index, width, changed_only=args.changed_only)
 
     old = lines[first : last + 1]

@@ -147,6 +147,12 @@ ABRIDGED_EXCLUDED = ("programs/**", "sdk/**", "db-schema/migrations/**")
 ABRIDGED_MAX_FILES = 5
 ABRIDGED_MAX_CHANGES = 60
 
+# A mostly-text diff takes the trivial tier past the bound above when at most
+# this many of its lines are code (a non-docs file); both stay under the
+# file, crate and surface limits.
+TEXT_LIGHT_MAX_CHANGES = 150
+TEXT_LIGHT_MAX_CODE_CHANGES = 20
+
 # Small single-crate: "even at a couple hundred lines".
 SMALL_CRATE_MAX_CHANGES = 300
 
@@ -620,6 +626,23 @@ def abridged_eligible(files: list[dict], code_crates: int) -> bool:
     )
 
 
+def text_light(files: list[dict], kinds: dict, code_crates: int) -> bool:
+    """A mostly-text diff: past the small-diff line bound, few code lines.
+
+    The trivial tier's bound counts every line, so an 80-line skill edit with a
+    few lines of tooling drew the full lens set. Here only the NON-docs lines
+    are bounded tightly; the same file, crate and surface limits hold.
+    """
+    code_changes = sum(f["changes"] for f in files if kinds.get(f["path"]) != "docs")
+    return (
+        len(files) <= ABRIDGED_MAX_FILES
+        and sum(f["changes"] for f in files) <= TEXT_LIGHT_MAX_CHANGES
+        and code_changes <= TEXT_LIGHT_MAX_CODE_CHANGES
+        and code_crates <= 1
+        and not any(matches_any(f["path"], ABRIDGED_EXCLUDED) for f in files)
+    )
+
+
 def classify_tier(
     files: list[dict],
     kinds: dict,
@@ -643,7 +666,10 @@ def classify_tier(
     meta_only = all(matches_any(p, META_SURFACE) for p in paths)
     generated = len(inventory) > len(files)
 
-    if not generated and abridged_eligible(inventory, code_crates):
+    if not generated and (
+        abridged_eligible(inventory, code_crates)
+        or text_light(inventory, kinds, code_crates)
+    ):
         nature = None
         if not code:
             nature = "docs only"

@@ -206,7 +206,13 @@ class Rewrap(unittest.TestCase):
             ((md, "--anchor", "the"), "exactly one line"),
             ((md, "--line", "999"), "outside the file"),
             ((self._file("lint.yml", YAML), "--line", "2"), "not a `#` comment"),
-            ((self._file("x.rs", "// a\n"), "--line", "1"), "pass --width"),
+            ((self._file("x.txt", "# a\n"), "--line", "1"), "pass --width"),
+            ((self._file("x.rs", "let a = 1;\n"), "--line", "1"), "not a `//!`"),
+            ((self._file("x.py", "a = 1\n"), "--line", "1"), "neither a comment"),
+            (
+                (self._file("q.py", 'x = """\none\ntwo\n"""\n'), "--line", "1"),
+                "quotes",
+            ),
             ((self._file("hard.md", "one  \ntwo\n"), "--line", "1"), "hard line break"),
             ((self._file("crlf.md", "one\r\ntwo\r\n"), "--line", "1"), "CRLF"),
             ((self._file("sx.md", "Title words\n=====\n"), "--line", "1"), "setext"),
@@ -287,6 +293,59 @@ class Rewrap(unittest.TestCase):
         item = lines[lines.index("#   make foo ARG=1") + 1 : -1]
         self.assertTrue(item[0].startswith("# - a bullet"))
         self.assertTrue(all(line.startswith("#   ") for line in item[1:]))
+
+    def test_a_rust_doc_comment_run_is_refilled_to_one_hundred(self):
+        words = " ".join(["word"] * 30)
+        text = f"    /// {words}\n    /// tail\n    fn f() {{}}\n"
+        path = self._file("x.rs", text)
+        code, _ = self._run(path, "--line", "1")
+        self.assertEqual(code, 0)
+        lines = path.read_text().splitlines()
+        self.assertEqual(lines[-1], "    fn f() {}")
+        body = lines[:-1]
+        self.assertTrue(all(x.startswith("    /// ") for x in body))
+        self.assertTrue(all(len(x) <= 100 for x in body))
+        self.assertEqual(" ".join(x[8:] for x in body), f"{words} tail")
+        self.assertEqual(len(body), 2)
+
+    def test_a_rust_inner_doc_run_keeps_its_leader_apart_from_a_slash_run(self):
+        path = self._file("x.rs", "//! one\n//! two\n// plain\n")
+        self._run(path, "--line", "1", "--width", "100")
+        self.assertEqual(path.read_text(), "//! one two\n// plain\n")
+
+    def test_a_python_docstring_interior_paragraph_is_refilled(self):
+        text = (
+            "def f():\n"
+            '    """Summary.\n'
+            "\n"
+            "    one two three\n"
+            "    four five six seven eight\n"
+            "\n"
+            "    other\n"
+            '    """\n'
+        )
+        path = self._file("x.py", text)
+        code, _ = self._run(path, "--line", "4", "--width", "20")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            path.read_text(),
+            "def f():\n"
+            '    """Summary.\n'
+            "\n"
+            "    one two three\n"
+            "    four five six\n"
+            "    seven eight\n"
+            "\n"
+            "    other\n"
+            '    """\n',
+        )
+
+    def test_a_python_hash_comment_takes_the_python_cap(self):
+        path = self._file("x.py", "# " + " ".join(["word"] * 30) + "\n")
+        self._run(path, "--line", "1")
+        lines = path.read_text().splitlines()
+        self.assertTrue(all(len(x) <= 88 for x in lines))
+        self.assertGreater(len(lines), 1)
 
     def test_a_changed_line_count_names_the_new_range(self):
         path = self._file("n.md", "one two three four five six\n")
