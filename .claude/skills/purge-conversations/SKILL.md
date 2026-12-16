@@ -89,6 +89,8 @@ each transcript they go with, and names an orphan by its
 uuid. A session's sidecars there (`.estimate`, `.changed`,
 `.load`, `.class`) go with its transcript too, and an
 orphan's age out with its record on the newest of its files.
+A kept session's `.load` and `.class` form their own group
+once it and its transcript were quiet for 14 days.
 
 The rest of `.claude/session-substrate/` is five more groups,
 each failing toward keeping (`substrate_purge.py` holds the
