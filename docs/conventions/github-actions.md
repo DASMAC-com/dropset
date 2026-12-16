@@ -153,6 +153,6 @@ gate into its own non-required check over guarding the step on
 exactly where review is least trusted).
 
 A `pull_request_target` run, unlike `pull_request`, does receive secrets
-and a write token, so the trigger's limits on a public repository are
-the CI doc's to state: `docs/ci.md` → "12. Node staging" is where the
-staging workflow, the one user of it, records them.
+and a write token, so the trigger's limits on a public repository
+belong in the CI doc beside its one user: `docs/ci.md` → "12. Node
+staging" describes that workflow.
