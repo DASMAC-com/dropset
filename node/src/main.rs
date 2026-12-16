@@ -49,7 +49,7 @@ mod db;
 mod evm;
 mod health;
 // Scaffolding: the state store records into the counters and the
-// heartbeat reads them; neither is built yet, so only tests reach this.
+// heartbeat reads them; neither runs yet, so only tests reach this.
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "recorded by the store, read by the heartbeat")
@@ -89,6 +89,13 @@ mod records;
 mod runtime;
 mod secrets;
 mod settings;
+// Scaffolding: no adapter publishes and no task reads a market yet, and the
+// supervisor does not build the store; the first adapter's build removes this.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "published by the adapters, read by the tasks")
+)]
+mod state;
 // Scaffolding: the writer is the one task kind registered, so much of the
 // supervisor is called only from its tests. The next task kind's build
 // removes this.

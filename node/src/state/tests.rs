@@ -1,0 +1,455 @@
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use tokio::time::timeout;
+
+use super::*;
+use crate::load::venue::{venue_load, VenueLoadReader};
+use crate::model::{Amount, BookParts, BookSnapshot, Mark, OrderRules, Snapshot, StateVersion};
+use crate::records::drops::fake::Kept;
+use crate::records::{queue, QueueReceiver};
+
+const RUN: UnixMicros = UnixMicros(1_000);
+const BUILT: UnixMicros = UnixMicros(5_000_000);
+const WAIT: Duration = Duration::from_secs(60);
+
+fn eurc() -> MarketId {
+    MarketId::parse("coinbase:EURC-USDC").unwrap()
+}
+
+fn usdt() -> MarketId {
+    MarketId::parse("coinbase:USDT-USDC").unwrap()
+}
+
+/// A store over the two markets, on a clock the test moves.
+struct Fixture {
+    store: StateStore,
+    records: QueueReceiver,
+    lines: Kept,
+    load: VenueLoadReader,
+    now: Arc<AtomicU64>,
+}
+
+impl Fixture {
+    fn new() -> Fixture {
+        Fixture::bounded(1_000_000)
+    }
+
+    /// With the record queue bounded at `bound` bytes.
+    fn bounded(bound: usize) -> Fixture {
+        let (sender, records) = queue(bound, RUN, Arc::new(Kept::default()));
+        let lines = Kept::default();
+        let (venue, load) = venue_load();
+        let now = Arc::new(AtomicU64::new(BUILT.0));
+        let read = Arc::clone(&now);
+        let clock: Clock = Arc::new(move || UnixMicros(read.load(Ordering::SeqCst)));
+        let markets = [(eurc(), venue.clone()), (usdt(), venue)];
+        let store = StateStore::with_clock(markets, sender, Arc::new(lines.clone()), clock);
+        Fixture {
+            store,
+            records,
+            lines,
+            load,
+            now,
+        }
+    }
+
+    fn at(&self, micros: u64) {
+        self.now.store(micros, Ordering::SeqCst);
+    }
+
+    fn writer(&self) -> StateWriter {
+        self.store.writer(&[eurc()])
+    }
+
+    /// Every status record queued since the last call, as
+    /// `(market, status, previous, at)`.
+    fn statuses(&mut self) -> Vec<(MarketId, Status, Option<Status>, UnixMicros)> {
+        let mut seen = vec![];
+        while let Ok(queued) = self.records.try_recv() {
+            if let Record::Status {
+                market,
+                status,
+                previous,
+                at,
+            } = queued.stamped.record
+            {
+                seen.push((market, status, previous, at));
+            }
+        }
+        seen
+    }
+
+    fn state(&self) -> MarketState {
+        self.store.get(&eurc()).unwrap()
+    }
+}
+
+/// A live copy of the EURC market labelled `version`, received at
+/// `received`.
+fn copy(version: StateVersion, received: UnixMicros) -> Publish {
+    let parts = BookParts {
+        market: eurc(),
+        version,
+        venue_time: None,
+        received,
+        price_decimals: 2,
+        rules: OrderRules {
+            size_step: Amount(1),
+            min_size: Amount(0),
+            min_value: None,
+        },
+        base_decimals: 8,
+        quote_decimals: 6,
+        bids: vec![],
+        asks: vec![],
+        depth_limit: None,
+    };
+    Publish::Live(Arc::new(Snapshot::Book(BookSnapshot::new(parts).unwrap())))
+}
+
+/// A new generation's first live copy, published.
+fn go_live(writer: &StateWriter) -> StateVersion {
+    let version = writer.new_generation(&eurc(), Mark::Sequence(1));
+    writer.publish(&eurc(), copy(version, BUILT));
+    version
+}
+
+fn panics(call: impl FnOnce()) -> bool {
+    catch_unwind(AssertUnwindSafe(call)).is_err()
+}
+
+#[test]
+fn a_first_state_is_syncing_with_one_record_and_no_line() {
+    let mut fixture = Fixture::new();
+    for market in [eurc(), usdt()] {
+        let state = fixture.store.get(&market).unwrap();
+        assert!(matches!(state, MarketState::Syncing { since: BUILT }));
+    }
+    assert_eq!(
+        fixture.statuses(),
+        [
+            (eurc(), Status::Syncing, None, BUILT),
+            (usdt(), Status::Syncing, None, BUILT),
+        ]
+    );
+    assert!(fixture.lines.msgs().is_empty());
+    assert_eq!(fixture.load.resyncs().get(), 0);
+}
+
+#[test]
+fn each_change_sends_one_record_and_one_line() {
+    let mut fixture = Fixture::new();
+    fixture.statuses();
+    let writer = fixture.writer();
+    fixture.at(8_000_000);
+    go_live(&writer);
+    fixture.at(20_000_000);
+    writer.publish(&eurc(), Publish::Excluded(Reason::Gap));
+    fixture.at(21_500_000);
+    writer.publish(&eurc(), Publish::Excluded(Reason::Crossed));
+    let gap = Status::Excluded(Reason::Gap);
+    let crossed = Status::Excluded(Reason::Crossed);
+    assert_eq!(
+        fixture.statuses(),
+        [
+            (
+                eurc(),
+                Status::Live,
+                Some(Status::Syncing),
+                UnixMicros(8_000_000)
+            ),
+            (eurc(), gap, Some(Status::Live), UnixMicros(20_000_000)),
+            (eurc(), crossed, Some(gap), UnixMicros(21_500_000)),
+        ]
+    );
+    let lasted: Vec<_> = fixture
+        .lines
+        .lines()
+        .into_iter()
+        .map(|line| match line {
+            Line::MarketStatus {
+                status,
+                previous,
+                previous_secs,
+                ..
+            } => (status, previous, previous_secs),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        lasted,
+        [
+            (Status::Live, Status::Syncing, 3),
+            (gap, Status::Live, 12),
+            (crossed, gap, 1),
+        ]
+    );
+    let state = fixture.state();
+    assert_eq!(state.status(), crossed);
+    assert_eq!(state.since(), UnixMicros(21_500_000));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_status_a_market_already_has_is_silent() {
+    let mut fixture = Fixture::new();
+    fixture.statuses();
+    let writer = fixture.writer();
+    let mut reader = fixture.store.subscribe(&eurc()).unwrap();
+    fixture.at(9_000_000);
+    writer.publish(&eurc(), Publish::Syncing);
+    assert!(timeout(WAIT, reader.changed()).await.is_err());
+    writer.publish(&eurc(), Publish::Excluded(Reason::Silent));
+    reader.latest();
+    writer.publish(&eurc(), Publish::Excluded(Reason::Silent));
+    assert!(timeout(WAIT, reader.changed()).await.is_err());
+    assert_eq!(fixture.statuses().len(), 1, "only the change into excluded");
+    assert_eq!(fixture.lines.msgs(), ["market status"]);
+    assert_eq!(fixture.state().since(), UnixMicros(9_000_000));
+    assert_eq!(fixture.load.resyncs().get(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn live_on_live_keeps_since_and_wakes_the_readers() {
+    let mut fixture = Fixture::new();
+    let writer = fixture.writer();
+    fixture.at(8_000_000);
+    go_live(&writer);
+    fixture.statuses();
+    let mut reader = fixture.store.subscribe(&eurc()).unwrap();
+    fixture.at(9_000_000);
+    let next = writer.next_version(&eurc(), Mark::Sequence(2));
+    writer.publish(&eurc(), copy(next, UnixMicros(8_999_000)));
+    let woken = reader.changed().await.unwrap();
+    assert_eq!(woken.since(), UnixMicros(8_000_000));
+    assert!(fixture.statuses().is_empty());
+    assert_eq!(fixture.lines.msgs(), ["market status"]);
+    assert_eq!(fixture.load.updates().get(), 2);
+    assert_eq!(fixture.load.take_update_lag().count(), 2);
+}
+
+#[test]
+fn a_live_copy_records_its_lag_at_the_publish_clock_reading() {
+    let mut fixture = Fixture::new();
+    let writer = fixture.writer();
+    // Received at BUILT, 5 s; published at 8 s: a lag of 3 s.
+    fixture.at(8_000_000);
+    go_live(&writer);
+    let lag = fixture.load.take_update_lag();
+    assert_eq!(lag.count(), 1);
+    // The percentile is a bucket's top, at most a fifth above the value.
+    let p99 = lag.p99_micros().unwrap();
+    assert!((3_000_000..=3_600_000).contains(&p99), "{p99}");
+}
+
+#[test]
+fn each_change_into_syncing_counts_a_resync() {
+    let fixture = Fixture::new();
+    let writer = fixture.writer();
+    go_live(&writer);
+    writer.publish(&eurc(), Publish::Syncing);
+    writer.publish(&eurc(), Publish::Excluded(Reason::Gap));
+    writer.publish(&eurc(), Publish::Syncing);
+    assert_eq!(fixture.load.resyncs().get(), 2);
+}
+
+#[test]
+fn labels_run_through_generations() {
+    let fixture = Fixture::new();
+    let writer = fixture.writer();
+    let label = |version: StateVersion| (version.generation, version.count);
+    let mark = Mark::Slot(1);
+    assert_eq!(label(writer.new_generation(&eurc(), mark)), (0, 0));
+    assert_eq!(label(writer.next_version(&eurc(), mark)), (0, 1));
+    assert_eq!(label(writer.next_version(&eurc(), mark)), (0, 2));
+    assert_eq!(label(writer.new_generation(&eurc(), mark)), (1, 0));
+    assert_eq!(label(writer.next_version(&eurc(), mark)), (1, 1));
+    assert_eq!(writer.next_version(&eurc(), mark).mark, mark);
+}
+
+#[test]
+fn a_market_the_handle_does_not_own_panics() {
+    let fixture = Fixture::new();
+    let writer = fixture.writer();
+    assert!(panics(|| writer.publish(&usdt(), Publish::Syncing)));
+    assert!(panics(|| {
+        writer.new_generation(&usdt(), Mark::Slot(1));
+    }));
+    assert!(panics(|| {
+        writer.next_version(&usdt(), Mark::Slot(1));
+    }));
+    assert!(fixture.lines.msgs().is_empty());
+}
+
+#[test]
+fn a_label_before_the_first_generation_panics() {
+    let fixture = Fixture::new();
+    let writer = fixture.writer();
+    assert!(panics(|| {
+        writer.next_version(&eurc(), Mark::Slot(1));
+    }));
+    // The lock the panic poisoned still serves.
+    assert_eq!(writer.new_generation(&eurc(), Mark::Slot(1)).generation, 0);
+}
+
+#[test]
+fn a_label_that_would_run_out_panics() {
+    let fixture = Fixture::new();
+    let writer = fixture.writer();
+    writer.new_generation(&eurc(), Mark::Slot(1));
+    let entry = &fixture.store.markets[&eurc()];
+    entry.lock().next_count = u64::MAX;
+    assert!(panics(|| {
+        writer.next_version(&eurc(), Mark::Slot(1));
+    }));
+    entry.lock().generation = Some(u32::MAX);
+    assert!(panics(|| {
+        writer.new_generation(&eurc(), Mark::Slot(1));
+    }));
+}
+
+#[test]
+fn a_copy_failing_the_rebuild_check_is_not_published() {
+    let mut fixture = Fixture::new();
+    let writer = fixture.writer();
+    let first = go_live(&writer);
+    writer.publish(&eurc(), Publish::Syncing);
+    fixture.statuses();
+    // The same generation after leaving live for syncing.
+    let stale = writer.next_version(&eurc(), Mark::Sequence(9));
+    assert!(panics(|| writer.publish(&eurc(), copy(stale, BUILT))));
+    assert_eq!(fixture.state().status(), Status::Syncing);
+    assert!(fixture.statuses().is_empty());
+    // A copy of a generation other than the current one.
+    writer.new_generation(&eurc(), Mark::Sequence(10));
+    assert!(panics(|| writer.publish(&eurc(), copy(first, BUILT))));
+    // The rebuilt generation passes.
+    let rebuilt = writer.next_version(&eurc(), Mark::Sequence(11));
+    writer.publish(&eurc(), copy(rebuilt, BUILT));
+    assert_eq!(fixture.state().status(), Status::Live);
+}
+
+#[test]
+fn a_halted_market_goes_live_again_in_the_same_generation() {
+    let fixture = Fixture::new();
+    let writer = fixture.writer();
+    go_live(&writer);
+    writer.publish(&eurc(), Publish::Excluded(Reason::Halted));
+    let next = writer.next_version(&eurc(), Mark::Sequence(2));
+    writer.publish(&eurc(), copy(next, BUILT));
+    assert_eq!(fixture.state().status(), Status::Live);
+}
+
+#[test]
+fn a_task_ended_excludes_and_keeps_an_exclusion() {
+    let mut fixture = Fixture::new();
+    let writer = fixture.writer();
+    go_live(&writer);
+    fixture.at(7_000_000);
+    fixture
+        .store
+        .writer(&[usdt()])
+        .publish(&usdt(), Publish::Excluded(Reason::Gap));
+    fixture.statuses();
+    fixture.at(9_000_000);
+    let before = fixture.lines.lines().len();
+    fixture.store.task_ended(&[eurc(), usdt()]);
+    let disconnected = Status::Excluded(Reason::Disconnected);
+    // One line, for the market it excluded, none for the one it kept.
+    let lines = fixture.lines.lines();
+    match &lines[before..] {
+        [Line::MarketStatus { market, status, .. }] => {
+            assert_eq!(market.as_str(), eurc().as_str());
+            assert_eq!(*status, disconnected);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        fixture.statuses(),
+        [(
+            eurc(),
+            disconnected,
+            Some(Status::Live),
+            UnixMicros(9_000_000)
+        )]
+    );
+    let kept = fixture.store.get(&usdt()).unwrap();
+    assert_eq!(kept.status(), Status::Excluded(Reason::Gap));
+    assert_eq!(kept.since(), UnixMicros(7_000_000));
+    // The next live copy must be rebuilt.
+    let same = writer.next_version(&eurc(), Mark::Sequence(2));
+    assert!(panics(|| writer.publish(&eurc(), copy(same, BUILT))));
+    go_live(&writer);
+    assert_eq!(fixture.state().status(), Status::Live);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reader_skips_to_the_latest_and_sees_the_market_gone() {
+    let fixture = Fixture::new();
+    let writer = fixture.writer();
+    let mut reader = fixture.store.subscribe(&eurc()).unwrap();
+    assert!(fixture
+        .store
+        .subscribe(&MarketId::parse("coinbase:BTC-USD").unwrap())
+        .is_none());
+    assert_eq!(reader.latest().status(), Status::Syncing);
+    let reasons = [
+        Reason::Gap,
+        Reason::Silent,
+        Reason::Crossed,
+        Reason::Reorg,
+        Reason::Unsupported,
+    ];
+    for reason in reasons {
+        writer.publish(&eurc(), Publish::Excluded(reason));
+    }
+    let woken = reader.changed().await.unwrap();
+    assert_eq!(woken.status(), Status::Excluded(Reason::Unsupported));
+    assert!(timeout(WAIT, reader.changed()).await.is_err());
+    drop(writer);
+    drop(fixture);
+    assert_eq!(reader.changed().await.unwrap_err(), MarketGone);
+}
+
+#[test]
+fn two_cloned_handles_keep_the_record_order() {
+    let mut fixture = Fixture::new();
+    fixture.statuses();
+    let writer = fixture.writer();
+    let threads: Vec<_> = [Reason::Gap, Reason::Silent]
+        .into_iter()
+        .map(|reason| {
+            let writer = writer.clone();
+            thread::spawn(move || {
+                for _ in 0..500 {
+                    writer.publish(&eurc(), Publish::Excluded(reason));
+                    writer.publish(&eurc(), Publish::Syncing);
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    let statuses = fixture.statuses();
+    assert!(statuses.len() >= 1_000);
+    let mut before = Status::Syncing;
+    for (_, status, previous, _) in statuses {
+        assert_eq!(previous, Some(before));
+        before = status;
+    }
+    assert_eq!(before, fixture.state().status());
+}
+
+#[test]
+fn a_refused_record_still_changes_the_state_and_writes_the_line() {
+    let mut fixture = Fixture::bounded(0);
+    let writer = fixture.writer();
+    writer.publish(&eurc(), Publish::Excluded(Reason::Gap));
+    assert!(fixture.statuses().is_empty());
+    assert_eq!(fixture.state().status(), Status::Excluded(Reason::Gap));
+    assert_eq!(fixture.lines.msgs(), ["market status"]);
+}

@@ -7,6 +7,7 @@
 use std::time::SystemTime;
 
 use super::{time, Level, Value};
+use crate::model::Status;
 
 /// Every line the node writes, with its fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,6 +125,29 @@ pub enum Line {
         venues: u64,
         markets: u64,
     },
+    /// Each time a market's status changes, never for its first state; at
+    /// `warn` when the new status is excluded. `previous_secs` is how long
+    /// the status before lasted, in whole seconds.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "written by the state store's publish")
+    )]
+    MarketStatus {
+        market: String,
+        venue: String,
+        status: Status,
+        previous: Status,
+        previous_secs: u64,
+    },
+}
+
+/// A status's name on a line, without its reason.
+fn status_name(status: Status) -> &'static str {
+    match status {
+        Status::Syncing => "syncing",
+        Status::Live => "live",
+        Status::Excluded(_) => "excluded",
+    }
 }
 
 /// One heartbeat's numbers. A count with no ending covers the time since
@@ -266,6 +290,7 @@ msgs! {
     ManifestRowLeftOut => "manifest row left out",
     Market => "market",
     ManifestLoaded => "manifest loaded",
+    MarketStatus => "market status",
 }
 
 impl Line {
@@ -289,12 +314,18 @@ impl Line {
             Line::ManifestRowLeftOut { .. } => Msg::ManifestRowLeftOut,
             Line::Market { .. } => Msg::Market,
             Line::ManifestLoaded { .. } => Msg::ManifestLoaded,
+            Line::MarketStatus { .. } => Msg::MarketStatus,
         }
     }
 
     pub fn level(&self) -> Level {
         match self {
-            Line::ManifestLoaded { markets: 0, .. } => Level::Warn,
+            Line::ManifestLoaded { markets: 0, .. }
+            | Line::MarketStatus {
+                status: Status::Excluded(_),
+                ..
+            } => Level::Warn,
+            Line::MarketStatus { .. } => Level::Info,
             Line::Started { .. }
             | Line::Heartbeat(_)
             | Line::Stopping { .. }
@@ -480,6 +511,27 @@ impl Line {
                 ("venues", number(*venues)),
                 ("markets", number(*markets)),
             ],
+            Line::MarketStatus {
+                market,
+                venue,
+                status,
+                previous,
+                previous_secs,
+            } => {
+                let mut fields = vec![
+                    ("market", text(market)),
+                    ("venue", text(venue)),
+                    ("status", text(status_name(*status))),
+                ];
+                if let Status::Excluded(reason) = status {
+                    fields.push(("reason", text(reason.as_str())));
+                }
+                fields.extend([
+                    ("previous", text(status_name(*previous))),
+                    ("previous_secs", number(*previous_secs)),
+                ]);
+                fields
+            }
         }
     }
 }

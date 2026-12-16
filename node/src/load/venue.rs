@@ -1,7 +1,7 @@
 //! The load counters of one venue instance, shared by every market of the
-//! venue. The state store will record into them inside `publish`, so no
-//! adapter carries telemetry code, and the heartbeat's loop will read them;
-//! neither caller is built yet.
+//! venue. The state store records into them inside `publish`, so no adapter
+//! carries telemetry code, and the heartbeat's loop will read them once it is
+//! built.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;

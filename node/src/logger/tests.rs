@@ -5,6 +5,7 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::*;
+use crate::model::{Reason, Status};
 
 /// The fixed clock every fixture is written at: 2026-11-30T14:03:22.123456Z.
 fn fixed() -> SystemTime {
@@ -207,6 +208,22 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             ],
             include_str!("fixtures/manifest_loaded.jsonl"),
         ),
+        Msg::MarketStatus => {
+            let line = |status, previous, previous_secs| Line::MarketStatus {
+                market: "kraken:tGBP-USD".to_owned(),
+                venue: "kraken".to_owned(),
+                status,
+                previous,
+                previous_secs,
+            };
+            let gap = Status::Excluded(Reason::Gap);
+            let lines = vec![
+                line(Status::Live, Status::Syncing, 3),
+                line(gap, Status::Live, 2_520),
+                line(Status::Excluded(Reason::Disconnected), gap, 0),
+            ];
+            (lines, include_str!("fixtures/market_status.jsonl"))
+        }
     }
 }
 
