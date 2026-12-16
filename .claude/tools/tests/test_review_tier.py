@@ -671,5 +671,67 @@ class IntegrityAdditionsTests(unittest.TestCase):
             )
 
 
+def deletion(path, removed):
+    """A whole-file deletion of ``path``."""
+    return (
+        f"diff --git a/{path} b/{path}\ndeleted file mode 100644\n"
+        f"--- a/{path}\n+++ /dev/null\n@@ -1,{len(removed)} +0,0 @@\n"
+        + "\n".join(f"-{t}" for t in removed)
+        + "\n"
+    )
+
+
+class DeletedWithSubjectTests(unittest.TestCase):
+    TEST = ".claude/tools/tests/test_gone.py"
+    MODULE = ".claude/tools/gone.py"
+    BODY = ["def test_a(self):", "    self.assertEqual(1, 1)"]
+
+    def summary(self, text):
+        diffs = rt.parse_diff(text)
+        hits = rt.integrity_hits(diffs, kinds_of([d.path for d in diffs]))
+        return rt.integrity_summary(hits)
+
+    def test_a_test_deleted_with_its_module_is_reported_apart(self):
+        text = deletion(self.TEST, self.BODY) + deletion(self.MODULE, ["x = 1"])
+        out = self.summary(text)
+        self.assertEqual(out["by_kind"], {})
+        self.assertEqual(out["asks"], [])
+        self.assertEqual(
+            out["deleted_with_subject"],
+            [{"path": self.TEST, "subject": self.MODULE}],
+        )
+
+    def test_a_renamed_module_still_asks(self):
+        rename = (
+            f"diff --git a/{self.MODULE} b/.claude/tools/moved.py\n"
+            "similarity index 90%\nrename from .claude/tools/gone.py\n"
+            "rename to .claude/tools/moved.py\n"
+        )
+        out = self.summary(deletion(self.TEST, self.BODY) + rename)
+        self.assertEqual(out["deleted_with_subject"], [])
+        self.assertIn("test-removed", out["by_kind"])
+
+    def test_a_module_moved_by_delete_and_add_still_asks(self):
+        text = (
+            deletion(self.TEST, self.BODY)
+            + deletion(self.MODULE, ["x = 1"])
+            + diff("tools/gone.py", ["x = 1"], new_file=True)
+        )
+        out = self.summary(text)
+        self.assertEqual(out["deleted_with_subject"], [])
+        self.assertIn("test-removed", out["by_kind"])
+
+    def test_a_test_deleted_whose_module_stays_still_asks(self):
+        out = self.summary(deletion(self.TEST, self.BODY))
+        self.assertEqual(out["deleted_with_subject"], [])
+        self.assertIn("test-removed", out["by_kind"])
+
+    def test_a_partial_removal_in_a_file_that_stays_still_asks(self):
+        text = diff(self.TEST, [], self.BODY) + deletion(self.MODULE, ["x = 1"])
+        out = self.summary(text)
+        self.assertEqual(out["deleted_with_subject"], [])
+        self.assertIn("test-removed", out["by_kind"])
+
+
 if __name__ == "__main__":
     unittest.main()

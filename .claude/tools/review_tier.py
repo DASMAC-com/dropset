@@ -248,6 +248,10 @@ class FileDiff:
     hunks: list[Hunk] = field(default_factory=list)
     # The file is ADDED by the diff (a `new file mode` preamble line).
     new_file: bool = False
+    # The file is DELETED by the diff (a `deleted file mode` preamble line).
+    deleted: bool = False
+    # The file is a RENAME target (a `rename from` preamble line).
+    renamed: bool = False
 
 
 _C_ESCAPES = {
@@ -345,6 +349,16 @@ def parse_diff(text: str) -> list[FileDiff]:
             continue
         if hunk is None and current is not None and line.startswith("new file mode"):
             current.new_file = True
+            continue
+        if (
+            hunk is None
+            and current is not None
+            and line.startswith("deleted file mode")
+        ):
+            current.deleted = True
+            continue
+        if hunk is None and current is not None and line.startswith("rename from "):
+            current.renamed = True
             continue
         match = _HUNK_RE.match(line)
         if match and current is not None:
@@ -896,6 +910,33 @@ def _hit(kind, path, line, text, **extra):
     }
 
 
+_TOOL_TEST_RE = re.compile(r"^(?P<dir>.*/)?tests/test_(?P<name>\w+)\.py$")
+
+
+def subject_of_test(diffs: list[FileDiff], fd: FileDiff) -> str | None:
+    """The module a wholly deleted tools test file tests, when the diff also
+    deletes it and moves no file of that name; else ``None``.
+
+    The one pairing is by name, ``<dir>/tests/test_<name>.py`` with
+    ``<dir>/<name>.py``. Any other test layout (a Rust or TS test, a test
+    whose module is named differently) is left unpaired and stays an
+    ordinary hit. A file of the module's name added or renamed elsewhere in
+    the diff is a move, not a deletion.
+    """
+    found = _TOOL_TEST_RE.match(fd.path)
+    if not fd.deleted or not found:
+        return None
+    subject = f"{found.group('dir') or ''}{found.group('name')}.py"
+    if not any(d.deleted and d.path == subject for d in diffs):
+        return None
+    moved = any(
+        (d.new_file or d.renamed)
+        and d.path.rsplit("/", 1)[-1] == f"{found.group('name')}.py"
+        for d in diffs
+    )
+    return None if moved else subject
+
+
 def integrity_hits(
     diffs: list[FileDiff], kinds: dict, test_ranges: dict | None = None
 ) -> list[dict]:
@@ -920,6 +961,8 @@ def integrity_hits(
             hits.append(_hit("snapshot-without-test", fd.path, None, fd.path))
         # A deleted file's hunks all have an empty post-image.
         whole = bool(fd.hunks) and all(h.new_len == 0 and not h.added for h in fd.hunks)
+        subject = subject_of_test(diffs, fd) if whole else None
+        paired = {"deleted_with_subject": subject} if subject else {}
         removed_tests = [
             t for h in fd.hunks for t in h.removed if _TEST_MARKER_RE.search(t)
         ]
@@ -928,7 +971,11 @@ def integrity_hits(
         )
         if len(removed_tests) > added_tests:
             for text in removed_tests[added_tests:]:
-                hits.append(_hit("test-removed", fd.path, None, text, whole_file=whole))
+                hits.append(
+                    _hit(
+                        "test-removed", fd.path, None, text, whole_file=whole, **paired
+                    )
+                )
         # Deleting an assertion from a test that stays is the commonest way to
         # weaken one, and no test marker moves when it happens.
         test_hunks = [
@@ -936,7 +983,14 @@ def integrity_hits(
         ]
         for text in _dropped_asserts(test_hunks):
             hits.append(
-                _hit("assertion-removed", fd.path, None, text, whole_file=whole)
+                _hit(
+                    "assertion-removed",
+                    fd.path,
+                    None,
+                    text,
+                    whole_file=whole,
+                    **paired,
+                )
             )
         if kind == "docs":
             continue
@@ -1047,6 +1101,8 @@ def integrity_summary(hits: list[dict]) -> dict:
     """``{"count", "by_kind", "hits", "asks"}``, the hits capped at
     :data:`INTEGRITY_SHOWN`; ``asks`` is the question to put per kind with
     hits."""
+    paired = [h for h in hits if h.get("deleted_with_subject")]
+    hits = [h for h in hits if not h.get("deleted_with_subject")]
     by_kind = Counter(h["kind"] for h in hits)
     counts = {k: by_kind[k] for k in INTEGRITY_KINDS if by_kind[k]}
     return {
@@ -1054,4 +1110,10 @@ def integrity_summary(hits: list[dict]) -> dict:
         "by_kind": counts,
         "hits": hits[:INTEGRITY_SHOWN],
         "asks": [integrity_ask(k, n) for k, n in counts.items()],
+        "deleted_with_subject": [
+            {"path": p, "subject": s}
+            for p, s in dict.fromkeys(
+                (h["path"], h["deleted_with_subject"]) for h in paired
+            )
+        ],
     }
