@@ -444,7 +444,10 @@ impl Fixture {
         )
     }
 
-    fn bootstrap_with_legs(
+    /// Bootstrap a market on caller-built legs, each a `(mint, token
+    /// program)` pair: the general form of [`Self::bootstrap_with_quote`]
+    /// and [`Self::bootstrap_with_base`], e.g. both legs on Token-2022.
+    pub fn bootstrap_with_legs(
         mut svm: LiteSVM,
         authority: Keypair,
         (base_mint, base_token_program): (Pubkey, Pubkey),

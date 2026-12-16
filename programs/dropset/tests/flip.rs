@@ -16,7 +16,8 @@ use dropset::{
     FillEvent, Price, Vault, LEG_KIND_FLIPPED, LEG_KIND_PRIMARY, MAX_LEGS_PER_SWAP, N_LEVELS,
 };
 use dropset_sdk::{SWAP_COMPUTE_UNIT_LIMIT, SWAP_HEAP_FRAME_BYTES};
-use litesvm::types::TransactionMetadata;
+use litesvm::{types::TransactionMetadata, LiteSVM};
+use spl_token_2022_interface::extension::ExtensionType;
 
 const SEED_BASE: u64 = 1_000_000;
 const SEED_QUOTE: u64 = 1_085_000;
@@ -832,10 +833,10 @@ const WORST_TAKE_CU: u64 = 510_000;
 const OWN_SIDE_DUST_TAKE_CU: u64 = 345_000;
 
 /// The take that skips the most entries on its way to the leg cap, still
-/// under the limit clients send ahead of a bare `swap`. It is not shown to
-/// be the costliest shape: nine hostile vaults ahead of one honest one
-/// would skip 144 entries and fill 16 legs, about 504k CU by this take's
-/// per-skip and per-leg costs, which is also under the limit.
+/// under the limit clients send ahead of a bare `swap`. It is not the
+/// costliest shape: nine hostile vaults ahead of one honest one skip 144
+/// entries and fill 16 legs for more
+/// ([`the_nine_hostile_vault_take_fits_the_swap_compute_budget`]).
 #[test]
 fn the_worst_take_fits_the_swap_compute_budget() {
     let DustTake {
@@ -883,6 +884,96 @@ fn the_worst_take_behind_the_client_heap_frame_fits_the_limit() {
          {SWAP_COMPUTE_UNIT_LIMIT} clients send"
     );
 }
+
+/// The nine-hostile-vault shape
+/// [`the_worst_take_fits_the_swap_compute_budget`] names, measured bare
+/// and behind the client heap frame: fewer legs than [`worst_take`] but 16
+/// more skips. Each reading stays under [`NINE_HOSTILE_TAKE_CU`] and the
+/// [`SWAP_COMPUTE_UNIT_LIMIT`] clients send.
+#[test]
+fn the_nine_hostile_vault_take_fits_the_swap_compute_budget() {
+    for heap_bytes in [None, Some(SWAP_HEAP_FRAME_BYTES)] {
+        let DustTake {
+            legs,
+            honest,
+            dust_resting,
+            cu,
+        } = nine_hostile_take(heap_bytes);
+        println!(
+            "nine-hostile take, heap frame {heap_bytes:?}: {dust_resting} dust entries \
+             skipped, {legs} legs filled with the fee, {cu} CU"
+        );
+        assert_eq!(dust_resting, 2 * N_LEVELS * 9, "every hostile entry rests");
+        assert_eq!(legs, 2 * N_LEVELS, "the honest vault's every entry fills");
+        assert_eq!(honest, legs, "every dust entry is skipped, none filled");
+        assert!(
+            cu < NINE_HOSTILE_TAKE_CU && cu < u64::from(SWAP_COMPUTE_UNIT_LIMIT),
+            "the nine-hostile take used {cu} CU, over its {NINE_HOSTILE_TAKE_CU} ceiling \
+             or the {SWAP_COMPUTE_UNIT_LIMIT} clients send"
+        );
+    }
+}
+
+/// Ceiling on [`nine_hostile_take`], which measures 505.0k CU bare and
+/// 506.6k behind the client heap frame, the costliest SPL-token take.
+const NINE_HOSTILE_TAKE_CU: u64 = 525_000;
+
+/// Both dust shapes behind the client heap frame on every Token-2022 leg
+/// shape ([`Token2022Legs`]), each under [`TOKEN_2022_DUST_TAKE_CU`] and
+/// the [`SWAP_COMPUTE_UNIT_LIMIT`] clients send. Every reading prints
+/// before any is asserted.
+#[test]
+fn the_dust_takes_on_token_2022_legs_fit_the_limit() {
+    let mut readings = Vec::new();
+    for legs in [
+        Token2022Legs::Quote,
+        Token2022Legs::QuoteWithFee,
+        Token2022Legs::Base,
+        Token2022Legs::Both,
+    ] {
+        for hostile in [8, 9] {
+            let take = token_2022_dust_take(hostile, legs);
+            println!(
+                "Token-2022 dust take, {legs:?} legs, {hostile} hostile vaults, behind the \
+                 client heap frame: {} dust entries skipped, {} legs filled with the fee, {} CU",
+                take.dust_resting, take.legs, take.cu
+            );
+            readings.push((legs, hostile, take));
+        }
+    }
+    for (
+        shape,
+        hostile,
+        DustTake {
+            legs,
+            dust_resting,
+            cu,
+            ..
+        },
+    ) in readings
+    {
+        assert_eq!(dust_resting, 2 * N_LEVELS * hostile as usize);
+        let honest_entries = 2 * N_LEVELS * (VAULTS - hostile) as usize;
+        assert_eq!(legs, honest_entries.min(MAX_LEGS_PER_SWAP as usize));
+        assert!(
+            cu < TOKEN_2022_DUST_TAKE_CU && cu < u64::from(SWAP_COMPUTE_UNIT_LIMIT),
+            "the {shape:?} Token-2022 take on {hostile} hostile vaults used {cu} CU, over \
+             its {TOKEN_2022_DUST_TAKE_CU} ceiling or the {SWAP_COMPUTE_UNIT_LIMIT} clients \
+             send"
+        );
+    }
+}
+
+/// Ceiling on [`token_2022_dust_take`]. Its costliest reading is the
+/// nine-hostile take on a fee-bearing quote leg, 529.9k CU, 20.1k under
+/// [`SWAP_COMPUTE_UNIT_LIMIT`]; the others run 500.3k to 523.5k. The keys
+/// are not ground, so a reading carries whatever rejected ATA bumps they
+/// draw at 1,500 CU each: the plain quote-leg take on eight hostile
+/// vaults read 513.8k on another key draw. No transfer hook can add to
+/// it, whenever its program is set: the leg CPIs pass `transfer_checked`
+/// its four accounts and no hook's extra accounts, so Token-2022 refuses
+/// a hooked transfer (`token_2022_extensions.rs`).
+const TOKEN_2022_DUST_TAKE_CU: u64 = 545_000;
 
 /// Nine hostile vaults' dust on the side a Sell walks costs the take a
 /// skip each, and the take still settles against the honest vault.
@@ -1017,25 +1108,112 @@ fn own_side_dust_take() -> DustTake {
 fn worst_take(heap_bytes: Option<u32>) -> DustTake {
     let mut f = Fixture::bootstrap_first_bump();
     let taker = f.first_bump_depositor(20_000_000, 50_000_000);
-    open_vaults(&mut f, 8, hostile_reference(), DUST_ATOMS, DUST_ATOMS);
+    dust_take(f, &taker, 8, heap_bytes, |_| {})
+}
+
+/// [`worst_take`]'s book with `hostile` of its ten vaults dust and the rest
+/// honest, every vault flipped the same way, sold by `taker` on `f`;
+/// `before_sell` runs on the built book just before the take.
+fn dust_take(
+    mut f: Fixture,
+    taker: &Keypair,
+    hostile: u32,
+    heap_bytes: Option<u32>,
+    before_sell: impl FnOnce(&mut Fixture),
+) -> DustTake {
+    open_vaults(&mut f, hostile, hostile_reference(), DUST_ATOMS, DUST_ATOMS);
     let prime = f.swap_ix(&taker.pubkey(), BUY, 1, Price::INFINITY.as_u32(), u64::MAX);
-    send_at_max_cu(&mut f, &taker, prime).expect("priming revert");
+    send_at_max_cu(&mut f, taker, prime).expect("priming revert");
     for level in 0..N_LEVELS {
         assert_eq!(
-            buy_level(&mut f, &taker, 0, level, 100),
-            8,
+            buy_level(&mut f, taker, 0, level, 100),
+            hostile as usize,
             "one atom a vault"
         );
     }
     // The honest vaults open only now, so the one-atom buys above never
     // reached their cheaper asks.
-    open_vaults(&mut f, 2, ref_bits(), SEED_BASE, SEED_QUOTE);
+    let honest = VAULTS - hostile;
+    open_vaults(&mut f, honest, ref_bits(), SEED_BASE, SEED_QUOTE);
     let prime = f.swap_ix(&taker.pubkey(), BUY, 1, Price::INFINITY.as_u32(), u64::MAX);
-    send_at_max_cu(&mut f, &taker, prime).expect("priming revert");
+    send_at_max_cu(&mut f, taker, prime).expect("priming revert");
     for level in 0..N_LEVELS {
-        assert_eq!(buy_level(&mut f, &taker, 8, level, 50_000_000), 2);
+        assert_eq!(
+            buy_level(&mut f, taker, hostile, level, 50_000_000),
+            honest as usize
+        );
     }
-    sell_the_book(&mut f, &taker, 8, heap_bytes)
+    before_sell(&mut f);
+    sell_the_book(&mut f, taker, hostile, heap_bytes)
+}
+
+/// Nine hostile vaults ahead of one honest one, on SPL-token legs: 144
+/// dust entries skipped, then the honest vault's 16 flipped bids filled.
+fn nine_hostile_take(heap_bytes: Option<u32>) -> DustTake {
+    let mut f = Fixture::bootstrap_first_bump();
+    let taker = f.first_bump_depositor(20_000_000, 50_000_000);
+    dust_take(f, &taker, 9, heap_bytes, |_| {})
+}
+
+/// Which legs of a [`token_2022_dust_take`] are Token-2022 mints.
+#[derive(Clone, Copy, Debug)]
+enum Token2022Legs {
+    /// The quote leg, no extensions.
+    Quote,
+    /// The quote leg, with a 1% transfer fee that bites only once the book
+    /// is built: the Sell's quote payouts and platform fee pay it, and its
+    /// base input is SPL, so the take still settles.
+    QuoteWithFee,
+    /// The base leg, which the Sell pays in.
+    Base,
+    /// Both legs.
+    Both,
+}
+
+/// The transfer fee [`Token2022Legs::QuoteWithFee`] activates.
+const QUOTE_FEE_BPS: u16 = 100;
+
+/// A dust take of `hostile` vaults with `legs` on Token-2022, behind the
+/// client heap frame. Its mints and taker are not ground to first-bump ATAs
+/// (the grind knows only SPL-token legs); the fixed test keys still fix the
+/// reading.
+fn token_2022_dust_take(hostile: u32, legs: Token2022Legs) -> DustTake {
+    let authority = common::test_keypair();
+    let mut svm = common::deploy_with_authority(&authority);
+    let t22 = (common::TOKEN_2022_PROGRAM_ID, true);
+    let spl = (common::SPL_TOKEN_PROGRAM_ID, false);
+    let ((base_program, base_t22), (quote_program, quote_t22)) = match legs {
+        Token2022Legs::Quote | Token2022Legs::QuoteWithFee => (spl, t22),
+        Token2022Legs::Base => (t22, spl),
+        Token2022Legs::Both => (t22, t22),
+    };
+    let fee = matches!(legs, Token2022Legs::QuoteWithFee);
+    let mint = |svm: &mut LiteSVM, t22: bool, fee: bool| match (t22, fee) {
+        (false, _) => common::create_spl_mint(svm, &authority),
+        (true, false) => common::create_token2022_mint(svm, &authority),
+        (true, true) => common::create_token2022_mint_with(
+            svm,
+            &authority,
+            &[ExtensionType::TransferFeeConfig],
+            None,
+            |m, a| vec![common::transfer_fee_config_ix(m, a, 0)],
+        ),
+    };
+    let base_mint = mint(&mut svm, base_t22, false);
+    let quote_mint = mint(&mut svm, quote_t22, fee);
+    let mut f = Fixture::bootstrap_with_legs(
+        svm,
+        authority.insecure_clone(),
+        (base_mint, base_program),
+        (quote_mint, quote_program),
+    );
+    let taker = f.funded_depositor(20_000_000, 50_000_000);
+    dust_take(f, &taker, hostile, Some(SWAP_HEAP_FRAME_BYTES), |f| {
+        if fee {
+            let auth = f.authority.insecure_clone();
+            common::activate_transfer_fee(&mut f.svm, &auth, &quote_mint, QUOTE_FEE_BPS);
+        }
+    })
 }
 
 fn ref_bits() -> u32 {

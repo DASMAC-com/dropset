@@ -20,18 +20,17 @@ mod common;
 use anchor_v2_testing::{Keypair, Signer};
 use common::fixture::{simple_profile, Fixture};
 use common::{
-    assert_program_error, create_token2022_mint_with, send_signed, set_token_account_frozen,
-    TOKEN_2022_PROGRAM_ID,
+    activate_transfer_fee, assert_program_error, create_token2022_mint_with, send_signed,
+    set_token_account_frozen, transfer_fee_config_ix, TOKEN_2022_PROGRAM_ID,
 };
 use dropset::{DropsetError, Price};
-use solana_clock::Clock;
 use solana_instruction::Instruction;
 use solana_pubkey::Pubkey;
 use spl_token_2022_interface::{
     error::TokenError,
     extension::{
         confidential_transfer, default_account_state, group_pointer, interest_bearing_mint,
-        metadata_pointer, pausable, scaled_ui_amount, transfer_fee, transfer_hook, ExtensionType,
+        metadata_pointer, pausable, scaled_ui_amount, transfer_hook, ExtensionType,
     },
     instruction,
     state::AccountState,
@@ -74,34 +73,14 @@ fn assert_admitted(
 /// A transfer-fee config at `bps`, uncapped. Pass `0` to seed the vault
 /// before [`activate_fee`] makes it bite.
 fn transfer_fee_ix(mint: &Pubkey, auth: &Pubkey, bps: u16) -> Instruction {
-    transfer_fee::instruction::initialize_transfer_fee_config(
-        &TOKEN_2022_PROGRAM_ID,
-        mint,
-        Some(auth),
-        Some(auth),
-        bps,
-        u64::MAX,
-    )
-    .unwrap()
+    transfer_fee_config_ix(mint, auth, bps)
 }
 
 /// Raise `mint`'s transfer fee to [`FEE_BPS`] and advance two epochs —
 /// Token-2022 schedules a new fee for the epoch after next.
 fn activate_fee(f: &mut Fixture, mint: Pubkey) {
     let auth = f.authority.insecure_clone();
-    let ix = transfer_fee::instruction::set_transfer_fee(
-        &TOKEN_2022_PROGRAM_ID,
-        &mint,
-        &auth.pubkey(),
-        &[],
-        FEE_BPS,
-        u64::MAX,
-    )
-    .unwrap();
-    send_signed(&mut f.svm, &[&auth], &[ix]);
-    let mut clock = f.svm.get_sysvar::<Clock>();
-    clock.epoch += 2;
-    f.svm.set_sysvar::<Clock>(&clock);
+    activate_transfer_fee(&mut f.svm, &auth, &mint, FEE_BPS);
 }
 
 fn seed(f: &mut Fixture) -> Result<(), String> {
