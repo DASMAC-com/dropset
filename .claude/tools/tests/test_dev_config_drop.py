@@ -106,7 +106,7 @@ class DropTest(unittest.TestCase):
         # The parent header stays: a child table still follows it.
         self.assertIn("[extra]\n\n[extra.deep]", text)
 
-    def test_a_scalar_with_comments_above_loses_them_and_no_others(self) -> None:
+    def test_a_key_with_no_comment_run_takes_no_neighboring_comment(self) -> None:
         self.file.write_text(
             FILE.replace("stale = 1 # no longer read\n", "").replace(
                 "slots = 9", "slots = 9\nwide = 1"
@@ -143,6 +143,30 @@ class DropTest(unittest.TestCase):
         self.assertNotIn("deep", text)
         self.assertNotIn("two = 2", text)
         self.assertEqual(tomllib.loads(text)["extra"], {"one": 1})
+
+    def test_an_emptied_header_takes_the_comment_run_above_it(self) -> None:
+        self.file.write_text("[fleet]\ntotal = 6\n\n# about extra\n[extra]\none = 1\n")
+        self.drop("extra.one")
+        self.assertEqual(self.text(), "[fleet]\ntotal = 6\n")
+
+    def test_a_parent_and_child_both_emptied_both_go(self) -> None:
+        self.file.write_text("[a]\nx = 1\n[a.b]\ny = 2\n[keep]\nk = 1\n")
+        self.drop("a.x", "a.b.y")
+        self.assertEqual(self.text(), "[keep]\nk = 1\n")
+
+    def test_a_key_named_with_its_own_table_is_dropped_once(self) -> None:
+        self.assertEqual(self.drop("extra", "extra.one"), ["extra", "extra.one"])
+        self.assertNotIn("extra", tomllib.loads(self.text()))
+
+    def test_crlf_line_endings_are_kept(self) -> None:
+        self.file.write_bytes(b"[fleet]\r\ntotal = 6\r\n\r\n[tail]\r\nonly = 1\r\n")
+        self.drop("tail.only")
+        self.assertEqual(self.file.read_bytes(), b"[fleet]\r\ntotal = 6\r\n")
+
+    def test_a_comment_holding_a_unicode_line_separator_is_no_refusal(self) -> None:
+        self.file.write_text("[tail]\n# a b\nonly = 1\n[fleet]\ntotal = 6\n")
+        self.drop("tail.only")
+        self.assertEqual(self.text(), "[fleet]\ntotal = 6\n")
 
     def test_a_whole_table_key_drops_its_children(self) -> None:
         self.drop("extra")

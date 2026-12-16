@@ -6,9 +6,9 @@ loads it and calls :func:`run`, so the reader every hook imports stays small.
 The file is kept by hand, comments included, so this is the only way an agent
 removes a key from it, and it removes nothing else:
 
-* a key that is a live manifest row is refused; only a key the manifest does
-  not hold, or a retired row's key, is deleted. A key that names a table drops
-  the whole table;
+* a key that is, holds or sits under a live manifest row is refused; only a
+  key the manifest does not hold, or a retired row's key, is deleted. A key
+  that names a table drops the whole table;
 * a key some on-disk worktree's manifest still reads is refused unless
   ``--force`` (the analyst never passes it);
 * the key's lines go with the unbroken run of comment lines directly above it
@@ -178,32 +178,38 @@ def _removed_lines(lines: list[str], targets: list[tuple[str, ...]]) -> set[int]
     for entry in entries:
         if entry["kind"] == "key" and _within(entry["path"], targets):
             gone.update(range(_above(lines, entry["start"]), entry["end"] + 1))
-    # A header the removal left with no key (and no child table) goes too.
-    for n, head in enumerate(headers):
-        if head["start"] in gone:
-            continue
-        nxt = headers[n + 1]["start"] if n + 1 < len(headers) else len(lines)
-        body = [
-            e
-            for e in entries
-            if e["kind"] == "key" and head["start"] < e["start"] < nxt
-        ]
-        if not body or any(e["start"] not in gone for e in body):
-            continue
-        if any(
-            h["start"] not in gone
-            and h["path"][: len(head["path"])] == head["path"]
-            and h is not head
-            for h in headers
-        ):
-            continue
-        gone.update(range(_above(lines, head["start"]), head["end"] + 1))
+    # A header the removal left with no key (and no child table) goes too;
+    # repeated until none changes, since a child's removal can empty its parent.
+    changed = True
+    while changed:
+        changed = False
+        for n, head in enumerate(headers):
+            if head["start"] in gone:
+                continue
+            nxt = headers[n + 1]["start"] if n + 1 < len(headers) else len(lines)
+            body = [
+                e
+                for e in entries
+                if e["kind"] == "key" and head["start"] < e["start"] < nxt
+            ]
+            if not body or any(e["start"] not in gone for e in body):
+                continue
+            if any(
+                h["start"] not in gone
+                and h["path"][: len(head["path"])] == head["path"]
+                and h is not head
+                for h in headers
+            ):
+                continue
+            gone.update(range(_above(lines, head["start"]), head["end"] + 1))
+            changed = True
     return gone
 
 
 def edit_text(text: str, targets: list[tuple[str, ...]]) -> str:
     """``text`` without ``targets`` and what is tied to them (unproved)."""
-    lines = text.splitlines(keepends=True)
+    # Split on "\n" alone: a comment may hold other line separators.
+    lines = re.findall(r"[^\n]*\n|[^\n]+", text)
     gone = _removed_lines(lines, targets)
     out: list[str] = []
     junctions: set[int] = set()
@@ -292,15 +298,20 @@ def drop(
 ) -> list[str]:
     """Remove ``keys`` from the file at ``path``; the keys dropped."""
     keys = list(dict.fromkeys(keys))
+    # A symlinked file keeps its link; newlines are read and written as is.
+    path = path.resolve()
     try:
-        old_text = path.read_text(encoding="utf-8")
+        with path.open(encoding="utf-8", newline="") as handle:
+            old_text = handle.read()
     except OSError as err:
         raise DropError(f"cannot read {path}: {type(err).__name__}") from None
     old = _parse(old_text, str(path))
     problems = refusals(keys, old, manifest, worktrees, force)
     if problems:
         raise DropError("; ".join(problems))
-    targets = [tuple(k.split(".")) for k in keys]
+    named = [tuple(k.split(".")) for k in keys]
+    # A key inside another named key goes with it.
+    targets = [t for t in named if not any(o != t and t[: len(o)] == o for o in named)]
     new_text = edit_text(old_text, targets)
     if _parse(new_text, "the edited text") != _without(old, targets):
         raise DropError(
@@ -308,7 +319,7 @@ def drop(
         )
     handle, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
-        with os.fdopen(handle, "w", encoding="utf-8") as out:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:
             out.write(new_text)
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)

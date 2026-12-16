@@ -137,7 +137,11 @@ template skips it); once no checkout reads it, a later PR deletes the row.
 For each `retired` or `UNTRACKED` key the file sets, `compare` reads the
 manifest of every worktree under the base checkout and prints
 `still read by <worktrees>` or `no checkout reads it`; a worktree with no
-readable manifest is `unknown` and counts as reading it.
+readable manifest is `unknown` and counts as reading it. `compare --json`
+lists the keys no checkout reads as `dead` and the rest as `held`;
+`dev_config.py drop KEY` deletes a dead one and is the only way an agent
+edits the file (it refuses a live row and a held key, never takes `--force`
+from the analyst, and proves its edit by a re-parse before writing).
 
 **The profile sets no manifest name.** The manifest lists the
 launcher-set names (`environment`) and the names the profile set before
