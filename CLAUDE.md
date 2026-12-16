@@ -69,7 +69,7 @@ draft or not, waiting only on checks) or **pause**:
 `docs/conventions/fleet-winddown.md` → "The listing". Detail: the `schedule`
 skill and `linear-curator.md` → "The scheduler's proposals".
 
-### The architect session
+### The plan session
 
 `architect` asks whether the thing on the board is the right thing to build: the
 **one read-only advisor verb** (design or survey, set by the issue body),
@@ -81,7 +81,7 @@ own tasks on the operator's yes, places only ratified edges, re-prioritizes
 nothing and touches no issue but its own (a spec-tree child appending findings
 to its parent excepted). Its spec loop, spec trees, markers and close: the
 `architect` skill; the worktree mechanism:
-`docs/conventions/architect-sessions-and-gates.md` → "Architect sessions:
+`docs/conventions/plan-sessions-and-gates.md` → "Plan sessions:
 temporary worktree, no PR" on; the spec-tree edge defaults:
 `docs/conventions/linear-filing.md` → "Spec trees: two default edge
 proposals".
@@ -140,7 +140,8 @@ substrate **`issue <n>`**, the one typed issue verb, gives the issue —
 launchable title carries one**, `[Task/Bedrock]` included; a bare title
 refuses at launch, naming the fix. It precedes `Claude:`, `[Operator]`
 marks hand-executed items, and the token never reaches a PR title. Detail:
-same doc.
+same doc; the names (token, agent, role, brief) and the retired words:
+`docs/conventions/vocabulary.md`.
 
 ### Keep Linear tags out of PR bodies and comments
 
@@ -179,7 +180,7 @@ message the curator, or hand it the leftover to file.
 
 **The curator** (`curate`, a daily advisor-tier base-repo session) owns review:
 it moves each ticked, uncommented Backlog task to Todo and changes an issue
-token only on a tick (or an `attended chore` comment). It is the **one writer**
+token only on a tick (or a `chore` comment). It is the **one writer**
 of issues already on the board — edges (the scheduler's overlap edge aside),
 priorities, Todo bodies — and owns the
 Planning document; what a session needs changed on the board it messages to the
@@ -264,7 +265,7 @@ credentials that resolve. The profile is an **optional**
 `docs/conventions/aws-infra.md` → "Agent Toolkit for AWS", its templates under
 `aws-infra.md` → "Linting: yamllint", the provisioning role under
 `aws-infra.md` → "inert by DECISION", and
-`docs/conventions/architect-sessions-and-gates.md` → "The AWS login gate".
+`docs/conventions/plan-sessions-and-gates.md` → "The AWS login gate".
 
 ### Node staging
 

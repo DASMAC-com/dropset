@@ -12,7 +12,7 @@ on the issue itself. `issue <n>` on a `[Chore/<Substrate>]` title
 launches the helper tier with `/chore <n>` as its only prompt; the
 Linear issue is the whole brief, and this skill only kicks it off.
 The launch's shape — substrate, marker, the model probe — is
-`docs/conventions/architect-sessions-and-gates.md` → "Chore sessions: no
+`docs/conventions/plan-sessions-and-gates.md` → "Chore sessions: no
 worktree".
 
 <!-- render:begin task-scratch -->

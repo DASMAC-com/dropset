@@ -152,7 +152,7 @@ branch, so that act and its ordering hazard are gone.
 ## Cycling
 
 The cycle design (command, ask-gated trigger, same-tab
-relaunch, warm bootstrap) was ratified in an architect session
+relaunch, warm bootstrap) was ratified in a plan session
 on 2026-10-05 to bound the hub's quadratic prefix growth. The
 binding budget is the subscription window; the arithmetic that
 sized the 250,000-token and 40-message thresholds used Bedrock

@@ -1,6 +1,6 @@
 ---
 name: ratify-staged
-description: The shared filing-and-review machinery an advisor-tier session (an architect design or survey) runs once its spec is agreed. One filing ask names the N tasks and the blocking edges it proposes; on a yes they are filed Backlog plus the `Session pending` milestone. Then a one-checkbox-per-task review ask, repeated over held and unticked tasks until none is held, with commented tasks folded and their threads resolved. Ends in one batch write moving the whole set to Todo and a close gate asserting none is still parked. Drives `.claude/tools/ratify_staged.py`.
+description: The shared filing-and-review machinery an advisor-tier session (a plan session's design or survey) runs once its spec is agreed. One filing ask names the N tasks and the blocking edges it proposes; on a yes they are filed Backlog plus the `Session pending` milestone. Then a one-checkbox-per-task review ask, repeated over held and unticked tasks until none is held, with commented tasks folded and their threads resolved. Ends in one batch write moving the whole set to Todo and a close gate asserting none is still parked. Drives `.claude/tools/ratify_staged.py`.
 user-invocable: true
 ---
 

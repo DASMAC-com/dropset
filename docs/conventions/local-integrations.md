@@ -11,7 +11,7 @@ headless browser — each in its own file, listed below. None of it is
 enforced on a checkout.
 
 **One exception, and it is new:** the **session helpers** (their own
-files: the verb table, architect sessions, the login gates,
+files: the verb table, plan sessions, the login gates,
 substrate, the model tiers and the rest of the verb family) are
 *committed*, at `.claude/shell/init.zsh` — the shell profile keeps only
 a one-line `source` of them. Their runtime config (model ids,
@@ -55,8 +55,8 @@ topic:
   committed session helpers (`.claude/shell/init.zsh`), then the verb
   table, substrate, the model tiers and the exit estimate, a section
   each.
-- [`architect-sessions-and-gates.md`](architect-sessions-and-gates.md)
-  → "Architect sessions: temporary worktree, no PR" — architect
+- [`plan-sessions-and-gates.md`](plan-sessions-and-gates.md)
+  → "Plan sessions: temporary worktree, no PR" — plan
   sessions, worktree naming and pruning, chore sessions, and the AWS
   and 1Password launch gates, a section each.
 - [`session-verbs.md`](session-verbs.md) → "`_ds_pull`" — the session

@@ -1651,6 +1651,12 @@ class RetokenRunTests(_RunBase):
         self.assertEqual(questions[1]["options"][0]["label"], "Retoken ENG-7")
         self.assertIn("[Explore/Anthropic] → [Architect/Anthropic]", out)
 
+    def test_chore_and_attended_chore_both_read_as_the_chore_keyword(self):
+        for body in ("chore", "`chore`", " Chore\n", "attended chore"):
+            self.assertTrue(rs.is_chore_comment(body), body)
+        for body in ("drop", "chores", "not a chore", ""):
+            self.assertFalse(rs.is_chore_comment(body), body)
+
     def test_the_inbox_chore_round_retokens_and_moves_to_todo(self):
         item = _inbox(4, title="[Operator] Rotate the key")
         item["projectMilestone"] = {"name": rs.CURATOR_MILESTONE}
@@ -1658,7 +1664,7 @@ class RetokenRunTests(_RunBase):
             "id": "c",
             "parentId": None,
             "resolvedAt": None,
-            "body": "attended chore",
+            "body": "chore",
         }
         held = FakeLinear([item], comments={"ENG-4": [open_thread]})
         with self.assertRaisesRegex(RatifyError, "still holds an open thread"):

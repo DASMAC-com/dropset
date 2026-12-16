@@ -99,7 +99,7 @@ pool for the worktree it is about to start (`_ds_cargo_pool <dir>`, when that
 directory exists) and re-evaluates for the tab's own directory once the session
 exits, however it exits. A worded tag's worktree would be created by the CLI
 itself, after that point, and keep the base keys — one reason a worded tag
-refuses at launch (`architect-sessions-and-gates.md` → "Session and worktree
+refuses at launch (`plan-sessions-and-gates.md` → "Session and worktree
 naming").
 
 ### Lanes

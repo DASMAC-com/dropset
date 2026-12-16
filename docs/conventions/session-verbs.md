@@ -5,7 +5,7 @@
 (A task worktree arrives on its `eng-<n>` branch, which `_ds_worktree_ensure`
 pre-creates before `claude -w` reuses it; only a failed pre-create leaves the
 CLI's `worktree-<n>`, which `init-pr` renames — see
-`architect-sessions-and-gates.md` → "Session and worktree naming" for the
+`plan-sessions-and-gates.md` → "Session and worktree naming" for the
 naming table.)
 
 - **`_ds_pull`** (internal) — fast-forward the **base** checkout's
@@ -67,7 +67,7 @@ naming table.)
 - **`issue <n>` on a `[Task/…]` title** — start a **worktree** session:
   `claude -w <tag> -n <tag> --permission-mode auto /init-pr`. This is what
   creates the `<n>` worktree, pre-created on its `eng-<n>` branch (the naming
-  table under `architect-sessions-and-gates.md` → "Session and worktree
+  table under `plan-sessions-and-gates.md` → "Session and worktree
   naming"). This is
   the implementation-session entry point. `issue 882` and `issue eng-882` agree,
   and a worded tag refuses.
@@ -135,7 +135,7 @@ naming table.)
   computed id like an architect's, `/chore <n>` in place of `/init-pr`, a model
   probe before a Bedrock launch, and a `helper` substrate marker so a resume
   keeps both model and provider. A reopen keeps the recorded substrate. See
-  `architect-sessions-and-gates.md` → "Chore sessions: no worktree" for the
+  `plan-sessions-and-gates.md` → "Chore sessions: no worktree" for the
   shape.
 
 - **`schedule [anthropic|bedrock]`** — start **or resume** the **scheduler**'s
@@ -243,7 +243,7 @@ naming table.)
   pass has not stamped it — a scheduler started by hand that day included — or
   the pre-launch that ran left no scheduler, curator or analyst session. Then
   `dev` prints `dev: pre-launch`, clears inherited Bedrock exports, runs the
-  1Password sign-in gate (`architect-sessions-and-gates.md` → "The 1Password
+  1Password sign-in gate (`plan-sessions-and-gates.md` → "The 1Password
   sign-in gate"), the AWS gate and then `.claude/tools/upkeep.py run --if-stale`
   in the typed tab: fast-forward, CLI upgrade, the prune of completed or
   canceled issues' worktrees (always a dry run: the analyst's own prune
@@ -278,7 +278,7 @@ naming table.)
   held: an analyst runs in the typed tab instead, and an analyst that finds no
   `curate-<day>` live dispatches the curator as its first act. A pre-launch that
   left no curator or analyst session reads as fresh again despite the marker
-  (`architect-sessions-and-gates.md` → "The 1Password sign-in gate"), so a retry
+  (`plan-sessions-and-gates.md` → "The 1Password sign-in gate"), so a retry
   is a pre-launch. The report lands under the Planning document's upkeep heading
   as the same blocks plus the items, Markdown bold and one line per cost day,
   which the curator's bootstrap reads; the analyst prunes finished worktrees
@@ -324,7 +324,7 @@ naming table.)
   and `curate-cycle-pending` marker, carrying `DROPSET_DAILY_KIND=curate`. It is
   a **free** daily-role verb (class stamped `free` through the shared resolver;
   lane 0, as the base checkout always is). It runs the 1Password sign-in gate
-  (`architect-sessions-and-gates.md` → "The 1Password sign-in gate") but **no
+  (`plan-sessions-and-gates.md` → "The 1Password sign-in gate") but **no
   AWS gate** (it reads no cost data) and **no upkeep pass** (that is the `dev`
   pre-launch's). Its tab carries `ds_role=curate` around the loop, cleared on
   every way out: `iterm-reorder.py` rests it outermost, just right of the
@@ -406,7 +406,7 @@ naming table.)
   design writes its agreed changes into its parent's (or an ancestor's)
   `# Design spec` section, never that issue's state, title or edges — and
   **where it runs**, its own temporary worktree `<n>` rather than the base repo
-  (see `architect-sessions-and-gates.md` → "Architect sessions: temporary
+  (see `plan-sessions-and-gates.md` → "Plan sessions: temporary
   worktree, no PR").
 
   It keys on the **issue, not the date**, which is the one substantive
@@ -421,7 +421,7 @@ naming table.)
   The session, tab and worktree are all the bare number, like every issue-keyed
   session; a topic is refused with a pointer to file or name the issue first.
   The branch exists because a git worktree always carries one — `eng-<n>`, per
-  the naming table under `architect-sessions-and-gates.md` → "Session and
+  the naming table under `plan-sessions-and-gates.md` → "Session and
   worktree naming"; what these sessions never do is **commit to or push** it,
   which is why the pruner gates them by tier rather than by pushed state.
 

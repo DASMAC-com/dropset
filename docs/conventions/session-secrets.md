@@ -98,7 +98,7 @@ secret fails at the first read.
 
 That same file carries the non-secret launch knobs too — the `[models]`
 tier table (`session-helpers.md` → "Substrate"), `aws.profile`
-(`architect-sessions-and-gates.md` → "The AWS login gate") and the
+(`plan-sessions-and-gates.md` → "The AWS login gate") and the
 `[cargo_pool]` pair (`fleet-and-cargo-pool.md` → "Lanes") — each
 documented where its consumer is rather than listed twice here. They are
 untracked for different reasons: the `[secrets]` refs because they are
@@ -216,15 +216,15 @@ live, so a knob raised since the tab opened reaches the cycled session and
 a knob still missing refuses the relaunch by name. `CARGO_BUILD_JOBS` keeps
 the value the tab's shell was opened with.
 
-| Knob                    | Default      | Bounds                                                                                     |
-| ----------------------- | ------------ | ------------------------------------------------------------------------------------------ |
-| `fleet.total`           | required     | live top-level clients of every class at once                                              |
-| `fleet.cpu_load_max`    | required     | the one-minute load average (cores in use) past which no builder starts                    |
-| `fleet.build_wait_s`    | 120          | a pool-lock wait at or past this refuses another builder                                   |
-| `fleet.reserve_gb`      | physical ÷ 8 | memory headroom kept free; below it every class is refused                                 |
-| `fleet.architect_total` | unset        | live architect sessions at once, each still one of the total; unset, the total alone binds |
-| `cargo_pool.lanes`      | required     | the pool's build lanes (`fleet-and-cargo-pool.md` → "Lanes"), in each launch record        |
-| `CARGO_BUILD_JOBS`      | required     | compiler processes one build runs, from the shell profile; lanes × jobs is the ceiling     |
+| Knob                    | Default      | Bounds                                                                                 |
+| ----------------------- | ------------ | -------------------------------------------------------------------------------------- |
+| `fleet.total`           | required     | live top-level clients of every class at once                                          |
+| `fleet.cpu_load_max`    | required     | the one-minute load average (cores in use) past which no builder starts                |
+| `fleet.build_wait_s`    | 120          | a pool-lock wait at or past this refuses another builder                               |
+| `fleet.reserve_gb`      | physical ÷ 8 | memory headroom kept free; below it every class is refused                             |
+| `fleet.architect_total` | unset        | live plan sessions at once, each still one of the total; unset, the total alone binds  |
+| `cargo_pool.lanes`      | required     | the pool's build lanes (`fleet-and-cargo-pool.md` → "Lanes"), in each launch record    |
+| `CARGO_BUILD_JOBS`      | required     | compiler processes one build runs, from the shell profile; lanes × jobs is the ceiling |
 
 ### The boundary
 
@@ -324,7 +324,7 @@ warning, which still goes on to the gate's refusal. The gate's one re-read of a
 rejected value is bounded the same way. The upkeep pass, best-effort throughout,
 words it `skipping the upkeep pass` instead and the pre-launch goes on (its
 tabs' own reads are bounded in turn). The sign-in gate's own probe read
-(`architect-sessions-and-gates.md` → "The 1Password sign-in gate") runs under
+(`plan-sessions-and-gates.md` → "The 1Password sign-in gate") runs under
 the same wrapper and bound, and refuses in the same words, so no `op read` in
 the shell init is unbounded.
 

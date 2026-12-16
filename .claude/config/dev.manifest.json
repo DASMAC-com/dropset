@@ -115,7 +115,7 @@
   ],
   "rows": [
     {
-      "anchor": "docs/conventions/architect-sessions-and-gates.md \u2192 The AWS login gate",
+      "anchor": "docs/conventions/plan-sessions-and-gates.md \u2192 The AWS login gate",
       "default": null,
       "desc": "The AWS CLI profile the scheduler's login gate checks",
       "key": "aws.profile",

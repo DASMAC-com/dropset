@@ -76,7 +76,7 @@ message turns".
 
 **Never relay another session's wait**: a session that needs the
 operator colors its own tab. Your checkpoints list no other session's
-pending ask, no issue awaiting the operator's Done, no attended chore
+pending ask, no issue awaiting the operator's Done, no chore
 "yours to run"; only your own asks, and a hold only the operator can
 lift that blocks a dispatch you are about to make.
 
@@ -392,7 +392,7 @@ Urgent `Claude:` rows, oldest first, in the order `board_batch.py view` lists
 them, each launched into a free slot ahead of any non-Claude row (an overlap
 that would force a live rebase becomes step 2's overlap edge); then the rest. A
 non-Claude launch while such a row waits names its limit in the next checkpoint
-note (the architect cap, an attended chore, a proposal awaiting its tick).
+note (the architect cap, a chore, a proposal awaiting its tick).
 Moving an issue back to Backlog is the operator's "not now".
 
 ```sh
