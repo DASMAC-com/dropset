@@ -26,6 +26,12 @@ the wrong substrate or tier, or orphan a cost row.
   base-checkout session (a chore) leaves no worktree transcript to read, and
   its markers record only its last launch, so the span adds an allowance for
   a session still running days after that launch.
+* **A session's ``.load`` and ``.class``** (``sessions/<uuid>.load``,
+  ``sessions/<uuid>.class``) — gone with the session's transcript, or, while
+  that transcript is kept, once nothing of the session was written for
+  :data:`SESSION_RECORD_DAYS`. Their readers look back far less: the digest
+  reads a launch record only inside its one-day window, and the load probe
+  counts a ``.class`` only for a live process. An unreadable age keeps them.
 * **Daily counters** — ``plan-cycle-<day>``, ``curate-cycle-<day>``,
   ``plan-prelaunch-<day>``: deleted once the day in the name is more than
   :data:`COUNTER_AGE_DAYS` old. A name whose day does not parse stays.
@@ -73,6 +79,11 @@ COUNTER_PREFIXES = (
     "plan-prelaunch-",
 )
 COUNTER_AGE_DAYS = 14
+
+#: The per-session sidecars this module decides, and their quiet span: many
+#: times the longest reader's window (the digest's one day).
+SESSION_RECORD_SUFFIXES = (".load", ".class")
+SESSION_RECORD_DAYS = 14
 
 KICKOFF_SUFFIX = ".kickoff.md"
 _KICKOFF_RE = re.compile(r"\d+\.kickoff\.md")
@@ -153,6 +164,17 @@ def decide_launch_marker(
     if newest_ts >= quiet_cutoff:
         return False, f"a session within {MARKER_QUIET_DAYS} days"
     return True, f"issue resolved, {MARKER_QUIET_DAYS} quiet days"
+
+
+def decide_session_record(newest_ts: float, *, quiet_cutoff: float) -> tuple[bool, str]:
+    """``(delete, reason)`` for one kept-transcript session's ``.load`` and
+    ``.class``, aged on ``newest_ts``, the newest write of the session's files
+    and transcript. ``0`` (nothing readable) keeps."""
+    if newest_ts <= 0:
+        return False, "age unreadable"
+    if newest_ts >= quiet_cutoff:
+        return False, f"written within {SESSION_RECORD_DAYS} days"
+    return True, f"session quiet {SESSION_RECORD_DAYS} days"
 
 
 def newest_mtime(paths: list[Path]) -> float:

@@ -48,7 +48,9 @@ the **daily counters**, leftover **kick-off files**, **empty worktree
 directories**, and the **append-only logs**, whose old rows are trimmed in place
 rather than the file deleted. A session's other ``sessions/`` files (its
 ``.load`` launch record and ``.class``) go with its transcript as the estimate
-sidecar does, and an orphan's age out with its record.
+sidecar does, an orphan's age out with its record, and those of a session whose
+transcript is kept form their own group, once nothing of the session or its
+transcript was written for 14 days.
 
 The **dropset set is derived forward** (``git worktree list`` → slug of each
 real worktree path), never by string-matching slug prefixes — a prefix would
@@ -96,7 +98,7 @@ never follows a symlink, refuses any entry that escapes its root, and never
 touches the current session. The only other files it deletes are a session's
 **sidecars** beside its substrate record (``.estimate``, ``.changed``,
 ``.load``, ``.class``), each going with its transcript or, for an orphan, with
-its record; and the only files it rewrites are the append-only logs, trimmed
+its record (a kept session's ``.load`` and ``.class`` on the quiet span); and the only files it rewrites are the append-only logs, trimmed
 in place. Dry-run is the default; deletion requires ``--apply``. Standard
 library only.
 """
@@ -615,6 +617,23 @@ def newest_by_session(entries: list[Path]) -> dict[str, float]:
     return newest
 
 
+def kept_transcript_mtimes(records: list[Record]) -> dict[str, float]:
+    """The newest write of each session transcript a kept slug holds, keyed by
+    session id, so a running session ages on its transcript and not only its
+    sidecars."""
+    mtimes: dict[str, float] = {}
+    for r in records:
+        if r.delete:
+            continue
+        try:
+            for p in r.path.iterdir():
+                if p.suffix == ".jsonl" and p.is_file():
+                    mtimes[p.stem] = max(mtimes.get(p.stem, 0.0), p.stat().st_mtime)
+        except OSError:
+            continue
+    return mtimes
+
+
 def hold_undigested(records: list[Record], close_ts: float | None) -> None:
     """Keep every deletable dropset slug holding a transcript the digest has
     not read, in place. A slug dir with no transcript has nothing to read."""
@@ -950,11 +969,16 @@ def scan_marker_root(
     cutoff_ts: float,
     purged: dict[str, Record],
     kept_uuids: set[str],
+    now: float | None = None,
+    transcript_mtimes: dict[str, float] | None = None,
 ) -> list[Record]:
     """Classify every session substrate record. ``purged`` maps each session
     id whose transcript this run deletes to that transcript's slug record, so
     the manifest names a record beside the transcript it goes with — by the
-    slug's tag, or its directory name when it has none."""
+    slug's tag, or its directory name when it has none. With ``now`` given, a
+    kept session's ``.load`` and ``.class`` also go once the session and its
+    transcript (``transcript_mtimes``) were quiet for
+    ``sp.SESSION_RECORD_DAYS``."""
     records: list[Record] = []
     if not root.is_dir():
         return records
@@ -970,7 +994,27 @@ def scan_marker_root(
             # A sidecar of a session whose transcript this run deletes goes
             # with it through `estimate_sidecars`; one of a kept session
             # stays. Only an orphan's is decided here, on the record's rule.
-            if stem in purged or stem in kept_uuids or stem == current_uuid:
+            if stem in purged or stem == current_uuid:
+                continue
+            if stem in kept_uuids:
+                # Its transcript stays, so only the quiet-span rule reaches
+                # the `.load` and `.class`; every other sidecar stays.
+                if now is None or not entry.name.endswith(sp.SESSION_RECORD_SUFFIXES):
+                    continue
+                delete, reason = sp.decide_session_record(
+                    max(newest[stem], (transcript_mtimes or {}).get(stem, 0.0)),
+                    quiet_cutoff=now - sp.SESSION_RECORD_DAYS * SECONDS_PER_DAY,
+                )
+                if delete:
+                    records.append(
+                        Record(
+                            entry,
+                            "session-record",
+                            True,
+                            reason,
+                            entry.stat().st_size,
+                        )
+                    )
                 continue
             if newest[stem] < cutoff_ts:
                 size = entry.stat().st_size
@@ -1015,6 +1059,8 @@ CATEGORY_LABELS = {
     "base-transcript-dir": "base checkout sub-agent dirs (with their transcript)",
     "digests": "session digests (aged)",
     "substrate-marker": "session substrate records (with their transcripts)",
+    "session-record": "session .load and .class files "
+    f"(session quiet {sp.SESSION_RECORD_DAYS} days)",
     "scratch": "base-checkout session scratch (no write in 7 days)",
     "launch-marker": "launch markers (issue resolved, "
     f"{sp.MARKER_QUIET_DAYS} quiet days)",
@@ -1029,6 +1075,7 @@ FILE_CATEGORIES = (
     "base-transcript",
     "digests",
     "substrate-marker",
+    "session-record",
     "launch-marker",
     "daily-counter",
     "kickoff",
@@ -1522,6 +1569,8 @@ def run(argv: list[str]) -> int:
         cutoff_ts=cutoff_ts,
         purged=purged,
         kept_uuids=protected_uuids,
+        now=now,
+        transcript_mtimes=kept_transcript_mtimes(project_records),
     )
     records += scan_scratch_root(
         scratch,
