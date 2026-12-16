@@ -230,7 +230,6 @@ class RealRepo(unittest.TestCase):
         self.commit("m", sign=True)
         self.git("push", "-q")
         self.git("checkout", "-q", "eng-1")
-        # The flag after the upstream, as the bootstrap's rebase spells it.
         self.git("rebase", "-q", "main")
         self.assertIn("1 unsigned of 1", rb.count("main")[1])
         code, line = rb.resign("main", push=True)
