@@ -858,7 +858,7 @@ class DispatchPlacement(unittest.TestCase):
         self.assertEqual(self._worker_index(window), 1)
 
     def test_a_planning_tab_not_last_leaves_the_default(self):
-        # It is in an attention group on the left; appending is the resting order.
+        # It is in an attention group first in the window; appending is the resting order.
         tabs = [self._tab("plan", "plan"), self._tab("a")]
         window = self._window(tabs, current=tabs[0])
         self.assertIsNone(self._worker_index(window))
@@ -926,7 +926,7 @@ class DispatchPlacement(unittest.TestCase):
             )
         )
         # Index 1 then 2: each insert pushes the planning tab right by one, so
-        # A sits left of B and both sit left of the planning tab.
+        # A comes before B and both come before the planning tab.
         self.assertEqual(
             self.log,
             [

@@ -364,6 +364,14 @@ def load_manifest(path: Path) -> dict[str, Row]:
             )
         shell_names[row.shell_name] = key
         rows[key] = row
+    owners: dict[str, str] = {}
+    for key, row in rows.items():
+        for alias in row.aliases:
+            if alias in rows or alias in owners:
+                raise DevConfigError(
+                    f"{path}: {key}: alias {alias} is already a key or alias"
+                )
+            owners[alias] = key
     return rows
 
 

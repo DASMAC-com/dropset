@@ -1978,7 +1978,7 @@ class LastStepTests(unittest.TestCase):
     def test_a_clean_signal_is_recorded_and_logged(self):
         result, step = self._step([])
         self.assertEqual(result["tab"], {"marked": True, "moved": True, "misses": []})
-        self.assertIn("green at the left edge", result["notes"][-1])
+        self.assertIn("green and first", result["notes"][-1])
         [entry] = [json.loads(x) for x in self.log.read_text().splitlines()]
         self.assertEqual(entry["session"], "sid-1")
         self.assertEqual(entry["mode"], "close")
@@ -2255,7 +2255,7 @@ class EndClientTests(unittest.TestCase):
                 "misses": ["could not move /dev/ttys001 first"],
             },
         )
-        self.assertNotIn("green at the left edge", " ".join(printed["notes"]))
+        self.assertNotIn("green and first", " ".join(printed["notes"]))
         self.assertIn("could not move", " ".join(printed["notes"]))
 
     def test_no_after_exit_child_without_a_kill(self):

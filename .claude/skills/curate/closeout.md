@@ -54,7 +54,7 @@ writes.
    ```
 
    No issue and no state: the cost line is only printed. The tab
-   stays, green at the left edge, for the operator to close; the
+   stays, green and first, for the operator to close; the
    outcome is on the tab and in the close log.
 
 If this session is not live at the close, nothing ends it and

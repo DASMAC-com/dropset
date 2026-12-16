@@ -204,7 +204,7 @@ ends no client, as `--no-exit` does; a Done or Canceled close releases one the
 same way before its removal. A pauser with no PR parks on the brief alone, which
 must then be the issue body's last paragraph (there is no PR number to tie it
 to). It ends through the close tool's shared last step, as every session kind
-does (below): the operator sees one green tab at the left edge per parked
+does (below): the operator sees one green tab first per parked
 session and closes it. The mark outlives the client: it is a parked mark
 (`iterm-attend.sh --mark --parked`), so the client's SessionEnd hook re-asserts
 it rather than clearing it, and a park with `--no-exit` or over a stale lock

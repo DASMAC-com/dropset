@@ -328,8 +328,8 @@ naming table.)
   1Password sign-in gate") but **no AWS gate** (it reads no cost data) and **no
   upkeep pass** (that is the `dev` pre-launch's). Its tab carries
   `ds_role=curate` around the loop, cleared on every way out: `iterm-reorder.py`
-  rests it outermost, just right of the scheduler's tab, so `Cmd-9` lands on it,
-  and `session_dispatch.py` opens worker tabs left of both. Sourcing the init
+  rests it last, just after the scheduler's tab, so `Cmd-9` lands on it,
+  and `session_dispatch.py` opens worker tabs before both. Sourcing the init
   warns once if a `curate` command on `PATH` is shadowed. `fleet` and
   `issue <n>` leave it alone — it names no issue.
 
@@ -346,8 +346,8 @@ naming table.)
   whose reopen refuses while a live client holds it, as `schedule`'s does. It
   runs the 1Password sign-in gate but no AWS gate and no upkeep pass (the
   pre-launch ran both). Its tab carries `ds_role=analyze`: `iterm-reorder.py`
-  rests it left of the scheduler's, and `session_dispatch.py` opens worker tabs
-  left of it. What the session does is the `analyze` skill's: the day's lever
+  rests it before the scheduler's, and `session_dispatch.py` opens worker tabs
+  before it. What the session does is the `analyze` skill's: the day's lever
   fold in this visible tab (its stamp, `.claude/.fold-last-run.json`, written by
   `upkeep.py fold-stamp` and said by the scheduler through
   `upkeep.py fold-today`), the fold's hand-off to the already-running curator,
@@ -358,7 +358,7 @@ naming table.)
   (`upkeep.py recheck`). Two acts sit outside the ask: the unasked prune and the
   daily memory judge, below. The session ends on a stand-down ask, put only once
   the scheduler's tab is open; a yes ends the session
-  (`close_session.py --end`), the tab left green at the left edge for the
+  (`close_session.py --end`), the tab left green and first for the
   operator to close; "Keep it open" leaves it running.
 
   **Done means prune.** An issue marked Done or Canceled releases

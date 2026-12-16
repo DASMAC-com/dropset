@@ -174,7 +174,7 @@ notification threads (held ones included); on the removal path it runs
 `make clean`, so the build trees free their disk now, and removes the
 tree. Never
 remove a worktree any other way. Last, the session **ends itself**:
-the tab goes green at the left edge and the client exits; the
+the tab goes green and first and the client exits; the
 operator closes the tab, and the outcome is on the tab and in the
 close log (`docs/conventions/fleet-winddown.md` → "The day's end
 order"). Exit 2 means Done landed and the removal did not; relay

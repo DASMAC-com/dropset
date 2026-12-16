@@ -185,6 +185,16 @@ class TestGet(Fixture):
         with self.assertRaisesRegex(dc.DevConfigError, "iterm.retired_rightmost"):
             self.config().get("iterm.rightmost")
 
+    def test_an_alias_naming_a_key_is_refused(self) -> None:
+        rows = [
+            {"key": "a.b", "kind": "toggle", "aliases": ["a.c"]},
+            {"key": "a.c", "kind": "toggle"},
+        ]
+        self.manifest.write_text(json.dumps({"rows": rows}), encoding="utf-8")
+        self.write("")
+        with self.assertRaisesRegex(dc.DevConfigError, "alias a.c"):
+            self.config().get("a.b")
+
     def test_a_malformed_alias_list_is_refused(self) -> None:
         self.manifest.write_text(
             json.dumps({"rows": [{"key": "a.b", "kind": "toggle", "aliases": "x"}]}),

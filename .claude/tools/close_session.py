@@ -70,7 +70,7 @@ stays, the operator closes it. No tool closes a tab. In order:
    ``iterm_api`` with that checkout as its working directory, since the
    attend script and the driver file of the session's own tree went with it.
 2. Record the outcome: ``tab`` in the result (``{marked, moved, misses}``),
-   the closing note composed from it — green at the left edge only when
+   the closing note composed from it — green and first only when
    both calls succeeded — and one JSON line appended to the git-ignored
    close log in the main checkout, ``.claude/scratch/close-log.jsonl``
    (time, session, issue, mode, state, marked, moved, misses,
@@ -1624,10 +1624,10 @@ def tab_outcome(misses: list[str]) -> dict:
 
 
 def tab_note(tab: dict) -> str:
-    """The closing note's tab half: green at the left edge only when both
+    """The closing note's tab half: green and first only when both
     calls succeeded, else each miss by name."""
     if tab["marked"] and tab["moved"]:
-        return "the tab is green at the left edge, for the operator to close"
+        return "the tab is green and first, for the operator to close"
     return (
         f"the tab is not fully signalled ({'; '.join(tab['misses'])}); "
         "the operator closes it"

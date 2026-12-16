@@ -2,7 +2,7 @@
 """FIFO attention-ordering of iTerm2 tabs (prototype).
 
 A single app-level daemon that keeps each iTerm2 window's tabs sorted into
-attention groups so you can park at position 1 and sweep right:
+attention groups so you can park at position 1 and sweep toward last:
 
     [ yellow: any kind ] [ green board ] [ closed ] [ promoted ]
     [ green chores ] [ green executors ] [ green designs ]
@@ -18,7 +18,7 @@ attention groups so you can park at position 1 and sweep right:
 * Green chores (chore tabs and a waiting analyst), executors (task tabs and
   any tab of unknown kind), designs (architect tabs).
 * The rest, then the resting daily roles: the analyst's, the scheduler's
-  (`plan`), and the curator's, outermost so Command-9 lands on it.
+  (`plan`), and the curator's, last so Command-9 lands on it.
 
 A tab's kind is the `user.ds_role` variable its launcher sets
 (`.claude/shell/init.zsh`): a daily role (`plan` / `curate` / `analyze`), or
@@ -120,7 +120,7 @@ ROLE_VARIABLE = "user.ds_role"
 PLAN_ROLE = "plan"
 CURATE_ROLE = "curate"
 ANALYZE_ROLE = "analyze"
-#: The daily roles, outermost first: a tab carrying two reads as the first.
+#: The daily roles, in reading order: a tab carrying two reads as the first.
 DAILY_ROLES = (CURATE_ROLE, PLAN_ROLE, ANALYZE_ROLE)
 #: The board sessions, whose waiting tabs head the green tabs.
 BOARD_ROLES = (PLAN_ROLE, CURATE_ROLE)
