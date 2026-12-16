@@ -220,6 +220,14 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("cannot read", err.getvalue())
 
+    def test_gate_line_skips_the_exit_marker_and_says_the_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "g.output"
+            log.write_text("gate | green\n[exited with code 0]\n\n")
+            self.assertEqual(rs.gate_line(log), "Gate: gate | green (exit code 0)\n")
+            log.write_text("[exited with code 3]\n")
+            self.assertEqual(rs.gate_line(log), "Gate: (no output; exit code 3)\n")
+
     def test_schema_names_every_facts_key(self):
         out = io.StringIO()
         with redirect_stdout(out):

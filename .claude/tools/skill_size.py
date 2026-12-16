@@ -640,6 +640,12 @@ def main(argv: list[str] | None = None) -> int:
         line = headroom_line(args.root, args.path)
         if line:
             print(line)
+        # Lazy: convention_refs imports this module.
+        from convention_refs import pointer_line
+
+        pointed = pointer_line(args.root, args.path)
+        if pointed:
+            print(pointed)
         return 0
 
     if args.changed:

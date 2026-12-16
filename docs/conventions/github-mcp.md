@@ -379,4 +379,5 @@ across worktrees"). Write one with
 
 The secrets inventory, the secret-versus-variable rule, the required
 status checks mirror, token permissions and the fork caveat live in
-[`github-actions.md`](github-actions.md).
+[`github-actions.md`](github-actions.md) → "Repository secrets", "Required
+status checks", "Token permissions" and "Forks get no secrets".
