@@ -15,7 +15,7 @@ import review_tier  # noqa: E402
 
 # Built by concatenation so this file's own text trips no integrity pattern.
 NOQA = "x = 1  # no" + "qa: E402"
-SKIP = "@unittest.skip" + 'Unless(shutil.which("git"))'
+SKIP = "@unittest." + "skip" + 'Unless(shutil.which("git"))'
 STAMP = "2026-12-14T10:00:00Z"
 
 
