@@ -502,14 +502,14 @@ update a file** ends in a full printout, unasked, in this order:
 
 1. **One line** naming the sender and what it changed.
 1. **Where the round stands.**
-1. **What is new** since the operator's last feedback, each item marked
-   `(new)`.
+1. **What is new** since the operator's last feedback (before any
+   feedback, since the session began), each item marked `(new)`.
 1. **What the operator must look at or do now.**
 
-The printout **stands alone**: it replaces any earlier review request
-and never points back to one for the list. A message that changes
-nothing and prints nothing triggers none. This binds plan sessions
-only.
+The printout **stands alone**: it replaces every earlier review request
+(an announcement, a tick ask, an `AskUserQuestion`) and never points
+back to one for the list. A message that changes nothing and prints
+nothing triggers none. This binds plan sessions only.
 
 ### Spec trees: outline first, break down when due
 
