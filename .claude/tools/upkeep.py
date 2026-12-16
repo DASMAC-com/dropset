@@ -2536,7 +2536,7 @@ def _stores(s: dict) -> list[dict]:
     step = (
         "a path a tool wrote that .claude/config/stores.manifest.json does"
         " not list, so nothing purges it; add a row and a purge rule for it"
-        " there, or fix the tool that wrote it and delete the directory"
+        " there, or fix the tool that wrote it and delete it"
     )
     return [
         _item("stores", OPERATOR, f"stores: {entry} is {step}")
