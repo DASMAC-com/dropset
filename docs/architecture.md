@@ -165,14 +165,18 @@ the program's heap bound (see **Order matching** → **Implementation notes — 
 and capacity**). Its heap cost, 56 CU, is charged on every program invocation in
 the transaction, CPIs included, so behind it the eight-hostile take costs 493.6k
 and the nine-hostile one 506.6k. With Token-2022 legs behind the frame (the
-quote leg, the base leg, or both) the two shapes cost 500.3k to 523.5k. A 1%
-transfer fee on the quote leg costs more: the Sell pays SPL base in, so it
-settles, and its quote payouts and platform fee pay the fee. Its nine-hostile
-take, at 529.9k, is the costliest measured. These Token-2022 keys are not ground
-to first-bump ATAs, so each reading carries the rejected bumps its keys draw, at
-1,500 CU each (one take read 513.8k and 500.3k on two draws).
+quote leg, the base leg, or both) the two shapes cost 500.3k to 523.5k. On a
+quote leg with an active 1% transfer fee the Sell still settles, since it pays
+SPL base in, and its quote payouts and platform fee pay the fee; its
+nine-hostile take, at 529.9k, is the costliest measured. These Token-2022 keys
+are not ground to first-bump ATAs, so each reading carries the rejected bumps
+its keys draw, at 1,500 CU each (one take read 513.8k and 500.3k on two draws),
+and part of a gap between two shapes may be bumps. Buy-side dust takes,
+including the mirror on a fee-bearing base leg, are not measured.
 `SWAP_COMPUTE_UNIT_LIMIT` is 550,000 CU, sized from the framed eight-hostile
-take plus a 56,396 CU margin; it clears the costliest by 20,060 CU (about 4%).
+take plus a 56,396 CU margin; it clears the costliest by 20,060 CU (about 4%)
+on these keys, about thirteen rejected bumps, so it is not a bound for every
+key draw.
 `create_market` admits a transfer-hook mint, but no hook runs inside a take,
 whenever its program is set: the leg CPIs pass `transfer_checked` no hook
 accounts, so Token-2022 refuses a hooked transfer

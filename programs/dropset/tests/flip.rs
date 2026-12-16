@@ -968,11 +968,11 @@ fn the_dust_takes_on_token_2022_legs_fit_the_limit() {
 /// nine-hostile take on a fee-bearing quote leg, 529.9k CU, 20.1k under
 /// [`SWAP_COMPUTE_UNIT_LIMIT`]; the others run 500.3k to 523.5k. The keys
 /// are not ground, so a reading carries whatever rejected ATA bumps they
-/// draw at 1,500 CU each: the plain quote-leg take on eight vaults read
-/// 513.8k on another key draw. No transfer hook can add to it, whenever
-/// its program is set: the leg CPIs pass `transfer_checked` its four
-/// accounts and no hook's extra accounts, so Token-2022 refuses a hooked
-/// transfer (`token_2022_extensions.rs`).
+/// draw at 1,500 CU each: the plain quote-leg take on eight hostile
+/// vaults read 513.8k on another key draw. No transfer hook can add to
+/// it, whenever its program is set: the leg CPIs pass `transfer_checked`
+/// its four accounts and no hook's extra accounts, so Token-2022 refuses
+/// a hooked transfer (`token_2022_extensions.rs`).
 const TOKEN_2022_DUST_TAKE_CU: u64 = 545_000;
 
 /// Nine hostile vaults' dust on the side a Sell walks costs the take a

@@ -33,15 +33,17 @@
 //!
 //! [`SWAP_COMPUTE_UNIT_LIMIT`] was sized as the framed eight-hostile take
 //! plus a 56,396 CU margin; it clears the costliest measured take by 20,060
-//! CU (about 4%). No transfer hook runs inside a take, whenever its program
-//! is set: the leg CPIs pass `transfer_checked` no hook accounts, so
-//! Token-2022 refuses a hooked transfer (see
+//! CU (about 4%) on its keys, about thirteen rejected bumps, so not for
+//! every key draw. Buy-side dust takes, including the mirror on a
+//! fee-bearing base leg, are not measured. No transfer hook runs inside a
+//! take, whenever its program is set: the leg CPIs pass `transfer_checked`
+//! no hook accounts, so Token-2022 refuses a hooked transfer (see
 //! `programs/dropset/tests/token_2022_extensions.rs`). One static limit,
 //! not one sized per take from simulation, is the ruled design. A priority
 //! fee is charged on the requested limit, not the units consumed, so the
 //! gap between the limit and an ordinary take is paid on every swap, and
-//! the limit is no higher than the 56,396 CU margin needs. Raising
-//! the vault cap scales the flush and the walk, by up to sixteen entries a
+//! the limit is no higher than the 56,396 CU margin needs. Raising the
+//! vault cap scales the flush and the walk, by up to sixteen entries a
 //! vault, so a cap change re-measures those tests and this limit first.
 //!
 //! The limit does **not** lift the leg cap: a take fills at most
@@ -68,8 +70,8 @@
 
 /// The `SetComputeUnitLimit` a client sends ahead of a bare `swap`, 20,060
 /// CU over the costliest measured take behind the client heap frame
-/// (529,940 CU). See the module docs for the measurements and which clients
-/// it binds.
+/// (529,940 CU, on its test keys). See the module docs for the
+/// measurements and which clients it binds.
 pub const SWAP_COMPUTE_UNIT_LIMIT: u32 = 550_000;
 
 /// The `RequestHeapFrame` a client sends ahead of a bare `swap`: 256 KiB, the
