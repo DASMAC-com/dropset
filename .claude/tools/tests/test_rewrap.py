@@ -213,6 +213,10 @@ class Rewrap(unittest.TestCase):
                 (self._file("q.py", 'x = """\none\ntwo\n"""\n'), "--line", "1"),
                 "quotes",
             ),
+            (
+                (self._file("b.py", 'x = """\n\n\n"""\n'), "--line", "2"),
+                "is blank",
+            ),
             ((self._file("hard.md", "one  \ntwo\n"), "--line", "1"), "hard line break"),
             ((self._file("crlf.md", "one\r\ntwo\r\n"), "--line", "1"), "CRLF"),
             ((self._file("sx.md", "Title words\n=====\n"), "--line", "1"), "setext"),

@@ -99,6 +99,26 @@ class TierTests(unittest.TestCase):
         )
         self.assertEqual(tier_of(fl, text), "trivial")
 
+    def test_the_text_bounds_are_inclusive(self):
+        fl = files(("docs/a.md", 130), ("tui/src/ui.rs", 20))
+        text = diff("docs/a.md", ["new"] * 65, ["old"] * 65) + diff(
+            "tui/src/ui.rs", ["const X: u8 = 2;"] * 10, ["const X: u8 = 1;"] * 10
+        )
+        self.assertEqual(tier_of(fl, text), "trivial")
+
+    def test_a_text_diff_adding_control_flow_is_not_trivial(self):
+        fl = files(("docs/a.md", 100), ("tui/src/ui.rs", 4))
+        text = diff("docs/a.md", ["new"] * 50, ["old"] * 50) + diff(
+            "tui/src/ui.rs", ["if x { draw(); }"], ["draw();"]
+        )
+        self.assertNotEqual(tier_of(fl, text), "trivial")
+
+    def test_a_text_diff_over_five_files_is_not_trivial(self):
+        fl = files(*[(f"docs/{i}.md", 20) for i in range(6)])
+        self.assertNotEqual(
+            tier_of(fl, "".join(diff(p["path"], ["n"], ["o"]) for p in fl)), "trivial"
+        )
+
     def test_a_diff_with_many_code_lines_past_the_bound_is_not_trivial(self):
         fl = files(("docs/a.md", 40), ("tui/src/ui.rs", 40))
         text = diff("docs/a.md", ["new"] * 20, ["old"] * 20) + diff(

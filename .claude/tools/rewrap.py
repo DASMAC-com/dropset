@@ -395,11 +395,10 @@ def rewrap_docstring(
     lines: list[str], index: int, width: int, changed_only: bool = False
 ) -> tuple[int, int, list[str]]:
     top, bottom = _docstring_rows(lines, index)
-    body = lines[top : bottom + 1]
-    indents = [len(x) - len(x.lstrip()) for x in body if x.strip()]
-    base = min(indents)
     if not lines[index].strip():
         raise RewrapError(f"line {index + 1} is blank")
+    body = lines[top : bottom + 1]
+    base = min(len(x) - len(x.lstrip()) for x in body if x.strip())
     texts = [x[base:] if x.strip() else "" for x in body]
     first, last, new = _rewrap_prose(
         texts, index - top, width - base, changed_only, index + 1
