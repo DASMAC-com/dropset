@@ -69,11 +69,9 @@ pub use fee::FeeRate;
 pub(crate) use id::{is_letter_or_digit, is_lower, is_lower_or_digit, shaped};
 pub use id::{AssetId, ChainName, Exchange, MarketId, Token, VenueId};
 pub use quote::{
-    FeeCharge, FeeRounding, FeeSide, FeeSource, FeeToken, Fill, MinUnit, PartialReason, QuoteError,
-    QuoteRequest, Specified, VenueFee,
+    FeeCharge, FeeRounding, FeeSide, FeeSource, FeeToken, Fill, MinUnit, PartialReason, Quote,
+    QuoteAnswer, QuoteError, QuoteRequest, Specified, VenueFee,
 };
-#[expect(unused_imports, reason = "implemented by the market snapshots")]
-pub use quote::{Quote, QuoteAnswer};
 pub use side::Side;
 pub use state::{MarketState, Publish};
 pub use status::{Reason, Status};

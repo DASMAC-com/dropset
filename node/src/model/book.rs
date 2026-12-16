@@ -6,8 +6,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::{
-    Amount, FeeCharge, FeeRounding, FeeSide, Fill, MarketId, MinUnit, PartialReason, QuoteError,
-    QuoteRequest, Side, Specified, StateVersion, UnixMicros, VenueFee,
+    Amount, CostState, Costs, FeeCharge, FeeRounding, FeeSide, Fill, MarketId, MinUnit,
+    PartialReason, Quote, QuoteAnswer, QuoteError, QuoteRequest, Side, Specified, StateVersion,
+    UnixMicros, VenueFee,
 };
 
 /// The highest power of ten a level's value may be scaled by.
@@ -656,6 +657,81 @@ fn check_side(side: &[Level], ahead: impl Fn(u64, u64) -> bool) -> Result<(), Bo
 pub enum Snapshot {
     /// An exchange's order book.
     Book(BookSnapshot),
+}
+
+/// A book answers through `quote_with`, with the market's venue fee read
+/// from the cost state. The request's `now` is not read.
+impl Quote for BookSnapshot {
+    fn market(&self) -> &MarketId {
+        &self.market
+    }
+
+    fn version(&self) -> &StateVersion {
+        &self.version
+    }
+
+    fn received(&self) -> UnixMicros {
+        self.received
+    }
+
+    fn venue_time(&self) -> Option<UnixMicros> {
+        self.venue_time
+    }
+
+    /// The errors come in the order `ZeroAmount`, `FeeUnknown`, then
+    /// whatever `quote_with` gives.
+    fn quote(&self, req: &QuoteRequest, costs: &CostState) -> Result<QuoteAnswer, QuoteError> {
+        let (Specified::ExactIn(amount) | Specified::ExactOut(amount)) = req.amount;
+        if amount.is_zero() {
+            return Err(QuoteError::ZeroAmount);
+        }
+        let fee = costs
+            .venue_fee(&self.market)
+            .ok_or(QuoteError::FeeUnknown)?;
+        let answer = self.quote_with(req, &fee)?;
+        Ok(QuoteAnswer {
+            market: self.market.clone(),
+            version: self.version,
+            amount_in: answer.amount_in,
+            amount_out: answer.amount_out,
+            fill: answer.fill,
+            venue_fee: answer.fee,
+            costs: Costs::NONE,
+            steps: answer.steps,
+        })
+    }
+}
+
+impl Quote for Snapshot {
+    fn market(&self) -> &MarketId {
+        match self {
+            Snapshot::Book(book) => Quote::market(book),
+        }
+    }
+
+    fn version(&self) -> &StateVersion {
+        match self {
+            Snapshot::Book(book) => Quote::version(book),
+        }
+    }
+
+    fn received(&self) -> UnixMicros {
+        match self {
+            Snapshot::Book(book) => Quote::received(book),
+        }
+    }
+
+    fn venue_time(&self) -> Option<UnixMicros> {
+        match self {
+            Snapshot::Book(book) => Quote::venue_time(book),
+        }
+    }
+
+    fn quote(&self, req: &QuoteRequest, costs: &CostState) -> Result<QuoteAnswer, QuoteError> {
+        match self {
+            Snapshot::Book(book) => book.quote(req, costs),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1828,6 +1904,120 @@ mod tests {
                     checked += 1;
                 }
                 assert!(checked > 10, "{side:?} {with:?}");
+            }
+        }
+    }
+
+    /// A cost state holding `fee` for `book`'s market, or no fee at all.
+    fn costs(book: &BookSnapshot, fee: Option<VenueFee>) -> CostState {
+        let fees: super::super::FeeTable = fee
+            .into_iter()
+            .map(|fee| (book.market().clone(), fee))
+            .collect();
+        CostState::new(Arc::new(fees), Arc::default())
+    }
+
+    #[test]
+    fn a_quote_through_the_trait_is_quote_with_and_the_snapshots_labels() {
+        let book = quote_book();
+        let mut answered = 0;
+        for side in [Side::SellBase, Side::BuyBase] {
+            for exact_in in [true, false] {
+                for with in all_fees() {
+                    let state = costs(&book, Some(with));
+                    for amount in sweep() {
+                        let req = request(side, exact_in, amount);
+                        let got = Quote::quote(&book, &req, &state);
+                        match book.quote_with(&req, &with) {
+                            Ok(want) => {
+                                let got = got.unwrap();
+                                assert_eq!(
+                                    got,
+                                    QuoteAnswer {
+                                        market: book.market().clone(),
+                                        version: book.version(),
+                                        amount_in: want.amount_in,
+                                        amount_out: want.amount_out,
+                                        fill: want.fill,
+                                        venue_fee: want.fee,
+                                        costs: Costs::NONE,
+                                        steps: want.steps,
+                                    }
+                                );
+                                answered += 1;
+                            }
+                            Err(want) => assert_eq!(got, Err(want)),
+                        }
+                    }
+                }
+            }
+        }
+        assert!(answered > 100, "{answered}");
+    }
+
+    #[test]
+    fn the_trait_returns_the_snapshots_own_fields() {
+        let book = build(|_| {}).unwrap();
+        assert_eq!(Quote::market(&book), book.market());
+        assert_eq!(Quote::version(&book), &book.version());
+        assert_eq!(Quote::received(&book), book.received());
+        assert_eq!(Quote::venue_time(&book), book.venue_time());
+    }
+
+    #[test]
+    fn no_fee_is_fee_unknown_and_a_zero_request_comes_first() {
+        let book = quote_book();
+        let none = costs(&book, None);
+        let req = request(Side::SellBase, true, 1_000_000);
+        assert_eq!(book.quote(&req, &none), Err(QuoteError::FeeUnknown));
+        let zero = request(Side::BuyBase, false, 0);
+        assert_eq!(book.quote(&zero, &none), Err(QuoteError::ZeroAmount));
+        // A fee for another market is no fee for this one.
+        let other = build(|parts| {
+            parts.market = MarketId::parse("coinbase:BTC-USDC").unwrap();
+        })
+        .unwrap();
+        let elsewhere = costs(&other, Some(fee(FeeToken::Quote, FeeRounding::Up)));
+        assert_eq!(book.quote(&req, &elsewhere), Err(QuoteError::FeeUnknown));
+    }
+
+    #[test]
+    fn an_unknown_fee_comes_before_an_empty_book() {
+        let book = build(|parts| parts.bids.clear()).unwrap();
+        let req = request(Side::SellBase, true, 1_000);
+        assert_eq!(
+            book.quote(&req, &costs(&book, None)),
+            Err(QuoteError::FeeUnknown)
+        );
+        let with = costs(&book, Some(fee(FeeToken::Quote, FeeRounding::Up)));
+        assert_eq!(book.quote(&req, &with), Err(QuoteError::EmptyBook));
+    }
+
+    #[test]
+    fn a_book_ignores_the_requests_clock() {
+        let book = quote_book();
+        let state = costs(&book, Some(fee(FeeToken::Input, FeeRounding::Up)));
+        let early = request(Side::BuyBase, true, 1_000_000);
+        let late = QuoteRequest {
+            now: UnixMicros(u64::MAX),
+            ..early
+        };
+        assert_eq!(book.quote(&early, &state), book.quote(&late, &state));
+    }
+
+    #[test]
+    fn a_book_snapshot_quotes_as_the_book_inside_it() {
+        let book = quote_book();
+        let snapshot = Snapshot::Book(book.clone());
+        assert_eq!(snapshot.market(), Quote::market(&book));
+        assert_eq!(snapshot.version(), Quote::version(&book));
+        assert_eq!(snapshot.received(), book.received());
+        assert_eq!(snapshot.venue_time(), book.venue_time());
+        for with in [None, Some(fee(FeeToken::Output, FeeRounding::Down))] {
+            let state = costs(&book, with);
+            for amount in [0, 1, 1_000_000, 10_000_000_000] {
+                let req = request(Side::SellBase, true, amount);
+                assert_eq!(snapshot.quote(&req, &state), book.quote(&req, &state));
             }
         }
     }

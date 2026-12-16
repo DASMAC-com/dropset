@@ -887,6 +887,14 @@ name in the crate root hides Rust's own `core` there.
   error given is the first found in this order: `ZeroAmount`, `EmptyBook`,
   `BelowMinimum`, `Overflow`, save a sum past 128 bits before a minimum can
   be judged, which is `Overflow`.
+- **A book's `Quote`** (`book.rs`) returns the snapshot's own `market`,
+  `version`, `received` and `venue_time`. Its `quote` gives `ZeroAmount` for a
+  zero request, then `FeeUnknown` when `CostState::venue_fee` has no fee for the
+  market, then calls `quote_with` with that fee and returns any error it gives.
+  The answer is the snapshot's market and version with the `BookQuote`'s
+  amounts, fill, fee and steps, and `Costs::NONE`, since an exchange has no
+  chain fee and no tip. It ignores the request's `now`. `Snapshot` implements
+  `Quote` by passing each call to its variant.
 - **`MarketState`** (`state.rs`) is what the node holds for one market:
   `Syncing { since }`, `Live { snapshot, since }` or
   `Excluded { reason, since }`. Only `Live` holds a copy, an
