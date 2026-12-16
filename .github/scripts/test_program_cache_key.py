@@ -228,7 +228,11 @@ class KeyTest(unittest.TestCase):
         with self.assertRaisesRegex(pck.CacheKeyError, "nope"):
             self.key("default")
 
-    def test_real_lock_closure_resolves(self):
+    def test_real_tree_keys_every_variant(self):
+        # The test workflow's code filter skips `.github/scripts/**`, so a
+        # PR editing only this script runs no key step; this is its check.
+        keys = {v: pck.cache_key(REPO, v, dict(ENV)) for v in pck.VARIANTS}
+        self.assertEqual(len(set(keys.values())), len(pck.VARIANTS))
         lock = (REPO / "Cargo.lock").read_text(encoding="utf-8")
         lines = pck.lock_closure(lock, pck.CLOSURE_ROOTS)
         self.assertTrue(any(line.startswith("dropset ") for line in lines))
