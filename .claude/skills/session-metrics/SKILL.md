@@ -66,11 +66,8 @@ and still write the account — never nothing.
 
 It reads the transcripts in its own process, so nothing but the
 block enters context. It prices every substrate at Bedrock rates,
-unlabelled. The block's lines: the total and the main loop's model;
-turns, cold reloads and cache-hit; a build session's rebases and
-changed lines; the instructions in KB; the final prefix and output in
-tokens; the main loop's and sub-agents' shares (the tool's
-`to_brief` docstring has the layout).
+unlabelled. The block is a pure table, one figure per row
+(`docs/conventions/context-economy.md` → "The session metrics block").
 
 **3. Write the account**, ending the message with:
 

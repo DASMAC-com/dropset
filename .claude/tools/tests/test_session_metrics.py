@@ -886,7 +886,7 @@ class Costing(unittest.TestCase):
                 self.assertIn(
                     f"withheld, no rate for {MODEL}", sm.cost_line(report, "d")
                 )
-                self.assertIn("cost withheld", sm.to_brief(report, "a"))
+                self.assertRegex(sm.to_brief(report, "a"), r"Cost +withheld, no rate")
                 self.assertIn("**Cost withheld**", sm.to_markdown(report, "a"))
         # A dev config with no table at all, and one that cannot be read.
         for body in ('[linear]\nteam_id = "t"\n', "[models\n"):
@@ -1808,7 +1808,7 @@ class ColdReloadTests(unittest.TestCase):
             ]
         )
         self.assertEqual(report["cold_reloads"].count, 0)
-        self.assertIn("0 cold reloads", sm.to_brief(report, "x"))
+        self.assertRegex(sm.to_brief(report, "x"), r"Cold reloads +0\n")
 
     def test_the_subscription_cost_block_prices_its_cold_reloads(self):
         agg = sm.SessionAggregator()
@@ -1854,7 +1854,7 @@ class ExitBrief(unittest.TestCase):
         agg.ingest_main_line(assistant(self._USAGE, "", model))
         return agg.finish(substrate)
 
-    def test_a_session_with_no_branch_prints_the_six_line_block(self):
+    def test_a_session_with_no_branch_prints_a_pure_table(self):
         agg = sm.SessionAggregator()
         agg.ingest_main_line(assistant(self._USAGE, "", MODEL))
         agg.ingest_subagent_line("lens a", assistant(self._USAGE, "", MODEL))
@@ -1863,25 +1863,170 @@ class ExitBrief(unittest.TestCase):
         sub = sm.money(report["subagent_cost"].total())
         self.assertEqual(
             sm.to_brief(report, "abcd1234"),
-            f"Session abcd1234: {sm.money(report['total_cost'].total())} · {MODEL}\n"
-            "  1 turns · 0 cold reloads · Cache-hit 99%\n"
-            "  0.0 KB instructions\n"
-            "  910 final prefix · 5K output\n"
-            f"  Main loop {main}\n"
-            f"  Sub-agents {sub}, of which 1 on {MODEL} {sub}\n",
+            "Session abcd1234\n"
+            + "".join(
+                f"  {label:<16}{value}\n"
+                for label, value in (
+                    ("Model", MODEL),
+                    ("Cost", sm.money(report["total_cost"].total())),
+                    ("Main loop", main),
+                    ("Sub-agents", sub),
+                    ("Turns", "1"),
+                    ("Cold reloads", "0"),
+                    ("Cache hit", "99%"),
+                    ("Final prefix", "910 tokens"),
+                    ("Output", "5K tokens"),
+                    ("Instructions", "0.0 KB"),
+                )
+            ),
         )
 
-    def test_a_build_session_adds_rebases_then_changed_lines(self):
+    def _episode(self, kind, phase, turns, seconds, cost, moved=True):
+        return sm.RebaseEpisode(
+            kind=kind,
+            phase=phase,
+            conflicted=False,
+            moved=moved,
+            at=None,
+            index=0,
+            seconds=seconds,
+            turns=turns,
+            cost=cost,
+        )
+
+    def _build_report(self):
         report = self._report(sm.SUBSTRATE_BEDROCK)
         report["cwd"] = "/repo/.claude/worktrees/2771"
-        report["rebases"] = [
-            types.SimpleNamespace(kind="rebase"),
-            types.SimpleNamespace(kind="enqueue"),
-            types.SimpleNamespace(kind="rebase"),
+        report["reached_review"] = True
+        report["rebase_episodes"] = [
+            self._episode("rebase", "opening", 2, 60, 0.0001),
+            self._episode("rebase", "review", 4, 300, 0.0002),
+            self._episode("rebase", "queue", 7, 240, 0.0001),
+            self._episode("re-enqueue", "queue", 4, 360, 0.0001),
+            self._episode("rebase", "review", 1, 5, 0.0, moved=False),
         ]
-        lines = sm.to_brief(report, "x", 1348).splitlines()
-        self.assertEqual(lines[2], "  2 rebases · 1,348 changed lines")
-        self.assertEqual(lines[3], "  0.0 KB instructions")
+        return report
+
+    def test_a_build_session_prints_the_build_rows_and_the_episode_table(self):
+        report = self._build_report()
+        ctx = sm.BriefContext(role="Claude task", target=1000)
+        text = sm.to_brief(report, "x", 1348, ctx)
+        lines = text.splitlines()
+        self.assertEqual(lines[1], "  Role            Claude task")
+        self.assertIn("  Changed lines   1,348", lines)
+        self.assertIn("  Over PR target  1,000", lines)
+        self.assertEqual(lines[-6], "  Opening rebase  yes")
+        self.assertEqual(lines[-5], "")
+        head, *rows = lines[-4:]
+        self.assertEqual(head.split(), ["Count", "Turns", "Time", "Cost", "Share"])
+        self.assertEqual(rows[0].split()[2:5], ["1", "2", "1m"])
+        self.assertEqual(rows[1].split()[2:5], ["2", "11", "9m"])
+        self.assertEqual(rows[2].split()[1:4], ["1", "4", "6m"])
+
+    def test_no_row_carries_text_after_its_value(self):
+        text = sm.to_brief(self._build_report(), "x", 1348, sm.BriefContext())
+        first = text.split("\n\n")[0].splitlines()[1:]
+        for row in first:
+            label, _, value = row.strip().partition("  ")
+            self.assertNotIn(" · ", row)
+            self.assertNotIn(",  ", row)
+            self.assertTrue(value.strip(), row)
+
+    def test_the_target_row_prints_only_past_the_target(self):
+        report = self._build_report()
+        under = sm.to_brief(report, "x", 800, sm.BriefContext())
+        self.assertNotIn("Over PR target", under)
+        over = sm.to_brief(report, "x", 801, sm.BriefContext(target=800))
+        self.assertIn("Over PR target  800", over)
+
+    def test_the_opening_rebase_row_names_why_it_did_not_run(self):
+        report = self._build_report()
+        report["rebase_episodes"] = []
+        off = sm.to_brief(report, "x", 5, sm.BriefContext(opening_off=True))
+        self.assertIn("Opening rebase  no, switched off", off)
+        idle = sm.to_brief(report, "x", 5, sm.BriefContext())
+        self.assertIn("Opening rebase  no, main had not moved", idle)
+        report["reached_review"] = False
+        self.assertNotIn("Opening rebase", sm.to_brief(report, "x", 5))
+
+    def test_a_session_with_no_episode_prints_no_second_table(self):
+        report = self._build_report()
+        report["rebase_episodes"] = []
+        self.assertNotIn("\n\n", sm.to_brief(report, "x", 5))
+
+    def test_the_exit_print_adds_only_the_after_close_row(self):
+        report = self._build_report()
+        in_session = sm.to_brief(report, "x", 5, sm.BriefContext())
+        turns = report["totals"].turns
+        total = report["total_cost"].total()
+        report["day_span"] = sm.DaySpan(last="2026-12-15T10:02:00")
+        exit_print = sm.to_brief(
+            report,
+            "x",
+            5,
+            sm.BriefContext(in_session=(turns - 3, total / 2, "2026-12-15T10:01:00")),
+        )
+        self.assertTrue(exit_print.startswith(in_session.split("\n\n")[0]))
+        last = exit_print.splitlines()[-1].split()
+        self.assertEqual(last[:3], ["After", "close", "3"])
+        self.assertEqual(last[3], "1m")
+        self.assertEqual(last[-1], "50%")
+        # Missing figures leave the row out.
+        self.assertEqual(sm.to_brief(report, "x", 5, sm.BriefContext()), in_session)
+
+    def test_a_daily_role_has_no_build_rows_and_adds_its_day(self):
+        report = self._build_report()
+        ctx = sm.BriefContext(role="Scheduler", daily=(12.5, 3))
+        lines = sm.to_brief(report, "x", 1348, ctx).splitlines()
+        self.assertEqual(lines[4], f"  Cost today      {sm.money(12.5)}")
+        self.assertEqual(lines[5], "  Cycles today    3")
+        text = "\n".join(lines)
+        for gone in ("Changed lines", "Opening rebase", "Forced rebases"):
+            self.assertNotIn(gone, text)
+
+    def test_an_architect_record_adds_its_rows_once_it_exists(self):
+        report = self._report(sm.SUBSTRATE_BEDROCK)
+        self.assertNotIn("Rounds", sm.to_brief(report, "x"))
+        report["architect"] = {
+            "rounds": 3,
+            "questions": 11,
+            "ticks": 7,
+            "spec_lines": 240,
+            "tasks_filed": 9,
+        }
+        lines = sm.to_brief(report, "x").splitlines()
+        self.assertEqual(
+            [ln.split(None, 1)[0] for ln in lines[-5:]],
+            ["Rounds", "Questions", "Ticks", "Spec", "Tasks"],
+        )
+        self.assertIn("  Tasks filed     9", lines)
+
+    def test_the_full_report_opens_with_the_block_and_lists_each_episode(self):
+        report = self._build_report()
+        block = sm.to_brief(report, "x", 5)
+        md = sm.to_markdown(report, "x", block)
+        self.assertLess(md.index("Session x"), md.index("**Totals**"))
+        self.assertIn("**Episodes**:", md)
+        self.assertEqual(md.count("\n- rebase, "), 4)
+        self.assertIn("- re-enqueue, queue: 4 turns, 6m", md)
+
+    def test_the_in_session_record_round_trips_for_the_exit_print(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = self._report(sm.SUBSTRATE_BEDROCK)
+            report["cwd"] = f"{tmp}/.claude/worktrees/2771"
+            report["day_span"] = sm.DaySpan(last="2026-12-15T10:01:00")
+            self.assertIsNone(sm.kept_in_session(report["cwd"], "sid-1"))
+            sm.keep_in_session(report, "sid-1")
+            turns, cost, at = sm.kept_in_session(report["cwd"], "sid-1")
+            self.assertEqual(turns, report["totals"].turns)
+            self.assertAlmostEqual(cost, report["total_cost"].total())
+            self.assertEqual(at, "2026-12-15T10:01:00")
+
+    def test_a_role_is_named_by_its_verb_and_a_tasks_kind(self):
+        self.assertEqual(sm.role_name("task", "claude"), "Claude task")
+        self.assertEqual(sm.role_name("task", "product"), "Product task")
+        self.assertEqual(sm.role_name("schedule", None), "Scheduler")
+        self.assertIsNone(sm.role_name(None, None))
 
     def test_the_build_line_leaves_out_what_does_not_apply(self):
         self.assertEqual(sm.build_line(1, None), "1 rebase")
@@ -1956,8 +2101,7 @@ class ExitBrief(unittest.TestCase):
             "Command running in background with ID: b1. Output is being written to: x",
         )
         self.assertIsNone(sm.rebase_count(report))
-        lines = sm.to_brief(report, "x", 40).splitlines()
-        self.assertEqual(lines[2], "  40 changed lines")
+        self.assertIn("  Changed lines   40", sm.to_brief(report, "x", 40).splitlines())
 
     def test_a_backgrounded_rebase_tool_marks_the_full_report_incomplete(self):
         report = self._bash_session(
@@ -1997,9 +2141,9 @@ class ExitBrief(unittest.TestCase):
     def test_a_withheld_block_names_the_model_and_prints_no_dollars(self):
         report = self._report(sm.SUBSTRATE_BEDROCK, "claude-x")
         lines = sm.to_brief(report, "a").splitlines()
-        self.assertEqual(
-            lines[0], "Session a: cost withheld, no rate for claude-x · claude-x"
-        )
+        self.assertEqual(lines[0], "Session a")
+        self.assertIn("  Model           claude-x", lines)
+        self.assertIn("  Cost            withheld, no rate for claude-x", lines)
         self.assertFalse(any("$" in ln for ln in lines), lines)
         self.assertFalse(any("Main loop" in ln or "Sub-agents" in ln for ln in lines))
 
@@ -2008,12 +2152,13 @@ class ExitBrief(unittest.TestCase):
         agg.ingest_main_line(assistant(self._USAGE, "", MODEL))
         agg.ingest_subagent_line("lens", assistant(self._USAGE, "", "claude-x"))
         report = agg.finish(sm.SUBSTRATE_BEDROCK)
-        head = sm.to_brief(report, "a").splitlines()[0]
-        self.assertEqual(
-            head,
-            "Session a: {} (excluding claude-x, no rate) · {}".format(
-                sm.money(report["total_cost"].total()), MODEL
+        lines = sm.to_brief(report, "a").splitlines()
+        self.assertIn(f"  Model           {MODEL}", lines)
+        self.assertIn(
+            "  Cost            {} (excluding claude-x, no rate)".format(
+                sm.money(report["total_cost"].total())
             ),
+            lines,
         )
 
     def test_the_final_prefix_is_the_last_billed_request(self):
@@ -2030,27 +2175,20 @@ class ExitBrief(unittest.TestCase):
             )
         )
         brief = sm.to_brief(agg.finish(sm.SUBSTRATE_BEDROCK), "x")
-        self.assertIn("  412K final prefix · 58K output\n", brief)
+        self.assertIn("  Final prefix    412K tokens\n", brief)
+        self.assertIn("  Output          58K tokens\n", brief)
 
-    def test_sub_agents_break_down_by_model(self):
+    def test_sub_agents_are_one_total_with_nothing_after_it(self):
         agg = sm.SessionAggregator()
         agg.ingest_main_line(assistant(self._USAGE, "", MODEL))
         agg.ingest_subagent_line("lens a", assistant(self._USAGE, "", MODEL))
-        agg.ingest_subagent_line("lens b", assistant(self._USAGE, "", MODEL))
         agg.ingest_subagent_line(
             "survey", assistant(self._USAGE, "", "claude-haiku-5-5")
         )
         report = agg.finish(sm.SUBSTRATE_BEDROCK)
-        one = sm.Cost.price_by_model(report["subagents"][0].by_model).total()
-        haiku = next(s for s in report["subagents"] if s.agent == "survey")
         brief = sm.to_brief(report, "x")
         self.assertIn(
-            "Sub-agents {}, of which 2 on {} {} and 1 on claude-haiku-5-5 {}".format(
-                sm.money(report["subagent_cost"].total()),
-                MODEL,
-                sm.money(2 * one),
-                sm.money(sm.Cost.price_by_model(haiku.by_model).total()),
-            ),
+            "  Sub-agents      {}\n".format(sm.money(report["subagent_cost"].total())),
             brief,
         )
 
@@ -2139,7 +2277,7 @@ class ExitBrief(unittest.TestCase):
 
     def test_an_unpriced_model_withholds_the_figure(self):
         report = self._report(sm.SUBSTRATE_BEDROCK, "claude-x")
-        self.assertIn("cost withheld, no rate for claude-x", sm.to_brief(report, "a"))
+        self.assertIn("withheld, no rate for claude-x", sm.to_brief(report, "a"))
         self.assertIsNone(sm.estimate_record(report, "sid")["cost_usd"])
 
     def test_main_prints_the_block_under_brief(self):
@@ -2169,9 +2307,9 @@ class ExitBrief(unittest.TestCase):
         self.assertEqual(rc, 0)
         # Not a terminal, so the markdown form a closing message pastes.
         lines = stdout.getvalue().splitlines()
-        self.assertTrue(lines[0].startswith("**Session sid: $"), lines)
+        self.assertEqual(lines[0], "**Session sid**", lines)
         self.assertEqual(lines[1:3], ["", "```text"], lines)
-        self.assertTrue(lines[-2].startswith("  Main loop $"), lines)
+        self.assertTrue(lines[-2].startswith("  Instructions"), lines)
         self.assertEqual(lines[-1], "```", lines)
 
     def test_markdown_bolds_the_top_line_and_fences_the_rest_as_text(self):
@@ -2220,7 +2358,7 @@ class ExitBrief(unittest.TestCase):
         lines = stdout.getvalue().splitlines()
         self.assertEqual(lines[0], f"{sm.BOLD}{lines[0][4:-4]}{sm.RESET}", lines)
         self.assertNotIn("```", stdout.getvalue())
-        self.assertTrue(lines[-1].startswith("  Main loop $"), lines)
+        self.assertTrue(lines[-1].startswith("  Instructions"), lines)
 
     def test_main_writes_the_sidecar_and_prints_only_the_brief(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2248,7 +2386,7 @@ class ExitBrief(unittest.TestCase):
                     ]
                 )
             self.assertEqual(rc, 0)
-            self.assertTrue(stdout.getvalue().startswith("**Session sid: $"))
+            self.assertTrue(stdout.getvalue().startswith("**Session sid**"))
             self.assertNotIn("## Session metrics", stdout.getvalue())
             record = json.loads(out_path.read_text(encoding="utf-8"))
         report = self._report(sm.SUBSTRATE_BEDROCK)
@@ -2403,7 +2541,7 @@ class ExitBriefSidecarFailure(unittest.TestCase):
                     ]
                 )
         self.assertEqual(rc, 0)
-        self.assertTrue(stdout.getvalue().startswith("**Session sid: "))
+        self.assertTrue(stdout.getvalue().startswith("**Session sid**"))
         self.assertIn("estimate sidecar not written", stderr.getvalue())
 
 

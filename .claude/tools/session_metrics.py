@@ -1866,6 +1866,7 @@ class SessionAggregator:
             "rebases_unknown_count": self.friction.rebase_unknown_count,
             "enqueues_unread": self.friction.enqueue_unread_count,
             "rebase_episodes": self.friction.episodes,
+            "reached_review": self.friction._gate_seen,
             "day_span": day_span,
             "wait": self.wait.finish(),
             "days": dict(sorted(self.days.items())),
@@ -2300,11 +2301,32 @@ def _day_span_line(span: DaySpan) -> str:
     return line + "\n"
 
 
-def to_markdown(report: dict, session_label: str) -> str:
-    """Render the compact Markdown summary printed by default."""
+def _episode_listing(report: dict) -> str:
+    """Each rebase and re-enqueue episode on its own row, as the full report
+    lists them under the brief."""
+    rows = []
+    for ep in report.get("rebase_episodes") or []:
+        cost = "-" if ep.cost is None else money(ep.cost)
+        rows.append(
+            f"- {ep.kind}, {ep.phase}{', conflicted' if ep.conflicted else ''}"
+            f"{'' if ep.moved else ', moved nothing'}: {ep.turns} turns, "
+            f"{duration(ep.seconds)}, {cost}\n"
+        )
+    return "**Episodes**:\n" + "".join(rows) if rows else ""
+
+
+def to_markdown(report: dict, session_label: str, brief: str | None = None) -> str:
+    """Render the compact Markdown summary printed by default. ``brief`` is
+    `to_brief`'s block, which the report opens with, the episodes listed on
+    their own rows beneath it."""
     totals: Totals = report["totals"]
     out: list[str] = []
     out.append(f"## Session metrics — {session_label}\n\n")
+    if brief:
+        out.append(brief_for_markdown(brief) + "\n")
+        listing = _episode_listing(report)
+        if listing:
+            out.append(listing + "\n")
 
     # **Dollars first, on both substrates.** The headline is the number the
     # small-PRs convention is trying to drive down, so it leads; a subscription session
@@ -3025,83 +3047,280 @@ def _heaviest_models(by_model: dict[str, Tokens]) -> list[str]:
     return SubAgentLine(agent="", by_model=by_model).models()
 
 
-def _subagent_clause(subagents: list[SubAgentLine], sub: Cost) -> str:
-    """``Sub-agents $B, of which 3 on <model> $C and 1 on <model> $D``, each
-    agent counted under its heaviest model and priced on its own split, its
-    unrated models' share left out as the headline leaves it out."""
-    groups: dict[str, list[float]] = {}
-    for line in subagents:
-        models = line.models()
-        if models:
-            cost = Cost.price_by_model(line.by_model, rated_only=True).total()
-            groups.setdefault(models[0], []).append(cost)
-    parts = [
-        f"{len(costs)} on {model} {money(sum(costs))}"
-        for model, costs in sorted(groups.items(), key=lambda mc: -sum(mc[1]))
+DEFAULT_PR_TARGET = 1_000
+LABEL_WIDTH = 16
+# A daily role's verb as the brief's Role row names it; a task is named by its
+# launch kind too, and a verb outside the table prints as its own name.
+ROLE_NAMES = {
+    "task": "task",
+    "chore": "Chore",
+    "architect": "Architect",
+    "schedule": "Scheduler",
+    "curate": "Curator",
+    "analyze": "Analyst",
+}
+DAILY_VERBS = frozenset({"schedule", "curate", "analyze"})
+ARCHITECT_ROWS = (
+    ("rounds", "Rounds"),
+    ("questions", "Questions"),
+    ("ticks", "Ticks"),
+    ("spec_lines", "Spec lines"),
+    ("tasks_filed", "Tasks filed"),
+)
+
+
+@dataclass
+class BriefContext:
+    """What the brief takes beyond the report: the session's role (the digest's
+    verb and launch kind), its changed lines and PR target, the opening
+    rebase's verdict, a daily role's day, and the figures the in-session print
+    kept (``in_session``: turns and dollars), which make the exit print's
+    ``After close`` row. Every field left ``None`` leaves its row out."""
+
+    role: str | None = None
+    changed: int | None = None
+    target: int = DEFAULT_PR_TARGET
+    opening_off: bool = False
+    daily: tuple[float, int] | None = None
+    in_session: tuple[int, float, str | None] | None = None
+
+
+def role_name(verb: str | None, kind: str | None) -> str | None:
+    """``Claude task`` / ``Product task`` / ``task`` for a task by its launch
+    kind, else the verb's name, ``None`` for a session no verb launched."""
+    if verb not in ROLE_NAMES:
+        return None
+    if verb == "task":
+        return {"claude": "Claude task", "product": "Product task"}.get(
+            kind or "", "Task"
+        )
+    return ROLE_NAMES[verb]
+
+
+def duration(seconds: int | None) -> str:
+    """``45s``, ``9m`` or ``1h05m``; ``-`` when the stamps gave none."""
+    if seconds is None:
+        return "-"
+    if seconds < 60:
+        return f"{seconds}s"
+    minutes = seconds // 60
+    if minutes < 60:
+        return f"{minutes}m"
+    return f"{minutes // 60}h{minutes % 60:02d}m"
+
+
+def _episode_rows(report: dict) -> list[tuple[str, str, int, str, float | None]]:
+    """The second table's rows as ``(label, count, turns, time, cost)`` over
+    the episode record: the opening rebase (a moved rebase before the first
+    gate run), forced rebases (any later one) and re-enqueues."""
+    episodes = report.get("rebase_episodes") or []
+    groups = (
+        (
+            "Opening rebase",
+            [
+                e
+                for e in episodes
+                if e.kind == "rebase" and e.moved and e.phase == "opening"
+            ],
+        ),
+        ("Forced rebases", [e for e in episodes if e.kind == "rebase" and e.forced()]),
+        ("Re-enqueues", [e for e in episodes if e.kind == "re-enqueue"]),
+    )
+    rows = []
+    for label, group in groups:
+        if not group:
+            continue
+        costs = [e.cost for e in group]
+        cost = None if None in costs else sum(costs)
+        seconds = [e.seconds for e in group]
+        rows.append(
+            (
+                label,
+                str(len(group)),
+                sum(e.turns for e in group),
+                duration(None if None in seconds else sum(seconds)),
+                cost,
+            )
+        )
+    return rows
+
+
+def _share(cost: float | None, total: float | None) -> str:
+    if cost is None or not total:
+        return "-"
+    return f"{cost / total * 100.0:.0f}%"
+
+
+def _table(
+    rows: list[tuple[str, str, int, str, float | None]], total: float | None
+) -> str:
+    """The second table: a header over right-aligned columns, the cost header
+    left over its figures. A row is ``(label, count, turns, time, cost)``."""
+    cells = [
+        (
+            label,
+            count,
+            str(turns),
+            time,
+            "-" if cost is None else money(cost),
+            _share(cost, total),
+        )
+        for label, count, turns, time, cost in rows
     ]
-    return f"Sub-agents {money(sub.total())}, of which " + " and ".join(parts)
+    heads = ("Count", "Turns", "Time", "Cost", "Share")
+    widths = [max(len(h), *(len(c[i + 1]) for c in cells)) for i, h in enumerate(heads)]
+    head = " " * (2 + LABEL_WIDTH)
+    head += "  ".join(
+        h.ljust(widths[i]) if h == "Cost" else h.rjust(widths[i])
+        for i, h in enumerate(heads)
+    )
+    lines = [head.rstrip()]
+    for cell in cells:
+        lines.append(
+            "  "
+            + cell[0].ljust(LABEL_WIDTH)
+            + "  ".join(cell[i + 1].rjust(widths[i]) for i in range(len(heads)))
+        )
+    return "\n".join(lines) + "\n"
 
 
-def to_brief(report: dict, session_label: str, changed: int | None = None) -> str:
+def to_brief(
+    report: dict,
+    session_label: str,
+    changed: int | None = None,
+    ctx: BriefContext | None = None,
+) -> str:
     """The session metrics block, one layout wherever it prints — inside the
     closing message (``--brief``, and the close tool's ``brief``) and again in
-    the launcher's exit print, after the client has gone:
+    the launcher's exit print, after the client has gone, which adds only the
+    ``After close`` row. A pure table: one figure per row, a label and a
+    value, nothing after the value.
 
     ```
-    Session 461a5a52: $6.93 · claude-opus-5-5
-      101 turns · 0 cold reloads · Cache-hit 99%
-      3 rebases · 1,348 changed lines
-      171.4 KB instructions
-      412K final prefix · 58K output
-      Main loop $5.19
-      Sub-agents $1.74, of which 3 on claude-opus-5-5 $1.74
+    Session 461a5a52
+      Role            Claude task
+      Model           claude-sonnet-5-5
+      Cost            $6.93
+      Main loop       $5.19
+      Sub-agents      $1.74
+      Turns           101
+      Cold reloads    0
+      Cache hit       99%
+      Final prefix    412K tokens
+      Output          58K tokens
+      Instructions    171.4 KB
+      Changed lines   1,348
+      Over PR target  1,000
+      Opening rebase  yes
+
+                      Count  Turns  Time  Cost   Share
+      Opening rebase      1      2    1m  $0.09     1%
+      Forced rebases      2     11    9m  $0.84    12%
+      Re-enqueues         1      4    6m  $0.31     4%
+      After close                3    1m  $0.12     2%
     ```
 
-    The top line is the total and the main loop's model, heaviest first. The
-    third line is `build_line` over `rebase_count` and ``changed`` (the
-    branch's changed lines, `changed_lines`), left out when neither applies.
-    The fourth is the instruction-load meter's figure, the connected servers'
-    share inside it. The fifth is the main loop's last billed prefix and its
-    output summed over the session, in tokens.
+    A row whose figure does not apply is left out, and the second table when
+    it has no row. ``Over PR target`` prints only past the target, which is its
+    value; ``Opening rebase`` in the first table only for a build session that
+    reached review (``yes``, ``no, switched off`` or ``no, main had not
+    moved``). A daily role has no build rows and adds ``Cost today`` and
+    ``Cycles today`` after ``Cost``; an architect's record adds ``Rounds``,
+    ``Questions``, ``Ticks``, ``Spec lines`` and ``Tasks filed`` when
+    ``report["architect"]`` holds them. The full report opens with this block.
 
     Every substrate is priced at Bedrock rates, unlabelled. An unrated model
-    is named as excluded on the top line, and the figure is withheld only
-    when no billable model has a rate, as in `to_markdown`; a withheld block
-    prints no dollar lines.
+    is named as excluded on the cost row, and the figure is withheld only when
+    no billable model has a rate, as in `to_markdown`; a withheld block prints
+    no dollar rows.
     """
+    ctx = ctx or BriefContext()
+    if changed is not None and ctx.changed is None:
+        ctx.changed = changed
     totals: Totals = report["totals"]
     total: Cost | None = report["total_cost"]
     unpriced = report["unpriced_models"]
+    cold: ColdReloads = report["cold_reloads"]
+    daily = ctx.daily is not None
+    build = tag_from_cwd(report.get("cwd")) is not None and not daily
+    rows: list[tuple[str, str]] = []
+    if ctx.role:
+        rows.append(("Role", ctx.role))
+    models = _heaviest_models(totals.by_model)
+    if models:
+        rows.append(("Model", " and ".join(models)))
     if total is None:
-        figure = "cost " + withheld(unpriced)
+        rows.append(("Cost", withheld(unpriced)))
     else:
         figure = money(total.total())
         if unpriced:
             figure += f" ({excluding(unpriced)})"
-    main_models = _heaviest_models(totals.by_model)
-    head = " · ".join([figure, *([" and ".join(main_models)] if main_models else [])])
-    cold: ColdReloads = report["cold_reloads"]
-    rows = [
-        f"{totals.turns} turns · "
-        f"{cold.count} cold reload{'' if cold.count == 1 else 's'} · "
-        f"Cache-hit {report['cache_hit_rate'] * 100.0:.0f}%"
-    ]
-    build = build_line(rebase_count(report), changed)
-    if build:
-        rows.append(build)
-    load = report.get("instruction_load")
-    if load is not None:
-        rows.append(f"{load.kilobytes()} instructions")
-    rows.append(
-        f"{kilo(totals.prefix_last)} final prefix · {kilo(totals.output)} output"
-    )
-    if total is not None:
-        rows.append(f"Main loop {money(report['session_cost'].total())}")
+        rows.append(("Cost", figure))
+        if ctx.daily is not None:
+            rows.append(("Cost today", money(ctx.daily[0])))
+            rows.append(("Cycles today", str(ctx.daily[1])))
+        rows.append(("Main loop", money(report["session_cost"].total())))
         sub: Cost = report["subagent_cost"]
         if sub.total() > 0.0:
-            rows.append(_subagent_clause(report["subagents"], sub))
-    body = "".join(f"  {row}\n" for row in rows)
-    return f"Session {session_label}: {head}\n{body}"
+            rows.append(("Sub-agents", money(sub.total())))
+    rows += [
+        ("Turns", str(totals.turns)),
+        ("Cold reloads", str(cold.count)),
+        ("Cache hit", f"{report['cache_hit_rate'] * 100.0:.0f}%"),
+        ("Final prefix", f"{kilo(totals.prefix_last)} tokens"),
+        ("Output", f"{kilo(totals.output)} tokens"),
+    ]
+    load = report.get("instruction_load")
+    if load is not None:
+        rows.append(("Instructions", load.kilobytes()))
+    if build and ctx.changed:
+        rows.append(("Changed lines", f"{ctx.changed:,}"))
+        if ctx.changed > ctx.target:
+            rows.append(("Over PR target", f"{ctx.target:,}"))
+    if build and report.get("reached_review"):
+        opened = any(
+            e.kind == "rebase" and e.moved and e.phase == "opening"
+            for e in report.get("rebase_episodes") or []
+        )
+        verdict = (
+            "yes"
+            if opened
+            else "no, switched off"
+            if ctx.opening_off
+            else "no, main had not moved"
+        )
+        rows.append(("Opening rebase", verdict))
+    record = report.get("architect") or {}
+    for key, label in ARCHITECT_ROWS:
+        if isinstance(record.get(key), int):
+            rows.append((label, f"{record[key]:,}"))
+    body = "".join(f"  {label.ljust(LABEL_WIDTH)}{value}\n" for label, value in rows)
+    out = f"Session {session_label}\n{body}"
+
+    money_total = None if total is None else total.total()
+    table = _episode_rows(report) if build else []
+    if ctx.in_session is not None and money_total is not None:
+        kept_turns, kept_cost, kept_at = ctx.in_session
+        late = totals.turns - kept_turns
+        if late > 0:
+            span = report["day_span"]
+            seconds = None
+            if kept_at and span.last and span.last >= kept_at:
+                seconds = int(
+                    (_parse_stamp(span.last) - _parse_stamp(kept_at)).total_seconds()
+                )
+            table.append(
+                (
+                    "After close",
+                    "",
+                    late,
+                    duration(seconds),
+                    max(0.0, money_total - kept_cost),
+                )
+            )
+    if table:
+        out += "\n" + _table(table, money_total)
+    return out
 
 
 BOLD, RESET = "\033[1m", "\033[0m"
@@ -3238,6 +3457,127 @@ def recorded_changed_lines(cwd: str | None, session_id: str) -> int | None:
         return None
 
 
+CLOSED_SUFFIX = ".closed"
+
+
+def _closed_record(cwd: str | None, session_id: str) -> Path | None:
+    """Where the in-session print keeps its figures, beside the changed-lines
+    record, for the exit print's ``After close`` row."""
+    base = base_repo_from_cwd(cwd) or (Path(cwd) if cwd else None)
+    if base is None or not session_id or "/" in session_id:
+        return None
+    return base / SUBSTRATE_DIR / "sessions" / f"{session_id}{CLOSED_SUFFIX}"
+
+
+def keep_in_session(report: dict, session_id: str) -> None:
+    """Record the turns, dollars and last stamp of an in-session print. A
+    failed write is silent: the exit print then leaves its row out."""
+    record = _closed_record(report.get("cwd"), session_id)
+    total: Cost | None = report.get("total_cost")
+    if record is None or total is None:
+        return
+    try:
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(
+            json.dumps(
+                {
+                    "turns": report["totals"].turns,
+                    "cost": total.total(),
+                    "at": report["day_span"].last,
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+
+def kept_in_session(
+    cwd: str | None, session_id: str
+) -> tuple[int, float, str | None] | None:
+    """What `keep_in_session` recorded, or ``None`` when it never ran or the
+    record is unreadable."""
+    record = _closed_record(cwd, session_id)
+    if record is None:
+        return None
+    try:
+        data = json.loads(record.read_text(encoding="utf-8"))
+        return int(data["turns"]), float(data["cost"]), data.get("at")
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _config(key: str):
+    try:
+        import dev_config
+
+        return dev_config.get(key)
+    except Exception:  # noqa: BLE001 — an unreadable config reads as unset
+        return None
+
+
+def _daily_today(report: dict, verb: str) -> tuple[float, int] | None:
+    """A daily role's dollars and cycles today: this session's cost plus each
+    earlier cycle's, read from its own transcript. ``None`` without a counter."""
+    try:
+        import resolve_session as rs
+
+        cwd = report.get("cwd")
+        base = base_repo_from_cwd(cwd) or (Path(cwd) if cwd else None)
+        if base is None or report["total_cost"] is None:
+            return None
+        date = rs.launch_date()
+        last = rs.read_cycle(base, date, verb) if verb in rs.CYCLING_KINDS else 0
+        total = report["total_cost"].total()
+        for cycle in range(last):
+            try:
+                sid = rs.daily_session_id(verb, date, cycle)
+                other = aggregate(resolve_transcript(sid), sid, None)
+            except (FileNotFoundError, OSError, ValueError):
+                continue
+            if other["total_cost"] is not None:
+                total += other["total_cost"].total()
+        return total, last + 1
+    except Exception:  # noqa: BLE001 — best effort, the rows are left out
+        return None
+
+
+def brief_context(
+    report: dict,
+    session_id: str,
+    transcript: Path,
+    changed: int | None,
+    in_session: tuple[int, float, str | None] | None = None,
+) -> BriefContext:
+    """The brief's extra inputs, each best effort: the role from the digest's
+    head scan and launch record, the PR target and opening-rebase switch from
+    the dev config (1,000 and on when unset), a daily role's day, and the
+    in-session figures an exit print compares against."""
+    verb = kind = None
+    try:
+        import session_digest
+
+        head = session_digest.scan_head(transcript)
+        verb = head.verb
+        cwd = report.get("cwd")
+        base = base_repo_from_cwd(cwd) or (Path(cwd) if cwd else None)
+        if verb == "task" and base is not None:
+            kind = session_digest.read_launch(base, head.issue).get("kind")
+    except Exception:  # noqa: BLE001 — no role is a row left out
+        pass
+    target = _config("breakdown.pr_target_lines")
+    off = _config("review.opening_rebase")
+    return BriefContext(
+        role=role_name(verb, kind),
+        changed=changed,
+        target=target if isinstance(target, int) and target > 0 else DEFAULT_PR_TARGET,
+        opening_off=off is False or str(off).lower() in ("off", "false"),
+        daily=_daily_today(report, verb) if verb in DAILY_VERBS else None,
+        in_session=in_session,
+    )
+
+
 def session_cost_line(session_id: str, substrate: str | None = None) -> str:
     """`cost_line` for a session id, dated today, with the changed-lines row
     from the transcript's cwd. Raises ``FileNotFoundError`` when the id
@@ -3257,9 +3597,12 @@ def session_brief(session_id: str, substrate: str | None = None) -> str:
     changed lines from the transcript's cwd as the cost line takes them
     (`recorded_changed_lines`). Raises ``FileNotFoundError`` as
     `session_cost_line` does."""
-    report = aggregate(resolve_transcript(session_id), session_id, substrate)
+    transcript = resolve_transcript(session_id)
+    report = aggregate(transcript, session_id, substrate)
     changed = recorded_changed_lines(report.get("cwd"), session_id)
-    return brief_for_markdown(to_brief(report, short_id(session_id), changed))
+    ctx = brief_context(report, session_id, transcript, changed)
+    keep_in_session(report, session_id)
+    return brief_for_markdown(to_brief(report, short_id(session_id), changed, ctx))
 
 
 def estimate_record(report: dict, session_id: str) -> dict:
@@ -3416,10 +3759,22 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.brief:
         changed = recorded_changed_lines(report.get("cwd"), session_id)
-        block = to_brief(report, short_id(session_id), changed)
         # A terminal is the launcher's exit print; anything else is a
-        # session's tool call, whose output the closing message pastes.
-        render = brief_for_terminal if sys.stdout.isatty() else brief_for_markdown
+        # session's tool call, whose output the closing message pastes. The
+        # in-session print keeps its figures; the exit print reads them for
+        # its `After close` row and never overwrites them.
+        exit_print = sys.stdout.isatty()
+        ctx = brief_context(
+            report,
+            session_id,
+            transcript,
+            changed,
+            kept_in_session(report.get("cwd"), session_id) if exit_print else None,
+        )
+        block = to_brief(report, short_id(session_id), changed, ctx)
+        if not exit_print:
+            keep_in_session(report, session_id)
+        render = brief_for_terminal if exit_print else brief_for_markdown
         sys.stdout.write(render(block))
     elif args.cost_line:
         sys.stdout.write(
@@ -3433,7 +3788,10 @@ def main(argv: list[str] | None = None) -> int:
     elif args.json:
         print(to_json(report))
     else:
-        sys.stdout.write(to_markdown(report, short_id(session_id)))
+        changed = recorded_changed_lines(report.get("cwd"), session_id)
+        ctx = brief_context(report, session_id, transcript, changed)
+        block = to_brief(report, short_id(session_id), changed, ctx)
+        sys.stdout.write(to_markdown(report, short_id(session_id), block))
     # After the print, so a failed write cannot cost the operator the figure,
     # and through a rename, so the digest never reads half a file. A failed
     # write is not a failed estimate: the figure is already out, and the digest

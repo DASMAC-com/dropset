@@ -250,7 +250,7 @@ class SessionFigure(unittest.TestCase):
 
     def test_brief_prints_the_figure_in_kb_alone(self):
         brief = sm.to_brief(self.report, "abcd1234")
-        self.assertIn(f"\n  {self.load.bytes / 1000:.1f} KB instructions\n", brief)
+        self.assertIn(f"\n  Instructions    {self.load.bytes / 1000:.1f} KB\n", brief)
         # The side counts are the digest's, not the brief's.
         self.assertNotIn("whole read", brief)
         self.assertIn(
