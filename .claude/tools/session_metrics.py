@@ -100,6 +100,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import bootstrap_marker
 import flow_shapes
 import instruction_load
 import true_up
@@ -1366,6 +1367,12 @@ class SessionAggregator:
         # The instruction-load meter, main transcript only (see
         # `instruction_load`).
         self.instruction = instruction_load.Tracker()
+        # The bootstrap: the main loop's turns up to its first file edit,
+        # board write or question to the operator (`bootstrap_marker`), the
+        # marker that ended it, and the prefix of the first request after.
+        self.boot = Totals()
+        self.boot_ended_by: str | None = None
+        self.boot_prefix_after: int | None = None
         # Calibration state for the bytes-per-token proxy. Each new request's
         # prefix minus the previous request's prefix and output is what the
         # user-side records between them cost in real tokens; when a skill
@@ -1462,6 +1469,24 @@ class SessionAggregator:
             written = int(usage.get("cache_creation_input_tokens", 0) or 0)
             day_slice.rewarm.setdefault(model, Tokens()).cache_creation += written
 
+    def _observe_bootstrap(self, usage: dict, model: str) -> None:
+        """Bill the request to the bootstrap until a marker has ended it; the
+        first billed request after is the prefix the bootstrap left behind."""
+        if self.boot_ended_by is None:
+            self.boot.add(usage, model)
+            return
+        if self.boot_prefix_after is None:
+            prefix = sum(
+                int(usage.get(k, 0) or 0)
+                for k in (
+                    "input_tokens",
+                    "cache_creation_input_tokens",
+                    "cache_read_input_tokens",
+                )
+            )
+            if prefix:
+                self.boot_prefix_after = prefix
+
     def _first_usage_sighting(self, msg_id) -> bool:
         """Whether this message's usage has not yet been counted. A message
         without an id can't be deduped, so it always counts (the common path
@@ -1496,6 +1521,7 @@ class SessionAggregator:
             # record (which repeats the same usage).
             if self._first_usage_sighting(msg.get("id")):
                 self.totals.add(usage, _model_of(msg))
+                self._observe_bootstrap(usage, _model_of(msg))
                 self.cold.observe(rec.get("timestamp"), usage, _model_of(msg))
                 self._slice_main(rec, usage, _model_of(msg))
                 self._close_request(usage)
@@ -1622,6 +1648,8 @@ class SessionAggregator:
             label = tool_label(name, item.get("input"))
             self._pending[tid] = _ToolCall(name=name, label=label)
             self.instruction.observe_tool_use(tid, name, item.get("input"))
+            if self.boot_ended_by is None:
+                self.boot_ended_by = bootstrap_marker.marker(name, item.get("input"))
             if name == "Bash" and tid not in self._counted_bash_ids:
                 self._counted_bash_ids.add(tid)
                 self._record_bash_signature(tid, item.get("input"))
@@ -1802,6 +1830,13 @@ class SessionAggregator:
             "instruction_load": self.instruction.finish(
                 sum(line.bytes for line in self._resident)
             ),
+            # `ended_by` is None when no marker came: the whole session is
+            # bootstrap.
+            "bootstrap": {
+                "ended_by": self.boot_ended_by,
+                "totals": self.boot,
+                "prefix_after": self.boot_prefix_after,
+            },
             "rebases": rebases,
             "rebases_unknown": self.friction.rebase_unknown,
             "rebase_episodes": self.friction.episodes,

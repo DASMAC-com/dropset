@@ -10,7 +10,7 @@ false keep costs a few bytes, a false delete can reopen a paused session on
 the wrong substrate or tier, or orphan a cost row.
 
 * **Launch markers** — ``<n>``, ``<n>.class``, ``<n>.tier``,
-  ``<n>.task-tier``, ``<n>.token``, ``<n>.claude`` (the launcher in
+  ``<n>.task-tier``, ``<n>.token``, ``<n>.claude``, ``<n>.estimate`` (the launcher in
   ``.claude/shell/init.zsh``), and the legacy
   ``eng-<n>`` the launcher still reads when ``<n>`` is absent. All of a
   number's files go
@@ -55,9 +55,9 @@ SUBSTRATE_DIR = Path(".claude") / "session-substrate"
 WORKTREES_DIR = Path(".claude") / "worktrees"
 
 #: The suffixes a launch writes beside the bare ``<n>`` marker.
-MARKER_SUFFIXES = (".class", ".tier", ".task-tier", ".token", ".claude")
+MARKER_SUFFIXES = (".class", ".tier", ".task-tier", ".token", ".claude", ".estimate")
 _MARKER_RE = re.compile(
-    r"(?:eng-(\d+)|(\d+)(\.class|\.tier|\.task-tier|\.token|\.claude)?)"
+    r"(?:eng-(\d+)|(\d+)(\.class|\.tier|\.task-tier|\.token|\.claude|\.estimate)?)"
 )
 
 #: `fleet_cost.LOCAL_DAYS` plus one (its seven complete local days start at a

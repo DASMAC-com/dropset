@@ -87,7 +87,7 @@
         "^eng-\\d+$"
       ],
       "name": "launch markers",
-      "purge": "the purge's launch-marker bucket: issue Done or Canceled, no worktree, nothing of it written for 14 days, with its .class, .tier, .task-tier, .token and .claude",
+      "purge": "the purge's launch-marker bucket: issue Done or Canceled, no worktree, nothing of it written for 14 days, with its .class, .tier, .task-tier, .token, .claude and .estimate",
       "reader": "the prune, the close, the load probe",
       "writer": "the session verbs (.claude/shell/init.zsh)"
     },
@@ -96,7 +96,7 @@
         ".claude/session-substrate"
       ],
       "entries": [
-        "^\\d+\\.(class|tier|task-tier|token|claude|load)$",
+        "^\\d+\\.(class|tier|task-tier|token|claude|estimate|load)$",
         "^\\d+\\.kickoff\\.md$",
         "^sessions$"
       ],

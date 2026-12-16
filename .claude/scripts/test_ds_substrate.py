@@ -1227,6 +1227,35 @@ class MarkerRoundTrip(SubstrateHarness):
         result = self._zsh("_ds_substrate_write 6 bedrock helper; _ds_resume_tier 6")
         self.assertEqual(result.stdout.strip(), "helper")
 
+    def test_a_launch_records_its_filed_estimate_and_a_later_one_clears_it(self):
+        substrate = self.repo / ".claude" / "session-substrate"
+        self._zsh(
+            "_ds_launch_claude=yes _ds_launch_estimate=450 "
+            "_ds_substrate_write 6 bedrock"
+        )
+        self.assertEqual((substrate / "6.estimate").read_text(), "450\n")
+        self._zsh("_ds_launch_claude=no _ds_substrate_write 6 bedrock")
+        self.assertFalse((substrate / "6.estimate").exists())
+        # A write that is no new launch (no flag) leaves the record alone.
+        (substrate / "6.estimate").write_text("9\n")
+        self._zsh("_ds_substrate_write 6 bedrock")
+        self.assertEqual((substrate / "6.estimate").read_text(), "9\n")
+
+    def test_the_guards_est_word_is_found_wherever_it_sits(self):
+        for words, want in (
+            ("task bedrock claude est=450", "450"),
+            ("task bedrock est=7", "7"),
+            ("task bedrock est=ab", ""),
+            ("task bedrock claude", ""),
+        ):
+            with self.subTest(words=words):
+                result = self._zsh(
+                    f"local -a words=({words}); local e=''; "
+                    '(( ${words[(I)est=<->]} )) && e="${${words[(r)est=<->]}#est=}"; '
+                    'print -r -- "[$e]"'
+                )
+                self.assertEqual(result.stdout.strip(), f"[{want}]", result.stderr)
+
     def test_bedrock_round_trips(self):
         result = self._zsh(
             "_ds_substrate_write eng-1 bedrock; _ds_substrate_read eng-1"
