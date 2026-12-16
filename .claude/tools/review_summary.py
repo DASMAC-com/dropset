@@ -523,7 +523,7 @@ def render(facts: dict, ci: dict | None, merge: dict | None) -> tuple[str, bool]
         f"- **CI**: {ci_text}",
         "- **Linear status**: "
         + (
-            "In Progress; In Review at the merge-queue handoff"
+            "In Progress; In Review at the gate's local green"
             if tag
             else "no tag resolved"
         ),

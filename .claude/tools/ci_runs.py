@@ -778,7 +778,7 @@ def gate(
             pre = entry_check()
         except Refused as exc:
             return 2, f"gate | {exc}, nothing moved"
-    if mark is not None and (left := mark.leave()):
+    if mark is not None and ready and (left := mark.leave()):
         pre = f"{pre} | {left}" if pre else left
     since = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
     began = clock()

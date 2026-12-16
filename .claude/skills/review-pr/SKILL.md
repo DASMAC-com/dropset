@@ -116,8 +116,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
        --box "<box text>" --box "<box text>"
      ```
 
-   - Ticks awaiting the fan-out ride step 20's write; a body addition
-     uses `linear_issue.py append` (`CLAUDE.md` → "Partial edits").
+   - Ticks awaiting the fan-out go in one `tick --keep-state` at step 20; a body
+     addition uses `linear_issue.py append` (`CLAUDE.md` → "Partial edits").
 
    - **"Will not fit" is never a second PR**: message the curator the
      rest, the scheduler copied, and record each number it files

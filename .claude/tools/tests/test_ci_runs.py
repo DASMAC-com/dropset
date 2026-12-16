@@ -724,11 +724,28 @@ class GateTest(unittest.TestCase):
 
     def test_entry_leaves_terminal_when_the_issue_reads_in_review(self):
         verdict = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
-        code, line = self.gate((0, "resign-branch | x"), verdict=verdict,
-                               mark=self._mark(state="In Review"))  # fmt: skip
+        fake = FakeRunner([("pr ready", [(0, "", "")]), *trigger_rules()])
+        code, line = self.gate((0, "resign-branch | x"), verdict=verdict, fake=fake,
+                               ready=True, mark=self._mark(state="In Review"))  # fmt: skip
         self.assertEqual(code, 0)
-        self.assertEqual(self.writes, [("ENG-7", "In Progress")])
+        # In Progress at entry, then back to In Review at the local green.
+        self.assertEqual(
+            self.writes, [("ENG-7", "In Progress"), ("ENG-7", "In Review")]
+        )
         self.assertIn("left terminal: In Progress", line)
+
+    def test_a_gate_without_ready_never_leaves_terminal(self):
+        # Nothing would write In Review back, so entry leaves it alone.
+        verdict = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
+        self.gate((0, "resign-branch | x"), verdict=verdict,
+                  mark=self._mark(state="In Review"))  # fmt: skip
+        self.assertEqual(self.writes, [])
+
+    def test_branch_mark_names_the_issue_from_the_branch(self):
+        fake = FakeRunner([("rev-parse --abbrev-ref", [(0, "eng-3087\n", "")])])
+        self.assertEqual(ci_runs.branch_mark(fake).issue, "ENG-3087")
+        other = FakeRunner([("rev-parse --abbrev-ref", [(0, "main\n", "")])])
+        self.assertIsNone(ci_runs.branch_mark(other))
 
     def test_entry_writes_nothing_for_an_in_progress_issue(self):
         verdict = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}

@@ -175,10 +175,13 @@ def doomed(row: dict) -> bool:
     )
 
 
-def stage(row: dict) -> str:
-    """Where a finisher's PR is: ``merged``, ``queued`` or ``on checks``."""
+def stage(row: dict) -> str | None:
+    """Where a finisher's PR is: ``merged``, ``queued`` or ``on checks``;
+    ``None`` with no open PR to place (PR-less by design, or unread)."""
     if row["merged"]:
         return "merged"
+    if row["pr"] is None:
+        return None
     return "queued" if row["queue"] else "on checks"
 
 

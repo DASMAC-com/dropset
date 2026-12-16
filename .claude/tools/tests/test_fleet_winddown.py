@@ -151,6 +151,10 @@ class Rows(unittest.TestCase):
             [listed[t]["stage"] for t in "123"], ["on checks", "queued", "merged"]
         )
         self.assertIn("[In Review queued]", fw.line(listed["2"]))
+        # No open PR to place (PR-less by design): no stage is claimed.
+        bare = fw.rows([issue(5, "In Review")], set(), {"5": []})[0]
+        self.assertIsNone(bare["stage"])
+        self.assertIn("[In Review] no tab", fw.line(bare))
 
     def test_a_linear_outage_leaves_the_listing_by_trigger_head(self):
         # The listing reads the board's state and the PR, never the gate's

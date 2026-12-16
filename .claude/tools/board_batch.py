@@ -2313,8 +2313,8 @@ def _normalize_state_update(identifier: str, state: str) -> dict:
     ``{ref: {field: value}}`` shape `fields` applies.
 
     It exists because the per-session lifecycle transitions — `init-pr`'s move
-    to In Progress at bootstrap, `review-pr`'s to In Review at the merge-queue
-    handoff — are single-issue, single-enum writes, and routing them through
+    to In Progress at bootstrap, the merge gate's to In Review at the local
+    green — are single-issue, single-enum writes, and routing them through
     `fields` meant composing a JSON file to carry one value. Through the MCP
     those writes echo the entire stored body back: measured at ~3.6k to
     transmit one enum, on a session where the Linear writes cost roughly three
