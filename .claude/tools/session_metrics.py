@@ -916,7 +916,9 @@ class Friction:
         self.rebase_unknown_count = 0
         # Enqueues counted from the command alone: the queue watch's merged or
         # dequeued verdict was not in the result, so a re-enqueue is the second
-        # enqueue call, not a confirmed dequeue.
+        # enqueue call, not a confirmed dequeue. A refused enqueue (a stale
+        # fingerprint) reads the same as a taken one, so its retry counts as a
+        # re-enqueue and the phase turns to queue early: the count is a bound.
         self.enqueue_unread_count = 0
         # Every rebase and re-enqueue, moved or not; `events` keeps the moved.
         self.episodes: list[RebaseEpisode] = []
