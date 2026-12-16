@@ -23,10 +23,12 @@ QUESTION_TOOL = "AskUserQuestion"
 # and the locally configured one differ).
 _MCP_BOARD_WRITE = re.compile(r"^mcp__\S*linear\S*__(?:save|create|delete)_", re.I)
 # The committed board writers a Bash call reaches: the zero-echo append, tick
-# and create, the field batch, and the patch tool.
+# and create, the batch's writing subcommands (never its `list` / `view` /
+# `read`, nor a mere mention of the file), and the patch tool.
 _BOARD_COMMAND = re.compile(
     r"(?:^|[\s;&|/])(?:linear_issue\.py\s+(?:append|tick|create)\b"
-    r"|board_batch\.py\b|linear_patch\.py\s+patch\b)"
+    r"|board_batch\.py\s+(?:fields|priorities|state|edges|inherit|aged)\b"
+    r"|linear_patch\.py\s+patch\b)"
 )
 
 

@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import bootstrap_marker
 import flow_shapes
 import session_digest as sd
 import session_metrics as sm
@@ -1204,12 +1205,26 @@ class SessionRecordTests(DigestFixture):
                 "Bash",
                 {"command": "python3 .claude/tools/linear_issue.py append --id X"},
             ),
-            ("Bash", {"command": "python3 .claude/tools/board_batch.py --ops o"}),
+            (
+                "Bash",
+                {"command": "python3 .claude/tools/board_batch.py state --id X"},
+            ),
         ):
             with self.subTest(call=call):
                 boot = self.bootstrap(None, call)
                 self.assertEqual((boot["ended_by"], boot["turns"]), ("board", 2))
                 self.assertEqual(boot["prefix_after"], 3000)
+
+    def test_reading_or_naming_a_board_tool_is_no_board_write(self):
+        for command in (
+            "cat .claude/tools/board_batch.py",
+            "ruff check .claude/tools/board_batch.py",
+            "python3 .claude/tools/board_batch.py --help",
+            "python3 .claude/tools/board_batch.py list --state Todo",
+            "python3 .claude/tools/board_batch.py read ENG-1",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(bootstrap_marker.marker("Bash", {"command": command}))
 
     def test_the_bootstrap_ends_at_a_question_to_the_operator(self):
         boot = self.bootstrap(("AskUserQuestion", {}))
