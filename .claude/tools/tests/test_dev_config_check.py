@@ -329,13 +329,38 @@ class StaticTest(unittest.TestCase):
         text = Tree(self.root, rows).generated()
         self.assertLessEqual(max(map(len, text.splitlines())), dcc.WIDTH)
 
+    def test_desc_that_breaks_the_generated_line_is_refused(self) -> None:
+        for desc in ("[x] a table lookalike", "Ends with a period."):
+            with self.subTest(desc=desc):
+                code, out = self.static(rows_with("gate.slots", desc=desc))
+                self.assertEqual(code, 1)
+                self.assertIn("desc invalid: gate.slots starts with [ or ends", out)
+
     def test_generated_shape(self) -> None:
         text = Tree(self.root).generated()
+        self.assertTrue(text.startswith("# The dev config template, generated"))
+        self.assertIn(f"#   {dcc.REGENERATE}\n", text)
         self.assertIn("# The fleet.total test row. Required, no default.\n", text)
         self.assertIn("# total = <number>\n", text)
         self.assertIn("slots = 4\n", text)
         self.assertIn("Required unless cargo_pool.enabled is false.", text)
         self.assertIn('# advisor = "<model ID>"\n', text)
+        self.assertIn('# team_id = "<UUID>"\n', text)
+        self.assertIn('# linear_api_key_ref = "op://<vault>/<item>/<field>"\n', text)
+
+    def test_required_unless_with_two_keys_reads_as_an_or(self) -> None:
+        unless = {"cargo_pool.enabled": False, "gate.slots": 0}
+        rows = rows_with("cargo_pool.lanes", required_unless=unless)
+        text = Tree(self.root, rows).generated()
+        flat = " ".join(line.removeprefix("# ") for line in text.splitlines())
+        self.assertIn(
+            "Required unless cargo_pool.enabled is false or gate.slots is 0.", flat
+        )
+
+    def test_a_toggle_without_default_shows_its_hint(self) -> None:
+        rows = rows_with("cargo_pool.enabled", default=None)
+        text = Tree(self.root, rows).generated()
+        self.assertIn("# enabled = <true or false>\n", text)
 
     def test_note_and_toggle_without_default(self) -> None:
         rows = rows_with("gate.slots", note="a note")

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Check the dev config manifest against the code, and the file against both.
 
 A module with no command line of its own: ``dev_config.py check`` and
@@ -34,8 +33,8 @@ the file.
 * no getter call for a pinned key sits outside the launcher's path (the
   shell init).
 
-``check --live`` reads the file (the reader's own resolution, or ``--file``): each
-required row set or ``MISSING`` (a ``required_unless`` map lifts it while
+``check --live`` reads the file (the reader's own resolution, or ``--file``):
+each required row set or ``MISSING`` (a ``required_unless`` map lifts it while
 another key holds that value), each optional row at default or set, and each
 key the file sets that the manifest does not know (an unknown table named
 once, not walked, and any name segment that is not a plain lowercase name
@@ -375,8 +374,8 @@ def _status(raw: dict, row: dc.Row) -> str:
     if raw["required"]:
         unless = raw.get("required_unless")
         if unless:
-            ((other, value),) = unless.items()
-            return f"Required unless {other} is {dc.toml_value(value)}"
+            lifts = [f"{o} is {dc.toml_value(v)}" for o, v in unless.items()]
+            return "Required unless " + " or ".join(lifts)
         return "Required, no default"
     if row.kind == dc.TOGGLE:
         return "No default: unset reads as off"
@@ -425,6 +424,10 @@ def desc_problems(manifest: Manifest) -> list[str]:
             problems.append(f"desc invalid: {key} holds a newline")
         elif len(desc) > DESC_MAX:
             problems.append(f"desc invalid: {key} is over {DESC_MAX} characters")
+        elif desc.startswith("[") or desc.endswith("."):
+            # The first reads as a commented table header, the second doubles
+            # the period the generator adds before a status.
+            problems.append(f"desc invalid: {key} starts with [ or ends with .")
     return problems
 
 
@@ -589,7 +592,7 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
 def run(args: argparse.Namespace, env=None, root: Path = REPO) -> int:
     """The ``template`` or ``check`` subcommand ``dev_config.py`` parsed."""
     try:
-        manifest = load(root / MANIFEST)
+        manifest = load(getattr(args, "manifest", None) or root / MANIFEST)
     except (ManifestError, OSError, ValueError) as err:
         print(f"dev-config-check: manifest: {err}", file=sys.stderr)
         return 2
