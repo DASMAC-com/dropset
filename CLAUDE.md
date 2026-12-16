@@ -274,7 +274,8 @@ migration check skips, visibly); other PRs need no turn. The session agrees its
 turn with the scheduler, then asks and gives back only through
 `.claude/tools/node_staging.py`. Sessions never move `prod` or `staging`,
 approve a prod run or force-release; the guard `no_pointer_branch_access.py` (no
-escape marker) refuses those. Detail: `docs/conventions/node-staging.md`.
+escape marker) refuses those. Detail: `docs/conventions/node-staging.md` →
+"Taking a turn".
 
 ## Skill tooling
 
