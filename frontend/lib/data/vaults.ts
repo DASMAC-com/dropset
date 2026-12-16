@@ -8,7 +8,7 @@ import {
 
 // Per-leader liquidity vaults, grouped by FX trading pair (e.g. EUR/USD), read
 // straight off each market account (lib/data/chainVaults.ts, no indexer). See
-// docs/architecture.md → Vault.
+// docs/program/vault.md → Vault.
 
 export type Vault = {
   // The vault's id, `market:seq` (chainVaultId), since a vault is a market
@@ -23,11 +23,12 @@ export type Vault = {
   baseReserve: number;
   quoteReserve: number;
   // Total outstanding depositor shares; a position's `shares / totalShares` is
-  // its claim on the reserves (see docs/architecture.md → Depositor positions).
+  // its claim on the reserves (see docs/program/shares.md → Depositor
+  // positions).
   totalShares: number;
   // The leader's own (non-SPL) stake, included in totalShares. Its ratio to
   // totalShares is the skin-in-the-game number the min_leader_share floor
-  // guards (see docs/architecture.md → Skin-in-the-game floor).
+  // guards (see docs/program/vault.md → Skin-in-the-game floor).
   leaderShares: number;
   // Current value-per-share (`L / totalShares`), the FX-neutral skill index a
   // position's `entryVps` is marked against for "yield since open". Only its
@@ -100,7 +101,7 @@ export const depositClosedReason = (
 };
 
 // Parts-per-million is how the protocol stores share fractions (1_000_000 =
-// 100%); see Ppm32 in docs/architecture.md.
+// 100%); see Ppm32 in docs/program/conventions.md.
 export const PPM = 1_000_000n;
 
 // Whether a deposit of `sharesOut` keeps the leader at or above their

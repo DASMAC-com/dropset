@@ -13,12 +13,12 @@ consumes, their wire representation, the order-book venue mapping, the
 integrator surfaces, the REST API, and the SDK. It is the home for everything
 an outside consumer or client touches.
 
-**Doc boundary.** Dependency flows one way: **`interface.md` → `architecture.md`
-→ IDL**. This document references *down* into the protocol spec
-(`architecture.md`) and the generated IDL; `architecture.md` is self-contained
-and never references this file. The canonical event schema is the program's
-Anchor `#[event]` structs as surfaced in the IDL — the field lists below
-**mirror** that schema for human readers.
+**Doc boundary.** Dependency flows one way: **`interface.md` → `program/` →
+IDL**. This document references *down* into the protocol spec (`program/`) and
+the generated IDL; `program/` is self-contained and cites this file only for
+decode strictness (§2). The canonical event schema is the program's Anchor
+`#[event]` structs as surfaced in the IDL — the field lists below **mirror**
+that schema for human readers.
 
 **Status.** The core flows — `create_vault` / `deposit` / `withdraw` / `swap` —
 are implemented and emit the events below; this spec is the consumer contract
@@ -34,19 +34,20 @@ Events are emitted on the cold paths (open / deposit / withdraw / realize, plus
 the treasury / admin records below) and on the **taker hot path**; the **maker**
 hot path
 (`SetReferencePrice`/`SetLiquidityProfile`) emits nothing (see
-**architecture.md → Events and emission**). A single take can match many levels
-across many vaults; **every leg is recorded — full fidelity, never dropped**,
-which is why fills ride as `emit_cpi!` inner-instruction data rather than logs
-(`sol_log_data` silently truncates past the ~10 KB-per-tx ceiling, which a
-level-blasting sweep would hit). A single combined **`FillEvent`** is emitted
-**per matched `(sector_idx, level_idx)` leg** — one `emit_cpi!` per leg, in
-heap-pop (match) order. Each leg carries both the per-leg fill *and* the
-take-level context (`market` / `taker` / `side`), so the indexer reconstructs a
-take by grouping the legs of one transaction. Note that `taker_fee_atoms` is
-**per-leg**, not take-level: the take's total fee is the **sum** across its
-legs. An indexer that mistakes it for a take-level field — one whose value
-repeats identically on every leg, as `market` / `taker` / `side` do — will take
-a single leg's value for the whole take and **under-report** the fee.
+**program/events-and-emission.md → Events and emission**). A single take can
+match many levels across many vaults; **every leg is recorded — full fidelity,
+never dropped**, which is why fills ride as `emit_cpi!` inner-instruction data
+rather than logs (`sol_log_data` silently truncates past the ~10 KB-per-tx
+ceiling, which a level-blasting sweep would hit). A single combined
+**`FillEvent`** is emitted **per matched `(sector_idx, level_idx)` leg** — one
+`emit_cpi!` per leg, in heap-pop (match) order. Each leg carries both the
+per-leg fill *and* the take-level context (`market` / `taker` / `side`), so the
+indexer reconstructs a take by grouping the legs of one transaction. Note that
+`taker_fee_atoms` is **per-leg**, not take-level: the take's total fee is the
+**sum** across its legs. An indexer that mistakes it for a take-level field —
+one whose value repeats identically on every leg, as `market` / `taker` / `side`
+do — will take a single leg's value for the whole take and **under-report** the
+fee.
 
 There **is** one take-level event: **`PlatformFeeEvent`**, emitted at most once
 per swap, after the legs it was skimmed from. It is absent on the
@@ -227,19 +228,18 @@ than silently decoding as its old, narrower shape; `decode_event_payload` runs
 the same check and discards the reason via `.ok()`. A body shorter than its
 struct fails as `DecodeError::BodyDecode`: no decoder defaults a missing tail,
 because after the first mainnet publish a changed Borsh event body renames the
-event rather than growing in place (`architecture.md`, "Cold-path events are
-frozen after the first mainnet publish"). The TypeScript
+event rather than growing in place (`program/events-and-emission.md`, "Cold-path
+events are frozen after the first mainnet publish"). The TypeScript
 `decodeFillEventPayload` agrees on the short direction and differs on the wide
 one: it slices the body to the decoder's fixed size and tolerates trailing
 bytes, yielding `null` only on a short payload, a discriminator mismatch, or a
-decode throw. That tolerance is a **bytemuck-`FillEvent`-only allowance** —
-the fill body grows by carving its reserve, not past its fixed size — and the
-TS SDK ships no payload decoder for any Borsh event. Its generated Borsh struct
-codecs (`getSetTakerFeeEventDecoder` and the rest) read their fields from the
-front of the body and ignore any remainder, so a consumer calling one directly
-gets the tolerant
-behavior, not the Rust strictness. An indexer that wants wire-format drift to
-surface loudly rather than pass silently wants the Rust `try_` form.
+decode throw. That tolerance is a **bytemuck-`FillEvent`-only allowance** — the
+fill body grows by carving its reserve, not past its fixed size — and the TS SDK
+ships no payload decoder for any Borsh event. Its generated Borsh struct codecs
+(`getSetTakerFeeEventDecoder` and the rest) read their fields from the front of
+the body and ignore any remainder, so a consumer calling one directly gets the
+tolerant behavior, not the Rust strictness. An indexer that wants wire-format
+drift to surface loudly rather than pass silently wants the Rust `try_` form.
 
 **Why inner-instruction, not logs.** Full fidelity. Inner-instruction data is
 not subject to the runtime's ~10 KB cumulative log-bytes-per-tx limit, so a
@@ -271,8 +271,8 @@ Dropset is an **order-book venue**, not a constant-product pool:
   `base_treasury.amount` / `quote_treasury.amount` (those custody pooled
   inventory across active **and tombstoned** vaults, **plus** the market's
   accrued protocol fee — total custody, not matchable liquidity and not
-  even all depositor-owned; see **architecture.md → MarketHeader**). Its USD
-  figure depends on the conditional price feed (§5, price feed).
+  even all depositor-owned; see **program/market-header.md → MarketHeader**).
+  Its USD figure depends on the conditional price feed (§5, price feed).
 - **Fee taxonomy:** only `taker_fee_rate` maps to a vendor "swap fee" field;
   the one-time `vault_open_fee` and the leader `perf_fee` are protocol-revenue /
   leader-economics, **not** per-trade fees.
@@ -429,7 +429,7 @@ exposed on-chain, in the IDL, and in the SDK as the `swap` instruction;
 The take instruction's limit
 argument is a **regular 8-significant-figure `Price`** (the worst acceptable
 fill). The reserved encodings `0x0` and `0xFFFFFFFF` are **no-bound sentinels**
-(see **architecture.md → Price**), so a router must pass a real `Price` to get
+(see **program/vault.md → Price**), so a router must pass a real `Price` to get
 slippage protection. Slippage protection proper is the separate `min_out`
 argument, checked **once against the aggregate output net of both the taker fee
 and the platform fee** — what actually lands in the taker's ATA. When that
@@ -445,19 +445,18 @@ book lives in a
 **single market account** (vaults are inside it), so the take is **not
 account-hungry** — its list doesn't grow with the levels or vaults a fill
 crosses. What a multi-hop route does budget for is the fixed tail: the **+2
-`event-cpi` accounts** the fill appends (see **architecture.md → Events and
-emission**), and the **+4** the platform fee adds (the optional
+`event-cpi` accounts** the fill appends (see **program/events-and-emission.md →
+Events and emission**), and the **+4** the platform fee adds (the optional
 `(fee_authority, fee_ata)` group, plus the ATA and System programs that create
-the fee account — see **architecture.md → Platform fee**). Those four are
-present even on a no-fee take, since Anchor encodes an absent optional account
-as the program id rather than by dropping the slot. The SDK adapter's
-`PLAIN_SWAP_ACCOUNTS_LEN` is that count, the number to read rather than pin
-(its `SWAP_ACCOUNTS_LEN` counts `swap_exact_in`). If the budget ever binds,
-use the **bare-self-CPI (+1)**
-escape hatch. The dominant cost is **CU** (the in-memory book reconstruction),
-not account loading — consider a bounded top-of-book fast path if a full
-reconstruction is too heavy, and validate each router's actual swap-CPI contract
-before assuming a shared trait.
+the fee account — see **program/order-matching.md → Platform fee**). Those four
+are present even on a no-fee take, since Anchor encodes an absent optional
+account as the program id rather than by dropping the slot. The SDK adapter's
+`PLAIN_SWAP_ACCOUNTS_LEN` is that count, the number to read rather than pin (its
+`SWAP_ACCOUNTS_LEN` counts `swap_exact_in`). If the budget ever binds, use the
+**bare-self-CPI (+1)** escape hatch. The dominant cost is **CU** (the in-memory
+book reconstruction), not account loading — consider a bounded top-of-book fast
+path if a full reconstruction is too heavy, and validate each router's actual
+swap-CPI contract before assuming a shared trait.
 
 **Routers — the exact-in take, `swap_exact_in`.** A router that hands the venue
 only an input amount and reads the output as a balance difference cannot use
@@ -474,10 +473,10 @@ market treasuries, `clock`, and the 2 `event-cpi` accounts. The taker's token
 accounts are checked for mint and token owner only, **not** the ATA derivation,
 so they may sit at any address, such as a router's program-derived token
 account. It emits the same per-leg `FillEvent`s as `swap` (see
-**architecture.md → SwapExactIn**). Size `amount_in` from a quote (the SDK's
-`simulate_swap`): when a level-capped leg leaves a remainder too small to buy
-one whole output atom at the next level, that remainder is unspent input too,
-and the take reverts. Both token programs are accepted through the token
+**program/order-matching.md → SwapExactIn**). Size `amount_in` from a quote (the
+SDK's `simulate_swap`): when a level-capped leg leaves a remainder too small to
+buy one whole output atom at the next level, that remainder is unspent input
+too, and the take reverts. Both token programs are accepted through the token
 interface, classic SPL Token and Token-2022 alike.
 
 The SDK adapter (`DropsetAmm`) builds `swap_exact_in` for every router, with the
@@ -608,26 +607,24 @@ parity-pinned by the conformance vectors rather than by the engine running
 the code.
 
 **Both clocks are inputs to book reconstruction.** Level expiry is
-dual-domain (architecture.md → **Expiry — the dual gate**): every level
-carries a slot deadline and a wall-clock deadline and rests only while it
-is inside both. So `simulate_swap` / `resting_levels` — and every mirror
-of them, the pure-TS market view, the TUI, and the frontend book viz —
-take `(now_slot, now_unix)`, the second in unix seconds. Passing one
-where the other belongs is a **silent** wrong answer: the book renders
-depth the engine will not fill, or hides depth it would. Off-chain
-consumers on a trusted, NTP-synced host (the maker, the TUI) read
-`now_unix` from that host's clock rather than the chain — the sysvar is
-itself a stake-weighted median accurate only to a few seconds, so such a
-host is well inside the noise and the maker's re-quote path pays no RPC
-for it. The browser frontend cannot trust the visitor's clock, so it
-checks the device clock against `getBlockTime` and corrects it past a
-tolerance (`frontend/lib/eclob/chainClock.ts`); removing that correction
-would let a skewed device show levels the engine has already dropped.
-`now_slot` comes from the chain, since nothing off-chain can derive it.
-The
+dual-domain (program/set-reference-price.md → **Expiry — the dual gate**): every
+level carries a slot deadline and a wall-clock deadline and rests only while it
+is inside both. So `simulate_swap` / `resting_levels` — and every mirror of
+them, the pure-TS market view, the TUI, and the frontend book viz — take
+`(now_slot, now_unix)`, the second in unix seconds. Passing one where the other
+belongs is a **silent** wrong answer: the book renders depth the engine will not
+fill, or hides depth it would. Off-chain consumers on a trusted, NTP-synced host
+(the maker, the TUI) read `now_unix` from that host's clock rather than the
+chain — the sysvar is itself a stake-weighted median accurate only to a few
+seconds, so such a host is well inside the noise and the maker's re-quote path
+pays no RPC for it. The browser frontend cannot trust the visitor's clock, so it
+checks the device clock against `getBlockTime` and corrects it past a tolerance
+(`frontend/lib/eclob/chainClock.ts`); removing that correction would let a
+skewed device show levels the engine has already dropped. `now_slot` comes from
+the chain, since nothing off-chain can derive it. The
 `simulate_swap_vectors.json` fixture covers each domain independently
-(slot-dead/wall-live, wall-dead/slot-live, and the boundary in each), so
-a mirror that drops a conjunct fails rather than merely drifting.
+(slot-dead/wall-live, wall-dead/slot-live, and the boundary in each), so a
+mirror that drops a conjunct fails rather than merely drifting.
 
 Both compile to **WASM** for any TypeScript consumer that must run the exact
 arithmetic. (The on-chain crates cannot target `wasm32`; a hand-mirrored port

@@ -87,7 +87,7 @@ pub const N_LEVELS: usize = 8;
 /// fault, so 19 keeps one leg of headroom and clears one dust vault's
 /// sixteen entries with three honest legs to spare. Each vault past ten
 /// costs about one leg, so a vault-cap raise re-measures first. The sizing
-/// is in `docs/architecture.md` (Order matching, heap and capacity), and
+/// is in `docs/program/order-matching.md` (heap and capacity), and
 /// `programs/dropset/tests/flip.rs` pins that a take at the cap completes.
 pub const MAX_LEGS_PER_SWAP: u32 = 19;
 

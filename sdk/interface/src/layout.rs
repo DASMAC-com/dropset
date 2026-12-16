@@ -4,9 +4,10 @@
 //! The program stores a market as `Slab<MarketHeader, Vault>`: an 8-byte
 //! Anchor account discriminator, then a fixed `MarketHeader`, then a
 //! `u32` slab length, then a tail of `Vault` sectors (see
-//! programs/dropset/src/state/market/layout.rs and architecture.md § Storage
-//! layout). The `Vault` slab is **opaque to the IDL**, so the generated
-//! client can't decode it — this module mirrors the layout so the
+//! programs/dropset/src/state/market/layout.rs and
+//! docs/program/storage-layout.md). The `Vault` slab is **opaque to the
+//! IDL**, so the generated client can't decode it — this module mirrors
+//! the layout so the
 //! matching simulator (and any depth/book renderer) can.
 //!
 //! Every on-chain field is alignment-1 (the program uses `PodU64`-style
@@ -272,8 +273,8 @@ const _: () = assert!(core::mem::size_of::<Remaining>() == 2 * N_LEVELS * 32);
 // Each domain's pair of same-width fields is kept **adjacent, slot
 // first**, so the pair occupies one aligned 8-byte window and the
 // on-chain ASM fast path can move it with a single fused `ldxdw`/`stxdw`
-// instead of two `ldxw`/`stxw` pairs (architecture.md § *SetReferencePrice
-// → ASM fast path*). Nothing in this off-chain crate depends on the
+// instead of two `ldxw`/`stxw` pairs (docs/program/set-reference-price.md
+// § *ASM fast path*). Nothing in this off-chain crate depends on the
 // fusion, but the mirror asserts the same shape so a reorder made here
 // cannot silently diverge from the layout the assembly hardcodes.
 const _: () = assert!(

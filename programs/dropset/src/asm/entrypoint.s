@@ -275,7 +275,7 @@ quote_write:
     # word-at-a-time copy of adjacent 32-bit fields wastes half of every
     # load; the general rule (minimize total copies — fuse adjacent u32s
     # into one u64 move wherever layout allows) is written up in
-    # architecture.md § SetReferencePrice → ASM fast path.
+    # docs/program/set-reference-price.md § ASM fast path.
     #
     # The adjacency this depends on is not incidental and not left to
     # convention: `layout.rs` const-asserts quote_unix == quote_slot + 4,

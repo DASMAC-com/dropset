@@ -519,14 +519,14 @@ cannot be kept in step automatically, so the two silently diverge.
 - **Note on naming the thing — the acronym is expanded out loud.** The
   eyebrow prints "The eCLOB" and never says what it stands for, so the voice
   does: **ephemeral central limit order book** (the term of art, per
-  `docs/architecture.md`). That is the one piece of this page the slide cannot
-  supply, and it is why the spoken line runs so close to the printed
+  `docs/program/overview.md`). That is the one piece of this page the slide
+  cannot supply, and it is why the spoken line runs so close to the printed
   statement — the expansion is the payload, and "combines propAMM efficiency
   with order book transparency" is the clause that carries it. This is a
   **deliberate exception** to the rule below; the statement earns being echoed
   once because the echo is what attaches the acronym to its meaning. Note the
-  voice says "order book" where the slide prints "CLOB": the echo translates
-  the acronym rather than repeating it, which is the attachment working.
+  voice says "order book" where the slide prints "CLOB": the echo translates the
+  acronym rather than repeating it, which is the attachment working.
 - **Note on the division of labour — the slide proves, the voice explains.**
   The three captioned captures carry the compute-unit costs, the maker
   quoting, and the liquidity landing on the product, and the spoken track

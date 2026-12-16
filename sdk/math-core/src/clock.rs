@@ -1,10 +1,11 @@
 //! The two clock domains, typed apart.
 //!
 //! Level expiry is **dual-domain**: a level rests only while it is inside
-//! both a slot deadline and a wall-clock deadline (architecture.md §
-//! *Expiry — the dual gate*). Both domains are counted in `u32`, and
-//! before this module they were counted in the *same* `u32` — a slot
-//! count and a unix second sat side by side, positionally, in every
+//! both a slot deadline and a wall-clock deadline
+//! (docs/program/set-reference-price.md § *Expiry — the dual gate*). Both
+//! domains are counted in `u32`, and before this module they were
+//! counted in the *same* `u32` — a slot count and a unix second sat side
+//! by side, positionally, in every
 //! layout struct and every matcher signature across the kernel, the
 //! off-chain mirror, and the TS port.
 //!
@@ -42,7 +43,7 @@
 //! **The ASM path never sees these types**, and must not: the on-chain
 //! fast path moves the two datums as a single fused `u64` load/store
 //! precisely *because* they are adjacent same-width fields (see
-//! architecture.md § *SetReferencePrice → ASM fast path*). The typing
+//! docs/program/set-reference-price.md § *ASM fast path*). The typing
 //! here is a Rust/TS-only guard laid over a layout that is deliberately
 //! pair-shaped for the assembly.
 //!

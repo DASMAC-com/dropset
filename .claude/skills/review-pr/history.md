@@ -326,7 +326,7 @@ step's heading is listed under every step whose rules draw on it.
   ~1.5k-line diff with every brief already inlining excerpts, naming
   comparison files, stating a cap and handing the diff by path: all
   five read the same whole file, which carried 212 lines of
-  `docs/architecture.md` and comment reflows only one lens needed.
+  the program spec and comment reflows only one lens needed.
   Another run, seven sub-agents summing ≈2.28M — cross-check
   504.8k/6, test adequacy 502.8k/6, conventions freshness 357.7k/5,
   correctness-modified 304.6k/4, skill prose 289.4k/4,

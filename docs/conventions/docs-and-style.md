@@ -23,9 +23,9 @@ The same holds for a hand-off message another session might copy into
 one of those places. State the constraint generically instead: "a
 network's shared public address", not the place behind it.
 
-**Docs move with behavior.** A PR that changes behavior the
-architecture or interface docs describe updates those docs in the same
-PR, and every dispatch says so in its kick-off (2026-10-26).
+**Docs move with behavior.** A PR that changes behavior the program
+spec (`docs/program/`) or interface docs describe updates those docs in
+the same PR, and every dispatch says so in its kick-off (2026-10-26).
 
 ## No roadmap in the repo
 
