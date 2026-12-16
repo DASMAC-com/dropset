@@ -534,7 +534,8 @@ session that died mid-review — offer to resume it.
   curator messages each batch's Todo moves, edges
   placed or declined, Todo priority writes and hand-overs filed;
   re-plan around each, and around a rebase ruling that changes an
-  in-flight issue's scope, like any re-scope (step 5).
+  in-flight issue's scope, like any re-scope (step 5). A message naming
+  no dispatchable change gets no tool call and no checkpoint note.
 - **One node staging turn is out at a time.** A session asks by
   message naming its PR; give the turn when none is out, record the
   holder (session and PR) in the checkpoint notes, and give the next
