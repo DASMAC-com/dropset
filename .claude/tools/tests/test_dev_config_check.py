@@ -731,7 +731,7 @@ class CompareTest(unittest.TestCase):
         code, out = self.live(text)
         self.assertEqual(code, 0, out)
         self.assertNotIn("unknown:", out)
-        self.assertIn("6 set", out)
+        self.assertIn("differs from default: gate.slots = 9", out)
 
     def test_a_mistyped_rate_table_never_prints_a_model_id(self) -> None:
         text = FILE + '\n[models.rate]\n"vendor.model-v1:0" = { input = 1.0 }\n'
