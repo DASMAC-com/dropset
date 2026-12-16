@@ -222,6 +222,8 @@ def _load(path: Path | None, what: str) -> dict | None:
 #: The answer kind a quoted justification is recorded as, distinct from the
 #: four options of an integrity ask, so the record of operator asks can count it.
 QUOTED_KIND = "quoted-justification"
+#: A list marker (`*`, `-`, `1.`, a checkbox) a quoted body line may omit.
+_LIST_MARK_RE = re.compile(r"^\s*(?:[*+-]|\d+[.)])\s+(?:\[[ xX]\]\s+)?")
 #: A quote shorter than this is a word, not a line that directs a deletion.
 MIN_QUOTE_WORDS = 4
 
@@ -271,7 +273,9 @@ def _justification_lines(
                 f"justification quote for {entry['path']!r} must be one line "
                 f"of at least {MIN_QUOTE_WORDS} words"
             )
-        if quote not in issue_body:
+        if len(quote.splitlines()) != 1 or quote.strip() not in {
+            _LIST_MARK_RE.sub("", line).strip() for line in issue_body.splitlines()
+        } | {line.strip() for line in issue_body.splitlines()}:
             raise SummaryError(
                 f"justification quote for {entry['path']!r} is not in the issue body"
             )

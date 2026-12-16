@@ -498,6 +498,27 @@ class JustificationTests(unittest.TestCase):
                 [{"path": self.PATH, "quote": "Delete tests/test_gone.py along it."}]
             )
 
+    def test_the_tail_of_a_negated_line_is_refused(self):
+        body = "Do NOT delete tests/test_gone.py with it.\n"
+        with self.assertRaisesRegex(rs.SummaryError, "not in the issue body"):
+            self._render(
+                [{"path": self.PATH, "quote": "delete tests/test_gone.py with it."}],
+                body=body,
+            )
+
+    def test_a_bullet_line_may_be_quoted_without_its_marker(self):
+        body = "* Delete tests/test_gone.py with the module.\n"
+        text = self._render(
+            [
+                {
+                    "path": self.PATH,
+                    "quote": "Delete tests/test_gone.py with the module.",
+                }
+            ],
+            body=body,
+        )
+        self.assertIn("with the module.", text)
+
     def test_a_one_word_or_multi_line_quote_is_refused(self):
         for quote in (
             "gone",
