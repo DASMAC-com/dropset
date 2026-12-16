@@ -146,10 +146,10 @@ class Tree:
         body["retired"] = RETIRED if retired is None else retired
         path.write_text(json.dumps(body), encoding="utf-8")
 
-    def run(self, *argv: str, env=None) -> tuple[int, str]:
+    def run(self, *argv: str, env=None, command="check") -> tuple[int, str]:
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = dcc.main(list(argv), env=env or {}, root=self.root)
+            code = dcc.main(list(argv), env=env or {}, root=self.root, command=command)
         return code, out.getvalue() + err.getvalue()
 
 
@@ -545,6 +545,30 @@ class ManifestTest(unittest.TestCase):
             retired=["DROPSET_PLAN_DATE"],
         )
 
+    def test_a_retired_row_read_nowhere_passes(self) -> None:
+        rows = rows_with("gate.slots", retired=True)
+        shell = SHELL.replace("gate.slots ", "")
+        code, out = Tree(self.root, rows, shell=shell).run()
+        self.assertEqual(code, 0, out)
+
+    def test_a_retired_row_that_is_read_fails(self) -> None:
+        code, out = Tree(self.root, rows_with("gate.slots", retired=True)).run()
+        self.assertEqual(code, 1)
+        self.assertIn("retired row read: gate.slots", out)
+        self.assertNotIn("stale row", out)
+
+    def test_a_template_holding_a_retired_row_is_stale(self) -> None:
+        rows = rows_with("gate.slots", retired=True)
+        shell = SHELL.replace("gate.slots ", "")
+        tree = Tree(self.root, rows, shell=shell)
+        (self.root / dcc.TEMPLATE).write_text(
+            dcc.generate(dcc.load(self.root / dcc.MANIFEST)) + "[gate]\nslots = 4\n",
+            encoding="utf-8",
+        )
+        code, out = tree.run()
+        self.assertEqual(code, 1)
+        self.assertIn("template stale", out)
+
     def test_unreadable_manifest(self) -> None:
         tree = Tree(self.root)
         (self.root / dcc.MANIFEST).write_text("{", encoding="utf-8")
@@ -553,19 +577,33 @@ class ManifestTest(unittest.TestCase):
         self.assertIn("malformed", out)
 
 
-class LiveTest(unittest.TestCase):
+class CompareTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         self.tree = Tree(self.root)
         self.file = self.root / "dev.toml"
+        self.worktrees = self.root / "worktrees"
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
     def live(self, text: str, *extra: str, env=None) -> tuple[int, str]:
         self.file.write_text(text, encoding="utf-8")
-        return self.tree.run("--live", "--file", str(self.file), *extra, env=env)
+        return self.tree.run(
+            "--file",
+            str(self.file),
+            "--worktrees",
+            str(self.worktrees),
+            *extra,
+            env=env,
+            command="compare",
+        )
+
+    def worktree(self, name: str, rows=None, raw: str | None = None) -> None:
+        path = self.worktrees / name / dcc.MANIFEST
+        path.parent.mkdir(parents=True)
+        path.write_text(raw or json.dumps({"rows": rows}), encoding="utf-8")
 
     def profile(self, body: str, *extra: str) -> tuple[int, str]:
         """A clean file, the profile ``body`` found under ``$HOME``."""
@@ -588,42 +626,114 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("MISSING", out)
 
-    def test_unknown_key_is_named_and_does_not_fail(self) -> None:
+    def test_an_untracked_key_is_named_and_fails(self) -> None:
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n[fleet.extra]\nx = 1\n'
         code, out = self.live(text.replace("[fleet]\n", "[fleet]\nnonexistent = 2\n"))
-        self.assertEqual(code, 0, out)
-        self.assertIn("unknown: fleet.nonexistent", out)
-        self.assertIn("unknown: fleet.extra\n", out)
+        self.assertEqual(code, 1, out)
+        self.assertIn("UNTRACKED: fleet.nonexistent", out)
+        self.assertIn("UNTRACKED: fleet.extra\n", out)
 
-    def test_a_file_still_carrying_a_retired_row_is_named_not_refused(self) -> None:
-        # The operator deletes `[upkeep]` and `models.advisor_substrate` from
-        # the file at leisure; until then the check names them and passes.
+    def test_a_file_still_carrying_an_untracked_table_names_it_once(self) -> None:
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
         text += "[upkeep]\narmed = false\nskip = false\n"
         text = text.replace("[models]\n", '[models]\nadvisor_substrate = "anthropic"\n')
         code, out = self.live(text)
-        self.assertEqual(code, 0, out)
+        self.assertEqual(code, 1, out)
         # An unknown table is named once, not walked.
         for key in ("upkeep", "models.advisor_substrate"):
-            self.assertIn(f"unknown: {key}\n", out)
+            self.assertIn(f"UNTRACKED: {key}\n", out)
         code, out = self.live(FILE + '\n[linear]\nteam_id = "team-uuid-value"\n')
         self.assertEqual(code, 0, out)
-        self.assertNotIn("unknown:", out)
+        self.assertNotIn("UNTRACKED", out)
+
+    def test_each_status_is_reported(self) -> None:
+        text = FILE.replace("lanes = 3", "enabled = true\nlanes = 3")
+        code, out = self.live(text)
+        self.assertIn("MISSING: linear.team_id --", out)
+        self.assertIn("default: cargo_pool.enabled = 1 (default 1) --", out)
+        self.assertIn("differs from default: gate.slots = 9 (default 4) --", out)
+        self.assertIn("set: fleet.total = 6 (default none) --", out)
+        code, out = self.live(FILE.replace("slots = 9\n", ""))
+        self.assertIn("unset: gate.slots --", out)
+        self.assertNotIn("(default 4)", out)
+
+    def test_a_value_shows_for_knobs_and_toggles_only(self) -> None:
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text)
+        self.assertEqual(code, 0, out)
+        self.assertIn("set: models.advisor --", out)
+        self.assertIn("set: secrets.linear_api_key_ref --", out)
+        self.assertIn("set: linear.team_id --", out)
+        for value in SECRET_VALUES:
+            self.assertNotIn(value, out)
+
+    def test_the_output_names_the_manifest_it_read(self) -> None:
+        code, out = self.live(FILE)
+        self.assertIn(f"manifest read: {self.root / dcc.MANIFEST}", out)
+
+    def retire(self, key: str) -> None:
+        self.tree.write_manifest(rows_with(key, retired=True))
+
+    def test_a_retired_row_set_is_a_warning_with_no_value(self) -> None:
+        self.retire("gate.slots")
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text)
+        self.assertEqual(code, 0, out)
+        self.assertIn("retired: gate.slots --", out)
+        self.assertNotIn("slots = 9", out)
+        self.assertIn("1 retired", out)
+        # Unset, it is no line at all.
+        code, out = self.live(text.replace("slots = 9\n", ""))
+        self.assertNotIn("gate.slots", out)
+
+    def test_a_retired_key_with_no_worktree_reading_it(self) -> None:
+        self.retire("gate.slots")
+        self.worktree("eng-1", rows_with("gate.slots", retired=True))
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text)
+        self.assertIn("gate.slots: no checkout reads it", out)
+
+    def test_a_retired_key_a_worktree_still_reads(self) -> None:
+        self.retire("gate.slots")
+        self.worktree("eng-1", rows_with("gate.slots", retired=True))
+        self.worktree("eng-2", ROWS)
+        self.worktree("eng-3", ROWS)
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text)
+        self.assertIn("gate.slots: still read by eng-2, eng-3\n", out)
+
+    def test_an_untracked_key_a_worktree_row_covers_is_still_read(self) -> None:
+        self.worktree("eng-1", ROWS + [{"key": "upkeep.armed", "kind": "toggle"}])
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n[upkeep]\narmed = 1\n'
+        code, out = self.live(text.replace("armed = 1", "armed = true"))
+        self.assertIn("upkeep: still read by eng-1\n", out)
+
+    def test_an_unreadable_worktree_manifest_counts_as_reading(self) -> None:
+        self.retire("gate.slots")
+        self.worktree("eng-1", raw="{")
+        (self.worktrees / "eng-2").mkdir()
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text)
+        self.assertIn(
+            "gate.slots: still read by eng-1 (unknown), eng-2 (unknown)\n", out
+        )
 
     def test_a_mistyped_rate_table_never_prints_a_model_id(self) -> None:
         text = FILE + '\n[models.rate]\n"vendor.model-v1:0" = { input = 1.0 }\n'
         text += '[models.rates]\n"vendor.model-v2:0" = { input = 1.0, output = 2.0,'
         text += " cache_read = 0.1, cache_write_1h = 2.5 }\n"
-        rows = ROWS + [{"key": "models.rates", "kind": "rate-table", "required": False}]
+        rate = {"key": "models.rates", "kind": "rate-table", "required": False}
+        rows = ROWS + [{**rate, "desc": "The rate table"}]
         self.tree.write_manifest(rows)
         code, out = self.live(text)
-        self.assertIn("unknown: models.rate\n", out)
+        self.assertIn("UNTRACKED: models.rate\n", out)
         self.assertNotIn("vendor", out)
 
     def test_an_unknown_key_that_is_no_plain_name_is_masked(self) -> None:
         text = FILE.replace("[fleet]\n", '[fleet]\n"vendor.model-v1" = 1\n')
         code, out = self.live(text)
-        self.assertIn("unknown: fleet.<key>", out)
+        self.assertIn("UNTRACKED: fleet.<key>", out)
+        self.assertIn("fleet.<key>: unknown (a masked key", out)
         self.assertNotIn("vendor", out)
 
     def test_a_profile_setting_a_manifest_name_fails_naming_it(self) -> None:
@@ -742,16 +852,6 @@ class LiveTest(unittest.TestCase):
         code, out = self.live(text, env=env)
         self.assertIn("profile sets: DS_FLEET_TOTAL\n", out)
 
-    def test_verbose_prints_knobs_only(self) -> None:
-        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
-        code, out = self.live(text, "--verbose")
-        self.assertIn("set: gate.slots = 9 (default 4)", out)
-        self.assertIn("set: fleet.total = 6 (default none)", out)
-        self.assertIn("set: models.advisor\n", out)
-        self.assertIn("set: linear.team_id\n", out)
-        for value in SECRET_VALUES:
-            self.assertNotIn(value, out)
-
     def test_unreadable_file_fails_without_a_value(self) -> None:
         code, out = self.live('[models]\nadvisor = "secret-model-name"\n[gate\n')
         self.assertEqual(code, 1)
@@ -759,7 +859,9 @@ class LiveTest(unittest.TestCase):
         self.assertNotIn("secret-model-name", out)
 
     def test_absent_file_names_the_template(self) -> None:
-        code, out = self.tree.run("--live", "--file", str(self.root / "nope.toml"))
+        code, out = self.tree.run(
+            "--file", str(self.root / "nope.toml"), command="compare"
+        )
         self.assertEqual(code, 1)
         self.assertIn("dev.template.toml", out)
 

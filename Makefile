@@ -1530,7 +1530,7 @@ render-check:
 
 # Check the dev config manifest against the getter calls and the committed
 # template (also a lint hook, so CI enforces it). Exits 0 in sync / 1 drift /
-# 2 on a malformed manifest. `check --live` instead reads the base checkout's
+# 2 on a malformed manifest. `compare` instead reads the base checkout's
 # dev.toml and the shell profile.
 .PHONY: dev-config-check
 dev-config-check:
