@@ -4,8 +4,8 @@
 A session that grows a capped file (a skill entry file, `CLAUDE.md`, a bounded
 convention doc) otherwise learns of the cap from a lint failure, a held push
 and a re-rebase. After an `Edit` / `Write` / `MultiEdit` this hook asks
-`skill_size.py --path <file>` for the file's one line (bytes, limit, room, and a
-warning past the watch mark) and hands it back to the model as additional
+`skill_size.py --path <file>` for the file's line (bytes, limit, room, a warning
+past the watch mark; a pointer-budget line for a cited doc) and hands it back to the model as additional
 context. A file no cap measures prints nothing.
 
 It reads the PostToolUse payload as JSON on stdin and never blocks: it fails

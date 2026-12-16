@@ -230,15 +230,19 @@ optional per-session MCP server setup in `github-mcp.md` → "Authentication (PA
 header, not OAuth)", and the read-allow rules in `github-mcp.md` → "Permission
 rules".
 
-**Actions configuration lives in `docs/conventions/github-actions.md`**:
-the secrets inventory; the rule that a value is **a secret when it must
-be masked in logs** (Actions masks only secrets), else a variable or
-constant; the required status checks, where the **ruleset** is the gate
-and the doc's list only a mirror; the **job-vs-step distinction**
-deciding whether a workflow change needs a ruleset edit; and that **a
-fork `pull_request` run receives no secrets**, so a required check with
-a secret dependency cannot pass on a fork PR. Judge the next secret or
-required check against those, not per-PR.
+**Actions configuration lives in the Actions convention doc**: the
+secrets inventory, `docs/conventions/github-actions.md` → "Repository
+secrets"; the rule that a value is **a secret when it must be masked in
+logs** (Actions masks only secrets), else a variable or constant,
+`docs/conventions/github-actions.md` → "Secret vs variable vs committed
+constant"; the required status checks, where the **ruleset** is the gate
+and the doc's list only a mirror, with the **job-vs-step distinction**
+deciding whether a workflow change needs a ruleset edit,
+`docs/conventions/github-actions.md` → "Required status checks"; and
+that **a fork `pull_request` run receives no secrets**, so a required
+check with a secret dependency cannot pass on a fork PR,
+`docs/conventions/github-actions.md` → "Forks get no secrets". Judge the
+next secret or required check against those, not per-PR.
 
 ## AWS infrastructure
 

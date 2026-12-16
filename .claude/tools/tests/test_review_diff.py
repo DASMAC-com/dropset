@@ -1966,7 +1966,7 @@ class OverlappingPrsTests(unittest.TestCase):
         },
     ]
 
-    def _run(self, paths, rows=None, branch="eng-99"):
+    def _run(self, paths, rows=None, branch="eng-99", entries=None):
         completed = subprocess.CompletedProcess(
             args=[],
             returncode=0,
@@ -1975,8 +1975,42 @@ class OverlappingPrsTests(unittest.TestCase):
         with (
             mock.patch.object(rd.subprocess, "run", return_value=completed),
             mock.patch.object(rd, "_git", return_value=branch),
+            mock.patch.object(rd, "_queue_entries", return_value=entries or {}),
         ):
             return rd.overlapping_prs(paths)
+
+    def test_the_queue_entry_decides_queued_over_auto_merge(self):
+        rows = [{**self.ROWS[0], "autoMergeRequest": {"enabledAt": "x"}}, self.ROWS[1]]
+        # Auto-merge set but no queue entry: still waiting on checks.
+        self.assertFalse(
+            self._run(["src/lib.rs"], rows, entries={12: False})["prs"][0]["queued"]
+        )
+        # An entry with no auto-merge request: queued.
+        self.assertTrue(
+            self._run(["src/lib.rs"], entries={12: True})["prs"][0]["queued"]
+        )
+
+    def test_queue_entries_reads_one_aliased_query(self):
+        out = json.dumps(
+            {
+                "data": {
+                    "repository": {
+                        "p12": {"mergeQueueEntry": {"state": "QUEUED"}},
+                        "p13": {"mergeQueueEntry": None},
+                    }
+                }
+            }
+        )
+        done = subprocess.CompletedProcess(args=[], returncode=0, stdout=out)
+        with mock.patch.object(rd.subprocess, "run", return_value=done) as run:
+            self.assertEqual(rd._queue_entries([12, 13]), {12: True, 13: False})
+        self.assertEqual(run.call_count, 1)
+
+    def test_a_failed_queue_read_answers_nothing(self):
+        done = subprocess.CompletedProcess(args=[], returncode=1, stdout="")
+        with mock.patch.object(rd.subprocess, "run", return_value=done):
+            self.assertEqual(rd._queue_entries([12]), {})
+        self.assertEqual(rd._queue_entries([]), {})
 
     def test_an_intersecting_pr_is_reported_with_its_shared_files(self):
         result = self._run(["src/lib.rs"])

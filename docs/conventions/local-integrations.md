@@ -68,10 +68,9 @@ topic:
 
 ## The headroom hook (advisory, opt-in)
 
-`.claude/hooks/skill_size_headroom.py` is a `PostToolUse` hook, not a
-guard: after an `Edit`, `Write` or `MultiEdit` of a markdown file it
-hands the model `skill_size.py --path <file>`'s one line (bytes, limit,
-room, a warning past 95%), so a capped file's room is known before
-lint. Wire it under `"matcher": "Edit|Write|MultiEdit"` in
-`PostToolUse`; it never blocks and fails open. `make hook-wiring`
-names it until wired.
+`.claude/hooks/skill_size_headroom.py` is a `PostToolUse` hook, not a guard:
+after an `Edit`, `Write` or `MultiEdit` of a markdown file it hands the model
+`skill_size.py --path <file>`'s line (bytes, limit, room, a warning past 95%)
+and, for a cited doc, its pointer-budget room, so a capped file's room is known
+before lint. Wire it under `"matcher": "Edit|Write|MultiEdit"` in `PostToolUse`;
+it never blocks and fails open. `make hook-wiring` names it until wired.

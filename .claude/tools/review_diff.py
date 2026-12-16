@@ -1709,6 +1709,59 @@ def is_prose_heavy(shape: dict) -> bool:
     return bool(added) and shape["comment"] / added >= PROSE_HEAVY_RATIO
 
 
+def _queue_entries(numbers: list[int]) -> dict[int, bool]:
+    """``{pr: in the merge queue}`` from ``mergeQueueEntry``, the field
+    ``wait_for_checks.QUEUE_QUERY`` reads; a PR the read did not answer is
+    absent, so the caller falls back.
+
+    ``gh pr list`` has no merge-queue field, and ``autoMergeRequest`` is set by
+    a PR merely waiting on checks and null on one enqueued without it. One
+    aliased query covers every PR; the read stays here, not an import of
+    ``wait_for_checks``, which would widen the CI ``every`` class (that tool
+    imports this module).
+    """
+    numbers = [n for n in numbers if isinstance(n, int)]
+    if not numbers:
+        return {}
+    fields = " ".join(
+        f"p{n}: pullRequest(number: {int(n)}) {{ mergeQueueEntry {{ state }} }}"
+        for n in numbers
+    )
+    query = (
+        "query($owner: String!, $name: String!) "
+        f"{{ repository(owner: $owner, name: $name) {{ {fields} }} }}"
+    )
+    try:
+        # `gh` fills `{owner}` and `{repo}` in a field value, not in the query.
+        completed = subprocess.run(
+            [
+                "gh",
+                "api",
+                "graphql",
+                "-F",
+                "owner={owner}",
+                "-F",
+                "name={repo}",
+                "-f",
+                f"query={query}",
+            ],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+        )
+        repository = json.loads(completed.stdout or "{}")["data"]["repository"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    if completed.returncode != 0 or not isinstance(repository, dict):
+        return {}
+    return {
+        n: bool(node.get("mergeQueueEntry"))
+        for n in numbers
+        if isinstance(node := repository.get(f"p{n}"), dict)
+    }
+
+
 def overlapping_prs(paths: list[str], limit: int = 30) -> dict:
     """Open PRs whose changed files intersect ``paths``.
 
@@ -1767,25 +1820,32 @@ def overlapping_prs(paths: list[str], limit: int = 30) -> dict:
     except ReviewDiffError:
         current = ""
 
-    hits = []
+    overlapping = []
     for row in rows:
         if row.get("headRefName") == current:
             continue  # this PR
         theirs = {f.get("path") for f in (row.get("files") or [])}
         shared = sorted(mine & theirs)
         if shared:
-            hits.append(
-                {
-                    "number": row.get("number"),
-                    "title": row.get("title"),
-                    "branch": row.get("headRefName"),
-                    "shared_files": shared,
-                    "shared_count": len(shared),
-                    # Enqueued or set to auto-merge (`gh` has no merge-queue
-                    # field; the enqueue sets `autoMergeRequest`): about to land.
-                    "queued": bool(row.get("autoMergeRequest")),
-                }
-            )
+            overlapping.append((row, shared))
+    entries = _queue_entries([row.get("number") for row, _ in overlapping])
+    hits = []
+    for row, shared in overlapping:
+        queued = entries.get(row.get("number"))
+        if queued is None:
+            # The queue read failed for this PR: fall back to auto-merge,
+            # which the enqueue usually sets.
+            queued = bool(row.get("autoMergeRequest"))
+        hits.append(
+            {
+                "number": row.get("number"),
+                "title": row.get("title"),
+                "branch": row.get("headRefName"),
+                "shared_files": shared,
+                "shared_count": len(shared),
+                "queued": queued,
+            }
+        )
     hits.sort(key=lambda h: h["shared_count"], reverse=True)
     return {"checked": True, "error": None, "prs": hits}
 

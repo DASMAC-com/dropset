@@ -421,9 +421,14 @@ def load_results(specs: list[str]) -> list[dict]:
     return out
 
 
+EXIT_MARKER = re.compile(r"\[exited with code (-?\d+)\]")
+
+
 def gate_line(path: Path) -> str:
-    """``Gate: <last line>\\n`` of a background run's output file, unwrapped as
-    ``read_result.py`` does; empty when the file holds no line."""
+    """``Gate: <last line> (exit code N)\\n`` of a background run's output file,
+    unwrapped as ``read_result.py`` does; a trailing harness exit marker is
+    skipped and its code said beside the run's own last line; empty when the
+    file holds no line."""
     import read_result
 
     try:
@@ -431,7 +436,16 @@ def gate_line(path: Path) -> str:
     except read_result.ReadResultError as exc:
         raise SummaryError(str(exc)) from exc
     lines = [line for line in text.splitlines() if line.strip()]
-    return f"Gate: {lines[-1].strip()}\n" if lines else ""
+    marker = None
+    if lines:
+        found = EXIT_MARKER.fullmatch(lines[-1].strip())
+        if found:
+            marker = found.group(1)
+            lines.pop()
+    if not lines:
+        return f"Gate: (no output; exit code {marker})\n" if marker else ""
+    suffix = f" (exit code {marker})" if marker else ""
+    return f"Gate: {lines[-1].strip()}{suffix}\n"
 
 
 def render_dedup(groups: list[dict], total: int) -> str:

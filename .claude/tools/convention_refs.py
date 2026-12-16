@@ -736,6 +736,46 @@ def budget_scan(repo: Path) -> dict:
     }
 
 
+def pointer_line(repo: Path, path: Path) -> str | None:
+    """One line for ``path`` as a pointer target: its largest cited extent
+    against the budget, or ``None`` when no live pointer names it."""
+    repo = repo.resolve()
+    try:
+        rel = path.resolve().relative_to(repo).as_posix()
+    except ValueError:
+        return None
+    if not is_bounded(repo, path) or is_cold(path):
+        return None
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    best: tuple[int, str] | None = None
+    for citer in iter_pointer_citers(repo):
+        if is_cold(citer) or citer.resolve() == path.resolve():
+            continue
+        try:
+            found = pointers(citer.read_text(encoding="utf-8"), whole_files=True)
+        except (OSError, UnicodeDecodeError):
+            continue
+        for pointer in found:
+            target = resolve_target(repo, pointer.path, citer)
+            if target is None or target.resolve() != path.resolve():
+                continue
+            measured = extent(text, pointer.anchor)
+            if measured is not None and (best is None or measured[1] > best[0]):
+                best = (measured[1], measured[0] or "whole file")
+    if best is None:
+        return None
+    size, label = best
+    room = POINTER_BUDGET - size
+    warn = f" — {-room:,} bytes over, lint will fail" if room < 0 else ""
+    return (
+        f"pointer-budget: {rel}: largest cited extent ({label}) {size:,} / "
+        f"{POINTER_BUDGET:,}, room {room:,}{warn}"
+    )
+
+
 def write_baseline(repo: Path, result: dict) -> dict[str, dict]:
     """Ratchet the pointer baseline down: never add an entry, never raise one."""
     tightened: dict[str, dict] = {}

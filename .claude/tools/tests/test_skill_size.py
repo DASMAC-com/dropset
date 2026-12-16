@@ -527,6 +527,24 @@ class PathHeadroom(Fixture):
             code, out, _ = self.run_tool("--path", str(target))
             self.assertEqual((code, out), (0, ""))
 
+    def test_a_cited_doc_reports_its_pointer_budget_room(self):
+        self.put("docs/conventions/doc.md", "# Doc\n\n" + "w" * 7_000 + "\n")
+        self.put("CLAUDE.md", "See `docs/conventions/doc.md`.\n")
+        _, out, _ = self.run_tool("--path", str(self.root / "docs/conventions/doc.md"))
+        self.assertIn("pointer-budget: docs/conventions/doc.md", out)
+        self.assertIn("/ 8,000, room", out)
+
+    def test_a_cited_doc_past_the_budget_says_lint_will_fail(self):
+        self.put("docs/conventions/doc.md", "# Doc\n\n" + "w" * 8_100 + "\n")
+        self.put("CLAUDE.md", "See `docs/conventions/doc.md`.\n")
+        _, out, _ = self.run_tool("--path", str(self.root / "docs/conventions/doc.md"))
+        self.assertIn("bytes over, lint will fail", out)
+
+    def test_a_doc_nothing_cites_has_no_pointer_line(self):
+        self.put("docs/conventions/doc.md", "# Doc\n\nbody\n")
+        _, out, _ = self.run_tool("--path", str(self.root / "docs/conventions/doc.md"))
+        self.assertNotIn("pointer-budget", out)
+
     def test_the_default_base_is_origin_main(self):
         with mock.patch.object(ss, "changed", return_value=0) as changed:
             self.run_tool("--changed")

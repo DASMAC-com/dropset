@@ -151,3 +151,8 @@ rather than fixed. At the first fork PR, prefer splitting the fee-vault
 gate into its own non-required check over guarding the step on
 `github.event.pull_request.head.repo.fork` (which weakens the gate
 exactly where review is least trusted).
+
+A `pull_request_target` run, unlike `pull_request`, does receive secrets
+and a write token, so the trigger's limits on a public repository
+belong in the CI doc beside its one user: `docs/ci.md` → "12. Node
+staging" describes that workflow.
