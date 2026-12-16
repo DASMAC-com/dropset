@@ -1119,24 +1119,6 @@ class HandoffTakeTest(unittest.TestCase):
         # The refusal's restore removed the handed token from the tab.
         self.assertIn("bedrock=\n", got.stdout)
 
-    def test_the_bedrock_pre_flight_leaves_a_handed_token_to_the_gate(self) -> None:
-        aws = 'aws() { print -r -- aws >> "$OP_LOG"; return 1; }\n'
-        got, calls, _ = self.launch(
-            self.BEDROCK_LAUNCH,
-            env={
-                "DROPSET_LINEAR_API_KEY": "good_HANDED_STUB1",
-                "DROPSET_GITHUB_MCP_PAT": "good_HANDED_STUB2",
-                "AWS_BEARER_TOKEN_BEDROCK": "old_HANDED_STUB3",
-            },
-            stubs=GATE_STUBS + aws,
-            **{"fleet.secrets_verify": "1"},
-            **{"bedrock.probe": "1"},
-            OP_VALUE="good",
-        )
-        self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertNotIn("aws", calls)
-        self.assertIn("re-read bedrock from 1Password", got.stderr)
-
     def test_a_token_swapped_by_hand_drops_the_handed_mark(self) -> None:
         got, _, _ = self.launch(
             "_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env; "

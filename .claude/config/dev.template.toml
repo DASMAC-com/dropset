@@ -17,9 +17,6 @@ lever_prs = 2
 # profile = <number>
 
 [bedrock]
-# When true, test the Bedrock connection before each Bedrock launch. No default:
-# unset reads as off.
-# probe = <true or false>
 # The AWS region Bedrock launches use
 region = "us-west-2"
 

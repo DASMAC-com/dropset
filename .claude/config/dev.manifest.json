@@ -170,6 +170,7 @@
       "kind": "toggle",
       "pinned": false,
       "required": false,
+      "retired": true,
       "verbs": [
         "every Bedrock launch"
       ]

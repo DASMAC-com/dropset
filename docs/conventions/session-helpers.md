@@ -369,8 +369,9 @@ in an unexpected state.
 The gate does **not** call the provider. A live probe would cost a round
 trip on every launch to answer what the session's own first turn answers
 for free, so the "provider answering" half is served by making that first
-failure legible. `[bedrock] probe = true` buys the pre-flight when
-diagnosing a launch.
+failure legible. A handed token is the secrets gate's to probe, a
+`chore` or `analyze` launch probes the model itself, and `models check`
+diagnoses by hand.
 
 All of it is covered by `.claude/scripts/test_ds_substrate.py`, which
 drives the real zsh functions.
