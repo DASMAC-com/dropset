@@ -68,7 +68,7 @@ integration colors a waiting tab and the operator attends to those.
 They carry only what a tab cannot show — board decisions, edges,
 filings, fleet-wide holds (2026-10-19). The curator's batch summaries keep
 the same rule: no other session's pending ask, no issue awaiting the
-operator's Done, no attended chore "yours to run". What stays is its own
+operator's Done, no chore "yours to run". What stays is its own
 asks, the fifth box's operator items, and a hold only the operator can
 lift that blocks a dispatch the scheduler is about to make (2026-12-10).
 
@@ -82,11 +82,11 @@ fifth checkbox after the four review ticks. A tick there writes Done; a
 comment is a deferral, answered with a dated reply in its thread whose
 count the next ask shows, and from the third deferral the curator
 recommends cancel under the necessity gate, executed only by the
-operator's `drop`. A comment `attended chore` swaps its token
-for `[Chore/Bedrock]` and leaves it in Todo for the scheduler to dispatch
-under the fleet gate — the curator dispatches no chore, and a
-chore-token item never takes the fifth box. An **inbox** `[Operator]`
-item ticked with `attended chore` as its only comment takes the same
+operator's `drop`. A comment `chore` (`attended chore` still reads the
+same) swaps its token for `[Chore/Bedrock]` and leaves it in Todo for the
+scheduler to dispatch under the fleet gate — the curator dispatches no
+chore, and a chore-token item never takes the fifth box. An **inbox**
+`[Operator]` item ticked with `chore` as its only comment takes the same
 swap in its review round: the curator replies into and resolves the
 thread, then `ratify_staged.py approve --chore <id>` retokens it and moves
 it to Todo in one write (refused while the thread is open), so it skips
@@ -184,7 +184,7 @@ below).
 The curator writes nothing else on its own: no edge, kill or merge the operator
 did not tick (see `linear-filing.md` → "Blocking relations"), bar a mid-flight
 split's re-point, no other milestone beyond its own mark, no token change the
-operator did not tick (bar `approve --chore` on an `attended chore` comment), no
+operator did not tick (bar `approve --chore` on a `chore` comment), no
 task it was not handed, no other issue's state or body beyond the fold and a
 hand-over. It messages the scheduler, one message per batch, every Todo move,
 Done, cancel, merge, retoken, edge placed or declined, Todo priority written and

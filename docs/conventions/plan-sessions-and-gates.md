@@ -1,11 +1,11 @@
-# Architect sessions and the launch gates
+# Plan sessions and the launch gates
 
 `schedule`, a base-repo verb, **gates its launch on a usable
 AWS session** — see "The AWS login gate" below. No other verb does.
 
-## Architect sessions: temporary worktree, no PR
+## Plan sessions: temporary worktree, no PR
 
-**Every architect session (`issue <n>` on an `[Architect/…]` title) — surveys
+**Every plan session (`issue <n>` on an `[Architect/…]` title) — surveys
 included — runs in its own worktree, but that worktree is TEMPORARY WORKING
 STATE and the session is READ-ONLY toward the repo: no commits, no PR.**
 Durable state is captured in **Linear**, and anything repo-bound lands later via
@@ -120,11 +120,11 @@ knowing before relying on the inheritance:**
 
 - **`fleet` reaches such a session through `issue <n>`**, which
   re-pins the tier its marker records as well as the substrate: an
-  `advisor` `.tier` reopens the architect session, a `helper` one
+  `advisor` `.tier` reopens the plan session, a `helper` one
   the chore (which has no worktree to resolve), and none the task.
   A worktree with no marker is no recorded launch, so `issue <n>`
   reads its title and starts the token's role there.
-- **An architect session writes its marker only on a worktree it creates** (or
+- **A plan session writes its marker only on a worktree it creates** (or
   one whose `.tier` already says advisor) and leaves any other tree's marker
   untouched. Its substrate is its own: on a reopen the advisor substrate it
   recorded, else its title token's on a fresh session — never a task marker's.
@@ -172,7 +172,7 @@ Like every `issue <n>` launch it is idempotent, so there is no `resume` word.
 
 ## No PR, and why a worktree at all
 
-An architect session has **no PR to open** — the worktree arrives on its
+A plan session has **no PR to open** — the worktree arrives on its
 `eng-<n>` branch (see the table above), as any git worktree must carry one;
 the session simply never commits to or pushes it. A spec file, when one is
 warranted at all, sits **untracked** in the worktree at the **worktree root**,
@@ -319,7 +319,7 @@ Three deliberate bounds on the gate:
 
 - **`architect` is not gated.** It argues design rather than reading
   cost data, and an interactive login is a poor thing to stand between the
-  operator and a design thought. Add it only if an architect session is
+  operator and a design thought. Add it only if a plan session is
   actually found wanting one.
 
 **One consequence worth knowing: the login blocks on the operator.** That

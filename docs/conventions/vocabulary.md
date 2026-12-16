@@ -1,0 +1,67 @@
+# Vocabulary: tokens, roles, agents and briefs
+
+Three vocabularies name one thing from three sides. The **token** on an issue
+title names the kind of work, the **agent** names who does it, and the **tier**
+names the model it runs on. This doc is their one table and the one place the
+definitions are written; other docs cite it.
+
+## The table
+
+| Token   | Agent       | Goes in     | Comes out            | Tier               |
+| ------- | ----------- | ----------- | -------------------- | ------------------ |
+| `Plan`  | plan agent  | plan brief  | design spec, tasks   | advisor            |
+| `Task`  | task agent  | task brief  | a PR                 | executor or helper |
+| `Chore` | chore agent | chore brief | the job done, no PR  | helper             |
+| (none)  | curator     | the board   | reviewed Todo        | advisor            |
+| (none)  | scheduler   | the board   | dispatch             | advisor            |
+| (none)  | auditor     | the digest  | trim batches, purges | executor           |
+
+A task agent runs on the executor tier, and on the helper tier only where the
+`Claude:` task tier knob says so, once that knob is in the tree. The token
+`Plan` is the name the issue token will carry; until the code changes, the
+token and skill still read `[Architect/…]` and `architect`.
+
+## Role
+
+A role is what a session is launched to do. There are two kinds:
+
+- **Issue roles** — plan, task and chore. Each is the first word of the issue
+  token, and the agent is that word plus "agent". The three issue-keyed sessions
+  are the plan session, the task session and the chore session.
+- **Board roles** — curator, scheduler and auditor. They work the board, not
+  an issue.
+
+**Tier** (advisor, executor, helper, background) names the model, and
+**substrate** (Bedrock, Anthropic) names where it runs; neither is a role.
+Executor is a tier only, never a name for a session.
+
+## Brief and spec
+
+The body of an issue is its **brief**: a plan brief, a task brief, a chore
+brief. A plan brief is the input to a plan session, which outputs a design
+spec. There is no task spec: the one **spec** is the design spec, the output of
+a plan session, under its `# Design spec` heading. A spec is declarative (what
+will exist); a brief is imperative (what to look into or do). Prose never says
+a bare "the spec" where it could mean something else.
+
+## Chore and operator item
+
+A chore is a job that leaves the repo untouched, run with the operator present
+wherever it needs them. There is only a chore: "attended chore" is retired, and
+the `chore` comment keyword turns an `[Operator]` item into a
+`[Chore/Bedrock]`.
+
+A filer prefers a chore to an operator item: something for the operator to do
+is filed as a chore, which walks the operator through it. `[Operator]` stays
+for the rare item the operator does alone with no session's help, and the filer
+says why it is one.
+
+## Retired words
+
+- **Builder** — say task agent, or PR session where having a PR is the point.
+- **Daily role, daily session, daily verb** — say board role, board session,
+  board verb. A development session runs when the operator starts one, not
+  every day.
+
+A separate task sweeps these two words across the other docs and the tools;
+this doc only defines them.

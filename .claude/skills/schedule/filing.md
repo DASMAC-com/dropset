@@ -38,7 +38,10 @@ rule binding a filing skill binds it:
 
 - **The issue token.** File operator-attended agent work (a key file,
   a local deploy) `[Chore/Bedrock]` — helper tier, no PR, In Review at
-  handoff — and an item the operator executes by hand `[Operator]`.
+  handoff — and prefer it to `[Operator]`: something for the operator to do
+  is a chore, which walks the operator through it. `[Operator]` is only the
+  rare item the operator does alone with no session's help, and the body says
+  why it is one.
 
 ## A cancel or Done the operator directs
 

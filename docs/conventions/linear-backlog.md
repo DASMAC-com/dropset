@@ -77,8 +77,8 @@ resolves a filing splits by the filer's tier:
 
 **`Session pending` is never promoted by the scheduler or the
 curator.** It is the unified
-staging lane for every advisor session's filed tasks — an architect
-design's or survey's — so the
+staging lane for every advisor session's filed tasks — a plan
+session's design or survey — so the
 operator reviews them in one place, in the
 filing session's own tab, through the shared `ratify-staged` skill:
 one checkbox per task, and once every task is ticked and uncommented

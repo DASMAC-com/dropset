@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Run an architect session, launched with `issue <n>` on its `[Architect/…]` governing issue — the one read-only advisor verb, whose body sets its shape (design or survey) — is the thing on the board the right thing to build? Bootstraps from the Planning document only. Two reviewed stages: a spec (an optional file the operator edits in place, NEEDS- markers on open items) ending in the task list, with nothing filed before the operator's yes; then the tasks, filed Backlog plus the `Session pending` milestone and ratified per task through the shared `ratify-staged` skill, moving to Todo in one batch on the operator's final yes. Makes no scheduling writes of its own: it files its own tasks, places only the edges the filing yes ratified, and moves its own issue to In Review, then hands conclusions to planning through the Planning document's notes and a direct message. Runs in a temporary worktree but is READ-ONLY toward the repo — no commits, no PR.
+description: Run a plan session, launched with `issue <n>` on its `[Architect/…]` governing issue — the one read-only advisor verb, whose body sets its shape (design or survey) — is the thing on the board the right thing to build? Bootstraps from the Planning document only. Two reviewed stages: a spec (an optional file the operator edits in place, NEEDS- markers on open items) ending in the task list, with nothing filed before the operator's yes; then the tasks, filed Backlog plus the `Session pending` milestone and ratified per task through the shared `ratify-staged` skill, moving to Todo in one batch on the operator's final yes. Makes no scheduling writes of its own: it files its own tasks, places only the edges the filing yes ratified, and moves its own issue to In Review, then hands conclusions to planning through the Planning document's notes and a direct message. Runs in a temporary worktree but is READ-ONLY toward the repo — no commits, no PR.
 user-invocable: true
 model: fable
 ---
@@ -230,8 +230,9 @@ absolute rule and they are not the same thing.
   `ratify-staged` (see "The loop" below). **Each title carries
   its issue token** — the `[<Verb>/<Substrate>]` token, before
   any `Claude:`, a task's included (`[Task/Bedrock]`);
-  `[Operator]` for an item the operator executes by hand
-  (`docs/conventions/linear-automation.md` → "The issue token").
+  a chore (`[Chore/Bedrock]`) rather than `[Operator]` for something the
+  operator must do; `[Operator]` only for an item done alone, the body
+  saying why (`docs/conventions/linear-automation.md` → "The issue token").
 - **Its own governing issue's state**, In Progress → In Review
   at the filing ask (a parent) or handoff. Never Done: that is the
   operator's. These are its only state writes.

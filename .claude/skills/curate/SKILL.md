@@ -49,7 +49,7 @@ message turns".
 
 **Never relay another session's wait**: a session that needs the
 operator colors its own tab. Your summaries list no other session's
-pending ask, no issue awaiting the operator's Done, no attended chore
+pending ask, no issue awaiting the operator's Done, no chore
 "yours to run"; only your own asks, the fifth box's operator items,
 and a hold only the operator can lift that blocks an imminent
 dispatch.
@@ -506,7 +506,7 @@ follow. Then, per ticked task:
 - **A comment saying the design is open**: the architecture
   spin-off ([`branches.md`](branches.md)).
 
-- **An `[Operator]` item whose only comment is `attended chore`**:
+- **An `[Operator]` item whose only comment is `chore`**:
   reply and resolve, then `approve --chore <id>` — a Bedrock chore,
   in Todo, this round.
 
@@ -522,7 +522,7 @@ python3 .claude/tools/ratify_staged.py review --pool operator --ids <id>
 - **Ticked, no thread** (`APPROVED`): write its Done now —
   `approve --pool operator --ids <id>`.
 
-- **`attended chore`**: reply and resolve, then
+- **`chore`**: reply and resolve, then
   `approve --chore <id>`: a chore, left in Todo for the scheduler.
 
 - **`drop`**: the same one call as an inbox drop, with
@@ -579,7 +579,7 @@ holds what the curator files.
 - an edge, kill or merge the operator did not tick, bar the split
   re-point;
 - a milestone, except its own `Curator pending` mark;
-- a token change the operator did not tick, bar `attended chore`;
+- a token change the operator did not tick, bar `chore`;
 - any other issue's state or body beyond the fold, a hand-over, a
   ticked kill or merge, the ticked task's Todo move or cancel, and
   the fifth box's Done, cancel or deferral reply;

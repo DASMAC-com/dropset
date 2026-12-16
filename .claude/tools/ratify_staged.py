@@ -114,10 +114,10 @@ member: it is Todo work the scheduler dispatches.
   Done; ``--cancel`` cancels as above.
 * ``approve --chore <id>`` retitles the operator item's ``[Operator]`` token to
   ``[Chore/Bedrock]`` and changes nothing else, leaving it in Todo for the
-  scheduler to dispatch under the fleet gate. The operator's ``attended
-  chore`` comment is what licenses that one token change. It also takes an
-  inbox ``[Operator]`` item — ticked, its one comment ``attended chore`` —
-  and moves it to Todo in the same write, refused while that thread is
+  scheduler to dispatch under the fleet gate. The operator's ``chore``
+  comment (``attended chore`` still reads the same) is what licenses that one
+  token change. It also takes an inbox ``[Operator]`` item — ticked, its one
+  comment ``chore`` — and moves it to Todo in the same write, refused while that thread is
   still open (the curator replies and resolves it first).
 * ``review --pool operator`` reads the item's open threads like any pool;
   ``gate`` is refused for it.
@@ -270,14 +270,23 @@ OPERATOR_TOKEN = "[operator]"
 # The state an approval moves a task to, per pool: a staged or inbox task is
 # approved into Todo, an operator item's tick is its Done.
 APPROVED_STATE = {"staged": "Todo", "inbox": "Todo", "operator": "Done"}
-# The chore retoken: an operator item the operator's `attended chore` comment
-# hands to the scheduler as a chore. Any other token change is `retoken`'s.
+# The chore retoken: an operator item the operator's `chore` comment hands to
+# the scheduler as a chore. Any other token change is `retoken`'s.
 CHORE_TOKEN = "[Chore/Bedrock]"
+# The comment keyword; the retired `attended chore` still reads the same until a
+# later task removes it.
+CHORE_KEYWORDS = ("chore", "attended chore")
+
+
+def is_chore_comment(body: str) -> bool:
+    """Whether a comment is the operator's chore keyword, by itself."""
+    return body.strip().strip("`").strip().lower() in CHORE_KEYWORDS
+
 
 # The fifth box: one operator item, its own question after the review ticks.
 OPERATOR_TEXT = (
     "Is this one done? Tick it once it is. Leave a comment to put it off, "
-    "`drop` to cancel it, or `attended chore` to hand it to the scheduler."
+    "`drop` to cancel it, or `chore` to hand it to the scheduler."
 )
 OPERATOR_HEADER = "Operator"
 NOT_TODAY_OPTION = {
@@ -1927,7 +1936,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "--chore",
         help=f"retoken this one operator item {CHORE_TOKEN} for the scheduler, "
         "a Todo item left in Todo, an inbox item moved there; on the "
-        "operator's `attended chore` comment only",
+        "operator's `chore` comment only",
     )
     approve.add_argument("--dry-run", action="store_true")
     gate = sub.add_parser("gate", help="fail while any id is still staged")
@@ -2345,14 +2354,14 @@ def run(argv: list[str]) -> int:
         ident = item["identifier"]
         update = {"title": chore_title(item)} if is_operator_item(item) else {}
         if in_pool(item, "inbox") and update:
-            # The inbox round: the tick plus an `attended chore` comment makes
+            # The inbox round: the tick plus a `chore` comment makes
             # it a chore and moves it to Todo in one write, once the curator
             # has replied into and resolved that thread.
             _, held = review_lines(key, [item], "inbox")
             if held:
                 raise RatifyError(
                     f"{ident} still holds an open thread — reply into and "
-                    "resolve the `attended chore` comment first"
+                    "resolve the `chore` comment first"
                 )
             update["state"] = "Todo"
             if curator_marked(item):

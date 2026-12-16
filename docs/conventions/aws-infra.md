@@ -231,7 +231,7 @@ through the credentialed server. The rules:
   resolve: it probes, logs in if the probe fails, re-probes, and
   refuses to launch if that still fails (the retired `housekeeping`
   verb was gated the same way). See
-  [architect sessions and gates](architect-sessions-and-gates.md) → "The AWS
+  [plan sessions and gates](plan-sessions-and-gates.md) → "The AWS
   login gate".
   The consequence for anything reading cost data from inside a session
   is that credentials are a launch-time precondition, not something to

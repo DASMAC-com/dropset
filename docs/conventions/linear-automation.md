@@ -296,7 +296,7 @@ everything `issue <n>` needs: the launcher reads the role and the
 substrate from it, so `[Chore/Anthropic]` on 1234 starts a chore on
 the subscription, and an architect thread titled
 `[Architect/Bedrock] Linear orchestration flow` on its governing issue
-starts an architect session on Bedrock — both typed as `issue <n>`.
+starts a plan session on Bedrock — both typed as `issue <n>`.
 `issue` refuses a title with no token (add one), an `[Operator]` mark,
 a malformed bracket and an unreadable title; a reopen reads no title
 at all. The verb table it reads against is in `session-helpers.md`

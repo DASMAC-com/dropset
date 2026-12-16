@@ -1,7 +1,7 @@
 {
   "files": {
     "docs/conventions/linear-automation.md": {
-      "ceiling": 25611,
+      "ceiling": 25604,
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-curator.md#the curator owns review": {
