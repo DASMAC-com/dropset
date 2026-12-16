@@ -697,7 +697,8 @@ def friction_kind(command: str) -> str | None:
     tool that may rebase in its own subprocess (:data:`_REBASE_TOOLS` with
     ``--rebase``, :data:`_BOOTSTRAP_TOOL`), judged by its result;
     ``"enqueue"`` for a merge-queue enqueue (``gh pr merge --auto``, or
-    ``wait_for_checks.py --enqueue``, whose backgrounded result is unread) and ``"enqueue-fallback"`` for the plain ``gh pr merge`` that
+    ``wait_for_checks.py --enqueue``, whose backgrounded result is unread)
+    and ``"enqueue-fallback"`` for the plain ``gh pr merge`` that
     ``review-pr`` runs when ``--auto`` did not take; else ``None``. A
     ``run_quiet.py --`` wrapper and leading env assignments are looked
     through, as in :func:`bash_signature`."""
