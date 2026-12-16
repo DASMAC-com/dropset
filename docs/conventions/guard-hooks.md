@@ -86,7 +86,7 @@ blocks **every** call the moment `$CLAUDE_PROJECT_DIR` names a removed worktree
 is its deny rules, so a missing script must not brick a session. Every paste
 block therefore probes the path first: those below, those in
 `guard-hooks-edit-attribution-keys.md` → "The worktree edit-path guard hook"
-on, and the one in `node-staging.md`:
+on, and the one in `node-staging.md` → "Wiring the pointer-branch guard":
 
 <!-- markdownlint-disable MD013 -->
 

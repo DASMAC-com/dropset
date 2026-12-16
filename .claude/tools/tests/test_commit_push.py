@@ -84,6 +84,7 @@ class CheckpointTests(unittest.TestCase):
         fresh=None,
         spell=None,
         overlap=None,
+        trailer=True,
     ):
         self.msg.write_text(text, encoding="utf-8")
         return cp.checkpoint(
@@ -96,6 +97,7 @@ class CheckpointTests(unittest.TestCase):
             fresh=fresh,
             spell=spell,
             overlap=overlap,
+            trailer=trailer,
         )
 
     def test_an_unknown_word_refuses_the_commit_naming_every_word(self):
@@ -414,6 +416,19 @@ class CheckpointTests(unittest.TestCase):
         self.assertTrue(body.startswith("feat: Add a\n\n\nskip-checks: true"), body)
         head = self.git("rev-parse", "HEAD").strip()
         self.assertEqual(self.cancels, [("eng-1", head)])
+
+    def test_no_skip_trailer_commits_without_the_trailer(self):
+        self.run_checkpoint(
+            "a.txt", text="feat: Add a\n\nskip-checks: true\n", trailer=False
+        )
+        body = self.git("log", "-1", "--format=%B", "origin/eng-1")
+        self.assertNotIn("skip-checks", body)
+        self.assertTrue(body.startswith("feat: Add a"), body)
+
+    def test_the_default_commit_carries_the_trailer(self):
+        self.run_checkpoint("a.txt")
+        body = self.git("log", "-1", "--format=%B", "origin/eng-1")
+        self.assertIn("\n\n\nskip-checks: true", body)
 
     def test_a_second_checkpoint_pushes_to_the_existing_upstream(self):
         self.run_checkpoint("a.txt")

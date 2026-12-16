@@ -9,10 +9,11 @@ first step that fails::
     python3 .claude/tools/commit_push.py --message <file> [<path> ...]
 
 1. **Shape** the message file in place (``commit_message.with_skip_trailer``:
-   ``skip-checks: true`` after two empty lines, last), then scan it with the
-   ``no_ai_attribution.py`` guard's own patterns. The guard is a ``PreToolUse``
-   hook on Bash, so it never sees a commit this tool makes; the scan here is
-   its stand-in, and an attribution refuses the commit.
+   ``skip-checks: true`` after two empty lines, last; ``--no-skip-trailer``
+   omits it, for a node staging commit that must start a run), then scan it
+   with the ``no_ai_attribution.py`` guard's own patterns. The guard is a
+   ``PreToolUse`` hook on Bash, so it never sees a commit this tool makes; the
+   scan here is its stand-in, and an attribution refuses the commit.
 2. **Stage** each ``<path>`` given (``git add -- <path> ...``, never ``-A``),
    then refuse when nothing is staged. **Format** the wholly staged files
    with the lint config's fixers (:data:`FIXER_HOOKS`, one pre-commit run)
@@ -75,7 +76,7 @@ import time
 from pathlib import Path
 from typing import Callable, TypeVar
 
-from commit_message import with_skip_trailer
+from commit_message import SKIP_TRAILER, with_skip_trailer
 
 PREFIX = "commit-push |"
 
@@ -214,10 +215,14 @@ def attribution(text: str) -> list[str]:
     return no_ai_attribution.findings(text)
 
 
-def shape(path: Path) -> str:
-    """Rewrite the message file in place; return its subject line."""
+def shape(path: Path, trailer: bool = True) -> str:
+    """Rewrite the message file in place; return its subject line.
+    ``trailer=False`` (``--no-skip-trailer``) leaves the message without the
+    skip trailer, for the one commit that must start a remote run."""
     try:
         text = with_skip_trailer(path.read_text(encoding="utf-8"))
+        if not trailer:
+            text = text.removesuffix(f"\n\n\n{SKIP_TRAILER}\n") + "\n"
     except (OSError, ValueError) as exc:
         raise Stop(2, f"{path}: {exc}") from exc
     hits = attribution(text)
@@ -531,6 +536,7 @@ def checkpoint(
     spell: Callable[[list[str]], tuple[list[str], str | None]] | None = None,
     spell_first: bool = True,
     overlap: Callable[[str], str] | None = None,
+    trailer: bool = True,
 ) -> str:
     """Run the checkpoint; return the success line's tail or raise ``Stop``.
     ``fresh`` (``--fresh``: :func:`base_freshness`) adds its segment last;
@@ -541,7 +547,7 @@ def checkpoint(
 
     cancel = cancel or resign_branch.cancel_superseded
     count = count or resign_branch.count
-    subject = shape(message)
+    subject = shape(message, trailer)
     if paths:
         added = _git("add", "--", *paths)
         if added.returncode != 0:
@@ -675,6 +681,12 @@ def main(argv: list[str] | None = None) -> int:
         help="skip the open-PR overlap read at the session's first checkpoint",
     )
     parser.add_argument(
+        "--no-skip-trailer",
+        action="store_true",
+        help="commit without the skip-checks trailer, for the one commit that "
+        "must start a remote run (a node staging candidate or give-back)",
+    )
+    parser.add_argument(
         "--fresh",
         action="store_true",
         help="after the push, end the line with review_diff.py --gate-only's "
@@ -693,6 +705,7 @@ def main(argv: list[str] | None = None) -> int:
                 spell_first=not args.no_spell,
                 fresh=base_freshness if args.fresh else None,
                 overlap=None if args.no_overlap else overlap_segment,
+                trailer=not args.no_skip_trailer,
             ),
         )
     except Stop as exc:

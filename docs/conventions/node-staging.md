@@ -56,7 +56,7 @@ The release procedure:
 1. Agree the turn with the scheduler ("Taking a turn").
 1. Commit the bump and the candidate tag `<new version>-rc.1`; stage.
 1. Run the issue's tests on staging; state the results in the PR.
-1. Give staging back ("Taking a turn": empty the tag, push, wait for the
+1. Give staging back ("Taking a turn": empty the tag, wait for the
    staging release run to end green), then enqueue.
 1. Message the scheduler that the turn is over only once the PR merges
    or is given up: a release's turn outlives giving staging back.
@@ -89,14 +89,16 @@ inputs alone merges throughout.
    PR. With no scheduler running, the operator gives the turn in the
    session's own tab. A turn covers every candidate of that PR until its
    release.
-1. Commit the candidate tag, push, then ask:
+1. Commit the candidate tag with `commit_push.py --no-skip-trailer` (the
+   trailer would start no run), then ask:
    `python3 .claude/tools/node_staging.py request`.
 1. On staging a session may run the deploy tool's `exec` itself; on prod
    only the operator's admin login can.
-1. **Give staging back**: empty the tag, push, wait for the release run to end
-   green, then enqueue; then message the scheduler that the turn is over (a
-   release PR: on its merge, "Releases"). `node_staging.py withdraw` removes the
-   label when the PR leaves staging without that run.
+1. **Give staging back**: empty the tag (also `--no-skip-trailer`, which
+   pushes), wait for the release run to end green, then enqueue; then message
+   the scheduler that the turn is over (a release PR: on its merge, "Releases").
+   `node_staging.py withdraw` removes the label when the PR leaves staging
+   without that run.
 
 A **refused** session (no turn, a lease held by another PR, a failed
 run) stops and reports, never retrying in a loop.
