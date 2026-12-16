@@ -120,6 +120,25 @@ class SyncTest(unittest.TestCase):
         no_default = text.replace("    Default: '18.6'\n", "")
         self.assertIsNone(pvs.template_default(no_default))
 
+    def test_template_drops_a_trailing_comment(self) -> None:
+        text = TEMPLATE.replace("{version}", "18.6' # keep in sync")
+        self.assertEqual(pvs.template_default(text), "18.6")
+
+    def test_template_ignores_a_deeper_default_line(self) -> None:
+        text = TEMPLATE.replace("{version}", "18.6").replace(
+            "      Aurora PostgreSQL engine version.\n",
+            "      Aurora PostgreSQL engine version.\n      Default: '9.9'\n",
+        )
+        no_default = text.replace("    Default: '18.6'\n", "")
+        self.assertEqual(pvs.template_default(text), "18.6")
+        self.assertIsNone(pvs.template_default(no_default))
+
+    def test_image_skips_a_commented_out_constant(self) -> None:
+        text = '// const IMAGE: (&str, &str) = ("postgres", "18.1");\n' + TESTS.replace(
+            "{version}", "18.6"
+        )
+        self.assertEqual(pvs.image_tag(text), "18.6")
+
     def test_main_exit_codes(self) -> None:
         self.assertEqual(pvs.main(["--root", str(self.root)]), 0)
         self.write("18.6", "18.6", "18.1")

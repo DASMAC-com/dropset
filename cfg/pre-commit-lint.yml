@@ -283,6 +283,8 @@ repos:
 # The node runs one Postgres version everywhere: the Aurora template's
 # EngineVersion default, the prod parameter file and the container tests'
 # image must name the same one, so a migration that passes CI passes in prod.
+# `always_run` rather than a `files` scope, so a deleted or renamed source
+# still fails.
 - hooks:
   - always_run: true
     entry: 'python3 .claude/tools/postgres_version_sync.py'

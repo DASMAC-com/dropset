@@ -53,7 +53,7 @@ KEY_RE = re.compile(r"^( *)([A-Za-z0-9_]+):(.*)$")
 
 
 def _unquote(value: str) -> str:
-    value = value.strip()
+    value = re.sub(r"\s+#.*$", "", value).strip()
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
         return value[1:-1]
     return value
@@ -64,7 +64,8 @@ def template_default(text: str) -> str | None:
 
     The template is block style (yamllint holds it so), so the parameter is a
     two-space-indented key under a top-level ``Parameters:`` and its
-    ``Default`` a key one level deeper.
+    ``Default`` a direct child, one level deeper; a deeper line (a scalar's
+    continuation) is never read as it. A trailing ``# comment`` is dropped.
     """
     section = None
     in_param = False
@@ -86,7 +87,11 @@ def template_default(text: str) -> str | None:
             if match.group(2) == PARAMETER and not match.group(3).strip():
                 in_param, param_indent = True, indent
             continue
-        if match.group(2) == "Default" and match.group(3).strip():
+        if (
+            indent == param_indent + 2
+            and match.group(2) == "Default"
+            and match.group(3).strip()
+        ):
             return _unquote(match.group(3))
     return None
 
@@ -107,9 +112,18 @@ def params_value(text: str) -> str | None:
 
 
 def image_tag(text: str) -> str | None:
-    """The ``postgres`` image tag of the container tests' ``IMAGE``."""
-    match = IMAGE_RE.search(text)
-    return match.group(1) if match else None
+    """The ``postgres`` image tag of the container tests' ``IMAGE``.
+
+    A commented-out line is skipped, so an old constant kept as a comment is
+    never read in place of the live one.
+    """
+    for line in text.splitlines():
+        if line.lstrip().startswith("//"):
+            continue
+        match = IMAGE_RE.search(line)
+        if match:
+            return match.group(1)
+    return None
 
 
 #: Each source: its path, what it names, and its reader.
@@ -139,6 +153,7 @@ def read_versions(root: Path) -> tuple[dict[str, str], list[str]]:
 
 
 def check(root: Path) -> list[str]:
+    """Every drift or read problem, as a human-readable line; empty means in sync."""
     versions, problems = read_versions(root)
     if problems:
         return problems
