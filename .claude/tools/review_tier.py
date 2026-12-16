@@ -886,8 +886,14 @@ INTEGRITY_KINDS = (
 INTEGRITY_SHOWN = 20
 
 
-def _hit(kind, path, line, text):
-    return {"kind": kind, "path": path, "line": line, "text": text.strip()[:120]}
+def _hit(kind, path, line, text, **extra):
+    return {
+        "kind": kind,
+        "path": path,
+        "line": line,
+        "text": text.strip()[:120],
+        **extra,
+    }
 
 
 def integrity_hits(
@@ -912,6 +918,8 @@ def integrity_hits(
         kind = kinds.get(fd.path, "source")
         if matches_any(fd.path, _SNAPSHOT_PATTERNS) and not changed_tests:
             hits.append(_hit("snapshot-without-test", fd.path, None, fd.path))
+        # A deleted file's hunks all have an empty post-image.
+        whole = bool(fd.hunks) and all(h.new_len == 0 and not h.added for h in fd.hunks)
         removed_tests = [
             t for h in fd.hunks for t in h.removed if _TEST_MARKER_RE.search(t)
         ]
@@ -920,14 +928,16 @@ def integrity_hits(
         )
         if len(removed_tests) > added_tests:
             for text in removed_tests[added_tests:]:
-                hits.append(_hit("test-removed", fd.path, None, text))
+                hits.append(_hit("test-removed", fd.path, None, text, whole_file=whole))
         # Deleting an assertion from a test that stays is the commonest way to
         # weaken one, and no test marker moves when it happens.
         test_hunks = [
             h for h in fd.hunks if is_test_hunk(fd.path, kind, h, test_ranges or {})
         ]
         for text in _dropped_asserts(test_hunks):
-            hits.append(_hit("assertion-removed", fd.path, None, text))
+            hits.append(
+                _hit("assertion-removed", fd.path, None, text, whole_file=whole)
+            )
         if kind == "docs":
             continue
         for h in fd.hunks:
@@ -998,11 +1008,50 @@ def _relaxations(path: str, hunk: Hunk) -> list[dict]:
     return out
 
 
+def matched_tail(kind: str, text: str) -> str:
+    """``text`` from where ``kind``'s added-line pattern matched (all of it
+    when the kind has no pattern or none matches)."""
+    for name, pattern in _ADDED_PATTERNS:
+        found = pattern.search(text) if name == kind else None
+        if found:
+            return text[found.start() :]
+    return text
+
+
+#: The one header and tag every integrity ask carries; `operator_asks.py`
+#: matches on them, so the wording lives here only.
+INTEGRITY_HEADER = "Integrity"
+INTEGRITY_TAG = "[integrity:{kind}]"
+INTEGRITY_OPTIONS = (
+    ("Restore", "Put back what the diff removed or bypassed."),
+    ("Keep as justified", "Keep it; the reason is stated in the answer's note."),
+    ("Keep for another reason", "Keep it for a reason the note names."),
+    ("Leave open", "Decide later; the question stays on the review."),
+)
+
+
+def integrity_ask(kind: str, count: int) -> dict:
+    """The ``AskUserQuestion`` payload for one kind with hits."""
+    return {
+        "header": INTEGRITY_HEADER,
+        "question": (
+            f"{INTEGRITY_TAG.format(kind=kind)} {count} `{kind}` hit(s) in this "
+            "diff: restore, keep, or leave open?"
+        ),
+        "multiSelect": False,
+        "options": [{"label": a, "description": b} for a, b in INTEGRITY_OPTIONS],
+    }
+
+
 def integrity_summary(hits: list[dict]) -> dict:
-    """``{"count", "by_kind", "hits"}``, the hits capped at :data:`INTEGRITY_SHOWN`."""
+    """``{"count", "by_kind", "hits", "asks"}``, the hits capped at
+    :data:`INTEGRITY_SHOWN`; ``asks`` is the question to put per kind with
+    hits."""
     by_kind = Counter(h["kind"] for h in hits)
+    counts = {k: by_kind[k] for k in INTEGRITY_KINDS if by_kind[k]}
     return {
         "count": len(hits),
-        "by_kind": {k: by_kind[k] for k in INTEGRITY_KINDS if by_kind[k]},
+        "by_kind": counts,
         "hits": hits[:INTEGRITY_SHOWN],
+        "asks": [integrity_ask(k, n) for k, n in counts.items()],
     }

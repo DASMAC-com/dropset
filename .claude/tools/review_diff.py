@@ -121,7 +121,8 @@ Prints JSON::
                                    // region rendered from .claude/shared/
       "generated_share": 0.0,      // excluded generated families / all changes
       "subdivide": null,           // [{"only": "sdk/**", "changes": n}] when huge
-      "integrity": {"count": 0, "by_kind": {}, "hits": []},
+      "integrity": {"count": 0, "by_kind": {}, "hits": [], "asks": []},
+                                   // asks: the AskUserQuestion payload per kind
       "runs_rust_suites": false,   // any path outside the CI code filter?
       "rust_reachable": false,     // any path a cargo build actually consumes?
       "rust_fixture_hits": [],     // …including via a fixture a test reads

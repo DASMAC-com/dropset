@@ -71,6 +71,11 @@ line per UTC day counting the permission-mode denials by denied tool, naming
 an owed attended probe (a flagged line too) when a review tool was denied;
 the per-session rows with ``--denials-full``.
 
+**The operator-asks section** follows (``operator_asks.py``): the review
+run's integrity asks, their shapes ranked over the window and the last
+digests (the asks ride ``history.jsonl``), a lever marked past the dev
+config's ``asks.*`` knobs; a hit run with no matched ask is a flagged line.
+
 Stdout is one JSON line — sessions, dollars, flagged lines, digest path — the
 line upkeep's ``digest`` step reports. Stdlib only; a Python skill-tool under
 ``.claude/tools/``, deliberately not a Cargo workspace member. Tests live in
@@ -99,6 +104,7 @@ import flow_shapes
 import gate_tuning
 import instruction_load
 import machine_load
+import operator_asks
 import permission_denials
 import session_metrics as sm
 import true_up
@@ -482,6 +488,9 @@ class SessionDigest:
     unpriced: set[str] = field(default_factory=set)
     # The window's permission-mode denials (`permission_denials.py`).
     denials: list = field(default_factory=list)
+    # The window's integrity asks and unmatched hit runs (`operator_asks.py`).
+    asks: list = field(default_factory=list)
+    unmatched_asks: list = field(default_factory=list)
     # The branch's changed lines (`sm.recorded_changed_lines`: live, else the
     # record a brief left before the worktree went), or `None` without either.
     changed: int | None = None
@@ -509,7 +518,12 @@ def digest_session(
     live = is_live(path, head.cwd, base, now_ts)
     if not report["days"] and not live:
         return None
+    asked = operator_asks.scan(
+        path, since, until, fleet_cost.issue_of(head.cwd) or head.issue or ""
+    )
     out = SessionDigest(
+        asks=asked.asks,
+        unmatched_asks=asked.unmatched,
         session_id=session_id,
         head=head,
         substrate=report["substrate"],
@@ -570,6 +584,8 @@ def header_figures(sessions: list[SessionDigest]) -> dict:
     figures["rewarm"] = rewarm
     figures["rewarm_sessions"] = rewarm_sessions
     figures["models"] = dict(sorted(models.items(), key=lambda kv: -kv[1]))
+    # The window's ask records: the history keeps them for the multi-digest view.
+    figures["asks"] = [a.record() for s in sessions for a in s.asks]
     figures[instruction_load.HISTORY_KEY] = instruction_load.verb_medians(
         [(verb, load) for verb, _, load in load_rows(sessions)]
     )
@@ -1096,6 +1112,13 @@ def render(
         denials_full,
     )
     flags += denial_flags
+    ask_lines, ask_flags = operator_asks.digest_section(
+        figures.get("asks", []),
+        [e.get("asks") or [] for e in history],
+        [u for s in sessions for u in s.unmatched_asks],
+        operator_asks.thresholds_from_config(),
+    )
+    flags += ask_flags
     if ci is None:
         ci_lines = ["CI section not requested (`--ci` not passed)."]
     else:
@@ -1115,6 +1138,7 @@ def render(
     if flows is not None:
         out += ["## Flows", "", *flows, ""]
     out += ["## Permission denials", "", *denial_lines, ""]
+    out += ["## Operator asks", "", *ask_lines, ""]
     out += ["## Instruction load", "", *load_lines, ""]
     out.append("## Sessions")
     out.append("")

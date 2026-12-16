@@ -4,6 +4,14 @@
 # base checkout, and fill in each commented key. dev.toml is git-ignored;
 # never commit it.
 
+[asks]
+# Asks of one integrity shape that make it a lever
+lever_asks = 3
+# Digests an integrity shape's asks are counted over
+lever_digests = 7
+# PRs an integrity shape's asks must span to make it a lever
+lever_prs = 2
+
 [aws]
 # The AWS CLI profile the scheduler's login gate checks. No default.
 # profile = <number>

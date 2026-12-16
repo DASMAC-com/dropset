@@ -115,6 +115,42 @@
   ],
   "rows": [
     {
+      "anchor": "docs/conventions/context-economy.md \u2192 The daily digest: the telemetry check-in",
+      "default": 3,
+      "desc": "Asks of one integrity shape that make it a lever",
+      "key": "asks.lever_asks",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "analyze"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/context-economy.md \u2192 The daily digest: the telemetry check-in",
+      "default": 7,
+      "desc": "Digests an integrity shape's asks are counted over",
+      "key": "asks.lever_digests",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "analyze"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/context-economy.md \u2192 The daily digest: the telemetry check-in",
+      "default": 2,
+      "desc": "PRs an integrity shape's asks must span to make it a lever",
+      "key": "asks.lever_prs",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "analyze"
+      ]
+    },
+    {
       "anchor": "docs/conventions/plan-sessions-and-gates.md \u2192 The AWS login gate",
       "default": null,
       "desc": "The AWS CLI profile the scheduler's login gate checks",

@@ -74,6 +74,7 @@ queue's runs and jobs; a flagged CI line also joins the header's list), the
 `## Flows` section (the day's repeated judgment-free turn runs, ranked by the
 prefix replay one tool run would save), the `## Permission denials` section (a
 day's denials by tool; an owed attended probe goes to the curator), the
+`## Operator asks` section (integrity-ask shapes; a lever is marked), the
 `## Instruction load` section (one row per verb against its trailing median),
 then every block under `## Sessions`: its top sinks, largest results, final
 prefix and output, a build's rebases and changed lines, instruction load (the
@@ -161,7 +162,8 @@ their key.
 
 - `NONE` — new; go on to the title check.
 - A **`canceled`-type** match (the `[Name:type]` field reads
-  `:canceled`, e.g. Canceled or Duplicate) — a recorded rejection. Drop
+  `:canceled`, e.g. Canceled or Duplicate; an `ask:` key aside, below)
+  — a recorded rejection. Drop
   the candidate unless today's evidence plainly defeats the recorded
   reason; then
   say so in the report and leave it to a human.
@@ -169,6 +171,13 @@ their key.
   add nothing.
 - A **Done** match — the earlier fix shipped and the sink recurred;
   treat it as new, naming the shipped issue in the part.
+- **An `ask:` lever** (a digest `## Operator asks` shape marked
+  **lever**) is filed as a **refactor-first** task: the change to the
+  code that removes the shape, stating what the code stops doing, not
+  what it stops spelling. With no such change, say so and put the
+  alternative to the operator; never file "stop asking". A
+  `CANCELED-ASK` line is no rejection: file again only on asks dated
+  after `canceled=`; while one is open, fold new asks into it.
 
 Then check the **open Backlog by title**, since a near-duplicate under
 a different fingerprint is the likelier miss — **every candidate in one
