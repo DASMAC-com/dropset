@@ -28,7 +28,8 @@ Not required, all kept not required (4):
   no `merge_group` trigger, and its audit path exits 0).
 - `Explorer image`: starts only for PRs that touch it; the explorer is used
   locally, so it stays.
-- `Node image`: runs on a push to main or by hand, never on a PR.
+- `Node image`: runs on a push to main that touches its paths or by hand,
+  never on a PR.
 - `Node staging`: runs on `pull_request` for a PR carrying the `staging`
   label (or the event that removed it) and on a hand `workflow_dispatch`
   (`docs/ci.md` section 12). A PR head carrying the `skip-checks: true`
