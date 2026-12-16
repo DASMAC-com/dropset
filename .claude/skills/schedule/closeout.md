@@ -22,8 +22,10 @@ replies, a merged finisher's `Closed Done` included (re-running the listing on
 each), until every session messaged has stood down, closed or gone unreachable.
 A later `Standing down` from a session replaces its `Closed Done`. A merged
 finisher with no reply is waiting on its Done question in its own tab: name each
-to the operator, to answer there or park, before the hand-over. The curator is
-never stood down here: it is the last session of the day.
+to the operator, to answer there or park, before the hand-over. A chore listed
+`awaiting Done` is sent no message and counted accounted for, waiting only on
+the operator; the close goes on without it, naming each in the last checkpoint.
+The curator is never stood down here: it is the last session of the day.
 
 **Then dismiss every PR's notifications** (below); then, with the roll-call
 complete, wipe the cargo lanes unasked

@@ -1576,6 +1576,8 @@ def last_step(
         "moved": tab["moved"],
         "misses": tab["misses"],
         "client_exited": None,
+        "role": session_role(result),
+        "tty_held": None,
     }
     main_checkout = result.get("main_checkout")
     log = Path(main_checkout) / CLOSE_LOG if main_checkout else None
@@ -1589,6 +1591,23 @@ def last_step(
             result["notes"].append(f"close log not written: {e}")
             log = None
     return {"record": record, "log": None if log is None else str(log), "tty": tty}
+
+
+def session_role(result: dict) -> str | None:
+    """The ending session's role (``task``, ``chore``, ``architect``) from the
+    launch's recorded marker, ``None`` when none is recorded (a daily verb,
+    an unreadable marker): the log line never blocks on it."""
+    match = re.fullmatch(r"ENG-(\d+)", str(result.get("issue") or ""), re.IGNORECASE)
+    main_checkout = result.get("main_checkout")
+    if not match or not main_checkout:
+        return None
+    try:
+        import session_dispatch  # deferred: the log line is the only user
+
+        directory = Path(main_checkout) / ".claude" / "session-substrate"
+        return session_dispatch.recorded_role(directory, match.group(1))
+    except Exception:  # noqa: BLE001 — a role is a log field, never a stop
+        return None
 
 
 def tab_outcome(misses: list[str]) -> dict:
@@ -1634,9 +1653,12 @@ def append_close_log(path: Path, record: dict) -> None:
         f.write(json.dumps(record, sort_keys=True) + "\n")
 
 
-def mark_exit(path: Path, record_id: str, exited: bool) -> bool:
-    """Fill ``client_exited`` into the close's own log line, under the same
-    lock as the append. Whether the line was found."""
+def mark_exit(
+    path: Path, record_id: str, exited: bool, tty_held: bool | None = None
+) -> bool:
+    """Fill ``client_exited`` (and ``tty_held``, when computed) into the
+    close's own log line, under the same lock as the append. Whether the line
+    was found."""
     with open(path, "r+", encoding="utf-8") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         lines = f.read().splitlines()
@@ -1648,6 +1670,7 @@ def mark_exit(path: Path, record_id: str, exited: bool) -> bool:
                 continue
             if isinstance(entry, dict) and entry.get("id") == record_id:
                 entry["client_exited"] = exited
+                entry["tty_held"] = tty_held
                 lines[i] = json.dumps(entry, sort_keys=True)
                 found = True
         if found:
@@ -1705,15 +1728,18 @@ def after_exit(
             break
         sleep(EXIT_POLL)
     exited = not alive(pid)
+    tty = step.get("tty")
+    checkable = bool(tty) and leader is not None and leader != pid
+    try:
+        held = holds_tty(leader, tty, alive, ps) if checkable else None
+    except Exception:  # noqa: BLE001 — an unreadable tty never skips the exit log
+        held = None
     if step.get("log"):
         try:
-            mark_exit(Path(step["log"]), step["record"]["id"], exited)
+            mark_exit(Path(step["log"]), step["record"]["id"], exited, held)
         except OSError:
             pass
-    tty = step.get("tty")
-    if not tty or leader is None or leader == pid:
-        return False
-    if not holds_tty(leader, tty, alive, ps):
+    if not held:
         return False
     (write or write_tty)(tty, tty_line(step["record"], exited, pid))
     return True

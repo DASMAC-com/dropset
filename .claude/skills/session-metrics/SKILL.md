@@ -95,7 +95,7 @@ That is the whole skill.
   variable, and the block lands after the state write, zero-echo:
   `python3 .claude/tools/close_session.py --state <state>`. Pass
   `--session-id <uuid>` only when step 2 had to derive it.
-- **A chore** may stop at In Review, short of the close tool: print
+- **A chore** may stop In Progress, short of the close tool: print
   `session_metrics.py --cost-line`, `Write` the block into the handoff
   note, and append that with `linear_issue.py append`.
 - **A scheduler session** has no issue: its last checkpoint carries

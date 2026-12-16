@@ -2062,6 +2062,36 @@ class LastStepTests(unittest.TestCase):
                 self.assertEqual((wrote, written), (False, []))
                 self.assertIs(json.loads(self.log.read_text())["client_exited"], True)
 
+    def test_the_log_line_records_the_role_and_whether_the_shell_held_the_tty(self):
+        marker = self.tmp / ".claude" / "session-substrate"
+        marker.mkdir(parents=True)
+        (marker / "5").write_text("bedrock")
+        (marker / "5.tier").write_text("helper")
+        _, step = self._step([])
+        self.assertEqual(json.loads(self.log.read_text())["role"], "chore")
+        self.assertIsNone(json.loads(self.log.read_text())["tty_held"])
+        self._after(step, alive=lambda p: p != 4242)
+        self.assertIs(json.loads(self.log.read_text())["tty_held"], True)
+
+    def test_a_shell_that_lost_its_tty_is_recorded_with_the_role(self):
+        _, step = self._step([])
+        wrote, _ = self._after(step, alive=lambda p: p not in (4242, 100))
+        self.assertFalse(wrote)
+        entry = json.loads(self.log.read_text())
+        self.assertIs(entry["tty_held"], False)
+        self.assertIn("role", entry)
+
+    def test_no_child_result_leaves_the_terminal_field_null(self):
+        _, step = self._step([])
+        entry = json.loads(self.log.read_text())
+        self.assertIsNone(entry["client_exited"])
+        self.assertIsNone(entry["tty_held"])
+        # A child with no tty to check records the exit but not the field.
+        self._after({**step, "tty": None}, alive=lambda p: p != 4242)
+        entry = json.loads(self.log.read_text())
+        self.assertIs(entry["client_exited"], True)
+        self.assertIsNone(entry["tty_held"])
+
     def test_no_tty_skips_the_line(self):
         _, step = self._step([])
         wrote, written = self._after({**step, "tty": None}, alive=lambda p: p != 4242)

@@ -1,6 +1,6 @@
 ---
 name: chore
-description: Bootstrap a chore session from its Linear issue — the prompt `issue <n>` types for a `[Chore/…]` title. Reads the issue as the whole spec, restates the deliverable and where it lands, marks the issue In Progress, does the work READ-ONLY toward the repo (the session runs in the base checkout with no worktree, branch or PR), files anything repo-bound as a follow-up task, and ends by moving the issue to In Review, then asking once in the tab whether to mark it Done. Never runs init-pr; Done lands only on the operator's yes.
+description: Bootstrap a chore session from its Linear issue — the prompt `issue <n>` types for a `[Chore/…]` title. Reads the issue as the whole spec, restates the deliverable and where it lands, marks the issue In Progress, does the work READ-ONLY toward the repo (the session runs in the base checkout with no worktree, branch or PR), files anything repo-bound as a follow-up task, and stays In Progress to its end (no In Review), appends a terminal brief, then asks once in the tab whether to mark it Done. Never runs init-pr; Done lands only on the operator's yes.
 user-invocable: true
 ---
 
@@ -43,8 +43,8 @@ the analyst's purge ask).
   included), which names no issue the pruner can resolve.
 - **Anything repo-bound is a follow-up task**, filed with
   `linear-task`, never a local edit.
-- **In Review at handoff, Done only on the operator's word** — asked
-  for once, in this tab, at the close.
+- **In Progress to the end, Done only on the operator's word** — asked
+  for once, in this tab, at the close. A chore has no In Review.
 
 ## Steps
 
@@ -90,27 +90,28 @@ the analyst's purge ask).
    1. **Record the outcome on the issue** with a zero-echo append —
       what was produced, where it is, anything left over, and last the
       cost block from `session_metrics.py --cost-line` (the id
-      defaults to `CLAUDE_SESSION_ID`, so no `printenv` turn) — then
-      move it to In Review. Left over is a filed number, never a restated
-      operator action (`docs/conventions/linear-automation.md` → "A
-      close never recites a captured operator action"):
+      defaults to `CLAUDE_SESSION_ID`, so no `printenv` turn). The
+      issue stays **In Progress**: a chore has no In Review. Left over
+      is a filed number, never a restated operator action
+      (`docs/conventions/linear-automation.md` → "A close never
+      recites a captured operator action"):
 
       ```sh
       python3 .claude/tools/linear_issue.py append --id ENG-<n> \
         --file <note>
       ```
 
-      ```sh
-      python3 .claude/tools/board_batch.py state --id ENG-<n> \
-        --state 'In Review'
-      ```
+   1. **Append the terminal brief** when every checklist item is done
+      and nothing is open: a `**Resume brief**` paragraph whose last
+      line is exactly `Only the Done question is left`, the same zero-echo
+      append. It is how the wind-down listing reads the chore as
+      `awaiting Done` and sends it no message.
 
    1. **Ask once, carrying the metrics.** Ask only when every
       checklist item is done and nothing is left open; an open
-      follow-up or an unticked item skips the ask and leaves In
-      Review, naming why, after the `/session-metrics` steps (the
-      cost block is already on the issue), then ends as on a no,
-      below. Otherwise
+      follow-up or an unticked item skips the ask and ends as on a
+      no, below (a real next-step brief, no terminal one), naming why,
+      after the `/session-metrics` steps. Otherwise
       dry-run the end, which re-checks its gates and carries the
       `brief`, so there is no separate `session_metrics.py` call:
 
@@ -119,8 +120,8 @@ the analyst's purge ask).
         --issue ENG-<n> --dry-run
       ```
 
-      A `refused` line is an item: fix it and re-run, or leave In
-      Review naming why, after the tail as above, ending as on a no.
+      A `refused` line is an item: fix it and re-run, or end In
+      Progress naming why, after the tail as above, as on a no.
       A `null` `brief` is
       an unpriced session: run `/session-metrics` step 2 for the id and
       re-run the dry run with `--session-id <uuid>`.
@@ -131,7 +132,10 @@ the analyst's purge ask).
       step 3), and ask via
       `AskUserQuestion` — *"Everything on the checklist is done: mark
       Done and close?"* — **"Mark Done (Recommended)"** first, **"Leave
-      In Review"** second. The figure excludes that turn and the close
+      In Progress"** second. A chore that cannot put the ask ends In
+      Progress on the terminal brief; the fleet resume reopens it and
+      its first act is this ask, any other work first replacing the terminal
+      brief's last line. The figure excludes that turn and the close
       call after it; the close's cost line and the exit estimate count
       them. On the yes, the session's **last** tool call
       **ends** it: Done, the cost line, the tab marked green and moved
@@ -144,24 +148,25 @@ the analyst's purge ask).
         --issue ENG-<n>
       ```
 
-   1. **On a no** (or a skipped ask), append a resume brief, then end
-      the same way with no state written, the issue left In Review — the
-      cost line, the tab green and leftmost, then the client (a pause
-      whose body does not end in a brief is refused):
+   1. **On a no**, **replace the terminal brief** with the real next
+      step (a `linear_patch.py patch` `replace` op on its last line, so
+      no body is re-sent); **on a skipped ask** none was appended, so
+      append a real resume brief instead. Then end the same way
+      with no state written, the issue In Progress — the cost line, the
+      tab green and leftmost, then the client (a pause whose body does
+      not end in a brief is refused):
 
       ```sh
       python3 .claude/tools/close_session.py --end --issue ENG-<n>
       ```
 
    Done stays the operator's word — the ask is the mechanism, never a
-   self-marked Done. A no leaves In Review, for `post-merge`'s chore
-   branch later. There is no worktree, so the end is `--end`, the close
-   tool's no-worktree mode. **Every pause ends through that call too**
-   — a fleet wind-down message, or a stand-down blocked on another
-   task: append the next step as a resume brief, print and message the
-   scheduler "Standing down; ready to resume tomorrow.", then the
-   stateless `--end` above as the last call (a refusal keeps the
-   client: say why, fix it and re-run). A tab signal alone is
-   repainted by the live session's own hooks
-   (`docs/conventions/fleet-winddown.md` → "The stand-down (read this
-   when messaged)").
+   self-marked Done. A no leaves In Progress. There is no worktree, so the end
+   is `--end`, the close tool's no-worktree mode. **Every pause ends through
+   that call too** — a fleet wind-down message, or a stand-down blocked on
+   another task: append the next step as a resume brief, print and message the
+   scheduler "Standing down; ready to resume tomorrow.", then the stateless
+   `--end` above as the last call (a refusal keeps the client: say why, fix it
+   and re-run). A tab signal alone is repainted by the live session's own hooks
+   (`docs/conventions/fleet-winddown.md` → "The stand-down (read this when
+   messaged)").
