@@ -98,9 +98,9 @@ never follows a symlink, refuses any entry that escapes its root, and never
 touches the current session. The only other files it deletes are a session's
 **sidecars** beside its substrate record (``.estimate``, ``.changed``,
 ``.load``, ``.class``), each going with its transcript or, for an orphan, with
-its record (a kept session's ``.load`` and ``.class`` on the quiet span); and the only files it rewrites are the append-only logs, trimmed
-in place. Dry-run is the default; deletion requires ``--apply``. Standard
-library only.
+its record (a kept session's ``.load`` and ``.class`` on the quiet span); and
+the only files it rewrites are the append-only logs, trimmed in place. Dry-run
+is the default; deletion requires ``--apply``. Standard library only.
 """
 
 from __future__ import annotations
@@ -626,11 +626,16 @@ def kept_transcript_mtimes(records: list[Record]) -> dict[str, float]:
         if r.delete:
             continue
         try:
-            for p in r.path.iterdir():
-                if p.suffix == ".jsonl" and p.is_file():
-                    mtimes[p.stem] = max(mtimes.get(p.stem, 0.0), p.stat().st_mtime)
+            entries = list(r.path.iterdir())
         except OSError:
             continue
+        for p in entries:
+            if p.suffix != ".jsonl":
+                continue
+            try:
+                mtimes[p.stem] = max(mtimes.get(p.stem, 0.0), p.stat().st_mtime)
+            except OSError:
+                continue  # unreadable: the session has no mtime, so it stays
     return mtimes
 
 
@@ -1001,8 +1006,12 @@ def scan_marker_root(
                 # the `.load` and `.class`; every other sidecar stays.
                 if now is None or not entry.name.endswith(sp.SESSION_RECORD_SUFFIXES):
                     continue
+                # No readable transcript mtime: the age is unresolved, so keep.
+                transcript_ts = (transcript_mtimes or {}).get(stem)
+                if transcript_ts is None:
+                    continue
                 delete, reason = sp.decide_session_record(
-                    max(newest[stem], (transcript_mtimes or {}).get(stem, 0.0)),
+                    max(newest[stem], transcript_ts),
                     quiet_cutoff=now - sp.SESSION_RECORD_DAYS * SECONDS_PER_DAY,
                 )
                 if delete:

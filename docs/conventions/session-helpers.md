@@ -483,7 +483,8 @@ sub-agents, null when no billable model has a rate), `turns` and
 `written_at`. The
 daily digest compares its own figure against it, and
 `prune_conversations.py` deletes a session's sidecars (this one, its
-`.load` and `.class`) along with its transcript.
+`.load` and `.class`) along with its transcript; a kept session's `.load`
+and `.class` also go once it was quiet for 14 days.
 
 **Best-effort.** A failure prints one warning line, naming the exit
 code and the last line of stderr, and returns zero; a usage error adds
