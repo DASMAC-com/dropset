@@ -324,7 +324,7 @@ role-typed `task`, `chore` and `architect` are removed with no alias.
   curator surfaces it once in review: `[Operator]`, which lives in Todo,
   carried one per curator batch, until the operator's Done, or a chore
   when a session can do the surrounding
-  work, which runs to In Review like any chore. There is no third
+  work, which runs In Progress to Done like any chore. There is no third
   path — nothing recites an operator-actions list.
 - **`[Discussion]` takes no substrate either.** It marks the operator's
   thread with the curator: never a launch line (the title guard refuses it

@@ -37,8 +37,8 @@ rule binding a filing skill binds it:
   relations**: overlap is step 1's prose, an edge a proposal (step 3).
 
 - **The issue token.** File operator-attended agent work (a key file,
-  a local deploy) `[Chore/Bedrock]` — helper tier, no PR, In Review at
-  handoff — and prefer it to `[Operator]`: something for the operator to do
+  a local deploy) `[Chore/Bedrock]` — helper tier, no PR, In Progress to
+  the operator's Done — and prefer it to `[Operator]`: something for the operator to do
   is a chore, which walks the operator through it. `[Operator]` is only the
   rare item the operator does alone with no session's help, and the body says
   why it is one.

@@ -229,8 +229,14 @@ refuses the base checkout; only `--end` runs there):
   its message to the scheduler, then the stateless
   `close_session.py --end --issue ENG-<n>`: the tab green and leftmost,
   then the client ended, as every other terminal state ends. A tab
-  signal on a client left running is repainted by its own hooks. The
-  same call is the handed-off chore's exit tail.
+  signal on a client left running is repainted by its own hooks. A chore
+  has no In Review: In Progress while it runs, is parked or has its one Done
+  question up, Done on the operator's yes. A chore with that ask up holds a
+  **terminal brief** on its issue, a resume brief whose last line is exactly
+  `Only the Done question is left`; the listing prints it `awaiting Done`, with
+  no message, and the scheduler counts it accounted for, waiting only on the
+  operator, and closes without it (a session with a question on screen cannot
+  read a message). A no replaces the brief with the real next step.
 - **The curator** is never stood down by the listing: it is the last session of
   the day. Once every other session has stood down, the scheduler messages it
   "closed out, notes written"; it writes the close-out rewrite of the Planning

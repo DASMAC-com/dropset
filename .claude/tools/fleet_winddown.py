@@ -9,7 +9,9 @@ asks remain, its stage ``on checks``, ``queued`` or ``merged``),
 **finish-on-green** when it is In Progress with a PR whose head is the trigger
 commit and that only waits on its checks (:func:`waits_only_on_checks`, draft
 or not), **pause** for
-everything else, chores included — and prints the three message texts the
+everything else, chores included — except a chore whose issue body ends in the
+terminal brief, listed ``awaiting Done`` with no message: it waits only on the
+operator's answer in its own tab. Prints the three message texts the
 scheduler sends, one ``SendMessage`` per live session.
 
 Each row carries whether the session's **tab is open** (its iTerm session name
@@ -49,6 +51,12 @@ import fleet_resume
 
 FINISH, FINISH_ON_GREEN, PAUSE = "finish", "finish-on-green", "pause"
 VERDICTS = (FINISH, FINISH_ON_GREEN, PAUSE)
+# A chore whose issue ends in the terminal brief waits only on the operator's
+# Done answer: listed, never messaged, counted as accounted for.
+AWAITING = "awaiting Done"
+LISTED = VERDICTS + (AWAITING,)
+TERMINAL_BRIEF = "Only the Done question is left"
+CHORE_TITLE_RE = re.compile(r"^\s*\[Chore/", re.IGNORECASE)
 
 # The finish-on-green signal, In Progress only. `mergeable` must read exactly
 # MERGEABLE: UNKNOWN (GitHub still computing) pauses, as on the night of the
@@ -157,6 +165,14 @@ def split(state: str | None, pr: dict | None = None) -> str:
     return PAUSE
 
 
+def on_terminal_brief(body: str | None) -> bool:
+    """Whether the body's last paragraph ends in the terminal brief: its last
+    line is exactly the phrase. A mid-sentence mention is no brief."""
+    paragraphs = re.split(r"\n\s*\n", (body or "").strip())
+    lines = paragraphs[-1].strip().splitlines() if paragraphs else []
+    return bool(lines) and lines[-1].strip() == TERMINAL_BRIEF
+
+
 def open_pr(prs: list[dict]) -> dict | None:
     """The newest open PR on the branch, or None."""
     return next((p for p in prs if p.get("state") == "OPEN"), None)
@@ -185,8 +201,14 @@ def stage(row: dict) -> str | None:
     return "queued" if row["queue"] else "on checks"
 
 
-def rows(issues: list[dict], live: set[str], prs: dict[str, list[dict]] | None):
-    """One row per recognized in-flight issue; ``prs`` None means unread."""
+def rows(
+    issues: list[dict],
+    live: set[str],
+    prs: dict[str, list[dict]] | None,
+    briefs: set[str] | None = None,
+):
+    """One row per recognized in-flight issue; ``prs`` None means unread.
+    ``briefs`` holds the tags of chores already found on the terminal brief."""
     out = []
     for issue in issues:
         tag = fleet_resume.tag_of(issue.get("identifier") or "")
@@ -212,11 +234,13 @@ def rows(issues: list[dict], live: set[str], prs: dict[str, list[dict]] | None):
             "threads": open_threads(pr) if pr else 0,
             "queue": queue.get("state"),
         }
+        if state == "In Progress" and tag in (briefs or set()):
+            row["group"] = AWAITING
         row["stage"] = stage(row) if row["group"] == FINISH else None
         row["doomed"] = read and doomed(row)
         out.append(row)
     # Live first, then by verdict (finish, finish-on-green, pause), then number.
-    out.sort(key=lambda r: (not r["live"], VERDICTS.index(r["group"]), int(r["tag"])))
+    out.sort(key=lambda r: (not r["live"], LISTED.index(r["group"]), int(r["tag"])))
     return out
 
 
@@ -252,13 +276,38 @@ def summary(listed: list[dict], note: str | None) -> list[str]:
     out = [head]
     if note:
         out.append(f"  note: {note}")
-    for group in VERDICTS:
+    for group in LISTED:
         members = [r for r in listed if r["group"] == group]
         out.append(f"{group} ({len(members)}):")
         out += [line(r) for r in members] or ["  (none)"]
     for group in VERDICTS:
         out += ["", f"{group} message:", MESSAGES[group]]
     return out
+
+
+_BODY_FIELD = 'c{n}: issue(id: "ENG-{n}") {{ description }}'
+
+
+def terminal_chores(api_key: str, issues: list[dict]) -> set[str]:
+    """The tags of In Progress chores whose body ends in the terminal brief.
+    One call over the chore-titled issues; only the verdict is kept, never
+    a body."""
+    tags = [
+        t
+        for i in issues
+        if CHORE_TITLE_RE.match(i.get("title") or "")
+        and (i.get("state") or {}).get("name") == "In Progress"
+        and (t := fleet_resume.tag_of(i.get("identifier") or ""))
+    ]
+    if not tags:
+        return set()
+    query = "query {" + " ".join(_BODY_FIELD.format(n=t) for t in tags) + "}"
+    data = fleet_resume._post(api_key, query, {})
+    return {
+        t
+        for t in tags
+        if on_terminal_brief((data.get(f"c{t}") or {}).get("description"))
+    }
 
 
 def run(argv: list[str]) -> int:
@@ -282,7 +331,11 @@ def run(argv: list[str]) -> int:
         prs = fleet_resume.branch_prs(tags)
     except fleet_resume.FleetResumeError as exc:
         prs, note = None, f"PR columns unread ({exc})"
-    listed = rows(issues, live, prs)
+    try:
+        briefs = terminal_chores(api_key, issues)
+    except fleet_resume.FleetResumeError as exc:
+        briefs, note = set(), (note or "") + f" chore bodies unread ({exc})"
+    listed = rows(issues, live, prs, briefs)
     if args.json:
         payload = {
             "rows": listed,

@@ -57,6 +57,45 @@ def waiting(**kw):
     return pr(1, **{"merge_state": "BLOCKED", "checks": "PENDING", **kw})
 
 
+class AwaitingDone(unittest.TestCase):
+    ASK = "**Resume brief**: the ask is up.\nOnly the Done question is left"
+
+    def test_a_body_ending_in_the_terminal_brief_is_recognized(self):
+        self.assertTrue(fw.on_terminal_brief(f"spec\n\n{self.ASK}\n"))
+
+    def test_a_mid_sentence_mention_is_not_a_brief(self):
+        for body in (
+            "Only the Done question is left, said the note, then more.",
+            f"{self.ASK}\n\nLater, another paragraph.",
+            "",
+            None,
+        ):
+            with self.subTest(body):
+                self.assertFalse(fw.on_terminal_brief(body))
+
+    def test_an_asking_chore_is_listed_awaiting_done_and_never_messaged(self):
+        listed = fw.rows(
+            [issue(7, "In Progress"), issue(8, "In Progress")], {"7", "8"}, {}, {"7"}
+        )
+        groups = {r["tag"]: r["group"] for r in listed}
+        self.assertEqual(groups, {"7": fw.AWAITING, "8": fw.PAUSE})
+        self.assertNotIn(fw.AWAITING, fw.MESSAGES)
+        text = "\n".join(fw.summary(listed, None))
+        self.assertIn("awaiting Done (1):", text)
+
+    def test_only_in_progress_chore_titles_are_read(self):
+        issues = [
+            {**issue(1, "In Progress"), "title": "[Chore/Bedrock] a"},
+            {**issue(2, "In Progress"), "title": "[Task/Bedrock] b"},
+            {**issue(3, "In Review"), "title": "[Chore/Bedrock] c"},
+        ]
+        body = {"c1": {"description": f"x\n\n{self.ASK}"}}
+        with mock.patch.object(fw.fleet_resume, "_post", return_value=body) as post:
+            self.assertEqual(fw.terminal_chores("k", issues), {"1"})
+        self.assertNotIn("ENG-2", post.call_args.args[1])
+        self.assertNotIn("ENG-3", post.call_args.args[1])
+
+
 class Split(unittest.TestCase):
     def test_without_a_pr_in_review_finishes_and_everything_else_pauses(self):
         self.assertEqual(fw.split("In Review"), fw.FINISH)
