@@ -733,6 +733,7 @@ class CompareTest(unittest.TestCase):
         text = FILE.replace("[fleet]\n", '[fleet]\n"vendor.model-v1" = 1\n')
         code, out = self.live(text)
         self.assertIn("UNTRACKED: fleet.<key>", out)
+        self.assertIn("fleet.<key>: unknown (a masked key", out)
         self.assertNotIn("vendor", out)
 
     def test_a_profile_setting_a_manifest_name_fails_naming_it(self) -> None:

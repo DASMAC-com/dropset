@@ -1639,7 +1639,9 @@ def step_deps(ctx: Ctx) -> None:
 def step_config(ctx: Ctx) -> None:
     # The dev config file against its manifest. Exit 1 is a missing required
     # row, a manifest name the shell profile sets or an unreadable file, which
-    # still prints the JSON; the line leads with it. Names only, never a
+    # still prints the JSON; the line leads with it. An untracked key also
+    # exits 1 and leads the line, but is the operator's to track or delete,
+    # so it is no failed read. Names only, never a
     # model id or a secret reference.
     data = _json_tool(ctx, "config", "dev_config.py", "compare", "--json")
     if data is None:

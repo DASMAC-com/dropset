@@ -619,15 +619,19 @@ def worktree_readers(keys: list[str], worktrees: Path) -> dict[str, list[str]]:
     readers: dict[str, list[str]] = {k: [] for k in keys}
     try:
         trees = sorted(p for p in worktrees.iterdir() if p.is_dir())
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError):
         trees = []
+    except OSError:
+        for names in readers.values():
+            names.append(f"{worktrees.name} (unknown)")
+        return readers
     for tree in trees:
         try:
             data = json.loads((tree / MANIFEST).read_text(encoding="utf-8"))
             live = {
                 r["key"]
                 for r in data["rows"]
-                if isinstance(r["key"], str) and not r.get("retired")
+                if isinstance(r["key"], str) and r.get("retired") is not True
             }
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             for names in readers.values():
@@ -751,5 +755,8 @@ def _print_readers(keys: list[str], worktrees: Path) -> None:
     print(f"worktree manifests read under {worktrees}:")
     for key in keys:
         names = readers[key]
+        if "<key>" in key:
+            print(f"  {key}: unknown (a masked key matches no manifest row)")
+            continue
         now = f"still read by {', '.join(names)}" if names else "no checkout reads it"
         print(f"  {key}: {now}")
