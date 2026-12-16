@@ -228,7 +228,9 @@ by file, the attribution `--scan` run first. The forms live in
 `docs/conventions/github-mcp.md` → "The CI-wait and PR-state reads", the
 optional per-session MCP server setup in `github-mcp.md` → "Authentication (PAT
 header, not OAuth)", and the read-allow rules in `github-mcp.md` → "Permission
-rules".
+rules". A PR-triggered workflow that is not required must be green by
+construction or start only for the PRs it concerns:
+`docs/conventions/ci-checks.md` → "The rule for a non-required check".
 
 **Actions configuration lives in the Actions convention doc**: the
 secrets inventory, `docs/conventions/github-actions.md` → "Repository
