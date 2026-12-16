@@ -172,11 +172,39 @@ class IssueMode(unittest.TestCase):
                     _issue("1234", "[Task/Bedrock] x", body=body), (0, line, "")
                 )
 
-    def test_an_unreadable_body_prints_no_estimate_and_never_refuses(self):
+    def test_a_servers_line_prints_a_last_word(self):
+        body = "## Why\n\n**Servers**: aws-docs, kraken-docs\n\n**Fingerprint**: x:y"
+        for title, line in (
+            ("[Task/Bedrock] Do x", "task bedrock servers=aws-docs,kraken-docs\n"),
+            (
+                "[Task/Bedrock] Claude: do x",
+                "task bedrock claude servers=aws-docs,kraken-docs\n",
+            ),
+            (
+                "[Chore/Anthropic] Do x",
+                "chore anthropic servers=aws-docs,kraken-docs\n",
+            ),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(_issue("1234", title, body=body), (0, line, ""))
+
+    def test_the_servers_word_follows_the_estimate(self):
+        body = "**Estimate**: ~40 changed lines\n**Servers**: aws-docs"
         self.assertEqual(
-            _issue("1234", "[Task/Bedrock] x", body_error=True),
+            _issue("1234", "[Task/Bedrock] Do x", body=body),
+            (0, "task bedrock est=40 servers=aws-docs\n", ""),
+        )
+
+    def test_a_body_without_the_line_adds_no_word(self):
+        self.assertEqual(
+            _issue("1234", "[Task/Bedrock] Do x", body="No servers here"),
             (0, "task bedrock\n", ""),
         )
+
+    def test_an_unreadable_body_refuses_rather_than_drop_the_servers_line(self):
+        code, out, err = _issue("1234", "[Task/Bedrock] x", body_error=True)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("body not read", err)
 
     def test_usage(self):
         # The removed check and print modes are usage errors now, a name too.

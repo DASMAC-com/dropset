@@ -149,7 +149,9 @@ class LiteralSecretsTest(unittest.TestCase):
                 mss.build(["bad"], {"bad": entry})
 
 
-class WriteAndCheckTest(unittest.TestCase):
+class SubstrateCase(unittest.TestCase):
+    """A scratch user config naming SERVERS and a scratch substrate directory."""
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -161,15 +163,6 @@ class WriteAndCheckTest(unittest.TestCase):
         self.dir = self.root / "substrate"
         self.toml = self.root / "dev.toml"
         self.toml.write_text("")
-        # No role has a default set, so a launch's names come from the issue
-        # body's `**Servers**:` line; its reader is a stub, so the test names
-        # them here.
-        self.body = ["linear"]
-        patcher = mock.patch.object(
-            mss, "body_servers", side_effect=lambda key: list(self.body)
-        )
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def call(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
@@ -177,6 +170,21 @@ class WriteAndCheckTest(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = mss.main([*argv, "--dir", str(self.dir)], env=self.env, config=config)
         return rc, out.getvalue(), err.getvalue()
+
+
+class WriteAndCheckTest(SubstrateCase):
+    def setUp(self) -> None:
+        super().setUp()
+        # No role has a default set, so a launch's names come from the session
+        # record; this class stands it in, so the test names them here.
+        self.body = ["linear"]
+        patcher = mock.patch.object(
+            mss,
+            "record_servers",
+            side_effect=lambda key, directory=None: list(self.body),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_write_prints_the_path_and_names_and_is_mode_600(self) -> None:
         rc, out, _ = self.call("write", "--role", "task", "--key", "sessions/abc")
@@ -257,6 +265,94 @@ class WriteAndCheckTest(unittest.TestCase):
         self.assertEqual((rc, out), (2, ""))
         self.assertIn("no configured MCP server named jira", err)
         self.assertFalse((self.dir / "mcp" / "c.json").exists())
+
+
+class RecordTest(SubstrateCase):
+    """The per-session record: the launch words edit it, every launch reads it."""
+
+    def rec(self, *words: str, key: str = "7", role: str = "") -> tuple[int, str, str]:
+        argv = ["record", "--key", key, "--dir", str(self.dir)]
+        argv += ["--role", role] if role else []
+        out, err = io.StringIO(), io.StringIO()
+        config = dc.DevConfig(path=self.toml)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = mss.main([*argv, "--", *words], env=self.env, config=config)
+        return rc, out.getvalue(), err.getvalue()
+
+    def held(self, key: str = "7") -> str:
+        return (self.dir / f"{key}.servers").read_text()
+
+    def test_a_plus_word_writes_the_record_the_next_launch_reads(self) -> None:
+        self.assertEqual(self.rec("+docs", role="chore")[:2], (0, "docs\n"))
+        self.assertEqual(self.held(), "docs\n")
+        _, out, _ = self.call("write", "--role", "chore", "--key", "7")
+        self.assertTrue(out.endswith("\tdocs\n"))
+
+    def test_a_later_bare_launch_keeps_it_and_a_minus_word_removes_it(self) -> None:
+        self.rec("+docs", "+linear")
+        self.assertEqual(self.held(), "docs\nlinear\n")
+        self.rec("-docs")
+        self.assertEqual(self.held(), "linear\n")
+        self.rec("-linear")
+        self.assertFalse((self.dir / "7.servers").exists())
+
+    def test_words_apply_in_order(self) -> None:
+        self.rec("+docs", "-docs", "+docs")
+        self.assertEqual(self.held(), "docs\n")
+
+    def test_the_record_joins_the_role_default(self) -> None:
+        self.rec("+docs", key="3006")
+        _, out, _ = self.call("write", "--role", "task", "--key", "3006")
+        default = mss.role_default("task", dc.DevConfig(path=self.toml))
+        self.assertTrue(out.endswith("\t" + " ".join([*default, "docs"]) + "\n"))
+
+    def test_an_unknown_name_refuses_listing_the_configured(self) -> None:
+        rc, out, err = self.rec("+nope")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("no configured MCP server named nope", err)
+        self.assertIn("configured: docs github linear", err)
+        self.assertFalse((self.dir / "7.servers").exists())
+
+    def test_a_hosted_connector_and_a_dotted_name_refuse(self) -> None:
+        for word in ("+claude.ai Linear", "+aws.docs", "docs", "+", "-"):
+            with self.subTest(word=word):
+                rc, _, err = self.rec(word)
+                self.assertEqual(rc, 2)
+                self.assertIn("Refusing", err)
+
+    def test_a_role_default_is_not_removable_from_the_record(self) -> None:
+        # No role has a default today; a future one must stay unremovable.
+        with mock.patch.object(mss, "role_default", return_value=["linear"]):
+            rc, _, err = self.rec("-linear", role="task")
+        self.assertEqual(rc, 2)
+        self.assertIn("default set", err)
+
+    def test_a_cycle_relaunch_seeds_an_empty_record_from_the_last(self) -> None:
+        self.rec("+docs", key="sessions/a")
+        argv = ["record", "--key", "sessions/b", "--dir", str(self.dir)]
+        with contextlib.redirect_stdout(io.StringIO()):
+            mss.main(
+                [*argv, "--from", "sessions/a", "--"],
+                env=self.env,
+                config=dc.DevConfig(path=self.toml),
+            )
+        self.assertEqual(self.held("sessions/b"), "docs\n")
+
+    def test_a_session_key_cannot_leave_the_directory(self) -> None:
+        rc, _, err = self.rec("+docs", key="../escape")
+        self.assertEqual(rc, 2)
+        self.assertIn("not a session key", err)
+
+    def test_the_body_line_names(self) -> None:
+        body = "## Why\n\n**Servers**: docs, linear\n\n**Servers**: ignored\n"
+        self.assertEqual(mss.body_names(body), ["docs", "linear"])
+        self.assertEqual(mss.body_names("no line"), [])
+        self.assertEqual(mss.body_names("**Servers**:"), [])
+        # Backticks are tolerated; a trailing note ends the list.
+        self.assertEqual(
+            mss.body_names("**Servers**: `docs`, `linear`"), ["docs", "linear"]
+        )
+        self.assertEqual(mss.body_names("**Servers**: docs (for CFN)"), ["docs"])
 
 
 if __name__ == "__main__":

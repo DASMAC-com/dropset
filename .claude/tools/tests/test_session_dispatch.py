@@ -167,12 +167,68 @@ class Grammar(unittest.TestCase):
         """The dispatcher's column of the table the shell's test reads too."""
         for case in issue_grammar.CASES:
             argv = ["issue", *case.words]
+            servers = list(issue_grammar.SERVERS)
             with self.subTest(words=case.words):
                 if case.dispatch:
-                    self.assertEqual(session_dispatch.validate(argv), argv)
+                    self.assertEqual(session_dispatch.validate(argv, servers), argv)
                 else:
                     with self.assertRaises(ValueError):
-                        session_dispatch.validate(argv)
+                        session_dispatch.validate(argv, servers)
+
+    def test_the_daily_verbs_take_the_same_trailing_words(self):
+        servers = ["aws-docs", "linear"]
+        for argv in (
+            ["schedule", "+linear"],
+            ["schedule", "bedrock", "+linear", "-aws-docs"],
+            ["curate", "anthropic", "+aws-docs"],
+            ["analyze", "+aws-docs"],
+        ):
+            with self.subTest(argv=argv):
+                self.assertEqual(session_dispatch.validate(argv, servers), argv)
+        for argv in (
+            ["schedule", "+nope"],
+            ["curate", "+aws.docs"],
+            ["analyze", "+linear", "bedrock"],
+            ["fleet", "+linear"],
+            ["fleet", "go", "+linear"],
+        ):
+            with self.subTest(argv=argv):
+                with self.assertRaises(ValueError):
+                    session_dispatch.validate(argv, servers)
+
+    def test_dev_and_a_role_default_removal_refuse(self):
+        servers = ["aws-docs", "linear"]
+        with self.assertRaises(ValueError):
+            session_dispatch.validate(["dev", "+linear"], servers)
+        with unittest.mock.patch.object(
+            session_dispatch.mcp_server_set, "role_default", return_value=["linear"]
+        ):
+            for argv in (["issue", "1", "-linear"], ["schedule", "-linear"]):
+                with self.subTest(argv=argv):
+                    with self.assertRaises(ValueError) as caught:
+                        session_dispatch.validate(argv, servers)
+                    self.assertIn("default set", str(caught.exception))
+            self.assertEqual(
+                session_dispatch.validate(["issue", "1", "-aws-docs"], servers),
+                ["issue", "1", "-aws-docs"],
+            )
+
+    def test_an_unknown_server_refusal_lists_the_configured_names(self):
+        with self.assertRaises(ValueError) as caught:
+            session_dispatch.validate(["issue", "1", "+nope"], ["linear", "aws-docs"])
+        self.assertIn("no configured MCP server named nope", str(caught.exception))
+        self.assertIn("configured: aws-docs linear", str(caught.exception))
+
+    def test_a_server_word_is_not_the_batch_separator(self):
+        groups = session_dispatch.split_verbs(
+            ["issue", "1", "+linear", "+", "schedule"]
+        )
+        self.assertEqual(groups, [["issue", "1", "+linear"], ["schedule"]])
+
+    def test_a_kickoff_keys_on_the_number_before_the_server_words(self):
+        self.assertEqual(
+            session_dispatch.kickoff_number(["issue", "1234", "+linear"]), "1234"
+        )
 
     def test_no_issue_form_is_dispatch_only(self):
         """A form typed into a tab the shell would refuse opens onto an error."""

@@ -97,16 +97,17 @@ was pruned.
 `[a]` is `anthropic` alone, a daily verb's web-research escape. **The title
 guard** (`.claude/tools/verb_check.py`) is the title read: given a number, it
 prints `<role> <substrate>` from the token (then `claude` for a `Claude:` title,
-and `est=<n>` for a task's filed estimate) and refuses everything else, with no
-elision and no fall-open — an unreachable Linear or a missing key refuses a new
-session, since its boot skill could not read the issue anyway. The dispatcher
-imports the same guard (`verb_check.resolve`) to class an `issue <n>` before it
-admits it. Every Bedrock launch pins its sub-agents to tiers (see "Model tiers"
-below); on the subscription a sub-agent naming no model inherits the session's,
-and a named alias runs Claude Code's own table. The table names verbs and tiers
-only, never a model class or id. **The tier table itself is in "Model tiers"
-below.** `schedule` is a **base-repo** verb — it touches the board, not a
-branch.
+`est=<n>` for a task's filed estimate, and `servers=<a>,<b>` for a body
+`**Servers**:` line) and refuses everything else (an unreadable body too), with
+no elision and no fall-open — an unreachable Linear or a missing key refuses a
+new session, since its boot skill could not read the issue anyway. The
+dispatcher imports the same guard (`verb_check.resolve`) to class an `issue <n>`
+before it admits it. Every Bedrock launch pins its sub-agents to tiers (see
+"Model tiers" below); on the subscription a sub-agent naming no model inherits
+the session's, and a named alias runs Claude Code's own table. The table names
+verbs and tiers only, never a model class or id. **The tier table itself is in
+"Model tiers" below.** `schedule` is a **base-repo** verb — it touches the
+board, not a branch.
 
 **There is no `housekeeping` verb.** Upkeep is `upkeep.py`, which the
 `dev` pre-launch runs before the session starts; its approvals ride
@@ -391,9 +392,8 @@ paths are the two gaps a skipped map leaves.
 Every launch loads only the MCP servers its session needs. A session's
 **MCP server set** is the union of three inputs and nothing else: its
 role's default, the `**Servers**:` line of its issue body, and its
-per-session record (the last two are empty inputs until their readers
-land). Every role's default is **empty**: the board tools reach Linear
-with the API key, so no role loads `linear`, and no role has a dev
+per-session record. Every role's default is **empty**: the board tools reach
+Linear with the API key, so no role loads `linear`, and no role has a dev
 config knob.
 
 `_ds_claude`, where every launch ends, asks `.claude/tools/mcp_server_set.py` to
@@ -416,8 +416,35 @@ reopen, which resumes the session under the new set with its history
 intact. Never use the in-session `/mcp` toggle — it is written per
 project path and outlives the session.
 
-No role default names `aws-docs` or `aws-mcp`, so an AWS task reaches
-neither until the issue body's `**Servers**:` line is read.
+**The record** is `<key>.servers` beside the substrate marker (a name per
+line; a daily role's key is `sessions/<id>`, a legacy marker's its
+`eng-<n>` key), which every launch and reopen reads and
+`mcp_server_set.py record` writes. Three ways in, one record:
+
+- **The body line**, `**Servers**: <name>, <name>` (names have no dot, which
+  Linear would turn into a link), read once at a first launch by `verb_check.py`
+  (a last `servers=<a>,<b>` word beside the title token) and copied in.
+- **Trailing words** after any launch verb, repeatable: `issue 1234 +aws-docs`,
+  `schedule bedrock +linear`. `+<name>` adds to the record and launches or
+  reopens with it; `-<name>` removes one (never a role default's); a later bare
+  `issue <n>` keeps the record. An unknown name refuses, listing the configured
+  ones; `issue resume` takes none.
+- **Dispatch**: `session_dispatch.py` types the same trailing words, and
+  `validate()` mirrors the shell (the `tests/issue_grammar.py` table pins
+  both), so the scheduler can start an issue with a server on.
+
+A new launch starts its record from the body line and the typed words; a
+cycle relaunch of a daily role carries the last cycle's record forward. The
+purge removes the record and the set file with the number's other markers.
+
+No role default names `aws-docs` or `aws-mcp`: AWS work carries the body
+line (`linear-filing.md` → "The Servers field").
+
+**THE STOP RULE.** A session that lacks an MCP server it needs stops, names
+the server and prints the exact reopen line (`issue <n> +<name>`). It never
+works around it: no web fetch of the same pages, no hand-built API call, no
+settings edit. A sub-agent has its session's set and the same rule
+(`sub-agent-brief.md` → "Prepend this standing brief").
 
 ## The auto-compact window
 

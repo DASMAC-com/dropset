@@ -10,8 +10,9 @@ false keep costs a few bytes, a false delete can reopen a paused session on
 the wrong substrate or tier, or orphan a cost row.
 
 * **Launch markers** — ``<n>``, ``<n>.class``, ``<n>.tier``,
-  ``<n>.task-tier``, ``<n>.token``, ``<n>.claude``, ``<n>.estimate`` (the launcher in
-  ``.claude/shell/init.zsh``), and the legacy
+  ``<n>.task-tier``, ``<n>.token``, ``<n>.claude``, ``<n>.estimate``,
+  ``<n>.servers`` (the launcher in ``.claude/shell/init.zsh``), the number's
+  MCP set file (``mcp/<n>.json``), and the legacy
   ``eng-<n>`` the launcher still reads when ``<n>`` is absent. All of a
   number's files go
   together, and only when the caller names the issue **resolved** (its status
@@ -61,10 +62,24 @@ SUBSTRATE_DIR = Path(".claude") / "session-substrate"
 WORKTREES_DIR = Path(".claude") / "worktrees"
 
 #: The suffixes a launch writes beside the bare ``<n>`` marker.
-MARKER_SUFFIXES = (".class", ".tier", ".task-tier", ".token", ".claude", ".estimate")
-_MARKER_RE = re.compile(
-    r"(?:eng-(\d+)|(\d+)(\.class|\.tier|\.task-tier|\.token|\.claude|\.estimate)?)"
+MARKER_SUFFIXES = (
+    ".class",
+    ".tier",
+    ".task-tier",
+    ".token",
+    ".claude",
+    ".estimate",
+    ".servers",
 )
+_MARKER_RE = re.compile(
+    r"(?:eng-(\d+)(?:\.servers)?"
+    r"|(\d+)(\.class|\.tier|\.task-tier|\.token|\.claude|\.estimate|\.servers)?)"
+)
+#: The launcher's per-launch MCP set files (`mcp_server_set.py write`): one
+#: `<n>.json` per launch key, in this subdirectory, going with the number's
+#: markers.
+MCP_SET_DIR = "mcp"
+_MCP_SET_RE = re.compile(r"(\d+)\.json")
 
 #: `fleet_cost.LOCAL_DAYS` plus one (its seven complete local days start at a
 #: midnight up to eight days back from now), plus :data:`SESSION_ALLOWANCE_DAYS`
@@ -132,6 +147,12 @@ def marker_groups(root: Path) -> dict[int, list[Path]]:
         if number is None or entry.is_symlink() or not entry.is_file():
             continue
         groups.setdefault(number, []).append(entry)
+    sets = root / MCP_SET_DIR
+    if sets.is_dir() and not sets.is_symlink():
+        for entry in sorted(sets.iterdir()):
+            found = _MCP_SET_RE.fullmatch(entry.name)
+            if found and not entry.is_symlink() and entry.is_file():
+                groups.setdefault(int(found.group(1)), []).append(entry)
     return groups
 
 

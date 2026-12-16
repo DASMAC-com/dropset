@@ -1401,6 +1401,40 @@ _ds_mcp_args() {
   reply=(--strict-mcp-config --mcp-config "$file")
 }
 
+# Internal: split the TRAILING SERVER WORDS off "$@" — `+<name>` adds a
+# configured MCP server to the session's record, `-<name>` removes one — the
+# words every launch verb takes after its own arguments (`issue 1234
+# +aws-docs`, `schedule bedrock +linear`). The rest is left in `reply`, the
+# words in `_ds_mcp_edits`, which the caller declares local (dynamic scope).
+# The grammar is `session_dispatch.validate`'s, which types the same words.
+_ds_mcp_split() {
+  local -a args=("$@")
+  _ds_mcp_edits=()
+  while (( $#args )) && [[ "$args[-1]" =~ '^[+-][A-Za-z0-9][A-Za-z0-9_-]*$' ]]; do
+    _ds_mcp_edits=("$args[-1]" "${_ds_mcp_edits[@]}")
+    args[-1]=()
+  done
+  reply=("${args[@]}")
+}
+
+# Internal: write the session RECORD of MCP servers, `<key>.servers` beside the
+# substrate marker (a name per line; a daily role's key is `sessions/<id>`),
+# which every launch and reopen reads through `_ds_mcp_args`. $1 the record key,
+# $2 the launch role, the rest `+<name>` / `-<name>` words applied in order
+# (`mcp_server_set.py record` refuses an unknown name, listing the configured
+# ones, and a `-` of a role default). `_ds_mcp_from`, when the caller sets it,
+# is a key whose record seeds an empty one (a daily role's cycle relaunch).
+# A launch with no words and no seed leaves the record as it is.
+_ds_mcp_record() {
+  local key="$1" role="$2"
+  shift 2
+  (( $# )) || [[ -n "${_ds_mcp_from-}" ]] || return 0
+  local -a from=()
+  [[ -n "${_ds_mcp_from-}" ]] && from=(--from "$_ds_mcp_from")
+  python3 "$_DS_REPO/.claude/tools/mcp_server_set.py" record --key "$key" \
+    --role "$role" --dir "$_DS_SUBSTRATE_DIR" "${from[@]}" -- "$@" >/dev/null
+}
+
 # Internal: refuse a launch while either fleet knob the machine-load probe
 # requires is unset or not a number, naming the key — the same refusal an
 # unset model tier gets. `fleet.total` is the ceiling on top-level sessions
@@ -2687,9 +2721,18 @@ _ds_issue_mark() {
 
 # Internal: the body of `issue`, which signs out however this returns.
 _ds_issue_launch() {
+  # Trailing `+<name>` / `-<name>` words edit the session's MCP server record.
+  local -a _ds_mcp_edits
+  _ds_mcp_split "$@"
+  set -- "${reply[@]}"
   if [[ "$1" == resume ]]; then
     if [[ -n "$2" ]]; then
       print -u2 'issue: `issue resume` takes no number — `issue <n>` reopens one'
+      return 1
+    fi
+    if (( $#_ds_mcp_edits )); then
+      print -u2 'issue: `issue resume` takes no server words —' \
+        'reopen the session with `issue <n> +<name>`'
       return 1
     fi
     # The picker resolves no role before it chooses, so its tab carries no
@@ -2699,7 +2742,7 @@ _ds_issue_launch() {
     return
   fi
   if [[ -z "$1" || -n "$2" ]]; then
-    print -u2 'Usage: issue <n> | issue resume'
+    print -u2 'Usage: issue <n> [+<server>|-<server>]... | issue resume'
     return 1
   fi
   local tag key role substrate
@@ -2728,6 +2771,11 @@ _ds_issue_launch() {
         advisor) role=architect ;;
         *) role=task ;;
       esac
+      # A task's record sits under its marker key (a legacy `eng-<n>` one
+      # included, which its resume reads); the others' under the tag.
+      local record_key="$tag"
+      [[ "$role" == task ]] && record_key="$key"
+      _ds_mcp_record "$record_key" "$role" "${_ds_mcp_edits[@]}" || return 1
       print -r -- "$tag: $role on $(_ds_substrate_read "$key") (reopen)"
       # An architect reopens by its computed id, the way a chore does inside
       # `_ds_task_resume`: its worktree is temporary, and a pruned one would
@@ -2754,15 +2802,27 @@ _ds_issue_launch() {
       return 1
       ;;
   esac
+  # The guard's later words: `claude` (a `Claude:` title), a task's filed size
+  # `est=<n>` (recorded beside the flag) and `servers=<a>,<b>` (the body's
+  # `**Servers**:` line). A NEW launch's record is the body's names then the
+  # typed words; any record left by a launch that never started goes.
+  local _ds_launch_claude=no _ds_launch_estimate='' w
+  local -a body_words=()
+  for w in "${(@)words[3,-1]}"; do
+    case "$w" in
+      claude) _ds_launch_claude=yes ;;
+      est=<->) _ds_launch_estimate="${w#est=}" ;;
+      servers=*) body_words=(${(s:,:)${w#servers=}}) ;;
+    esac
+  done
+  rm -f "$_DS_SUBSTRATE_DIR/$tag.servers" 2>/dev/null
+  _ds_mcp_record "$tag" "$role" "${(@)body_words/#/+}" "${_ds_mcp_edits[@]}" ||
+    return 1
   print -r -- "$tag: $role on $substrate"
   # Read by `_ds_substrate_write` (dynamic scope): the token this launch ran
-  # under, recorded beside the marker, and whether its title was Claude work
-  # (the guard's third word). The reopen branch above never sets them.
+  # under, recorded beside the marker, and whether its title was Claude work.
+  # The reopen branch above never sets them.
   local _ds_launch_token="${(C)role}/${(C)substrate}"
-  local _ds_launch_claude=no _ds_launch_estimate=''
-  [[ "$words[3]" == claude ]] && _ds_launch_claude=yes
-  # A task's filed size, the guard's `est=<n>` word, recorded beside the flag.
-  (( ${words[(I)est=<->]} )) && _ds_launch_estimate="${${words[(r)est=<->]}#est=}"
   _ds_issue_mark "$role"
   "_ds_${role}_start" "$tag" "$substrate"
 }
@@ -2792,7 +2852,8 @@ _ds_issue_recorded() {
 }
 
 # Internal: the `<role> <substrate>` the title's issue token names for a NEW
-# `issue` launch (a third word, `claude`, when the title is `Claude:` work),
+# `issue` launch (then `claude` when the title is `Claude:` work, and
+# `servers=<a>,<b>` from the body's `**Servers**:` line),
 # set in REPLY (read in the caller's shell, so the secrets it
 # reads are not lost in a subshell). Non-zero refuses, the guard's reason on
 # stderr; `issue`'s exit path signs the 1Password CLI out.
@@ -3252,8 +3313,12 @@ _ds_daily_cycle() {
 # the markers (`schedule`; `daily_cycle.py` still reads the retired `plan`
 # kind for a session launched under it). The iTerm role stays `plan`.
 schedule() {
+  local -a _ds_mcp_edits
+  _ds_mcp_split "$@"
+  set -- "${reply[@]}"
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
-    print -u2 'Usage: schedule [anthropic|bedrock]   (the name is derived from the date)'
+    print -u2 'Usage: schedule [anthropic|bedrock] [+<server>|-<server>]...' \
+      '  (the name is derived from the date)'
     return 1
   fi
   # A dispatched tab's secrets hand-off (`_ds_handoff_take`), keyed by name.
@@ -3485,7 +3550,9 @@ _ds_live_guard() {
 _ds_daily_role() {
   local kind="$1" verb="$2" model substrate day counter cycle name rc
   local relaunch='' word="$3" sid marker="$_DS_SUBSTRATE_DIR/$1-cycle-pending"
-  local iterm_daily_tabs_rightmost=1 _ds_mcp_role="$verb"
+  local iterm_daily_tabs_rightmost=1 _ds_mcp_role="$verb" prev_key=''
+  # The verb's server words; `dev`, which takes none, reaches here with none.
+  (( ${+_ds_mcp_edits} )) || local -a _ds_mcp_edits=()
   _ds_op_gate "$verb" "$word" || return 1
   day="$(date +%Y%m%d)" name="$verb-$(date +%-d)"
   counter="$_DS_SUBSTRATE_DIR/$kind-cycle-$day"
@@ -3540,6 +3607,21 @@ _ds_daily_role() {
     rm -f "$marker"
     sid="$(_ds_daily_sid "$kind" "$cycle" "$day")"
     local _ds_class_key="sessions/$sid" _ds_class=free
+    # The session's server record: the typed words, and on a cycle relaunch
+    # the previous cycle's record (a new id, so a new key) carried forward.
+    local _ds_mcp_from="$prev_key"
+    # The typed words apply once, to the first cycle; a relaunch carries the
+    # record they made (re-applying a `-name` for a since-dropped server
+    # would refuse and end the loop).
+    # A refused word leaves no Bedrock exports behind in the tab.
+    if [[ -z "$prev_key" ]]; then
+      _ds_mcp_record "$_ds_class_key" "$verb" "${_ds_mcp_edits[@]}" ||
+        { _ds_substrate_unset; return 1; }
+    else
+      _ds_mcp_record "$_ds_class_key" "$verb" ||
+        { _ds_substrate_unset; return 1; }
+    fi
+    prev_key="$_ds_class_key"
     DROPSET_PLAN_DATE="$day" DROPSET_DAILY_KIND="$kind" \
       _ds_session "$sid" "$name" "/$verb" "$model"
     rc=$?
@@ -3587,8 +3669,12 @@ _ds_relaunch_knobs() {
 # rightmost, right of the scheduler's (`iterm-reorder.py`), so Command-9
 # lands on it, and `session_dispatch.py` opens worker tabs left of both.
 curate() {
+  local -a _ds_mcp_edits
+  _ds_mcp_split "$@"
+  set -- "${reply[@]}"
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
-    print -u2 'Usage: curate [anthropic|bedrock]   (the name is derived from the date)'
+    print -u2 'Usage: curate [anthropic|bedrock] [+<server>|-<server>]...' \
+      '  (the name is derived from the date)'
     return 1
   fi
   local _ds_launch_key=curate
@@ -3645,8 +3731,12 @@ fi
 # the curator's `state of play written`: the caller's value when non-empty, else
 # the one the day's pre-launch marker records, else `schedule`.
 analyze() {
+  local -a _ds_mcp_edits
+  _ds_mcp_split "$@"
+  set -- "${reply[@]}"
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
-    print -u2 'Usage: analyze [anthropic|bedrock]   (the name is derived from the date)'
+    print -u2 'Usage: analyze [anthropic|bedrock] [+<server>|-<server>]...' \
+      '  (the name is derived from the date)'
     return 1
   fi
   local _ds_launch_key=analyze
@@ -3662,6 +3752,7 @@ analyze() {
 # Internal: the `analyze` launch proper, $1 the substrate word or "".
 _ds_analyze() {
   local day model substrate name sid rc word="$1" _ds_mcp_role=analyze
+  (( ${+_ds_mcp_edits} )) || local -a _ds_mcp_edits=()
   _ds_op_gate analyze "$word" || return 1
   day="$(date +%Y%m%d)" name="analyze-$(date +%-d)"
   sid="$(_ds_daily_sid analyze 0 "$day")"
@@ -3698,6 +3789,8 @@ _ds_analyze() {
   _ds_iterm_promote
   {
     local _ds_class_key="sessions/$sid" _ds_class=free
+    _ds_mcp_record "$_ds_class_key" analyze "${_ds_mcp_edits[@]}" ||
+      { _ds_substrate_unset; return 1; }
     # DROPSET_DAILY_KIND tells the tab painter this is a daily tab; the cycle
     # hook skips `analyze`, which has no cycle loop.
     DROPSET_ANALYZE_SCHEDULER="${scheduler:-schedule}" \

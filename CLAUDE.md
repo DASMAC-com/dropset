@@ -247,20 +247,21 @@ next secret or required check against those, not per-PR.
 ## AWS infrastructure
 
 AWS resources are **CloudFormation YAML** under `infra/aws/`. Templates pass
-**both** `cfn-lint` and the repo's strict `yamllint`, so they are written to fit
-the latter — alphabetical keys, single-quoted strings, block style, folded block
-scalars for long ARNs. Documentation lookups go to the credential-free
-`aws-docs` MCP server; account actions go to the **AWS CLI** under an SSO
+`cfn-lint` and the strict `yamllint`, so they fit the latter — alphabetical
+keys, single-quoted strings, block style, folded block scalars for long ARNs.
+Documentation lookups go to the credential-free `aws-docs` MCP server, which a
+task names in its `**Servers**:` line (`linear-filing.md` → "The Servers
+field"); account actions go to the **AWS CLI** under an SSO
 profile, with the SigV4 `aws-mcp` server a **fallback even when healthy** — its
 one unique capability is `aws___retrieve_skill`, and its connection failures are
 **its own bug, not a substrate one**. AWS publishes **no** propagation bound for
 an IAM change — verify by retrying the call. Search the AWS docs before acting
 and keep to least privilege (a service stack runs as its own passed role).
 The `*-agent-provisioning` role is **inert by decision**, so IAM-creating
-deploys run from the admin login; wiring the MCP to assume it is ruled out.
-**No committed file names one account** (an ARN, an account or resource id),
-nor does a doc step tell the reader to commit one: a stack imports another's
-export instead (`aws-infra.md` → "No committed value names one account").
+deploys run from the admin login. **No committed file names one account**
+(an ARN or id), nor does a doc step tell the reader to commit one: a stack
+imports another's export instead (`aws-infra.md` → "No committed value names
+one account").
 
 **A session cannot log itself in** (`aws sso login` is interactive), so
 `schedule`, the one verb reading cost data, **gates its own launch** on

@@ -13,7 +13,8 @@ tokens and the PR-body tag rule.
 
 Every filed issue carries one machine-readable field the automation
 reads back, on top of the human prose — `**Fingerprint**:` — and a
-task that grows a size-limited file a second, `**Grows**:`. Keep the
+task that grows a size-limited file a second, `**Grows**:` (and an
+optional `**Servers**:`). Keep the
 field **names** stable: the filing skills emit them, the dedup probes
 match on the first and the curator's review reads the second. Each has
 its own section below.
@@ -122,6 +123,17 @@ to the curator, who decides whether the task splits before it starts;
 the target is one value and does not change per task. Filing refuses
 only a malformed line (`linear_issue.py` `check_estimate`), never a
 large one.
+
+## The Servers field
+
+`**Servers**: <name>, <name>` — optional, written when a task plainly needs
+a documentation server its role's default set lacks. A name is a configured
+MCP server name with no dot (`aws-docs`, `kraken-docs`); a first launch
+copies the line into the session's record (`session-helpers.md` → "MCP
+server sets"). **A task or design touching the AWS templates, the deploy
+tools or the AWS conventions carries `**Servers**: aws-docs`**: no role
+default names an AWS server, so the filing skills add the line at filing
+time. Like the other fields it never starts with a bare `name.ext`.
 
 ## Dependency bump tasks
 

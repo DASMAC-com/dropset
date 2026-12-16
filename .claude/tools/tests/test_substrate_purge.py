@@ -27,7 +27,9 @@ class MarkerNameTests(unittest.TestCase):
             "2410.task-tier",
             "2410.token",
             "2410.claude",
+            "2410.servers",
             "eng-2410",
+            "eng-2410.servers",
         ):
             with self.subTest(name=name):
                 self.assertEqual(sp.marker_number(name), 2410)
@@ -55,6 +57,18 @@ class MarkerNameTests(unittest.TestCase):
         self.assertEqual(
             {n: sorted(p.name for p in ps) for n, ps in groups.items()},
             {7: ["7", "7.tier", "eng-7"], 8: ["8.token"]},
+        )
+
+    def test_a_numbers_record_and_mcp_set_file_go_with_its_markers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "mcp").mkdir()
+            for name in ("7", "7.servers", "mcp/7.json", "mcp/schedule.json"):
+                (root / name).write_text("x", encoding="utf-8")
+            groups = sp.marker_groups(root)
+        self.assertEqual(
+            {n: sorted(p.name for p in ps) for n, ps in groups.items()},
+            {7: ["7", "7.json", "7.servers"]},
         )
 
 
