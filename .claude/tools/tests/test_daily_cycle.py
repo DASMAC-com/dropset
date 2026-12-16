@@ -165,7 +165,6 @@ class PricedCheckTests(unittest.TestCase):
         }
         with mock.patch.object(pc.dev_config, "get", side_effect=values.get):
             self.assertEqual(pc.prefix_threshold("schedule"), 100)
-            self.assertEqual(pc.prefix_threshold("plan"), 100)
             self.assertEqual(pc.prefix_threshold("curate"), 7)
             self.assertEqual(pc.snooze_step("schedule"), 20)
         with mock.patch.object(pc.dev_config, "get", return_value=None):
@@ -175,11 +174,6 @@ class PricedCheckTests(unittest.TestCase):
             self.assertEqual(pc.prefix_threshold("schedule"), 250_000)
         with mock.patch.object(pc.dev_config, "get", return_value=-5):
             self.assertEqual(pc.prefix_threshold("schedule"), 250_000)
-
-    def test_the_retired_plan_kind_keeps_its_old_marker_names(self):
-        self.assertEqual(pc.marker_name("plan"), "plan-cycle-pending")
-        self.assertEqual(pc.role_of("plan"), "schedule")
-        self.assertIn("plan", pc.CYCLING_KINDS)
 
     def test_a_failed_last_request_does_not_hide_the_prefix(self):
         # A failed request is recorded as an all-zero `<synthetic>` record.
@@ -370,42 +364,7 @@ class SnoozeTests(unittest.TestCase):
             )
 
 
-class LegacyPlanKindTests(unittest.TestCase):
-    """A session launched under the retired `plan` kind keeps working."""
-
-    def _plan_transcript(self, fx, prefix):
-        sid = rs.daily_session_id("plan", DATE, 0)
-        path = fx.home / "projects" / rs.slugify(fx.repo) / f"{sid}.jsonl"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(assistant(0, prefix, 0, ADVISOR)) + "\n")
-        return sid
-
-    def test_a_plan_session_reads_the_scheduler_threshold_and_old_snooze_shape(self):
-        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
-            sid = self._plan_transcript(fx, 260_000)
-            self.assertTrue(pc.check(fx.repo, DATE, "plan")["due"])
-            state = fx.repo / rs.STATE_DIR
-            state.mkdir(parents=True, exist_ok=True)
-            # The pre-rename shape: dollars beside tokens, read by its tokens.
-            (state / "plan-cycle-snooze").write_text(
-                json.dumps({"sid": sid, "usd": 0.08, "tokens": 300_000}) + "\n"
-            )
-            got = pc.check(fx.repo, DATE, "plan")
-        self.assertEqual(got["sid"], sid)
-        self.assertEqual(got["token_threshold"], 300_000)
-        self.assertFalse(got["due"])
-
-    def test_a_plan_session_snoozes_and_nudges_under_its_old_file_names(self):
-        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
-            self._plan_transcript(fx, 260_000)
-            line = pc.nudge(fx.repo, DATE, "plan")
-            pc.snooze(fx.repo, DATE, "plan")
-            state = fx.repo / rs.STATE_DIR
-            self.assertTrue((state / "plan-cycle-snooze").is_file())
-            self.assertTrue((state / "plan-cycle-nudged").is_file())
-            self.assertFalse((state / "schedule-cycle-snooze").exists())
-        self.assertIn("260000 tokens", line)
-
+class DueLineTests(unittest.TestCase):
     def test_the_due_line_carries_the_dollar_figure_when_priced(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
             fx.transcript([assistant(0, 260_000, 0, ADVISOR)])
@@ -418,21 +377,6 @@ class LegacyPlanKindTests(unittest.TestCase):
             with self.subTest(value=value):
                 with mock.patch.object(pc.dev_config, "get", return_value=value):
                     self.assertEqual(pc.prefix_threshold("curate"), 250_000)
-
-
-class RetiredNameShimTests(unittest.TestCase):
-    def test_the_old_tool_name_still_runs_the_renamed_tool(self):
-        import subprocess
-
-        shim = Path(pc.__file__).with_name("plan_cycle.py")
-        done = subprocess.run(
-            [sys.executable, str(shim), "live-name", "no-such-session-name"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        # Exit 1 is `live-name`'s "free" answer, not a crash (2 or a traceback).
-        self.assertEqual(done.returncode, 1, done.stderr)
 
 
 class LiveAndCycleTests(unittest.TestCase):

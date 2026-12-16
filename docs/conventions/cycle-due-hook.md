@@ -65,13 +65,6 @@ cost per turn of replaying the prefix beside it, a figure and not a
 trigger. A no to the cycle ask moves the line out by a fifth of the
 role's threshold; that step has no key.
 
-**The retired names stay readable for the day after the rename.** The
-scheduler's kind was `plan`, and `plan_cycle.py` named the tool. A
-session launched under them keeps `plan-cycle-pending`, its snooze
-file and its id seed, so `daily_cycle.py` reads `plan` as the
-scheduler's kind (`LEGACY_KINDS`) and `plan_cycle.py` is a shim that
-runs it. Delete both the day after the merge.
-
 ## The hold
 
 On `due`, before the cycle ask (and on a typed `cycle`), the session

@@ -24,7 +24,7 @@ the session instead. A hook cannot be skipped by a session that never idles:
 
 A sub-agent's tool call (a payload carrying `agent_id`) is skipped, so a lens
 never uses up the main session's crossing. It acts only when `$DROPSET_DAILY_KIND`
-names a cycling kind (`schedule`, `curate`, and the retired `plan`), which the launchers set, so it is a
+names a cycling kind (`schedule` or `curate`), which the launchers set, so it is a
 no-op in every other session. It fails open: any error writes nothing and exits
 0, so it never wedges a session.
 
@@ -144,7 +144,7 @@ def _self_test() -> int:
 
     ask = {"hook_event_name": "PreToolUse", "tool_name": ASK_TOOL}
     curate = {"DROPSET_DAILY_KIND": "curate"}
-    plan = {"DROPSET_DAILY_KIND": "plan"}
+    schedule = {"DROPSET_DAILY_KIND": "schedule"}
     cases = [
         ({}, {"hook_event_name": "PostToolUse"}, due, None),
         (
@@ -158,12 +158,22 @@ def _self_test() -> int:
         (curate, {"hook_event_name": "Stop"}, due, None),
         (curate, {"hook_event_name": "PreToolUse", "tool_name": "Bash"}, due, None),
         (curate, ask, due, "PreToolUse"),
-        (plan, {"hook_event_name": "SessionStart", "source": "startup"}, due, None),
-        (curate, {"hook_event_name": "UserPromptSubmit"}, due, "UserPromptSubmit"),
-        (plan, {"hook_event_name": "PreCompact", "trigger": "manual"}, due, None),
-        (plan, {"hook_event_name": "SessionStart", "source": "compact"}, calm, None),
         (
-            plan,
+            schedule,
+            {"hook_event_name": "SessionStart", "source": "startup"},
+            due,
+            None,
+        ),
+        (curate, {"hook_event_name": "UserPromptSubmit"}, due, "UserPromptSubmit"),
+        (schedule, {"hook_event_name": "PreCompact", "trigger": "manual"}, due, None),
+        (
+            schedule,
+            {"hook_event_name": "SessionStart", "source": "compact"},
+            calm,
+            None,
+        ),
+        (
+            schedule,
             {"hook_event_name": "SessionStart", "source": "compact"},
             calm,
             "SessionStart",
