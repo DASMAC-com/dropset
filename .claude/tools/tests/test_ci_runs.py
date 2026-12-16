@@ -410,6 +410,7 @@ class GateTest(unittest.TestCase):
     def gate(
         self, resign, probe=lambda: SIGNED, verdict=None, fake=None, ready=False,
         local=(0, LOCAL_GREEN), config=None, entry_check=None, recheck=None,
+        mark=None,
     ):  # fmt: skip
         import resign_branch
 
@@ -446,6 +447,7 @@ class GateTest(unittest.TestCase):
             ready=ready, local=racer,
             record=lambda facts, since: self.records.append(facts),
             clock=lambda: next(ticks), entry_check=entry_check, recheck=recheck,
+            mark=mark,
         )  # fmt: skip
 
     GREEN_VERDICT = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
@@ -684,6 +686,54 @@ class GateTest(unittest.TestCase):
         self.assertLess(fake.index("git push"), fake.index("pr ready"))
         self.assertIn("marked ready", line)
         self.assertEqual(len(self.waited), 1)
+
+    def _mark(self, state="In Progress", fail=False):
+        self.writes = []
+
+        def writer(issue, to):
+            if fail:
+                raise RuntimeError("linear down")
+            self.writes.append((issue, to))
+
+        return ci_runs.IssueMark("ENG-7", reader=lambda _i: state, writer=writer)
+
+    def test_the_ready_flip_writes_in_review_and_names_the_terminal_state(self):
+        verdict = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
+        fake = FakeRunner([("pr ready", [(0, "", "")]), *trigger_rules()])
+        code, line = self.gate((0, "resign-branch | x"), verdict=verdict, fake=fake,
+                               ready=True, mark=self._mark())  # fmt: skip
+        self.assertEqual(code, 0)
+        self.assertEqual(self.writes, [("ENG-7", "In Review")])
+        self.assertIn("marked ready | terminal: In Review", line)
+
+    def test_linear_down_at_the_green_is_a_note_and_leaves_the_exit(self):
+        verdict = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
+        fake = FakeRunner([("pr ready", [(0, "", "")]), *trigger_rules()])
+        code, line = self.gate((0, "resign-branch | x"), verdict=verdict, fake=fake,
+                               ready=True, mark=self._mark(fail=True))  # fmt: skip
+        self.assertEqual(code, 0)
+        self.assertIn("terminal: In Review not written (linear down)", line)
+
+    def test_a_local_red_writes_no_mark_and_leaves_the_draft(self):
+        fake = FakeRunner([("pr ready", [(0, "", "")]), *trigger_rules()])
+        code, _ = self.gate((0, "resign-branch | x"), fake=fake, ready=True,
+                            local=(1, LOCAL_RED), mark=self._mark())  # fmt: skip
+        self.assertEqual(code, 4)
+        self.assertEqual(self.writes, [])
+        self.assertFalse(any("ready" in c for c in fake.calls))
+
+    def test_entry_leaves_terminal_when_the_issue_reads_in_review(self):
+        verdict = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
+        code, line = self.gate((0, "resign-branch | x"), verdict=verdict,
+                               mark=self._mark(state="In Review"))  # fmt: skip
+        self.assertEqual(code, 0)
+        self.assertEqual(self.writes, [("ENG-7", "In Progress")])
+        self.assertIn("left terminal: In Progress", line)
+
+    def test_entry_writes_nothing_for_an_in_progress_issue(self):
+        verdict = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
+        self.gate((0, "resign-branch | x"), verdict=verdict, mark=self._mark())
+        self.assertEqual(self.writes, [])
 
     def test_a_failed_ready_flip_waits_on_nothing(self):
         fake = FakeRunner([("pr ready", [(1, "", "no access")]), *trigger_rules()])

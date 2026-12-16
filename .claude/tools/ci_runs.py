@@ -84,6 +84,9 @@ run's facts (:func:`remote_facts`) and the race's sides, which
 ``--ready`` marks the draft ready (``gh pr ready``) after the trigger lands
 and the local gate is green, before the wait, the flip ``review-pr`` used to
 make over the MCP a turn earlier, so it can no longer run ahead of the gate.
+Beside the flip the gate writes the branch's issue In Review (the session's
+terminal state, named on its line) and, at entry, In Progress when the issue
+reads In Review; both are best-effort and never change the exit.
 
 It exits 0 when the verdict's ``hint.gate`` is ``green``, 1 on any other
 verdict (the ``--verdict-out`` file holds it, cleared before the wait so a
@@ -634,6 +637,76 @@ def record_gate(facts: dict, since: str, state_dir: Path | None = None) -> None:
     ci_verdicts.append(record, tree, state_dir)
 
 
+TERMINAL = "In Review"
+WORKING = "In Progress"
+
+
+class IssueMark:
+    """The branch's Linear issue as the gate marks it: In Review at the local
+    green (terminal), In Progress at an entry that finds it In Review.
+
+    Every method is best-effort: it returns a note for the gate's line and
+    never raises, so a Linear outage never changes the gate's exit.
+    ``reader`` and ``writer`` default to the live Linear calls.
+    """
+
+    def __init__(
+        self,
+        issue: str,
+        reader: Callable[[str], str | None] | None = None,
+        writer: Callable[[str, str], None] | None = None,
+    ) -> None:
+        self.issue = issue
+        self.reader = reader or self._read
+        self.writer = writer or self._write
+
+    @staticmethod
+    def _read(issue: str) -> str | None:
+        import board_batch
+        import linear_issue
+
+        return linear_issue.issue_state(
+            board_batch.env_var("DROPSET_LINEAR_API_KEY"), issue
+        )
+
+    @staticmethod
+    def _write(issue: str, state: str) -> None:
+        import close_session
+
+        close_session.write_state(issue, state, False)
+
+    def leave(self) -> str:
+        """At entry: In Progress when the issue reads In Review, so a later
+        commit racing the gate again is not shown as terminal."""
+        try:
+            if self.reader(self.issue) != TERMINAL:
+                return ""
+            self.writer(self.issue, WORKING)
+        except Exception as exc:  # noqa: BLE001 — a mark never changes the gate
+            return f"left terminal: not written ({exc})"
+        return f"left terminal: {WORKING}"
+
+    def terminal(self) -> str:
+        """After the local green and the ready flip: write In Review."""
+        try:
+            self.writer(self.issue, TERMINAL)
+        except Exception as exc:  # noqa: BLE001 — a mark never changes the gate
+            return f"terminal: {TERMINAL} not written ({exc})"
+        return f"terminal: {TERMINAL}"
+
+
+def branch_mark(runner: Runner) -> IssueMark | None:
+    """The mark for the checked-out ``eng-###`` branch, or ``None``."""
+    import close_session
+
+    try:
+        branch = _ok(runner, ["git", "rev-parse", "--abbrev-ref", "HEAD"]).strip()
+    except Refused:
+        return None
+    m = close_session.ISSUE_BRANCH_RE.match(branch)
+    return IssueMark(f"ENG-{int(m.group(1))}") if m else None
+
+
 def gate(
     runner: Runner,
     repo: str,
@@ -650,6 +723,7 @@ def gate(
     clock: Callable[[], float] = time.monotonic,
     entry_check: Callable[[], str] | None = None,
     recheck: Callable[[], str] | None = None,
+    mark: IssueMark | None = None,
 ) -> tuple[int, str]:
     """``review-pr``'s merge gate as one call, in the order
     ``gate.start_together`` names (read from the dev config here, every
@@ -686,6 +760,13 @@ def gate(
     exit 2 with nothing moved and nothing recorded, and its segment (the
     reviewed fingerprint, the mergeable read) leads every later line.
 
+    ``mark`` (:func:`branch_mark` from the CLI) keeps the branch's issue in
+    step with the session's terminal state: at entry an In Review issue is
+    written In Progress; with ``ready``, after the flip, In Review is written
+    and the line names it (``terminal: In Review``). A failed Linear write is
+    a note on the line and never changes the exit; a red before the flip
+    writes nothing.
+
     After the wait the line carries the verdict's decisive fields
     (:func:`decisive`), so no read of ``verdict_out`` follows it; on a green,
     ``recheck`` (:func:`freshness` from the CLI) adds the freshness
@@ -697,12 +778,14 @@ def gate(
             pre = entry_check()
         except Refused as exc:
             return 2, f"gate | {exc}, nothing moved"
+    if mark is not None and (left := mark.leave()):
+        pre = f"{pre} | {left}" if pre else left
     since = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
     began = clock()
     facts: dict = {}
     code, line = _gate(
         runner, repo, pr, base, snapshot, verdict_out, probe, resign, wait,
-        ready, local, facts, clock, recheck,
+        ready, local, facts, clock, recheck, mark,
     )  # fmt: skip
     if pre:
         line = line.replace("gate | ", f"gate | {pre} | ", 1)
@@ -730,6 +813,7 @@ def _gate(
     facts: dict,
     clock: Callable[[], float],
     recheck: Callable[[], str] | None = None,
+    mark: IssueMark | None = None,
 ) -> tuple[int, str]:
     """:func:`gate`'s body; it fills ``facts`` as the gate moves."""
     import resign_branch
@@ -854,6 +938,8 @@ def _gate(
         except Refused as exc:
             return 2, f"gate | {signed} | {triggered} | ready flip failed | {exc}"
         triggered += " | marked ready"
+        if mark is not None:
+            triggered += f" | {mark.terminal()}"
     try:
         verdict = wait(repo, pr, base, snapshot, verdict_out)
     except Refused as exc:
@@ -1286,6 +1372,7 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
                     args.repo, args.pr, args.base, args.mergeable_out, seen
                 ),
                 recheck=lambda: freshness(args.base, seen.get("fingerprint")),
+                mark=branch_mark(runner),
             )
         elif args.cmd == "trigger":
             code, line = 0, trigger(runner, args.repo, args.pr, probe)

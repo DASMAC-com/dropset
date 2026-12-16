@@ -1,6 +1,6 @@
 ---
 name: review-pr
-description: Adversarial pre-review — mark the Linear issue In Progress, verify its checklist, lint, fan out the review lenses and cross-check, fix what's mechanical, ready the PR, wait for green CI, print the summary; then re-check mergeability, move the issue In Review, enqueue (unasked for an in-band Todo task, else offered), watch the queue to merged or dequeued, and hand a merge to post-merge.
+description: Adversarial pre-review — mark the Linear issue In Progress, verify its checklist, lint, fan out the review lenses and cross-check, fix what's mechanical, ready the PR (the gate moves the issue In Review at the local green), wait for green CI, print the summary; then re-check mergeability, enqueue (unasked for an in-band Todo task, else offered), watch the queue to merged or dequeued, and hand a merge to post-merge.
 user-invocable: true
 ---
 
@@ -11,8 +11,8 @@ user-invocable: true
 Deferred tool, one `ToolSearch` `select:` at entry: `SendMessage`.
 
 Review adversarially before the human does; mark ready only when clean. The
-issue goes In Progress on invocation (even from In Review) and In Review only at
-the merge-queue handoff. GitHub goes through `gh`
+issue goes In Progress on invocation (even from In Review) and In Review at the
+gate's local green. GitHub goes through `gh`
 (`docs/conventions/github-mcp.md` → "The CI-wait and PR-state reads"). Each
 rule's provenance is in [`history.md`](history.md), indexed by step; never read
 it on invocation.
@@ -464,14 +464,14 @@ The one `AskUserQuestion` exists only to opt down; reached through
    stops before step 20; a non-required red is a note on a `yes`, never
    a `NO` to override by hand.
 
-1. **Move the issue to In Review and offer to add the PR to the merge
+1. **Offer to add the PR to the merge
    queue** — only on the all-checks-green path (or step 17's `LOCKED`
    hold), summary printed. An in-band Todo task (the bootstrap read
    `[Todo]`; exceptions: `docs/conventions/commits-and-prs.md` → "The
    PR workflow and skill handoffs") enqueues unasked: run every
    check below, say one line naming both identifiers, take On
-   approve. Otherwise one `AskUserQuestion` authorizes both the
-   move and the enqueue; never either without one, never plain text.
+   approve. Otherwise one `AskUserQuestion` authorizes the enqueue;
+   never without one, never plain text.
 
    - **Re-read mergeability** (`wait_for_checks.py --mergeable <number>`):
      `blocking` → neither; resolve by step 2 and re-run from there. Only `green`
@@ -504,16 +504,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    its yes re-running step 17's `gate` first (a re-sign keeps the
    fingerprint).
 
-   With the ask (or in-band line), move the tag to In Review (skipped only if no
-   tag resolved) in one write, no retry loop (if its result disagrees, verify
-   once, report it; `docs/conventions/linear-echo.md` → "Field-only writes go
-   through `board_batch.py`, not the MCP"), deferred ticks riding
-   `linear_issue.py tick --state "In Review"`:
-
-   ```sh
-   python3 .claude/tools/board_batch.py state \
-     --id <ENG-###> --state "In Review"
-   ```
+   The issue is already In Review: step 17's gate wrote it at the local
+   green (its line's `terminal:` segment).
 
    The ask names both identifiers (`ENG-536`, `#138`): "yes, add it to
    the merge queue" first, "skip, I'll merge by hand" second; locked,

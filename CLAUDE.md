@@ -115,7 +115,7 @@ merged/open state tracks the code. **In Review** covers PR-under-review
 *and* merged-with-follow-up-outstanding; **Done** means
 operator-ratified complete — never merely merged. Linear makes **no
 state transition on merge** (a team setting), so the In Review state
-`review-pr` writes at the enqueue handoff persists until an explicit
+`review-pr`'s gate writes at the local green persists until an explicit
 approval, and a worktree is pruned on the issue's **status type**, never
 on PR-merged. Detail: `linear-automation.md`.
 

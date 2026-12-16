@@ -25,6 +25,7 @@ def pr(
     draft=False,
     checks=None,
     threads=(),
+    message="feat: work",
 ):
     return {
         "number": number,
@@ -36,13 +37,22 @@ def pr(
         "reviewThreads": {"nodes": [{"isResolved": r} for r in threads]},
         "commits": {
             "nodes": [
-                {"commit": {"statusCheckRollup": {"state": checks} if checks else None}}
+                {
+                    "commit": {
+                        "message": message,
+                        "statusCheckRollup": {"state": checks} if checks else None,
+                    }
+                }
             ]
         },
     }
 
 
-# An In Progress PR waiting only on its running checks: the finish-on-green row.
+SKIP_HEAD = "chore: work\n\n\nskip-checks: true"
+
+
+# An In Progress PR waiting only on its running checks, its head the trigger
+# commit (no skip trailer): the finish-on-green row.
 def waiting(**kw):
     return pr(1, **{"merge_state": "BLOCKED", "checks": "PENDING", **kw})
 
@@ -74,8 +84,15 @@ class Split(unittest.TestCase):
             ({"threads": (True,)}, fw.FINISH_ON_GREEN),  # a resolved thread
             ({"mergeable": "UNKNOWN"}, fw.PAUSE),  # as on the night
             ({"merge_state": "UNKNOWN"}, fw.PAUSE),
-            ({"draft": True, "merge_state": "DRAFT"}, fw.PAUSE),
-            ({"draft": True}, fw.PAUSE),  # PR 1096: a draft read as blocked
+            # The race window: a draft with the trigger head and checks running
+            # is terminal-to-be; the draft flag is never read.
+            ({"draft": True, "merge_state": "DRAFT"}, fw.FINISH_ON_GREEN),
+            ({"draft": True}, fw.FINISH_ON_GREEN),
+            ({"draft": True, "checks": "PENDING"}, fw.FINISH_ON_GREEN),
+            # A ready PR whose head carries the skip trailer waits on nothing.
+            ({"message": SKIP_HEAD}, fw.PAUSE),
+            ({"message": SKIP_HEAD, "draft": True}, fw.PAUSE),
+            ({"message": ""}, fw.PAUSE),  # an unread head is no trigger
             ({"threads": (True, False)}, fw.PAUSE),  # an open review thread
             ({"checks": "FAILURE"}, fw.PAUSE),
             ({"checks": "EXPECTED"}, fw.PAUSE),  # nothing may be running
@@ -122,6 +139,25 @@ class Rows(unittest.TestCase):
         self.assertTrue(second["doomed"])
         self.assertEqual((third["group"], third["live"]), (fw.PAUSE, False))
 
+    def test_a_finisher_row_names_its_stage(self):
+        issues = [issue(1, "In Review"), issue(2, "In Review"), issue(3, "In Review")]
+        prs = {
+            "1": [pr(10)],
+            "2": [pr(20, queue="QUEUED")],
+            "3": [pr(30, state="MERGED")],
+        }
+        listed = {r["tag"]: r for r in fw.rows(issues, set(), prs)}
+        self.assertEqual(
+            [listed[t]["stage"] for t in "123"], ["on checks", "queued", "merged"]
+        )
+        self.assertIn("[In Review queued]", fw.line(listed["2"]))
+
+    def test_a_linear_outage_leaves_the_listing_by_trigger_head(self):
+        # The listing reads the board's state and the PR, never the gate's
+        # mark: an In Progress trigger-head draft still lists finish-on-green.
+        row = fw.rows([issue(4, "In Progress")], set(), {"4": [waiting(draft=True)]})
+        self.assertEqual(row[0]["group"], fw.FINISH_ON_GREEN)
+
     def test_doomed_only_for_a_live_finisher_with_an_open_pr(self):
         conflicting = [pr(1, mergeable="CONFLICTING")]
         merged = [pr(1, state="MERGED")]
@@ -161,7 +197,7 @@ class Summary(unittest.TestCase):
         )
         text = "\n".join(fw.summary(listed, None))
         self.assertIn("3 in flight | 2 tab(s) open | 1 no tab | 1 doomed", text)
-        self.assertIn("1 [In Review] tab open |", text)
+        self.assertIn("1 [In Review on checks] tab open |", text)
         self.assertIn("PR #9 CONFLICTING/CLEAN checks none DOOMED", text)
         self.assertIn("checks PENDING draft 1 open thread(s)", text)
         self.assertIn("finish-on-green (0):", text)
@@ -171,17 +207,17 @@ class Summary(unittest.TestCase):
     def test_each_message_is_one_line_naming_its_verdict_and_the_doc(self):
         for verdict, message in fw.MESSAGES.items():
             self.assertNotIn("\n", message)
-            self.assertLess(len(message), 260)  # paid once per recipient
+            self.assertLess(len(message), 300)  # paid once per recipient
             self.assertIn(f"verdict {verdict}", message)
             self.assertIn(fw.WINDDOWN_DOC, message)
             self.assertIn(fw.STAND_DOWN_SECTION, message)
 
-    def test_the_finish_on_green_message_names_both_outcomes_and_the_bound(self):
+    def test_the_finish_on_green_message_is_the_scheduler_line_and_the_bound(self):
         message = fw.FINISH_ON_GREEN_MESSAGE
         for needle in (
-            "on green",
-            "anything else pause",
-            f"--timeout {fw.CHECKS_WAIT_SECONDS}",
+            "Local check running; terminal on its green, standing down on a red.",
+            "send the scheduler",
+            f"{fw.CHECKS_WAIT_SECONDS}s at most",
         ):
             self.assertIn(needle, message)
 

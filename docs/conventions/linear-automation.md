@@ -142,9 +142,8 @@ A worktree branch and its Linear issue **share one `ENG-###`
 number**: branch `eng-499` ↔ issue `ENG-499`. Skills resolve the
 issue from the branch (or the PR title scope) on that basis —
 `init-pr` moves it to In Progress at bootstrap, `review-pr` ticks the
-delivered checklist items and moves it to In Review at the merge-queue
-handoff — once the PR is ready, CI is green, and the review summary has
-been printed for the human.
+delivered checklist items, and its merge gate (`ci_runs.py gate --ready`)
+moves it to In Review at the local green, beside the ready flip.
 
 This is the framing that makes the transitions above cohere, and it is
 easy to get backwards. **The Linear state is the state machine of the
@@ -154,10 +153,12 @@ agentic programming session**; the PR's own merged/open state tracks the
 So:
 
 - **In Review** covers *both* PR-under-review **and**
-  merged-with-follow-up-outstanding. A session still owes work after its
-  merge — session metrics, post-merge tidy, feedback to
-  hand to a scheduler session — and that work is invisible if the issue
-  reads Done.
+  merged-with-follow-up-outstanding. For a PR session it is **terminal**: only
+  waits and asks remain (remote checks, the enqueue, the queue, the merge, the
+  Done question); a remote red, a conflict, a dequeue or a park writes In
+  Progress again (`fleet-winddown.md` → "The linear-path rule"). A session still
+  owes work after its merge — session metrics, post-merge tidy, feedback to hand
+  to a scheduler session — and that work is invisible if the issue reads Done.
 - **For a design, In Review covers the filing and the review of its
   tasks.** An `architect` design or survey whose spec ends in tasks to file
   writes In Review immediately before its filing ask and holds it
@@ -173,7 +174,7 @@ pulls").
 
 **The team's Git workflow automation makes no state transition on
 merge**, which states this reading natively: the **In Review** written
-at `review-pr`'s enqueue handoff is simply the state the issue keeps
+at the gate's local green is simply the state the issue keeps
 through the merge and after it. `review-pr`'s outcome-watch step runs
 its follow-up tail and moves to Done only on an explicit
 `AskUserQuestion` approval. Two consequences elsewhere:

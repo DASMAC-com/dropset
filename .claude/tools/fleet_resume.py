@@ -132,7 +132,8 @@ _BRANCH_PRS_FIELD = (
     "orderBy: {{field: CREATED_AT, direction: DESC}}) {{ nodes {{ number state "
     "isDraft mergeable mergeStateStatus mergeQueueEntry {{ state position }} "
     "reviewThreads(first: 100) {{ nodes {{ isResolved }} }} "
-    "commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state }} }} }} }} "
+    "commits(last: 1) {{ nodes {{ commit {{ message "
+    "statusCheckRollup {{ state }} }} }} }} "
     "}} }}"
 )
 
@@ -159,8 +160,8 @@ def branch_prs(tags: list[str], gh=None) -> dict[str, list[dict]]:
 
     Each node carries ``number``, ``state``, ``isDraft``, ``mergeable``,
     ``mergeStateStatus``, ``mergeQueueEntry``, its review threads'
-    ``isResolved`` and its head commit's check-rollup ``state`` (the wind-down's
-    finish-on-green signal). A tag that is not a digit
+    ``isResolved`` and its head commit's ``message`` and check-rollup ``state``
+    (the wind-down's finish-on-green signal). A tag that is not a digit
     run is dropped, never interpolated. Raises :class:`FleetResumeError` on a
     failed or unreadable call; callers treat that as best-effort.
     """

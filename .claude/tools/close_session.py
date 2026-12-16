@@ -931,6 +931,35 @@ def brief_session(session_id: str | None) -> str | None:
         return None
 
 
+def read_issue_state(issue: str) -> str | None:
+    """The issue's workflow state name, one Linear read."""
+    return linear_issue.issue_state(
+        board_batch.env_var("DROPSET_LINEAR_API_KEY"), issue
+    )
+
+
+def leave_terminal(
+    result: dict,
+    writer: Callable[[str, str, bool], None],
+    state_reader: Callable[[str], str | None] | None,
+) -> None:
+    """A park with an open PR ends the session's terminal state: an In Review
+    issue is written In Progress, so the board shows a paused session, not a
+    handed-off one. Best-effort: a failure is a note, the park goes on."""
+    read = state_reader or read_issue_state
+    try:
+        if read(result["issue"]) != "In Review":
+            return
+        if result["dry_run"]:
+            result["notes"].append("dry run: would write In Progress (was In Review)")
+            return
+        writer(result["issue"], "In Progress", False)
+    except Exception as e:  # noqa: BLE001 — a park never stops on a mark
+        result["notes"].append(f"terminal state not left (In Review kept): {e}")
+        return
+    result["notes"].append("left terminal: In Review -> In Progress")
+
+
 def parked(
     args: argparse.Namespace,
     result: dict,
@@ -938,10 +967,15 @@ def parked(
     appender: Callable[[str, str], None],
     run: Runner = real_run,
     base: str = "",
+    tier: str | None = None,
+    writer: Callable[[str, str, bool], None] = write_state,
+    state_reader: Callable[[str], str | None] | None = None,
 ) -> tuple[int, dict]:
-    """The park's act, once its gates passed: the cost line, then the held
-    PR's threads marked done with the subscription kept (best-effort), then a
-    stale lock released (best-effort) — no state, no removal."""
+    """The park's act, once its gates passed: the cost line, then, for an open
+    PR whose issue reads In Review, In Progress (:func:`leave_terminal`; an
+    advisor ``tier`` is exempt), then the held PR's threads marked done with
+    the subscription kept (best-effort), then a stale lock released
+    (best-effort) — no removal."""
     line = coster(args.session_id, result["notes"])
     stale = result.get("stale_lock")
     if args.dry_run:
@@ -964,6 +998,8 @@ def parked(
             )
             return 1, result
     held = result["pr"]
+    if held and tier != prune_worktrees.ADVISOR:
+        leave_terminal(result, writer, state_reader)
     if held:
         # The stand-down's own-PR dismissal: the PR is open, so the
         # subscription stays and new activity re-creates the thread.
@@ -981,9 +1017,7 @@ def parked(
             "the lock's client is gone, so none is ended — close the tab by hand"
         )
     what = f"PR #{held.get('number')} open" if held else "no PR open"
-    result["notes"].append(
-        f"parked: {what}, state unchanged, worktree and branch kept for the resume"
-    )
+    result["notes"].append(f"parked: {what}, worktree and branch kept for the resume")
     if result["client_pid"] is not None:
         result["notes"].append(
             f"ending the client (pid {result['client_pid']}) once this prints; "
@@ -1106,6 +1140,7 @@ def close(
     tier_reader: Callable[[str, str], str | None] = prune_worktrees.tier_of,
     target_root: Path | None = None,
     briefer: Callable[[str | None], str | None] = brief_session,
+    state_reader: Callable[[str], str | None] | None = None,
 ) -> tuple[int, dict]:
     park = getattr(args, "park", False)
     result: dict = {
@@ -1207,7 +1242,9 @@ def close(
                             f"{result['client_pid']}"
                         )
             result["brief"] = briefer(args.session_id)
-            return parked(args, result, coster, appender, run, base)
+            return parked(
+                args, result, coster, appender, run, base, tier, writer, state_reader
+            )
         if args.state is None:
             raise Refusal("--state is required unless --park")
         if (
