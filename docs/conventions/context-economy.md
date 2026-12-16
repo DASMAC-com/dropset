@@ -452,24 +452,11 @@ the first:
   cap skips it. `review-pr`'s `history.md` is the example.
 - **Out of scope:** product docs under `docs/` outside `conventions/`.
 
-**The doc baseline was seeded once and is closed.**
-`cfg/doc-size-baseline.json` froze every bounded file already over the
-cap when it arrived, each at its size then, naming the task that
-brings it under. No flag adds an entry or raises a ceiling. A
-hand-added entry or a raised ceiling is a blocking review finding.
-
-**Ceilings only move down.** The hook fails an entry's file over its
-ceiling. It also fails a ceiling more than 10 percent above its file's
-size, an entry whose file is now under the cap, and an entry naming no
-bounded file, and each failure names the fix:
-`python3 .claude/tools/skill_size.py --write`, which lowers each
-ceiling to the file's size plus 10 percent (never above the old one)
-and drops the entries that no longer need one. So the PR that shrinks a
-file lowers its ceiling in the same PR, and a file once under the cap
-stays under it.
+**A bounded file over the cap fails.** No baseline or exception admits
+one.
 
 **At the bound, make room in the same PR.** A bounded file that would
-cross its cap or ceiling makes room for the addition: move evidence or
+cross its cap makes room for the addition: move evidence or
 history to a cold sibling, compress, or split a section into a new
 bounded file. A new exception is not an option.
 
@@ -483,17 +470,18 @@ with no anchor, the whole file. The `pointer-budget` lint hook
 so cite the section, not the file. It fails a path-arrow-anchor pointer
 to a cold file too (naming one in plain prose passes); citation drift is
 not gated there. The pointers over budget on arrival are frozen per
-target in `cfg/pointer-budget-baseline.json`, closed as the doc
-baseline is, each seeded at its extent plus 10 percent (the stale
+target in `cfg/pointer-budget-baseline.json`, a closed baseline, each
+seeded at its extent plus 10 percent (the stale
 rule's bound): a frozen extent may not pass its ceiling, and a ceiling
 more than 10 percent above its extent fails until
 `convention_refs.py --write` lowers it. A frozen whole file regains its
-room once its citers name sections.
+room once its citers name sections. An absent baseline file reads as an
+empty one, so the task that removes the last entry deletes the file.
 
 **The 95 percent watch** flags a file before it hits its cap: the `skill-size`
-hook notes, without failing, every subject above 95 percent but a frozen one, on
+hook notes, without failing, every subject above 95 percent, on
 every lint run. `make skill-size ARGS=--utilization` prints size, cap and
-percent per subject and exits nonzero naming each unfrozen one above the watch;
+percent per subject and exits nonzero naming each one above the watch;
 the upkeep pass parses its rows, `trim_levers.py` calls the same
 `utilization()`, and a flagged file becomes a compression task through the
 normal meta filing flow. The watch is a warning, never a lowered cap.

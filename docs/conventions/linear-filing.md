@@ -98,13 +98,11 @@ rather than re-reading the field.
 to a **size-limited file**: `CLAUDE.md`, a skill entry file
 (`SKILL.md`), or a bounded file (`docs/conventions/*.md`, every other
 markdown file under `.claude/skills/*/`, `.claude/shared/*.md`), each
-capped at 32,000 bytes or frozen at a lower-only ceiling. One entry
+capped at 32,000 bytes. One entry
 per file, comma-separated; a task that only moves or removes text
 omits it. In review the curator runs `skill_size.py --utilization`
 and names, beside the task, any file the stated bytes would leave
-above 95% of its limit: its cap, or for a frozen file its ceiling in
-`cfg/doc-size-baseline.json` (a frozen row's printed percent is still
-against the cap). The operator's tick decides; filing refuses only a
+above 95% of its cap. The operator's tick decides; filing refuses only a
 malformed line. The shape's one source is `grows_field.py`:
 `linear_issue.py create` checks it, and a fold batch and a merged
 survivor sum it per path. The write-mangle rule binds it: each path

@@ -36,31 +36,17 @@ sync, not size.
 subject larger than its cap; an over-cap entry file is split into siblings or
 its procedure moved into a tool, never excused.
 
-**The doc baseline: seeded once, closed, ratcheted down.** The bounded files
-already over the cap when it arrived are frozen in
-``cfg/doc-size-baseline.json`` (a ``ceiling`` and the retiring ``issue`` per
-entry). The baseline is closed: no flag adds an
-entry or raises a ceiling, and a hand edit that does either is a blocking
-review finding. ``--check`` fails an entry's file over its ceiling, and also
-fails a ceiling left more than ``DOC_HEADROOM_PERCENT`` above its file's size,
-an entry whose file is now under the cap, and an entry naming no bounded file —
-so the PR that shrinks a file lowers its ceiling too. ``--write`` is the fix:
-it lowers each ceiling to the file's size plus that headroom (never above the
-old ceiling) and drops every entry that no longer needs one.
-
 **A watch below the cap.** ``--check`` also notes, without failing, every
-subject without a ceiling above ``WATCH_PERCENT`` of its cap, so a file nearing
-the cap is flagged on every lint run before it blocks a commit.
-``--utilization`` prints size, cap and percent for every subject and exits
-nonzero listing each one without a ceiling above the watch (a frozen subject's
-row is marked ``=`` and never flagged: it already names its retiring issue);
-the upkeep pass parses its rows, and ``trim_levers.py`` calls
+subject above ``WATCH_PERCENT`` of its cap, so a file nearing the cap is
+flagged on every lint run before it blocks a commit. ``--utilization`` prints
+size, cap and percent for every subject and exits nonzero listing each one
+above the watch; the upkeep pass parses its rows, and ``trim_levers.py`` calls
 ``utilization()`` directly.
 
 **The branch's delta.** ``--changed [--base main]`` measures only the subjects
 whose file the branch touches since its merge base with ``--base`` (committed,
 staged, unstaged or untracked): size, the signed delta against the merge base,
-the limit (a frozen file's ceiling, else its cap) and the headroom left, so a
+the cap and the headroom left, so a
 session editing a capped file reads its remaining bytes in one call instead of
 ``wc -c`` after every edit. It exits nonzero when a row is over its limit. The
 section map of one file is ``convention_refs.py --extents <path>``.
@@ -88,23 +74,17 @@ DOC_CAP = 32_000
 # percent of its cap. A warning, never a lowered cap.
 WATCH_PERCENT = 95
 
-# A doc-baseline ceiling may sit at most this percent above its file's size.
-DOC_HEADROOM_PERCENT = 10
-
 PROJECT_FILE = "CLAUDE.md"
 SKILLS_DIR = ".claude/skills"
 ENTRY_NAME = "SKILL.md"
 DESCRIPTION_SUFFIX = "#description"
 CONVENTIONS_DIR = "docs/conventions"
 SHARED_DIR = ".claude/shared"
-DOC_BASELINE = "cfg/doc-size-baseline.json"
 
 # A cold file names itself in an HTML comment opening with this token, within
 # its first `COLD_LINES` lines: `<!-- cold-file: why no session reads it -->`.
 COLD_MARKER = re.compile(r"<!--\s*cold-file\b")
 COLD_LINES = 5
-
-WRITE_COMMAND = "python3 .claude/tools/skill_size.py --write"
 
 # YAML block-scalar header: `>` or `|`, then an optional chomping indicator and
 # an optional indentation digit (1-9) in either order (`>-`, `|+`, `>2`, `>2-`,
@@ -117,15 +97,13 @@ _ISSUE_RE = re.compile(r"ENG-[0-9]+")
 class Subject(NamedTuple):
     """One capped thing: a file, or one skill's description.
 
-    ``bounded`` marks a class C file; ``ceiling`` is its doc-baseline entry's
-    ceiling, ``None`` for every subject the baseline does not name.
+    ``bounded`` marks a class C file.
     """
 
     key: str
     size: int
     cap: int
     bounded: bool = False
-    ceiling: int | None = None
 
 
 def description_value(text: str) -> str | None:
@@ -212,14 +190,6 @@ def dump_baseline(path: Path, entries: dict[str, dict]) -> None:
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
-def load_doc_baseline(root: Path) -> tuple[dict[str, dict], list[str]]:
-    """``(entries, errors)`` from the doc baseline; empty when it is absent."""
-    path = root / DOC_BASELINE
-    if not path.is_file():
-        return {}, []
-    return load_baseline(path)
-
-
 def collect(root: Path) -> list[Subject]:
     """Measure every capped subject under ``root``, in a stable order."""
     subjects: list[Subject] = []
@@ -240,19 +210,9 @@ def collect(root: Path) -> list[Subject]:
                     DESCRIPTION_CAP,
                 )
             )
-    entries, _ = load_doc_baseline(root)
     for path in bounded_files(root):
         rel = path.relative_to(root).as_posix()
-        entry = entries.get(rel)
-        subjects.append(
-            Subject(
-                rel,
-                path.stat().st_size,
-                DOC_CAP,
-                bounded=True,
-                ceiling=entry["ceiling"] if entry else None,
-            )
-        )
+        subjects.append(Subject(rel, path.stat().st_size, DOC_CAP, bounded=True))
     return subjects
 
 
@@ -261,29 +221,17 @@ def percent(subject: Subject) -> float:
     return 100 * subject.size / subject.cap
 
 
-def headroom(size: int) -> int:
-    """The highest ceiling a doc-baseline entry may hold for a ``size`` file."""
-    return size + size * DOC_HEADROOM_PERCENT // 100
-
-
-def check(
-    subjects: list[Subject], entries: dict[str, dict] | None = None
-) -> tuple[list[str], list[str]]:
+def check(subjects: list[Subject]) -> tuple[list[str], list[str]]:
     """Return ``(failures, notices)`` for the measured subjects.
 
-    A failure is a subject over its cap without a ceiling, a frozen file
-    over its ceiling, or a stale doc-baseline entry (slack beyond the
-    headroom, a file now under the cap, or no bounded file at its key). A
-    notice is a subject without a ceiling within its cap but above the
-    ``WATCH_PERCENT`` watch: harmless today, and the next compression task
-    before it blocks a commit.
+    A failure is a subject over its cap. A notice is a subject within its cap
+    but above the ``WATCH_PERCENT`` watch: harmless today, and the next
+    compression task before it blocks a commit.
     """
     failures: list[str] = []
     notices: list[str] = []
     for subject in subjects:
-        if subject.ceiling is not None:
-            failures.extend(_frozen(subject))
-        elif subject.size > subject.cap:
+        if subject.size > subject.cap:
             failures.append(
                 f"{subject.key}: {subject.size:,} bytes > cap {subject.cap:,}"
             )
@@ -292,57 +240,7 @@ def check(
                 f"{subject.key}: {subject.size:,} bytes, {percent(subject):.1f}% "
                 f"of its {subject.cap:,} cap (watch {WATCH_PERCENT}%)"
             )
-    measured = {subject.key for subject in subjects if subject.bounded}
-    for key in sorted(set(entries or {}) - measured):
-        failures.append(
-            f"{key}: doc-baseline entry names no bounded file (deleted, moved "
-            f"or cold) — run `{WRITE_COMMAND}` to drop it"
-        )
     return failures, notices
-
-
-def _frozen(subject: Subject) -> list[str]:
-    """The failures for one subject carrying a doc-baseline ceiling."""
-    ceiling = subject.ceiling
-    assert ceiling is not None
-    # Under the cap first: such an entry goes whatever its ceiling says.
-    if subject.size <= subject.cap:
-        return [
-            f"{subject.key}: {subject.size:,} bytes, now under the "
-            f"{subject.cap:,} cap — run `{WRITE_COMMAND}` to drop its entry"
-        ]
-    if subject.size > ceiling:
-        return [
-            f"{subject.key}: {subject.size:,} bytes > its frozen {ceiling:,}-byte "
-            "ceiling. Make room in this PR: move evidence or history to a cold "
-            "sibling, compress, or split a section into a new bounded file"
-        ]
-    if ceiling > headroom(subject.size):
-        return [
-            f"{subject.key}: ceiling {ceiling:,} is more than "
-            f"{DOC_HEADROOM_PERCENT}% above its {subject.size:,} bytes — run "
-            f"`{WRITE_COMMAND}` to lower it to {headroom(subject.size):,}"
-        ]
-    return []
-
-
-def write(root: Path, entries: dict[str, dict]) -> dict[str, dict]:
-    """Ratchet the doc baseline down: never add an entry, never raise one.
-
-    Each entry whose bounded file is still over the cap keeps
-    ``min(ceiling, headroom(size))``; every other entry is dropped.
-    """
-    sizes = {subject.key: subject.size for subject in collect(root) if subject.bounded}
-    tightened: dict[str, dict] = {}
-    for key, entry in entries.items():
-        size = sizes.get(key)
-        if size is None or size <= DOC_CAP:
-            continue
-        tightened[key] = {
-            "ceiling": min(entry["ceiling"], headroom(size)),
-            "issue": entry["issue"],
-        }
-    return tightened
 
 
 def report(root: Path, subjects: list[Subject], show_all: bool) -> list[str]:
@@ -383,10 +281,7 @@ def report(root: Path, subjects: list[Subject], show_all: bool) -> list[str]:
     lines.append(f"  bounded files (cap {DOC_CAP:,}, cold files skipped):")
     for subject in bounded[:limit]:
         flag = "*" if subject.size > subject.cap else " "
-        frozen = (
-            f"  (ceiling {subject.ceiling:,})" if subject.ceiling is not None else ""
-        )
-        lines.append(f"{flag}   {subject.size:>9,}  {subject.key}{frozen}")
+        lines.append(f"{flag}   {subject.size:>9,}  {subject.key}")
     if limit is not None and len(bounded) > limit:
         lines.append(f"    … {len(bounded) - limit} more (--all)")
     lines.append(
@@ -399,20 +294,15 @@ def report(root: Path, subjects: list[Subject], show_all: bool) -> list[str]:
 def utilization(subjects: list[Subject]) -> tuple[list[str], list[str]]:
     """Return ``(lines, flagged)``: every subject's use of its cap, and the
     keys above ``WATCH_PERCENT``. Lines run highest percent first.
-
-    A frozen subject (one with a doc-baseline ceiling) is marked ``=`` and
-    never flagged: it already names its retiring issue, and ``--check``
-    governs it against its ceiling.
     """
     rows = sorted(subjects, key=lambda subject: (-percent(subject), subject.key))
     lines: list[str] = []
     flagged: list[str] = []
     for subject in rows:
-        frozen = subject.ceiling is not None
-        over = not frozen and percent(subject) > WATCH_PERCENT
+        over = percent(subject) > WATCH_PERCENT
         if over:
             flagged.append(subject.key)
-        mark = "=" if frozen else "!" if over else " "
+        mark = "!" if over else " "
         lines.append(
             f"{mark} {percent(subject):5.1f}%  {subject.size:>9,} / "
             f"{subject.cap:>9,}  {subject.key}"
@@ -482,9 +372,9 @@ def delta_rows(
     """Return ``(lines, over)`` for the subjects ``base_sizes`` names.
 
     Each line carries the subject's size, its signed delta against the base
-    (``new`` when it had none there), its limit — a frozen file's ceiling,
-    else its cap — and the headroom left. ``over`` lists each key past its
-    limit, marked ``!``; one above the watch is marked ``w``.
+    (``new`` when it had none there), its cap and the headroom left. ``over``
+    lists each key past its cap, marked ``!``; one above the watch is marked
+    ``w``.
     """
     lines: list[str] = []
     over: list[str] = []
@@ -493,18 +383,16 @@ def delta_rows(
             continue
         before = base_sizes[subject.key]
         delta = "new" if before is None else f"{subject.size - before:+,}"
-        limit = subject.ceiling if subject.ceiling is not None else subject.cap
-        room = limit - subject.size
+        room = subject.cap - subject.size
         if room < 0:
             over.append(subject.key)
             mark = "!"
-        elif subject.ceiling is None and percent(subject) > WATCH_PERCENT:
+        elif percent(subject) > WATCH_PERCENT:
             mark = "w"
         else:
             mark = " "
-        kind = "ceiling" if subject.ceiling is not None else "cap"
         lines.append(
-            f"{mark} {delta:>8}  {subject.size:>9,} / {limit:>9,} {kind:<7} "
+            f"{mark} {delta:>8}  {subject.size:>9,} / {subject.cap:>9,} cap     "
             f"room {room:>8,}  {subject.key}"
         )
     return lines, over
@@ -528,13 +416,6 @@ def changed(root: Path, base: str) -> int:
         f"! = over, w = above the {WATCH_PERCENT}% watch; "
         f"a section map: {EXTENTS_COMMAND}"
     )
-    if any(
-        s.ceiling is not None
-        and (before := sizes[s.key]) is not None
-        and s.size < before
-        for s in subjects
-    ):
-        print(f"changed | a frozen file shrank: run `{WRITE_COMMAND}`")
     return 1 if over else 0
 
 
@@ -552,17 +433,15 @@ def headroom_line(root: Path, path: Path) -> str | None:
     for subject in collect(root):
         if subject.key != rel:
             continue
-        limit = subject.ceiling if subject.ceiling is not None else subject.cap
-        kind = "ceiling" if subject.ceiling is not None else "cap"
-        room = limit - subject.size
-        used = 100 * subject.size / limit
+        room = subject.cap - subject.size
+        used = percent(subject)
         warn = ""
         if room < 0:
             warn = f" — {-room:,} bytes over, lint will fail"
         elif used > WATCH_PERCENT:
             warn = f" — past {WATCH_PERCENT}%, trim before the next edit"
         return (
-            f"skill-size: {rel}: {subject.size:,} / {limit:,} {kind} "
+            f"skill-size: {rel}: {subject.size:,} / {subject.cap:,} cap "
             f"({used:.1f}%), room {room:,}{warn}"
         )
     return None
@@ -578,8 +457,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument(
         "--check",
         action="store_true",
-        help=f"fail on any over-cap subject or stale doc-baseline entry, note "
-        f"any above {WATCH_PERCENT}%% (default)",
+        help=f"fail on any over-cap subject, note any above {WATCH_PERCENT}%% "
+        "(default)",
     )
     mode.add_argument(
         "--report", action="store_true", help="per-skill sizes, then bounded files"
@@ -587,15 +466,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument(
         "--utilization",
         action="store_true",
-        help=f"size / cap per subject; fail on any without a ceiling above "
-        f"{WATCH_PERCENT}%%",
-    )
-    mode.add_argument(
-        "--write",
-        action="store_true",
-        help=f"lower each doc-baseline ceiling to its file's size plus "
-        f"{DOC_HEADROOM_PERCENT}%%; drop entries no longer over the cap or "
-        "naming no bounded file",
+        help=f"size / cap per subject; fail on any above {WATCH_PERCENT}%%",
     )
     mode.add_argument(
         "--changed",
@@ -622,19 +493,6 @@ def main(argv: list[str] | None = None) -> int:
         "--root", type=Path, default=Path(__file__).resolve().parents[2]
     )
     args = parser.parse_args(argv)
-
-    entries, errors = load_doc_baseline(args.root)
-    if errors:
-        for line in errors:
-            print(f"skill-size: {line}", file=sys.stderr)
-        return 1
-
-    if args.write:
-        tightened = write(args.root, entries)
-        if tightened != entries:
-            dump_baseline(args.root / DOC_BASELINE, tightened)
-        print(f"skill-size: {len(tightened)} doc-baseline entries in {DOC_BASELINE}")
-        return 0
 
     if args.path is not None:
         line = headroom_line(args.root, args.path)
@@ -673,7 +531,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"skill-size:   {key}", file=sys.stderr)
         return 1
 
-    failures, notices = check(subjects, entries)
+    failures, notices = check(subjects)
     for notice in notices:
         print(f"skill-size: note: {notice}", file=sys.stderr)
     if not failures:
@@ -684,7 +542,7 @@ def main(argv: list[str] | None = None) -> int:
         f"\nskill-size: {len(failures)} failure(s). An entry file, description "
         "or CLAUDE.md over its cap moves material into a sibling or a tool; a "
         "bounded file makes room in the same PR. There is no exception to "
-        f"admit, and the doc baseline ({DOC_BASELINE}) is closed.",
+        "admit.",
         file=sys.stderr,
     )
     return 1

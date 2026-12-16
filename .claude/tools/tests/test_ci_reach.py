@@ -42,7 +42,6 @@ class ClaimsTest(unittest.TestCase):
             # Read by a lint hook or a tool alone, which CI's tools class
             # claims too.
             ("cfg/pointer-budget-baseline.json", {"tools", "always"}),
-            ("cfg/doc-size-baseline.json", {"tools", "always"}),
             ("cfg/yamllint.yml", {"tools", "always"}),
             ("frontend/package.json", {"frontend", "tools", "always"}),
             (".gitignore", {"program", "tools", "always"}),

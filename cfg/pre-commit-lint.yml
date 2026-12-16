@@ -320,10 +320,7 @@ repos:
 # loaded into every session that reaches them, so each carries a hard byte cap
 # with no exception mechanism. The bounded docs a session reads by pointer
 # (convention docs, skill side files, shared prose; cold files skipped) carry
-# the same kind of cap; files already over it are frozen in the closed
-# cfg/doc-size-baseline.json and ratcheted down. A
-# baseline ceiling left slack, or an entry whose file is now under the cap,
-# fails too, so the PR that shrinks a file lowers its ceiling. `always_run`
+# the same kind of cap, with no exception either. `always_run`
 # with `pass_filenames: false` because the check is over the whole set; it
 # reads only committed files, so CI's lint workflow enforces it too. `verbose`
 # so the watch's note on a subject above 95 percent of its cap shows on a

@@ -3,16 +3,13 @@
 
 The load-bearing property is the **cap**: an entry file, description or
 ``CLAUDE.md`` over its cap fails with nothing to excuse it, and the watch below
-the cap notes without failing. A bounded doc fails at the same cap unless the
-closed doc baseline freezes it, and that baseline only ratchets down: slack and
-under-cap entries fail. Each case builds a small embedded fixture tree in a temp
+the cap notes without failing. A bounded doc fails at the same cap. Each case builds a small embedded fixture tree in a temp
 directory so nothing depends on the real skills' sizes.
 """
 
 from __future__ import annotations
 
 import io
-import json
 import subprocess
 import tempfile
 import unittest
@@ -164,8 +161,8 @@ class Check(Fixture):
         self.assertEqual(self.run_tool("--check")[0], 1)
 
     def test_the_retired_flags_are_refused(self):
-        # `--admit` stays refused: the doc baseline is closed after its seeding.
-        for args in (["--admit", "x=ENG-1"], ["--baseline", "b"]):
+        # `--write` went with the doc baseline it ratcheted.
+        for args in (["--admit", "x=ENG-1"], ["--baseline", "b"], ["--write"]):
             with self.subTest(args=args), redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):
                     ss.main(["--root", str(self.root), *args])
@@ -246,17 +243,6 @@ class Bounded(Fixture):
         super().setUp()
         self.shrink_big()
 
-    def baseline(self, entries: dict[str, tuple[int, str]]) -> None:
-        files = {
-            key: {"ceiling": ceiling, "issue": issue}
-            for key, (ceiling, issue) in entries.items()
-        }
-        self.put(ss.DOC_BASELINE, json.dumps({"files": files}))
-
-    def stored(self) -> dict:
-        text = (self.root / ss.DOC_BASELINE).read_text(encoding="utf-8")
-        return json.loads(text)["files"]
-
     def test_each_bounded_tree_is_measured_and_entry_files_are_not(self):
         for rel in (
             "docs/conventions/a.md",
@@ -294,107 +280,27 @@ class Bounded(Fixture):
         self.put(DOC, late + "x" * ss.DOC_CAP)
         self.assertEqual(self.run_tool("--check")[0], 1)
 
-    def test_a_frozen_file_passes_at_its_ceiling_and_fails_above(self):
+    def test_report_lists_a_bounded_file_with_its_over_cap_flag(self):
         self.put(DOC, "x" * 40_000)
-        self.baseline({DOC: (40_000, "ENG-7")})
-        self.assertEqual(self.run_tool("--check")[0], 0)
-        self.put(DOC, "x" * 40_001)
-        code, _, err = self.run_tool("--check")
-        self.assertEqual(code, 1)
-        self.assertIn("frozen 40,000-byte ceiling", err)
-        self.assertIn("cold sibling", err)
-
-    def test_slack_beyond_the_headroom_fails_naming_the_fix(self):
-        self.put(DOC, "x" * 40_000)
-        self.baseline({DOC: (44_000, "ENG-7")})  # exactly size + 10%
-        self.assertEqual(self.run_tool("--check")[0], 0)
-        self.baseline({DOC: (44_001, "ENG-7")})
-        code, _, err = self.run_tool("--check")
-        self.assertEqual(code, 1)
-        self.assertIn(ss.WRITE_COMMAND, err)
-        self.assertIn("lower it to 44,000", err)
-
-    def test_an_entry_under_the_cap_fails_naming_the_fix(self):
-        self.put(DOC, "x" * ss.DOC_CAP)
-        self.baseline({DOC: (ss.DOC_CAP, "ENG-7")})
-        code, _, err = self.run_tool("--check")
-        self.assertEqual(code, 1)
-        self.assertIn("now under the", err)
-        self.assertIn(ss.WRITE_COMMAND, err)
-
-    def test_an_entry_naming_no_bounded_file_fails(self):
-        self.baseline({"docs/conventions/gone.md": (40_000, "ENG-7")})
-        code, _, err = self.run_tool("--check")
-        self.assertEqual(code, 1)
-        self.assertIn("gone.md: doc-baseline entry names no bounded file", err)
-
-    def test_a_malformed_baseline_fails(self):
-        self.baseline({DOC: (40_000, "not-an-issue")})
-        self.assertEqual(self.run_tool("--check")[0], 1)
-
-    def test_write_lowers_to_the_headroom_and_never_raises(self):
-        self.put(DOC, "x" * 40_000)
-        self.put("docs/conventions/near.md", "x" * 40_000)
-        self.baseline(
-            {DOC: (60_000, "ENG-7"), "docs/conventions/near.md": (41_000, "ENG-8")}
-        )
-        self.assertEqual(self.run_tool("--write")[0], 0)
-        self.assertEqual(
-            self.stored(),
-            {
-                DOC: {"ceiling": 44_000, "issue": "ENG-7"},
-                "docs/conventions/near.md": {"ceiling": 41_000, "issue": "ENG-8"},
-            },
-        )
-        self.assertEqual(self.run_tool("--check")[0], 0)
-
-    def test_write_drops_under_cap_and_missing_entries_and_adds_none(self):
-        self.put(DOC, "x" * 1_000)
-        self.put("docs/conventions/over.md", "x" * (ss.DOC_CAP + 1))
-        self.baseline(
-            {DOC: (40_000, "ENG-7"), "docs/conventions/gone.md": (1, "ENG-8")}
-        )
-        self.assertEqual(self.run_tool("--write")[0], 0)
-        self.assertEqual(self.stored(), {})
-        # The over-cap file was never admitted, so it still fails.
-        self.assertEqual(self.run_tool("--check")[0], 1)
-
-    def test_report_and_utilization_list_bounded_files(self):
-        self.put(DOC, "x" * 40_000)
-        self.baseline({DOC: (40_000, "ENG-7")})
         _, out, _ = self.run_tool("--report")
-        self.assertIn(f"{DOC}  (ceiling 40,000)", out)
-        # A frozen file is listed, marked `=`, and never flagged by the watch.
-        code, out, err = self.run_tool("--utilization")
-        self.assertEqual((code, err), (0, ""))
-        first = out.splitlines()[0]
-        self.assertTrue(first.startswith("=") and first.endswith(DOC))
+        self.assertIn(f"*      40,000  {DOC}", out)
 
-    def test_an_unfrozen_bounded_file_above_the_watch_is_flagged(self):
+    def test_a_bounded_file_above_the_watch_is_flagged(self):
         self.put(DOC, "x" * (ss.DOC_CAP * ss.WATCH_PERCENT // 100 + 1))
         code, out, err = self.run_tool("--utilization")
         self.assertEqual(code, 1)
         self.assertIn(f"skill-size:   {DOC}", err)
         self.assertTrue(out.splitlines()[0].startswith("!"))
 
-    def test_an_under_cap_entry_drops_even_below_a_hand_set_ceiling(self):
-        # A ceiling below the cap only comes from a hand edit; the fix is still
-        # dropping the entry, never making room.
-        self.put(DOC, "x" * 20_000)
-        self.baseline({DOC: (10_000, "ENG-7")})
-        _, _, err = self.run_tool("--check")
-        self.assertIn("now under the", err)
-        self.assertNotIn("Make room", err)
-
-    def test_write_leaves_an_unchanged_baseline_untouched(self):
+    def test_a_leftover_doc_baseline_file_excuses_nothing(self):
         self.put(DOC, "x" * 40_000)
         self.put(
-            ss.DOC_BASELINE,
+            "cfg/doc-size-baseline.json",
             '{"files": {"%s": {"ceiling": 40000, "issue": "ENG-7"}}}' % DOC,
         )
-        before = (self.root / ss.DOC_BASELINE).read_bytes()
-        self.assertEqual(self.run_tool("--write")[0], 0)
-        self.assertEqual((self.root / ss.DOC_BASELINE).read_bytes(), before)
+        code, _, err = self.run_tool("--check")
+        self.assertEqual(code, 1)
+        self.assertIn(f"{DOC}: 40,000 bytes > cap", err)
 
 
 class Changed(Fixture):
@@ -432,26 +338,6 @@ class Changed(Fixture):
         _, out, _ = self.run_tool("--changed")
         self.assertIn("+30", out.splitlines()[0])
         self.assertTrue(out.splitlines()[0].endswith("docs/conventions/a.md"))
-
-    def test_a_frozen_file_reads_against_its_ceiling_and_names_the_write(self):
-        key = "docs/conventions/frozen.md"
-        ceiling = ss.DOC_CAP + 105
-        self.git("checkout", "-q", "main")
-        self.put(key, "f" * (ss.DOC_CAP + 100))
-        self.put(
-            ss.DOC_BASELINE,
-            json.dumps({"files": {key: {"ceiling": ceiling, "issue": "ENG-1"}}}),
-        )
-        self.commit("freeze")
-        self.git("checkout", "-q", "-B", "work")
-        self.put(key, "f" * (ss.DOC_CAP + 50))
-        code, out, _ = self.run_tool("--changed")
-        self.assertEqual(code, 0)
-        row = out.splitlines()[0]
-        self.assertIn("-50", row)
-        self.assertIn(f"{ceiling:>9,} ceiling", row)
-        self.assertIn(f"room {55:>8,}", row)
-        self.assertIn("a frozen file shrank", out)
 
     def test_a_dash_led_base_is_refused_not_read_as_a_flag(self):
         # `--octopus` alone resolves to HEAD as a flag, which would measure
