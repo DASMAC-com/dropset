@@ -669,6 +669,9 @@ _TOOL_REBASED_RE = re.compile(r'rebase: onto |"outcome":\s*"(?:rebased|stopped)"
 _BOOTSTRAP_REBASED_RE = re.compile(
     r'"step":\s*"rebase",\s*"status":\s*"ok",\s*"detail":\s*"([^"]*)"'
 )
+# review-pr's enqueue: `wait_for_checks.py --enqueue ... --then-watch`, run
+# backgrounded, so it is recognized from the command, never its result.
+_WAIT_TOOL = "wait_for_checks.py"
 # A backgrounded call's result, which holds none of its output.
 _BACKGROUNDED = "running in background"
 # A gate run: review-pr's freshness check (`review_diff.py --gate-only` /
@@ -693,8 +696,8 @@ def friction_kind(command: str) -> str | None:
     --rebase``); ``"rebase-tool"`` / ``"rebase-bootstrap"`` for a committed
     tool that may rebase in its own subprocess (:data:`_REBASE_TOOLS` with
     ``--rebase``, :data:`_BOOTSTRAP_TOOL`), judged by its result;
-    ``"enqueue"`` for a merge-queue enqueue (``gh pr merge
-    --auto``) and ``"enqueue-fallback"`` for the plain ``gh pr merge`` that
+    ``"enqueue"`` for a merge-queue enqueue (``gh pr merge --auto``, or
+    ``wait_for_checks.py --enqueue``, whose backgrounded result is unread) and ``"enqueue-fallback"`` for the plain ``gh pr merge`` that
     ``review-pr`` runs when ``--auto`` did not take; else ``None``. A
     ``run_quiet.py --`` wrapper and leading env assignments are looked
     through, as in :func:`bash_signature`."""
@@ -725,6 +728,14 @@ def friction_kind(command: str) -> str | None:
             return "rebase-bootstrap"
     if tokens[:3] == ["gh", "pr", "merge"]:
         return "enqueue" if "--auto" in tokens else "enqueue-fallback"
+    if (
+        tokens
+        and _INTERPRETER_RE.match(Path(tokens[0]).name)
+        and len(tokens) > 1
+        and Path(tokens[1]).name == _WAIT_TOOL
+        and "--enqueue" in tokens
+    ):
+        return "enqueue"
     if not tokens or tokens[0] != "git":
         return None
     rest = tokens[1:]
@@ -899,8 +910,13 @@ class Friction:
         self._seen = set() if seen is None else seen
         self._pending: dict[str, str] = {}
         self._enqueued = False
-        # A rebase tool ran in the background, so the count is not whole.
-        self.rebase_unknown = False
+        # How many rebase tool runs went to the background, each one a rebase
+        # the count cannot tell; any makes the count not whole.
+        self.rebase_unknown_count = 0
+        # Enqueues counted from the command alone: the queue watch's merged or
+        # dequeued verdict was not in the result, so a re-enqueue is the second
+        # enqueue call, not a confirmed dequeue.
+        self.enqueue_unread_count = 0
         # Every rebase and re-enqueue, moved or not; `events` keeps the moved.
         self.episodes: list[RebaseEpisode] = []
         self._open: list[RebaseEpisode] = []
@@ -980,7 +996,7 @@ class Friction:
                 if _BACKGROUNDED in text:
                     # Its output went to a file this walk never reads, so
                     # whether it rebased cannot be told.
-                    self.rebase_unknown = True
+                    self.rebase_unknown_count += 1
                     return
                 if found in ("rebase-tool", "rebase-gate"):
                     moved = bool(_TOOL_REBASED_RE.search(text))
@@ -1003,12 +1019,17 @@ class Friction:
                 # An enqueue that errored never took, so the next is not a re-.
                 return
             elif found == "enqueue-fallback" or not self._enqueued:
+                if _BACKGROUNDED in text:
+                    # Recognized from the command; the verdict is unread.
+                    self.enqueue_unread_count += 1
                 # The first enqueue, or the plain fallback for one whose
                 # `--auto` did not take: neither follows a dequeue.
                 self._enqueued = True
                 self._close_episodes(stamp)
                 return
             else:
+                if _BACKGROUNDED in text:
+                    self.enqueue_unread_count += 1
                 found = "re-enqueue"
                 self._close_episodes(stamp)
             self._record(
@@ -1803,7 +1824,9 @@ class SessionAggregator:
                 sum(line.bytes for line in self._resident)
             ),
             "rebases": rebases,
-            "rebases_unknown": self.friction.rebase_unknown,
+            "rebases_unknown": self.friction.rebase_unknown_count > 0,
+            "rebases_unknown_count": self.friction.rebase_unknown_count,
+            "enqueues_unread": self.friction.enqueue_unread_count,
             "rebase_episodes": self.friction.episodes,
             "day_span": day_span,
             "wait": self.wait.finish(),
@@ -2188,13 +2211,18 @@ def _after(tokens: int, cost: float | None) -> str:
     return f"{priced}{human(tokens)} tokens"
 
 
-def _rebase_line(events: list[FrictionEvent], unknown: bool = False) -> str:
+def _rebase_line(events: list[FrictionEvent], unknown: int = 0) -> str:
     """The rebase count, each event with the main-session spend after it.
 
-    `unknown` (a rebase tool ran in the background, its result unread) marks
-    the count incomplete rather than printing it as whole; every event that
-    was seen still renders."""
-    seen = " seen, a backgrounded rebase tool not counted" if unknown else ""
+    `unknown` (how many rebase tool runs went to the background, their result
+    unread) marks the count incomplete rather than printing it as whole, and
+    says how many; every event that was seen still renders."""
+    if unknown == 1:
+        seen = " seen, a backgrounded rebase tool not counted"
+    elif unknown:
+        seen = f" seen, {unknown} backgrounded rebase tools not counted"
+    else:
+        seen = ""
     if not events:
         return f"**Rebases**: none{seen}\n"
     parts = [
@@ -2347,7 +2375,7 @@ def to_markdown(report: dict, session_label: str) -> str:
             ),
         )
     )
-    out.append(_rebase_line(report["rebases"], bool(report.get("rebases_unknown"))))
+    out.append(_rebase_line(report["rebases"], report.get("rebases_unknown_count", 0)))
     if report["day_span"].first is not None:
         out.append(_day_span_line(report["day_span"]))
     out.append("\n" + "\n".join(wait_ledger.ledger_lines(report["wait"])))
