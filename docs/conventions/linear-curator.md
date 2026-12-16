@@ -186,7 +186,7 @@ did not tick (see `linear-filing.md` → "Blocking relations"), bar a mid-flight
 split's re-point, no other milestone beyond its own mark, no token change the
 operator did not tick (bar `approve --chore` on an `attended chore` comment), no
 task it was not handed, no other issue's state or body beyond the fold and a
-hand-over. It messages the scheduler, one message per batch, every Todo move,
+hand-over. It messages the scheduler, one message per round, every Todo move,
 Done, cancel, merge, retoken, edge placed or declined, Todo priority written and
 hand-over filed with its number — Backlog priority writes are not messaged — and
 hands it any kill or merge that reaches outside the pool.

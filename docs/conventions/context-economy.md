@@ -333,9 +333,10 @@ counted). It sums four terms:
 
 Two side counts ride beside it, each naming the files behind it. A
 **whole read** is a `Read` of a bounded file with no offset or limit
-whose result is over 8,000 bytes. A **cold read** is any `Read` of a
-**cold file**: a markdown file no session is told to read, declared
-by a `<!-- cold-file -->` comment in its first five lines.
+whose result is over 8,000 bytes (the architect `closeout.md` is
+exempt). A **cold read** is any `Read` of a **cold file**: a markdown
+file no session is told to read, declared by a `<!-- cold-file -->`
+comment in its first five lines.
 
 **Where it shows.** `session_metrics.py --brief` prints the figure in
 KB; the digest's session row adds the servers' share and count and

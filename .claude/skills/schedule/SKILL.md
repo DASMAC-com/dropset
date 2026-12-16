@@ -531,7 +531,7 @@ session that died mid-review — offer to resume it.
 - **It is not a one-shot** — a scheduler session spans hours or
   days.
 - **The curator writes the board; this session reads it.** The
-  curator messages each batch's Todo moves, edges
+  curator messages each round's Todo moves, edges
   placed or declined, Todo priority writes and hand-overs filed;
   re-plan around each, and around a rebase ruling that changes an
   in-flight issue's scope, like any re-scope (step 5). A message naming
