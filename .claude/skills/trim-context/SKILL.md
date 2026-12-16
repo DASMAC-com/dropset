@@ -74,6 +74,7 @@ queue's runs and jobs; a flagged CI line also joins the header's list), the
 `## Flows` section (the day's repeated judgment-free turn runs, ranked by the
 prefix replay one tool run would save), the `## Permission denials` section (a
 day's denials by tool; an owed attended probe goes to the curator), the
+`## Operator asks` section (integrity-ask shapes; a lever is marked), the
 `## Instruction load` section (one row per verb against its trailing median),
 then every block under `## Sessions`: its top sinks, largest results, final
 prefix and output, a build's rebases and changed lines, instruction load (the
@@ -161,7 +162,8 @@ their key.
 
 - `NONE` — new; go on to the title check.
 - A **`canceled`-type** match (the `[Name:type]` field reads
-  `:canceled`, e.g. Canceled or Duplicate) — a recorded rejection. Drop
+  `:canceled`, e.g. Canceled or Duplicate; an `ask:` key aside, below)
+  — a recorded rejection. Drop
   the candidate unless today's evidence plainly defeats the recorded
   reason; then
   say so in the report and leave it to a human.

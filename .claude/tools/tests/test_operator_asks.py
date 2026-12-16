@@ -242,6 +242,73 @@ class ScanTest(unittest.TestCase):
         )
         self.assertEqual(oa.scan_records(records).asks, [])
 
+    def test_a_later_pr_mention_does_not_relabel_the_ask(self):
+        records = self.records(
+            result("m1", "see https://github.com/o/r/pull/999"),
+            ask_call("a1", "suppression"),
+            answer("a1", "suppression", "Restore"),
+        )
+        (ask,) = oa.scan_records(records).asks
+        self.assertEqual(ask.pr, "1201")
+
+    def test_one_call_with_two_questions_records_both(self):
+        def question(kind):
+            return {
+                "header": review_tier.INTEGRITY_HEADER,
+                "question": f"[integrity:{kind}] one hit: restore or keep?",
+            }
+
+        records = [
+            *run_view(
+                [hit("suppression", NOQA), hit("placeholder", "x")],
+            ),
+            call(
+                "a1",
+                "AskUserQuestion",
+                {"questions": [question("suppression"), question("placeholder")]},
+            ),
+            result(
+                "a1",
+                "",
+                structured={
+                    "answers": {
+                        question("suppression")["question"]: "Restore",
+                        question("placeholder")["question"]: "Leave open",
+                    }
+                },
+            ),
+        ]
+        scan = oa.scan_records(records)
+        self.assertEqual(
+            [(a.kind, a.answer, a.use_id) for a in scan.asks],
+            [("suppression", "restore", "a1"), ("placeholder", "leave-open", "a1#1")],
+        )
+        self.assertEqual(scan.unmatched, [])
+
+    def test_a_rerun_verdict_after_the_ask_is_no_drift(self):
+        records = self.records(
+            ask_call("a1", "suppression"),
+            answer("a1", "suppression", "Keep as justified"),
+            call("v2", "Bash", {"command": "python3 .claude/tools/review_diff.py"}),
+            result("v2", json.dumps(verdict([hit("suppression", NOQA)]))),
+        )
+        self.assertEqual(oa.scan_records(records).unmatched, [])
+
+    def test_a_rejected_ask_is_not_recorded(self):
+        rejected = answer("a1", "suppression", "Restore")
+        rejected["message"]["content"][0]["is_error"] = True
+        records = self.records(ask_call("a1", "suppression"), rejected)
+        self.assertEqual(oa.scan_records(records).asks, [])
+
+    def test_note_stops_before_the_result_boilerplate(self):
+        text = (
+            'User has answered your questions: "q"="Restore" user notes: because. '
+            "You can now continue with the user's answers in mind."
+        )
+        self.assertEqual(
+            oa._answer("q", ["Restore"], text, None), ("restore", "because.")
+        )
+
     def test_window_bounds_apply_to_the_ask(self):
         records = self.records(
             ask_call("a1", "suppression"), answer("a1", "suppression", "Restore")
@@ -294,6 +361,10 @@ class SectionTest(unittest.TestCase):
         text = "\n".join(lines)
         self.assertIn("`ask:suppression:noqa-e402` — 3 ask(s), 3 PR(s)", text)
         self.assertEqual(text.count("**lever**"), 1)  # the span, not the window
+
+    def test_shape_line_carries_the_days_of_its_asks(self):
+        lines, _ = oa.digest_section([row("1"), row("2")], [], [], self.T)
+        self.assertIn("days 2026-12-14×2", "\n".join(lines))
 
     def test_one_pr_is_not_a_lever(self):
         rows = [row("1", n=i) for i in range(4)]

@@ -293,9 +293,9 @@ with a JSON twin beside it, and puts one line in the report: sessions,
 dollars, flagged lines, and the path.
 
 It opens with rate calibration, then the window's figures beside their rolling
-medians, the ranked `## Wait` and `## Flows`, `## Permission denials` and
-`## Instruction load` sections, and one block per session (a trivial one is a
-table row). Each section's contents:
+medians, the ranked `## Wait` and `## Flows`, `## Permission denials`,
+`## Operator asks` and `## Instruction load` sections, and one block per
+session (a trivial one is a table row). Each section's contents:
 [`context-economy-digest.md`](context-economy-digest.md) → "The digest's
 sections". The allowlist-refresh mining reads the digests; the purge ages them
 out with the transcripts, never `history.jsonl`.

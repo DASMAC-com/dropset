@@ -19,6 +19,7 @@ from unittest import mock
 
 import bootstrap_marker
 import flow_shapes
+import operator_asks
 import session_digest as sd
 import session_metrics as sm
 from tests import rates_fixture
@@ -1043,6 +1044,33 @@ class BuildFiguresTests(unittest.TestCase):
             (row["final_prefix"], row["output"], row["rebases"], row["changed_lines"]),
             (412_000, 58_000, 1, 1348),
         )
+
+    def test_asks_reach_the_figures_and_the_rendered_section(self):
+        digest = self._digest("/r/.claude/worktrees/2943", 10)
+        digest.days = {
+            "2026-12-14": {"dollars": 1.0, "subagents": 0.0, "rewarm": 0.0, "turns": 1}
+        }
+        digest.asks = [
+            operator_asks.Ask(
+                stamp="2026-12-14T10:00:00",
+                use_id="a1",
+                issue="ENG-1",
+                pr="7",
+                kind="suppression",
+                shapes=(("suppression:noqa-e402", 1),),
+                answer="keep-justified",
+            )
+        ]
+        digest.unmatched_asks = [("2026-12-14T11:00:00", ("placeholder",))]
+        figures = sd.header_figures([digest])
+        self.assertEqual(figures["asks"][0]["use_id"], "a1")
+        past = {"asks": [dict(figures["asks"][0], use_id="a0", pr="6")]}
+        text, flags = sd.render(
+            "2026-12-15", "2026-12-14T00:00:00", [digest], figures, [past], None
+        )
+        self.assertIn("## Operator asks", text)
+        self.assertIn("`ask:suppression:noqa-e402` — 2 ask(s), 2 PR(s)", text)
+        self.assertTrue(any("no matched ask" in f for f in flags))
 
     def test_the_twin_carries_each_sessions_episodes_with_the_live_count(self):
         episode = sm.RebaseEpisode(

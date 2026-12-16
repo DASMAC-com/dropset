@@ -71,6 +71,11 @@ line per UTC day counting the permission-mode denials by denied tool, naming
 an owed attended probe (a flagged line too) when a review tool was denied;
 the per-session rows with ``--denials-full``.
 
+**The operator-asks section** follows (``operator_asks.py``): the review
+run's integrity asks, their shapes ranked over the window and the last
+digests (the asks ride ``history.jsonl``), a lever marked past the dev
+config's ``asks.*`` knobs; a hit run with no matched ask is a flagged line.
+
 Stdout is one JSON line — sessions, dollars, flagged lines, digest path — the
 line upkeep's ``digest`` step reports. Stdlib only; a Python skill-tool under
 ``.claude/tools/``, deliberately not a Cargo workspace member. Tests live in

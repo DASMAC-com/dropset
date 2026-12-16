@@ -183,7 +183,7 @@ def _answer(question: str, labels: list[str], text: str, structured) -> tuple[st
             if q == question:
                 chosen = a
         found = _NOTES_RE.search(text)
-        note = found.group(1).strip() if found else ""
+        note = found.group(1).split("You can now continue")[0].strip() if found else ""
     if chosen is None:
         return OTHER, ""
     if chosen in labels:
@@ -201,7 +201,7 @@ def scan_records(
     """The integrity asks in one transcript's records, asked in
     ``[since, until)``."""
     labels = [label for label, _ in review_tier.INTEGRITY_OPTIONS]
-    pending: dict[str, dict] = {}
+    pending: dict[str, list[dict]] = {}
     seen: set[str] = set()
     out = Scan()
     verdict: dict | None = None
@@ -235,17 +235,21 @@ def scan_records(
                     and part.get("id")
                 ):
                     continue
-                for q in (part.get("input") or {}).get("questions") or []:
+                # One call can carry several questions: each is its own ask.
+                for n, q in enumerate((part.get("input") or {}).get("questions") or []):
                     tag = _TAG_RE.match(q.get("question") or "")
                     if q.get("header") != review_tier.INTEGRITY_HEADER or not tag:
                         continue
-                    pending[part["id"]] = {
-                        "stamp": stamp,
-                        "kind": tag.group(1),
-                        "question": q["question"],
-                        "integrity": verdict,
-                        "pr": pr,
-                    }
+                    pending.setdefault(part["id"], []).append(
+                        {
+                            "key": part["id"] if n == 0 else f"{part['id']}#{n}",
+                            "stamp": stamp,
+                            "kind": tag.group(1),
+                            "question": q["question"],
+                            "integrity": verdict,
+                            "pr": pr,
+                        }
+                    )
                     asked.add(tag.group(1))
             continue
         if rec.get("type") != "user":
@@ -255,41 +259,47 @@ def scan_records(
                 continue
             text = _result_text(part)
             use_id = part.get("tool_use_id")
-            ask = pending.pop(use_id, None)
-            if ask is not None:
-                if use_id in seen:
+            entries = pending.pop(use_id, None)
+            if entries is not None:
+                if use_id in seen or part.get("is_error") is True:
+                    # A replay, or a rejected call that was never answered.
                     continue
                 seen.add(use_id)
-                if (since and ask["stamp"] < since) or (
-                    until and ask["stamp"] >= until
-                ):
-                    continue
-                answer, note = _answer(
-                    ask["question"], labels, text, rec.get("toolUseResult")
-                )
-                shapes, unlisted, files = _shapes(ask["kind"], ask["integrity"])
-                out.asks.append(
-                    Ask(
-                        stamp=ask["stamp"],
-                        use_id=use_id,
-                        issue=issue,
-                        pr=ask["pr"],
-                        kind=ask["kind"],
-                        shapes=shapes,
-                        unlisted=unlisted,
-                        files=files,
-                        answer=answer,
-                        note=note,
+                for ask in entries:
+                    if (since and ask["stamp"] < since) or (
+                        until and ask["stamp"] >= until
+                    ):
+                        continue
+                    answer, note = _answer(
+                        ask["question"], labels, text, rec.get("toolUseResult")
                     )
-                )
+                    shapes, unlisted, files = _shapes(ask["kind"], ask["integrity"])
+                    out.asks.append(
+                        Ask(
+                            stamp=ask["stamp"],
+                            use_id=ask["key"],
+                            issue=issue,
+                            pr=ask["pr"],
+                            kind=ask["kind"],
+                            shapes=shapes,
+                            unlisted=unlisted,
+                            files=files,
+                            answer=answer,
+                            note=note,
+                        )
+                    )
                 continue
+            # A session works one PR: the first one named is its own, so a
+            # later result that mentions another does not relabel its asks.
             found = _PR_RE.findall(text)
-            if found:
-                pr = found[-1]
+            if found and not pr:
+                pr = found[0]
             integrity = _verdict(text)
             if integrity is not None:
                 close_verdict()
-                verdict, verdict_stamp, asked = integrity, stamp, set()
+                # `asked` carries over: a re-run verdict after the ask was put
+                # is no drift.
+                verdict, verdict_stamp = integrity, stamp
     close_verdict()
     return out
 
@@ -383,6 +393,9 @@ def _shape_line(slug: str, rows: list[dict], t: Thresholds) -> str:
     restored = sorted({f"#{r['pr']}" for r in rows if r.get("answer") == "restore"})
     if restored:
         line += f"; restored in {', '.join(restored)}"
+    # The days of its asks: the fold compares them with a cancel date.
+    days = Counter(r.get("day") or "?" for r in rows)
+    line += "; days " + ", ".join(f"{d}×{n}" for d, n in sorted(days.items()))
     if _is_lever(rows, t):
         line += " — **lever**"
     return line

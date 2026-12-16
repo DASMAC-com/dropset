@@ -33,7 +33,14 @@ telemetry check-in" introduces: what each part of
   denied review tool names an owed attended probe, also flagged, for the
   curator. `--denials-full` adds per-session rows
   (`permission_denials.py`).
-- **A `## Instruction load` section follows the denials section** (when
+- **A `## Operator asks` section follows.** It counts the integrity
+  asks the review run put (`operator_asks.py`) and ranks their shapes
+  over the window and the last `asks.lever_digests` digests, each with
+  its PRs, answers, ask days and an `ask:<kind>:<words>` fingerprint; a
+  shape at `asks.lever_asks` asks over `asks.lever_prs` PRs is a
+  lever. The asks ride `history.jsonl`; a hit run with no matched ask
+  is flagged.
+- **A `## Instruction load` section follows** (when
   present): one row per verb (`context-economy.md` → "The
   instruction-load meter").
 - **One block per session** (a trivial one excepted, below). Each block
