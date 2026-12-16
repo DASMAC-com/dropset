@@ -39,10 +39,10 @@ Executor is a tier only, never a name for a session.
 
 The body of an issue is its **brief**: a plan brief, a task brief, a chore
 brief. A plan brief is the input to a plan session, which outputs a design
-spec. There is no task spec: the one **spec** is the design spec, the output of
-a plan session, under its `# Design spec` heading. A spec is declarative (what
-will exist); a brief is imperative (what to look into or do). Prose never says
-a bare "the spec" where it could mean something else.
+spec. The one **spec** is the design spec, the output of a plan session, under
+its `# Design spec` heading; every other issue body is a brief. A spec is
+declarative (what will exist); a brief is imperative (what to look into or do).
+Prose never says a bare "the spec" where it could mean something else.
 
 ## Chore and operator item
 
