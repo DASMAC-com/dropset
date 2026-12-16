@@ -17,8 +17,10 @@ use crate::db::migrate::{migrate_with, plan_with, revert_with, status_with, ROWS
 use crate::db::{self, DbError, Opener, PlanStep, RevertDone, Reverted, Status, Verdict, MIGRATOR};
 use crate::settings::{DB_HOST, DB_NAME, DB_PASSWORD, DB_PORT, DB_USER};
 
-/// Pinned by tag; bump it by hand.
-const IMAGE: (&str, &str) = ("postgres", "18.1");
+/// Pinned by tag to the Aurora engine version (`infra/aws/node-database.yml`'s
+/// `EngineVersion` default and the prod parameter file); bump all three
+/// together, which `postgres_version_sync.py` holds at lint.
+const IMAGE: (&str, &str) = ("postgres", "18.6");
 
 const TABLES: [&str; 8] = [
     "manifest_asset",

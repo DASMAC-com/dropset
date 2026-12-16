@@ -280,6 +280,17 @@ repos:
     name: 'Docker-gated crates are selected by the Postgres job'
     pass_filenames: false
   repo: 'local'
+# The node runs one Postgres version everywhere: the Aurora template's
+# EngineVersion default, the prod parameter file and the container tests'
+# image must name the same one, so a migration that passes CI passes in prod.
+- hooks:
+  - always_run: true
+    entry: 'python3 .claude/tools/postgres_version_sync.py'
+    id: 'postgres-version-sync'
+    language: 'system'
+    name: 'The node database and its tests name one Postgres version'
+    pass_filenames: false
+  repo: 'local'
 # The CI-mirror manifest is the record of what the local full suite runs per
 # required context, so it must track the queue workflows' `make` targets, the
 # ruleset mirror in docs/conventions/github-actions.md and the Makefile. It also

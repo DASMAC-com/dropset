@@ -382,7 +382,7 @@ aws cloudformation deploy \
 
 It holds the subnet group `dropset-node-prod` over private subnets A and
 B; the Aurora PostgreSQL cluster `dropset-node-prod` (engine version
-`EngineVersion`, 16.3 or later, default 16.6), encrypted, on Standard
+`EngineVersion`, 18.6 or later, default 18.6), encrypted, on Standard
 storage, with 7-day backups, deletion protection, the `database` group
 and IAM database authentication on; and one serverless instance
 `dropset-node-prod-1`, not public, with Performance Insights at the

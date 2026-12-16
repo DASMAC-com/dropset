@@ -32,9 +32,12 @@ Outputs:
     Value: !GetAtt 'ProdCluster.MasterUserSecret.SecretArn'
 Parameters:
   EngineVersion:
-    AllowedPattern: '^(16\.([3-9]|[1-9][0-9])|1[7-9]\.[0-9]+)$'
-    Default: '16.6'
-    Description: 'Aurora PostgreSQL engine version: 16.3 or later.'
+    AllowedPattern: '^(18\.([6-9]|[1-9][0-9])|19\.[0-9]+)$'
+    Default: '18.6'
+    Description: >-
+      Aurora PostgreSQL engine version: 18.6 or later. The default, the prod
+      parameter file and the node's test image name one version
+      (postgres_version_sync.py fails lint when they drift).
     Type: 'String'
   EnvironmentName:
     Default: 'dropset-node'
