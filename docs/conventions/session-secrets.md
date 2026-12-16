@@ -122,15 +122,26 @@ and `dev_config.py check` (a lint hook, so CI enforces it) fails on a
 read of an unknown key, a stale row, a pinned key read outside the
 launcher, a row with no `desc`, or a template that is not byte for byte
 the generated one or that the reader would refuse once its commented key
-lines are filled in. `check --live` reads the file: each required row set
-or `MISSING`, and each key the file sets that no row knows; a model id,
-coordinate or Linear id is never printed. The upkeep pass runs it
-(`--live --json`) as its `config` step. The check exists so a knob set
-in the file always has a record in the repo.
+lines are filled in. `dev_config.py compare` reads the file: one line per
+row with its `desc` and a status (`MISSING`, `unset`, `default`,
+`differs from default`, `set`, `retired`), then each key no row names as
+`UNTRACKED`; only a knob or toggle value is printed, beside its default,
+never a model id, coordinate or Linear id. It exits 1 on a `MISSING` row,
+an `UNTRACKED` key or an unreadable file. The upkeep pass runs it
+(`--json`) as its `config` step. The check exists so a knob set in the
+file always has a record in the repo.
+
+**Retiring a key takes two PRs.** The one removing the last read marks the
+row `retired: true` (`check` then requires that nothing reads it, and the
+template skips it); once no checkout reads it, a later PR deletes the row.
+For each `retired` or `UNTRACKED` key the file sets, `compare` reads the
+manifest of every worktree under the base checkout and prints
+`still read by <worktrees>` or `no checkout reads it`; a worktree with no
+readable manifest is `unknown` and counts as reading it.
 
 **The profile sets no manifest name.** The manifest lists the
 launcher-set names (`environment`) and the names the profile set before
-the config moved to the file (`retired`); `--live` reads the shell
+the config moved to the file (`retired`); `compare` reads the shell
 profile too and fails on each of them it sets or exports, by name, never
 by value.
 

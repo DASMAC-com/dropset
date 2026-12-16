@@ -221,7 +221,7 @@ UNREAD_NOTE = """
 The guard cannot read its deny-list ({problem}), so it denies every `op`
 command and every `op://` reference until that is fixed. Tell the operator:
 the fix is `.claude/config/dev.toml` in the base checkout, and
-`python3 .claude/tools/dev_config.py check --live` reports what is wrong."""
+`python3 .claude/tools/dev_config.py compare` reports what is wrong."""
 
 
 def _vaults(values):

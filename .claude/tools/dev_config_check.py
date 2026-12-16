@@ -1,7 +1,7 @@
 """Check the dev config manifest against the code, and the file against both.
 
-A module with no command line of its own: ``dev_config.py check`` and
-``dev_config.py template`` load it and call :func:`run`, so the reader every
+A module with no command line of its own: ``dev_config.py check``,
+``template`` and ``compare`` load it and call :func:`run`, so the reader every
 hook imports stays small.
 
 ``.claude/config/dev.manifest.json`` holds one row per key of the untracked
@@ -33,16 +33,27 @@ the file.
 * no getter call for a pinned key sits outside the launcher's path (the
   shell init).
 
-``check --live`` reads the file (the reader's own resolution, or ``--file``):
-each required row set or ``MISSING`` (a ``required_unless`` map lifts it while
-another key holds that value), each optional row at default or set, and each
-key the file sets that the manifest does not know (an unknown table named
-once, not walked, and any name segment that is not a plain lowercase name
-masked, since a rate table's keys are model ids). A model id, a rate, a
-coordinate, a guard name or a Linear id is never printed: only a knob or
-toggle value appears, and only under ``--verbose``.
+A row may carry ``retired: true``: nothing may read it (``check`` requires
+that, in place of requiring that something does) and the template skips it.
+Retiring a key takes two PRs: the one removing the last read marks the row,
+a later one deletes it once no checkout reads it.
 
-``--live`` also reads the shell profile (``--profile`` names one file, else
+``compare`` reads the file (the reader's own resolution, or ``--file``): one
+line per row the file sets or requires, with its ``desc`` and one status:
+``MISSING`` (required and unset; a ``required_unless`` map lifts it while
+another key holds that value), ``unset``, ``default``, ``differs from
+default``, ``set`` (no default) or ``retired`` (a warning); then each key the
+file sets that no row names, as ``UNTRACKED`` (an unknown table named once,
+not walked, and any name segment that is not a plain lowercase name masked,
+since a rate table's keys are model ids). Only a knob or toggle value is
+printed, beside its default; a model id, a rate, a coordinate, a guard name or
+a Linear id shows its status alone. For each retired or untracked key set,
+the manifests of the worktrees under the base checkout say which still read
+it (``still read by <worktrees>``) or that no checkout does; a worktree whose
+manifest is missing or unreadable is ``unknown`` and counts as reading every
+key. The output names the manifest ``compare`` read.
+
+``compare`` also reads the shell profile (``--profile`` names one file, else
 ``.zshenv``, ``.zprofile`` and ``.zshrc`` under ``$ZDOTDIR``, else ``$HOME``;
 an absent file is clean, any other unreadable one fails as an unreadable
 config) and fails on each manifest name it sets or exports, an
@@ -50,12 +61,13 @@ config) and fails on each manifest name it sets or exports, an
 line, the guarded source of the shell init, and the config lives in the file.
 A file the profile sources is not followed. Names only, never a value.
 
-``--live --json`` prints one object instead, for the upkeep pass's ``config``
+``compare --json`` prints one object instead, for the upkeep pass's ``config``
 step: ``line`` (leading with any missing row or profile name), ``missing``,
-``unknown`` and ``profile``, or ``line`` and ``error`` for an unreadable file.
+``untracked``, ``retired`` and ``profile``, or ``line`` and ``error`` for an
+unreadable file.
 
-Exit 0 clean, 1 drift (static), or a missing required row, an unreadable file
-or a profile that sets a manifest name (live), 2 on an unreadable or malformed
+Exit 0 clean, 1 drift (check), or a missing required row, an untracked key, an
+unreadable file or a profile that sets a manifest name (compare), 2 on an unreadable or malformed
 manifest. Standard library only. Tests live in ``tests/test_dev_config_check.py``.
 """
 
@@ -102,7 +114,7 @@ PROFILE_NAMES = (".zshenv", ".zprofile", ".zshrc")
 
 #: Kinds that may carry a default.
 DEFAULTED = (dc.KNOB, dc.TOGGLE)
-#: Kinds `--live` may print a value of, under --verbose.
+#: Kinds `compare` may print a value of, under --verbose.
 SHOWN = (dc.KNOB, dc.TOGGLE)
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*[A-Z0-9]")
 
@@ -128,7 +140,7 @@ PROFILE_HINTS = {
         "chore): every launch sets it from session.autocompact_window"
     ),
 }
-#: A name segment `--live` may print; any other (a model id) is masked.
+#: A name segment `compare` may print; any other (a model id) is masked.
 PLAIN_NAME = re.compile(r"[a-z_][a-z0-9_]*")
 
 
@@ -146,6 +158,11 @@ class Manifest:
     @property
     def sections(self) -> set[str]:
         return {row.top for row in self.rows.values()}
+
+    @property
+    def retired_rows(self) -> set[str]:
+        """Rows marked ``retired: true``: read nowhere, absent from the template."""
+        return {k for k, r in self.raw.items() if r.get("retired")}
 
     @property
     def names(self) -> set[str]:
@@ -167,6 +184,8 @@ def load(path: Path) -> Manifest:
             raise ManifestError(f"{key}: `required` must be true or false")
         if not isinstance(r.get("pinned", False), bool):
             raise ManifestError(f"{key}: `pinned` is true or false")
+        if not isinstance(r.get("retired", False), bool):
+            raise ManifestError(f"{key}: `retired` is true or false")
         if row.default is not None and (r["required"] or row.kind not in DEFAULTED):
             raise ManifestError(
                 f"{key}: only an optional knob or toggle carries a default"
@@ -279,8 +298,13 @@ def static_problems(root: Path, manifest: Manifest, reads: Reads) -> list[str]:
     for key in sorted(reads.getters):
         if key not in rows:
             problems.append(f"unknown key: {key} ({reads.getters[key][0]})")
+    retired = manifest.retired_rows
     for key, row in sorted(rows.items()):
         getters = reads.getters.get(key, [])
+        if key in retired:
+            if getters:
+                problems.append(f"retired row read: {key} ({getters[0]})")
+            continue
         if not getters:
             problems.append(f"stale row: {key} is read nowhere")
         if row.pinned:
@@ -400,7 +424,7 @@ def generate(manifest: Manifest) -> str:
     """The template: sections and keys sorted by key, one block per row."""
     blocks: list[list[str]] = []
     section = None
-    for key in sorted(manifest.rows):
+    for key in sorted(manifest.rows.keys() - manifest.retired_rows):
         row, raw = manifest.rows[key], manifest.raw[key]
         if row.section != section:
             section = row.section
@@ -470,7 +494,7 @@ def template_problems(root: Path, manifest: Manifest) -> list[str]:
     except tomllib.TOMLDecodeError:
         return problems + [f"template invalid: {TEMPLATE} does not parse filled in"]
     try:
-        for key in sorted(manifest.rows):
+        for key in sorted(manifest.rows.keys() - manifest.retired_rows):
             if not dc._lookup(data, key)[0]:
                 problems.append(f"template gap: {key} is not in {TEMPLATE}")
         _reader(root, manifest, path)._validate(path, data)
@@ -543,27 +567,80 @@ def _profile_line_names(text, assigned, exported, name) -> set[str]:
     return found
 
 
-def live_report(
+#: A row's status in ``compare``.
+MISSING, UNSET, DEFAULT = "MISSING", "unset", "default"
+DIFFERS, SET, RETIRED = "differs from default", "set", "retired"
+
+
+@dataclass
+class Line:
+    key: str
+    desc: str
+    status: str
+    shown: str = ""
+
+
+def compare_report(
     manifest: Manifest, config: dc.DevConfig
-) -> tuple[list[str], list[str], list[str]]:
-    """``(missing, set_lines, unknown)``; raises on an unreadable file."""
+) -> tuple[list[Line], list[str]]:
+    """``(lines, untracked)``; raises on an unreadable file."""
     data = config.data()
-    missing, set_lines = [], []
+    lines = []
     for key, row in sorted(manifest.rows.items()):
         raw = manifest.raw[key]
         found, value = dc._lookup(data, key)
+        retired = key in manifest.retired_rows
         if not found:
-            if raw["required"] and not _lifted(config, raw):
-                missing.append(key)
-        elif row.kind in SHOWN:
-            set_lines.append(
-                f"set: {key} = {dc.scalar_text(value)}"
-                f" (default {dc.scalar_text(row.default) or 'none'})"
-            )
+            if not retired:
+                miss = raw["required"] and not _lifted(config, raw)
+                lines.append(Line(key, raw["desc"], MISSING if miss else UNSET))
+            continue
+        if retired:
+            status = RETIRED
+        elif row.default is None:
+            status = SET
         else:
-            set_lines.append(f"set: {key}")
-    unknown = _leaves(data, set(manifest.rows))
-    return missing, set_lines, unknown
+            status = DEFAULT if value == row.default else DIFFERS
+        shown = ""
+        if row.kind in SHOWN and status != RETIRED:
+            default = dc.scalar_text(row.default) or "none"
+            shown = f"{dc.scalar_text(value)} (default {default})"
+        lines.append(Line(key, raw["desc"], status, shown))
+    return lines, _leaves(data, set(manifest.rows))
+
+
+def worktree_readers(keys: list[str], worktrees: Path) -> dict[str, list[str]]:
+    """Per key, the worktrees whose manifest holds it un-retired.
+
+    A worktree whose manifest is missing or unreadable is named ``unknown``
+    and reads every key. A key counts as held when a row is that key or sits
+    under it (an untracked table is named once, so its rows are its members).
+    """
+    readers: dict[str, list[str]] = {k: [] for k in keys}
+    try:
+        trees = sorted(p for p in worktrees.iterdir() if p.is_dir())
+    except OSError:
+        trees = []
+    for tree in trees:
+        try:
+            data = json.loads((tree / MANIFEST).read_text(encoding="utf-8"))
+            live = {
+                r["key"]
+                for r in data["rows"]
+                if isinstance(r["key"], str) and not r.get("retired")
+            }
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            for names in readers.values():
+                names.append(f"{tree.name} (unknown)")
+            continue
+        for key, names in readers.items():
+            if key in live or any(k.startswith(key + ".") for k in live):
+                names.append(tree.name)
+    return readers
+
+
+def default_worktrees() -> Path:
+    return dc.base_checkout(dc.tool_root()) / ".claude" / "worktrees"
 
 
 def _template(args: argparse.Namespace, root: Path, manifest: Manifest) -> int:
@@ -590,10 +667,15 @@ def _template(args: argparse.Namespace, root: Path, manifest: Manifest) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
-    """``dev_config.py check``'s arguments parsed by its own parser (the tests'
-    entry; the command line is ``dev_config.py``'s alone)."""
-    return run(dc.build_parser().parse_args(["check", *(argv or [])]), env, root)
+def main(
+    argv: list[str] | None = None,
+    env=None,
+    root: Path = REPO,
+    command: str = "check",
+) -> int:
+    """``dev_config.py check``'s (or ``compare``'s) arguments parsed by its own
+    parser (the tests' entry; the command line is ``dev_config.py``'s alone)."""
+    return run(dc.build_parser().parse_args([command, *(argv or [])]), env, root)
 
 
 def run(args: argparse.Namespace, env=None, root: Path = REPO) -> int:
@@ -605,15 +687,18 @@ def run(args: argparse.Namespace, env=None, root: Path = REPO) -> int:
         return 2
     if args.command == "template":
         return _template(args, root, manifest)
-    if not args.live:
-        problems = static_problems(root, manifest, scan(root, manifest))
-        for line in problems:
-            print(line)
-        print(
-            f"dev-config-check: {len(problems)} problem(s) over"
-            f" {len(manifest.rows)} rows"
-        )
-        return 1 if problems else 0
+    if args.command == "compare":
+        return _compare(args, root, manifest, env)
+    problems = static_problems(root, manifest, scan(root, manifest))
+    for line in problems:
+        print(line)
+    print(
+        f"dev-config-check: {len(problems)} problem(s) over {len(manifest.rows)} rows"
+    )
+    return 1 if problems else 0
+
+
+def _compare(args, root: Path, manifest: Manifest, env) -> int:
     config = _reader(root, manifest, args.file)
     environ = dict(os.environ) if env is None else env
     paths = [args.profile] if args.profile else profile_paths(environ)
@@ -621,7 +706,7 @@ def run(args: argparse.Namespace, env=None, root: Path = REPO) -> int:
         if args.profile and not args.profile.is_file():
             raise dc.DevConfigError(f"profile {args.profile} is not a file")
         profile = profile_names(manifest, paths)
-        missing, set_lines, unknown = live_report(manifest, config)
+        lines, untracked = compare_report(manifest, config)
     except dc.DevConfigError as err:
         if args.json:
             line = f"config: unreadable: {err}"
@@ -629,28 +714,42 @@ def run(args: argparse.Namespace, env=None, root: Path = REPO) -> int:
         else:
             print(f"dev-config-check: {err}", file=sys.stderr)
         return 1
+    missing = [x.key for x in lines if x.status == MISSING]
+    retired = [x.key for x in lines if x.status == RETIRED]
     summary = (
-        f"{len(missing)} required missing, {len(set_lines)} set,"
-        f" {len(manifest.rows) - len(set_lines) - len(missing)} at default or unset,"
-        f" {len(unknown)} unknown, {len(profile)} set in the profile"
+        f"{len(missing)} required missing, {len(lines)} rows,"
+        f" {len(untracked)} untracked, {len(retired)} retired,"
+        f" {len(profile)} set in the profile"
     )
-    failed = 1 if missing or profile else 0
+    failed = 1 if missing or untracked or profile else 0
     if args.json:
         # One line leading with what fails; names only, never a value.
         lead = f"MISSING {', '.join(missing)}; " if missing else ""
+        lead += f"UNTRACKED {', '.join(untracked)}; " if untracked else ""
         lead += f"PROFILE SETS {', '.join(profile)}; " if profile else ""
         out = {"line": f"config: {lead}{summary}", "missing": missing}
-        print(json.dumps({**out, "unknown": unknown, "profile": profile}))
+        extra = {"untracked": untracked, "retired": retired, "profile": profile}
+        print(json.dumps({**out, **extra}))
         return failed
+    print(f"dev-config-check: manifest read: {args.manifest or root / MANIFEST}")
     print(f"dev-config-check: {summary}")
-    for key in missing:
-        print(f"MISSING: {key}")
+    for x in lines:
+        tail = f" = {x.shown}" if x.shown else ""
+        print(f"{x.status}: {x.key}{tail} -- {x.desc}")
+    for key in untracked:
+        print(f"UNTRACKED: {key}")
     for name in profile:
         hint = PROFILE_HINTS.get(name)
-        print(f"profile sets: {name}" + (f" — {hint}" if hint else ""))
-    for key in unknown:
-        print(f"unknown: {key}")
-    if args.verbose:
-        for line in set_lines:
-            print(line)
+        print(f"profile sets: {name}" + (f" -- {hint}" if hint else ""))
+    if retired or untracked:
+        _print_readers(retired + untracked, args.worktrees or default_worktrees())
     return failed
+
+
+def _print_readers(keys: list[str], worktrees: Path) -> None:
+    readers = worktree_readers(keys, worktrees)
+    print(f"worktree manifests read under {worktrees}:")
+    for key in keys:
+        names = readers[key]
+        now = f"still read by {', '.join(names)}" if names else "no checkout reads it"
+        print(f"  {key}: {now}")

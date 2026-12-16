@@ -461,7 +461,7 @@ class ReferenceFileTests(Base):
         )
         self.assertAllowed(
             "python3 .claude/tools/dev_config.py get fleet.total",
-            "python3 .claude/tools/dev_config.py check --live",
+            "python3 .claude/tools/dev_config.py compare",
             "grep -n import-env docs/x.md; python3 .claude/tools/dev_config.py get a.b",
         )
 

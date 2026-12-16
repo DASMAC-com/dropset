@@ -1517,9 +1517,9 @@ class PassTests(unittest.TestCase):
             if (
                 len(cmd) > 2
                 and Path(cmd[1]).name == "dev_config.py"
-                and cmd[2] == "check"
+                and cmd[2] == "compare"
             ):
-                self.assertEqual(cmd[3:], ["--live", "--json"])
+                self.assertEqual(cmd[3:], ["--json"])
                 return rc, json.dumps(out), ""
             return base_run(cmd, timeout, cwd)
 

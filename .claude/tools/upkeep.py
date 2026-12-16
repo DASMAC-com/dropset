@@ -62,9 +62,9 @@ refuses the whole pass, since every later step assumes it.
     orphan — its issue completed or canceled, the step-5 rule — is a
     ``would remove`` row, removed only by its ``fix`` item's tick.
     Beside the other cleanup, so the report's length cap cannot cut it;
- 9. the dev config file (``dev_config.py check --live``) against its committed
-    manifest: one line leading with any missing required row, then the set,
-    unknown and drift counts — never a model id or a secret reference;
+ 9. the dev config file (``dev_config.py compare``) against its committed
+    manifest: one line leading with any missing required row or untracked
+    key, then the row, untracked and retired counts — never a model id or a secret reference;
 10. the open count of each parked milestone, with its direction since the
     previous stamp — the line the ``schedule`` bootstrap says; then (its own
     ``planning`` step) the Planning document's size in characters per top-level
@@ -1641,7 +1641,7 @@ def step_config(ctx: Ctx) -> None:
     # row, a manifest name the shell profile sets or an unreadable file, which
     # still prints the JSON; the line leads with it. Names only, never a
     # model id or a secret reference.
-    data = _json_tool(ctx, "config", "dev_config.py", "check", "--live", "--json")
+    data = _json_tool(ctx, "config", "dev_config.py", "compare", "--json")
     if data is None:
         return
     # The tool's line leads with its own name, which the report's column says.
