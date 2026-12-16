@@ -66,11 +66,8 @@ and still write the account — never nothing.
 
 It reads the transcripts in its own process, so nothing but the
 block enters context. It prices every substrate at Bedrock rates,
-unlabelled. The block's lines: the total and the main loop's model;
-turns, cold reloads and cache-hit; a build session's rebases and
-changed lines; the instructions in KB; the final prefix and output in
-tokens; the main loop's and sub-agents' shares (the tool's
-`to_brief` docstring has the layout).
+unlabelled. The block is a pure table, one figure per row
+(`docs/conventions/context-economy.md` → "The session metrics block").
 
 **3. Write the account**, ending the message with:
 
@@ -106,20 +103,16 @@ That is the whole skill.
   rewrite moves it under `Session-metrics state`.
 
 The block is a headline, `**Cost actual**: $<usd> estimate, <day>`
-(`, excluding <model>, no rate` after the figure for each unrated
-model; `withheld, no rate for <model>` when no model is rated),
-then a blank line and one fact per list row: `at Bedrock rates`
-(`at Bedrock rates, not billed` on the subscription) with each priced
-model's standing in the true-up record, turns and
-cache-hit, the cold reloads (priced when every model in them has a
-rate), and, for a
-session with a branch, the lines changed against main
-(`docs/conventions/context-economy.md` → "Cost at close"). The brief
-leads with the same dollar figure and turns, cache-hit and cold-reload
-figures. A cold reload is a turn after a gap past the one-hour cache
-TTL that re-wrote at least half its prefix. Peak prefix is the full
-report's. An id that resolves to no transcript skips the block and
-says so.
+(`, excluding <model>, no rate` after the figure for each unrated model;
+`withheld, no rate for <model>` when no model is rated), then a blank line and
+one fact per list row: `at Bedrock rates` (`at Bedrock rates, not billed` on the
+subscription) with each priced model's standing in the true-up record, turns and
+cache-hit, the cold reloads (priced when every model in them has a rate), and,
+for a session with a branch, the lines changed against main
+(`docs/conventions/context-economy.md` → "Cost at close"). A cold reload is a
+turn after a gap past the one-hour cache TTL that re-wrote at least half its
+prefix. Peak prefix is the full report's. An id that resolves to no transcript
+skips the block and says so.
 
 ## Notes
 

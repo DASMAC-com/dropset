@@ -308,6 +308,53 @@ work would have cost, and the label stops anyone reading it as a charge. Only
 the reconciliation keeps subscription figures out of its total, because that
 total is compared against a bill that subscription usage never appears on.
 
+### The session metrics block
+
+`session_metrics.py --brief` (`to_brief`) prints one **pure table**: a label
+and a value per row, nothing after the value, so no row joins unrelated
+figures. The in-session print (the closing message, the close tool's `brief`)
+and the launcher's exit print are the same function's output, the exit print
+adding only the `After close` row. A row whose figure does not apply is left
+out. A build session, with made-up numbers:
+
+```text
+Session 461a5a52
+  Role            Claude task
+  Model           claude-sonnet-5-5
+  Cost            $6.93
+  Main loop       $5.19
+  Sub-agents      $1.74
+  Turns           101
+  Cold reloads    0
+  Cache hit       99%
+  Final prefix    412K tokens
+  Output          58K tokens
+  Instructions    171.4 KB
+  Changed lines   1,348
+  Over PR target  1,000
+  Opening rebase  yes
+
+                  Count  Turns  Time  Cost   Share
+  Opening rebase      1      2    1m  $0.09     1%
+  Forced rebases      2     11    9m  $0.84    12%
+  Re-enqueues         1      4    6m  $0.31     4%
+  After close                3    1m  $0.12     2%
+```
+
+`Over PR target` prints only when the changed lines pass
+`breakdown.pr_target_lines` (1,000 when unset), with the target as its value.
+`Opening rebase` in the first table prints for a build session that reached
+review: `yes`, `no, switched off` (`review.opening_rebase`) or
+`no, main had not moved`. The second table comes from the rebase episode record:
+an opening rebase is a moved rebase before the session's first gate run, a
+forced one any later rebase; it is left out when it has no row. `After close` is
+the turns and dollars spent after the in-session print, read from the figures
+that print kept (the `.closed` record beside the changed-lines one); without
+them the row is left out. A daily role has no build rows and adds `Cost today`
+and `Cycles today` after `Cost`; an architect's record adds `Rounds`,
+`Questions`, `Ticks`, `Spec lines` and `Tasks filed` once it holds them. The
+full report opens with the same block, then lists each episode on its own row.
+
 ### The instruction-load meter
 
 File size is a proxy. What a session pays is what its verb loads at
