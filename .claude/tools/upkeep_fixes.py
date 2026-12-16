@@ -336,8 +336,13 @@ def disk_item(
     before = free(volume)
 
     def freed() -> str:
-        gain = max(0, free(volume) - before)
-        return f"{disk_report.human(gain)} ({gain} bytes)"
+        after = free(volume)
+        gain = max(0, after - before)
+        said = f"{disk_report.human(gain)} ({gain} bytes)"
+        span = f"free {disk_report.human(before)} -> {disk_report.human(after)}"
+        if gain == 0:
+            return f"nothing ({span})"
+        return f"{said} ({span})"
 
     for argv in sequence:
         rc, why = run(argv, repo)

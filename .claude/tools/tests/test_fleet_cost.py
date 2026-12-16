@@ -1035,6 +1035,9 @@ class GuardTest(unittest.TestCase):
             self.assertEqual(check["enter"], _DEPLOYED)
             line, steps = fc.render_ceiling(check)
             self.assertIn("rate ceiling not checked", line)
+            # What it is, and the one action with its config key named.
+            self.assertIn("spend cap's token rates", line)
+            self.assertIn("`models.rates` in the dev config", line)
             self.assertEqual(steps, [])
         self.assertIn("unpriced: claude-new-2 (helper)", fc.render_ceiling(only)[0])
 

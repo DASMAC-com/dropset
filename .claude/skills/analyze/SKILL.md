@@ -335,8 +335,8 @@ A tick does what its kind says; an unticked item is not remembered, and
 returns with the next pass if it still holds:
 
 - **`fix`**: run the item's `command` as stored, in the background for a `disk`
-  item (a prune can outlast the foreground cap), and say its one line (bytes
-  freed, a `refused`, `still_missing` or `still_inert`). Group
+  item (a prune can outlast the foreground cap), and say its one line (free
+  space before and after, a `refused`, `still_missing` or `still_inert`). Group
   `upkeep_fixes.py deny` and `wire` items into one call each; `wire` refuses a
   guard with no settings entry to write, which is said with its file as a wire
   by hand. **The purge** runs the dry run above with `--apply` added, then says

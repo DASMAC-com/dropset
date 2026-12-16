@@ -294,9 +294,9 @@ naming table.)
   worktree it just pruned is never reported). Each bucket of 5 GB or
   more is an analyst item: a `fix` whose tick runs
   `upkeep_fixes.py disk <id>`, its commands from the tool's fixed
-  table (never text a session composes), printing the bytes freed;
-  a bucket with no runnable command and the Time Machine snapshots
-  are `operator` items naming the exact step. The pool covers the
+  table (never text a session composes), printing free space before
+  and after (the Time Machine snapshots are one); a bucket with no
+  runnable command is an `operator` item naming the step. The pool covers the
   dev-tool caches, Docker (never `--volumes`), `~/Library/Caches`,
   a small `Application Support` allow-list, the rustup toolchains
   and suspect worktrees; the probes run at once under a 15 s budget.
@@ -308,7 +308,7 @@ naming table.)
   agent directory, and of this project's transcript directories, that
   no row of the store manifest names is one `operator` item, with its
   path, size and age, naming the exact step: give it a manifest row
-  and a purge rule, or fix the writer that leaked it and remove it. It
+  and a purge rule, or fix the tool that wrote it and delete it. It
   deletes nothing (`skill-tooling.md` → "A tool that writes local
   state adds its store to the manifest").
 

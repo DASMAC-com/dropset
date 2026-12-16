@@ -1450,7 +1450,13 @@ def render_ceiling(check: dict) -> tuple[str, list[str]]:
     tail = f"; unpriced: {', '.join(unpriced)}" if unpriced else ""
     if not check["short"]:
         if not check["models"]:
-            return f"rate ceiling not checked: no configured model is priced{tail}", []
+            return (
+                "rate ceiling not checked: no configured model is priced, so the"
+                " spend cap's token rates cannot be compared with the models you"
+                " run; add a rates line for each model under `models.rates` in the"
+                f" dev config (.claude/config/dev.toml){tail}",
+                [],
+            )
         return (
             f"rate ceiling ok for {len(check['models'])} priced model(s), at or "
             f"under the deployed rates{tail}",
