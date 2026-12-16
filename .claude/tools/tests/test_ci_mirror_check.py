@@ -188,6 +188,15 @@ class ParseTest(unittest.TestCase):
             {"lint", "tools-tests", "program-keypair", "idl", "test", "icon-audit"},
         )
 
+    def test_included_targets_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "sub").mkdir()
+            (root / "Makefile").write_text("lint:\n\ttrue\ninclude sub/p.mk\n")
+            (root / "sub/p.mk").write_text("program:\n\ttrue\n")
+            text = cmc.makefile_with_includes(root)
+        self.assertEqual(cmc.makefile_targets(text), {"lint", "program"})
+
     def test_required_contexts(self):
         self.assertEqual(cmc.required_contexts(DOC), ["Lint", "Lint (clippy)", "Tests"])
         self.assertIsNone(cmc.required_contexts("# no such heading\n"))

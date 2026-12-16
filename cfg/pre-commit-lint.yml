@@ -135,7 +135,11 @@ repos:
   repo: 'https://github.com/pre-commit/pre-commit-hooks'
   rev: 'v6.0.0'
 - hooks:
-  - id: 'checkmake'
+  # `programs/dropset/program.mk` is a fragment the root Makefile includes,
+  # so checkmake's whole-Makefile rules (no `all` / `clean` / `test` target)
+  # cannot hold for it alone; the line-length hook below still runs.
+  - exclude: '^programs/dropset/program\.mk$'
+    id: 'checkmake'
   repo: 'https://github.com/checkmake/checkmake.git'
   rev: 'v0.3.2'
 # checkmake lints Makefile structure and hadolint lints Dockerfile structure,
