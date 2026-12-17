@@ -13,8 +13,9 @@ integration lives in the init, so both profiles work at once and a line
 left in the profile runs twice, harmlessly:
 
 - **Session→tty registration**, written once when the init is sourced,
-  under `$ITERM_SESSION_ID` and the `iterm.disabled` opt-out, as
-  `/tmp/iterm-session-tty-<uuid>` keyed by the *stable* session UUID.
+  under `$ITERM_SESSION_ID`, a tty on standard input and the
+  `iterm.disabled` opt-out, as `/tmp/iterm-session-tty-<uuid>` keyed by
+  the *stable* session UUID.
   Key by the UUID only (`${ITERM_SESSION_ID##*:}`), **not** the whole
   `$ITERM_SESSION_ID`: its leading `wNtNpN` window/tab/pane prefix drifts
   when a pane is moved or split, so a coprocess launched later would look
