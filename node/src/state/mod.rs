@@ -27,8 +27,8 @@ use crate::records::{Record, RecordSender, RecordsLog};
 /// The clock a store reads once per publish.
 pub type Clock = Arc<dyn Fn() -> UnixMicros + Send + Sync>;
 
-/// Every market's current state, shared as `Arc<StateStore>`. The
-/// supervisor builds it once, before any task starts.
+/// Every market's current state, shared as `Arc<StateStore>`. Built once,
+/// before any task starts, and held by the supervisor.
 pub struct StateStore {
     /// Taken by `subscribe`, `get`, `markets`, `writer`, `task_ended` and
     /// `reload`; never by a publish, since a writer holds its own entries.
@@ -100,8 +100,9 @@ impl Entry {
 impl StateStore {
     /// The store for `markets`, each with its venue's load counters, its
     /// records sent through `records` and its `market status` lines
-    /// written to `log`. Build it only after the `Node Started` record is
-    /// sent, so that one stays `seq` 1.
+    /// written to `log`. Build a store with a market only after the `Node
+    /// Started` record is sent, so that one stays `seq` 1; one with none
+    /// sends nothing, and may come first.
     pub fn new(
         markets: impl IntoIterator<Item = (MarketId, VenueLoad)>,
         records: RecordSender,

@@ -5,7 +5,8 @@
 //! nothing excludes a market, its only `task …` line is `task panicked`,
 //! and nothing yet asks the plan whose abort writes `task stop overran`;
 //! its task-state records are not sent, since the records design owns
-//! their fields. Each arrives with the code that needs it.
+//! their fields. Each arrives with the code that needs it. Setup also
+//! builds the state store, over no market until the manifest is read.
 
 use std::sync::Arc;
 use std::time::Duration;

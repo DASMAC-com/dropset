@@ -135,12 +135,14 @@ async fn no_clone_of_an_ended_run_publishes_or_moves_a_label() {
     let journal = Journal::new();
     let id = ingest("kraken");
     let ran = journal.clone();
-    // The first run leaves a clone running, told when to act; every run
-    // after it notes the generation its first `new_generation` gets.
+    // The first run takes generation 0 and leaves a clone running, told
+    // when to act; every run after it notes the label its first
+    // `next_version` gets, then its first `new_generation`'s, so a label
+    // the clone moved shows in either.
     let (go, wait) = oneshot::channel::<oneshot::Sender<()>>();
     let wait = Mutex::new(Some(wait));
-    let generations = Arc::new(Mutex::new(vec![]));
-    let noted = Arc::clone(&generations);
+    let labels = Arc::new(Mutex::new(vec![]));
+    let noted = Arc::clone(&labels);
     let spec = TaskSpec::new(
         id.clone(),
         TaskKind::Ingest,
@@ -152,16 +154,25 @@ async fn no_clone_of_an_ended_run_publishes_or_moves_a_label() {
                 let left = wait.lock().unwrap().take();
                 let noted = Arc::clone(&noted);
                 async move {
+                    let state = &context.state;
                     let Some(wait) = left else {
-                        let version = context.state.new_generation(&kraken(), Mark::Slot(1));
-                        noted.lock().unwrap().push(version.generation);
+                        let next = state.next_version(&kraken(), Mark::Slot(1));
+                        let fresh = state.new_generation(&kraken(), Mark::Slot(1));
+                        let seen = [
+                            (next.generation, next.count),
+                            (fresh.generation, fresh.count),
+                        ];
+                        noted.lock().unwrap().extend(seen);
                         context.stop.wait().await;
                         return Ok(());
                     };
-                    let clone = context.state.clone();
+                    state.new_generation(&kraken(), Mark::Slot(1));
+                    let clone = state.clone();
                     tokio::spawn(async move {
                         let done = wait.await.unwrap();
+                        clone.next_version(&kraken(), Mark::Slot(1));
                         clone.new_generation(&kraken(), Mark::Slot(1));
+                        clone.next_version(&kraken(), Mark::Slot(1));
                         clone.publish(&kraken(), Publish::Excluded(Reason::Halted));
                         let _ = done.send(());
                     });
@@ -184,10 +195,12 @@ async fn no_clone_of_an_ended_run_publishes_or_moves_a_label() {
     );
     assert_eq!(stored.statuses(), [Status::Syncing, excluded]);
     journal.until(2, is_ran).await;
+    // The first run's generation 0 handed out count 0, so the next count
+    // is 1 and the next generation 1, as if the clone had never called.
     assert_eq!(
-        *generations.lock().unwrap(),
-        [0],
-        "the clone's label moved nothing"
+        *labels.lock().unwrap(),
+        [(0, 1), (1, 0)],
+        "the clone's labels moved nothing"
     );
     assert_eq!(stored.statuses(), [], "and the restart published nothing");
 }

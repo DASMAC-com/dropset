@@ -1,7 +1,9 @@
 //! The three things the loop does to the world outside it, each behind
 //! a small trait so the loop waits on no other design: excluding a
-//! task's markets (the state store), writing its lines (the log) and
-//! sending its task-state records (the record queue).
+//! failed task's markets, writing its lines (the log) and sending its
+//! task-state records (the record queue). Beside them, the state store
+//! itself: each run gets a handle on it, and each ending calls its
+//! `task_ended`.
 //!
 //! The loop calls each one in line, on the one future `main` blocks on,
 //! so none may block: a slow write stalls every restart and every stop.
