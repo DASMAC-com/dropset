@@ -99,6 +99,16 @@ class DayTables(unittest.TestCase):
         total = next(ln for ln in lines if ln.lstrip().startswith("Total")).split()
         self.assertEqual([total[1], total[-2]], ["3", "4"])
 
+    def test_unrecorded_turns_print_a_dash_not_zero(self):
+        old = {**pr("o", 10), "turns": None}
+        lines = dt.day_lines("12-10", [old, pr("n", 10)], week=[old, pr("n", 10)])
+        rows = [ln.split() for ln in lines[2:]]
+        # One row mixes a recorded and an unrecorded session: the count of the
+        # recorded ones; a row with none recorded is a dash.
+        self.assertNotIn("0", rows[0])
+        alone = dt.day_lines("12-10", [old], week=[old])
+        self.assertIn("-", alone[2].split())
+
     def test_the_week_table_prints_no_footnote_or_unattributed_unprompted(self):
         lines = dt.day_lines("12-10", [pr("a", 10)], week=[pr("a", 10)])
         text = "\n".join(lines)

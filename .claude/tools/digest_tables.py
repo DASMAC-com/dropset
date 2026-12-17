@@ -157,6 +157,13 @@ def _usd(dollars: float) -> str:
     return f"${dollars:,.2f}"
 
 
+def _turns(members: list[dict]) -> str:
+    """The turn count, or ``-`` when no session of the row recorded one (a
+    digest from before the record), never a zero that reads as a count."""
+    known = [s["turns"] for s in members if s.get("turns") is not None]
+    return _num(sum(known)) if known else "-"
+
+
 def _window_cost(members: list[dict]) -> float:
     return sum(s.get("window_dollars") or 0.0 for s in members)
 
@@ -195,7 +202,7 @@ def sessions_with_week(date: str, sessions: list[dict], week: list[dict]) -> lis
             [
                 *key,
                 str(len(d)) if d else "",
-                _num(sum(s.get("turns") or 0 for s in d)) if d else "",
+                _turns(d) if d else "",
                 _usd(cost) if d else "",
                 _usd(cost / len(d)) if d else "",
                 str(len(w)) if w else "",
@@ -208,7 +215,7 @@ def sessions_with_week(date: str, sessions: list[dict], week: list[dict]) -> lis
             "Total",
             "",
             str(len(sessions)),
-            _num(sum(s.get("turns") or 0 for s in sessions)),
+            _turns(sessions),
             _usd(_window_cost(sessions)),
             "",
             str(len(total_week)),
