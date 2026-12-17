@@ -121,7 +121,7 @@ bootstrap read does not). Weigh in this order:
   rules: a verb's median over its trailing median names the verb's
   entry file or the pointer it follows, and a whole or cold read names
   the file read. The `## Instruction load` rows are the evidence
-  (`docs/conventions/context-economy.md` → "The instruction-load
+  (`docs/conventions/context-economy-digest.md` → "The instruction-load
   meter").
 
 - **A ranked section is read one way, whichever currency it ranks.**
