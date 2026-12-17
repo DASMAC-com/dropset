@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""The digest's daily questions: each asks one standing cost question of the
+stored digests and, when its answer differs from the knob's value in force,
+turns it into a suggestion line. The digest writes nothing; the auditor shows
+each suggestion as a tick.
+
+A question is a function registered with :func:`question`, taking a
+:class:`Context` and returning an :class:`Answer`, so another task adds one
+without touching the printer. A question answers only from :data:`MIN_PRS`
+PRs (a task session that changed lines); below that it prints its count and
+"not enough data yet". Pure functions over the JSON twins
+(``session_digest.to_twin``), stdlib only; tests live in
+``tests/test_digest_questions.py``.
+
+The thresholds are named constants, a taste call the digest's reader may
+move: :data:`SHARE_LIMIT` (forced-rebase cost as a share of PR cost) and
+:data:`RATE_LIMIT` (forced rebases per PR against the quietest fleet level).
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Callable
+
+import digest_tables as dt
+
+MIN_PRS = dt.MIN_PRS
+NOT_ENOUGH = "not enough data yet"
+SHARE_LIMIT = 0.10
+RATE_LIMIT = 1.5
+ROUND_TO = 50
+TARGET_KEY = dt.TARGET_KEY
+TOTAL_KEY = "fleet.total"
+OPENING_KEY = "review.opening_rebase"
+
+
+@dataclass
+class Context:
+    """What a question reads: the newest record of every session over the
+    rollup window, and the dev config values in force."""
+
+    sessions: list[dict]
+    knobs: dict
+
+    @property
+    def prs(self) -> list[dict]:
+        return [s for s in self.sessions if dt.is_pr(s)]
+
+
+@dataclass
+class Answer:
+    """One question's result. ``suggestion`` is ``None`` unless the answer
+    differs from the value in force."""
+
+    key: str
+    text: str
+    knob: str
+    sample: int
+    figure: str | None = None
+    suggestion: dict | None = None
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def enough(self) -> bool:
+        return self.figure is not None
+
+    def lines(self) -> list[str]:
+        head = f"- {self.text} (knob `{self.knob}`, {self.sample} PRs): "
+        return [head + (self.figure or NOT_ENOUGH)]
+
+    def suggestion_line(self) -> str | None:
+        s = self.suggestion
+        if not s:
+            return None
+        return (
+            f"suggest {s['knob']}: {s['current']} -> {s['suggested']} "
+            f"({s['figure']}; {s['sample']} PRs)"
+        )
+
+
+QUESTIONS: list[Callable[[Context], Answer]] = []
+
+
+def question(fn: Callable[[Context], Answer]) -> Callable[[Context], Answer]:
+    """Register a question function; the list's order is the print order."""
+    QUESTIONS.append(fn)
+    return fn
+
+
+def _suggest(a: Answer, current, suggested) -> Answer:
+    if suggested is not None and str(suggested) != str(current):
+        a.suggestion = {
+            "knob": a.knob,
+            "current": current,
+            "suggested": suggested,
+            "figure": a.figure,
+            "sample": a.sample,
+        }
+    return a
+
+
+def _int(value) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _band_top(index: int) -> int:
+    nxt = dt.BANDS[index + 1][1] if index + 1 < len(dt.BANDS) else None
+    return nxt - 1 if nxt else dt.BANDS[index][1]
+
+
+@question
+def best_pr_size(ctx: Context) -> Answer:
+    a = Answer(
+        "best_pr_size",
+        "Best planned PR size (lowest cost per changed line)",
+        TARGET_KEY,
+        len(ctx.prs),
+    )
+    best = None
+    for i, (key, low, label) in enumerate(dt.BANDS):
+        members = [p for p in ctx.prs if dt._band(p["changed_lines"])[0] == key]
+        if len(members) < MIN_PRS:
+            continue
+        per_line = sum(map(dt._cost, members)) / sum(
+            p["changed_lines"] for p in members
+        )
+        if best is None or per_line < best[0]:
+            best = (per_line, i, label, len(members))
+    if best is None:
+        return a
+    per_line, i, label, n = best
+    a.figure = f"{label} lines, ${per_line:.3f} per line over {n} PRs"
+    current = _int(ctx.knobs.get(TARGET_KEY))
+    low, top = dt.BANDS[i][1], _band_top(i)
+    inside = current is not None and low <= current <= top
+    return _suggest(a, current, current if inside else top)
+
+
+def _forced_by_live(ctx: Context) -> dict[int, dict]:
+    """Per fleet level (build sessions live at the episode): the forced
+    episodes, their cost, and the PRs they hit."""
+    levels: dict[int, dict] = defaultdict(lambda: {"n": 0, "cost": 0.0, "prs": set()})
+    for p in ctx.prs:
+        for e in dt.forced_episodes(p):
+            if e.get("live") is None:
+                continue
+            level = levels[e["live"]]
+            level["n"] += 1
+            level["cost"] += e.get("cost") or 0.0
+            level["prs"].add(p["session_id"])
+    return levels
+
+
+def _fleet_answer(ctx: Context, key: str, text: str, limit_of) -> Answer:
+    a = Answer(key, text, TOTAL_KEY, len(ctx.prs))
+    levels = _forced_by_live(ctx)
+    usable = {k: v for k, v in sorted(levels.items()) if len(v["prs"]) >= MIN_PRS}
+    if len(ctx.prs) < MIN_PRS or not usable:
+        return a
+    fine = [k for k, v in usable.items() if limit_of(v, usable)]
+    a.figure = "; ".join(
+        f"live {k}: {v['n']} forced, ${v['cost'] / len(v['prs']):.2f} per PR"
+        for k, v in usable.items()
+    )
+    return _suggest(a, _int(ctx.knobs.get(TOTAL_KEY)), max(fine) if fine else None)
+
+
+@question
+def batch_rebase_pays(ctx: Context) -> Answer:
+    """Forced-rebase cost per PR against the PRs' own cost, by level."""
+    mean_cost = sum(map(dt._cost, ctx.prs)) / len(ctx.prs) if ctx.prs else 0.0
+    return _fleet_answer(
+        ctx,
+        "batch_rebase_pays",
+        "Does starting a batch together and rebasing pay (forced-rebase cost "
+        f"under {SHARE_LIMIT:.0%} of a PR)",
+        lambda v, _all: (
+            mean_cost > 0 and v["cost"] / len(v["prs"]) <= SHARE_LIMIT * mean_cost
+        ),
+    )
+
+
+@question
+def fewer_executors(ctx: Context) -> Answer:
+    """Forced rebases per PR against the quietest level's."""
+
+    def calm(v, usable):
+        base = usable[min(usable)]
+        rate = lambda x: x["n"] / len(x["prs"])  # noqa: E731
+        return rate(v) <= RATE_LIMIT * max(rate(base), 1.0)
+
+    return _fleet_answer(
+        ctx,
+        "fewer_executors",
+        f"Would fewer executors cut rebases (forced rebases per PR within "
+        f"{RATE_LIMIT}x the quietest level's)",
+        calm,
+    )
+
+
+@question
+def opening_rebase_pays(ctx: Context) -> Answer:
+    a = Answer(
+        "opening_rebase_pays",
+        "Does the opening rebase pay (its cost against the dequeues)",
+        OPENING_KEY,
+        len(ctx.prs),
+    )
+    opening = [
+        e.get("cost") or 0.0
+        for p in ctx.prs
+        for e in p.get("rebase_episodes") or []
+        if e.get("phase") == "opening" and e.get("moved")
+    ]
+    if len(ctx.prs) < MIN_PRS or not opening:
+        return a
+    dequeues = [
+        e.get("cost") or 0.0
+        for p in ctx.prs
+        for e in p.get("rebase_episodes") or []
+        if e.get("kind") == "re-enqueue"
+    ]
+    n = len(ctx.prs)
+    open_pp, deq_pp = sum(opening) / n, sum(dequeues) / n
+    a.figure = (
+        f"opening ${open_pp:.2f} per PR over {len(opening)} rebases, "
+        f"{len(dequeues)} dequeues cost ${deq_pp:.2f} per PR"
+    )
+    current = ctx.knobs.get(OPENING_KEY)
+    if current is None:
+        return a
+    off = current is False or str(current).lower() in ("off", "false")
+    pays = deq_pp >= open_pp
+    return _suggest(a, "off" if off else "on", "on" if pays else "off")
+
+
+@question
+def estimate_drift(ctx: Context) -> Answer:
+    est = [p for p in ctx.prs if p.get("estimate_lines")]
+    a = Answer(
+        "estimate_drift",
+        "How far estimates drift (estimate against actual, as a margin)",
+        TARGET_KEY,
+        len(est),
+    )
+    if len(est) < MIN_PRS:
+        return a
+    estimated = dt._median([p["estimate_lines"] for p in est])
+    actual = dt._median([p["changed_lines"] for p in est])
+    a.figure = f"median estimated {estimated:,.0f}, actual {actual:,.0f} lines"
+    current = _int(ctx.knobs.get(TARGET_KEY))
+    if current is None or not actual:
+        return a
+    margin = round(current * estimated / actual / ROUND_TO) * ROUND_TO
+    # Within one rounding step is no drift worth a tick.
+    return _suggest(a, current, current if abs(margin - current) < ROUND_TO else margin)
+
+
+def context_of(twins: list[dict], knobs: dict | None = None) -> Context:
+    """The newest record of every session across ``twins`` (oldest first), the
+    knobs of the newest twin unless given."""
+    every = {}
+    for t in twins:
+        for s in t.get("sessions", []):
+            every[s["session_id"]] = s
+    if knobs is None:
+        knobs = (twins[-1].get("knobs") if twins else None) or {}
+    return Context(list(every.values()), knobs)
+
+
+def answers(ctx: Context) -> list[Answer]:
+    return [q(ctx) for q in QUESTIONS]
+
+
+def lines(found: list[Answer]) -> list[str]:
+    """The printed block: every question, then each suggestion line."""
+    out = [ln for a in found for ln in a.lines()]
+    tips = [a.suggestion_line() for a in found if a.suggestion]
+    return out + ["", *([f"- {t}" for t in tips] or ["No suggestions today."])]
+
+
+def record(found: list[Answer]) -> list[dict]:
+    """The twin's ``questions`` key: figures and suggestions under stable keys."""
+    return [
+        {
+            "key": a.key,
+            "knob": a.knob,
+            "sample": a.sample,
+            "figure": a.figure,
+            "suggestion": a.suggestion,
+        }
+        for a in found
+    ]

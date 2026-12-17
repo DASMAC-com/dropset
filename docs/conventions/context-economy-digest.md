@@ -57,6 +57,22 @@ telemetry check-in" introduces: what each part of
   or private target dir goes into a closing `## Trivial sessions` table
   (issue, verb, cost, turns); `--digest-full` keeps its block, and the
   JSON twin carries it either way.
+- **A `## Roles and models` section** prints the day's sessions and forced
+  rebases by role and model, then the rollup over the stored digests: PRs by
+  changed-lines band, and estimate against actual. `--tokens` adds the token
+  columns and `--rollup-days` sets the rollup's span (14 by default). The
+  twin carries the rollup under `rollup`, and each session record two more
+  keys, `rebases_unknown_count` and `enqueues_unread`
+  (`digest_tables.py`).
+- **A `## Daily questions` section follows it**: five standing cost
+  questions (best planned PR size, whether a batch start pays, whether fewer
+  executors cut rebases, whether the opening rebase pays, estimate drift),
+  each printing its figure, the knob it bears on and its PR count, or "not
+  enough data yet" under 5 PRs. An answer that differs from the knob's value
+  in force adds a suggestion line (knob, current, suggested, figure, sample);
+  the digest writes nothing, and the auditor shows each line as a tick. The
+  twin's `questions` key holds them. A question is one function registered in
+  `digest_questions.py`.
 - **The allowlist-refresh mining reads the digests** instead of
   re-running the metrics tool once per session. The purge ages the
   `digest-*` files out with the transcripts. The medians' `history.jsonl`

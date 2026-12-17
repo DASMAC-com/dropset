@@ -324,6 +324,13 @@ ask:
   worktrees and not offered.
 - **Memories**, from step 3: the whole store, each verdict with its fact beside
   the name.
+- **Knob suggestions**, from the digest's `## Daily questions` section
+  (`read_result.py <digest> --section '^Daily questions$'`): each
+  `suggest <knob>: <current> -> <value> (...)` line is one `operator` item,
+  ticked when the operator will set it. A tick **applies nothing**: say the
+  operator sets the value by hand in the dev config until the design on writing
+  ticked values lands. A change larger than a knob is filed as a task through
+  `hand`. No suggestion line, no item.
 
 Then **one `AskUserQuestion` call**: one `multiSelect` question per kind with
 an item in it (none for an empty kind), one option per item, its label the
