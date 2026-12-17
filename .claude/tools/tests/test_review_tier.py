@@ -671,6 +671,82 @@ class IntegrityAdditionsTests(unittest.TestCase):
             )
 
 
+class MovedAndDeferredTests(unittest.TestCase):
+    """What the tagger stops asking about: moved, deferred or idiomatic."""
+
+    def kinds(self, text, roots=()):
+        diffs = rt.parse_diff(text)
+        return [
+            h["kind"]
+            for h in rt.integrity_hits(
+                diffs, kinds_of([d.path for d in diffs]), None, roots
+            )
+        ]
+
+    def test_an_assertion_moved_to_another_file_is_not_a_hit(self):
+        text = diff("tui/tests/a.rs", removed=["assert_eq!(x,  3);"]) + diff(
+            "tui/tests/b.rs", ["    assert_eq!(x, 3);"]
+        )
+        self.assertNotIn("assertion-removed", self.kinds(text))
+
+    def test_an_assertion_moved_into_a_helper_is_not_a_hit(self):
+        text = diff("tui/tests/a.rs", removed=["assert!(ok);"]) + diff(
+            "tui/src/helper.rs", ["assert!(ok);"]
+        )
+        self.assertNotIn("assertion-removed", self.kinds(text))
+
+    def test_a_really_deleted_assertion_still_raises(self):
+        text = diff("tui/tests/a.rs", removed=["assert!(ok);"]) + diff(
+            "tui/tests/b.rs", ["assert!(other);"], start=1
+        )
+        self.assertEqual(self.kinds(text).count("assertion-removed"), 1)
+
+    def test_one_added_assertion_covers_one_removal_only(self):
+        text = (
+            diff("tui/tests/a.rs", removed=["assert!(ok);"])
+            + diff("tui/tests/b.rs", removed=["assert!(ok);"])
+            + diff("tui/tests/c.rs", ["assert!(ok);"])
+        )
+        self.assertEqual(self.kinds(text).count("assertion-removed"), 1)
+
+    def test_a_test_moved_between_files_is_not_a_hit(self):
+        text = diff("tui/tests/a.rs", removed=["#[test]"]) + diff(
+            "tui/tests/b.rs", ["#[test]"]
+        )
+        self.assertNotIn("test-removed", self.kinds(text))
+
+    def test_a_test_removed_with_no_counterpart_still_raises(self):
+        text = diff("tui/tests/a.rs", removed=["#[test]"])
+        self.assertEqual(self.kinds(text), ["test-removed"])
+
+    def test_an_ignore_in_a_run_ignored_crate_is_deferred(self):
+        text = diff("node/tests/a.rs", ["#[ignore]"]) + diff(
+            "node/tests/b.rs", ['#[ignore = "needs a database"]']
+        )
+        self.assertNotIn("test-skipped", self.kinds(text, ("node/**",)))
+
+    def test_an_ignore_in_any_other_crate_still_raises(self):
+        text = diff("tui/tests/a.rs", ["#[ignore]"]) + diff(
+            "tui/tests/b.rs", ['#[ignore = "slow"]']
+        )
+        self.assertEqual(self.kinds(text, ("node/**",)).count("test-skipped"), 2)
+        self.assertEqual(self.kinds(text).count("test-skipped"), 2)
+
+    def test_a_non_ignore_skip_in_a_run_ignored_crate_still_raises(self):
+        text = diff("node/tests/a.py", ["@pytest.mark.skip"])
+        self.assertIn("test-skipped", self.kinds(text, ("node/**",)))
+
+    def test_a_discarded_send_close_or_set_is_not_swallowed(self):
+        for call in ("tx.send(m)", "conn.close()", "flag.set(true)"):
+            text = diff("tui/src/a.rs", [f"    let _ = {call};"])
+            self.assertNotIn("swallowed-exception", self.kinds(text), call)
+
+    def test_any_other_discarded_result_still_raises(self):
+        for call in ("f(x)", "fs::remove_file(p)", "m.lock()"):
+            text = diff("tui/src/a.rs", [f"    let _ = {call};"])
+            self.assertIn("swallowed-exception", self.kinds(text), call)
+
+
 def deletion(path, removed):
     """A whole-file deletion of ``path``."""
     return (

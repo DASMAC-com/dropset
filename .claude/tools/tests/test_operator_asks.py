@@ -222,21 +222,62 @@ class ScanTest(unittest.TestCase):
         )
         self.assertEqual(oa.scan_records(records).asks, [])
 
-    def test_drifted_wording_is_flagged_as_unmatched(self):
+    def test_a_drifted_header_still_matches_by_its_tag(self):
         records = self.records(
             ask_call("a1", "suppression", header="Integrity check"),
             answer("a1", "suppression", "Restore"),
         )
         scan = oa.scan_records(records)
-        self.assertEqual(scan.asks, [])
-        self.assertEqual(scan.unmatched, [(STAMP.rstrip("Z"), ("suppression",))])
+        self.assertEqual([a.kind for a in scan.asks], ["suppression"])
+        self.assertEqual(scan.unmatched, [])
 
-    def test_drifted_tag_is_flagged_as_unmatched(self):
+    def test_a_drifted_tag_still_matches_by_its_kind_word(self):
         records = self.records(
             ask_call("a1", "suppression", tag="[integrity-kind:suppression]"),
             answer("a1", "suppression", "Restore"),
         )
-        self.assertEqual(oa.scan_records(records).asks, [])
+        scan = oa.scan_records(records)
+        self.assertEqual([a.kind for a in scan.asks], ["suppression"])
+        self.assertEqual(scan.unmatched, [])
+
+    def test_a_rewritten_ask_with_no_tag_matches_by_its_words(self):
+        for header, question, kind in (
+            (
+                "Suppression",
+                "The review's integrity probe flagged one suppression in PR 1162: "
+                "keep it?",
+                "suppression",
+            ),
+            (
+                "Test skips",
+                "The integrity check flagged `test-skipped` in a.rs: keep?",
+                "test-skipped",
+            ),
+        ):
+            self.assertEqual(
+                oa.ask_kind({"header": header, "question": question}), kind
+            )
+
+    def test_a_question_naming_no_kind_or_several_is_no_ask(self):
+        for question in (
+            "Keep the integrity scan's boilerplate asks quiet?",
+            "The integrity check flagged a suppression and a placeholder: keep?",
+            "Which suppression shape should we use?",
+        ):
+            self.assertIsNone(oa.ask_kind({"header": "Other", "question": question}))
+
+    def test_an_ask_naming_neither_the_check_nor_a_tag_is_flagged_unmatched(self):
+        records = self.records(
+            call(
+                "a1",
+                "AskUserQuestion",
+                {"questions": [{"header": "Scan", "question": "Keep the noqa?"}]},
+            ),
+            result("a1", "User has answered your questions: ."),
+        )
+        scan = oa.scan_records(records)
+        self.assertEqual(scan.asks, [])
+        self.assertEqual(scan.unmatched, [(STAMP.rstrip("Z"), ("suppression",))])
 
     def test_a_later_pr_mention_does_not_relabel_the_ask(self):
         records = self.records(
