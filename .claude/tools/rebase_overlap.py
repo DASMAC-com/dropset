@@ -809,23 +809,27 @@ def gate_file(gate_out: str | None) -> Path | None:
 
 def recorded_fingerprint(path: Path | None) -> str | None:
     """The fingerprint the gate file records, or ``None`` when it is absent,
-    unreadable or carries none."""
+    unreadable, carries none or records a gate that was not ready."""
     try:
         data = json.loads(path.read_text()) if path else None
     except (OSError, ValueError):
         return None
-    value = data.get("fingerprint") if isinstance(data, dict) else None
+    if not isinstance(data, dict) or data.get("ready") is not True:
+        return None
+    value = data.get("fingerprint")
     return value if isinstance(value, str) and value else None
 
 
 def refresh_gate_head(path: Path, head: str | None) -> None:
-    """Point the gate file's ``head`` at the rebased head, so step 4's check
-    that the gate line's head is HEAD still holds after a skipped verify.
-    Best-effort: an unwritable file leaves the old head, which only makes the
-    next reader re-run the gate."""
+    """Point the gate file's ``head`` at the rebased head and mark its base
+    fresh (the capture just ran on the fetched base), so step 4's check that
+    the gate line's head is HEAD still holds after a skipped verify; the
+    diff, so its ``targets``, is unchanged. Best-effort: an unwritable file
+    leaves the old head, which only makes the next reader re-run the gate."""
     try:
         data = json.loads(path.read_text())
         data["head"] = head
+        data["base_fresh"] = True
         path.write_text(json.dumps(data, indent=2) + "\n")
     except (OSError, ValueError, TypeError, AttributeError):
         pass

@@ -826,16 +826,21 @@ class FetchModeTests(unittest.TestCase):
         # A capture short of ready buys no verify run.
         ver.assert_not_called()
 
-    def _verify_with_gate(self, recorded, may_skip=True, captured=None):
+    def _verify_with_gate(self, recorded, may_skip=True, ready=True):
         """``ro.verify`` against a gate file recording ``recorded`` (``None``:
-        no file); returns the result, the verify mock and the file's path."""
-        captured = captured or self.READY
+        no file); returns the result, the verify mock and the file's content
+        afterwards (``None`` when absent)."""
+        captured = self.READY
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "gate.json"
             if recorded is not None:
-                path.write_text(
-                    json.dumps({"fingerprint": recorded, "head": "old"}), "utf-8"
-                )
+                gate = {
+                    "fingerprint": recorded,
+                    "head": "old",
+                    "ready": ready,
+                    "base_fresh": False,
+                }
+                path.write_text(json.dumps(gate), "utf-8")
             with (
                 mock.patch.object(ro, "capture", return_value=captured),
                 mock.patch.object(
@@ -843,28 +848,31 @@ class FetchModeTests(unittest.TestCase):
                 ) as ver,
             ):
                 result = ro.verify("main", gate_out=str(path), may_skip=may_skip)
-            head = (
-                json.loads(path.read_text("utf-8"))["head"] if path.exists() else None
-            )
-        return result, ver, head
+            after = json.loads(path.read_text("utf-8")) if path.exists() else None
+        return result, ver, after
 
     def test_verify_skips_the_run_on_a_matching_fingerprint(self):
-        (code, block), ver, head = self._verify_with_gate("f" * 64)
+        (code, block), ver, after = self._verify_with_gate("f" * 64)
         self.assertEqual(code, 0)
         ver.assert_not_called()
         self.assertIn("verify-head: skipped", block["verify_head"])
         self.assertIn("f" * 12, block["verify_head"])
-        # The gate file follows the rebased head, so step 4's head check holds.
-        self.assertEqual(head, "a" * 40)
+        # The gate file follows the rebased head and base, so step 4's head
+        # check and its `fresh:` read hold.
+        self.assertEqual(after["head"], "a" * 40)
+        self.assertIs(after["base_fresh"], True)
 
     def test_verify_runs_when_the_skip_does_not_hold(self):
-        for name, recorded, may_skip in (
-            ("changed diff", "e" * 64, True),
-            ("no gate file", None, True),
-            ("verdict forbids it", "f" * 64, False),
+        for name, recorded, may_skip, ready in (
+            ("changed diff", "e" * 64, True, True),
+            ("no gate file", None, True, True),
+            ("verdict forbids it", "f" * 64, False, True),
+            ("recorded gate not ready", "f" * 64, True, False),
         ):
             with self.subTest(name):
-                (code, block), ver, _ = self._verify_with_gate(recorded, may_skip)
+                (code, block), ver, _ = self._verify_with_gate(
+                    recorded, may_skip, ready
+                )
                 self.assertEqual(code, 0)
                 ver.assert_called_once()
                 self.assertEqual(block["verify_head"], "verify-head: GREEN x")
@@ -872,7 +880,13 @@ class FetchModeTests(unittest.TestCase):
     def test_a_gate_file_without_a_fingerprint_never_skips(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "gate.json"
-            for text in ("not json", "[]", '{"fingerprint": null}'):
+            for text in (
+                "not json",
+                "[]",
+                '{"fingerprint": null, "ready": true}',
+                '{"fingerprint": "f", "ready": false}',
+                '{"fingerprint": "f"}',
+            ):
                 path.write_text(text, "utf-8")
                 self.assertIsNone(ro.recorded_fingerprint(path))
             self.assertIsNone(ro.recorded_fingerprint(Path(tmp) / "absent.json"))
@@ -881,7 +895,8 @@ class FetchModeTests(unittest.TestCase):
     def test_a_skipped_verify_says_so_in_the_summary(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "gate.json"
-            path.write_text(json.dumps({"fingerprint": "f" * 64}), "utf-8")
+            gate = {"fingerprint": "f" * 64, "ready": True}
+            path.write_text(json.dumps(gate), "utf-8")
             out, err = io.StringIO(), io.StringIO()
             real = ro.rerun_verdicts
 
