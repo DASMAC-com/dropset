@@ -12,8 +12,10 @@ scheduled: removing the feature, if it happens, is a later upgrade
 under that authority, never a republish (operator ruling,
 2026-10-30). Authorization while the feature is
 enabled is the existing Registry admin set (see **Caller mechanics →
-Admin authority**); a reader of the IDL of a build without the feature
-will find these instructions absent.
+Admin authority**). The gate is a runtime refusal, not a compile-out:
+a build without the feature still wires every teardown instruction,
+and its IDL lists them as any other build's does, but each refuses
+every caller with `TeardownDisabled` (see **Feature gating** below).
 
 ## Rent-holding accounts
 
@@ -190,10 +192,17 @@ differs by leg:
 
 Every instruction introduced above (`close_registry`,
 `close_registry_fee_vault`, `close_market`, `close_market_treasury`,
-`force_withdraw_depositor`, `force_withdraw_leader`) lives behind
-`#[cfg(feature = "admin-teardown")]`. The feature is compiled into
-testnet and mainnet builds, where redeploy-from-scratch is a live
-operational tool. It may be removed by a later upgrade under the
+`force_withdraw_depositor`, `force_withdraw_leader`) is gated by the
+`admin-teardown` Cargo feature, a default feature. The gate is at
+runtime: every build wires all six instructions into the dispatcher
+and the IDL, and only the handler body is `#[cfg]`-selected. With the
+feature on, the handler checks the Registry admin and runs; with it
+off, it returns `TeardownDisabled` to every caller, admin or not,
+ahead of the admin check. Anchor's `#[program]` macro does not carry
+a `#[cfg]` onto its generated dispatch, so a per-instruction
+compile-out is not available. The feature is compiled into testnet
+and mainnet builds, where redeploy-from-scratch is a live operational
+tool. It may be removed by a later upgrade under the
 retained upgrade authority (see **Account lifecycle and rent
 reclamation**); in a build without it, a market's vaults exit only
 through the steady-state leader-driven `CloseVault` / drain path,
