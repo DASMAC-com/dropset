@@ -195,7 +195,8 @@ Every instruction introduced above (`close_registry`,
 `force_withdraw_depositor`, `force_withdraw_leader`) is gated by the
 `admin-teardown` Cargo feature, a default feature. The gate is at
 runtime: every build wires all six instructions into the dispatcher
-and the IDL, and only the handler body is `#[cfg]`-selected. With the
+and the IDL, and only the instruction's body in `#[program]` is
+`#[cfg]`-selected. With the
 feature on, the handler checks the Registry admin and runs; with it
 off, the body is the refusal alone: any caller whose accounts pass
 Anchor's validation gets `TeardownDisabled`, admin or not, and that

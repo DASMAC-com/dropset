@@ -27,16 +27,20 @@ role's private key. The admin tool (`dropset-admin`) takes the
 addresses from its `--config` file (`admin/src/config.rs`) and refuses
 an address no agent serves (`admin/src/keys.rs`).
 
-| Role              | What it signs                                                                |
-| ----------------- | ---------------------------------------------------------------------------- |
-| Admin             | The registry's admin levers: the admin set, market and vault creation, caps  |
-| Upgrade authority | The program's deploy and upgrades                                            |
-| Leader            | The vault leader's custody actions: deposit, withdraw, the drain, rotation   |
-| Quote             | The vault's quote authority; in the admin tool, the emergency `cancel-quote` |
-| Program key       | The program id's keypair, signing a first publish only                       |
+| Role              | What it signs                                                                                   |
+| ----------------- | ----------------------------------------------------------------------------------------------- |
+| Admin             | The admin levers: the admin set, market and vault creation, the vault cap, leader share, freeze |
+| Upgrade authority | The program's deploy and upgrades                                                               |
+| Leader            | The vault leader's custody actions: deposit, withdraw, `close-vault`, rotation                  |
+| Quote             | The vault's quote authority; in the admin tool, the emergency `cancel-quote`                    |
+| Program key       | The program id's keypair, signing a first publish only                                          |
 
-**The upgrade authority is the admin's key unless the config names
-another** (`upgrade_auth`, defaulting to `admin`). The program leans on
+Opening a vault to outside deposits takes two keys: `open-vault` has
+the leader allow them and the admin approve. `rotate-leader` takes the
+new leader's signature beside the old one, so the agent serves both.
+
+**The upgrade authority is the admin's key by default**: the config
+records it as `upgrade_auth`, defaulting to `admin`. The program leans on
 that key at genesis too: `init` refuses any payer but the program's
 upgrade authority, which names the genesis admin
 (`programs/dropset/src/instructions/init.rs`). The config refuses two
