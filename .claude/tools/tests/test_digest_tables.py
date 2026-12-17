@@ -38,15 +38,16 @@ def pr(sid, lines, estimate=None, cost=10.0, rebases=1, forced=0, kind="claude")
     }
 
 
-def twin(date, sessions, target=1000):
+def twin(date, sessions, target=1000, knobs=None):
     return {
         "date": date,
-        "knobs": {dt.TARGET_KEY: target},
+        "knobs": knobs if knobs is not None else {dt.TARGET_KEY: target},
         "sessions": sessions,
     }
 
 
 TOO_FEW = dt.TOO_FEW
+sm_key = dt.sm.target_key
 
 
 class DayTables(unittest.TestCase):
@@ -97,7 +98,7 @@ class Rollup(unittest.TestCase):
 
     def test_bands_and_too_few(self):
         rec = dt.rollup_record(self.twins())
-        bands = {b["key"]: b for b in rec["bands"]}
+        bands = {b["key"]: b for b in rec["kinds"]["claude"]["bands"]}
         self.assertEqual(bands["under_150"]["prs"], 6)
         self.assertFalse(bands["under_150"]["too_few"])
         self.assertEqual(bands["150_299"]["prs"], 5)
@@ -110,16 +111,61 @@ class Rollup(unittest.TestCase):
 
     def test_estimate_against_actual(self):
         rec = dt.rollup_record(self.twins())
-        roles = {r["role"]: r for r in rec["estimate"]["roles"]}
+        k = rec["kinds"]["claude"]
+        roles = {r["role"]: r for r in k["estimate"]["roles"]}
         row = roles["Claude task"]
         self.assertEqual(row["prs"], 11)
         self.assertEqual(row["estimated"], 150)
         self.assertEqual(row["actual"], 200)
         self.assertAlmostEqual(row["drift"], 200 / 150 - 1)
-        self.assertEqual(rec["left_out"]["no_estimate"], 1)
+        self.assertEqual(k["left_out"]["no_estimate"], 1)
         # big1 planned at 900, under 1,000, ended at 1,200.
-        self.assertEqual(rec["estimate"]["over_target_planned_under"], 1)
+        self.assertEqual(k["estimate"]["over_target_planned_under"], 1)
         self.assertIn("+33%", "\n".join(dt.rollup_lines(rec)))
+
+    def test_each_kind_has_its_own_count_bands_and_too_few_rule(self):
+        claude = [pr(f"c{i}", 100) for i in range(5)]
+        product = [pr(f"p{i}", 100, kind="product") for i in range(2)]
+        rec = dt.rollup_record([twin("2026-12-10", claude + product)])
+        by_kind = {
+            kind: {b["key"]: b for b in rec["kinds"][kind]["bands"]}
+            for kind in dt.KINDS
+        }
+        self.assertFalse(by_kind["claude"]["under_150"]["too_few"])
+        self.assertTrue(by_kind["product"]["under_150"]["too_few"])
+        self.assertEqual(by_kind["product"]["under_150"]["prs"], 2)
+        text = "\n".join(dt.rollup_lines(rec))
+        self.assertIn("PRs by changed lines, Claude tasks, 1 day", text)
+        self.assertIn("PRs by changed lines, product tasks, 1 day", text)
+        self.assertIn("Estimate against actual, product tasks", text)
+
+    def test_over_target_counts_against_the_kinds_own_value(self):
+        # Planned 600 and ended 900: over a 700 target, under an 1,000 one.
+        knobs = {
+            sm_key("claude"): 700,
+            sm_key("product"): 1000,
+        }
+        sessions = [
+            pr("c", 900, estimate=600, kind="claude"),
+            pr("p", 900, estimate=600, kind="product"),
+        ]
+        rec = dt.rollup_record([twin("2026-12-10", sessions, knobs=knobs)])
+        over = {
+            k: rec["kinds"][k]["estimate"]["over_target_planned_under"]
+            for k in dt.KINDS
+        }
+        self.assertEqual(over, {"claude": 1, "product": 0})
+        self.assertEqual(rec["kinds"]["claude"]["target"], 700)
+        text = "\n".join(dt.rollup_lines(rec))
+        self.assertIn("planned under 700", text)
+        self.assertIn("planned under 1,000", text)
+
+    def test_a_pr_with_no_kind_is_left_out_and_said(self):
+        sessions = [pr("a", 100, kind=None), pr("b", 100)]
+        rec = dt.rollup_record([twin("2026-12-10", sessions)])
+        self.assertEqual(rec["left_out"]["kind_unknown"], 1)
+        self.assertEqual(sum(k["prs"] for k in rec["kinds"].values()), 1)
+        self.assertIn("1 PR(s) (kind unknown)", "\n".join(dt.rollup_lines(rec)))
 
     def test_a_session_spanning_days_counts_once(self):
         s = pr("same", 100)
@@ -135,8 +181,11 @@ class Rollup(unittest.TestCase):
         self.assertIn("at most", text)
 
     def test_target_from_the_newest_knobs(self):
+        # A digest stored before the split holds only the retired single key,
+        # which both kinds read.
         rec = dt.rollup_record([twin("2026-12-10", [pr("a", 100)], target=500)])
-        self.assertEqual(rec["target"], 500)
+        self.assertEqual(rec["kinds"]["claude"]["target"], 500)
+        self.assertEqual(rec["kinds"]["product"]["target"], 500)
 
 
 class ReadDigests(unittest.TestCase):
@@ -168,7 +217,7 @@ class ReadDigests(unittest.TestCase):
 
     def test_too_few_band_still_stores_tokens(self):
         rec = dt.rollup_record([twin("2026-12-10", [pr("a", 100)])])
-        band = rec["bands"][0]
+        band = rec["kinds"]["claude"]["bands"][0]
         self.assertTrue(band["too_few"])
         self.assertEqual(band["tokens"], [1, 2, 3, 4])
         self.assertNotIn("per_line", band)

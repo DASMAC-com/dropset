@@ -77,12 +77,14 @@ The digest's `## Flows` section answers it by measurement
 across the day's sessions, ranked by the prefix replay one tool run in
 their place would save.
 
-**The line band: the planned PR size, the dev config's
-`breakdown.pr_target_lines`** (read it with
-`python3 .claude/tools/dev_config.py get breakdown.pr_target_lines`), set from
-the fleet's merged PRs measured against per-session cost. Read it as a shape,
-not as current dollars — each model's rate lives in the untracked dev config's
-`models.rates` — and as **two separate bounds**, not one curve:
+**The line band: the planned PR size, one dev config value per kind of task**,
+`breakdown.pr_target_lines_claude` for a task whose title carries `Claude:`
+and `breakdown.pr_target_lines_product` for any other (the retired
+`breakdown.pr_target_lines` still seeds both while set). The kinds run on
+different tiers, so each is set from the merged PRs of its kind measured
+against per-session cost. Read it as a shape, not as current dollars — each
+model's rate lives in the untracked dev config's `models.rates` — and as **two
+separate bounds**, not one curve:
 
 **The LOWER bound is per-line, and it is what "smaller is not
 monotonically cheaper" means.** There is a per-PR overhead floor of
@@ -103,7 +105,7 @@ its band-mates' per-line cost.
 
 The operative numbers:
 
-- **Plan each PR at or under `breakdown.pr_target_lines`.** It is a
+- **Plan each PR at or under its kind's value above.** It is a
   planning input, read when work is broken into tasks, never a limit on
   a PR in flight: a PR past it goes into the regular review, which asks
   nothing about size. The figure is a **chosen** value rather than a
@@ -342,7 +344,8 @@ Session 461a5a52
 ```
 
 `Over PR target` prints only when the changed lines pass
-`breakdown.pr_target_lines` (1,000 when unset), with the target as its value.
+the session's kind value of `breakdown.pr_target_lines_claude` / `_product`
+(1,000 when unset), with the target as its value.
 `Opening rebase` in the first table prints for a build session that reached
 review: `yes`, `no, switched off` (`review.opening_rebase`) or
 `no, main had not moved`. The second table comes from the rebase episode record:

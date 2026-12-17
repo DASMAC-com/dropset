@@ -28,6 +28,7 @@ from typing import Callable
 
 import digest_cycling as dc
 import digest_tables as dt
+import session_metrics as sm
 
 MIN_PRS = dt.MIN_PRS
 NOT_ENOUGH = "not enough data yet"
@@ -116,17 +117,30 @@ def _band_top(index: int) -> int | None:
     return dt.BANDS[index + 1][1] - 1 if index + 1 < len(dt.BANDS) else None
 
 
-@question
-def best_pr_size(ctx: Context) -> Answer:
+def _kind_prs(ctx: Context, kind: str) -> list[dict]:
+    return [p for p in ctx.prs if p.get("kind") == kind]
+
+
+def _kind_target(ctx: Context, kind: str) -> int | None:
+    """The kind's planned size in force; a digest stored before the split holds
+    only the retired single key, read as both kinds' value."""
+    key = sm.target_key(kind)
+    value = _int(ctx.knobs.get(key))
+    return value if value is not None else _int(ctx.knobs.get(TARGET_KEY))
+
+
+def best_pr_size(ctx: Context, kind: str) -> Answer:
+    prs = _kind_prs(ctx, kind)
     a = Answer(
-        "best_pr_size",
-        "Best planned PR size (lowest cost per changed line)",
-        TARGET_KEY,
-        len(ctx.prs),
+        f"best_pr_size_{kind}",
+        f"Best planned PR size for {dt.KIND_LABELS[kind]} "
+        "(lowest cost per changed line)",
+        sm.target_key(kind),
+        len(prs),
     )
     best = None
     for i, (key, low, label) in enumerate(dt.BANDS):
-        members = [p for p in ctx.prs if dt._band(p["changed_lines"])[0] == key]
+        members = [p for p in prs if dt._band(p["changed_lines"])[0] == key]
         if len(members) < MIN_PRS:
             continue
         per_line = sum(map(dt._cost, members)) / sum(
@@ -138,13 +152,22 @@ def best_pr_size(ctx: Context) -> Answer:
         return a
     per_line, i, label, n = best
     a.figure = f"{label} lines, ${per_line:.3f} per line over {n} PRs"
-    current = _int(ctx.knobs.get(TARGET_KEY))
+    current = _kind_target(ctx, kind)
     if current is None:
         return a
     low, top = dt.BANDS[i][1], _band_top(i)
     inside = current >= low and (top is None or current <= top)
     # Below an open-ended band the suggestion is its floor.
     return _suggest(a, current, current if inside else (low if top is None else top))
+
+
+def _per_kind(fn: Callable[[Context, str], Answer]) -> None:
+    """Register ``fn`` once per kind of task, in :data:`dt.KINDS` order."""
+    for kind in dt.KINDS:
+        question(lambda ctx, kind=kind: fn(ctx, kind))
+
+
+_per_kind(best_pr_size)
 
 
 def _forced_by_live(ctx: Context) -> dict[int, dict]:
@@ -278,13 +301,13 @@ def opening_rebase_pays(ctx: Context) -> Answer:
     return _suggest(a, "on", "on" if deq_pp >= open_pp else "off")
 
 
-@question
-def estimate_drift(ctx: Context) -> Answer:
-    est = [p for p in ctx.prs if p.get("estimate_lines")]
+def estimate_drift(ctx: Context, kind: str) -> Answer:
+    est = [p for p in _kind_prs(ctx, kind) if p.get("estimate_lines")]
     a = Answer(
-        "estimate_drift",
-        "How far estimates drift (estimate against actual, as a margin)",
-        TARGET_KEY,
+        f"estimate_drift_{kind}",
+        f"How far estimates drift for {dt.KIND_LABELS[kind]} "
+        "(estimate against actual, as a margin)",
+        sm.target_key(kind),
         len(est),
     )
     if len(est) < MIN_PRS:
@@ -292,12 +315,15 @@ def estimate_drift(ctx: Context) -> Answer:
     estimated = dt._median([p["estimate_lines"] for p in est])
     actual = dt._median([p["changed_lines"] for p in est])
     a.figure = f"median estimated {estimated:,.0f}, actual {actual:,.0f} lines"
-    current = _int(ctx.knobs.get(TARGET_KEY))
+    current = _kind_target(ctx, kind)
     if current is None or not actual:
         return a
     margin = max(round(current * estimated / actual / ROUND_TO), 1) * ROUND_TO
     # Within one rounding step is no drift worth a tick.
     return _suggest(a, current, current if abs(margin - current) < ROUND_TO else margin)
+
+
+_per_kind(estimate_drift)
 
 
 def _cycle_point(ctx: Context, role: str, text: str) -> Answer:

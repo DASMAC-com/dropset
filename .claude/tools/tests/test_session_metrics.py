@@ -2044,13 +2044,23 @@ class ExitBrief(unittest.TestCase):
 
     def test_the_context_reads_the_target_and_the_opening_switch(self):
         report = self._report(sm.SUBSTRATE_BEDROCK)
-        values = {"breakdown.pr_target_lines": 500, "review.opening_rebase": False}
+        values = {
+            "breakdown.pr_target_lines_product": 500,
+            "breakdown.pr_target_lines_claude": 300,
+            "review.opening_rebase": False,
+        }
         with mock.patch.object(sm, "_config", values.get):
             ctx = sm.brief_context(report, "sid", pathlib.Path("/none"), 9)
+        # No recorded launch kind plans as a product task.
         self.assertEqual((ctx.target, ctx.opening_off), (500, True))
         with mock.patch.object(sm, "_config", lambda key: None):
             ctx = sm.brief_context(report, "sid", pathlib.Path("/none"), 9)
         self.assertEqual((ctx.target, ctx.opening_off), (1000, False))
+
+    def test_each_kind_of_task_reads_its_own_target_key(self):
+        self.assertEqual(sm.target_key("claude"), "breakdown.pr_target_lines_claude")
+        self.assertEqual(sm.target_key("product"), "breakdown.pr_target_lines_product")
+        self.assertEqual(sm.target_key(None), "breakdown.pr_target_lines_product")
 
     def test_no_row_carries_text_after_its_value(self):
         text = sm.to_brief(self._build_report(), "x", 1348, sm.BriefContext())

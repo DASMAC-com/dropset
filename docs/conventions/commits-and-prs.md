@@ -158,18 +158,16 @@ resolves its own conflicts and the operator is never asked to rebase
   mark-Done gates, the first two waived for an in-band Todo task
   (the next bullet). (Session metrics is deliberately **not** a gate:
   `review-pr` files it unprompted, just before the close question.)
-- **An in-band Todo task runs review and enqueue unasked.** For an
-  issue the operator ratified to Todo, that ratification is the
-  pre-approval: the init-pr → review-pr handoff and the merge-queue
-  enqueue are normal steps in the flow, not gates. The session asks
-  only when the diff falls under the abridged-tier threshold (the
-  opt-down is the operator's to take), when a design question is
-  still open, or when the signer is locked at the enqueue. Size is never
-  asked at review: the planned PR size binds when work is broken into
-  tasks (`breakdown.pr_target_lines`), and a PR past it enters the
-  regular review. A long
-  session enters review in place. Each unasked step is announced in
-  one line, not asked. The post-merge Done ratification stays the
+- **An in-band Todo task runs review and enqueue unasked.** For an issue the
+  operator ratified to Todo, that ratification is the pre-approval: the init-pr
+  → review-pr handoff and the merge-queue enqueue are normal steps in the flow,
+  not gates. The session asks only when the diff falls under the abridged-tier
+  threshold (the opt-down is the operator's to take), when a design question is
+  still open, or when the signer is locked at the enqueue. Size is never asked
+  at review: the planned PR size binds when work is broken into tasks
+  (`breakdown.pr_target_lines_claude` / `_product`), and a PR past it enters the
+  regular review. A long session enters review in place. Each unasked step is
+  announced in one line, not asked. The post-merge Done ratification stays the
   operator's, always asked.
 - **A permission denial of the enqueue or the review diff gets one ask.** Auto
   mode's classifier can refuse either call. The session asks once through

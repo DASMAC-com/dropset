@@ -59,11 +59,13 @@ telemetry check-in" introduces: what each part of
   JSON twin carries it either way.
 - **A `## Roles and models` section** prints the day's sessions and forced
   rebases by role and model, then the rollup over the stored digests: PRs by
-  changed-lines band, and estimate against actual. `--tokens` adds the token
-  columns and `--rollup-days` sets the rollup's span (14 by default). The
-  twin carries the rollup under `rollup`, and each session record two more
-  keys, `rebases_unknown_count` and `enqueues_unread`
-  (`digest_tables.py`). One **cycling table** per daily role (schedule,
+  changed-lines band, and estimate against actual, each printed once per kind of
+  task (Claude, product) with its own count, its own "too few" rule and its own
+  planned size; a PR with no recorded kind is left out and counted. `--tokens`
+  adds the token columns and `--rollup-days` sets the rollup's span (14 by
+  default). The twin carries the rollup under `rollup` (a `kinds` record per
+  kind), and each session record two more keys, `rebases_unknown_count` and
+  `enqueues_unread` (`digest_tables.py`). One **cycling table** per daily role (schedule,
   curate) follows, over the same span: turns, cost per turn and share of cost
   by prefix band, the bootstrap cost, the prefix after it, the growth per
   turn, the cycle asks answered no, and the lowest-cost cycle point beside
@@ -75,14 +77,15 @@ telemetry check-in" introduces: what each part of
 - **A `## Daily questions` section follows it**: seven standing cost questions
   (best planned PR size, whether a batch start pays, whether fewer executors cut
   rebases, whether the opening rebase pays, estimate drift, and each daily
-  role's lowest-cost cycle point), each printing its figure, the knob it bears
-  on and its sample (PRs; sessions for a cycle point), or "not enough data yet"
-  under 5 of them. An answer that differs from the knob's value in force adds a
-  suggestion line (knob, current, suggested, figure, sample); the digest writes
-  nothing, and the analyst shows each line as a tick (`analyze` step 4). Two
-  questions may suggest different values for one knob. The twin's `questions`
-  key holds them. A question is one function registered in
-  `digest_questions.py`.
+  role's lowest-cost cycle point; the size and the drift are asked once per kind
+  of task, each bearing on that kind's own key), each printing its figure, the
+  knob it bears on and its sample (PRs; sessions for a cycle point), or "not
+  enough data yet" under 5 of them. An answer that differs from the knob's value
+  in force adds a suggestion line (knob, current, suggested, figure, sample);
+  the digest writes nothing, and the analyst shows each line as a tick
+  (`analyze` step 4). Two questions may suggest different values for one knob.
+  The twin's `questions` key holds them. A question is one function registered
+  in `digest_questions.py`.
 - **The allowlist-refresh mining reads the digests** instead of
   re-running the metrics tool once per session. The purge ages the
   `digest-*` files out with the transcripts. The medians' `history.jsonl`

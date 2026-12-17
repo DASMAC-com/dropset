@@ -190,9 +190,48 @@
     },
     {
       "anchor": "docs/conventions/context-economy.md \u2192 The line band",
-      "default": 1000,
+      "default": null,
       "desc": "The planned size of one PR, in changed lines",
       "key": "breakdown.pr_target_lines",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "retired": true,
+      "verbs": [
+        "architect",
+        "curate",
+        "init-pr",
+        "linear-task",
+        "merge-tasks",
+        "schedule",
+        "trim-context"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/context-economy.md \u2192 The line band",
+      "default": 1000,
+      "desc": "The planned size of one Claude task's PR, in changed lines",
+      "fallback": "breakdown.pr_target_lines",
+      "key": "breakdown.pr_target_lines_claude",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "architect",
+        "curate",
+        "init-pr",
+        "linear-task",
+        "merge-tasks",
+        "schedule",
+        "trim-context"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/context-economy.md \u2192 The line band",
+      "default": 1000,
+      "desc": "The planned size of one product task's PR, in changed lines",
+      "fallback": "breakdown.pr_target_lines",
+      "key": "breakdown.pr_target_lines_product",
       "kind": "knob",
       "pinned": false,
       "required": false,

@@ -111,16 +111,16 @@ holds a directory, never a bare hostname-valid `name.ext`
 
 ## The Estimate field
 
-`**Estimate**: ~<n> changed lines` — one line on every filed task,
-written by whoever files it, beside the fingerprint. It records how
-large the task is expected to be, so the planned PR size
-(`breakdown.pr_target_lines`, `context-economy.md` → "The line band")
-can be checked before the task starts. Whoever appends a part to a task
-updates the line in the same write. An estimate past the target is said
-to the curator, who decides whether the task splits before it starts;
-the target is one value and does not change per task. Filing refuses
-only a malformed line (`linear_issue.py` `check_estimate`), never a
-large one.
+`**Estimate**: ~<n> changed lines` — one line on every filed task, written by
+whoever files it, beside the fingerprint. It records how large the task is
+expected to be, so the planned PR size for its kind
+(`breakdown.pr_target_lines_claude` for a `Claude:` title, else `_product`;
+`context-economy.md` → "The line band") can be checked before the task starts.
+Whoever appends a part to a task updates the line in the same write. An estimate
+past the target is said to the curator, who decides whether the task splits
+before it starts; the target is its kind's value and does not change per task.
+Filing refuses only a malformed line (`linear_issue.py` `check_estimate`), never
+a large one.
 
 ## The Servers field
 

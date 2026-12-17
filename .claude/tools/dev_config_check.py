@@ -595,6 +595,8 @@ def compare_report(
             if found:
                 break
         retired = key in manifest.retired_rows
+        # A fallback is the retired key's value seeding this row; this row is
+        # still unset, and the retired key's own line says it is retired.
         if not found:
             if not retired:
                 miss = raw["required"] and not _lifted(config, raw)

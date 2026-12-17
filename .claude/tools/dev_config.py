@@ -298,6 +298,14 @@ class Row:
     # Retired spellings of this key a file may still set, read when the
     # file omits the key itself, so a rename lands before the file is edited.
     aliases: tuple[str, ...] = ()
+    # A retired row's key this row reads while the file omits both its own key
+    # and its aliases, so one retired value can seed several successors.
+    fallback: str | None = None
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """The spellings read in order: the key, its aliases, its fallback."""
+        return (self.key, *self.aliases, *([self.fallback] if self.fallback else []))
 
     @property
     def section(self) -> str:
@@ -350,7 +358,12 @@ def load_manifest(path: Path) -> dict[str, Row]:
             default=raw.get("default"),
             pinned=bool(raw.get("pinned", False)),
             aliases=_aliases(path, key, raw.get("aliases", [])),
+            fallback=raw.get("fallback"),
         )
+        if row.fallback is not None and not (
+            isinstance(row.fallback, str) and KEY_SHAPE.fullmatch(row.fallback)
+        ):
+            raise DevConfigError(f"{path}: {key}: fallback is a section.name key")
         if (row.top == SECRETS) != (kind == SECRET_REF):
             raise DevConfigError(
                 f"{path}: {key}: a secret-ref lives under [secrets], and only it"
@@ -376,6 +389,9 @@ def load_manifest(path: Path) -> dict[str, Row]:
                     f"{path}: {key}: alias {alias} is already a key or alias"
                 )
             owners[alias] = key
+    for key, row in rows.items():
+        if row.fallback is not None and row.fallback not in rows:
+            raise DevConfigError(f"{path}: {key}: fallback {row.fallback} is no row")
     return rows
 
 
@@ -466,7 +482,7 @@ class DevConfig:
     def _validate(self, path: Path, parsed: dict) -> None:
         """Every known key the file sets, type and secret shape, or raise."""
         for key, row in self.rows.items():
-            for name in (key, *row.aliases):
+            for name in row.names:
                 found, value = _lookup(parsed, name)
                 if found:
                     break
@@ -513,7 +529,7 @@ class DevConfig:
         """The typed value, or the manifest default when the file omits it."""
         row = self.row(key)
         data = self.data()
-        for name in (key, *row.aliases):
+        for name in row.names:
             found, value = _lookup(data, name)
             if found:
                 break

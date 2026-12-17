@@ -21,8 +21,10 @@ lever_prs = 2
 region = "us-west-2"
 
 [breakdown]
-# The planned size of one PR, in changed lines
-pr_target_lines = 1000
+# The planned size of one Claude task's PR, in changed lines
+pr_target_lines_claude = 1000
+# The planned size of one product task's PR, in changed lines
+pr_target_lines_product = 1000
 
 [cargo_pool]
 # Share one pool of cargo build lanes between sessions
