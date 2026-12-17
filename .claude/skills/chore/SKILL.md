@@ -139,7 +139,7 @@ the analyst's purge ask).
       call after it; the close's cost line and the exit estimate count
       them. On the yes, the session's **last** tool call
       **ends** it: Done, the cost line, the tab marked green and moved
-      leftmost, then its own client; the operator closes the tab, the
+      first, then its own client; the operator closes the tab, the
       outcome on it and in the close log (a failed write or append
       keeps the client alive, saying why):
 
@@ -153,7 +153,7 @@ the analyst's purge ask).
       no body is re-sent); **on a skipped ask** none was appended, so
       append a real resume brief instead. Then end the same way
       with no state written, the issue In Progress — the cost line, the
-      tab green and leftmost, then the client (a pause whose body does
+      tab green and first, then the client (a pause whose body does
       not end in a brief is refused):
 
       ```sh

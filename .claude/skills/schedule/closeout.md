@@ -105,7 +105,7 @@ python3 .claude/tools/close_session.py --end
 ```
 
 No issue and no state: the cost line is only printed. The tab
-stays, green at the left edge, and the operator closes it; the
+stays, green and first, and the operator closes it; the
 outcome is on the tab and in the close log
 (`docs/conventions/fleet-winddown.md` → "The day's end order").
 **A session that went unreachable or has not stood down** keeps it

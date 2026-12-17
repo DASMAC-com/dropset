@@ -1978,7 +1978,7 @@ class LastStepTests(unittest.TestCase):
     def test_a_clean_signal_is_recorded_and_logged(self):
         result, step = self._step([])
         self.assertEqual(result["tab"], {"marked": True, "moved": True, "misses": []})
-        self.assertIn("green at the left edge", result["notes"][-1])
+        self.assertIn("green and first", result["notes"][-1])
         [entry] = [json.loads(x) for x in self.log.read_text().splitlines()]
         self.assertEqual(entry["session"], "sid-1")
         self.assertEqual(entry["mode"], "close")
@@ -1988,7 +1988,7 @@ class LastStepTests(unittest.TestCase):
 
     def test_iterm_absent_or_no_tty_marks_and_moves_nothing(self):
         for misses in (
-            ["could not mark /dev/ttys001", "could not move /dev/ttys001 leftmost"],
+            ["could not mark /dev/ttys001", "could not move /dev/ttys001 first"],
             ["no caller tty: the tab is left as it is"],
         ):
             with self.subTest(misses):
@@ -2035,10 +2035,10 @@ class LastStepTests(unittest.TestCase):
         self.assertIs(entry["client_exited"], True)
 
     def test_a_miss_is_named_on_the_tty(self):
-        _, step = self._step(["could not move /dev/ttys001 leftmost"])
+        _, step = self._step(["could not move /dev/ttys001 first"])
         _, written = self._after(step, alive=lambda p: p != 4242)
         self.assertEqual(
-            written[0][1], "session ended; tab: could not move /dev/ttys001 leftmost"
+            written[0][1], "session ended; tab: could not move /dev/ttys001 first"
         )
 
     def test_a_client_that_outlives_the_sigterm_says_so(self):
@@ -2232,7 +2232,7 @@ class EndClientTests(unittest.TestCase):
         result = {"dry_run": False, "client_pid": 4242, "end": True}
         result["notes"] = []
         order = mock.MagicMock()
-        order.signal.return_value = ["could not move /dev/ttys001 leftmost"]
+        order.signal.return_value = ["could not move /dev/ttys001 first"]
         out = io.StringIO()
         with (
             mock.patch.object(close_session, "close", return_value=(0, result)),
@@ -2252,10 +2252,10 @@ class EndClientTests(unittest.TestCase):
             {
                 "marked": True,
                 "moved": False,
-                "misses": ["could not move /dev/ttys001 leftmost"],
+                "misses": ["could not move /dev/ttys001 first"],
             },
         )
-        self.assertNotIn("green at the left edge", " ".join(printed["notes"]))
+        self.assertNotIn("green and first", " ".join(printed["notes"]))
         self.assertIn("could not move", " ".join(printed["notes"]))
 
     def test_no_after_exit_child_without_a_kill(self):

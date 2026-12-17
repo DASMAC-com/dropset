@@ -35,6 +35,7 @@ MANIFEST = {
         {"key": "fleet.total", "kind": "knob", "default": 6},
         {"key": "fleet.label", "kind": "knob", "default": None},
         {
+            "aliases": ["iterm.retired_rightmost"],
             "key": "iterm.rightmost",
             "kind": "toggle",
             "default": True,
@@ -170,6 +171,38 @@ class TestGet(Fixture):
         self.write('[iterm]\nrightmost = "yes"\n')
         with self.assertRaisesRegex(dc.DevConfigError, "iterm.rightmost.*toggle"):
             self.config().get("iterm.rightmost")
+
+    def test_a_retired_alias_reads_as_the_key(self) -> None:
+        self.write("[iterm]\nretired_rightmost = false\n")
+        self.assertIs(self.config().get("iterm.rightmost"), False)
+
+    def test_the_key_wins_over_its_alias(self) -> None:
+        self.write("[iterm]\nrightmost = true\nretired_rightmost = false\n")
+        self.assertIs(self.config().get("iterm.rightmost"), True)
+
+    def test_a_wrong_type_on_an_alias_raises_naming_it(self) -> None:
+        self.write('[iterm]\nretired_rightmost = "yes"\n')
+        with self.assertRaisesRegex(dc.DevConfigError, "iterm.retired_rightmost"):
+            self.config().get("iterm.rightmost")
+
+    def test_an_alias_naming_a_key_is_refused(self) -> None:
+        rows = [
+            {"key": "a.b", "kind": "toggle", "aliases": ["a.c"]},
+            {"key": "a.c", "kind": "toggle"},
+        ]
+        self.manifest.write_text(json.dumps({"rows": rows}), encoding="utf-8")
+        self.write("")
+        with self.assertRaisesRegex(dc.DevConfigError, "alias a.c"):
+            self.config().get("a.b")
+
+    def test_a_malformed_alias_list_is_refused(self) -> None:
+        self.manifest.write_text(
+            json.dumps({"rows": [{"key": "a.b", "kind": "toggle", "aliases": "x"}]}),
+            encoding="utf-8",
+        )
+        self.write("")
+        with self.assertRaisesRegex(dc.DevConfigError, "aliases"):
+            self.config().get("a.b")
 
 
 class TestReload(Fixture):

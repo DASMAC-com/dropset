@@ -484,7 +484,7 @@ class TabMarkers(unittest.TestCase):
     def markers(self, tab):
         return asyncio.run(ir._tab_markers(tab))
 
-    def test_a_split_tab_takes_its_leftmost_worker_kind(self):
+    def test_a_split_tab_takes_its_first_worker_kind(self):
         tab = _FakeTab("S", "/dev/ttys1", "architect", panes=("task", "chore"))
         self.assertEqual(self.markers(tab), (None, "chore", None))
 

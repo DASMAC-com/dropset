@@ -590,7 +590,10 @@ def compare_report(
     lines = []
     for key, row in sorted(manifest.rows.items()):
         raw = manifest.raw[key]
-        found, value = dc._lookup(data, key)
+        for name in (key, *row.aliases):
+            found, value = dc._lookup(data, name)
+            if found:
+                break
         retired = key in manifest.retired_rows
         if not found:
             if not retired:
@@ -608,7 +611,8 @@ def compare_report(
             default = dc.scalar_text(row.default) or "none"
             shown = f"{dc.scalar_text(value)} (default {default})"
         lines.append(Line(key, raw["desc"], status, shown))
-    return lines, _leaves(data, set(manifest.rows))
+    known = set(manifest.rows).union(*(r.aliases for r in manifest.rows.values()))
+    return lines, _leaves(data, known)
 
 
 def worktree_readers(keys: list[str], worktrees: Path) -> dict[str, list[str]]:

@@ -65,12 +65,12 @@ line (and the open PR's dismissal, if any): the session ends itself, the tab
 stays, the operator closes it. No tool closes a tab. In order:
 
 1. Signal the tab: the green parked attend mark, then the move to the
-   leftmost position in its window (``iterm_api.signal_parked``). A close
+   first position in its window (``iterm_api.signal_parked``). A close
    that removed its worktree signals from the main checkout's copy of
    ``iterm_api`` with that checkout as its working directory, since the
    attend script and the driver file of the session's own tree went with it.
 2. Record the outcome: ``tab`` in the result (``{marked, moved, misses}``),
-   the closing note composed from it — green at the left edge only when
+   the closing note composed from it — green and first only when
    both calls succeeded — and one JSON line appended to the git-ignored
    close log in the main checkout, ``.claude/scratch/close-log.jsonl``
    (time, session, issue, mode, state, marked, moved, misses,
@@ -78,7 +78,7 @@ stays, the operator closes it. No tool closes a tab. In order:
 3. End the client: the bounded SIGTERM below. The tool dies with its client,
    so a detached child (its own session, streams on ``/dev/null``) waits for
    the exit, fills ``client_exited`` into the log line, and writes one line
-   onto the tab — ``session ended: tab green, leftmost``, or the misses by
+   onto the tab — ``session ended: tab green, first``, or the misses by
    name, or that the client outlived the SIGTERM — only while the tab's own
    shell still holds the tty. With no tty, a closed tab or a reused tty the
    line is skipped and the log alone carries the outcome.
@@ -312,7 +312,7 @@ CLOSE_LOG = Path(".claude") / "scratch" / "close-log.jsonl"
 #: bounded wait, plus a margin for the client's teardown.
 AFTER_WAIT = EXIT_WAIT + 5.0
 #: The tty line of a clean end.
-CLEAN_LINE = "session ended: tab green, leftmost"
+CLEAN_LINE = "session ended: tab green, first"
 # The note a failed cost-line append leaves when it spares the client.
 KEPT_ALIVE = "client left running so this is seen; close the tab by hand"
 NO_UPSTREAM_PREFIX = "no upstream"
@@ -1549,7 +1549,7 @@ def last_step(
 ) -> dict:
     """The shared last step every live park, Done / Canceled close and
     ``--end`` runs before the client ends: signal the tab (the green parked
-    mark, then the move leftmost), then record what happened — ``result["tab"]``,
+    mark, then the move to first), then record what happened — ``result["tab"]``,
     the closing note composed from that outcome, and one close-log line.
     A failed signal or log write is recorded, never a stop. Returns what the
     detached after-exit child needs: the log record, its path and the tty."""
@@ -1624,10 +1624,10 @@ def tab_outcome(misses: list[str]) -> dict:
 
 
 def tab_note(tab: dict) -> str:
-    """The closing note's tab half: green at the left edge only when both
+    """The closing note's tab half: green and first only when both
     calls succeeded, else each miss by name."""
     if tab["marked"] and tab["moved"]:
-        return "the tab is green at the left edge, for the operator to close"
+        return "the tab is green and first, for the operator to close"
     return (
         f"the tab is not fully signalled ({'; '.join(tab['misses'])}); "
         "the operator closes it"
@@ -1692,7 +1692,7 @@ def tty_line(record: dict, exited: bool, pid: int) -> str:
     )
     if record["misses"]:
         return f"{head}; tab: {'; '.join(record['misses'])}"
-    return f"{head}; tab green, leftmost"
+    return f"{head}; tab green, first"
 
 
 def holds_tty(
@@ -1818,7 +1818,7 @@ def signal_tab(
     signal_parked: Callable[[], list[str]] | None = None,
     main_checkout: str | None = None,
 ) -> list[str]:
-    """Mark the ending session's own tab green and move it leftmost, so an
+    """Mark the ending session's own tab green and move it first, so an
     end reads at a glance. Returns what could not be done, ``[]`` on full
     success, for the last step to record: no iTerm, the integration disabled,
     no caller tty or a refused call never blocks the end. Those expected

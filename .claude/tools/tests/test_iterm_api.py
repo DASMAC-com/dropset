@@ -765,7 +765,7 @@ class FocusIsHandedBack(unittest.TestCase):
 
 
 class DispatchPlacement(unittest.TestCase):
-    """A dispatch lands in the background, just left of a rightmost planning
+    """A dispatch lands in the background, just before a last planning
     tab, and hands focus back to the tab the operator was READING — not to the
     planning tab that dispatched."""
 
@@ -826,7 +826,7 @@ class DispatchPlacement(unittest.TestCase):
         roles = asyncio.run(iterm_api._tab_roles(window))
         return iterm_api.insert_index(roles, None)
 
-    def test_a_rightmost_planning_tab_takes_new_tabs_on_its_left(self):
+    def test_a_last_planning_tab_takes_new_tabs_before_it(self):
         tabs = [self._tab("a"), self._tab("b"), self._tab("plan", "plan")]
         window = self._window(tabs, current=tabs[0])
         self.assertEqual(self._worker_index(window), 2)
@@ -852,13 +852,13 @@ class DispatchPlacement(unittest.TestCase):
         tab.sessions = tab.sessions + self._tab("other", "curate").sessions
         self.assertEqual(asyncio.run(iterm_api._tab_role(tab)), "curate")
 
-    def test_a_lone_rightmost_curator_tab_takes_new_tabs_on_its_left(self):
+    def test_a_lone_last_curator_tab_takes_new_tabs_before_it(self):
         tabs = [self._tab("a"), self._tab("curate", "curate")]
         window = self._window(tabs, current=tabs[0])
         self.assertEqual(self._worker_index(window), 1)
 
-    def test_a_planning_tab_not_rightmost_leaves_the_default(self):
-        # It is in an attention group on the left; appending is the resting order.
+    def test_a_planning_tab_not_last_leaves_the_default(self):
+        # It is in an attention group first in the window; appending is the resting order.
         tabs = [self._tab("plan", "plan"), self._tab("a")]
         window = self._window(tabs, current=tabs[0])
         self.assertIsNone(self._worker_index(window))
@@ -873,10 +873,10 @@ class DispatchPlacement(unittest.TestCase):
         window = self._window(tabs, current=tabs[0])
         self.assertIsNone(self._worker_index(window))
 
-    def test_a_curator_tab_opens_rightmost(self):
+    def test_a_curator_tab_opens_last(self):
         self.assertIsNone(iterm_api.insert_index([None, "plan", "curate"], "curate"))
 
-    def test_a_scheduler_tab_opens_left_of_the_rightmost_curator_tab(self):
+    def test_a_scheduler_tab_opens_before_the_last_curator_tab(self):
         # Past an analyst already resting there, and past a worker at the edge.
         self.assertEqual(iterm_api.insert_index([None, "analyze", "curate"], "plan"), 2)
         self.assertEqual(
@@ -925,8 +925,8 @@ class DispatchPlacement(unittest.TestCase):
                 window, original, ["A", "B"], ttys, untyped, tab_roles
             )
         )
-        # Index 1 then 2: each insert pushes the planning tab right by one, so
-        # A sits left of B and both sit left of the planning tab.
+        # Index 1 then 2: each insert pushes the planning tab one later, so
+        # A comes before B and both come before the planning tab.
         self.assertEqual(
             self.log,
             [
@@ -1128,7 +1128,7 @@ class CallerWindow(unittest.TestCase):
 
 
 class MoveToFirst(DriverStub, unittest.TestCase):
-    """The park's leftmost move: one driver op, every failure a ``False``."""
+    """The park move to first: one driver op, every failure a ``False``."""
 
     def test_the_request_names_the_op_and_the_tty(self):
         self._stub(stdout=json.dumps({"ok": True, "moved": True}))
@@ -1232,7 +1232,7 @@ class SignalParked(unittest.TestCase):
         misses = iterm_api.signal_parked("/dev/ttys009")
         self.assertEqual(len(misses), 2)
         self.assertIn("mark", misses[0])
-        self.assertIn("leftmost", misses[1])
+        self.assertIn("first", misses[1])
 
     def test_no_tty_leaves_the_tab(self):
         self._patch(True, True)

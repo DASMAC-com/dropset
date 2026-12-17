@@ -16,7 +16,7 @@ hooks, so a glance at the tab strip tells you which session needs you.
   permission prompt, or it is about to edit a file. Go approve.
 - **No tint** — working, or you acknowledged it with the attend
   shortcut.
-- **Green at the left edge** — a parked or ended session (a park, a
+- **Green and first** — a parked or ended session (a park, a
   finished session's end, or a paused chore's stateless `--end`, every
   one through `close_session.py`): it waits on exactly one operator
   action, its close (`fleet-winddown.md` → "The stand-down act"). The
@@ -279,16 +279,16 @@ drives the real painter through an `ITERM_TTY_PATH` override of the tty walk.
 A scheduler, curator or analyst tab (`$DROPSET_DAILY_KIND`) whose turn a
 cross-session message started ends as the message found the tab, not green,
 unless the session **needs the operator**, so a message it handled alone never
-moves the tab left: neutral, or the green of an unread reply or attend mark
-already showing. Its `idle_prompt` notification is dropped too.
-A turn the operator, the launch or the session's own task notification started
-ends as before; the last because an operator's own request is often answered
-on one. The painter records the trigger per tab (`.trigger`) when the prompt
-arrives and reads it at the `Stop`; the operator's next prompt, or an answered
-selector, clears it and the flag (`.need`). A message joining a turn already
-open (`.turn`, dropped at the `Stop`) keeps that turn's trigger, so an
-operator's turn a message lands in still ends green; a turn that ended with no
-`Stop` (an interrupt) leaves the next one erring green, never quiet.
+moves the tab toward first: neutral, or the green of an unread reply or attend
+mark already showing. Its `idle_prompt` notification is dropped too. A turn the
+operator, the launch or the session's own task notification started ends as
+before; the last because an operator's own request is often answered on one. The
+painter records the trigger per tab (`.trigger`) when the prompt arrives and
+reads it at the `Stop`; the operator's next prompt, or an answered selector,
+clears it and the flag (`.need`). A message joining a turn already open
+(`.turn`, dropped at the `Stop`) keeps that turn's trigger, so an operator's
+turn a message lands in still ends green; a turn that ended with no `Stop` (an
+interrupt) leaves the next one erring green, never quiet.
 
 **Needs the operator** is one of three:
 
@@ -309,7 +309,7 @@ changes nothing.
 ## FIFO attention ordering
 
 Beyond coloring, `iterm-reorder.py` keeps each window's tabs sorted into
-attention groups so you can park at position 1 and sweep right:
+attention groups so you can park at position 1 and sweep toward last:
 
 ```txt
 [ yellow: any kind ] [ green board ] [ closed ] [ promoted ]
@@ -318,14 +318,14 @@ attention groups so you can park at position 1 and sweep right:
 ```
 
 - **Yellow**: any tab at a permission prompt, whatever its kind. Every
-  yellow tab sits left of every green tab, a green board tab and a
+  yellow tab comes before every green tab, a green board tab and a
   closed tab included. Inside yellow the kinds run board, chores,
   executors, designs.
 - **Green board**: a curator or scheduler tab wanting a reply.
 - **Closed**: a tab whose tty carries a live parked sentinel
   (`/tmp/iterm-color-<tty>.parked`, written by the session close),
   whatever its kind or role. The reorderer only reads the sentinel; the
-  close's one-shot move to the left edge stays the fallback where the
+  close's one-shot move to first stays the fallback where the
   reorderer is not running.
 - **Promoted**: a green chore, executor or design tab that has waited
   past its cap (below), oldest first.
@@ -346,17 +346,18 @@ when it closed. Clear position 1 and the next slides in.
 **The curator tab is always locatable, by position alone** (no color of its
 own). Resting, it sorts last, so `Cmd-9`, which selects the last tab even with
 fewer than nine, always lands on it; the resting scheduler and analyst tabs sit
-just left of it. A waiting curator or scheduler tab still heads the green tabs.
+just before it. A waiting curator or scheduler tab still heads the green tabs.
 The reorderer reads the iTerm user variable `user.ds_role`, never the title:
 `plan`, `curate` or `analyze` from the daily-role launchers, and `task`, `chore`
 or `architect` from `issue <n>`, each set around the session and cleared on
-exit. A split tab takes its panes' outermost daily role, else their leftmost
-worker kind. `session_dispatch.py` places a new tab by the same roles: a curator
-tab rightmost, another daily role just left of the rightmost curator tab, a
-worker left of the daily-role run; it reads a worker kind as no daily role. Set
-`[iterm] daily_tabs_rightmost = false` in the dev config to skip the daily
-roles' marker (the worker kind is independent of it); the daily-role tabs then
-sort like any other, a waiting one as an executor.
+exit. A split tab takes its panes' first daily role, else their first worker
+kind. `session_dispatch.py` places a new tab by the same roles: a curator tab
+last, another board role just before the last curator tab, a worker before the
+board-role run; it reads a worker kind as no board role. Set
+`[iterm] board_tabs_last = false` in the dev config (the retired name
+`daily_tabs_rightmost` is still read) to skip the board roles' marker (the
+worker kind is independent of it); the board-role tabs then sort like any other,
+a waiting one as an executor.
 
 **Promotion** is set by `iterm.tab_promote_minutes`, which the `issue`
 and `analyze` launchers pass to the tab as `user.ds_promote_min` (iTerm

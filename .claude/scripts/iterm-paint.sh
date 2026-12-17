@@ -164,7 +164,7 @@ ensure_monitor "$TTY_PATH"
 
 # A daily tab's message-started turn ends as the message found the tab, green
 # only for an unread reply, unless it needs the operator (see stop_is_quiet), so
-# a message it handled alone never moves the tab left. Read before the sentinel
+# a message it handled alone never moves the tab toward first. Read before the sentinel
 # upkeep below drops an open selector's record.
 if [ "$EVENT" = "Stop" ] && [ "$COLOR" = "$STATE_REPLY" ] && stop_is_quiet "$TTY_BASE"; then
   COLOR="$(quiet_stop_color "$TTY_BASE")"

@@ -111,9 +111,9 @@ PER_TAB_TIMEOUT_SECONDS = 10
 CALLER_TTY_MAX_HOPS = 32
 
 #: The iTerm user variable the `schedule`, `curate` and `analyze` launchers set, and
-#: their values. Read here to place new tabs left of the daily-role tabs resting at
-#: the right edge; `iterm-reorder.py` reads the same pairs to keep them there.
-#: Outermost first: a tab whose panes carry two reads as the first. The `issue`
+#: their values. Read here to place new tabs before the daily-role tabs resting
+#: last; `iterm-reorder.py` reads the same pairs to keep them there.
+#: In reading order: a tab whose panes carry two reads as the first. The `issue`
 #: launcher sets the same variable to a worker kind (`task`, `chore`,
 #: `architect`), which is no daily role here.
 ROLE_VARIABLE = "user.ds_role"
@@ -393,7 +393,7 @@ def mark_attention(tty: str, parked: bool = False) -> bool:
 
 
 def move_to_first(tty: str) -> bool:
-    """Move the tab holding the session on ``tty`` to the leftmost position of
+    """Move the tab holding the session on ``tty`` to the first position of
     its window. True on success; every failure is a ``False``, never a raise.
 
     Placement at open time is :func:`insert_index`'s; this is the one move of an
@@ -406,10 +406,10 @@ def move_to_first(tty: str) -> bool:
 
 
 def signal_parked(tty: str | None = None) -> list[str]:
-    """Give the caller's own tab the green attend mark, then move it leftmost.
+    """Give the caller's own tab the green attend mark, then move it first.
 
-    Every session end's last visible act (``close_session``): one green tab at
-    the left edge per parked session, waiting on exactly one operator action,
+    Every session end's last visible act (``close_session``): one green tab
+    first in the window per parked session, waiting on exactly one operator action,
     its close. The mark is a parked one, so it survives the client's exit.
     ``tty`` must be the caller's OWN tab: the parked sentinel records the
     caller's iTerm session UUID, and the reorderer deletes a mark whose UUID is
@@ -424,7 +424,7 @@ def signal_parked(tty: str | None = None) -> list[str]:
     if not mark_attention(tty, parked=True):
         misses.append(f"could not mark {tty}")
     if not move_to_first(tty):
-        misses.append(f"could not move {tty} leftmost")
+        misses.append(f"could not move {tty} first")
     return misses
 
 
@@ -689,7 +689,7 @@ def _focus_to_restore(window, caller_tab):
 
 async def _tab_role(tab) -> str | None:
     """The daily role if ANY pane of ``tab`` carries one, else None — the
-    outermost (`DAILY_ROLES` order) when panes carry two."""
+    first in `DAILY_ROLES` order when panes carry two."""
     found = set()
     for session in getattr(tab, "sessions", None) or []:
         try:
@@ -700,25 +700,25 @@ async def _tab_role(tab) -> str | None:
 
 
 async def _tab_roles(window) -> list[str | None]:
-    """Each tab's daily role, left to right."""
+    """Each tab's daily role, first to last."""
     return [await _tab_role(tab) for tab in getattr(window, "tabs", None) or []]
 
 
 def insert_index(tab_roles: list[str | None], role: str | None) -> int | None:
     """Where a new tab that will carry ``role`` is created, given each existing
-    tab's daily role left to right; None is iTerm's default, the end.
+    tab's daily role first to last; None is iTerm's default, the end.
 
-    * The curator's (``curate``) goes RIGHTMOST, where Command-9 reaches it.
-    * Any other daily role goes just left of the rightmost curator tab, so a
+    * The curator's (``curate``) goes LAST, where Command-9 reaches it.
+    * Any other daily role goes just before the last curator tab, so a
       later one lands nearest the curator: the pre-launch's `curate + analyze`
       batch, then a dispatched `schedule`, rests as curate, plan, analyze from
-      the right, and any other order is the reorderer's to repair. With no
+      the end, and any other order is the reorderer's to repair. With no
       curator tab a daily role takes a worker's place.
-    * Everything else goes just left of the run of daily-role tabs at the right
-      edge, so they stay outermost without waiting on a reorder pass. While the
-      reorderer runs, a daily-role tab not at the edge is in an attention group on
-      the left, and appending is then already its resting order. iTerm has no
-      tab pin to use instead.
+    * Everything else goes just before the run of daily-role tabs resting
+      last, so they stay last without waiting on a reorder pass. While the
+      reorderer runs, a daily-role tab not in that run is in an attention group
+      first in the window, and appending is then already its resting order.
+      iTerm has no tab pin to use instead.
     """
     if role == CURATE_ROLE:
         return None
@@ -743,7 +743,7 @@ async def _open_and_type(
     every tab; ``roles`` the daily role each command's tab will carry. Each new
     tab's role is booked into ``tab_roles`` as it is created, since its shell
     has not set the variable yet — so a ``plan + analyze`` batch puts the
-    analyst left of the scheduler tab it just opened.
+    analyst before the scheduler tab it just opened.
     """
     roles = list(roles or [])
     for index, command in enumerate(commands):

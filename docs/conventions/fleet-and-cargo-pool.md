@@ -447,13 +447,13 @@ is held; a run nested in a holder inherits its slot through
   set and double them. Since both callers go through `open_tabs`, so
   would any future one.
 
-  **New tabs land just left of the daily-role tabs resting at the right
-  edge** (the curator's outermost, the scheduler's beside it), by
-  creation index (`async_create_tab(index=…)`) rather than a later
-  reorder, so the curator tab stays where `Cmd-9` reaches it. iTerm
-  has no tab pin or fixed-index facility to use instead. While the
-  reorderer runs, a daily-role tab that is not at the edge is in an attention
-  group, and the default append is then already the resting order.
+  **New tabs land just before the daily-role tabs resting last** (the curator's
+  last, the scheduler's beside it), by creation index
+  (`async_create_tab(index=…)`) rather than a later reorder, so the curator tab
+  stays where `Cmd-9` reaches it. iTerm has no tab pin or fixed-index facility
+  to use instead. While the reorderer runs, a daily-role tab that is not in the
+  last run is in an attention group, and the default append is then already the
+  resting order.
 
   **Every tab either launcher opens gets the green Attend mark**
   (`iterm_api.mark_attention`, the same `iterm-attend.sh --mark` the

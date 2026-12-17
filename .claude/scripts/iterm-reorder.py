@@ -2,13 +2,13 @@
 """FIFO attention-ordering of iTerm2 tabs (prototype).
 
 A single app-level daemon that keeps each iTerm2 window's tabs sorted into
-attention groups so you can park at position 1 and sweep right:
+attention groups so you can park at position 1 and sweep toward last:
 
     [ yellow: any kind ] [ green board ] [ closed ] [ promoted ]
     [ green chores ] [ green executors ] [ green designs ]
     [ the rest ] [ analyze ] [ plan ] [ curate ]
 
-* Yellow: a tab at a permission prompt, whatever its kind — left of every
+* Yellow: a tab at a permission prompt, whatever its kind — before every
   green tab. Inside yellow the kinds run board, chores, executors, designs.
 * Green board: a curator or scheduler tab (`BOARD_ROLES`) wanting a reply.
 * Closed: a tab whose tty carries a live parked sentinel (`.parked`, written
@@ -18,13 +18,13 @@ attention groups so you can park at position 1 and sweep right:
 * Green chores (chore tabs and a waiting analyst), executors (task tabs and
   any tab of unknown kind), designs (architect tabs).
 * The rest, then the resting daily roles: the analyst's, the scheduler's
-  (`plan`), and the curator's, outermost so Command-9 lands on it.
+  (`plan`), and the curator's, last so Command-9 lands on it.
 
 A tab's kind is the `user.ds_role` variable its launcher sets
 (`.claude/shell/init.zsh`): a daily role (`plan` / `curate` / `analyze`), or
 the worker kind `issue <n>` launched (`task` / `chore` / `architect`). Never
-its title. A split tab takes its panes' outermost daily role, else their
-leftmost worker kind.
+its title. A split tab takes its panes' first daily role, else their
+first worker kind.
 
 Within each group the order is **FIFO** by seniority: a tab takes its number
 when it starts waiting and keeps it until it stops, across a yellow-to-green
@@ -93,7 +93,7 @@ _PALETTE_KEYS = {
 
 _STATE_ASSIGNMENT = re.compile(r'^(STATE_[A-Z]+)="([0-9a-fA-F]{6})"', re.MULTILINE)
 
-#: The groups, leftmost first. The resting daily-role groups are named by role.
+#: The groups, first to last. The resting daily-role groups are named by role.
 GROUPS = (
     "yellow",
     "board",
@@ -109,7 +109,7 @@ GROUPS = (
 )
 _PRIORITY = {group: rank for rank, group in enumerate(GROUPS)}
 
-#: The kind order inside yellow, leftmost first.
+#: The kind order inside yellow, first to last.
 KINDS = ("board", "chores", "executors", "designs")
 _KIND_RANK = {kind: rank for rank, kind in enumerate(KINDS)}
 
@@ -120,11 +120,11 @@ ROLE_VARIABLE = "user.ds_role"
 PLAN_ROLE = "plan"
 CURATE_ROLE = "curate"
 ANALYZE_ROLE = "analyze"
-#: The daily roles, outermost first: a tab carrying two reads as the first.
+#: The daily roles, in reading order: a tab carrying two reads as the first.
 DAILY_ROLES = (CURATE_ROLE, PLAN_ROLE, ANALYZE_ROLE)
 #: The board sessions, whose waiting tabs head the green tabs.
 BOARD_ROLES = (PLAN_ROLE, CURATE_ROLE)
-#: The worker kinds `issue <n>` marks, leftmost group first: a split tab whose
+#: The worker kinds `issue <n>` marks, first group first: a split tab whose
 #: panes carry two reads as the first.
 WORKER_KINDS = ("chore", "task", "architect")
 _KIND_OF_WORKER = {"chore": "chores", "task": "executors", "architect": "designs"}
@@ -410,7 +410,7 @@ class Queue:
         return "neutral", 0
 
     def plan(self, views: list[TabView], now: float) -> list[int]:
-        """The indices of ``views`` (one window, current order) left to right."""
+        """The indices of ``views`` (one window, current order) first to last."""
         self._tick(now)
         ranked = []
         for index, view in enumerate(views):
@@ -446,7 +446,7 @@ def _first(values, order):
 
 async def _tab_markers(tab) -> tuple[str | None, str | None, float | None]:
     """``(daily role, worker kind, promotion cap)`` read across EVERY pane of
-    ``tab``: the outermost daily role (`DAILY_ROLES`), the leftmost worker kind
+    ``tab``: the first daily role (`DAILY_ROLES`), the first worker kind
     (`WORKER_KINDS`), and the first readable cap.
 
     Every pane, not just the focused one, to match the dispatcher's lookup in

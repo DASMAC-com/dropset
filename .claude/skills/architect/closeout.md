@@ -130,7 +130,7 @@ Review with a resume brief naming what is open. Otherwise one `AskUserQuestion`,
 - **Mark Done and close** — nothing is left here: with a spec
   file at the root, append the spec line ("Lifecycle") first; write
   the leftovers ledger and run the close tool as the last tool call.
-  The session ends itself: the tab goes green at the left edge, the
+  The session ends itself: the tab goes green and first, the
   client exits, and the operator closes the tab, the outcome on it
   and in the close log.
 - **Park, leave In Review** — append what the question named as
