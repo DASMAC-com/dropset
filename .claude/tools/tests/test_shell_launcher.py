@@ -1167,19 +1167,33 @@ class StaleSchedulerRetireTest(unittest.TestCase):
     the day's cycle counter, so the dispatch creates a fresh session rather
     than resuming one older than the state of play."""
 
-    def retire(self, *, exists: bool, live_rc: int, counter: str | None = None):
+    def retire(
+        self,
+        *,
+        exists: bool,
+        live_rc: int,
+        counter: str | None = None,
+        day: str = "20261216",
+    ):
         with tempfile.TemporaryDirectory() as tmp:
-            file = Path(tmp) / "schedule-cycle-20261216"
+            file = Path(tmp) / f"schedule-cycle-{day}"
             if counter is not None:
                 file.write_text(counter + "\n")
             got = run(
                 f"_DS_SUBSTRATE_DIR={shlex.quote(tmp)}; "
                 f"_ds_session_exists() {{ return {0 if exists else 1}; }}; "
-                f"python3() {{ return {live_rc}; }}; "
-                "_ds_plan_retire_stale_scheduler 20261216"
+                f'python3() {{ print -r -- "$*" >> {shlex.quote(tmp)}/probe; '
+                f"return {live_rc}; }}; "
+                f"_ds_plan_retire_stale_scheduler {day}"
             )
             after = file.read_text().strip() if file.exists() else None
+            probe = Path(tmp, "probe")
+            self.probed = probe.read_text() if probe.exists() else ""
         return got, after
+
+    def test_the_probe_names_the_unpadded_day(self) -> None:
+        self.retire(exists=True, live_rc=1, day="20261206")
+        self.assertTrue(self.probed.rstrip().endswith("live-name schedule-6"))
 
     def test_a_dead_hand_started_session_moves_the_counter(self) -> None:
         got, after = self.retire(exists=True, live_rc=1)

@@ -242,9 +242,9 @@ naming table.)
   that day (`plan-prelaunch-<YYYYMMDD>` beside the substrate markers) and the
   pass has not stamped it — a scheduler started by hand that day included — or
   the pre-launch that ran left no scheduler, curator or analyst session. The
-  pre-launch sets aside a dead scheduler started by hand (its transcript kept,
-  the day's `schedule-cycle-<day>` counter moved past it) so the dispatch starts
-  a fresh one; a live one is left to the live guard. Then `dev` prints
+  pre-launch then sets aside a dead scheduler started by hand (its transcript
+  kept, the day's `schedule-cycle-<day>` counter moved past it) so the dispatch
+  starts a fresh one; a live one is left to the live guard. Then `dev` prints
   `dev: pre-launch`, clears inherited Bedrock exports, runs the 1Password
   sign-in gate (`plan-sessions-and-gates.md` → "The 1Password sign-in gate"),
   the AWS gate and then `.claude/tools/upkeep.py run --if-stale` in the typed
