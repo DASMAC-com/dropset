@@ -365,13 +365,13 @@ thread on a Todo issue is no refusal — only the operator makes that move
 (2026-10-21); the probe's count feeds a later fold. Dispatch unblocked Todo as
 the dispatcher's reading admits, in file-disjoint sets judged here on the
 collision clusters, overlap paid as a rebase, with no per-dispatch ask. **The
-order**: a task the operator names to go first goes first; then the unblocked
-Urgent `Claude:` rows, oldest first, in the order `board_batch.py view` lists
-them, each launched into a free slot ahead of any non-Claude row (an overlap
-that would force a live rebase becomes step 2's overlap edge); then the rest. A
-non-Claude launch while such a row waits names its limit in the next checkpoint
-note (the architect cap, a chore, a proposal awaiting its tick).
-Moving an issue back to Backlog is the operator's "not now".
+order is a tool's**: at every roll-call showing a session gone or a slot free,
+run `board_batch.py launch [--first <n>] [--live <n,n>]` before picking a launch
+and launch from its output, never from the rows remembered as held (a close
+frees rows with no message). An overlap that would force a live rebase becomes
+step 2's overlap edge; a non-Claude launch while an Urgent `Claude:` row waits
+names its limit in the next checkpoint note. Moving an issue back to Backlog is
+the operator's "not now".
 
 ```sh
 python3 .claude/tools/session_dispatch.py issue 1234

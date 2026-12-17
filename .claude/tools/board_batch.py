@@ -160,6 +160,7 @@ from datetime import datetime, timezone
 
 import issue_title
 import linear_api
+import launch_order
 import linear_issue
 import todo_age
 
@@ -2167,6 +2168,23 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     view = sub.add_parser("view", help="the operator's named custom view, as listed")
     view.add_argument("--name", default="Next", help="custom view name (default Next)")
 
+    launch = sub.add_parser(
+        "launch", help="the rows to launch, in order, read fresh off the view"
+    )
+    launch.add_argument("--name", default="Next", help="custom view (default Next)")
+    launch.add_argument(
+        "--first", type=int, default=None, metavar="N", help="operator-named row"
+    )
+    launch.add_argument(
+        "--live",
+        default="",
+        metavar="N,N",
+        help="numbers whose session is already live (left out)",
+    )
+    launch.add_argument(
+        "--all", action="store_true", help="the full order, not the first five"
+    )
+
     read = sub.add_parser(
         "read", help="state, milestone, priority and title of named issues"
     )
@@ -2436,6 +2454,17 @@ def run(argv: list[str]) -> int:
             fetch_issues_by_number(api_key, project_id, referenced_numbers(args.refs))
         )
         for line in read_issues(args.refs, by_number):
+            print(line)
+        return 0
+
+    if args.cmd == "launch":
+        live = {int(n) for n in re.findall(r"\d+", args.live)}
+        ordered = dispatch_order(fetch_view_issues(api_key, args.name))
+        to_launch, left_out = launch_order.plan(
+            ordered, blockers_of, live=live, first=args.first
+        )
+        limit = None if args.all else launch_order.DEFAULT_LIMIT
+        for line in launch_order.format_plan(to_launch, left_out, limit=limit):
             print(line)
         return 0
 
