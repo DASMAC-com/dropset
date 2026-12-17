@@ -32,6 +32,7 @@ from prune_conversations import (
     read_active_slugs,
     read_worktrees,
     render_manifest,
+    render_summary,
     resolve_dropset_repo,
     safe_delete,
     session_uuids_in,
@@ -1218,6 +1219,30 @@ class InvocationGuardTests(unittest.TestCase):
             with self.assertRaises(PruneError) as caught:
                 read_worktrees("/repos/dropset")
         self.assertIn("refusing to run", str(caught.exception))
+
+
+class SummaryTests(unittest.TestCase):
+    def test_the_summary_carries_totals_kept_reasons_and_tags_only(self):
+        groups = {
+            "dropset-old": [
+                Record(Path("/p/a"), "dropset-old", True, "aged", 2_000_000, "eng-9"),
+                Record(Path("/p/b"), "dropset-old", True, "aged", 1_000_000, "eng-3"),
+                Record(Path("/p/k"), "dropset-old", False, "open PR", 0, "eng-5"),
+            ]
+        }
+        out = render_summary(groups)
+        self.assertIn("TOTAL to free: 3.0 MB", out)
+        self.assertIn("open PR: 1", out)
+        self.assertIn("tags: eng-3, eng-9", out)
+        self.assertNotIn("    - ", out)
+
+    def test_an_untagged_deletion_keeps_its_directory_name(self):
+        groups = {
+            "non-dropset": [
+                Record(Path("/p/stranded"), "non-dropset", True, "aged", 1_000_000)
+            ]
+        }
+        self.assertIn("    - stranded", render_summary(groups))
 
 
 class ManifestNamingTests(unittest.TestCase):

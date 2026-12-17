@@ -494,7 +494,12 @@ def tick_boxes(body: str, boxes: list[str]) -> tuple[str, int, int]:
 
 
 def _tick_once(
-    api_key: str, identifier: str, boxes: list[str], state: str | None, dry_run: bool
+    api_key: str,
+    identifier: str,
+    boxes: list[str],
+    state: str | None,
+    dry_run: bool,
+    reclaim: bool = False,
 ) -> str:
     data = _post(api_key, _TICK_QUERY, {"id": identifier})
     issue = data.get("issue") or {}
@@ -511,6 +516,14 @@ def _tick_once(
     if state and current.get("name", "").lower() != state.lower():
         if current.get("type") in TERMINAL_STATE_TYPES:
             plan.append(f"state left at {current.get('name')} (terminal)")
+        elif (
+            not reclaim
+            and current.get("name", "").lower() == "in review"
+            and state.lower() == "in progress"
+        ):
+            # A tick after the enqueue (deferred boxes) must not walk the issue
+            # back; the same guard the terminal states get, said in the line.
+            plan.append("state write skipped: left at In Review (not moved back)")
         else:
             nodes = (((issue.get("team") or {}).get("states")) or {}).get("nodes") or []
             update["stateId"] = _resolve_named(nodes, state, "workflow state")
@@ -539,8 +552,13 @@ def tick(
     *,
     state: str | None = "In Progress",
     dry_run: bool = False,
+    reclaim: bool = False,
 ) -> str:
     """Tick checklist boxes and move the state, in one zero-echo write.
+
+    The default In Progress write never moves an issue back from In Review (a
+    tick after the enqueue must not); ``reclaim`` — an explicit ``--state`` on
+    the CLI — lifts that guard, as ``review-pr`` step 1's re-entry needs.
 
     The body and the state change ride one ``issueUpdate``, so a tick never
     lands without its state move or the reverse. A box that cannot be resolved
@@ -559,12 +577,13 @@ def tick(
     moves only the state never sends ``description`` at all.
     """
     try:
-        return _tick_once(api_key, identifier, boxes, state, dry_run)
+        return _tick_once(api_key, identifier, boxes, state, dry_run, reclaim)
     except _WriteFailed:
         pass
     try:
         return (
-            _tick_once(api_key, identifier, boxes, state, dry_run) + " | retried once"
+            _tick_once(api_key, identifier, boxes, state, dry_run, reclaim)
+            + " | retried once"
         )
     except _WriteFailed as second:
         raise LinearIssueError(
@@ -1451,8 +1470,9 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     )
     tick_cmd.add_argument(
         "--state",
-        default="In Progress",
-        help="target state NAME (default In Progress; never leaves Done/Canceled)",
+        default=None,
+        help="target state NAME; an explicit one reclaims In Review (default "
+        "In Progress, which never leaves Done/Canceled nor In Review)",
     )
     tick_cmd.add_argument(
         "--keep-state", action="store_true", help="tick only; write no state"
@@ -1603,11 +1623,20 @@ def run(argv: list[str]) -> int:
         return 0
 
     if args.command == "tick":
-        state = None if args.keep_state else args.state
+        state = None if args.keep_state else (args.state or "In Progress")
         boxes = list(args.box)
         if args.box_file is not None:
             boxes += [ln for ln in _read_file(args.box_file).splitlines() if ln.strip()]
-        print(tick(api_key, args.id, boxes, state=state, dry_run=args.dry_run))
+        print(
+            tick(
+                api_key,
+                args.id,
+                boxes,
+                state=state,
+                dry_run=args.dry_run,
+                reclaim=args.state is not None,
+            )
+        )
         return 0
 
     if args.command == "read":

@@ -1490,6 +1490,41 @@ class DoctestRaceTest(unittest.TestCase):
         self.assertFalse(r.settled["test"].green)
 
 
+TOOLCHAIN_LOG = "error: toolchain '1.95.0-sbpf-solana-v1.57' is not installed\n"
+
+
+class ToolchainRetryTest(unittest.TestCase):
+    def run_with(self, attempts):
+        """Race a two-stage gate whose ``test`` runs ``attempts`` in turn."""
+        h = Harness({"lint": (1, 0, ""), "test": (1, 0, "")}, [ci()] * 20)
+        queue = list(attempts)
+
+        def start(name):
+            if name == "test":
+                h.specs["test"] = queue.pop(0)
+            return Harness.start(h, name)
+
+        h.start = start
+        return h.run(), queue
+
+    def test_a_missing_toolchain_is_retried_once_and_stated(self):
+        r, left = self.run_with([(1, 1, TOOLCHAIN_LOG), (1, 0, "test result: ok.\n")])
+        self.assertEqual((r.outcome, left), ("GREEN", []))
+        self.assertIn("recovered=sbpf-toolchain-missing", vh.render(r, 1))
+
+    def test_a_second_miss_is_red(self):
+        r, _ = self.run_with([(1, 1, TOOLCHAIN_LOG), (1, 1, TOOLCHAIN_LOG)])
+        self.assertEqual(r.outcome, "RED")
+        self.assertEqual(r.recovered, "")
+
+    def test_any_other_failure_is_never_retried(self):
+        r, left = self.run_with(
+            [(1, 101, "test result: FAILED. 1 failed\n"), (1, 0, "")]
+        )
+        self.assertEqual(r.outcome, "RED")
+        self.assertEqual(len(left), 1)
+
+
 class FailureLineTest(unittest.TestCase):
     def test_falls_back_to_last_line(self):
         log = Path(tempfile.mkdtemp()) / "x.log"
