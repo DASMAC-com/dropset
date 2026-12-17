@@ -742,13 +742,13 @@ MESSAGE_PROMPT = '<cross-session-message from="uds:/tmp/x.sock" from-name="7">'
 
 
 class QuietMessageTurns(Harness):
-    """A daily tab's message-started turn ends neutral unless it needs the
+    """A board tab's message-started turn ends neutral unless it needs the
     operator: a selector open, or the `need` flag raised. Every other turn,
-    and every non-daily tab, ends as before."""
+    and every non-board tab, ends as before."""
 
     def setUp(self):
         super().setUp()
-        self.env["DROPSET_DAILY_KIND"] = "plan"
+        self.env["DROPSET_DAILY_KIND"] = "schedule"
         self.trigger = Path(f"{self.prefix}{self.tty_base}.trigger")
         self.need = Path(f"{self.prefix}{self.tty_base}.need")
 
@@ -766,8 +766,8 @@ class QuietMessageTurns(Harness):
         self.prompt(MESSAGE_PROMPT)
         self.assertEqual(self.stop(), STATE_NEUTRAL)
 
-    def test_every_daily_kind_is_quiet(self):
-        for kind in ("plan", "curate", "analyze"):
+    def test_every_board_kind_is_quiet(self):
+        for kind in ("schedule", "curate", "analyze"):
             with self.subTest(kind=kind):
                 self.env["DROPSET_DAILY_KIND"] = kind
                 self.prompt(MESSAGE_PROMPT)
