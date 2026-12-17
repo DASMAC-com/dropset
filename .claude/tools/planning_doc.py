@@ -617,7 +617,7 @@ def run_replace(argv: list[str]) -> int:
 
     def compose(base: str) -> tuple[str, int]:
         out, n = replace_sections(base, blocks, args.drop, args.keep)
-        refusals, warnings = limit_check(out, [h for d, h, _ in blocks if d])
+        refusals, warnings = limit_check(out, [h for d, h, _ in blocks if d], base)
         if refusals:
             raise PlanningDocError(
                 "nothing was written: " + "; ".join(refusals) + " — trim and re-run"
@@ -1270,21 +1270,29 @@ def byte_figures(content: str) -> tuple[int, int, list[tuple[str, int, int]]]:
     return len(content.encode("utf-8")), total_cap, rows
 
 
-def limit_check(content: str, written: list[str]) -> tuple[list[str], list[str]]:
-    """``(refusals, warnings)`` for a composed document and the headings written.
+def limit_check(
+    content: str, written: list[str], stored: str
+) -> tuple[list[str], list[str]]:
+    """``(refusals, warnings)`` for a composed document against its stored one.
 
-    Only a section the write replaced is held to its hard limit, so a write to
-    another section is never wedged by one already over. Until the document
-    has the rulings section, the direction's overage is a warning, not a
-    refusal (the holdover before its binding-words triage).
+    Only a hard section the write touched is held to its limit (named in
+    ``written``, or its size changed, as a subsection write does), so a write
+    to another section is never wedged by one already over. Until the *stored*
+    document has the rulings section, the direction's overage is a warning,
+    not a refusal (the holdover before its binding-words triage).
     """
+    if content == stored:
+        return [], []
+    before = {text: size for _, _, text, size in _sized(stored.splitlines())}
     sized = _sized(content.splitlines())
-    has_rulings = any(text == RULINGS for _, _, text, _ in sized)
+    has_rulings = RULINGS in before
     names = {listed(h) for h in written}
     refusals, warnings = [], []
     for _, _, text, size in sized:
         n = listed(text)
-        if n is None or not SECTIONS[n].hard or n not in names:
+        if n is None or not SECTIONS[n].hard:
+            continue
+        if n not in names and before.get(text) == size:
             continue
         limit = SECTIONS[n].limit
         if size <= limit:

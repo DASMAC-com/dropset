@@ -1270,8 +1270,8 @@ class SectionList(unittest.TestCase):
 
 
 class HardLimits(unittest.TestCase):
-    def _check(self, content, written):
-        return pd.limit_check(content, written)
+    def _check(self, content, written, stored=""):
+        return pd.limit_check(content, written, stored)
 
     def test_a_rulings_write_over_8000_is_refused_naming_size_and_limit(self):
         doc = _doc((pd.RULINGS, "r" * 8100))
@@ -1285,16 +1285,28 @@ class HardLimits(unittest.TestCase):
         refusals, warnings = self._check(doc, [pd.DIRECTION])
         self.assertEqual(refusals, [])
         self.assertIn(pd.RULINGS, warnings[0])
+        stored = _doc((pd.DIRECTION, "d"), (pd.RULINGS, "ok"))
         both = _doc((pd.DIRECTION, "d" * 8100), (pd.RULINGS, "ok"))
-        refusals, warnings = self._check(both, [pd.DIRECTION])
+        refusals, warnings = self._check(both, [pd.DIRECTION], stored)
         self.assertEqual(len(refusals), 1)
         self.assertEqual(warnings, [])
 
     def test_a_section_the_write_did_not_touch_never_wedges_it(self):
-        doc = _doc(
-            (pd.DIRECTION, "d" * 8100), (pd.RULINGS, "ok"), ("In-session notes", "n")
+        stored = _doc(
+            (pd.DIRECTION, "d" * 8100), (pd.RULINGS, "ok"), ("In-session notes", "o")
         )
-        self.assertEqual(self._check(doc, ["In-session notes"]), ([], []))
+        doc = stored.replace("\no\n", "\nn\n")
+        self.assertEqual(self._check(doc, ["In-session notes"], stored), ([], []))
+
+    def test_a_subsection_write_cannot_push_a_hard_section_over(self):
+        stored = _doc((pd.RULINGS, "ok"))
+        doc = stored.rstrip("\n") + "\n\n## An entry\n\n" + "e" * 8100 + "\n"
+        refusals, _ = self._check(doc, ["An entry"], stored)
+        self.assertEqual(len(refusals), 1)
+
+    def test_an_identical_rewrite_is_no_size_refusal(self):
+        doc = _doc((pd.RULINGS, "r" * 8100))
+        self.assertEqual(self._check(doc, [pd.RULINGS], doc), ([], []))
 
     def test_a_soft_section_over_its_knob_is_never_refused(self):
         doc = _doc(("Fleet state and chains", "f" * 20000))

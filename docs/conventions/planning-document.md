@@ -55,10 +55,10 @@ shows each section against its own limit).
 - **The direction and the rulings**: 8,000 bytes each, a committed value in
   the section list, not a dev config key.
 - **Every other section**: the knob `planning.section_max_bytes`.
-- A `replace-sections` write that leaves a section it replaced, the direction
-  or the rulings, over its limit is **refused**, naming the size and the
-  limit; nothing is written. A write to another section is never wedged by
-  one already over.
+- A `replace-sections` write that leaves the direction or the rulings over its
+  limit, by replacing the section or one of its subsections, is **refused**,
+  naming the size and the limit; nothing is written. A write to another
+  section is never wedged by one already over.
 - Any other section over its limit is marked `OVER <limit>` in the heading
   map and never refused. `append-under` is never refused on size.
 - The upkeep report's planning step prints the same byte figures against the
