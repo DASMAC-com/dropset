@@ -23,8 +23,8 @@ rules are in [`history.md`](history.md).
 
 The session's memory between days is the Linear document "Planning"
 (`linear.planning_doc_id`), the curator's ephemeral state. Its sections, their
-writers, readers and limits, and the unset-key stop:
-`docs/conventions/planning-document.md`. Your checkpoint notes go under
+writers, readers and limits:
+`planning-document.md` → "The sections". Your checkpoint notes go under
 `In-session notes` (step 6), the day report under `Session-metrics state`
 (step 7), your overlap revisions in the notes (step 1).
 
