@@ -11,11 +11,24 @@
 -- reads only the catalog and returns one row per violation, so an empty
 -- result is a pass. Run it in the stack's DatabaseName; it assumes the
 -- default ReaderSchema, public.
+-- On a table outside the declaration, only node_read's own grants count:
+-- what PUBLIC holds (an extension's view, say) is kept by design.
 WITH relations AS (
     SELECT
         c.oid,
         c.relname ~ '^(record|manifest)_' AND c.relkind IN ('r', 'p')
-        AND n.nspname = 'public' AS readable
+        AND n.nspname = 'public' AS readable,
+        EXISTS (
+            SELECT FROM aclexplode(c.relacl) AS a
+            WHERE
+                a.grantee = 'node_read'::regrole
+                AND a.privilege_type = 'SELECT'
+        ) OR EXISTS (
+            SELECT FROM pg_attribute AS t, aclexplode(t.attacl) AS a
+            WHERE
+                t.attrelid = c.oid AND a.grantee = 'node_read'::regrole
+                AND a.privilege_type = 'SELECT'
+        ) AS granted
     FROM pg_class AS c
     INNER JOIN pg_namespace AS n ON c.relnamespace = n.oid
     WHERE
@@ -28,11 +41,8 @@ SELECT
     'SELECT does not match the declaration' AS violation
 FROM relations
 WHERE
-    has_table_privilege('node_read', oid, 'SELECT') <> readable
-    OR (
-        NOT readable
-        AND has_any_column_privilege('node_read', oid, 'SELECT')
-    )
+    (readable AND NOT has_table_privilege('node_read', oid, 'SELECT'))
+    OR (NOT readable AND granted)
 UNION ALL
 SELECT
     oid::regclass::text,

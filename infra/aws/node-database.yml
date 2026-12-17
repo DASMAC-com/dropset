@@ -1,5 +1,4 @@
 ---
-# cspell:word attacl
 # cspell:word botocore
 # cspell:word cfnresponse
 # cspell:word datacl
@@ -16,7 +15,6 @@
 # cspell:word proacl
 # cspell:word proowner
 # cspell:word regprocedure
-# cspell:word relacl
 # cspell:word relowner
 # cspell:word SQLERRM
 # cspell:word userbyid
@@ -167,23 +165,6 @@ Resources:
       - >-
           ALTER ROLE node_read SET idle_in_transaction_session_timeout = '60s'
       - |
-          DO $$
-          DECLARE
-          m record;
-          BEGIN
-          FOR m IN
-          SELECT pg_get_userbyid(roleid) AS granted,
-          pg_get_userbyid(grantor) AS grantor
-          FROM pg_auth_members
-          WHERE member = 'node_read'::regrole
-          LOOP
-          EXECUTE format('REVOKE %I FROM node_read GRANTED BY %I CASCADE',
-          m.granted, m.grantor);
-          END LOOP;
-          END
-          $$
-      - 'GRANT rds_iam TO node_read'
-      - |
           CREATE OR REPLACE FUNCTION pg_temp.node_read_as(who name, stmt text)
           RETURNS void
           LANGUAGE plpgsql
@@ -192,8 +173,8 @@ Resources:
           added boolean;
           BEGIN
           IF who = 'pg_database_owner' THEN
-          EXECUTE stmt;
-          RETURN;
+          SELECT pg_get_userbyid(datdba) INTO who FROM pg_database
+          WHERE datname = current_database();
           END IF;
           added := NOT pg_has_role(who, 'SET');
           IF added THEN
@@ -208,6 +189,25 @@ Resources:
           END IF;
           END
           $$
+      # Each membership is revoked as its grantor, the only role (with its
+      # members) that may; rds_iam is granted again without admin option.
+      - |
+          DO $$
+          DECLARE
+          m record;
+          BEGIN
+          FOR m IN
+          SELECT pg_get_userbyid(roleid) AS granted,
+          pg_get_userbyid(grantor) AS grantor
+          FROM pg_auth_members
+          WHERE member = 'node_read'::regrole
+          LOOP
+          PERFORM pg_temp.node_read_as(m.grantor,
+          format('REVOKE %I FROM node_read CASCADE', m.granted));
+          END LOOP;
+          END
+          $$
+      - 'GRANT rds_iam TO node_read'
       - !Sub
         - |
             DO $$
@@ -224,7 +224,8 @@ Resources:
             AND NOT has_schema_privilege('node_read', n.oid, 'USAGE'))
             LOOP
             PERFORM pg_temp.node_read_as(o.owner,
-            format('REVOKE ALL ON SCHEMA %I FROM node_read', o.nspname));
+            format('REVOKE ALL ON SCHEMA %I FROM node_read CASCADE',
+            o.nspname));
             IF o.readable THEN
             PERFORM pg_temp.node_read_as(o.owner,
             format('GRANT USAGE ON SCHEMA %I TO node_read', o.nspname));
@@ -238,7 +239,7 @@ Resources:
             AND a.privilege_type <> 'CONNECT'
             LOOP
             PERFORM pg_temp.node_read_as(o.owner, format(
-            'REVOKE CREATE, TEMPORARY ON DATABASE %I FROM node_read',
+            'REVOKE CREATE, TEMPORARY ON DATABASE %I FROM node_read CASCADE',
             o.datname));
             END LOOP;
             FOR o IN
@@ -248,7 +249,7 @@ Resources:
             WHERE a.grantee = 'node_read'::regrole
             LOOP
             PERFORM pg_temp.node_read_as(o.owner,
-            format('REVOKE ALL ON ROUTINE %s FROM node_read', o.fn));
+            format('REVOKE ALL ON ROUTINE %s FROM node_read CASCADE', o.fn));
             END LOOP;
             FOR o IN
             SELECT pg_get_userbyid(c.relowner) AS owner, c.oid::regclass AS rel,
@@ -264,7 +265,7 @@ Resources:
             WHERE t.attrelid = c.oid AND a.grantee = 'node_read'::regrole)
             LOOP
             PERFORM pg_temp.node_read_as(o.owner,
-            format('REVOKE ALL ON TABLE %s FROM node_read', o.rel));
+            format('REVOKE ALL ON TABLE %s FROM node_read CASCADE', o.rel));
             IF o.readable THEN
             PERFORM pg_temp.node_read_as(o.owner,
             format('GRANT SELECT ON TABLE %s TO node_read', o.rel));

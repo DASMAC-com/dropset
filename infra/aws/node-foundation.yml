@@ -19,7 +19,8 @@ Description: >-
   settings (at the node's defaults), the task execution role and task role
   for each environment (prod and staging), and the deploy watcher: the Git
   sync link, sync configurations and roles, and the agent's deploy read
-  policy. The only node stack that creates IAM; deployed from the admin login.
+  policy. Creates IAM, as the database stack does; deployed from the admin
+  login.
 Outputs:
   NodeImageRepositoryUri:
     Description: 'The cache repository the node image is pulled from.'

@@ -440,11 +440,12 @@ other change): a login with no password and no other role attribute, a member of
 `rds_iam` (without admin option) and of nothing else, `statement_timeout` 30 s
 and `idle_in_transaction_session_timeout` 60 s with no other setting in any
 database, `USAGE` on the `ReaderSchema` schema (default `public`) and `SELECT`
-on each table there named `record_*` or `manifest_*`. Every other grant it holds
-on a schema, table, column, sequence, routine or this database, and every
-default privilege naming it, is revoked; what `PUBLIC` holds by default
-(`CONNECT`, `TEMPORARY`, `EXECUTE` on a routine granted to `PUBLIC`) it keeps. A
-grant on an object runs as the object's owner. Invoking the function runs
+on each table there named `record_*` or `manifest_*`. Every other grant an
+object's owner made to it on a schema, table, column, sequence, routine or this
+database (a `CONNECT` aside), and every default privilege naming it, is revoked,
+as is every membership, by its grantor; what `PUBLIC` holds (`CONNECT` and
+`TEMPORARY` on the database, `USAGE` on the schema, types and languages,
+`EXECUTE` on a routine granted to `PUBLIC`) it keeps. Invoking the function runs
 whatever statements its event carries as the master user, so permission to
 invoke it is master access to the database; no committed policy grants it. A
 table a migration creates later is covered without a deploy: the event trigger

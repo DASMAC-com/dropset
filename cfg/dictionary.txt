@@ -24,6 +24,7 @@ aptos
 askq
 asym
 atas
+attacl
 attrelid
 audc
 audd
@@ -288,6 +289,7 @@ regclass
 regen
 regnamespace
 regrole
+relacl
 relayout
 relkind
 relname
