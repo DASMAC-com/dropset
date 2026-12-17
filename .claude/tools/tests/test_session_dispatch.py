@@ -2283,5 +2283,108 @@ class Finished(unittest.TestCase):
         self.assertEqual(malformed, [])
 
 
+class KickoffRecord(unittest.TestCase):
+    """A kick-off is appended to its issue's body under one heading."""
+
+    HEAD = session_dispatch.KICKOFF_HEADING
+
+    def test_first_write_adds_the_heading_and_date(self):
+        got = session_dispatch.add_kickoff_input("Body", "Do X.", "2026-12-16")
+        self.assertEqual(got, f"Body\n\n{self.HEAD}\n\n**2026-12-16**\n\nDo X.\n")
+
+    def test_heading_reused_at_the_section_end(self):
+        stored = f"Body\n\n{self.HEAD}\n\n**2026-12-15**\n\nOld.\n\n## After\n\nTail"
+        got = session_dispatch.add_kickoff_input(stored, "New.", "2026-12-16")
+        self.assertEqual(got.count(self.HEAD), 1)
+        self.assertLess(got.index("New."), got.index("## After"))
+        self.assertTrue(got.endswith("Tail\n"))
+
+    def test_no_duplicate_when_dispatched_again(self):
+        once = session_dispatch.add_kickoff_input("Body", "Do X.", "2026-12-16")
+        self.assertIsNone(
+            session_dispatch.add_kickoff_input(once, "Do X.", "2026-12-17")
+        )
+
+    def _slot(self):
+        return session_dispatch.Slot(command="issue 7", cls="task", issue="7")
+
+    def test_record_writes_once(self):
+        calls = []
+
+        def post(key, query, variables):
+            calls.append((query, variables))
+            if "description" in variables:
+                return {"issueUpdate": {"success": True}}
+            return {"issue": {"id": "u1", "description": "Body"}}
+
+        with unittest.mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
+            with unittest.mock.patch("linear_issue._post", post):
+                failed = session_dispatch.record_kickoffs(
+                    [self._slot()], {"7": "Do X.\n"}, "2026-12-16"
+                )
+        self.assertEqual(failed, [])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1][0], session_dispatch.linear_issue._BODY_MUTATION)
+        self.assertEqual(calls[1][1]["id"], "u1")
+        self.assertIn(self.HEAD, calls[1][1]["description"])
+
+    def test_present_text_and_other_issue_write_nothing(self):
+        calls = []
+
+        def post(key, query, variables):
+            calls.append(query)
+            return {"issue": {"id": "u1", "description": stored}}
+
+        stored = session_dispatch.add_kickoff_input("Body", "Do X.", "2026-12-15")
+        with unittest.mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
+            with unittest.mock.patch("linear_issue._post", post):
+                failed = session_dispatch.record_kickoffs(
+                    [self._slot()], {"7": "Do X.\n"}, "2026-12-16"
+                )
+                failed += session_dispatch.record_kickoffs(
+                    [self._slot()], {"8": "Other.\n"}, "2026-12-16"
+                )
+        self.assertEqual(failed, [])
+        self.assertEqual(len(calls), 1)
+
+    def test_failed_write_is_reported(self):
+        def post(key, query, variables):
+            if "description" in variables:
+                return {"issueUpdate": {"success": False}}
+            return {"issue": {"id": "u1", "description": "Body"}}
+
+        with unittest.mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
+            with unittest.mock.patch("linear_issue._post", post):
+                failed = session_dispatch.record_kickoffs(
+                    [self._slot()], {"7": "Do X.\n"}, "2026-12-16"
+                )
+        self.assertEqual(len(failed), 1)
+
+    def test_fenced_heading_line_does_not_end_the_section(self):
+        text = "Run:\n\n```sh\n# comment\nmake\n```"
+        once = session_dispatch.add_kickoff_input("Body", text, "2026-12-16")
+        self.assertIsNone(session_dispatch.add_kickoff_input(once, text, "2026-12-17"))
+
+    def test_heading_inside_the_text_still_dedups(self):
+        text = "Plan:\n\n## Steps\n\nGo."
+        once = session_dispatch.add_kickoff_input("Body", text, "2026-12-16")
+        self.assertIsNone(session_dispatch.add_kickoff_input(once, text, "2026-12-17"))
+
+    def test_a_shorter_text_inside_an_older_entry_is_still_added(self):
+        once = session_dispatch.add_kickoff_input("Body", "Rebase onto main.", "d")
+        self.assertIsNotNone(session_dispatch.add_kickoff_input(once, "Rebase", "d"))
+
+    def test_empty_text_adds_nothing(self):
+        self.assertIsNone(session_dispatch.add_kickoff_input("Body", "  \n", "d"))
+
+    def test_failed_append_is_reported_not_raised(self):
+        with unittest.mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": ""}):
+            failed = session_dispatch.record_kickoffs(
+                [self._slot()], {"7": "Do X.\n"}, "2026-12-16"
+            )
+        self.assertEqual(len(failed), 1)
+        self.assertIn("not recorded on ENG-7", failed[0])
+
+
 if __name__ == "__main__":
     unittest.main()

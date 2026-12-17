@@ -39,7 +39,8 @@ Rules beside the table:
 
 - No ruling text stands in the direction or under In-session notes, which
   keeps findings, owed writes and practice notes.
-- There is no Kick-off inputs section: per-issue inputs live on the issue.
+- There is no Kick-off inputs section: per-issue inputs live on the issue
+  (the test, below).
 - The notes section is the only one other sessions write under. The upkeep
   tool's machine-written report is its level-2 subsection, carried verbatim.
 - The last section's title is being renamed Notes for the next scheduler
@@ -111,6 +112,41 @@ shows each section against its own limit).
 - The upkeep report's planning step prints the same figures against the same
   limits, with no size constant of its own. An `OVER` line is answered at the
   close-out by a deletion or a one-line reason in the curator's tab.
+
+## The test: where a launch's context lives
+
+A launch's context has four homes, set by who needs it and how long.
+
+| Who                   | How long            | Home                                                                 |
+| --------------------- | ------------------- | -------------------------------------------------------------------- |
+| every agent of a role | for good            | the repo: project instructions, the role's skill, the standing lines |
+| every agent of a role | until a task merges | a provisional ruling in the Planning document                        |
+| one issue             | the issue's life    | the issue's brief                                                    |
+| one launch            | that day            | a kick-off line: sequencing or board state only                      |
+
+- **The dispatch records the kick-off**: `session_dispatch.py` appends an
+  issue's kick-off to its body under a dated `## Kick-off inputs` heading
+  before the session starts, adding only text not already there; a failed
+  append is reported and never stops the launch.
+- **The curator appends the rest**: a per-issue input learned ahead of a
+  launch goes under that heading, as a clarification inside the scope. It
+  does not drop a Todo issue to Backlog; an input that grows the scope is a
+  fold and does.
+- **The 3-day question**: a line sent to every session of a role for over 3
+  days (the scheduler dates each line in its day notes file and names the
+  old ones in its checkpoint) is put to the operator by the curator at the
+  bootstrap: memorialize, keep sending, or drop. A task is filed only on a
+  yes.
+
+### The curator's one-time move
+
+Once, after this lands: append each per-issue input in Fleet state to its issue,
+then delete the list. Of the standing notices line, drop the four items already
+committed or linted (the doc cap and pointer budget, the entry files near their
+cap, the shell exporting no config value, the manifest's required description)
+and the stale note on worktrees cut before PR 1100; record the interim node
+staging rule as a provisional ruling; put the Rust pin's deprecation note to the
+operator as the first 3-day question.
 
 ## Adding a section
 
