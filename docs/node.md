@@ -1561,15 +1561,40 @@ opener at start and passes it to every connect and reconnect.
   finds the versions differ, 2 for bad settings, 3 for a command line they do
   not know, 1 for a database failure.
 
-Migration 1 creates the eight `manifest_` tables and their checks. The
-SQL lint covers `node/migrations/` with one rule off there only: a
+Migration 1 creates the eight `manifest_` tables and their checks. Migration 2
+creates the four `record_` tables, which keep records for good; nothing writes
+to them yet:
+
+- **`record_node`**: one row per start and stop of the node, with its event
+  word, time, version and build.
+- **`record_gap`**: one row per run of drops, with the raw, kept and byte
+  counts dropped, the first and last sequence and the span of time.
+- **`record_status`**: one row per change of a market's status, with its
+  reason and the status and reason before it. Indexed on market and time,
+  newest first.
+- **`record_print`**: one row per trade at a venue, with the market's version
+  (its three columns set together or not at all), the venue's time and the
+  time received, the side, both amounts, their decimals and the venue's trade
+  id. Indexed on market and time received, newest first. A trade id is not
+  unique, since a venue can resend a trade.
+
+Every record table is keyed by `(run, seq)`: `run` is the run's start in
+microseconds, a name for the run rather than a time to read, so a batch
+written twice stores once. Each carries `stored_at`, the time of the insert.
+An amount is digits only, `0` or up to 39 digits with no leading zero, with
+its decimals beside it, 0 to 36. No record table refers to the manifest: a
+market is stored as its id. A word list that grows with the code (event and
+status words) is checked in code; the SQL checks only each word's shape.
+
+The SQL lint covers `node/migrations/` with one rule off there only: a
 keyword used as a column name (`name`, `quote`, `at` and the like),
 which PostgreSQL accepts unquoted. The database tests (`node/src/db/tests/`)
 run on PostgreSQL 18 in a Docker container under `make test-postgres`
 (`docs/ci.md`, "Tests (Postgres)"). The runner takes its migration set as an
 argument there, so two sets stand in for two binaries: the newer set migrates,
 the older refuses, the plan writes nothing, the apply reverts, and the older
-set then matches and starts.
+set then matches and starts. Those proofs take migration 1 alone as the older
+set, so a later migration changes none of their versions.
 
 ## The image
 
