@@ -3,13 +3,14 @@
 
 The review skill's integrity scan hands the operator one question per kind of
 hit (``review_tier.integrity_ask``). An **ask** is an ``AskUserQuestion`` tool
-call whose header is :data:`review_tier.INTEGRITY_HEADER` and whose question
-opens with the kind's tag; nothing else the operator is asked is read, counted
-or reported. Only the main transcript is scanned (the review tools run in the
-main loop). Asks made before the header existed are not back-filled, and when
-the wording drifts the count goes to zero silently, so the header and tag live
-in ``review_tier`` and the test fixture pins them; the digest's flagged line
-reports a hit run with no matched ask.
+call :func:`ask_kind` reads as one: the tool-made header
+(:data:`review_tier.INTEGRITY_HEADER`) with the kind's tag opening the
+question, or a reworded ask that names the integrity check and one kind;
+nothing else the operator is asked is read, counted or reported. Only the main
+transcript is scanned (the review tools run in the main loop). Asks made before
+the header existed are not back-filled, and a wording past both forms drops out
+silently, so the header and tag live in ``review_tier`` and the test fixture
+pins them; the digest's flagged line reports a hit run with no matched ask.
 
 Each ask is keyed by its tool-use id, so a resumed session's replay counts it
 once. The record carries the day, issue, PR, kind, the **shapes** (kind plus
@@ -192,6 +193,43 @@ def _answer(question: str, labels: list[str], text: str, structured) -> tuple[st
     return OTHER, " ".join((note or chosen).split())[:MAX_NOTE]
 
 
+_INTEGRITY_WORD_RE = re.compile(r"integrity", re.IGNORECASE)
+
+
+def ask_kind(question: dict) -> str | None:
+    """The integrity kind one ``AskUserQuestion`` entry asks about, or ``None``.
+
+    The current wording is the tool-made one: header ``Integrity`` and a
+    question opening ``[integrity:<kind>]``. A session sometimes rewrites the
+    ask in its own words (no tag, a header of its own), which the tag match
+    alone drops from the digest. Such an ask is still one when its header or
+    its text names the integrity check and the text names one kind, in the
+    kind's own spelling (``test-skipped``) or as its plain word
+    (``suppression``). A question naming none, or several, is no ask.
+    """
+    text = question.get("question") or ""
+    tag = _TAG_RE.match(text)
+    if tag and question.get("header") == review_tier.INTEGRITY_HEADER:
+        return tag.group(1) if tag.group(1) in review_tier.INTEGRITY_KINDS else None
+    header = question.get("header") or ""
+    if not (
+        tag or _INTEGRITY_WORD_RE.search(header) or _INTEGRITY_WORD_RE.search(text)
+    ):
+        return None
+    lowered = text.lower()
+    found = [
+        k
+        for k in review_tier.INTEGRITY_KINDS
+        if re.search(rf"(?<![\w-]){re.escape(k)}(?![\w-])", lowered)
+        or (k == "suppression" and "suppression" in lowered)
+    ]
+    if len(found) == 1:
+        return found[0]
+    if tag and tag.group(1) in review_tier.INTEGRITY_KINDS:
+        return tag.group(1)
+    return None
+
+
 def scan_records(
     records,
     since: str | None = None,
@@ -237,20 +275,20 @@ def scan_records(
                     continue
                 # One call can carry several questions: each is its own ask.
                 for n, q in enumerate((part.get("input") or {}).get("questions") or []):
-                    tag = _TAG_RE.match(q.get("question") or "")
-                    if q.get("header") != review_tier.INTEGRITY_HEADER or not tag:
+                    kind = ask_kind(q)
+                    if not kind:
                         continue
                     pending.setdefault(part["id"], []).append(
                         {
                             "key": part["id"] if n == 0 else f"{part['id']}#{n}",
                             "stamp": stamp,
-                            "kind": tag.group(1),
+                            "kind": kind,
                             "question": q["question"],
                             "integrity": verdict,
                             "pr": pr,
                         }
                     )
-                    asked.add(tag.group(1))
+                    asked.add(kind)
             continue
         if rec.get("type") != "user":
             continue

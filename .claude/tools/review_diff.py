@@ -2253,7 +2253,7 @@ def review_shape(
         "generated_share": round(generated / total, 3) if total else 0.0,
         "subdivide": review_tier.subdivision(reviewed, diff_lines),
         "integrity": review_tier.integrity_summary(
-            review_tier.integrity_hits(diffs, kinds, test_ranges)
+            review_tier.integrity_hits(diffs, kinds, test_ranges, postgres_test_roots())
         ),
     }
 

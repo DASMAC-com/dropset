@@ -855,10 +855,18 @@ _ADDED_PATTERNS = (
         "swallowed-exception",
         re.compile(
             r"^\s*except(\s+[\w.,() ]+)?:\s*(pass|\.\.\.)\s*$|"
-            r"catch\s*(\([^)]*\))?\s*\{\s*\}|\.ok\(\);\s*$|^\s*let _ = "
+            r"catch\s*(\([^)]*\))?\s*\{\s*\}|\.ok\(\);\s*$|"
+            # A discarded `.send(` / `.close(` / `.set(` result is the
+            # idiomatic shutdown path (the receiver may be gone): any other
+            # discarded result still matches.
+            r"^\s*let _ = (?![\w:.]*\.(send|close|set)\()"
         ),
     ),
 )
+
+# A Rust ignore attribute, bare or with a reason. In a crate the Postgres job
+# runs with `--run-ignored all` it defers a test to that job, skipping none.
+_RUST_IGNORE_RE = re.compile(r"#\[ignore\b")
 
 _EXCEPT_HEAD_RE = re.compile(r"^\s*except(\s+[\w.,() ]+)?:\s*$")
 
@@ -936,19 +944,42 @@ def subject_of_test(diffs: list[FileDiff], fd: FileDiff) -> str | None:
     return None if moved else subject
 
 
+def _squash(text: str) -> str:
+    """``text`` with every run of whitespace dropped, so a re-indented or
+    re-wrapped line compares equal."""
+    return "".join(text.split())
+
+
 def integrity_hits(
-    diffs: list[FileDiff], kinds: dict, test_ranges: dict | None = None
+    diffs: list[FileDiff],
+    kinds: dict,
+    test_ranges: dict | None = None,
+    run_ignored_roots: tuple[str, ...] = (),
 ) -> list[dict]:
     """Every hunk-level gate-integrity hit, in diff order.
 
     ``test_ranges`` (inline ``#[cfg(test)]`` regions) lets an assertion
     removed from an inline Rust test count as a test change.
+    ``run_ignored_roots`` are the ``<dir>/**`` globs of the crates CI's
+    Postgres job runs with ``--run-ignored all`` (a lone ``**`` is every
+    path): an ignore attribute there is deferred, not skipped.
+
+    A removed test or assertion that an added one replaces anywhere in the
+    diff, in another file or a helper, has moved and raises nothing.
 
     Deterministic and deliberately over-inclusive: a hit is a question for the
     operator (restore, keep as justified, keep for another reason, leave open),
     never a finding, and never auto-fixed.
     """
     hits: list[dict] = []
+    pending: list[tuple[str, str, dict]] = []
+    spare_tests: Counter = Counter()
+    spare_asserts: Counter = Counter()
+
+    def defer(kind: str, text: str, hit: dict) -> None:
+        hits.append(hit)
+        pending.append((kind, text, hit))
+
     changed_tests = any(
         kinds.get(fd.path) == "tests" and fd.hunks for fd in diffs
     ) or any(
@@ -965,23 +996,41 @@ def integrity_hits(
         removed_tests = [
             t for h in fd.hunks for t in h.removed if _TEST_MARKER_RE.search(t)
         ]
-        added_tests = sum(
-            1 for h in fd.hunks for _, t in h.added if _TEST_MARKER_RE.search(t)
-        )
-        if len(removed_tests) > added_tests:
-            for text in removed_tests[added_tests:]:
-                hits.append(
-                    _hit(
-                        "test-removed", fd.path, None, text, whole_file=whole, **paired
-                    )
-                )
+        added_test_texts = [
+            t for h in fd.hunks for _, t in h.added if _TEST_MARKER_RE.search(t)
+        ]
+        added_tests = len(added_test_texts)
+        # An added test this file's own removals did not use is spare for
+        # another file's removed one (a test moved or split out).
+        # Prose files never supply one: their code samples are no move.
+        supplies = kind != "docs"
+        for text in added_test_texts[len(removed_tests) :] if supplies else ():
+            spare_tests[_squash(text)] += 1
+        for text in removed_tests[added_tests:]:
+            defer(
+                "test-removed",
+                text,
+                _hit("test-removed", fd.path, None, text, whole_file=whole, **paired),
+            )
         # Deleting an assertion from a test that stays is the commonest way to
         # weaken one, and no test marker moves when it happens.
         test_hunks = [
             h for h in fd.hunks if is_test_hunk(fd.path, kind, h, test_ranges or {})
         ]
-        for text in _dropped_asserts(test_hunks):
-            hits.append(
+        dropped, spare = _dropped_asserts(test_hunks)
+        for text in spare if supplies else ():
+            spare_asserts[_squash(text)] += 1
+        # An assertion added outside a test hunk (a helper) can take over one
+        # removed elsewhere.
+        for h in fd.hunks:
+            if supplies and h not in test_hunks:
+                for _, text in h.added:
+                    if _ASSERT_RE.search(text):
+                        spare_asserts[_squash(text)] += 1
+        for text in dropped:
+            defer(
+                "assertion-removed",
+                text,
                 _hit(
                     "assertion-removed",
                     fd.path,
@@ -989,14 +1038,23 @@ def integrity_hits(
                     text,
                     whole_file=whole,
                     **paired,
-                )
+                ),
             )
         if kind == "docs":
             continue
+        in_run_ignored = fd.path.endswith(".rs") and (
+            "**" in run_ignored_roots or matches_any(fd.path, run_ignored_roots)
+        )
         for h in fd.hunks:
             for i, (line_no, text) in enumerate(h.added):
                 for name, pattern in _ADDED_PATTERNS:
                     if pattern.search(text):
+                        if (
+                            name == "test-skipped"
+                            and in_run_ignored
+                            and _RUST_IGNORE_RE.search(text)
+                        ):
+                            continue
                         hits.append(_hit(name, fd.path, line_no, text))
                 # A bare `except …:` whose next added line only passes.
                 if (
@@ -1006,11 +1064,23 @@ def integrity_hits(
                 ):
                     hits.append(_hit("swallowed-exception", fd.path, line_no, text))
             hits.extend(_relaxations(fd.path, h))
-    return hits
+    # Settle the removals once every file has offered its spare additions: a
+    # removal an addition elsewhere in the diff replaces has moved.
+    moved: set[int] = set()
+    for kind, text, hit in pending:
+        pool = spare_tests if kind == "test-removed" else spare_asserts
+        key = _squash(text)
+        if pool[key]:
+            pool[key] -= 1
+            moved.add(id(hit))
+    return [h for h in hits if id(h) not in moved]
 
 
-def _dropped_asserts(hunks: list[Hunk]) -> list[str]:
-    """The removed assertions the added ones do not replace, in diff order.
+def _dropped_asserts(hunks: list[Hunk]) -> tuple[list[str], list[str]]:
+    """``(dropped, spare)``: the removed assertions the added ones do not
+    replace, in diff order, and the added ones that replaced none.
+
+    ``spare`` is what another file's dropped assertion may pair with.
 
     A removed assertion pairs first with an added one of the same text (a
     moved line), then with one of the same literal skeleton (an edited
@@ -1021,7 +1091,7 @@ def _dropped_asserts(hunks: list[Hunk]) -> list[str]:
     """
     removed = [t.strip() for h in hunks for t in h.removed if _ASSERT_RE.search(t)]
     added = [t.strip() for h in hunks for _, t in h.added if _ASSERT_RE.search(t)]
-    for key in (str, _skeleton):
+    for key in (_squash, _skeleton):
         pool = Counter(key(t) for t in added)
         kept_removed, matched = [], Counter()
         for text in removed:
@@ -1037,7 +1107,7 @@ def _dropped_asserts(hunks: list[Hunk]) -> list[str]:
             else:
                 kept_added.append(text)
         removed, added = kept_removed, kept_added
-    return removed[len(added) :]
+    return removed[len(added) :], added[len(removed) :]
 
 
 def _relaxations(path: str, hunk: Hunk) -> list[dict]:
