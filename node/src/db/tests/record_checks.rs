@@ -1,11 +1,12 @@
 //! Migration 2's record tables against PostgreSQL 18: every named check
-//! refuses its bad row, and a `(run, seq)` written twice stores once
-//! (`docs/node.md`, "The database").
+//! refuses its bad row and takes its widest good one, a `(run, seq)` written
+//! twice with `ON CONFLICT DO NOTHING` stores once, and the whole tree
+//! reverts to empty (`docs/node.md`, "The database").
 
 use sqlx::{Connection, PgConnection};
 
 use super::container::{exec, refused, start};
-use crate::db;
+use crate::db::{self, RevertDone, Reverted};
 
 /// A good row as `(column, SQL expression)` pairs.
 type Row = &'static [(&'static str, &'static str)];
@@ -226,9 +227,74 @@ const CASES: &[(&str, Row, Row, &str)] = &[
         &[("trade_id", "''")],
         "trade_id_length",
     ),
+    (
+        "record_node",
+        NODE,
+        &[("version", "repeat('v', 201)")],
+        "version_length",
+    ),
+    (
+        "record_node",
+        NODE,
+        &[("build", "repeat('b', 201)")],
+        "build_length",
+    ),
+    (
+        "record_print",
+        PRINT,
+        &[("market", "repeat('m', 201)")],
+        "market_length",
+    ),
+    (
+        "record_print",
+        PRINT,
+        &[("version_mark", "repeat('m', 201)")],
+        "version_mark_length",
+    ),
+    (
+        "record_print",
+        PRINT,
+        &[("trade_id", "repeat('t', 201)")],
+        "trade_id_length",
+    ),
 ];
 
-const TABLES: [(&str, Row); 4] = [
+/// The widest value each length or shape check takes, per table.
+const WIDEST: [(&str, Row, Row); 3] = [
+    (
+        "record_node",
+        NODE,
+        &[
+            ("event", "repeat('a', 20)"),
+            ("version", "repeat('v', 200)"),
+            ("build", "repeat('b', 200)"),
+        ],
+    ),
+    (
+        "record_status",
+        STATUS,
+        &[
+            ("market", "repeat('m', 200)"),
+            ("status", "repeat('s', 40)"),
+            ("reason", "repeat('r', 40)"),
+            ("previous", "repeat('p', 40)"),
+            ("previous_reason", "repeat('q', 40)"),
+        ],
+    ),
+    (
+        "record_print",
+        PRINT,
+        &[
+            ("market", "repeat('m', 200)"),
+            ("version_mark", "repeat('k', 200)"),
+            ("side", "repeat('s', 40)"),
+            ("amount_base", "repeat('9', 39)"),
+            ("trade_id", "repeat('t', 200)"),
+        ],
+    ),
+];
+
+const GOOD_ROWS: [(&str, Row); 4] = [
     ("record_gap", GAP),
     ("record_node", NODE),
     ("record_print", PRINT),
@@ -252,13 +318,13 @@ async fn every_record_check_refuses_its_row_in_postgres() {
     let (_container, opener) = start().await;
     db::migrate(&opener).await.expect("migrate");
     let mut conn = db::connect(&opener).await.expect("connect");
-    let names: Vec<&str> = TABLES.iter().map(|(t, _)| *t).collect();
+    let names: Vec<&str> = GOOD_ROWS.iter().map(|(t, _)| *t).collect();
     assert_eq!(record_tables(&mut conn).await, names);
 
     // Each case runs in a transaction rolled back after it. The good rows
     // go in, with no manifest row behind their market: no foreign key.
     let mut tx = conn.begin().await.expect("begin");
-    for (table, row) in TABLES {
+    for (table, row) in GOOD_ROWS {
         exec(&mut tx, &insert(table, row, &[])).await;
     }
     tx.rollback().await.expect("rollback");
@@ -268,12 +334,13 @@ async fn every_record_check_refuses_its_row_in_postgres() {
         tx.rollback().await.expect("rollback");
     }
 
-    // The widest amount and an unversioned print both go in.
-    let edges = insert(
+    // The widest value of every bounded column goes in, and so does an
+    // unversioned print with every optional column empty.
+    let unversioned = insert(
         "record_print",
         PRINT,
         &[
-            ("amount_base", "repeat('9', 39)"),
+            ("seq", "5"),
             ("version_generation", "NULL"),
             ("version_count", "NULL"),
             ("version_mark", "NULL"),
@@ -282,11 +349,15 @@ async fn every_record_check_refuses_its_row_in_postgres() {
         ],
     );
     let mut tx = conn.begin().await.expect("begin");
-    exec(&mut tx, &edges).await;
+    for (table, row, over) in WIDEST {
+        exec(&mut tx, &insert(table, row, over)).await;
+    }
+    exec(&mut tx, &unversioned).await;
     tx.rollback().await.expect("rollback");
 
-    // A row written twice stores once, and is stamped when stored.
-    for (table, row) in TABLES {
+    // A row written twice with ON CONFLICT DO NOTHING stores once, and is
+    // stamped when stored.
+    for (table, row) in GOOD_ROWS {
         let sql = format!("{} ON CONFLICT DO NOTHING", insert(table, row, &[]));
         exec(&mut conn, &sql).await;
         exec(&mut conn, &sql).await;
@@ -298,5 +369,21 @@ async fn every_record_check_refuses_its_row_in_postgres() {
         .expect("count");
         assert_eq!(stored, 1, "{table}");
     }
+
+    // The whole tree reverts, rows and all, newest first, to no table.
+    let done = db::revert(&opener, 0).await.expect("revert");
+    let reverted = |version, description: &str| Reverted {
+        version,
+        description: description.to_owned(),
+    };
+    assert_eq!(
+        done,
+        RevertDone {
+            reverted: vec![reverted(2, "records"), reverted(1, "manifest")],
+            rests_at: 0,
+        }
+    );
+    assert!(record_tables(&mut conn).await.is_empty());
+    assert_eq!(db::schema_version(&mut conn).await.expect("version"), None);
     conn.close().await.expect("close");
 }

@@ -1579,8 +1579,10 @@ to them yet:
   unique, since a venue can resend a trade.
 
 Every record table is keyed by `(run, seq)`: `run` is the run's start in
-microseconds, a name for the run rather than a time to read, so a batch
-written twice stores once. Each carries `stored_at`, the time of the insert.
+microseconds, a name for the run rather than a time to read, and `seq` the
+record's place in it. A row written twice meets its own key, so an insert with
+`ON CONFLICT DO NOTHING` stores it once; a plain insert is refused. Each carries
+`stored_at`, the time of the insert.
 An amount is digits only, `0` or up to 39 digits with no leading zero, with
 its decimals beside it, 0 to 36. No record table refers to the manifest: a
 market is stored as its id. A word list that grows with the code (event and
@@ -1593,8 +1595,8 @@ run on PostgreSQL 18 in a Docker container under `make test-postgres`
 (`docs/ci.md`, "Tests (Postgres)"). The runner takes its migration set as an
 argument there, so two sets stand in for two binaries: the newer set migrates,
 the older refuses, the plan writes nothing, the apply reverts, and the older
-set then matches and starts. Those proofs take migration 1 alone as the older
-set, so a later migration changes none of their versions.
+set then matches and starts. Those proofs build every set on migration 1
+alone, so a later migration changes none of their versions.
 
 ## The image
 

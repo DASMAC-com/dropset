@@ -5,10 +5,11 @@
 -- node's starts and stops, its gaps, each market's status changes and each
 -- trade at a venue (docs/node.md, "The database"). Every row is keyed by its
 -- run (the run's start in microseconds, a name, not a time to read) and its
--- sequence in that run, so a batch written twice stores once. No table refers
--- to the manifest: a market is stored as its id. A list that grows with the
--- code (event and status words) is checked in code; the checks here hold only
--- each value's shape.
+-- sequence in that run, so a row written twice meets its own key: an insert
+-- with ON CONFLICT DO NOTHING stores it once, where a plain insert is refused.
+-- No table refers to the manifest: a market is stored as its id. A list that
+-- grows with the code (event and status words) is checked in code; the checks
+-- here hold only each value's shape.
 
 CREATE TABLE record_node (
     run BIGINT NOT NULL,
