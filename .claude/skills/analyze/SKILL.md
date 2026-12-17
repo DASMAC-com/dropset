@@ -319,7 +319,7 @@ ask:
   for a later run. Each joins the `fix` question labelled by its rule.
 - **Dead dev config keys**, no item yet: after step 1's prune, one
   `python3 .claude/tools/dev_config.py compare --json`. Each `dead` key joins
-  the `fix` question as `config: delete KEY`, its command
+  the `fix` question as `config: delete KEY (no backup)`, its command
   `python3 .claude/tools/dev_config.py drop KEY`; a `held` key is said with its
   worktrees and not offered.
 - **Memories**, from step 3: the whole store, each verdict with its fact beside

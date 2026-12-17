@@ -154,6 +154,21 @@ class DropTest(unittest.TestCase):
         self.drop("a.x", "a.b.y")
         self.assertEqual(self.text(), "[keep]\nk = 1\n")
 
+    def test_a_keyless_parent_of_an_emptied_child_goes_too(self) -> None:
+        self.file.write_text("[a]\n[a.b]\ny = 2\n[keep]\nk = 1\n")
+        self.drop("a.b.y")
+        self.assertEqual(self.text(), "[keep]\nk = 1\n")
+
+    def test_a_keyless_header_nothing_touched_stays(self) -> None:
+        self.file.write_text("[a]\n[keep]\nk = 1\nz = 2\n")
+        self.drop("keep.z")
+        self.assertEqual(self.text(), "[a]\n[keep]\nk = 1\n")
+
+    def test_a_file_that_is_not_utf8_is_one_error(self) -> None:
+        self.file.write_bytes(b"[a]\nx = '\xff'\n")
+        with self.assertRaises(drop.DropError):
+            self.drop("a.x")
+
     def test_a_key_named_with_its_own_table_is_dropped_once(self) -> None:
         self.assertEqual(self.drop("extra", "extra.one"), ["extra", "extra.one"])
         self.assertNotIn("extra", tomllib.loads(self.text()))

@@ -192,7 +192,17 @@ def _removed_lines(lines: list[str], targets: list[tuple[str, ...]]) -> set[int]
                 for e in entries
                 if e["kind"] == "key" and head["start"] < e["start"] < nxt
             ]
-            if not body or any(e["start"] not in gone for e in body):
+            below = [
+                e
+                for e in entries
+                if e is not head
+                and e["start"] in gone
+                and e["path"][: len(head["path"])] == head["path"]
+            ]
+            # A keyless header goes only when the removal emptied what it held.
+            if (body and any(e["start"] not in gone for e in body)) or not (
+                body or below
+            ):
                 continue
             if any(
                 h["start"] not in gone
@@ -303,7 +313,7 @@ def drop(
     try:
         with path.open(encoding="utf-8", newline="") as handle:
             old_text = handle.read()
-    except OSError as err:
+    except (OSError, UnicodeDecodeError) as err:
         raise DropError(f"cannot read {path}: {type(err).__name__}") from None
     old = _parse(old_text, str(path))
     problems = refusals(keys, old, manifest, worktrees, force)
