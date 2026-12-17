@@ -382,6 +382,10 @@ def _model_of(msg: dict) -> str:
     return normalize_model_id(model)
 
 
+# The command a cycle ask answered no runs (`schedule` → "Cycling").
+SNOOZE_RE = re.compile(r"daily_cycle\.py\s+snooze\b")
+
+
 @dataclass
 class Totals:
     """Session-wide token totals, summed across every assistant turn."""
@@ -1396,6 +1400,11 @@ class SessionAggregator:
         self.boot = Totals()
         self.boot_ended_by: str | None = None
         self.boot_prefix_after: int | None = None
+        # One row per billed main-loop turn, and the auto-compactions the
+        # transcript records (a manual one is the operator's lever, no defect).
+        self.turn_rows: list[dict] = []
+        self.compactions = 0
+        self.snoozes = 0
         # Calibration state for the bytes-per-token proxy. Each new request's
         # prefix minus the previous request's prefix and output is what the
         # user-side records between them cost in real tokens; when a skill
@@ -1510,6 +1519,34 @@ class SessionAggregator:
             if prefix:
                 self.boot_prefix_after = prefix
 
+    def _record_turn(self, usage: dict, model: str) -> None:
+        """One row of the turn record: the prefix and the four token tiers.
+        An all-zero usage block (a failed request) is no turn."""
+        tokens = Tokens()
+        tokens.add(usage)
+        if not tokens.billable():
+            return
+        self.turn_rows.append(
+            {
+                "model": model,
+                "prefix": tokens.input + tokens.cache_creation + tokens.cache_read,
+                "input": tokens.input,
+                "output": tokens.output,
+                "cache_creation": tokens.cache_creation,
+                "cache_read": tokens.cache_read,
+            }
+        )
+
+    def _observe_compaction(self, rec: dict) -> None:
+        """Count a compaction boundary the harness wrote; only an ``auto`` one
+        (or one naming no trigger) is a defect for a cycling role."""
+        if rec.get("type") != "system" or rec.get("subtype") != "compact_boundary":
+            return
+        meta = rec.get("compactMetadata")
+        trigger = meta.get("trigger") if isinstance(meta, dict) else None
+        if trigger != "manual":
+            self.compactions += 1
+
     def _first_usage_sighting(self, msg_id) -> bool:
         """Whether this message's usage has not yet been counted. A message
         without an id can't be deduped, so it always counts (the common path
@@ -1529,6 +1566,7 @@ class SessionAggregator:
             cwd = rec.get("cwd")
             if isinstance(cwd, str) and cwd.strip():
                 self.cwd = cwd.strip()
+        self._observe_compaction(rec)
         self.friction.observe(rec)
         self.wait.observe(rec, utc_stamp(rec.get("timestamp")))
         self.flows.observe(rec, utc_stamp(rec.get("timestamp")))
@@ -1545,6 +1583,7 @@ class SessionAggregator:
             if self._first_usage_sighting(msg.get("id")):
                 self.totals.add(usage, _model_of(msg))
                 self._observe_bootstrap(usage, _model_of(msg))
+                self._record_turn(usage, _model_of(msg))
                 self.cold.observe(rec.get("timestamp"), usage, _model_of(msg))
                 self._slice_main(rec, usage, _model_of(msg))
                 self._close_request(usage)
@@ -1675,6 +1714,10 @@ class SessionAggregator:
                 self.boot_ended_by = bootstrap_marker.marker(name, item.get("input"))
             if name == "Bash" and tid not in self._counted_bash_ids:
                 self._counted_bash_ids.add(tid)
+                command = (item.get("input") or {}).get("command")
+                # The cycle ask answered no runs the snooze.
+                if isinstance(command, str) and SNOOZE_RE.search(command):
+                    self.snoozes += 1
                 self._record_bash_signature(tid, item.get("input"))
         elif kind == "tool_result":
             tid = item.get("tool_use_id")
@@ -1860,6 +1903,9 @@ class SessionAggregator:
                 "totals": self.boot,
                 "prefix_after": self.boot_prefix_after,
             },
+            "turn_rows": self.turn_rows,
+            "compactions": self.compactions,
+            "snoozes": self.snoozes,
             "rebases": rebases,
             "rebases_unknown": self.friction.rebase_unknown_count > 0,
             "rebases_unknown_count": self.friction.rebase_unknown_count,

@@ -160,6 +160,45 @@ class TokenAccounting(unittest.TestCase):
         self.assertEqual(totals.cache_read, 700)
         self.assertEqual(totals.turns, 2)  # two logical messages, not four records
 
+    def test_turn_rows_compactions_and_snoozes(self):
+        agg = sm.SessionAggregator()
+        usage = '{"input_tokens":1,"output_tokens":5,"cache_read_input_tokens":99}'
+        agg.ingest_main_line(assistant_with_id("m1", usage, ""))
+        agg.ingest_main_line(assistant_with_id("m1", usage, ""))  # same message
+        agg.ingest_main_line(assistant_with_id("m2", '{"output_tokens":0}', ""))
+        for trigger in ("auto", "manual"):
+            agg.ingest_main_line(
+                json.dumps(
+                    {
+                        "type": "system",
+                        "subtype": "compact_boundary",
+                        "compactMetadata": {"trigger": trigger},
+                    }
+                )
+            )
+        agg.ingest_main_line(
+            assistant_with_id(
+                "m3",
+                usage,
+                json.dumps(
+                    {
+                        "type": "tool_use",
+                        "id": "t1",
+                        "name": "Bash",
+                        "input": {
+                            "command": "python3 .claude/tools/daily_cycle.py snooze"
+                        },
+                    }
+                ),
+            )
+        )
+        report = agg.finish()
+        self.assertEqual(len(report["turn_rows"]), 2)  # the all-zero turn is no row
+        self.assertEqual(report["turn_rows"][0]["prefix"], 100)
+        self.assertEqual(report["turn_rows"][0]["output"], 5)
+        self.assertEqual(report["compactions"], 1)  # the manual one is no defect
+        self.assertEqual(report["snoozes"], 1)
+
     def test_subagent_usage_counted_once_per_message_id(self):
         agg = sm.SessionAggregator()
         usage = '{"input_tokens":5000,"output_tokens":300}'

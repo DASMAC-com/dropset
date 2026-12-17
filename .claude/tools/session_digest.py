@@ -99,6 +99,7 @@ import cargo_lanes
 import ci_metrics
 import ci_verdicts
 import dev_config
+import digest_cycling
 import digest_questions
 import digest_tables
 import fleet_cost
@@ -1030,6 +1031,10 @@ def render(
     lines (:mod:`digest_questions`)."""
     flags: list[str] = []
     out = [f"# Session digest — {date}", ""]
+    defects = compaction_lines(sessions)
+    if defects:
+        out += [*defects, ""]
+        flags += [d.replace("**Defect**: ", "") for d in defects]
     # The latest settled day: a complete UTC day at least two days old.
     settled = (
         datetime.date.fromisoformat(date) - datetime.timedelta(days=2)
@@ -1266,6 +1271,39 @@ def bootstrap_record(report: dict) -> dict | None:
     }
 
 
+def turn_records(report: dict) -> list[dict]:
+    """The turn record: one row per billed turn with its prefix, the four
+    token tiers and its dollars (``None`` when its model is unpriced). Stored
+    for a cycling daily role only, and never printed."""
+    rows = []
+    for r in report.get("turn_rows") or []:
+        tokens = sm.Tokens(
+            r["input"], r["output"], r["cache_creation"], r["cache_read"]
+        )
+        rows.append(
+            {
+                "prefix": r["prefix"],
+                "input": r["input"],
+                "output": r["output"],
+                "cache_creation": r["cache_creation"],
+                "cache_read": r["cache_read"],
+                "cost": price({r["model"]: tokens}),
+            }
+        )
+    return rows
+
+
+def compaction_lines(sessions: list[SessionDigest]) -> list[str]:
+    """A defect line per cycling daily session that auto-compacted, naming
+    it; a cycling role cycles, never compacts."""
+    return [
+        f"**Defect**: {_label(s)} auto-compacted {s.report['compactions']} time(s); "
+        "a cycling role cycles instead"
+        for s in sessions
+        if s.head.verb in digest_cycling.ROLES and s.report.get("compactions")
+    ]
+
+
 def session_record(s: SessionDigest) -> dict:
     """What a session was doing and the model it ran on, the two keys every
     cost figure splits on: its role (a task also a Claude or product kind),
@@ -1288,6 +1326,9 @@ def session_record(s: SessionDigest) -> dict:
         "rebases_unknown_count": s.report.get("rebases_unknown_count", 0),
         "enqueues_unread": s.report.get("enqueues_unread", 0),
         "bootstrap": bootstrap_record(s.report),
+        "turn_rows": turn_records(s.report) if role in digest_cycling.ROLES else None,
+        "compactions": s.report.get("compactions", 0),
+        "snoozes": s.report.get("snoozes", 0),
     }
 
 
@@ -1308,6 +1349,9 @@ SESSION_RECORD_FIELDS = (
     "rebases_unknown_count",
     "enqueues_unread",
     "bootstrap",
+    "turn_rows",
+    "compactions",
+    "snoozes",
 )
 
 
@@ -1519,7 +1563,18 @@ def main(argv: list[str] | None = None) -> int:
     rollup = digest_tables.rollup_record(stored, args.rollup_days)
     table_lines = digest_tables.day_lines(date, day_twin["sessions"], args.tokens)
     table_lines += ["", *digest_tables.rollup_lines(rollup, args.tokens)]
-    found = digest_questions.answers(digest_questions.context_of(stored, knobs))
+    ctx = digest_questions.context_of(stored, knobs)
+    for role, key in digest_cycling.KEYS.items():
+        table_lines += [
+            "",
+            *digest_cycling.lines(
+                role,
+                ctx.sessions,
+                args.rollup_days,
+                digest_questions._int(knobs.get(key)),
+            ),
+        ]
+    found = digest_questions.answers(ctx)
     wait_lines, wait_twin = wait_section(
         base, sessions, since_text, until_text, ci, args.wait_full
     )
