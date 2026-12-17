@@ -3398,7 +3398,7 @@ def to_brief(
         told = next(
             (
                 e.outcome
-                for e in report.get("rebase_episodes") or []
+                for e in reversed(report.get("rebase_episodes") or [])
                 if e.kind == "rebase" and e.phase == "opening" and e.outcome
             ),
             None,

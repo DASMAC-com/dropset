@@ -473,17 +473,28 @@ def assemble(data: dict) -> dict:
 
     grows: dict[str, int] = {}
     estimate: int | None = None
+    estimate_malformed: list[str] = []
 
-    def split_estimate(body: str) -> str:
-        """``body`` without its ``**Estimate**:`` lines, their lines summed in."""
+    def split_estimate(issue: dict, body: str) -> str:
+        """``body`` without its ``**Estimate**:`` lines, their lines summed in.
+
+        A malformed stored line stays in the body, left out of the sum, and is
+        reported in ``estimate_malformed``: the patch write never runs the
+        filing check that would refuse it.
+        """
         nonlocal estimate
         body, total, _ = estimate_field.extract(body)
         if total is not None:
             estimate = (estimate or 0) + total
+        estimate_malformed.extend(
+            f"{issue['id']}: {line.strip()}"
+            for line in body.splitlines()
+            if line.startswith("**Estimate**")
+        )
         return body
 
     survivor_body, survivor_globs = extract_touches(survivor.get("description") or "")
-    survivor_body = split_estimate(split_grows(survivor, survivor_body))
+    survivor_body = split_estimate(survivor, split_grows(survivor, survivor_body))
     absorb(survivor_globs)
     if issue_is_meta(survivor_globs):
         meta_count += 1
@@ -500,7 +511,7 @@ def assemble(data: dict) -> dict:
     part_sections: list[str] = []
     for n, other in enumerate(others, start=first_part):
         body, globs = extract_touches(other.get("description") or "")
-        body = split_estimate(split_grows(other, body))
+        body = split_estimate(other, split_grows(other, body))
         absorb(globs)
         if issue_is_meta(globs):
             meta_count += 1
@@ -556,6 +567,7 @@ def assemble(data: dict) -> dict:
         "touches": union_globs,
         "grows": grows,
         "estimate": estimate,
+        "estimate_malformed": estimate_malformed,
         "grows_malformed": malformed,
         "all_meta": all_meta,
         "cross_area": cross_area,

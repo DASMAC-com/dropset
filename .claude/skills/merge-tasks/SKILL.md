@@ -219,8 +219,9 @@ the two ways it expressed the fold:
   `**Touches**:` (legacy), `**Grows**:` or `**Estimate**:`
   line, when it carries one, before the consolidated one is
   appended.
-  A malformed stored `**Grows**:` line stays verbatim, listed
-  in `grows_malformed`. **Prefer this.** The
+  A malformed stored `**Grows**:` or `**Estimate**:` line stays
+  verbatim, listed in `grows_malformed` or `estimate_malformed`.
+  **Prefer this.** The
   ops carry only the *folded* bodies, so the survivor's own
   text — 28KB is unremarkable — is never re-sent at all.
   `null` when no safe anchor exists, with

@@ -2273,6 +2273,27 @@ class ExitBrief(unittest.TestCase):
         self.assertIn("Opening rebase  yes", text)
         self.assertNotIn("held", text)
 
+    def test_the_row_reads_the_latest_tool_verdict(self):
+        report = self._build_report()
+        base = dict(kind="rebase", phase="opening", conflicted=False, at=None)
+        report["rebase_episodes"] = [
+            sm.RebaseEpisode(
+                moved=False,
+                index=0,
+                outcome=sm.TOOL_OUTCOMES["HELD"],
+                **base,
+            ),
+            sm.RebaseEpisode(
+                moved=False,
+                index=1,
+                outcome=sm.TOOL_OUTCOMES["SKIPPED"],
+                **base,
+            ),
+        ]
+        text = sm.to_brief(report, "x", 5, sm.BriefContext())
+        self.assertIn("Opening rebase  no, switched off", text)
+        self.assertNotIn("held", text)
+
     def test_a_rebase_tool_that_moved_nothing_counts_none(self):
         report = self._bash_session(
             "python3 .claude/tools/rebase_overlap.py --base main --pr --rebase",

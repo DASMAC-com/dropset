@@ -592,6 +592,13 @@ class EstimateTests(unittest.TestCase):
         self.assertEqual(ops[-1]["op"], "append")
         self.assertIn("**Estimate**: \\~160 changed lines", ops[-1]["text"])
 
+    def test_a_malformed_estimate_line_is_reported_and_left_out_of_the_sum(self):
+        data = self._data([100, 60])
+        data["issues"][1]["description"] += "\n**Estimate**: about 5\n"
+        out = assemble(data)
+        self.assertEqual(out["estimate"], 160)
+        self.assertEqual(out["estimate_malformed"], ["ENG-2: **Estimate**: about 5"])
+
     def test_no_estimate_anywhere_adds_no_line(self):
         out = assemble(self._data([0, 0]))
         self.assertIsNone(out["estimate"])
