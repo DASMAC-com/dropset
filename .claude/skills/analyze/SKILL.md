@@ -323,6 +323,16 @@ ask:
   the `fix` question as `config: delete KEY (no backup)`, its command
   `python3 .claude/tools/dev_config.py drop KEY`; a `held` key is said with its
   worktrees and not offered.
+- **Audit ignores**, no item yet: one
+  `python3 .claude/tools/deps_audit.py --json` (never `--install`). Each joins
+  the `fix` question as its own tick, its command a `deps_audit.py` write,
+  nothing written unticked: a live advisory with no fix (`fixed` null),
+  `ignore ID until DATE: REASON` (`add`, the date and reason proposed from its
+  package and title; `--ecosystem` is `rust` to cargo, `javascript` to pnpm,
+  `actions` to actions); an id in `due_ignores`, `renew ID to DATE`
+  (`add --dry-run` first, then `remove`, then `add`) or `remove ID`; an id in
+  `stale_ignores`, `remove ID` (its advisory is no longer reported). A
+  `store_absent` of true is said and offers none.
 - **Memories**, from step 3: the whole store, each verdict with its fact beside
   the name.
 - **Knob suggestions**, from the digest's `## Daily questions` section

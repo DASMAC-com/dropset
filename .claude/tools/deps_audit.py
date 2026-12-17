@@ -11,6 +11,7 @@ Usage (from the repo root):
     python3 .claude/tools/deps_audit.py [--full] [--json] [--top N] [--state PATH]
                                         [--advisories-out PATH] [--install]
     python3 .claude/tools/deps_audit.py check-ignores
+    python3 .claude/tools/deps_audit.py add|remove|list|import ...  (see below)
 
 **Default output** is the count by severity and the top ``--top`` (5)
 advisories, each with its crate or package, the locked version and the fixed
@@ -47,16 +48,31 @@ item, naming the pinned build and the newest; the tool only reports, and an
 ordinary task raises the pin. An unreachable registry, or a reference without
 a tag and a digest, is a failed scanner.
 
-**Standing exceptions.** ``cfg/audit.toml`` (cargo-audit's own format,
-``[advisories] ignore = [...]``, RUSTSEC ids), ``cfg/pnpm-audit.toml`` and
-``cfg/actions-audit.toml`` (the same shape, GHSA ids). Every id carries a
-trailing ``# until YYYY-MM-DD: reason`` comment on its own line;
-``check-ignores`` exits 1 naming any with no reason or no expiry, and the tests
-run it over the committed files. An ignored advisory still counts as
-``ignored``; one past its expiry is **due** — listed as such and counted live
-again, so the analyst files it like any other — and an ignore matching nothing
-is reported ``stale`` so the list shrinks when a fix lands. The tool applies
-every list itself, so the three audits share one rule.
+**Standing exceptions** are local state, never committed: the store is
+``.claude/.deps-audit-ignores/`` in the base checkout (a worktree resolves it
+there), beside the run stamp, three files in cargo-audit's own format
+(``[advisories] ignore = [...]``): ``audit.toml`` (RUSTSEC ids),
+``pnpm-audit.toml`` and ``actions-audit.toml`` (GHSA ids). Every id carries a
+trailing ``# until YYYY-MM-DD: reason`` comment on its own line. A malformed
+entry fails the audit at load (exit 2, naming the file and line);
+``check-ignores`` exits 1 on the same. **A missing store is not an empty one**:
+the report says the store is absent, lists every advisory, and the advisory
+list carries ``store_absent`` so ``deps_bumps.py`` files nothing. An ignored
+advisory still counts as ``ignored``; one past its expiry is **due** — listed
+as such and counted live again, so the analyst files it like any other — and an
+ignore matching nothing is reported ``stale``; it is removed only on the
+operator's tick. The tool applies every list itself, so the three audits share
+one rule. The writes, each with ``--dry-run``:
+
+    deps_audit.py add --id ID --ecosystem cargo|pnpm|actions --until DATE --reason TEXT
+    deps_audit.py remove --id ID [--ecosystem E]
+    deps_audit.py list [--full]
+    deps_audit.py import --ecosystem E --file PATH
+
+``add`` refuses a missing reason or date; ``list`` ranks by expiry; ``import``
+reads a list in the store's format (a second machine's path) and skips,
+counting, ids already present. A list file the store lacks reads as empty, so
+restore all three (``import`` once per ecosystem) before the next audit.
 
 **The advisory list.** ``--json`` always carries ``advisories``: every finding,
 ignored ones included, as ``id``, ``ecosystem`` (``rust`` / ``javascript`` /
@@ -107,12 +123,26 @@ from pathlib import Path
 from typing import Callable
 
 import action_pins
+import dev_config
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CARGO_IGNORES = Path("cfg/audit.toml")
-PNPM_IGNORES = Path("cfg/pnpm-audit.toml")
-ACTIONS_IGNORES = Path("cfg/actions-audit.toml")
-IGNORE_FILES = (CARGO_IGNORES, PNPM_IGNORES, ACTIONS_IGNORES)
+# The standing exceptions are local state, one file per scanner, under the base
+# checkout's agent directory beside this tool's run stamp.
+STORE_DIRNAME = ".deps-audit-ignores"
+CARGO_IGNORES = "audit.toml"
+PNPM_IGNORES = "pnpm-audit.toml"
+ACTIONS_IGNORES = "actions-audit.toml"
+IGNORE_NAMES = {
+    "cargo": CARGO_IGNORES,
+    "pnpm": PNPM_IGNORES,
+    "actions": ACTIONS_IGNORES,
+}
+IGNORE_FILES = tuple(IGNORE_NAMES.values())
+IGNORE_HEADER = (
+    "# Standing exceptions, one id per line with a trailing\n"
+    "# `# until YYYY-MM-DD: reason`; managed by .claude/tools/deps_audit.py.\n"
+)
+_IGNORE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 # Ranked most-severe first; anything else sorts after `warning`.
 SEVERITIES = ("critical", "high", "moderate", "low", "info", "unrated", "warning")
@@ -237,7 +267,7 @@ def parse_ignores(text: str) -> tuple[dict[str, dict], list[str]]:
     reasons: dict[str, dict] = {}
     unreasoned: list[str] = []
     inside = False
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
         if not inside:
             if re.match(r"^ignore\s*=\s*\[", stripped):
@@ -253,19 +283,19 @@ def parse_ignores(text: str) -> tuple[dict[str, dict], list[str]]:
         match = _IGNORE_ENTRY.match(stripped)
         if not match:
             # An inline `ignore = ["A", "B"]` hides which reason is whose.
-            unreasoned.append(stripped)
+            unreasoned.append(f"line {number}: {stripped}")
             continue
         ident = match.group(1)
         reason, expires = parse_comment((match.group(2) or "").strip())
         if not reason:
-            unreasoned.append(f"{ident}: no reason")
+            unreasoned.append(f"line {number}: {ident}: no reason")
             continue
         reasons[ident] = {
             "reason": reason,
             "expires": expires.isoformat() if expires else None,
         }
         if expires is None:
-            unreasoned.append(f"{ident}: no expiry")
+            unreasoned.append(f"line {number}: {ident}: no expiry")
     return reasons, unreasoned
 
 
@@ -278,11 +308,137 @@ def due_ignores(ignores: dict[str, dict], today: date) -> list[str]:
     )
 
 
-def load_ignores(root: Path, rel: Path) -> tuple[dict[str, dict], list[str]]:
+def store_dir(root: Path) -> Path:
+    """The ignore store: the base checkout's, so a worktree and the base resolve
+    one directory. A root with no ``.git`` is its own base."""
     try:
-        return parse_ignores((root / rel).read_text("utf-8"))
+        base = dev_config.base_checkout(root)
+    except dev_config.DevConfigError:
+        base = root
+    return base / ".claude" / STORE_DIRNAME
+
+
+def load_ignores(store: Path, name: str) -> tuple[dict[str, dict], list[str]]:
+    """One list's entries and its problems; a missing file is an empty list
+    (a missing *store* is the caller's ``store.is_dir()`` question)."""
+    try:
+        return parse_ignores((store / name).read_text("utf-8"))
     except FileNotFoundError:
         return {}, []
+
+
+def entry_line(ident: str, until: str, reason: str) -> str:
+    return f'  "{ident}", # until {until}: {reason}\n'
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+def _add_lines(text: str, lines: list[str]) -> str:
+    """``text`` with ``lines`` before the array's closing bracket; an empty
+    ``text`` gets a fresh file."""
+    if not text.strip():
+        return f"{IGNORE_HEADER}[advisories]\nignore = [\n{''.join(lines)}]\n"
+    rows = text.splitlines(keepends=True)
+    close = max(
+        (n for n, r in enumerate(rows) if r.strip().startswith("]")), default=None
+    )
+    if close is None:
+        raise ValueError("no closing `]` in the list")
+    return "".join(rows[:close] + lines + rows[close:])
+
+
+def _read_list(store: Path, name: str) -> str:
+    try:
+        return (store / name).read_text("utf-8")
+    except FileNotFoundError:
+        return ""
+
+
+def add_entry(
+    store: Path, ecosystem: str, ident: str, until: str, reason: str, dry_run: bool
+) -> str:
+    """Add one ignore; a missing reason or date, a bad id and a duplicate are
+    refused with a ``ValueError``."""
+    reason = (reason or "").strip()
+    if not _IGNORE_ID.fullmatch(ident or ""):
+        raise ValueError(f"not an advisory id: {ident!r}")
+    # `parse_ignores` reads by `splitlines`, which splits on more than `\n`; a
+    # reason built from an advisory title must not carry a line break.
+    if not reason or len(reason.splitlines()) != 1 or not reason.isprintable():
+        raise ValueError("an ignore needs a one-line, printable reason")
+    try:
+        until = date.fromisoformat(until or "").isoformat()
+    except ValueError:
+        raise ValueError("an ignore needs an expiry date, YYYY-MM-DD") from None
+    name = IGNORE_NAMES[ecosystem]
+    text = _read_list(store, name)
+    if ident in parse_ignores(text)[0]:
+        raise ValueError(f"{ident} is already in {name}")
+    if not dry_run:
+        _write_atomic(
+            store / name, _add_lines(text, [entry_line(ident, until, reason)])
+        )
+    return f"{'would add' if dry_run else 'added'} {ident} to {name}, until {until}"
+
+
+def remove_entry(store: Path, ident: str, ecosystem: str | None, dry_run: bool) -> str:
+    """Remove an id from the named list, or from whichever holds it."""
+    names = [IGNORE_NAMES[ecosystem]] if ecosystem else list(IGNORE_FILES)
+    for name in names:
+        text = _read_list(store, name)
+        rows = text.splitlines(keepends=True)
+        kept = [
+            r
+            for r in rows
+            if (m := _IGNORE_ENTRY.match(r.strip())) is None or m.group(1) != ident
+        ]
+        if len(kept) == len(rows):
+            continue
+        if not dry_run:
+            _write_atomic(store / name, "".join(kept))
+        return f"{'would remove' if dry_run else 'removed'} {ident} from {name}"
+    raise ValueError(f"{ident} is in no list")
+
+
+def import_entries(store: Path, ecosystem: str, source: Path, dry_run: bool) -> str:
+    """Import a list in the store's format into one ecosystem's list. Ids already
+    present are skipped and counted; a malformed source imports nothing."""
+    entries, problems = parse_ignores(source.read_text("utf-8"))
+    if problems:
+        raise ValueError(f"{source}: " + "; ".join(problems))
+    name = IGNORE_NAMES[ecosystem]
+    text = _read_list(store, name)
+    present = parse_ignores(text)[0]
+    fresh = {i: e for i, e in entries.items() if i not in present}
+    skipped = len(entries) - len(fresh)
+    if fresh and not dry_run:
+        lines = [entry_line(i, e["expires"], e["reason"]) for i, e in fresh.items()]
+        _write_atomic(store / name, _add_lines(text, lines))
+    verb = "would import" if dry_run else "imported"
+    return f"{verb} {len(fresh)} into {name}, skipped {skipped} already present"
+
+
+def list_entries(store: Path, full: bool, top: int) -> str:
+    """The entries ranked by expiry, soonest first; a summary unless ``full``."""
+    rows = []
+    for ecosystem, name in IGNORE_NAMES.items():
+        for ident, e in load_ignores(store, name)[0].items():
+            rows.append((e["expires"] or "", ecosystem, ident, e["reason"]))
+    rows.sort()
+    counts = ", ".join(
+        f"{sum(r[1] == eco for r in rows)} {eco}" for eco in IGNORE_NAMES
+    )
+    out = [f"{len(rows)} ignore(s): {counts}"]
+    for until, ecosystem, ident, reason in rows if full else rows[:top]:
+        out.append(f"  {until or 'no date':<10} {ecosystem:<7} {ident}  {reason[:80]}")
+    if not full and len(rows) > top:
+        out.append(f"  … {len(rows) - top} more (--full lists them)")
+    return "\n".join(out)
 
 
 # --- CVSS --------------------------------------------------------------------
@@ -843,6 +999,7 @@ def summarize(
     mismatched_pins: list[str] | None = None,
     unchecked_pins: list[str] | None = None,
     stale_images: list[str] | None = None,
+    store_absent: bool = False,
 ) -> dict:
     # An ignore past its expiry is due: it stops hiding its advisory.
     due = due_ignores(ignores, today) if today else []
@@ -883,6 +1040,7 @@ def summarize(
         "unchecked_pins": unchecked_pins or [],
         # A base image takes its fixes as a newer build, never an advisory.
         "stale_images": stale_images or [],
+        "store_absent": store_absent,
         "delta": delta,
         "errors": errors,
     }
@@ -917,6 +1075,11 @@ def upkeep_parts(summary: dict) -> list[str]:
         if delta["new"]:
             text += f" (new: {', '.join(delta['new'][:3])})"
         parts = [text]
+    if summary["store_absent"]:
+        parts.append(
+            "ignore store absent: every advisory listed, no filing proposed"
+            " (`deps_audit.py import` restores it)"
+        )
     if summary["ignored"]:
         parts.append(f"{len(summary['ignored'])} ignored")
     if summary["due_ignores"]:
@@ -965,10 +1128,13 @@ def render(summary: dict, full: bool) -> str:
 
 
 def check_ignores(root: Path) -> int:
+    store = store_dir(root)
+    if not store.is_dir():
+        print(f"ignore store absent: {store}")
     bad = []
-    for rel in IGNORE_FILES:
-        _reasons, unreasoned = load_ignores(root, rel)
-        bad += [f"{rel}: {problem}" for problem in unreasoned]
+    for name in IGNORE_FILES:
+        _reasons, unreasoned = load_ignores(store, name)
+        bad += [f"{name}: {problem}" for problem in unreasoned]
     for line in bad:
         print(f"ignore needs `# until YYYY-MM-DD: reason`: {line}")
     return 1 if bad else 0
@@ -976,12 +1142,14 @@ def check_ignores(root: Path) -> int:
 
 def write_advisories(path: Path, summary: dict, now: datetime) -> None:
     """The advisory list, stamped, for ``deps_bumps.py``. Written on a partial
-    run too: the filer files only what it reads, and its dedup holds the rest."""
+    run too: the filer files only what it reads, and its dedup holds the rest.
+    ``store_absent`` tells the filer to propose nothing."""
     path.write_text(
         json.dumps(
             {
                 "ran_at": now.isoformat(),
                 "errors": summary["errors"],
+                "store_absent": summary["store_absent"],
                 "advisories": summary["advisories"],
             },
             indent=2,
@@ -1034,8 +1202,13 @@ def run_audit(
     except (ValueError, OSError) as e:
         errors.append(f"images: {first_line(str(e))}")
     ignores: dict[str, dict] = {}
-    for rel in IGNORE_FILES:
-        ignores.update(load_ignores(root, rel)[0])
+    store = store_dir(root)
+    store_absent = not store.is_dir()
+    for name in IGNORE_FILES:
+        found, problems = load_ignores(store, name)
+        ignores.update(found)
+        # A malformed entry fails the audit, naming the file and line.
+        errors += [f"ignores: {store / name}: {p}" for p in problems]
     previous = read_state(state) if state else None
     summary = summarize(
         findings,
@@ -1047,6 +1220,7 @@ def run_audit(
         mismatched_pins=mismatched,
         unchecked_pins=unchecked,
         stale_images=stale,
+        store_absent=store_absent,
     )
     # Evidence the lookup read the pins: an empty glob would also look clean.
     summary["pins_checked"] = len(pins)
@@ -1058,9 +1232,51 @@ def run_audit(
     return summary
 
 
+def run_ignore_command(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> int:
+    """add / remove / list / import over the store; a refusal exits 1."""
+    store = store_dir(args.root)
+    try:
+        if args.command == "list":
+            print(list_entries(store, args.full, args.top))
+            return 0
+        if args.command == "add":
+            if not args.ecosystem:
+                parser.error("add needs --ecosystem")
+            line = add_entry(
+                store, args.ecosystem, args.id, args.until, args.reason, args.dry_run
+            )
+        elif args.command == "remove":
+            if not args.id:
+                parser.error("remove needs --id")
+            line = remove_entry(store, args.id, args.ecosystem, args.dry_run)
+        else:
+            if not (args.ecosystem and args.file):
+                parser.error("import needs --ecosystem and --file")
+            line = import_entries(store, args.ecosystem, args.file, args.dry_run)
+    except (ValueError, OSError) as e:
+        print(f"deps-audit: refused: {e}", file=sys.stderr)
+        return 1
+    print(line)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("command", nargs="?", choices=("check-ignores",))
+    parser.add_argument(
+        "command",
+        nargs="?",
+        choices=("check-ignores", "add", "remove", "list", "import"),
+    )
+    parser.add_argument("--id", help="add / remove: the advisory id")
+    parser.add_argument("--ecosystem", choices=tuple(IGNORE_NAMES))
+    parser.add_argument("--until", help="add: the expiry, YYYY-MM-DD")
+    parser.add_argument("--reason", help="add: why it is ignored")
+    parser.add_argument(
+        "--file", type=Path, help="import: a list in the store's format"
+    )
+    parser.add_argument("--dry-run", action="store_true", help="write nothing")
     parser.add_argument("--full", action="store_true", help="list every advisory")
     parser.add_argument("--json", action="store_true", help="print the JSON twin")
     parser.add_argument("--top", type=int, default=TOP)
@@ -1075,6 +1291,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "check-ignores":
         return check_ignores(args.root)
+    if args.command:
+        return run_ignore_command(args, parser)
     summary = run_audit(
         args.root,
         state=args.state,

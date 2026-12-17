@@ -60,6 +60,11 @@ __pycache__/
 # against. Machine-local: it records one machine's last run.
 .claude/.deps-audit-last.json
 
+# The dependency audit's standing exceptions, three lists written by
+# .claude/tools/deps_audit.py (add / remove / import). Local state in the base
+# checkout, never committed.
+.claude/.deps-audit-ignores/
+
 # The same run's advisory list (--advisories-out), which the analyst's
 # .claude/tools/deps_bumps.py files bump tasks from. Machine-local likewise.
 .claude/.deps-advisories.json

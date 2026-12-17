@@ -36,9 +36,6 @@ class ClaimsTest(unittest.TestCase):
             ("Makefile", set(ci_reach.ALL)),
             ("docs/conventions/shell-commands.md", {"tools", "always"}),
             ("CLAUDE.md", {"tools", "always"}),
-            ("cfg/audit.toml", {"tools", "always"}),
-            ("cfg/pnpm-audit.toml", {"tools", "always"}),
-            ("cfg/actions-audit.toml", {"tools", "always"}),
             # Read by a lint hook or a tool alone, which CI's tools class
             # claims too.
             ("cfg/pointer-budget-baseline.json", {"tools", "always"}),
