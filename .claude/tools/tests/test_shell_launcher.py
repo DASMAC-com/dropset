@@ -1918,6 +1918,74 @@ class McpServerSetTest(unittest.TestCase):
         self.assertIn("--resume", self.args(got))
         self.assertEqual(self.held("picker"), {"mcpServers": {}})
 
+    def daily(self, words: str, cycles: int) -> subprocess.CompletedProcess:
+        """The real `_ds_daily_role` for `curate`, its gates, session start and
+        login stubbed; the stub session asks for a relaunch until `cycles`
+        have run. Each `mcp_server_set.py` call is logged to `self.log`."""
+        self.log = Path(self.state.parent, "calls.log")
+        return self.launch(
+            # `md5`, which names the session id, lives in /sbin on macOS.
+            "PATH=$PATH:/sbin:/usr/sbin; "
+            "_ds_op_gate() { :; }; _ds_live_guard() { :; }; "
+            "_ds_session_exists() { return 1; }; _ds_iterm_role() { :; }; "
+            "_ds_relaunch_knobs() { :; }; _ds_stray_transcript() { :; }; "
+            "_ds_tier() { print m; print bedrock; }; "
+            "_ds_substrate_enter() { export CLAUDE_CODE_USE_BEDROCK=1 "
+            "ANTHROPIC_MODEL=m; }; "
+            f'n=0; _ds_session() {{ print -r -- "SESSION $1"; (( ++n < {cycles} )) '
+            '&& : >| "$_DS_SUBSTRATE_DIR/curate-cycle-pending"; return 0; }; '
+            'python3() { case "$1" in '
+            "*daily_cycle.py) return 1;; "
+            f'*mcp_server_set.py) print -r -- "$*" >> {self.log};; esac; '
+            'command python3 "$@"; }; '
+            f"_ds_mcp_edits=({words}); _ds_daily_role curate curate; rc=$?; "
+            'print -r -- "RC=$rc BEDROCK=${CLAUDE_CODE_USE_BEDROCK-unset}"'
+        )
+
+    def sessions(self, got: subprocess.CompletedProcess) -> list[str]:
+        return [
+            x.removeprefix("SESSION ")
+            for x in got.stdout.splitlines()
+            if x.startswith("SESSION ")
+        ]
+
+    def record(self, sid: str) -> list[str]:
+        path = Path(self.state, "sessions", f"{sid}.servers")
+        return path.read_text().split() if path.exists() else []
+
+    def test_the_daily_record_holds_the_typed_words_for_the_first_cycle(self) -> None:
+        got = self.daily("+github +docs -github", 1)
+        self.assertIn("RC=0", got.stdout, got.stderr)
+        (first,) = self.sessions(got)
+        self.assertEqual(self.record(first), ["docs"])
+
+    def test_a_cycle_relaunch_carries_the_record_and_skips_the_words(self) -> None:
+        got = self.daily("+github +docs -github", 2)
+        self.assertIn("RC=0", got.stdout, got.stderr)
+        first, second = self.sessions(got)
+        self.assertNotEqual(first, second)
+        # The new id's key holds the previous cycle's record, and the first is
+        # left as it was.
+        self.assertEqual(self.record(first), ["docs"])
+        self.assertEqual(self.record(second), ["docs"])
+        calls = [x for x in self.log.read_text().splitlines() if " record " in x]
+        self.assertEqual(len(calls), 2, calls)
+        self.assertIn(f"--key sessions/{first} ", calls[0])
+        self.assertNotIn("--from", calls[0])
+        self.assertTrue(calls[0].endswith("-- +github +docs -github"), calls[0])
+        self.assertIn(f"--key sessions/{second} ", calls[1])
+        self.assertIn(f"--from sessions/{first}", calls[1])
+        # The typed words are not applied a second time.
+        self.assertTrue(calls[1].endswith(" --"), calls[1])
+
+    def test_a_refused_word_returns_non_zero_and_leaves_no_bedrock_export(
+        self,
+    ) -> None:
+        got = self.daily("+absent", 1)
+        self.assertIn("RC=1 BEDROCK=unset", got.stdout, got.stderr)
+        self.assertEqual(self.sessions(got), [])
+        self.assertIn("no configured MCP server named", got.stderr)
+
     def test_every_launch_entry_names_its_role(self) -> None:
         text = INIT.read_text()
         for fn, role in (
