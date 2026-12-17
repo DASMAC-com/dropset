@@ -681,6 +681,70 @@ def write_kickoffs(
     return written, failed
 
 
+#: The issue-body heading a dispatched kick-off is recorded under.
+KICKOFF_HEADING = "## Kick-off inputs"
+
+
+def add_kickoff_input(stored: str, text: str, day: str) -> str | None:
+    """``stored`` with ``text`` added under the kick-off heading, dated ``day``,
+    or ``None`` when the heading already holds it.
+
+    A section already present is extended at its end (before the next heading
+    of its level or above), never duplicated; otherwise it is appended.
+    """
+    text = text.strip()
+    lines = stored.rstrip().split("\n") if stored.strip() else []
+    start = next((i for i, ln in enumerate(lines) if ln == KICKOFF_HEADING), None)
+    entry = f"**{day}**\n\n{text}"
+    if start is None:
+        head = "\n".join(lines)
+        return (f"{head}\n\n" if head else "") + f"{KICKOFF_HEADING}\n\n{entry}\n"
+    end = next(
+        (i for i in range(start + 1, len(lines)) if re.match(r"#{1,2} ", lines[i])),
+        len(lines),
+    )
+    if text in "\n".join(lines[start:end]):
+        return None
+    section = "\n".join(lines[:end]).rstrip()
+    tail = "\n".join(lines[end:])
+    return f"{section}\n\n{entry}\n" + (f"\n{tail}\n" if tail else "")
+
+
+def record_kickoffs(slots: list[Slot], kickoffs: dict[str, str], day: str) -> list[str]:
+    """Append each admitted slot's own kick-off text to its issue body.
+
+    Done before the tab opens, so the brief shows everything the session was
+    told. Text already under the heading is not added again, so a re-dispatch
+    or a reopen adds nothing twice. A failure only yields a line naming it;
+    it never stops the launch.
+    """
+    failed = []
+    for slot in slots:
+        if slot.issue is None or slot.issue not in kickoffs:
+            continue
+        tag = f"ENG-{slot.issue}"
+        api_key = os.environ.get("DROPSET_LINEAR_API_KEY", "").strip()
+        try:
+            if not api_key:
+                raise linear_issue.LinearIssueError("no DROPSET_LINEAR_API_KEY")
+            issue = linear_issue.fetch_issue_body(api_key, tag)
+            body = add_kickoff_input(
+                issue.get("description") or "", kickoffs[slot.issue], day
+            )
+            if body is None:
+                continue
+            data = linear_issue._post(
+                api_key,
+                linear_issue._BODY_MUTATION,
+                {"id": issue["id"], "description": body},
+            )
+            if not (data.get("issueUpdate") or {}).get("success"):
+                raise linear_issue.LinearIssueError("the body write reported failure")
+        except (linear_issue.LinearIssueError, OSError) as exc:
+            failed.append(f"kick-off for {slot.issue} not recorded on {tag} ({exc})")
+    return failed
+
+
 def state_dir() -> Path:
     """The base checkout's session-substrate directory, the probe's own."""
     return machine_load.default_state_dir()
@@ -1817,8 +1881,9 @@ def _dispatch_tabs(
     except verb_check.VerbCheckError as exc:
         print(f"session-dispatch: refusing the batch — {exc}", file=sys.stderr)
         return 2
+    own_kickoffs = kickoffs or {}
     kickoffs, warnings = compose_kickoffs(
-        slots, kickoffs or {}, notes, directory=directory
+        slots, own_kickoffs, notes, directory=directory
     )
     for line in warnings:
         print(f"session-dispatch: {line}", file=sys.stderr)
@@ -1830,6 +1895,8 @@ def _dispatch_tabs(
         """Open one admitted slot's tab and print it at once, so a running
         `--wait` form shows each placement as it happens."""
         write_records([slot], directory)
+        for line in record_kickoffs([slot], own_kickoffs, time.strftime("%Y-%m-%d")):
+            print(f"session-dispatch: {line}", file=sys.stderr)
         written, failed = write_kickoffs([slot], kickoffs or {}, directory)
         for line in failed:
             print(f"session-dispatch: {line}", file=sys.stderr)

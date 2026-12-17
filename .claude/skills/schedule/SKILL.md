@@ -230,9 +230,9 @@ comment into the body, reply saying how it was addressed, then
 resolve the thread (`linear_gate.py resolve <comment-id>`).
 Resolved means addressed-and-how, never approval. Never fold an
 In Progress spec; a fold into an approved (Todo) body moves it
-back to Backlog, priority and edges unchanged. Folds are the
-curator's; the protocol is stated here for every reviser that
-cites it.
+back to Backlog, priority and edges unchanged; a clarification
+inside its scope, appended, drops nothing. Folds are the
+curator's; every reviser cites this.
 
 **Bound the Planning document.** It grows between rewrites: other
 sessions append, and an abrupt close skips the close-out. So:
@@ -334,13 +334,12 @@ dedup, size, scope posture, house fields.
 invalidates an implementation session's ground truth — a
 re-scope, a changed sequencing, a retired approach — **message
 it** (find it with `ListAgents`) rather than letting review
-discover it. Message freely: it is cheap, and it prevents
-duplicated work. The message is the amendment, within its
+discover it. The message is the amendment, within its
 ratified body; when the change must persist on the
 body, hand it to the curator to file or fold, as with a
-ratified spec file to copy into an implementing issue. Context for a
-session not yet launched goes in its kick-off file, never on its
-frozen Todo body.
+ratified spec file to copy into an implementing issue. The dispatch
+records a kick-off on its issue; other input is the curator's to
+append (`planning-document.md` → "The test").
 
 **A mid-flight split is the curator's** (`linear-curator-procedures.md`
 → "The curator's branch procedures"); the worker copies this session.
@@ -430,10 +429,10 @@ in [`filing.md`](filing.md).
 - **A kick-off file holds only its issue's lines.** Every fresh task launch (a
   reopen skips the standing lines) boots with the standing lines in
   `.claude/shared/kickoff-standing.md` after them, then the day's notices: keep
-  those (a sibling merged, a settings change) in one scratch file passed as
-  `--notes <file>` on every dispatch, and edit that one file when a sibling
-  merges, never each kick-off. A line that stands for good goes in the shared
-  file.
+  those in one scratch file passed as `--notes <file>` on every dispatch,
+  edited when a sibling merges, never each kick-off. Date each line added
+  there, and name any older than 3 days in the checkpoint: the curator
+  puts it to the operator.
 - **A line for N sessions is one turn** — a fleet-wide notice, a
   relay to the affected few ("merged, rebase") or a correction to
   either. Compose the text once, name the recipients from one
