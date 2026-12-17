@@ -114,7 +114,7 @@ def _with_tokens(heads, rows, tokens, per):
     if not tokens:
         return heads, rows
     return heads + list(TOKEN_HEADS), [
-        r + [_num(v) for v in p] for r, p in zip(rows, per)
+        r + ([_num(v) for v in p] or [""] * len(TOKEN_HEADS)) for r, p in zip(rows, per)
     ]
 
 
@@ -149,7 +149,7 @@ def day_lines(date: str, sessions: list[dict], tokens: bool = False) -> list[str
     builds = defaultdict(list)
     unknown = 0
     for s in sessions:
-        if s.get("role") != "task":
+        if not is_pr(s):
             continue
         if s.get("rebases") is None:
             unknown += 1
@@ -160,7 +160,7 @@ def day_lines(date: str, sessions: list[dict], tokens: bool = False) -> list[str
         forced = [e for s in members for e in forced_episodes(s)]
         if len(members) < MIN_PRS:
             rows.append([role, model, str(len(members)), TOO_FEW])
-            per.append([0] * 4)
+            per.append([])
             continue
         turns = sum(e.get("turns") or 0 for e in forced)
         cost = sum(e.get("cost") or 0.0 for e in forced)
@@ -195,7 +195,7 @@ def _usable(twin: dict) -> bool:
     return any("turns" in s for s in twin.get("sessions", []))
 
 
-def _has_episodes(twin: dict) -> bool:
+def has_episodes(twin: dict) -> bool:
     return any(s.get("rebase_episodes") for s in twin.get("sessions", []))
 
 
@@ -214,7 +214,7 @@ def read_digests(directory: Path, date: str, days: int) -> list[dict]:
         # The day itself is the caller's, from memory: a rerun's file is stale.
         if first <= day < last and _usable(raw):
             found.append(raw)
-    while found and not _has_episodes(found[0]):
+    while found and not has_episodes(found[0]):
         found.pop(0)
     return found
 
@@ -243,12 +243,11 @@ def rollup_record(
 ) -> dict:
     """The rollup's figures under stable keys: ``bands`` (one entry per band,
     ``too_few`` with no rates under :data:`MIN_PRS` PRs) and ``estimate``."""
-    latest = {}  # a session spanning days keeps its newest record
+    every = {}  # a session spanning days keeps its newest record
     for twin in twins:
         for s in twin.get("sessions", []):
-            if is_pr(s):
-                latest[s["session_id"]] = s
-    prs = list(latest.values())
+            every[s["session_id"]] = s
+    prs = [s for s in every.values() if is_pr(s)]
     target = _target(twins, target)
     bands = []
     for key, low, label in BANDS:
@@ -307,13 +306,9 @@ def rollup_record(
             "no_estimate": len(prs) - len(estimated),
         },
         "rebases_unknown_count": sum(
-            s.get("rebases_unknown_count") or 0
-            for t in twins
-            for s in t.get("sessions", [])
+            s.get("rebases_unknown_count") or 0 for s in every.values()
         ),
-        "enqueues_unread": sum(
-            s.get("enqueues_unread") or 0 for t in twins for s in t.get("sessions", [])
-        ),
+        "enqueues_unread": sum(s.get("enqueues_unread") or 0 for s in every.values()),
     }
 
 
@@ -329,7 +324,8 @@ def rollup_lines(rec: dict, tokens: bool = False) -> list[str]:
         datetime.date.fromisoformat(rec["to"])
         - datetime.date.fromisoformat(rec["from"])
     ).days + 1
-    title = f"{span} days" if span < rec["days"] else f"{rec['days']} days"
+    span = min(span, rec["days"])
+    title = f"{span} day" if span == 1 else f"{span} days"
     out = [
         f"PRs by changed lines, {title} ({rec['from']} to {rec['to']}), {rec['prs']} PRs"
     ]
@@ -337,7 +333,7 @@ def rollup_lines(rec: dict, tokens: bool = False) -> list[str]:
     for b in rec["bands"]:
         if b["too_few"]:
             rows.append([b["label"], str(b["prs"]), TOO_FEW])
-            per.append([0] * 4)
+            per.append([])
             continue
         rows.append(
             [

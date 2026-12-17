@@ -1505,10 +1505,11 @@ def main(argv: list[str] | None = None) -> int:
         )
     knobs = knob_values()
     day_twin = to_twin(date, since_text, sessions, figures, [], knobs=knobs)
-    rollup = digest_tables.rollup_record(
-        digest_tables.read_digests(directory, date, args.rollup_days) + [day_twin],
-        args.rollup_days,
-    )
+    stored = digest_tables.read_digests(directory, date, args.rollup_days)
+    # The rollup starts at the first digest holding episodes, today's included.
+    if stored or digest_tables.has_episodes(day_twin):
+        stored.append(day_twin)
+    rollup = digest_tables.rollup_record(stored, args.rollup_days)
     table_lines = digest_tables.day_lines(date, day_twin["sessions"], args.tokens)
     table_lines += ["", *digest_tables.rollup_lines(rollup, args.tokens)]
     wait_lines, wait_twin = wait_section(

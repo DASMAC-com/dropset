@@ -46,6 +46,9 @@ def twin(date, sessions, target=1000):
     }
 
 
+TOO_FEW = dt.TOO_FEW
+
+
 class DayTables(unittest.TestCase):
     def sessions(self, n):
         out = [pr(f"s{i}", 100, forced=1) for i in range(n)]
@@ -72,6 +75,11 @@ class DayTables(unittest.TestCase):
         sessions = self.sessions(6) + [pr("u", 50, rebases=None)]
         text = "\n".join(dt.day_lines("12-10", sessions))
         self.assertIn("1 task session(s) (rebase count unknown)", text)
+
+    def test_too_few_row_keeps_token_cells_blank(self):
+        lines = dt.day_lines("d", self.sessions(3), tokens=True)
+        few = [ln for ln in lines if TOO_FEW in ln][0]
+        self.assertEqual(few.split()[-2:], ["too", "few"])
 
     def test_tokens_behind_flag(self):
         sessions = self.sessions(6)
@@ -121,7 +129,8 @@ class Rollup(unittest.TestCase):
     def test_report_keys_summed(self):
         s = {**pr("k", 100), "rebases_unknown_count": 2, "enqueues_unread": 3}
         rec = dt.rollup_record([twin("2026-12-10", [s]), twin("2026-12-11", [s])])
-        self.assertEqual(rec["rebases_unknown_count"], 4)
+        # The same session in two digests counts once.
+        self.assertEqual(rec["rebases_unknown_count"], 2)
         text = "\n".join(dt.rollup_lines(rec))
         self.assertIn("at most", text)
 

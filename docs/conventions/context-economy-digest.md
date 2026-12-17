@@ -57,6 +57,10 @@ telemetry check-in" introduces: what each part of
   or private target dir goes into a closing `## Trivial sessions` table
   (issue, verb, cost, turns); `--digest-full` keeps its block, and the
   JSON twin carries it either way.
+- **A `## Roles and models` section** tables sessions and forced rebases
+  by role and model, then a rollup over the stored digests (`--rollup-days`,
+  14 by default): PRs by changed-lines band and the estimate against actual,
+  stored in the twin's `rollup`; `--tokens` adds the token columns.
 - **The allowlist-refresh mining reads the digests** instead of
   re-running the metrics tool once per session. The purge ages the
   `digest-*` files out with the transcripts. The medians' `history.jsonl`
