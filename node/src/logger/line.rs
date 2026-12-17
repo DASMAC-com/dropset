@@ -36,7 +36,7 @@ pub enum Line {
     },
     /// One per setting after `started`, in name order. `value` is left out
     /// for a secret and an RPC list; `hosts` is only an RPC list's, each
-    /// entry's HTTP host and port.
+    /// entry's HTTP host, with its port when not the default.
     Setting {
         name: String,
         value: Option<String>,

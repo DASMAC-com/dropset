@@ -204,13 +204,18 @@ impl Settings {
     /// The start log: one `setting` line per setting, in name order, each
     /// naming the value and whether it was `set` or is the `default`. A
     /// secret logs only `set` or `unset`; an RPC list logs each entry's
-    /// HTTP host and port, in order, and nothing else of its URLs.
+    /// HTTP host, with its port when not the default, in order, and nothing
+    /// else of its URLs.
     pub fn log_lines(&self) -> Vec<Line> {
-        let setting = |var: &str, value: Option<String>, hosts, from| Line::Setting {
-            name: var.to_owned(),
-            value,
-            hosts,
-            from,
+        // Keyed by the variable's name, the sort key.
+        let setting = |var: &str, value: Option<String>, hosts, from| {
+            let line = Line::Setting {
+                name: var.to_owned(),
+                value,
+                hosts,
+                from,
+            };
+            (var.to_owned(), line)
         };
         let line = |var: &str, value: String| {
             let from = if self.set.contains(var) {
@@ -254,8 +259,8 @@ impl Settings {
             lines.push(secret(var, self.coinbase.is_some()));
         }
         for chain in self.rpc.chains() {
-            // `RpcUrl` prints as its host and port alone, never the path or
-            // query a provider's key sits in.
+            // `RpcUrl` prints as its host and any port alone, never the path
+            // or query a provider's key sits in.
             let hosts: Vec<String> = self
                 .rpc
                 .for_chain(chain)
@@ -265,8 +270,8 @@ impl Settings {
                 .collect();
             lines.push(setting(&rpc_var(chain), None, Some(hosts), Origin::Set));
         }
-        lines.sort_by(|a, b| setting_name(a).cmp(setting_name(b)));
-        lines
+        lines.sort_by(|(a, _), (b, _)| a.cmp(b));
+        lines.into_iter().map(|(_, line)| line).collect()
     }
 
     /// The one settings check that waits for the manifest: every chain with
@@ -307,13 +312,5 @@ impl Settings {
                 name: rpc_var(chain),
             })
             .collect()
-    }
-}
-
-/// A `setting` line's variable name, the start log's sort key.
-fn setting_name(line: &Line) -> &str {
-    match line {
-        Line::Setting { name, .. } => name,
-        _ => "",
     }
 }

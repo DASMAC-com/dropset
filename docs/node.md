@@ -289,11 +289,12 @@ health check").
   absent or empty; `pid` is the process id; `workers` is the async
   runtime's worker threads, `DROPSET_NODE_WORKER_THREADS`.
 - `setting`'s `name` is the variable's full name, and `from` is `default` or
-  `set`, a secret's `set` or `unset`. `value` is the value as text, left out
-  for a secret and an RPC list; `hosts` is only an RPC list's, each entry's
-  HTTP host and port in order, with no scheme, path or key. `AWS_REGION` gets
-  a line only when the IAM login is chosen. `setting unused` names an RPC
-  list whose chain the manifest does not have, likely a mistyped name.
+  `set`, a secret's `set` or `unset`. `value` is the value as text, left out for
+  a secret and an RPC list; `hosts` is only an RPC list's, each entry's HTTP
+  host in order, with its port when not the default, and no scheme, path or key.
+  `AWS_REGION` gets a line only when the IAM login is chosen. `setting unused`
+  names an RPC list whose chain the manifest does not have, likely a mistyped
+  name.
 - `stopping`'s `signal` is `SIGTERM` or `SIGINT`. `shutting down` is
   written once the stop stages have run, and the process then exits
   with success. Any other exit is a failure, without `shutting down`.
