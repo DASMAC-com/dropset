@@ -713,10 +713,8 @@ Both directions of drift are real, so both checks are worth running.
    see the note in §3 for why a level-drifting increment is the wrong
    denomination for a maker's relative spread. A tree-wide sweep found
    pips in exactly three places: §3's two *spread figures*, both now
-   bps, and a bps→pip conversion in
-   `docs/research/crypto-oracle-survey.md` illustrating a third party's
-   oracle threshold, which is bps-primary already and was left alone.
-   Note §3 still mentions pips — the ruling bans them as a
+   bps, and a bps→pip conversion in a since-removed research note
+   illustrating a third party's oracle threshold. Note §3 still mentions pips — the ruling bans them as a
    **denomination**, not as a word, and the note explaining why quotes
    the conversion it rejects.
 

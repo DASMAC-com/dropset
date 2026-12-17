@@ -378,20 +378,12 @@ impl Db {
 }
 
 /// `(service, state)` for every container of the stack, stopped ones
-/// included. Both profiles, because a profiled service is invisible to `ps`
-/// under a profile that is not enabled.
+/// included. The `fx` profile is named because a profiled service is
+/// invisible to `ps` under a profile that is not enabled.
 fn containers(repo_root: &Path) -> Result<Vec<(String, String)>> {
     let out = Command::new("docker")
         .current_dir(repo_root)
-        .args([
-            "compose",
-            "-f",
-            COMPOSE_FILE,
-            "--profile",
-            "fx",
-            "--profile",
-            "taker",
-        ])
+        .args(["compose", "-f", COMPOSE_FILE, "--profile", "fx"])
         .args(["ps", "--all", "--format", "{{.Service}}\t{{.State}}"])
         .output()
         .context("run docker compose ps")?;

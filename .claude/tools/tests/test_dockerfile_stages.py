@@ -776,7 +776,7 @@ class TestThisCheckout(unittest.TestCase):
         # The BASE IMAGE is part of the compared tuple, and leaving it out was
         # the gap the cross-check found: one image moving to
         # `FROM rust:1-slim` keeps every instruction identical while splitting
-        # the layer three ways — exactly the regression this test exists for.
+        # the layer two ways — exactly the regression this test exists for.
         #
         # What it deliberately does NOT assert, so the name promises no more
         # than it checks: the comparison is on the PARSED form, which collapses
@@ -810,7 +810,7 @@ class TestThisCheckout(unittest.TestCase):
                         for inst in stage.instructions[: index + 1]
                     ),
                 )
-        self.assertGreaterEqual(len(keys), 3, f"expected three pin stages: {keys}")
+        self.assertGreaterEqual(len(keys), 2, f"expected two pin stages: {keys}")
         self.assertEqual(
             len(set(keys.values())),
             1,
@@ -835,7 +835,7 @@ class TestThisCheckout(unittest.TestCase):
                 any(ds.provides_pin(stage) is not None for stage in stages),
                 f"{rel} builds Rust but provides no pinned-toolchain layer",
             )
-        self.assertGreaterEqual(seen, 4, "expected at least the four Rust images")
+        self.assertGreaterEqual(seen, 3, "expected at least the three Rust images")
 
     def test_the_pin_file_exists(self) -> None:
         # Every Rust image now COPYs it by name, so a rename would break the

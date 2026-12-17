@@ -75,8 +75,7 @@ Selecting by currency needed products tagged by currency family, which
 was a schema change rather than a dashboard one; it landed as the
 instruments dimension, which is what the currency picker reads.
 
-The **basis against an FX anchor** is not a panel in this pass. Its
-query is committed and works — see `market-data/analytics/` — but a
+The **basis against an FX anchor** is not a panel in this pass. A
 two-leg panel is only meaningful when both legs are the same currency
 family, and nothing in the dashboard enforces that yet. An anchor picker
 that silently falls back to another currency's rate renders a large,

@@ -2120,10 +2120,8 @@ its own. These are the numbers the maker spec defers to:
 
 ### What is implemented today
 
-The first slice of the above ships as committed SQL in
-`market-data/analytics/` (see its README) plus an **FX analytics**
-dashboard beside the ingestion one, in the same provisioning tree.
-Four queries: the basis against an FX anchor in bps, and — the three
+The first slice of the above ships as an **FX analytics** dashboard
+beside the ingestion one, in the same provisioning tree. Four queries: the basis against an FX anchor in bps, and — the three
 that need only the venue's own candles — weekend versus weekday,
 behavior by FX session, and realized volatility by hour and regime.
 

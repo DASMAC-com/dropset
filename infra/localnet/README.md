@@ -7,8 +7,10 @@ the localnet MVP, each as a compose service, against a **host-run**
 
 - a local **Solana Explorer** (`make explorer`),
 - the **market-data collectors** with the shared Postgres
-  (`make collectors-up`),
-- the **maker + taker bots** (`make bots-up`).
+  (`make collectors-up`).
+
+The maker and taker bots are not compose services: the `dropset-tui`
+control plane runs them as host processes.
 
 The container services reach the host validator over
 `host.docker.internal:8899` (RPC) / `:8900` (PubSub).
@@ -134,32 +136,3 @@ by convention. The dashboards and the datasource are declarative,
 bind-mounted read-only out of `market-data/grafana/`, and the service has
 no volume — see that directory's `README.md` for the edit-and-export
 loop, kiosk mode, and how to read the panels.
-
-## The bots
-
-The maker and taker bots run from a single shared image
-(`bots.Dockerfile`, both binaries) with one compose service each:
-
-```sh
-make bots-up    # build (first run) + start maker-bot + taker-bot
-make bots-down  # stop and remove both
-```
-
-Prerequisites: a host-run validator with the program deployed and the
-mock CADC/USDC market bootstrapped and seeded — bring it to `Ready`
-with the `dropset-tui` control plane first. The bots read the cluster's
-genesis hash on startup and **refuse any non-localnet cluster**, so a
-misconfigured RPC fails fast rather than signing against a public chain.
-
-Both sign with the repo `keys/` keypairs, bind-mounted read-only:
-
-- the **maker** quotes as the leader (`keys/EEEE.json`) and funds it
-  from the localnet faucet over RPC — no host wallet needed. Every price
-  feed is keyless, so the whole cascade runs with nothing configured.
-- the **taker** signs swaps with `keys/FFFF.json` and mints itself back
-  up to target inventory under the mock-mint authority
-  (`keys/BBBB.json`, the committed localnet admin the host TUI created
-  the mints under) — no host wallet needed.
-
-The first build compiles the bots from source (slow); later runs reuse
-the cargo-chef dependency cache.
