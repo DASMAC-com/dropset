@@ -37,7 +37,8 @@ In this order.
 
 Rules beside the table:
 
-- No ruling stands in the direction or under In-session notes.
+- No ruling text stands in the direction or under In-session notes, which
+  keeps findings, owed writes and practice notes.
 - There is no Kick-off inputs section: per-issue inputs live on the issue.
 - The notes section is the only one other sessions write under. The upkeep
   tool's machine-written report is its level-2 subsection, carried verbatim.
@@ -45,6 +46,52 @@ Rules beside the table:
   session; the tool matches either.
 - The scheduler's checkpoint notes go under In-session notes; a close-out
   sweeps it, keeping only the dated notes whose task has not merged.
+
+## Provisional rulings
+
+A ruling is **provisional** when the operator's word says so: in effect at
+once, recorded here, gone when its home in the repo has merged. A permanent one
+is filed as a task that writes it into the repo. The curator is the one writer;
+a session that hears one messages it that day (`linear-curator.md` → "Where a
+ruling or finding goes").
+
+**The entry** is one bullet, its fields in this order, each ending in a full
+stop, then the text:
+
+```text
+* For: plan. Since: 2026-12-15. Until merged: 3117. Print the state in full.
+```
+
+- **For**: who it binds: `all`, `plan`, `task`, `chore`, `board`, comma-listed.
+- **Since**: the date it was made.
+- **Until merged**: bare task numbers (Linear rewrites a prefixed id),
+  comma-listed, or the word `unfiled`.
+- At most **600 bytes**; a longer ruling states its rule in brief and names the
+  issue that carries the detail.
+
+**The read**: `planning_doc.py rulings` prints the entries; `--for <role>`
+keeps those naming the role or `all`, `--since <date>` those made on or after
+it, `--numbers` prints the task numbers the entries wait on. It ends with
+`shown N of M` (`shown 0 of 0` with no section). A write changing the section
+is refused, naming the line, when a bullet does not parse, a role is not one
+of the five or an entry passes 600 bytes.
+
+**The curator's rules**:
+
+- **Writing**: on a relayed ruling, add the entry and message the live
+  scheduler, naming who it is for.
+- **Unfiled**: an entry may stand with no task for 14 days; after that raise it
+  in the tab at each bootstrap as a plain question.
+- **Lifting**: at the close-out delete each entry whose tasks have all landed
+  by the git log, saying which in the tab. A canceled task does not lift its
+  entry; the 14-day raise catches it.
+
+**The one-time reshape**, run once at a close-out: add the section; triage the
+direction's paragraph of binding words line by line with the operator in the
+tab (committed or no longer wanted: delete; not yet committed: an entry, with
+a task filed on the operator's yes) until it is gone; move the dated ruling
+notes under In-session notes into entries in the same write. Once the section
+exists the direction's 8,000-byte limit refuses.
 
 ## Limits
 
@@ -61,10 +108,9 @@ shows each section against its own limit).
   section is never wedged by one already over.
 - Any other section over its limit is marked `OVER <limit>` in the heading
   map and never refused. `append-under` is never refused on size.
-- The upkeep report's planning step prints the same byte figures against the
-  same limits and carries no size constant of its own. An `OVER` line is
-  answered at the close-out by a deletion or a one-line reason in the
-  curator's tab.
+- The upkeep report's planning step prints the same figures against the same
+  limits, with no size constant of its own. An `OVER` line is answered at the
+  close-out by a deletion or a one-line reason in the curator's tab.
 
 ## Adding a section
 
@@ -78,10 +124,8 @@ document: reads and appends resolve a section by title.
 ## Both shapes are valid
 
 A document without the Provisional rulings section reads and writes as
-before. Until the stored document has that section, a direction over its
-limit is **warned, not refused**, so the curator is never blocked before it
-triages the direction's binding words into rulings; the curator adds the
-section itself at a close-out.
+before. Until it has that section, a direction over its limit is **warned, not
+refused**, so the curator is never blocked before the reshape above.
 
 ## Composition rules
 

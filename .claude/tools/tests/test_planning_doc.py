@@ -1118,6 +1118,24 @@ class AppendUnderRun(unittest.TestCase):
                         )
         return code, out.getvalue(), err.getvalue(), calls
 
+    def test_a_malformed_entry_appended_under_the_rulings_is_refused(self):
+        stored = _doc((pd.RULINGS, E_PLAN))
+        with self.assertRaises(pd.PlanningDocError) as ctx:
+            self._run([self.doc(stored)], "- not an entry\n", "--heading", pd.RULINGS)
+        self.assertIn("nothing was written", str(ctx.exception))
+
+    def test_a_valid_entry_appended_under_the_rulings_is_written(self):
+        stored = _doc((pd.RULINGS, E_PLAN))
+        composed = pd.append_under(stored, pd.RULINGS, E_ALL + "\n")
+        code, _, _, calls = self._run(
+            [self.doc(stored), self.doc(stored), self.OK, self.doc(composed)],
+            E_ALL + "\n",
+            "--heading",
+            pd.RULINGS,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(calls[2][1]["content"], composed)
+
     def test_the_default_heading_writes_reads_back_with_zero_echo(self):
         note = "- a handoff pointer\n"
         composed = pd.append_under(
@@ -1302,7 +1320,7 @@ class HardLimits(unittest.TestCase):
         stored = _doc((pd.RULINGS, "ok"))
         doc = stored.rstrip("\n") + "\n\n## An entry\n\n" + "e" * 8100 + "\n"
         refusals, _ = self._check(doc, ["An entry"], stored)
-        self.assertEqual(len(refusals), 1)
+        self.assertEqual(len([r for r in refusals if "limit" in r]), 1)
 
     def test_an_identical_rewrite_is_no_size_refusal(self):
         doc = _doc((pd.RULINGS, "r" * 8100))
@@ -1330,6 +1348,101 @@ class HardLimits(unittest.TestCase):
                         pd.run(["planning_doc.py", "replace-sections", "--file", path])
         self.assertIn("nothing was written", str(ctx.exception))
         self.assertEqual(len(calls), 1, "only the fetch, never an update")
+
+
+E_PLAN = "* For: plan. Since: 2026-12-15. Until merged: 3117. Print state in full."
+E_TASK = "* For: task, chore. Since: 2026-12-10. Until merged: 3001, 3002. Be brief."
+E_ALL = "* For: all. Since: 2026-12-16. Until merged: unfiled. A rule for all."
+RULINGS_DOC = _doc(
+    (pd.DIRECTION, "d"), (pd.RULINGS, "\n".join([E_PLAN, E_TASK, E_ALL]))
+)
+
+
+class RulingsRead(_Stubbed):
+    def _read(self, content, *args):
+        self._post.stop()
+        self.addCleanup(self._post.start)
+        with mock.patch.object(
+            pd.linear_api,
+            "post",
+            return_value={"document": {"title": "P", "content": content}},
+        ):
+            return self._run("rulings", "--id", "x", *args)
+
+    def test_for_a_role_prints_its_entries_and_the_all_ones(self):
+        code, out, _ = self._read(RULINGS_DOC, "--for", "plan")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines(), [E_PLAN, E_ALL, "shown 2 of 3"])
+
+    def test_a_comma_listed_role_matches_either(self):
+        _, out, _ = self._read(RULINGS_DOC, "--for", "chore")
+        self.assertEqual(out.splitlines(), [E_TASK, E_ALL, "shown 2 of 3"])
+
+    def test_since_keeps_entries_made_on_or_after_it(self):
+        _, out, _ = self._read(RULINGS_DOC, "--since", "2026-12-15")
+        self.assertEqual(out.splitlines(), [E_PLAN, E_ALL, "shown 2 of 3"])
+
+    def test_neither_flag_prints_every_entry(self):
+        _, out, _ = self._read(RULINGS_DOC)
+        self.assertEqual(out.splitlines()[-1], "shown 3 of 3")
+        self.assertEqual(len(out.splitlines()), 4)
+
+    def test_no_section_prints_zero_of_zero_and_exits_clean(self):
+        code, out, _ = self._read(_doc((pd.DIRECTION, "d")))
+        self.assertEqual((code, out), (0, "shown 0 of 0\n"))
+
+    def test_numbers_prints_one_line_of_the_waited_on_tasks(self):
+        _, out, _ = self._read(RULINGS_DOC, "--numbers")
+        self.assertEqual(out.splitlines(), ["3001, 3002, 3117", "shown 3 of 3"])
+
+    def test_a_malformed_section_is_refused_on_read(self):
+        doc = _doc((pd.RULINGS, "* For: nobody. Since: 2026-12-15. x"))
+        with self.assertRaises(pd.PlanningDocError):
+            self._read(doc)
+
+
+class RulingsFormat(unittest.TestCase):
+    def _bad(self, *lines):
+        return pd.parse_rulings(_doc((pd.RULINGS, "\n".join(lines))))[1]
+
+    def test_a_valid_section_has_no_problems(self):
+        self.assertEqual(self._bad(E_PLAN, "", E_TASK, E_ALL), [])
+
+    def test_a_dash_bullet_is_an_entry_too(self):
+        self.assertEqual(self._bad("- " + E_PLAN[2:]), [])
+
+    def test_an_unknown_role_names_its_line(self):
+        bad = self._bad(E_PLAN, E_PLAN.replace("plan", "ops"))
+        self.assertEqual(len(bad), 1)
+        self.assertIn("line 4", bad[0])
+
+    def test_fields_out_of_order_and_a_prefixed_issue_id_are_refused(self):
+        self.assertEqual(
+            len(self._bad("* Since: 2026-12-15. For: all. Until merged: 1. x")), 1
+        )
+        self.assertEqual(len(self._bad(E_PLAN.replace("3117", "ENG-3117"))), 1)
+
+    def test_prose_that_is_no_entry_is_refused(self):
+        self.assertEqual(len(self._bad("none yet")), 1)
+
+    def test_the_600_byte_bound_is_inclusive(self):
+        pad = 600 - len(E_ALL.encode())
+        self.assertEqual(self._bad(E_ALL + "x" * pad), [])
+        over = self._bad(E_ALL + "x" * (pad + 1))
+        self.assertEqual(len(over), 1)
+        self.assertIn("600 B", over[0])
+
+    def test_an_edit_above_a_malformed_section_is_never_wedged_by_it(self):
+        stored = _doc((pd.DIRECTION, "d"), (pd.RULINGS, "not an entry"))
+        doc = _doc((pd.DIRECTION, "d\n\nmore\n\nlines"), (pd.RULINGS, "not an entry"))
+        self.assertEqual(pd.limit_check(doc, [pd.DIRECTION], stored), ([], []))
+
+    def test_a_write_changing_the_section_is_refused_by_the_limit_check(self):
+        stored = _doc((pd.RULINGS, E_PLAN))
+        doc = _doc((pd.RULINGS, E_PLAN + "\nnot an entry"))
+        refusals, _ = pd.limit_check(doc, [pd.RULINGS], stored)
+        self.assertEqual(len(refusals), 1)
+        self.assertIn("line 4", refusals[0])
 
 
 class Failures(unittest.TestCase):
