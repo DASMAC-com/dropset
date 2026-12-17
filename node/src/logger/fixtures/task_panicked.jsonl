@@ -1,0 +1,2 @@
+{"ts":"2026-11-30T14:03:22.123456Z","level":"error","msg":"task panicked","task":"ingest:kraken","location":"node/src/ingest/kraken.rs:88:14","message":"index out of bounds","failures":2,"restart_in_ms":2310}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"error","msg":"task panicked","task":"ingest:kraken","location":"node/src/ingest/kraken.rs:88:14","message":"index out of bounds","failures":1}

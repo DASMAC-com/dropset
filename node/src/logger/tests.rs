@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::*;
 use crate::model::{Reason, Status};
+use crate::supervisor::ErrorKind;
 
 /// The fixed clock every fixture is written at: 2026-11-30T14:03:22.123456Z.
 fn fixed() -> SystemTime {
@@ -244,6 +245,67 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
                 deadline_ms: 2_000,
             }],
             include_str!("fixtures/task_stop_overran.jsonl"),
+        ),
+        Msg::TaskFailed => (
+            vec![
+                Line::TaskFailed {
+                    task: "ingest:kraken".into(),
+                    error_kind: ErrorKind::Failed,
+                    error: Some("connection reset by peer".into()),
+                    failures: 3,
+                    restart_in_ms: Some(4_620),
+                },
+                Line::TaskFailed {
+                    task: "ingest:kraken".into(),
+                    error_kind: ErrorKind::Returned,
+                    error: None,
+                    failures: 1,
+                    restart_in_ms: Some(1_180),
+                },
+            ],
+            include_str!("fixtures/task_failed.jsonl"),
+        ),
+        Msg::TaskPanicked => (
+            vec![
+                Line::TaskPanicked {
+                    task: "ingest:kraken".into(),
+                    location: Some("node/src/ingest/kraken.rs:88:14".into()),
+                    message: Some("index out of bounds".into()),
+                    failures: 2,
+                    restart_in_ms: Some(2_310),
+                },
+                // While the node stops: no restart follows.
+                Line::TaskPanicked {
+                    task: "ingest:kraken".into(),
+                    location: Some("node/src/ingest/kraken.rs:88:14".into()),
+                    message: Some("index out of bounds".into()),
+                    failures: 1,
+                    restart_in_ms: None,
+                },
+            ],
+            include_str!("fixtures/task_panicked.jsonl"),
+        ),
+        Msg::TaskRestarted => (
+            vec![Line::TaskRestarted {
+                task: "ingest:kraken".into(),
+                failures: 3,
+            }],
+            include_str!("fixtures/task_restarted.jsonl"),
+        ),
+        Msg::TaskParked => (
+            vec![Line::TaskParked {
+                task: "ingest:kraken".into(),
+                error_kind: ErrorKind::Auth,
+                error: Some("invalid API key".into()),
+                failures: 1,
+            }],
+            include_str!("fixtures/task_parked.jsonl"),
+        ),
+        Msg::TaskFinished => (
+            vec![Line::TaskFinished {
+                task: "refresher:base".into(),
+            }],
+            include_str!("fixtures/task_finished.jsonl"),
         ),
     }
 }

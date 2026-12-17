@@ -272,6 +272,11 @@ their usage and database errors to standard error ("The database"),
 | `manifest refused`         | error | `rev` when the database was read, `errors`                   | a load gave no manifest ("The manifest in memory")      |
 | `market status`            | info  | the fields below; warn when the new status is excluded       | a market's status changes ("The state store")           |
 | `task stop overran`        | warn  | `task`, `deadline_ms`                                        | a task a plan stopped was aborted ("The supervisor")    |
+| `task failed`              | error | `task`, `error_kind`, `error`, `failures`, `restart_in_ms`   | a task failed and will be restarted                     |
+| `task panicked`            | error | `task`, `location`, `message`, `failures`, `restart_in_ms`   | a task ended in a panic, even one told to stop          |
+| `task restarted`           | info  | `task`, `failures`                                           | a failed or panicked task is started again              |
+| `task parked`              | error | `task`, `error_kind`, `error`, `failures`                    | a `config` or `auth` error parks a running task         |
+| `task finished`            | info  | `task`                                                       | a run-once task ended without an error                  |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -294,6 +299,17 @@ their usage and database errors to standard error ("The database"),
   (the status before, without its reason, so a change of reason alone reads
   `excluded` again) and `previous_secs` (how long the status before lasted, in
   whole seconds). A market's first state writes none.
+- The five state-table `task …` lines name the task as `task`
+  (`<kind>:<name>`, `ingest:kraken`). `error_kind` is `config`, `auth`,
+  `failed` or `returned` (a task that ended with no error and without
+  being told to stop); `error` is the error's own text, scrubbed, left
+  out for `returned`; `failures` is the failures in a row, this one
+  included, the same count on the `task restarted` line after it;
+  `restart_in_ms` is the wait before the restart, left out on a
+  `task panicked` line while the node stops. `location` is the panic's
+  `file:line:column` and `message` its text, scrubbed and cut to 300
+  characters. Until the log scrubber exists, the scrub keeps nothing,
+  so `error` and `message` are left out of every line.
 - A line whose event does not exist yet is listed, with its fixture, and first
   written by the build that creates the event. The writer's loop writes the two
   storage lines, `batch rejected` and `records gap closed`, though the one
@@ -1365,7 +1381,8 @@ deadline, aborts the rest and returns their ids. Its counts of
 `Running`, `Backoff` and `Parked` tasks and of restarts are read without
 a lock. Excluding markets, writing the
 `task …` lines and sending one task-state record per transition go
-through traits; their real implementations are not yet written.
+through traits; the lines are written to the node's log ("What it
+prints"), and the other two are not yet written.
 
 A panic unwinds: the node crate fails to compile with
 `panic = "abort"`, since an abort would end the whole node where the

@@ -1,0 +1,2 @@
+{"ts":"2026-11-30T14:03:22.123456Z","level":"error","msg":"task failed","task":"ingest:kraken","error_kind":"failed","error":"connection reset by peer","failures":3,"restart_in_ms":4620}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"error","msg":"task failed","task":"ingest:kraken","error_kind":"returned","failures":1,"restart_in_ms":1180}
