@@ -1,0 +1,2 @@
+{"ts":"2026-11-30T14:03:22.123456Z","level":"warn","msg":"falling behind","cause":"lag","venue":"kraken","lag_ms_p99":380}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"warn","msg":"falling behind","cause":"queue","queue_bytes":70000000}

@@ -17,6 +17,7 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::time::Instant;
 
 use crate::health::HealthFile;
+use crate::load::beat::Load;
 use crate::logger::{FatalError, Line, Logger, StopSignal, PANIC_EXIT_CODE};
 use crate::manifest::Manifest;
 use crate::pid_file::{PidFile, WriteError};
@@ -170,7 +171,11 @@ pub async fn run(node: Node<'_>) -> ExitCode {
     }
     manifest::print_loaded(log, settings, &manifest);
 
-    let heartbeat = Heartbeat::new(settings.heartbeat(), started_at);
+    // No venue yet: nothing builds the state store, so only the queue is
+    // judged.
+    let queue_bound = u64::try_from(settings.queue_bytes()).unwrap_or(u64::MAX);
+    let load = Load::new([], queue_bound);
+    let heartbeat = Heartbeat::new(settings.heartbeat(), started_at).with_load(load);
     let supervised = supervisor
         .with_heartbeat(heartbeat)
         .with_health_file(HealthFile::new(settings.run_dir()))

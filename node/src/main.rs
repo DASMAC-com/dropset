@@ -49,12 +49,9 @@ mod db;
 #[allow(dead_code, unused_imports, reason = "used by the EVM connection")]
 mod evm;
 mod health;
-// Scaffolding: the state store records into the counters and the
-// heartbeat reads them; neither runs yet, so only tests reach this.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "recorded by the store, read by the heartbeat")
-)]
+// Scaffolding: the heartbeat reads the counters, but nothing builds the
+// state store that records into them yet, so only tests reach the rest.
+#[cfg_attr(not(test), expect(dead_code, reason = "recorded by the store"))]
 mod load;
 mod logger;
 mod manifest;

@@ -13,9 +13,10 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::run_loop::Counts;
-use crate::logger::Beat;
+use crate::load::beat::Load;
+use crate::logger::{Beat, Line};
 use crate::records::RecordTotals;
-use crate::writer::WriterTotals;
+use crate::writer::{WriterFigures, WriterTotals};
 
 /// What the heartbeat remembers between beats.
 #[derive(Debug)]
@@ -33,6 +34,8 @@ pub struct Heartbeat {
     dropped_kept_printed: u64,
     /// The writer's totals the previous beat printed from.
     writer_printed: WriterTotals,
+    /// The venues' load and the two falling-behind conditions.
+    load: Load,
 }
 
 impl Heartbeat {
@@ -48,11 +51,24 @@ impl Heartbeat {
             dropped_printed: 0,
             dropped_kept_printed: 0,
             writer_printed: WriterTotals::default(),
+            load: Load::default(),
         }
+    }
+
+    /// Writes `load`'s lines after each beat's own: none without it.
+    pub fn with_load(mut self, load: Load) -> Self {
+        self.load = load;
+        self
     }
 
     pub fn every(&self) -> Duration {
         self.every
+    }
+
+    /// The lines that follow `beat`'s own, `writer` holding each venue's
+    /// byte total.
+    pub fn load_lines(&mut self, beat: &Beat, writer: &WriterFigures) -> Vec<Line> {
+        self.load.beat(beat.n, beat.queue_bytes, writer)
     }
 
     /// The next beat, written at `now` with the loop's `counts`, the whole
@@ -104,7 +120,6 @@ impl Heartbeat {
 mod tests {
     use super::*;
     use crate::records::fixtures;
-    use crate::writer::WriterFigures;
 
     /// No write yet.
     fn none() -> WriterTotals {

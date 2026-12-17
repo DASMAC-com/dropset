@@ -7,7 +7,7 @@ use std::time::Duration;
 use tokio::time::timeout;
 
 use super::*;
-use crate::load::venue::{venue_load, VenueLoadReader};
+use crate::load::venue::{venue_load, StatusCounts, VenueLoadReader};
 use crate::model::{Amount, BookParts, BookSnapshot, Mark, OrderRules, Snapshot, StateVersion};
 use crate::records::drops::fake::Kept;
 use crate::records::{queue, QueueReceiver};
@@ -256,6 +256,49 @@ fn each_change_into_syncing_counts_a_resync() {
     writer.publish(&eurc(), Publish::Excluded(Reason::Gap));
     writer.publish(&eurc(), Publish::Syncing);
     assert_eq!(fixture.load.resyncs().get(), 2);
+}
+
+#[test]
+fn the_status_counts_follow_each_change_of_status() {
+    let fixture = Fixture::new();
+    let counts = |live, syncing, excluded| StatusCounts {
+        live,
+        syncing,
+        excluded,
+    };
+    // Both markets' first states.
+    assert_eq!(fixture.load.statuses(), counts(0, 2, 0));
+    let writer = fixture.writer();
+    go_live(&writer);
+    // A second live copy changes no status.
+    let next = writer.next_version(&eurc(), Mark::Sequence(2));
+    writer.publish(&eurc(), copy(next, BUILT));
+    assert_eq!(fixture.load.statuses(), counts(1, 1, 0));
+    writer.publish(&eurc(), Publish::Excluded(Reason::Gap));
+    writer.publish(&eurc(), Publish::Excluded(Reason::Disconnected));
+    fixture.store.task_ended(&[usdt()]);
+    assert_eq!(fixture.load.statuses(), counts(0, 0, 2));
+}
+
+#[test]
+fn a_reload_counts_the_markets_it_adds_and_drops_those_it_removes() {
+    let fixture = Fixture::new();
+    let counts = |live, syncing, excluded| StatusCounts {
+        live,
+        syncing,
+        excluded,
+    };
+    let writer = fixture.writer();
+    go_live(&writer);
+    drop(writer);
+    // EURC goes while live; BTC comes in syncing.
+    fixture
+        .store
+        .reload([(btc(), fixture.venue.clone())], &[eurc()]);
+    assert_eq!(fixture.load.statuses(), counts(0, 2, 0));
+    // Added back, EURC is counted once more.
+    fixture.store.reload([(eurc(), fixture.venue.clone())], &[]);
+    assert_eq!(fixture.load.statuses(), counts(0, 3, 0));
 }
 
 #[test]

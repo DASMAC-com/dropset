@@ -277,6 +277,9 @@ their usage and database errors to standard error ("The database"),
 | `task restarted`           | info  | `task`, `failures`                                           | a failed or panicked task is started again              |
 | `task parked`              | error | `task`, `error_kind`, `error`, `failures`                    | a `config` or `auth` error parks a running task         |
 | `task finished`            | info  | `task`                                                       | a run-once task ended without an error                  |
+| `heartbeat venue`          | info  | the fields in "The venue lines and falling behind"           | each beat, one per venue, after `heartbeat`             |
+| `falling behind`           | warn  | `cause`, `venue` and `lag_ms_p99` or `queue_bytes`           | a venue or the queue starts running late                |
+| `caught up`                | info  | as `falling behind`; `lag_ms_p99` left out with no update    | the first beat where that has ended                     |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -491,6 +494,48 @@ set; the line never carries a list, free text or anything that grows
 with venues, markets or tasks. `uptime_secs` and `interval_ms` come from
 a clock that never steps; `storage_down_secs` comes from the wall clock,
 a step back reading as 0. A task told to stop counts as running.
+
+### The venue lines and falling behind
+
+Straight after each `heartbeat` line comes one `heartbeat venue` line
+per venue instance, in the manifest's order, read from the load counters
+("The load counters") by `node/src/load/beat.rs`, the one taker of each
+venue's histograms. Its fields follow the counting rule above: a venue
+with no update still gets its line, with zero counts, and beat 0's lines
+carry no percentile, since no task has run. Nothing builds the state
+store yet, so the node watches no venue and writes none of these lines.
+
+| Field              | Meaning                                                                  |
+| ------------------ | ------------------------------------------------------------------------ |
+| `n`                | the beat's number, the `heartbeat` line's                                |
+| `venue`            | the venue instance's id                                                  |
+| `live`             | the venue's markets live now                                             |
+| `syncing`          | the venue's markets syncing now                                          |
+| `excluded`         | the venue's markets excluded now                                         |
+| `updates`          | live copies published since the previous beat                            |
+| `lag_ms_p99`       | the update lag's p99, whole ms rounded up; no update: left out           |
+| `venue_lag_ms_p99` | the venue lag's p99, likewise; nothing measured: left out                |
+| `resyncs`          | changes into syncing since the previous beat                             |
+| `bytes_recorded`   | bytes of the venue's records in batches the sink accepted since the last |
+
+The three status counts are read one by one, so a market changing
+status meanwhile can be counted twice for that beat, never not at all.
+`bytes_recorded` comes from the writer's per-venue totals, copied out
+from behind the lock the writer takes once per accepted batch; with no
+venue watched it is not read.
+
+After the venue lines, the loop judges two conditions, never on beat 0.
+A venue is **falling behind** while its line's `lag_ms_p99` is over 250,
+a fixed number and not a setting; a beat with no update ends it. The
+**queue** is falling behind while `queue_bytes` is over half of the
+`DROPSET_NODE_QUEUE_MB` bound. Each start is one `falling behind` line
+(warn) and each end one `caught up` (info), the venues' in their order
+and then the queue's; nothing is written while a condition continues,
+and nothing sheds load. A dropped record is not falling behind. Their
+`cause` is `lag` or `queue`; `venue` and `lag_ms_p99`, the figure the
+venue line of the same beat carries, come only with `lag`, and
+`queue_bytes` only with `queue`. A venue that stops publishing reads as
+caught up: its stall shows as `updates` 0 beside `live` above 0.
 
 ## The storage signal
 
@@ -1184,7 +1229,7 @@ three has no entry. `paid_in` and `rounds` come from the exchange's `fee_terms`.
 
 `node/src/load/` holds how busy and how late each venue is. The state store
 records into it inside `publish`, so no adapter carries telemetry code, and
-the heartbeat will read it once it is built.
+the heartbeat reads it ("The venue lines and falling behind").
 
 - **The histogram** counts durations in microseconds in 105 fixed buckets,
   from 1 microsecond to 60 seconds, four to each doubling. A value under
@@ -1209,6 +1254,12 @@ the heartbeat will read it once it is built.
   has a venue time, a venue lag of `received` less that time. Both are
   wall-clock microseconds through `UnixMicros::since`, so a negative lag
   counts as zero. A change into syncing (`record_resync`) adds a resync.
+- **The status counts** are three gauges, live, syncing and excluded. The
+  store counts each market's first state as syncing when it adds the
+  market, at build or at a reload, and each change of status inside
+  `publish` (`record_status`), adding the new status before taking off
+  the old. A market a reload removes is published as excluded, then taken
+  off the counts (`record_removed`).
 
 ## The state store
 

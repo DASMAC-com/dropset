@@ -307,6 +307,63 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             }],
             include_str!("fixtures/task_finished.jsonl"),
         ),
+        Msg::HeartbeatVenue => {
+            let busy = VenueBeat {
+                n: 42,
+                venue: "kraken".to_owned(),
+                live: 3,
+                syncing: 1,
+                excluded: 0,
+                updates: 1_250,
+                lag_ms_p99: Some(4),
+                venue_lag_ms_p99: Some(31),
+                resyncs: 1,
+                bytes_recorded: 524_288,
+            };
+            // A quiet venue, and one that gives no time.
+            let quiet = VenueBeat {
+                n: 42,
+                venue: "coinbase".to_owned(),
+                live: 2,
+                ..VenueBeat::default()
+            };
+            let no_time = VenueBeat {
+                venue: "uniswap-v3".to_owned(),
+                venue_lag_ms_p99: None,
+                ..busy.clone()
+            };
+            let lines = [busy, quiet, no_time].map(Line::HeartbeatVenue).to_vec();
+            (lines, include_str!("fixtures/heartbeat_venue.jsonl"))
+        }
+        Msg::FallingBehind => (
+            vec![
+                Line::FallingBehind(Behind::Lag {
+                    venue: "kraken".to_owned(),
+                    lag_ms_p99: Some(380),
+                }),
+                Line::FallingBehind(Behind::Queue {
+                    queue_bytes: 70_000_000,
+                }),
+            ],
+            include_str!("fixtures/falling_behind.jsonl"),
+        ),
+        Msg::CaughtUp => {
+            let lag = |lag_ms_p99| {
+                Line::CaughtUp(Behind::Lag {
+                    venue: "kraken".to_owned(),
+                    lag_ms_p99,
+                })
+            };
+            let lines = vec![
+                lag(Some(12)),
+                // Ended on a beat with no update.
+                lag(None),
+                Line::CaughtUp(Behind::Queue {
+                    queue_bytes: 1_048_576,
+                }),
+            ];
+            (lines, include_str!("fixtures/caught_up.jsonl"))
+        }
     }
 }
 

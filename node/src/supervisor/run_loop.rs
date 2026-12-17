@@ -465,6 +465,9 @@ impl Supervisor {
         };
         let beat = heartbeat.beat(Instant::now(), counts, storage_down_secs, records, writer);
         self.effects.log.heartbeat(&beat);
+        for line in heartbeat.load_lines(&beat, &self.effects.writer_figures) {
+            self.effects.log.load(&line);
+        }
         self.last_beat = beat.n;
         *due = Instant::now() + heartbeat.every();
     }

@@ -139,6 +139,9 @@ pub(super) fn publish_locked(
         shared.log.write(&status_line(entry, &current, &state));
     }
 
+    if changed {
+        entry.load.record_status(Some(current.status()), status);
+    }
     if let Some(copy) = copy {
         side.last_live = Some(copy.version.generation);
         side.rebuild_due = false;

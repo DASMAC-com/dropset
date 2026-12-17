@@ -12,7 +12,7 @@ use super::panic_hook::{PanicLocation, PanicNote};
 use super::transition::LogLine;
 use super::{ErrorKind, TaskId, TaskKind, TaskState};
 use crate::health::WriteFailed;
-use crate::logger::Beat;
+use crate::logger::{Beat, Line};
 use crate::model::MarketId;
 use crate::records::RecordFigures;
 use crate::writer::{StorageSetup, WriterFigures};
@@ -25,14 +25,17 @@ pub trait MarketExcluder: Send {
     fn exclude(&mut self, task: &TaskId, markets: &[MarketId]);
 }
 
-/// Writes the supervisor's `task …` lines, its heartbeat and its `health
-/// file failed` line, and the panic hook's `fatal` line.
+/// Writes the supervisor's `task …` lines, its heartbeat, the load lines
+/// after it and its `health file failed` line, and the panic hook's
+/// `fatal` line.
 ///
 /// `task stop overran` has a method of its own: unlike the other `task …`
 /// lines it is not the state table's.
 pub trait TaskLog: Send {
     fn write(&mut self, line: &TaskLine);
     fn heartbeat(&mut self, beat: &Beat);
+    /// A `heartbeat venue`, `falling behind` or `caught up` line.
+    fn load(&mut self, line: &Line);
     fn health_file_failed(&mut self, failed: &WriteFailed);
     /// `task stop overran`: a task a plan stopped was aborted at `deadline`.
     fn stop_overran(&mut self, task: &TaskId, deadline: Duration);
@@ -119,6 +122,7 @@ pub(crate) mod fake {
         Excluded(TaskId, Vec<MarketId>),
         Line(TaskLine),
         Beat(Beat),
+        Load(Line),
         HealthFileFailed(WriteFailed),
         StopOverran(TaskId, Duration),
         Fatal(FatalLine),
@@ -183,6 +187,10 @@ pub(crate) mod fake {
 
         fn heartbeat(&mut self, beat: &Beat) {
             self.push(Seen::Beat(*beat));
+        }
+
+        fn load(&mut self, line: &Line) {
+            self.push(Seen::Load(line.clone()));
         }
 
         fn health_file_failed(&mut self, failed: &WriteFailed) {
