@@ -30,6 +30,7 @@ struct Fixture {
     records: QueueReceiver,
     lines: Kept,
     load: VenueLoadReader,
+    venue: VenueLoad,
     now: Arc<AtomicU64>,
 }
 
@@ -46,13 +47,14 @@ impl Fixture {
         let now = Arc::new(AtomicU64::new(BUILT.0));
         let read = Arc::clone(&now);
         let clock: Clock = Arc::new(move || UnixMicros(read.load(Ordering::SeqCst)));
-        let markets = [(eurc(), venue.clone()), (usdt(), venue)];
+        let markets = [(eurc(), venue.clone()), (usdt(), venue.clone())];
         let store = StateStore::with_clock(markets, sender, Arc::new(lines.clone()), clock);
         Fixture {
             store,
             records,
             lines,
             load,
+            venue,
             now,
         }
     }
@@ -300,7 +302,7 @@ fn a_label_that_would_run_out_panics() {
     let fixture = Fixture::new();
     let writer = fixture.writer();
     writer.new_generation(&eurc(), Mark::Slot(1));
-    let entry = &fixture.store.markets[&eurc()];
+    let entry = Arc::clone(&fixture.store.read().current[&eurc()]);
     entry.lock().next_count = u64::MAX;
     assert!(panics(|| {
         writer.next_version(&eurc(), Mark::Slot(1));
@@ -452,4 +454,117 @@ fn a_refused_record_still_changes_the_state_and_writes_the_line() {
     assert!(fixture.statuses().is_empty());
     assert_eq!(fixture.state().status(), Status::Excluded(Reason::Gap));
     assert_eq!(fixture.lines.msgs(), ["market status"]);
+}
+
+fn btc() -> MarketId {
+    MarketId::parse("coinbase:BTC-USDC").unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_removal_records_removed_and_then_the_market_is_gone() {
+    let mut fixture = Fixture::new();
+    fixture.statuses();
+    let mut reader = fixture.store.subscribe(&eurc()).unwrap();
+    let waiting = tokio::spawn(async move {
+        let last = reader.changed().await;
+        let gone = reader.changed().await;
+        (last, gone, reader.latest())
+    });
+    tokio::task::yield_now().await;
+    fixture.at(6_000_000);
+    fixture.store.reload([], &[eurc()]);
+    let removed = Status::Excluded(Reason::Removed);
+    assert_eq!(
+        fixture.statuses(),
+        [(
+            eurc(),
+            removed,
+            Some(Status::Syncing),
+            UnixMicros(6_000_000)
+        )]
+    );
+    assert_eq!(fixture.lines.msgs(), ["market status"]);
+    let (last, gone, latest) = waiting.await.unwrap();
+    assert_eq!(last.unwrap().status(), removed);
+    assert_eq!(gone.unwrap_err(), MarketGone);
+    assert_eq!(latest.status(), removed);
+    assert!(fixture.store.subscribe(&eurc()).is_none());
+    assert!(fixture.store.get(&eurc()).is_none());
+    assert_eq!(fixture.store.markets(), [usdt()]);
+}
+
+#[test]
+fn an_added_market_starts_syncing_with_one_record_and_no_line() {
+    let mut fixture = Fixture::new();
+    fixture.statuses();
+    fixture.at(7_000_000);
+    fixture.store.reload([(btc(), fixture.venue.clone())], &[]);
+    let since = UnixMicros(7_000_000);
+    assert!(matches!(
+        fixture.store.get(&btc()),
+        Some(MarketState::Syncing { since: at }) if at == since
+    ));
+    assert_eq!(fixture.statuses(), [(btc(), Status::Syncing, None, since)]);
+    assert!(fixture.lines.msgs().is_empty());
+    assert_eq!(fixture.store.markets(), [btc(), eurc(), usdt()]);
+}
+
+#[test]
+fn a_market_added_back_continues_its_generation() {
+    let mut fixture = Fixture::new();
+    let writer = fixture.writer();
+    let first = go_live(&writer);
+    drop(writer);
+    fixture.store.task_ended(&[eurc()]);
+    fixture.store.reload([], &[eurc()]);
+    fixture.statuses();
+    fixture.store.reload([(eurc(), fixture.venue.clone())], &[]);
+    assert_eq!(
+        fixture.statuses(),
+        [(
+            eurc(),
+            Status::Syncing,
+            Some(Status::Excluded(Reason::Removed)),
+            BUILT
+        )]
+    );
+    let writer = fixture.writer();
+    let next = go_live(&writer);
+    assert_eq!(next.generation, first.generation + 1);
+    assert_eq!(fixture.state().status(), Status::Live);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reload_leaves_an_untouched_market_alone() {
+    let mut fixture = Fixture::new();
+    fixture.statuses();
+    let mut reader = fixture.store.subscribe(&usdt()).unwrap();
+    fixture
+        .store
+        .reload([(btc(), fixture.venue.clone())], &[eurc()]);
+    assert!(fixture
+        .statuses()
+        .iter()
+        .all(|(market, ..)| *market != usdt()));
+    assert!(timeout(WAIT, reader.changed()).await.is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn watch_markets_wakes_once_per_reload_that_changes_the_set() {
+    let fixture = Fixture::new();
+    let mut set = fixture.store.watch_markets();
+    fixture
+        .store
+        .reload([(btc(), fixture.venue.clone())], &[eurc()]);
+    assert_eq!(set.changed().await, [btc(), usdt()]);
+    // Adding a market it has and removing one it lacks changes nothing.
+    fixture
+        .store
+        .reload([(usdt(), fixture.venue.clone())], &[eurc()]);
+    assert!(timeout(WAIT, set.changed()).await.is_err());
+}
+
+#[test]
+fn the_removed_reason_is_spelled_removed() {
+    assert_eq!(Reason::Removed.as_str(), "removed");
 }

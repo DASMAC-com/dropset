@@ -758,10 +758,12 @@ name in the crate root hides Rust's own `core` there.
   (best bid at or above best ask), `invalid_message` (a message that
   cannot be read or breaks a rule), `model_error` (a pool model returned
   an error), `reconcile_mismatch` (a full re-read differs from the
-  node's copy), `unsupported` (a pool the node refuses) or `halted` (the
-  venue says the market is not trading). The adapter raises every
-  reason; the supervisor also raises `disconnected` once an adapter has
-  ended. A missing fee excludes no market.
+  node's copy), `unsupported` (a pool the node refuses), `halted` (the
+  venue says the market is not trading) or `removed` (a manifest reload
+  took the market away). The adapter raises every reason but `removed`,
+  which only the state store raises; the supervisor also raises
+  `disconnected` once an adapter has ended. A missing fee excludes no
+  market.
 - **`AdapterError`** is what every kind of task returns: `Config` (the
   manifest entry cannot be run as written), `Auth` (the venue refused
   the credentials) or `Failed` (anything else the task cannot recover
@@ -1239,6 +1241,25 @@ build the store, so only its tests reach it.
   generic reader, or `None` for a market the store does not have; `latest`
   copies the state now and marks it seen, and `changed` waits for a newer one,
   returning `MarketGone` once the entry is gone. `get` is a one-off read.
+- **The map** of markets sits behind a lock taken by `subscribe`, `get`,
+  `markets`, `writer`, `task_ended` and a reload, never by a publish.
+  `markets` lists the current set, and `watch_markets` returns a
+  `MarketsReader`, whose `changed` waits for the next reload that adds or
+  removes a market and returns the new set. A reader calls `watch_markets`
+  before `markets`, since the other order misses a reload between the two.
+- **A reload**: the supervisor's one call, `reload`, names the markets added,
+  each with its venue's load counters, and the markets removed; it is made
+  after the removed markets' tasks have ended and before any new task starts,
+  and a reader sees the whole change at once. A removed market is published
+  as `Excluded(Removed)` through the usual publish, record and line included,
+  and its entry then goes: `subscribe` and `get` return nothing, and a reader
+  still held gets that last state, then `MarketGone` once the task's writer is
+  dropped. An added market starts as at start: `Syncing` since the reload, one
+  record and no line, its `previous` none, or `Excluded(Removed)` when it was
+  removed earlier in this run. The store keeps a removed market's writer side
+  (its generation, last live copy and rebuild mark) for the rest of the run,
+  so the next `new_generation` follows it. A market the reload does not name
+  is not touched.
 
 ## The EVM chain client
 
