@@ -502,5 +502,68 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
         )
 
 
+@unittest.skipUnless(ZSH, _NEEDS_ZSH)
+class TheItermLinesRunTwice(CargoPoolHarness):
+    """The init carries the profile's old tty and title lines: with a profile
+    that still has them, both run twice without error."""
+
+    UUID = "3156-test-uuid"
+
+    def _source(self, *, disabled=False, twice=True):
+        tty_file = Path("/tmp") / f"iterm-session-tty-{self.UUID}"
+        self.addCleanup(lambda: tty_file.unlink(missing_ok=True))
+        tty_file.unlink(missing_ok=True)
+        source = 'source "%s"; ' % INIT
+        script = (
+            'tty > "/tmp/iterm-session-tty-${ITERM_SESSION_ID##*:}"; '
+            "DISABLE_AUTO_TITLE=true; "
+            + source * (2 if twice else 1)
+            + 'print -r -- "title=$DISABLE_AUTO_TITLE"'
+        )
+        result = subprocess.run(
+            [ZSH, "-c", script],
+            capture_output=True,
+            text=True,
+            env=hermetic_env(
+                Path(self.outside) / "claude-home",
+                *_SUITE_OWNED_ENV,
+                env={"ITERM_SESSION_ID": f"w0t0p0:{self.UUID}"},
+                config={"iterm.disabled": disabled},
+            ),
+        )
+        return result, tty_file
+
+    def test_the_map_and_the_title_switch_are_written_twice_harmlessly(self):
+        result, tty_file = self._source()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("title=true", result.stdout.splitlines())
+        self.assertTrue(tty_file.exists())
+
+    def _init_alone(self, disabled):
+        # No stand-in profile line: only the init writes the map.
+        tty_file = Path("/tmp") / f"iterm-session-tty-{self.UUID}"
+        self.addCleanup(lambda: tty_file.unlink(missing_ok=True))
+        tty_file.unlink(missing_ok=True)
+        subprocess.run(
+            [ZSH, "-c", 'source "%s"' % INIT],
+            capture_output=True,
+            text=True,
+            check=True,
+            env=hermetic_env(
+                Path(self.outside) / "claude-home",
+                *_SUITE_OWNED_ENV,
+                env={"ITERM_SESSION_ID": f"w0t0p0:{self.UUID}"},
+                config={"iterm.disabled": disabled},
+            ),
+        )
+        return tty_file
+
+    def test_the_init_writes_the_map_keyed_by_the_bare_uuid(self):
+        self.assertTrue(self._init_alone(disabled=False).exists())
+
+    def test_the_opt_out_writes_no_map_from_the_init(self):
+        self.assertFalse(self._init_alone(disabled=True).exists())
+
+
 if __name__ == "__main__":
     unittest.main()

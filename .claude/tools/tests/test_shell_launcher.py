@@ -314,6 +314,14 @@ class SharedLauncherTest(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertIn("JOBS=8", got.stdout.splitlines())
 
+    def test_a_malformed_inherited_job_bound_is_refused_not_exported(self) -> None:
+        got = run(
+            'export CARGO_BUILD_JOBS=abc; _ds_claude "claude-adv-1[1m]"',
+            **TIERS,
+        )
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("cargo_pool.build_jobs ('abc') is not", got.stderr)
+
     def test_the_cargo_knobs_bind_only_while_the_pool_is_on(self) -> None:
         unset = {"cargo_pool.lanes": "", "cargo_pool.build_jobs": ""}
         refused = run('_ds_claude "claude-adv-1[1m]"', **TIERS, **unset)

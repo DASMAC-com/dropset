@@ -52,9 +52,9 @@ if [[ -n "$BASH_VERSION" ]]; then
   return 1 2>/dev/null || exit 1
 fi
 
-# The shell framework's own auto-title is off, set first so a profile that
-# sources this file above the framework's source line needs no line of its
-# own. Nothing here needs a framework (the one hook is zsh's `add-zsh-hook`).
+# The shell framework's own auto-title is off, set before anything else here
+# runs so a profile that sources this file above the framework's source line
+# needs no line of its own. Nothing here needs a framework (the one hook is zsh's `add-zsh-hook`).
 DISABLE_AUTO_TITLE=true
 
 # The repo root, derived from this file's own location rather than hardcoded,
@@ -245,6 +245,9 @@ _ds_cargo_pool() {
   # under the same ownership as the lane: a value set by hand (or by a profile
   # that still carries its old line) survives, and one unset or malformed in
   # the config exports nothing, so the launch gate is what names the problem.
+  # A child shell inherits the value but not the owned map, and the bound has no
+  # shape to tell the hook's export from a pin, so a child keeps what it was
+  # handed; a config edit reaches a fresh shell.
   [[ "$cargo_pool_build_jobs" == <-> ]] && (( cargo_pool_build_jobs >= 1 )) &&
     jobs="$cargo_pool_build_jobs"
   for var value in CARGO_BUILD_BUILD_DIR "$target" CARGO_TARGET_DIR "" \
@@ -1469,11 +1472,13 @@ _ds_fleet_knobs() {
   _ds_cfg fleet.total fleet.cpu_load_max cargo_pool.enabled \
     cargo_pool.lanes cargo_pool.build_jobs || return 1
   knobs=(fleet.total "$fleet_total" fleet.cpu_load_max "$fleet_cpu_load_max")
-  # The bound is the key's; while a profile still sets the variable, that
-  # inherited value stands in for an unset key, so both profiles work at once.
+  # An inherited bound (the hook's export, a hand pin or a profile that still
+  # sets the variable) wins, as it does in the hook, and is the value checked
+  # and exported; the key is the bound for a shell with none, so both profiles
+  # work at once.
   [[ "$cargo_pool_enabled" == 0 ]] ||
     knobs+=(cargo_pool.lanes "$cargo_pool_lanes" \
-      cargo_pool.build_jobs "${cargo_pool_build_jobs:-${CARGO_BUILD_JOBS-}}")
+      cargo_pool.build_jobs "${CARGO_BUILD_JOBS:-$cargo_pool_build_jobs}")
   for name value in "${knobs[@]}"; do
     if [[ -z "$value" ]]; then
       print -u2 "dropset: $name is unset — set it in the dev config (the" \
@@ -1811,7 +1816,7 @@ _ds_iterm_disabled() {
 # to the full id. A profile that still carries the same line writes the same
 # file with the same content, harmlessly.
 if [[ -n "${ITERM_SESSION_ID-}" ]] && ! _ds_iterm_disabled; then
-  tty > "/tmp/iterm-session-tty-${ITERM_SESSION_ID##*:}" 2>/dev/null
+  { tty > "/tmp/iterm-session-tty-${ITERM_SESSION_ID##*:}" } 2>/dev/null
 fi
 
 # Internal: title this iTerm tab $1 (OSC 1, the tab title). It holds after the

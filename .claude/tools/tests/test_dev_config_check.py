@@ -962,6 +962,17 @@ class CommittedTest(unittest.TestCase):
                 )
                 self.assertEqual(untracked, [])
 
+    def test_a_profile_still_setting_the_job_bound_is_told_the_fix(self) -> None:
+        name = "CARGO_BUILD_JOBS"
+        manifest = dcc.load(dcc.REPO / dcc.MANIFEST)
+        self.assertIn(name, manifest.environment)
+        profile = Path(tempfile.mkdtemp()) / ".zshrc"
+        self.addCleanup(profile.parent.rmdir)
+        self.addCleanup(profile.unlink)
+        profile.write_text(f"export {name}=8\n", encoding="utf-8")
+        self.assertEqual(dcc.profile_names(manifest, [profile]), [name])
+        self.assertIn("cargo_pool.build_jobs", dcc.PROFILE_HINTS[name])
+
     def test_real_tree_passes_check(self) -> None:
         out = io.StringIO()
         with redirect_stdout(out):
