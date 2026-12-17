@@ -483,7 +483,9 @@ the tool.
 At the merge gate, `ci_runs.py gate` starts the remote run first and races
 the local gate (`verify_head.py --full --remote-started`) against it on
 the trigger commit, so the gate pays the longer of the two sides, not
-their sum (section 8 has the order and its flag). Before anything moves,
+their sum (section 8 has the order and its flag). With `--body-file`, it
+first scans the PR body for AI attribution, checks the revert rehearsal and
+writes the body, each refusing before the next. Before anything is signed,
 it takes the reviewed fingerprint (`review_diff.py --gate-only`) and, with
 `--mergeable-out`, the mergeability read; either one short of green, or a
 read of a PR head other than the local HEAD (a head not yet pushed), refuses

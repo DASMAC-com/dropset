@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -219,6 +220,37 @@ class CliTests(unittest.TestCase):
                 code = rs.main([*argv, "--gate-output", str(Path(tmp) / "none")])
             self.assertEqual(code, 2)
             self.assertIn("cannot read", err.getvalue())
+
+    def test_the_gate_line_beside_the_ci_verdict_heads_the_summary_unasked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            facts, ci, merge = (Path(tmp) / n for n in ("f.json", "c.json", "m.json"))
+            facts.write_text(json.dumps(FACTS))
+            ci.write_text(json.dumps(CI))
+            merge.write_text(json.dumps(MERGE))
+            argv = ["--facts", str(facts), "--ci", str(ci), "--mergeable", str(merge)]
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rs.main(argv)
+            self.assertFalse(out.getvalue().startswith("Gate:"))
+            Path(f"{ci}.line").write_text(
+                "ci-runs | gate | green\n[exited with code 0]\n"
+            )
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rs.main(argv)
+            self.assertTrue(
+                out.getvalue().startswith(
+                    "Gate: ci-runs | gate | green (exit code 0)\n"
+                )
+            )
+            # A re-wait that rewrote the verdict after the line leaves it stale.
+            line = Path(f"{ci}.line")
+            later = line.stat().st_mtime + 10
+            os.utime(ci, (later, later))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rs.main(argv)
+            self.assertFalse(out.getvalue().startswith("Gate:"))
 
     def test_gate_line_skips_the_exit_marker_and_says_the_code(self):
         with tempfile.TemporaryDirectory() as tmp:

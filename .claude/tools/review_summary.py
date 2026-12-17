@@ -668,8 +668,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--gate-output",
         type=Path,
-        help="a background gate or wait run's output file: its last line "
-        "heads the summary, so no `read_result.py --tail` turn precedes it",
+        help="a background run's output file whose last line heads the "
+        "summary; by default `<--ci file>.line`, which `ci_runs.py gate` writes",
     )
     parser.add_argument(
         "--issue-body",
@@ -707,7 +707,18 @@ def main(argv: list[str] | None = None) -> int:
             args.issue_body.read_text() if args.issue_body else None,
             _load(args.verdict, "verdict"),
         )
-        gate = gate_line(args.gate_output) if args.gate_output else ""
+        gate_output = args.gate_output
+        if gate_output is None and args.ci is not None:
+            # `ci_runs.py gate` leaves its final line beside its verdict file,
+            # so the flag a session skipped is not needed to head the summary.
+            beside = Path(f"{args.ci}.line")
+            # Only a line the gate wrote after the verdict: a later standalone
+            # re-wait rewrites the verdict and leaves an older line behind.
+            fresh = (
+                beside.is_file() and beside.stat().st_mtime >= args.ci.stat().st_mtime
+            )
+            gate_output = beside if fresh else None
+        gate = gate_line(gate_output) if gate_output else ""
     except SummaryError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
