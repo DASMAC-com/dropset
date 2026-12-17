@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The digest's daily questions: each asks one standing cost question of the
 stored digests and, when its answer differs from the knob's value in force,
-turns it into a suggestion line. The digest writes nothing; the auditor shows
+turns it into a suggestion line. The digest writes nothing; the analyst shows
 each suggestion as a tick.
 
 A question is a function registered with :func:`question`, taking a
@@ -141,28 +141,30 @@ def best_pr_size(ctx: Context) -> Answer:
         return a
     low, top = dt.BANDS[i][1], _band_top(i)
     inside = current >= low and (top is None or current <= top)
-    return _suggest(a, current, current if inside else top)
+    # Below an open-ended band the suggestion is its floor.
+    return _suggest(a, current, current if inside else (low if top is None else top))
 
 
 def _forced_by_live(ctx: Context) -> dict[int, dict]:
     """Per fleet level: the PRs that met it and their forced rebases. A PR
     belongs to the level live at its first episode of any kind, so a PR with
-    no forced rebase still counts in the level's denominator; a PR with no
-    stamped episode joins no level. ``cost`` and ``n`` sum the PR's forced
+    no forced rebase still counts in the level's denominator (the earliest by
+    ``at``); a PR with no stamped episode joins no level, as the twin holds no
+    other exposure record, so with the opening rebase off the per-PR figures
+    run high. ``cost`` and ``n`` sum the PR's forced
     episodes, ``pr_cost`` its own cost, ``roles`` the cost per forced rebase
     by role and model."""
     levels: dict[int, dict] = defaultdict(
         lambda: {"n": 0, "cost": 0.0, "pr_cost": 0.0, "prs": 0, "roles": {}}
     )
     for p in ctx.prs:
-        lives = [
-            e["live"]
-            for e in p.get("rebase_episodes") or []
-            if e.get("live") is not None
-        ]
-        if not lives:
+        stamped = sorted(
+            (e for e in p.get("rebase_episodes") or [] if e.get("live") is not None),
+            key=lambda e: e.get("at") or "",
+        )
+        if not stamped:
             continue
-        level = levels[lives[0]]
+        level = levels[stamped[0]["live"]]
         level["prs"] += 1
         level["pr_cost"] += dt._cost(p)
         for e in dt.forced_episodes(p):
@@ -173,11 +175,16 @@ def _forced_by_live(ctx: Context) -> dict[int, dict]:
     return levels
 
 
-def _fleet_answer(ctx: Context, key: str, text: str, limit_of) -> Answer:
+def _fleet_answer(
+    ctx: Context, key: str, text: str, limit_of, cap_at_current: bool = False
+) -> Answer:
+    """``live N`` is the build sessions live at an episode, the unit
+    ``fleet.total`` is compared in. ``cap_at_current`` never suggests raising."""
     a = Answer(key, text, TOTAL_KEY, len(ctx.prs))
     levels = _forced_by_live(ctx)
     usable = {k: v for k, v in sorted(levels.items()) if v["prs"] >= MIN_PRS}
-    if len(ctx.prs) < MIN_PRS or not usable:
+    # A suggestion needs two levels to compare, and a value in force to move.
+    if len(ctx.prs) < MIN_PRS or len(usable) < 2:
         return a
     fine = [k for k, v in usable.items() if limit_of(v, usable)]
     parts = []
@@ -191,7 +198,11 @@ def _fleet_answer(ctx: Context, key: str, text: str, limit_of) -> Answer:
             f"${v['cost'] / v['prs']:.2f} per PR" + (f" ({by} each)" if by else "")
         )
     a.figure = "; ".join(parts)
-    return _suggest(a, _int(ctx.knobs.get(TOTAL_KEY)), max(fine) if fine else None)
+    current = _int(ctx.knobs.get(TOTAL_KEY))
+    if current is None or not fine:
+        return a
+    best = max(fine)
+    return _suggest(a, current, min(best, current) if cap_at_current else best)
 
 
 @question
@@ -224,6 +235,7 @@ def fewer_executors(ctx: Context) -> Answer:
         f"Would fewer executors cut rebases (forced rebases per PR within "
         f"{RATE_LIMIT}x the quietest level's)",
         calm,
+        cap_at_current=True,
     )
 
 
@@ -259,11 +271,9 @@ def opening_rebase_pays(ctx: Context) -> Answer:
         f"{len(dequeues)} dequeues cost ${deq_pp:.2f} per PR"
     )
     current = ctx.knobs.get(OPENING_KEY)
-    if current is None:
+    if current is None or current is False or str(current).lower() in ("off", "false"):
         return a
-    off = current is False or str(current).lower() in ("off", "false")
-    pays = deq_pp >= open_pp
-    return _suggest(a, "off" if off else "on", "on" if pays else "off")
+    return _suggest(a, "on", "on" if deq_pp >= open_pp else "off")
 
 
 @question

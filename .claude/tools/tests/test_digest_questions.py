@@ -126,8 +126,46 @@ class Questions(unittest.TestCase):
         for p in quiet:
             p["rebase_episodes"][0]["live"] = 6
         hit = pr("h", forced=[(6, 2.0)])
-        a = dq.batch_rebase_pays(ctx(quiet + [hit], **{dq.TOTAL_KEY: 22}))
+        calm = [pr(f"c{i}", forced=[(2, 0.1)]) for i in range(5)]
+        a = dq.batch_rebase_pays(ctx(quiet + [hit] + calm, **{dq.TOTAL_KEY: 22}))
         self.assertIn("live 6: 5 PRs, 1 forced, $0.40 per PR", a.figure)
+
+    def test_a_pr_takes_the_level_of_its_earliest_episode(self):
+        moved = pr("m", forced=[(2, 0.1)])
+        moved["rebase_episodes"][0]["at"] = "2026-12-16T12:00:00"
+        moved["rebase_episodes"].append(
+            {"kind": "rebase", "phase": "review", "moved": True, "cost": 1.0,
+             "live": 6, "at": "2026-12-16T09:00:00"}
+        )  # fmt: skip
+        levels = dq._forced_by_live(ctx([moved]))
+        self.assertEqual(list(levels), [6])
+
+    def test_fleet_questions_need_two_levels_and_a_value_in_force(self):
+        calm = [pr(f"c{i}", forced=[(2, 0.1)]) for i in range(5)]
+        busy = [pr(f"b{i}", forced=[(6, 2.0), (6, 2.0)]) for i in range(5)]
+        self.assertIsNone(
+            dq.batch_rebase_pays(ctx(calm, **{dq.TOTAL_KEY: 22})).suggestion
+        )
+        unset = dq.batch_rebase_pays(ctx(calm + busy))
+        self.assertTrue(unset.enough)
+        self.assertIsNone(unset.suggestion)
+
+    def test_fewer_executors_never_suggests_raising_the_fleet(self):
+        calm = [pr(f"c{i}", forced=[(2, 0.1)]) for i in range(5)]
+        busy = [pr(f"b{i}", forced=[(6, 2.0), (6, 2.0)]) for i in range(5)]
+        a = dq.fewer_executors(ctx(calm + busy, **{dq.TOTAL_KEY: 1}))
+        self.assertIsNone(a.suggestion)
+
+    def test_below_an_open_ended_band_the_suggestion_is_its_floor(self):
+        big = [pr(f"a{i}", lines=1200, cost=2.0) for i in range(5)]
+        a = dq.best_pr_size(ctx(big, **{dq.TARGET_KEY: 500}))
+        self.assertEqual(a.suggestion["suggested"], 1000)
+
+    def test_an_off_knob_with_old_opening_episodes_is_never_turned_on(self):
+        sessions = [pr(f"s{i}", opening=1.0) for i in range(5)]
+        sessions[0]["rebase_episodes"].append({"kind": "re-enqueue", "cost": 50.0})
+        a = dq.opening_rebase_pays(ctx(sessions, **{dq.OPENING_KEY: "off"}))
+        self.assertIsNone(a.suggestion)
 
     def test_the_opening_rebase_is_never_suggested_back_on(self):
         sessions = [pr(f"s{i}") for i in range(5)]
