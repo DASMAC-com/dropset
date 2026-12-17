@@ -103,7 +103,7 @@ impl TaskLog for NodeLog {
         self.0.log(&Line::Heartbeat(*beat));
     }
 
-    fn load(&mut self, line: &Line) {
+    fn load_line(&mut self, line: &Line) {
         self.0.log(line);
     }
 

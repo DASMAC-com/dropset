@@ -896,5 +896,44 @@ async fn the_heartbeat_reports_storage() {
     assert_eq!(storage, [Some(0), Some(30), None]);
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_load_lines_follow_each_beat_and_none_follows_the_stop() {
+    use crate::load::beat::Load;
+    use crate::load::venue::venue_load;
+    use crate::model::{UnixMicros, VenueId};
+
+    let journal = Journal::new();
+    let (venue, reader) = venue_load();
+    let load = Load::new([(VenueId::parse("kraken").unwrap(), reader)], 1_000);
+    let (supervisor, handle) = Supervisor::with_random(journal.effects(), || 0);
+    let heartbeat = Heartbeat::new(SECOND, Instant::now()).with_load(load);
+    tokio::spawn(supervisor.with_heartbeat(heartbeat).run());
+    journal.until(1, is_beat).await;
+    // A 300 ms update lag before beat 1.
+    venue.record_live(UnixMicros(300_000), UnixMicros(0), None);
+    journal.until(2, is_beat).await;
+    handle.begin_stop().await;
+    tokio::time::sleep(10 * SECOND).await;
+
+    let seen: Vec<&str> = effects(&journal)
+        .iter()
+        .filter_map(|seen| match seen {
+            Seen::Beat(_) => Some("heartbeat"),
+            Seen::Load(line) => Some(line.msg().as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            "heartbeat",
+            "heartbeat venue",
+            "heartbeat",
+            "heartbeat venue",
+            "falling behind",
+        ]
+    );
+}
+
 mod apply;
 mod health;

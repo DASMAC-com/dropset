@@ -55,7 +55,8 @@ impl Heartbeat {
         }
     }
 
-    /// Writes `load`'s lines after each beat's own: none without it.
+    /// Gives `load_lines` the venues and the queue of `load` to report on;
+    /// without it they report nothing.
     pub fn with_load(mut self, load: Load) -> Self {
         self.load = load;
         self

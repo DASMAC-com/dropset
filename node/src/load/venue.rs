@@ -94,8 +94,8 @@ impl VenueLoad {
     }
 
     /// Moves one market from `previous`, `None` for its first state, into
-    /// `status`. The new status is counted before the old is taken off, so
-    /// a reader between the two sees the market twice, never not at all.
+    /// `status`, counting the new status before taking off the old. Neither
+    /// gauge waits on the other, so a reader may be off by one meanwhile.
     pub fn record_status(&self, previous: Option<Status>, status: Status) {
         self.0.of(status).fetch_add(1, Ordering::Relaxed);
         if let Some(previous) = previous {
@@ -122,7 +122,8 @@ impl VenueLoadReader {
     }
 
     /// How many of the venue's markets are in each status now, each read
-    /// on its own, so a market changing meanwhile can be counted twice.
+    /// on its own, so a market changing meanwhile can be counted twice or
+    /// not at all.
     pub fn statuses(&self) -> StatusCounts {
         let read = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
         StatusCounts {

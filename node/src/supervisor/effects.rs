@@ -35,7 +35,7 @@ pub trait TaskLog: Send {
     fn write(&mut self, line: &TaskLine);
     fn heartbeat(&mut self, beat: &Beat);
     /// A `heartbeat venue`, `falling behind` or `caught up` line.
-    fn load(&mut self, line: &Line);
+    fn load_line(&mut self, line: &Line);
     fn health_file_failed(&mut self, failed: &WriteFailed);
     /// `task stop overran`: a task a plan stopped was aborted at `deadline`.
     fn stop_overran(&mut self, task: &TaskId, deadline: Duration);
@@ -189,7 +189,7 @@ pub(crate) mod fake {
             self.push(Seen::Beat(*beat));
         }
 
-        fn load(&mut self, line: &Line) {
+        fn load_line(&mut self, line: &Line) {
             self.push(Seen::Load(line.clone()));
         }
 

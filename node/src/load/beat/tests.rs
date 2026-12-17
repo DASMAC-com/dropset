@@ -99,7 +99,8 @@ fn counts_subtract_across_three_beats() {
     let writer = WriterFigures::default();
     let coinbase = &loads[0];
     let mut seen = Vec::new();
-    for (updates, resyncs, records) in [(2, 1, 1), (0, 0, 0), (3, 2, 2)] {
+    // What comes before beat 0 is kept off every line, beat 1's included.
+    for (updates, resyncs, records) in [(4, 4, 4), (2, 1, 1), (0, 0, 0), (3, 2, 2)] {
         for _ in 0..updates {
             publish(coinbase, 1_000);
         }
@@ -113,7 +114,7 @@ fn counts_subtract_across_three_beats() {
         let line = venue_lines(&load.beat(seen.len() as u64, 0, &writer))[0].clone();
         seen.push((line.updates, line.resyncs, line.bytes_recorded));
     }
-    assert_eq!(seen, [(2, 1, 40), (0, 0, 0), (3, 2, 80)]);
+    assert_eq!(seen, [(0, 0, 0), (2, 1, 40), (0, 0, 0), (3, 2, 80)]);
 }
 
 #[test]
@@ -192,17 +193,21 @@ fn a_late_venue_starts_once_stays_silent_and_ends_once() {
 fn a_beat_with_no_update_ends_it_and_nothing_is_judged_on_beat_zero() {
     let (mut load, loads) = rig();
     let writer = WriterFigures::default();
-    // Recorded before beat 0, which takes it and judges nothing.
+    // Recorded before beat 0, which takes it, prints no percentile and
+    // judges nothing.
     publish(&loads[0], 300_000);
-    assert_eq!(changes(&load.beat(0, 0, &writer)), []);
+    let zero = load.beat(0, 0, &writer);
+    assert_eq!(changes(&zero), []);
+    assert_eq!(venue_lines(&zero)[0].lag_ms_p99, None);
     publish(&loads[0], 300_000);
-    assert_eq!(changes(&load.beat(1, 0, &writer)).len(), 1);
-    let ended = changes(&load.beat(2, 0, &writer));
-    let caught_up = Line::CaughtUp(Behind::Lag {
+    let lag = |lag_ms_p99| Behind::Lag {
         venue: "coinbase".to_owned(),
-        lag_ms_p99: None,
-    });
-    assert_eq!(ended, [caught_up]);
+        lag_ms_p99,
+    };
+    let started = changes(&load.beat(1, 0, &writer));
+    assert_eq!(started, [Line::FallingBehind(lag(p99_ms(300_000)))]);
+    let ended = changes(&load.beat(2, 0, &writer));
+    assert_eq!(ended, [Line::CaughtUp(lag(None))]);
 }
 
 #[test]
@@ -237,19 +242,17 @@ fn the_venues_changes_come_before_the_queues_after_every_venue_line() {
     let writer = WriterFigures::default();
     load.beat(0, 0, &writer);
     publish(&loads[0], 300_000);
-    let names: Vec<_> = load
-        .beat(1, 600, &writer)
-        .iter()
-        .map(|line| line.msg().as_str())
-        .collect();
+    let lines = load.beat(1, 600, &writer);
+    let names: Vec<_> = lines.iter().map(|line| line.msg().as_str()).collect();
+    assert_eq!(names[..2], ["heartbeat venue", "heartbeat venue"]);
+    let lag = Behind::Lag {
+        venue: "coinbase".to_owned(),
+        lag_ms_p99: p99_ms(300_000),
+    };
+    let queue = Behind::Queue { queue_bytes: 600 };
     assert_eq!(
-        names,
-        [
-            "heartbeat venue",
-            "heartbeat venue",
-            "falling behind",
-            "falling behind"
-        ]
+        lines[2..],
+        [Line::FallingBehind(lag), Line::FallingBehind(queue)]
     );
 }
 

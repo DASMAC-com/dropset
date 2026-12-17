@@ -103,22 +103,35 @@ impl Load {
 }
 
 impl Watched {
-    /// The venue's line, `bytes_total` its writer's total now.
+    /// The venue's line, `bytes_total` its writer's total now. Beat 0
+    /// prints zero counts and no percentile whatever came before it, but
+    /// still takes the histograms and keeps the totals, so beat 1 covers
+    /// only the time since beat 0; the status counts are now, as ever.
     fn beat(&mut self, n: u64, bytes_total: u64) -> VenueBeat {
         let statuses = self.reader.statuses();
         let updates = self.reader.updates().get();
         let resyncs = self.reader.resyncs().get();
+        let lag = self.reader.take_update_lag().p99_millis();
+        let venue_lag = self.reader.take_venue_lag().p99_millis();
+        let first = n == 0;
+        let since = |total: u64, printed: u64| {
+            if first {
+                0
+            } else {
+                total.saturating_sub(printed)
+            }
+        };
         let line = VenueBeat {
             n,
             venue: self.venue.as_str().to_owned(),
             live: statuses.live,
             syncing: statuses.syncing,
             excluded: statuses.excluded,
-            updates: updates.saturating_sub(self.updates_printed),
-            lag_ms_p99: self.reader.take_update_lag().p99_millis(),
-            venue_lag_ms_p99: self.reader.take_venue_lag().p99_millis(),
-            resyncs: resyncs.saturating_sub(self.resyncs_printed),
-            bytes_recorded: bytes_total.saturating_sub(self.bytes_printed),
+            updates: since(updates, self.updates_printed),
+            lag_ms_p99: lag.filter(|_| !first),
+            venue_lag_ms_p99: venue_lag.filter(|_| !first),
+            resyncs: since(resyncs, self.resyncs_printed),
+            bytes_recorded: since(bytes_total, self.bytes_printed),
         };
         self.updates_printed = updates;
         self.resyncs_printed = resyncs;
