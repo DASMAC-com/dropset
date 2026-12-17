@@ -336,9 +336,9 @@ which a reopen never rewrites and a later new launch does:
 bootstrap prompt and prints build, design, board, chore and other
 subtotals (its docstring has the rules). Beside it, the same launch
 writes `<key>.claude` (`yes` or `no`, from the guard's `claude` word),
-which splits the build, design and chore subtotals into a `Claude`
-share; `fleet_cost.py backfill-claude` writes it once for token files
-from before the flag. `<key>.estimate` holds the guard's `est=<n>` (a
+which the digest reads as a task's Claude or product kind;
+`fleet_cost.py backfill-claude` writes it once for token files from
+before the flag. `<key>.estimate` holds the guard's `est=<n>` (a
 task's changed lines, cleared when none), which the digest stores beside
 the actual; it is not the per-session exit estimate below.
 

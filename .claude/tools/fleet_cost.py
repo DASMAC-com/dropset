@@ -553,9 +553,6 @@ class Meter:
     # and (day, verb) -> session ids: `local --by verb`.
     by_verb: dict[tuple[str, str, str], sm.Tokens] = field(default_factory=dict)
     verb_sessions: dict[tuple[str, str], set[str]] = field(default_factory=dict)
-    # The same two over the sessions whose launch recorded the Claude flag.
-    claude_by_verb: dict[tuple[str, str, str], sm.Tokens] = field(default_factory=dict)
-    claude_verb_sessions: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     seen: set[str] = field(default_factory=set)
     parse_errors: int = 0
     # Transcripts that vanished or became unreadable mid-walk (a purge running
@@ -583,7 +580,6 @@ class Meter:
         issue: str | None,
         session: str,
         verb: str | None = None,
-        claude: bool = False,
     ) -> dict | None:
         """Meter one line; returns the parsed record for any further reader."""
         if not line.strip():
@@ -595,7 +591,7 @@ class Meter:
             return None
         if not isinstance(rec, dict):
             return None
-        self._ingest_record(rec, substrate, issue, session, verb, claude)
+        self._ingest_record(rec, substrate, issue, session, verb)
         return rec
 
     def add_friction(self, friction: sm.Friction, substrate: str, session: str) -> None:
@@ -630,7 +626,6 @@ class Meter:
         issue: str | None,
         session: str,
         verb: str | None = None,
-        claude: bool = False,
     ) -> None:
         msg = rec.get("message")
         if not isinstance(msg, dict) or not isinstance(msg.get("usage"), dict):
@@ -658,10 +653,6 @@ class Meter:
             verb = verb or UNATTRIBUTED_VERB
             self.by_verb.setdefault((day, verb, model), sm.Tokens()).add(msg["usage"])
             self.verb_sessions.setdefault((day, verb), set()).add(session)
-            if claude:
-                key = (day, verb, model)
-                self.claude_by_verb.setdefault(key, sm.Tokens()).add(msg["usage"])
-                self.claude_verb_sessions.setdefault((day, verb), set()).add(session)
 
 
 NO_ISSUE = "(no issue)"
@@ -777,9 +768,6 @@ def walk(
             substrate = classify(cwd, session, issue)
             token = recorded_token(cwd, issue)
             verb = session_key(token, verb)
-            # The flag is the launch's, as the token is: it splits a session
-            # only when its key is that launch's token.
-            claude = token is not None and verb == token and recorded_claude(cwd, issue)
             files = [
                 transcript,
                 *sorted((project / session / "subagents").glob("*.jsonl")),
@@ -788,9 +776,7 @@ def walk(
             for path in files:
                 try:
                     for line in sm._read_lines(path):
-                        rec = meter.ingest(
-                            line, substrate, issue, session, verb, claude
-                        )
+                        rec = meter.ingest(line, substrate, issue, session, verb)
                         if rec is not None and path == transcript:
                             friction.observe(rec)
                 except OSError:
@@ -1777,12 +1763,10 @@ def verb_breakdown(meter: Meter, days: str | list[str]) -> list[dict]:
         return dollars, rated
 
     sessions = by_key(meter.verb_sessions)
-    claude_sessions = by_key(meter.claude_verb_sessions)
     out = []
     for verb in sorted(sessions):
         unpriced: list[str] = []
         dollars, rated = priced_sum(meter.by_verb, verb, unpriced)
-        claude_dollars, _ = priced_sum(meter.claude_by_verb, verb, [])
         out.append(
             {
                 "verb": verb,
@@ -1791,8 +1775,6 @@ def verb_breakdown(meter: Meter, days: str | list[str]) -> list[dict]:
                 "sessions": len(sessions[verb]),
                 "unpriced": unpriced,
                 "rated": rated,
-                "claude_dollars": claude_dollars,
-                "claude_sessions": len(claude_sessions.get(verb, ())),
             }
         )
     out.sort(key=lambda r: (-r["dollars"], r["verb"]))
@@ -1816,10 +1798,6 @@ def group_verbs(rows: list[dict]) -> list[dict]:
         )
         g["dollars"] += r["dollars"]
         g["sessions"] += r["sessions"]
-        # A row from before the Claude split carries no share: no column.
-        if "claude_sessions" in r:
-            g["claude_dollars"] = g.get("claude_dollars", 0.0) + r["claude_dollars"]
-            g["claude_sessions"] = g.get("claude_sessions", 0) + r["claude_sessions"]
         g["rated"] = g["rated"] or r.get("rated", True)
         g["unpriced"] += [m for m in r.get("unpriced", []) if m not in g["unpriced"]]
         g["members"].append(r)
@@ -1844,35 +1822,14 @@ def _group_cell(g: dict) -> str:
     name = g["group"]
     if len(members) == 1 and members[0]["verb"] != name:
         name = f"{name} ({members[0]['verb']})"
-    cell = _verb_cell(name, g)
-    # The launch groups carry the Claude share; the board row has none.
-    if g["group"] in CLAUDE_GROUPS and "claude_sessions" in g:
-        cell += f", Claude {money(g['claude_dollars'])} ({g['claude_sessions']})"
-    return cell
-
-
-#: The groups whose subtotal shows its ``Claude:`` share.
-CLAUDE_GROUPS = ("build", "design", "chore")
-
-
-def verb_tree(rows: list[dict]) -> list[tuple[int, str]]:
-    """:func:`render_verbs`' cells as a list, one ``(depth, cell)`` per line:
-    each group's subtotal at depth 0, then, for a group of two or more, its
-    members at depth 1. Upkeep prints it as nested items, so no row runs as
-    wide as the sum of its cells."""
-    out = []
-    for g in group_verbs(rows):
-        out.append((0, _group_cell(g)))
-        if len(g["members"]) > 1:
-            out += [(1, _verb_cell(m["verb"], m)) for m in g["members"]]
-    return out
+    return _verb_cell(name, g)
 
 
 def render_verbs(rows: list[dict]) -> list[str]:
     """The grouped row, its subtotals first, then one indented line per group
-    of two or more members (upkeep prints :func:`verb_tree` instead)::
+    of two or more members::
 
-        by verb: build $310 (6), Claude $80 (2) · board (schedule) $42 (1)
+        by verb: build $310 (6) · board (schedule) $42 (1)
           build: Task/Bedrock $300 (5) · task $10 (1)
     """
     groups = group_verbs(rows)

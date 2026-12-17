@@ -82,6 +82,29 @@ class DayTables(unittest.TestCase):
         few = [ln for ln in lines if TOO_FEW in ln][0]
         self.assertEqual(few.split()[-2:], ["too", "few"])
 
+    def test_the_week_option_prints_one_table_with_total_and_stars(self):
+        day = [
+            pr("a", 10),
+            {**pr("b", 10), "substrate": "anthropic", "role": "architect"},
+            {**pr("c", 10), "role": None, "kind": None},
+        ]
+        week = day + [pr("d", 10)]
+        lines = dt.day_lines("12-10", day, week=week)
+        text = "\n".join(lines)
+        self.assertNotIn("Forced rebases", text)
+        self.assertEqual(lines[0].split(), ["Sessions", "12-10", "7", "days"])
+        self.assertIn("unattributed", text)
+        self.assertEqual(sum("*" in ln for ln in lines), 2, text)
+        self.assertEqual(lines[-1], f"  {dt.STAR_NOTE}")
+        total = next(ln for ln in lines if ln.lstrip().startswith("Total")).split()
+        self.assertEqual([total[1], total[-2]], ["3", "4"])
+
+    def test_the_week_table_prints_no_footnote_or_unattributed_unprompted(self):
+        lines = dt.day_lines("12-10", [pr("a", 10)], week=[pr("a", 10)])
+        text = "\n".join(lines)
+        self.assertNotIn("*", text)
+        self.assertNotIn("unattributed", text)
+
     def test_tokens_behind_flag(self):
         sessions = self.sessions(6)
         self.assertNotIn("Cache wr", "\n".join(dt.day_lines("d", sessions)))

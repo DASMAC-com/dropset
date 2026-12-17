@@ -127,8 +127,108 @@ def _left_out(label: str, count: int, why: str) -> str | None:
     return f"  Left out of the rates: {count} {label} ({why})" if count else None
 
 
-def day_lines(date: str, sessions: list[dict], tokens: bool = False) -> list[str]:
-    """The two day tables over a digest's session records."""
+UNATTRIBUTED = "unattributed"
+SUBSCRIPTION_SUBSTRATES = (
+    sm.SUBSTRATE_SUBSCRIPTION,
+    sm.SUBSTRATE_ANTHROPIC,
+    sm.RETIRED_SEAT,
+)
+STAR_NOTE = f"* on the Anthropic subscription, priced {sm.NOT_BILLED}"
+
+
+def _starred_key(session: dict) -> tuple[str, str]:
+    """The role and model of a row that splits the subscription out: a model on
+    the subscription carries ``*``, a session no verb launched is
+    ``unattributed`` with no model."""
+    if session.get("role") is None:
+        return UNATTRIBUTED, ""
+    role, model = group_key(session)
+    if session.get("substrate") in SUBSCRIPTION_SUBSTRATES:
+        model += "*"
+    return role, model
+
+
+def _sorted_keys(groups) -> list[tuple[str, str]]:
+    return sorted(groups, key=lambda k: (k[0] == UNATTRIBUTED, k))
+
+
+def _window_cost(members: list[dict]) -> float:
+    return sum(s.get("window_dollars") or 0.0 for s in members)
+
+
+def _by_session(sessions: list[dict]) -> list[dict]:
+    """One record per session id, the cost summed over its days."""
+    merged: dict[str, dict] = {}
+    for s in sessions:
+        sid = s.get("session_id")
+        if sid in merged:
+            merged[sid] = {
+                **merged[sid],
+                "window_dollars": _window_cost([merged[sid], s]),
+                "turns": (merged[sid].get("turns") or 0) + (s.get("turns") or 0),
+            }
+        else:
+            merged[sid or id(s)] = s
+    return list(merged.values())
+
+
+def sessions_with_week(date: str, sessions: list[dict], week: list[dict]) -> list[str]:
+    """The Sessions table over a day and the seven days: the subscription's
+    rows starred, a ``Total`` row, ``unattributed`` only when it holds a
+    session, the footnote only when a starred row prints."""
+    day = defaultdict(list)
+    for s in sessions:
+        day[_starred_key(s)].append(s)
+    weekly = defaultdict(list)
+    for s in _by_session(week):
+        weekly[_starred_key(s)].append(s)
+    rows = []
+    for key in _sorted_keys({*day, *weekly}):
+        d, w = day.get(key, []), weekly.get(key, [])
+        cost = _window_cost(d)
+        rows.append(
+            [
+                *key,
+                str(len(d)) if d else "",
+                _num(sum(s.get("turns") or 0 for s in d)) if d else "",
+                sm.money(cost) if d else "",
+                sm.money(cost / len(d)) if d else "",
+                str(len(w)) if w else "",
+                sm.money(_window_cost(w)) if w else "",
+            ]
+        )
+    total_week = _by_session(week)
+    rows.append(
+        [
+            "Total",
+            "",
+            str(len(sessions)),
+            _num(sum(s.get("turns") or 0 for s in sessions)),
+            sm.money(_window_cost(sessions)),
+            "",
+            str(len(total_week)),
+            sm.money(_window_cost(total_week)),
+        ]
+    )
+    heads = ["Role", "Model", "Sessions", "Turns", "Cost", "Per session"]
+    heads += ["Sessions", "Cost"]
+    body = table(heads, rows, 2)
+    first, last = body[0].find("Sessions"), body[0].rfind("Sessions")
+    title = "Sessions".ljust(first) + date.ljust(last - first) + "7 days"
+    starred = any(k[1].endswith("*") for k in {*day, *weekly})
+    return [title, *body, *([f"  {STAR_NOTE}"] if starred else [])]
+
+
+def day_lines(
+    date: str,
+    sessions: list[dict],
+    tokens: bool = False,
+    week: list[dict] | None = None,
+) -> list[str]:
+    """The two day tables over a digest's session records; with ``week`` the
+    Sessions table is the start-up block's, over a day and the seven days."""
+    if week is not None:
+        return sessions_with_week(date, sessions, week)
     groups = defaultdict(list)
     for s in sessions:
         groups[group_key(s)].append(s)

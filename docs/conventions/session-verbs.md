@@ -265,32 +265,39 @@ naming table.)
   `DROPSET_ANALYZE_SCHEDULER` names, which the `analyze` helper reads from the
   marker. The AWS login prints **two lines**: `If no browser opened: <link>`
   (the filter in `_ds_aws_login` opens that link itself) and the CLI's success
-  line. The terminal printout is **three headed blocks**: Sign-ins, Cost (an
-  aligned local-day table and one drift line) and **Handoffs**, which the shell
-  prints after a blank line: `Opened` with each tab's tty and the client count,
-  one `Secrets handed to <tab>.` line per tab (a failed hand-off names its
-  keys), any hold or driver failure as the tool wrote it, and last the wait
-  (`Waiting on curate-<day>'s state of play; …`). The items (`fix`, `operator`,
-  `hand` or `failed`) stay off the terminal: they go to the Planning document
-  and the items file, which the analyst reads. `run --all` prints the full
-  grouped report. Either form's cap cuts from the bottom. Lines from other
-  pre-launch checks have one place, `_ds_prelaunch_notes`, and print above the
-  first block. The typed tab's prompt returns with the log in its scrollback. A
-  tab the machine gate **holds** is said out loud and never overridden here. For
-  a tab that neither opened nor was held: an analyst runs in the typed tab
-  instead, and an analyst that finds no `curate-<day>` live dispatches the
-  curator as its first act. A pre-launch that left no curator or analyst session
-  reads as fresh again despite the marker (`plan-sessions-and-gates.md` → "The
-  1Password sign-in gate"), so a retry is a pre-launch. The report lands under
-  the Planning document's upkeep heading as the same blocks plus the items,
-  Markdown bold and one line per cost day, which the curator's bootstrap reads;
-  the analyst prunes finished worktrees unasked, and the other destructive items
-  (allowlist cruft, permission-refresh additions, judged memories, the purge
-  apply) wait for its tab's one `AskUserQuestion`. **Every later `dev` that day
-  is warm** and starts or reopens the scheduler in the tab it was typed in, with
-  no pass and no analyst. The marker is what stops a pass that failed to stamp
-  from re-running the pre-launch on each `dev`. A failed pass warns and the
-  pre-launch proceeds.
+  line. The terminal printout is **three headed blocks**: Sign-ins, Cost and
+  **Handoffs**, which the shell prints after a blank line: `Opened` with each
+  tab's tty and the client count, one `Secrets handed to <tab>.` line per tab (a
+  failed hand-off names its keys), any hold or driver failure as the tool wrote
+  it, and last the wait (`Waiting on curate-<day>'s state of play; …`). **Cost
+  is two tables.** The day table (`Day`, `Billed`, `Metered`, `Subscription`)
+  has the subscription note and the drift line under it. The Sessions table is
+  the digest renderer's (`digest_tables.day_lines` with a week), over the stored
+  digests: a row per role and model, a Claude task apart from a product task,
+  yesterday's `Sessions`, `Turns`, `Cost` and `Per session` beside the 7 days'
+  `Sessions` and `Cost`, then `Total`. A model on the subscription is its own
+  row marked `*` (the footnote prints only with one) and `unattributed` prints
+  only when it holds a session. No by-verb tree and no Claude share column. The
+  items (`fix`, `operator`, `hand` or `failed`) stay off the terminal: they go
+  to the Planning document and the items file, which the analyst reads.
+  `run --all` prints the full grouped report. Either form's cap cuts from the
+  bottom. Lines from other pre-launch checks have one place,
+  `_ds_prelaunch_notes`, and print above the first block. The typed tab's prompt
+  returns with the log in its scrollback. A tab the machine gate **holds** is
+  said out loud and never overridden here. For a tab that neither opened nor was
+  held: an analyst runs in the typed tab instead, and an analyst that finds no
+  `curate-<day>` live dispatches the curator as its first act. A pre-launch that
+  left no curator or analyst session reads as fresh again despite the marker
+  (`plan-sessions-and-gates.md` → "The 1Password sign-in gate"), so a retry is a
+  pre-launch. The report lands under the Planning document's upkeep heading as
+  the same blocks plus the items, Markdown bold and one line per cost day and
+  per Sessions row, which the curator's bootstrap reads; the analyst prunes
+  finished worktrees unasked, and the other destructive items (allowlist cruft,
+  permission-refresh additions, judged memories, the purge apply) wait for its
+  tab's one `AskUserQuestion`. **Every later `dev` that day is warm** and starts
+  or reopens the scheduler in the tab it was typed in, with no pass and no
+  analyst. The marker is what stops a pass that failed to stamp from re-running
+  the pre-launch on each `dev`. A failed pass warns and the pre-launch proceeds.
 
   **Disk is a step of the pass, not a launch-tab print**
   (`.claude/tools/disk_report.py --json`, after the prune, so a

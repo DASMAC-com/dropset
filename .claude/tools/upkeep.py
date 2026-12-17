@@ -204,6 +204,7 @@ from typing import Callable
 import board_batch
 import cargo_lanes
 import dev_config
+import digest_tables
 import fleet_cost
 import gh_scopes
 import line_width
@@ -1164,19 +1165,10 @@ def cost_day_line(day: str, summary: dict) -> str:
 
 
 def local_cost_rows(local: dict) -> list[str]:
-    """The local-day table, yesterday's by-verb row under its line — the one
-    full day the operator acts on, so the other days stay one line each — and
-    the seven days' under the week line."""
+    """The local-day table: one line a day, then the seven days'."""
     state = local.get("billed", "")
-    rows = []
-    for row in local.get("days", []):
-        rows.append(fleet_cost.local_row(row, state))
-        if row.get("label") == "yesterday" and "by_verb" in row:
-            rows += ["  " + line for line in fleet_cost.render_verbs(row["by_verb"])]
+    rows = [fleet_cost.local_row(row, state) for row in local.get("days", [])]
     rows.append(fleet_cost.local_week(local))
-    week = local.get("week") or {}
-    if "by_verb" in week:
-        rows += ["  " + line for line in fleet_cost.render_verbs(week["by_verb"])]
     return rows
 
 
@@ -1190,13 +1182,12 @@ def step_cost(ctx: Ctx) -> None:
         "fleet_cost.py",
         "local",
         "--json",
-        "--by",
-        "verb",
         ok_rcs=(0,),
         timeout=TIMEOUT_COST,
     )
     if local is not None:
         rows = local_cost_rows(local)
+        sessions = stored_sessions(ctx.base, local)
         ctx.record(
             "local-cost",
             fleet_cost.local_heading(local),
@@ -1205,6 +1196,7 @@ def step_cost(ctx: Ctx) -> None:
             days=rows,
             # The COST block's table is drawn from the structured days.
             table=local,
+            sessions=sessions,
         )
     # Exit 1 is a settled day flagged: a finding the report carries, not a
     # failed read. Exit 2 (an AWS error, expired credentials included) is. A
@@ -2259,7 +2251,6 @@ def cost_caption(table: dict | None, title: str = "COST") -> str:
             through = table.get("billed_through")
             state = f"billed through {through[5:]}" if through else "nothing billed yet"
         parts = [f"local days, {table.get('zone')}", state]
-    parts.append(f"subscription {fleet_cost.sm.NOT_BILLED}")
     return f"{title} ({'; '.join(parts)})".lstrip()
 
 
@@ -2268,46 +2259,88 @@ def cost_lines(steps: list[dict], doc: bool, title: str = "COST") -> list[str]:
     by_name = {s["step"]: s for s in steps if s["step"] in COST_STEPS}
     if not by_name:
         return []
-    table = (by_name.get("local-cost") or {}).get("table")
+    local = by_name.get("local-cost") or {}
+    table = local.get("table")
     lines = [cost_caption(table, title)]
+    lead = "- " if doc else "  "
     if table:
         rows = cost_rows(table)
-        heads = ["billed", "metered", "subscription"]
-        label_w = max(len("day"), *(len(r[0]) for r in rows))
-        widths = [
-            max(len(h), *(len(r[1][i]) for r in rows)) for i, h in enumerate(heads)
-        ]
-        if not doc:
-            lines.append(
-                f"  {'day':<{label_w}}  "
-                + "  ".join(f"{h:>{w}}" for h, w in zip(heads, widths))
-            )
-        for label, cells, row in rows:
-            if doc:
+        heads = ["Day", "Billed", "Metered", "Subscription"]
+        if doc:
+            for label, cells, _ in rows:
                 lines.append(
-                    f"- {label}: " + ", ".join(f"{h} {c}" for h, c in zip(heads, cells))
+                    f"- {label}: "
+                    + ", ".join(f"{h.lower()} {c}" for h, c in zip(heads[1:], cells))
                 )
-            else:
-                lines.append(
-                    f"  {label:<{label_w}}  "
-                    + "  ".join(f"{c:>{w}}" for c, w in zip(cells, widths))
-                )
-            # Yesterday's by-verb list, the one full day the operator acts on,
-            # and the seven days' under the week line: one group per item, a
-            # group's members nested under its subtotal.
-            if row.get("label") in ("yesterday", "week") and "by_verb" in row:
-                lines.append("  - by verb:" if doc else "    by verb:")
-                tree = fleet_cost.verb_tree(row["by_verb"]) or [(0, "no session")]
-                for depth, cell in tree:
-                    pad = "  " * depth
-                    lines.append(f"    {pad}- {cell}" if doc else f"      {pad}{cell}")
+        else:
+            lines += digest_tables.table(heads, [[r[0], *r[1]] for r in rows], 1)
+        lines += ["", f"{lead}{SUBSCRIPTION_NOTE}"]
     elif "local-cost" in by_name:
-        lines.append(("- " if doc else "  ") + "no local-day table this run")
+        lines.append(lead + "no local-day table this run")
     fleet = by_name.get("fleet-cost")
     if fleet:
         drift = fleet.get("drift") or f"drift: {one_line(fleet['line'])}"
-        lines.append(("- " if doc else "  ") + drift)
+        lines.append(lead + drift.replace("drift:", "Drift:", 1))
+    sessions = local.get("sessions")
+    if sessions:
+        lines += [""] + session_lines(sessions, doc)
     return lines
+
+
+SUBSCRIPTION_NOTE = "Subscription is priced at Bedrock rates and is not billed."
+
+
+def session_lines(sessions: dict, doc: bool) -> list[str]:
+    """The Sessions table over the recorded day and week, the digest renderer's
+    (:func:`digest_tables.day_lines`); in the document copy each row is one
+    list item."""
+    lines = digest_tables.day_lines(
+        sessions["date"], sessions["day"], week=sessions["week"]
+    )
+    if not doc:
+        return lines
+    return [lines[0], *(f"- {line.strip()}" for line in lines[1:])]
+
+
+SESSION_FIELDS = (
+    "session_id",
+    "role",
+    "kind",
+    "model",
+    "substrate",
+    "turns",
+    "window_dollars",
+)
+
+
+def stored_sessions(base: Path, table: dict) -> dict | None:
+    """The sessions of the table's yesterday and of its seven complete days,
+    read from the stored digests; ``None`` when no digest holds any. A digest
+    from before the role-and-model record leaves no fields, which read as a
+    plain task."""
+    days = [r["day"] for r in table.get("days", []) if r.get("label") != "today so far"]
+    yesterday = next(
+        (r["day"] for r in table.get("days", []) if r.get("label") == "yesterday"),
+        None,
+    )
+    if not days or yesterday is None:
+        return None
+    directory = base / session_digest.DIGEST_DIR
+    day, week = [], []
+    for date in days:
+        try:
+            twin = session_digest.load_twin(directory / f"digest-{date}.json")
+        except (OSError, ValueError):
+            continue
+        for s in twin.get("sessions", []):
+            record = {k: s.get(k) for k in SESSION_FIELDS}
+            record["role"] = record["role"] or ("task" if s.get("verb") else None)
+            week.append(record)
+            if date == yesterday:
+                day.append(record)
+    if not week:
+        return None
+    return {"date": yesterday[5:], "day": day, "week": week}
 
 
 def render(
