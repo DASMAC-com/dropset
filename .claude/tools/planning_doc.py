@@ -913,6 +913,13 @@ def run_patch(argv: list[str]) -> int:
     composed = linear_patch.apply_ops(stored, ops)
     if composed == stored:
         raise PlanningDocError("the ops produced an identical body — nothing to write")
+    if rulings_body(composed) != rulings_body(stored):
+        _, bad = parse_rulings(composed)
+        if bad:
+            raise PlanningDocError(
+                f"nothing was written: the {RULINGS!r} section is malformed: "
+                + "; ".join(bad)
+            )
 
     def summarize(before: str, after: str, note: str = "") -> str:
         heads = changed_headings(before, after)
@@ -1270,6 +1277,117 @@ def byte_figures(content: str) -> tuple[int, int, list[tuple[str, int, int]]]:
     return len(content.encode("utf-8")), total_cap, rows
 
 
+ROLES = ("all", "plan", "task", "chore", "board")
+ENTRY_MAX_BYTES = 600
+_ROLE_LIST = rf"(?:{'|'.join(ROLES)})(?:, ?(?:{'|'.join(ROLES)}))*"
+_ENTRY = re.compile(
+    rf"^\* For: (?P<roles>{_ROLE_LIST})\. "
+    r"Since: (?P<since>\d{4}-\d{2}-\d{2})\. "
+    r"Until merged: (?P<until>unfiled|\d+(?:, ?\d+)*)\. "
+    r"(?P<text>\S.*)$"
+)
+
+
+class Ruling(NamedTuple):
+    """One parsed entry of the Provisional rulings section."""
+
+    roles: tuple[str, ...]
+    since: str
+    until: tuple[str, ...]
+    line: str
+
+
+def rulings_body(content: str) -> list[tuple[int, str]]:
+    """``(line number, line)`` of the rulings section's body; empty with none."""
+    lines = content.splitlines()
+    heads = list(read_result.iter_headings(lines))
+    for k, (i, depth, text) in enumerate(heads):
+        if text.strip() != RULINGS:
+            continue
+        end = next((j for j, d, _ in heads[k + 1 :] if d <= depth), len(lines))
+        return [(n + 1, lines[n]) for n in range(i + 1, end)]
+    return []
+
+
+def _split(field: str) -> tuple[str, ...]:
+    return tuple(part.strip() for part in field.split(","))
+
+
+def parse_rulings(content: str) -> tuple[list[Ruling], list[str]]:
+    """``(entries, problems)`` for the Provisional rulings section.
+
+    A problem names its line: a non-blank line that is no entry, a role outside
+    the five, a field out of order, or an entry past :data:`ENTRY_MAX_BYTES`.
+    """
+    entries, problems = [], []
+    for n, line in rulings_body(content):
+        if not line.strip():
+            continue
+        m = _ENTRY.match(line)
+        if not m:
+            problems.append(
+                f"line {n}: not an entry (`* For: <roles>. Since: <date>. "
+                f"Until merged: <numbers|unfiled>. <text>`, roles from "
+                f"{', '.join(ROLES)})"
+            )
+            continue
+        size = len(line.encode("utf-8"))
+        if size > ENTRY_MAX_BYTES:
+            problems.append(
+                f"line {n}: {size} B, over the {ENTRY_MAX_BYTES} B entry bound"
+            )
+            continue
+        entries.append(Ruling(_split(m["roles"]), m["since"], _split(m["until"]), line))
+    return entries, problems
+
+
+def select_rulings(
+    entries: list[Ruling], role: str | None, since: str | None
+) -> list[Ruling]:
+    """Entries binding ``role`` (or all) and made on or after ``since``."""
+    return [
+        e
+        for e in entries
+        if (role is None or role in e.roles or "all" in e.roles)
+        and (since is None or e.since >= since)
+    ]
+
+
+def run_rulings(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="planning_doc.py rulings",
+        description="Read the Provisional rulings entries; ends with a count line.",
+    )
+    parser.add_argument("--id", default=None, help="document id")
+    parser.add_argument("--for", dest="role", choices=ROLES, default=None)
+    parser.add_argument("--since", default=None, metavar="YYYY-MM-DD")
+    parser.add_argument(
+        "--numbers",
+        action="store_true",
+        help="print one line: the task numbers the entries wait on",
+    )
+    args = parser.parse_args(argv)
+    if args.since is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.since):
+        parser.error("--since takes a date, YYYY-MM-DD")
+    doc_id = args.id or planning_doc_id()
+    api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=PlanningDocError)
+    _, content = fetch(api_key, doc_id)
+    entries, problems = parse_rulings(content)
+    if problems:
+        raise PlanningDocError(
+            f"the {RULINGS} section is malformed: " + "; ".join(problems)
+        )
+    shown = select_rulings(entries, args.role, args.since)
+    if args.numbers:
+        nums = sorted({n for e in shown for n in e.until if n != "unfiled"}, key=int)
+        print(", ".join(nums))
+    else:
+        for e in shown:
+            print(e.line)
+    print(f"shown {len(shown)} of {len(entries)}")
+    return 0
+
+
 def limit_check(
     content: str, written: list[str], stored: str
 ) -> tuple[list[str], list[str]]:
@@ -1302,6 +1420,9 @@ def limit_check(
             warnings.append(f"{line} (a warning until the document has {RULINGS!r})")
         else:
             refusals.append(line)
+    if rulings_body(content) != rulings_body(stored):
+        _, bad = parse_rulings(content)
+        refusals += [f"{RULINGS!r} {problem}" for problem in bad]
     return refusals, warnings
 
 
@@ -1314,12 +1435,15 @@ def run(argv: list[str]) -> int:
         return run_append_under(argv[2:])
     if argv[1:2] == ["stamps"]:
         return run_stamps(argv[2:])
+    if argv[1:2] == ["rulings"]:
+        return run_rulings(argv[2:])
     parser = argparse.ArgumentParser(
         prog="planning_doc.py",
         description="Read named sections of the Planning document, not all of it.",
         epilog="The write modes: planning_doc.py replace-sections --help, "
         "planning_doc.py patch --help, planning_doc.py append-under --help; "
-        "the stamps verdict: planning_doc.py stamps",
+        "the stamps verdict: planning_doc.py stamps; the provisional rulings: "
+        "planning_doc.py rulings --help",
     )
     parser.add_argument(
         "--id",

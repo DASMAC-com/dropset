@@ -224,8 +224,10 @@ finding takes one path:
 
 1. A session that hears a ruling from the operator, or meets a finding worth
    keeping, **messages the curator that day**.
-1. The curator **notes it in the Planning document, dated**, under
-   `In-session notes`.
+1. A **provisional ruling** becomes an entry in the Planning document's
+   Provisional rulings section, never a note (`planning-document.md` →
+   "Provisional rulings"); any other finding the curator **notes in the
+   Planning document, dated**, under `In-session notes`.
 1. The curator works out with the operator **where it belongs in the repo** —
    the skill or convention doc it governs, never a central rulings file — and
    files a task that writes it there. The note carries that task's number.

@@ -146,7 +146,11 @@ Otherwise, the full bootstrap:
 
 1. **Verify overnight landings with `git log`** and the In Review
    listing, never the Done column; name each chain a landing
-   released.
+   released. Check each PR the last close-out listed as
+   `queued at close` against the log (`fleet-winddown.md` → "The
+   terminal session"), and ask the operator about any provisional-ruling
+   entry unfiled 14 days (`planning-document.md` → "Provisional
+   rulings").
 
 1. **Say the upkeep report's highlights.** The pre-launch ran
    `.claude/tools/upkeep.py` and spliced its report under the
