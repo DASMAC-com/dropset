@@ -958,28 +958,30 @@ struct TickCtx {
     session: FxSession,
 }
 
-/// Source names carried on every candidate, so a dispersed leg can name which
-/// venue diverged. These are the strings an operator reads, and they follow the
-/// venue vocabulary the feed adapters already use in `Source::name()` — one set
-/// of names for "which source is misbehaving", whether the answer came from a
-/// failed poll or from a reading that disagreed with its peers.
-///
-/// Deliberately the bare venue for Coinbase, whose adapter names itself
-/// per-product (`coinbase:<product>`) because its ticker endpoint is per
-/// product and a whole roster's log lines would otherwise collide. That
-/// disambiguation buys nothing here: these tags are read off **one market's**
-/// leg report, where the product is already the row, so it would only restate
-/// the label — and a per-product name is `format!`-built, which would cost a
-/// heap allocation per candidate per tick to carry through the `Copy` leg
-/// types. Joining the two vocabularies later means splitting the adapter's
-/// name on `:`, not widening these.
-///
-/// Public because the dry run builds its own candidate sets and must tag them
-/// from this same vocabulary. It used to spell the tags as bare literals and
-/// drifted, so a dry run's dispersion attribution named a source no health row
-/// matched. That is the silent-join failure these names exist to avoid,
-/// reintroduced by duplication — hence one shared set of constants rather than
-/// two spellings.
+// Source names carried on every candidate, so a dispersed leg can name which
+// venue diverged. These are the strings an operator reads, and they follow the
+// venue vocabulary the feed adapters already use in `Source::name()` — one set
+// of names for "which source is misbehaving", whether the answer came from a
+// failed poll or from a reading that disagreed with its peers.
+//
+// Deliberately the bare venue for Coinbase, whose adapter names itself
+// per-product (`coinbase:<product>`) because its ticker endpoint is per
+// product and a whole roster's log lines would otherwise collide. That
+// disambiguation buys nothing here: these tags are read off **one market's**
+// leg report, where the product is already the row, so it would only restate
+// the label — and a per-product name is `format!`-built, which would cost a
+// heap allocation per candidate per tick to carry through the `Copy` leg
+// types. Joining the two vocabularies later means splitting the adapter's
+// name on `:`, not widening these.
+//
+// Public because the dry run builds its own candidate sets and must tag them
+// from this same vocabulary. It used to spell the tags as bare literals and
+// drifted, so a dry run's dispersion attribution named a source no health row
+// matched. That is the silent-join failure these names exist to avoid,
+// reintroduced by duplication — hence one shared set of constants rather than
+// two spellings.
+
+/// The ECB / Frankfurter daily reference tier.
 pub const SOURCE_FRANKFURTER: &str = "frankfurter";
 /// The er-api daily reference tier.
 ///
@@ -1027,7 +1029,7 @@ pub fn tape_shortfall_for_dry_run(requires_live_tape: bool, fx_leg: &LegReport) 
             .any(|c| fx_store::is_tape_source(c.source))
 }
 
-// The store's fourth-sibling reader lives in `fx_store::store_reading`, not
+// The store's third-sibling reader lives in `fx_store::store_reading`, not
 // here beside `erapi_reading` and friends. It holds the same
 // `age = max(publication_age, receipt_age)` contract they do, and additionally
 // refuses a forward-skewed stamp — which the `max` alone does NOT handle,
@@ -1039,9 +1041,9 @@ pub fn tape_shortfall_for_dry_run(requires_live_tape: bool, fx_leg: &LegReport) 
 /// it is treated as bogus rather than as "just published". Ordinary NTP skew
 /// between a publisher and us is sub-second; a minute is generous.
 ///
-/// Shared by every tier that uses a venue's own stamp as a clock — er-api's
-/// snapshot instant among them — because the hazard is the property of doing
-/// that at all, not of any one venue.
+/// Applied to er-api's snapshot instant, the tier that uses a venue's own stamp
+/// as a clock with a forward bound: the hazard is the property of doing that at
+/// all, so a new tier that does the same takes this bound too.
 const MAX_VENUE_CLOCK_SKEW: Duration = Duration::from_secs(60);
 
 /// Seconds elapsed since a venue-supplied epoch instant, as a [`Duration`].
@@ -3567,8 +3569,8 @@ mod tests {
 
     #[test]
     fn the_two_daily_references_corroborate_each_other() {
-        // What the second reference tier actually buys. With the fast anchor
-        // gone, the fallback used to be one fix believed with nothing to check
+        // What the second reference tier actually buys. With no intraday tape,
+        // the fallback used to be one fix believed with nothing to check
         // it against — reported honestly as `SingleUnverified`, but still a
         // single point of failure for every market whose anchor is a daily rate.
         // Two independently-constructed daily estimates now agree or visibly

@@ -638,9 +638,10 @@ a design error, not a configuration choice.
 **The parked-source tables have no writer.** The collectors used to
 mirror a compile-time parked set into them at every startup; that set
 and its mirror were removed with Pyth, its one entry. The tables remain
-because an applied migration created them, holding whatever the last
-mirror wrote, and the dashboard joins and alert exemption that read them
-are inert.
+because an applied migration created them. A database the mirror wrote
+to keeps Pyth's rows, so the dashboard joins still render it parked and
+the alert still exempts its frozen `feed_health` row (below); a fresh
+database holds no rows, and the joins exclude nothing.
 
 `feed_health` is the table to watch on that rule. It is maker-owned
 today — the maker is the only process wiring a `HealthReporter` — but it
@@ -883,7 +884,7 @@ sources feed each leg and on what terms.
 
 | Role                             | Source                                                                             |
 | -------------------------------- | ---------------------------------------------------------------------------------- |
-| FX anchor (`fiat/USD`)           | Pyth Hermes FX + the FX roster below, all wired; ECB / Frankfurter daily reference |
+| FX anchor (`fiat/USD`)           | The FX roster below (OANDA, Twelve Data, Alpha Vantage); ECB / Frankfurter, er-api |
 | Basis (`token/fiat`, `USDC/USD`) | Coinbase `<token>/USDC` (wired), Kraken `<token>/USD` (wired)                      |
 | Peg truth                        | Kraken `USDC/USD` (wired); Circle / issuer redemption rate                         |
 | Token/USD, thin coverage         | CoinGecko / CoinMarketCap — reflexive, and the only basis source most markets have |
@@ -1213,17 +1214,15 @@ makes the join work: over 1608 overlapping minutes, `oanda` and
 (r = 0.993), which is the end-to-end check that both decoders and both
 timestamp paths are right.
 
-**The third intraday source already exists, and it is Pyth.** Read as a
-table of vendors, the roster above is two independent intraday sources
+**The third intraday source was Pyth, and it has been removed.** Read as
+a table of vendors, the roster above is two independent intraday sources
 with a daily-only third behind them — the stated two-source floor with
 no margin, and a two-input consensus can detect disagreement without
-being able to adjudicate it. That framing counts one source short of
-what is already wired. Pyth Hermes is keyless, intraday, publishes a
-confidence half-width, and is the one source designated believable on
-its own above. Where it is configured, the intraday composite already
-has **three** inputs, not two. How its readings reach the store is a
-separate question, answered by the tick tier above; what follows is
-only which currencies it covers.
+being able to adjudicate it. While Pyth Hermes was wired (intraday, with
+a published confidence half-width) it made the composite **three**
+inputs; it went keyed, was parked, and its collector and the maker's
+tier have since been removed, so two is the current count. What follows
+records which currencies it covered, as history.
 
 What is short is *configuration*, not vendors. Hermes publishes 290 FX
 feeds; measured against the roster on 2026-08-24:
@@ -1381,9 +1380,9 @@ rather than by oversight. Restoring it would raise every figure in this
 subsection, but that is a **commercial** question rather than a
 configuration one: the permanent free tier carries no API permissions, the
 advertised free key is a time-boxed trial, and FX access sits behind the
-paid tier. Hence parked dark rather than pending a config change, with the
-adapter kept so a future credential — or a self-hosted Hermes, once its
-credential is made optional (§8) — is a small change and not a rebuild.
+paid tier. Hence parked dark rather than pending a config change, and
+since removed: a future credential, or a self-hosted Hermes, would arrive
+as a new adapter.
 
 *The FX leg — intraday.* Both vendors quote all three pairs, over a
 14-day window at 60s granularity:
@@ -2532,21 +2531,15 @@ ______________________________________________________________________
   the former rather than trusting either alone.
 
   What remains genuinely open is narrower: whether a *streaming* FX
-  source (Pyth Hermes, already wired, or an OANDA price stream) should
-  also feed the store rather than only the maker. That is a latency
-  question for the quote path, not a history question, and it waits on a
-  consumer that needs sub-minute FX.
+  source (an OANDA price stream) should also feed the store rather than
+  only the maker. That is a latency question for the quote path, not a
+  history question, and it waits on a consumer that needs sub-minute FX.
+  Pyth Hermes, the other candidate, has been removed (§9).
 
-  **Half of that is now answered**: the tick tier (§9) polls Pyth into
-  the store on a batched roster, so the Pyth-into-the-store question is
-  settled and only the OANDA price stream is still open.
-
-  The related "is a third intraday source needed" question is
-  **resolved** (§9 "The free-tier FX roster"): Pyth is the third, it is
-  already wired, and the shortfall is five currency feeds left unwired
-  rather than a missing vendor. What that resolution leaves open is one
-  measurement, not a decision — **per-currency intraday coverage for
-  OANDA and Twelve Data across the roster**.
+  The related "is a third intraday source needed" question was answered
+  with Pyth (§9 "The free-tier FX roster"), and reopens with its removal.
+  What stays open beside it is one measurement — **per-currency intraday
+  coverage for OANDA and Twelve Data across the roster**.
 
   **Partly measured 2026-09-11/12.** The three MVP pairs are done and
   their result is in §9 "MVP-pair redundancy, measured": both vendors

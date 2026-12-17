@@ -171,13 +171,12 @@ Then store both forms in 1Password, by hand in the app:
    the text without parsing it, and the agent never serves the item), and
    `op item create` prints every field it writes, concealed ones
    included, so never use it for a real key.
-1. Confirm the SSH Key item shows an `SHA256:` fingerprint, and that the
-   agent serves it under the file name's public key
-   (`cargo run -p dropset-tui --example agent_transfer -- --list`). An
-   item outside the default Personal or Private vault is served only once
-   `~/.config/1Password/ssh/agent.toml` lists it, and creating that file
-   narrows the agent to the keys it lists, so list every key still
-   needed.
+1. Confirm the SSH Key item shows an `SHA256:` fingerprint, and that the agent
+   serves it under the file name's public key (`ssh-add -L`, with
+   `SSH_AUTH_SOCK` at the 1Password agent socket, lists the public keys it
+   serves). An item outside the default Personal or Private vault is served only
+   once `~/.config/1Password/ssh/agent.toml` lists it, and creating that file
+   narrows the agent to the keys it lists, so list every key still needed.
 
 Delete both files from the Desktop only after both items exist.
 A rotation is the same command. Only the program id's public half is

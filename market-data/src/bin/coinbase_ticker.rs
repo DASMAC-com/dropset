@@ -6,7 +6,7 @@
 //! so no polling cadence makes a candle series show anything between closes.
 //! These are the prints in between.
 //!
-//! Unlike the Kraken and Pyth tick feeds, the Coinbase ticker endpoint is keyed
+//! Unlike the batched Kraken tick feed, the Coinbase ticker endpoint is keyed
 //! by a single product, so a roster needs one source per product — several
 //! feeds in one process rather than one batched request. They share a transport
 //! so the venue still sees one request budget, and each is supervised together

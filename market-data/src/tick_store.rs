@@ -15,7 +15,7 @@
 //! | Table        | Collectors                                            |
 //! | ------------ | ----------------------------------------------------- |
 //! | `cex_prices` | coinbase (candles), oanda, twelvedata, alphavantage    |
-//! | `spot_ticks` | coinbase-ticker, kraken, erapi, frankfurter, pyth      |
+//! | `spot_ticks` | coinbase-ticker, kraken, erapi, frankfurter, orca      |
 //!
 //! Note `coinbase` appears on both rows: the candle collector and the ticker
 //! share one source label and write different tables, so a `(source, product_id)`

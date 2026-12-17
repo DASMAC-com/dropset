@@ -168,9 +168,10 @@ groups:
   #
   # `parked_source_feeds` holds the `feed_health.feed` spellings each park
   # silenced. Its writer, a collector-startup mirror of a `feeds` constant, was
-  # removed with Pyth, the one park, so the table keeps only what the last
-  # mirror wrote and this exclusion is inert until a new park mechanism writes
-  # it (`docs/data-feeds.md` §8).
+  # removed with Pyth, the one park. A database the mirror wrote to keeps its
+  # `pyth-hermes` row, so this exclusion still holds the frozen row quiet there
+  # until an operator deletes it; a fresh database has nothing to exclude
+  # (`docs/data-feeds.md` §8).
   - annotations:
       description: >-
         A feed source has not completed a successful poll in over 30 minutes

@@ -10,9 +10,8 @@
 //! banks *and* commercial sources and will not list a currency code without at
 //! least three upstream sources, so it is a differently-constructed estimate
 //! rather than a second render of the same observation. Concretely it covers
-//! **NGN**, the one roster currency neither Pyth Hermes nor the ECB set carries
-//! — Hermes catalogues NGN but has never published a price for it, and the ECB
-//! reference set omits it entirely, which left it on two vendors alone.
+//! **NGN**, the one roster currency the ECB reference set omits entirely, which
+//! left it on two vendors alone.
 //!
 //! **Status — two consumers, and they use the timestamps differently.** The
 //! `market-data-erapi` collector records each rate into `spot_ticks` keyed on

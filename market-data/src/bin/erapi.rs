@@ -3,8 +3,7 @@
 //! provider's own refresh instant (docs/data-feeds.md §9).
 //!
 //! **This is the roster's widest keyless source, and NGN is why it is wired.**
-//! Neither of the other keyless FX tiers prices NGN — Pyth Hermes catalogues it
-//! but has never published a price for it, and the ECB reference set behind
+//! The other keyless FX tier does not price NGN — the ECB reference set behind
 //! Frankfurter omits it entirely — so until this collector ran, that currency
 //! rested on two keyed vendors alone. The provider also blends central-bank and
 //! commercial sources and lists no code with fewer than three upstreams, so it

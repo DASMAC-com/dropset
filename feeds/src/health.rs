@@ -12,7 +12,7 @@
 //! reports whether the poller is alive, when it last succeeded, and what it
 //! last failed with; it cannot report what the feed *said*. Per-instrument
 //! values belong to the consumer that resolved the instrument, and that is not
-//! a gap to close here: a venue source (`pyth-hermes`, `kraken`) yields a map
+//! a gap to close here: a venue source (`erapi`, `kraken`) yields a map
 //! of many instruments in one batch, so no single value on a per-source row
 //! could be anything but an arbitrary pick.
 //!
@@ -352,7 +352,7 @@ mod tests {
         let mut reporter = HealthReporter::new(tx);
 
         let error = anyhow::anyhow!("connection reset").context("polling EUR/USD");
-        reporter.on_error("pyth-hermes", &error);
+        reporter.on_error("erapi", &error);
 
         let Record::Health(update) = rx.try_recv().unwrap();
         // The outer context alone would name the layer that noticed rather

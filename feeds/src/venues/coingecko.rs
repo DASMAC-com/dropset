@@ -26,8 +26,9 @@ use std::time::Duration;
 /// issued back-to-back requests here.
 ///
 /// **15 s (4/min) rather than the 12 s that would yield exactly 5.** Sitting on
-/// the cap is the wrong place for the same reasons as Pyth's floor, and one
-/// more specific to this venue: the band is *dynamic*, so the low end is not a
+/// the cap is the wrong place: a floor equal to the documented rate leaves
+/// nothing for a retry or for a second process on the same IP. One more
+/// reason is specific to this venue: the band is *dynamic*, so the low end is not a
 /// floor the venue promises to hold — it is the lowest value observed. A margin
 /// below it is the only thing that survives the band moving.
 ///

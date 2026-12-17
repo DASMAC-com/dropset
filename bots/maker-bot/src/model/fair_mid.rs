@@ -14,12 +14,12 @@
 //! that answered** as a candidate set, and the engine resolves them by
 //! consensus ([`crate::tasks`] does the collecting):
 //!
-//! | Engine leg    | Meaning           | Sources offered                                    |
-//! | ------------- | ----------------- | -------------------------------------------------- |
+//! | Engine leg    | Meaning           | Sources offered                                      |
+//! | ------------- | ----------------- | ---------------------------------------------------- |
 //! | `fx`          | USD per fiat unit | store tapes (OANDA trusted), ECB/Frankfurter, er-api |
-//! | `crypto_usdc` | USDC per token    | Coinbase `/USDC`, Kraken `/USD`, CoinGecko, CMC     |
-//! | `usdc_usd`    | USD per USDC      | Kraken `USDCUSD`, CoinGecko `usd-coin`             |
-//! | `static_usd`  | last-resort peg   | [`crate::config::MarketConfig::static_usd`]        |
+//! | `crypto_usdc` | USDC per token    | Coinbase `/USDC`, Kraken `/USD`, CoinGecko, CMC       |
+//! | `usdc_usd`    | USD per USDC      | Kraken `USDCUSD`, CoinGecko `usd-coin`               |
+//! | `static_usd`  | last-resort peg   | [`crate::config::MarketConfig::static_usd`]          |
 //!
 //! What that table is load-bearing about:
 //!

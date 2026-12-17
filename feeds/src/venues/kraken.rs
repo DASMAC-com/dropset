@@ -111,13 +111,13 @@ use std::time::{Duration, Instant};
 /// That is 4× stricter than the shared client's 250 ms default.
 ///
 /// **1.2 s rather than the 1 s the guidance names**, for the same reason as
-/// Pyth's and CoinGecko's floors: a floor equal to the documented rate sits
-/// exactly on the cap, which leaves nothing for a retry or for a second process
-/// on the same IP. Kraken is the mildest of the three — its counter decrements
-/// continuously, and its own wording ("or less") reads as guidance rather than
-/// a hard window — but there is no reason to spend the margin, and keeping all
-/// three floors strictly inside their limits means the rule holds without an
-/// exception to remember.
+/// CoinGecko's floor: a floor equal to the documented rate sits exactly on the
+/// cap, which leaves nothing for a retry or for a second process on the same
+/// IP. Kraken is the milder of the two — its counter decrements continuously,
+/// and its own wording ("or less") reads as guidance rather than a hard window
+/// — but there is no reason to spend the margin, and keeping both floors
+/// strictly inside their limits means the rule holds without an exception to
+/// remember.
 ///
 /// It does not bind today — this source batches every pair into one request
 /// and never pages, and the maker polls it every 15 s. It is here so the

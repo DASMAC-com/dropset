@@ -267,11 +267,22 @@ Hermes FX collector, dark once Hermes required a key we do not hold —
 was removed with the mechanism that declared it (a `feeds` constant
 mirrored into SQL at collector startup). The two reference tables it
 wrote, `parked_sources` and `parked_source_feeds`, come from an applied
-migration and stay in the schema with nothing writing them: a fresh
-database holds no rows, and an existing one keeps the last mirror's.
-The **Source coverage** panel, the maker's **Feed health** panel and
-the staleness alert still join them, which is now inert. A future park
-needs a new declaration and writer, added with its first occupant.
+migration and stay in the schema with nothing writing them. The
+**Source coverage** panel, the maker's **Feed health** panel and the
+staleness alert still join them, so what they show depends on the
+database:
+
+- **One the mirror wrote to** (the shared dev volume) keeps the last
+  mirror's Pyth rows, so Pyth still reads parked on Source coverage, and
+  the frozen `pyth-hermes` `feed_health` row stays excluded from Feed
+  health and the alert until an operator deletes it
+  (`docs/data-feeds.md` §8).
+- **A fresh database** holds no rows. The joins exclude nothing, and
+  Source coverage, whose declared roster no longer names `pyth`, shows
+  no Pyth row at all.
+
+A future park needs a new declaration and writer, added with its first
+occupant.
 
 **A weekend is not a fault either.** Alpha Vantage produces weekday
 daily bars, so on any Sunday it is correctly silent while reading dark
@@ -543,8 +554,8 @@ Both directions of drift are real, so both checks are worth running.
 
    *The front half was built around a parked source that no longer
    exists, and the back half is not built.* No source is parked now
-   (§4), so the crash-looping case reduces to a collector whose every
-   poll errors, and **still no panel surfaces it**.
+   (§4), and **still no panel surfaces** a restart-looping collector, nor
+   a running one whose every poll errors.
 
 1. **The §3.1 QCAD tripwire is specified but not collected.** *Closed* —
    `QCAD-USD` is on the Kraken roster, so §2's row for it describes a

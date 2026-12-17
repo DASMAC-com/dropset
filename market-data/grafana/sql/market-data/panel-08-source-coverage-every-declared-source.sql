@@ -11,12 +11,10 @@
 -- registry inverts that, and a dark collector becomes a row reading 0 rather
 -- than a row that is not there.
 --
--- THE ROSTER IS A DECLARED LITERAL of EIGHT sources -- seven the platform
--- expects to be RUNNING plus the parked one -- so this table has an
--- unconditional FLOOR of eight rows. What the mirror below supplies is the park
--- STATE (the role text and the two dates), never the row itself: a row sourced
--- from the mirror alone would vanish on any database no collector has started
--- against. A further row appears if the
+-- THE ROSTER IS A DECLARED LITERAL of SEVEN sources, the ones the platform
+-- expects to be RUNNING, so this table has an unconditional FLOOR of seven
+-- rows. A further row appears for any source the parked-source tables still
+-- name (see `parked` below), and if the
 -- registry ever holds a source nobody declared, which is the loud case below. A registry-only
 -- read cannot promise that, because a source leaves the registry when its
 -- collector stops registering -- exactly the invisible-rather-than-dark defect
@@ -53,32 +51,15 @@ WITH declared AS (
     ('kraken', 'tape (crypto/peg)'),
     ('alphavantage', 'daily reference'),
     ('erapi', 'daily reference'),
-    ('frankfurter', 'daily reference'),
-    -- PYTH STAYS IN THE ROSTER WITH A NULL ROLE, and both halves of that are
-    -- load-bearing. It stays because the roster is what gives this table its
-    -- FLOOR: sourcing a parked source's row from the mirror alone would make
-    -- it VANISH on any database no collector has started against -- rendering
-    -- as never-configured, which is the invisible-rather-than-dark defect this
-    -- panel exists to catch, reintroduced by the fix for it. Its role is NULL
-    -- because a designation is not what the roster knows about a parked source
-    -- and 'parked by decision' is not a designation: the park state comes from
-    -- the mirror below, so this literal holds no copy of the parked list. A
-    -- parked source whose mirror row is missing therefore reads UNCLASSIFIED
-    -- and sorts FIRST -- loud, which is the correct reading of "declared, dark,
-    -- and nothing can tell me why".
-    ('pyth', NULL)
+    ('frankfurter', 'daily reference')
   ) AS d (source, role)
 ),
 
--- THE PARK STATE, JOINED RATHER THAN COPIED. The literal above used to give
--- pyth the role 'parked by decision', which made this query hold its own copy
--- of a decision that lives in `feeds/src/parked.rs` -- the exact copy-drift the
--- declared roster exists to kill, one level in. Now the literal names the
--- source with a NULL role and the mirror says whether it is parked, so the
--- park state has one home. Be precise about what that does and does not
--- remove: the roster still names pyth, so un-parking it for good still means
--- editing this literal -- but forgetting to costs a loud UNCLASSIFIED row
--- rather than a stale claim that it is parked.
+-- THE PARK STATE, JOINED RATHER THAN COPIED. The parked-source tables have no
+-- writer any more: the collector-startup mirror that filled them was removed
+-- with Pyth, its one park. A database the mirror once wrote to still holds
+-- Pyth's row, which this join renders 'parked by decision'; a fresh one holds
+-- none, and the roster above no longer names pyth, so no row appears.
 --
 -- `mirrored_at` IS selected and IS shown, under a name that says what it dates.
 -- It dates the last COLLECTOR START rather than the park, so the risk is that a

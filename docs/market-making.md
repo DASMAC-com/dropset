@@ -596,7 +596,7 @@ The composition maps onto the kill-switch policy (§4):
 
 | Leg                          | Cadence                                                                 |
 | ---------------------------- | ----------------------------------------------------------------------- |
-| FX anchor                    | Streamed (Pyth Hermes / OANDA push); no fixed poll                      |
+| FX anchor                    | Streamed (OANDA push); no fixed poll                                    |
 | Basis (crypto venues)        | Slow poll — the basis is smoothed, so sub-second freshness buys nothing |
 | Peg-truth / daily references | Slowest — issuer rate and ECB publish on the order of a day             |
 
