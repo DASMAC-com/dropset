@@ -2343,9 +2343,9 @@ _ds_task_tier_read() {
 # **What this gate does NOT do is call the provider.** A live probe would cost a
 # round trip on every launch to answer a question the session's own first turn
 # answers for free, so the ratified "provider answering" half is served by
-# making that first failure legible rather than by pre-flighting it. Set
-# `[bedrock] probe = true` to pay for the pre-flight when diagnosing a launch.
-# `chore` is the exception that probes the model itself (`_ds_model_probe`).
+# making that first failure legible rather than by pre-flighting it. A handed
+# token is the secrets gate's to probe; `chore` and `analyze` probe the model
+# itself (`_ds_model_probe`), and `models check` diagnoses by hand.
 #
 # No MODEL is exported here, nor any sub-agent slot: `_ds_claude` hands them to
 # `claude` for that one command, the same way on both substrates.
@@ -2355,9 +2355,9 @@ _ds_task_tier_read() {
 _ds_bedrock_env() {
   # Tracing off: a traced copy of the token prints its value.
   setopt localoptions noxtrace noverbose
-  local bedrock_region bedrock_probe models_background fleet_secrets_handoff
+  local bedrock_region models_background fleet_secrets_handoff
   local secrets_onepassword_account_ref secrets_bedrock_api_key_ref
-  _ds_cfg bedrock.region bedrock.probe models.background \
+  _ds_cfg bedrock.region models.background \
     fleet.secrets_handoff secrets.onepassword_account_ref \
     secrets.bedrock_api_key_ref || return 1
   # Background is the one tier that only NOTES an unset value: its failures
@@ -2435,19 +2435,6 @@ _ds_bedrock_env() {
     return 1
   fi
 
-  # A handed token is the secrets gate's to probe, since only the gate can
-  # re-read it on a rejection; this pre-flight would refuse first.
-  if [[ "$bedrock_probe" == 1 ]] &&
-    (( ! ${_ds_handed[(Ie)AWS_BEARER_TOKEN_BEDROCK]} )); then
-    if ! aws bedrock list-inference-profiles --region "$AWS_REGION" \
-      --max-results 1 >/dev/null 2>&1; then
-      print -u2 'dropset: Bedrock pre-flight failed (bedrock.probe is on).' \
-        'Check the key.'
-      _ds_bedrock_gate_hint
-      _ds_substrate_unset
-      return 1
-    fi
-  fi
   return 0
 }
 

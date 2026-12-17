@@ -1775,15 +1775,6 @@ class BedrockGateHint(SubstrateHarness):
         self.assertIn("bedrock: FAIL", result.stderr)
         self.assertIn("AllowedSourceCidr", result.stderr)
 
-    def test_a_failed_pre_flight_prints_the_hint(self):
-        result = self._zsh(
-            self._CURL + 'aws() { return 1; }; _ds_bedrock_env; print -r -- "RC=$?"',
-            env={**self._ENV, "bedrock.probe": "1"},
-        )
-        self.assertIn("RC=1", result.stdout)
-        self.assertIn("pre-flight failed", result.stderr)
-        self.assertIn("AllowedSourceCidr", result.stderr)
-
 
 @unittest.skipUnless(shutil.which("zsh"), _NEEDS_ZSH)
 class VerbSurface(unittest.TestCase):
