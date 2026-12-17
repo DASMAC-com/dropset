@@ -347,11 +347,15 @@ Session 461a5a52
 the session's kind value of `breakdown.pr_target_lines_claude` / `_product`
 (1,000 when unset), with the target as its value.
 `Opening rebase` in the first table prints for a build session that reached
-review: `yes`, `no, switched off` (`review.opening_rebase`) or
-`no, main had not moved`. The second table comes from the rebase episode record:
-an opening rebase is a moved rebase before the session's first gate run, a
-forced one any later rebase; it is left out when it has no row. `After close` is
-the turns and dollars spent after the in-session print, read from the figures
+review: the rebase tool's own outcome when its summary line is in the transcript
+(`yes`, `no, main had not moved`, `no, switched off`,
+`no, held for a predicted conflict`, `yes, stopped on a conflict`,
+`no, not run`, `no, refused by git`), else `yes`, `no, switched off`
+(`review.opening_rebase`) or `no, main had not moved`; a moved opening rebase
+reads `yes` over an earlier no. The second table comes from the rebase episode
+record: an opening rebase is a moved rebase before the session's first gate run,
+a forced one any later rebase; it is left out when it has no row. `After close`
+is the turns and dollars spent after the in-session print, read from the figures
 that print kept (the `.closed` record beside the changed-lines one); without
 them the row is left out. A daily role has no build rows and adds `Cost today`
 and `Cycles today` after `Cost`; an architect's record adds `Rounds`,

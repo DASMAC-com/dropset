@@ -100,6 +100,14 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(by_eco["rust"]["priority"], deps_bumps.HIGH)
         self.assertEqual(len(by_eco["rust"]["parts"]), 2)
 
+    def test_the_body_ends_in_an_estimate_for_its_parts(self):
+        rust = [a for a in deps_bumps.fileable(ADVISORIES) if a["ecosystem"] == "rust"]
+        body = deps_bumps.body_for("rust", rust)
+        expected = deps_bumps.LINES_PER_BUMP * len(rust)
+        self.assertTrue(
+            body.endswith(f"\n\n**Estimate**: \\~{expected} changed lines"), body
+        )
+
     def test_the_body_fingerprints_each_advisory_on_its_own_line(self):
         rust = [a for a in deps_bumps.fileable(ADVISORIES) if a["ecosystem"] == "rust"]
         body = deps_bumps.body_for("rust", rust)

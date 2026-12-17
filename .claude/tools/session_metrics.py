@@ -668,6 +668,19 @@ _REBASE_TOOLS = ("rebase_overlap.py", "review_diff.py")
 _BOOTSTRAP_TOOL = "init_pr_bootstrap.py"
 # A rebase tool's result when the branch moved: its summary line, or the
 # rebase block's outcome (a stop mid-rebase still replayed commits).
+_TOOL_OUTCOME_RE = re.compile(
+    r"rebase: (onto |nothing to replay|SKIPPED|HELD|STOPPED|not run|REFUSED)"
+)
+# What each summary-line lead says, as the metrics block words it.
+TOOL_OUTCOMES = {
+    "onto ": "yes",
+    "nothing to replay": "no, main had not moved",
+    "SKIPPED": "no, switched off",
+    "HELD": "no, held for a predicted conflict",
+    "STOPPED": "yes, stopped on a conflict",
+    "not run": "no, not run",
+    "REFUSED": "no, refused by git",
+}
 _TOOL_REBASED_RE = re.compile(r'rebase: onto |"outcome":\s*"(?:rebased|stopped)"')
 # The bootstrap's rebase step, when it ran; its no-op detail is a
 # :data:`_REBASE_NOOPS` line.
@@ -833,6 +846,9 @@ class RebaseEpisode:
     after_cost: float | None = None
     open: bool = True
     live: int | None = None
+    # The rebase tool's own verdict (`TOOL_OUTCOMES` values), read from its
+    # summary line; `None` for a hand rebase or a result with no such line.
+    outcome: str | None = None
 
     def forced(self) -> bool:
         return self.moved and self.phase != "opening"
@@ -1000,6 +1016,8 @@ class Friction:
                     self._close_episodes(stamp)
                 return
             probe = found == "rebase-gate"
+            found_tool = found in ("rebase-tool", "rebase-gate")
+            outcome = None
             if found in ("rebase-tool", "rebase-gate", "rebase-bootstrap"):
                 if _BACKGROUNDED in text:
                     # Its output went to a file this walk never reads, so
@@ -1015,6 +1033,9 @@ class Friction:
                         return
                     moved = not any(marker in step.group(1) for marker in _REBASE_NOOPS)
                 found = "rebase"
+                if found_tool:
+                    hit = _TOOL_OUTCOME_RE.search(text)
+                    outcome = TOOL_OUTCOMES[hit.group(1)] if hit else None
                 if probe and not moved:
                     # A fresh tree: the probe is a gate pass, not a rebase.
                     self._gate_seen = True
@@ -1045,6 +1066,7 @@ class Friction:
                 moved,
                 found == "rebase" and bool(_CONFLICT_RE.search(text)),
                 stamp,
+                outcome,
             )
             if probe:
                 self._gate_seen = True
@@ -1057,7 +1079,12 @@ class Friction:
         return "review" if self._gate_seen else "opening"
 
     def _record(
-        self, kind: str, moved: bool, conflicted: bool, stamp: str | None
+        self,
+        kind: str,
+        moved: bool,
+        conflicted: bool,
+        stamp: str | None,
+        outcome: str | None = None,
     ) -> None:
         index = len(self.timeline)
         if moved:
@@ -1069,6 +1096,7 @@ class Friction:
             moved=moved,
             at=stamp,
             index=index,
+            outcome=outcome,
         )
         self.episodes.append(episode)
         self._open.append(episode)
@@ -3367,13 +3395,22 @@ def to_brief(
             e.kind == "rebase" and e.moved and e.phase == "opening"
             for e in report.get("rebase_episodes") or []
         )
-        verdict = (
-            "yes"
-            if opened
-            else "no, switched off"
-            if ctx.opening_off
-            else "no, main had not moved"
+        told = next(
+            (
+                e.outcome
+                for e in reversed(report.get("rebase_episodes") or [])
+                if e.kind == "rebase" and e.phase == "opening" and e.outcome
+            ),
+            None,
         )
+        # A moved opening rebase beats an earlier tool verdict of "no" (a held
+        # rebase the operator then ran by hand, or a tool re-run).
+        if opened:
+            verdict = told if told and told.startswith("yes") else "yes"
+        else:
+            verdict = told or (
+                "no, switched off" if ctx.opening_off else "no, main had not moved"
+            )
         rows.append(("Opening rebase", verdict))
     record = report.get("architect") or {}
     for key, label in ARCHITECT_ROWS:

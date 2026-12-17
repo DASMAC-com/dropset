@@ -53,9 +53,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
+import estimate_field
 import linear_api
 import linear_issue
 from deps_audit import FILED_SEVERITIES
+
+# A pin or lockfile bump's expected size, per advisory, for the filed body's
+# `**Estimate**:` line.
+LINES_PER_BUMP = 10
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ADVISORIES = REPO_ROOT / ".claude" / ".deps-advisories.json"
@@ -140,6 +145,7 @@ def body_for(ecosystem: str, parts: list[dict]) -> str:
             " ecosystem as a new part.",
             "## Parts",
             *[part(a) for a in parts],
+            estimate_field.render(LINES_PER_BUMP * len(parts)),
         ]
     )
 

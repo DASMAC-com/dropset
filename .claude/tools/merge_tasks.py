@@ -82,6 +82,7 @@ import os
 import re
 import sys
 
+import estimate_field
 import grows_field
 import issue_title
 import linear_api
@@ -332,6 +333,7 @@ def build_patch_ops(
     part_sections: list[str],
     union_globs: list[str],
     grows_line: str = "",
+    estimate_line: str = "",
 ) -> tuple[list[dict] | None, str]:
     """Express the fold as ``patch`` ops instead of a whole-body rewrite.
 
@@ -366,6 +368,8 @@ def build_patch_ops(
     if grows_line:
         stored = grows_field.extract(survivor_body, malformed=[])[2]
         fields.append(("**Grows**:", stored))
+    if estimate_line:
+        fields.append(("**Estimate**:", estimate_field.extract(survivor_body)[2]))
     for field, raw in fields:
         if len(raw) > 1:
             return None, (
@@ -404,6 +408,8 @@ def build_patch_ops(
         )
     if grows_line:
         ops.append({"op": "append", "text": f"{lead}{grows_line}"})
+    if estimate_line:
+        ops.append({"op": "append", "text": f"{lead}{estimate_line}"})
 
     # `patch` is capped at 50 ops; a fold this wide is better done wholesale than
     # rejected by the API mid-merge.
@@ -466,8 +472,29 @@ def assemble(data: dict) -> dict:
     malformed: list[str] = []
 
     grows: dict[str, int] = {}
+    estimate: int | None = None
+    estimate_malformed: list[str] = []
+
+    def split_estimate(issue: dict, body: str) -> str:
+        """``body`` without its ``**Estimate**:`` lines, their lines summed in.
+
+        A malformed stored line stays in the body, left out of the sum, and is
+        reported in ``estimate_malformed``: the patch write never runs the
+        filing check that would refuse it.
+        """
+        nonlocal estimate
+        body, total, _ = estimate_field.extract(body)
+        if total is not None:
+            estimate = (estimate or 0) + total
+        estimate_malformed.extend(
+            f"{issue['id']}: {line.strip()}"
+            for line in body.splitlines()
+            if line.startswith("**Estimate**")
+        )
+        return body
+
     survivor_body, survivor_globs = extract_touches(survivor.get("description") or "")
-    survivor_body = split_grows(survivor, survivor_body)
+    survivor_body = split_estimate(survivor, split_grows(survivor, survivor_body))
     absorb(survivor_globs)
     if issue_is_meta(survivor_globs):
         meta_count += 1
@@ -484,7 +511,7 @@ def assemble(data: dict) -> dict:
     part_sections: list[str] = []
     for n, other in enumerate(others, start=first_part):
         body, globs = extract_touches(other.get("description") or "")
-        body = split_grows(other, body)
+        body = split_estimate(other, split_grows(other, body))
         absorb(globs)
         if issue_is_meta(globs):
             meta_count += 1
@@ -505,11 +532,18 @@ def assemble(data: dict) -> dict:
     grows_line = grows_field.render(grows)
     if grows_line:
         description += f"\n\n{grows_line}"
+    estimate_line = estimate_field.render(estimate)
+    if estimate_line:
+        description += f"\n\n{estimate_line}"
 
     # The ops are built from the survivor's *stored* body (field lines intact),
     # not the stripped `survivor_body` the wholesale path assembles from.
     patch_ops, patch_fallback_reason = build_patch_ops(
-        survivor.get("description") or "", part_sections, union_globs, grows_line
+        survivor.get("description") or "",
+        part_sections,
+        union_globs,
+        grows_line,
+        estimate_line,
     )
 
     # The prefix applies only when **every** folded issue is provably
@@ -532,6 +566,8 @@ def assemble(data: dict) -> dict:
         "patch_fallback_reason": patch_fallback_reason,
         "touches": union_globs,
         "grows": grows,
+        "estimate": estimate,
+        "estimate_malformed": estimate_malformed,
         "grows_malformed": malformed,
         "all_meta": all_meta,
         "cross_area": cross_area,
