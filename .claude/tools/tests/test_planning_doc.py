@@ -1408,6 +1408,9 @@ class RulingsFormat(unittest.TestCase):
     def test_a_valid_section_has_no_problems(self):
         self.assertEqual(self._bad(E_PLAN, "", E_TASK, E_ALL), [])
 
+    def test_a_dash_bullet_is_an_entry_too(self):
+        self.assertEqual(self._bad("- " + E_PLAN[2:]), [])
+
     def test_an_unknown_role_names_its_line(self):
         bad = self._bad(E_PLAN, E_PLAN.replace("plan", "ops"))
         self.assertEqual(len(bad), 1)

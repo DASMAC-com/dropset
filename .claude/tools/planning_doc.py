@@ -1277,7 +1277,7 @@ ROLES = ("all", "plan", "task", "chore", "board")
 ENTRY_MAX_BYTES = 600
 _ROLE_LIST = rf"(?:{'|'.join(ROLES)})(?:, ?(?:{'|'.join(ROLES)}))*"
 _ENTRY = re.compile(
-    rf"^\* For: (?P<roles>{_ROLE_LIST})\. "
+    rf"^[*-] For: (?P<roles>{_ROLE_LIST})\. "
     r"Since: (?P<since>\d{4}-\d{2}-\d{2})\. "
     r"Until merged: (?P<until>unfiled|\d+(?:, ?\d+)*)\. "
     r"(?P<text>\S.*)$"
