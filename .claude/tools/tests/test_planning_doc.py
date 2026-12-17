@@ -1214,6 +1214,22 @@ class SectionList(unittest.TestCase):
             got, f"# {pd.DIRECTION}\n\nposture\n\n# In-session notes\n\nn\n"
         )
 
+    def test_a_listed_heading_at_the_wrong_depth_is_not_added(self):
+        with self.assertRaises(pd.PlanningDocError):
+            self._replace(self.STORED, f"## {pd.RULINGS}\n\nx\n")
+
+    def test_two_blocks_naming_one_section_are_refused(self):
+        new = "# Notes for the next planning session\n\na\n\n"
+        new += "# Notes for the next scheduler session\n\nb\n"
+        with self.assertRaises(pd.PlanningDocError):
+            self._replace(self.STORED, new)
+
+    def test_sections_added_out_of_order_land_in_list_order(self):
+        new = "# Collision clusters\n\nb\n\n" + f"# {pd.RULINGS}\n\na\n"
+        got = self._replace(self.STORED, new)
+        self.assertLess(got.index(pd.RULINGS), got.index("# Fleet state"))
+        self.assertLess(got.index("# Fleet state"), got.index("# Collision"))
+
     def test_a_section_lands_before_the_later_one_stored(self):
         got = self._replace(self.STORED, "# In-session notes\n\nn\n")
         self.assertLess(got.index("# In-session notes"), got.index("handoffs"))

@@ -335,6 +335,10 @@ def _block_range(plain: list[str], depth: int, heading: str) -> tuple[int, int]:
     found = find(heading)
     if found:
         return found
+    top = min((d for _, d, _ in read_result.iter_headings(plain)), default=depth)
+    if depth != top:
+        # Added only at the document's section depth, never as a subsection.
+        return _stored_range(plain, depth, heading)
     for m in range(n - 1, -1, -1):
         found = find(SECTIONS[m].title)
         if found:
@@ -367,6 +371,11 @@ def replace_sections(
     plain = content.splitlines()
     kept = content.splitlines(keepends=True)
     heads = list(read_result.iter_headings(plain))
+    named = [listed(h) for d, h, _ in blocks if d and listed(h) is not None]
+    if len(named) != len(set(named)):
+        raise PlanningDocError("two blocks name one section (a title and its alias?)")
+    # Sections added at one place land in list order, whatever the file's.
+    blocks = sorted(blocks, key=lambda b: -1 if listed(b[1]) is None else listed(b[1]))
     dropped: list[tuple[int, int]] = [
         _stored_range(plain, *_heading_arg("--drop", h)) for h in drops
     ]
