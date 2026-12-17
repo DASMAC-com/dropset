@@ -92,7 +92,8 @@ the analyst's purge ask).
      the previous run had already established. The
      wrapper is already in place there, so those bytes
      are failure tails — the lever is fewer round trips,
-     not more redirection.
+     not more redirection. Start the whole run with
+     `run_in_background`: it can pass the 600 s foreground cap.
 
      That session's own diff **documented this
      discipline**, here and in `review-pr`, and then

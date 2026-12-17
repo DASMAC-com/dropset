@@ -156,8 +156,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    - **`Lint` also runs `make decks-build`, and `Lint (tools-tests)`
      runs `make tools-tests`**: a
      `.claude/tools/` or `market-data/grafana/` diff runs
-     `make tools-tests` whole before pushing (macOS-only tests take
-     `unittest.skipUnless`).
+     `make tools-tests` whole before pushing, started with
+     `run_in_background` (macOS-only tests take `unittest.skipUnless`).
    - Logs through `run_quiet.py inspect <log> --grep 'Failed|error\['` (a hook
      log at the default ceiling, `--max 3` on a cascade);
      `cfg/pre-commit-lint.yml` and the workflow are grepped as indexes

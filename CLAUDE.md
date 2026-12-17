@@ -415,7 +415,7 @@ to the code and its generated template by `dev_config.py check`. Detail:
 passes `--strict-mcp-config` and one mode-600 set file that
 `mcp_server_set.py` resolves (every role's default is empty). The hosted
 connectors stay off. A changed set means quit and
-reopen, never `/mcp`. Detail: `session-helpers.md` → "MCP server sets".
+reopen, never `/mcp`. Detail: `mcp-server-sets.md` → "MCP server sets".
 
 ### Session substrate: capability, not attendance
 

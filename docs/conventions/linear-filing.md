@@ -131,7 +131,7 @@ and does not change per task. Filing refuses only a malformed line
 `**Servers**: <name>, <name>` — optional, written when a task plainly needs
 a documentation server its role's default set lacks. A name is a configured
 MCP server name with no dot (`aws-docs`, `kraken-docs`); a first launch
-copies the line into the session's record (`session-helpers.md` → "MCP
+copies the line into the session's record (`mcp-server-sets.md` → "MCP
 server sets"). **A task or design touching the AWS templates, the deploy
 tools or the AWS conventions carries `**Servers**: aws-docs`**: no role
 default names an AWS server, so the filing skills add the line at filing

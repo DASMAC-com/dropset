@@ -104,7 +104,7 @@ Every session reaches Linear through the **board tools** (`linear_issue.py`,
 GraphQL API. The key resolves into every session from 1Password
 (session-secrets.md → "The resolver"), whatever the model substrate, so a
 Bedrock session reaches Linear as a subscription one does. No role loads a
-Linear MCP server (`session-helpers.md` → "MCP server sets"); the hosted
+Linear MCP server (`mcp-server-sets.md` → "MCP server sets"); the hosted
 `claude.ai Linear` connector never reaches a Bedrock session.
 
 To add the server for **one session**, register it once at user scope with
