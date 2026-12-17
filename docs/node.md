@@ -644,8 +644,8 @@ in hand at an abort is counted though the store may have taken it.
 During the stop the signals are still read. Every further SIGTERM or SIGINT is
 ignored, and the first such repeat writes one `stop already in progress` line
 with the stage running and the milliseconds left of the 25 seconds; SIGHUP is
-caught and can never kill the node, does nothing until the manifest module
-exists, and during the stop is ignored with no line. If the signal stream itself
+caught and can never kill the node, does nothing until the manifest's reload is
+built, and during the stop is ignored with no line. If the signal stream itself
 ends, the stages still run and the node exits 1, its last line `fatal` and its
 pid file left in place. If the thread reading the signals panics, the hook
 writes its `fatal` line, the stages still run, and the node exits 101 with no
