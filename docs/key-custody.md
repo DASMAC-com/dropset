@@ -27,13 +27,13 @@ role's private key. The admin tool (`dropset-admin`) takes the
 addresses from its `--config` file (`admin/src/config.rs`) and refuses
 an address no agent serves (`admin/src/keys.rs`).
 
-| Role              | What it signs                                                       |
-| ----------------- | ------------------------------------------------------------------- |
-| Admin             | The registry's admin levers: the admin set, market creation, retune |
-| Upgrade authority | The program's deploy and upgrades                                   |
-| Leader            | The vault leader's custody actions, vault creation included         |
-| Quote             | The vault's quote authority, the hot-path key on the quote path     |
-| Program key       | The program id's keypair, signing a first publish only              |
+| Role              | What it signs                                                                |
+| ----------------- | ---------------------------------------------------------------------------- |
+| Admin             | The registry's admin levers: the admin set, market and vault creation, caps  |
+| Upgrade authority | The program's deploy and upgrades                                            |
+| Leader            | The vault leader's custody actions: deposit, withdraw, the drain, rotation   |
+| Quote             | The vault's quote authority; in the admin tool, the emergency `cancel-quote` |
+| Program key       | The program id's keypair, signing a first publish only                       |
 
 **The upgrade authority is the admin's key unless the config names
 another** (`upgrade_auth`, defaulting to `admin`). The program leans on
@@ -477,19 +477,18 @@ item in the follow-up audit, not something this document can settle.
 
 ## 4. Two trust domains, kept apart on purpose
 
-There is separate work covering the local secrets enclave — the
-1Password-backed material that agent tooling and the FX collectors read
-through an operator file. **That is a different trust domain from this
-one** and the two must not be merged: the enclave serves developer
-sessions on a workstation, while this document serves a production
-signing identity that moves real value. They differ in who holds them,
-what compromise costs, and what the recovery is. Folding them into one
-mechanism would invite exactly the confusion this audit exists to
-prevent, so the cross-reference is deliberately just this paragraph.
+There is separate work covering the local secrets enclave — the 1Password-backed
+material that agent tooling and the FX collectors read through an operator file.
+**That is a different trust domain from this one** and the two must not be
+merged: the enclave serves developer sessions on a workstation, while this part
+serves the maker's production signing identity, which moves real value. They
+differ in who holds them, what compromise costs, and what the recovery is.
+Folding them into one mechanism would invite exactly the confusion this audit
+exists to prevent, so the cross-reference is deliberately just this paragraph.
 
 **Scope note on the sibling binary.** `bots/taker-bot` uses the
 identical file-based pattern and holds a mint authority as well as its
-taker key. It is **out of scope for this document**, which covers the
+taker key. It is **out of scope for this part**, which covers the
 maker's signing key only — but the exclusion is worth stating rather
 than leaving silent, because §3.4 leans on the maker being separate
 from the mint authority as a *control*, and that control is only worth

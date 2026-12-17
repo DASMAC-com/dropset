@@ -15,7 +15,7 @@ enabled is the existing Registry admin set (see **Caller mechanics →
 Admin authority**). The gate is a runtime refusal, not a compile-out:
 a build without the feature still wires every teardown instruction,
 and its IDL lists them as any other build's does, but each refuses
-every caller with `TeardownDisabled` (see **Feature gating** below).
+with `TeardownDisabled` (see **Feature gating** below).
 
 ## Rent-holding accounts
 
@@ -197,8 +197,9 @@ Every instruction introduced above (`close_registry`,
 runtime: every build wires all six instructions into the dispatcher
 and the IDL, and only the handler body is `#[cfg]`-selected. With the
 feature on, the handler checks the Registry admin and runs; with it
-off, it returns `TeardownDisabled` to every caller, admin or not,
-ahead of the admin check. Anchor's `#[program]` macro does not carry
+off, the body is the refusal alone: any caller whose accounts pass
+Anchor's validation gets `TeardownDisabled`, admin or not, and that
+build has no admin check to reach. Anchor's `#[program]` macro does not carry
 a `#[cfg]` onto its generated dispatch, so a per-instruction
 compile-out is not available. The feature is compiled into testnet
 and mainnet builds, where redeploy-from-scratch is a live operational
