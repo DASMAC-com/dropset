@@ -913,7 +913,7 @@ def run_patch(argv: list[str]) -> int:
     composed = linear_patch.apply_ops(stored, ops)
     if composed == stored:
         raise PlanningDocError("the ops produced an identical body — nothing to write")
-    if rulings_body(composed) != rulings_body(stored):
+    if rulings_changed(stored, composed):
         _, bad = parse_rulings(composed)
         if bad:
             raise PlanningDocError(
@@ -1309,6 +1309,13 @@ def rulings_body(content: str) -> list[tuple[int, str]]:
     return []
 
 
+def rulings_changed(before: str, after: str) -> bool:
+    """Whether the section's text differs, line numbers (which shift) aside."""
+    return [line for _, line in rulings_body(before)] != [
+        line for _, line in rulings_body(after)
+    ]
+
+
 def _split(field: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in field.split(","))
 
@@ -1420,7 +1427,7 @@ def limit_check(
             warnings.append(f"{line} (a warning until the document has {RULINGS!r})")
         else:
             refusals.append(line)
-    if rulings_body(content) != rulings_body(stored):
+    if rulings_changed(stored, content):
         _, bad = parse_rulings(content)
         refusals += [f"{RULINGS!r} {problem}" for problem in bad]
     return refusals, warnings

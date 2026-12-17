@@ -1411,6 +1411,11 @@ class RulingsFormat(unittest.TestCase):
         self.assertEqual(len(over), 1)
         self.assertIn("600 B", over[0])
 
+    def test_an_edit_above_a_malformed_section_is_never_wedged_by_it(self):
+        stored = _doc((pd.DIRECTION, "d"), (pd.RULINGS, "not an entry"))
+        doc = _doc((pd.DIRECTION, "d\n\nmore\n\nlines"), (pd.RULINGS, "not an entry"))
+        self.assertEqual(pd.limit_check(doc, [pd.DIRECTION], stored), ([], []))
+
     def test_a_write_changing_the_section_is_refused_by_the_limit_check(self):
         stored = _doc((pd.RULINGS, E_PLAN))
         doc = _doc((pd.RULINGS, E_PLAN + "\nnot an entry"))
