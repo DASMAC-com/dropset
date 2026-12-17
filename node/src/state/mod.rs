@@ -4,6 +4,7 @@
 //! `docs/node.md`, "The state store".
 
 mod reader;
+pub mod sampler;
 #[cfg(test)]
 mod tests;
 mod writer;
