@@ -376,7 +376,7 @@ survey's empty list skips stage 2).
    Fold their inline notes by id: `spec_markers.py comments <spec>`,
    then `resolve <spec> --drop <id> --pairs <file>`, never a rewrite.
    The pairs file is JSON `{id: replacement}`, `""` dropping the
-   marker: `{"c3": "Use the cache.", "c5": ""}`.
+   marker: `{"c9f2a1e": "Use the cache.", "c4b07d3": ""}`.
    Since every agent write ends in `fold`, the diff is only their
    edits. After folding, one call strips the answered markers (by
    inline or index line), checks, snapshots and replaces the spec
