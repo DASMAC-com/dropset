@@ -49,8 +49,9 @@ mod db;
 #[allow(dead_code, unused_imports, reason = "used by the EVM connection")]
 mod evm;
 mod health;
-// Scaffolding: the heartbeat reads the counters, but nothing builds the
-// state store that records into them yet, so only tests reach the rest.
+// Scaffolding: setup builds each venue's counters for the state store and
+// the heartbeat reads them, but no adapter publishes into them yet, so only
+// tests reach the rest.
 #[cfg_attr(not(test), expect(dead_code, reason = "recorded by the store"))]
 mod load;
 mod logger;

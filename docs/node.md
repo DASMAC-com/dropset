@@ -731,12 +731,14 @@ stop, and the start goes on.
 | `3`   | a command line it does not know: one usage line, before setup, no node started                        |
 | `101` | a panic outside every task: the panic hook's `fatal` line; on the signal thread, the stages run first |
 
-Setup is everything before `started`: the panic hook first, then the
-signal handlers, the settings, the `tokio` multi-thread runtime, built
-with the worker-thread setting and its socket driver, the pid file, the one
-database opener and the manifest's load ("The manifest in memory"). A stop
-signal sent during the load waits on the stream and is acted on when the load
-ends; a failed load exits 2 with the pid file left in place.
+Setup is everything before `started`: the panic hook first, then the signal
+handlers, the settings, the `tokio` multi-thread runtime, built with the
+worker-thread setting and its socket driver, the pid file, the one database
+opener and the manifest's load ("The manifest in memory"), then the run's
+effects with the state store built over the loaded manifest's markets ("The
+state store"), the supervisor and the writer's task. A stop signal sent during
+the load waits on the stream and is acted on when the load ends; a failed load
+exits 2 with the pid file left in place.
 
 ## The model
 
