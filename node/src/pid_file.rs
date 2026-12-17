@@ -42,9 +42,9 @@ pub enum Signalled {
     /// a file that is not a process id, a file nobody holds the lock on,
     /// or a process gone by the signal.
     NoNode,
-    /// Nothing was sent: the file is another user's, the lock could not be
-    /// tried, or the signal was refused. With the reason, the system's text
-    /// where it has one.
+    /// Nothing was sent: the held file's owner may not steer the signal,
+    /// the lock could not be tried, or the signal was refused. With the
+    /// reason, the system's text where it has one.
     Refused { pid: u32, error: String },
 }
 
@@ -87,7 +87,13 @@ impl PidFile {
         let temp = dir.join(format!("{FILE_NAME}.{id}.tmp"));
         let created = match fs::remove_file(&temp) {
             Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
-            _ => OpenOptions::new().write(true).create_new(true).open(&temp),
+            // Only the node's user may open it, so no other user can take
+            // its lock on a stale file and pass for a live node.
+            _ => OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&temp),
         };
         let written = created.and_then(|mut file| {
             file.try_lock().map_err(|error| match error {
@@ -141,18 +147,31 @@ impl PidFile {
 /// The most a pid file is read: a valid one is at most 11 bytes.
 const READ_MAX: u64 = 32;
 
-/// Why a pid file another user owns is not signalled.
-const NOT_OURS: &str = "the pid file is owned by another user";
+/// Why a held pid file is not signalled when its owner does not match.
+const NOT_OURS: &str = "the pid file's owner is neither this user nor the process's";
+
+/// Whether a held pid file owned by `file_owner` may steer a signal. A
+/// caller other than root signals only through a file of its own. Root,
+/// which an exec into the node's container may run as, signals only a
+/// process owned by the file's owner, read from `/proc` (`process_owner`,
+/// none where there is no `/proc`), or a file root owns: so a file another
+/// user planted can at most reach that user's own processes.
+fn may_signal(file_owner: u32, caller: u32, process_owner: Option<u32>) -> bool {
+    match caller {
+        0 => file_owner == 0 || process_owner == Some(file_owner),
+        _ => file_owner == caller,
+    }
+}
 
 /// Sends the reload signal, SIGHUP, to the node whose pid file is in
 /// `run_dir`, but only if that node is alive: it reads the file, tries the
 /// node's lock, shared, and signals only when someone holds it exclusively.
 /// A stale file, whose process id may since be a stranger's, is not
-/// signalled; nor is a link, anything but a regular file, or a file
-/// another user owns, which in a shared directory such as `/tmp` anyone
-/// could plant and lock. A process that exits and whose id is reused in
-/// the instant between the check and the signal is the one gap left.
-/// Waits for nothing.
+/// signalled; nor is a link or anything but a regular file. A held file
+/// whose owner fails [`may_signal`] is refused, since in a shared
+/// directory such as `/tmp` another user could plant and lock one. A
+/// process that exits and whose id is reused in the instant between the
+/// check and the signal is the one gap left. Waits for nothing.
 pub fn signal_node(run_dir: &Path) -> Signalled {
     // No link is followed, and a FIFO's open does not wait for a writer.
     let flags = (OFlags::NOFOLLOW | OFlags::NONBLOCK).bits().cast_signed();
@@ -176,12 +195,6 @@ pub fn signal_node(run_dir: &Path) -> Signalled {
     let Some((id, pid)) = process_id(&text) else {
         return Signalled::NoNode;
     };
-    if meta.uid() != geteuid().as_raw() {
-        return Signalled::Refused {
-            pid: id,
-            error: NOT_OURS.to_owned(),
-        };
-    }
     // Shared, so two probes at once never take each other for the node.
     match file.try_lock_shared() {
         // Taken, so nobody held it: dropping the file lets it go.
@@ -193,6 +206,13 @@ pub fn signal_node(run_dir: &Path) -> Signalled {
                 error: error.to_string(),
             }
         }
+    }
+    let process_owner = fs::metadata(format!("/proc/{id}")).ok().map(|m| m.uid());
+    if !may_signal(meta.uid(), geteuid().as_raw(), process_owner) {
+        return Signalled::Refused {
+            pid: id,
+            error: NOT_OURS.to_owned(),
+        };
     }
     match kill_process(pid, Signal::HUP) {
         Ok(()) => Signalled::Sent { pid: id },
@@ -359,6 +379,32 @@ mod tests {
             "9\n"
         );
         fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn only_the_node_user_may_open_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = dir("mode");
+        let file = PidFile::write(&dir, 5).expect("write");
+        let mode = fs::metadata(file.path())
+            .expect("stat")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+        fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn a_files_owner_steers_a_signal_only_to_its_own() {
+        // Not root: the file must be the caller's.
+        assert!(may_signal(501, 501, None));
+        assert!(!may_signal(502, 501, Some(502)));
+        // Root, as an exec into the container may be: the process must be the
+        // file owner's, or the file root's.
+        assert!(may_signal(10001, 0, Some(10001)));
+        assert!(!may_signal(10001, 0, Some(0)), "a planted file naming init");
+        assert!(!may_signal(10001, 0, None), "no /proc to read");
+        assert!(may_signal(0, 0, None));
     }
 
     #[test]

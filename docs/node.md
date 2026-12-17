@@ -354,7 +354,8 @@ holds the id in decimal and a newline, nothing else, so
   library's file lock, taken on the temporary file before its text and
   carried through the rename. The system drops it however the node dies,
   so a file nobody holds the lock on names no live node, though its
-  process id may since be a stranger's.
+  process id may since be a stranger's. The file is made new with mode
+  `0600`, so no other user can open it to take that lock.
 - A failure to write it or to take the lock is one `pid file failed` line
   just after `started`, and a failure to remove it one
   `pid file removal failed` line; neither changes anything else, and a
@@ -372,24 +373,26 @@ holds the id in decimal and a newline, nothing else, so
   container: two containerized nodes are each process 1, so they would
   take each other's file for their own.
 
-`dropset-node reload` asks the running node to reload its manifest. It
-reads `DROPSET_NODE_RUN_DIR` and nothing else, as `health` does: no
-database and no other setting, and a bad value prints the settings error
-on standard error and exits 2. It opens the pid file without following a
-link, tries the node's lock, shared so two reloads at once never take each
-other for the node, and sends SIGHUP only when the node holds it, so a
-stale file is not signalled. A link, anything but a regular file, or a
-file another user owns is not signalled either, since in a shared run
-directory such as the `/tmp` default anyone could plant and lock one. The
-one gap left is a node exiting and its id reused in the instant between
-the check and the signal. It never waits for the reload; what the node
-does on SIGHUP is in "Signals, the stop and the exit codes".
+`dropset-node reload` asks the running node to reload its manifest. It reads
+`DROPSET_NODE_RUN_DIR` and nothing else, as `health` does: no database and no
+other setting, and a bad value prints the settings error on standard error and
+exits 2. It opens the pid file without following a link, tries the node's lock,
+shared so two reloads at once never take each other for the node, and sends
+SIGHUP only when the node holds it, so a stale file is not signalled, nor a link
+or anything but a regular file. In a shared run directory such as the `/tmp`
+default another user could plant and lock a file, so a held file's owner must
+match: a caller other than root signals only through a file of its own, and
+root, which an exec into the container may run as, signals only a process owned
+by the file's owner (read from `/proc`) or through a file root owns. The one gap
+left is a node exiting and its id reused in the instant between the check and
+the signal. It never waits for the reload; what the node does on SIGHUP is in
+"Signals, the stop and the exit codes".
 
 | Exit | Stream          | Printed line                                                                   | When                                                                                                    |
 | ---- | --------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
 | `0`  | standard output | `dropset-node reload: signalled the node, pid <n>`                             | the node held the lock and the signal was sent                                                          |
 | `0`  | standard output | `dropset-node reload: no running node; the manifest is read at the next start` | no file, a link or not a regular file, not a process id, a file nobody holds, or the process gone since |
-| `5`  | standard error  | `dropset-node reload: could not signal the node, pid <n>: <reason>`            | nothing sent: the file is another user's, the lock could not be tried, or the signal was refused        |
+| `5`  | standard error  | `dropset-node reload: could not signal the node, pid <n>: <reason>`            | nothing sent: the held file's owner does not match, the lock could not be tried, or the signal refused  |
 
 Run it locally with the two required database variables and a password
 set; Ctrl-C stops it:
