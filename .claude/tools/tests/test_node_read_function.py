@@ -19,7 +19,8 @@ import types
 import unittest
 from unittest import mock
 
-TEMPLATE = pathlib.Path(__file__).resolve().parents[3] / ("infra/aws/node-database.yml")
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+TEMPLATE = ROOT / "infra" / "aws" / "node-database.yml"
 ZIPFILE_LINE = "        ZipFile: |"
 CODE_INDENT = " " * 10
 DIGEST_RE = re.compile(r"^      CodeDigest: '([0-9a-f]{32})'$", re.MULTILINE)
@@ -149,12 +150,15 @@ class TestNodeReadFunction(unittest.TestCase):
                         request_type,
                         Statements=[INJECTED],
                         Sql=INJECTED,
+                        DatabaseName="other",
                         ReaderSchema="public'; " + INJECTED + "; --",
                     ),
                     None,
                 )
                 executed = data.executed()
                 self.assertEqual(executed, list(index.STATEMENTS))
+                databases = {kw["database"] for _, kw in data.calls if "database" in kw}
+                self.assertEqual(databases, {"postgres"})
                 self.assertFalse(any("SUPERUSER" in s for s in executed))
                 self.assertEqual(data.names()[0], "begin")
                 self.assertEqual(data.names()[-1], "commit")
@@ -166,12 +170,14 @@ class TestNodeReadFunction(unittest.TestCase):
         self.assertNotIn("__SCHEMA__", joined)
         self.assertIn("n.nspname = 'reader'", joined)
 
-    def test_delete_runs_nothing(self):
-        data = FakeData()
-        index, sent = load_function(data)
-        index.handler(event("Delete", Statements=[INJECTED]), None)
-        self.assertEqual(data.calls, [])
-        self.assertEqual(sent[0][0][2], "SUCCESS")
+    def test_delete_and_unknown_types_run_nothing(self):
+        for request_type in ("Delete", "Foo"):
+            with self.subTest(request_type=request_type):
+                data = FakeData()
+                index, sent = load_function(data)
+                index.handler(event(request_type, Statements=[INJECTED]), None)
+                self.assertEqual(data.calls, [])
+                self.assertEqual(sent[0][0][2], "SUCCESS")
 
     def test_failure_rolls_back_and_reports(self):
         data = FakeData(fail_on="GRANT rds_iam")

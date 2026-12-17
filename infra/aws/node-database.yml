@@ -116,18 +116,18 @@ Resources:
             arn:${AWS::Partition}:rds-db:${AWS::Region}:${AWS::AccountId}:dbuser:${ProdCluster.DBClusterResourceId}/node_read
         Version: '2012-10-17'
     Type: 'AWS::IAM::ManagedPolicy'
-  # The role node_read (the storage design's D1, D2), declared: every create
-  # or changed update has the function run its statements, which it holds in
-  # its own code, so the resource passes none. CodeDigest is that code's
-  # digest, so a change to the statements changes a property and re-runs them;
-  # test_node_read_function.py fails while it is stale. DatabaseName and
-  # ReaderSchema re-run them when either changes, though the function reads
-  # both from its environment. It waits for the writer instance, which the
-  # Data API needs.
+  # The role node_read (the storage design's D1, D2), declared: every create or
+  # changed update has the function run its statements, which it holds in its
+  # own code, so the resource passes none. CodeDigest is that code's digest, so
+  # a change to the statements changes a property and re-runs them;
+  # .claude/tools/tests/test_node_read_function.py fails while it is stale.
+  # DatabaseName and ReaderSchema re-run them when either changes, though the
+  # function reads both from its environment. It waits for the writer instance,
+  # which the Data API needs.
   NodeReadRole:
     DependsOn: 'ProdInstance'
     Properties:
-      CodeDigest: 'd6c2ee8dd27b33565d1c7989deeb62e9'
+      CodeDigest: '01eeb9054893bc42ff42ffa5ac60cc3b'
       DatabaseName: !Ref 'DatabaseName'
       ReaderSchema: !Ref 'ReaderSchema'
       Revision: !Ref 'RoleRevision'
@@ -373,8 +373,8 @@ Resources:
           """))
           def handler(event, context): return respond(
           event, context, POOL.submit(act, event).exception())
-          def act(event): return None if (
-          event['RequestType'] == 'Delete') else run()
+          def act(event): return run() if (
+          event['RequestType'] in ('Create', 'Update')) else None
           def run(): return settle(DATA.begin_transaction(
           database=DB, **ARNS)['transactionId'])
           def settle(tx): return close(
@@ -388,7 +388,7 @@ Resources:
           def respond(event, context, error): return cfnresponse.send(
           event, context, cfnresponse.FAILED if error else cfnresponse.SUCCESS,
           {}, 'node-read-role', reason=str(error)[:1000] if error else (
-          REASONS[event['RequestType']]))
+          REASONS.get(event['RequestType'], 'Nothing run.')))
       Description: >-
         Declares the node_read database role through the RDS Data API.
       Environment:

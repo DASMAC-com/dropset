@@ -452,12 +452,22 @@ create the role and grant on others' tables, but it runs only the statements it
 holds in its own code. Of the event it reads only the request type and the
 reply fields; the database and schema come from its environment, which only the
 stack sets. So an invoke, the stack's or any other, can do one of two things:
-re-run the declaration above, which puts the role back to exactly the declared
-state, or, as a `Delete`, run nothing. It cannot run SQL of its own, and no
-committed policy grants the invoke. The resource carries the code's digest
+as a `Create` or `Update`, re-run the declaration above, which puts the role
+back to exactly the declared state, or, as any other request type, run nothing.
+Either way it sends its outcome (a failure's error text included) to the
+response URL the event names. It cannot run SQL of its own, and no committed
+policy grants the invoke. The resource carries the code's digest
 (`CodeDigest`), so a change to the statements re-runs them at the next deploy;
 `.claude/tools/tests/test_node_read_function.py` fails while the digest is
 stale, and covers an event carrying its own SQL.
+
+Since the statements live in the function's code, a rollback re-runs the old
+ones only if CloudFormation restores the function's code before it rolls back
+`NodeReadRole`. If a deploy whose statements fail lands in
+`UPDATE_ROLLBACK_FAILED` on `NodeReadRole`, continue the rollback skipping it
+(`continue-update-rollback` with `--resources-to-skip NodeReadRole`): the
+failed statements ran in one transaction, which rolled back, so the role is
+still in its prior state.
 
 A table a migration creates later is covered without a deploy: the event trigger
 `node_read_select` (its function is in the schema `node_read_trigger`) grants
