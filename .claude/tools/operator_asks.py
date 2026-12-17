@@ -210,7 +210,7 @@ def ask_kind(question: dict) -> str | None:
     text = question.get("question") or ""
     tag = _TAG_RE.match(text)
     if tag and question.get("header") == review_tier.INTEGRITY_HEADER:
-        return tag.group(1)
+        return tag.group(1) if tag.group(1) in review_tier.INTEGRITY_KINDS else None
     header = question.get("header") or ""
     if not (
         tag or _INTEGRITY_WORD_RE.search(header) or _INTEGRITY_WORD_RE.search(text)
