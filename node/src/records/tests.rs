@@ -1,10 +1,11 @@
 use std::mem::size_of;
+use std::sync::Arc;
 
 use bytes::Bytes;
 
 use super::fixtures;
 use super::{amount_digits, NodeEvent, Record, Stamped};
-use crate::model::{Amount, MarketId, Status, UnixMicros, VenueId};
+use crate::model::{Amount, Level, MarketId, Status, UnixMicros, VenueId};
 
 const BASE: usize = size_of::<Stamped>();
 
@@ -114,6 +115,46 @@ fn raw_counts_shared_bytes_in_full() {
     assert_eq!(shared.size(), full);
 }
 
+/// `n` levels, the best first.
+fn levels(n: u64) -> Arc<[Level]> {
+    (0..n)
+        .map(|i| Level {
+            price: 15_000 - i,
+            size: Amount(u128::from(i) + 1),
+        })
+        .collect()
+}
+
+#[test]
+fn sample_counts_its_market_id_and_both_level_lists() {
+    let level = size_of::<Level>();
+    let empty = fixtures::sample_of(levels(0), levels(0));
+    assert_eq!(empty.size(), BASE + market_len());
+    assert_eq!(fixtures::sample().size(), BASE + market_len() + 3 * level);
+    let lopsided = fixtures::sample_of(levels(5), levels(0));
+    assert_eq!(lopsided.size(), BASE + market_len() + 5 * level);
+    let both = fixtures::sample_of(levels(5), levels(2));
+    assert_eq!(both.size(), BASE + market_len() + 7 * level);
+}
+
+#[test]
+fn sample_shares_its_level_lists_and_counts_them_in_full() {
+    let bids = levels(4);
+    let asks = levels(3);
+    let sample = fixtures::sample_of(Arc::clone(&bids), Arc::clone(&asks));
+    let Record::Sample {
+        bids: held_bids,
+        asks: held_asks,
+        ..
+    } = &sample
+    else {
+        panic!("not a sample record");
+    };
+    assert!(Arc::ptr_eq(held_bids, &bids));
+    assert!(Arc::ptr_eq(held_asks, &asks));
+    assert_eq!(sample.size(), BASE + market_len() + 7 * size_of::<Level>());
+}
+
 #[test]
 fn print_counts_its_trade_id() {
     let Record::Print {
@@ -157,7 +198,7 @@ fn gap_holds_nothing_on_the_heap() {
 #[test]
 fn every_fixture_is_at_least_a_stamp() {
     let records = fixtures::all();
-    assert_eq!(records.len(), 5);
+    assert_eq!(records.len(), 6);
     for record in records {
         let size = record.size();
         let stamped = fixtures::stamped(record);

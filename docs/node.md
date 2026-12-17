@@ -1425,16 +1425,19 @@ task sends a record yet.
   the build commit, both filled from the binary by `Record::node`); `Status`
   (a market's new status and the one before it, `None` on its first in a
   run); `Raw` (one message exactly as the venue sent it, with no field saying
-  whether the venue is an exchange or a chain); `Print` (one trade, `side` the
-  taker's, with no fee field); and `Gap` (one per run of drops: exchange raw
-  messages lost, every other record lost, the bytes, and the first and last
-  `seq` and times). The sampled book is not built yet: it waits on the book's
-  level type. The market and venue ids are the model's.
+  whether the venue is an exchange or a chain); `Sample` (a copy of one book
+  taken by the sampler: `at` when it took it, the copy's own `received` and
+  `venue_time`, its label and decimals, and the snapshot's bid and ask lists,
+  shared and not copied); `Print` (one trade, `side` the taker's, with no fee
+  field); and `Gap` (one per run of drops: exchange raw messages lost, every
+  other record lost, the bytes, and the first and last `seq` and times). The
+  market and venue ids and the level type are the model's.
 - **The size** (`Record::size`) is the size of `Stamped` plus the length of
-  everything the record holds on the heap: the raw bytes, each string and each
-  id's text. It counts lengths, not what the allocator set aside, and counts a
-  shared part in full. It is a `match` with no wildcard arm, so a new kind does
-  not compile without a size.
+  everything the record holds on the heap: the raw bytes, each level list (its
+  length times the size of `Level`), each string and each id's text. It counts
+  lengths, not what the allocator set aside, and counts a shared part in full.
+  It is a `match` with no wildcard arm, so a new kind does not compile without a
+  size.
 - **The queue** is one unbounded channel for every kind, plus one count of the
   bytes in it, which is the bound: `DROPSET_NODE_QUEUE_MB`, in bytes as `size`
   counts them. Each entry carries its size, so the number added to the count is

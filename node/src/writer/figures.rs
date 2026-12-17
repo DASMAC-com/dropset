@@ -87,7 +87,9 @@ impl WriterFigures {
 fn venue_of(record: &Record) -> Option<VenueId> {
     match record {
         Record::Raw { venue, .. } => Some(venue.clone()),
-        Record::Status { market, .. } | Record::Print { market, .. } => Some(market.venue()),
+        Record::Status { market, .. }
+        | Record::Sample { market, .. }
+        | Record::Print { market, .. } => Some(market.venue()),
         Record::Node { .. } | Record::Gap { .. } => None,
     }
 }

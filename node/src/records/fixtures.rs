@@ -1,10 +1,12 @@
 //! One fixed value of each record kind, for this module's tests and the
 //! queue's and sender's after it.
 
+use std::sync::Arc;
+
 use bytes::Bytes;
 
 use super::{NodeEvent, Record, Stamped};
-use crate::model::{Amount, Mark, Reason, Side, StateVersion, Status, UnixMicros};
+use crate::model::{Amount, Level, Mark, Reason, Side, StateVersion, Status, UnixMicros};
 use crate::model::{MarketId, VenueId};
 
 pub fn market() -> MarketId {
@@ -47,6 +49,46 @@ pub fn raw() -> Record {
     }
 }
 
+/// A sample of the fixture market holding the given level lists.
+pub fn sample_of(bids: Arc<[Level]>, asks: Arc<[Level]>) -> Record {
+    Record::Sample {
+        market: market(),
+        version: StateVersion {
+            generation: 0,
+            count: 6,
+            mark: Mark::Sequence(41),
+        },
+        at: UnixMicros(2_800),
+        venue_time: Some(UnixMicros(2_600)),
+        received: UnixMicros(2_700),
+        price_decimals: 2,
+        base_decimals: 9,
+        quote_decimals: 6,
+        bids,
+        asks,
+    }
+}
+
+/// Two bids and one ask.
+pub fn sample() -> Record {
+    sample_of(
+        Arc::from([
+            Level {
+                price: 15_000,
+                size: Amount(2_000_000_000),
+            },
+            Level {
+                price: 14_999,
+                size: Amount(500_000_000),
+            },
+        ]),
+        Arc::from([Level {
+            price: 15_001,
+            size: Amount(1_000_000_000),
+        }]),
+    )
+}
+
 pub fn print() -> Record {
     Record::Print {
         market: market(),
@@ -80,7 +122,7 @@ pub fn gap() -> Record {
 
 /// Every kind once, in declaration order.
 pub fn all() -> Vec<Record> {
-    vec![node(), status(), raw(), print(), gap()]
+    vec![node(), status(), raw(), sample(), print(), gap()]
 }
 
 /// A record stamped as the first send of the run that started at 1,000.
