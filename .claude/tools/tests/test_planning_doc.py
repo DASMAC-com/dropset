@@ -88,7 +88,7 @@ class ScopedReads(_Stubbed):
         sizes = [int(line.split(" | ")[1].split()[0]) for line in (decisions, program)]
         self.assertGreater(sizes[0], sizes[1])
         self.assertNotIn("OVER", out)
-        self.assertIn("0 section(s) over 16000 B", err)
+        self.assertIn("0 section(s) over their limit", err)
 
     def test_a_section_past_the_knob_is_marked_over_never_refused(self):
         dev_config_fixture.use(
@@ -108,7 +108,7 @@ class ScopedReads(_Stubbed):
                 "15:  Program and timing",
             ],
         )
-        self.assertIn("3 section(s) over 40 B", err.getvalue())
+        self.assertIn("3 section(s) over their limit", err.getvalue())
 
     def test_a_bad_knob_falls_back_to_the_default_with_a_note(self):
         for raw in ("lots", 0, -5, 1.5, True):
@@ -1168,6 +1168,168 @@ class AppendUnderRun(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(calls[3][1]["content"], composed)
         self.assertIn("re-applied over a concurrent edit", err)
+
+
+def _doc(*sections):
+    """A stored document of ``(title, body)`` sections at depth one."""
+    return "".join(f"# {title}\n\n{body}\n\n" for title, body in sections)
+
+
+class SectionList(unittest.TestCase):
+    STORED = _doc(
+        (pd.DIRECTION, "posture"),
+        ("Fleet state and chains", "in flight"),
+        ("Notes for the next planning session", "handoffs"),
+    )
+
+    def _replace(self, stored, new):
+        return pd.replace_sections(stored, pd._file_blocks(new), [])[0]
+
+    def test_a_listed_section_the_document_lacks_is_added_at_its_place(self):
+        got = self._replace(self.STORED, f"# {pd.RULINGS}\n\nnone yet\n")
+        titles = [t for _, _, t in pd.read_result.iter_headings(got.splitlines())]
+        self.assertEqual(
+            titles,
+            [
+                pd.DIRECTION,
+                pd.RULINGS,
+                "Fleet state and chains",
+                "Notes for the next planning session",
+            ],
+        )
+        self.assertIn("none yet\n\n# Fleet state and chains", got)
+
+    def test_two_sections_added_at_one_place_keep_the_file_order(self):
+        new = f"# {pd.RULINGS}\n\na\n\n# Collision clusters\n\nb\n"
+        got = self._replace(self.STORED, new)
+        titles = [t for _, _, t in pd.read_result.iter_headings(got.splitlines())]
+        self.assertEqual(
+            titles[1:4], [pd.RULINGS, "Fleet state and chains", "Collision clusters"]
+        )
+
+    def test_a_section_added_with_none_stored_after_it_lands_last(self):
+        stored = _doc((pd.DIRECTION, "posture")).rstrip("\n")  # no final newline
+        got = self._replace(stored, "# In-session notes\n\nn\n")
+        self.assertEqual(
+            got, f"# {pd.DIRECTION}\n\nposture\n\n# In-session notes\n\nn\n"
+        )
+
+    def test_a_listed_heading_at_the_wrong_depth_is_not_added(self):
+        with self.assertRaises(pd.PlanningDocError):
+            self._replace(self.STORED, f"## {pd.RULINGS}\n\nx\n")
+
+    def test_two_blocks_naming_one_section_are_refused(self):
+        new = "# Notes for the next planning session\n\na\n\n"
+        new += "# Notes for the next scheduler session\n\nb\n"
+        with self.assertRaises(pd.PlanningDocError):
+            self._replace(self.STORED, new)
+
+    def test_sections_added_out_of_order_land_in_list_order(self):
+        new = "# Collision clusters\n\nb\n\n" + f"# {pd.RULINGS}\n\na\n"
+        got = self._replace(self.STORED, new)
+        self.assertLess(got.index(pd.RULINGS), got.index("# Fleet state"))
+        self.assertLess(got.index("# Fleet state"), got.index("# Collision"))
+
+    def test_a_section_lands_before_the_later_one_stored(self):
+        got = self._replace(self.STORED, "# In-session notes\n\nn\n")
+        self.assertLess(got.index("# In-session notes"), got.index("handoffs"))
+
+    def test_a_heading_the_list_does_not_name_is_still_refused(self):
+        with self.assertRaises(pd.PlanningDocError):
+            self._replace(self.STORED, "# Kick-off inputs\n\nx\n")
+
+    def test_either_title_of_the_last_section_matches_the_stored_one(self):
+        old = _doc(("Notes for the next planning session", "old"))
+        new = _doc(("Notes for the next scheduler session", "old"))
+        for stored in (old, new):
+            for title in pd.SECTIONS[-1][0], pd.SECTIONS[-1].aliases[0]:
+                got = self._replace(stored, f"# {title}\n\nfresh\n")
+                self.assertIn("fresh", got)
+                self.assertNotIn("old", got)
+                self.assertEqual(got.count("# Notes for the next"), 1)
+            appended = pd.append_under(stored, pd.SECTIONS[-1].title, "- more")
+            self.assertIn("- more", appended)
+
+    def test_the_heading_map_marks_each_section_against_its_own_limit(self):
+        rows = pd.sized_headings(
+            (
+                f"# {pd.DIRECTION}\n"
+                + "x" * 8100
+                + "\n# Collision clusters\n"
+                + "y" * 9000
+            ).splitlines(),
+            16000,
+        )
+        self.assertTrue(rows[0].endswith(f"B OVER {pd.HARD_LIMIT}"))
+        self.assertNotIn("OVER", rows[1])
+        total, cap, figures = pd.byte_figures(self.STORED)
+        self.assertEqual(total, len(self.STORED.encode()))
+        self.assertEqual(figures[0][0], pd.DIRECTION)
+        self.assertEqual(figures[0][2], pd.HARD_LIMIT)
+        self.assertEqual(figures[1][2], pd.section_bound()[0])
+
+
+class HardLimits(unittest.TestCase):
+    def _check(self, content, written, stored=""):
+        return pd.limit_check(content, written, stored)
+
+    def test_a_rulings_write_over_8000_is_refused_naming_size_and_limit(self):
+        doc = _doc((pd.RULINGS, "r" * 8100))
+        refusals, warnings = self._check(doc, [pd.RULINGS])
+        self.assertEqual(warnings, [])
+        self.assertIn("8,1", refusals[0])
+        self.assertIn("8,000 B limit", refusals[0])
+
+    def test_the_direction_is_warned_until_the_rulings_section_exists(self):
+        doc = _doc((pd.DIRECTION, "d" * 8100))
+        refusals, warnings = self._check(doc, [pd.DIRECTION])
+        self.assertEqual(refusals, [])
+        self.assertIn(pd.RULINGS, warnings[0])
+        stored = _doc((pd.DIRECTION, "d"), (pd.RULINGS, "ok"))
+        both = _doc((pd.DIRECTION, "d" * 8100), (pd.RULINGS, "ok"))
+        refusals, warnings = self._check(both, [pd.DIRECTION], stored)
+        self.assertEqual(len(refusals), 1)
+        self.assertEqual(warnings, [])
+
+    def test_a_section_the_write_did_not_touch_never_wedges_it(self):
+        stored = _doc(
+            (pd.DIRECTION, "d" * 8100), (pd.RULINGS, "ok"), ("In-session notes", "o")
+        )
+        doc = stored.replace("\no\n", "\nn\n")
+        self.assertEqual(self._check(doc, ["In-session notes"], stored), ([], []))
+
+    def test_a_subsection_write_cannot_push_a_hard_section_over(self):
+        stored = _doc((pd.RULINGS, "ok"))
+        doc = stored.rstrip("\n") + "\n\n## An entry\n\n" + "e" * 8100 + "\n"
+        refusals, _ = self._check(doc, ["An entry"], stored)
+        self.assertEqual(len(refusals), 1)
+
+    def test_an_identical_rewrite_is_no_size_refusal(self):
+        doc = _doc((pd.RULINGS, "r" * 8100))
+        self.assertEqual(self._check(doc, [pd.RULINGS], doc), ([], []))
+
+    def test_a_soft_section_over_its_knob_is_never_refused(self):
+        doc = _doc(("Fleet state and chains", "f" * 20000))
+        self.assertEqual(self._check(doc, ["Fleet state and chains"]), ([], []))
+
+    def test_the_run_refuses_before_any_write(self):
+        stored = _doc((pd.RULINGS, "ok"))
+        new = f"# {pd.RULINGS}\n\n" + "r" * 8100 + "\n"
+        calls = []
+
+        def post(api_key, query, variables, error):
+            calls.append(query)
+            return {"document": {"title": "Planning", "content": stored}}
+
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "changed.md")
+            Path(path).write_text(new, encoding="utf-8")
+            with mock.patch.object(pd.linear_api, "post", side_effect=post):
+                with mock.patch.dict(os.environ, ENV, clear=True):
+                    with self.assertRaises(pd.PlanningDocError) as ctx:
+                        pd.run(["planning_doc.py", "replace-sections", "--file", path])
+        self.assertIn("nothing was written", str(ctx.exception))
+        self.assertEqual(len(calls), 1, "only the fetch, never an update")
 
 
 class Failures(unittest.TestCase):

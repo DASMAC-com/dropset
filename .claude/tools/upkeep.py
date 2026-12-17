@@ -67,9 +67,9 @@ refuses the whole pass, since every later step assumes it.
     key, then the row, untracked and retired counts — never a model id or a secret reference;
 10. the open count of each parked milestone, with its direction since the
     previous stamp — the line the ``schedule`` bootstrap says; then (its own
-    ``planning`` step) the Planning document's size in characters per top-level
-    section and in total, an over-target line marked ``OVER`` against the
-    advisory ``PLANNING_*_TARGET`` constants, never a failure;
+    ``planning`` step) the Planning document's size in bytes per top-level
+    section and in total, an over-limit line marked ``OVER`` against the
+    limits ``planning_doc`` holds, never a failure;
 11. convention-reference check, hook-wiring check, the MCP-server audit
     (``mcp_audit --json``), the skill-size watch line
     (``skill_size --utilization``), allowlist cruft (the shared project-local
@@ -211,7 +211,6 @@ import linear_api
 import planning_doc
 import prune_conversations
 import prune_worktrees
-import read_result
 import session_digest
 import store_check
 import substrate_purge
@@ -515,41 +514,20 @@ def linear_planning() -> str:
     return content
 
 
-# The Planning document's size targets, in characters. ADVISORY only: an over
+# The Planning document's sizes are the document tool's: its byte figures
+# against its own limits (``planning_doc.SECTIONS`` and the two knobs). An over
 # line is marked for the curator's close-out to answer (a delete or a one-line
-# reason), never a failure, an exit code or a refused write (the 12-03 ruling).
-PLANNING_TOTAL_TARGET = 60_000
-PLANNING_DIRECTION_TARGET = 8_000
-# The direction section, matched by its heading's leading words.
-PLANNING_DIRECTION_HEADING = "Current direction"
+# reason); the report never fails on it.
+def planning_sizes(content: str) -> tuple[int, int, list[tuple[str, int, int]]]:
+    """``(total, total limit, [(heading, bytes, limit)])``, one row per
+    top-level section (subsections included in its size)."""
+    return planning_doc.byte_figures(content)
 
 
-def planning_sizes(content: str) -> tuple[int, list[tuple[str, int, int | None]]]:
-    """``(total, [(heading, chars, target)])``: the document's length and each
-    top-level section's, a section running to the next top-level heading, so
-    it includes its subsections. ``target`` is None for a section with none."""
-    lines = content.splitlines(keepends=True)
-    heads = list(read_result.iter_headings([ln.rstrip("\n") for ln in lines]))
-    top = min((d for _, d, _ in heads), default=0)
-    tops = [(i, text) for i, d, text in heads if d == top]
-    out = []
-    for n, (i, text) in enumerate(tops):
-        end = tops[n + 1][0] if n + 1 < len(tops) else len(lines)
-        target = (
-            PLANNING_DIRECTION_TARGET
-            if text.startswith(PLANNING_DIRECTION_HEADING)
-            else None
-        )
-        out.append((text, sum(len(ln) for ln in lines[i:end]), target))
-    return len(content), out
-
-
-def size_line(name: str, chars: int, target: int | None) -> str:
-    """``name: 9,120 chars (target 8,000) OVER`` — the mark on an over line."""
-    if target is None:
-        return f"{name}: {chars:,} chars"
-    mark = " OVER" if chars > target else ""
-    return f"{name}: {chars:,} chars (target {target:,}){mark}"
+def size_line(name: str, size: int, limit: int) -> str:
+    """``name: 9,120 B (limit 8,000) OVER`` — the mark on an over line."""
+    mark = " OVER" if size > limit else ""
+    return f"{name}: {size:,} B (limit {limit:,}){mark}"
 
 
 # --- steps -----------------------------------------------------------------
@@ -908,13 +886,11 @@ def step_planning(ctx: Ctx) -> None:
     except Exception as e:  # noqa: BLE001 — a failed read is a line, not a crash
         ctx.record("planning", f"Linear unreachable ({first_line(str(e))})", False)
         return
-    total, sections = planning_sizes(content)
-    over = total > PLANNING_TOTAL_TARGET or any(
-        t is not None and c > t for _, c, t in sections
-    )
+    total, total_limit, sections = planning_sizes(content)
+    over = total > total_limit or any(size > limit for _, size, limit in sections)
     ctx.record(
         "planning",
-        size_line("total", total, PLANNING_TOTAL_TARGET),
+        size_line("total", total, total_limit),
         kind=ATTENTION if over else CHANGED,
         sections=[size_line(*s) for s in sections],
     )

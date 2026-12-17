@@ -64,7 +64,7 @@ unread by the next bootstrap and swept at the next close-out.
 ## The deliverable: the whole document, section-patched
 
 **The close-out deliverable is the whole document, brought** to the ephemeral
-shape `schedule` → "The Planning document is the living state" names and nothing
+shape `docs/conventions/planning-document.md` → "The sections" names and nothing
 else. **It holds what current and ongoing objectives need; history is deleted,
 never archived.** A passage whose issues are all Done or canceled, or that a
 later state of play supersedes, is deleted whole: there is no archive document,
@@ -80,11 +80,10 @@ Carry no operator-actions list: an open operator action is an `[Operator]`
 issue, never document text.
 
 **Answer every over-target size line.** The upkeep report's `planning`
-step sizes each top-level section and the whole document in characters against
-advisory targets (60,000 whole, 8,000 for the direction section). For each line
-marked `OVER`, the close-out either deletes under the rule above or names a
-one-line reason in your tab beside the inbox and operator counts. Nothing fails,
-and no write is refused, on a size.
+step sizes each top-level section and the whole document in bytes against the
+tool's limits (`planning-document.md` → "Limits"). For each line marked `OVER`,
+the close-out either deletes under the rule above or names a one-line reason in
+your tab beside the inbox and operator counts. The report never fails on a size.
 
 **The day report** goes under `Session-metrics state`, carried from the
 scheduler's last checkpoint: the PRs merged today
