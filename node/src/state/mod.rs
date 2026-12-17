@@ -127,6 +127,8 @@ impl StateStore {
             shared,
             set: topic(vec![]),
         };
+        // In market order, a market named twice keeping its last load.
+        let markets: BTreeMap<_, _> = markets.into_iter().collect();
         store.add(&mut store.write(), markets);
         store.set.publish(store.markets());
         store
@@ -263,7 +265,8 @@ impl StateStore {
         self.read().current.keys().cloned().collect()
     }
 
-    /// A reader of the set of markets, which has seen the set now.
+    /// A reader of the set of markets, which has seen the set now. Call it
+    /// before `markets`: the other order misses a reload between the two.
     #[cfg_attr(not(test), expect(dead_code, reason = "the reload's readers watch it"))]
     pub fn watch_markets(&self) -> MarketsReader {
         MarketsReader::new(self.set.reader())

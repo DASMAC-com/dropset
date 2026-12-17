@@ -1221,7 +1221,8 @@ build the store, so only its tests reach it.
   `markets`, `writer`, `task_ended` and a reload, never by a publish.
   `markets` lists the current set, and `watch_markets` returns a
   `MarketsReader`, whose `changed` waits for the next reload that adds or
-  removes a market and returns the new set.
+  removes a market and returns the new set. A reader calls `watch_markets`
+  before `markets`, since the other order misses a reload between the two.
 - **A reload**: the supervisor's one call, `reload`, names the markets added,
   each with its venue's load counters, and the markets removed; it is made
   after the removed markets' tasks have ended and before any new task starts,
