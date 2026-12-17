@@ -115,7 +115,7 @@ fn raw_counts_shared_bytes_in_full() {
     assert_eq!(shared.size(), full);
 }
 
-/// `n` levels, the best first.
+/// `n` levels, prices falling from 15,000.
 fn levels(n: u64) -> Arc<[Level]> {
     (0..n)
         .map(|i| Level {
