@@ -27,14 +27,15 @@ env:
   # build silently downloads the new release.
   PLATFORM_TOOLS_VERSION: 'v1.57'
   # The crates.io SBF builder, at an exact pin. Keep it at or above the
-  # minimum the Makefile's check-sbf hard-codes, which it does not read from
-  # here.
+  # minimum the Makefile's check-sbf hard-codes; the tools tests fail on a
+  # drift (.github/scripts/program_cache_key.py's version check), as they do
+  # for ANCHOR_VERSION and SOLANA_VERSION.
   SBF_VERSION: '4.6.0'
   # Route sccache at GitHub's own Actions cache (no S3/external service).
   SCCACHE_GHA_ENABLED: 'true'
   # The latest stable Agave, above the later of the two lines SIMD-0500 is
   # listed for on mainnet (4.3 or 4.4). Keep it at or above the minimum the
-  # Makefile's check-solana hard-codes, which it does not read from here.
+  # Makefile's check-solana hard-codes.
   SOLANA_VERSION: 'v4.5.0'
 jobs:
   # Decide whether the changed files can affect the Rust test suite. On a
@@ -224,28 +225,30 @@ jobs:
         shared-key: 'rust-test-${{ runner.os }}'
     # Cache the built program .so itself — rust-cache prunes workspace-crate
     # artifacts and never restores the SBF target, so without this the .so is
-    # recompiled from scratch every run. The key is content-addressed over
-    # every input that determines the binary (program + math-core sources, the
-    # lockfile, the workspace/build config — the Makefile included, since it
-    # holds the `anchor build` recipes and their feature flags — and the pinned
-    # toolchain), so an exact hit means the cached .so is valid and the build
-    # step below is skipped; any program change misses and rebuilds. Restored
-    # after rust-cache so it lands on top of the restored target/. It also
-    # holds the test-only calling program `cpi_caller.so`, which
-    # `make program` builds beside it and the CPI suite loads.
+    # recompiled from scratch every run. One script owns the key, content-
+    # addressed over every input that can change the binary and as little
+    # else as it can (docs/ci.md, "3. What the caches are expected to do"),
+    # so an exact hit means the cached .so is valid and the build step below
+    # is skipped; any program change misses and rebuilds. Restored after
+    # rust-cache so it lands on top of the restored target/, and saved
+    # straight after the build, so a job whose tests then fail keeps the
+    # artifact. It also holds the test-only calling program `cpi_caller.so`,
+    # which `make program` builds beside it and the CPI suite loads.
+    - id: 'sbf-key'
+      if: |
+        needs.changes.outputs.code == 'true'
+      name: 'Compute program cache key'
+      run: >-
+        python3 .github/scripts/program_cache_key.py key default
+        --github-output
     - id: 'sbf-cache'
       if: |
         needs.changes.outputs.code == 'true'
-      name: 'Cache program .so'
+      name: 'Restore program .so'
       uses: >- # v5.1.0
-        actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
       with:
-        key: 'sbf-default-${{ runner.os }}-${{ env.SOLANA_VERSION }}-${{
-              env.ANCHOR_VERSION }}-${{ env.SBF_VERSION }}-${{
-              hashFiles(''programs/dropset/**'', ''programs/cpi-caller/**'',
-              ''sdk/math-core/**'', ''Cargo.lock'', ''Cargo.toml'',
-              ''Anchor.toml'', ''Makefile'')
-              }}'
+        key: '${{ steps.sbf-key.outputs.key }}'
         path: |
           target/deploy/dropset.so
           target/deploy/cpi_caller.so
@@ -266,6 +269,19 @@ jobs:
         && steps.sbf-cache.outputs.cache-hit != 'true'
       name: 'Build program (.so)'
       run: 'make program'
+    # Saved on a miss once the build succeeds, from any ref, before the tests
+    # can fail the job.
+    - if: |
+        needs.changes.outputs.code == 'true'
+        && steps.sbf-cache.outputs.cache-hit != 'true'
+      name: 'Save program .so'
+      uses: >- # v5.1.0
+        actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        key: '${{ steps.sbf-key.outputs.key }}'
+        path: |
+          target/deploy/dropset.so
+          target/deploy/cpi_caller.so
     # Install the nextest runner (downloaded binary, not compiled). Pinned in
     # every job that installs it, so a required check never floats onto a new
     # runner release; bump them together.
@@ -313,10 +329,12 @@ jobs:
       name: 'Cache effectiveness summary'
       run: |
         H='${{ steps.sbf-cache.outputs.cache-hit }}'
+        K='${{ steps.sbf-key.outputs.key }}'
         S="$GITHUB_STEP_SUMMARY"
         echo '### Cache effectiveness' >>"$S"
         echo '```' >>"$S"
         echo "SBF cache hit: ${H:-unknown}" >>"$S"
+        echo "SBF cache key: ${K:-unknown}" >>"$S"
         sccache --show-stats >>"$S"
         echo '```' >>"$S"
   test-no-teardown:
@@ -379,19 +397,23 @@ jobs:
     # Feature-off counterpart of the `test` job's SBF cache. Keyed with its
     # own `no-teardown` tag so the two jobs cache distinct binaries (the .so
     # built without `admin-teardown`) under the same path without clobbering
-    # each other. Exact hit skips the build step below.
+    # each other. Exact hit skips the build step below; a miss saves straight
+    # after the build. See the `test` job's key step.
+    - id: 'sbf-key'
+      if: |
+        needs.changes.outputs.code == 'true'
+      name: 'Compute program cache key'
+      run: >-
+        python3 .github/scripts/program_cache_key.py key no-teardown
+        --github-output
     - id: 'sbf-cache'
       if: |
         needs.changes.outputs.code == 'true'
-      name: 'Cache program .so'
+      name: 'Restore program .so'
       uses: >- # v5.1.0
-        actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
       with:
-        key: 'sbf-no-teardown-${{ runner.os }}-${{ env.SOLANA_VERSION }}-${{
-              env.ANCHOR_VERSION }}-${{ env.SBF_VERSION }}-${{
-              hashFiles(''programs/dropset/**'', ''sdk/math-core/**'',
-              ''Cargo.lock'', ''Cargo.toml'', ''Anchor.toml'', ''Makefile'')
-              }}'
+        key: '${{ steps.sbf-key.outputs.key }}'
         path: 'target/deploy/dropset.so'
     # target/deploy/ is git-ignored, so materialize the program keypair from
     # its canonical home (keys/AAAA.json) before the build and tests run.
@@ -410,6 +432,15 @@ jobs:
         && steps.sbf-cache.outputs.cache-hit != 'true'
       name: 'Build program (.so, no teardown)'
       run: 'make program-no-teardown'
+    - if: |
+        needs.changes.outputs.code == 'true'
+        && steps.sbf-cache.outputs.cache-hit != 'true'
+      name: 'Save program .so'
+      uses: >- # v5.1.0
+        actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        key: '${{ steps.sbf-key.outputs.key }}'
+        path: 'target/deploy/dropset.so'
     # Install the nextest runner (downloaded binary, not compiled).
     - if: |
         needs.changes.outputs.code == 'true'
@@ -436,10 +467,12 @@ jobs:
       name: 'Cache effectiveness summary'
       run: |
         H='${{ steps.sbf-cache.outputs.cache-hit }}'
+        K='${{ steps.sbf-key.outputs.key }}'
         S="$GITHUB_STEP_SUMMARY"
         echo '### Cache effectiveness' >>"$S"
         echo '```' >>"$S"
         echo "SBF cache hit: ${H:-unknown}" >>"$S"
+        echo "SBF cache key: ${K:-unknown}" >>"$S"
         sccache --show-stats >>"$S"
         echo '```' >>"$S"
   # Rust↔ASM parity guard. A standalone job (no `needs` beyond `changes`)
@@ -495,22 +528,26 @@ jobs:
           ${{ github.event_name == 'push'
           && github.ref == 'refs/heads/main' }}
         shared-key: 'rust-test-${{ runner.os }}'
-    # Cache BOTH parity artifacts under one content-addressed key (same
-    # inputs as the other jobs' SBF caches, distinct `parity` tag). An
+    # Cache BOTH parity artifacts under one content-addressed key (the
+    # no-teardown key's inputs, distinct `parity` tag). An
     # exact hit restores the pair and skips the two `cargo build-sbf`
-    # runs `make program-parity` would otherwise do.
+    # runs `make program-parity` would otherwise do; a miss saves straight
+    # after the build. See the `test` job's key step.
+    - id: 'sbf-key'
+      if: |
+        needs.changes.outputs.code == 'true'
+      name: 'Compute program cache key'
+      run: >-
+        python3 .github/scripts/program_cache_key.py key parity
+        --github-output
     - id: 'sbf-cache'
       if: |
         needs.changes.outputs.code == 'true'
-      name: 'Cache parity program .so pair'
+      name: 'Restore parity program .so pair'
       uses: >- # v5.1.0
-        actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
       with:
-        key: 'sbf-parity-${{ runner.os }}-${{ env.SOLANA_VERSION }}-${{
-              env.ANCHOR_VERSION }}-${{ env.SBF_VERSION }}-${{
-              hashFiles(''programs/dropset/**'', ''sdk/math-core/**'',
-              ''Cargo.lock'', ''Cargo.toml'', ''Anchor.toml'', ''Makefile'')
-              }}'
+        key: '${{ steps.sbf-key.outputs.key }}'
         path: |
           target/deploy/dropset.so
           target/deploy/dropset_ref.so
@@ -525,6 +562,17 @@ jobs:
         && steps.sbf-cache.outputs.cache-hit != 'true'
       name: 'Build both program artifacts (.so)'
       run: 'make program-parity'
+    - if: |
+        needs.changes.outputs.code == 'true'
+        && steps.sbf-cache.outputs.cache-hit != 'true'
+      name: 'Save parity program .so pair'
+      uses: >- # v5.1.0
+        actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        key: '${{ steps.sbf-key.outputs.key }}'
+        path: |
+          target/deploy/dropset.so
+          target/deploy/dropset_ref.so
     # Fail fast if either artifact is missing, BEFORE the suite runs. The
     # comparison tests skip when the reference oracle is absent and a skip
     # scores as a pass, so without a guard the whole Rust<->ASM guarantee
@@ -565,10 +613,12 @@ jobs:
       name: 'Cache effectiveness summary'
       run: |
         H='${{ steps.sbf-cache.outputs.cache-hit }}'
+        K='${{ steps.sbf-key.outputs.key }}'
         S="$GITHUB_STEP_SUMMARY"
         echo '### Cache effectiveness' >>"$S"
         echo '```' >>"$S"
         echo "SBF cache hit: ${H:-unknown}" >>"$S"
+        echo "SBF cache key: ${K:-unknown}" >>"$S"
         sccache --show-stats >>"$S"
         echo '```' >>"$S"
   # The tests that need a running Postgres, each starting its own in a Docker

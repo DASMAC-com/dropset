@@ -309,6 +309,19 @@ def parse_workflow(text: str) -> Workflow:
     return Workflow(gates, jobs)
 
 
+_INCLUDE_RE = re.compile(r"^include\s+(\S+)\s*$", re.MULTILINE)
+
+
+def makefile_with_includes(root: Path) -> str:
+    """The root Makefile's text with each file it `include`s appended
+    (one level: `programs/dropset/program.mk` holds the program recipes)."""
+    text = (root / MAKEFILE).read_text()
+    parts = [text]
+    for rel in _INCLUDE_RE.findall(text):
+        parts.append((root / rel).read_text())
+    return "\n".join(parts)
+
+
 def makefile_targets(text: str) -> set[str]:
     """Every target a rule line of the Makefile defines."""
     out: set[str] = set()
@@ -804,7 +817,7 @@ def check_tree(root: Path) -> tuple[list[str], str]:
     problems = check(
         workflows,
         manifest,
-        (root / MAKEFILE).read_text(),
+        makefile_with_includes(root),
         (root / RULESET_DOC).read_text(),
     )
     problems += check_reach(

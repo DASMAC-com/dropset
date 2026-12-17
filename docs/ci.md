@@ -133,14 +133,24 @@ entry:
 - **sccache**, whole-workspace — content-addressed rustc objects, wired only
   onto the nextest steps. This is what covers the workspace crates and test
   binaries that rust-cache prunes.
-- **The SBF `.so` cache**, one entry per feature set — content-addressed over
-  the program sources and the build config, the Makefile included (it holds
-  the `anchor build` recipes and their feature flags: `program`,
-  `program-no-teardown`, `program-parity`), so any Makefile edit misses it.
-  No recipe pins the sBPF version; the toolchain default picks it, and
-  `SOLANA_VERSION`, `ANCHOR_VERSION` and `SBF_VERSION` are literal
-  components of every `sbf-*` key. An exact hit skips
-  `cargo build-sbf` entirely.
+- **The SBF `.so` cache**, one entry per feature set (`default`,
+  `no-teardown`, `parity`). Its key comes from
+  `.github/scripts/program_cache_key.py`, which hashes only what can change
+  the binary. The inputs are the program and math-core sources and
+  manifests, the program's build script, the workspace `Cargo.toml`,
+  `Anchor.toml`, `rust-toolchain.toml`, `keys/AAAA.json` (which
+  `anchor keys sync` writes into `declare_id!`), the build wrapper, the
+  recipes in `programs/dropset/program.mk` and the script itself. The
+  `default` entry adds `programs/cpi-caller/`. Instead of the whole
+  `Cargo.lock`, the key takes the program's dependency closure out of it.
+  The root Makefile, the program's tests and the wrapper's test are left
+  out, so editing them restores the entry. No recipe pins the sBPF version;
+  the toolchain default picks it, and the runner OS, `SOLANA_VERSION`,
+  `ANCHOR_VERSION`, `SBF_VERSION` and `PLATFORM_TOOLS_VERSION` are literal
+  components of every `sbf-*` key. The tools tests fail when those versions
+  drift from the Makefile's anchor pin and its SBF and Solana floors. An
+  exact hit skips `cargo build-sbf` entirely. A miss saves straight after
+  the build step, so a job whose tests then fail keeps the artifact.
 - **The Solana toolchain cache**, one entry — keyed on the pinned Solana,
   anchor-cli, platform-tools and crates.io cargo-build-sbf versions.
 
@@ -187,7 +197,7 @@ What it does not cover:
   run seeded a PR-scoped copy for those re-runs. Queue runs that land before
   the post-merge push has saved the new key miss too.
 - **sccache, the SBF caches, and other workflows' caches.** They still save
-  from every ref. The SBF entries are about 100 KB each. sccache writes
+  from every ref. The SBF entries are about 135 KB each. sccache writes
   per-object entries as it compiles, so these steps cannot gate it. The
   `pnpm`, `pre-commit` and `pip` caches belong to workflows this rule does
   not touch. They can still crowd main's entries under the limit.
@@ -253,8 +263,8 @@ longer saved.
 Every Rust test job that compiles ends with a `Cache effectiveness summary`
 step writing `sccache --show-stats` into the run summary, fenced so the
 column-aligned table survives Markdown rendering. All three also report their
-SBF cache hit flag. `test-postgres` runs without sccache, so it has no such
-step.
+SBF cache hit flag and key, so a wrong restore can be read from the run.
+`test-postgres` runs without sccache, so it has no such step.
 The step runs on failure but not on cancellation, and it is
 `continue-on-error` — a visibility guard must never be the thing that reds
 an otherwise-green job. The point is that a regression to cold compiles
@@ -374,7 +384,7 @@ owns, such as `Cargo.lock` or `rust-toolchain.toml`, gives the whole
 workspace. Two refinements sit in the tool's `ARTIFACT_CONSUMERS` table,
 since the graph cannot see them: the program crate in the set runs
 `make program` first and brings in every crate whose tests load the `.so`,
-and a change to that build's own inputs (the `Makefile` recipe,
+and a change to that build's own inputs (the root `Makefile`,
 `Anchor.toml`) puts the program crate in the set. The test-only calling
 program (`programs/cpi-caller`) brings in the program crate, whose
 `make program` builds its `.so` too.

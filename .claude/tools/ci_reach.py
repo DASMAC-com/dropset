@@ -71,8 +71,9 @@ ALWAYS_PATHS = (
     "infra/aws/**",
 )
 
-#: The gate's own inputs, and the Makefile every target's recipe lives in: a
-#: change to any of them reaches everything.
+#: The gate's own inputs, and the Makefile every target's recipe lives in
+#: (with the program recipes it includes): a change to any of them reaches
+#: everything.
 EVERY_CLASS_PATHS = (
     "cfg/ci-mirror.json",
     ".claude/tools/ci_mirror.py",
@@ -81,6 +82,7 @@ EVERY_CLASS_PATHS = (
     ".claude/tools/gate_memory.py",
     ".claude/tools/cargo_scope.py",
     "Makefile",
+    "programs/dropset/program.mk",
 )
 ALL = frozenset(ci_mirror.CLASSES)
 
