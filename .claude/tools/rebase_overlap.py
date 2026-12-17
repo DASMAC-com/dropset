@@ -820,19 +820,16 @@ def recorded_fingerprint(path: Path | None) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def refresh_gate_head(path: Path, head: str | None) -> None:
-    """Point the gate file's ``head`` at the rebased head and mark its base
-    fresh (the capture just ran on the fetched base), so step 4's check that
-    the gate line's head is HEAD still holds after a skipped verify; the
-    diff, so its ``targets``, is unchanged. Best-effort: an unwritable file
-    leaves the old head, which only makes the next reader re-run the gate."""
-    try:
-        data = json.loads(path.read_text())
-        data["head"] = head
-        data["base_fresh"] = True
-        path.write_text(json.dumps(data, indent=2) + "\n")
-    except (OSError, ValueError, TypeError, AttributeError):
-        pass
+def rewrite_gate(base: str, path: Path) -> str:
+    """Re-capture the gate file on the rebased head, the freshness re-check a
+    green ``verify_head.py --gate-out`` ends with, so a skipped verify leaves
+    step 4's and step 11's reader a file whose ``head``, ``base_fresh`` and
+    ``targets`` describe this head and base, never an old one patched. Returns
+    ``gate_check``'s digest line; a capture it could not write leaves the file
+    absent, which only makes the next reader re-run the gate."""
+    import verify_head
+
+    return verify_head.gate_check(base, path)
 
 
 def verify(
@@ -863,12 +860,13 @@ def verify(
     path = gate_file(gate_out)
     recorded = recorded_fingerprint(path) if may_skip else None
     if recorded and recorded == captured.get("fingerprint"):
-        refresh_gate_head(path, captured.get("head"))
+        digest = rewrite_gate(base, path)
         return 0, {
             "capture": captured,
             "verify_head": (
                 f"verify-head: skipped, the overlap needs no re-verify and the "
-                f"fingerprint {recorded[:12]} matches the last green gate"
+                f"fingerprint {recorded[:12]} matches the last green gate | "
+                f"{digest}"
             ),
         }
     code, verdict = run_verify(gate_out, base)

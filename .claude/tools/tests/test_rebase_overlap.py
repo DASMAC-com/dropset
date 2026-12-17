@@ -828,8 +828,8 @@ class FetchModeTests(unittest.TestCase):
 
     def _verify_with_gate(self, recorded, may_skip=True, ready=True):
         """``ro.verify`` against a gate file recording ``recorded`` (``None``:
-        no file); returns the result, the verify mock and the file's content
-        afterwards (``None`` when absent)."""
+        no file); returns the result, the verify mock and the gate-rewrite
+        mock."""
         captured = self.READY
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "gate.json"
@@ -846,21 +846,24 @@ class FetchModeTests(unittest.TestCase):
                 mock.patch.object(
                     ro, "run_verify", return_value=(0, "verify-head: GREEN x")
                 ) as ver,
+                mock.patch.object(
+                    ro, "rewrite_gate", return_value="verify-head: gate ready=true"
+                ) as rewrite,
             ):
                 result = ro.verify("main", gate_out=str(path), may_skip=may_skip)
-            after = json.loads(path.read_text("utf-8")) if path.exists() else None
-        return result, ver, after
+        self.rewrite_path = path
+        return result, ver, rewrite
 
     def test_verify_skips_the_run_on_a_matching_fingerprint(self):
-        (code, block), ver, after = self._verify_with_gate("f" * 64)
+        (code, block), ver, rewrite = self._verify_with_gate("f" * 64)
         self.assertEqual(code, 0)
         ver.assert_not_called()
         self.assertIn("verify-head: skipped", block["verify_head"])
         self.assertIn("f" * 12, block["verify_head"])
-        # The gate file follows the rebased head and base, so step 4's head
-        # check and its `fresh:` read hold.
-        self.assertEqual(after["head"], "a" * 40)
-        self.assertIs(after["base_fresh"], True)
+        # The gate file is re-captured on this head and base, never patched,
+        # so step 4's head check and step 11's targets describe this head.
+        rewrite.assert_called_once_with("main", self.rewrite_path)
+        self.assertIn("verify-head: gate ready=true", block["verify_head"])
 
     def test_verify_runs_when_the_skip_does_not_hold(self):
         for name, recorded, may_skip, ready in (
@@ -870,9 +873,10 @@ class FetchModeTests(unittest.TestCase):
             ("recorded gate not ready", "f" * 64, True, False),
         ):
             with self.subTest(name):
-                (code, block), ver, _ = self._verify_with_gate(
+                (code, block), ver, rewrite = self._verify_with_gate(
                     recorded, may_skip, ready
                 )
+                rewrite.assert_not_called()
                 self.assertEqual(code, 0)
                 ver.assert_called_once()
                 self.assertEqual(block["verify_head"], "verify-head: GREEN x")
@@ -910,6 +914,7 @@ class FetchModeTests(unittest.TestCase):
                 mock.patch.object(ro, "signing_probe", return_value=(1, "LOCKED")),
                 mock.patch.object(ro, "capture", return_value=self.READY),
                 mock.patch.object(ro, "run_verify") as ver,
+                mock.patch.object(ro, "rewrite_gate", return_value="gate"),
                 redirect_stdout(out),
                 redirect_stderr(err),
             ):
