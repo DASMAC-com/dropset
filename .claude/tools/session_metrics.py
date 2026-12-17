@@ -99,6 +99,7 @@ import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import boot_figures
 import bootstrap_marker
 import flow_shapes
 import instruction_load
@@ -1400,6 +1401,7 @@ class SessionAggregator:
         self.boot = Totals()
         self.boot_ended_by: str | None = None
         self.boot_prefix_after: int | None = None
+        self.boot_figs = boot_figures.Tracker()
         # One row per billed main-loop turn, and the auto-compactions the
         # transcript records (a manual one is the operator's lever, no defect).
         self.turn_rows: list[dict] = []
@@ -1627,11 +1629,15 @@ class SessionAggregator:
                 if isinstance(f.get("type"), str):
                     label = f"{label} ({f['type']})"
                 self._add_resident("instructions", label, value_len(f["content"]))
+                if self.boot_ended_by is None:
+                    self.boot_figs.add("instructions", value_len(f["content"]))
         elif kind == "skill_listing":
             content = attachment.get("content")
             if isinstance(content, str):
                 label = "initial" if attachment.get("isInitial") else "delta"
                 self._add_resident("skill-listing", label, value_len(content))
+                if self.boot_ended_by is None:
+                    self.boot_figs.add("skills", value_len(content))
 
     def _ingest_skill_body(self, content) -> None:
         """Record an invoked skill's entry file, which arrives as an ``isMeta``
@@ -1655,6 +1661,8 @@ class SessionAggregator:
         skill_dir = text[len(SKILL_BODY_PREFIX) :].split("\n", 1)[0].strip()
         size = value_len(text)
         self._add_resident("skill", Path(skill_dir).name or "skill", size)
+        if self.boot_ended_by is None:
+            self.boot_figs.add("skills", size)
         self._injected_since_request += size
 
     def _add_resident(self, kind: str, label: str, size: int) -> None:
@@ -1715,6 +1723,9 @@ class SessionAggregator:
             self.instruction.observe_tool_use(tid, name, item.get("input"))
             if self.boot_ended_by is None:
                 self.boot_ended_by = bootstrap_marker.marker(name, item.get("input"))
+            self.boot_figs.observe_tool_use(
+                tid, name, item.get("input"), self.boot_ended_by is None
+            )
             if name == "Bash" and tid not in self._counted_bash_ids:
                 self._counted_bash_ids.add(tid)
                 command = (item.get("input") or {}).get("command")
@@ -1730,6 +1741,12 @@ class SessionAggregator:
             byte_len = value_len(content) if content is not None else 0
             self.instruction.observe_tool_result(
                 tid, byte_len, instruction_load.result_text(content)
+            )
+            self.boot_figs.observe_tool_result(
+                tid,
+                byte_len,
+                instruction_load.result_text(content),
+                len(self.turn_rows),
             )
             call = self._pending.pop(tid, None)
             if call is not None:
@@ -1907,6 +1924,9 @@ class SessionAggregator:
                 "prefix_after": self.boot_prefix_after,
                 "rows": self.boot_rows,
             },
+            "boot_figures": self.boot_figs.finish(
+                resident.bytes_per_token, self.turn_rows, self.boot_rows
+            ),
             "turn_rows": self.turn_rows,
             "compactions": self.compactions,
             "snoozes": self.snoozes,

@@ -100,6 +100,7 @@ import ci_metrics
 import ci_verdicts
 import dev_config
 import digest_cycling
+import digest_boot
 import digest_questions
 import digest_tables
 import fleet_cost
@@ -1273,6 +1274,33 @@ def bootstrap_record(report: dict) -> dict | None:
     }
 
 
+def architect_record(report: dict) -> dict | None:
+    """An architect session's rounds (turns, cost, questions, ticks and spec
+    lines at each fold) and tasks filed; ``None`` with no fold output."""
+    found = (report.get("boot_figures") or {}).get("architect")
+    if not found:
+        return None
+    rounds = []
+    for r in found["rounds"]:
+        by_model: dict[str, sm.Tokens] = {}
+        for row in r["rows"]:
+            tokens = by_model.setdefault(row["model"], sm.Tokens())
+            tokens.input += row["input"]
+            tokens.output += row["output"]
+            tokens.cache_creation += row["cache_creation"]
+            tokens.cache_read += row["cache_read"]
+        rounds.append(
+            {
+                "turns": r["turns"],
+                "cost": price(by_model),
+                "questions": r["questions"],
+                "ticks": r["ticks"],
+                "lines": r["lines"],
+            }
+        )
+    return {"rounds": rounds, "tasks": found["tasks"]}
+
+
 def turn_records(report: dict) -> list[dict]:
     """The turn record: one row per billed turn with its prefix, the four
     token tiers and its dollars (``None`` when its model is unpriced). Stored
@@ -1328,6 +1356,11 @@ def session_record(s: SessionDigest) -> dict:
         "rebases_unknown_count": s.report.get("rebases_unknown_count", 0),
         "enqueues_unread": s.report.get("enqueues_unread", 0),
         "bootstrap": bootstrap_record(s.report),
+        "bootstrap_contents": (s.report.get("boot_figures") or {}).get("contents"),
+        "planning_reads_after": (s.report.get("boot_figures") or {}).get(
+            "planning_after"
+        ),
+        "architect": architect_record(s.report) if role == "architect" else None,
         "turn_rows": turn_records(s.report) if role in digest_cycling.ROLES else None,
         "compactions": s.report.get("compactions", 0),
         "snoozes": s.report.get("snoozes", 0),
@@ -1351,6 +1384,9 @@ SESSION_RECORD_FIELDS = (
     "rebases_unknown_count",
     "enqueues_unread",
     "bootstrap",
+    "bootstrap_contents",
+    "planning_reads_after",
+    "architect",
     "turn_rows",
     "compactions",
     "snoozes",
@@ -1565,6 +1601,8 @@ def main(argv: list[str] | None = None) -> int:
     rollup = digest_tables.rollup_record(stored, args.rollup_days)
     table_lines = digest_tables.day_lines(date, day_twin["sessions"], args.tokens)
     table_lines += ["", *digest_tables.rollup_lines(rollup, args.tokens)]
+    table_lines += ["", *digest_boot.lines(stored, args.rollup_days)]
+    rollup["boot"] = digest_boot.record(stored)
     ctx = digest_questions.context_of(stored, knobs)
     for role, key in digest_cycling.KEYS.items():
         table_lines += [
