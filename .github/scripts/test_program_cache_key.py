@@ -19,7 +19,7 @@ version = "0.1.0"
 dependencies = [
  "anchor-lang",
  "dropset-math-core",
- "dup 1.0.0 (git+https://example.com/dup#9999)",
+ "dup 1.0.0 (git+https://example.com/dup)",
  "serde 1.0.0",
 ]
 

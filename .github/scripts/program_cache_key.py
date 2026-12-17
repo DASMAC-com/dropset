@@ -117,12 +117,21 @@ def lock_closure(lock_text: str, roots: tuple[str, ...]) -> list[str]:
         if version:
             candidates = [p for p in candidates if p["version"] == version]
         if source:
+            # Cargo writes the reference without a git source's `#<commit>`,
+            # which the package's own `source` keeps.
             want = source.removeprefix("(").removesuffix(")")
-            candidates = [p for p in candidates if p.get("source") == want]
+            candidates = [
+                p for p in candidates if p.get("source", "").partition("#")[0] == want
+            ]
         if len(candidates) != 1:
             raise CacheKeyError(f"Cargo.lock: cannot resolve dependency {spec!r}")
         return candidates[0]
 
+    # A path package has neither source nor checksum, so its line is name and
+    # version only: its content must be a file input. Today the closure's
+    # path packages are the roots (hashed above) and the dev-only
+    # `dropset-sdk`, which cannot reach the .so; a new non-dev path
+    # dependency of a root needs its tree added to FILE_INPUTS.
     seen: set[str] = set()
     stack = [resolve(name) for name in roots]
     while stack:
@@ -167,6 +176,8 @@ def cache_key(root: Path, variant: str, env: dict[str, str]) -> str:
         raise CacheKeyError(f"environment lacks {', '.join(missing)}")
     # The key goes to $GITHUB_OUTPUT and a quoted shell line, and
     # actions/cache refuses a comma: keep every literal to a safe charset.
+    # `-` is the key's separator, so a pre-release pin (`1.0.0-rc.1`) is
+    # refused too, loudly, rather than blurring the key's fields.
     unsafe = [n for n in names if not re.fullmatch(r"[A-Za-z0-9._]+", env[n])]
     if unsafe:
         raise CacheKeyError(f"unsafe characters in {', '.join(unsafe)}")
