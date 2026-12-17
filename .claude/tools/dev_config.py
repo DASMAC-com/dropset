@@ -15,7 +15,7 @@ manifest holds one row per key; this reader uses each row's ``key``,
 
 This module is the one parser, and it is purely mechanical: a tool or hook
 imports it and calls :func:`get` / :func:`require` in-process, so nothing
-reaches a session's context. Five subcommands serve what cannot import it:
+reaches a session's context. Six subcommands serve what cannot import it:
 
 ``shell <key>...``
     zsh-quoted ``name=value`` lines a shell function reads into locals
@@ -38,6 +38,10 @@ reaches a session's context. Five subcommands serve what cannot import it:
     and which worktrees still read a retired or untracked key. ``template``,
     ``check`` and ``compare`` live in ``dev_config_check.py``, loaded only by
     them, so this reader stays small.
+``drop <key>...``
+    The only way an agent deletes a key from the file: a key no live row
+    names, that no worktree still reads, with its comments, proved by a
+    re-parse (``dev_config_drop.py``). Names only; never a value.
 
 Secrets: ``[secrets]`` holds 1Password coordinates only, each key ending in
 ``_ref``. No subcommand writes a ``[secrets]`` or ``[mainnet_key_guard]``
@@ -711,6 +715,20 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument(
         "--json", action="store_true", help="one object, the upkeep step's"
     )
+    drop = sub.add_parser("drop", help="delete dead keys from the file")
+    drop.add_argument("keys", nargs="+")
+    drop.add_argument(
+        "--file", type=Path, help="the dev config (default: the reader's)"
+    )
+    drop.add_argument(
+        "--worktrees",
+        type=Path,
+        help="the directory of worktrees to read manifests from (default: the"
+        " base checkout's .claude/worktrees)",
+    )
+    drop.add_argument(
+        "--force", action="store_true", help="drop a key a worktree still reads"
+    )
     return parser
 
 
@@ -721,6 +739,10 @@ def main(argv: list[str] | None = None) -> int:
         import dev_config_check
 
         return dev_config_check.run(args)
+    if args.command == "drop":
+        import dev_config_drop
+
+        return dev_config_drop.run(args)
     config = DevConfig(manifest=args.manifest)
     try:
         if args.command == "shell":

@@ -874,6 +874,15 @@ class CompareTest(unittest.TestCase):
         for value in SECRET_VALUES:
             self.assertNotIn(value, out)
 
+    def test_json_splits_dead_keys_from_held_ones(self) -> None:
+        self.worktree("eng-1", ROWS + [{"key": "upkeep.armed", "kind": "toggle"}])
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        text += "[upkeep]\narmed = true\n[gone]\nx = 1\n"
+        code, out = self.live(text, "--json")
+        data = json.loads(out)
+        self.assertEqual(data["dead"], ["gone"])
+        self.assertEqual(data["held"], {"upkeep": ["eng-1"]})
+
     def test_json_clean_and_unreadable(self) -> None:
         code, out = self.live(
             FILE + '\n[linear]\nteam_id = "team-uuid-value"\n', "--json"
