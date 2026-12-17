@@ -72,7 +72,6 @@ impl WriterFigures {
     }
 
     /// Each venue's bytes accepted since start, copied out.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the venue counters"))]
     pub fn venue_bytes(&self) -> BTreeMap<VenueId, u64> {
         self.0
             .venue_bytes

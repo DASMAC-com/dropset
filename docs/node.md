@@ -249,34 +249,37 @@ their usage and database errors to standard error ("The database"),
   panic in the logger itself) is dropped, so it can neither deadlock nor
   report as fatal a panic the logger catches.
 
-| Line                       | Level | Fields, in order                                             | When                                                    |
-| -------------------------- | ----- | ------------------------------------------------------------ | ------------------------------------------------------- |
-| `started`                  | info  | `version`, `build`, `pid`, `workers`                         | once setup is over                                      |
-| `heartbeat`                | info  | the fields below                                             | from beat 0, at each heartbeat interval                 |
-| `stopping`                 | info  | `signal`                                                     | on the first SIGTERM or SIGINT                          |
-| `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`                              | a stop stage passed its deadline                        |
-| `pid file failed`          | warn  | `path`, `error`                                              | just after `started`, if the pid file was not written   |
-| `pid file removal failed`  | warn  | `path`, `error`                                              | just before `shutting down`, if it could not be removed |
-| `shutting down`            | info  | `records_unwritten`                                          | the last line of a clean stop                           |
-| `fatal`                    | error | `error`, `location`, `exit_code`                             | the last line of a failed run                           |
-| `stop already in progress` | info  | `stage`, `remaining_ms`                                      | a second stop signal during the stop                    |
-| `health file failed`       | warn  | `path`, `error`                                              | a write failed, at the first or after one that worked   |
-| `storage down`             | error | `error`, `since`                                             | storage goes down ("The storage signal")                |
-| `storage up`               | info  | `down_secs`                                                  | storage goes up ("The storage signal")                  |
-| `records dropped`          | error | `dropped_raw`, `dropped_kept`, `first_seq`                   | once per run of drops ("The records")                   |
-| `batch rejected`           | error | `records`, `first_seq`, `last_seq`, `error`                  | the first rejected batch since a clear ("The writer")   |
-| `records gap closed`       | warn  | the gap's seven fields                                       | a stored gap record is cleared ("The records")          |
-| `manifest row left out`    | warn  | `table`, `key`                                               | at a manifest load ("The manifest in memory")           |
-| `market`                   | info  | `id`, `base_decimals`, `quote_decimals`, `address` on a pool | at a manifest load, one per market that is on           |
-| `manifest loaded`          | info  | `rev`, `chains`, `venues`, `markets`; warn at 0 markets      | at a manifest load, after the `market` lines            |
-| `manifest refused`         | error | `rev` when the database was read, `errors`                   | a load gave no manifest ("The manifest in memory")      |
-| `market status`            | info  | the fields below; warn when the new status is excluded       | a market's status changes ("The state store")           |
-| `task stop overran`        | warn  | `task`, `deadline_ms`                                        | a task a plan stopped was aborted ("The supervisor")    |
-| `task failed`              | error | `task`, `error_kind`, `error`, `failures`, `restart_in_ms`   | a task failed and will be restarted                     |
-| `task panicked`            | error | `task`, `location`, `message`, `failures`, `restart_in_ms`   | a task ended in a panic, even one told to stop          |
-| `task restarted`           | info  | `task`, `failures`                                           | a failed or panicked task is started again              |
-| `task parked`              | error | `task`, `error_kind`, `error`, `failures`                    | a `config` or `auth` error parks a running task         |
-| `task finished`            | info  | `task`                                                       | a run-once task ended without an error                  |
+| Line                       | Level | Fields, in order                                             | When                                                       |
+| -------------------------- | ----- | ------------------------------------------------------------ | ---------------------------------------------------------- |
+| `started`                  | info  | `version`, `build`, `pid`, `workers`                         | once setup is over                                         |
+| `heartbeat`                | info  | the fields below                                             | from beat 0, at each heartbeat interval                    |
+| `stopping`                 | info  | `signal`                                                     | on the first SIGTERM or SIGINT                             |
+| `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`                              | a stop stage passed its deadline                           |
+| `pid file failed`          | warn  | `path`, `error`                                              | just after `started`, if the pid file was not written      |
+| `pid file removal failed`  | warn  | `path`, `error`                                              | just before `shutting down`, if it could not be removed    |
+| `shutting down`            | info  | `records_unwritten`                                          | the last line of a clean stop                              |
+| `fatal`                    | error | `error`, `location`, `exit_code`                             | the last line of a failed run                              |
+| `stop already in progress` | info  | `stage`, `remaining_ms`                                      | a second stop signal during the stop                       |
+| `health file failed`       | warn  | `path`, `error`                                              | a write failed, at the first or after one that worked      |
+| `storage down`             | error | `error`, `since`                                             | storage goes down ("The storage signal")                   |
+| `storage up`               | info  | `down_secs`                                                  | storage goes up ("The storage signal")                     |
+| `records dropped`          | error | `dropped_raw`, `dropped_kept`, `first_seq`                   | once per run of drops ("The records")                      |
+| `batch rejected`           | error | `records`, `first_seq`, `last_seq`, `error`                  | the first rejected batch since a clear ("The writer")      |
+| `records gap closed`       | warn  | the gap's seven fields                                       | a stored gap record is cleared ("The records")             |
+| `manifest row left out`    | warn  | `table`, `key`                                               | at a manifest load ("The manifest in memory")              |
+| `market`                   | info  | `id`, `base_decimals`, `quote_decimals`, `address` on a pool | at a manifest load, one per market that is on              |
+| `manifest loaded`          | info  | `rev`, `chains`, `venues`, `markets`; warn at 0 markets      | at a manifest load, after the `market` lines               |
+| `manifest refused`         | error | `rev` when the database was read, `errors`                   | a load gave no manifest ("The manifest in memory")         |
+| `market status`            | info  | the fields below; warn when the new status is excluded       | a market's status changes ("The state store")              |
+| `task stop overran`        | warn  | `task`, `deadline_ms`                                        | a task a plan stopped was aborted ("The supervisor")       |
+| `task failed`              | error | `task`, `error_kind`, `error`, `failures`, `restart_in_ms`   | a task failed and will be restarted                        |
+| `task panicked`            | error | `task`, `location`, `message`, `failures`, `restart_in_ms`   | a task ended in a panic, even one told to stop             |
+| `task restarted`           | info  | `task`, `failures`                                           | a failed or panicked task is started again                 |
+| `task parked`              | error | `task`, `error_kind`, `error`, `failures`                    | a `config` or `auth` error parks a running task            |
+| `task finished`            | info  | `task`                                                       | a run-once task ended without an error                     |
+| `heartbeat venue`          | info  | the fields in "The venue lines and falling behind"           | each beat, one per venue, after `heartbeat`                |
+| `falling behind`           | warn  | `cause`, then `venue` and `lag_ms_p99`, or `queue_bytes`     | a venue or the queue starts running late ("The heartbeat") |
+| `caught up`                | info  | as `falling behind`; `lag_ms_p99` left out with no update    | the first beat where that has ended ("The heartbeat")      |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -448,7 +451,9 @@ lines, and each next one comes `DROPSET_NODE_HEARTBEAT_SECS` after the
 previous was written: a late beat is never followed by a short one, and
 the timer never fires twice to catch up, so `n` rises by exactly one. A
 node stopped before `started` writes no beat, and none is written after
-`stopping`. Gathering the numbers reads counters and never waits. The
+`stopping`. Gathering the numbers reads counters and never waits, but
+for the venue lines' byte totals ("The venue lines and falling
+behind"). The
 worker threads are what make the loop's timer fire, so with all of them
 blocked no beat is written.
 
@@ -491,6 +496,50 @@ set; the line never carries a list, free text or anything that grows
 with venues, markets or tasks. `uptime_secs` and `interval_ms` come from
 a clock that never steps; `storage_down_secs` comes from the wall clock,
 a step back reading as 0. A task told to stop counts as running.
+
+### The venue lines and falling behind
+
+Straight after each `heartbeat` line comes one `heartbeat venue` line
+per venue instance, in the manifest's order, read from the load counters
+("The load counters") by `node/src/load/beat.rs`, the one taker of each
+venue's histograms. Its fields follow the counting rule above: a venue
+with no update still gets its line, with zero counts. Beat 0's lines
+carry zero counts and no percentile whatever was recorded before them,
+though beat 0 still takes the histograms and keeps the totals, so beat 1
+covers only the time since beat 0. Nothing builds the state
+store yet, so the node watches no venue and writes none of these lines.
+
+| Field              | Meaning                                                        |
+| ------------------ | -------------------------------------------------------------- |
+| `n`                | the beat's number, the `heartbeat` line's                      |
+| `venue`            | the venue instance's id                                        |
+| `live`             | the venue's markets live now                                   |
+| `syncing`          | the venue's markets syncing now                                |
+| `excluded`         | the venue's markets excluded now                               |
+| `updates`          | live copies published since the previous beat                  |
+| `lag_ms_p99`       | the update lag's p99, whole ms rounded up; no update: left out |
+| `venue_lag_ms_p99` | the venue lag's p99, likewise; nothing measured: left out      |
+| `resyncs`          | changes into syncing since the previous beat                   |
+| `bytes_recorded`   | bytes of its records the sink accepted since the previous beat |
+
+The three status counts are read one by one, so a market changing
+status meanwhile can be counted twice or not at all for that beat.
+`bytes_recorded` comes from the writer's per-venue totals, copied out
+from behind the lock the writer takes once per accepted batch; with no
+venue watched it is not read.
+
+After the venue lines, the loop judges two conditions, never on beat 0.
+A venue is **falling behind** while its line's `lag_ms_p99` is over 250,
+a fixed number and not a setting; a beat with no update ends it. The
+**queue** is falling behind while `queue_bytes` is over half of the
+`DROPSET_NODE_QUEUE_MB` bound. Each start is one `falling behind` line
+(warn) and each end one `caught up` (info), the venues' in their order
+and then the queue's; nothing is written while a condition continues,
+and nothing sheds load. A dropped record is not falling behind. Their
+`cause` is `lag` or `queue`; `venue` and `lag_ms_p99`, the figure the
+venue line of the same beat carries, come only with `lag`, and
+`queue_bytes` only with `queue`. A venue that stops publishing reads as
+caught up: its stall shows as `updates` 0 beside `live` above 0.
 
 ## The storage signal
 
@@ -1184,7 +1233,7 @@ three has no entry. `paid_in` and `rounds` come from the exchange's `fee_terms`.
 
 `node/src/load/` holds how busy and how late each venue is. The state store
 records into it inside `publish`, so no adapter carries telemetry code, and
-the heartbeat will read it once it is built.
+the heartbeat reads it ("The venue lines and falling behind").
 
 - **The histogram** counts durations in microseconds in 105 fixed buckets,
   from 1 microsecond to 60 seconds, four to each doubling. A value under
@@ -1209,6 +1258,13 @@ the heartbeat will read it once it is built.
   has a venue time, a venue lag of `received` less that time. Both are
   wall-clock microseconds through `UnixMicros::since`, so a negative lag
   counts as zero. A change into syncing (`record_resync`) adds a resync.
+- **The status counts** are three gauges, live, syncing and excluded. The
+  store counts each market's first state as syncing when it adds the
+  market, at build or at a reload, and each change of status inside
+  `publish` (`record_status`), adding the new status before taking off
+  the old. A market a reload removes is published as excluded, then taken
+  off the counts (`record_removed`); a writer outliving the reload records
+  no load through the removed entry.
 
 ## The state store
 

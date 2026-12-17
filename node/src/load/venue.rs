@@ -1,13 +1,12 @@
 //! The load counters of one venue instance, shared by every market of the
 //! venue. The state store records into them inside `publish`, so no adapter
-//! carries telemetry code, and the heartbeat's loop will read them once it is
-//! built.
+//! carries telemetry code, and the heartbeat's loop reads them (`beat`).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use super::histogram::{Histogram, Taken};
-use crate::model::UnixMicros;
+use crate::model::{Status, UnixMicros};
 
 /// A count that can only be added to and read, never reset. A reader
 /// wanting the count since its last look subtracts the total it last saw.
@@ -25,6 +24,14 @@ impl Total {
     }
 }
 
+/// How many of a venue's markets are in each status now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StatusCounts {
+    pub live: u64,
+    pub syncing: u64,
+    pub excluded: u64,
+}
+
 /// The numbers both sides share.
 #[derive(Debug, Default)]
 struct Counters {
@@ -32,6 +39,19 @@ struct Counters {
     resyncs: Total,
     update_lag: Histogram,
     venue_lag: Histogram,
+    live: AtomicU64,
+    syncing: AtomicU64,
+    excluded: AtomicU64,
+}
+
+impl Counters {
+    fn of(&self, status: Status) -> &AtomicU64 {
+        match status {
+            Status::Live => &self.live,
+            Status::Syncing => &self.syncing,
+            Status::Excluded(_) => &self.excluded,
+        }
+    }
 }
 
 /// The store's side: cloned to every market of the venue, it only records.
@@ -72,6 +92,22 @@ impl VenueLoad {
     pub fn record_resync(&self) {
         self.0.resyncs.add_one();
     }
+
+    /// Moves one market from `previous`, `None` for its first state, into
+    /// `status`, counting the new status before taking off the old. Neither
+    /// gauge waits on the other, so a reader may be off by one meanwhile.
+    pub fn record_status(&self, previous: Option<Status>, status: Status) {
+        self.0.of(status).fetch_add(1, Ordering::Relaxed);
+        if let Some(previous) = previous {
+            self.0.of(previous).fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Takes one market in `status` off the counts: the store removed it,
+    /// so it is no longer one of the venue's markets.
+    pub fn record_removed(&self, status: Status) {
+        self.0.of(status).fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 impl VenueLoadReader {
@@ -83,6 +119,18 @@ impl VenueLoadReader {
     /// Every change into syncing since the venue instance began.
     pub fn resyncs(&self) -> &Total {
         &self.0.resyncs
+    }
+
+    /// How many of the venue's markets are in each status now, each read
+    /// on its own, so a market changing meanwhile can be counted twice or
+    /// not at all.
+    pub fn statuses(&self) -> StatusCounts {
+        let read = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
+        StatusCounts {
+            live: read(&self.0.live),
+            syncing: read(&self.0.syncing),
+            excluded: read(&self.0.excluded),
+        }
     }
 
     /// The update lag recorded since the last take, zeroing it.
@@ -150,5 +198,24 @@ mod tests {
         load.record_resync();
         assert_eq!(reader.updates().get(), 2);
         assert_eq!(reader.resyncs().get(), 2);
+    }
+
+    #[test]
+    fn statuses_follow_each_market_across_changes() {
+        let (load, reader) = venue_load();
+        let other_market = load.clone();
+        load.record_status(None, Status::Syncing);
+        other_market.record_status(None, Status::Syncing);
+        load.record_status(Some(Status::Syncing), Status::Live);
+        let gap = Status::Excluded(crate::model::Reason::Gap);
+        other_market.record_status(Some(Status::Syncing), gap);
+        let halted = Status::Excluded(crate::model::Reason::Disconnected);
+        other_market.record_status(Some(gap), halted);
+        let counts = StatusCounts {
+            live: 1,
+            syncing: 0,
+            excluded: 1,
+        };
+        assert_eq!(reader.statuses(), counts);
     }
 }

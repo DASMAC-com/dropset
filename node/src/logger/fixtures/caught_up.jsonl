@@ -1,0 +1,3 @@
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"caught up","cause":"lag","venue":"kraken","lag_ms_p99":12}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"caught up","cause":"lag","venue":"kraken"}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"caught up","cause":"queue","queue_bytes":1048576}

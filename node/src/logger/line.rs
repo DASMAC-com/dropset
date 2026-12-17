@@ -170,6 +170,73 @@ pub enum Line {
     },
     /// Once, when a run-once task ends without an error.
     TaskFinished { task: String },
+    /// At each heartbeat, straight after its `heartbeat` line: one per
+    /// venue instance, in the manifest's order.
+    HeartbeatVenue(VenueBeat),
+    /// At the beat where a venue or the queue starts falling behind.
+    FallingBehind(Behind),
+    /// At the first beat where a condition `falling behind` started has
+    /// ended.
+    CaughtUp(Behind),
+}
+
+/// One venue's numbers at a beat. A count covers the time since the
+/// previous beat, but `live`, `syncing` and `excluded`, which are now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VenueBeat {
+    /// The beat's number, the `heartbeat` line's `n`.
+    pub n: u64,
+    /// The venue instance's id.
+    pub venue: String,
+    pub live: u64,
+    pub syncing: u64,
+    pub excluded: u64,
+    /// Live copies published.
+    pub updates: u64,
+    /// The update lag's 99th percentile, whole milliseconds rounded up;
+    /// `None` with no update.
+    pub lag_ms_p99: Option<u64>,
+    /// The venue lag's, likewise; `None` with nothing measured.
+    pub venue_lag_ms_p99: Option<u64>,
+    /// Changes into syncing.
+    pub resyncs: u64,
+    /// Bytes of the venue's records in batches the sink accepted.
+    pub bytes_recorded: u64,
+}
+
+/// What a `falling behind` or `caught up` line is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Behind {
+    /// A venue's update lag, with the figure its venue line of the same
+    /// beat carries: `None` only for a `caught up` on a beat with no
+    /// update.
+    Lag {
+        venue: String,
+        lag_ms_p99: Option<u64>,
+    },
+    /// The record queue, with its byte count at the beat.
+    Queue { queue_bytes: u64 },
+}
+
+impl Behind {
+    fn fields(&self) -> Vec<(&'static str, Value)> {
+        match self {
+            Behind::Lag { venue, lag_ms_p99 } => {
+                let mut fields = vec![
+                    ("cause", Value::Text("lag".to_owned())),
+                    ("venue", Value::Text(venue.clone())),
+                ];
+                if let Some(millis) = lag_ms_p99 {
+                    fields.push(("lag_ms_p99", Value::Number(*millis)));
+                }
+                fields
+            }
+            Behind::Queue { queue_bytes } => vec![
+                ("cause", Value::Text("queue".to_owned())),
+                ("queue_bytes", Value::Number(*queue_bytes)),
+            ],
+        }
+    }
 }
 
 /// A status's name on a line, without its reason.
@@ -334,6 +401,9 @@ msgs! {
     TaskRestarted => "task restarted",
     TaskParked => "task parked",
     TaskFinished => "task finished",
+    HeartbeatVenue => "heartbeat venue",
+    FallingBehind => "falling behind",
+    CaughtUp => "caught up",
 }
 
 impl Line {
@@ -365,6 +435,9 @@ impl Line {
             Line::TaskRestarted { .. } => Msg::TaskRestarted,
             Line::TaskParked { .. } => Msg::TaskParked,
             Line::TaskFinished { .. } => Msg::TaskFinished,
+            Line::HeartbeatVenue(_) => Msg::HeartbeatVenue,
+            Line::FallingBehind(_) => Msg::FallingBehind,
+            Line::CaughtUp(_) => Msg::CaughtUp,
         }
     }
 
@@ -385,8 +458,11 @@ impl Line {
             | Line::Market { .. }
             | Line::ManifestLoaded { .. }
             | Line::TaskRestarted { .. }
-            | Line::TaskFinished { .. } => Level::Info,
+            | Line::TaskFinished { .. }
+            | Line::HeartbeatVenue(_)
+            | Line::CaughtUp(_) => Level::Info,
             Line::ShutdownStageOverran { .. }
+            | Line::FallingBehind(_)
             | Line::PidFileFailed { .. }
             | Line::PidFileRemovalFailed { .. }
             | Line::HealthFileFailed { .. }
@@ -661,6 +737,28 @@ impl Line {
                 fields
             }
             Line::TaskFinished { task } => vec![("task", text(task))],
+            Line::HeartbeatVenue(beat) => {
+                let mut fields = vec![
+                    ("n", number(beat.n)),
+                    ("venue", text(&beat.venue)),
+                    ("live", number(beat.live)),
+                    ("syncing", number(beat.syncing)),
+                    ("excluded", number(beat.excluded)),
+                    ("updates", number(beat.updates)),
+                ];
+                if let Some(millis) = beat.lag_ms_p99 {
+                    fields.push(("lag_ms_p99", number(millis)));
+                }
+                if let Some(millis) = beat.venue_lag_ms_p99 {
+                    fields.push(("venue_lag_ms_p99", number(millis)));
+                }
+                fields.extend([
+                    ("resyncs", number(beat.resyncs)),
+                    ("bytes_recorded", number(beat.bytes_recorded)),
+                ]);
+                fields
+            }
+            Line::FallingBehind(behind) | Line::CaughtUp(behind) => behind.fields(),
         }
     }
 }

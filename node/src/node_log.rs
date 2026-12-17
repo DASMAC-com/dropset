@@ -103,6 +103,10 @@ impl TaskLog for NodeLog {
         self.0.log(&Line::Heartbeat(*beat));
     }
 
+    fn load_line(&mut self, line: &Line) {
+        self.0.log(line);
+    }
+
     fn health_file_failed(&mut self, failed: &WriteFailed) {
         self.0.log(&Line::HealthFileFailed {
             path: failed.path.clone(),
