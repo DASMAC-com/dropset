@@ -1162,6 +1162,48 @@ class HandoffTakeTest(unittest.TestCase):
         self.assertNotIn("claude", calls)
 
 
+class StaleSchedulerRetireTest(unittest.TestCase):
+    """A scheduler started by hand before the pre-launch is retired by moving
+    the day's cycle counter, so the dispatch creates a fresh session rather
+    than resuming one older than the state of play."""
+
+    def retire(self, *, exists: bool, live_rc: int, counter: str | None = None):
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "schedule-cycle-20261216"
+            if counter is not None:
+                file.write_text(counter + "\n")
+            got = run(
+                f"_DS_SUBSTRATE_DIR={shlex.quote(tmp)}; "
+                f"_ds_session_exists() {{ return {0 if exists else 1}; }}; "
+                f"python3() {{ return {live_rc}; }}; "
+                "_ds_plan_retire_stale_scheduler 20261216"
+            )
+            after = file.read_text().strip() if file.exists() else None
+        return got, after
+
+    def test_a_dead_hand_started_session_moves_the_counter(self) -> None:
+        got, after = self.retire(exists=True, live_rc=1)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(after, "1")
+        self.assertIn("fresh one", got.stderr)
+
+    def test_the_counter_moves_past_a_cycled_session(self) -> None:
+        _, after = self.retire(exists=True, live_rc=1, counter="2")
+        self.assertEqual(after, "3")
+
+    def test_a_live_session_is_left_for_the_live_guard(self) -> None:
+        _, after = self.retire(exists=True, live_rc=0)
+        self.assertIsNone(after)
+
+    def test_an_unanswered_probe_retires_nothing(self) -> None:
+        _, after = self.retire(exists=True, live_rc=2)
+        self.assertIsNone(after)
+
+    def test_no_session_today_retires_nothing(self) -> None:
+        _, after = self.retire(exists=False, live_rc=1)
+        self.assertIsNone(after)
+
+
 class RemovedVerbsTest(unittest.TestCase):
     """`task`, `chore` and `architect` are gone with no alias or stub, and the
     start internals `issue` calls refuse anything but a number and a

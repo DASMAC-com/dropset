@@ -3393,6 +3393,28 @@ _ds_plan_fresh_day() {
   ! _ds_upkeep_ran_today "$1"
 }
 
+# Internal: retire a scheduler started by hand before today's pre-launch — $1
+# the day. A resume sends no `/schedule` prompt (`_ds_session` passes only a
+# kick-off), so a dead hand-started session the analyst's dispatch reopened
+# would sit on context older than the state of play the curator writes. Its
+# transcript is left in place and the day's cycle counter moves past it, so the
+# dispatch creates a fresh session under the same name. A LIVE one is left
+# alone: a bumped id would dodge `_ds_live_guard` and run two clients under one
+# name, and the guard refuses the new tab instead. An unanswered probe retires
+# nothing, for the same reason.
+_ds_plan_retire_stale_scheduler() {
+  local counter="$_DS_SUBSTRATE_DIR/schedule-cycle-$1" cycle rc
+  cycle="$(_ds_daily_cycle "$counter")"
+  _ds_session_exists "$(_ds_daily_sid schedule "$cycle" "$1")" || return 0
+  python3 "$_DS_REPO/.claude/tools/daily_cycle.py" live-name \
+    "schedule-${${1[7,8]}#0}" 2>/dev/null
+  rc=$?
+  (( rc == 1 )) || return 0
+  print -r -- $(( cycle + 1 )) >| "$counter"
+  print -u2 'dev: a scheduler started by hand before the state of play is' \
+    'set aside; the day gets a fresh one.'
+}
+
 # Internal: the fresh-day PRE-LAUNCH — $1 the day, $2 the scheduler's substrate
 # word or "". The AWS gate and the pass run in this tab (the gate first, so a
 # refused login stops the pre-launch before the minutes-long pass, and in the
@@ -3431,6 +3453,7 @@ _ds_plan_prelaunch() {
   _ds_upkeep
   mkdir -p "$_DS_SUBSTRATE_DIR" &&
     print -r -- "schedule${word:+ $word}" >| "$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
+  _ds_plan_retire_stale_scheduler "$day"
   # The Bedrock token for the tabs' hand-off, scoped to this function
   # (`_ds_handoff_bedrock_read`): the curator and analyst carry it on to the
   # scheduler and the workers whatever their own substrate.
