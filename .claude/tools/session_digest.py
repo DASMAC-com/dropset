@@ -190,6 +190,7 @@ VERB_OF_COMMAND = {
 ROLES = frozenset(VERB_OF_COMMAND.values())
 # A task is a Claude task or a product task by its launch's recorded flag
 # (`<n>.claude`, beside the substrate marker); a launch with no flag has no kind.
+ISSUE_ROLES = frozenset({"task", "architect", "chore"})
 KIND_CLAUDE = "claude"
 KIND_PRODUCT = "product"
 # The dev config keys the digest records the value in force of, once a day.
@@ -1353,7 +1354,7 @@ def session_record(s: SessionDigest) -> dict:
     launch = s.launch or {}
     return {
         "role": role,
-        "kind": launch.get("kind") if role == "task" else None,
+        "kind": launch.get("kind") if role in ISSUE_ROLES else None,
         "model": models[0] if models else None,
         "models": {m: _tokens_record(totals.by_model[m]) for m in models},
         "tier": launch.get("tier"),

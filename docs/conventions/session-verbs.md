@@ -277,7 +277,10 @@ naming table.)
   yesterday's `Sessions`, `Turns`, `Cost` and `Per session` beside the 7 days'
   `Sessions` and `Cost`, then `Total`. A model on the subscription is its own
   row marked `*` (the footnote prints only with one) and `unattributed` prints
-  only when it holds a session. No by-verb tree and no Claude share column. The
+  only when it holds a session. Under it the **Claude share** table
+  (`digest_tables.claude_share`): `task`, `architect`, `chore`, `All roles`,
+  each period's `Sessions` and `Cost` beside the share that was `Claude:` work
+  (a session with no recorded flag counts as not, and a note counts them). The
   items (`fix`, `operator`, `hand` or `failed`) stay off the terminal: they go
   to the Planning document and the items file, which the analyst reads.
   `run --all` prints the full grouped report. Either form's cap cuts from the

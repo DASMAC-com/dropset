@@ -299,6 +299,11 @@ class ReportTests(unittest.TestCase):
         step = {"step": "local-cost", "table": self.TABLE, "sessions": sessions}
         lines = upkeep.cost_lines([step], False)
         at = next(i for i, line in enumerate(lines) if line.startswith("Sessions"))
+        end = lines.index("", at)
+        # The Claude share table follows the Sessions table, after a blank line.
+        self.assertTrue(lines[end + 1].startswith("Claude share"))
+        self.assertEqual(lines[end + 2].split()[:2], ["Role", "Sessions"])
+        lines = lines[:end]
         table = [line.split() for line in lines[at + 1 :]]
         self.assertEqual(table[0][:2], ["Role", "Model"])
         rows = {" ".join(r[:3]): r for r in table[1:-1]}

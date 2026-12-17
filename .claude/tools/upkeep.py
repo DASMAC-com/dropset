@@ -2300,10 +2300,20 @@ def session_lines(sessions: dict, doc: bool) -> list[str]:
         week=sessions["week"],
         week_label=sessions.get("week_label", "7 days"),
     )
+    share = digest_tables.claude_share(
+        sessions["date"],
+        sessions["day"],
+        sessions["week"],
+        week_label=sessions.get("week_label", "7 days"),
+    )
     if not doc:
-        return lines
+        return [*lines, *([""] + share if share else [])]
+
     # The title and the column heads stay plain; each row is one item.
-    return [*lines[:2], *(f"- {line.strip()}" for line in lines[2:])]
+    def items(block: list[str]) -> list[str]:
+        return [*block[:2], *(f"- {line.strip()}" for line in block[2:])]
+
+    return [*items(lines), *([""] + items(share) if share else [])]
 
 
 SESSION_FIELDS = (
