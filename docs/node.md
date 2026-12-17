@@ -499,15 +499,16 @@ a step back reading as 0. A task told to stop counts as running.
 
 ### The venue lines and falling behind
 
-Straight after each `heartbeat` line comes one `heartbeat venue` line
-per venue instance, in the manifest's order, read from the load counters
-("The load counters") by `node/src/load/beat.rs`, the one taker of each
-venue's histograms. Its fields follow the counting rule above: a venue
-with no update still gets its line, with zero counts. Beat 0's lines
-carry zero counts and no percentile whatever was recorded before them,
-though beat 0 still takes the histograms and keeps the totals, so beat 1
-covers only the time since beat 0. Nothing builds the state
-store yet, so the node watches no venue and writes none of these lines.
+Straight after each `heartbeat` line comes one `heartbeat venue` line per venue
+instance, in the manifest's order, read from the load counters ("The load
+counters") by `node/src/load/beat.rs`, the one taker of each venue's histograms.
+Its fields follow the counting rule above: a venue with no update still gets its
+line, with zero counts. Beat 0's lines carry zero counts and no percentile
+whatever was recorded before them, though beat 0 still takes the histograms and
+keeps the totals, so beat 1 covers only the time since beat 0. The node watches
+every venue the loaded manifest turns on, whose counters setup builds with the
+state store. No adapter publishes yet, so every market stays `syncing`, as the
+store first records it, and each line has no updates, resyncs or percentiles.
 
 | Field              | Meaning                                                        |
 | ------------------ | -------------------------------------------------------------- |
@@ -731,12 +732,14 @@ stop, and the start goes on.
 | `3`   | a command line it does not know: one usage line, before setup, no node started                        |
 | `101` | a panic outside every task: the panic hook's `fatal` line; on the signal thread, the stages run first |
 
-Setup is everything before `started`: the panic hook first, then the
-signal handlers, the settings, the `tokio` multi-thread runtime, built
-with the worker-thread setting and its socket driver, the pid file, the one
-database opener and the manifest's load ("The manifest in memory"). A stop
-signal sent during the load waits on the stream and is acted on when the load
-ends; a failed load exits 2 with the pid file left in place.
+Setup is everything before `started`: the panic hook first, then the signal
+handlers, the settings, the `tokio` multi-thread runtime, built with the
+worker-thread setting and its socket driver, the pid file, the one database
+opener and the manifest's load ("The manifest in memory"), then the run's
+effects with the state store built over the loaded manifest's markets ("The
+state store"), the supervisor and the writer's task. A stop signal sent during
+the load waits on the stream and is acted on when the load ends; a failed load
+exits 2 with the pid file left in place.
 
 ## The model
 
@@ -1270,25 +1273,34 @@ the heartbeat reads it ("The venue lines and falling behind").
 
 `node/src/state/` holds the one current copy of every market. An adapter
 publishes a new copy; each reader is woken to read the latest state and never
-receives every update. No adapter publishes yet and the supervisor does not
-build the store, so only its tests reach it.
+receives every update. Setup builds the store over the loaded manifest's
+markets and the supervisor hands each run its handle, but no adapter publishes
+yet, and a reload does not yet change the store's markets.
 
-- **The store**, `StateStore`, shared as `Arc<StateStore>`, is built once
-  before any task starts, from the manifest's markets, each with its venue's
-  load counters, and after the `Node Started` record, so that one keeps the
-  first `seq`. Each market's entry holds a topic of its `MarketState`, its
-  venue, its load counters, and the writer's side (the generation, the count,
-  the rebuild check's notes) behind the market's own lock, so a publish on one
-  market never waits for one on another; the only locks they share are the
-  record queue's and the logger's, taken on a change of status. A market's
-  first state is `Syncing`, its `since` one clock reading for every market,
-  with one status record (`previous` none) and no line.
-- **The handle**, `StateWriter`, is built for each run of a task from the
-  markets it owns, and reaches them without the store's map. Its `publish`,
-  `next_version` and `new_generation` panic, in every build, for a market it
-  does not own. Once the task has ended, the supervisor's `task_ended`
-  publishes each market not already excluded as `Excluded(Disconnected)`; one
-  already excluded keeps its reason and its time.
+- **The store**, `StateStore`, shared as `Arc<StateStore>`, is built once in
+  setup, once the manifest is loaded and before any task starts, from the
+  markets it turns on, each with its venue's load counters (one set per venue).
+  No `Node Started` record is sent yet; the build that sends it sends it before
+  the store, so that one keeps the first `seq`. Each market's entry holds a
+  topic of its `MarketState`, its venue, its load counters, and the writer's
+  side (the generation, the count, the rebuild check's notes) behind the
+  market's own lock, so a publish on one market never waits for one on another;
+  the only locks they share are the record queue's and the logger's, taken on a
+  change of status. A market's first state is `Syncing`, its `since` one clock
+  reading for every market, with one status record (`previous` none) and no
+  line.
+- **The handle**, `StateWriter`, is built by the supervisor for each run of a
+  task from the markets it owns, and is in the run's context as `state`; it
+  reaches them without the store's map. Its `publish`, `next_version` and
+  `new_generation` panic, in every build, for a market it does not own, which
+  the supervisor's guard turns into a failed task. Once a run has ended,
+  however it ended, the supervisor ends its handle and then calls
+  `task_ended`, which publishes each market not already excluded as
+  `Excluded(Disconnected)`; one already excluded keeps its reason and its
+  time. A clone of an ended handle that is still running (a task it spawned)
+  publishes nothing, and its labels move no count or generation. Two clones
+  publishing one market may publish out of label order; an adapter doing so
+  owns the order.
 - **A publish** never waits and returns nothing. It reads the clock once; then,
   under the market's lock, compares the statuses (a change of reason is a
   change), stamps `since` on a change and keeps it otherwise, replaces the

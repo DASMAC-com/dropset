@@ -5,16 +5,21 @@
 //! nothing excludes a market, its only `task …` line is `task panicked`,
 //! and nothing yet asks the plan whose abort writes `task stop overran`;
 //! its task-state records are not sent, since the records design owns
-//! their fields. Each arrives with the code that needs it.
+//! their fields. Each arrives with the code that needs it. Setup also
+//! builds the state store, over the loaded manifest's markets.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::health::WriteFailed;
+use crate::load::venue::{venue_load, VenueLoad, VenueLoadReader};
 use crate::logger::{Beat, FatalError, Line, Logger};
+use crate::manifest::Manifest;
 use crate::model::MarketId;
 use crate::model::UnixMicros;
+use crate::model::VenueId;
 use crate::records::{self, QueueReceiver, RecordSender, RecordsLog};
+use crate::state::StateStore;
 use crate::supervisor::effects::{
     Effects, FatalLine, MarketExcluder, TaskLine, TaskLog, TaskStateRecord, TaskStateSender,
 };
@@ -157,20 +162,30 @@ pub struct Setup {
     pub queue: QueueReceiver,
     /// The writer's totals, which the heartbeat reads too.
     pub writer_figures: WriterFigures,
+    /// Each venue's reading side of the load counters the store records
+    /// into, in the manifest's order, for the heartbeat.
+    pub venues: Vec<(VenueId, VenueLoadReader)>,
 }
 
-/// The run's effects and its record queue, bounded at `queue_bytes`.
-/// Called in setup, just before `started`. The clock is read once: that
-/// moment is both the storage signal's start, down since then, and the
-/// `run` on every record.
-pub fn setup(log: &Arc<Logger>, queue_bytes: usize) -> Setup {
+/// The run's effects and its record queue, bounded at `queue_bytes`, with
+/// the state store over `manifest`'s markets. Called in setup, once the
+/// manifest is loaded and just before `started`. The clock is read once:
+/// that moment is both the storage signal's start, down since then, and
+/// the `run` on every record.
+pub fn setup(log: &Arc<Logger>, queue_bytes: usize, manifest: &Manifest) -> Setup {
     let writer_figures = WriterFigures::default();
     let run = UnixMicros::now();
     let records_log: Arc<dyn RecordsLog> = Arc::clone(log) as _;
-    let (records, queue) = records::queue(queue_bytes, run, records_log);
+    let (records, queue) = records::queue(queue_bytes, run, Arc::clone(&records_log));
     let storage_log: Arc<dyn StorageLog> = Arc::clone(log) as _;
+    // No task sends `Node Started` yet, so the markets' first status
+    // records are the run's first; the build that sends it sends it here,
+    // before the store, so it stays `seq` 1.
+    let (markets, venues) = loads(manifest);
+    let state = StateStore::new(markets, records.clone(), records_log);
     let effects = Effects {
         excluder: Box::new(Unwired),
+        state: Arc::new(state),
         log: Box::new(NodeLog::new(Arc::clone(log))),
         records: Box::new(Unwired),
         storage: StorageSetup {
@@ -186,7 +201,25 @@ pub fn setup(log: &Arc<Logger>, queue_bytes: usize) -> Setup {
         records,
         queue,
         writer_figures,
+        venues,
     }
+}
+
+/// Every market `manifest` turns on, each with its venue's load counters,
+/// one set per venue shared by its markets; and each venue's reading side
+/// of them, in the manifest's order.
+type Loads = (Vec<(MarketId, VenueLoad)>, Vec<(VenueId, VenueLoadReader)>);
+
+fn loads(manifest: &Manifest) -> Loads {
+    let mut markets = vec![];
+    let mut venues = vec![];
+    for (id, venue) in &manifest.venues {
+        let (load, reader) = venue_load();
+        let ids = venue.markets.iter().map(|market| market.id.clone());
+        markets.extend(ids.map(|market| (market, load.clone())));
+        venues.push((id.clone(), reader));
+    }
+    (markets, venues)
 }
 
 /// The scrubber the panic hook runs on a task panic's message and the
@@ -207,8 +240,13 @@ mod tests {
     use std::thread;
     use std::time::{Duration, SystemTime};
 
+    use std::collections::BTreeMap;
+
     use super::*;
     use crate::logger::PANIC_EXIT_CODE;
+    use crate::manifest::{MarketSpec, VenueSpec};
+    use crate::model::{AssetId, Exchange, MarketState, Token};
+    use crate::records::Record;
     use crate::supervisor::panic_hook::{self, child};
 
     /// A sink the test reads back, which panics on its first write when
@@ -237,7 +275,7 @@ mod tests {
             Box::new(SystemTime::now),
             Box::new(Sink::default()),
         ));
-        let setup = setup(&log, 1 << 20);
+        let setup = setup(&log, 1 << 20, &Manifest::for_test());
         assert_eq!(setup.records.run(), setup.effects.storage.started);
     }
 
@@ -247,7 +285,7 @@ mod tests {
             Box::new(SystemTime::now),
             Box::new(Sink::default()),
         ));
-        let setup = setup(&log, 1 << 20);
+        let setup = setup(&log, 1 << 20, &Manifest::for_test());
         let record = records::fixtures::status();
         let size = record.size() as u64;
         setup.records.send(record);
@@ -488,5 +526,66 @@ mod tests {
         // The nested line is dropped; the outer one is written whole.
         let msgs: Vec<&str> = lines.iter().map(|l| l["msg"].as_str().unwrap()).collect();
         assert_eq!(msgs, ["heartbeat"]);
+    }
+
+    /// A venue of `exchange` turning on `markets`, on no chain.
+    fn venue(exchange: Exchange, markets: &[&str]) -> VenueSpec {
+        let token = |asset: &str| Token {
+            asset: AssetId::parse(asset).unwrap(),
+            decimals: 6,
+        };
+        VenueSpec {
+            id: VenueId::parse(exchange.as_str()).unwrap(),
+            exchange,
+            chain: None,
+            contracts: BTreeMap::new(),
+            depth: None,
+            reconcile_secs: None,
+            markets: markets
+                .iter()
+                .map(|id| MarketSpec {
+                    id: MarketId::parse(id).unwrap(),
+                    base: token("BTC"),
+                    quote: token("USD"),
+                    pool: None,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn setup_builds_the_store_over_every_market_the_manifest_turns_on() {
+        let mut manifest = Manifest::for_test();
+        for spec in [
+            venue(Exchange::Kraken, &["kraken:BTC-USD", "kraken:ETH-USD"]),
+            venue(Exchange::Coinbase, &["coinbase:BTC-USD"]),
+        ] {
+            manifest.venues.insert(spec.id.clone(), spec);
+        }
+        let log = Arc::new(Logger::new(Box::new(SystemTime::now), Box::new(io::sink())));
+        let mut setup = setup(&log, 1_000_000, &manifest);
+
+        let store = &setup.effects.state;
+        let on = ["coinbase:BTC-USD", "kraken:BTC-USD", "kraken:ETH-USD"];
+        for id in on {
+            let state = store.get(&MarketId::parse(id).unwrap());
+            assert!(matches!(state, Some(MarketState::Syncing { .. })), "{id}");
+        }
+        assert!(store
+            .get(&MarketId::parse("kraken:SOL-USD").unwrap())
+            .is_none());
+        let mut first = vec![];
+        while let Ok(queued) = setup.queue.try_recv() {
+            if let Record::Status { market, .. } = queued.stamped.record {
+                first.push(market.as_str().to_owned());
+            }
+        }
+        assert_eq!(first, on, "one first status record each, in id order");
+        let venues: Vec<&str> = setup.venues.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(
+            venues,
+            ["coinbase", "kraken"],
+            "one reader each, for the beat"
+        );
     }
 }

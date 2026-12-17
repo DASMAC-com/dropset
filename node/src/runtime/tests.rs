@@ -141,6 +141,7 @@ struct Fake {
     run_dir: PathBuf,
     writer: WriterStop,
     parts: WriterParts,
+    venues: Vec<(VenueId, VenueLoadReader)>,
 }
 
 impl Fake {
@@ -152,7 +153,8 @@ impl Fake {
         ));
         let run_dir = scratch(test);
         let settings = settings(enable, run_dir.to_str().unwrap());
-        let setup = node_log::setup(&log, settings.queue_bytes());
+        let manifest = crate::manifest::Manifest::for_test();
+        let setup = node_log::setup(&log, settings.queue_bytes(), &manifest);
         let (mut supervisor, handle) = Supervisor::with_random(setup.effects, || 0);
         for spec in specs {
             supervisor.register(spec).unwrap();
@@ -182,6 +184,7 @@ impl Fake {
             run_dir,
             writer,
             parts,
+            venues: setup.venues,
         }
     }
 
@@ -211,6 +214,7 @@ impl Fake {
             run_dir,
             writer,
             parts: _,
+            venues,
         } = self;
         // The test keeps no sender, so `sender` is the stream's only one.
         drop(sender);
@@ -226,6 +230,7 @@ impl Fake {
             pid_file,
             writer,
             manifest: Arc::new(crate::manifest::Manifest::for_test()),
+            venues,
         })
         .await;
         (exit, capture, run_dir)

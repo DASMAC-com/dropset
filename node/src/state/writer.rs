@@ -2,6 +2,8 @@
 //! labels its copies carry.
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use super::{status_line, Entry, Shared, WriterSide};
@@ -14,10 +16,29 @@ use crate::records::Record;
 /// clone; it reaches its markets without the store's map, and has no
 /// read. Any call for a market it does not own panics, in every build:
 /// the supervisor's guard turns that into a failed task.
+///
+/// Every clone shares the label counts, so two clones publishing one
+/// market can publish out of label order, with no panic: an adapter that
+/// publishes one market from two concurrent places owns that order.
+///
+/// Once the supervisor has ended the run's handle, no clone of it
+/// publishes, and its labels move nothing: a clone a task left running
+/// cannot reach a market after `task_ended`.
 #[derive(Clone)]
 pub struct StateWriter {
     owned: Arc<BTreeMap<MarketId, Arc<Entry>>>,
     shared: Arc<Shared>,
+    /// Set once the run has ended; read under a market's lock.
+    ended: Arc<AtomicBool>,
+}
+
+impl fmt::Debug for StateWriter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StateWriter")
+            .field("markets", &self.owned.keys().collect::<Vec<_>>())
+            .field("ended", &self.is_ended())
+            .finish_non_exhaustive()
+    }
 }
 
 impl StateWriter {
@@ -25,7 +46,19 @@ impl StateWriter {
         StateWriter {
             owned: Arc::new(owned),
             shared,
+            ended: Arc::default(),
         }
+    }
+
+    /// The supervisor's call once the run has ended, before `task_ended`.
+    /// A publish holding a market's lock now finishes first; every later
+    /// one, from any clone, changes nothing.
+    pub(crate) fn end(&self) {
+        self.ended.store(true, Ordering::Release);
+    }
+
+    fn is_ended(&self) -> bool {
+        self.ended.load(Ordering::Acquire)
     }
 
     fn entry(&self, market: &MarketId) -> &Entry {
@@ -42,6 +75,11 @@ impl StateWriter {
     pub fn publish(&self, market: &MarketId, update: Publish) {
         let entry = self.entry(market);
         let mut side = entry.lock();
+        // Read under the lock `task_ended` takes after `end`, so no publish
+        // of an ended run lands after its markets are excluded.
+        if self.is_ended() {
+            return;
+        }
         publish_locked(&self.shared, entry, &mut side, update);
     }
 
@@ -57,7 +95,9 @@ impl StateWriter {
         let Some(next) = count.checked_add(1) else {
             panic!("{market} ran out of counts in generation {generation}");
         };
-        side.next_count = next;
+        if !self.is_ended() {
+            side.next_count = next;
+        }
         StateVersion {
             generation,
             count,
@@ -77,8 +117,12 @@ impl StateWriter {
                 None => panic!("{market} ran out of generations"),
             },
         };
-        side.generation = Some(generation);
-        side.next_count = 1;
+        // An ended run's label is never published, so it moves nothing the
+        // next run's labels read.
+        if !self.is_ended() {
+            side.generation = Some(generation);
+            side.next_count = 1;
+        }
         StateVersion {
             generation,
             count: 0,

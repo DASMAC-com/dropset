@@ -27,8 +27,8 @@ use crate::records::{Record, RecordSender, RecordsLog};
 /// The clock a store reads once per publish.
 pub type Clock = Arc<dyn Fn() -> UnixMicros + Send + Sync>;
 
-/// Every market's current state, shared as `Arc<StateStore>`. The
-/// supervisor builds it once, before any task starts.
+/// Every market's current state, shared as `Arc<StateStore>`. Built once,
+/// before any task starts, and held by the supervisor.
 pub struct StateStore {
     /// Taken by `subscribe`, `get`, `markets`, `writer`, `task_ended` and
     /// `reload`; never by a publish, since a writer holds its own entries.
@@ -100,12 +100,9 @@ impl Entry {
 impl StateStore {
     /// The store for `markets`, each with its venue's load counters, its
     /// records sent through `records` and its `market status` lines
-    /// written to `log`. Build it only after the `Node Started` record is
-    /// sent, so that one stays `seq` 1.
-    #[cfg_attr(
-        test,
-        expect(dead_code, reason = "the tests build the store on their clock")
-    )]
+    /// written to `log`. Build a store with a market only after the `Node
+    /// Started` record is sent, so that one stays `seq` 1; one with none
+    /// sends nothing, and may come first.
     pub fn new(
         markets: impl IntoIterator<Item = (MarketId, VenueLoad)>,
         records: RecordSender,
@@ -292,5 +289,25 @@ fn status_line(entry: &Entry, previous: &MarketState, state: &MarketState) -> Li
         status: state.status(),
         previous: previous.status(),
         previous_secs: lasted.checked_div(MICROS_PER_SEC).unwrap_or(0),
+    }
+}
+
+/// A store for a test outside this module.
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::*;
+    use crate::load::venue::venue_load;
+    use crate::records::drops::fake::Kept;
+    use crate::records::{queue, QueueReceiver};
+
+    /// A store over `markets`, its records queued on the receiver and its
+    /// lines kept.
+    pub fn store(markets: &[MarketId]) -> (Arc<StateStore>, QueueReceiver, Kept) {
+        let (records, queued) = queue(1_000_000, UnixMicros(1), Arc::new(Kept::default()));
+        let lines = Kept::default();
+        let (load, _) = venue_load();
+        let markets = markets.iter().map(|market| (market.clone(), load.clone()));
+        let store = StateStore::new(markets, records, Arc::new(lines.clone()));
+        (Arc::new(store), queued, lines)
     }
 }

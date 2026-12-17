@@ -25,6 +25,7 @@ use crate::manifest::Manifest;
 use crate::messaging::{topic, Publisher, Topics};
 use crate::model::AdapterError;
 use crate::runtime::STAGE_TWO;
+use crate::state::StateWriter;
 use crate::writer::StorageMarks;
 
 /// One step of changes to the running set, as a manifest reload asks it.
@@ -239,6 +240,8 @@ struct Slot {
     replacement: Option<TaskSpec>,
     /// When a running task a plan stopped is aborted, if not yet ended.
     overrun_at: Option<Instant>,
+    /// The current run's state handle, ended once the run has.
+    state: Option<StateWriter>,
 }
 
 /// A stage call still waiting for its tasks to end.
@@ -382,6 +385,7 @@ impl Supervisor {
             panic: NoteSlot::default(),
             replacement: None,
             overrun_at: None,
+            state: None,
         });
         Ok(self.slots.len() - 1)
     }
@@ -779,6 +783,13 @@ impl Supervisor {
         let slot = &mut self.slots[index];
         slot.abort = None;
         slot.task.failures = failures_after_run(slot.task.failures, slot.started_at.elapsed());
+        // The run has been joined, so its future is gone; a clone it left
+        // running is ended first, so none publishes after the exclusion.
+        // Before the table's actions: a failure's line follows it.
+        if let Some(state) = slot.state.take() {
+            state.end();
+        }
+        self.effects.state.task_ended(&slot.spec.markets);
         self.apply(index, event);
         if self.slots[index].task.removed {
             self.removed_ended(index);
@@ -877,10 +888,13 @@ impl Supervisor {
     /// a panic of the task and the hook notes it for this run alone.
     fn start(&mut self, index: usize) {
         let slot = &mut self.slots[index];
+        let state = self.effects.state.writer(&slot.spec.markets);
+        slot.state = Some(state.clone());
         let context = TaskContext {
             id: slot.spec.id.clone(),
             stop: slot.stop.clone(),
             topics: self.topics.clone(),
+            state,
         };
         let run = Arc::clone(&slot.spec.run);
         slot.panic = NoteSlot::default();

@@ -49,8 +49,9 @@ mod db;
 #[allow(dead_code, unused_imports, reason = "used by the EVM connection")]
 mod evm;
 mod health;
-// Scaffolding: the heartbeat reads the counters, but nothing builds the
-// state store that records into them yet, so only tests reach the rest.
+// Scaffolding: setup builds each venue's counters for the state store and
+// the heartbeat reads them, but no adapter publishes into them yet, so only
+// tests reach the rest.
 #[cfg_attr(not(test), expect(dead_code, reason = "recorded by the store"))]
 mod load;
 mod logger;
@@ -79,8 +80,9 @@ mod records;
 mod runtime;
 mod secrets;
 mod settings;
-// Scaffolding: no adapter publishes and no task reads a market yet, and the
-// supervisor does not build the store; the first adapter's build removes this.
+// Scaffolding: the supervisor hands each run its handle, but no adapter
+// publishes and no task reads a market yet; the first adapter's build
+// removes this.
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "published by the adapters, read by the tasks")
@@ -363,6 +365,29 @@ fn run() -> ExitCode {
     else {
         return fatal(&log, FatalError::Runtime);
     };
+    // After the handlers, so a signal sent by whoever reads the file is
+    // caught; before `started`, so the file is there once that line shows.
+    // A failure is logged just after `started`, which stays the first line,
+    // and the node runs on without the file.
+    let pid_file = PidFile::write(settings.run_dir(), std::process::id());
+
+    // The one opener, then the manifest, with no retry. A stop signal sent
+    // meanwhile waits on the stream, and the run acts on it first. Before
+    // the rest of setup, whose state store is built over its markets.
+    let loaded = tokio.block_on(async {
+        let opener = db::Opener::load(settings.db().clone()).await;
+        manifest::load(&opener, &settings.rpc_chains()).await
+    });
+    let manifest = match loaded {
+        Ok(manifest) => manifest,
+        Err(error) => {
+            runtime::logged_pid_file(&log, pid_file);
+            let exit = runtime::manifest::refused(&log, &error);
+            tokio.shutdown_background();
+            return exit;
+        }
+    };
+
     // The sender is held for the run; stage 3 of the stop closes it, which
     // is the writer's stop.
     let node_log::Setup {
@@ -370,7 +395,8 @@ fn run() -> ExitCode {
         records,
         queue,
         writer_figures,
-    } = node_log::setup(&log, settings.queue_bytes());
+        venues,
+    } = node_log::setup(&log, settings.queue_bytes(), &manifest);
     let (mut supervisor, handle) = Supervisor::new(effects);
     let handoff = Handoff {
         cost: Arc::new(CostBoard::new()),
@@ -392,28 +418,6 @@ fn run() -> ExitCode {
     if let Err(error) = writer::run::register(&mut supervisor, settings.modules(), parts) {
         unreachable!("a new supervisor takes its one writer: {error}");
     }
-
-    // After the handlers, so a signal sent by whoever reads the file is
-    // caught; before `started`, so the file is there once that line shows.
-    // A failure is logged just after `started`, which stays the first line,
-    // and the node runs on without the file.
-    let pid_file = PidFile::write(settings.run_dir(), std::process::id());
-
-    // The one opener, then the manifest, with no retry. A stop signal sent
-    // meanwhile waits on the stream, and the run acts on it first.
-    let loaded = tokio.block_on(async {
-        let opener = db::Opener::load(settings.db().clone()).await;
-        manifest::load(&opener, &settings.rpc_chains()).await
-    });
-    let manifest = match loaded {
-        Ok(manifest) => manifest,
-        Err(error) => {
-            runtime::logged_pid_file(&log, pid_file);
-            let exit = runtime::manifest::refused(&log, &error);
-            tokio.shutdown_background();
-            return exit;
-        }
-    };
     handoff.hand_on(&manifest);
 
     // The loop is never spawned: it runs on this thread, so a panic in it
@@ -429,6 +433,7 @@ fn run() -> ExitCode {
         pid_file,
         writer: writer_stop,
         manifest,
+        venues,
     }));
     // Without waiting for what is still running: an aborted task that
     // never reaches an await would hold a plain drop open past the stop's
