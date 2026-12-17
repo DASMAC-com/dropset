@@ -99,7 +99,9 @@ def _message(verdict: str) -> str:
 
 FINISH_MESSAGE = _message(FINISH)
 PAUSE_MESSAGE = _message(PAUSE)
-LOCAL_CHECK_NOTE = "Local check running; terminal on its green, standing down on a red."
+LOCAL_CHECK_NOTE = (
+    "Local check running; enqueuing on its green, standing down on a red."
+)
 FINISH_ON_GREEN_MESSAGE = (
     f"Fleet wind-down, verdict {FINISH_ON_GREEN}: send the scheduler "
     f'"{LOCAL_CHECK_NOTE}" and do exactly that, waiting {CHECKS_WAIT_SECONDS}s '

@@ -17,9 +17,9 @@ every in-flight issue (state type `started`, the set `fleet go`
 reopens) and splits it with **no time argument**:
 
 - **finish**: the issue is In Review. For a PR session that is
-  **terminal**: the merge gate wrote it at the local green, so only
-  waits and asks remain (remote checks, the enqueue, the queue, the
-  merge, the Done question). Each row names its stage: `on checks`,
+  [**terminal**](#the-terminal-session): the merge gate wrote it at the local
+  green, so only waits and asks remain (remote checks, the enqueue, the queue,
+  the merge, the Done question). Each row names its stage: `on checks`,
   `queued` or `merged`. An `architect` parent has put its filing ask
   ([the parent's finisher rule](#the-parents-finisher-rule)); any other
   `architect` session listed here (an empty-list survey at its close
@@ -30,7 +30,8 @@ reopens) and splits it with **no time argument**:
   `CLEAN`, `DRAFT` or `HAS_HOOKS` (no rebase or red check owed), check
   rollup `PENDING` or `SUCCESS`, and no review thread unresolved, **draft
   or not**: the draft flag only holds the PR until the local green and is
-  never read. A session in this **race window** is not terminal yet. An
+  never read. A session in this **race window** still has its local gate
+  running, and enters the terminal state at its verdict. An
   `UNKNOWN` mergeable state, a skip-trailer head or an unread PR column
   is pause;
 - **awaiting Done**: an In Progress chore whose issue ends in the terminal
@@ -71,27 +72,29 @@ into ten at another.
 A wind-down message names your verdict, **finish**, **finish-on-green**
 or **pause**, and points here. Do this, in order, and start nothing new:
 
-1. **Finish** (you are In Review): proceed only while your path to merge stays
-   linear (the next section); the first event needing local work or a retry
-   stands you down at once. Once merged, run `post-merge` through the whole
-   close, its Done question included: on the operator's yes, send the scheduler
-   `Closed Done; nothing to resume.` if `ListAgents` still lists it, then run
-   the close tool, which writes
-   Done, removes the worktree unless kept and ends the session, with no park.
-   A no, a check the dry run refuses (fixing it is local work, so tomorrow's),
-   or a close call that refuses (exit 1) leaves the issue In Review and stands
-   you down (step 4), whose line supersedes any `Closed Done`. Exit 2 means Done
-   landed and only the removal failed: the `Closed Done` stands, relay the note,
-   no park. The operator answers the question in your tab or parks you from it.
-   An `architect` parent follows [its own rule](#the-parents-finisher-rule)
+1. **Finish** (you are In Review): with a PR you are
+   [terminal](#the-terminal-session) (print its line); proceed only while your
+   path to merge stays linear (the next section); the first event needing local
+   work or a retry stands you down at once. Once merged, run `post-merge`
+   through the whole close, its Done question included: on the operator's yes,
+   send the scheduler `Closed Done; nothing to resume.` if `ListAgents` still
+   lists the scheduler, then run the close tool, which writes Done, removes the
+   worktree unless kept and ends the session, with no park. A no, a check the
+   dry run refuses (fixing it is local work, so tomorrow's), or a close call
+   that refuses (exit 1) leaves the issue In Review and stands you down (step
+   4), whose line supersedes any `Closed Done`. Exit 2 means Done landed and
+   only the removal failed: the `Closed Done` stands, relay the note, no park.
+   The operator answers the question in your tab or parks you from it. An
+   `architect` parent follows [its own rule](#the-parents-finisher-rule)
    instead.
 1. **Finish on green** (In Progress, your trigger head's checks running): send
    the scheduler
-   `Local check running; terminal on its green, standing down on a red.` and do
+   `Local check running; enqueuing on its green, standing down on a red.` and do
    exactly that, waiting at most 1800 seconds after the message so a hung check
    cannot hold the wind-down open: await the gate's backgrounded call if one is
    in flight, else make one `wait_for_checks.py --pr <n> --timeout 1800` call.
-   You are [terminal](#the-terminal-session) from the verdict. On green, carry
+   You are [terminal](#the-terminal-session) from the verdict: move to In
+   Review and print its line first. On green, carry
    on through `review-pr` steps 19–20: the summary, the mergeability re-check
    and the enqueue, **unasked**: the verdict is the approval. From the enqueue
    you are a finisher, under step 1 and the linear-path rule. A local
@@ -169,7 +172,7 @@ operator and is not terminal. The listing marks each such row `TERMINAL`.
 - **Not waited on.** The roll-call completes when every **paused** session has
   stood down, closed or gone unreachable. The lane wipe, the hand-over to the
   curator and the scheduler's unasked end follow from that point, with terminal
-  sessions open (none builds after its verdict). The scheduler no longer names
+  sessions open (none starts a build after its gate's local check). The scheduler no longer names
   merged finishers to the operator, nor asks `end this session?` for one: each
   finisher's own Done ask, in its own tab, is the one ask. A doomed row is
   terminal too: it stands down at once and its `Standing down` is not counted.

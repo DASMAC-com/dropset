@@ -189,7 +189,7 @@ printer.
 **At a fleet wind-down** a merged finisher runs this whole close, the question
 included, never parking before it. On either yes it sends the scheduler
 `Closed Done; nothing to resume.` before the close call, only if `ListAgents`
-still lists it (a terminal session sends only to a listed one:
+still lists the scheduler (a terminal session sends only to a listed one:
 `fleet-winddown.md` → "The terminal session"); a "Not yet", a `refused` dry-run
 line (fixing it is local work, so tomorrow's) or a refused close (exit 1, not 2)
 parks instead (`docs/conventions/fleet-winddown.md` → "The stand-down (read this

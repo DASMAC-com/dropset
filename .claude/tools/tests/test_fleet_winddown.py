@@ -303,7 +303,7 @@ class Summary(unittest.TestCase):
     def test_the_finish_on_green_message_is_the_scheduler_line_and_the_bound(self):
         message = fw.FINISH_ON_GREEN_MESSAGE
         for needle in (
-            "Local check running; terminal on its green, standing down on a red.",
+            "Local check running; enqueuing on its green, standing down on a red.",
             "send the scheduler",
             f"{fw.CHECKS_WAIT_SECONDS}s at most",
         ):
