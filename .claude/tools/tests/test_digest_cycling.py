@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import digest_cycling as dc
 import digest_questions as dq
@@ -73,6 +74,34 @@ class FiguresTests(unittest.TestCase):
         sessions = fleet(5)
         sessions[0]["bootstrap"]["ended_by"] = None
         self.assertEqual(dc.figures(sessions)["point"], 160_000)
+
+    def test_the_bootstrap_skips_its_billable_rows_not_its_turns(self):
+        # A zero-usage bootstrap turn counts in `turns` but has no row.
+        sessions = fleet(5)
+        for s in sessions:
+            s["bootstrap"]["turns"] = BOOT_TURNS + 1
+            s["bootstrap"]["rows"] = BOOT_TURNS
+        self.assertEqual(dc.figures(sessions)["growth"], GROWTH)
+
+    def test_no_point_without_the_figures_it_needs(self):
+        flat = fleet(5)
+        for s in flat:
+            s["turn_rows"] = [row(AFTER)] * 10
+        self.assertIsNone(dc.figures(flat)["point"])  # no growth
+        unended = fleet(5)
+        for s in unended:
+            s["bootstrap"]["ended_by"] = None
+        got = dc.figures(unended)
+        self.assertIsNone(got["point"])
+        self.assertIsNone(got["bootstrap_cost"])
+        self.assertIn("-", "\n".join(dc.lines("schedule", unended, 14, None)))
+
+    def test_unpriced_rows_join_no_figure(self):
+        sessions = fleet(5)
+        for s in sessions:
+            s["turn_rows"] = [{**r, "cost": None} for r in s["turn_rows"]]
+        self.assertIsNone(dc.figures(sessions)["point"])
+        self.assertEqual(sum(b["turns"] for b in dc.bands(sessions)), 0)
 
     def test_another_role_and_a_session_without_rows_are_left_out(self):
         mixed = fleet(5) + [session("x", "curate"), {"role": "schedule"}]
@@ -148,8 +177,42 @@ class CompactionTests(unittest.TestCase):
         self.assertEqual(sd.compaction_lines([self.stub("task", 2)]), [])
 
     def test_the_count_is_in_no_table(self):
-        out = dc.lines("schedule", fleet(5), 14, None)
+        # The record's count never reaches the table, even when it is set.
+        sessions = fleet(5)
+        sessions[0]["compactions"] = 3
+        out = dc.lines("schedule", sessions, 14, None)
         self.assertFalse(any("compact" in ln.lower() for ln in out))
+        self.assertNotIn("compactions", dc.record("schedule", sessions))
+
+
+class TurnRecordTests(unittest.TestCase):
+    USAGE = {
+        "model": "claude-opus-5",
+        "prefix": 10,
+        "input": 1,
+        "output": 2,
+        "cache_creation": 3,
+        "cache_read": 6,
+    }
+
+    def test_each_row_is_priced_and_keeps_the_four_tiers(self):
+        with mock.patch.object(sd, "price", return_value=0.25) as priced:
+            (got,) = sd.turn_records({"turn_rows": [self.USAGE]})
+        self.assertEqual(got["prefix"], 10)
+        self.assertEqual(got["cache_read"], 6)
+        self.assertEqual(got["cost"], 0.25)
+        self.assertNotIn("model", got)
+        (by_model,) = priced.call_args.args
+        self.assertEqual(list(by_model), ["claude-opus-5"])
+        self.assertEqual(by_model["claude-opus-5"].cache_creation, 3)
+
+    def test_an_unpriced_model_gives_no_cost(self):
+        with mock.patch.object(sd, "price", return_value=None):
+            (got,) = sd.turn_records({"turn_rows": [self.USAGE]})
+        self.assertIsNone(got["cost"])
+
+    def test_a_report_without_rows_gives_none(self):
+        self.assertEqual(sd.turn_records({}), [])
 
 
 if __name__ == "__main__":

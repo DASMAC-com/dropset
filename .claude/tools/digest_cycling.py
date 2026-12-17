@@ -68,7 +68,10 @@ def _after_bootstrap(s: dict) -> list[dict]:
     boot = s.get("bootstrap")
     if not boot or boot.get("all") or boot.get("ended_by") is None:
         return []
-    return s["turn_rows"][boot.get("turns") or 0 :]
+    # The bootstrap's billable rows; ``turns`` also counts a zero-usage turn
+    # that has no row, so it is the fallback for a record from before ``rows``.
+    skip = boot.get("rows")
+    return s["turn_rows"][(boot.get("turns") or 0) if skip is None else skip :]
 
 
 def figures(sessions: list[dict]) -> dict:

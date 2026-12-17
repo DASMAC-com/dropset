@@ -1403,7 +1403,10 @@ class SessionAggregator:
         # One row per billed main-loop turn, and the auto-compactions the
         # transcript records (a manual one is the operator's lever, no defect).
         self.turn_rows: list[dict] = []
+        self.boot_rows = 0
         self.compactions = 0
+        self._summary_compactions = 0
+        self._boundary_compactions = 0
         self.snoozes = 0
         # Calibration state for the bytes-per-token proxy. Each new request's
         # prefix minus the previous request's prefix and output is what the
@@ -1526,6 +1529,8 @@ class SessionAggregator:
         tokens.add(usage)
         if not tokens.billable():
             return
+        if self.boot_ended_by is None:
+            self.boot_rows += 1
         self.turn_rows.append(
             {
                 "model": model,
@@ -1540,12 +1545,21 @@ class SessionAggregator:
     def _observe_compaction(self, rec: dict) -> None:
         """Count a compaction boundary the harness wrote; only an ``auto`` one
         (or one naming no trigger) is a defect for a cycling role."""
+        # The summary record a compaction leaves is the second witness; the
+        # larger count wins, so a transcript carrying both counts once.
+        if rec.get("isCompactSummary"):
+            self._summary_compactions += 1
+            self.compactions = max(self.compactions, self._summary_compactions)
+            return
         if rec.get("type") != "system" or rec.get("subtype") != "compact_boundary":
             return
         meta = rec.get("compactMetadata")
         trigger = meta.get("trigger") if isinstance(meta, dict) else None
         if trigger != "manual":
-            self.compactions += 1
+            self._boundary_compactions += 1
+            self.compactions = max(
+                self._boundary_compactions, self._summary_compactions
+            )
 
     def _first_usage_sighting(self, msg_id) -> bool:
         """Whether this message's usage has not yet been counted. A message
@@ -1902,6 +1916,7 @@ class SessionAggregator:
                 "ended_by": self.boot_ended_by,
                 "totals": self.boot,
                 "prefix_after": self.boot_prefix_after,
+                "rows": self.boot_rows,
             },
             "turn_rows": self.turn_rows,
             "compactions": self.compactions,

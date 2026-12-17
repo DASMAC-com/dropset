@@ -1268,6 +1268,7 @@ def bootstrap_record(report: dict) -> dict | None:
         "turns": totals.turns,
         "cost": price(totals.by_model),
         "prefix_after": boot["prefix_after"],
+        "rows": boot.get("rows"),
     }
 
 
