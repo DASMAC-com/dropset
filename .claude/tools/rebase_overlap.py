@@ -55,6 +55,9 @@ Usage::
 
     # `--gate-out PATH` (with `--verify`) has that verify write review-pr step
     # 4's gate file, so the opening rebase starts the first lint gate itself.
+    # `verify_head.py` is skipped, said in the summary, when the rerun verdict
+    # lets an enqueue go unverified and the capture's fingerprint equals the
+    # gate file's (`--gate-out`'s path, else `<scratch>/gate.json`).
 
     # A landed rebase (`--audit`'s included), verified green under `--verify`,
     # is then pushed with `commit_push.push`'s lease, since the merge gate
@@ -140,6 +143,7 @@ from typing import Callable
 
 import dev_config
 import merge_completeness
+import scratch_path
 from review_diff import (
     ReviewDiffError,
     _git,
@@ -377,8 +381,9 @@ def rerun_verdicts(result: dict) -> dict:
       ``merge_completeness`` audit read ``COMPLETE`` (a clean auto-merge has
       none to read): a merged paragraph changes no compiled code, and the
       queue's run, Lint included, still checks it. The other condition — the
-      branch's own diff unchanged since its last green local pass — is the
-      caller's to check; the tool cannot see it.
+      branch's own diff unchanged since its last green local pass — this
+      verdict cannot see; ``--verify`` checks it (``verify``), skipping the
+      re-verify when the capture's fingerprint equals the gate file's.
     """
     base_files = result["base_files"]
     overlap = result["overlap"]
@@ -790,14 +795,58 @@ def run_verify(gate_out: str | None = None, base: str = "main") -> tuple[int, st
     )
 
 
+def gate_file(gate_out: str | None) -> Path | None:
+    """The gate file the last green verify wrote: ``--gate-out``'s path, else
+    review-pr's ``gate.json`` in this session's scratch. ``None`` when the
+    scratch cannot be resolved."""
+    if gate_out:
+        return Path(gate_out)
+    try:
+        return scratch_path.default_out("gate.json")
+    except (ValueError, OSError):
+        return None
+
+
+def recorded_fingerprint(path: Path | None) -> str | None:
+    """The fingerprint the gate file records, or ``None`` when it is absent,
+    unreadable or carries none."""
+    try:
+        data = json.loads(path.read_text()) if path else None
+    except (OSError, ValueError):
+        return None
+    value = data.get("fingerprint") if isinstance(data, dict) else None
+    return value if isinstance(value, str) and value else None
+
+
+def refresh_gate_head(path: Path, head: str | None) -> None:
+    """Point the gate file's ``head`` at the rebased head, so step 4's check
+    that the gate line's head is HEAD still holds after a skipped verify.
+    Best-effort: an unwritable file leaves the old head, which only makes the
+    next reader re-run the gate."""
+    try:
+        data = json.loads(path.read_text())
+        data["head"] = head
+        path.write_text(json.dumps(data, indent=2) + "\n")
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+
+
 def verify(
-    base: str, fetch: bool = False, gate_out: str | None = None
+    base: str,
+    fetch: bool = False,
+    gate_out: str | None = None,
+    may_skip: bool = False,
 ) -> tuple[int, dict]:
     """``--verify``: once the branch sits on the base, re-capture the review
     fingerprint and run the HEAD verify, the two calls a session made as turns
     of their own after every landed rebase. ``EXIT_UNVERIFIED`` when the
     capture is not ready or the verify is not green; the rebase is kept. A
-    capture short of ready skips the verify, whose minutes buy no verdict."""
+    capture short of ready skips the verify, whose minutes buy no verdict.
+
+    ``may_skip`` (``rerun.may_enqueue_unverified`` held) also skips it when the
+    capture's fingerprint equals the gate file's: the branch's own diff is
+    unchanged since the last green pass, so the verdict's one condition the
+    tool could not see is met and the queue's run covers the merged result."""
     try:
         captured = capture(base, fetch)
     except ReviewDiffError as exc:
@@ -806,6 +855,17 @@ def verify(
         return EXIT_UNVERIFIED, {
             "capture": captured,
             "verify_head": "verify-head: not run, the capture is not ready",
+        }
+    path = gate_file(gate_out)
+    recorded = recorded_fingerprint(path) if may_skip else None
+    if recorded and recorded == captured.get("fingerprint"):
+        refresh_gate_head(path, captured.get("head"))
+        return 0, {
+            "capture": captured,
+            "verify_head": (
+                f"verify-head: skipped, the overlap needs no re-verify and the "
+                f"fingerprint {recorded[:12]} matches the last green gate"
+            ),
         }
     code, verdict = run_verify(gate_out, base)
     block = {"capture": captured, "verify_head": verdict}
@@ -1183,7 +1243,10 @@ def run(argv: list[str]) -> int:
         # `--rebase` just fetched; an audit's rebase landed turns earlier.
         base = args.base or args.verify_base
         code, result["verify"] = verify(
-            base, fetch=bool(args.audit), gate_out=args.gate_out
+            base,
+            fetch=bool(args.audit),
+            gate_out=args.gate_out,
+            may_skip=bool(result["rerun"]["may_enqueue_unverified"]["run"]),
         )
         line += " | " + verify_summary(result["verify"])
     # A rebase that landed rewrote HEAD; the gate refuses it until pushed.
