@@ -135,12 +135,12 @@ repos:
   repo: 'https://github.com/pre-commit/pre-commit-hooks'
   rev: 'v6.0.0'
 - hooks:
-  # `programs/dropset/program.mk` is a fragment the root Makefile includes,
-  # so checkmake's whole-Makefile rules (no `all` / `clean` / `test` target)
-  # cannot hold for it alone; the line-length hook below still runs. The
-  # release Makefile runs only inside the publication image, with `mainnet`
-  # its one entry, so the same rules have nothing to hold it to.
-  - exclude: '^programs/dropset/(program\.mk|release/Makefile)$'
+  # Each `.mk` file is a fragment the root Makefile includes, so checkmake's
+  # whole-Makefile rules (no `all` / `clean` / `test` target) cannot hold for
+  # one alone; the line-length hook below still runs. The release Makefile
+  # runs only inside the publication image, with `mainnet` its one entry, so
+  # the same rules have nothing to hold it to.
+  - exclude: '(\.mk|^programs/dropset/release/Makefile)$'
     id: 'checkmake'
   repo: 'https://github.com/checkmake/checkmake.git'
   rev: 'v0.3.2'
@@ -315,11 +315,29 @@ repos:
       | \.claude/tools/[^/]+\.py
       | cfg/ci-mirror\.json
       | Makefile
+      | .*\.mk
       | docs/conventions/github-actions\.md
       )$
     id: 'ci-mirror-check'
     language: 'system'
     name: 'The CI-mirror manifest matches the workflows and the Makefile'
+    pass_filenames: false
+  repo: 'local'
+# The agent-tooling makefile sits in .claude/, a tree the test workflow's code
+# filter excludes, so a PR editing only it skips the Rust suite. This keeps
+# that safe: it fails a recipe there that runs cargo, anchor or nextest or
+# reaches a target outside the file, and a root `-include` of it.
+- hooks:
+  - entry: 'python3 .claude/tools/agent_mk_check.py'
+    files: >-
+      (?x)^(
+      Makefile
+      | \.claude/make/agent\.mk
+      | \.claude/tools/agent_mk_check\.py
+      )$
+    id: 'agent-mk-check'
+    language: 'system'
+    name: 'The agent makefile holds nothing the Rust suite needs'
     pass_filenames: false
   repo: 'local'
 # Resident-size gate: skill entry files, skill descriptions and CLAUDE.md are

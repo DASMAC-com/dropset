@@ -113,6 +113,9 @@ jobs:
           - '!pnpm-lock.yaml'
           - '!pnpm-workspace.yaml'
           - '!cfg/**'
+          # Neither cargo nor any Rust test reads it; a newly ignored build
+          # output cannot change what a clean CI checkout compiles.
+          - '!.gitignore'
           # Only the CloudFormation tree, which no Rust test reads: Rust tests
           # in market-data, feeds and the TUI read the localnet compose file
           # and the secrets template, so infra/localnet/ stays relevant.

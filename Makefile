@@ -1394,61 +1394,6 @@ docker-context:
 dockerfile-stages:
 	python3 .claude/tools/dockerfile_stages.py $(ARGS)
 
-# Hard byte caps on what every session carries: skill entry files, skill
-# descriptions and CLAUDE.md, and the bounded docs read by pointer, with no
-# exceptions. Run by the `skill-size` pre-commit hook too, so `make lint` (and
-# CI) covers it. `ARGS=--report` ranks the skills, siblings included, then the
-# bounded files; `ARGS=--utilization` lists every subject's percent of its cap.
-.PHONY: skill-size
-skill-size:
-	python3 .claude/tools/skill_size.py $(ARGS)
-
-# Report committed guard hooks that no settings file wires. A script under
-# .claude/hooks/ does nothing until a PreToolUse entry points at it, and the
-# wiring is deliberately uncommitted (both settings files are git-ignored), so
-# a guard can sit committed and inert indefinitely — as two of three did until
-# 2026-08-14. CI cannot check this: it has no settings to inspect, which is why
-# it is a make target run by hand from the base repo instead (the upkeep pass
-# calls the same tool daily). Reports
-# only; wiring a guard is the operator's call. Exits 0 clean / 1 unwired /
-# 2 if the scan itself could not run.
-.PHONY: hook-wiring
-hook-wiring:
-	python3 .claude/tools/hook_wiring.py $(ARGS)
-
-# The model-free development-session upkeep pass, from the base repo root:
-# fast-forward, CLI upgrade, board-gated worktree/branch/notification cleanup,
-# the settings and memory checks, and the purge dry-run. Destructive steps
-# only dry-run; the report replaces one heading of the Planning document.
-# ARGS=--no-doc skips that write, ARGS=--json prints the structured result.
-.PHONY: upkeep
-upkeep:
-	python3 .claude/tools/upkeep.py run $(ARGS)
-
-# Check that every rendered region in a skill file still matches its single
-# source under .claude/shared/. Changing a shared convention otherwise means
-# editing every skill that restates it and remembering to look — a hand-sync
-# tax paid on every meta batch, and one batch updated the same rule in three
-# separate files. Unlike `hook-wiring` this IS checkable in CI: it reads only
-# committed files. Exits 0 in sync / 1 stale (run `render-skills` and commit) /
-# 2 on a malformed or dangling marker.
-.PHONY: render-check
-render-check:
-	python3 .claude/tools/render_skills.py --check
-
-# Check the dev config manifest against the getter calls and the committed
-# template (also a lint hook, so CI enforces it). Exits 0 in sync / 1 drift /
-# 2 on a malformed manifest. `compare` instead reads the base checkout's
-# dev.toml and the shell profile.
-.PHONY: dev-config-check
-dev-config-check:
-	python3 .claude/tools/dev_config.py check
-
-# Refill every rendered region from its source, in place.
-.PHONY: render-skills
-render-skills:
-	python3 .claude/tools/render_skills.py --write
-
 # Mirror every Grafana dashboard query into market-data/grafana/sql/, so a
 # change to a panel's SQL shows up as a one-line diff instead of a
 # one-character edit inside a 1,500-character JSON string. The JSON stays the
@@ -1481,36 +1426,6 @@ dashboard-sql-check:
 dashboard-sql-lint:
 	python3 .claude/tools/dashboard_sql.py lint
 
-# Account for where a session's tokens went (the deterministic core of the
-# session-metrics skill). A stdlib-only Python skill-tool under .claude/tools/
-# (not a Cargo workspace member — see CLAUDE.md "Skill tooling"). Resolves the
-# transcript itself from the Claude home (CLAUDE_CONFIG_DIR or ~/.claude) and
-# the working-directory project slug, reads it in its own process, and prints
-# a compact ranked-sink summary. Pass the session id:
-# `make session-metrics SESSION=<uuid>` (add ARGS=--json for JSON).
-.PHONY: session-metrics
-session-metrics:
-	python3 .claude/tools/session_metrics.py --session-id $(SESSION) $(ARGS)
-
-# Measure the merge-queue critical path, per-job durations and failed entries
-# from GitHub Actions run data (see docs/ci.md § 4). Reads through an
-# authenticated `gh`. Pass flags via ARGS,
-# e.g. `make ci-metrics ARGS='--days 14 --cache /tmp/ci.json --steps Tests'`.
-.PHONY: ci-metrics
-ci-metrics:
-	python3 .claude/tools/ci_metrics.py $(ARGS)
-
-# The interpreter the tools suites run under. The tools are stdlib-only, but
-# `test_dashboard_sql` cross-checks its stdlib YAML reader against PyYAML;
-# without it the check fails under `CI` and skips elsewhere. Where `uv` is
-# installed it supplies PyYAML to the same `python3` in a cached ephemeral
-# environment, so a Homebrew Python (externally managed, no PyYAML) still runs
-# the check; CI has no `uv`, and its `python3` gets PyYAML with `pre-commit`,
-# so CI takes the plain fallback.
-TOOLS_PY_UV := uv run --quiet --no-project --with pyyaml \
-	--python $(shell command -v python3) python
-TOOLS_PY := $(if $(shell command -v uv),$(TOOLS_PY_UV),python3)
-
 # Dependency advisories: `cargo audit` (built at a pinned version on first use;
 # the unattended upkeep pass never installs), `pnpm audit --prod` and GitHub's
 # advisory database over the pinned actions, ranked by severity with the top
@@ -1523,124 +1438,6 @@ TOOLS_PY := $(if $(shell command -v uv),$(TOOLS_PY_UV),python3)
 deps-audit:
 	python3 .claude/tools/deps_audit.py --install $(ARGS)
 
-# Run every Python skill-tool's unit tests (stdlib `unittest`; PyYAML for one
-# cross-check, above). Covers the `.claude/tools/` skill helpers (tests under
-# `.claude/tools/tests/`), the Python under `.claude/scripts/` (the iTerm
-# tab-ordering logic), the `keys/` vanity-key grinder, the
-# `programs/dropset/release/` artifact recorder and the workflow scripts under
-# `.github/scripts/` (the `prod` move and target, the node version check). The
-# tools tests import their modules bare (`import firm_core`), so discovery
-# runs with the tests dir as start and the tool home as top-level (`-t`) to
-# keep those imports resolving. Run in CI's lint job.
-#
-# `.claude/hooks` is deliberately NOT a discovery root — the guards are hook
-# entry points, not unittest modules. Their in-file case tables (150+ cases
-# across four parsers) reach this target through
-# `.claude/tools/tests/test_hook_self_tests.py`, which shells each guard's
-# `--self-test`. Before that they ran only when a human typed the flag by hand,
-# which left the most security-sensitive files here the least covered.
-#
-# One sub-target per tree, run under `-k`: a single recipe stops at the first
-# failing discover, so a red tools tree hid whether the later trees passed at
-# all, and they reached CI never having run locally. The target still exits
-# non-zero when any tree fails. `-j1` keeps the trees sequential under a
-# caller's `-j`: concurrent suites interleave their output and add the load
-# the timing-sensitive cases are bounded against.
-#
-# Each unittest run goes through `run_quiet.py` (`TOOLS_QUIET`): a green tree
-# prints one line, a red one its failing tests and the log's tail, with the
-# exit status kept. Sessions ran these bare, and every red run put its raw
-# tracebacks into context. `VERBOSE=1` prints the runner's own output instead,
-# and so does CI (`CI` set): a CI run's temp log is never uploaded, so a quiet
-# failure there would lose its tracebacks.
-# The leading `@` keeps make from echoing the recipe, which would cost three
-# more lines than the result itself.
-TOOLS_QUIET = $(if $(VERBOSE)$(CI),,@python3 .claude/tools/run_quiet.py \
-	--label '$@$(if $(T), $(T))' --)
-# A bare run takes one of the machine-wide gate slots (`gate_slots.py`), so it
-# waits asleep while `gate.slots` heavy runs are in progress; one nested
-# in the merge gate inherits the gate's slot, and CI takes none.
-GATE_SLOT = $(if $(CI),,python3 .claude/tools/gate_slots.py run --)
-.PHONY: tools-tests
-tools-tests:
-	$(if $(VERBOSE)$(CI),,@)$(GATE_SLOT) $(MAKE) --no-print-directory -j1 -k \
-		tools-tests-tools tools-tests-scripts \
-		tools-tests-keys tools-tests-release tools-tests-github
-
-.PHONY: tools-tests-tools
-tools-tests-tools:
-	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
-		-s .claude/tools/tests -t .claude/tools -p 'test_*.py'
-
-.PHONY: tools-tests-scripts
-tools-tests-scripts:
-	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
-		-s .claude/scripts -p 'test_*.py'
-
-.PHONY: tools-tests-keys
-tools-tests-keys:
-	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover -s keys -p 'test_*.py'
-
-.PHONY: tools-tests-release
-tools-tests-release:
-	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
-		-s programs/dropset/release -p 'test_*.py'
-
-.PHONY: tools-tests-github
-tools-tests-github:
-	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
-		-s .github/scripts -p 'test_*.py'
-
-# The `Dropset node version` check for the current branch against main's tip:
-# the required context's local run (cfg/ci-mirror.json). `--offline` skips the
-# staging wall, which reads the PR's staging record over the API; CI holds it
-# (docs/ci.md, "10. The node version check").
-.PHONY: node-version-check
-node-version-check:
-	python3 .github/scripts/node_version_check.py \
-		--base origin/main --head HEAD --offline
-
-# Run test modules from one of the tools-tests trees — the inner-loop form
-# after an edit; `make tools-tests` stays the checkpoint run. `T` is the
-# module (`T=test_session_metrics`, `.py` optional) or a space- or
-# comma-separated list of them (`T=test_a,test_b`, one discover run, one
-# tree); a directory prefix (`T=keys/test_x`) pins the tree, else the first
-# tree holding it wins.
-# `K` optionally narrows to matching test names (`unittest -k`; one module
-# only); quiet like
-# `tools-tests`, `VERBOSE=1` for the raw output. Resolves the
-# module's tree and its `-s` / `-t` pair, the part a hand-typed
-# `python3 -m unittest <path>` gets wrong ("Empty module name", "No module
-# named tests").
-TOOLS_TEST_DIRS := .claude/tools/tests .claude/scripts keys \
-	programs/dropset/release .github/scripts
-TOOLS_TEST_COMMA := ,
-TOOLS_TEST_LIST = $(subst $(TOOLS_TEST_COMMA), ,$(T))
-tools_test_name = $(basename $(notdir $(1))).py
-tools_test_pin = $(patsubst %/,%,$(filter-out ./,$(dir $(patsubst ./%,%,$(1)))))
-tools_test_file = $(firstword $(wildcard \
-	$(addsuffix /$(call tools_test_name,$(1)), \
-	$(or $(call tools_test_pin,$(1)),$(TOOLS_TEST_DIRS)))))
-TOOLS_TEST_FILES = $(foreach m,$(TOOLS_TEST_LIST),$(call tools_test_file,$(m)))
-TOOLS_TEST_TREES = $(sort $(patsubst %/,%,$(dir $(TOOLS_TEST_FILES))))
-TOOLS_TEST_DIR = $(firstword $(TOOLS_TEST_TREES))
-TOOLS_TEST_MULTI = $(word 2,$(TOOLS_TEST_LIST))
-TOOLS_TEST_ERR = $(strip \
-	$(if $(T),,usage: make tools-test T=test_<module>[,test_<more>] [K=<f>]) \
-	$(if $(T),$(if $(filter $(words $(TOOLS_TEST_LIST)), \
-		$(words $(TOOLS_TEST_FILES))),,a module in T=$(T) is not in a tree)) \
-	$(if $(word 2,$(TOOLS_TEST_TREES)),T=$(T) spans trees: one tree per run) \
-	$(if $(and $(TOOLS_TEST_MULTI),$(K)),K narrows one module: drop it))
-TOOLS_TEST_ARGS = $(if $(TOOLS_TEST_MULTI),-p 'test*.py' \
-	$(foreach m,$(TOOLS_TEST_LIST),-k '$(basename $(notdir $(m))).'), \
-	-p $(call tools_test_name,$(T)) $(if $(K),-k '$(K)'))
-.PHONY: tools-test
-tools-test:
-	$(if $(TOOLS_TEST_ERR),$(error $(TOOLS_TEST_ERR)))
-	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover -s $(TOOLS_TEST_DIR) \
-		$(if $(filter .claude/tools/tests,$(TOOLS_TEST_DIR)),-t .claude/tools) \
-		$(TOOLS_TEST_ARGS)
-
 # The stable crates.io anchor-cli, at the exact ANCHOR_CLI_VERSION. How it
 # relates to the program crate's anchor-lang pin: interface.md § SDK, CI
 # discipline.
@@ -1648,3 +1445,11 @@ tools-test:
 install-anchor:
 	CARGO_PROFILE_RELEASE_LTO=off cargo install anchor-cli \
 		--version $(ANCHOR_CLI_VERSION) --locked --force
+
+# === Included target files ===
+
+# The agent-tooling targets (excluded from the test workflow's code filter)
+# and the node's (code-relevant); the program recipes are included above,
+# beside CARGO_TARGET.
+include .claude/make/agent.mk
+include node/node.mk

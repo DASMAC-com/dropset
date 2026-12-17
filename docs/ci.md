@@ -925,6 +925,17 @@ still reaches every class as one of the gate's own inputs.
 `cfg/pre-commit-lint.yml` stays unclaimed, since it sets the clippy and
 rustdoc hooks the `rust` class runs.
 
+The root Makefile splits along the same line. Its agent-tooling targets
+(the size, wiring, render and config checks, the metrics runs and the
+`tools-tests` family) live in `.claude/make/agent.mk`, under the `code`
+filter's excluded `.claude/**`, so an edit there skips the Rust suite's
+heavy steps. The `agent-mk-check` hook keeps that safe: it fails a
+non-comment line there naming cargo, anchor or nextest, a prerequisite or
+`$(MAKE)` target the file does not define, and a root `-include` of it.
+The node's targets live in `node/node.mk` and the program recipes in
+`programs/dropset/program.mk`; both stay code-relevant. `.gitignore` is
+excluded too: no Rust test reads it.
+
 - **The queue runs every step but the queue classes' steps.** The action's
   filter steps run only on `pull_request`, except the `decks` and
   `postgres` steps (see the two sections below). On `merge_group`

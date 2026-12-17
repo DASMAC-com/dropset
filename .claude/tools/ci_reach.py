@@ -72,8 +72,10 @@ ALWAYS_PATHS = (
 )
 
 #: The gate's own inputs, and the Makefile every target's recipe lives in
-#: (with the program recipes it includes): a change to any of them reaches
-#: everything.
+#: (with the program and node recipes it includes): a change to any of them
+#: reaches everything. The included ``.claude/make/agent.mk`` is not here: it
+#: holds only tools targets (``agent_mk_check.py`` holds it to that), so it
+#: claims the tools class through ``.claude/**``.
 EVERY_CLASS_PATHS = (
     "cfg/ci-mirror.json",
     ".claude/tools/ci_mirror.py",
@@ -83,6 +85,7 @@ EVERY_CLASS_PATHS = (
     ".claude/tools/cargo_scope.py",
     "Makefile",
     "programs/dropset/program.mk",
+    "node/node.mk",
 )
 ALL = frozenset(ci_mirror.CLASSES)
 

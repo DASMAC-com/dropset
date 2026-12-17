@@ -41,7 +41,10 @@ class ClaimsTest(unittest.TestCase):
             ("cfg/pointer-budget-baseline.json", {"tools", "always"}),
             ("cfg/yamllint.yml", {"tools", "always"}),
             ("frontend/package.json", {"frontend", "tools", "always"}),
-            (".gitignore", {"program", "tools", "always"}),
+            # Off the test workflow's code filter, so the program suite skips.
+            (".gitignore", {"tools", "always"}),
+            (".claude/make/agent.mk", {"tools", "always"}),
+            ("node/node.mk", ci_reach.ALL),
             (".github/actions/reach/action.yml", {"program", "tools", "always"}),
             # No remote class claims it, so CI runs the tools tests too.
             (".dockerignore", {"program", "tools", "always"}),
