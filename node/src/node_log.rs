@@ -28,20 +28,19 @@ use crate::writer::{StorageLog, StorageSetup, WriterFigures};
 /// thread that is mid-write. The logger drops a line asked for from
 /// inside a write, so that call neither waits on the lock the write holds
 /// nor reports a panic the logger then catches as fatal.
-pub struct NodeLog {
-    log: Arc<Logger>,
-    /// Run on a returned error's text before it reaches a line.
-    scrub: fn(&str) -> String,
-}
+///
+/// The second field is the scrubber run on a returned error's text before
+/// it reaches a line: `scrub`, or a test's own.
+pub struct NodeLog(Arc<Logger>, fn(&str) -> String);
 
 impl NodeLog {
     pub fn new(log: Arc<Logger>) -> Self {
-        Self { log, scrub }
+        Self(log, scrub)
     }
 
     #[cfg(test)]
     fn with_scrub(log: Arc<Logger>, scrub: fn(&str) -> String) -> Self {
-        Self { log, scrub }
+        Self(log, scrub)
     }
 }
 
@@ -60,7 +59,7 @@ impl TaskLog for NodeLog {
     /// the hook. Neither is ever formatted with `Debug`.
     fn write(&mut self, line: &TaskLine) {
         let task = line.id.to_string();
-        let error = || line.error.as_deref().map(self.scrub).and_then(kept);
+        let error = || line.error.as_deref().map(self.1).and_then(kept);
         let restart_in_ms = line.wait.map(millis);
         let line = match line.line {
             LogLine::Failed {
@@ -97,22 +96,22 @@ impl TaskLog for NodeLog {
             },
             LogLine::Finished => Line::TaskFinished { task },
         };
-        self.log.log(&line);
+        self.0.log(&line);
     }
 
     fn heartbeat(&mut self, beat: &Beat) {
-        self.log.log(&Line::Heartbeat(*beat));
+        self.0.log(&Line::Heartbeat(*beat));
     }
 
     fn health_file_failed(&mut self, failed: &WriteFailed) {
-        self.log.log(&Line::HealthFileFailed {
+        self.0.log(&Line::HealthFileFailed {
             path: failed.path.clone(),
             error: failed.error.clone(),
         });
     }
 
     fn stop_overran(&mut self, task: &TaskId, deadline: Duration) {
-        self.log.log(&Line::TaskStopOverran {
+        self.0.log(&Line::TaskStopOverran {
             task: task.to_string(),
             deadline_ms: millis(deadline),
         });
@@ -125,7 +124,7 @@ impl TaskLog for NodeLog {
             .location
             .as_ref()
             .map(|at| format!("{}:{}:{}", at.file, at.line, at.column));
-        self.log.log(&Line::Fatal {
+        self.0.log(&Line::Fatal {
             error: FatalError::Panic,
             location,
         });
