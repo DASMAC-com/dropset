@@ -35,8 +35,9 @@ pub type Clock = Arc<dyn Fn() -> UnixMicros + Send + Sync>;
 /// Every market's current state, shared as `Arc<StateStore>`. Built once,
 /// before any task starts, and held by the supervisor.
 pub struct StateStore {
-    /// Taken by `subscribe`, `get`, `markets`, `writer`, `task_ended` and
-    /// `reload`; never by a publish, since a writer holds its own entries.
+    /// Taken by `subscribe`, `get`, `markets`, `market_set`, `writer`,
+    /// `task_ended` and `reload`; never by a publish, since a writer holds
+    /// its own entries.
     markets: RwLock<Markets>,
     shared: Arc<Shared>,
     /// The current set, for `watch_markets`; published once at build and
@@ -219,9 +220,12 @@ impl StateStore {
             writer::publish_locked(&self.shared, &entry, &mut side, update);
             // No longer one of its venue's markets.
             entry.load.record_removed(entry.state.value().status());
-            // That publish was the set readers' last flag: one added back
-            // is a new entry, in no set.
-            side.watchers.clear();
+            // That publish was the set readers' last flag: each marks the
+            // market gone for good, and one added back is a new entry, in
+            // no set.
+            for watcher in side.watchers.drain(..) {
+                watcher.remove();
+            }
             // A copy: a writer outliving its task keeps the rebuild check.
             map.removed.insert(market.clone(), side.clone());
             side.off_counts = true;
@@ -275,13 +279,13 @@ impl StateStore {
     /// One reader over `markets`, which wakes once when any of them is
     /// published. A market the store does not have is left out of it.
     pub fn market_set(&self, markets: &[MarketId]) -> MarketSetReader {
-        let mut entries: Vec<_> = {
-            let map = self.read();
-            markets
-                .iter()
-                .filter_map(|market| map.current.get(market).map(Arc::clone))
-                .collect()
-        };
+        // Held until every watcher is in place, so no reload removes a
+        // market between the reader's making and its watcher's push.
+        let map = self.read();
+        let mut entries: Vec<_> = markets
+            .iter()
+            .filter_map(|market| map.current.get(market))
+            .collect();
         entries.sort_by(|a, b| a.market.cmp(&b.market));
         entries.dedup_by(|a, b| a.market == b.market);
         let watched = entries

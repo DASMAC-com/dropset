@@ -1411,7 +1411,8 @@ yet, and a reload does not yet change the store's markets.
   copies the state now and marks it seen, and `changed` waits for a newer one,
   returning `MarketGone` once the entry is gone. `get` is a one-off read.
 - **The map** of markets sits behind a lock taken by `subscribe`, `get`,
-  `markets`, `writer`, `task_ended` and a reload, never by a publish.
+  `markets`, `market_set`, `writer`, `task_ended` and a reload, never by a
+  publish.
   `markets` lists the current set, and `watch_markets` returns a
   `MarketsReader`, whose `changed` waits for the next reload that adds or
   removes a market and returns the new set. A reader calls `watch_markets`
@@ -1447,13 +1448,15 @@ yet, and a reload does not yet change the store's markets.
   lists each such market once, however many times it was published; its
   `latest` copies one market's state now, or nothing for a market not in the
   set or gone. Each market keeps a flag per set reader over it, which a
-  publish raises after replacing the value, under the market's own lock and
-  no other, waking the reader; nothing waits, and a slow reader owes at most
-  one flag per market. A publish that changes nothing flags nobody, and a
-  dropped reader stops being flagged. A market a reload removes is listed
-  once more, and `latest` then returns nothing for it, even while a writer
-  still holds its entry. A market a reload adds is in no earlier set: a
-  reader watches `watch_markets` and asks for a new set.
+  publish raises after replacing the value, under the market's own lock,
+  waking the reader; nothing waits on the reader (the wake, like the topic's
+  own channel, takes only its library's brief internal lock), and a slow
+  reader owes at most one flag per market. A publish that changes nothing
+  flags nobody, and a dropped reader stops being flagged. A market a reload
+  removes is listed once more and marked gone for good, so `latest` returns
+  nothing for it even when a writer still holding its old entry publishes
+  again. A market a reload adds is in no earlier set: a reader watches
+  `watch_markets` and asks for a new set.
 
 ## The EVM chain client
 
@@ -1624,10 +1627,11 @@ Once the topic is gone for good, the reader's wait returns `Closed`.
 
 Every task reaches every topic through one handle, `Topics`, in its
 context as `topics`. The supervisor builds it once, before any task
-starts. It holds no logic and no writing end: each method hands back a
-copy of the owner's own reader that has seen the value now, so a run
-started long after the handle was built still waits for the next
-change. The PR that first builds a topic or a command adds its row here.
+starts. It holds no logic and hands out no writing end: each method
+hands back a reader the owner makes or copies, which has seen the value
+now, so a run started long after the handle was built still waits for
+the next change. The PR that first builds a topic or a command adds its
+row here.
 
 | Topic          | Method                              | Owner                                             | Readers                         |
 | -------------- | ----------------------------------- | ------------------------------------------------- | ------------------------------- |
@@ -1639,10 +1643,9 @@ change. The PR that first builds a topic or a command adds its row here.
 A market's topic is its `MarketState`. `market` returns the store's
 `MarketReader` for one market, or nothing for one the store does not have;
 `market_set` returns one `MarketSetReader` over many, which wakes once when
-any of them changes and lists which (see "The state store"). `markets`
+any of them is published and lists which (see "The state store"). `markets`
 returns the store's `MarketsReader`, whose `changed` returns the new list
-after a reload that adds or removes a market; a set reader is not widened by
-a reload, so its owner watches `markets` and asks for a new set.
+after a reload that adds or removes a market.
 
 The `manifest` topic's value is the current `Arc<Manifest>`, the empty
 manifest until the start's load publishes, which is before any task runs.

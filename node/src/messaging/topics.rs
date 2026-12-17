@@ -10,8 +10,8 @@ use crate::writer::StorageSignal;
 
 /// Every topic's reader, one method each. Cheap to clone. The supervisor
 /// builds it once, before any task starts, and puts it in every task's
-/// context. It holds no logic and no writing end: each method hands back
-/// a reader the topic's owner made.
+/// context. It holds no logic and hands out no writing end: each method
+/// hands back a reader the topic's owner makes.
 #[derive(Clone)]
 pub struct Topics {
     storage: StorageSignal,
@@ -57,7 +57,7 @@ impl Topics {
         self.state.watch_markets()
     }
 
-    /// One reader over `markets`, waking once when any of them changes; a
+    /// One reader over `markets`, waking once when any of them is published; a
     /// market the store does not have is left out of it.
     pub fn market_set(&self, markets: &[MarketId]) -> MarketSetReader {
         self.state.market_set(markets)

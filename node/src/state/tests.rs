@@ -648,6 +648,12 @@ async fn a_set_reader_leaves_out_markets_the_store_does_not_have() {
         Some(Status::Syncing)
     );
     assert!(timeout(WAIT, set.changed()).await.is_err());
+    // Named twice, it is watched once and listed once.
+    assert_eq!(watchers(&fixture, &eurc()), 1);
+    fixture
+        .writer()
+        .publish(&eurc(), Publish::Excluded(Reason::Gap));
+    assert_eq!(set.changed().await, [eurc()]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -731,6 +737,19 @@ async fn a_removed_market_is_listed_once_then_has_no_state() {
     assert!(set.latest(&eurc()).is_none());
     assert!(set.latest(&usdt()).is_some());
     drop(writer);
+    assert!(set.latest(&eurc()).is_none());
+    assert!(timeout(WAIT, set.changed()).await.is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_writer_outliving_a_removal_does_not_bring_the_market_back() {
+    let fixture = Fixture::new();
+    let mut set = fixture.store.market_set(&[eurc()]);
+    let writer = fixture.writer();
+    fixture.store.reload([], &[eurc()]);
+    assert_eq!(set.changed().await, [eurc()]);
+    // A publish through the old entry, after the removal.
+    writer.publish(&eurc(), Publish::Syncing);
     assert!(set.latest(&eurc()).is_none());
     assert!(timeout(WAIT, set.changed()).await.is_err());
 }
