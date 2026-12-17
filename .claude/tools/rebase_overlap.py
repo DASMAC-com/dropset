@@ -129,6 +129,7 @@ tooling"). Tests live in ``tests/test_rebase_overlap.py``, run via
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import subprocess
@@ -893,7 +894,7 @@ def completeness(
         if theirs_renames is None:
             theirs_renames = rename_map(f"{base}..{theirs}")
         if landing is None:
-            landing = lambda: landed_text(base, ours)  # noqa: E731
+            landing = functools.partial(landed_text, base, ours)
     ours_renames, theirs_renames = ours_renames or {}, theirs_renames or {}
 
     checked, skipped, incomplete = 0, [], []
