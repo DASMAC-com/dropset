@@ -894,7 +894,7 @@ def completeness(
         if theirs_renames is None:
             theirs_renames = rename_map(f"{base}..{theirs}")
         if landing is None:
-            landing = functools.partial(landed_text, base, ours)
+            landing = functools.cache(functools.partial(landed_text, base, ours))
     ours_renames, theirs_renames = ours_renames or {}, theirs_renames or {}
 
     checked, skipped, incomplete = 0, [], []

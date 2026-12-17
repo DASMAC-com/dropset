@@ -219,8 +219,9 @@ TOOLCHAIN_FLAKE = "sbpf-toolchain-missing"
 
 #: A log line saying the sbpf toolchain could not be found or is not installed.
 _TOOLCHAIN_MISSING = re.compile(
-    r"sbpf.*(not (found|installed)|no such|cannot find|could not find)"
-    r"|(not (found|installed)|no such|cannot find|could not find).*sbpf",
+    r"toolchain.*sbpf.*(not (found|installed)|no such|cannot find)"
+    r"|(not (found|installed)|no such|cannot find).*toolchain.*sbpf"
+    r"|sbpf.*toolchain.*(not (found|installed)|no such|cannot find)",
     re.IGNORECASE,
 )
 

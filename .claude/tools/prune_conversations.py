@@ -1203,8 +1203,9 @@ def render_manifest(
 
 def render_summary(groups: dict[str, list[Record]], sidecars: int = 0) -> str:
     """``--summary``: per-bucket totals, the kept breakout by reason and the
-    named ``eng-####`` tags, with no per-entry lines — the dry run a daily
-    re-dry reads in one screen. The default manifest stays the full one."""
+    named ``eng-####`` tags, plus the names of untagged entries (capped) — the
+    dry run a daily re-dry reads in one screen. The default manifest stays the
+    full one."""
     lines = ["purge-conversations — dry run summary (nothing deleted)"]
     total, tags = 0, set()
     for category, label in CATEGORY_LABELS.items():
@@ -1215,6 +1216,12 @@ def render_summary(groups: dict[str, list[Record]], sidecars: int = 0) -> str:
         total += size
         tags.update(r.tag for r in recs if r.tag)
         lines.append(f"  {label}: {len(recs)}, {_mb(size)}")
+        # An untagged entry is anonymous by tag, so it keeps its directory
+        # name here: the veto safeguard `render_manifest` documents.
+        untagged = sorted(r.path.name for r in recs if not r.tag)
+        lines.extend(f"    - {name}" for name in untagged[:MANIFEST_NAME_CAP])
+        if len(untagged) > MANIFEST_NAME_CAP:
+            lines.append(f"    … and {len(untagged) - MANIFEST_NAME_CAP} more")
     if sidecars:
         lines.append(f"  sidecars: {sidecars} file(s)")
     lines.append(f"  TOTAL to free: {_mb(total)}")

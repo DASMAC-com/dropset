@@ -1236,6 +1236,14 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("tags: eng-3, eng-9", out)
         self.assertNotIn("    - ", out)
 
+    def test_an_untagged_deletion_keeps_its_directory_name(self):
+        groups = {
+            "non-dropset": [
+                Record(Path("/p/stranded"), "non-dropset", True, "aged", 1_000_000)
+            ]
+        }
+        self.assertIn("    - stranded", render_summary(groups))
+
 
 class ManifestNamingTests(unittest.TestCase):
     def test_every_tagged_deletion_is_named_in_the_manifest(self):
