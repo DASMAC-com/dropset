@@ -26,6 +26,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Callable
 
+import digest_cycling as dc
 import digest_tables as dt
 
 MIN_PRS = dt.MIN_PRS
@@ -62,13 +63,14 @@ class Answer:
     sample: int
     figure: str | None = None
     suggestion: dict | None = None
+    unit: str = "PRs"
 
     @property
     def enough(self) -> bool:
         return self.figure is not None
 
     def lines(self) -> list[str]:
-        head = f"- {self.text} (knob `{self.knob}`, {self.sample} PRs): "
+        head = f"- {self.text} (knob `{self.knob}`, {self.sample} {self.unit}): "
         return [head + (self.figure or NOT_ENOUGH)]
 
     def suggestion_line(self) -> str | None:
@@ -77,7 +79,7 @@ class Answer:
             return None
         return (
             f"suggest {s['knob']}: {s['current']} -> {s['suggested']} "
-            f"({s['figure']}; {s['sample']} PRs)"
+            f"({s['figure']}; {s['sample']} {self.unit})"
         )
 
 
@@ -298,6 +300,32 @@ def estimate_drift(ctx: Context) -> Answer:
     return _suggest(a, current, current if abs(margin - current) < ROUND_TO else margin)
 
 
+def _cycle_point(ctx: Context, role: str, text: str) -> Answer:
+    """The lowest-cost cycle point of a daily role (:mod:`digest_cycling`),
+    suggested against the role's key; sessions are the sample."""
+    key = dc.KEYS[role]
+    mine = dc.sessions_of(role, ctx.sessions)
+    a = Answer(f"cycle_point_{role}", text, key, len(mine), unit="sessions")
+    if len(mine) < dc.MIN_SESSIONS:
+        return a
+    point = dc.figures(mine)["point"]
+    if point is None:
+        return a
+    a.figure = f"{point:,} tokens"
+    current = _int(ctx.knobs.get(key))
+    return a if current is None else _suggest(a, current, point)
+
+
+@question
+def scheduler_cycle_point(ctx: Context) -> Answer:
+    return _cycle_point(ctx, "schedule", "Where the scheduler's cycle costs least")
+
+
+@question
+def curator_cycle_point(ctx: Context) -> Answer:
+    return _cycle_point(ctx, "curate", "Where the curator's cycle costs least")
+
+
 def context_of(twins: list[dict], knobs: dict | None = None) -> Context:
     """The newest record of every session across ``twins`` (oldest first), the
     knobs of the newest twin unless given."""
@@ -328,6 +356,7 @@ def record(found: list[Answer]) -> list[dict]:
             "key": a.key,
             "knob": a.knob,
             "sample": a.sample,
+            "unit": a.unit,
             "figure": a.figure,
             "suggestion": a.suggestion,
         }
