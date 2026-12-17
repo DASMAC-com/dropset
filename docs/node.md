@@ -375,16 +375,21 @@ holds the id in decimal and a newline, nothing else, so
 `dropset-node reload` asks the running node to reload its manifest. It
 reads `DROPSET_NODE_RUN_DIR` and nothing else, as `health` does: no
 database and no other setting, and a bad value prints the settings error
-on standard error and exits 2. It reads the pid file, tries the same lock,
-and sends SIGHUP only when someone else holds it, so a stale file is never
-signalled. It never waits for the reload; what the node does on SIGHUP is
-in "Signals, the stop and the exit codes".
+on standard error and exits 2. It opens the pid file without following a
+link, tries the node's lock, shared so two reloads at once never take each
+other for the node, and sends SIGHUP only when the node holds it, so a
+stale file is not signalled. A link, anything but a regular file, or a
+file another user owns is not signalled either, since in a shared run
+directory such as the `/tmp` default anyone could plant and lock one. The
+one gap left is a node exiting and its id reused in the instant between
+the check and the signal. It never waits for the reload; what the node
+does on SIGHUP is in "Signals, the stop and the exit codes".
 
-| Exit | Printed line                                                                         | When                                                                                     |
-| ---- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| `0`  | `dropset-node reload: signalled the node, pid <n>` (standard output)                 | the lock was held and the signal sent                                                    |
-| `0`  | `dropset-node reload: no running node; the manifest is read at the next start`       | no file, a file that is not a process id, a file nobody holds, or the process gone since |
-| `5`  | `dropset-node reload: could not signal the node, pid <n>: <the system's text>` (err) | the signal could not be sent                                                             |
+| Exit | Stream          | Printed line                                                                   | When                                                                                                    |
+| ---- | --------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `0`  | standard output | `dropset-node reload: signalled the node, pid <n>`                             | the node held the lock and the signal was sent                                                          |
+| `0`  | standard output | `dropset-node reload: no running node; the manifest is read at the next start` | no file, a link or not a regular file, not a process id, a file nobody holds, or the process gone since |
+| `5`  | standard error  | `dropset-node reload: could not signal the node, pid <n>: <reason>`            | nothing sent: the file is another user's, the lock could not be tried, or the signal was refused        |
 
 Run it locally with the two required database variables and a password
 set; Ctrl-C stops it:
@@ -730,11 +735,12 @@ During the stop the signals are still read. Every further SIGTERM or SIGINT is
 ignored, and the first such repeat writes one `stop already in progress` line
 with the stage running and the milliseconds left of the 25 seconds; SIGHUP is
 caught and can never kill the node, does nothing until the manifest's reload is
-built, and during the stop is ignored with no line. If the signal stream itself
-ends, the stages still run and the node exits 1, its last line `fatal` and its
-pid file left in place. If the thread reading the signals panics, the hook
-writes its `fatal` line, the stages still run, and the node exits 101 with no
-further line and the pid file in place, a stop on a signal included.
+built (`dropset-node reload` sends it), and during the stop is ignored with no
+line. If the signal stream itself ends, the stages still run and the node exits
+1, its last line `fatal` and its pid file left in place. If the thread reading
+the signals panics, the hook writes its `fatal` line, the stages still run, and
+the node exits 101 with no further line and the pid file in place, a stop on a
+signal included.
 
 A stop already waiting once setup is over abandons the start: no `started`, no
 heartbeat and no task, so the stages have nothing to stop. A stop signal then
@@ -1100,21 +1106,19 @@ After `started` and the settings' lines it prints the settings' line for each
 RPC variable that names no chain in the manifest, then the lines above. The
 hand-on and the printing are one function each, for the reload to run again.
 
-**The comparison.** A reload restarts only the ingest tasks whose input
-changed, so `manifest::diff` compares two manifests task by task
+**The comparison.** A reload restarts only the ingest tasks whose input changed,
+so `manifest::diff` compares two manifests task by task
 (`node/src/manifest/diff.rs`, pure code). `ingest_inputs` names each task's
-input, its chain's `ChainSpec` if it has one and its `VenueSpec`s in id
-order: a venue with no chain (an exchange) is its own task,
-`ingest:<venue id>`; so is a venue on a Solana chain, with its chain's
-specification; the venues on one EVM chain share one task,
-`ingest:<chain name>`. Two tasks that would take one id, a chain named like
-an exchange, are an error naming the id; the caller's line is
-`two tasks would be named <id>`. `diff` lists, each in id order, the tasks
-to `stop` (only in the old), to `start` (only in the new) and to `restart`
-(in both, input different); a task in both with equal input is untouched.
-`fees` and `retention` say whether those lists differ. The revision and
-`left_out` are part of no input, so a change only to them restarts
-nothing.
+input, its chain's `ChainSpec` if it has one and its `VenueSpec`s in id order: a
+venue with no chain (an exchange) is its own task, `ingest:<venue id>`; so is a
+venue on a Solana chain, with its chain's specification; the venues on one EVM
+chain share one task, `ingest:<chain name>`. Two tasks that would take one id,
+an EVM chain named like a venue with its own task, are an error naming the id;
+the caller's line is `two tasks would be named <id>`. `diff` lists, each in id
+order, the tasks to `stop` (only in the old), to `start` (only in the new) and
+to `restart` (in both, input different); a task in both with equal input is
+untouched. `fees` and `retention` say whether those lists differ. The revision
+and `left_out` are part of no input, so a change only to them restarts nothing.
 
 ## The manifest rows
 

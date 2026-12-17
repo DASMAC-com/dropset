@@ -1,4 +1,6 @@
 // cspell:word Errno
+// cspell:word geteuid
+// cspell:word NONBLOCK
 // cspell:word SRCH
 
 //! The pid file: `dropset-node.pid` in the run directory, holding the
@@ -8,11 +10,13 @@
 //! its life, so a file nobody holds the lock on names no live node. See
 //! `docs/node.md`, "The pid file".
 
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use rustix::process::{kill_process, Pid, Signal};
+use rustix::fs::OFlags;
+use rustix::process::{geteuid, kill_process, Pid, Signal};
 
 /// The file's name inside the run directory.
 pub const FILE_NAME: &str = "dropset-node.pid";
@@ -34,10 +38,13 @@ pub struct PidFile {
 pub enum Signalled {
     /// The file's process held the lock and was sent the reload signal.
     Sent { pid: u32 },
-    /// No node is running: no file, a file that is not a process id, a
-    /// file nobody holds the lock on, or a process gone by the signal.
+    /// No node is running: no file, a link or anything but a regular file,
+    /// a file that is not a process id, a file nobody holds the lock on,
+    /// or a process gone by the signal.
     NoNode,
-    /// The signal could not be sent, with the system's text.
+    /// Nothing was sent: the file is another user's, the lock could not be
+    /// tried, or the signal was refused. With the reason, the system's text
+    /// where it has one.
     Refused { pid: u32, error: String },
 }
 
@@ -69,14 +76,20 @@ impl PidFile {
     /// temporary file beside it first, renamed over, so a reader never sees
     /// half a number. The lock is taken on the temporary file before its
     /// text and goes with it through the rename, so the file is never
-    /// there unlocked while this node lives.
+    /// there unlocked while this node lives. The temporary file is made
+    /// new, after removing whatever has its name, so a link planted there
+    /// is never written through.
     pub fn write(dir: &Path, id: u32) -> Result<PidFile, WriteError> {
         let path = dir.join(FILE_NAME);
         let contents = contents(id);
         // Named for the process, so two nodes starting together in one
         // directory never write the same temporary file.
         let temp = dir.join(format!("{FILE_NAME}.{id}.tmp"));
-        let written = File::create(&temp).and_then(|mut file| {
+        let created = match fs::remove_file(&temp) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+            _ => OpenOptions::new().write(true).create_new(true).open(&temp),
+        };
+        let written = created.and_then(|mut file| {
             file.try_lock().map_err(|error| match error {
                 TryLockError::Error(error) => error,
                 TryLockError::WouldBlock => io::Error::from(ErrorKind::WouldBlock),
@@ -125,23 +138,52 @@ impl PidFile {
     }
 }
 
+/// The most a pid file is read: a valid one is at most 11 bytes.
+const READ_MAX: u64 = 32;
+
+/// Why a pid file another user owns is not signalled.
+const NOT_OURS: &str = "the pid file is owned by another user";
+
 /// Sends the reload signal, SIGHUP, to the node whose pid file is in
 /// `run_dir`, but only if that node is alive: it reads the file, tries the
-/// same lock the node holds, and signals only when someone else holds it.
-/// A stale file, whose process id may since be a stranger's, is never
-/// signalled. Waits for nothing.
+/// node's lock, shared, and signals only when someone holds it exclusively.
+/// A stale file, whose process id may since be a stranger's, is not
+/// signalled; nor is a link, anything but a regular file, or a file
+/// another user owns, which in a shared directory such as `/tmp` anyone
+/// could plant and lock. A process that exits and whose id is reused in
+/// the instant between the check and the signal is the one gap left.
+/// Waits for nothing.
 pub fn signal_node(run_dir: &Path) -> Signalled {
-    let Ok(mut file) = File::open(run_dir.join(FILE_NAME)) else {
+    // No link is followed, and a FIFO's open does not wait for a writer.
+    let flags = (OFlags::NOFOLLOW | OFlags::NONBLOCK).bits().cast_signed();
+    let opened = OpenOptions::new()
+        .read(true)
+        .custom_flags(flags)
+        .open(run_dir.join(FILE_NAME));
+    let Ok(file) = opened else {
         return Signalled::NoNode;
     };
+    let Ok(meta) = file.metadata() else {
+        return Signalled::NoNode;
+    };
+    if !meta.is_file() {
+        return Signalled::NoNode;
+    }
     let mut text = String::new();
-    if file.read_to_string(&mut text).is_err() {
+    if (&file).take(READ_MAX).read_to_string(&mut text).is_err() {
         return Signalled::NoNode;
     }
     let Some((id, pid)) = process_id(&text) else {
         return Signalled::NoNode;
     };
-    match file.try_lock() {
+    if meta.uid() != geteuid().as_raw() {
+        return Signalled::Refused {
+            pid: id,
+            error: NOT_OURS.to_owned(),
+        };
+    }
+    // Shared, so two probes at once never take each other for the node.
+    match file.try_lock_shared() {
         // Taken, so nobody held it: dropping the file lets it go.
         Ok(()) => return Signalled::NoNode,
         Err(TryLockError::WouldBlock) => {}
@@ -276,6 +318,46 @@ mod tests {
         let dir = dir("stale");
         fs::write(dir.join(FILE_NAME), contents(std::process::id())).expect("seed");
         assert_eq!(signal_node(&dir), Signalled::NoNode);
+        fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn another_probe_holding_the_file_is_not_a_node() {
+        // A second reload's probe holds it shared: still no node, so this
+        // process's own id is never signalled.
+        let dir = dir("probe");
+        fs::write(dir.join(FILE_NAME), contents(std::process::id())).expect("seed");
+        let other = File::open(dir.join(FILE_NAME)).expect("open");
+        other.try_lock_shared().expect("the other probe's lock");
+        assert_eq!(signal_node(&dir), Signalled::NoNode);
+        fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn a_link_in_place_of_the_file_is_never_followed() {
+        // The link names a live, locked file holding this process's id.
+        let dir = dir("link");
+        let elsewhere = dir.join("elsewhere");
+        fs::create_dir_all(&elsewhere).expect("create");
+        let _held = PidFile::write(&elsewhere, std::process::id()).expect("write");
+        std::os::unix::fs::symlink(elsewhere.join(FILE_NAME), dir.join(FILE_NAME)).expect("link");
+        assert_eq!(signal_node(&dir), Signalled::NoNode);
+        fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn a_link_at_the_temporary_name_is_never_written_through() {
+        let dir = dir("temp-link");
+        let target = dir.join("target");
+        fs::write(&target, "keep me").expect("seed");
+        let temp = dir.join(format!("{FILE_NAME}.9.tmp"));
+        std::os::unix::fs::symlink(&target, &temp).expect("link");
+        PidFile::write(&dir, 9).expect("write");
+        assert_eq!(fs::read_to_string(&target).expect("read"), "keep me");
+        assert_eq!(
+            fs::read_to_string(dir.join(FILE_NAME)).expect("read"),
+            "9\n"
+        );
         fs::remove_dir_all(&dir).expect("clean up");
     }
 

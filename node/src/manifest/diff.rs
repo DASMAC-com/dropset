@@ -36,7 +36,8 @@ pub struct ManifestDiff {
 /// exchange) is its own task, `ingest:<venue id>`; so is a venue on a
 /// Solana chain, with its chain's specification. The venues on one EVM
 /// chain are one task, `ingest:<chain name>`. Two tasks that would take
-/// one id, a chain named like an exchange, are the `Err`, naming the id.
+/// one id, an EVM chain named like a venue with its own task, are the
+/// `Err`, naming the id.
 pub fn ingest_inputs(manifest: &Manifest) -> Result<BTreeMap<TaskId, IngestInput>, TaskId> {
     let mut tasks = BTreeMap::new();
     // The EVM chains' venues, gathered before they are placed so a clash

@@ -60,9 +60,10 @@ reqwest = { version = "0.12", default-features = false }
 # Holds the 256-bit product inside `Amount`'s two rounding functions; no
 # public type carries it.
 ruint = { version = "1.21", default-features = false }
-# The safe wrapper `dropset-node reload` sends the reload signal through
-# (`src/pid_file.rs`), so the crate keeps no `unsafe`.
-rustix = { version = "1", features = ["process"] }
+# The safe wrappers `dropset-node reload` sends the reload signal through and
+# reads the pid file's owner and open flags with (`src/pid_file.rs`), so the
+# crate keeps no `unsafe`.
+rustix = { version = "1", features = ["fs", "process"] }
 # Wraps a secret on arrival so it prints as redacted (docs/node.md).
 secrecy = "0.10"
 # Escapes the log lines' values (docs/node.md, "What it prints") and parses

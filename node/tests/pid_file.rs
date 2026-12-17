@@ -168,7 +168,8 @@ fn reload_with_no_live_node_signals_nobody() {
         (Some(0), no_node.to_owned(), String::new()),
         "no file"
     );
-    // Process 1 is always alive: signalling it would be refused, exit 5.
+    // Process 1 is always alive, so a signal would be refused (exit 5): an
+    // unlocked file must not be signalled at all.
     for seed in ["1\n", "not a process id\n"] {
         fs::write(run_dir.pid_file(), seed).expect("seed the file");
         assert_eq!(
