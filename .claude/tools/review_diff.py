@@ -52,6 +52,8 @@ with ``--spawn-check``, and refused directly under a shared temp root; see
 (emit just the verdict fields and write no diff — for a mid-review re-check),
 ``--paths-only`` (print just ``diff_path``, ``diff_lines``, ``fingerprint``,
 ``ready`` and ``blockers`` — for a run made only to land a diff file),
+``--after-output FILE`` (print a backgrounded run's last line and exit code
+to stderr first, so no ``read_result.py`` turn precedes the capture),
 ``--spawn-check`` with ``--brief`` (repeatable) and ``--facts`` (the spawn
 gate, see :func:`spawn_check`; writes nothing), ``--print-grep-excludes``
 (print the exclude flags a hoisted repo-wide grep should reuse, and exit),

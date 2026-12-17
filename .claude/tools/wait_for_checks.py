@@ -98,6 +98,10 @@ an exit-0-is-not-proof story used to be. See :func:`enqueue`. With
 watch and prints the queue verdict, the enqueue's nested under ``enqueue``
 (:func:`enqueue_then_watch`), so the handoff is one backgrounded command.
 
+``--pr`` also takes ``--then-mergeable``: on a green verdict it settles the PR's
+mergeability once and carries it under ``mergeability``, so the handoff needs
+no ``--mergeable`` read of its own (exit 1 when that is not ``mergeable``).
+
 Usage::
 
     python3 .claude/tools/wait_for_checks.py --pr 285 \

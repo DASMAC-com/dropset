@@ -53,6 +53,9 @@ Usage::
     # not green. Long-running, so a caller backgrounds it.
     python3 .claude/tools/rebase_overlap.py --base main --rebase --verify
 
+    # `--gate-out PATH` (with `--verify`) has that verify write review-pr step
+    # 4's gate file, so the opening rebase starts the first lint gate itself.
+
     # A landed rebase (`--audit`'s included), verified green under `--verify`,
     # is then pushed with `commit_push.push`'s lease, since the merge gate
     # refuses an unpushed head; exit 7 when the push fails. `--no-push` skips
@@ -737,7 +740,7 @@ def run_verify(gate_out: str | None = None, base: str = "main") -> tuple[int, st
     """``verify_head.py`` (the abridged lint and test pair, raced against CI)
     to its verdict line, the way ``ci_runs.run_local`` runs the full gate.
     ``gate_out`` passes ``--gate-out`` through, so the run writes the gate file
-    review-pr step 3 reads."""
+    review-pr step 4 reads."""
     cmd = [sys.executable, str(VERIFY_TOOL)]
     if gate_out:
         cmd += ["--gate-out", gate_out, "--base", base]
@@ -748,8 +751,13 @@ def run_verify(gate_out: str | None = None, base: str = "main") -> tuple[int, st
         errors="replace",
         check=False,
     )
+    # `--gate-out` follows a green verdict with a `verify-head: gate …` digest
+    # line, which is not the verdict.
     verdicts = [
-        line for line in proc.stdout.splitlines() if line.startswith("verify-head: ")
+        line
+        for line in proc.stdout.splitlines()
+        if line.startswith("verify-head: ")
+        and not line.startswith("verify-head: gate ")
     ]
     if verdicts:
         return proc.returncode, verdicts[-1]
@@ -1040,7 +1048,7 @@ def run(argv: list[str]) -> int:
         "--gate-out",
         metavar="PATH",
         help="with --verify: the verify_head.py run writes its gate file there "
-        "(review-pr step 3's), so the opening rebase starts the first lint gate",
+        "(review-pr step 4's), so the opening rebase starts the first lint gate",
     )
     parser.add_argument(
         "--verify-base",

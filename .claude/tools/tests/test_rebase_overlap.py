@@ -839,6 +839,15 @@ class FetchModeTests(unittest.TestCase):
         self.assertEqual(code, 0)
         ver.assert_called_once_with("g.json", "main")
 
+    def test_run_verify_keeps_the_verdict_over_the_gate_digest(self):
+        stdout = "verify-head: GREEN abc\nverify-head: gate ready=true | g.json\n"
+        reply = subprocess.CompletedProcess([], 0, stdout, "")
+        with mock.patch.object(ro.subprocess, "run", return_value=reply) as run:
+            code, verdict = ro.run_verify("g.json", "main")
+        self.assertEqual((code, verdict), (0, "verify-head: GREEN abc"))
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[-4:], ["--gate-out", "g.json", "--base", "main"])
+
     def test_gate_out_without_verify_is_refused(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             ro.run(["rebase_overlap.py", "--base", "main", "--gate-out", "g.json"])

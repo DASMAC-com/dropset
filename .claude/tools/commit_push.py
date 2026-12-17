@@ -48,6 +48,10 @@ first step that fails::
    (``ci_runs.freshness``: base freshness, the fingerprint, any blocker), the
    call a checkpoint that re-gates used to make as a turn of its own.
    Best-effort: it never changes the exit.
+7. With ``--recapture``, **re-capture** the review diff at the new head
+   (``review_diff.py --base <base> --paths-only``): the line ends with its
+   ``recapture:`` verdict, the re-diff a fix commit used to need a turn for.
+   Best-effort too.
 
 Prints one line starting ``commit-push |``. Exit 0 when pushed; **1 when the
 commit landed but the push failed** — an unpushed-state alarm, the sha is on
