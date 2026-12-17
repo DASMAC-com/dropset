@@ -26,6 +26,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Callable
 
+import digest_boot as db
 import digest_cycling as dc
 import digest_tables as dt
 import session_metrics as sm
@@ -65,6 +66,7 @@ class Answer:
     figure: str | None = None
     suggestion: dict | None = None
     unit: str = "PRs"
+    caveat: str | None = None
 
     @property
     def enough(self) -> bool:
@@ -78,10 +80,11 @@ class Answer:
         s = self.suggestion
         if not s:
             return None
-        return (
+        line = (
             f"suggest {s['knob']}: {s['current']} -> {s['suggested']} "
             f"({s['figure']}; {s['sample']} {self.unit})"
         )
+        return f"{line}. {self.caveat}" if self.caveat else line
 
 
 QUESTIONS: list[Callable[[Context], Answer]] = []
@@ -352,13 +355,138 @@ def curator_cycle_point(ctx: Context) -> Answer:
     return _cycle_point(ctx, "curate", "Where the curator's cycle costs least")
 
 
+PLANNING_KEY = "planning.total_max_bytes"
+PLANNING_CAVEAT = (
+    "The saving is measured; what a shorter document costs in later research "
+    "is not, and the later-reads count is the only sign of it."
+)
+PLANNING_ROUND = 1000
+
+
+def _later_reads(sessions: list[dict]) -> float | None:
+    found = [
+        s["planning_reads_after"]
+        for s in sessions
+        if s.get("planning_reads_after") is not None
+    ]
+    return sum(found) / len(found) if found else None
+
+
+@question
+def bootstrap_load(ctx: Context) -> Answer:
+    """What each role's bootstrap loads most. No single knob moves it, so the
+    answer names the largest kind and the auditor files a task."""
+    rows = db.contents_rows(ctx.sessions)
+    a = Answer(
+        "bootstrap_load",
+        "What each role's bootstrap loads most",
+        "none",
+        sum(r["sessions"] for r in rows),
+        unit="sessions",
+    )
+    if a.sample < MIN_PRS:
+        return a
+    parts = []
+    for r in rows:
+        total = sum(r[k] for k in db.KINDS)
+        top = max(db.KINDS, key=lambda k: r[k])
+        parts.append(f"{r['role']} {top} {r[top] / 1000:,.0f}K of {total / 1000:,.0f}K")
+    a.figure = "; ".join(parts)
+    return a
+
+
+@question
+def planning_read_size(ctx: Context) -> Answer:
+    """How large the Planning read is per role, beside the later-reads count.
+    Suggests the window's largest single read, rounded up, as the total cap while
+    that is under the cap in force and the later reads have not risen (the
+    newer half of the window's sessions against the older half)."""
+    rows = [r for r in db.contents_rows(ctx.sessions) if r["planning"]]
+    a = Answer(
+        "planning_read_size",
+        "How large the Planning read is",
+        PLANNING_KEY,
+        sum(r["sessions"] for r in rows),
+        unit="sessions",
+    )
+    if a.sample < MIN_PRS:
+        return a
+    later = db.later_reads(ctx.sessions)
+    parts = [
+        f"{r['role']} {r['planning'] / 1000:,.0f}K tokens, "
+        f"{later.get(r['role'], 0):.1f} later reads"
+        for r in rows
+    ]
+    a.figure = "; ".join(parts)
+    current = _int(ctx.knobs.get(PLANNING_KEY))
+    if current is None:
+        return a
+    # The largest single read, so the cap truncates none of the window's reads.
+    biggest = (
+        max(
+            s["bootstrap_contents"].get("planning") or 0
+            for s in ctx.sessions
+            if db.ended(s) and s.get("bootstrap_contents")
+        )
+        * sm.BYTES_PER_TOKEN
+    )
+    suggested = -(-round(biggest) // PLANNING_ROUND) * PLANNING_ROUND
+    dated = sorted(
+        (
+            s
+            for s in ctx.sessions
+            if s.get("date") and s.get("planning_reads_after") is not None
+        ),
+        key=lambda s: s["date"],
+    )
+    half = len(dated) // 2
+    # Per role, so a change in which roles ran never fakes or hides a rise;
+    # with no role seen in both halves there is no evidence, so no suggestion.
+    compared, risen = 0, False
+    for role in {db.dt.role_label(s) for s in dated}:
+        old = _later_reads([s for s in dated[:half] if db.dt.role_label(s) == role])
+        new = _later_reads([s for s in dated[half:] if db.dt.role_label(s) == role])
+        if old is not None and new is not None:
+            compared += 1
+            risen = risen or new > old
+    if suggested >= current or risen or not compared:
+        return a
+    return _suggest_with(a, current, suggested, PLANNING_CAVEAT)
+
+
+def _suggest_with(a: Answer, current, suggested, caveat: str) -> Answer:
+    a.caveat = caveat
+    return _suggest(a, current, suggested)
+
+
+@question
+def architect_rounds(ctx: Context) -> Answer:
+    """Whether architect rounds are sized well, from the cost per round and per
+    tick. Four knobs bound a round and none is singled out, so it only reports."""
+    arch = db.architect_rows(ctx.sessions)
+    a = Answer(
+        "architect_rounds",
+        "Whether architect rounds are sized well",
+        "spec.max_lines, spec.max_open_items, spec.max_rounds, spec.max_ticks",
+        arch["sessions"],
+        unit="sessions",
+    )
+    if a.sample < MIN_PRS or arch["per_round"] is None:
+        return a
+    figure = f"{sm.money(arch['per_round'])} per round"
+    if arch["per_tick"] is not None:
+        figure += f", {sm.money(arch['per_tick'])} per tick"
+    a.figure = figure
+    return a
+
+
 def context_of(twins: list[dict], knobs: dict | None = None) -> Context:
     """The newest record of every session across ``twins`` (oldest first), the
     knobs of the newest twin unless given."""
     every = {}
     for t in twins:
         for s in t.get("sessions", []):
-            every[s["session_id"]] = s
+            every[s["session_id"]] = {**s, "date": s.get("date") or t.get("date")}
     if knobs is None:
         knobs = (twins[-1].get("knobs") if twins else None) or {}
     return Context(list(every.values()), knobs)
@@ -385,6 +513,7 @@ def record(found: list[Answer]) -> list[dict]:
             "unit": a.unit,
             "figure": a.figure,
             "suggestion": a.suggestion,
+            "caveat": a.caveat if a.suggestion else None,
         }
         for a in found
     ]
