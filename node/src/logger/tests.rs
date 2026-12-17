@@ -100,6 +100,7 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
                 FatalError::Runtime,
                 FatalError::SignalThreadEnded,
                 FatalError::SupervisorEnded,
+                FatalError::ManifestNotLoaded,
             ]
             .into_iter()
             .map(|error| Line::Fatal {
@@ -207,6 +208,19 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
                 },
             ],
             include_str!("fixtures/manifest_loaded.jsonl"),
+        ),
+        Msg::ManifestRefused => (
+            vec![
+                Line::ManifestRefused {
+                    rev: Some(42),
+                    errors: vec!["error: V16: chain base: no RPC list".to_owned()],
+                },
+                Line::ManifestRefused {
+                    rev: None,
+                    errors: vec!["timed out after 10 seconds".to_owned()],
+                },
+            ],
+            include_str!("fixtures/manifest_refused.jsonl"),
         ),
         Msg::MarketStatus => {
             let line = |status, previous, previous_secs| Line::MarketStatus {

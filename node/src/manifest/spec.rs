@@ -8,6 +8,7 @@ use std::fmt;
 use super::Address;
 use crate::logger::Line;
 use crate::model::{AssetId, ChainName, Exchange, FeeRate, MarketId, Token, UnixMicros, VenueId};
+use crate::records::queue::VenueKind;
 
 /// One revision of the manifest, shared as `Arc<Manifest>`. `chains` and
 /// `venues` hold only what a switched-on market leads to; `fees` and
@@ -163,10 +164,9 @@ pub enum Keep {
 }
 
 impl Manifest {
-    /// An empty manifest at revision 0. With the public fields, a test
-    /// builds any manifest from it directly, with no rows and no database.
-    #[cfg(test)]
-    pub fn for_test() -> Manifest {
+    /// An empty manifest at revision 0: the manifest topic's value until
+    /// the first load publishes.
+    pub fn empty() -> Manifest {
         Manifest {
             revision: 0,
             chains: BTreeMap::new(),
@@ -175,6 +175,21 @@ impl Manifest {
             retention: Vec::new(),
             left_out: Vec::new(),
         }
+    }
+
+    /// The empty manifest. With the public fields, a test builds any
+    /// manifest from it directly, with no rows and no database.
+    #[cfg(test)]
+    pub fn for_test() -> Manifest {
+        Manifest::empty()
+    }
+
+    /// The kind of a venue the manifest lists: a chain venue has a chain.
+    pub fn venue_kind(&self, venue: &VenueId) -> Option<VenueKind> {
+        self.venues.get(venue).map(|spec| match spec.chain {
+            Some(_) => VenueKind::Chain,
+            None => VenueKind::Exchange,
+        })
     }
 
     /// The market's own hand fee if it has one, else its venue's, else
@@ -196,6 +211,8 @@ impl Manifest {
     /// Whether the venue's raw messages are recorded. The rules that apply
     /// are the venue's own if it has any, else those with no venue; false
     /// when one of them, at 0 days, keeps less than everything.
+    // Scaffolding: no ingest task asks it yet; the first one removes this.
+    #[cfg_attr(not(test), expect(dead_code, reason = "asked by the ingest tasks"))]
     pub fn records_raw(&self, venue: &VenueId) -> bool {
         let own = |rule: &&RetentionRule| rule.venue.as_ref() == Some(venue);
         let applies: Vec<&RetentionRule> = if self.retention.iter().any(|rule| own(&rule)) {

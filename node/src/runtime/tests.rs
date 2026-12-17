@@ -225,6 +225,7 @@ impl Fake {
             signals,
             pid_file,
             writer,
+            manifest: Arc::new(crate::manifest::Manifest::for_test()),
         })
         .await;
         (exit, capture, run_dir)
@@ -266,7 +267,13 @@ async fn stage_three_sends_node_stopped_once_and_the_closed_queue_ends_the_write
     // No overrun: the writer ended on its own, its stop handle unread.
     assert_eq!(
         capture.msgs(),
-        ["started", "stopping", "storage up", "shutting down"]
+        [
+            "started",
+            "manifest loaded",
+            "stopping",
+            "storage up",
+            "shutting down"
+        ]
     );
     let stopped = seen
         .batches()
@@ -301,6 +308,7 @@ async fn a_writer_aborted_at_the_stop_leaves_its_count_on_the_last_line() {
         capture.msgs(),
         [
             "started",
+            "manifest loaded",
             "storage down",
             "stopping",
             "shutdown stage overran",
@@ -338,6 +346,7 @@ async fn a_task_ignoring_its_stop_in_each_stage_is_aborted_inside_25_seconds() {
         capture.msgs(),
         [
             "started",
+            "manifest loaded",
             "stopping",
             "shutdown stage overran",
             "shutdown stage overran",
@@ -399,7 +408,8 @@ async fn a_second_stop_signal_changes_nothing_but_the_one_line() {
 
     assert_eq!(exit, plain_exit);
     let mut expected = plain.msgs();
-    expected.insert(2, "stop already in progress".to_owned());
+    let after_stopping = expected.iter().position(|msg| msg == "stopping").unwrap() + 1;
+    expected.insert(after_stopping, "stop already in progress".to_owned());
     assert_eq!(capture.msgs(), expected, "one line for both repeats");
     let repeat = &capture.the("stop already in progress")[0];
     assert_eq!(repeat["level"], "info");
@@ -434,7 +444,12 @@ async fn a_panic_of_the_signal_thread_during_a_stop_exits_101_after_it() {
     assert_eq!(exit, ExitCode::from(PANIC_EXIT_CODE));
     assert_eq!(
         capture.msgs(),
-        ["started", "stopping", "shutdown stage overran"],
+        [
+            "started",
+            "manifest loaded",
+            "stopping",
+            "shutdown stage overran"
+        ],
         "the stage runs out, then no `shutting down`"
     );
     assert!(run_dir.join("dropset-node.pid").exists(), "the file stays");
@@ -453,7 +468,13 @@ async fn a_hang_up_waiting_before_started_does_not_abandon_the_start() {
     let (exit, capture, _) = fake.run().await;
 
     assert_eq!(exit, ExitCode::SUCCESS);
-    assert_eq!(capture.msgs(), ["started", "stopping", "shutting down"]);
+    assert_eq!(
+        capture.msgs(),
+        ["started", "manifest loaded", "stopping", "shutting down"]
+    );
+    // The empty manifest's one line, at warn.
+    assert_eq!(capture.the("manifest loaded")[0]["level"], "warn");
+    assert_eq!(capture.the("manifest loaded")[0]["markets"], 0);
     assert_eq!(
         *told.lock().unwrap(),
         ["ingest:kraken"],
@@ -495,7 +516,7 @@ async fn the_streams_end_runs_the_stages_then_exits_one() {
     let (exit, capture, run_dir) = fake.run().await;
 
     assert_eq!(exit, ExitCode::from(1));
-    assert_eq!(capture.msgs(), ["started", "fatal"]);
+    assert_eq!(capture.msgs(), ["started", "manifest loaded", "fatal"]);
     assert_eq!(capture.the("fatal")[0]["exit_code"], 1);
     assert_eq!(*told.lock().unwrap(), ["writer"], "stage 3 ran");
     assert!(run_dir.join("dropset-node.pid").exists(), "the file stays");
@@ -554,7 +575,11 @@ fn signal_thread_panic_child() {
 
     assert_eq!(exit, ExitCode::from(PANIC_EXIT_CODE));
     assert_eq!(*told.lock().unwrap(), ["writer"], "stage 3 ran");
-    assert_eq!(capture.msgs(), ["started", "fatal"], "one fatal line, last");
+    assert_eq!(
+        capture.msgs(),
+        ["started", "manifest loaded", "fatal"],
+        "one fatal line, last"
+    );
     assert_eq!(capture.the("fatal")[0]["exit_code"], PANIC_EXIT_CODE);
     assert!(run_dir.join("dropset-node.pid").exists(), "the file stays");
 }

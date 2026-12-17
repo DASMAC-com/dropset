@@ -209,6 +209,40 @@ fn a_bad_environment_prints_every_error_and_exits_two() {
     );
 }
 
+/// Nothing listens on port 1, so the manifest's load is refused at the
+/// connect: no `started`, the refusal and `fatal`, exit 2.
+#[test]
+fn a_database_that_is_down_stops_the_start_with_exit_two() {
+    let run_dir = RunDir::new("database-down");
+    let out = node_in(
+        run_dir.path(),
+        &[
+            ("DROPSET_NODE_DB_HOST", "127.0.0.1"),
+            ("DROPSET_NODE_DB_PORT", "1"),
+        ],
+    )
+    .output()
+    .expect("run dropset-node");
+    assert_eq!(out.status.code(), Some(2), "exit status");
+    let msgs = tabled_msgs();
+    let lines: Vec<Value> = String::from_utf8(out.stdout)
+        .expect("utf-8 stdout")
+        .lines()
+        .map(|line| log_line(line, &msgs))
+        .collect();
+    let names: Vec<&str> = lines.iter().filter_map(|l| l["msg"].as_str()).collect();
+    assert_eq!(names, ["manifest refused", "fatal"]);
+    assert!(lines[0].get("rev").is_none(), "the database was not read");
+    let error = lines[0]["errors"][0].as_str().expect("one error");
+    assert!(
+        error.starts_with("cannot connect to node@127.0.0.1:1"),
+        "{error}"
+    );
+    assert_eq!(lines[1]["error"], "the manifest could not be loaded");
+    assert_eq!(lines[1]["exit_code"], 2);
+    assert!(out.stderr.is_empty(), "nothing on standard error");
+}
+
 #[test]
 fn the_heartbeat_follows_its_setting() {
     let node = started(

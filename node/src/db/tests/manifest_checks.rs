@@ -1,3 +1,5 @@
+// cspell:word timestamptz
+
 //! The code and the SQL agree: every `V1` case of the manifest's first
 //! pass is refused by migration 1 too, by the check, key or index the case
 //! names (`docs/node.md`, "The manifest rows"). The pass's own test holds
@@ -12,8 +14,9 @@ use crate::manifest::ManifestRows;
 
 /// Inserts `rows` table by table, each row its own statement, and returns
 /// the name of the first check, key or index refused, or `None` when every
-/// row went in. A duplicate key is refused at its second row.
-async fn insert(conn: &mut PgConnection, rows: &ManifestRows) -> Option<String> {
+/// row went in. A duplicate key is refused at its second row. A fee keeps
+/// its `created_at`, so the read test gets back what it wrote.
+pub(super) async fn insert(conn: &mut PgConnection, rows: &ManifestRows) -> Option<String> {
     let mut statements = Vec::new();
     for a in &rows.assets {
         statements
@@ -83,11 +86,16 @@ async fn insert(conn: &mut PgConnection, rows: &ManifestRows) -> Option<String> 
         );
     }
     for f in &rows.fees {
+        let micros = i64::try_from(f.created_at.0).expect("a fee set before 2262");
         statements.push(
-            sqlx::query("INSERT INTO manifest_fee (venue, market, taker_ppb) VALUES ($1, $2, $3)")
-                .bind(&f.venue)
-                .bind(&f.market)
-                .bind(f.taker_ppb),
+            sqlx::query(
+                "INSERT INTO manifest_fee (venue, market, taker_ppb, created_at) \
+                 VALUES ($1, $2, $3, 'epoch'::timestamptz + $4 * interval '1 microsecond')",
+            )
+            .bind(&f.venue)
+            .bind(&f.market)
+            .bind(f.taker_ppb)
+            .bind(micros),
         );
     }
     for r in &rows.retention {

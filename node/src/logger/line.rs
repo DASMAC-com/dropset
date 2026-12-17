@@ -96,17 +96,9 @@ pub enum Line {
     /// retention row dropped because its venue's exchange is one this
     /// binary does not know. `table` is the table's name without
     /// `manifest_`; `key` is the row's venue.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "printed by the manifest's reader")
-    )]
     ManifestRowLeftOut { table: &'static str, key: String },
     /// At each manifest load, one per switched-on market in id order.
     /// `address` is a pool market's pool, left out on an exchange.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "printed by the manifest's reader")
-    )]
     Market {
         id: String,
         base_decimals: u8,
@@ -115,15 +107,18 @@ pub enum Line {
     },
     /// At each manifest load, after the `market` lines; at `warn` when no
     /// market is on.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "printed by the manifest's reader")
-    )]
     ManifestLoaded {
         rev: u64,
         chains: u64,
         venues: u64,
         markets: u64,
+    },
+    /// A load that gave no manifest. `rev` is the revision read, left out
+    /// when the database was not read; `errors` is the violation lines, or
+    /// the database's one.
+    ManifestRefused {
+        rev: Option<u64>,
+        errors: Vec<String>,
     },
     /// Each time a market's status changes, never for its first state; at
     /// `warn` when the new status is excluded. `previous_secs` is how long
@@ -217,6 +212,8 @@ pub enum FatalError {
     SignalThreadEnded,
     /// The supervisor's loop returned while the node was running.
     SupervisorEnded,
+    /// The manifest could not be loaded at start.
+    ManifestNotLoaded,
     /// A panic outside every supervised task, which the panic hook writes.
     Panic,
 }
@@ -234,6 +231,7 @@ impl FatalError {
             FatalError::Runtime => "cannot build the async runtime",
             FatalError::SignalThreadEnded => "the signal thread ended unexpectedly",
             FatalError::SupervisorEnded => "the supervisor loop ended unexpectedly",
+            FatalError::ManifestNotLoaded => "the manifest could not be loaded",
             FatalError::Panic => "panicked outside any task",
         }
     }
@@ -242,7 +240,9 @@ impl FatalError {
     /// setup, 1 for a failure while running, 101 for a panic.
     pub fn exit_code(self) -> u8 {
         match self {
-            FatalError::SignalHandler | FatalError::Runtime => SETUP_EXIT_CODE,
+            FatalError::SignalHandler | FatalError::Runtime | FatalError::ManifestNotLoaded => {
+                SETUP_EXIT_CODE
+            }
             FatalError::SignalThreadEnded | FatalError::SupervisorEnded => 1,
             FatalError::Panic => PANIC_EXIT_CODE,
         }
@@ -293,6 +293,7 @@ msgs! {
     ManifestRowLeftOut => "manifest row left out",
     Market => "market",
     ManifestLoaded => "manifest loaded",
+    ManifestRefused => "manifest refused",
     MarketStatus => "market status",
     TaskStopOverran => "task stop overran",
 }
@@ -318,6 +319,7 @@ impl Line {
             Line::ManifestRowLeftOut { .. } => Msg::ManifestRowLeftOut,
             Line::Market { .. } => Msg::Market,
             Line::ManifestLoaded { .. } => Msg::ManifestLoaded,
+            Line::ManifestRefused { .. } => Msg::ManifestRefused,
             Line::MarketStatus { .. } => Msg::MarketStatus,
             Line::TaskStopOverran { .. } => Msg::TaskStopOverran,
         }
@@ -349,7 +351,8 @@ impl Line {
             Line::Fatal { .. }
             | Line::StorageDown { .. }
             | Line::RecordsDropped { .. }
-            | Line::BatchRejected { .. } => Level::Error,
+            | Line::BatchRejected { .. }
+            | Line::ManifestRefused { .. } => Level::Error,
         }
     }
 
@@ -517,6 +520,14 @@ impl Line {
                 ("venues", number(*venues)),
                 ("markets", number(*markets)),
             ],
+            Line::ManifestRefused { rev, errors } => {
+                let mut fields = Vec::new();
+                if let Some(rev) = rev {
+                    fields.push(("rev", number(*rev)));
+                }
+                fields.push(("errors", Value::List(errors.clone())));
+                fields
+            }
             Line::MarketStatus {
                 market,
                 venue,

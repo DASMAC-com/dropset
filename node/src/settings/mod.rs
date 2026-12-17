@@ -86,7 +86,7 @@ impl Modules {
 }
 
 /// How the node logs in to its database.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum DbAuth {
     /// The IAM login, chosen when no password is set, in the region the
     /// host gives in `AWS_REGION`.
@@ -96,8 +96,9 @@ pub enum DbAuth {
     Password(SecretString),
 }
 
-/// Where the node's database is and how it logs in.
-#[derive(Debug)]
+/// Where the node's database is and how it logs in. Cloned once, for the
+/// opener; the password inside stays a `SecretString`.
+#[derive(Clone, Debug)]
 pub struct Db {
     host: String,
     port: u16,
@@ -185,6 +186,17 @@ impl Settings {
     /// The modules switched on.
     pub fn modules(&self) -> &Modules {
         &self.modules
+    }
+
+    /// The database the node reads its manifest from.
+    pub fn db(&self) -> &Db {
+        &self.db
+    }
+
+    /// The chains that have an RPC variable, by the name the variable
+    /// gives: what the manifest's validation reads of the surroundings.
+    pub fn rpc_chains(&self) -> BTreeSet<String> {
+        self.rpc.chains().map(str::to_owned).collect()
     }
 
     /// The start log: one line per setting, in name order, each naming the
@@ -289,10 +301,6 @@ impl Settings {
     /// One log line per RPC list whose chain is not among the manifest's
     /// `chains`: likely a mistyped name, which is not an error, since the
     /// chain it was meant for is caught by [`Settings::check_chains`].
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called once the manifest is read")
-    )]
     pub fn unmatched_rpc_lines(&self, chains: &[&str]) -> Vec<String> {
         self.rpc
             .chains()

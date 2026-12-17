@@ -1,11 +1,12 @@
-//! The node once setup is over: the `started` line, the supervisor's loop
-//! with its heartbeat, and the stop. See `docs/node.md`, "Signals, the
-//! stop and the exit codes".
+//! The node once setup is over: the `started` line, the loaded manifest's
+//! lines, the supervisor's loop with its heartbeat, and the stop. See
+//! `docs/node.md`, "Signals, the stop and the exit codes".
 
 use std::cell::Cell;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -17,12 +18,15 @@ use tokio::time::Instant;
 
 use crate::health::HealthFile;
 use crate::logger::{FatalError, Line, Logger, StopSignal, PANIC_EXIT_CODE};
+use crate::manifest::Manifest;
 use crate::pid_file::{PidFile, WriteError};
 use crate::settings::{Module, Modules, Settings};
 use crate::supervisor::heartbeat::Heartbeat;
 use crate::supervisor::run_loop::{Handle, Supervisor};
 use crate::supervisor::TaskKind;
 use crate::writer::run::WriterStop;
+
+pub mod manifest;
 
 /// What the signal thread sends the node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,6 +97,9 @@ pub struct Node<'a> {
     /// The queue's sending side, closed in stage 3, and the count of what
     /// the writer did not store.
     pub writer: WriterStop,
+    /// Loaded in setup and already handed on; its lines are printed just
+    /// after the settings'.
+    pub manifest: Arc<Manifest>,
 }
 
 /// What the exit follows: what started the stop, or a panic of the
@@ -139,6 +146,7 @@ pub async fn run(node: Node<'_>) -> ExitCode {
         mut signals,
         pid_file,
         writer,
+        manifest,
     } = node;
     if let Some(cause) = waiting_cause(&mut signals) {
         let pid_file = logged_pid_file(log, pid_file);
@@ -160,6 +168,7 @@ pub async fn run(node: Node<'_>) -> ExitCode {
     for line in settings.log_lines() {
         println!("{line}");
     }
+    manifest::print_loaded(log, settings, &manifest);
 
     let heartbeat = Heartbeat::new(settings.heartbeat(), started_at);
     let supervised = supervisor
@@ -182,7 +191,7 @@ pub async fn run(node: Node<'_>) -> ExitCode {
 }
 
 /// The pid file, its failure logged.
-fn logged_pid_file(log: &Logger, pid_file: Result<PidFile, WriteError>) -> Option<PidFile> {
+pub fn logged_pid_file(log: &Logger, pid_file: Result<PidFile, WriteError>) -> Option<PidFile> {
     match pid_file {
         Ok(file) => Some(file),
         Err(err) => {

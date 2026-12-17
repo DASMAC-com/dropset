@@ -50,8 +50,8 @@ pub struct TokenRow {
 }
 
 /// A `manifest_venue` row. `contracts`, a JSON object in the database, is
-/// name to address text. No check refuses an entry whose value is not
-/// text; reporting one is the reader that builds the rows.
+/// name to address text. The reader keeps an entry whose value is not text
+/// as its JSON text, which `V2` then refuses.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VenueRow {
     pub name: String,

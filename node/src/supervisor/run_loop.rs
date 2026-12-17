@@ -21,7 +21,8 @@ use super::task::{with_current_task, Stop, TaskContext, TaskSpec};
 use super::transition::{transition, Action, Event, Task};
 use super::{TaskId, TaskKind, TaskState};
 use crate::health::HealthFile;
-use crate::messaging::Topics;
+use crate::manifest::Manifest;
+use crate::messaging::{topic, Publisher, Topics};
 use crate::model::AdapterError;
 use crate::runtime::STAGE_TWO;
 use crate::writer::StorageMarks;
@@ -272,6 +273,9 @@ pub struct Supervisor {
     health: Option<(HealthFile, Instant)>,
     /// Made once, here, so it outlives every run of the writer.
     storage: StorageMarks,
+    /// The manifest topic, made here with the empty manifest so the topic
+    /// outlives every load; only the loader publishes on it.
+    manifest: Publisher<Arc<Manifest>>,
     /// Built once, before any task starts; every run gets a clone.
     topics: Topics,
 }
@@ -294,7 +298,8 @@ impl Supervisor {
             counters: Arc::clone(&counters),
         };
         let storage = StorageMarks::new(effects.storage.clone());
-        let topics = Topics::new(storage.signal());
+        let manifest = topic(Arc::new(Manifest::empty()));
+        let topics = Topics::new(storage.signal(), manifest.reader());
         let supervisor = Self {
             slots: vec![],
             running: JoinSet::new(),
@@ -312,6 +317,7 @@ impl Supervisor {
             last_beat: 0,
             health: None,
             storage,
+            manifest,
             topics,
         };
         (supervisor, handle)
@@ -321,6 +327,11 @@ impl Supervisor {
     /// task is built.
     pub fn storage_marks(&self) -> StorageMarks {
         self.storage.clone()
+    }
+
+    /// The manifest topic's writing side, for the loader, its one owner.
+    pub fn manifest_topic(&self) -> Publisher<Arc<Manifest>> {
+        self.manifest.clone()
     }
 
     /// Writes a heartbeat once `run` begins, as its first act, and then

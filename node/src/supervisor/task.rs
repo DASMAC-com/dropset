@@ -165,13 +165,15 @@ pub mod fake {
     use crate::writer::StorageMarks;
 
     /// A fresh context: an ingest task's id, an unset stop, and topics
-    /// over a storage signal no writer drives.
+    /// over a storage signal no writer drives and the empty manifest.
     pub fn context() -> TaskContext {
         let marks = StorageMarks::new(setup(Instant::now(), &Kept::default()));
+        let manifest =
+            crate::messaging::topic(std::sync::Arc::new(crate::manifest::Manifest::for_test()));
         TaskContext {
             id: TaskId::new(TaskKind::Ingest, Some("test")).unwrap(),
             stop: Stop::default(),
-            topics: Topics::new(marks.signal()),
+            topics: Topics::new(marks.signal(), manifest.reader()),
         }
     }
 
