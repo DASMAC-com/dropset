@@ -78,8 +78,10 @@ stays, the operator closes it. No tool closes a tab. In order:
 3. End the client: the bounded SIGTERM below. The tool dies with its client,
    so a detached child (its own session, streams on ``/dev/null``) waits for
    the exit, fills ``client_exited`` into the log line, and writes one line
-   onto the tab — ``session ended: tab green, first``, or the misses by
-   name, or that the client outlived the SIGTERM — only while the tab's own
+   onto the tab, bold and followed by an empty line — ``<n> marked Done, tab
+   marked green`` (``session ended, tab marked green`` when no Done was
+   written), or the misses by name, or that the client outlived the
+   SIGTERM — only while the tab's own
    shell still holds the tty. With no tty, a closed tab or a reused tty the
    line is skipped and the log alone carries the outcome.
 
@@ -311,8 +313,9 @@ CLOSE_LOG = Path(".claude") / "scratch" / "close-log.jsonl"
 #: How long the after-exit child waits for the client: the SIGTERM's own
 #: bounded wait, plus a margin for the client's teardown.
 AFTER_WAIT = EXIT_WAIT + 5.0
-#: The tty line of a clean end.
-CLEAN_LINE = "session ended: tab green, first"
+#: The tty line of a clean end with no Done written; a Done close leads with
+#: the issue number instead (:func:`clean_line`).
+CLEAN_LINE = "session ended, tab marked green"
 # The note a failed cost-line append leaves when it spares the client.
 KEPT_ALIVE = "client left running so this is seen; close the tab by hand"
 NO_UPSTREAM_PREFIX = "no upstream"
@@ -1680,11 +1683,20 @@ def mark_exit(
         return found
 
 
+def clean_line(record: dict) -> str:
+    """The clean end's line: the issue's state as the close wrote it, then the
+    tab, never assumed — ``<n> marked Done`` only for a recorded Done."""
+    match = re.fullmatch(r"ENG-(\d+)", str(record.get("issue") or ""), re.IGNORECASE)
+    if match and str(record.get("state") or "").lower() == "done":
+        return f"{match.group(1)} marked Done, tab marked green"
+    return CLEAN_LINE
+
+
 def tty_line(record: dict, exited: bool, pid: int) -> str:
     """The line left on the tab once the client is gone: the clean end, or
     what missed by name."""
     if exited and record["marked"] and record["moved"] and not record["misses"]:
-        return CLEAN_LINE
+        return clean_line(record)
     head = (
         "session ended"
         if exited
@@ -1692,7 +1704,7 @@ def tty_line(record: dict, exited: bool, pid: int) -> str:
     )
     if record["misses"]:
         return f"{head}; tab: {'; '.join(record['misses'])}"
-    return f"{head}; tab green, first"
+    return f"{head}; tab marked green"
 
 
 def holds_tty(
@@ -1746,11 +1758,14 @@ def after_exit(
 
 
 def write_tty(tty: str, line: str) -> None:
-    """One line onto the tab, opened without becoming its controlling
-    terminal and without blocking on a stopped tty."""
+    """One line onto the tab, bold (plain under ``NO_COLOR``) and followed by
+    an empty line, opened without becoming its controlling terminal and
+    without blocking on a stopped tty."""
+    if not os.environ.get("NO_COLOR"):
+        line = f"{session_metrics.BOLD}{line}{session_metrics.RESET}"
     fd = os.open(tty, os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK)
     try:
-        os.write(fd, f"\r\n{line}\r\n".encode())
+        os.write(fd, f"\r\n{line}\r\n\r\n".encode())
     finally:
         os.close(fd)
 

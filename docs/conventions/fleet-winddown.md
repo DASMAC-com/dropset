@@ -262,7 +262,7 @@ to first), records the outcome, then ends the client. **The tab stays; the
 operator closes it. No tool closes a tab.** The outcome is in two records: one
 line in `.claude/scratch/close-log.jsonl` in the main checkout (marked, moved,
 each miss, whether the client exited), and a line a detached child writes onto
-the tab once the client is gone (`session ended: tab green, first`, the
+the tab once the client is gone (`<n> marked Done, tab marked green`, the
 misses by name, or that the client outlived the SIGTERM). The tab line is
 skipped once the tab's own shell no longer holds its tty (no tty, a closed or a
 reused tab), the log alone then carrying the outcome. Each line also holds the

@@ -424,7 +424,7 @@ def signal_parked(tty: str | None = None) -> list[str]:
     if not mark_attention(tty, parked=True):
         misses.append(f"could not mark {tty}")
     if not move_to_first(tty):
-        misses.append(f"could not move {tty} first")
+        misses.append(f"could not move {tty}")
     return misses
 
 

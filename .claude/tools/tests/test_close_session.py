@@ -1988,7 +1988,7 @@ class LastStepTests(unittest.TestCase):
 
     def test_iterm_absent_or_no_tty_marks_and_moves_nothing(self):
         for misses in (
-            ["could not mark /dev/ttys001", "could not move /dev/ttys001 first"],
+            ["could not mark /dev/ttys001", "could not move /dev/ttys001"],
             ["no caller tty: the tab is left as it is"],
         ):
             with self.subTest(misses):
@@ -2030,15 +2030,38 @@ class LastStepTests(unittest.TestCase):
         _, step = self._step([])
         wrote, written = self._after(step, alive=lambda p: p != 4242)
         self.assertTrue(wrote)
-        self.assertEqual(written, [("/dev/ttys001", close_session.CLEAN_LINE)])
+        self.assertEqual(written, [("/dev/ttys001", "5 marked Done, tab marked green")])
         entry = json.loads(self.log.read_text())
         self.assertIs(entry["client_exited"], True)
 
+    def test_a_done_close_names_the_issue_and_no_position(self):
+        record = {
+            "issue": "ENG-3088",
+            "state": "Done",
+            "marked": True,
+            "moved": True,
+            "misses": [],
+        }
+        line = close_session.tty_line(record, True, 1)
+        self.assertEqual(line, "3088 marked Done, tab marked green")
+        self.assertNotIn("leftmost", line)
+
+    def test_write_tty_is_bold_with_an_empty_line_after(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("NO_COLOR", None)
+            with (
+                mock.patch("os.open", return_value=9),
+                mock.patch("os.close"),
+                mock.patch("os.write") as write,
+            ):
+                close_session.write_tty("/dev/ttys001", "x")
+        write.assert_called_once_with(9, b"\r\n\x1b[1mx\x1b[0m\r\n\r\n")
+
     def test_a_miss_is_named_on_the_tty(self):
-        _, step = self._step(["could not move /dev/ttys001 first"])
+        _, step = self._step(["could not move /dev/ttys001"])
         _, written = self._after(step, alive=lambda p: p != 4242)
         self.assertEqual(
-            written[0][1], "session ended; tab: could not move /dev/ttys001 first"
+            written[0][1], "session ended; tab: could not move /dev/ttys001"
         )
 
     def test_a_client_that_outlives_the_sigterm_says_so(self):
@@ -2232,7 +2255,7 @@ class EndClientTests(unittest.TestCase):
         result = {"dry_run": False, "client_pid": 4242, "end": True}
         result["notes"] = []
         order = mock.MagicMock()
-        order.signal.return_value = ["could not move /dev/ttys001 first"]
+        order.signal.return_value = ["could not move /dev/ttys001"]
         out = io.StringIO()
         with (
             mock.patch.object(close_session, "close", return_value=(0, result)),
@@ -2252,7 +2275,7 @@ class EndClientTests(unittest.TestCase):
             {
                 "marked": True,
                 "moved": False,
-                "misses": ["could not move /dev/ttys001 first"],
+                "misses": ["could not move /dev/ttys001"],
             },
         )
         self.assertNotIn("green and first", " ".join(printed["notes"]))
