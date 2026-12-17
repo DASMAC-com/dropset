@@ -846,5 +846,146 @@ class PrRunsTests(unittest.TestCase):
             self.assertEqual(fetch.call_count, 0)
 
 
+def status_step(name, conclusion, start, end):
+    return {
+        "name": name,
+        "conclusion": conclusion,
+        "started_at": f"2026-10-20T{start}:00Z",
+        "completed_at": f"2026-10-20T{end}:00Z",
+    }
+
+
+def cache_job(name, miss, total_end):
+    return job(
+        name,
+        "10:00",
+        total_end,
+        steps=[
+            status_step(cm.RESTORE_STEP, "success", "10:00", "10:01"),
+            status_step(
+                cm.BUILD_STEP, "success" if miss else "skipped", "10:01", "10:11"
+            ),
+            status_step(cm.TEST_STEP, "success", "10:11", "10:21"),
+            status_step(cm.IDL_STEP, "success", "10:21", "10:23"),
+        ],
+    )
+
+
+# Three entries: #1 missed Tests, #2 hit it, #3 missed it and was never
+# merged. A Lint job and a job that skipped the restore are not cache reads.
+CACHE_PAYLOAD = {
+    "since": "2026-10-14T00:00:00Z",
+    "runs": [
+        {"id": 1, "head_branch": f"{Q}1-a", "created_at": "2026-10-20T10:00:00Z"},
+        {"id": 2, "head_branch": f"{Q}2-b", "created_at": "2026-10-20T11:00:00Z"},
+        {"id": 3, "head_branch": f"{Q}3-c", "created_at": "2026-10-20T12:00:00Z"},
+        {"id": 9, "head_branch": "main", "created_at": "2026-10-20T13:00:00Z"},
+    ],
+    "jobs": {
+        "1": [cache_job("Tests", True, "10:30"), job("Lint", "10:00", "10:05")],
+        "2": [
+            cache_job("Tests", False, "10:20"),
+            job(
+                "Tests (asm parity)",
+                "10:00",
+                "10:02",
+                steps=[status_step(cm.RESTORE_STEP, "skipped", "10:00", "10:00")],
+            ),
+        ],
+        "3": [cache_job("Tests", True, "10:34")],
+        "9": [cache_job("Tests", True, "10:40")],
+    },
+}
+
+
+def commit(sha, subject, *files):
+    return {"sha": sha, "subject": subject, "files": list(files)}
+
+
+class ProgramCacheTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = cm.cache_rows(CACHE_PAYLOAD)
+
+    def test_only_test_jobs_that_read_the_cache_count(self):
+        self.assertEqual(
+            [(r["pr"], r["job"], r["miss"]) for r in self.rows],
+            [("1", "Tests", True), ("2", "Tests", False), ("3", "Tests", True)],
+        )
+
+    def test_split_per_job_with_step_durations(self):
+        tests = cm.cache_split(self.rows)[0]
+        self.assertEqual((tests["miss"]["n"], tests["hit"]["n"]), (2, 1))
+        self.assertEqual(tests["miss"]["build"]["median"], 10.0)
+        self.assertEqual(tests["miss"]["total"]["median"], 32.0)
+        self.assertEqual(tests["hit"]["total"]["median"], 20.0)
+        self.assertIsNone(tests["hit"]["build"]["median"])
+        self.assertEqual(tests["hit"]["idl"]["p90"], 2.0)
+
+    def test_summary_is_short_and_full_adds_the_runs(self):
+        split = cm.cache_split(self.rows)
+        short = cm.cache_split_lines(split, self.rows, False)
+        full = cm.cache_split_lines(split, self.rows, True)
+        self.assertIn("Tests: 3 run(s), 2 missed (67%)", short[1])
+        self.assertNotIn("every run:", short)
+        self.assertEqual(len(full) - len(short), 1 + len(self.rows))
+
+    def test_classes_follow_precedence_and_ignore_other_files(self):
+        self.assertEqual(cm.merge_class(["docs/x.md"]), None)
+        self.assertEqual(
+            cm.merge_class(["Cargo.lock", "programs/dropset/src/a.rs"]),
+            "program source",
+        )
+        self.assertEqual(cm.merge_class(["Cargo.lock"]), "lockfile only")
+        self.assertEqual(cm.merge_class(["Makefile"]), "makefile")
+        self.assertEqual(
+            cm.merge_class(["programs/dropset/release/sbf_build.py"]),
+            "build wrapper",
+        )
+        self.assertEqual(cm.merge_class(["programs/dropset/tests/t.rs"]), "tests only")
+
+    def test_a_miss_is_attributed_to_the_latest_key_merge_at_or_before(self):
+        commits = [
+            commit("a" * 40, "Edit the program (#0)", "programs/dropset/src/x.rs"),
+            commit("b" * 40, "Docs only (#5)", "docs/a.md"),
+            commit("c" * 40, "Tune tests (#1)", "programs/dropset/tests/t.rs"),
+            commit("d" * 40, "Touch the lock (#2)", "Cargo.lock"),
+        ]
+        report = cm.miss_classes(self.rows, commits)
+        # #1 lands on its own tests-only commit; #3 never landed.
+        self.assertEqual(report["counts"]["tests only"], 1)
+        self.assertEqual(sum(report["counts"].values()), 1)
+        self.assertEqual(report["not_landed"], 1)
+        # A docs-only landing reads back to the program edit before it.
+        docs = [dict(r, pr="5") for r in self.rows if r["miss"]][:1]
+        back = cm.miss_classes(docs, commits)
+        self.assertEqual(back["counts"]["program source"], 1)
+        self.assertEqual(back["series"][0]["commit"], "a" * 40)
+
+    def test_narrowed_classes_are_named_in_the_output(self):
+        report = cm.miss_classes([], [])
+        lines = cm.miss_class_lines(report, False)
+        self.assertTrue(any("tests only" in x and "expect 0" in x for x in lines))
+        self.assertFalse(any("program source" in x and "expect 0" in x for x in lines))
+
+    def test_main_reads_a_cached_payload_without_a_fetch(self):
+        with tempfile.TemporaryDirectory() as d:
+            cache = os.path.join(d, "p.json")
+            with open(cache, "w") as fh:
+                json.dump(CACHE_PAYLOAD, fh)
+            buf = io.StringIO()
+            with (
+                mock.patch.object(cm, "fetch") as fetch,
+                mock.patch.object(cm, "read_main_commits", return_value=[]),
+                redirect_stdout(buf),
+            ):
+                self.assertEqual(
+                    cm.main(["--program-cache", "--miss-classes", "--cache", cache]),
+                    0,
+                )
+            self.assertEqual(fetch.call_count, 0)
+            self.assertIn("program cache split", buf.getvalue())
+            self.assertIn("program cache misses", buf.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

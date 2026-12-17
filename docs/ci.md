@@ -290,6 +290,24 @@ ranks the pre-commit hooks inside one Lint job. The first fetch of a week
 takes minutes of `gh api` reads, so pass `--cache FILE` and re-run from it.
 `--pr-runs` measures PR-head runner load instead (section 8).
 
+Two reads answer why a day was slow, both from a cached payload with no
+network call:
+
+```sh
+make ci-metrics ARGS='--days 14 --cache /tmp/ci.json \
+  --program-cache --miss-classes'
+```
+
+`--program-cache` splits each test job (Tests, Tests (no teardown), Tests (asm
+parity)) into program-cache hits and misses, a miss being a run whose build step
+ran, with the job's total and its build, test and IDL step durations at median
+and p90. `--miss-classes` attributes each miss on an entry that landed on main
+to the class of the most recent main commit at or before it that touched a key
+input: program source, makefile, lockfile only, build wrapper or tests only. The
+classes the narrowed key no longer hashes (the root Makefile, the tests, the
+lockfile outside the program's closure) should read zero for entries after the
+narrowing. `--full` adds each run or miss.
+
 ## 5. Local lint versus CI
 
 What the local full suite runs is not listed here. It is the CI-mirror

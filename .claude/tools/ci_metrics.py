@@ -45,6 +45,14 @@ N runs spread over the window (``--cache-dir`` keeps them). A ranked
 summary; ``--json`` prints the per-PR series, and ``--cache FILE`` stores
 the slimmed payload.
 
+Two reads over the same payload answer why a day was slow, a ranked summary
+each with ``--full`` for the series: ``--program-cache`` splits each test
+job's runs into program-cache hits and misses (a miss is a run whose build
+step ran) with the job, build, test and IDL step medians and p90s, and
+``--miss-classes`` attributes each miss on an entry that landed on main to
+the class of the most recent main commit, at or before it, that touched a key
+input (a local ``git log`` of ``origin/main``, no network).
+
 Two single-job modes read one job's log instead:
 
 * ``--failed-log JOB_ID`` prints the failure-shaped lines (test names, panics,
@@ -1024,6 +1032,232 @@ def pr_runs_lines(report: dict, limit: int) -> list[str]:
     return out
 
 
+TEST_JOBS = ("Tests", "Tests (no teardown)", "Tests (asm parity)")
+RESTORE_STEP = "Restore program .so"
+BUILD_STEP = "Build program (.so)"
+TEST_STEP = "Run tests"
+IDL_STEP = "Verify IDL is up to date"
+CACHE_STEPS = (("build", BUILD_STEP), ("test", TEST_STEP), ("idl", IDL_STEP))
+
+# The merge classes a miss is attributed to, in precedence order: a commit
+# takes the first class one of its files matches. ``(exact paths, prefixes)``.
+MERGE_CLASSES = (
+    (
+        "program source",
+        (
+            "programs/dropset/Cargo.toml",
+            "programs/dropset/build.rs",
+            "sdk/math-core/Cargo.toml",
+            "Cargo.toml",
+            "Anchor.toml",
+            "rust-toolchain.toml",
+            "keys/AAAA.json",
+        ),
+        ("programs/dropset/src/", "sdk/math-core/src/", "programs/cpi-caller/"),
+    ),
+    ("makefile", ("Makefile", "programs/dropset/program.mk"), ()),
+    ("lockfile only", ("Cargo.lock",), ()),
+    (
+        "build wrapper",
+        (
+            "programs/dropset/release/sbf_build.py",
+            ".github/scripts/program_cache_key.py",
+        ),
+        (),
+    ),
+    ("tests only", (), ("programs/dropset/tests/",)),
+)
+# What the narrowed key no longer hashes, so the class should read zero once
+# the narrowing has landed (the key script's ``FILE_INPUTS`` is the truth).
+NARROWED = {
+    "makefile": "the root Makefile left the key; only program.mk is in it",
+    "lockfile only": "only the program's dependency closure is in the key",
+    "tests only": "the tests left the key",
+}
+COMMIT_PR_RE = re.compile(r"\(#(\d+)\)\s*$")
+
+
+def _step_minutes(job: dict, name: str) -> float | None:
+    for s in job.get("steps") or []:
+        if s.get("name") == name and s.get("conclusion") != "skipped":
+            if s.get("started_at") and s.get("completed_at"):
+                return minutes(parse_ts(s["completed_at"]) - parse_ts(s["started_at"]))
+    return None
+
+
+def cache_rows(payload: dict) -> list[dict]:
+    """One row per test-job run that tried the program cache: the queue
+    entry's PR number, the job, whether it missed (its build step ran) and
+    its total, build, test and IDL step minutes. A job whose restore step did
+    not succeed (a docs-only change skips it) is not a cache read."""
+    rows = []
+    jobs = payload.get("jobs") or {}
+    for run in payload.get("runs") or []:
+        branch = run.get("head_branch") or ""
+        if not branch.startswith(QUEUE_PREFIX):
+            continue
+        number = branch[len(QUEUE_PREFIX) :].split("-")[0]
+        for j in jobs.get(str(run["id"])) or []:
+            if j.get("name") not in TEST_JOBS or not j.get("started_at"):
+                continue
+            if not j.get("completed_at"):
+                continue
+            by_name = {s.get("name"): s for s in j.get("steps") or []}
+            if (by_name.get(RESTORE_STEP) or {}).get("conclusion") != "success":
+                continue
+            build = by_name.get(BUILD_STEP) or {}
+            row = {
+                "pr": number,
+                "job": j["name"],
+                "created_at": run.get("created_at") or j["started_at"],
+                "miss": bool(build) and build.get("conclusion") != "skipped",
+                "total": minutes(
+                    parse_ts(j["completed_at"]) - parse_ts(j["started_at"])
+                ),
+            }
+            for key, step_name in CACHE_STEPS:
+                row[key] = _step_minutes(j, step_name)
+            rows.append(row)
+    rows.sort(key=lambda r: (r["created_at"], r["job"]))
+    return rows
+
+
+def cache_split(rows: list[dict]) -> list[dict]:
+    """Per test job, the miss and hit counts and, per side, the median and p90
+    of the job total and of its build, test and IDL steps."""
+    out = []
+    for name in TEST_JOBS:
+        mine = [r for r in rows if r["job"] == name]
+        entry = {"job": name, "runs": len(mine)}
+        for side, want in (("miss", True), ("hit", False)):
+            part = [r for r in mine if r["miss"] is want]
+            stats_ = {"n": len(part)}
+            for key in ("total", "build", "test", "idl"):
+                xs = [r[key] for r in part if r[key] is not None]
+                stats_[key] = {"median": _mid(xs), "p90": _p90(xs)}
+            entry[side] = stats_
+        out.append(entry)
+    return out
+
+
+def cache_split_lines(split: list[dict], rows: list[dict], full: bool) -> list[str]:
+    out = ["program cache split per test job (median / p90 minutes):"]
+    for e in split:
+        misses = e["miss"]["n"]
+        share = f"{100 * misses / e['runs']:.0f}%" if e["runs"] else "n/a"
+        out.append(f"  {e['job']}: {e['runs']} run(s), {misses} missed ({share})")
+        for side in ("miss", "hit"):
+            s = e[side]
+            cells = " ".join(
+                f"{k}={_m(s[k]['median'])}/{_m(s[k]['p90'])}"
+                for k in ("total", "build", "test", "idl")
+            )
+            out.append(f"    {side:4s} n={s['n']:3d} {cells}")
+    if full:
+        out.append("every run:")
+        for r in rows:
+            out.append(
+                f"  {r['created_at']} #{r['pr']} {r['job']:22s}"
+                f" {'miss' if r['miss'] else 'hit '} total={_m(r['total'])}"
+                f" build={_m(r['build'])} test={_m(r['test'])} idl={_m(r['idl'])}"
+            )
+    return out
+
+
+def merge_class(files: list[str]) -> str | None:
+    """The class of a main commit by the files it touched, or ``None`` when
+    it touched no key input."""
+    for name, exact, prefixes in MERGE_CLASSES:
+        for f in files:
+            if f in exact or f.startswith(prefixes):
+                return name
+    return None
+
+
+def read_main_commits(since: str) -> list[dict]:
+    """Main's first-parent commits from ``since`` on, oldest first, each with
+    its subject and touched files (a local ``git log``, no network)."""
+    out = subprocess.run(
+        [
+            "git",
+            "log",
+            "--first-parent",
+            "--reverse",
+            f"--since={since}",
+            "--name-only",
+            "--format=%x01%H%x09%s",
+            "origin/main",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    commits = []
+    for block in out.split("\x01")[1:]:
+        head, _, body = block.partition("\n")
+        sha, _, subject = head.partition("\t")
+        commits.append(
+            {
+                "sha": sha,
+                "subject": subject,
+                "files": [f for f in body.split("\n") if f],
+            }
+        )
+    return commits
+
+
+def miss_classes(rows: list[dict], commits: list[dict]) -> dict:
+    """Each miss on an entry that landed on main (its PR's squash commit, by
+    the ``(#N)`` subject suffix), attributed to the class of the most recent
+    commit at or before it that touched a key input."""
+    index = {}
+    for i, c in enumerate(commits):
+        m = COMMIT_PR_RE.search(c["subject"])
+        if m:
+            index[m.group(1)] = i
+    classes = [name for name, _, _ in MERGE_CLASSES]
+    counts = dict.fromkeys(classes, 0)
+    counts["unattributed"] = 0
+    series, not_landed = [], 0
+    for r in rows:
+        if not r["miss"]:
+            continue
+        i = index.get(r["pr"])
+        if i is None:
+            not_landed += 1
+            continue
+        cls, sha = None, None
+        for j in range(i, -1, -1):
+            cls = merge_class(commits[j]["files"])
+            if cls:
+                sha = commits[j]["sha"]
+                break
+        counts[cls or "unattributed"] += 1
+        series.append({"pr": r["pr"], "job": r["job"], "class": cls, "commit": sha})
+    return {"counts": counts, "series": series, "not_landed": not_landed}
+
+
+def miss_class_lines(report: dict, full: bool) -> list[str]:
+    total = sum(report["counts"].values())
+    out = [
+        f"program cache misses on entries that landed on main: {total}"
+        f" ({report['not_landed']} more on entries that did not land)"
+    ]
+    for name, n in report["counts"].items():
+        note = (
+            f"  ({NARROWED[name]}; expect 0 once narrowed)" if name in NARROWED else ""
+        )
+        out.append(f"  {name:14s} {n:4d}{note}")
+    if full:
+        out.append("every miss:")
+        for s in report["series"]:
+            out.append(
+                f"  #{s['pr']} {s['job']:22s} {s['class'] or 'unattributed'}"
+                f" {(s['commit'] or '')[:10]}"
+            )
+    return out
+
+
 def job_log(job_id: int) -> list[str]:
     out = subprocess.run(
         ["gh", "run", "view", "--repo", REPO, "--job", str(job_id), "--log"],
@@ -1111,7 +1345,28 @@ def main(argv: list[str] | None = None) -> int:
         metavar="N",
         help="PR-runs mode: read the jobs of N spread runs for the runner wait",
     )
+    ap.add_argument(
+        "--program-cache",
+        action="store_true",
+        help="program cache hit/miss split per test job (--full: every run)",
+    )
+    ap.add_argument(
+        "--miss-classes",
+        action="store_true",
+        help="each landed miss attributed to the class of the merge that moved"
+        " the key (--full: every miss)",
+    )
     args = ap.parse_args(argv)
+
+    if args.program_cache or args.miss_classes:
+        payload = _cached(args.cache, lambda: fetch(args.days))
+        rows = cache_rows(payload)
+        if args.program_cache:
+            print("\n".join(cache_split_lines(cache_split(rows), rows, args.full)))
+        if args.miss_classes:
+            report = miss_classes(rows, read_main_commits(payload.get("since", "")))
+            print("\n".join(miss_class_lines(report, args.full)))
+        return 0
 
     if args.pr_runs:
         cache_dir = Path(args.cache_dir) if args.cache_dir else None
