@@ -1629,10 +1629,20 @@ copy of the owner's own reader that has seen the value now, so a run
 started long after the handle was built still waits for the next
 change. The PR that first builds a topic or a command adds its row here.
 
-| Topic      | Method       | Owner                                             | Readers                         |
-| ---------- | ------------ | ------------------------------------------------- | ------------------------------- |
-| `Storage`  | `storage()`  | the writer (the supervisor when the writer fails) | any task                        |
-| `manifest` | `manifest()` | the manifest loader                               | any task; the writer's kind map |
+| Topic          | Method                              | Owner                                             | Readers                         |
+| -------------- | ----------------------------------- | ------------------------------------------------- | ------------------------------- |
+| `Storage`      | `storage()`                         | the writer (the supervisor when the writer fails) | any task                        |
+| `manifest`     | `manifest()`                        | the manifest loader                               | any task; the writer's kind map |
+| a market       | `market(id)`, `market_set(markets)` | the state store                                   | any task                        |
+| the market set | `markets()`                         | the state store                                   | any task                        |
+
+A market's topic is its `MarketState`. `market` returns the store's
+`MarketReader` for one market, or nothing for one the store does not have;
+`market_set` returns one `MarketSetReader` over many, which wakes once when
+any of them changes and lists which (see "The state store"). `markets`
+returns the store's `MarketsReader`, whose `changed` returns the new list
+after a reload that adds or removes a market; a set reader is not widened by
+a reload, so its owner watches `markets` and asks for a new set.
 
 The `manifest` topic's value is the current `Arc<Manifest>`, the empty
 manifest until the start's load publishes, which is before any task runs.

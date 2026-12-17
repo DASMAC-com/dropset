@@ -179,7 +179,11 @@ pub mod fake {
         TaskContext {
             id: TaskId::new(TaskKind::Ingest, Some("test")).unwrap(),
             stop: Stop::default(),
-            topics: Topics::new(marks.signal(), manifest.reader()),
+            topics: Topics::new(
+                marks.signal(),
+                manifest.reader(),
+                std::sync::Arc::clone(&store),
+            ),
             state: store.writer(&[]),
         }
     }
