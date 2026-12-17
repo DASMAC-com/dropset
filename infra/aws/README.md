@@ -463,11 +463,11 @@ stale, and covers an event carrying its own SQL.
 
 Since the statements live in the function's code, a rollback re-runs the old
 ones only if CloudFormation restores the function's code before it rolls back
-`NodeReadRole`. If a deploy whose statements fail lands in
-`UPDATE_ROLLBACK_FAILED` on `NodeReadRole`, continue the rollback skipping it
-(`continue-update-rollback` with `--resources-to-skip NodeReadRole`): the
-failed statements ran in one transaction, which rolled back, so the role is
-still in its prior state.
+`NodeReadRole`. If a deploy lands in `UPDATE_ROLLBACK_FAILED` on
+`NodeReadRole`, continue the rollback skipping it (`continue-update-rollback`
+with `--resources-to-skip NodeReadRole`), then deploy again with `RoleRevision`
+raised by one. Each run is one transaction, so the role is in the old or the
+new declared state, never between; the re-run sets it to the template's.
 
 A table a migration creates later is covered without a deploy: the event trigger
 `node_read_select` (its function is in the schema `node_read_trigger`) grants
