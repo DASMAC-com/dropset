@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
 """The program artifact cache key, and the tool-version drift check.
 
-The three test jobs in `.github/workflows/test.yml` restore the built
-program (`target/deploy/*.so`) from the Actions cache under the key this
-script prints, so the key must move whenever the program's bytes can and
-stay put otherwise (docs/ci.md, "3. Caching"). A key too narrow restores a
-stale binary and the tests pass against it: when unsure whether a file can
-change the binary, it is an input.
+The three test jobs in `.github/workflows/test.yml` restore the built program
+(`target/deploy/*.so`) from the Actions cache under the key this script prints, so the
+key must move whenever the program's bytes can and stay put otherwise (docs/ci.md, "3.
+What the caches are expected to do"). A key too narrow restores a stale binary and the
+tests pass against it: when unsure whether a file can change the binary, it is an input.
 
 `key <variant>` prints `sbf-<variant>-<os>-<solana>-<anchor>-<sbf>-<tools>-
 <digest>`. The digest covers every file in `FILE_INPUTS` (plus the
-variant's extra inputs) and the program's dependency closure out of
-`Cargo.lock`: each package reachable from the program packages, as name,
-version and checksum, read with `tomllib` (no cargo call, no network). The
-closure over-counts, since `Cargo.lock` does not split dev-dependencies
-out; that only costs a miss. The root Makefile, the program's tests, the
-wrapper's test and the rest of `Cargo.lock` are deliberately not inputs.
-`--github-output` also appends `key=<key>` to `$GITHUB_OUTPUT`.
+variant's extra inputs) and the program's dependency closure out of `Cargo.lock`: each
+package reachable from the program packages, as name, version, source and checksum (a
+git dependency's commit is in its source), read with `tomllib` (no cargo call, no
+network). The closure over-counts, since `Cargo.lock` does not split dev-dependencies
+out; that only costs a miss. The root Makefile, the program's tests, the wrapper's test
+and the rest of `Cargo.lock` are deliberately not inputs. `--github-output` also appends
+`key=<key>` to `$GITHUB_OUTPUT`.
 
 `check-versions` fails when the workflow's tool versions drift from the
 root Makefile: `ANCHOR_VERSION` must equal `ANCHOR_CLI_VERSION`, and
@@ -39,8 +38,8 @@ from pathlib import Path
 VARIANTS = ("default", "no-teardown", "parity")
 
 # Single files and directory trees (a trailing `/`) whose bytes can change
-# the program. A listed file that is absent hashes as absent, so its
-# appearance moves the key too (the program's build script "if one exists").
+# the program. A listed file that is absent hashes as absent, so adding or
+# deleting one (the program's build script, say) moves the key too.
 FILE_INPUTS = (
     "programs/dropset/src/",
     "programs/dropset/Cargo.toml",
@@ -101,34 +100,46 @@ def iter_input_files(root: Path, entries: tuple[str, ...]):
 
 
 def lock_closure(lock_text: str, roots: tuple[str, ...]) -> list[str]:
-    """The sorted `name version checksum` lines reachable from `roots`."""
+    """The sorted `name version source checksum` lines reachable from
+    `roots`. The source carries a git dependency's `#<commit>`, which is its
+    only identity (git packages have no checksum), so moving a branch-tracked
+    git dependency to a new commit moves the key."""
     packages = tomllib.loads(lock_text).get("package", [])
     by_name: dict[str, list[dict]] = {}
     for pkg in packages:
         by_name.setdefault(pkg["name"], []).append(pkg)
 
     def resolve(spec: str) -> dict:
-        parts = spec.split(" ")
-        candidates = by_name.get(parts[0], [])
-        if len(parts) > 1:
-            candidates = [p for p in candidates if p["version"] == parts[1]]
+        # `name`, `name version` or `name version (source)`.
+        name, _, rest = spec.partition(" ")
+        version, _, source = rest.partition(" ")
+        candidates = by_name.get(name, [])
+        if version:
+            candidates = [p for p in candidates if p["version"] == version]
+        if source:
+            want = source.removeprefix("(").removesuffix(")")
+            candidates = [p for p in candidates if p.get("source") == want]
         if len(candidates) != 1:
             raise CacheKeyError(f"Cargo.lock: cannot resolve dependency {spec!r}")
         return candidates[0]
 
-    seen: dict[tuple[str, str], dict] = {}
+    seen: set[str] = set()
     stack = [resolve(name) for name in roots]
     while stack:
         pkg = stack.pop()
-        ident = (pkg["name"], pkg["version"])
-        if ident in seen:
+        line = " ".join(
+            (
+                pkg["name"],
+                pkg["version"],
+                pkg.get("source", "-"),
+                pkg.get("checksum", "-"),
+            )
+        )
+        if line in seen:
             continue
-        seen[ident] = pkg
+        seen.add(line)
         stack.extend(resolve(dep) for dep in pkg.get("dependencies", []))
-    return sorted(
-        f"{name} {version} {pkg.get('checksum', '-')}"
-        for (name, version), pkg in seen.items()
-    )
+    return sorted(seen)
 
 
 def digest(root: Path, variant: str) -> str:
@@ -154,6 +165,11 @@ def cache_key(root: Path, variant: str, env: dict[str, str]) -> str:
     missing = [name for name in names if not env.get(name)]
     if missing:
         raise CacheKeyError(f"environment lacks {', '.join(missing)}")
+    # The key goes to $GITHUB_OUTPUT and a quoted shell line, and
+    # actions/cache refuses a comma: keep every literal to a safe charset.
+    unsafe = [n for n in names if not re.fullmatch(r"[A-Za-z0-9._]+", env[n])]
+    if unsafe:
+        raise CacheKeyError(f"unsafe characters in {', '.join(unsafe)}")
     literals = "-".join(env[name] for name in names)
     return f"sbf-{variant}-{literals}-{digest(root, variant)}"
 

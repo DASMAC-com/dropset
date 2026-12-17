@@ -28,7 +28,7 @@ env:
   PLATFORM_TOOLS_VERSION: 'v1.57'
   # The crates.io SBF builder, at an exact pin. Keep it at or above the
   # minimum the Makefile's check-sbf hard-codes; the tools tests fail on a
-  # drift (.github/scripts/program_cache_key.py check-versions), as they do
+  # drift (.github/scripts/program_cache_key.py's version check), as they do
   # for ANCHOR_VERSION and SOLANA_VERSION.
   SBF_VERSION: '4.6.0'
   # Route sccache at GitHub's own Actions cache (no S3/external service).
@@ -226,14 +226,14 @@ jobs:
     # Cache the built program .so itself — rust-cache prunes workspace-crate
     # artifacts and never restores the SBF target, so without this the .so is
     # recompiled from scratch every run. One script owns the key, content-
-    # addressed over every input that can change the binary and nothing else
-    # (docs/ci.md, "3. Caching"), so an exact hit means the cached .so is
-    # valid and the build step below is skipped; any program change misses
-    # and rebuilds. Restored after rust-cache so it lands on top of the
-    # restored target/, and saved straight after the build, so a job whose
-    # tests then fail keeps the artifact. It also holds the test-only calling
-    # program `cpi_caller.so`, which `make program` builds beside it and the
-    # CPI suite loads.
+    # addressed over every input that can change the binary and as little
+    # else as it can (docs/ci.md, "3. What the caches are expected to do"),
+    # so an exact hit means the cached .so is valid and the build step below
+    # is skipped; any program change misses and rebuilds. Restored after
+    # rust-cache so it lands on top of the restored target/, and saved
+    # straight after the build, so a job whose tests then fail keeps the
+    # artifact. It also holds the test-only calling program `cpi_caller.so`,
+    # which `make program` builds beside it and the CPI suite loads.
     - id: 'sbf-key'
       if: |
         needs.changes.outputs.code == 'true'
@@ -528,8 +528,8 @@ jobs:
           ${{ github.event_name == 'push'
           && github.ref == 'refs/heads/main' }}
         shared-key: 'rust-test-${{ runner.os }}'
-    # Cache BOTH parity artifacts under one content-addressed key (same
-    # inputs as the other jobs' SBF caches, distinct `parity` tag). An
+    # Cache BOTH parity artifacts under one content-addressed key (the
+    # no-teardown key's inputs, distinct `parity` tag). An
     # exact hit restores the pair and skips the two `cargo build-sbf`
     # runs `make program-parity` would otherwise do; a miss saves straight
     # after the build. See the `test` job's key step.

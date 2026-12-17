@@ -17,7 +17,9 @@ version = 4
 name = "dropset"
 version = "0.1.0"
 dependencies = [
+ "anchor-lang",
  "dropset-math-core",
+ "dup 1.0.0 (git+https://example.com/dup#9999)",
  "serde 1.0.0",
 ]
 
@@ -29,7 +31,29 @@ dependencies = ["bytes"]
 [[package]]
 name = "dropset-cpi-caller"
 version = "0.1.0"
-dependencies = ["dropset"]
+dependencies = ["dropset", "pinocchio"]
+
+[[package]]
+name = "anchor-lang"
+version = "1.0.0"
+source = "git+https://example.com/anchor.git?branch=next#1111"
+
+[[package]]
+name = "dup"
+version = "1.0.0"
+source = "git+https://example.com/dup#9999"
+
+[[package]]
+name = "dup"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eeee"
+
+[[package]]
+name = "pinocchio"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ffff"
 
 [[package]]
 name = "serde"
@@ -202,11 +226,40 @@ class KeyTest(unittest.TestCase):
         self.assertIn(old, text)
         path.write_text(text.replace(old, new))
 
+    def test_unsafe_literal_refuses(self):
+        for bad in ("v1.57\nkey=x", "1.2.2'", "a,b"):
+            with self.subTest(bad=bad):
+                env = dict(ENV, SBF_VERSION=bad)
+                with self.assertRaisesRegex(pck.CacheKeyError, "unsafe"):
+                    self.key("default", env)
+
     def test_dependency_outside_closure_leaves_key(self):
+        # tokio is unreached; serde 2.0.0 shares a reached name; the
+        # registry `dup` shares the reached git `dup`'s name and version.
         before = self.keys()
-        self.set_lock('checksum = "dddd"', 'checksum = "eeee"')
-        self.set_lock('checksum = "bbbb"', 'checksum = "ffff"')
+        self.set_lock('checksum = "dddd"', 'checksum = "d0d0"')
+        self.set_lock('checksum = "bbbb"', 'checksum = "b0b0"')
+        self.set_lock('checksum = "eeee"', 'checksum = "e0e0"')
         self.assertEqual(before, self.keys())
+
+    def test_git_commit_moves_key(self):
+        # A branch-tracked git dependency has no checksum; its commit is
+        # only in the source, which a `cargo update` alone rewrites.
+        for old, new in (("#1111", "#2222"), ("dup#9999", "dup#8888")):
+            with self.subTest(old=old):
+                before = self.keys()
+                self.set_lock(old, new)
+                after = self.keys()
+                for variant in pck.VARIANTS:
+                    self.assertNotEqual(before[variant], after[variant])
+
+    def test_cpi_caller_dependency_moves_only_default(self):
+        before = self.keys()
+        self.set_lock('checksum = "ffff"', 'checksum = "f0f0"')
+        after = self.keys()
+        self.assertNotEqual(before["default"], after["default"])
+        self.assertEqual(before["no-teardown"], after["no-teardown"])
+        self.assertEqual(before["parity"], after["parity"])
 
     def test_dependency_inside_closure_moves_key(self):
         for old, new in (
@@ -227,7 +280,8 @@ class KeyTest(unittest.TestCase):
 
     def test_real_tree_keys_every_variant(self):
         # The test workflow's code filter skips `.github/scripts/**`, so a
-        # PR editing only this script runs no key step; this is its check.
+        # PR editing only program_cache_key.py runs no key step; this test
+        # is its check.
         keys = {v: pck.cache_key(REPO, v, dict(ENV)) for v in pck.VARIANTS}
         self.assertEqual(len(set(keys.values())), len(pck.VARIANTS))
         lock = (REPO / "Cargo.lock").read_text(encoding="utf-8")
@@ -250,14 +304,14 @@ class KeyTest(unittest.TestCase):
         self.assertEqual(out_file.read_text(), f"key={printed}\n")
 
 
-MAKEFILE = """\
+MAKEFILE_TEXT = """\
 ANCHOR_CLI_VERSION := 1.2.2
 SBF_MIN_VERSION_RE := ^cargo-build-sbf\\
 \t(4\\.([6-9]|[1-9][0-9])|[5-9]\\.|[1-9][0-9]+\\.)
 SOLANA_MIN_VERSION_RE := ( 4\\.([4-9]|[1-9][0-9])| [5-9]\\.| [1-9][0-9]+\\.)
 """
 
-WORKFLOW = """\
+WORKFLOW_TEXT = """\
 env:
   ANCHOR_VERSION: '{anchor}'
   PLATFORM_TOOLS_VERSION: '{tools}'
@@ -273,12 +327,31 @@ class CheckVersionsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".github/workflows").mkdir(parents=True)
-            (root / pck.WORKFLOW).write_text(WORKFLOW.format(**dict(GOOD, **overrides)))
-            (root / pck.MAKEFILE).write_text(MAKEFILE)
+            (root / pck.WORKFLOW).write_text(
+                WORKFLOW_TEXT.format(**dict(GOOD, **overrides))
+            )
+            (root / pck.MAKEFILE).write_text(MAKEFILE_TEXT)
             return pck.check_versions(root)
 
     def test_real_tree_agrees(self):
         self.assertEqual(pck.check_versions(REPO), [])
+
+    def test_cli_exit_codes(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(pck.main(["check-versions", "--root", str(REPO)]), 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / pck.WORKFLOW).write_text(
+                WORKFLOW_TEXT.format(**dict(GOOD, anchor="9.9.9"))
+            )
+            (root / pck.MAKEFILE).write_text(MAKEFILE_TEXT)
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(pck.main(["check-versions", "--root", tmp]), 1)
+            self.assertIn("ANCHOR_VERSION", err.getvalue())
+            (root / pck.MAKEFILE).write_text("")
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(pck.main(["check-versions", "--root", tmp]), 2)
 
     def test_agreeing_fixture(self):
         self.assertEqual(self.check(), [])
