@@ -7,6 +7,7 @@ import unittest
 
 import digest_questions as dq
 import digest_tables as dt
+import session_digest as sd
 
 
 def pr(sid, lines=100, cost=10.0, estimate=None, forced=(), opening=0.0):
@@ -96,12 +97,75 @@ class Questions(unittest.TestCase):
         self.assertIn("live 6", batch.figure)
         self.assertEqual(dq.fewer_executors(c).suggestion["suggested"], 2)
 
+    def test_open_ended_band_holds_any_larger_target(self):
+        big = [pr(f"a{i}", lines=1200, cost=2.0) for i in range(5)]
+        self.assertIsNone(dq.best_pr_size(ctx(big, **{dq.TARGET_KEY: 1500})).suggestion)
+
+    def test_unset_target_suggests_nothing(self):
+        cheap = [pr(f"a{i}", lines=200, cost=2.0) for i in range(5)]
+        self.assertIsNone(dq.best_pr_size(ctx(cheap)).suggestion)
+
+    def test_drift_margin_never_rounds_below_one_step(self):
+        sessions = [pr(f"s{i}", lines=400, estimate=10) for i in range(5)]
+        a = dq.estimate_drift(ctx(sessions, **{dq.TARGET_KEY: 800}))
+        self.assertEqual(a.suggestion["suggested"], dq.ROUND_TO)
+
+    def test_drift_within_one_step_is_silent(self):
+        sessions = [pr(f"s{i}", lines=101, estimate=100) for i in range(5)]
+        self.assertIsNone(
+            dq.estimate_drift(ctx(sessions, **{dq.TARGET_KEY: 800})).suggestion
+        )
+
+    def test_calm_fleet_gets_no_fewer_executors_suggestion(self):
+        calm = [pr(f"c{i}", forced=[(6, 0.1)]) for i in range(5)]
+        a = dq.fewer_executors(ctx(calm, **{dq.TOTAL_KEY: 6}))
+        self.assertIsNone(a.suggestion)
+
+    def test_unforced_prs_count_in_a_levels_denominator(self):
+        quiet = [pr(f"q{i}", opening=1.0) for i in range(4)]
+        for p in quiet:
+            p["rebase_episodes"][0]["live"] = 6
+        hit = pr("h", forced=[(6, 2.0)])
+        a = dq.batch_rebase_pays(ctx(quiet + [hit], **{dq.TOTAL_KEY: 22}))
+        self.assertIn("live 6: 5 PRs, 1 forced, $0.40 per PR", a.figure)
+
+    def test_the_opening_rebase_is_never_suggested_back_on(self):
+        sessions = [pr(f"s{i}") for i in range(5)]
+        a = dq.opening_rebase_pays(ctx(sessions, **{dq.OPENING_KEY: "off"}))
+        self.assertIsNone(a.suggestion)
+        self.assertFalse(a.enough)
+
     def test_context_keeps_each_sessions_newest_record(self):
         old = {"knobs": {}, "sessions": [pr("s", lines=1)]}
         new = {"knobs": {dt.TARGET_KEY: 5}, "sessions": [pr("s", lines=9)]}
         c = dq.context_of([old, new])
         self.assertEqual([s["changed_lines"] for s in c.sessions], [9])
         self.assertEqual(c.knobs, {dt.TARGET_KEY: 5})
+
+
+class Wiring(unittest.TestCase):
+    def test_render_prints_the_section_and_the_twin_keeps_the_record(self):
+        found = dq.answers(ctx([pr(f"s{i}") for i in range(5)]))
+        text, _ = sd.render(
+            "2026-12-15",
+            "2026-12-14T00:00:00",
+            [],
+            sd.header_figures([]),
+            [],
+            None,
+            questions=dq.lines(found),
+        )
+        self.assertIn("## Daily questions", text)
+        self.assertIn("No suggestions today.", text)
+        twin = sd.to_twin(
+            "2026-12-15",
+            "2026-12-14T00:00:00",
+            [],
+            {},
+            [],
+            questions=dq.record(found),
+        )
+        self.assertEqual([q["key"] for q in twin["questions"]], [a.key for a in found])
 
 
 if __name__ == "__main__":

@@ -15,12 +15,15 @@ PRs (a task session that changed lines); below that it prints its count and
 The thresholds are named constants, a taste call the digest's reader may
 move: :data:`SHARE_LIMIT` (forced-rebase cost as a share of PR cost) and
 :data:`RATE_LIMIT` (forced rebases per PR against the quietest fleet level).
+Two questions may suggest different values for one knob (the best size and the
+estimate drift both bear on the PR target, the two fleet questions on the fleet
+size); each prints as its own tick and the operator picks.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable
 
 import digest_tables as dt
@@ -59,7 +62,6 @@ class Answer:
     sample: int
     figure: str | None = None
     suggestion: dict | None = None
-    extra: dict = field(default_factory=dict)
 
     @property
     def enough(self) -> bool:
@@ -107,9 +109,9 @@ def _int(value) -> int | None:
         return None
 
 
-def _band_top(index: int) -> int:
-    nxt = dt.BANDS[index + 1][1] if index + 1 < len(dt.BANDS) else None
-    return nxt - 1 if nxt else dt.BANDS[index][1]
+def _band_top(index: int) -> int | None:
+    """The band's last line count; ``None`` for the open-ended last band."""
+    return dt.BANDS[index + 1][1] - 1 if index + 1 < len(dt.BANDS) else None
 
 
 @question
@@ -135,57 +137,77 @@ def best_pr_size(ctx: Context) -> Answer:
     per_line, i, label, n = best
     a.figure = f"{label} lines, ${per_line:.3f} per line over {n} PRs"
     current = _int(ctx.knobs.get(TARGET_KEY))
+    if current is None:
+        return a
     low, top = dt.BANDS[i][1], _band_top(i)
-    inside = current is not None and low <= current <= top
+    inside = current >= low and (top is None or current <= top)
     return _suggest(a, current, current if inside else top)
 
 
 def _forced_by_live(ctx: Context) -> dict[int, dict]:
-    """Per fleet level (build sessions live at the episode): the forced
-    episodes, their cost, and the PRs they hit."""
-    levels: dict[int, dict] = defaultdict(lambda: {"n": 0, "cost": 0.0, "prs": set()})
+    """Per fleet level: the PRs that met it and their forced rebases. A PR
+    belongs to the level live at its first episode of any kind, so a PR with
+    no forced rebase still counts in the level's denominator; a PR with no
+    stamped episode joins no level. ``cost`` and ``n`` sum the PR's forced
+    episodes, ``pr_cost`` its own cost, ``roles`` the cost per forced rebase
+    by role and model."""
+    levels: dict[int, dict] = defaultdict(
+        lambda: {"n": 0, "cost": 0.0, "pr_cost": 0.0, "prs": 0, "roles": {}}
+    )
     for p in ctx.prs:
+        lives = [
+            e["live"]
+            for e in p.get("rebase_episodes") or []
+            if e.get("live") is not None
+        ]
+        if not lives:
+            continue
+        level = levels[lives[0]]
+        level["prs"] += 1
+        level["pr_cost"] += dt._cost(p)
         for e in dt.forced_episodes(p):
-            if e.get("live") is None:
-                continue
-            level = levels[e["live"]]
             level["n"] += 1
             level["cost"] += e.get("cost") or 0.0
-            level["prs"].add(p["session_id"])
+            n, cost = level["roles"].get(dt.group_key(p), (0, 0.0))
+            level["roles"][dt.group_key(p)] = (n + 1, cost + (e.get("cost") or 0.0))
     return levels
 
 
 def _fleet_answer(ctx: Context, key: str, text: str, limit_of) -> Answer:
     a = Answer(key, text, TOTAL_KEY, len(ctx.prs))
     levels = _forced_by_live(ctx)
-    usable = {k: v for k, v in sorted(levels.items()) if len(v["prs"]) >= MIN_PRS}
+    usable = {k: v for k, v in sorted(levels.items()) if v["prs"] >= MIN_PRS}
     if len(ctx.prs) < MIN_PRS or not usable:
         return a
     fine = [k for k, v in usable.items() if limit_of(v, usable)]
-    a.figure = "; ".join(
-        f"live {k}: {v['n']} forced, ${v['cost'] / len(v['prs']):.2f} per PR"
-        for k, v in usable.items()
-    )
+    parts = []
+    for k, v in usable.items():
+        by = ", ".join(
+            f"{role}/{model} ${c / n:.2f}"
+            for (role, model), (n, c) in sorted(v["roles"].items())
+        )
+        parts.append(
+            f"live {k}: {v['prs']} PRs, {v['n']} forced, "
+            f"${v['cost'] / v['prs']:.2f} per PR" + (f" ({by} each)" if by else "")
+        )
+    a.figure = "; ".join(parts)
     return _suggest(a, _int(ctx.knobs.get(TOTAL_KEY)), max(fine) if fine else None)
 
 
 @question
 def batch_rebase_pays(ctx: Context) -> Answer:
     """Forced-rebase cost per PR against the PRs' own cost, by level."""
-    mean_cost = sum(map(dt._cost, ctx.prs)) / len(ctx.prs) if ctx.prs else 0.0
     return _fleet_answer(
         ctx,
         "batch_rebase_pays",
         "Does starting a batch together and rebasing pay (forced-rebase cost "
-        f"under {SHARE_LIMIT:.0%} of a PR)",
-        lambda v, _all: (
-            mean_cost > 0 and v["cost"] / len(v["prs"]) <= SHARE_LIMIT * mean_cost
-        ),
+        f"under {SHARE_LIMIT:.0%} of a PR's own, by role and model)",
+        lambda v, _all: v["pr_cost"] > 0 and v["cost"] <= SHARE_LIMIT * v["pr_cost"],
     )
 
 
 def _rate(level: dict) -> float:
-    return level["n"] / len(level["prs"])
+    return level["n"] / level["prs"]
 
 
 @question
@@ -207,6 +229,9 @@ def fewer_executors(ctx: Context) -> Answer:
 
 @question
 def opening_rebase_pays(ctx: Context) -> Answer:
+    """With the knob off there are no opening rebases to price, so it prints
+    "not enough data yet" and never suggests turning it back on: re-enabling is
+    the operator's call."""
     a = Answer(
         "opening_rebase_pays",
         "Does the opening rebase pay (its cost against the dequeues)",
@@ -258,7 +283,7 @@ def estimate_drift(ctx: Context) -> Answer:
     current = _int(ctx.knobs.get(TARGET_KEY))
     if current is None or not actual:
         return a
-    margin = round(current * estimated / actual / ROUND_TO) * ROUND_TO
+    margin = max(round(current * estimated / actual / ROUND_TO), 1) * ROUND_TO
     # Within one rounding step is no drift worth a tick.
     return _suggest(a, current, current if abs(margin - current) < ROUND_TO else margin)
 

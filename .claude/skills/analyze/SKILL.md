@@ -326,11 +326,12 @@ ask:
   the name.
 - **Knob suggestions**, from the digest's `## Daily questions` section
   (`read_result.py <digest> --section '^Daily questions$'`): each
-  `suggest <knob>: <current> -> <value> (...)` line is one `operator` item,
-  ticked when the operator will set it. A tick **applies nothing**: say the
-  operator sets the value by hand in the dev config until the design on writing
-  ticked values lands. A change larger than a knob is filed as a task through
-  `hand`. No suggestion line, no item.
+  `suggest <knob>: <current> -> <value> (...)` line is one `knob` item (no
+  upkeep id: its label is the knob name, its text the line), in a `knob`
+  question of its own. A tick **applies nothing**: it means the operator will
+  set the value by hand in the dev config, which the analyst says until the
+  design on writing ticked values lands; `recheck` skips it. A change larger
+  than a knob is filed as a task through `hand`. No suggestion line, no item.
 
 Then **one `AskUserQuestion` call**: one `multiSelect` question per kind with
 an item in it (none for an empty kind), one option per item, its label the
@@ -361,6 +362,8 @@ returns with the next pass if it still holds:
   included.
 - **`operator`**: show the item's exact step; the tick means the operator has
   done it.
+- **`knob`**: say the knob, its current and suggested values; the tick means the
+  operator will set it by hand. Nothing is run.
 - **`hand`**: one `SendMessage` to the curator, one line per ticked item to file
   as a task or chore. The analyst files nothing for it.
 - **`failed`**, last: run its `command`, `upkeep.py step NAME`, unarmed in this

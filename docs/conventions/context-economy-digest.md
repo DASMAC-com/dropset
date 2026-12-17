@@ -70,7 +70,8 @@ telemetry check-in" introduces: what each part of
   each printing its figure, the knob it bears on and its PR count, or "not
   enough data yet" under 5 PRs. An answer that differs from the knob's value
   in force adds a suggestion line (knob, current, suggested, figure, sample);
-  the digest writes nothing, and the auditor shows each line as a tick. The
+  the digest writes nothing, and the analyst shows each line as a tick (`analyze` step 4). Two questions
+  may suggest different values for one knob. The
   twin's `questions` key holds them. A question is one function registered in
   `digest_questions.py`.
 - **The allowlist-refresh mining reads the digests** instead of
