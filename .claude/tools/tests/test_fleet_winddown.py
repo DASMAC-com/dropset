@@ -249,6 +249,10 @@ class Terminal(unittest.TestCase):
             [True, True, True, False, False],
         )
 
+    def test_unread_prs_leave_no_row_terminal(self):
+        row = fw.rows([issue(1, "In Review")], {"1"}, None)[0]
+        self.assertFalse(row["terminal"])
+
     def test_the_listing_marks_each_terminal_row_and_counts_them(self):
         listed = fw.rows(
             [issue(1, "In Review"), issue(2, "In Review")],

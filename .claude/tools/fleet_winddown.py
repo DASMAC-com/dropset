@@ -211,7 +211,8 @@ def terminal(row: dict) -> bool:
     or finish-on-green verdict whose issue has a PR (open or merged). A finish
     row with no PR (an architect parent at its filing ask) waits on the
     operator, so it is not terminal. The scheduler's roll-call counts only the
-    rows that are not."""
+    rows that are not. With the PR columns unread no row is terminal: the
+    listing claims nothing it did not read, and the scheduler waits."""
     return row["group"] in (FINISH, FINISH_ON_GREEN) and (
         row["pr"] is not None or bool(row["merged"])
     )

@@ -40,11 +40,11 @@ open (issue, PR, `queued` or `on checks`), every proposal still unanswered, and
 every decision not yet in a checkpoint. The curator writes the close-out from
 these notes and the board, so what is not here is lost.
 
-**Then hand over.** With every session but the curator stood down,
-one `SendMessage` to `curate-<day>`: "closed out, notes written".
-The brief is the notes section, not the message, so it survives
-either session dying. No curator live: report `curator: not live`
-— the notes stand and the next bootstrap consolidates them.
+**Then hand over.** With every paused session stood down (a terminal one is not
+waited on), one `SendMessage` to `curate-<day>`: "closed out, notes written".
+The brief is the notes section, not the message, so it survives either session
+dying. No curator live: report `curator: not live` — the notes stand and the
+next bootstrap consolidates them.
 
 **A `cycle` skips the gate, the wind-down and the hand-over** —
 the day goes on under the relaunched session — and lands only the

@@ -153,10 +153,11 @@ operator and is not terminal. The listing marks each such row `TERMINAL`.
 
 - **Entering.** On its verdict the session moves its issue to In Review
   (`board_batch.py state --id ENG-<n> --state "In Review"`) **before** it
-  enqueues, and prints the line "Entering terminal state: I will carry the merge
-  and my own close or park through alone." The board then shows what the night
-  leaves open. The move is the session's own write on the wind-down message's
-  instruction; no tool changed, since a single call already serves.
+  enqueues (a finisher already In Review writes nothing), and prints the line
+  "Entering terminal state: issue In Review; I will carry the merge and my own
+  close or park through alone." The board then shows what the night leaves open.
+  The move is the session's own write on the wind-down message's instruction; no
+  tool changed, since a single call already serves.
 - **Alone.** It never rebases or fixes; a red check, a conflict or any dequeue
   is a stand-down, whose park writes In Progress again with the resume brief, so
   In Review never covers a PR that needs work. A finish-on-green session
@@ -170,9 +171,12 @@ operator and is not terminal. The listing marks each such row `TERMINAL`.
   curator and the scheduler's unasked end follow from that point, with terminal
   sessions open (none builds after its verdict). The scheduler no longer names
   merged finishers to the operator, nor asks `end this session?` for one: each
-  finisher's own Done ask, in its own tab, is the one ask.
+  finisher's own Done ask, in its own tab, is the one ask. A doomed row is
+  terminal too: it stands down at once and its `Standing down` is not counted.
 - **Queued at close.** The scheduler's last checkpoint lists each terminal
-  session still open (issue, PR, `queued` or `on checks`); the curator's
+  session still open and unmerged (issue, PR, `queued` or `on checks`, the
+  latter for a finish-on-green row, which the listing gives no stage); a merged
+  one awaiting its Done ask counts as merged. The curator's
   close-out carries the list under Fleet state as `queued at close`; the next
   bootstrap checks each PR against the git log (landed, or not landed with its
   resume brief on the issue), and `fleet go` reopens either kind.
