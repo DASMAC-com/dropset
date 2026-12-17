@@ -382,8 +382,9 @@ with the timed-out wording.
   on their 1Password prompts would start a second pre-launch. A mark
   whose pid no longer runs (a tab closed outright) is ignored. Of
   `.claude/session-substrate`, only those files and the
-  `schedule-cycle-<day>` counter bear on freshness; the rest of the
-  directory is resume state, and nothing here deletes from it.
+  `schedule-cycle-<day>` counter (which the pre-launch moves past a dead
+  hand-started scheduler) bear on freshness; the rest is resume state,
+  and nothing here deletes from it.
 - **`<verb> anthropic` is offered in the refusal only where it is a way
   round**: a daily role whose shell already holds the session keys, so
   the Bedrock token is the one read left. The pre-launch reads the

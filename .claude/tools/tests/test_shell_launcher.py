@@ -1199,6 +1199,21 @@ class StaleSchedulerRetireTest(unittest.TestCase):
         _, after = self.retire(exists=True, live_rc=2)
         self.assertIsNone(after)
 
+    def test_the_pre_launch_calls_it_after_writing_its_marker(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            got = run(
+                f"_DS_SUBSTRATE_DIR={shlex.quote(tmp)}; "
+                "_ds_substrate_unset() { :; }; _ds_op_gate() { :; }; "
+                "_ds_aws_login() { :; }; _ds_upkeep() { :; }; "
+                "_ds_handoff_bedrock_read() { :; }; python3() { return 1; }; "
+                "analyze() { :; }; "
+                f"_ds_plan_retire_stale_scheduler() {{ "
+                f'print -r -- "retire=$1 marker=$(test -f {shlex.quote(tmp)}/'
+                'plan-prelaunch-20261216 && print yes)"; }; '
+                "_ds_plan_prelaunch 20261216 ''"
+            )
+        self.assertIn("retire=20261216 marker=yes\n", got.stdout)
+
     def test_no_session_today_retires_nothing(self) -> None:
         _, after = self.retire(exists=False, live_rc=1)
         self.assertIsNone(after)

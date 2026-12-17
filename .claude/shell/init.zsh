@@ -3401,16 +3401,18 @@ _ds_plan_fresh_day() {
 # dispatch creates a fresh session under the same name. A LIVE one is left
 # alone: a bumped id would dodge `_ds_live_guard` and run two clients under one
 # name, and the guard refuses the new tab instead. An unanswered probe retires
-# nothing, for the same reason.
+# nothing, for the same reason. Only the pre-launch calls it, so a scheduler
+# started by hand after it is not covered, and a retired session is reached
+# only by its id.
 _ds_plan_retire_stale_scheduler() {
   local counter="$_DS_SUBSTRATE_DIR/schedule-cycle-$1" cycle rc
   cycle="$(_ds_daily_cycle "$counter")"
   _ds_session_exists "$(_ds_daily_sid schedule "$cycle" "$1")" || return 0
   python3 "$_DS_REPO/.claude/tools/daily_cycle.py" live-name \
-    "schedule-${${1[7,8]}#0}" 2>/dev/null
+    "schedule-${${1[7,8]}#0}" >/dev/null 2>&1
   rc=$?
   (( rc == 1 )) || return 0
-  print -r -- $(( cycle + 1 )) >| "$counter"
+  print -r -- $(( cycle + 1 )) >| "$counter" || return 0
   print -u2 'dev: a scheduler started by hand before the state of play is' \
     'set aside; the day gets a fresh one.'
 }
