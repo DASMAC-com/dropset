@@ -297,8 +297,6 @@ export const DEFAULT_FROM: TokenSide = {
   currency: "USD" as IsoCurrencyCode,
   stablecoin: "USDC",
 };
-// The homepage highlights euros, so USDC into EURC is what loads. tGBP stays
-// reachable by its own link and in the pair selector.
 export const DEFAULT_TO: TokenSide = {
   currency: "EUR" as IsoCurrencyCode,
   stablecoin: "EURC",
