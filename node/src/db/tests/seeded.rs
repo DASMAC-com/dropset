@@ -307,7 +307,7 @@ fn a_missing_or_stray_seed_fails_naming_the_file() {
          first ships a seed"
     );
     let stray = Seeds::from([("0001_manifest.seed.sql".to_owned(), String::new())]);
-    let error = check_seed_files(&MIGRATOR, &stray).expect_err("stray");
+    let error = check_seed_files(&set_with(&[]), &stray).expect_err("stray");
     assert_eq!(
         error,
         "node/migrations/seeds/0001_manifest.seed.sql names no migration after the first"

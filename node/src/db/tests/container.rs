@@ -1,5 +1,7 @@
 //! The database test: migration 1, the runner's refusals and the revert,
-//! against a real PostgreSQL 18 in a Docker container. `#[ignore]`d, so the
+//! against a real PostgreSQL 18 in a Docker container. The runner's proofs
+//! take migration 1 alone as the binary's set (`set_with`), so a later
+//! migration changes none of their versions. `#[ignore]`d, so the
 //! default suite skips it; `make test-postgres` runs it (docs/ci.md, "Tests
 //! (Postgres)").
 
@@ -75,7 +77,7 @@ async fn tables(conn: &mut PgConnection) -> Vec<String> {
 }
 
 /// The constraint or index an insert broke, which must be the one named.
-async fn refused(conn: &mut PgConnection, sql: &str, constraint: &str) {
+pub(super) async fn refused(conn: &mut PgConnection, sql: &str, constraint: &str) {
     let error = sqlx::query(sql)
         .execute(&mut *conn)
         .await
@@ -84,7 +86,7 @@ async fn refused(conn: &mut PgConnection, sql: &str, constraint: &str) {
     assert_eq!(broke, Some(constraint), "{sql}: {error}");
 }
 
-async fn exec(conn: &mut PgConnection, sql: &str) {
+pub(super) async fn exec(conn: &mut PgConnection, sql: &str) {
     sqlx::query(sql)
         .execute(&mut *conn)
         .await
@@ -95,6 +97,7 @@ async fn exec(conn: &mut PgConnection, sql: &str) {
 #[ignore = "requires a Docker daemon: starts PostgreSQL 18 in a container"]
 async fn migration_1_and_the_runner_against_postgres_18() {
     let (_container, opener) = start().await;
+    let first = set_with(&[]);
     let mut conn = db::connect(&opener).await.expect("connect");
     assert_eq!(db::schema_version(&mut conn).await.expect("version"), None);
 
@@ -125,13 +128,13 @@ async fn migration_1_and_the_runner_against_postgres_18() {
     }
 
     // An empty database migrates to the eight tables; again, no change.
-    db::migrate(&opener).await.expect("migrate");
+    migrate_with(&opener, &first).await.expect("migrate");
     assert_eq!(tables(&mut conn).await, TABLES);
     assert_eq!(
         db::schema_version(&mut conn).await.expect("version"),
         Some(1)
     );
-    db::migrate(&opener).await.expect("migrate again");
+    migrate_with(&opener, &first).await.expect("migrate again");
     assert_eq!(tables(&mut conn).await, TABLES);
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
         .fetch_one(&mut conn)
@@ -208,7 +211,7 @@ async fn migration_1_and_the_runner_against_postgres_18() {
         tokio::time::sleep(Duration::from_secs(2)).await;
         holder.unlock().await.expect("release the migration lock");
     };
-    let (migrated, ()) = tokio::join!(db::migrate(&opener), release);
+    let (migrated, ()) = tokio::join!(migrate_with(&opener, &first), release);
     migrated.expect("migrate after waiting for the lock");
     assert!(started.elapsed() >= Duration::from_secs(2), "it waited");
     assert_eq!(tables(&mut conn).await, TABLES);
@@ -224,12 +227,12 @@ async fn migration_1_and_the_runner_against_postgres_18() {
         "UPDATE _sqlx_migrations SET checksum = '\\x00' WHERE version = 1",
     )
     .await;
-    let error = db::migrate(&opener).await.expect_err("changed");
+    let error = migrate_with(&opener, &first).await.expect_err("changed");
     assert!(
         matches!(error, DbError::Changed { version: 1, .. }),
         "{error}"
     );
-    let error = db::revert(&opener, 0).await.expect_err("changed");
+    let error = revert_with(&opener, &first, 0).await.expect_err("changed");
     assert!(
         matches!(error, DbError::Changed { version: 1, .. }),
         "{error}"
@@ -248,7 +251,7 @@ async fn migration_1_and_the_runner_against_postgres_18() {
          VALUES (7, 'future', TRUE, '\\x00', 0)",
     )
     .await;
-    let error = db::migrate(&opener).await.expect_err("ahead");
+    let error = migrate_with(&opener, &first).await.expect_err("ahead");
     assert!(
         error.to_string().ends_with(
             "is at 7, this binary knows up to 1; run `dropset-node db revert --to 1` \
@@ -256,7 +259,7 @@ async fn migration_1_and_the_runner_against_postgres_18() {
         ),
         "{error}"
     );
-    let error = db::revert(&opener, 0).await.expect_err("ahead");
+    let error = revert_with(&opener, &first, 0).await.expect_err("ahead");
     assert!(
         matches!(
             error,
@@ -271,7 +274,9 @@ async fn migration_1_and_the_runner_against_postgres_18() {
     exec(&mut conn, "DELETE FROM _sqlx_migrations WHERE version = 7").await;
 
     // Revert to 0 leaves no table; migrating again restores them.
-    let none = db::revert(&opener, 1).await.expect("nothing above 1");
+    let none = revert_with(&opener, &first, 1)
+        .await
+        .expect("nothing above 1");
     assert_eq!(
         none,
         RevertDone {
@@ -279,7 +284,7 @@ async fn migration_1_and_the_runner_against_postgres_18() {
             rests_at: 1,
         }
     );
-    let done = db::revert(&opener, 0).await.expect("revert");
+    let done = revert_with(&opener, &first, 0).await.expect("revert");
     assert_eq!(
         done,
         RevertDone {
@@ -292,19 +297,24 @@ async fn migration_1_and_the_runner_against_postgres_18() {
     );
     assert!(tables(&mut conn).await.is_empty());
     assert_eq!(db::schema_version(&mut conn).await.expect("version"), None);
-    let left = db::revert(&opener, 0).await.expect("nothing left");
+    let left = revert_with(&opener, &first, 0).await.expect("nothing left");
     assert!(left.reverted.is_empty(), "{left:?}");
-    db::migrate(&opener)
+    migrate_with(&opener, &first)
         .await
         .expect("migrate after the revert");
     assert_eq!(tables(&mut conn).await, TABLES);
     conn.close().await.expect("close");
 }
 
-/// This binary's migrations plus `extra`, each `(version, description, up,
-/// down)`: a newer binary's set, standing in for a second image.
+/// Migration 1 alone plus `extra`, each `(version, description, up, down)`:
+/// a binary's set standing in for an image. Built on migration 1 only, so a
+/// later migration in the tree never collides with a test's versions.
 pub(super) fn set_with(extra: &[(i64, &'static str, &'static str, &'static str)]) -> Migrator {
-    let mut migrations: Vec<Migration> = MIGRATOR.iter().cloned().collect();
+    let mut migrations: Vec<Migration> = MIGRATOR
+        .iter()
+        .filter(|m| m.version == 1)
+        .cloned()
+        .collect();
     for &(version, description, up, down) in extra {
         for (kind, sql) in [
             (MigrationType::ReversibleUp, up),
@@ -355,6 +365,7 @@ const FILLS_DOWN: &str = "-- revert: rows not restored\nDROP TABLE fill_probe;\n
 async fn an_older_set_refuses_until_the_plan_is_applied() {
     let (_container, opener) = start().await;
     let mut conn = db::connect(&opener).await.expect("connect");
+    let first = set_with(&[]);
     let newer = set_with(&[(
         2,
         "fills",
@@ -389,7 +400,7 @@ async fn an_older_set_refuses_until_the_plan_is_applied() {
 
     // The older set refuses, with the exact refusal message, and reads the
     // database as ahead of it.
-    let error = migrate_with(&opener, &MIGRATOR).await.expect_err("ahead");
+    let error = migrate_with(&opener, &first).await.expect_err("ahead");
     assert_eq!(
         error.to_string(),
         format!(
@@ -398,7 +409,7 @@ async fn an_older_set_refuses_until_the_plan_is_applied() {
             opener.db().port()
         )
     );
-    let older = status_with(&opener, &MIGRATOR).await.expect("status");
+    let older = status_with(&opener, &first).await.expect("status");
     assert_eq!(older.verdict(), Verdict::DatabaseAhead);
 
     // The plan names version 2 with its marked down file and changes nothing.
@@ -429,11 +440,11 @@ async fn an_older_set_refuses_until_the_plan_is_applied() {
         }
     );
     assert!(!probe_exists(&mut conn, "fill_probe").await);
-    let status = status_with(&opener, &MIGRATOR).await.expect("status");
+    let status = status_with(&opener, &first).await.expect("status");
     assert_eq!(status.verdict(), Verdict::Match, "{status:?}");
     let newer_status = status_with(&opener, &newer).await.expect("status");
     assert_eq!(newer_status.verdict(), Verdict::DatabaseBehind);
-    migrate_with(&opener, &MIGRATOR)
+    migrate_with(&opener, &first)
         .await
         .expect("the older set starts");
     assert_eq!(tables(&mut conn).await, TABLES);
