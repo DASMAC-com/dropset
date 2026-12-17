@@ -2798,12 +2798,31 @@ def build_parser() -> argparse.ArgumentParser:
         "is pushed with the lease, under --verify only once green; exit 7 on "
         "a failure)",
     )
+    parser.add_argument(
+        "--after-output",
+        metavar="FILE",
+        default=None,
+        help="a backgrounded run's output file: its last line and exit code "
+        "print to stderr (the form review_summary.py --gate-output heads the "
+        "summary with) before the capture, so no read_result.py turn precedes it",
+    )
     return parser
 
 
 def run(argv: list[str]) -> int:
     parser = build_parser()
     args = parser.parse_args(argv[1:])
+    if args.after_output:
+        import review_summary
+
+        try:
+            print(
+                review_summary.gate_line(Path(args.after_output)).strip()
+                or f"Gate: (empty output file {args.after_output})",
+                file=sys.stderr,
+            )
+        except review_summary.SummaryError as exc:
+            raise ReviewDiffError(f"--after-output: {exc}") from exc
     if args.verify and not args.rebase:
         parser.error("--verify needs --rebase: it verifies the rebased tree")
     if args.no_push and not args.rebase:

@@ -688,6 +688,29 @@ class GateTests(unittest.TestCase):
             with mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
                 rd.run(["review_diff.py", "--rebase", extra])
 
+    def test_after_output_prints_the_background_runs_last_line_first(self):
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bg.out"
+            path.write_text("noise\nverify-head: GREEN abc\n", encoding="utf-8")
+            with (
+                mock.patch("sys.stderr", err),
+                redirect_stdout(io.StringIO()),
+                mock.patch.object(rd, "grep_excludes", return_value=[]),
+            ):  # fmt: skip
+                # --print-grep-excludes returns right after the parse, so the
+                # run needs no repo; the output line still prints first.
+                code = rd.run(
+                    [
+                        "review_diff.py",
+                        "--after-output",
+                        str(path),
+                        "--print-grep-excludes",
+                    ]
+                )
+        self.assertEqual(code, 0)
+        self.assertIn("Gate: verify-head: GREEN abc", err.getvalue())
+
     def test_no_push_needs_rebase(self):
         with mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
             rd.run(["review_diff.py", "--gate-only", "--no-push"])
