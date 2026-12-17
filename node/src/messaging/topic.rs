@@ -72,6 +72,12 @@ impl<T: Clone> Reader<T> {
         self.0.borrow_and_update().clone()
     }
 
+    /// A copy of the value now, not marked seen: for a lookup that holds
+    /// the reader behind a shared reference and never waits on it.
+    pub fn value(&self) -> T {
+        self.0.borrow().clone()
+    }
+
     /// Waits until the value is newer than the last one this reader saw
     /// and returns a copy of it, marked seen. A reader busy through five
     /// publishes wakes once and gets the fifth. `Closed` once the topic is

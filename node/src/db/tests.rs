@@ -134,7 +134,9 @@ fn covered(error: &DbError) {
         | DbError::Changed { .. }
         | DbError::Ahead { .. }
         | DbError::Migrate { .. }
-        | DbError::Revert { .. } => {}
+        | DbError::Revert { .. }
+        | DbError::Read { .. }
+        | DbError::Unreadable { .. } => {}
     }
 }
 
@@ -198,6 +200,15 @@ async fn no_error_prints_a_password_or_a_token() {
             source: Box::new(MigrateError::VersionMissing(1)),
         },
         refused_with_token,
+        DbError::Read {
+            what: "manifest_asset",
+            source: sqlx::Error::RowNotFound,
+        },
+        DbError::Unreadable {
+            table: "manifest_fee",
+            key: "kraken".to_owned(),
+            what: "created_at is before 1970".to_owned(),
+        },
     ];
     assert!(
         matches!(errors[0], DbError::Connect { .. }),
@@ -210,7 +221,7 @@ async fn no_error_prints_a_password_or_a_token() {
         errors[1]
     );
     let kinds: HashSet<_> = errors.iter().map(std::mem::discriminant).collect();
-    assert_eq!(kinds.len(), 7, "every variant once");
+    assert_eq!(kinds.len(), 9, "every variant once");
     for error in &errors {
         covered(error);
         for text in [error.to_string(), format!("{error:?}")] {
@@ -439,5 +450,6 @@ fn every_migration_is_a_pair_and_they_ascend() {
 
 mod container;
 mod manifest_checks;
+mod manifest_read;
 mod record_checks;
 mod seeded;

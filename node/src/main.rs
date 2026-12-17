@@ -1,7 +1,8 @@
 //! The Dropset node. It installs its panic hook and its signal handlers,
 //! reads its settings from the environment once (refusing to start, exit
 //! status 2, if any is wrong), builds the async runtime, writes its pid
-//! file and runs the supervisor's loop. It logs one JSON line per event:
+//! file, loads its manifest from the database (exit 2 on a failed load) and
+//! runs the supervisor's loop. It logs one JSON line per event:
 //! `started`, a `heartbeat` from beat 0 at the configured interval, and on
 //! the terminate or interrupt signal `stopping`, the stop stages and
 //! `shutting down`, after which it exits with success; a stop signal that
@@ -29,9 +30,9 @@ compile_error!(
      makes impossible"
 );
 
-// Scaffolding: the manifest loader and the fee and chain tasks write the
-// cost board and the quote reads it; none is built yet, so only tests reach
-// it. The first of those builds removes this.
+// Scaffolding: the manifest loader writes the cost board, but the fee and
+// chain tasks that also write it and the quote that reads it are not built
+// yet. The first of those builds removes this.
 #[cfg_attr(
     not(test),
     expect(
@@ -56,19 +57,11 @@ mod health;
 )]
 mod load;
 mod logger;
-// Scaffolding: nothing reads the manifest's rows yet, so only tests build
-// one, and some variants are built only by its validation; the build that
-// reads the rows from the database removes this. An allow, not an expect:
-// what is unused differs between the test build and the binary.
-#[allow(
-    dead_code,
-    unused_imports,
-    reason = "built by the manifest's validation and reader"
-)]
 mod manifest;
 // Scaffolding: the writer, the one task kind registered, reads no topic
-// and sends or takes no command, so only the tests do. The first task
-// kind that does removes this.
+// through its context (its venue kinds come from a reader setup hands it)
+// and sends or takes no command, so only the tests do. The first task kind
+// that does removes this.
 #[cfg_attr(not(test), expect(dead_code, reason = "used by the task kinds"))]
 mod messaging;
 // Scaffolding: only the storage signal uses a model type yet; the rest
@@ -111,8 +104,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use cost::CostBoard;
 use logger::{FatalError, Logger, SETUP_EXIT_CODE};
 use pid_file::PidFile;
+use runtime::manifest::Handoff;
 use runtime::{fatal, Node};
 use settings::Settings;
 use supervisor::panic_hook;
@@ -362,10 +357,11 @@ fn run() -> ExitCode {
         }
     };
 
+    // Time and the socket driver: the manifest's load connects in setup.
     let Ok(tokio) = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(settings.worker_threads())
         .thread_name("dropset-node-worker")
-        .enable_time()
+        .enable_all()
         .build()
     else {
         return fatal(&log, FatalError::Runtime);
@@ -379,15 +375,17 @@ fn run() -> ExitCode {
         writer_figures,
     } = node_log::setup(&log, settings.queue_bytes());
     let (mut supervisor, handle) = Supervisor::new(effects);
+    let handoff = Handoff {
+        cost: Arc::new(CostBoard::new()),
+        topic: supervisor.manifest_topic(),
+    };
     let parts = writer::WriterParts {
         queue: Arc::new(tokio::sync::Mutex::new(queue)),
         records,
         storage: supervisor.storage_marks(),
         figures: writer_figures,
         in_hand: writer::InHandSlot::default(),
-        // Nothing reads the manifest's venue kinds yet, and no task sends
-        // a raw message.
-        kind_of: Arc::new(|_| None),
+        kind_of: runtime::manifest::kind_of(handoff.topic.reader()),
     };
     let writer_stop = writer::run::WriterStop::new(
         parts.records.clone(),
@@ -404,6 +402,23 @@ fn run() -> ExitCode {
     // and the node runs on without the file.
     let pid_file = PidFile::write(settings.run_dir(), std::process::id());
 
+    // The one opener, then the manifest, with no retry. A stop signal sent
+    // meanwhile waits on the stream, and the run acts on it first.
+    let loaded = tokio.block_on(async {
+        let opener = db::Opener::load(settings.db().clone()).await;
+        manifest::load(&opener, &settings.rpc_chains()).await
+    });
+    let manifest = match loaded {
+        Ok(manifest) => manifest,
+        Err(error) => {
+            runtime::logged_pid_file(&log, pid_file);
+            let exit = runtime::manifest::refused(&log, &error);
+            tokio.shutdown_background();
+            return exit;
+        }
+    };
+    handoff.hand_on(&manifest);
+
     // The loop is never spawned: it runs on this thread, so a panic in it
     // reaches `main`, and the hook's `fatal` line ends the node with 101.
     let exit = tokio.block_on(runtime::run(Node {
@@ -416,6 +431,7 @@ fn run() -> ExitCode {
         signals,
         pid_file,
         writer: writer_stop,
+        manifest,
     }));
     // Without waiting for what is still running: an aborted task that
     // never reaches an await would hold a plain drop open past the stop's
@@ -441,6 +457,7 @@ mod tests {
             (FatalError::Runtime, 2),
             (FatalError::SignalThreadEnded, 1),
             (FatalError::SupervisorEnded, 1),
+            (FatalError::ManifestNotLoaded, 2),
             (FatalError::Panic, 101),
         ];
         for (error, code) in errors {

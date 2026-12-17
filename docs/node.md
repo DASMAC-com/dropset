@@ -269,6 +269,7 @@ their usage and database errors to standard error ("The database"),
 | `manifest row left out`    | warn  | `table`, `key`                                               | at a manifest load ("The manifest in memory")           |
 | `market`                   | info  | `id`, `base_decimals`, `quote_decimals`, `address` on a pool | at a manifest load, one per market that is on           |
 | `manifest loaded`          | info  | `rev`, `chains`, `venues`, `markets`; warn at 0 markets      | at a manifest load, after the `market` lines            |
+| `manifest refused`         | error | `rev` when the database was read, `errors`                   | a load gave no manifest ("The manifest in memory")      |
 | `market status`            | info  | the fields below; warn when the new status is excluded       | a market's status changes ("The state store")           |
 | `task stop overran`        | warn  | `task`, `deadline_ms`                                        | a task a plan stopped was aborted ("The supervisor")    |
 
@@ -302,8 +303,7 @@ their usage and database errors to standard error ("The database"),
   the line is written, `batch rejected` the batch's record count, its first and
   last `seq` and the sink's text, and `records gap closed` the closed gap's
   `dropped_raw`, `dropped_kept`, `dropped_bytes`, `first_seq`, `last_seq`,
-  `from` and `to`, the two times written like `ts`. The build that reads the
-  manifest's rows prints the three manifest lines. The node already writes
+  `from` and `to`, the two times written like `ts`. The node already writes
   `shutdown stage overran` and `stop already in progress`, but each needs a task
   that holds the stop up, and the one registered task, the writer, does so only
   while the store is down.
@@ -644,8 +644,8 @@ in hand at an abort is counted though the store may have taken it.
 During the stop the signals are still read. Every further SIGTERM or SIGINT is
 ignored, and the first such repeat writes one `stop already in progress` line
 with the stage running and the milliseconds left of the 25 seconds; SIGHUP is
-caught and can never kill the node, does nothing until the manifest module
-exists, and during the stop is ignored with no line. If the signal stream itself
+caught and can never kill the node, does nothing until the manifest's reload is
+built, and during the stop is ignored with no line. If the signal stream itself
 ends, the stages still run and the node exits 1, its last line `fatal` and its
 pid file left in place. If the thread reading the signals panics, the hook
 writes its `fatal` line, the stages still run, and the node exits 101 with no
@@ -662,13 +662,16 @@ stop, and the start goes on.
 | ----- | ----------------------------------------------------------------------------------------------------- |
 | `0`   | a stop signal was received and the stages ran, even if one overran                                    |
 | `1`   | fatal: the signal stream ended (the stages run, if anything had started) or the loop ended            |
-| `2`   | setup failed: the settings (no `fatal` line), the signal handlers, or the runtime                     |
+| `2`   | setup failed: the settings (no `fatal` line), the signal handlers, the runtime, or the manifest load  |
 | `3`   | a command line it does not know: one usage line, before setup, no node started                        |
 | `101` | a panic outside every task: the panic hook's `fatal` line; on the signal thread, the stages run first |
 
 Setup is everything before `started`: the panic hook first, then the
 signal handlers, the settings, the `tokio` multi-thread runtime, built
-with the worker-thread setting, and the pid file.
+with the worker-thread setting and its socket driver, the pid file, the one
+database opener and the manifest's load ("The manifest in memory"). A stop
+signal sent during the load waits on the stream and is acted on when the load
+ends; a failed load exits 2 with the pid file left in place.
 
 ## The model
 
@@ -986,20 +989,41 @@ address, valid there, and sorts first.
 a `manifest row left out` line per entry of `left_out`, at warn; a
 `market` line per market that is on, in id order, a pool market's with
 its `address`; then `manifest loaded`, with the revision and the counts,
-at warn when no market is on. It prints nothing itself: the build that
-reads the rows prints them at start and after each reload.
+at warn when no market is on. It prints nothing itself; the start prints them.
+
+**The load** (`node/src/manifest/store.rs`) connects and reads inside 10
+seconds, then validates, which does no I/O. `read` takes the seven tables and
+the revision in one read-only transaction at repeatable read, so a change
+committed meanwhile is seen whole or not at all; the revision is the highest
+`manifest_change.id`, 0 with none. The load never migrates: a database without
+the manifest tables is a failed load like any other. It fails as `Database`,
+with the database error's own text (which names no secret) or
+`timed out after 10 seconds`, or as `Refused`, with the revision read and one
+line per violation.
+
+**At start** the node loads during setup, with no retry. A failed load writes
+`manifest refused` at error, with `rev` (left out when the database was not
+read) and `errors` (cut to 50), then `fatal` with
+`the manifest could not be loaded`, and exits 2. A good load is handed on: the
+cost board's `set_manifest`, then a publish on the `manifest` topic ("Topics"),
+whose one owner is the loader and from which the writer reads a venue's kind.
+After `started` and the settings' lines it prints the settings' line for each
+RPC variable that names no chain in the manifest, then the lines above. The
+hand-on and the printing are one function each, for the reload to run again.
 
 ## The manifest rows
 
-One function, `validate`, decides whether a manifest is valid; startup, a
-reload, every command and the import will call it, and nothing does yet. It is
+One function, `validate`, decides whether a manifest is valid; the start's load
+calls it, and a reload, every command and the import will. It is
 handed **`ManifestRows`** (`node/src/manifest/rows.rs`): the revision, passed
 through and judged by no rule, and one list per table, whose order means
 nothing. A row holds every column of its table under the column's name, as
 stored: text is a `String`, a column that may be unset an `Option`, the numbers
 stay signed (`i16`, `i32`, `i64`) and a yes-or-no is a `bool`, so a negative
 value is reported by its rule rather than refused by a type. No row holds an id
-type. A venue's `contracts` is a map of name to address text. Of the
+type. A venue's `contracts` is a map of name to address text; the read turns an
+entry whose value is not text into its JSON type, a space and its JSON
+(`number 7`), which no address spelling has, so `V2` refuses it. Of the
 `created_at` columns only the fee row's is kept, for the hand fee's time.
 
 **The violation.** What is wrong is a list of `Violation`s, each a `Rule`
@@ -1114,9 +1138,9 @@ sees a half-written state and a state already handed out never changes. One
 standard-library mutex guards the inputs and the current state together;
 it is never held across an await, and a poisoned lock is recovered.
 
-There are four writers, and nothing calls them yet:
-`set_manifest(manifest)`, for the manifest loader at load and at each
-reload; `set_venue_fees(readings)`, for a fee task after a good read;
+There are four writers: `set_manifest(manifest)`, which the manifest loader
+calls at the start's load and will at each reload; and, with no caller yet,
+`set_venue_fees(readings)`, for a fee task after a good read;
 `set_stored_fees(readings)`, for the stored read; and
 `set_chain_costs(entries)`, for a chain task. A fee writer hands in a
 `FeeReading` (a rate and when it was read) per market. The last three
@@ -1390,9 +1414,13 @@ copy of the owner's own reader that has seen the value now, so a run
 started long after the handle was built still waits for the next
 change. The PR that first builds a topic or a command adds its row here.
 
-| Topic     | Method      | Owner                                             | Readers  |
-| --------- | ----------- | ------------------------------------------------- | -------- |
-| `Storage` | `storage()` | the writer (the supervisor when the writer fails) | any task |
+| Topic      | Method       | Owner                                             | Readers                         |
+| ---------- | ------------ | ------------------------------------------------- | ------------------------------- |
+| `Storage`  | `storage()`  | the writer (the supervisor when the writer fails) | any task                        |
+| `manifest` | `manifest()` | the manifest loader                               | any task; the writer's kind map |
+
+The `manifest` topic's value is the current `Arc<Manifest>`, the empty
+manifest until the start's load publishes, which is before any task runs.
 
 ### Commands and replies
 
@@ -1511,9 +1539,9 @@ task sends a record yet.
 
 ## The database
 
-`node/src/db/` opens the node's PostgreSQL database and migrates it. Starting
-the node does not call it yet; that belongs to the runtime, which makes one
-opener at start and passes it to every connect and reconnect.
+`node/src/db/` opens the node's PostgreSQL database and migrates it. The node
+makes one opener at start, in setup, and its manifest load connects through it
+("The manifest in memory"); starting never migrates.
 
 - **Opening.** The connect options are built field by field from the database
   settings; no connection URL is ever assembled. With a password set, the node

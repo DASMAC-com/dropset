@@ -22,17 +22,25 @@
 mod address;
 mod rows;
 mod spec;
+mod store;
 mod validate;
 
 pub use address::Address;
-pub use rows::{
-    AssetRow, ChainRow, FeeRow, ManifestRows, MarketRow, RetentionRow, TokenRow, VenueRow,
-};
 pub use spec::{
     ChainKind, ChainSpec, DataFee, HandFee, Keep, LeftOut, Manifest, MarketSpec, PoolRef,
     RetentionRule, Table, V4Key, VenueSpec,
 };
-pub use validate::{validate, Rule, Violation};
+pub use store::{load, LoadError};
+pub use validate::{validate, Violation};
+
+// Named outside this module only by the tests: the binary reads the rows
+// only through the load.
+#[cfg(test)]
+pub use rows::ManifestRows;
+#[cfg(test)]
+pub use store::read;
+#[cfg(test)]
+pub use validate::Rule;
 
 /// The valid rows and the cases that break them, for the database's
 /// agreement test.

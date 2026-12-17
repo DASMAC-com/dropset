@@ -374,6 +374,7 @@ tgbp
 thinlocalsnapshots
 thiserror
 timepicker
+timestamptz
 tmutil
 tokenised
 tombstoned

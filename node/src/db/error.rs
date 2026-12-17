@@ -1,8 +1,8 @@
-//! Why a database call failed. Every variant names the host and the user it
-//! was talking to and never a secret: no password, no token and no AWS
-//! credential is ever held here, and the wrapped errors are SQLx's and the
-//! token generator's, neither of which carries one (a test below proves it
-//! for every variant).
+//! Why a database call failed. Every variant that connects names the host
+//! and the user it was talking to, and none names a secret: no password, no
+//! token and no AWS credential is ever held here, and the wrapped errors are
+//! SQLx's and the token generator's, neither of which carries one (a test
+//! below proves it for every variant).
 
 use std::fmt;
 
@@ -58,6 +58,18 @@ pub enum DbError {
         // Boxed, so the list does not make every `DbError` larger.
         source: Box<sqlx::migrate::MigrateError>,
     },
+    /// A read of the node's own tables failed on a connection already
+    /// open, which names no target; `what` is the table or the read.
+    Read {
+        what: &'static str,
+        source: sqlx::Error,
+    },
+    /// A row held a value no row field can hold: `key` names the row.
+    Unreadable {
+        table: &'static str,
+        key: String,
+        what: String,
+    },
 }
 
 impl fmt::Display for DbError {
@@ -103,6 +115,8 @@ impl fmt::Display for DbError {
                 }
                 write!(f, "; the database rests at {version}: {source}")
             }
+            DbError::Read { what, source } => write!(f, "cannot read {what}: {source}"),
+            DbError::Unreadable { table, key, what } => write!(f, "{table} {key}: {what}"),
         }
     }
 }
@@ -114,9 +128,11 @@ impl std::error::Error for DbError {
             DbError::Connect { source, .. } => Some(source),
             DbError::Migrate { source, .. } => Some(source),
             DbError::Revert { source, .. } => Some(source.as_ref()),
-            DbError::ConnectTimeout { .. } | DbError::Changed { .. } | DbError::Ahead { .. } => {
-                None
-            }
+            DbError::Read { source, .. } => Some(source),
+            DbError::ConnectTimeout { .. }
+            | DbError::Changed { .. }
+            | DbError::Ahead { .. }
+            | DbError::Unreadable { .. } => None,
         }
     }
 }
