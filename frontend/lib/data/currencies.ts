@@ -297,10 +297,11 @@ export const DEFAULT_FROM: TokenSide = {
   currency: "USD" as IsoCurrencyCode,
   stablecoin: "USDC",
 };
-// tGBP is the first mainnet market, so USDC into tGBP is what loads.
+// The homepage highlights euros, so USDC into EURC is what loads. tGBP stays
+// reachable by its own link and in the pair selector.
 export const DEFAULT_TO: TokenSide = {
-  currency: "GBP" as IsoCurrencyCode,
-  stablecoin: "TGBP",
+  currency: "EUR" as IsoCurrencyCode,
+  stablecoin: "EURC",
 };
 
 // Canonical slug → pair resolver used by both the store factory (initial
