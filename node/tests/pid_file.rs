@@ -137,6 +137,7 @@ fn text(path: &Path) -> &str {
 }
 
 #[test]
+#[ignore = "needs a migrated database: the node loads its manifest before `started`"]
 fn reload_signals_the_running_node_which_runs_on() {
     let run_dir = RunDir::new("reload-sent");
     let (node, stdout) = start(run_dir.path());
