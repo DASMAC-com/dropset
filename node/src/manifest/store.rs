@@ -12,11 +12,12 @@ use sqlx::{Connection, PgConnection};
 use super::rows::{
     AssetRow, ChainRow, FeeRow, ManifestRows, MarketRow, RetentionRow, TokenRow, VenueRow,
 };
-use super::{validate, Manifest};
+use super::{validate, Manifest, Violation};
 use crate::db::{self, DbError, Opener};
 use crate::model::UnixMicros;
 
-/// The limit on the whole load: the connect, the read and the validation.
+/// The limit on the load's database part: the connect and the read. The
+/// validation after it does no I/O.
 pub const LOAD_LIMIT: Duration = Duration::from_secs(10);
 
 /// Why a load gave no manifest.
@@ -26,13 +27,13 @@ pub enum LoadError {
     /// names no secret, or the time limit's.
     Database(String),
     /// The rows of revision `rev` were read and validation refused them:
-    /// one line per violation, as validation prints them.
+    /// one line per violation, as validation prints them, or one line
+    /// naming the binary's fault when validation returned none.
     Refused { rev: u64, errors: Vec<String> },
 }
 
-/// Connects, reads the rows and validates them, all inside
-/// [`LOAD_LIMIT`]. `rpc_chains` names the chains that have an RPC variable
-/// in the settings.
+/// Connects and reads the rows inside [`LOAD_LIMIT`], then validates them.
+/// `rpc_chains` names the chains that have an RPC variable in the settings.
 pub async fn load(
     opener: &Opener,
     rpc_chains: &BTreeSet<String>,
@@ -64,7 +65,7 @@ pub async fn load(
 
 /// The violations' lines; with none, the one line naming the fault in this
 /// binary that `validate` reports by an empty list.
-fn refusal_lines(violations: &[super::Violation]) -> Vec<String> {
+fn refusal_lines(violations: &[Violation]) -> Vec<String> {
     if violations.is_empty() {
         return vec![
             "error: the rows passed validation and did not convert, a fault in \
@@ -198,8 +199,15 @@ type Venue = (
 
 async fn venues(conn: &mut PgConnection) -> Result<Vec<VenueRow>, DbError> {
     let rows: Vec<Venue> = sqlx::query_as(
-        "SELECT name, exchange, chain, contracts::text, depth, reconcile_secs, active \
-         FROM manifest_venue ORDER BY name",
+        // Each value that is not text comes back as text naming its JSON
+        // type, a space and its JSON: no JSON number or nesting the parse
+        // below could refuse, and the space no address spelling has.
+        "SELECT name, exchange, chain, \
+         (SELECT coalesce(jsonb_object_agg(key, CASE jsonb_typeof(value) \
+         WHEN 'string' THEN value \
+         ELSE to_jsonb(jsonb_typeof(value) || ' ' || value::text) END), '{}'::jsonb) \
+         FROM jsonb_each(contracts))::text, \
+         depth, reconcile_secs, active FROM manifest_venue ORDER BY name",
     )
     .fetch_all(conn)
     .await
@@ -221,9 +229,12 @@ async fn venues(conn: &mut PgConnection) -> Result<Vec<VenueRow>, DbError> {
         .collect()
 }
 
-/// A venue's `contracts`, name to address text. An entry whose value is
-/// not text keeps its JSON text, which no address spelling matches, so
-/// validation reports it under `V2` rather than the read failing.
+/// A venue's `contracts`, name to address text. The read has already
+/// turned each value that is not text into its type, a space and its JSON
+/// (`number 7`); a value reaching here that is not text gets the same form.
+/// The space is what keeps such a value from ever passing as an address:
+/// bare digits can be a valid Solana address. So validation reports it
+/// under `V2` rather than the read failing.
 fn contracts_of(venue: &str, json: &str) -> Result<BTreeMap<String, String>, DbError> {
     let object: BTreeMap<String, serde_json::Value> = serde_json::from_str(json)
         .map_err(|error| unreadable("manifest_venue", venue, format!("contracts: {error}")))?;
@@ -231,9 +242,21 @@ fn contracts_of(venue: &str, json: &str) -> Result<BTreeMap<String, String>, DbE
         .into_iter()
         .map(|(name, value)| match value {
             serde_json::Value::String(address) => (name, address),
-            other => (name, other.to_string()),
+            other => (name, format!("{} {other}", json_type(&other))),
         })
         .collect())
+}
+
+/// The JSON type's name, as PostgreSQL's `jsonb_typeof` gives it.
+fn json_type(value: &serde_json::Value) -> &'static str {
+    match value {
+        serde_json::Value::Null => "null",
+        serde_json::Value::Bool(_) => "boolean",
+        serde_json::Value::Number(_) => "number",
+        serde_json::Value::String(_) => "string",
+        serde_json::Value::Array(_) => "array",
+        serde_json::Value::Object(_) => "object",
+    }
 }
 
 type Market = (
@@ -356,12 +379,32 @@ mod tests {
             .find(|v| v.name == "aerodrome-base")
             .unwrap();
         venue.contracts = contracts_of("aerodrome-base", r#"{"router": 7}"#).unwrap();
+        assert_eq!(
+            venue.contracts.get("router").map(String::as_str),
+            Some("number 7")
+        );
+        // Bare, these 32 digits are a valid Solana address; marked, never.
+        let orca = rows
+            .venues
+            .iter_mut()
+            .find(|v| v.name == "orca-solana")
+            .unwrap();
+        orca.contracts.insert(
+            "program".to_owned(),
+            "number 11111111111111111111111111111111".to_owned(),
+        );
         let violations = validate(&rows, &BTreeSet::new()).unwrap_err();
         let lines = refusal_lines(&violations);
         assert!(
             lines
                 .iter()
                 .any(|line| line.starts_with("error: V2: venue aerodrome-base: contract router: ")),
+            "{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.starts_with("error: V2: venue orca-solana: contract program: ")),
             "{lines:?}"
         );
     }

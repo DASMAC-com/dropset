@@ -59,8 +59,9 @@ mod load;
 mod logger;
 mod manifest;
 // Scaffolding: the writer, the one task kind registered, reads no topic
-// and sends or takes no command, so only the tests do. The first task
-// kind that does removes this.
+// through its context (its venue kinds come from a reader setup hands it)
+// and sends or takes no command, so only the tests do. The first task kind
+// that does removes this.
 #[cfg_attr(not(test), expect(dead_code, reason = "used by the task kinds"))]
 mod messaging;
 // Scaffolding: only the storage signal uses a model type yet; the rest

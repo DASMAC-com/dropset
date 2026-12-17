@@ -991,14 +991,15 @@ a `manifest row left out` line per entry of `left_out`, at warn; a
 its `address`; then `manifest loaded`, with the revision and the counts,
 at warn when no market is on. It prints nothing itself; the start prints them.
 
-**The load** (`node/src/manifest/store.rs`) connects, reads and validates, the
-whole of it inside 10 seconds. `read` takes the seven tables and the revision
-in one read-only transaction at repeatable read, so a change committed meanwhile
-is seen whole or not at all; the revision is the highest `manifest_change.id`,
-0 with none. The load never migrates: a database without the manifest tables is
-a failed load like any other. It fails as `Database`, with the database error's
-own text (which names no secret) or `timed out after 10 seconds`, or as
-`Refused`, with the revision read and one line per violation.
+**The load** (`node/src/manifest/store.rs`) connects and reads inside 10
+seconds, then validates, which does no I/O. `read` takes the seven tables and
+the revision in one read-only transaction at repeatable read, so a change
+committed meanwhile is seen whole or not at all; the revision is the highest
+`manifest_change.id`, 0 with none. The load never migrates: a database without
+the manifest tables is a failed load like any other. It fails as `Database`,
+with the database error's own text (which names no secret) or
+`timed out after 10 seconds`, or as `Refused`, with the revision read and one
+line per violation.
 
 **At start** the node loads during setup, with no retry. A failed load writes
 `manifest refused` at error, with `rev` (left out when the database was not
@@ -1020,8 +1021,9 @@ nothing. A row holds every column of its table under the column's name, as
 stored: text is a `String`, a column that may be unset an `Option`, the numbers
 stay signed (`i16`, `i32`, `i64`) and a yes-or-no is a `bool`, so a negative
 value is reported by its rule rather than refused by a type. No row holds an id
-type. A venue's `contracts` is a map of name to address text; the read keeps an
-entry whose value is not text as its JSON text, which `V2` refuses. Of the
+type. A venue's `contracts` is a map of name to address text; the read turns an
+entry whose value is not text into its JSON type, a space and its JSON
+(`number 7`), which no address spelling has, so `V2` refuses it. Of the
 `created_at` columns only the fee row's is kept, for the hand fee's time.
 
 **The violation.** What is wrong is a list of `Violation`s, each a `Rule`

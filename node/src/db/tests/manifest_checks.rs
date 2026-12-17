@@ -1,5 +1,3 @@
-// cspell:word timestamptz
-
 //! The code and the SQL agree: every `V1` case of the manifest's first
 //! pass is refused by migration 1 too, by the check, key or index the case
 //! names (`docs/node.md`, "The manifest rows"). The pass's own test holds

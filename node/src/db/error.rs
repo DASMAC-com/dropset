@@ -1,9 +1,8 @@
 //! Why a database call failed. Every variant that connects names the host
 //! and the user it was talking to, and none names a secret: no password, no
-//! token and no AWS
-//! credential is ever held here, and the wrapped errors are SQLx's and the
-//! token generator's, neither of which carries one (a test below proves it
-//! for every variant).
+//! token and no AWS credential is ever held here, and the wrapped errors are
+//! SQLx's and the token generator's, neither of which carries one (a test
+//! below proves it for every variant).
 
 use std::fmt;
 

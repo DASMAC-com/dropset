@@ -32,14 +32,20 @@ impl Handoff {
 /// What a good load prints: the settings' line for each RPC variable that
 /// names no chain in the manifest, then the manifest's own lines.
 pub fn print_loaded(log: &Logger, settings: &Settings, manifest: &Manifest) {
-    let chains: Vec<&str> = manifest.chains.keys().map(|name| name.as_str()).collect();
     // Plain text, as the settings' other lines.
-    for line in settings.unmatched_rpc_lines(&chains) {
+    for line in unmatched_rpc(settings, manifest) {
         println!("{line}");
     }
     for line in manifest.log_lines() {
         log.log(&line);
     }
+}
+
+/// The settings' line for each RPC variable naming no chain the manifest
+/// holds.
+fn unmatched_rpc(settings: &Settings, manifest: &Manifest) -> Vec<String> {
+    let chains: Vec<&str> = manifest.chains.keys().map(|name| name.as_str()).collect();
+    settings.unmatched_rpc_lines(&chains)
 }
 
 /// The start's failed load: `manifest refused`, then `fatal`, exit 2.
@@ -71,9 +77,9 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::manifest::VenueSpec;
+    use crate::manifest::{ChainKind, ChainSpec, DataFee, VenueSpec};
     use crate::messaging::topic;
-    use crate::model::{ChainName, Exchange, VenueId};
+    use crate::model::{AssetId, ChainName, Exchange, VenueId};
     use crate::records::queue::VenueKind;
 
     fn venue(id: &str, exchange: Exchange, chain: Option<&str>) -> VenueSpec {
@@ -125,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hand_on_writes_the_board_and_publishes() {
+    fn a_hand_on_publishes_the_manifest_it_was_handed() {
         let handoff = Handoff {
             cost: Arc::new(CostBoard::new()),
             topic: topic(Arc::new(Manifest::for_test())),
@@ -135,5 +141,38 @@ mod tests {
         let manifest = Arc::new(manifest);
         handoff.hand_on(&manifest);
         assert!(Arc::ptr_eq(&handoff.topic.value(), &manifest));
+    }
+
+    #[test]
+    fn an_rpc_variable_naming_no_chain_of_the_manifest_gets_its_line() {
+        let vars = [
+            ("DROPSET_NODE_DB_HOST", "localhost"),
+            ("DROPSET_NODE_DB_NAME", "dropset"),
+            ("DROPSET_NODE_DB_PASSWORD", "local-only"),
+            ("DROPSET_NODE_RPC_BASE", "https://a.example|wss://a.example"),
+        ];
+        let settings =
+            Settings::from_env(vars.map(|(name, value)| (name.into(), value.into()))).unwrap();
+        // The empty manifest names no chain, so `base`'s list is unused.
+        assert_eq!(
+            unmatched_rpc(&settings, &Manifest::for_test()),
+            ["dropset-node setting DROPSET_NODE_RPC_BASE names no chain in the manifest; not used"]
+        );
+        let base = ChainName::parse("base").unwrap();
+        let mut manifest = Manifest::for_test();
+        manifest.chains.insert(
+            base.clone(),
+            ChainSpec {
+                name: base,
+                kind: ChainKind::Evm,
+                chain_id: Some(8453),
+                confirmations: 0,
+                undo_depth: 0,
+                poll_secs: None,
+                data_fee: DataFee::None,
+                gas_asset: AssetId::parse("ETH").unwrap(),
+            },
+        );
+        assert!(unmatched_rpc(&settings, &manifest).is_empty());
     }
 }

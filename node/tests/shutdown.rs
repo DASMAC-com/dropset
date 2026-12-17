@@ -244,6 +244,7 @@ fn a_database_that_is_down_stops_the_start_with_exit_two() {
     assert_eq!(lines[1]["error"], "the manifest could not be loaded");
     assert_eq!(lines[1]["exit_code"], 2);
     assert!(out.stderr.is_empty(), "nothing on standard error");
+    assert!(run_dir.pid_file().exists(), "the file stays");
 }
 
 #[test]

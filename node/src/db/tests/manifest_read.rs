@@ -83,6 +83,28 @@ async fn the_read_gives_back_every_row_and_the_revision() {
     };
     assert_eq!(rev, 2);
     assert!(!errors.is_empty());
+
+    // A contract that is not text, past what a JSON parser takes, reaches
+    // validation and is refused under V2, never a failed read.
+    sqlx::query(
+        "UPDATE manifest_venue SET contracts = '{\"router\": 1e400}' \
+         WHERE name = 'aerodrome-base'",
+    )
+    .execute(&mut conn)
+    .await
+    .expect("a contract that is not text");
+    let error = manifest::load(&opener, &BTreeSet::new())
+        .await
+        .expect_err("refused");
+    let LoadError::Refused { errors, .. } = &error else {
+        panic!("{error:?}");
+    };
+    assert!(
+        errors
+            .iter()
+            .any(|line| line.starts_with("error: V2: venue aerodrome-base: contract router: ")),
+        "{errors:?}"
+    );
     assert!(
         errors.iter().all(|line| line.starts_with("error: V")),
         "{errors:?}"
