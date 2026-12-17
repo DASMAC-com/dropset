@@ -65,15 +65,15 @@ telemetry check-in" introduces: what each part of
   adds the token columns and `--rollup-days` sets the rollup's span (14 by
   default). The twin carries the rollup under `rollup` (a `kinds` record per
   kind), and each session record two more keys, `rebases_unknown_count` and
-  `enqueues_unread` (`digest_tables.py`). One **cycling table** per daily role (schedule,
-  curate) follows, over the same span: turns, cost per turn and share of cost
-  by prefix band, the bootstrap cost, the prefix after it, the growth per
-  turn, the cycle asks answered no, and the lowest-cost cycle point beside
-  the role's `cycle.*_prefix_tokens` value; under 5 sessions it prints the
-  count and "not enough data yet". The point prices tokens only and assumes
-  steady growth (`digest_cycling.py`). A daily session's record holds its
-  per-turn rows under `turn_rows` (stored, never printed), and an
-  auto-compaction prints a defect line at the digest's top, in no table.
+  `enqueues_unread` (`digest_tables.py`). One **cycling table** per daily role
+  (schedule, curate) follows, over the same span: turns, cost per turn and share
+  of cost by prefix band, the bootstrap cost, the prefix after it, the growth
+  per turn, the cycle asks answered no, and the lowest-cost cycle point beside
+  the role's `cycle.*_prefix_tokens` value; under 5 sessions it prints the count
+  and "not enough data yet". The point prices tokens only and assumes steady
+  growth (`digest_cycling.py`). A daily session's record holds its per-turn rows
+  under `turn_rows` (stored, never printed), and an auto-compaction prints a
+  defect line at the digest's top, in no table.
 - **A `## Daily questions` section follows it**: seven standing cost questions
   (best planned PR size, whether a batch start pays, whether fewer executors cut
   rebases, whether the opening rebase pays, estimate drift, and each daily
