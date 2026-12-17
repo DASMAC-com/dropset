@@ -32,6 +32,13 @@ itself on a terminal verdict, silent on a `timeout`. Its firing's
 result holds the stdout, so neither of the watch's reads applies. A
 denied cron goes to the operator, never the wait.
 
+## At a wind-down
+
+A **terminal** session (`fleet-winddown.md` → "The terminal session") enqueues
+unasked on green and treats every verdict below that needs work (`conflicting`,
+`dequeued`, `timeout`, a red check) as a stand-down with a resume brief, never a
+rebase or a fix; its park writes In Progress again.
+
 ## The watch's verdicts
 
 - **`closed`** → `/post-merge`'s closed-not-merged branch.

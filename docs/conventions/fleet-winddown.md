@@ -17,9 +17,9 @@ every in-flight issue (state type `started`, the set `fleet go`
 reopens) and splits it with **no time argument**:
 
 - **finish**: the issue is In Review. For a PR session that is
-  **terminal**: the merge gate wrote it at the local green, so only
-  waits and asks remain (remote checks, the enqueue, the queue, the
-  merge, the Done question). Each row names its stage: `on checks`,
+  [**terminal**](#the-terminal-session): the merge gate wrote it at the local
+  green, so only waits and asks remain (remote checks, the enqueue, the queue,
+  the merge, the Done question). Each row names its stage: `on checks`,
   `queued` or `merged`. An `architect` parent has put its filing ask
   ([the parent's finisher rule](#the-parents-finisher-rule)); any other
   `architect` session listed here (an empty-list survey at its close
@@ -30,7 +30,8 @@ reopens) and splits it with **no time argument**:
   `CLEAN`, `DRAFT` or `HAS_HOOKS` (no rebase or red check owed), check
   rollup `PENDING` or `SUCCESS`, and no review thread unresolved, **draft
   or not**: the draft flag only holds the PR until the local green and is
-  never read. A session in this **race window** is not terminal yet. An
+  never read. A session in this **race window** still has its local gate
+  running, and enters the terminal state at its verdict. An
   `UNKNOWN` mergeable state, a skip-trailer head or an unread PR column
   is pause;
 - **awaiting Done**: an In Progress chore whose issue ends in the terminal
@@ -48,11 +49,12 @@ the listing.
 
 An open tab is not a live client: a parked tab stays open until the
 operator closes it, and the listing cannot tell whether its client
-exited. **The roll-call is the stand-down messages**: the scheduler
-counts each `Standing down; ready to resume tomorrow.` (or a merged
-finisher's `Closed Done; nothing to resume.`) against the sessions it
-messaged, and re-runs the listing when one arrives, for the doomed
-flags. Nothing polls.
+exited. **The roll-call is the stand-down messages of the paused sessions**:
+the scheduler counts each `Standing down; ready to resume tomorrow.` against
+the pausers it messaged, and re-runs the listing when one arrives, for the
+doomed flags. A row marked **TERMINAL** (finish or finish-on-green, its issue
+with a PR) is not counted ([the terminal session](#the-terminal-session)).
+Nothing polls.
 
 ## The messages
 
@@ -70,30 +72,32 @@ into ten at another.
 A wind-down message names your verdict, **finish**, **finish-on-green**
 or **pause**, and points here. Do this, in order, and start nothing new:
 
-1. **Finish** (you are In Review): proceed only while your path to merge stays
-   linear (the next section); the first event needing local work or a retry
-   stands you down at once. Once merged, run `post-merge` through the whole
-   close, its Done question included: on the operator's yes, send the scheduler
-   `Closed Done; nothing to resume.`, then run the close tool, which writes
-   Done, removes the worktree unless kept and ends the session, with no park.
-   A no, a check the dry run refuses (fixing it is local work, so tomorrow's),
-   or a close call that refuses (exit 1) leaves the issue In Review and stands
-   you down (step 4), whose line supersedes any `Closed Done`. Exit 2 means Done
-   landed and only the removal failed: the `Closed Done` stands, relay the note,
-   no park. The operator answers the question in your tab or parks you from it.
-   An `architect` parent follows [its own rule](#the-parents-finisher-rule)
+1. **Finish** (you are In Review): with a PR you are
+   [terminal](#the-terminal-session) (print its line); proceed only while your
+   path to merge stays linear (the next section); the first event needing local
+   work or a retry stands you down at once. Once merged, run `post-merge`
+   through the whole close, its Done question included: on the operator's yes,
+   send the scheduler `Closed Done; nothing to resume.` if `ListAgents` still
+   lists the scheduler, then run the close tool, which writes Done, removes the
+   worktree unless kept and ends the session, with no park. A no, a check the
+   dry run refuses (fixing it is local work, so tomorrow's), or a close call
+   that refuses (exit 1) leaves the issue In Review and stands you down (step
+   4), whose line supersedes any `Closed Done`. Exit 2 means Done landed and
+   only the removal failed: the `Closed Done` stands, relay the note, no park.
+   The operator answers the question in your tab or parks you from it. An
+   `architect` parent follows [its own rule](#the-parents-finisher-rule)
    instead.
 1. **Finish on green** (In Progress, your trigger head's checks running): send
    the scheduler
-   `Local check running; terminal on its green, standing down on a red.` and do
+   `Local check running; enqueuing on its green, standing down on a red.` and do
    exactly that, waiting at most 1800 seconds after the message so a hung check
    cannot hold the wind-down open: await the gate's backgrounded call if one is
    in flight, else make one `wait_for_checks.py --pr <n> --timeout 1800` call.
-   The gate's local green makes you terminal (In Review). On green, carry on
-   through `review-pr` steps 19–20: the summary, the mergeability re-check, the
-   enqueue, asked unless the task is an in-band Todo (an unanswered ask is
-   answered in the tab or parked from it, as the Done question is). From the
-   enqueue you are a finisher, under step 1 and the linear-path rule. A local
+   You are [terminal](#the-terminal-session) from the verdict: move to In
+   Review and print its line first. On green, carry
+   on through `review-pr` steps 19–20: the summary, the mergeability re-check
+   and the enqueue, **unasked**: the verdict is the approval. From the enqueue
+   you are a finisher, under step 1 and the linear-path rule. A local
    red, a red check, a timeout, a needed rebase, uncommitted work, a dequeue, a
    review thread or anything else wanting work: pause (step 3) and stand down.
 1. **Pause** (everything else): reach your first safe point, push a
@@ -143,6 +147,43 @@ only to ask it. Done stays the operator's yes, never self-marked; a
 no, or a checklist that is not clear, parks at In Review, and
 tomorrow's `fleet go` reopens it. Normal-hours behavior (`review-pr`'s
 queue watch) is unchanged.
+
+## The terminal session
+
+A **terminal** session has the verdict finish or finish-on-green **and** an
+issue with a PR; an `architect` parent at its filing ask has none, waits on the
+operator and is not terminal. The listing marks each such row `TERMINAL`.
+
+- **Entering.** On its verdict the session moves its issue to In Review
+  (`board_batch.py state --id ENG-<n> --state "In Review"`) **before** it
+  enqueues (a finisher already In Review writes nothing), and prints the line
+  "Entering terminal state: issue In Review; I will carry the merge and my own
+  close or park through alone." The board then shows what the night leaves open.
+  The move is the session's own write on the wind-down message's instruction; no
+  tool changed, since a single call already serves.
+- **Alone.** It never rebases or fixes; a red check, a conflict or any dequeue
+  is a stand-down, whose park writes In Progress again with the resume brief, so
+  In Review never covers a PR that needs work. A finish-on-green session
+  enqueues unasked on green (the verdict is the approval), the 1800-second bound
+  on the checks standing.
+- **Sends.** `Closed Done`, `Standing down` or a leftover's note goes only to a
+  recipient `ListAgents` still lists; with none, nothing is sent and the issue's
+  state, its resume brief and the Backlog filing are the record.
+- **Not waited on.** The roll-call completes when every **paused** session has
+  stood down, closed or gone unreachable. The lane wipe, the hand-over to the
+  curator and the scheduler's unasked end follow from that point, with terminal
+  sessions open (none starts a build after its gate's local check). The
+  scheduler no longer names merged finishers to the operator, nor asks
+  `end this session?` for one: each finisher's own Done ask, in its own tab, is
+  the one ask. A doomed row is terminal too: it stands down at once and its
+  `Standing down` is not counted.
+- **Queued at close.** The scheduler's last checkpoint lists each terminal
+  session still open and unmerged (issue, PR, `queued` or `on checks`, the
+  latter for a finish-on-green row, which the listing gives no stage); a merged
+  one awaiting its Done ask counts as merged. The curator's
+  close-out carries the list under Fleet state as `queued at close`; the next
+  bootstrap checks each PR against the git log (landed, or not landed with its
+  resume brief on the issue), and `fleet go` reopens either kind.
 
 ## The parent's finisher rule
 
@@ -273,8 +314,9 @@ A failed color or move is recorded and never stops the end.
 
 The order falls out of the hand-over, and no session waits on another's end:
 fleet sessions park or finish at the wind-down; the scheduler, once every
-session messaged has stood down, ends after its hand-over message and the
-`day_totals.py` line (one unreachable or not stood down, it asks first); the
+paused session has stood down, ends after its hand-over message and the
+`day_totals.py` line (a paused one unreachable or not stood down, it asks
+first; a terminal session never holds it); the
 curator ends last, on "closed out, notes written". A curator not live at the
 hand-over is ended by nothing; its notes stand.
 
@@ -298,7 +340,7 @@ unchanged:
 python3 .claude/tools/cargo_lanes.py --apply
 ```
 
-It runs **after the roll-call is complete** (every messaged session
+It runs **after the roll-call is complete** (every paused session
 has stood down or is counted unreachable) and **before the day
 report**, which carries the tool's one-line summary. It is a cache
 clean, applied unasked, as the upkeep wipe is. A lane with a cargo
@@ -319,8 +361,8 @@ it in its last checkpoint under the Planning document's
 `In-session notes`; the curator's close-out rewrite moves it under
 `Session-metrics state`:
 
-- **PRs merged today**: the count, then each as PR number and issue,
-  from the merge tail's existing read;
+- **PRs merged today**: `N merged, M queued at close`, then each merged as
+  PR number and issue, from the merge tail's existing read;
 - **Spend since the previous close-out**: Bedrock metered plus
   subscription usage at Bedrock rates, from the local-cost report's
   today row plus yesterday's slice after the previous close;
@@ -351,6 +393,12 @@ progress"). It summarizes; the block above lists.
   for the first safe point.
 - A finisher still in the merge queue at the lane wipe loses nothing:
   its path is linear, with no local build.
+- A terminal session dequeued after everyone has gone stands down with its
+  brief; the bootstrap finds it not landed and `fleet go` reopens it. One that
+  merges with the operator gone keeps its Done ask in its tab, the issue In
+  Review, nothing pruned. One that dies without a brief is named by the
+  bootstrap as not landed and briefless, by PR number. A PR that merges after
+  the hand-over is in `queued at close`, not `merged`; the bootstrap settles it.
 - A parent that dies with its filing ask on screen is In Review, so
   the fleet resume reopens it, and its first act puts the ask
   again.
