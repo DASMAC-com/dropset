@@ -512,7 +512,6 @@ FRONTEND_PIN_FILES = ("frontend/package.json",)
 TOOL_CFG_FILES = (
     "cfg/ci-mirror.json",
     "cfg/cspell.yml",
-    "cfg/doc-size-baseline.json",
     "cfg/markdownlint.yml",
     "cfg/pointer-budget-baseline.json",
     "cfg/sqlfluff-dashboards.cfg",

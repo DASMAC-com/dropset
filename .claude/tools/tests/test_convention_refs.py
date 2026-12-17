@@ -709,6 +709,18 @@ class Budget(_Fixture, unittest.TestCase):
         self.assertEqual(result["faults"], [])
         self.assertEqual(result["over"], [])
 
+    def test_an_absent_baseline_reads_as_an_empty_one(self):
+        self.assertFalse((self.repo / cr.POINTER_BASELINE).exists())
+        self._skill('See `big.md` → "Small".\n')
+        result = cr.budget_scan(self.repo)
+        self.assertEqual((result["faults"], result["stale"]), ([], []))
+        self._skill('See `big.md` → "Huge".\n')
+        self.assertEqual(self._kinds(cr.budget_scan(self.repo)), ["over-budget"])
+        # The last entry's removal deletes the file: no entries, no fault.
+        self._baseline({})
+        (self.repo / cr.POINTER_BASELINE).unlink()
+        self.assertEqual(self._kinds(cr.budget_scan(self.repo)), ["over-budget"])
+
     def test_an_over_budget_section_fails_naming_citer_line_and_size(self):
         self._skill('line one\nSee `big.md` → "Huge".\n')
         result = cr.budget_scan(self.repo)

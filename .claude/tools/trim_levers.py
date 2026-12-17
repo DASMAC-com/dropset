@@ -700,9 +700,7 @@ def skill_size_fingerprint(key: str) -> str:
 def skill_size_candidates(root) -> list[tuple[str, str]]:
     """``(fingerprint, utilization line)`` for every subject above
     ``skill_size.WATCH_PERCENT`` of its cap — the list upkeep's skill-size
-    watch line reports, measured at HEAD. A doc-baseline entry is never
-    flagged, so it is no candidate: its file already names its retiring
-    issue."""
+    watch line reports, measured at HEAD."""
     lines, flagged = skill_size.utilization(skill_size.collect(root))
     # Every candidate is flagged, so its `!` marker says nothing.
     by_key = {line.rsplit(maxsplit=1)[-1]: line.lstrip("! ") for line in lines}

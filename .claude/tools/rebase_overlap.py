@@ -150,7 +150,6 @@ from review_diff import gate as review_gate
 from signing_probe import probe as signing_probe
 from skill_size import (
     CONVENTIONS_DIR,
-    DOC_BASELINE,
     PROJECT_FILE,
     SHARED_DIR,
     SKILLS_DIR,
@@ -191,7 +190,6 @@ LINT_CONFIG = frozenset(
         "cfg/pre-commit-lint.yml",
         ".pre-commit-config.yaml",
         "cfg/dictionary.txt",
-        DOC_BASELINE,
     }
 )
 
