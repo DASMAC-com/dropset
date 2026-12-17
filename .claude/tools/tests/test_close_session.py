@@ -1988,7 +1988,7 @@ class LastStepTests(unittest.TestCase):
 
     def test_iterm_absent_or_no_tty_marks_and_moves_nothing(self):
         for misses in (
-            ["could not mark /dev/ttys001", "could not move /dev/ttys001 first"],
+            ["could not mark /dev/ttys001", "could not move /dev/ttys001"],
             ["no caller tty: the tab is left as it is"],
         ):
             with self.subTest(misses):
@@ -2058,10 +2058,10 @@ class LastStepTests(unittest.TestCase):
         write.assert_called_once_with(9, b"\r\n\x1b[1mx\x1b[0m\r\n\r\n")
 
     def test_a_miss_is_named_on_the_tty(self):
-        _, step = self._step(["could not move /dev/ttys001 first"])
+        _, step = self._step(["could not move /dev/ttys001"])
         _, written = self._after(step, alive=lambda p: p != 4242)
         self.assertEqual(
-            written[0][1], "session ended; tab: could not move /dev/ttys001 first"
+            written[0][1], "session ended; tab: could not move /dev/ttys001"
         )
 
     def test_a_client_that_outlives_the_sigterm_says_so(self):
@@ -2255,7 +2255,7 @@ class EndClientTests(unittest.TestCase):
         result = {"dry_run": False, "client_pid": 4242, "end": True}
         result["notes"] = []
         order = mock.MagicMock()
-        order.signal.return_value = ["could not move /dev/ttys001 first"]
+        order.signal.return_value = ["could not move /dev/ttys001"]
         out = io.StringIO()
         with (
             mock.patch.object(close_session, "close", return_value=(0, result)),
@@ -2275,7 +2275,7 @@ class EndClientTests(unittest.TestCase):
             {
                 "marked": True,
                 "moved": False,
-                "misses": ["could not move /dev/ttys001 first"],
+                "misses": ["could not move /dev/ttys001"],
             },
         )
         self.assertNotIn("green and first", " ".join(printed["notes"]))

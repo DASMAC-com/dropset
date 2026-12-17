@@ -1232,7 +1232,7 @@ class SignalParked(unittest.TestCase):
         misses = iterm_api.signal_parked("/dev/ttys009")
         self.assertEqual(len(misses), 2)
         self.assertIn("mark", misses[0])
-        self.assertIn("first", misses[1])
+        self.assertEqual(misses[1], "could not move /dev/ttys009")
 
     def test_no_tty_leaves_the_tab(self):
         self._patch(True, True)
