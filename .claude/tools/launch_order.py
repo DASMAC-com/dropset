@@ -6,10 +6,10 @@ held rows: a closed blocker frees a row with no message, so only a fresh read
 sees it. The module holds no state between calls.
 
 The order: an operator-named row first, then the unblocked Urgent ``Claude:``
-rows oldest first (``board_batch.dispatch_order``), then the rest in the
-view's own order. A row that cannot launch is left out with a one-line reason:
-an ``[Operator]`` item, an attended chore, a blocked row, or one whose session
-is already live (passed in by number).
+rows oldest first (``board_batch.dispatch_order``), then the rest by number. A
+row that cannot launch is left out with a one-line reason: an ``[Operator]``
+item, a parked row, a blocked row, or one whose session is already live
+(passed in by number). A chore launches like any row.
 """
 
 from __future__ import annotations
@@ -18,8 +18,6 @@ import issue_title
 
 #: The default cap on rows printed; ``--all`` prints the whole order.
 DEFAULT_LIMIT = 5
-
-_CHORE = "[Chore/"
 
 
 def _number(issue: dict) -> int:
@@ -31,8 +29,9 @@ def left_out_reason(issue: dict, live: set[int], blockers: list[str]) -> str | N
     brackets = issue_title.parse(issue.get("title") or "").brackets
     if "[Operator]" in brackets:
         return "operator item, hand-executed"
-    if any(b.startswith(_CHORE) for b in brackets):
-        return "attended chore, opened by the operator"
+    parked = (issue.get("projectMilestone") or {}).get("name")
+    if parked:
+        return f"parked ({parked})"
     if _number(issue) in live:
         return "session already live"
     if blockers:

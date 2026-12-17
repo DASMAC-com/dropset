@@ -36,7 +36,7 @@ VIEW = [
     _row(10, "[Task/Bedrock] Product row", 2, "2026-11-01T00:00:00.000Z"),
     _row(3166, "[Task/Bedrock] Claude: Newer urgent", 1, "2026-12-10T00:00:00.000Z"),
     _row(3058, "[Task/Bedrock] Claude: Older urgent", 1, "2026-12-01T00:00:00.000Z"),
-    _row(20, "[Chore/Bedrock] Claude: Attended chore", 1, "2026-11-20T00:00:00.000Z"),
+    _row(20, "[Chore/Bedrock] A chore", 3, "2026-11-20T00:00:00.000Z"),
     _row(21, "[Operator] Claude: Hand-run item", 1, "2026-11-21T00:00:00.000Z"),
     _row(30, "[Task/Bedrock] Claude: Live urgent", 1, "2026-12-02T00:00:00.000Z"),
     _row(40, "[Task/Bedrock] Blocked product", 3, "2026-11-02T00:00:00.000Z", "ENG-10"),
@@ -55,7 +55,8 @@ def _numbers(rows):
 class PlanTests(unittest.TestCase):
     def test_urgent_claude_rows_lead_oldest_first(self):
         launch, _ = _plan(live={30})
-        self.assertEqual(_numbers(launch), [3058, 3166, 10])
+        # A chore launches like any row: it is not left out.
+        self.assertEqual(_numbers(launch), [3058, 3166, 10, 20])
 
     def test_a_row_freed_by_a_closed_blocker_appears_with_no_other_input(self):
         freed = _row(40, "[Task/Bedrock] Claude: Freed", 1, "2026-12-03T00:00:00.000Z")
@@ -67,7 +68,7 @@ class PlanTests(unittest.TestCase):
 
     def test_an_operator_named_row_leads(self):
         launch, _ = _plan(live={30}, first=10)
-        self.assertEqual(_numbers(launch), [10, 3058, 3166])
+        self.assertEqual(_numbers(launch), [10, 3058, 3166, 20])
 
     def test_an_operator_named_row_that_cannot_launch_is_left_out(self):
         launch, left_out = _plan(first=21)
@@ -76,7 +77,7 @@ class PlanTests(unittest.TestCase):
 
     def test_a_named_row_absent_from_the_view_is_left_out_with_a_reason(self):
         launch, left_out = _plan(live={30}, first=9999)
-        self.assertEqual(_numbers(launch), [3058, 3166, 10])
+        self.assertEqual(_numbers(launch), [3058, 3166, 10, 20])
         self.assertIn(
             ("ENG-9999", "named first, but not in the view"),
             [(row["identifier"], why) for row, why in left_out],
@@ -85,11 +86,16 @@ class PlanTests(unittest.TestCase):
     def test_left_out_rows_carry_their_reasons(self):
         _, left_out = _plan(live={30})
         reasons = {row["number"]: why for row, why in left_out}
-        self.assertEqual(sorted(reasons), [20, 21, 30, 40])
+        self.assertEqual(sorted(reasons), [21, 30, 40])
         self.assertIn("operator", reasons[21])
-        self.assertIn("chore", reasons[20])
         self.assertIn("live", reasons[30])
         self.assertIn("blocked by ENG-10", reasons[40])
+
+    def test_a_parked_row_is_left_out_with_its_milestone(self):
+        parked = _row(50, "[Task/Bedrock] Parked", 2, "2026-11-03T00:00:00.000Z")
+        parked["projectMilestone"] = {"name": "Session pending"}
+        _, left_out = lo.plan([parked], bb.blockers_of)
+        self.assertEqual(left_out[0][1], "parked (Session pending)")
 
 
 class FormatTests(unittest.TestCase):

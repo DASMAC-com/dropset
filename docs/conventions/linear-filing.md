@@ -273,11 +273,12 @@ own, so only a re-sequence needs it).
 
 **The scheduler's overlap edge** (operator, 2026-12-07) is the one unticked edge
 an automated session writes that adds a new ordering. Unblocked Urgent `Claude:`
-tasks launch oldest first (the `schedule` skill), and an unseen hold breaks that
-order: when launching one would force a rebase on a live session, the scheduler
-places the edge from that session's issue onto it, notes it and messages the
-curator, and removes none by hand. What Next shows is what will launch. Every
-other row's overlap, a real dependency and a spec tree's edges stay as above.
+tasks launch oldest first (`board_batch.py launch`), and an unseen hold breaks
+that order: when launching one would force a rebase on a live session, the
+scheduler places the edge from that session's issue onto it, notes it and
+messages the curator, and removes none by hand. What Next shows is what will
+launch. Every other row's overlap, a real dependency and a spec tree's edges
+stay as above.
 
 **There is no standing edge class.** Small meta batches may be in
 flight together: **no relation** is placed on a batch for being one,
