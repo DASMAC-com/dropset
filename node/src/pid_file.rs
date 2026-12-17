@@ -1,22 +1,44 @@
+// cspell:word Errno
+// cspell:word SRCH
+
 //! The pid file: `dropset-node.pid` in the run directory, holding the
 //! node's process id in decimal and a newline, so a command can send the
 //! running node a signal without assuming it is process 1. Only the running
-//! node writes or removes it. See `docs/node.md`, "The pid file".
+//! node writes or removes it, and it holds an exclusive lock on the file for
+//! its life, so a file nobody holds the lock on names no live node. See
+//! `docs/node.md`, "The pid file".
 
-use std::fs;
-use std::io::{self, ErrorKind};
+use std::fs::{self, File, TryLockError};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+
+use rustix::process::{kill_process, Pid, Signal};
 
 /// The file's name inside the run directory.
 pub const FILE_NAME: &str = "dropset-node.pid";
 
-/// A pid file this node wrote. Dropping it leaves the file in place, which
-/// is what a fatal exit, a panic or a kill does too; only a clean stop
-/// calls [`PidFile::remove`].
+/// A pid file this node wrote, its lock held while this lives. Dropping it
+/// leaves the file in place, which is what a fatal exit, a panic or a kill
+/// does too, and the system drops the lock however the process ends; only
+/// a clean stop calls [`PidFile::remove`].
 #[derive(Debug)]
 pub struct PidFile {
     path: PathBuf,
     contents: String,
+    /// The open file the lock is on, kept open for the node's life.
+    _locked: File,
+}
+
+/// What [`signal_node`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Signalled {
+    /// The file's process held the lock and was sent the reload signal.
+    Sent { pid: u32 },
+    /// No node is running: no file, a file that is not a process id, a
+    /// file nobody holds the lock on, or a process gone by the signal.
+    NoNode,
+    /// The signal could not be sent, with the system's text.
+    Refused { pid: u32, error: String },
 }
 
 /// A write that failed, with the path it was for.
@@ -45,16 +67,30 @@ impl PidFile {
     /// Writes `id` to the pid file in `dir`, overwriting whatever is there
     /// without asking whether its process is alive. The text goes to a
     /// temporary file beside it first, renamed over, so a reader never sees
-    /// half a number.
+    /// half a number. The lock is taken on the temporary file before its
+    /// text and goes with it through the rename, so the file is never
+    /// there unlocked while this node lives.
     pub fn write(dir: &Path, id: u32) -> Result<PidFile, WriteError> {
         let path = dir.join(FILE_NAME);
         let contents = contents(id);
         // Named for the process, so two nodes starting together in one
         // directory never write the same temporary file.
         let temp = dir.join(format!("{FILE_NAME}.{id}.tmp"));
-        let written = fs::write(&temp, &contents).and_then(|()| fs::rename(&temp, &path));
+        let written = File::create(&temp).and_then(|mut file| {
+            file.try_lock().map_err(|error| match error {
+                TryLockError::Error(error) => error,
+                TryLockError::WouldBlock => io::Error::from(ErrorKind::WouldBlock),
+            })?;
+            file.write_all(contents.as_bytes())?;
+            fs::rename(&temp, &path)?;
+            Ok(file)
+        });
         match written {
-            Ok(()) => Ok(PidFile { path, contents }),
+            Ok(file) => Ok(PidFile {
+                path,
+                contents,
+                _locked: file,
+            }),
             Err(error) => {
                 // Best effort: the write already failed, and a stray
                 // temporary file is all this could leave.
@@ -87,6 +123,56 @@ impl PidFile {
             Err(error) => Err(error),
         }
     }
+}
+
+/// Sends the reload signal, SIGHUP, to the node whose pid file is in
+/// `run_dir`, but only if that node is alive: it reads the file, tries the
+/// same lock the node holds, and signals only when someone else holds it.
+/// A stale file, whose process id may since be a stranger's, is never
+/// signalled. Waits for nothing.
+pub fn signal_node(run_dir: &Path) -> Signalled {
+    let Ok(mut file) = File::open(run_dir.join(FILE_NAME)) else {
+        return Signalled::NoNode;
+    };
+    let mut text = String::new();
+    if file.read_to_string(&mut text).is_err() {
+        return Signalled::NoNode;
+    }
+    let Some((id, pid)) = process_id(&text) else {
+        return Signalled::NoNode;
+    };
+    match file.try_lock() {
+        // Taken, so nobody held it: dropping the file lets it go.
+        Ok(()) => return Signalled::NoNode,
+        Err(TryLockError::WouldBlock) => {}
+        Err(TryLockError::Error(error)) => {
+            return Signalled::Refused {
+                pid: id,
+                error: error.to_string(),
+            }
+        }
+    }
+    match kill_process(pid, Signal::HUP) {
+        Ok(()) => Signalled::Sent { pid: id },
+        Err(rustix::io::Errno::SRCH) => Signalled::NoNode,
+        Err(error) => Signalled::Refused {
+            pid: id,
+            error: io::Error::from(error).to_string(),
+        },
+    }
+}
+
+/// The file's process id, if its text is exactly what [`PidFile::write`]
+/// writes for one: decimal digits and a newline, naming a process other
+/// than 0.
+fn process_id(text: &str) -> Option<(u32, Pid)> {
+    let digits = text.strip_suffix('\n')?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let id: u32 = digits.parse().ok()?;
+    let pid = Pid::from_raw(i32::try_from(id).ok()?)?;
+    Some((id, pid))
 }
 
 #[cfg(test)]
@@ -160,6 +246,54 @@ mod tests {
         fs::remove_file(dir.join(FILE_NAME)).expect("removed by hand");
         assert_eq!(file.remove().expect("remove"), Removal::NotOurs);
         fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn the_written_file_is_locked_while_the_node_holds_it() {
+        let dir = dir("locked");
+        let file = PidFile::write(&dir, 4242).expect("write");
+        let probe = File::open(dir.join(FILE_NAME)).expect("open");
+        assert!(matches!(probe.try_lock(), Err(TryLockError::WouldBlock)));
+        drop(file);
+        assert!(probe.try_lock().is_ok(), "dropped with the node");
+        fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn no_file_or_one_not_naming_a_process_is_no_node() {
+        let dir = dir("no-node");
+        assert_eq!(signal_node(&dir), Signalled::NoNode, "no file");
+        for text in ["", "\n", "hello\n", "12", "+12\n", "0\n", "4294967295\n"] {
+            fs::write(dir.join(FILE_NAME), text).expect("seed");
+            assert_eq!(signal_node(&dir), Signalled::NoNode, "{text:?}");
+        }
+        fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn a_file_nobody_holds_is_never_signalled() {
+        // This process's own id, unlocked: a signal would end the test.
+        let dir = dir("stale");
+        fs::write(dir.join(FILE_NAME), contents(std::process::id())).expect("seed");
+        assert_eq!(signal_node(&dir), Signalled::NoNode);
+        fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn a_held_file_whose_process_is_gone_is_no_node() {
+        // Above any real process id, yet locked: the signal finds nobody.
+        let dir = dir("gone");
+        let _file = PidFile::write(&dir, 0x7fff_fff0).expect("write");
+        assert_eq!(signal_node(&dir), Signalled::NoNode);
+        fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn the_process_id_is_digits_and_a_newline() {
+        assert_eq!(process_id("42\n").map(|(id, _)| id), Some(42));
+        for bad in ["42", "42\n\n", " 42\n", "-1\n", "0\n", "2147483648\n"] {
+            assert!(process_id(bad).is_none(), "{bad:?}");
+        }
     }
 
     #[test]

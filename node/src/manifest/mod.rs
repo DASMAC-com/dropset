@@ -20,6 +20,11 @@
 )]
 
 mod address;
+// Scaffolding: the reload that compares two manifests is not built yet, so
+// only the comparison's own tests call it; that build removes this and
+// re-exports `diff`, `ingest_inputs`, `IngestInput` and `ManifestDiff`.
+#[cfg_attr(not(test), expect(dead_code, reason = "called by the reload"))]
+mod diff;
 mod rows;
 mod spec;
 mod store;

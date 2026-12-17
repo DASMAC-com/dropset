@@ -17,7 +17,10 @@
 //! `--apply` it runs them. `dropset-node db status` prints the database's
 //! version beside the binary's and exits 0 when they match, 4 when not.
 //! `dropset-node health` reads the health file without loading the
-//! settings, prints one line and exits 0 or 1.
+//! settings, prints one line and exits 0 or 1. `dropset-node reload` reads
+//! only the run directory too, sends the reload signal to the node whose
+//! pid file is there if that node is alive, prints one line and exits 0, or
+//! 5 when the signal could not be sent.
 
 // The supervisor restarts a task that panicked only because the panic
 // unwinds into the task's join; aborting would end the whole node. A test
@@ -119,7 +122,13 @@ const BAD_USAGE: u8 = 3;
 /// tool (`node_deploy.py`, `DB_STATUS_EXITS`) keys on it.
 const STATUS_DIFFERS: u8 = 4;
 
-const USAGE: &str = "usage: dropset-node [health | db revert --to <version> [--apply] | db status]";
+/// The exit status of `reload` when the signal could not be sent.
+const SIGNAL_REFUSED: u8 = 5;
+
+const USAGE: &str =
+    "usage: dropset-node [health | reload | db revert --to <version> [--apply] | db status]";
+
+const RELOAD: &str = "dropset-node reload";
 
 const REVERT: &str = "dropset-node db revert";
 
@@ -150,6 +159,8 @@ enum Command {
     Status,
     /// Exactly `health`: answer the health check.
     Health,
+    /// Exactly `reload`: signal the running node to reload its manifest.
+    Reload,
 }
 
 fn command(args: &[String]) -> Option<Command> {
@@ -157,6 +168,7 @@ fn command(args: &[String]) -> Option<Command> {
     let (to, apply) = match words.as_slice() {
         [] => return Some(Command::Run),
         ["health"] => return Some(Command::Health),
+        ["reload"] => return Some(Command::Reload),
         ["db", "status"] => return Some(Command::Status),
         ["db", "revert", "--to", to] => (*to, false),
         ["db", "revert", "--to", to, "--apply"] => (*to, true),
@@ -205,6 +217,46 @@ fn health() -> ExitCode {
     // exit 101: the check only ever exits 0 or 1.
     let _ = writeln!(std::io::stdout(), "{verdict}");
     ExitCode::from(verdict.exit_code())
+}
+
+/// `reload`: reads `DROPSET_NODE_RUN_DIR` and nothing else, as `health`
+/// does, signals the running node if there is one, and never waits for the
+/// reload.
+fn reload() -> ExitCode {
+    let run_dir = match settings::run_dir_from_env(settings::env::snapshot()) {
+        Ok(run_dir) => run_dir,
+        Err(errors) => {
+            for error in errors {
+                eprintln!("{}{error}", settings::LINE_PREFIX);
+            }
+            return ExitCode::from(SETUP_EXIT_CODE);
+        }
+    };
+    let (line, exit) = reload_answer(&pid_file::signal_node(&run_dir));
+    // Not `println!`, which panics on a closed stream and would exit 101.
+    let _ = match exit {
+        0 => writeln!(std::io::stdout(), "{line}"),
+        _ => writeln!(std::io::stderr(), "{line}"),
+    };
+    ExitCode::from(exit)
+}
+
+/// The line `reload` prints and its exit status: 0 goes to standard
+/// output, anything else to standard error.
+fn reload_answer(signalled: &pid_file::Signalled) -> (String, u8) {
+    match signalled {
+        pid_file::Signalled::Sent { pid } => {
+            (format!("{RELOAD}: signalled the node, pid {pid}"), 0)
+        }
+        pid_file::Signalled::NoNode => (
+            format!("{RELOAD}: no running node; the manifest is read at the next start"),
+            0,
+        ),
+        pid_file::Signalled::Refused { pid, error } => (
+            format!("{RELOAD}: could not signal the node, pid {pid}: {error}"),
+            SIGNAL_REFUSED,
+        ),
+    }
 }
 
 fn db_failed(err: &db::DbError) -> ExitCode {
@@ -320,6 +372,7 @@ fn main() -> ExitCode {
         Some(Command::Revert { to, apply }) => revert(to, apply),
         Some(Command::Status) => status(),
         Some(Command::Health) => health(),
+        Some(Command::Reload) => reload(),
         None => {
             eprintln!("dropset-node: {USAGE}");
             ExitCode::from(BAD_USAGE)
@@ -475,6 +528,39 @@ mod tests {
             assert_eq!(command(&args(bad)), None, "{bad}");
         }
         assert_eq!(command(&[String::new()]), None);
+    }
+
+    #[test]
+    fn reload_is_exactly_the_one_word_and_names_each_outcome() {
+        assert_eq!(command(&args("reload")), Some(Command::Reload));
+        for bad in ["Reload", "reload now", "db reload"] {
+            assert_eq!(command(&args(bad)), None, "{bad}");
+        }
+        let cases = [
+            (
+                pid_file::Signalled::Sent { pid: 7 },
+                "dropset-node reload: signalled the node, pid 7",
+                0,
+            ),
+            (
+                pid_file::Signalled::NoNode,
+                "dropset-node reload: no running node; the manifest is read at \
+                 the next start",
+                0,
+            ),
+            (
+                pid_file::Signalled::Refused {
+                    pid: 7,
+                    error: "Operation not permitted (os error 1)".to_owned(),
+                },
+                "dropset-node reload: could not signal the node, pid 7: \
+                 Operation not permitted (os error 1)",
+                5,
+            ),
+        ];
+        for (signalled, line, exit) in cases {
+            assert_eq!(reload_answer(&signalled), (line.to_owned(), exit));
+        }
     }
 
     #[test]

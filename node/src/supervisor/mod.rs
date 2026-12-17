@@ -14,7 +14,7 @@ pub mod transition;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::model::AdapterError;
+use crate::model::{AdapterError, ChainName, VenueId};
 
 /// What a task does. Search, execute, quote and index are added by their
 /// own designs; the heartbeat is the supervisor's own loop, not a task.
@@ -54,8 +54,9 @@ impl TaskKind {
 /// A task's id, `<kind>:<name>` (`ingest:kraken`), or the bare kind for a
 /// kind with one task (`writer`). It names who is being talked to, never
 /// how: a venue's websocket and its HTTPS calls live in its one task.
-/// Cheap to clone into every log line.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+/// Cheap to clone into every log line. Ordered by its text, the id order a
+/// manifest diff lists tasks in.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct TaskId(Arc<str>);
 
 /// Why a kind and a name do not make an id.
@@ -109,6 +110,22 @@ impl TaskId {
             (false, None) => Ok(Self(kind.as_str().into())),
             (false, Some(_)) => Err(TaskIdError::NameNotAllowed(kind)),
         }
+    }
+
+    /// The ingest task of one venue. A venue id always has a task name's
+    /// shape, so this cannot fail.
+    pub fn ingest_venue(venue: &VenueId) -> Self {
+        Self::ingest(venue.as_str())
+    }
+
+    /// The one ingest task an EVM chain's venues share. A chain name always
+    /// has a task name's shape, so this cannot fail.
+    pub fn ingest_chain(chain: &ChainName) -> Self {
+        Self::ingest(chain.as_str())
+    }
+
+    fn ingest(name: &str) -> Self {
+        Self(format!("{}:{name}", TaskKind::Ingest.as_str()).into())
     }
 
     pub fn as_str(&self) -> &str {
@@ -183,7 +200,6 @@ impl ErrorKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{ChainName, VenueId};
 
     #[test]
     fn ids_read_kind_colon_name() {
@@ -234,6 +250,14 @@ mod tests {
         assert!(TaskId::new(TaskKind::Ingest, Some(venue.as_str())).is_ok());
         let chain = ChainName::parse(&longest_chain).unwrap();
         assert!(TaskId::new(TaskKind::Refresher, Some(chain.as_str())).is_ok());
+        assert_eq!(
+            TaskId::ingest_venue(&venue),
+            TaskId::new(TaskKind::Ingest, Some(venue.as_str())).unwrap()
+        );
+        assert_eq!(
+            TaskId::ingest_chain(&chain),
+            TaskId::new(TaskKind::Ingest, Some(chain.as_str())).unwrap()
+        );
     }
 
     #[test]
