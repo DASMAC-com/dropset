@@ -52,6 +52,11 @@ if [[ -n "$BASH_VERSION" ]]; then
   return 1 2>/dev/null || exit 1
 fi
 
+# The shell framework's own auto-title is off, set first so a profile that
+# sources this file above the framework's source line needs no line of its
+# own. Nothing here needs a framework (the one hook is zsh's `add-zsh-hook`).
+DISABLE_AUTO_TITLE=true
+
 # The repo root, derived from this file's own location rather than hardcoded,
 # so a checkout at a different path needs no edit. `%x` is the sourced file;
 # `:A` resolves it absolutely through symlinks; three `:h` climb
@@ -91,8 +96,8 @@ fi
 
 # THE CARGO POOL: every cargo in a dropset checkout — the base repo or any
 # worktree under it — shares one of a few build directories (the lanes, below)
-# and runs at most `CARGO_BUILD_JOBS` compilers, a bound the shell profile
-# sets (the hook derives none). A `chpwd` hook, not a lazy call
+# and runs at most `CARGO_BUILD_JOBS` compilers, a bound the hook exports from
+# `cargo_pool.build_jobs`. A `chpwd` hook, not a lazy call
 # like `_ds_secrets`, because the point is that every shell in a checkout has
 # it — a plain tab, a session, and every Bash command a session's agent runs
 # (the launcher evaluates it for the session's worktree, so the client inherits
@@ -149,11 +154,13 @@ _ds_cargo_pool_keyed() {
 # the base checkout and the session's shells inherit what it exported.
 _ds_cargo_pool() {
   local var here="${1:-${PWD:A}}" cargo_pool_enabled=1 cargo_pool_lanes=''
+  local cargo_pool_build_jobs='' jobs=''
   # Read only inside a checkout, so a `cd` elsewhere runs no reader. An
   # unreadable config keeps the pool on at the single lane, as an unset count
   # does, and says nothing here: a launch's own gate names the problem.
   [[ "$here/" == "$_DS_REPO/"* ]] &&
-    _ds_cfg cargo_pool.enabled cargo_pool.lanes 2>/dev/null
+    _ds_cfg cargo_pool.enabled cargo_pool.lanes cargo_pool.build_jobs \
+      2>/dev/null
   if [[ "$cargo_pool_enabled" == 0 || "$here/" != "$_DS_REPO/"* ]]; then
     for var in "${(k)_DS_CARGO_POOL_OWNED[@]}"; do
       [[ "${(P)var-}" == "${_DS_CARGO_POOL_OWNED[$var]}" ]] && unset "$var"
@@ -179,9 +186,10 @@ _ds_cargo_pool() {
   # issue number> modulo the count (the name `<n>`, or a pre-rename `eng-<n>` /
   # `ceo-<n>`), the base repo and any other name on lane 0. Lane 0 is the
   # original `dropset` directory, so `1` is the single pool exactly. The count
-  # is REQUIRED from the dev config, like `CARGO_BUILD_JOBS` (the per-build
-  # bound, which this hook no longer derives): the fleet's compiler ceiling is
-  # their product, so both name one machine's budget and the repo pins neither.
+  # is REQUIRED from the dev config, like `cargo_pool.build_jobs` (the per-build
+  # bound, exported below as `CARGO_BUILD_JOBS`): the fleet's compiler ceiling
+  # is their product, so both name one machine's budget and the repo pins
+  # neither.
   # A launch refuses while either is unset (`_ds_fleet_knobs`); a bare shell
   # here falls back to the single pool, the same as a malformed count.
   lanes="$cargo_pool_lanes"
@@ -233,8 +241,15 @@ _ds_cargo_pool() {
   # (docs/conventions/fleet-and-cargo-pool.md → "The cargo pool").
   wrapper="$checkout/.claude/shell/rustc-workspace-wrapper"
   [[ -x "$wrapper" ]] || checkout="" wrapper=""
+  # THE JOB BOUND. `cargo_pool.build_jobs` is exported as `CARGO_BUILD_JOBS`
+  # under the same ownership as the lane: a value set by hand (or by a profile
+  # that still carries its old line) survives, and one unset or malformed in
+  # the config exports nothing, so the launch gate is what names the problem.
+  [[ "$cargo_pool_build_jobs" == <-> ]] && (( cargo_pool_build_jobs >= 1 )) &&
+    jobs="$cargo_pool_build_jobs"
   for var value in CARGO_BUILD_BUILD_DIR "$target" CARGO_TARGET_DIR "" \
-    RUSTC_WORKSPACE_WRAPPER "$wrapper" CLIPPY_CONF_DIR "$checkout"
+    RUSTC_WORKSPACE_WRAPPER "$wrapper" CLIPPY_CONF_DIR "$checkout" \
+    CARGO_BUILD_JOBS "$jobs"
   do
     [[ -n "${(P)var-}" && "${(P)var}" != "${_DS_CARGO_POOL_OWNED[$var]-}" ]] &&
       ! _ds_cargo_pool_keyed "$var" "${(P)var}" && continue
@@ -246,15 +261,6 @@ _ds_cargo_pool() {
       unset "_DS_CARGO_POOL_OWNED[$var]"
     fi
   done
-  # A shell that ran the hook from before the job bound became required, then
-  # re-sourced this file after a pull, still holds the bound the hook derived
-  # (the cores minus two). Drop it while it is unchanged, so the launch asks
-  # the runtime config rather than passing on a guess.
-  if [[ -n "${_DS_CARGO_POOL_OWNED[CARGO_BUILD_JOBS]-}" ]]; then
-    [[ "${CARGO_BUILD_JOBS-}" == "${_DS_CARGO_POOL_OWNED[CARGO_BUILD_JOBS]}" ]] &&
-      unset CARGO_BUILD_JOBS
-    unset "_DS_CARGO_POOL_OWNED[CARGO_BUILD_JOBS]"
-  fi
 }
 autoload -Uz add-zsh-hook
 add-zsh-hook chpwd _ds_cargo_pool
@@ -1444,35 +1450,36 @@ _ds_mcp_record() {
 # reaches the next one, a cycle relaunch included.
 #
 # The cargo pool's two knobs join them while the pool is on: `cargo_pool.lanes`
-# (how many builds run at once across the fleet) and `CARGO_BUILD_JOBS` (how
-# many compiler processes one build runs), each a whole number of at least 1.
-# Their product is the fleet's compiler ceiling, so neither has a repo default.
+# (how many builds run at once across the fleet) and `cargo_pool.build_jobs`
+# (how many compiler processes one build runs), each a whole number of at least
+# 1. Their product is the fleet's compiler ceiling, so neither has a repo
+# default. While a profile still sets `CARGO_BUILD_JOBS`, that variable stands
+# in for an unset `cargo_pool.build_jobs`; the refusal comes only when both are
+# unset, and names the key.
 #
-# NOTHING IS EXPORTED: the load probe, the dispatchers and the lane tool read
-# the file themselves, as the gate here does. `CARGO_BUILD_JOBS` is cargo's own
-# name, set in the shell profile, and exported on success, since cargo reads
-# its job bound from its environment.
+# NOTHING IS EXPORTED but one: the load probe, the dispatchers and the lane tool
+# read the file themselves, as the gate here does. `CARGO_BUILD_JOBS` is cargo's
+# own name, exported on success (when the pool's hook has not already), since
+# cargo reads its job bound from its environment.
 _ds_fleet_knobs() {
   local name value rc=0 fleet_total fleet_cpu_load_max cargo_pool_enabled
-  local cargo_pool_lanes
+  local cargo_pool_lanes cargo_pool_build_jobs
   # Name, value pairs, in the order the refusals print.
   local -a knobs
   _ds_cfg fleet.total fleet.cpu_load_max cargo_pool.enabled \
-    cargo_pool.lanes || return 1
+    cargo_pool.lanes cargo_pool.build_jobs || return 1
   knobs=(fleet.total "$fleet_total" fleet.cpu_load_max "$fleet_cpu_load_max")
+  # The bound is the key's; while a profile still sets the variable, that
+  # inherited value stands in for an unset key, so both profiles work at once.
   [[ "$cargo_pool_enabled" == 0 ]] ||
-    knobs+=(cargo_pool.lanes "$cargo_pool_lanes" CARGO_BUILD_JOBS "${CARGO_BUILD_JOBS-}")
+    knobs+=(cargo_pool.lanes "$cargo_pool_lanes" \
+      cargo_pool.build_jobs "${cargo_pool_build_jobs:-${CARGO_BUILD_JOBS-}}")
   for name value in "${knobs[@]}"; do
     if [[ -z "$value" ]]; then
-      if [[ $name == CARGO_BUILD_JOBS ]]; then
-        print -u2 "dropset: $name is unset — set it in the shell profile (the" \
-          'repo pins no fleet budget). Refusing to launch.'
-      else
-        print -u2 "dropset: $name is unset — set it in the dev config (the" \
-          'repo pins no fleet budget). Refusing to launch.'
-      fi
+      print -u2 "dropset: $name is unset — set it in the dev config (the" \
+        'repo pins no fleet budget). Refusing to launch.'
       rc=1
-    elif [[ $name == (cargo_pool.lanes|CARGO_BUILD_JOBS) ]]; then
+    elif [[ $name == (cargo_pool.lanes|cargo_pool.build_jobs) ]]; then
       [[ "$value" == <-> ]] && (( value >= 1 )) && continue
       print -ru2 -- "dropset: $name ('$value') is not a whole number of at" \
         'least 1. Refusing to launch.'
@@ -1484,7 +1491,10 @@ _ds_fleet_knobs() {
       rc=1
     fi
   done
-  (( rc )) || [[ "$cargo_pool_enabled" == 0 ]] || export CARGO_BUILD_JOBS
+  # An inherited value (the hook's export or a hand pin) is already in place;
+  # only a bare shell, which the hook never reached, gets the key's value.
+  (( rc )) || [[ "$cargo_pool_enabled" == 0 ]] ||
+    export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$cargo_pool_build_jobs}"
   return $rc
 }
 
@@ -1791,6 +1801,18 @@ _ds_iterm_disabled() {
   _ds_cfg iterm.disabled 2>/dev/null
   [[ "$iterm_disabled" == 1 ]]
 }
+
+# THE SESSION→TTY MAP, written once at source time so the attend toggle and the
+# colors script (`iterm-attend.sh`, `iterm-colors.sh`) find this shell's tty.
+# The file is keyed by the bare session UUID (`${ITERM_SESSION_ID##*:}`), NEVER
+# the whole id: its leading window/tab/pane prefix drifts when a pane is moved
+# or split, so a coprocess launched later would look under a different key than
+# the shell registered. Keep this rationale so the line is not "simplified" back
+# to the full id. A profile that still carries the same line writes the same
+# file with the same content, harmlessly.
+if [[ -n "${ITERM_SESSION_ID-}" ]] && ! _ds_iterm_disabled; then
+  tty > "/tmp/iterm-session-tty-${ITERM_SESSION_ID##*:}" 2>/dev/null
+fi
 
 # Internal: title this iTerm tab $1 (OSC 1, the tab title). It holds after the
 # prompt returns until something retitles the tab — a Claude session started

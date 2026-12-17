@@ -55,9 +55,10 @@ so the session — and every Bash command its agent runs — inherits the pool
   (`race=lane:…,key:…,crate:…`). A key naming another checkout points at a
   shared key; one naming its own checkout points at a slot the key cannot reach:
   a cargo before 1.100, or a layout change the pool test flags.
-- **`CARGO_BUILD_JOBS`** comes from the runtime config, **required**
-  like the lane count (see "Lanes" below); the hook does not derive
-  it. Exported, it also bounds any cargo outside the lock.
+- **`CARGO_BUILD_JOBS`** is the hook's export of the runtime config's
+  `cargo_pool.build_jobs`, **required** like the lane count (see "Lanes"
+  below), and owned as the lane is: a value set by hand survives. The hook
+  derives none. It also bounds any cargo outside the lock.
 - **`RUSTC_WORKSPACE_WRAPPER`** and **`CLIPPY_CONF_DIR`** are the
   per-checkout keys: the checkout's own
   `.claude/shell/rustc-workspace-wrapper` (a passthrough) and the
@@ -115,11 +116,12 @@ lane 0. Lane 0 is the `dropset` directory, so `lanes = 1` is the
 single pool exactly.
 
 **Both knobs are required, with no repo default.** The lane locks bound
-how many builds run at once and `CARGO_BUILD_JOBS` bounds each build,
+how many builds run at once and `cargo_pool.build_jobs` bounds each build,
 so the fleet's compiler ceiling is **lanes × jobs**. That budget belongs
 to one machine, so the runtime config sets both. While the pool is on,
 a launch with either unset or not a whole number of at least 1
-refuses and names the variable (`_ds_fleet_knobs`), as an unset model
+refuses and names the key (`_ds_fleet_knobs`; an inherited
+`CARGO_BUILD_JOBS` still stands in for an unset job key), as an unset model
 tier does. A bare shell with no lane count falls back to the single
 pool, as it does for a malformed one. The values in use are 2 lanes and
 8 jobs: two lanes at 16 jobs each (cores minus two) froze an 18-core

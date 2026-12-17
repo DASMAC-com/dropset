@@ -27,6 +27,9 @@ pr_target_lines_claude = 1000
 pr_target_lines_product = 1000
 
 [cargo_pool]
+# Compiler processes one cargo build runs (CARGO_BUILD_JOBS). Required unless
+# cargo_pool.enabled is false.
+# build_jobs = <number>
 # Share one pool of cargo build lanes between sessions
 enabled = true
 # How many build lanes (cargo target directories) the pool has. Required unless

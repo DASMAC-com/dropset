@@ -137,6 +137,10 @@ CLI_KEY = re.compile(rf"(?<![\w.-])({KEY})(?![\w.])")
 #: What a profile that still sets a launcher-set name is told to do, beside the
 #: failure: the work of the attended chore that removes the line.
 PROFILE_HINTS = {
+    "CARGO_BUILD_JOBS": (
+        "delete that export from the shell profile (the attended profile "
+        "chore): the cargo pool's hook sets it from cargo_pool.build_jobs"
+    ),
     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": (
         "delete that export from the shell profile (the attended profile "
         "chore): every launch sets it from session.autocompact_window"

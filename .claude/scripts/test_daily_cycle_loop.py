@@ -288,7 +288,7 @@ class CycleLoop(unittest.TestCase):
         # unable to dispatch.
         result = self._plan(cycles=1, jobs={})
         self.assertEqual(result.returncode, 1)
-        self.assertIn("CARGO_BUILD_JOBS is unset", result.stderr)
+        self.assertIn("cargo_pool.build_jobs is unset", result.stderr)
         self.assertIn("not cycling", result.stderr)
         self.assertEqual(len(self._launches()), 1)
 

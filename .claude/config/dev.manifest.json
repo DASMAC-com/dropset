@@ -1,6 +1,14 @@
 {
   "environment": [
     {
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Lanes",
+      "kind": "launcher-set",
+      "name": "CARGO_BUILD_JOBS",
+      "verbs": [
+        "every shell in a checkout"
+      ]
+    },
+    {
       "anchor": "docs/conventions/session-helpers.md \u2192 The auto-compact window",
       "kind": "launcher-set",
       "name": "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
@@ -63,8 +71,7 @@
     }
   ],
   "external": {
-    "AWS_BEARER_TOKEN_BEDROCK": "the Bedrock client's own name for the token; its coordinate is secrets.bedrock_api_key_ref",
-    "CARGO_BUILD_JOBS": "cargo's own; the operator's line in the profile, outside the project's delimiters"
+    "AWS_BEARER_TOKEN_BEDROCK": "the Bedrock client's own name for the token; its coordinate is secrets.bedrock_api_key_ref"
   },
   "retired": [
     "DROPSET_DAILY_TABS_RIGHTMOST",
@@ -243,6 +250,22 @@
         "merge-tasks",
         "schedule",
         "trim-context"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Lanes",
+      "default": null,
+      "desc": "Compiler processes one cargo build runs (CARGO_BUILD_JOBS)",
+      "key": "cargo_pool.build_jobs",
+      "kind": "knob",
+      "pinned": false,
+      "required": true,
+      "required_unless": {
+        "cargo_pool.enabled": false
+      },
+      "verbs": [
+        "every shell in a checkout",
+        "every launch while the pool is on"
       ]
     },
     {

@@ -138,21 +138,36 @@ class TheDefaultPools(CargoPoolHarness):
         target, _ = self._pool(REPO, env={"HOME": "/home/user"})
         self.assertEqual(target, "/home/user/.cargo/target/dropset")
 
-    def test_the_hook_derives_no_job_bound(self):
-        # `CARGO_BUILD_JOBS` is required from the runtime config; the launch
-        # refuses without it, so the hook no longer guesses one from the cores.
+    def test_an_unset_key_exports_no_job_bound(self):
+        # The launch gate names the missing key; the hook guesses nothing.
         _, jobs = self._pool(REPO)
         self.assertEqual(jobs, _UNSET)
 
-    def test_a_reload_drops_the_old_hooks_derived_bound(self):
-        # The pre-required hook exported its guess and recorded it as owned;
-        # a re-source after the pull must not let it pass the launch check.
-        old = (
-            "_DS_CARGO_POOL_OWNED[CARGO_BUILD_JOBS]=16; "
-            "export CARGO_BUILD_JOBS=16; _ds_cargo_pool; "
-        )
-        _, jobs = self._pool(REPO, pin=old)
+    def test_the_key_is_exported_as_the_job_bound(self):
+        _, jobs = self._pool(REPO, config={"cargo_pool.build_jobs": 6})
+        self.assertEqual(jobs, "6")
+
+    def test_a_malformed_key_exports_no_job_bound(self):
+        for bad in ("0", "2.5", "many"):
+            with self.subTest(bad=bad):
+                _, jobs = self._pool(REPO, config={"cargo_pool.build_jobs": bad})
+                self.assertEqual(jobs, _UNSET)
+
+    def test_a_shell_outside_any_checkout_exports_no_bound(self):
+        _, jobs = self._pool(self.outside, config={"cargo_pool.build_jobs": 6})
         self.assertEqual(jobs, _UNSET)
+
+    def test_leaving_the_checkout_unsets_the_hooks_bound(self):
+        _, jobs = self._pool(REPO, self.outside, config={"cargo_pool.build_jobs": 6})
+        self.assertEqual(jobs, _UNSET)
+
+    def test_a_hand_pin_of_the_job_bound_survives_the_key(self):
+        _, jobs = self._pool(
+            REPO,
+            pin="export CARGO_BUILD_JOBS=8; _ds_cargo_pool; ",
+            config={"cargo_pool.build_jobs": 6},
+        )
+        self.assertEqual(jobs, "8")
 
     def test_a_hand_pin_of_the_job_bound_survives(self):
         _, jobs = self._pool(REPO, pin="export CARGO_BUILD_JOBS=8; _ds_cargo_pool; ")
