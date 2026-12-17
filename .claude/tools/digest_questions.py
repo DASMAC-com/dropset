@@ -398,7 +398,7 @@ def bootstrap_load(ctx: Context) -> Answer:
 @question
 def planning_read_size(ctx: Context) -> Answer:
     """How large the Planning read is per role, beside the later-reads count.
-    Suggests the largest role's mean read, rounded up, as the total cap while
+    Suggests the window's largest single read, rounded up, as the total cap while
     that is under the cap in force and the later reads have not risen (the
     newer half of the window's sessions against the older half)."""
     rows = [r for r in db.contents_rows(ctx.sessions) if r["planning"]]
@@ -421,7 +421,15 @@ def planning_read_size(ctx: Context) -> Answer:
     current = _int(ctx.knobs.get(PLANNING_KEY))
     if current is None:
         return a
-    biggest = max(r["planning"] for r in rows) * sm.BYTES_PER_TOKEN
+    # The largest single read, so the cap truncates none of the window's reads.
+    biggest = (
+        max(
+            s["bootstrap_contents"].get("planning") or 0
+            for s in ctx.sessions
+            if db.ended(s) and s.get("bootstrap_contents")
+        )
+        * sm.BYTES_PER_TOKEN
+    )
     suggested = -(-round(biggest) // PLANNING_ROUND) * PLANNING_ROUND
     dated = sorted(
         (

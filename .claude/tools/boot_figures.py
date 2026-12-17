@@ -30,10 +30,14 @@ from dataclasses import dataclass, field
 
 KINDS = ("instructions", "skills", "planning", "issue", "files", "other")
 
-_PLANNING_CALL = re.compile(r"planning_doc\.py(?!\s+patch\b)")
-_PLANNING_ANY = re.compile(r"planning_doc\.py")
-_ISSUE_CALL = re.compile(r"linear_issue\.py\s+(?:read|comments)\b")
-_CREATE_CALL = re.compile(r"linear_issue\.py\s+create\b")
+# A tool call is the command's head (an optional ``python3`` and ``run_quiet``
+# wrapper before it), so ``git add .../planning_doc.py`` or a search naming the
+# file is no call.
+_HEAD = r"^\s*(?:python3?\s+\S*run_quiet\.py\s+(?:--\s+)?)?(?:python3?\s+)?(?:\S*/)?"
+_PLANNING_CALL = re.compile(_HEAD + r"planning_doc\.py\b(?!\s+patch\b)")
+_PLANNING_ANY = re.compile(_HEAD + r"planning_doc\.py\b")
+_ISSUE_CALL = re.compile(_HEAD + r"linear_issue\.py\s+(?:read|comments)\b")
+_CREATE_CALL = re.compile(_HEAD + r"linear_issue\.py\s+create\b")
 _FOLD_CALL = re.compile(r"spec_markers\.py\s+fold\b")
 _MCP_ISSUE = re.compile(r"^mcp__\S*linear\S*__(?:get_issue|list_comments)$", re.I)
 _MCP_PLANNING = re.compile(r"^mcp__\S*linear\S*__get_document$", re.I)
@@ -124,7 +128,9 @@ class Tracker:
         rounds = []
         start = boot_rows
         for fold in self.folds:
-            end = max(fold.turn, start)
+            if fold.turn < start:
+                continue  # a fold inside the bootstrap is no round
+            end = fold.turn
             rounds.append(
                 {
                     "turns": end - start,

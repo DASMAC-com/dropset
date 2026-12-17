@@ -93,7 +93,7 @@ def contents_rows(sessions: list[dict]) -> list[dict]:
     """One entry per role: the mean tokens by kind over its sessions."""
     groups = defaultdict(list)
     for s in sessions:
-        if s.get("bootstrap_contents"):
+        if ended(s) and s.get("bootstrap_contents"):
             groups[dt.role_label(s)].append(s["bootstrap_contents"])
     return [
         {
@@ -109,7 +109,7 @@ def later_reads(sessions: list[dict]) -> dict[str, float]:
     """The mean Planning reads after the bootstrap, by role."""
     groups = defaultdict(list)
     for s in sessions:
-        if s.get("planning_reads_after") is not None:
+        if ended(s) and s.get("planning_reads_after") is not None:
             groups[dt.role_label(s)].append(s["planning_reads_after"])
     return {role: _mean(found) for role, found in groups.items()}
 

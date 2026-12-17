@@ -103,7 +103,9 @@ class Questions(unittest.TestCase):
     def test_the_suggestion_always_carries_the_caveat(self):
         a = self.planning([1, 1, 1, 1, 1, 1])
         line = a.suggestion_line()
-        self.assertIn("planning.total_max_bytes: 40000 -> 12000", line)
+        self.assertIn(
+            "planning.total_max_bytes: 40000 -> 12000", line
+        )  # the largest read, 3,000 tokens at 4 bytes
         self.assertIn("what a shorter document costs in later research is not", line)
         self.assertIn("the later-reads count is the only sign of it", line)
 

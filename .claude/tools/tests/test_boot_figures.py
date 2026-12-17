@@ -201,6 +201,33 @@ class ArchitectRounds(unittest.TestCase):
         self.assertIsNone(sd.architect_record({"boot_figures": aggregate(BOOT)}))
 
 
+class Anchoring(unittest.TestCase):
+    def test_a_mention_of_the_tool_is_no_call(self):
+        mention = [
+            assistant(
+                "g1", use("g1", "Bash", command="git add .claude/tools/planning_doc.py")
+            ),
+            assistant(
+                "g2", use("g2", "Bash", command="search_source.py 'planning_doc.py'")
+            ),
+            assistant("g3", use("g3", "Bash", command="echo linear_issue.py create")),
+            assistant(
+                "g4",
+                use(
+                    "g4",
+                    "Bash",
+                    command="python3 .claude/tools/run_quiet.py -- python3 .claude/tools/planning_doc.py --headings",
+                ),
+            ),
+        ]
+        got = aggregate(BOOT + mention)
+        self.assertEqual(got["planning_after"], 1)
+        self.assertIsNone(got["architect"])
+        self.assertEqual(
+            bf.classify("Bash", {"command": "git diff planning_doc.py"}), "other"
+        )
+
+
 class NeverEnded(unittest.TestCase):
     def test_no_marker_leaves_contents_and_later_reads_absent(self):
         figs = aggregate(BOOT[:8])
