@@ -99,6 +99,7 @@ import cargo_lanes
 import ci_metrics
 import ci_verdicts
 import dev_config
+import digest_questions
 import digest_tables
 import fleet_cost
 import flow_shapes
@@ -1015,6 +1016,7 @@ def render(
     digest_full: bool = False,
     gate: list[str] | None = None,
     tables: list[str] | None = None,
+    questions: list[str] | None = None,
 ) -> tuple[str, list[str]]:
     """The digest's Markdown and its flagged lines; ``ci`` is the
     :func:`ci_report` (``None`` when not requested), ``wait`` the
@@ -1024,7 +1026,8 @@ def render(
     ``digest_full`` keeps a full block for every :func:`is_trivial`
     session instead of the closing table; ``gate`` is the
     :func:`gate_tuning.block` lines; ``tables`` the role-and-model day tables
-    and the rollup (:mod:`digest_tables`)."""
+    and the rollup (:mod:`digest_tables`); ``questions`` the daily questions'
+    lines (:mod:`digest_questions`)."""
     flags: list[str] = []
     out = [f"# Session digest — {date}", ""]
     # The latest settled day: a complete UTC day at least two days old.
@@ -1140,6 +1143,8 @@ def render(
         out += ["## Gate tuning", "", *gate, ""]
     if tables is not None:
         out += ["## Roles and models", "", *tables, ""]
+    if questions is not None:
+        out += ["## Daily questions", "", *questions, ""]
     if flows is not None:
         out += ["## Flows", "", *flows, ""]
     out += ["## Permission denials", "", *denial_lines, ""]
@@ -1329,6 +1334,7 @@ def to_twin(
     wait: dict | None = None,
     knobs: dict | None = None,
     rollup: dict | None = None,
+    questions: list[dict] | None = None,
 ) -> dict:
     """The JSON twin: what the allowlist-refresh mining and any later
     consumer read instead of re-aggregating transcripts. ``ci`` is the CI
@@ -1345,6 +1351,7 @@ def to_twin(
         "wait": wait,
         "knobs": knobs if knobs is not None else {},
         "rollup": rollup,
+        "questions": questions,
         "sessions": [
             {
                 **session_record(s),
@@ -1512,6 +1519,7 @@ def main(argv: list[str] | None = None) -> int:
     rollup = digest_tables.rollup_record(stored, args.rollup_days)
     table_lines = digest_tables.day_lines(date, day_twin["sessions"], args.tokens)
     table_lines += ["", *digest_tables.rollup_lines(rollup, args.tokens)]
+    found = digest_questions.answers(digest_questions.context_of(stored, knobs))
     wait_lines, wait_twin = wait_section(
         base, sessions, since_text, until_text, ci, args.wait_full
     )
@@ -1537,11 +1545,21 @@ def main(argv: list[str] | None = None) -> int:
             now,
         ),
         tables=table_lines,
+        questions=digest_questions.lines(found),
     )
     md_path = directory / f"digest-{date}.md"
     md_path.write_text(text, encoding="utf-8")
     twin = to_twin(
-        date, since_text, sessions, figures, flags, ci, wait_twin, knobs, rollup
+        date,
+        since_text,
+        sessions,
+        figures,
+        flags,
+        ci,
+        wait_twin,
+        knobs,
+        rollup,
+        digest_questions.record(found),
     )
     (directory / f"digest-{date}.json").write_text(
         json.dumps(twin, indent=2), encoding="utf-8"
