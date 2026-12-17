@@ -16,11 +16,12 @@ pub use drops::{RecordFigures, RecordTotals, RecordsLog};
 pub use queue::{queue, QueueReceiver, RecordSender};
 
 use std::mem::size_of;
+use std::sync::Arc;
 
 use bytes::Bytes;
 
 use crate::model::{
-    Amount, MarketId, Side, StateVersion, Status as MarketStatus, UnixMicros, VenueId,
+    Amount, Level, MarketId, Side, StateVersion, Status as MarketStatus, UnixMicros, VenueId,
 };
 
 /// One record with the stamp that makes it unique: `(run, seq)` is the key
@@ -62,6 +63,21 @@ pub enum Record {
         market: Option<MarketId>,
         received: UnixMicros,
         bytes: Bytes,
+    },
+    /// A copy of one book taken by the sampler. `at` is when the sampler
+    /// took it; `received` and `venue_time` are the copy's own. The level
+    /// lists are the snapshot's, shared and not copied.
+    Sample {
+        market: MarketId,
+        version: StateVersion,
+        at: UnixMicros,
+        venue_time: Option<UnixMicros>,
+        received: UnixMicros,
+        price_decimals: u8,
+        base_decimals: u8,
+        quote_decimals: u8,
+        bids: Arc<[Level]>,
+        asks: Arc<[Level]>,
     },
     /// One trade. `side` is the taker's; there is no fee field.
     Print {
@@ -111,8 +127,9 @@ impl Record {
 
     /// The bytes this record holds once stamped: the size of `Stamped`
     /// plus the length of everything it holds on the heap (the raw bytes,
-    /// each string, each id's text). Lengths, not what the allocator set
-    /// aside; a part shared with another holder is counted in full.
+    /// each level list as its length times the size of `Level`, each
+    /// string, each id's text). Lengths, not what the allocator set aside;
+    /// a part shared with another holder is counted in full.
     pub fn size(&self) -> usize {
         // No wildcard arm: a new kind must not compile without a size.
         let heap = match self {
@@ -128,6 +145,13 @@ impl Record {
                 .len()
                 .saturating_add(market.as_ref().map_or(0, |m| m.as_str().len()))
                 .saturating_add(bytes.len()),
+            Record::Sample {
+                market, bids, asks, ..
+            } => market
+                .as_str()
+                .len()
+                .saturating_add(levels_len(bids))
+                .saturating_add(levels_len(asks)),
             Record::Print {
                 market, trade_id, ..
             } => market
@@ -138,6 +162,11 @@ impl Record {
         };
         size_of::<Stamped>().saturating_add(heap)
     }
+}
+
+/// The bytes a level list holds: its length times the size of `Level`.
+fn levels_len(levels: &[Level]) -> usize {
+    levels.len().saturating_mul(size_of::<Level>())
 }
 
 /// An amount as storage takes it: a string of decimal digits, never a
