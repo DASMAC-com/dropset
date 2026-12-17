@@ -81,12 +81,14 @@ The one `AskUserQuestion` exists only to opt down; reached through
    while it is in flight); a re-rebase (steps 5, 6, 11, 20) is the stale
    `review_diff.py` re-run with `--rebase --verify`, backgrounded, which passes
    `--verify` through: on the base it re-captures the fingerprint and runs
-   `verify_head.py`, pushing only on green, so none is a turn of its own. A
-   `LOCKED` signer never stops it: it rebases `--no-gpg-sign` and step 17 signs
-   once (`docs/conventions/commits-and-prs.md` → "Signing defers to the merge
-   gate"). A non-zero exit: `rebase.md` → "Exit codes". "Commit signed" below is
-   `commit_push.py`. State the unsigned count at every gate (here, step 12, CI
-   wait, handoff): `resign_branch.py count --base <base>`.
+   `verify_head.py` (skipped, saying so, when `may_enqueue_unverified` holds and
+   the fingerprint equals the gate file's), pushing only on green, so none is a
+   turn of its own. A `LOCKED` signer never stops it: it rebases `--no-gpg-sign`
+   and step 17 signs once (`docs/conventions/commits-and-prs.md` → "Signing
+   defers to the merge gate"). A non-zero exit: `rebase.md` → "Exit codes".
+   "Commit signed" below is `commit_push.py`. State the unsigned count at every
+   gate (here, step 12, CI wait, handoff):
+   `resign_branch.py count --base <base>`.
 
    **A conflict or `rerun` block: read [`rebase.md`](rebase.md)**; a clean
    rebase can still hide a semantic conflict (flag it for steps 5 and 11). Key a
@@ -494,10 +496,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
      `hold` stop; confirm a probable self-match. The number the shared
      dev DB applied keeps it; a wrong renumber wedges that database.
    - **Freshness is the gate line's `fresh:`**, never a re-diff.
-   - **A rebase-only re-run may enqueue unverified** when
-     `rerun.may_enqueue_unverified` holds and the own diff is unchanged
-     since its last green pass: step 17, enqueue, the summary saying
-     the re-verify was skipped and why.
+   - **A rebase-only re-run may enqueue unverified** when `--verify`
+     printed `verify-head: skipped` (it checks the verdict and the
+     unchanged diff itself): step 17, enqueue, saying so.
    - **`rerun.skill_size`** → `lint_paths.py --changed -- skill-size`
      on the rebased tree first.
 

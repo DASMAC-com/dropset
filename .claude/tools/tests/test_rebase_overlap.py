@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest import mock
 
 import rebase_overlap as ro
@@ -824,6 +825,104 @@ class FetchModeTests(unittest.TestCase):
         self.assertIn("capture: NOT ready, empty diff", err)
         # A capture short of ready buys no verify run.
         ver.assert_not_called()
+
+    def _verify_with_gate(self, recorded, may_skip=True, ready=True):
+        """``ro.verify`` against a gate file recording ``recorded`` (``None``:
+        no file); returns the result, the verify mock and the gate-rewrite
+        mock."""
+        captured = self.READY
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gate.json"
+            if recorded is not None:
+                gate = {
+                    "fingerprint": recorded,
+                    "head": "old",
+                    "ready": ready,
+                    "base_fresh": False,
+                }
+                path.write_text(json.dumps(gate), "utf-8")
+            with (
+                mock.patch.object(ro, "capture", return_value=captured),
+                mock.patch.object(
+                    ro, "run_verify", return_value=(0, "verify-head: GREEN x")
+                ) as ver,
+                mock.patch.object(
+                    ro, "rewrite_gate", return_value="verify-head: gate ready=true"
+                ) as rewrite,
+            ):
+                result = ro.verify("main", gate_out=str(path), may_skip=may_skip)
+        self.rewrite_path = path
+        return result, ver, rewrite
+
+    def test_verify_skips_the_run_on_a_matching_fingerprint(self):
+        (code, block), ver, rewrite = self._verify_with_gate("f" * 64)
+        self.assertEqual(code, 0)
+        ver.assert_not_called()
+        self.assertIn("verify-head: skipped", block["verify_head"])
+        self.assertIn("f" * 12, block["verify_head"])
+        # The gate file is re-captured on this head and base, never patched,
+        # so step 4's head check and step 11's targets describe this head.
+        rewrite.assert_called_once_with("main", self.rewrite_path)
+        self.assertIn("verify-head: gate ready=true", block["verify_head"])
+
+    def test_verify_runs_when_the_skip_does_not_hold(self):
+        for name, recorded, may_skip, ready in (
+            ("changed diff", "e" * 64, True, True),
+            ("no gate file", None, True, True),
+            ("verdict forbids it", "f" * 64, False, True),
+            ("recorded gate not ready", "f" * 64, True, False),
+        ):
+            with self.subTest(name):
+                (code, block), ver, rewrite = self._verify_with_gate(
+                    recorded, may_skip, ready
+                )
+                rewrite.assert_not_called()
+                self.assertEqual(code, 0)
+                ver.assert_called_once()
+                self.assertEqual(block["verify_head"], "verify-head: GREEN x")
+
+    def test_a_gate_file_without_a_fingerprint_never_skips(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gate.json"
+            for text in (
+                "not json",
+                "[]",
+                '{"fingerprint": null, "ready": true}',
+                '{"fingerprint": "f", "ready": false}',
+                '{"fingerprint": "f"}',
+            ):
+                path.write_text(text, "utf-8")
+                self.assertIsNone(ro.recorded_fingerprint(path))
+            self.assertIsNone(ro.recorded_fingerprint(Path(tmp) / "absent.json"))
+            self.assertIsNone(ro.recorded_fingerprint(None))
+
+    def test_a_skipped_verify_says_so_in_the_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gate.json"
+            gate = {"fingerprint": "f" * 64, "ready": True}
+            path.write_text(json.dumps(gate), "utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            real = ro.rerun_verdicts
+
+            def allowed(result):
+                verdicts = real(result)
+                verdicts["may_enqueue_unverified"] = ro._verdict(True, "test")
+                return verdicts
+
+            with (
+                mock.patch.object(ro, "rerun_verdicts", side_effect=allowed),
+                mock.patch.object(ro, "signing_probe", return_value=(1, "LOCKED")),
+                mock.patch.object(ro, "capture", return_value=self.READY),
+                mock.patch.object(ro, "run_verify") as ver,
+                mock.patch.object(ro, "rewrite_gate", return_value="gate"),
+                redirect_stdout(out),
+                redirect_stderr(err),
+            ):
+                code = ro.run(["rebase_overlap.py", "--base", "main", "--rebase",
+                               "--verify", "--gate-out", str(path)])  # fmt: skip
+        self.assertEqual(code, 0)
+        ver.assert_not_called()
+        self.assertIn("verify-head: skipped", err.getvalue())
 
     def _resolved_stop(self, keep_ours: bool):
         """A predicted conflict rebased into the stop, resolved, continued;
