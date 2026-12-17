@@ -5,6 +5,7 @@
 
 mod reader;
 pub mod sampler;
+mod set_reader;
 #[cfg(test)]
 mod tests;
 mod writer;
@@ -14,7 +15,10 @@ mod writer;
     expect(unused_imports, reason = "`MarketGone` is matched by the readers")
 )]
 pub use reader::{MarketGone, MarketReader, MarketsReader};
+pub use set_reader::MarketSetReader;
 pub use writer::StateWriter;
+
+use set_reader::Watcher;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -88,6 +92,9 @@ struct WriterSide {
     /// counters, so a publish through it records no load. The copy kept for
     /// a market added back is taken before this is set.
     off_counts: bool,
+    /// One for each set reader over the market, flagged by every
+    /// publish that changes the state.
+    watchers: Vec<Watcher>,
 }
 
 impl Entry {
@@ -212,6 +219,9 @@ impl StateStore {
             writer::publish_locked(&self.shared, &entry, &mut side, update);
             // No longer one of its venue's markets.
             entry.load.record_removed(entry.state.value().status());
+            // That publish was the set readers' last flag: one added back
+            // is a new entry, in no set.
+            side.watchers.clear();
             // A copy: a writer outliving its task keeps the rebuild check.
             map.removed.insert(market.clone(), side.clone());
             side.off_counts = true;
@@ -260,6 +270,29 @@ impl StateStore {
     pub fn subscribe(&self, market: &MarketId) -> Option<MarketReader> {
         let entry = Arc::clone(self.read().current.get(market)?);
         Some(MarketReader::new(entry.state.reader()))
+    }
+
+    /// One reader over `markets`, which wakes once when any of them is
+    /// published. A market the store does not have is left out of it.
+    pub fn market_set(&self, markets: &[MarketId]) -> MarketSetReader {
+        let mut entries: Vec<_> = {
+            let map = self.read();
+            markets
+                .iter()
+                .filter_map(|market| map.current.get(market).map(Arc::clone))
+                .collect()
+        };
+        entries.sort_by(|a, b| a.market.cmp(&b.market));
+        entries.dedup_by(|a, b| a.market == b.market);
+        let watched = entries
+            .iter()
+            .map(|entry| (entry.market.clone(), entry.state.reader()))
+            .collect();
+        let (reader, watchers) = MarketSetReader::new(watched);
+        for (entry, watcher) in entries.iter().zip(watchers) {
+            entry.lock().watchers.push(watcher);
+        }
+        reader
     }
 
     /// One market's state now, with no subscription.

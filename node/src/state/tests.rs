@@ -626,3 +626,125 @@ async fn watch_markets_wakes_once_per_reload_that_changes_the_set() {
 fn the_removed_reason_is_spelled_removed() {
     assert_eq!(Reason::Removed.as_str(), "removed");
 }
+
+/// One status after another, each a change, `count` times over.
+fn changes(count: usize) -> impl Iterator<Item = Publish> {
+    [Reason::Gap, Reason::Silent]
+        .into_iter()
+        .cycle()
+        .take(count)
+        .map(Publish::Excluded)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_set_reader_leaves_out_markets_the_store_does_not_have() {
+    let fixture = Fixture::new();
+    let unknown = MarketId::parse("coinbase:BTC-USD").unwrap();
+    let mut set = fixture.store.market_set(&[unknown.clone(), eurc(), eurc()]);
+    assert!(set.latest(&unknown).is_none());
+    assert!(set.latest(&usdt()).is_none());
+    assert_eq!(
+        set.latest(&eurc()).map(|s| s.status()),
+        Some(Status::Syncing)
+    );
+    assert!(timeout(WAIT, set.changed()).await.is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn many_publishes_of_one_market_list_it_once() {
+    let fixture = Fixture::new();
+    let writer = fixture.store.writer(&[eurc(), usdt()]);
+    let mut set = fixture.store.market_set(&[usdt(), eurc()]);
+    for update in changes(5) {
+        writer.publish(&eurc(), update);
+    }
+    writer.publish(&usdt(), Publish::Excluded(Reason::Gap));
+    assert_eq!(set.changed().await, [eurc(), usdt()]);
+    assert!(timeout(WAIT, set.changed()).await.is_err());
+    let state = set.latest(&eurc()).unwrap();
+    assert_eq!(state.status(), Status::Excluded(Reason::Gap));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_waiting_set_reader_is_woken_by_a_publish() {
+    let fixture = Fixture::new();
+    let writer = fixture.writer();
+    let mut set = fixture.store.market_set(&[eurc(), usdt()]);
+    let waiting = tokio::spawn(async move { set.changed().await });
+    tokio::task::yield_now().await;
+    assert!(!waiting.is_finished());
+    writer.publish(&eurc(), Publish::Excluded(Reason::Gap));
+    assert_eq!(waiting.await.unwrap(), [eurc()]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_status_a_market_already_has_flags_no_set_reader() {
+    let fixture = Fixture::new();
+    let writer = fixture.writer();
+    let mut set = fixture.store.market_set(&[eurc()]);
+    writer.publish(&eurc(), Publish::Syncing);
+    assert!(timeout(WAIT, set.changed()).await.is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropped_set_reader_is_no_longer_flagged() {
+    let fixture = Fixture::new();
+    let writer = fixture.writer();
+    let kept = fixture.store.market_set(&[eurc()]);
+    drop(fixture.store.market_set(&[eurc()]));
+    assert_eq!(watchers(&fixture, &eurc()), 2);
+    writer.publish(&eurc(), Publish::Excluded(Reason::Gap));
+    assert_eq!(watchers(&fixture, &eurc()), 1);
+    drop(kept);
+}
+
+/// How many set readers one market's side keeps.
+fn watchers(fixture: &Fixture, market: &MarketId) -> usize {
+    let entry = Arc::clone(&fixture.store.read().current[market]);
+    let count = entry.lock().watchers.len();
+    count
+}
+
+#[tokio::test(start_paused = true)]
+async fn publish_does_not_wait_on_a_set_reader_never_polled() {
+    let fixture = Fixture::new();
+    let writer = fixture.writer();
+    let mut idle = fixture.store.market_set(&[eurc(), usdt()]);
+    // On this one thread, a publish that waited for the reader would
+    // never return.
+    for update in changes(10_000) {
+        writer.publish(&eurc(), update);
+    }
+    // What the reader owes is one flag, not ten thousand.
+    assert_eq!(idle.changed().await, [eurc()]);
+    assert!(timeout(WAIT, idle.changed()).await.is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_removed_market_is_listed_once_then_has_no_state() {
+    let fixture = Fixture::new();
+    let mut set = fixture.store.market_set(&[eurc(), usdt()]);
+    // A writer outliving its task keeps the entry, and its topic, alive.
+    let writer = fixture.writer();
+    fixture.store.reload([], &[eurc()]);
+    assert_eq!(set.changed().await, [eurc()]);
+    assert!(set.latest(&eurc()).is_none());
+    assert!(set.latest(&usdt()).is_some());
+    drop(writer);
+    assert!(set.latest(&eurc()).is_none());
+    assert!(timeout(WAIT, set.changed()).await.is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_market_added_back_is_in_no_earlier_set() {
+    let fixture = Fixture::new();
+    let mut set = fixture.store.market_set(&[eurc()]);
+    fixture.store.reload([], &[eurc()]);
+    assert_eq!(set.changed().await, [eurc()]);
+    fixture.store.reload([(eurc(), fixture.venue.clone())], &[]);
+    let writer = fixture.writer();
+    writer.publish(&eurc(), Publish::Excluded(Reason::Gap));
+    assert!(timeout(WAIT, set.changed()).await.is_err());
+    assert!(set.latest(&eurc()).is_none());
+    assert_eq!(watchers(&fixture, &eurc()), 0);
+}

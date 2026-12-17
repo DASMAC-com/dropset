@@ -86,6 +86,12 @@ impl<T: Clone> Reader<T> {
         self.0.changed().await.map_err(|_| Closed)?;
         Ok(self.latest())
     }
+
+    /// Whether the topic is gone for good. Its last value stays
+    /// readable through `latest`.
+    pub fn is_closed(&self) -> bool {
+        self.0.has_changed().is_err()
+    }
 }
 
 impl<T: fmt::Debug> fmt::Debug for Reader<T> {

@@ -1441,6 +1441,19 @@ yet, and a reload does not yet change the store's markets.
   registered only with both `ingest` and `record` on, though the supervisor's
   start does not register it yet; it stops with ingest, makes no last sample,
   and ends `Ok` on its stop.
+- **Reading many markets**: `market_set` returns one `MarketSetReader` over
+  the markets named, leaving out any the store does not have. Its `changed`
+  waits until at least one of them was published since it last returned, then
+  lists each such market once, however many times it was published; its
+  `latest` copies one market's state now, or nothing for a market not in the
+  set or gone. Each market keeps a flag per set reader over it, which a
+  publish raises after replacing the value, under the market's own lock and
+  no other, waking the reader; nothing waits, and a slow reader owes at most
+  one flag per market. A publish that changes nothing flags nobody, and a
+  dropped reader stops being flagged. A market a reload removes is listed
+  once more, and `latest` then returns nothing for it, even while a writer
+  still holds its entry. A market a reload adds is in no earlier set: a
+  reader watches `watch_markets` and asks for a new set.
 
 ## The EVM chain client
 
