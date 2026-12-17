@@ -1185,7 +1185,9 @@ class SessionRecordTests(DigestFixture):
                 )
                 self.assertEqual((row["role"], row["kind"]), ("task", kind))
 
-    def test_a_chore_has_no_kind_whatever_its_flag(self):
+    def test_a_chore_that_names_no_issue_has_no_kind(self):
+        # The record's kind for an issue role is `record_kind`'s; with no issue
+        # in the launch there is no flag to read.
         self.launch("2001", claude="yes\n")
         row = self.session("s-chore", "chore", turns=[turn(1, str(self.base))])
         self.assertIsNone(row["kind"])

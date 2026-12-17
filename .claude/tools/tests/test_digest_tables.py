@@ -148,7 +148,7 @@ class DayTables(unittest.TestCase):
         ]
         lines = dt.claude_share("12-10", day, day + [s("f", "chore", "claude", 5.0)])
         self.assertEqual(lines[0].split(), ["Claude", "share", "12-10", "7", "days"])
-        rows = {ln.split()[0] + ln.split()[1][:0]: ln.split() for ln in lines[2:5]}
+        rows = {ln.split()[0]: ln.split() for ln in lines[2:5]}
         self.assertEqual(rows["task"][1:5], ["2", "50%", "$100.00", "30%"])
         self.assertEqual(rows["chore"][1:5], ["1", "0%", "$5.00", "0%"])
         total = next(ln for ln in lines if ln.lstrip().startswith("All roles"))
