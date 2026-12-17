@@ -712,7 +712,12 @@ def main(argv: list[str] | None = None) -> int:
             # `ci_runs.py gate` leaves its final line beside its verdict file,
             # so the flag a session skipped is not needed to head the summary.
             beside = Path(f"{args.ci}.line")
-            gate_output = beside if beside.is_file() else None
+            # Only a line the gate wrote after the verdict: a later standalone
+            # re-wait rewrites the verdict and leaves an older line behind.
+            fresh = (
+                beside.is_file() and beside.stat().st_mtime >= args.ci.stat().st_mtime
+            )
+            gate_output = beside if fresh else None
         gate = gate_line(gate_output) if gate_output else ""
     except SummaryError as exc:
         print(f"error: {exc}", file=sys.stderr)

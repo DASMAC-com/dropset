@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -242,6 +243,14 @@ class CliTests(unittest.TestCase):
                     "Gate: ci-runs | gate | green (exit code 0)\n"
                 )
             )
+            # A re-wait that rewrote the verdict after the line leaves it stale.
+            line = Path(f"{ci}.line")
+            later = line.stat().st_mtime + 10
+            os.utime(ci, (later, later))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rs.main(argv)
+            self.assertFalse(out.getvalue().startswith("Gate:"))
 
     def test_gate_line_skips_the_exit_marker_and_says_the_code(self):
         with tempfile.TemporaryDirectory() as tmp:
