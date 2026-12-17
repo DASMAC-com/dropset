@@ -61,6 +61,9 @@ def plan(
         else:
             launch.append(issue)
     if first is not None:
+        if not any(_number(i) == first for i in ordered):
+            absent = {"number": first, "identifier": f"ENG-{first}"}
+            left_out.append((absent, "named first, but not in the view"))
         launch.sort(key=lambda i: _number(i) != first)  # stable: the rest keep order
     return launch, left_out
 

@@ -74,6 +74,14 @@ class PlanTests(unittest.TestCase):
         self.assertNotIn(21, _numbers(launch))
         self.assertIn(21, _numbers([row for row, _ in left_out]))
 
+    def test_a_named_row_absent_from_the_view_is_left_out_with_a_reason(self):
+        launch, left_out = _plan(live={30}, first=9999)
+        self.assertEqual(_numbers(launch), [3058, 3166, 10])
+        self.assertIn(
+            ("ENG-9999", "named first, but not in the view"),
+            [(row["identifier"], why) for row, why in left_out],
+        )
+
     def test_left_out_rows_carry_their_reasons(self):
         _, left_out = _plan(live={30})
         reasons = {row["number"]: why for row, why in left_out}
