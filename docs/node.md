@@ -299,17 +299,17 @@ their usage and database errors to standard error ("The database"),
   (the status before, without its reason, so a change of reason alone reads
   `excluded` again) and `previous_secs` (how long the status before lasted, in
   whole seconds). A market's first state writes none.
-- The five state-table `task …` lines name the task as `task`
-  (`<kind>:<name>`, `ingest:kraken`). `error_kind` is `config`, `auth`,
-  `failed` or `returned` (a task that ended with no error and without
-  being told to stop); `error` is the error's own text, scrubbed, left
-  out for `returned`; `failures` is the failures in a row, this one
-  included, the same count on the `task restarted` line after it;
-  `restart_in_ms` is the wait before the restart, left out on a
-  `task panicked` line while the node stops. `location` is the panic's
+- The supervisor's five lines after `task stop overran` name the task
+  as `task` (`<kind>:<name>`, `ingest:kraken`). `error_kind` is
+  `config`, `auth`, `failed` or `returned` (a task that ended with no
+  error and without being told to stop); `error` is the error's own
+  text, scrubbed, left out for `returned`; `failures` is the failures in
+  a row, this one included, the same count on the `task restarted` line
+  after it; `restart_in_ms` is the wait before the restart, left out on
+  a `task panicked` line while the node stops. `location` is the panic's
   `file:line:column` and `message` its text, scrubbed and cut to 300
-  characters. Until the log scrubber exists, the scrub keeps nothing,
-  so `error` and `message` are left out of every line.
+  characters with no `…`. Until the log scrubber exists, the scrub keeps
+  nothing, so `error` and `message` are left out of every line.
 - A line whose event does not exist yet is listed, with its fixture, and first
   written by the build that creates the event. The writer's loop writes the two
   storage lines, `batch rejected` and `records gap closed`, though the one
@@ -1384,19 +1384,18 @@ a lock. Excluding markets, writing the
 through traits; the lines are written to the node's log ("What it
 prints"), and the other two are not yet written.
 
-A panic unwinds: the node crate fails to compile with
-`panic = "abort"`, since an abort would end the whole node where the
-supervisor restarts one task. The panic hook (`supervisor/panic_hook.rs`,
-installed first in `main`) replaces Rust's own and writes nothing to
-standard error. Until the log scrubber exists, it keeps none of a task
-panic's message. Inside a supervised task it notes the location (file,
-line, column) and the message, scrubbed and then cut to 300 characters,
-and the `task panicked` line carries both beside the failure count and
-the wait. Anywhere else it writes one `fatal` line with the location and
-exit code 101, the code Rust exits with when `main` panics. A panic
-inside the hook aborts the node with Rust's own message on standard
-error; a second panic while one unwinds reaches the hook first, then
-aborts.
+A panic unwinds: the node crate fails to compile with `panic = "abort"`, since
+an abort would end the whole node where the supervisor restarts one task. The
+panic hook (`supervisor/panic_hook.rs`, installed first in `main`) replaces
+Rust's own and writes nothing to standard error. Until the log scrubber exists,
+it keeps none of a task panic's message. Inside a supervised task it notes the
+location (file, line, column) and the message, scrubbed and then cut to 300
+characters, and the `task panicked` line carries both beside the failure count
+and the wait, each left out when empty ("What it prints"). Anywhere else it
+writes one `fatal` line with the location and exit code 101, the code Rust exits
+with when `main` panics. A panic inside the hook aborts the node with Rust's own
+message on standard error; a second panic while one unwinds reaches the hook
+first, then aborts.
 
 ## Topics and commands
 

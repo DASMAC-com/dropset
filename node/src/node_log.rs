@@ -2,10 +2,10 @@
 //! `task …`, `health file failed` and `task stop overran` lines and the
 //! panic hook's `fatal` line go to the node's logger. The writer, the one
 //! task kind registered, owns no market and returns only at a stop, so
-//! nothing excludes a market, no state-table `task …` line is yet
-//! prompted, and nothing yet asks the plan whose abort writes `task stop
-//! overran`; its task-state records are not sent, since the records
-//! design owns their fields. Each arrives with the code that needs it.
+//! nothing excludes a market, its only `task …` line is `task panicked`,
+//! and nothing yet asks the plan whose abort writes `task stop overran`;
+//! its task-state records are not sent, since the records design owns
+//! their fields. Each arrives with the code that needs it.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -57,11 +57,11 @@ impl TaskLog for NodeLog {
     /// The loop's `task …` line. The raw error text is scrubbed here and
     /// cut by the logger; a panic's message arrives scrubbed and cut by
     /// the hook. Neither is ever formatted with `Debug`.
-    fn write(&mut self, line: &TaskLine) {
-        let task = line.id.to_string();
-        let error = || line.error.as_deref().map(self.1).and_then(kept);
-        let restart_in_ms = line.wait.map(millis);
-        let line = match line.line {
+    fn write(&mut self, task_line: &TaskLine) {
+        let task = task_line.id.to_string();
+        let error = || task_line.error.as_deref().map(self.1).and_then(kept);
+        let restart_in_ms = task_line.wait.map(millis);
+        let line = match task_line.line {
             LogLine::Failed {
                 error_kind,
                 failures,
@@ -73,7 +73,7 @@ impl TaskLog for NodeLog {
                 restart_in_ms,
             },
             LogLine::Panicked { failures } => {
-                let note = line.panic.as_ref();
+                let note = task_line.panic.as_ref();
                 Line::TaskPanicked {
                     task,
                     location: note
@@ -402,26 +402,49 @@ mod tests {
         });
         node_log.write(&task_line(LogLine::Restarted { failures: 3 }));
         node_log.write(&task_line(LogLine::Finished));
+        // The hook's message went through the same empty scrub.
+        node_log.write(&TaskLine {
+            panic: Some(panic_hook::PanicNote {
+                location: None,
+                message: String::new(),
+            }),
+            ..task_line(LogLine::Panicked { failures: 1 })
+        });
         let lines = written(&sink);
         let msgs: Vec<&str> = lines.iter().map(|l| l["msg"].as_str().unwrap()).collect();
-        assert_eq!(msgs, ["task parked", "task restarted", "task finished"]);
+        assert_eq!(
+            msgs,
+            [
+                "task parked",
+                "task restarted",
+                "task finished",
+                "task panicked"
+            ]
+        );
         assert_eq!(lines[0]["error_kind"], "auth");
         assert!(lines[0].get("error").is_none(), "{:?}", lines[0]);
         assert_eq!(lines[1]["failures"], 3);
+        assert!(lines[3].get("message").is_none(), "{:?}", lines[3]);
+        assert!(lines[3].get("location").is_none(), "{:?}", lines[3]);
     }
 
     /// A sink that, on its first write, writes a `task …` line through the
     /// same logger: a write made while this thread holds the logger's lock.
+    /// `returned` is set once that nested write has come back, so a panic
+    /// in it, which the logger would catch, still fails the test.
     struct Reenters {
         sink: Sink,
         log: Arc<std::sync::OnceLock<Arc<Logger>>>,
+        pending: bool,
+        returned: Arc<AtomicBool>,
     }
 
     impl Write for Reenters {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
             if let Some(log) = self.log.get() {
-                if self.sink.panics.swap(false, Ordering::Relaxed) {
+                if std::mem::take(&mut self.pending) {
                     NodeLog::new(Arc::clone(log)).write(&task_line(LogLine::Finished));
+                    self.returned.store(true, Ordering::Relaxed);
                 }
             }
             self.sink.write(buf)
@@ -434,14 +457,13 @@ mod tests {
     #[test]
     fn a_task_line_written_under_the_lock_neither_hangs_nor_panics() {
         let sink = Sink::default();
-        sink.panics.store(true, Ordering::Relaxed);
+        let returned = Arc::new(AtomicBool::new(false));
         let cell = Arc::new(std::sync::OnceLock::new());
         let reenters = Reenters {
-            sink: Sink {
-                out: Arc::clone(&sink.out),
-                panics: Arc::clone(&sink.panics),
-            },
+            sink: sink.clone(),
             log: Arc::clone(&cell),
+            pending: true,
+            returned: Arc::clone(&returned),
         };
         let log = Arc::new(Logger::new(Box::new(SystemTime::now), Box::new(reenters)));
         let _ = cell.set(Arc::clone(&log));
@@ -453,6 +475,10 @@ mod tests {
         assert!(
             finished.recv_timeout(Duration::from_secs(10)).is_ok(),
             "it hung"
+        );
+        assert!(
+            returned.load(Ordering::Relaxed),
+            "the nested write panicked"
         );
         let lines = written(&sink);
         // The nested line is dropped; the outer one is written whole.
