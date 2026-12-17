@@ -23,7 +23,32 @@ use super::{TaskId, TaskKind, TaskState};
 use crate::health::HealthFile;
 use crate::messaging::Topics;
 use crate::model::AdapterError;
+use crate::runtime::STAGE_TWO;
 use crate::writer::StorageMarks;
+
+/// One step of changes to the running set, as a manifest reload asks it.
+#[derive(Default)]
+pub struct Plan {
+    /// Tasks to stop and forget.
+    pub stop: Vec<TaskId>,
+    /// Tasks to add and start.
+    pub start: Vec<TaskSpec>,
+    /// Tasks whose specification is replaced: the old run stops, the new
+    /// one starts once it has ended.
+    pub replace: Vec<TaskSpec>,
+}
+
+/// What a plan did. An id the plan named but the loop could not act on
+/// is in no list.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Applied {
+    pub stopped: Vec<TaskId>,
+    pub started: Vec<TaskId>,
+    pub replaced: Vec<TaskId>,
+    /// Parked tasks the plan did not name, started again from zero
+    /// failures in a row.
+    pub retried: Vec<TaskId>,
+}
 
 /// Why a task was refused. The caller turns either into a setup failure.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -109,7 +134,10 @@ impl Counters {
 
 enum Command {
     BeginStop(oneshot::Sender<()>),
-    RetryParked,
+    Apply {
+        plan: Plan,
+        reply: oneshot::Sender<Option<Applied>>,
+    },
     Stage {
         kinds: Vec<TaskKind>,
         deadline: Duration,
@@ -130,7 +158,8 @@ impl Handle {
     /// written next follows the last beat; and nothing is restarted: a
     /// task waiting to restart or parked is stopped now, and a running one
     /// that ends, however it ends, is stopped, with no line. No running
-    /// task is told to stop; the stages do that, kind by kind.
+    /// task is told to stop; the stages do that, kind by kind. No plan is
+    /// carried out after it.
     pub async fn begin_stop(&self) {
         let (reply, begun) = oneshot::channel();
         // A closed loop writes no beat and restarts nothing.
@@ -139,10 +168,24 @@ impl Handle {
         }
     }
 
-    /// Starts every parked task again, for the reload to call each time.
-    pub fn retry_parked(&self) {
-        // A closed loop has nothing parked to retry.
-        let _ = self.commands.send(Command::RetryParked);
+    /// Carries out the whole plan in one step of the loop, so a stop of
+    /// the node lands before it or after it, never inside it; then starts
+    /// every parked task the plan does not name, from zero failures in a
+    /// row. Answers once the loop has taken the plan, without waiting for
+    /// any task to end. `None` means the node is stopping and nothing was
+    /// done.
+    ///
+    /// A stopped task waiting or parked stops at once; a running one is
+    /// told, and aborted if it has not ended within the stop's second
+    /// stage deadline. Once it has ended its markets are excluded and the
+    /// loop forgets it, so its id can be started again. A start of an id
+    /// already held, or of a spec whose kind is not its id's, is left
+    /// out. A replacement starts when the old run has ended; one of an id
+    /// not held is a start.
+    pub async fn apply(&self, plan: Plan) -> Option<Applied> {
+        let (reply, applied) = oneshot::channel();
+        self.commands.send(Command::Apply { plan, reply }).ok()?;
+        applied.await.ok().flatten()
     }
 
     /// Tells every task of `kinds` to stop, waits for them up to
@@ -189,6 +232,11 @@ struct Slot {
     abort: Option<AbortHandle>,
     /// Where the panic hook notes a panic of the current run.
     panic: NoteSlot,
+    /// The spec that takes this one's place once a plan's stop of it has
+    /// ended it.
+    replacement: Option<TaskSpec>,
+    /// When a running task a plan stopped is aborted, if not yet ended.
+    overrun_at: Option<Instant>,
 }
 
 /// A stage call still waiting for its tasks to end.
@@ -209,6 +257,8 @@ pub struct Supervisor {
     kind_stops: Vec<(TaskKind, Stop)>,
     commands: mpsc::UnboundedReceiver<Command>,
     commands_closed: bool,
+    /// Whether the node's stop has begun, after which no plan is taken.
+    stopping: bool,
     stages: Vec<PendingStage>,
     restart_total: RestartTotal,
     counters: Arc<Counters>,
@@ -253,6 +303,7 @@ impl Supervisor {
             kind_stops: vec![],
             commands,
             commands_closed: false,
+            stopping: false,
             stages: vec![],
             restart_total: RestartTotal::default(),
             counters,
@@ -288,10 +339,16 @@ impl Supervisor {
 
     /// Adds a task, started when `run` begins.
     pub fn register(&mut self, spec: TaskSpec) -> Result<(), RegisterError> {
+        self.add(spec).map(|_| ())
+    }
+
+    /// Adds a task not yet started, with no failures and a stop handle of
+    /// its own, and returns its index.
+    fn add(&mut self, spec: TaskSpec) -> Result<usize, RegisterError> {
         if !is_of_kind(&spec.id, spec.kind) {
             return Err(RegisterError::KindMismatch(spec.id, spec.kind));
         }
-        if self.slots.iter().any(|slot| slot.spec.id == spec.id) {
+        if self.index_of(&spec.id).is_some() {
             return Err(RegisterError::Duplicate(spec.id));
         }
         let task = Task {
@@ -300,6 +357,7 @@ impl Supervisor {
             runs: spec.runs,
             failures: 0,
             stop_asked: false,
+            removed: false,
         };
         let stop = self.kind_stop(spec.kind).child();
         self.slots.push(Slot {
@@ -310,8 +368,14 @@ impl Supervisor {
             restart_at: None,
             abort: None,
             panic: NoteSlot::default(),
+            replacement: None,
+            overrun_at: None,
         });
-        Ok(())
+        Ok(self.slots.len() - 1)
+    }
+
+    fn index_of(&self, id: &TaskId) -> Option<usize> {
+        self.slots.iter().position(|slot| slot.spec.id == *id)
     }
 
     fn kind_stop(&mut self, kind: TaskKind) -> &Stop {
@@ -342,7 +406,9 @@ impl Supervisor {
                 return;
             }
             let restart_at = self.slots.iter().filter_map(|slot| slot.restart_at).min();
-            let stage_deadline = self.stages.iter().map(|stage| stage.deadline).min();
+            let stages = self.stages.iter().map(|stage| stage.deadline);
+            let overruns = self.slots.iter().filter_map(|slot| slot.overrun_at);
+            let deadline = stages.chain(overruns).min();
             // One arm for both timers, so a beat and a write due together
             // come in that order.
             let beat_at = self.heartbeat.as_ref().map(|(_, at)| *at);
@@ -358,8 +424,8 @@ impl Supervisor {
                 },
                 () = sleep_until(restart_at.unwrap_or_else(Instant::now)),
                     if restart_at.is_some() => self.restarts_due(),
-                () = sleep_until(stage_deadline.unwrap_or_else(Instant::now)),
-                    if stage_deadline.is_some() => self.stage_deadlines(),
+                () = sleep_until(deadline.unwrap_or_else(Instant::now)),
+                    if deadline.is_some() => self.deadlines_due(),
                 else => return,
             }
         }
@@ -418,6 +484,7 @@ impl Supervisor {
     fn command(&mut self, command: Command) {
         match command {
             Command::BeginStop(reply) => {
+                self.stopping = true;
                 self.heartbeat = None;
                 self.health = None;
                 for index in 0..self.slots.len() {
@@ -425,12 +492,9 @@ impl Supervisor {
                 }
                 let _ = reply.send(());
             }
-            Command::RetryParked => {
-                for index in 0..self.slots.len() {
-                    if self.slots[index].task.state == Some(TaskState::Parked) {
-                        self.apply(index, Event::Reload);
-                    }
-                }
+            Command::Apply { plan, reply } => {
+                let applied = (!self.stopping).then(|| self.apply_plan(plan));
+                let _ = reply.send(applied);
             }
             Command::Stage {
                 kinds,
@@ -466,6 +530,137 @@ impl Supervisor {
             reply,
         });
         self.settle_stages();
+    }
+
+    /// Carries out a plan, all in this one turn of the loop. Its stops,
+    /// starts and replacements write no line of their own.
+    fn apply_plan(&mut self, plan: Plan) -> Applied {
+        let mut applied = Applied::default();
+        let specs = plan.start.iter().chain(&plan.replace);
+        let named: Vec<TaskId> = plan
+            .stop
+            .iter()
+            .cloned()
+            .chain(specs.map(|spec| spec.id.clone()))
+            .collect();
+        for id in plan.stop {
+            if let Some(index) = self.index_of(&id) {
+                self.remove(index, None);
+                applied.stopped.push(id);
+            }
+        }
+        for spec in plan.start {
+            let id = spec.id.clone();
+            if let Ok(index) = self.add(spec) {
+                self.apply(index, Event::Started);
+                applied.started.push(id);
+            }
+        }
+        for spec in plan.replace {
+            let id = spec.id.clone();
+            if !is_of_kind(&spec.id, spec.kind) {
+                continue;
+            }
+            match self.index_of(&id) {
+                Some(index) => {
+                    self.remove(index, Some(spec));
+                    applied.replaced.push(id);
+                }
+                None => {
+                    if let Ok(index) = self.add(spec) {
+                        self.apply(index, Event::Started);
+                        applied.started.push(id);
+                    }
+                }
+            }
+        }
+        for index in 0..self.slots.len() {
+            let slot = &self.slots[index];
+            if slot.task.state == Some(TaskState::Parked) && !named.contains(&slot.spec.id) {
+                applied.retried.push(slot.spec.id.clone());
+                self.apply(index, Event::Reload);
+            }
+        }
+        applied
+    }
+
+    /// A plan's stop of one task, with what takes its place once it has
+    /// ended. A running task is told, and its abort set for the stop's
+    /// second stage deadline; any other is ended now.
+    fn remove(&mut self, index: usize, replacement: Option<TaskSpec>) {
+        let slot = &mut self.slots[index];
+        slot.replacement = replacement;
+        match slot.task.state {
+            // A second plan's stop of a task still ending changes only what
+            // replaces it.
+            Some(TaskState::Running) if slot.task.removed => {}
+            Some(TaskState::Running) => {
+                slot.task.stop_asked = true;
+                slot.task.removed = true;
+                slot.stop.set();
+                slot.overrun_at = Some(Instant::now() + STAGE_TWO);
+                self.apply(index, Event::Removed);
+            }
+            Some(TaskState::Backoff | TaskState::Parked) => {
+                slot.task.stop_asked = true;
+                slot.task.removed = true;
+                self.apply(index, Event::Removed);
+                self.removed_ended(index);
+            }
+            Some(TaskState::Stopped) | None => self.removed_ended(index),
+        }
+    }
+
+    /// A task a plan stopped has ended: the loop forgets it, and starts
+    /// its replacement unless the node's stop has begun.
+    fn removed_ended(&mut self, index: usize) {
+        let slot = self.forget(index);
+        let Some(spec) = slot.replacement else {
+            return;
+        };
+        if self.stopping {
+            return;
+        }
+        // The old id is gone, so the add can only fail on a kind the
+        // plan already checked.
+        if let Ok(index) = self.add(spec) {
+            self.apply(index, Event::Started);
+        }
+    }
+
+    /// Drops a task that has ended from the loop, and from every stage
+    /// waiting on it, keeping the stages' other indices right.
+    fn forget(&mut self, index: usize) -> Slot {
+        for stage in &mut self.stages {
+            stage.tasks.retain(|&task| task != index);
+            for task in &mut stage.tasks {
+                if *task > index {
+                    *task -= 1;
+                }
+            }
+        }
+        self.slots.remove(index)
+    }
+
+    fn deadlines_due(&mut self) {
+        self.stage_deadlines();
+        self.overruns_due();
+    }
+
+    /// Aborts every task a plan stopped that is still running at its
+    /// deadline, with one line each.
+    fn overruns_due(&mut self) {
+        let now = Instant::now();
+        for slot in &mut self.slots {
+            if !slot.overrun_at.is_some_and(|at| at <= now) {
+                continue;
+            }
+            slot.overrun_at = None;
+            if let Some(abort) = &slot.abort {
+                abort.abort();
+                self.effects.log.stop_overran(&slot.spec.id, STAGE_TWO);
+            }
+        }
     }
 
     /// Asks one task to stop. A running task keeps running until it ends;
@@ -568,6 +763,9 @@ impl Supervisor {
         slot.abort = None;
         slot.task.failures = failures_after_run(slot.task.failures, slot.started_at.elapsed());
         self.apply(index, event);
+        if self.slots[index].task.removed {
+            self.removed_ended(index);
+        }
         self.settle_stages();
     }
 
@@ -601,15 +799,17 @@ impl Supervisor {
                 Action::ExcludeMarkets => {
                     let markets = &slot.spec.markets;
                     self.effects.excluder.exclude(&slot.spec.id, markets);
-                    // The table excludes on a failure and only then, so a
-                    // failed writer marks storage down here, never on a stop.
-                    if slot.spec.kind == TaskKind::Writer {
+                    // The table excludes on a failure or a plan's stop, and
+                    // only then, so a failed writer marks storage down here,
+                    // never on a stop.
+                    let failed = !slot.task.removed;
+                    if failed && slot.spec.kind == TaskKind::Writer {
                         self.storage.failed(&writer_failure(&event));
                     }
                     // The run has ended, so nothing of it still writes what
                     // this reads.
-                    if let Some(failed) = &slot.spec.on_failure {
-                        failed();
+                    if let Some(on_failure) = slot.spec.on_failure.as_ref().filter(|_| failed) {
+                        on_failure();
                     }
                 }
                 Action::Log(line) => self.effects.log.write(&TaskLine {

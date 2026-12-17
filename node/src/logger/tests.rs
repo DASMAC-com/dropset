@@ -224,6 +224,13 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             ];
             (lines, include_str!("fixtures/market_status.jsonl"))
         }
+        Msg::TaskStopOverran => (
+            vec![Line::TaskStopOverran {
+                task: "ingest:kraken".into(),
+                deadline_ms: 2_000,
+            }],
+            include_str!("fixtures/task_stop_overran.jsonl"),
+        ),
     }
 }
 

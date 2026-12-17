@@ -270,6 +270,7 @@ their usage and database errors to standard error ("The database"),
 | `market`                   | info  | `id`, `base_decimals`, `quote_decimals`, `address` on a pool | at a manifest load, one per market that is on           |
 | `manifest loaded`          | info  | `rev`, `chains`, `venues`, `markets`; warn at 0 markets      | at a manifest load, after the `market` lines            |
 | `market status`            | info  | the fields below; warn when the new status is excluded       | a market's status changes ("The state store")           |
+| `task stop overran`        | warn  | `task`, `deadline_ms`                                        | a task a plan stopped was aborted ("The supervisor")    |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -1294,9 +1295,9 @@ excluded first, then the task spec's own failure call runs if it has
 one (the writer's, "The writer"), then one line is logged, then the
 restart is scheduled. Only an ingest
 task or a refresher returning `Config` or `Auth` parks; a reload, or a
-node restart, tries every parked task again. Once a stop is asked,
-however a task ends is `Stopped`, with no market excluded, no failure
-line and no restart.
+node restart, tries every parked task again, with its count of failures
+in a row set back to zero. Once a stop is asked, however a task ends is
+`Stopped`, with no market excluded, no failure line and no restart.
 
 The wait before a restart is 1 second, doubling with each failure in a
 row up to 60, plus a random 0 to 25 percent; nothing is taken off. A
@@ -1311,8 +1312,24 @@ its own id as a task-local value. Each task gets a stop handle, a
 child of its kind's, which is a child of the node's. A stop asked
 while a task waits to restart stops the task at once.
 
-A handle reaches the running loop. Its retry call starts every parked
-task again, for the reload to make. Its begin-stop call, the node's
+A handle reaches the running loop. Its apply call, for the reload to
+make, carries out a plan of tasks to stop, to start and to replace in
+one step of the loop, so a stop of the node lands before it or after it,
+never inside it, and answers once the loop has taken it, without waiting
+for any task to end. A task waiting to restart or parked stops at once;
+a running one is told, and aborted with one `task stop overran` line if
+it has not ended within 2 seconds, stage 2's deadline. Once it has ended
+its markets are excluded and the loop forgets it, so its id can be
+started again. A start adds and starts a task with no failures in a row,
+leaving out an id already held or a spec whose kind is not its id's. A
+replacement starts, with a stop handle of its own, once the old run has
+ended, at once for a task waiting or parked; one of an id not held is a
+start. The plan's stops, starts and replacements write no line of their
+own, but each sends its task-state records. Every apply also starts
+again each parked task the plan does not name, from zero failures in a
+row, and names it in its answer. Once a stop is asked the call does
+nothing and answers so, and a replacement whose old run ends after it
+never starts. Its begin-stop call, the node's
 first act on a stop, ends the heartbeat and the health file's timer and
 counts a stop as asked of every task without telling any of them: a task
 waiting to restart or parked is stopped at once, and a running one is

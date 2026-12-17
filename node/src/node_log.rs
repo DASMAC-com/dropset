@@ -1,11 +1,13 @@
 //! The supervisor's effects as the node runs them: its heartbeat, its
-//! `health file failed` line and the panic hook's `fatal` line go to the
-//! node's logger. The writer, the one task kind registered, owns no market
-//! and returns only at a stop, so nothing excludes a market or writes a
-//! `task …` line; its task-state records are not sent, since the records
-//! design owns their fields. Each arrives with the code that needs it.
+//! `health file failed` and `task stop overran` lines and the panic
+//! hook's `fatal` line go to the node's logger. The writer, the one task
+//! kind registered, owns no market and returns only at a stop, so nothing
+//! excludes a market or writes a `task …` line; its task-state records
+//! are not sent, since the records design owns their fields. Each arrives
+//! with the code that needs it.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::health::WriteFailed;
 use crate::logger::{Beat, FatalError, Line, Logger};
@@ -47,6 +49,13 @@ impl TaskLog for NodeLog {
         self.0.log(&Line::HealthFileFailed {
             path: failed.path.clone(),
             error: failed.error.clone(),
+        });
+    }
+
+    fn stop_overran(&mut self, task: &TaskId, deadline: Duration) {
+        self.0.log(&Line::TaskStopOverran {
+            task: task.to_string(),
+            deadline_ms: u64::try_from(deadline.as_millis()).unwrap_or(u64::MAX),
         });
     }
 

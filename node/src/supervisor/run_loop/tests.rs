@@ -33,6 +33,8 @@ enum Act {
     UntilStop(Result<(), AdapterError>),
     /// Ignores its stop and waits on a timer for good.
     IgnoreStop,
+    /// Waits for its stop, then takes this long to return `Ok`.
+    StopAfter(Duration),
 }
 
 fn failed(text: &str) -> Act {
@@ -81,6 +83,11 @@ fn fake(journal: &Journal, id: &TaskId, runs: Runs, acts: Vec<Act>) -> TaskSpec 
                 Act::IgnoreStop => loop {
                     tokio::time::sleep(Duration::from_secs(3_600)).await;
                 },
+                Act::StopAfter(ending) => {
+                    context.stop.wait().await;
+                    tokio::time::sleep(ending).await;
+                    Ok(())
+                }
             }
         }
     })
@@ -292,23 +299,24 @@ async fn config_and_auth_park_until_the_retry_call() {
     assert_eq!(times(&journal, is_ran).len(), 1, "nothing restarts it");
     assert_eq!(handle.counts().parked, 1);
 
-    handle.retry_parked();
+    let retried = handle.apply(Plan::default()).await.unwrap();
+    assert_eq!(retried.retried, std::slice::from_ref(&id));
     journal.until(3, is_line).await;
-    handle.retry_parked();
+    handle.apply(Plan::default()).await.unwrap();
     journal.until(3, is_ran).await;
 
-    // The retry keeps the failures in a row: a reload resets nothing.
+    // The retry sets the failures in a row to zero.
     let expected = [
         LogLine::Parked {
             error_kind: ErrorKind::Config,
             failures: 1,
         },
-        LogLine::Restarted { failures: 1 },
+        LogLine::Restarted { failures: 0 },
         LogLine::Parked {
             error_kind: ErrorKind::Auth,
-            failures: 2,
+            failures: 1,
         },
-        LogLine::Restarted { failures: 2 },
+        LogLine::Restarted { failures: 0 },
     ];
     assert_eq!(lines(&journal), expected);
     let parked = line(&id, expected[0], Some("bad product"), None);
@@ -888,4 +896,5 @@ async fn the_heartbeat_reports_storage() {
     assert_eq!(storage, [Some(0), Some(30), None]);
 }
 
+mod apply;
 mod health;

@@ -139,6 +139,9 @@ pub enum Line {
         previous: Status,
         previous_secs: u64,
     },
+    /// A task a plan stopped had not ended by the deadline, and was
+    /// aborted.
+    TaskStopOverran { task: String, deadline_ms: u64 },
 }
 
 /// A status's name on a line, without its reason.
@@ -291,6 +294,7 @@ msgs! {
     Market => "market",
     ManifestLoaded => "manifest loaded",
     MarketStatus => "market status",
+    TaskStopOverran => "task stop overran",
 }
 
 impl Line {
@@ -315,6 +319,7 @@ impl Line {
             Line::Market { .. } => Msg::Market,
             Line::ManifestLoaded { .. } => Msg::ManifestLoaded,
             Line::MarketStatus { .. } => Msg::MarketStatus,
+            Line::TaskStopOverran { .. } => Msg::TaskStopOverran,
         }
     }
 
@@ -339,7 +344,8 @@ impl Line {
             | Line::PidFileRemovalFailed { .. }
             | Line::HealthFileFailed { .. }
             | Line::RecordsGapClosed { .. }
-            | Line::ManifestRowLeftOut { .. } => Level::Warn,
+            | Line::ManifestRowLeftOut { .. }
+            | Line::TaskStopOverran { .. } => Level::Warn,
             Line::Fatal { .. }
             | Line::StorageDown { .. }
             | Line::RecordsDropped { .. }
@@ -531,6 +537,9 @@ impl Line {
                     ("previous_secs", number(*previous_secs)),
                 ]);
                 fields
+            }
+            Line::TaskStopOverran { task, deadline_ms } => {
+                vec![("task", text(task)), ("deadline_ms", number(*deadline_ms))]
             }
         }
     }
