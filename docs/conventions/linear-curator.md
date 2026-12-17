@@ -268,8 +268,9 @@ sends the curator, **one message per turn that needs it**:
 - **A body change to hand over** — a mid-flight change that must persist,
   or a ratified spec file to copy into an implementing issue ("Who files
   what"'s mid-flight source). The scheduler appends no note to a Todo body:
-  context for a session not yet launched goes in its kick-off file,
-  context for a live one is a message.
+  the dispatch records a launch's kick-off on its issue, other input for
+  a session yet to launch is the curator's to append (`planning-document.md`
+  → "The test"), and context for a live one is a message.
 - **A word of direction** the operator gave in the scheduler's tab ("this
   before that") — messaged in that turn; the scheduler dispatches on it
   once the curator answers that it does not conflict with the board, or

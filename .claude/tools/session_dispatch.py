@@ -693,16 +693,23 @@ def add_kickoff_input(stored: str, text: str, day: str) -> str | None:
     of its level or above), never duplicated; otherwise it is appended.
     """
     text = text.strip()
+    if not text:
+        return None
     lines = stored.rstrip().split("\n") if stored.strip() else []
     start = next((i for i, ln in enumerate(lines) if ln == KICKOFF_HEADING), None)
     entry = f"**{day}**\n\n{text}"
     if start is None:
         head = "\n".join(lines)
         return (f"{head}\n\n" if head else "") + f"{KICKOFF_HEADING}\n\n{entry}\n"
-    end = next(
-        (i for i in range(start + 1, len(lines)) if re.match(r"#{1,2} ", lines[i])),
-        len(lines),
-    )
+    # The section ends at the next heading outside a code fence.
+    end = len(lines)
+    fenced = False
+    for i in range(start + 1, len(lines)):
+        if lines[i].lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced and re.match(r"#{1,2} ", lines[i]):
+            end = i
+            break
     if text in "\n".join(lines[start:end]):
         return None
     section = "\n".join(lines[:end]).rstrip()

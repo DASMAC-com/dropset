@@ -2312,7 +2312,7 @@ class KickoffRecord(unittest.TestCase):
         calls = []
 
         def post(key, query, variables):
-            calls.append(variables)
+            calls.append((query, variables))
             if "description" in variables:
                 return {"issueUpdate": {"success": True}}
             return {"issue": {"id": "u1", "description": "Body"}}
@@ -2323,7 +2323,50 @@ class KickoffRecord(unittest.TestCase):
                     [self._slot()], {"7": "Do X.\n"}, "2026-12-16"
                 )
         self.assertEqual(failed, [])
-        self.assertIn(self.HEAD, calls[-1]["description"])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1][0], session_dispatch.linear_issue._BODY_MUTATION)
+        self.assertEqual(calls[1][1]["id"], "u1")
+        self.assertIn(self.HEAD, calls[1][1]["description"])
+
+    def test_present_text_and_other_issue_write_nothing(self):
+        calls = []
+
+        def post(key, query, variables):
+            calls.append(query)
+            return {"issue": {"id": "u1", "description": stored}}
+
+        stored = session_dispatch.add_kickoff_input("Body", "Do X.", "2026-12-15")
+        with unittest.mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
+            with unittest.mock.patch("linear_issue._post", post):
+                failed = session_dispatch.record_kickoffs(
+                    [self._slot()], {"7": "Do X.\n"}, "2026-12-16"
+                )
+                failed += session_dispatch.record_kickoffs(
+                    [self._slot()], {"8": "Other.\n"}, "2026-12-16"
+                )
+        self.assertEqual(failed, [])
+        self.assertEqual(len(calls), 1)
+
+    def test_failed_write_is_reported(self):
+        def post(key, query, variables):
+            if "description" in variables:
+                return {"issueUpdate": {"success": False}}
+            return {"issue": {"id": "u1", "description": "Body"}}
+
+        with unittest.mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
+            with unittest.mock.patch("linear_issue._post", post):
+                failed = session_dispatch.record_kickoffs(
+                    [self._slot()], {"7": "Do X.\n"}, "2026-12-16"
+                )
+        self.assertEqual(len(failed), 1)
+
+    def test_fenced_heading_line_does_not_end_the_section(self):
+        text = "Run:\n\n```sh\n# comment\nmake\n```"
+        once = session_dispatch.add_kickoff_input("Body", text, "2026-12-16")
+        self.assertIsNone(session_dispatch.add_kickoff_input(once, text, "2026-12-17"))
+
+    def test_empty_text_adds_nothing(self):
+        self.assertIsNone(session_dispatch.add_kickoff_input("Body", "  \n", "d"))
 
     def test_failed_append_is_reported_not_raised(self):
         with unittest.mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": ""}):
