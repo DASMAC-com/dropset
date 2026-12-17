@@ -138,21 +138,36 @@ class TheDefaultPools(CargoPoolHarness):
         target, _ = self._pool(REPO, env={"HOME": "/home/user"})
         self.assertEqual(target, "/home/user/.cargo/target/dropset")
 
-    def test_the_hook_derives_no_job_bound(self):
-        # `CARGO_BUILD_JOBS` is required from the runtime config; the launch
-        # refuses without it, so the hook no longer guesses one from the cores.
+    def test_an_unset_key_exports_no_job_bound(self):
+        # The launch gate names the missing key; the hook guesses nothing.
         _, jobs = self._pool(REPO)
         self.assertEqual(jobs, _UNSET)
 
-    def test_a_reload_drops_the_old_hooks_derived_bound(self):
-        # The pre-required hook exported its guess and recorded it as owned;
-        # a re-source after the pull must not let it pass the launch check.
-        old = (
-            "_DS_CARGO_POOL_OWNED[CARGO_BUILD_JOBS]=16; "
-            "export CARGO_BUILD_JOBS=16; _ds_cargo_pool; "
-        )
-        _, jobs = self._pool(REPO, pin=old)
+    def test_the_key_is_exported_as_the_job_bound(self):
+        _, jobs = self._pool(REPO, config={"cargo_pool.build_jobs": 6})
+        self.assertEqual(jobs, "6")
+
+    def test_a_malformed_key_exports_no_job_bound(self):
+        for bad in ("0", "2.5", "many"):
+            with self.subTest(bad=bad):
+                _, jobs = self._pool(REPO, config={"cargo_pool.build_jobs": bad})
+                self.assertEqual(jobs, _UNSET)
+
+    def test_a_shell_outside_any_checkout_exports_no_bound(self):
+        _, jobs = self._pool(self.outside, config={"cargo_pool.build_jobs": 6})
         self.assertEqual(jobs, _UNSET)
+
+    def test_leaving_the_checkout_unsets_the_hooks_bound(self):
+        _, jobs = self._pool(REPO, self.outside, config={"cargo_pool.build_jobs": 6})
+        self.assertEqual(jobs, _UNSET)
+
+    def test_a_hand_pin_of_the_job_bound_survives_the_key(self):
+        _, jobs = self._pool(
+            REPO,
+            pin="export CARGO_BUILD_JOBS=8; _ds_cargo_pool; ",
+            config={"cargo_pool.build_jobs": 6},
+        )
+        self.assertEqual(jobs, "8")
 
     def test_a_hand_pin_of_the_job_bound_survives(self):
         _, jobs = self._pool(REPO, pin="export CARGO_BUILD_JOBS=8; _ds_cargo_pool; ")
@@ -485,6 +500,69 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
                 str(self.base / WRAPPER),
             ),
         )
+
+
+@unittest.skipUnless(ZSH, _NEEDS_ZSH)
+class TheItermLinesRunTwice(CargoPoolHarness):
+    """The init carries the profile's old tty and title lines: with a profile
+    that still has them, both run twice without error."""
+
+    UUID = "3156-test-uuid"
+
+    def _source(self, *, disabled=False, twice=True):
+        tty_file = Path("/tmp") / f"iterm-session-tty-{self.UUID}"
+        self.addCleanup(lambda: tty_file.unlink(missing_ok=True))
+        tty_file.unlink(missing_ok=True)
+        source = 'source "%s"; ' % INIT
+        script = (
+            'tty > "/tmp/iterm-session-tty-${ITERM_SESSION_ID##*:}"; '
+            "DISABLE_AUTO_TITLE=true; "
+            + source * (2 if twice else 1)
+            + 'print -r -- "title=$DISABLE_AUTO_TITLE"'
+        )
+        result = subprocess.run(
+            [ZSH, "-c", script],
+            capture_output=True,
+            text=True,
+            env=hermetic_env(
+                Path(self.outside) / "claude-home",
+                *_SUITE_OWNED_ENV,
+                env={"ITERM_SESSION_ID": f"w0t0p0:{self.UUID}"},
+                config={"iterm.disabled": disabled},
+            ),
+        )
+        return result, tty_file
+
+    def test_the_map_and_the_title_switch_are_written_twice_harmlessly(self):
+        result, tty_file = self._source()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("title=true", result.stdout.splitlines())
+        self.assertTrue(tty_file.exists())
+
+    def _init_alone(self, disabled):
+        # No stand-in profile line: only the init writes the map.
+        tty_file = Path("/tmp") / f"iterm-session-tty-{self.UUID}"
+        self.addCleanup(lambda: tty_file.unlink(missing_ok=True))
+        tty_file.unlink(missing_ok=True)
+        subprocess.run(
+            [ZSH, "-c", 'source "%s"' % INIT],
+            capture_output=True,
+            text=True,
+            check=True,
+            env=hermetic_env(
+                Path(self.outside) / "claude-home",
+                *_SUITE_OWNED_ENV,
+                env={"ITERM_SESSION_ID": f"w0t0p0:{self.UUID}"},
+                config={"iterm.disabled": disabled},
+            ),
+        )
+        return tty_file
+
+    def test_the_init_writes_the_map_keyed_by_the_bare_uuid(self):
+        self.assertTrue(self._init_alone(disabled=False).exists())
+
+    def test_the_opt_out_writes_no_map_from_the_init(self):
+        self.assertFalse(self._init_alone(disabled=True).exists())
 
 
 if __name__ == "__main__":

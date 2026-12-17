@@ -65,7 +65,7 @@ FLEET = {
     "fleet.total": "16",
     "fleet.cpu_load_max": "16",
     "cargo_pool.lanes": "2",
-    "CARGO_BUILD_JOBS": "8",
+    "cargo_pool.build_jobs": "8",
 }
 
 
@@ -274,7 +274,7 @@ class SharedLauncherTest(unittest.TestCase):
             ("fleet.total", "2.5"),
             ("fleet.cpu_load_max", "lots"),
             ("cargo_pool.lanes", "0"),
-            ("CARGO_BUILD_JOBS", "8.5"),
+            ("cargo_pool.build_jobs", "8.5"),
         ):
             with self.subTest(var=var, raw=raw):
                 got = run('_ds_claude "claude-adv-1[1m]"', **TIERS, **{var: raw})
@@ -284,23 +284,49 @@ class SharedLauncherTest(unittest.TestCase):
 
     def test_no_fleet_knob_is_exported_and_the_job_bound_is(self) -> None:
         # The probe reads the dev config itself, so no knob rides the
-        # environment; cargo reads its job bound from it, so a plain profile
-        # assignment of it is exported.
+        # environment; cargo reads its job bound from it, so a bare shell's
+        # launch exports the key's value as `CARGO_BUILD_JOBS`.
         got = run(
-            "CARGO_BUILD_JOBS=6; _ds_claude m; "
-            'print -r -- "TOTAL=$(printenv fleet_total)"; '
+            '_ds_claude m; print -r -- "TOTAL=$(printenv fleet_total)"; '
             'print -r -- "JOBS=$(printenv CARGO_BUILD_JOBS)"',
-            **{"fleet.total": "12", "CARGO_BUILD_JOBS": ""},
+            **{"fleet.total": "12", "cargo_pool.build_jobs": "6"},
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertIn("TOTAL=", got.stdout.splitlines())
         self.assertIn("JOBS=6", got.stdout.splitlines())
 
+    def test_an_old_profile_line_stands_in_for_an_unset_key(self) -> None:
+        # Both profiles work at once: a profile that still sets the variable
+        # satisfies the gate, and its value is the one exported.
+        got = run(
+            "CARGO_BUILD_JOBS=6; _ds_claude m; "
+            'print -r -- "JOBS=$(printenv CARGO_BUILD_JOBS)"',
+            **{"cargo_pool.build_jobs": ""},
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("JOBS=6", got.stdout.splitlines())
+
+    def test_a_duplicated_job_bound_runs_twice_without_error(self) -> None:
+        got = run(
+            "export CARGO_BUILD_JOBS=8; _ds_claude m; "
+            'print -r -- "JOBS=$(printenv CARGO_BUILD_JOBS)"',
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("JOBS=8", got.stdout.splitlines())
+
+    def test_a_malformed_inherited_job_bound_is_refused_not_exported(self) -> None:
+        got = run(
+            'export CARGO_BUILD_JOBS=abc; _ds_claude "claude-adv-1[1m]"',
+            **TIERS,
+        )
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("cargo_pool.build_jobs ('abc') is not", got.stderr)
+
     def test_the_cargo_knobs_bind_only_while_the_pool_is_on(self) -> None:
-        unset = {"cargo_pool.lanes": "", "CARGO_BUILD_JOBS": ""}
+        unset = {"cargo_pool.lanes": "", "cargo_pool.build_jobs": ""}
         refused = run('_ds_claude "claude-adv-1[1m]"', **TIERS, **unset)
         self.assertEqual(refused.returncode, 1)
-        self.assertIn("CARGO_BUILD_JOBS is unset", refused.stderr)
+        self.assertIn("cargo_pool.build_jobs is unset", refused.stderr)
         off = run(
             '_ds_claude "claude-adv-1[1m]"',
             **TIERS,

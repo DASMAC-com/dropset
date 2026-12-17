@@ -472,10 +472,12 @@ fifth of its threshold, and 980,000 clears the default by fourteen snoozes
 Raise either key past the window less its snoozes and a compaction comes
 first; this relation is the check when they move.
 
+Settled policy: one window for every role, at the default (whatever the
+model allows); no per-role window, no config check tying it to the cycle
+thresholds, and only the board sessions cycle.
+
 `dev_config.py compare` fails while the shell profile still sets the
-variable: delete that line (the attended profile chore). The launch's own
-value wins inside a session, but the profile's would still reach every
-other process the shell starts.
+variable: delete that line (the attended profile chore).
 
 ## The exit estimate
 

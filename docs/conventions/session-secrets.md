@@ -2,28 +2,29 @@
 
 ## Shell setup (`~/.zshrc`)
 
-The attend toggle needs a stable session→tty map. The profile holds the
-shell's own setup only: the project's runtime config (model ids, the
-1Password coordinates, the Linear ids, the fleet knobs) is the dev
-config file ("The resolver and its config", below), and `DROPSET_LINEAR_API_KEY`
-is a secret, resolved separately ("Session secrets", below).
+The profile's end state is **two lines**: the package manager's line and
+the one guarded source of `.claude/shell/init.zsh`, placed **above** the
+shell framework's own source line. The project's runtime config (model
+ids, the 1Password coordinates, the Linear ids, the fleet knobs, the
+cargo job bound) is the dev config file ("The resolver and its config",
+below), and `DROPSET_LINEAR_API_KEY` is a secret, resolved separately
+("Session secrets", below). What the profile once carried for the iTerm
+integration lives in the init, so both profiles work at once and a line
+left in the profile runs twice, harmlessly:
 
-- **Session→tty registration**, keyed by the *stable* session UUID:
-
-  ```sh
-  if [ -n "$ITERM_SESSION_ID" ]; then
-    tty > "/tmp/iterm-session-tty-${ITERM_SESSION_ID##*:}"
-  fi
-  ```
-
+- **Session→tty registration**, written once when the init is sourced,
+  under `$ITERM_SESSION_ID` and the `iterm.disabled` opt-out, as
+  `/tmp/iterm-session-tty-<uuid>` keyed by the *stable* session UUID.
   Key by the UUID only (`${ITERM_SESSION_ID##*:}`), **not** the whole
   `$ITERM_SESSION_ID`: its leading `wNtNpN` window/tab/pane prefix drifts
   when a pane is moved or split, so a coprocess launched later would look
-  under a different key than the shell registered. Keep this rationale
-  so the line isn't "simplified" back to the full id.
+  under a different key than the shell registered. The rationale stays
+  beside the init's line so it isn't "simplified" back to the full id.
 
 - **`DISABLE_AUTO_TITLE=true`** — stops the shell from re-titling the
-  tab out from under the integration.
+  tab out from under the integration. The init sets it as its first act,
+  so a profile sourcing the init above the framework needs no line of
+  its own; the init needs nothing from a framework.
 
 ## Session secrets
 
@@ -99,12 +100,12 @@ secret fails at the first read.
 That same file carries the non-secret launch knobs too — the `[models]`
 tier table (`session-helpers.md` → "Substrate"), `aws.profile`
 (`plan-sessions-and-gates.md` → "The AWS login gate") and the
-`[cargo_pool]` pair (`fleet-and-cargo-pool.md` → "Lanes") — each
+`[cargo_pool]` knobs (`fleet-and-cargo-pool.md` → "Lanes") — each
 documented where its consumer is rather than listed twice here. They are
 untracked for different reasons: the `[secrets]` refs because they are
 credential coordinates, the rest because they name one machine's setup.
-`CARGO_BUILD_JOBS`, cargo's own name, stays the operator's line in the
-shell profile.
+`cargo_pool.build_jobs` reaches cargo as `CARGO_BUILD_JOBS`, exported by
+the pool's directory hook, so the profile carries no line for it.
 
 **Nothing is exported.** The shell init reads each value at its point of use
 through the reader's `shell` subcommand, into function locals (`_ds_cfg`), so no
@@ -167,10 +168,12 @@ daily digest's `## Wait` section reads them back. The probe's knobs sit in the
 same file. The first two are **required**: unset or malformed, the probe answers
 no reading naming the key and the launcher refuses the launch, as it does
 an unset model tier. The cargo pool's two knobs are required in the same way
-while the pool is on (`fleet-and-cargo-pool.md` → "Both knobs are required").
-The launcher exports none of them: the probe reads the file itself, and only
-`CARGO_BUILD_JOBS`, which cargo reads from its environment, is exported once
-the gate passes.
+while the pool is on (`fleet-and-cargo-pool.md` → "Both knobs are required");
+the gate takes `cargo_pool.build_jobs`, falling back to an inherited
+`CARGO_BUILD_JOBS` while a profile still sets it, and refuses naming the key
+only when both are unset. The launcher exports none of them: the probe reads
+the file itself, and only `CARGO_BUILD_JOBS`, which cargo reads from its
+environment, is exported (by the pool's hook, else the gate on success).
 
 The dispatcher (`session_dispatch.py`, and `fleet_resume.py` through its gate)
 reads the `[fleet]` knobs and the architects' cap from the file at each call,
@@ -228,18 +231,19 @@ fleet.
 A daily role's **cycle relaunch** runs the launch gate (`_ds_fleet_knobs`)
 before it relaunches in the tab's old shell, and the gate reads the file
 live, so a knob raised since the tab opened reaches the cycled session and
-a knob still missing refuses the relaunch by name. `CARGO_BUILD_JOBS` keeps
-the value the tab's shell was opened with.
+a knob still missing refuses the relaunch by name. `CARGO_BUILD_JOBS`,
+exported by the cargo pool's hook, keeps the value the tab's shell was
+opened with.
 
-| Knob                    | Default      | Bounds                                                                                 |
-| ----------------------- | ------------ | -------------------------------------------------------------------------------------- |
-| `fleet.total`           | required     | live top-level clients of every class at once                                          |
-| `fleet.cpu_load_max`    | required     | the one-minute load average (cores in use) past which no builder starts                |
-| `fleet.build_wait_s`    | 120          | a pool-lock wait at or past this refuses another builder                               |
-| `fleet.reserve_gb`      | physical ÷ 8 | memory headroom kept free; below it every class is refused                             |
-| `fleet.architect_total` | unset        | live plan sessions at once, each still one of the total; unset, the total alone binds  |
-| `cargo_pool.lanes`      | required     | the pool's build lanes (`fleet-and-cargo-pool.md` → "Lanes"), in each launch record    |
-| `CARGO_BUILD_JOBS`      | required     | compiler processes one build runs, from the shell profile; lanes × jobs is the ceiling |
+| Knob                    | Default      | Bounds                                                                                |
+| ----------------------- | ------------ | ------------------------------------------------------------------------------------- |
+| `fleet.total`           | required     | live top-level clients of every class at once                                         |
+| `fleet.cpu_load_max`    | required     | the one-minute load average (cores in use) past which no builder starts               |
+| `fleet.build_wait_s`    | 120          | a pool-lock wait at or past this refuses another builder                              |
+| `fleet.reserve_gb`      | physical ÷ 8 | memory headroom kept free; below it every class is refused                            |
+| `fleet.architect_total` | unset        | live plan sessions at once, each still one of the total; unset, the total alone binds |
+| `cargo_pool.lanes`      | required     | the pool's build lanes (`fleet-and-cargo-pool.md` → "Lanes"), in each launch record   |
+| `cargo_pool.build_jobs` | required     | compiler processes one build runs (`CARGO_BUILD_JOBS`); lanes × jobs is the ceiling   |
 
 ### The boundary
 
