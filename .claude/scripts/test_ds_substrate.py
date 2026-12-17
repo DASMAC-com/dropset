@@ -256,6 +256,20 @@ class VerbLaunch(SubstrateHarness):
         )
         self.assertIn("SHELL=unset", out)
 
+    def test_the_bare_picker_hands_the_client_the_auto_compact_window(self):
+        # `issue resume` skips `_ds_claude`, so it sets the window itself.
+        result, out = self._launch("issue resume")
+        self.assertIn("WINDOW=1000000 ", out, result.stderr)
+        result, out = self._launch(
+            "issue resume", env={"session.autocompact_window": "400000"}
+        )
+        self.assertIn("WINDOW=400000 ", out, result.stderr)
+        _, out = self._launch(
+            'issue resume; print -r -- "SHELL=$(printenv'
+            ' CLAUDE_CODE_AUTO_COMPACT_WINDOW || print unset)"'
+        )
+        self.assertIn("SHELL=unset", out)
+
     def test_plan_anthropic_is_the_subscription_override(self):
         result, out = self._launch("schedule anthropic", env=self._TOKEN)
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)

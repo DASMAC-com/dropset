@@ -2088,6 +2088,26 @@ class ExitBrief(unittest.TestCase):
         report["reached_review"] = False
         self.assertNotIn("Opening rebase", sm.to_brief(report, "x", 5))
 
+    def test_the_opening_rebase_row_carries_the_tools_own_outcome(self):
+        report = self._build_report()
+        for lead, said in sm.TOOL_OUTCOMES.items():
+            hit = sm._TOOL_OUTCOME_RE.search(f"rebase: {lead}origin/main")
+            self.assertIsNotNone(hit, lead)
+            self.assertEqual(sm.TOOL_OUTCOMES[hit.group(1)], said)
+        report["rebase_episodes"] = [
+            sm.RebaseEpisode(
+                kind="rebase",
+                phase="opening",
+                conflicted=False,
+                moved=False,
+                at=None,
+                index=0,
+                outcome=sm.TOOL_OUTCOMES["HELD"],
+            )
+        ]
+        text = sm.to_brief(report, "x", 5, sm.BriefContext())
+        self.assertIn("Opening rebase  no, held for a predicted conflict", text)
+
     def test_a_session_with_no_episode_prints_no_second_table(self):
         report = self._build_report()
         report["rebase_episodes"] = []

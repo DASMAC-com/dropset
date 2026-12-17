@@ -65,9 +65,14 @@ import re
 import sys
 from pathlib import Path
 
+import estimate_field
 import grows_field
 import linear_api
 import skill_size
+
+# A part that states no `**Estimate**:` of its own counts this many changed
+# lines toward the batch's summed line (a trim part is a small edit).
+DEFAULT_PART_LINES = 40
 
 ENDPOINT = linear_api.ENDPOINT
 
@@ -449,13 +454,20 @@ def batch_body(parts: list[tuple[int, str, str, str]]) -> str:
     curator's review checks, which a per-part line would leave scattered."""
     sections: list[str] = []
     totals: dict[str, int] = {}
+    estimate = 0
     for number, key, title, raw in parts:
         stripped, grows = part_grows(key, raw)
+        stripped, size, _ = estimate_field.extract(stripped)
+        estimate += DEFAULT_PART_LINES if size is None else size
         totals = grows_field.add(totals, grows)
         sections.append(render_part(number, key, title, stripped))
     body = "\n".join(sections)
-    line = grows_field.render(totals)
-    return f"{body}\n{line}\n" if line else body
+    lines = [
+        line
+        for line in (grows_field.render(totals), estimate_field.render(estimate))
+        if line and parts
+    ]
+    return f"{body}\n" + "\n\n".join(lines) + "\n" if lines else body
 
 
 def render_part(number: int, key: str, title: str, body: str) -> str:

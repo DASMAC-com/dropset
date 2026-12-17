@@ -561,6 +561,43 @@ class GrowsTests(unittest.TestCase):
         )
 
 
+class EstimateTests(unittest.TestCase):
+    """The survivor carries one ``**Estimate**:``, the folded bodies' sum."""
+
+    @staticmethod
+    def _data(estimates):
+        issues = []
+        for n, est in enumerate(estimates, start=1):
+            body = f"Body {n}.\n\n**Fingerprint**: a:{n}\n"
+            if est:
+                body += f"\n**Estimate**: \\~{est} changed lines\n"
+            issues.append(
+                {"id": f"ENG-{n}", "number": n, "title": f"T{n}", "description": body}
+            )
+        return {"survivor": "ENG-1", "issues": issues}
+
+    def test_estimates_sum_into_one_line(self):
+        out = assemble(self._data([100, 60, 1200]))
+        self.assertEqual(out["estimate"], 1360)
+        self.assertEqual(out["description"].count("**Estimate**:"), 1)
+        self.assertTrue(
+            out["description"].endswith("**Estimate**: \\~1360 changed lines")
+        )
+
+    def test_patch_ops_replace_the_survivors_line_and_append_the_sum(self):
+        out = assemble(self._data([100, 60]))
+        ops = out["patch_ops"]
+        self.assertEqual(ops[0]["op"], "replace")
+        self.assertIn("**Estimate**: \\~100 changed lines", ops[0]["old_string"])
+        self.assertEqual(ops[-1]["op"], "append")
+        self.assertIn("**Estimate**: \\~160 changed lines", ops[-1]["text"])
+
+    def test_no_estimate_anywhere_adds_no_line(self):
+        out = assemble(self._data([0, 0]))
+        self.assertIsNone(out["estimate"])
+        self.assertNotIn("**Estimate**", out["description"])
+
+
 class RawTouchesLineTests(unittest.TestCase):
     """The anchor is built from the stored line, not the parsed globs."""
 

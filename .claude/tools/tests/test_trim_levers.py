@@ -506,11 +506,21 @@ class ComposeOneTests(unittest.TestCase):
     def test_part_grows_lines_become_one_summed_line_at_the_end(self):
         body, _ = tl.compose_one(self.GROWING)
         self.assertEqual(body.count("**Grows**:"), 1)
-        self.assertTrue(
-            body.endswith(
-                "\n\n**Grows**: .claude/skills/a/SKILL.md +~150, ./CLAUDE.md +~20\n"
-            )
+        self.assertIn(
+            "\n\n**Grows**: .claude/skills/a/SKILL.md +~150, ./CLAUDE.md +~20\n\n",
+            body,
         )
+
+    def test_the_batch_ends_in_one_summed_estimate_line(self):
+        body, _ = tl.compose_one(self.GROWING)
+        self.assertEqual(body.count("**Estimate**:"), 1)
+        self.assertTrue(body.endswith("\n\n**Estimate**: \\~120 changed lines\n"))
+
+    def test_a_part_estimate_is_summed_in_place_of_the_default(self):
+        text = "## a:one | One\n\nx\n\n**Estimate**: \\~75 changed lines\n"
+        body, _ = tl.compose_one(text)
+        self.assertEqual(body.count("**Estimate**:"), 1)
+        self.assertIn("**Estimate**: \\~75 changed lines", body)
 
     def test_a_malformed_part_grows_line_refuses_naming_the_part(self):
         with self.assertRaisesRegex(TrimLeversError, "part a:one"):
