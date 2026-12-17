@@ -32,7 +32,7 @@ calibrates one per session for its token-turn line) is never a reason to move
 a cap. A rendered ``.claude/shared/`` region counts in full: rendering solves
 sync, not size.
 
-**One cap per subject, no exceptions** — for A and B. ``--check`` fails any
+**One cap per subject, no exceptions.** ``--check`` fails any
 subject larger than its cap; an over-cap entry file is split into siblings or
 its procedure moved into a tool, never excused.
 
@@ -392,7 +392,7 @@ def delta_rows(
         else:
             mark = " "
         lines.append(
-            f"{mark} {delta:>8}  {subject.size:>9,} / {subject.cap:>9,} cap     "
+            f"{mark} {delta:>8}  {subject.size:>9,} / {subject.cap:>9,} cap "
             f"room {room:>8,}  {subject.key}"
         )
     return lines, over
@@ -541,8 +541,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"\nskill-size: {len(failures)} failure(s). An entry file, description "
         "or CLAUDE.md over its cap moves material into a sibling or a tool; a "
-        "bounded file makes room in the same PR. There is no exception to "
-        "admit.",
+        "bounded file makes room in the same PR. There is no exception to admit.",
         file=sys.stderr,
     )
     return 1
