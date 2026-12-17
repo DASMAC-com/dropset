@@ -9,7 +9,6 @@
 // cspell:word attnotnull
 // cspell:word attnum
 // cspell:word attrdef
-// cspell:word attrelid
 // cspell:word atttypid
 // cspell:word atttypmod
 // cspell:word conname

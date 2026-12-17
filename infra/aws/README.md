@@ -436,29 +436,36 @@ its statements through the Data API as the master user, in one transaction, on
 the stack's create and on every update that changes them. Each deploy that runs
 them sets the role to exactly the declared state, so a hand edit is put back at
 the next one (raising the `RoleRevision` parameter by one re-runs them with no
-other change): a login with no password, a member of `rds_iam` and of nothing
-else, `statement_timeout` 30 s and `idle_in_transaction_session_timeout` 60 s,
-`USAGE` on the `ReaderSchema` schema (default `public`) and `SELECT` on each
-table there named `record_*` or `manifest_*`, with every other privilege it
-holds, default privileges included, revoked. A grant on a table runs as the
-table's owner. A table a migration creates later is covered without a deploy:
-the event trigger `node_read_select` (its function is in the schema
-`node_read_trigger`) grants `SELECT` on a new prefixed table in that schema as
-its creator. It does nothing while `node_read` does not exist, and turns any
-failure into a warning, so it never fails a migration; a table renamed onto a
-prefix gets its grant at the next deploy. `DatabaseName` (default `postgres`)
-and `ReaderSchema` must match the database and schema the `node` user's
-migrations run in. A stack delete leaves the role in place, and says so;
-dropping it is a separate, deliberate act. A reader's stack attaches the managed
-policy exported as `dropset-node-prod-database-node-read-policy-arn`, which
-allows `rds-db:connect` as `node_read` on this cluster only.
+other change): a login with no password and no other role attribute, a member of
+`rds_iam` (without admin option) and of nothing else, `statement_timeout` 30 s
+and `idle_in_transaction_session_timeout` 60 s with no other setting in any
+database, `USAGE` on the `ReaderSchema` schema (default `public`) and `SELECT`
+on each table there named `record_*` or `manifest_*`. Every other grant it holds
+on a schema, table, column, sequence, routine or this database, and every
+default privilege naming it, is revoked; what `PUBLIC` holds by default
+(`CONNECT`, `TEMPORARY`, `EXECUTE` on a routine granted to `PUBLIC`) it keeps. A
+grant on an object runs as the object's owner. Invoking the function runs
+whatever statements its event carries as the master user, so permission to
+invoke it is master access to the database; no committed policy grants it. A
+table a migration creates later is covered without a deploy: the event trigger
+`node_read_select` (its function is in the schema `node_read_trigger`) grants
+`SELECT` on a new prefixed table in that schema as its creator. It does nothing
+while `node_read` does not exist, and turns any failure into a warning, so it
+never fails a migration; a table renamed onto a prefix gets its grant at the
+next deploy. `DatabaseName` (default `postgres`) and `ReaderSchema` must match
+the database and schema the `node` user's migrations run in. A stack delete
+leaves the role in place, and says so; dropping it is a separate, deliberate
+act. A reader's stack attaches the managed policy exported as
+`dropset-node-prod-database-node-read-policy-arn`, which allows `rds-db:connect`
+as `node_read` on this cluster only.
 
 After a deploy, `infra/aws/checks/node-read.sql` is the acceptance check: run it
 through the Data API in `DatabaseName` (`aws rds-data execute-statement` with
 the cluster ARN, the master secret's ARN and `--sql file://…`). It reads only
-the catalog and returns one row per violation (a table whose `SELECT` does not
-match the declaration, any write privilege, a missing login, a missing event
-trigger), so an empty result is a pass.
+the catalog and returns one row per departure from the declaration above
+(table or column privileges, role attributes, settings, memberships, `CREATE`
+on the schema or the database, default privileges, the event trigger), so an
+empty result is a pass. It assumes the default `ReaderSchema`, `public`.
 
 The `node` user is still created by hand, by the database-creation chore,
 which also makes it owner of its schema and picks the database it lives in.
