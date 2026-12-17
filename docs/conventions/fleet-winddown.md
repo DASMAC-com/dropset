@@ -3,7 +3,8 @@
 When the operator says the fleet is closing out, the scheduler winds it down:
 sessions In Review try to merge, an In Progress PR waiting only on its checks
 tries on green, everything else pauses, every worktree session
-parks (a chore and the curator stand down in their own way, below), and at the
+parks (a chore on its terminal brief is listed `awaiting Done` and sent no
+message; the curator stands down in its own way, below), and at the
 next start `fleet go` resumes the fleet from the closed tabs. No client stays
 running overnight. Sessions already resume from their transcripts, so a closed
 tab costs nothing once each session has written its resume brief and pushed its

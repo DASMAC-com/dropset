@@ -3907,7 +3907,8 @@ _ds_architect_start() {
 # on the right provider per session, with no substrate knowledge here.
 #
 # `fleet down` closes the development session: the wind-down listing (In Review
-# finishes, an In Progress PR waiting only on checks finishes on green, the rest
+# finishes, an In Progress PR waiting only on checks finishes on green, a chore
+# on its terminal brief is listed `awaiting Done` and sent no message, the rest
 # pauses) and the three message texts the scheduler sends.
 # Read-only; see docs/conventions/fleet-winddown.md.
 fleet() {
