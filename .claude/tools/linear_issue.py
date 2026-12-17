@@ -518,7 +518,7 @@ def _tick_once(
             plan.append(f"state left at {current.get('name')} (terminal)")
         elif (
             not reclaim
-            and current.get("name") == "In Review"
+            and current.get("name", "").lower() == "in review"
             and state.lower() == "in progress"
         ):
             # A tick after the enqueue (deferred boxes) must not walk the issue

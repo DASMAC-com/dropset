@@ -109,9 +109,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
      dropped on the live `curate` session's ruling, with summary and
      body saying why. A note alone is blocking.
 
-   - **One write** for the ticks and the In Progress move (it never
-     regresses Done; a refusal writes nothing — quote more of the box;
-     never invent one):
+   - **One write** for the ticks and the In Progress move (never from
+     Done; only the explicit `--state` reclaims In Review; a refusal writes
+     nothing — quote more of the box; never invent one):
 
      ```sh
      python3 .claude/tools/linear_issue.py tick --id <ENG-###> \

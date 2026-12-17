@@ -1515,6 +1515,7 @@ class ToolchainRetryTest(unittest.TestCase):
     def test_a_second_miss_is_red(self):
         r, _ = self.run_with([(1, 1, TOOLCHAIN_LOG), (1, 1, TOOLCHAIN_LOG)])
         self.assertEqual(r.outcome, "RED")
+        self.assertEqual(r.recovered, "")
 
     def test_any_other_failure_is_never_retried(self):
         r, left = self.run_with(

@@ -890,7 +890,7 @@ def race(
                     # Named only once the retry itself settles the check: one
                     # killed by CI, HEAD moving or the timeout recovered nothing.
                     r.recovered = DOCTEST_RACE
-                if name in toolchain_retried:
+                if name in toolchain_retried and code == 0:
                     r.recovered = ",".join(filter(None, [r.recovered, TOOLCHAIN_FLAKE]))
                 if code == 0:
                     r.settled[name] = Settled("local", True, str(stage.log))
