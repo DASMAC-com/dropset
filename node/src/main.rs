@@ -1,14 +1,17 @@
 //! The Dropset node. It installs its panic hook and its signal handlers,
 //! reads its settings from the environment once (refusing to start, exit
-//! status 2, if any is wrong), builds the async runtime, writes its pid
-//! file, loads its manifest from the database (exit 2 on a failed load) and
-//! runs the supervisor's loop. It logs one JSON line per event:
+//! status 2, if any is wrong), builds the async runtime, migrates its
+//! database (exit 2 on a failure), writes its pid file, loads its manifest
+//! from the database (exit 2 on a failed load) and runs the supervisor's
+//! loop, whose writer stores to that database. It logs one JSON line per
+//! event:
 //! `started`, a `heartbeat` from beat 0 at the configured interval, and on
 //! the terminate or interrupt signal `stopping`, the stop stages and
 //! `shutting down`, after which it exits with success; a stop signal that
 //! comes before `started` abandons the start. It removes the pid file just
 //! before that last line. A failure after the settings are read
-//! is one `fatal` line and the exit status it names. The loop also
+//! is one `fatal` line and the exit status it names, a failed migration's
+//! after its `migration refused`. The loop also
 //! rewrites a health file every 10 seconds. See `docs/node.md`.
 //!
 //! The `db` commands never start the node and write no pid file; each prints
@@ -107,7 +110,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use cost::CostBoard;
-use logger::{FatalError, Logger, SETUP_EXIT_CODE};
+use logger::{FatalError, Line, Logger, SETUP_EXIT_CODE};
 use pid_file::PidFile;
 use runtime::manifest::Handoff;
 use runtime::{fatal, Node};
@@ -417,7 +420,8 @@ fn run() -> ExitCode {
         }
     };
 
-    // Time and the socket driver: the manifest's load connects in setup.
+    // Time and the socket driver: the migration, the manifest's load and the
+    // writer's sink connect to the database.
     let Ok(tokio) = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(settings.worker_threads())
         .thread_name("dropset-node-worker")
@@ -426,19 +430,37 @@ fn run() -> ExitCode {
     else {
         return fatal(&log, FatalError::Runtime);
     };
+
+    // The one opener, then the migration, with no retry, before the pid
+    // file, the manifest's load and the writer that stores through it. A
+    // failure stops the start. A stop signal sent meanwhile waits on the
+    // stream until the migration returns, and the run acts on it first.
+    let migrated = tokio.block_on(async {
+        let opener = db::Opener::load(settings.db().clone()).await;
+        db::migrate(&opener).await.map(|()| opener)
+    });
+    let opener = match migrated {
+        Ok(opener) => Arc::new(opener),
+        Err(error) => {
+            log.log(&Line::MigrationRefused {
+                error: error.to_string(),
+            });
+            tokio.shutdown_background();
+            return fatal(&log, FatalError::NotMigrated);
+        }
+    };
+
     // After the handlers, so a signal sent by whoever reads the file is
     // caught; before `started`, so the file is there once that line shows.
     // A failure is logged just after `started`, which stays the first line,
     // and the node runs on without the file.
     let pid_file = PidFile::write(settings.run_dir(), std::process::id());
 
-    // The one opener, then the manifest, with no retry. A stop signal sent
-    // meanwhile waits on the stream, and the run acts on it first. Before
-    // the rest of setup, whose state store is built over its markets.
-    let loaded = tokio.block_on(async {
-        let opener = db::Opener::load(settings.db().clone()).await;
-        manifest::load(&opener, &settings.rpc_chains()).await
-    });
+    // The manifest, through the migrated database's opener, with no retry.
+    // A stop signal sent meanwhile waits on the stream, and the run acts on
+    // it first. Before the rest of setup, whose state store is built over
+    // its markets.
+    let loaded = tokio.block_on(manifest::load(&opener, &settings.rpc_chains()));
     let manifest = match loaded {
         Ok(manifest) => manifest,
         Err(error) => {
@@ -476,7 +498,10 @@ fn run() -> ExitCode {
         Arc::clone(&parts.queue),
         parts.in_hand.clone(),
     );
-    if let Err(error) = writer::run::register(&mut supervisor, settings.modules(), parts) {
+    let sink_opener = Arc::clone(&opener);
+    if let Err(error) =
+        writer::run::register(&mut supervisor, settings.modules(), parts, sink_opener)
+    {
         unreachable!("a new supervisor takes its one writer: {error}");
     }
     handoff.hand_on(&manifest);
@@ -521,6 +546,7 @@ mod tests {
             (FatalError::SignalThreadEnded, 1),
             (FatalError::SupervisorEnded, 1),
             (FatalError::ManifestNotLoaded, 2),
+            (FatalError::NotMigrated, 2),
             (FatalError::Panic, 101),
         ];
         for (error, code) in errors {

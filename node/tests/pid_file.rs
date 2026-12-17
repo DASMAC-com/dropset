@@ -65,7 +65,7 @@ fn stop(mut node: Reap, mut stdout: BufReader<ChildStdout>) -> Vec<Value> {
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node loads its manifest before `started`"]
+#[ignore = "needs a migrated database: the node opens its database before `started`"]
 fn the_file_holds_the_id_at_start_and_is_gone_after_a_stop() {
     let run_dir = RunDir::new("lifecycle");
     let (node, stdout) = start(run_dir.path());
@@ -86,7 +86,7 @@ fn the_file_holds_the_id_at_start_and_is_gone_after_a_stop() {
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node loads its manifest before `started`"]
+#[ignore = "needs a migrated database: the node opens its database before `started`"]
 fn a_file_left_by_another_process_is_overwritten_at_start() {
     let run_dir = RunDir::new("stale");
     fs::write(run_dir.pid_file(), "1\n").expect("seed a stale file");
@@ -99,7 +99,7 @@ fn a_file_left_by_another_process_is_overwritten_at_start() {
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node loads its manifest before `started`"]
+#[ignore = "needs a migrated database: the node opens its database before `started`"]
 fn a_file_another_node_took_over_is_left_in_place_at_stop() {
     let run_dir = RunDir::new("taken-over");
     let (node, stdout) = start(run_dir.path());
@@ -192,7 +192,7 @@ fn reload_with_a_bad_run_directory_exits_2() {
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node loads its manifest before `started`"]
+#[ignore = "needs a migrated database: the node opens its database before `started`"]
 fn an_unwritable_run_directory_warns_and_the_node_runs_on() {
     let run_dir = RunDir::new("unwritable");
     let missing = run_dir.path().join("absent");

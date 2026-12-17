@@ -35,7 +35,7 @@ const TABLES: [&str; 8] = [
     "manifest_venue",
 ];
 
-pub(super) async fn start() -> (ContainerAsync<GenericImage>, Opener) {
+pub(crate) async fn start() -> (ContainerAsync<GenericImage>, Opener) {
     let container = GenericImage::new(IMAGE.0, IMAGE.1)
         .with_wait_for(WaitFor::message_on_stdout(
             "PostgreSQL init process complete; ready for start up.",
@@ -86,7 +86,7 @@ pub(super) async fn refused(conn: &mut PgConnection, sql: &str, constraint: &str
     assert_eq!(broke, Some(constraint), "{sql}: {error}");
 }
 
-pub(super) async fn exec(conn: &mut PgConnection, sql: &str) {
+pub(crate) async fn exec(conn: &mut PgConnection, sql: &str) {
     sqlx::query(sql)
         .execute(&mut *conn)
         .await

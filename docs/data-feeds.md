@@ -20,8 +20,6 @@
 
 <!-- cspell:word stationarity -->
 
-<!-- cspell:word TIMESTAMPTZ -->
-
 <!-- cspell:word concertation -->
 
 <!-- cspell:word devkum -->

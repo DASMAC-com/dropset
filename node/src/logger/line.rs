@@ -174,6 +174,9 @@ pub enum Line {
     /// At the first beat where a condition `falling behind` started has
     /// ended.
     CaughtUp(Behind),
+    /// Setup's migration of the database failed, just before `fatal`;
+    /// `error` is the database error's text, which names no secret.
+    MigrationRefused { error: String },
 }
 
 /// One venue's numbers at a beat. A count covers the time since the
@@ -310,6 +313,8 @@ pub enum FatalError {
     SupervisorEnded,
     /// The manifest could not be loaded at start.
     ManifestNotLoaded,
+    /// Setup could not migrate the database.
+    NotMigrated,
     /// A panic outside every supervised task, which the panic hook writes.
     Panic,
 }
@@ -328,6 +333,7 @@ impl FatalError {
             FatalError::SignalThreadEnded => "the signal thread ended unexpectedly",
             FatalError::SupervisorEnded => "the supervisor loop ended unexpectedly",
             FatalError::ManifestNotLoaded => "the manifest could not be loaded",
+            FatalError::NotMigrated => "the database could not be migrated",
             FatalError::Panic => "panicked outside any task",
         }
     }
@@ -336,9 +342,10 @@ impl FatalError {
     /// setup, 1 for a failure while running, 101 for a panic.
     pub fn exit_code(self) -> u8 {
         match self {
-            FatalError::SignalHandler | FatalError::Runtime | FatalError::ManifestNotLoaded => {
-                SETUP_EXIT_CODE
-            }
+            FatalError::SignalHandler
+            | FatalError::Runtime
+            | FatalError::ManifestNotLoaded
+            | FatalError::NotMigrated => SETUP_EXIT_CODE,
             FatalError::SignalThreadEnded | FatalError::SupervisorEnded => 1,
             FatalError::Panic => PANIC_EXIT_CODE,
         }
@@ -400,6 +407,7 @@ msgs! {
     HeartbeatVenue => "heartbeat venue",
     FallingBehind => "falling behind",
     CaughtUp => "caught up",
+    MigrationRefused => "migration refused",
 }
 
 impl Line {
@@ -434,6 +442,7 @@ impl Line {
             Line::HeartbeatVenue(_) => Msg::HeartbeatVenue,
             Line::FallingBehind(_) => Msg::FallingBehind,
             Line::CaughtUp(_) => Msg::CaughtUp,
+            Line::MigrationRefused { .. } => Msg::MigrationRefused,
         }
     }
 
@@ -466,6 +475,7 @@ impl Line {
             | Line::ManifestRowLeftOut { .. }
             | Line::TaskStopOverran { .. } => Level::Warn,
             Line::Fatal { .. }
+            | Line::MigrationRefused { .. }
             | Line::StorageDown { .. }
             | Line::RecordsDropped { .. }
             | Line::BatchRejected { .. }
@@ -755,6 +765,7 @@ impl Line {
                 fields
             }
             Line::FallingBehind(behind) | Line::CaughtUp(behind) => behind.fields(),
+            Line::MigrationRefused { error } => vec![("error", text(error))],
         }
     }
 }

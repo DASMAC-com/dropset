@@ -28,17 +28,13 @@ use crate::secrets::endpoint::db_login;
 use crate::settings::{Db, DbAuth};
 
 pub use error::{DbError, Target};
-pub use migrate::{plan, revert, status, PlanStep, RevertDone, Status, Verdict};
+pub use migrate::{migrate, plan, revert, status, PlanStep, RevertDone, Status, Verdict};
 // Named only by the tests; the binary reads it off a `RevertDone`.
 #[cfg(test)]
 pub use migrate::Reverted;
-// Scaffolding, as in the settings module: the node's start sequence (the
-// runtime build) calls these, and deletes each `expect` as it does.
-#[cfg_attr(
-    not(test),
-    expect(unused_imports, reason = "called by the start sequence")
-)]
-pub use migrate::{migrate, schema_version, MIGRATOR};
+// Named only by the tests; the binary reaches them through `migrate`.
+#[cfg(test)]
+pub use migrate::{schema_version, MIGRATOR};
 
 /// The name the connection gives itself, seen in `pg_stat_activity`.
 pub const APPLICATION_NAME: &str = "dropset-node";
@@ -213,4 +209,4 @@ fn target(db: &Db) -> Target {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

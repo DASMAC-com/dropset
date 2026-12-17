@@ -113,12 +113,10 @@ pub(super) fn marked_rows_not_restored(sql: &str) -> bool {
 /// Refuses, applying nothing, when the database is dirty, an applied
 /// migration's file has changed, or the database holds a migration this
 /// binary does not know.
-#[cfg_attr(not(test), expect(dead_code, reason = "called by the start sequence"))]
 pub async fn migrate(opener: &Opener) -> Result<(), DbError> {
     migrate_with(opener, &MIGRATOR).await
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "called by the start sequence"))]
 pub(super) async fn migrate_with(opener: &Opener, set: &Migrator) -> Result<(), DbError> {
     let target = target(opener.db());
     let mut conn = connect_with(opener, MIGRATION_STATEMENT_TIMEOUT).await?;

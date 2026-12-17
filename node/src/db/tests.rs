@@ -36,7 +36,7 @@ fn iam_db() -> Db {
     ])
 }
 
-fn password_db(host: &str, port: u16) -> Db {
+pub(crate) fn password_db(host: &str, port: u16) -> Db {
     db(&[
         (DB_HOST, host),
         (DB_PORT, &port.to_string()),
@@ -448,7 +448,7 @@ fn every_migration_is_a_pair_and_they_ascend() {
     );
 }
 
-mod container;
+pub(crate) mod container;
 mod manifest_checks;
 mod manifest_read;
 mod record_checks;
