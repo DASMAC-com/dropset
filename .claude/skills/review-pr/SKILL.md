@@ -74,15 +74,17 @@ The one `AskUserQuestion` exists only to opt down; reached through
 1. **Clean tree, then rebase onto the base.** Uncommitted changes → stop; ask
    for a commit. One call triages the base delta, probes the signer, rebases and
    pushes a landed rebase with the lease (`--no-push` opts out):
-   `rebase_overlap.py --base <base> --pr --rebase --opening` (the dev config's
-   `review.opening_rebase` off skips it unless it conflicts, the summary saying
-   so); a re-rebase (steps 5, 6, 11, 20) is the stale `review_diff.py` re-run
-   with `--rebase --verify`, backgrounded, which passes `--verify` through: on
-   the base it re-captures the fingerprint and runs `verify_head.py`, pushing
-   only on green, so none is a turn of its own. A `LOCKED` signer never stops
-   it: it rebases `--no-gpg-sign` and step 17 signs once
-   (`docs/conventions/commits-and-prs.md` → "Signing defers to the merge gate").
-   A non-zero exit: `rebase.md` → "Exit codes". "Commit signed" below is
+   `rebase_overlap.py --base <base> --pr --rebase --opening --verify`
+   `--gate-out <scratch>/gate.json`, backgrounded (the dev config's
+   `review.opening_rebase` off skips the rebase unless it conflicts, the summary
+   saying so; the lint gate of step 4 starts in this call, so step 3's tick runs
+   while it is in flight); a re-rebase (steps 5, 6, 11, 20) is the stale
+   `review_diff.py` re-run with `--rebase --verify`, backgrounded, which passes
+   `--verify` through: on the base it re-captures the fingerprint and runs
+   `verify_head.py`, pushing only on green, so none is a turn of its own. A
+   `LOCKED` signer never stops it: it rebases `--no-gpg-sign` and step 17 signs
+   once (`docs/conventions/commits-and-prs.md` → "Signing defers to the merge
+   gate"). A non-zero exit: `rebase.md` → "Exit codes". "Commit signed" below is
    `commit_push.py`. State the unsigned count at every gate (here, step 12, CI
    wait, handoff): `resign_branch.py count --base <base>`.
 
@@ -125,7 +127,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
 1. **Run lint** — one backgrounded call per lint point, acted on only
    when its `sha` is HEAD's (`docs/ci.md` → "8. Local-first remote
-   runs"):
+   runs"); the opening rebase's `--verify` already wrote this gate file, so
+   read it instead of starting a run, and run this only for a later lint point
+   or when that file is absent, stale (`head=` not HEAD) or not green; the
+   opening call's non-zero exit is read first (`rebase.md` → "Exit codes"):
 
    ```sh
    python3 .claude/tools/verify_head.py \
@@ -284,9 +289,12 @@ The one `AskUserQuestion` exists only to opt down; reached through
    the catalogue to `<scratch>/review-findings.md` (file, line,
    severity, claim); re-read it, never re-derive.
 
-1. **Fix blocking issues** that are mechanical, staged by path and
-   committed (`commit_push.py --fresh`; `STALE` there → step 6's re-rebase);
-   a design decision stays a warning.
+1. **Fix blocking issues** that are mechanical, staged by path and committed
+   (`commit_push.py --fresh --recapture`: the push, the freshness and the
+   re-captured diff in one call; `STALE` there → step 6's re-rebase); a
+   background run's output goes to `review_diff.py --after-output <file>`, never
+   a `read_result.py` turn before the re-diff; a design decision stays a
+   warning.
 
    - **A doc fix is a new claim**: verify it; a CLI default against
      `--help`.
@@ -426,8 +434,12 @@ The one `AskUserQuestion` exists only to opt down; reached through
    ```sh
    python3 .claude/tools/wait_for_checks.py --pr <number> \
      --snapshot <scratch>/pre-wait.diff --base <base> \
-     --verdict-out <scratch>/ci.json
+     --verdict-out <scratch>/ci.json --then-mergeable
    ```
+
+   On green, `--then-mergeable` carries the `mergeability` verdict (exit 1 on a
+   green `hint` means read that block: conflicting, unknown or a failed probe)
+   for the handoff's re-read.
 
    Never poll, in any wait here: no `sleep` loop, no `jq`, no bare
    `--watch`. Say once, then silent; an interrupted wait reads
@@ -473,9 +485,11 @@ The one `AskUserQuestion` exists only to opt down; reached through
    approve. Otherwise one `AskUserQuestion` authorizes the enqueue;
    never without one, never plain text.
 
-   - **Re-read mergeability** (`wait_for_checks.py --mergeable <number>`):
-     `blocking` → neither; resolve by step 2 and re-run from there. Only `green`
-     proceeds.
+   - **Re-read mergeability**: the wait's `mergeability` block on an unasked
+     in-band handoff with HEAD unmoved since it; after an ask, or a base move
+     during the wait, re-read:
+     `wait_for_checks.py --mergeable <number>`: `blocking` → neither; resolve by
+     step 2 and re-run from there. Only `green` proceeds.
    - **Re-grade step 3**: a part neither filed nor dropped blocks.
    - **Re-read each overlap PR step 5 named**
      (`gh api graphql -F n=<N> -F query=@.claude/tools/queue_state.graphql`):

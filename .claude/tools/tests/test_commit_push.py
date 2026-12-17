@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -85,6 +86,7 @@ class CheckpointTests(unittest.TestCase):
         spell=None,
         overlap=None,
         trailer=True,
+        recapture=None,
     ):
         self.msg.write_text(text, encoding="utf-8")
         return cp.checkpoint(
@@ -98,7 +100,43 @@ class CheckpointTests(unittest.TestCase):
             spell=spell,
             overlap=overlap,
             trailer=trailer,
+            recapture=recapture,
         )
+
+    def test_recapture_ends_the_line_with_the_recapture_after_the_push(self):
+        line = self.run_checkpoint(
+            "a.txt", recapture=lambda base: f"recapture: ready {base}"
+        )
+        self.assertTrue(line.endswith(" | recapture: ready main"), line)
+
+    def test_a_failed_recapture_never_fails_the_checkpoint(self):
+        def boom(base):
+            raise RuntimeError("no diff")
+
+        line = self.run_checkpoint("a.txt", recapture=boom)
+        self.assertTrue(line.endswith(" | recapture: unread, no diff"), line)
+
+    def test_recapture_segment_reports_the_verdict(self):
+        shown = '{"ready": false, "diff_lines": 12, "fingerprint": "ab", "blockers": ["stale"]}'
+
+        def fake(argv):
+            print(shown)
+            return 1
+
+        with mock.patch("review_diff.run", fake):
+            segment = cp.recapture_segment("main")
+        self.assertEqual(
+            segment, "recapture: NOT ready 12 lines, fingerprint ab, stale (exit 1)"
+        )
+
+    def test_recapture_segment_names_the_cause_when_no_verdict_prints(self):
+        def fake(argv):
+            print("review_diff: boom", file=sys.stderr)
+            return 2
+
+        with mock.patch("review_diff.run", fake):
+            with self.assertRaisesRegex(RuntimeError, "boom"):
+                cp.recapture_segment("main")
 
     def test_an_unknown_word_refuses_the_commit_naming_every_word(self):
         handed = []

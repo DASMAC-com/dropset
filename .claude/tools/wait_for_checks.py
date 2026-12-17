@@ -98,6 +98,10 @@ an exit-0-is-not-proof story used to be. See :func:`enqueue`. With
 watch and prints the queue verdict, the enqueue's nested under ``enqueue``
 (:func:`enqueue_then_watch`), so the handoff is one backgrounded command.
 
+``--pr`` also takes ``--then-mergeable``: on a green verdict it settles the PR's
+mergeability once and carries it under ``mergeability``, so the handoff needs
+no ``--mergeable`` read of its own (exit 1 when that is not ``mergeable``).
+
 Usage::
 
     python3 .claude/tools/wait_for_checks.py --pr 285 \
@@ -3444,8 +3448,16 @@ def run(argv: list[str]) -> int:
         action="store_true",
         help="read the current state once instead of waiting",
     )
+    parser.add_argument(
+        "--then-mergeable",
+        action="store_true",
+        help="with --pr: on a green verdict, settle mergeability once and "
+        "carry it under `mergeability`, so no re-read of its own follows",
+    )
     args = parser.parse_args(argv[1:])
 
+    if args.then_mergeable and args.pr is None:
+        raise WaitForChecksError("--then-mergeable is meaningful only with --pr")
     modes = [args.pr, args.run_id, args.queue_pr, args.mergeable_pr, args.enqueue_pr]
     if sum(m is not None for m in modes) != 1:
         # Requiring exactly one keeps the modes from silently ranking each
@@ -3563,6 +3575,8 @@ def run(argv: list[str]) -> int:
                 ci_verdicts.append(
                     record, ci_verdicts.head_tree(head) if head else None
                 )
+            if args.then_mergeable and verdict.get("conclusion") == "pass":
+                verdict["mergeability"] = wait_mergeable(args.pr, repo=args.repo)
     # The queue file first: it is the one the merged line names, so a bad
     # `--verdict-out` path cannot leave that name pointing at nothing.
     watched = watched_pr is not None and verdict.get("mode") != "enqueue"
@@ -3585,6 +3599,8 @@ def run(argv: list[str]) -> int:
     ok = ("pass", "merged", "mergeable")
     if args.enqueue_pr is not None and not watched:
         ok = ENQUEUE_OK
+    if verdict.get("mergeability", {}).get("conclusion", "mergeable") != "mergeable":
+        return 1
     return 0 if verdict["conclusion"] in ok else 1
 
 

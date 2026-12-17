@@ -786,7 +786,7 @@ class FetchModeTests(unittest.TestCase):
         self.assertEqual(code, 0)
         # This call just fetched, so the capture does not fetch again.
         cap.assert_called_once_with("main", False)
-        ver.assert_called_once_with()
+        ver.assert_called_once_with(None, "main")
         self.assertEqual(printed["verify"]["capture"]["fingerprint"], "f" * 64)
         self.assertIn(f"capture: fingerprint {'f' * 64} at {'a' * 12}", err)
         self.assertIn("verify-head: GREEN abc", err)
@@ -830,7 +830,27 @@ class FetchModeTests(unittest.TestCase):
         self.assertEqual(code, 0)
         # The audit's rebase landed turns earlier, so its capture fetches.
         cap.assert_called_once_with("main", True)
-        ver.assert_called_once_with()
+        ver.assert_called_once_with(None, "main")
+
+    def test_gate_out_reaches_the_verify_run(self):
+        code, _, ver = self._audit_verify(
+            [*self._resolved_stop(keep_ours=True), "--gate-out", "g.json"]
+        )
+        self.assertEqual(code, 0)
+        ver.assert_called_once_with("g.json", "main")
+
+    def test_run_verify_keeps_the_verdict_over_the_gate_digest(self):
+        stdout = "verify-head: GREEN abc\nverify-head: gate ready=true | g.json\n"
+        reply = subprocess.CompletedProcess([], 0, stdout, "")
+        with mock.patch.object(ro.subprocess, "run", return_value=reply) as run:
+            code, verdict = ro.run_verify("g.json", "main")
+        self.assertEqual((code, verdict), (0, "verify-head: GREEN abc"))
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[-4:], ["--gate-out", "g.json", "--base", "main"])
+
+    def test_gate_out_without_verify_is_refused(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ro.run(["rebase_overlap.py", "--base", "main", "--gate-out", "g.json"])
 
     def test_an_incomplete_audit_never_verifies(self):
         code, cap, ver = self._audit_verify(self._resolved_stop(keep_ours=False))

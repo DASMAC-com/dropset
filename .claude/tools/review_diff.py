@@ -52,6 +52,8 @@ with ``--spawn-check``, and refused directly under a shared temp root; see
 (emit just the verdict fields and write no diff — for a mid-review re-check),
 ``--paths-only`` (print just ``diff_path``, ``diff_lines``, ``fingerprint``,
 ``ready`` and ``blockers`` — for a run made only to land a diff file),
+``--after-output FILE`` (print a backgrounded run's last line and exit code
+to stderr first, so no ``read_result.py`` turn precedes the capture),
 ``--spawn-check`` with ``--brief`` (repeatable) and ``--facts`` (the spawn
 gate, see :func:`spawn_check`; writes nothing), ``--print-grep-excludes``
 (print the exclude flags a hoisted repo-wide grep should reuse, and exit),
@@ -2798,12 +2800,45 @@ def build_parser() -> argparse.ArgumentParser:
         "is pushed with the lease, under --verify only once green; exit 7 on "
         "a failure)",
     )
+    parser.add_argument(
+        "--after-output",
+        metavar="FILE",
+        default=None,
+        help="a backgrounded run's output file: its last line and exit code "
+        "print to stderr (the form review_summary.py --gate-output heads the "
+        "summary with) before the capture, so no read_result.py turn precedes it",
+    )
     return parser
+
+
+def after_output_line(path: Path) -> str:
+    """``Gate: <last line> (exit code N)`` of a background run's output file,
+    the form ``review_summary.py --gate-output`` heads the summary with. A
+    trailing harness ``[exited with code N]`` marker is said beside the run's
+    own last line. Self-contained on purpose: importing the summary tool here
+    would widen the tools' import closure that CI's reach filter mirrors."""
+    try:
+        lines = [
+            ln.strip()
+            for ln in path.read_text(encoding="utf-8", errors="replace").splitlines()
+            if ln.strip()
+        ]
+    except OSError as exc:
+        raise ReviewDiffError(f"--after-output: cannot read {path}: {exc}") from exc
+    marker = re.fullmatch(r"\[exited with code (-?\d+)\]", lines[-1]) if lines else None
+    if marker:
+        lines.pop()
+    suffix = f" (exit code {marker.group(1)})" if marker else ""
+    if not lines:
+        return f"Gate: (no output){suffix}"
+    return f"Gate: {lines[-1]}{suffix}"
 
 
 def run(argv: list[str]) -> int:
     parser = build_parser()
     args = parser.parse_args(argv[1:])
+    if args.after_output:
+        print(after_output_line(Path(args.after_output)), file=sys.stderr)
     if args.verify and not args.rebase:
         parser.error("--verify needs --rebase: it verifies the rebased tree")
     if args.no_push and not args.rebase:

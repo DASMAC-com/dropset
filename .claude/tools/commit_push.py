@@ -48,6 +48,10 @@ first step that fails::
    (``ci_runs.freshness``: base freshness, the fingerprint, any blocker), the
    call a checkpoint that re-gates used to make as a turn of its own.
    Best-effort: it never changes the exit.
+7. With ``--recapture``, **re-capture** the review diff at the new head
+   (``review_diff.py --base <base> --paths-only``): the line ends with its
+   ``recapture:`` verdict, the re-diff a fix commit used to need a turn for.
+   Best-effort too.
 
 Prints one line starting ``commit-push |``. Exit 0 when pushed; **1 when the
 commit landed but the push failed** — an unpushed-state alarm, the sha is on
@@ -67,6 +71,7 @@ tooling"). Tests: ``tests/test_commit_push.py``, via ``make tools-tests``.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -537,9 +542,12 @@ def checkpoint(
     spell_first: bool = True,
     overlap: Callable[[str], str] | None = None,
     trailer: bool = True,
+    recapture: Callable[[str], str] | None = None,
 ) -> str:
     """Run the checkpoint; return the success line's tail or raise ``Stop``.
-    ``fresh`` (``--fresh``: :func:`base_freshness`) adds its segment last;
+    ``recapture`` (``--recapture``: :func:`recapture_segment`) re-captures the
+    review diff after the push; ``fresh`` (``--fresh``:
+    :func:`base_freshness`) adds its segment last;
     ``spell`` stands in for :func:`run_spelling`; ``overlap``
     (:func:`overlap_segment`) adds the in-flight overlap read at the
     session's first checkpoint only."""
@@ -595,6 +603,11 @@ def checkpoint(
             line += f" | {fresh(base)}"
         except Exception as exc:  # best-effort: the push has landed
             line += f" | fresh: unread, {exc}"
+    if recapture is not None:
+        try:
+            line += f" | {recapture(base)}"
+        except Exception as exc:  # best-effort: the push has landed
+            line += f" | recapture: unread, {exc}"
     if overlap is not None:
         try:
             if first_checkpoint(base):
@@ -653,6 +666,32 @@ def base_freshness(base: str) -> str:
     return ci_runs.freshness(base, None)
 
 
+def recapture_segment(base: str) -> str:
+    """``review_diff.py --base <base> --paths-only`` run in-process: the diff
+    file re-written at the new head, as the `review_diff.py` turn after a fix
+    commit did, and the segment says its verdict. Lazy, like the others."""
+    import contextlib
+    import io
+
+    import review_diff
+
+    buf, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+        code = review_diff.run(["review_diff.py", "--base", base, "--paths-only"])
+    try:
+        shown = json.loads(buf.getvalue())
+    except ValueError as exc:
+        said = (err.getvalue().strip().splitlines() or [str(exc)])[-1]
+        raise RuntimeError(f"review_diff printed no verdict: {said}") from exc
+    blockers = shown.get("blockers") or []
+    return (
+        f"recapture: {'ready' if shown.get('ready') else 'NOT ready'} "
+        f"{shown.get('diff_lines')} lines, fingerprint {shown.get('fingerprint')}"
+        + (f", {blockers[0]}" if blockers else "")
+        + (f" (exit {code})" if code else "")
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="commit_push.py", description=__doc__.splitlines()[0]
@@ -692,6 +731,12 @@ def main(argv: list[str] | None = None) -> int:
         help="after the push, end the line with review_diff.py --gate-only's "
         "freshness segment (base fresh or stale, fingerprint, blockers)",
     )
+    parser.add_argument(
+        "--recapture",
+        action="store_true",
+        help="after the push, re-capture the review diff at the new head "
+        "(review_diff.py --paths-only) and end the line with its verdict",
+    )
     args = parser.parse_args(argv)
     try:
         code, line = (
@@ -706,6 +751,7 @@ def main(argv: list[str] | None = None) -> int:
                 fresh=base_freshness if args.fresh else None,
                 overlap=None if args.no_overlap else overlap_segment,
                 trailer=not args.no_skip_trailer,
+                recapture=recapture_segment if args.recapture else None,
             ),
         )
     except Stop as exc:

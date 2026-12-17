@@ -1044,6 +1044,41 @@ class ModeSelectionTests(unittest.TestCase):
         self.assertEqual(seen["timeout"], wfc.DEFAULT_TIMEOUT)
         self.assertEqual(seen["interval"], wfc.DEFAULT_INTERVAL)
 
+    def _then_mergeable(self, checks, merge, extra=("--then-mergeable",)):
+        buf = io.StringIO()
+        with (
+            mock.patch.object(wfc, "wait", return_value={"conclusion": checks}),
+            mock.patch.object(wfc.ci_verdicts, "checks_record", return_value=None),
+            mock.patch.object(
+                wfc, "wait_mergeable", return_value={"conclusion": merge}
+            ) as mergeable,
+            mock.patch.object(wfc, "mirror_contexts", return_value=None),
+            redirect_stdout(buf),
+        ):  # fmt: skip
+            code = wfc.run(["wait_for_checks.py", "--pr", "285", *extra])
+        return code, json.loads(buf.getvalue()), mergeable
+
+    def test_then_mergeable_carries_both_verdicts_on_green(self):
+        code, parsed, mergeable = self._then_mergeable("pass", "mergeable")
+        self.assertEqual(code, 0)
+        self.assertEqual(parsed["mergeability"], {"conclusion": "mergeable"})
+        mergeable.assert_called_once_with(285, repo=wfc.DEFAULT_REPO)
+
+    def test_then_mergeable_exits_non_zero_on_a_conflict(self):
+        code, parsed, _ = self._then_mergeable("pass", "conflicting")
+        self.assertEqual(code, 1)
+        self.assertEqual(parsed["mergeability"]["conclusion"], "conflicting")
+
+    def test_then_mergeable_skips_the_read_on_a_red_wait(self):
+        code, parsed, mergeable = self._then_mergeable("fail", "mergeable")
+        self.assertEqual(code, 1)
+        self.assertNotIn("mergeability", parsed)
+        mergeable.assert_not_called()
+
+    def test_then_mergeable_needs_pr_mode(self):
+        with self.assertRaisesRegex(wfc.WaitForChecksError, "only with --pr"):
+            wfc.run(["wait_for_checks.py", "--queue", "285", "--then-mergeable"])
+
     def test_run_mode_exits_non_zero_on_a_dequeue_or_timeout(self):
         """The stated goal of this mode is that a dequeue can never read as a
         merge, so the red exit code is the assertion that matters most."""

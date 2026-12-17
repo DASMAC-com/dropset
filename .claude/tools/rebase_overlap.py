@@ -53,6 +53,9 @@ Usage::
     # not green. Long-running, so a caller backgrounds it.
     python3 .claude/tools/rebase_overlap.py --base main --rebase --verify
 
+    # `--gate-out PATH` (with `--verify`) has that verify write review-pr step
+    # 4's gate file, so the opening rebase starts the first lint gate itself.
+
     # A landed rebase (`--audit`'s included), verified green under `--verify`,
     # is then pushed with `commit_push.push`'s lease, since the merge gate
     # refuses an unpushed head; exit 7 when the push fails. `--no-push` skips
@@ -733,18 +736,28 @@ def capture(base: str, fetch: bool = False) -> dict:
     return {k: verdict.get(k) for k in ("fingerprint", "head", "ready", "blockers")}
 
 
-def run_verify() -> tuple[int, str]:
+def run_verify(gate_out: str | None = None, base: str = "main") -> tuple[int, str]:
     """``verify_head.py`` (the abridged lint and test pair, raced against CI)
-    to its verdict line, the way ``ci_runs.run_local`` runs the full gate."""
+    to its verdict line, the way ``ci_runs.run_local`` runs the full gate.
+    ``gate_out`` passes ``--gate-out`` through, so the run writes the gate file
+    review-pr step 4 reads."""
+    cmd = [sys.executable, str(VERIFY_TOOL)]
+    if gate_out:
+        cmd += ["--gate-out", gate_out, "--base", base]
     proc = subprocess.run(
-        [sys.executable, str(VERIFY_TOOL)],
+        cmd,
         capture_output=True,
         text=True,
         errors="replace",
         check=False,
     )
+    # `--gate-out` follows a green verdict with a `verify-head: gate …` digest
+    # line, which is not the verdict.
     verdicts = [
-        line for line in proc.stdout.splitlines() if line.startswith("verify-head: ")
+        line
+        for line in proc.stdout.splitlines()
+        if line.startswith("verify-head: ")
+        and not line.startswith("verify-head: gate ")
     ]
     if verdicts:
         return proc.returncode, verdicts[-1]
@@ -755,7 +768,9 @@ def run_verify() -> tuple[int, str]:
     )
 
 
-def verify(base: str, fetch: bool = False) -> tuple[int, dict]:
+def verify(
+    base: str, fetch: bool = False, gate_out: str | None = None
+) -> tuple[int, dict]:
     """``--verify``: once the branch sits on the base, re-capture the review
     fingerprint and run the HEAD verify, the two calls a session made as turns
     of their own after every landed rebase. ``EXIT_UNVERIFIED`` when the
@@ -770,7 +785,7 @@ def verify(base: str, fetch: bool = False) -> tuple[int, dict]:
             "capture": captured,
             "verify_head": "verify-head: not run, the capture is not ready",
         }
-    code, verdict = run_verify()
+    code, verdict = run_verify(gate_out, base)
     block = {"capture": captured, "verify_head": verdict}
     green = code == 0 and verdict.split()[1:2] == ["GREEN"]
     return (0 if green and captured.get("ready") else EXIT_UNVERIFIED), block
@@ -1030,6 +1045,12 @@ def run(argv: list[str]) -> int:
         "re-capture review_diff.py --gate-only and run verify_head.py",
     )
     parser.add_argument(
+        "--gate-out",
+        metavar="PATH",
+        help="with --verify: the verify_head.py run writes its gate file there "
+        "(review-pr step 4's), so the opening rebase starts the first lint gate",
+    )
+    parser.add_argument(
         "--verify-base",
         default="main",
         metavar="BASE",
@@ -1061,6 +1082,8 @@ def run(argv: list[str]) -> int:
         parser.error("--audit needs --from, the pre-rebase merge-base, on HEAD")
     if args.verify and not (args.rebase or args.audit):
         parser.error("--verify needs --rebase or --audit")
+    if args.gate_out and not args.verify:
+        parser.error("--gate-out needs --verify")
     if args.opening and not args.rebase:
         parser.error("--opening needs --rebase")
     if args.no_push and not (args.rebase or args.audit):
@@ -1107,7 +1130,9 @@ def run(argv: list[str]) -> int:
     if args.verify and code == 0:
         # `--rebase` just fetched; an audit's rebase landed turns earlier.
         base = args.base or args.verify_base
-        code, result["verify"] = verify(base, fetch=bool(args.audit))
+        code, result["verify"] = verify(
+            base, fetch=bool(args.audit), gate_out=args.gate_out
+        )
         line += " | " + verify_summary(result["verify"])
     # A rebase that landed rewrote HEAD; the gate refuses it until pushed.
     landed = result.get("rebase", {}).get("outcome") in ("rebased", "audited")
