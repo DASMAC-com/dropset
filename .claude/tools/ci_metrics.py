@@ -1033,11 +1033,26 @@ def pr_runs_lines(report: dict, limit: int) -> list[str]:
 
 
 TEST_JOBS = ("Tests", "Tests (no teardown)", "Tests (asm parity)")
-RESTORE_STEP = "Restore program .so"
-BUILD_STEP = "Build program (.so)"
-TEST_STEP = "Run tests"
-IDL_STEP = "Verify IDL is up to date"
-CACHE_STEPS = (("build", BUILD_STEP), ("test", TEST_STEP), ("idl", IDL_STEP))
+# Each test job's own step names in ``test.yml``: restore, build, test, IDL
+# (only the first job verifies the IDL).
+JOB_STEPS = {
+    "Tests": {
+        "restore": "Restore program .so",
+        "build": "Build program (.so)",
+        "test": "Run tests",
+        "idl": "Verify IDL is up to date",
+    },
+    "Tests (no teardown)": {
+        "restore": "Restore program .so",
+        "build": "Build program (.so, no teardown)",
+        "test": "Run feature-off teardown-disabled tests",
+    },
+    "Tests (asm parity)": {
+        "restore": "Restore parity program .so pair",
+        "build": "Build both program artifacts (.so)",
+        "test": "Run Rust<->ASM parity tests",
+    },
+}
 
 # The merge classes a miss is attributed to, in precedence order: a commit
 # takes the first class one of its files matches. ``(exact paths, prefixes)``.
@@ -1070,9 +1085,9 @@ MERGE_CLASSES = (
 # What the narrowed key no longer hashes, so the class should read zero once
 # the narrowing has landed (the key script's ``FILE_INPUTS`` is the truth).
 NARROWED = {
-    "makefile": "the root Makefile left the key; only program.mk is in it",
-    "lockfile only": "only the program's dependency closure is in the key",
-    "tests only": "the tests left the key",
+    "makefile": "root Makefile edits left the key, program.mk's did not",
+    "lockfile only": "only edits inside the program's dependency closure move it",
+    "tests only": "the tests left the key; expect 0 once narrowed",
 }
 COMMIT_PR_RE = re.compile(r"\(#(\d+)\)\s*$")
 
@@ -1098,14 +1113,19 @@ def cache_rows(payload: dict) -> list[dict]:
             continue
         number = branch[len(QUEUE_PREFIX) :].split("-")[0]
         for j in jobs.get(str(run["id"])) or []:
-            if j.get("name") not in TEST_JOBS or not j.get("started_at"):
+            names = JOB_STEPS.get(j.get("name"))
+            if names is None or not j.get("started_at"):
                 continue
-            if not j.get("completed_at"):
+            # A cancelled job's later steps read as skipped: not a hit.
+            if not j.get("completed_at") or j.get("conclusion") not in (
+                "success",
+                "failure",
+            ):
                 continue
             by_name = {s.get("name"): s for s in j.get("steps") or []}
-            if (by_name.get(RESTORE_STEP) or {}).get("conclusion") != "success":
+            if (by_name.get(names["restore"]) or {}).get("conclusion") != "success":
                 continue
-            build = by_name.get(BUILD_STEP) or {}
+            build = by_name.get(names["build"]) or {}
             row = {
                 "pr": number,
                 "job": j["name"],
@@ -1115,8 +1135,8 @@ def cache_rows(payload: dict) -> list[dict]:
                     parse_ts(j["completed_at"]) - parse_ts(j["started_at"])
                 ),
             }
-            for key, step_name in CACHE_STEPS:
-                row[key] = _step_minutes(j, step_name)
+            for key in ("build", "test", "idl"):
+                row[key] = _step_minutes(j, names[key]) if key in names else None
             rows.append(row)
     rows.sort(key=lambda r: (r["created_at"], r["job"]))
     return rows
@@ -1177,21 +1197,16 @@ def merge_class(files: list[str]) -> str | None:
 def read_main_commits(since: str) -> list[dict]:
     """Main's first-parent commits from ``since`` on, oldest first, each with
     its subject and touched files (a local ``git log``, no network)."""
-    out = subprocess.run(
-        [
-            "git",
-            "log",
-            "--first-parent",
-            "--reverse",
-            f"--since={since}",
-            "--name-only",
-            "--format=%x01%H%x09%s",
-            "origin/main",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
+    cmd = ["git", "log", "--first-parent", "--reverse", "--name-only"]
+    if since:
+        cmd.append(f"--since={since}")
+    cmd += ["--format=%x01%H%x09%s", "origin/main"]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    except subprocess.CalledProcessError as exc:
+        sys.exit(
+            f"git log origin/main failed (run `git fetch origin main`): {exc.stderr}"
+        )
     commits = []
     for block in out.split("\x01")[1:]:
         head, _, body = block.partition("\n")
@@ -1244,9 +1259,7 @@ def miss_class_lines(report: dict, full: bool) -> list[str]:
         f" ({report['not_landed']} more on entries that did not land)"
     ]
     for name, n in report["counts"].items():
-        note = (
-            f"  ({NARROWED[name]}; expect 0 once narrowed)" if name in NARROWED else ""
-        )
+        note = f"  ({NARROWED[name]})" if name in NARROWED else ""
         out.append(f"  {name:14s} {n:4d}{note}")
     if full:
         out.append("every miss:")

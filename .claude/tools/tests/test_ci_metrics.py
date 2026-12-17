@@ -855,20 +855,16 @@ def status_step(name, conclusion, start, end):
     }
 
 
-def cache_job(name, miss, total_end):
-    return job(
-        name,
-        "10:00",
-        total_end,
-        steps=[
-            status_step(cm.RESTORE_STEP, "success", "10:00", "10:01"),
-            status_step(
-                cm.BUILD_STEP, "success" if miss else "skipped", "10:01", "10:11"
-            ),
-            status_step(cm.TEST_STEP, "success", "10:11", "10:21"),
-            status_step(cm.IDL_STEP, "success", "10:21", "10:23"),
-        ],
-    )
+def cache_job(name, miss, total_end, conclusion="success"):
+    names = cm.JOB_STEPS[name]
+    steps = [
+        status_step(names["restore"], "success", "10:00", "10:01"),
+        status_step(names["build"], "success" if miss else "skipped", "10:01", "10:11"),
+        status_step(names["test"], "success", "10:11", "10:21"),
+    ]
+    if "idl" in names:
+        steps.append(status_step(names["idl"], "success", "10:21", "10:23"))
+    return job(name, "10:00", total_end, conclusion=conclusion, steps=steps)
 
 
 # Three entries: #1 missed Tests, #2 hit it, #3 missed it and was never
@@ -889,7 +885,14 @@ CACHE_PAYLOAD = {
                 "Tests (asm parity)",
                 "10:00",
                 "10:02",
-                steps=[status_step(cm.RESTORE_STEP, "skipped", "10:00", "10:00")],
+                steps=[
+                    status_step(
+                        cm.JOB_STEPS["Tests (asm parity)"]["restore"],
+                        "skipped",
+                        "10:00",
+                        "10:00",
+                    )
+                ],
             ),
         ],
         "3": [cache_job("Tests", True, "10:34")],
@@ -965,7 +968,60 @@ class ProgramCacheTests(unittest.TestCase):
         report = cm.miss_classes([], [])
         lines = cm.miss_class_lines(report, False)
         self.assertTrue(any("tests only" in x and "expect 0" in x for x in lines))
-        self.assertFalse(any("program source" in x and "expect 0" in x for x in lines))
+        # program.mk and in-closure lockfile edits still move the key, so
+        # those two classes carry a note without promising zero.
+        for name in ("makefile", "lockfile only"):
+            note = [x for x in lines if x.strip().startswith(name)]
+            self.assertTrue(note and "(" in note[0] and "expect 0" not in note[0])
+        self.assertFalse(any("program source" in x and "(" in x for x in lines))
+
+    def test_the_other_test_jobs_use_their_own_step_names(self):
+        payload = {
+            "runs": [
+                {
+                    "id": 1,
+                    "head_branch": f"{Q}1-a",
+                    "created_at": "2026-10-20T10:00:00Z",
+                }
+            ],
+            "jobs": {
+                "1": [
+                    cache_job("Tests (no teardown)", True, "10:30"),
+                    cache_job("Tests (asm parity)", False, "10:20"),
+                ]
+            },
+        }
+        split = {e["job"]: e for e in cm.cache_split(cm.cache_rows(payload))}
+        self.assertEqual(split["Tests (no teardown)"]["miss"]["n"], 1)
+        self.assertEqual(split["Tests (no teardown)"]["miss"]["test"]["median"], 10.0)
+        self.assertEqual(split["Tests (no teardown)"]["miss"]["build"]["p90"], 10.0)
+        self.assertIsNone(split["Tests (no teardown)"]["miss"]["idl"]["median"])
+        self.assertEqual(split["Tests (asm parity)"]["hit"]["n"], 1)
+
+    def test_a_cancelled_job_is_not_a_hit(self):
+        payload = {
+            "runs": [
+                {
+                    "id": 1,
+                    "head_branch": f"{Q}1-a",
+                    "created_at": "2026-10-20T10:00:00Z",
+                }
+            ],
+            "jobs": {"1": [cache_job("Tests", False, "10:05", conclusion="cancelled")]},
+        }
+        self.assertEqual(cm.cache_rows(payload), [])
+
+    def test_full_miss_listing_names_each_miss(self):
+        report = {
+            "counts": {"tests only": 1},
+            "not_landed": 0,
+            "series": [
+                {"pr": "7", "job": "Tests", "class": "tests only", "commit": "c" * 40}
+            ],
+        }
+        lines = cm.miss_class_lines(report, True)
+        self.assertIn("every miss:", lines)
+        self.assertTrue(any("#7" in x and "tests only" in x for x in lines[-1:]))
 
     def test_main_reads_a_cached_payload_without_a_fetch(self):
         with tempfile.TemporaryDirectory() as d:
