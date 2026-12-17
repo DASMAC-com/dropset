@@ -89,6 +89,7 @@ Stdlib only. This is a Python skill-tool under ``.claude/tools/`` — deliberate
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -476,6 +477,36 @@ def _config_text(root: str, config: str) -> str:
         return ""
 
 
+def _tree_snapshot(root: str) -> dict[str, str]:
+    """Each modified or untracked file's path -> content hash, ``{}`` when git
+    cannot say. Compared around a run to name the files a hook rewrote."""
+    try:
+        listed = subprocess.run(
+            ["git", "ls-files", "-m", "-o", "--exclude-standard", "-z"],
+            cwd=root,
+            capture_output=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    snapshot: dict[str, str] = {}
+    for raw in listed.split(b"\0"):
+        if not raw:
+            continue
+        path = raw.decode(errors="replace")
+        try:
+            with open(os.path.join(root, path), "rb") as fh:
+                snapshot[path] = hashlib.sha256(fh.read()).hexdigest()
+        except OSError:
+            snapshot[path] = ""  # deleted since listing
+    return snapshot
+
+
+def _rewritten(before: dict[str, str], after: dict[str, str]) -> list[str]:
+    """The paths whose content differs between two snapshots, sorted."""
+    return sorted(p for p in after if before.get(p) != after[p])
+
+
 ENV_FAILURE_REASON = "its pre-commit environment failed to install"
 
 
@@ -493,6 +524,7 @@ def lint(config: str, hook_args: list[str], files: list[str], root: str) -> int:
     # sweep. Bounded, since each pass skips at least one more hook; a failure
     # it cannot attribute to a repo stands as the verdict.
     repos: dict[str, list[str]] | None = None
+    before = _tree_snapshot(root)
     while True:
         env = _skip_env(unverifiable)
         code, modified, broken = run_pre_commit(cmd, root, env)
@@ -516,14 +548,24 @@ def lint(config: str, hook_args: list[str], files: list[str], root: str) -> int:
         unverifiable.setdefault(ENV_FAILURE_REASON, []).extend(new)
 
     if code != 0 and modified:
+        rewritten = _rewritten(before, _tree_snapshot(root))
+        named = f" ({', '.join(rewritten)})" if rewritten else ""
         # The same hook set again — on a full sweep, a second full sweep; the
         # fix-then-fail shape is why, and it is one sweep, never a loop.
         print(
-            "lint-paths: a hook rewrote files — re-running once; only a second "
-            "failure is real",
+            f"lint-paths: a hook rewrote files{named} — re-running once; only a "
+            "second failure is real",
             file=sys.stderr,
         )
         code, _, _ = run_pre_commit(cmd, root, env)
+        # The second run's verdict is the answer: a `tree changed during run`
+        # line from `run_quiet.py` after it is these same rewrites, not a
+        # reason to lint again by hand.
+        print(
+            f"lint-paths: second run {'passed' if code == 0 else 'FAILED'} — "
+            "its verdict stands; the tree change is the hook rewrites above",
+            file=sys.stderr,
+        )
         # The rewrite is in the working tree, not a commit: CI lints what is
         # committed, so a pass here still leaves the fix to stage and commit.
         print(

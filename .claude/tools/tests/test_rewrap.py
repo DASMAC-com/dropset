@@ -351,6 +351,30 @@ class Rewrap(unittest.TestCase):
         self.assertTrue(all(len(x) <= 88 for x in lines))
         self.assertGreater(len(lines), 1)
 
+    def test_a_narrow_comment_block_keeps_its_own_width(self):
+        head = " ".join(["word"] * 8)  # 39 chars
+        text = f"# {head}\n# {head}\n# tail tail\n"
+        path = self._file("x.py", text)
+        self._run(path, "--line", "1")
+        self.assertEqual(path.read_text(), text)
+
+    def test_an_explicit_width_still_beats_the_inferred_one(self):
+        text = "# aaaa bbbb\n# cccc\n"
+        path = self._file("x.py", text)
+        self._run(path, "--line", "1", "--width", "88")
+        self.assertEqual(path.read_text(), "# aaaa bbbb cccc\n")
+
+    def test_a_blank_line_between_comment_blocks_is_refused_naming_them(self):
+        text = "# one\n# two\n#\n# three\n"
+        path = self._file("x.py", text)
+        with self.assertRaises(rewrap.RewrapError) as ctx:
+            self._run(path, "--line", "3")
+        message = str(ctx.exception)
+        self.assertIn("a blank line between blocks", message)
+        self.assertIn("lines 1-2", message)
+        self.assertIn("lines 4-4", message)
+        self.assertEqual(path.read_text(), text)
+
     def test_a_changed_line_count_names_the_new_range(self):
         path = self._file("n.md", "one two three four five six\n")
         _, out = self._run(path, "--line", "1", "--width", "10")

@@ -435,6 +435,37 @@ def width_for(path: Path, override: int | None) -> tuple[str, int]:
     raise RewrapError(f"no known line cap for {path.name}; pass --width")
 
 
+def inferred_width(block: list[str], cap: int) -> int:
+    """A comment block's own width: its widest line, never past ``cap``.
+
+    A one-line block says nothing about how it was wrapped, so it gets the cap.
+    """
+    if len(block) < 2:
+        return cap
+    return min(cap, max(len(line) for line in block))
+
+
+def _blank_comment_line(line: str) -> bool:
+    """True for an empty line or a bare comment leader (`#`, `//`, `///`)."""
+    return line.strip() in ("", *HASH_LEADERS, *SLASH_LEADERS)
+
+
+def _adjacent_blocks(lines: list[str], index: int) -> str:
+    """The 1-based line spans of the non-blank blocks around a blank line."""
+    above = index
+    while above > 0 and not _blank_comment_line(lines[above - 1]):
+        above -= 1
+    below = index
+    while below + 1 < len(lines) and not _blank_comment_line(lines[below + 1]):
+        below += 1
+    spans = []
+    if above < index:
+        spans.append(f"above (lines {above + 1}-{index})")
+    if below > index:
+        spans.append(f"below (lines {index + 2}-{below + 1})")
+    return " or ".join(spans) or "nearby"
+
+
 def locate(lines: list[str], line: int | None, anchor: str | None) -> int:
     if anchor is None:
         if not 1 <= line <= len(lines):
@@ -482,7 +513,15 @@ def run(argv: list[str]) -> int:
     kind, width = width_for(args.path, args.width)
     index = locate(lines, args.line, args.anchor)
     rewrap = rewrap_markdown if kind == "markdown" else rewrap_source(args.path)
+    if kind == "comment" and _blank_comment_line(lines[index]):
+        raise RewrapError(
+            f"line {index + 1} is blank, a blank line between blocks; "
+            f"pass --line of a line inside the block {_adjacent_blocks(lines, index)}"
+        )
     first, last, new = rewrap(lines, index, width, changed_only=args.changed_only)
+    if args.width is None and kind == "comment":
+        width = inferred_width(lines[first : last + 1], width)
+        first, last, new = rewrap(lines, index, width, changed_only=args.changed_only)
 
     old = lines[first : last + 1]
     span = f"{args.path}:{first + 1}-{last + 1}"

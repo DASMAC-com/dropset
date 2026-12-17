@@ -270,6 +270,18 @@ else
 		$(addprefix -p ,$(POSTGRES_TEST_CRATES))
 endif
 
+# The node's own tests, filtered: `make node-test F='name_a name_b'`.
+# `dropset-node` is binary-only, so `--lib` fails and `cargo test` takes one
+# filter before `--`; this target runs `--bins` and hands every name in `F` to
+# the test harness, which keeps a test matching any of them. A green run
+# prints one line and a red one its failures, through `run_quiet.py`
+# (`VERBOSE=1` or `CI` prints the runner's own output).
+.PHONY: node-test
+node-test:
+	$(if $(VERBOSE)$(CI),,@python3 .claude/tools/run_quiet.py \
+		--label 'node-test$(if $(F), $(F))' --) \
+		cargo test -p dropset-node --bins -- $(F)
+
 # Prove the Rust TLS stack refuses the distrusted eMudhra intermediates: the
 # feeds HTTP client (rustls, compiled-in roots, the same lock every binary and
 # image builds from) must fail both advisory probe hosts with a certificate

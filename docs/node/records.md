@@ -193,6 +193,12 @@ the older refuses, the plan writes nothing, the apply reverts, and the older
 set then matches and starts. Those proofs build every set on migration 1
 alone, so a later migration changes none of their versions.
 
+The node is a binary-only crate, so its unit tests run as
+`make node-test F='name_a name_b'`: it runs `cargo test -p dropset-node --bins`
+(`--lib` fails here) through the quiet runner and hands every name in `F` to
+the test harness, which keeps a test matching any of them. With `F` empty it
+runs them all.
+
 The applied migrations 0001 and 0002 cite this document in their
 comments by its old single-file path, from before the node document was
 split by subject; a shipped migration is never edited, so this section
