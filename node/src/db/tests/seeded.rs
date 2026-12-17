@@ -17,12 +17,7 @@
 // cspell:word conrelid
 // cspell:word constraintdef
 // cspell:word indexdef
-// cspell:word plpgsql
 // cspell:word regcollation
-// cspell:word regnamespace
-// cspell:word relkind
-// cspell:word relname
-// cspell:word relnamespace
 // cspell:word schemaname
 // cspell:word tablename
 // cspell:word tgisinternal

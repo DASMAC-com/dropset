@@ -251,6 +251,7 @@ pgrep
 pids
 pipefail
 pkill
+plpgsql
 poppler
 ppid
 pptxgenjs
@@ -281,7 +282,11 @@ reflog
 refspec
 regclass
 regen
+regnamespace
 relayout
+relkind
+relname
+relnamespace
 rels
 reorderer
 repeg
