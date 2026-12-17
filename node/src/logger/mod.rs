@@ -25,8 +25,7 @@ use std::time::SystemTime;
 #[cfg(test)]
 pub use line::Msg;
 pub use line::{
-    Beat, Behind, FatalError, Line, Origin, StopSignal, VenueBeat, PANIC_EXIT_CODE,
-    SETUP_EXIT_CODE,
+    Beat, Behind, FatalError, Line, Origin, StopSignal, VenueBeat, PANIC_EXIT_CODE, SETUP_EXIT_CODE,
 };
 
 thread_local! {
