@@ -1207,6 +1207,61 @@ class WaitChecksTest(unittest.TestCase):
         )
 
 
+class BodyChecksTest(unittest.TestCase):
+    """``body_checks``: scan, rehearsal, then the PR edit, each refusing first."""
+
+    def drive(
+        self,
+        scan=(0, "clean\n", ""),
+        rehearse=(0, "rehearse-revert-check | no-migration | x\n", ""),
+    ):
+        calls: list[list[str]] = []
+
+        def runner(argv):
+            calls.append(argv)
+            if argv[1:2] and argv[1].endswith("no_ai_attribution.py"):
+                return scan
+            if argv[1:2] and argv[1].endswith("rehearse_revert_check.py"):
+                return rehearse
+            return 0, "", ""
+
+        return runner, calls
+
+    def test_a_clean_body_is_scanned_rehearsed_then_written(self):
+        runner, calls = self.drive()
+        line = ci_runs.body_checks(runner, REPO, 7, Path("b.md"))
+        self.assertEqual(line, "body scanned, rehearsal no-migration, written")
+        self.assertEqual(
+            [c[0] if c[0] == "gh" else Path(c[1]).name for c in calls],
+            ["no_ai_attribution.py", "rehearse_revert_check.py", "gh"],
+        )
+        self.assertEqual(
+            calls[-1],
+            ["gh", "pr", "edit", "7", "--repo", REPO, "--body-file", "b.md"],
+        )
+
+    def test_attribution_refuses_before_the_rehearsal_and_the_edit(self):
+        runner, calls = self.drive(scan=(1, "", "Blocked: attribution"))
+        with self.assertRaisesRegex(ci_runs.Refused, "body scan exit 1"):
+            ci_runs.body_checks(runner, REPO, 7, Path("b.md"))
+        self.assertEqual(len(calls), 1)
+
+    def test_an_absent_rehearsal_refuses_before_the_edit(self):
+        runner, calls = self.drive(
+            rehearse=(1, "rehearse-revert-check | absent | n\n", "")
+        )
+        with self.assertRaisesRegex(ci_runs.Refused, "revert rehearsal exit 1"):
+            ci_runs.body_checks(runner, REPO, 7, Path("b.md"))
+        self.assertEqual(len(calls), 2)
+
+    def test_a_failed_edit_refuses(self):
+        def runner(argv):
+            return (1, "", "boom") if argv[0] == "gh" else (0, "x | ok | y\n", "")
+
+        with self.assertRaisesRegex(ci_runs.Refused, "failed: boom"):
+            ci_runs.body_checks(runner, REPO, 7, Path("b.md"))
+
+
 class EntryChecksTest(unittest.TestCase):
     """``entry_checks``: the capture, then the mergeable read, each a stub."""
 

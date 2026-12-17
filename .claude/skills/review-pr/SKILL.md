@@ -371,18 +371,13 @@ The one `AskUserQuestion` exists only to opt down; reached through
    Linear tags out of PR bodies and comments").
 
 1. **Scan the final PR body for AI attribution** (`CLAUDE.md` →
-   "Commits and PRs"), title and body written to a file — the guard
-   never sees MCP writes:
-
-   ```sh
-   python3 .claude/hooks/no_ai_attribution.py --scan <scratch>/body.md
-   ```
-
-   Exit 1 → strip, re-run `/pr-title-description`, re-scan; exit 2 is
-   a usage error, never clean. Then
-   `rehearse_revert_check.py --body <scratch>/body.md`: `absent` is a
-   finding, `skipped` needs the body to say it merges under the skip;
-   `hold` is unanswered, never clean.
+   "Commits and PRs"), title and body written to `<scratch>/body.md` — the
+   guard never sees MCP writes. Step 17's gate takes it as `--body-file`: the
+   `no_ai_attribution.py --scan`, then `rehearse_revert_check.py`, then the
+   PR body write, each refusing (exit 2) before the next and before anything
+   moves. `body scan exit 1` → strip, re-run `/pr-title-description`, re-run
+   the gate; a rehearsal `absent` is a finding, `skipped` needs the body to
+   say it merges under the skip, `hold` is unanswered, never clean.
 
 1. **Verify the title passes `Semantic PR`**: a Conventional-Commits
    type, an `^ENG-[0-9]+$` scope, an `^[A-Z]` subject; a lone commit's
@@ -407,23 +402,22 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    ```sh
    python3 .claude/tools/ci_runs.py gate --pr <number> --base <base> --ready \
+     --body-file <scratch>/body.md \
      --mergeable-out <scratch>/mergeable.json \
      --snapshot <scratch>/pre-wait.diff --verdict-out <scratch>/ci.json
    ```
 
-   The line carries the verdict's fields and, on green, step 20's `fresh:`;
-   no `read_result.py` or re-diff follows (a backgrounded run's output file
-   goes to the summary as `--gate-output <file>`, which heads it with that
-   file's last line). Exit 0: the summary. 1: step 18
-   from the line (`ci.json` for links; `no verdict written` → its wait). 2: a
-   refusal, blocking (`capture not ready` or
-   `mergeable … blocking` → step 2's rebase, re-run from there;
-   `local HEAD … is not the PR head` → push (or pull) per step 12, re-run;
-   `unverified` → re-run). 3 (`LOCKED`): trigger held;
-   summary, then step 20's ask. 4: race not `GREEN`: fix or re-trigger.
-   The gate writes In Review at the local green (`CLAUDE.md` → "The
-   Linear state tracks the session, not the PR"); a red, a refusal or a
-   `LOCKED` hold leaves it In Progress and the PR a draft.
+   The line carries the verdict's fields and, on green, step 20's `fresh:`; no
+   `read_result.py` or re-diff follows (the gate leaves its line beside
+   `ci.json`, which step 19's summary heads itself with). Exit 0: the summary.
+   1: step 18 from the line (`ci.json` for links; `no verdict written` → its
+   wait). 2: a refusal, blocking (`capture not ready` or `mergeable … blocking`
+   → step 2's rebase, re-run from there; `local HEAD … is not the PR head` →
+   push (or pull) per step 12, re-run; `unverified` → re-run). 3 (`LOCKED`):
+   trigger held; summary, then step 20's ask. 4: race not `GREEN`: fix or
+   re-trigger. The gate writes In Review at the local green (`CLAUDE.md` → "The
+   Linear state tracks the session, not the PR"); a red, a refusal or a `LOCKED`
+   hold leaves it In Progress and the PR a draft.
 
 1. **Wait for GitHub CI to pass**; a later commit goes back through
    step 17. The standalone re-wait

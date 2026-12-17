@@ -707,7 +707,13 @@ def main(argv: list[str] | None = None) -> int:
             args.issue_body.read_text() if args.issue_body else None,
             _load(args.verdict, "verdict"),
         )
-        gate = gate_line(args.gate_output) if args.gate_output else ""
+        gate_output = args.gate_output
+        if gate_output is None and args.ci is not None:
+            # `ci_runs.py gate` leaves its final line beside its verdict file,
+            # so the flag a session skipped is not needed to head the summary.
+            beside = Path(f"{args.ci}.line")
+            gate_output = beside if beside.is_file() else None
+        gate = gate_line(gate_output) if gate_output else ""
     except SummaryError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

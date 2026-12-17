@@ -151,6 +151,11 @@ LOCAL_TOOL = Path(__file__).resolve().parent / "verify_head.py"
 #: The gate-only capture ``gate`` takes before anything moves.
 REVIEW_TOOL = Path(__file__).resolve().parent / "review_diff.py"
 
+#: The two checks a PR body passes before ``--body-file`` writes it: the
+#: attribution scan and the node-migration revert rehearsal's line.
+SCAN_TOOL = Path(__file__).resolve().parent.parent / "hooks" / "no_ai_attribution.py"
+REHEARSE_TOOL = Path(__file__).resolve().parent / "rehearse_revert_check.py"
+
 #: The dev config knob choosing the gate's order, and the queued-run
 #: fallback's bound.
 START_KEY = "gate.start_together"
@@ -449,6 +454,43 @@ def tool_json(tool: Path, argv: list[str], what: str) -> dict:
         lines = (proc.stderr or proc.stdout).strip().splitlines()
         raise Refused(f"{what} returned no verdict ({lines[-1] if lines else ''})")
     return verdict
+
+
+def gate_line_path(verdict_out: Path) -> Path:
+    """Where ``gate`` leaves its final line, beside its verdict file."""
+    return Path(f"{verdict_out}.line")
+
+
+def body_checks(runner: Runner, repo: str, pr: int, body_file: Path) -> str:
+    """The PR-body steps ``review-pr`` ran as three turns before the gate:
+    the attribution ``--scan`` of ``body_file``, the revert rehearsal's
+    check of it, then ``gh pr edit --body-file``. Each refuses before the
+    next runs, so a body that fails either check is never written and
+    nothing after it moves. Returns the segment naming the rehearsal's
+    verdict word (a ``skipped`` one still needs the body to say it merges
+    under the skip, which this cannot judge)."""
+
+    def last(out: str, err: str) -> str:
+        lines = (err or out).strip().splitlines()
+        return lines[-1] if lines else "no output"
+
+    code, out, err = runner([sys.executable, str(SCAN_TOOL), "--scan", str(body_file)])
+    if code != 0:
+        raise Refused(
+            f"body scan exit {code} (1 is attribution found): {last(out, err)}"
+        )
+    code, out, err = runner(
+        [sys.executable, str(REHEARSE_TOOL), "--body", str(body_file)]
+    )
+    if code != 0:
+        raise Refused(f"revert rehearsal exit {code}: {last(out, err)}")
+    parts = out.split("|")
+    word = parts[1].strip() if len(parts) > 1 else "?"
+    _ok(
+        runner,
+        ["gh", "pr", "edit", str(pr), "--repo", repo, "--body-file", str(body_file)],
+    )
+    return f"body scanned, rehearsal {word}, written"
 
 
 def entry_checks(
@@ -1328,6 +1370,13 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
                 help="mark the draft ready once the trigger lands, before the wait",
             )
             p.add_argument(
+                "--body-file",
+                type=Path,
+                help="the PR body: scanned for AI attribution, checked by the "
+                "revert rehearsal, then written to the PR; a failure refuses "
+                "before anything moves",
+            )
+            p.add_argument(
                 "--mergeable-out",
                 type=Path,
                 help="read mergeability first (wait_for_checks.py --mergeable), "
@@ -1358,6 +1407,8 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
         return 0
     try:
         if args.cmd == "gate":
+            # An earlier run's line must never head this run's summary.
+            gate_line_path(args.verdict_out).unlink(missing_ok=True)
             seen: dict = {}
             code, line = gate(
                 runner,
@@ -1368,9 +1419,18 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
                 args.verdict_out,
                 probe,
                 ready=args.ready,
-                entry_check=lambda: entry_checks(
-                    args.repo, args.pr, args.base, args.mergeable_out, seen
-                ),
+                entry_check=lambda: " | ".join(
+                    (
+                        [body_checks(runner, args.repo, args.pr, args.body_file)]
+                        if args.body_file
+                        else []
+                    )
+                    + [
+                        entry_checks(
+                            args.repo, args.pr, args.base, args.mergeable_out, seen
+                        )
+                    ]
+                ),  # fmt: skip
                 recheck=lambda: freshness(args.base, seen.get("fingerprint")),
                 mark=branch_mark(runner),
             )
@@ -1381,6 +1441,15 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
     except Refused as exc:
         code, line = 1, f"refused | {exc}"
     print(f"{PREFIX} {line}", file=sys.stdout if code == 0 else sys.stderr)
+    if args.cmd == "gate":
+        # Beside the verdict, where review_summary.py --ci finds it, so the
+        # summary heads with this line with no read of the run's output.
+        try:
+            gate_line_path(args.verdict_out).write_text(
+                f"{PREFIX} {line}\n[exited with code {code}]\n", encoding="utf-8"
+            )
+        except OSError:
+            pass  # a convenience for the summary, never a verdict
     return code
 
 
