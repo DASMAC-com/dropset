@@ -3097,6 +3097,19 @@ def _heaviest_models(by_model: dict[str, Tokens]) -> list[str]:
 
 
 DEFAULT_PR_TARGET = 1_000
+# The planned PR size is one dev config key per kind of task; a launch with no
+# recorded kind plans as a product task.
+TARGET_KEYS = {
+    "claude": "breakdown.pr_target_lines_claude",
+    "product": "breakdown.pr_target_lines_product",
+}
+
+
+def target_key(kind: str | None) -> str:
+    """The dev config key holding the planned PR size for a task's kind."""
+    return TARGET_KEYS.get(kind or "", TARGET_KEYS["product"])
+
+
 BRIEF_LABEL_WIDTH = 16
 # A daily role's verb as the brief's Role row names it; a task is named by its
 # launch kind too, and a verb outside the table prints as its own name.
@@ -3620,7 +3633,7 @@ def brief_context(
             kind = session_digest.read_launch(base, head.issue).get("kind")
     except Exception:  # noqa: BLE001 — no role is a row left out
         pass
-    target = _config("breakdown.pr_target_lines")
+    target = _config(target_key(kind))
     off = _config("review.opening_rebase")
     return BriefContext(
         role=role_name(verb, kind),

@@ -26,9 +26,9 @@ rule binding a filing skill binds it:
   to build it is `architect`'s.
 
 - **Count the declared parts against the planned PR size**
-  (`breakdown.pr_target_lines`) and stamp nothing beyond the filer's
-  `**Estimate**` line: no cost is forecast on the issue. The only cost
-  statement is the session's own block at its close
+  (the task's kind value, `breakdown.pr_target_lines_*`) and stamp
+  nothing beyond the filer's `**Estimate**` line: no cost is forecast on
+  the issue. The only cost statement is the session's own block at its close
   (`docs/conventions/context-economy.md` → "Cost at close").
 
 - **The Todo / Backlog split** (step 1), **the `Claude:` prefix**,

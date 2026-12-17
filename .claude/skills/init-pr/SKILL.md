@@ -151,13 +151,19 @@ whoever works there's job.
 
 <!-- render:begin pr-target -->
 
-**The planned PR size is the dev config's `breakdown.pr_target_lines`**: read
-it with `python3 .claude/tools/dev_config.py get breakdown.pr_target_lines`,
-and plan each PR at or under it. It binds when work is planned, never on a PR
-in flight, and no session asks about size at review or whether to review,
-split or go on: a PR past it goes into the regular review. A task's
-`**Estimate**` line past it is said to the curator, who decides whether it
-splits before it starts.
+**The planned PR size is the dev config's, one value per kind of task**: read
+the first for a Claude task (a title carrying the `Claude:` token), the second
+for any other, and plan each PR at or under it:
+
+```sh
+python3 .claude/tools/dev_config.py get breakdown.pr_target_lines_claude
+python3 .claude/tools/dev_config.py get breakdown.pr_target_lines_product
+```
+
+It binds when work is planned, never on a PR in flight, and no session asks
+about size at review or whether to review, split or go on: a PR past it goes
+into the regular review. A task's `**Estimate**` line past its value is said to
+the curator, who decides whether it splits before it starts.
 
 <!-- render:end pr-target -->
 
@@ -424,7 +430,7 @@ The reminders neither states:
      retitle and a force-push.
 
    - **Check the declared parts against the planned size** (4–5 parts, the
-     `breakdown.pr_target_lines` above; `docs/conventions/context-economy.md`
+     kind's value above; `docs/conventions/context-economy.md`
      → "The line band"). An overage is said, not asked: message the live
      curator (the scheduler copied) and go on, and a **test-heavy or
      prose-deletion** one needs no message, since a split would ship inert

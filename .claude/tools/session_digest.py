@@ -193,7 +193,8 @@ KIND_CLAUDE = "claude"
 KIND_PRODUCT = "product"
 # The dev config keys the digest records the value in force of, once a day.
 KNOB_KEYS = (
-    "breakdown.pr_target_lines",
+    "breakdown.pr_target_lines_claude",
+    "breakdown.pr_target_lines_product",
     "review.opening_rebase",
     "cycle.scheduler_prefix_tokens",
     "cycle.curator_prefix_tokens",

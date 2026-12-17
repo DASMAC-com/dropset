@@ -5,7 +5,8 @@ Pure functions over the digests' JSON twins (``session_digest.to_twin``), so a
 table reads what a digest stored, never a transcript. Two day tables (every
 session by role and model; forced rebases by role and model) and a rollup over
 the stored ``digest-*.json`` files: PRs by changed-lines band, and the
-estimate against the actual lines by role. The tables print figures and
+estimate against the actual lines by role, once per kind of task (Claude,
+product), each against its own planned size. The tables print figures and
 suggest nothing; the stored rollup (``rollup_record``) keeps the bands and the
 estimate figures under stable keys for a later reader.
 
@@ -30,7 +31,11 @@ import session_metrics as sm
 
 MIN_PRS = 5
 DEFAULT_ROLLUP_DAYS = 14
+# The planned PR size is one key per kind of task (`sm.target_key`); a digest
+# stored before the split holds only the retired single key below.
 TARGET_KEY = "breakdown.pr_target_lines"
+KINDS = ("claude", "product")
+KIND_LABELS = {"claude": "Claude tasks", "product": "product tasks"}
 # (key, lower bound, label) in order; a band runs to the next one's bound.
 BANDS = (
     ("under_150", 0, "under 150"),
@@ -235,28 +240,20 @@ def _median(values: list[float]) -> float | None:
     return statistics.median(values) if values else None
 
 
-def _target(twins: list[dict], default: int) -> int:
+def _target(twins: list[dict], default: int, kind: str) -> int:
+    """The newest stored value of the kind's key; a digest stored before the
+    split holds only the retired single key, read as both kinds' value."""
     for twin in reversed(twins):
-        try:
-            return int((twin.get("knobs") or {})[TARGET_KEY])
-        except (KeyError, TypeError, ValueError):
-            continue
+        knobs = twin.get("knobs") or {}
+        for key in (sm.target_key(kind), TARGET_KEY):
+            try:
+                return int(knobs[key])
+            except (KeyError, TypeError, ValueError):
+                continue
     return default
 
 
-def rollup_record(
-    twins: list[dict],
-    days: int = DEFAULT_ROLLUP_DAYS,
-    target: int = sm.DEFAULT_PR_TARGET,
-) -> dict:
-    """The rollup's figures under stable keys: ``bands`` (one entry per band,
-    ``too_few`` with no rates under :data:`MIN_PRS` PRs) and ``estimate``."""
-    every = {}  # a session spanning days keeps its newest record
-    for twin in twins:
-        for s in twin.get("sessions", []):
-            every[s["session_id"]] = s
-    prs = [s for s in every.values() if is_pr(s)]
-    target = _target(twins, target)
+def _bands(prs: list[dict]) -> list[dict]:
     bands = []
     for key, low, label in BANDS:
         members = [p for p in prs if _band(p["changed_lines"])[0] == key]
@@ -287,6 +284,12 @@ def rollup_record(
                 ),
             }
         bands.append(entry)
+    return bands
+
+
+def _kind_record(prs: list[dict], target: int) -> dict:
+    """One kind's figures: its ``bands`` and ``estimate`` against its own
+    ``target``, with the PRs it left out of each rate."""
     roles = []
     estimated = [p for p in prs if p.get("estimate_lines")]
     for role in sorted({role_label(p) for p in estimated}):
@@ -298,13 +301,9 @@ def rollup_record(
             entry |= {"estimated": est, "actual": act, "drift": act / est - 1}
         roles.append(entry)
     return {
-        "days": days,
-        "from": twins[0]["date"] if twins else None,
-        "to": twins[-1]["date"] if twins else None,
-        "digests": len(twins),
         "prs": len(prs),
         "target": target,
-        "bands": bands,
+        "bands": _bands(prs),
         "estimate": {
             "roles": roles,
             "over_target_planned_under": sum(
@@ -317,6 +316,38 @@ def rollup_record(
             "rebases_unknown": sum(1 for p in prs if p.get("rebases") is None),
             "no_estimate": len(prs) - len(estimated),
         },
+    }
+
+
+def rollup_record(
+    twins: list[dict],
+    days: int = DEFAULT_ROLLUP_DAYS,
+    target: int = sm.DEFAULT_PR_TARGET,
+) -> dict:
+    """The rollup's figures under stable keys: ``kinds``, one record per
+    :data:`KINDS` entry (its ``bands``, each ``too_few`` with no rates under
+    :data:`MIN_PRS` PRs, its ``estimate`` and its own ``target``). A PR whose
+    session record has no kind belongs to neither and is counted in
+    ``left_out.kind_unknown``."""
+    every = {}  # a session spanning days keeps its newest record
+    for twin in twins:
+        for s in twin.get("sessions", []):
+            every[s["session_id"]] = s
+    prs = [s for s in every.values() if is_pr(s)]
+    return {
+        "days": days,
+        "from": twins[0]["date"] if twins else None,
+        "to": twins[-1]["date"] if twins else None,
+        "digests": len(twins),
+        "prs": len(prs),
+        "kinds": {
+            kind: _kind_record(
+                [p for p in prs if p.get("kind") == kind],
+                _target(twins, target, kind),
+            )
+            for kind in KINDS
+        },
+        "left_out": {"kind_unknown": sum(1 for p in prs if p.get("kind") not in KINDS)},
         "rebases_unknown_count": sum(
             s.get("rebases_unknown_count") or 0 for s in every.values()
         ),
@@ -328,21 +359,14 @@ def _f(value: float | None, fmt: str) -> str:
     return "-" if value is None else format(value, fmt)
 
 
-def rollup_lines(rec: dict, tokens: bool = False) -> list[str]:
-    """The rollup's printed tables over :func:`rollup_record`."""
-    if not rec["digests"]:
-        return ["No stored digest holds rebase episodes yet."]
-    span = (
-        datetime.date.fromisoformat(rec["to"])
-        - datetime.date.fromisoformat(rec["from"])
-    ).days + 1
-    span = min(span, rec["days"])
-    title = f"{span} day" if span == 1 else f"{span} days"
-    out = [
-        f"PRs by changed lines, {title} ({rec['from']} to {rec['to']}), {rec['prs']} PRs"
-    ]
+def _kind_lines(
+    label: str, title: str, window: str, k: dict, tokens: bool
+) -> list[str]:
+    """One kind's two tables: PRs by changed lines, then estimate against
+    actual, each with the kind's own count and "too few" rule."""
+    out = [f"PRs by changed lines, {label}, {title} ({window}), {k['prs']} PRs"]
     rows, per = [], []
-    for b in rec["bands"]:
+    for b in k["bands"]:
         if b["too_few"]:
             rows.append([b["label"], str(b["prs"]), TOO_FEW])
             per.append([])
@@ -372,13 +396,11 @@ def rollup_lines(rec: dict, tokens: bool = False) -> list[str]:
     ]
     heads, rows = _with_tokens(heads, rows, tokens, per)
     out += table(heads, rows, 1)
-    note = _left_out(
-        "PR(s)", rec["left_out"]["rebases_unknown"], "rebase count unknown"
-    )
+    note = _left_out("PR(s)", k["left_out"]["rebases_unknown"], "rebase count unknown")
     out += [note] if note else []
-    out += ["", f"Estimate against actual, {title}, {rec['prs']} PRs"]
+    out += ["", f"Estimate against actual, {label}, {title}, {k['prs']} PRs"]
     rows = []
-    for r in rec["estimate"]["roles"]:
+    for r in k["estimate"]["roles"]:
         if r["too_few"]:
             rows.append([r["role"], str(r["prs"]), TOO_FEW])
         else:
@@ -392,12 +414,35 @@ def rollup_lines(rec: dict, tokens: bool = False) -> list[str]:
                 ]
             )
     out += table(["Role", "PRs", "Estimated", "Actual", "Drift"], rows, 1)
-    note = _left_out("PR(s)", rec["left_out"]["no_estimate"], "no estimate")
+    note = _left_out("PR(s)", k["left_out"]["no_estimate"], "no estimate")
     out += [note] if note else []
     out += [
         "",
-        f"  Over target though planned under {rec['target']:,}"
-        f"   {rec['estimate']['over_target_planned_under']}",
+        f"  Over target though planned under {k['target']:,}"
+        f"   {k['estimate']['over_target_planned_under']}",
+    ]
+    return out
+
+
+def rollup_lines(rec: dict, tokens: bool = False) -> list[str]:
+    """The rollup's printed tables over :func:`rollup_record`, once per kind."""
+    if not rec["digests"]:
+        return ["No stored digest holds rebase episodes yet."]
+    span = (
+        datetime.date.fromisoformat(rec["to"])
+        - datetime.date.fromisoformat(rec["from"])
+    ).days + 1
+    span = min(span, rec["days"])
+    title = f"{span} day" if span == 1 else f"{span} days"
+    window = f"{rec['from']} to {rec['to']}"
+    out: list[str] = []
+    for kind in KINDS:
+        out += _kind_lines(
+            KIND_LABELS[kind], title, window, rec["kinds"][kind], tokens
+        ) + [""]
+    note = _left_out("PR(s)", rec["left_out"]["kind_unknown"], "kind unknown")
+    out += [note, ""] if note else []
+    out += [
         f"  Rebase runs in the background, outcome unseen   {rec['rebases_unknown_count']}",
         f"  Enqueues read from the command alone, at most   {rec['enqueues_unread']}",
     ]

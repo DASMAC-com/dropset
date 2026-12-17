@@ -308,7 +308,8 @@ Every tool result is **replayed as input on every later turn**, so a fat early
 payload is paid many times over, and **session length is the largest cost
 lever** — cost is roughly **quadratic** in it. **Stage work so a session stays
 short** (~4–5 levers or findings per PR, planned at or under the dev config's
-**`breakdown.pr_target_lines`**, floor ~150 unless trivially mechanical),
+**`breakdown.pr_target_lines_claude`** / **`_product`** for its kind of task,
+floor ~150 unless trivially mechanical),
 preferring an occasional **rebase** to a serial chain; this binds at *breakdown*
 time. **Smaller is not monotonically cheaper** (a per-PR overhead floor), but
 the upper bound is **absolute**. Lines proxy turns; the metric is **dollars**,

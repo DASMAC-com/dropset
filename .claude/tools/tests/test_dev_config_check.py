@@ -931,6 +931,37 @@ class CommittedTest(unittest.TestCase):
         self.assertEqual(dcc.profile_names(manifest, [profile]), [name])
         self.assertIn("session.autocompact_window", dcc.PROFILE_HINTS[name])
 
+    def test_the_planned_size_reads_per_kind_with_the_old_key_set_unset_or_both(
+        self,
+    ) -> None:
+        """The check names the retired single key and never fails on it, and
+        each kind of task reads its own value, the old key seeding both."""
+        manifest = dcc.load(dcc.REPO / dcc.MANIFEST)
+        old, claude, product = (
+            "breakdown.pr_target_lines",
+            "breakdown.pr_target_lines_claude",
+            "breakdown.pr_target_lines_product",
+        )
+        self.assertIn(old, manifest.retired_rows)
+        cases = {
+            "": (1000, 1000, []),
+            "[breakdown]\npr_target_lines = 700\n": (700, 700, [old]),
+            "[breakdown]\npr_target_lines = 700\npr_target_lines_claude = 300\n"
+            "pr_target_lines_product = 900\n": (300, 900, [old]),
+        }
+        for text, (want_claude, want_product, retired) in cases.items():
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "dev.toml"
+                path.write_text(text, encoding="utf-8")
+                config = dcc.dc.DevConfig(manifest=dcc.REPO / dcc.MANIFEST, path=path)
+                self.assertEqual(config.get(claude), want_claude)
+                self.assertEqual(config.get(product), want_product)
+                lines, untracked = dcc.compare_report(manifest, config)
+                self.assertEqual(
+                    [x.key for x in lines if x.status == dcc.RETIRED], retired
+                )
+                self.assertEqual(untracked, [])
+
     def test_real_tree_passes_check(self) -> None:
         out = io.StringIO()
         with redirect_stdout(out):

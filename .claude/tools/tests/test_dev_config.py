@@ -205,6 +205,63 @@ class TestGet(Fixture):
             self.config().get("a.b")
 
 
+class TestFallback(Fixture):
+    """The planned PR size: one value per kind of task, the retired single key
+    seeding both while it is set."""
+
+    ROWS = [
+        {"key": "sizing.lines", "kind": "knob"},
+        {
+            "key": "sizing.lines_claude",
+            "kind": "knob",
+            "default": 1000,
+            "fallback": "sizing.lines",
+        },
+        {
+            "key": "sizing.lines_product",
+            "kind": "knob",
+            "default": 1000,
+            "fallback": "sizing.lines",
+        },
+    ]
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.manifest.write_text(json.dumps({"rows": self.ROWS}), encoding="utf-8")
+
+    def sizes(self) -> tuple[int, int]:
+        config = self.config()
+        return config.get("sizing.lines_claude"), config.get("sizing.lines_product")
+
+    def test_a_claude_task_and_a_product_task_each_read_their_own_value(self) -> None:
+        self.write("[sizing]\nlines_claude = 400\nlines_product = 1200\n")
+        self.assertEqual(self.sizes(), (400, 1200))
+
+    def test_the_retired_key_seeds_both_kinds(self) -> None:
+        self.write("[sizing]\nlines = 700\n")
+        self.assertEqual(self.sizes(), (700, 700))
+
+    def test_a_kinds_own_key_wins_over_the_retired_one(self) -> None:
+        self.write("[sizing]\nlines = 700\nlines_claude = 300\n")
+        self.assertEqual(self.sizes(), (300, 700))
+
+    def test_with_neither_set_each_reads_its_default(self) -> None:
+        self.write("")
+        self.assertEqual(self.sizes(), (1000, 1000))
+
+    def test_a_wrong_type_on_the_fallback_raises_naming_it(self) -> None:
+        self.write("[sizing]\nlines = [1]\n")
+        with self.assertRaisesRegex(dc.DevConfigError, "sizing.lines is not"):
+            self.sizes()
+
+    def test_a_fallback_naming_no_row_is_refused(self) -> None:
+        rows = [{"key": "a.b", "kind": "knob", "fallback": "a.gone"}]
+        self.manifest.write_text(json.dumps({"rows": rows}), encoding="utf-8")
+        self.write("")
+        with self.assertRaisesRegex(dc.DevConfigError, "fallback a.gone"):
+            self.config().get("a.b")
+
+
 class TestReload(Fixture):
     def test_a_read_parses_again_only_on_a_new_mtime(self) -> None:
         self.write()
