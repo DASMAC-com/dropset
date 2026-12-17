@@ -368,9 +368,10 @@ collision clusters, overlap paid as a rebase, with no per-dispatch ask. **The
 order is a tool's**: at every roll-call showing a session gone or a slot free,
 run `board_batch.py launch [--first <n>] [--live <n,n>]` before picking a launch
 and launch from its output, never from the rows remembered as held (a close
-frees rows with no message). An overlap that would force a live rebase becomes step 2's overlap edge; a non-Claude launch while an
-Urgent `Claude:` row waits names its limit in the next checkpoint note.
-Moving an issue back to Backlog is the operator's "not now".
+frees rows with no message). An overlap that would force a live rebase becomes
+step 2's overlap edge; a non-Claude launch while an Urgent `Claude:` row waits
+names its limit in the next checkpoint note. Moving an issue back to Backlog is
+the operator's "not now".
 
 ```sh
 python3 .claude/tools/session_dispatch.py issue 1234
