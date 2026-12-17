@@ -184,14 +184,17 @@ def batch_rebase_pays(ctx: Context) -> Answer:
     )
 
 
+def _rate(level: dict) -> float:
+    return level["n"] / len(level["prs"])
+
+
 @question
 def fewer_executors(ctx: Context) -> Answer:
     """Forced rebases per PR against the quietest level's."""
 
     def calm(v, usable):
         base = usable[min(usable)]
-        rate = lambda x: x["n"] / len(x["prs"])  # noqa: E731
-        return rate(v) <= RATE_LIMIT * max(rate(base), 1.0)
+        return _rate(v) <= RATE_LIMIT * max(_rate(base), 1.0)
 
     return _fleet_answer(
         ctx,
