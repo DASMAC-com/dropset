@@ -488,14 +488,6 @@ TOOLS_TESTS_INPUTS = (
     "market-data/grafana/**",
 )
 
-#: The dependency audits' standing exceptions. Only ``deps_audit.py`` reads
-#: them (``make deps-audit``, which no CI gate runs) and only its tests check
-#: them, so they reach the tools tests alone.
-AUDIT_IGNORE_FILES = (
-    "cfg/audit.toml",
-    "cfg/pnpm-audit.toml",
-    "cfg/actions-audit.toml",
-)
 
 #: The frontend manifest, whose ``packageManager`` pin a tools test resolves
 #: on the real tree.
@@ -540,12 +532,11 @@ FRONTEND_PATHS = (
 #: the remote ``tools`` class and ``every`` class
 #: (``ci_mirror_check.REMOTE_CLASSES``, whose reach finding enforces both):
 #: all of ``.claude/``, every doc and markdown file, the dictionary, the
-#: audit ignore files, the frontend pin and :data:`TOOL_CFG_FILES`. The rest
+#: frontend pin and :data:`TOOL_CFG_FILES`. The rest
 #: are the Python trees, the reach action (the mirror check), ``.gitignore``
 #: (the scratch-path check) and the release tree.
 TOOLS_TESTS_REACH = (
     *TOOLS_TESTS_INPUTS,
-    *AUDIT_IGNORE_FILES,
     *FRONTEND_PIN_FILES,
     *TOOL_CFG_FILES,
     ".claude/**",

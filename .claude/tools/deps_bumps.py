@@ -322,6 +322,12 @@ def load_advisories(path: Path, now: datetime, max_age: float) -> list[dict]:
             f"{path} is from {ran_at.isoformat()}, older than {max_age:g}h;"
             " filing nothing (rerun the upkeep pass)"
         )
+    if data.get("store_absent"):
+        # Without the ignore store every known-unfixable advisory reads live.
+        raise DepsBumpsError(
+            f"{path} was written with no ignore store; filing nothing"
+            " (restore it with deps_audit.py import)"
+        )
     advisories = data.get("advisories")
     if not isinstance(advisories, list):
         raise DepsBumpsError(f"{path} carries no advisories list")

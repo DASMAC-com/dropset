@@ -128,6 +128,13 @@ PNPM_ERROR = {
 }
 
 
+def write_ignores(tmp, name, text):
+    """Put one list in the ignore store under the test root."""
+    store = deps_audit.store_dir(Path(tmp))
+    store.mkdir(parents=True, exist_ok=True)
+    (store / name).write_text(text)
+
+
 def fake_run(
     cargo_rc=1,
     pnpm_rc=1,
@@ -231,7 +238,11 @@ class IgnoreTests(unittest.TestCase):
         )
         self.assertEqual(
             unreasoned,
-            ["RUSTSEC-1: no reason", "RUSTSEC-2: no reason", "RUSTSEC-3: no reason"],
+            [
+                "line 2: RUSTSEC-1: no reason",
+                "line 3: RUSTSEC-2: no reason",
+                "line 4: RUSTSEC-3: no reason",
+            ],
         )
         self.assertEqual(reasons, {})
 
@@ -240,33 +251,186 @@ class IgnoreTests(unittest.TestCase):
             'ignore = [\n  "RUSTSEC-1", # no date\n'
             '  "RUSTSEC-2", # until someday: a malformed date\n]\n'
         )
-        self.assertEqual(unreasoned, ["RUSTSEC-1: no expiry", "RUSTSEC-2: no expiry"])
+        self.assertEqual(
+            unreasoned,
+            ["line 2: RUSTSEC-1: no expiry", "line 3: RUSTSEC-2: no expiry"],
+        )
         self.assertEqual(reasons["RUSTSEC-1"], {"reason": "no date", "expires": None})
         self.assertIsNone(reasons["RUSTSEC-2"]["expires"])
 
     def test_check_ignores_fails_on_a_dateless_id(self):
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "cfg").mkdir()
-            (Path(tmp) / deps_audit.CARGO_IGNORES).write_text(
-                'ignore = [\n  "RUSTSEC-1", # a reason, no date\n]\n'
+            write_ignores(
+                tmp,
+                deps_audit.CARGO_IGNORES,
+                'ignore = [\n  "RUSTSEC-1", # a reason, no date\n]\n',
             )
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(deps_audit.check_ignores(Path(tmp)), 1)
-            self.assertIn("RUSTSEC-1: no expiry", out.getvalue())
+            self.assertIn("line 2: RUSTSEC-1: no expiry", out.getvalue())
 
     def test_an_inline_list_hides_whose_reason_is_whose(self):
         _reasons, unreasoned = parse_ignores('ignore = ["A", "B"] # both\n')
         self.assertEqual(len(unreasoned), 1)
 
-    def test_every_committed_ignore_carries_a_reason(self):
-        # The standing-exception rule itself: an ignore without a reason fails.
-        root = Path(deps_audit.__file__).resolve().parents[2]
-        for rel in deps_audit.IGNORE_FILES:
-            with self.subTest(file=str(rel)):
-                self.assertTrue((root / rel).is_file())
-                _reasons, unreasoned = deps_audit.load_ignores(root, rel)
-                self.assertEqual(unreasoned, [])
-        self.assertEqual(deps_audit.check_ignores(root), 0)
+    def test_a_well_formed_fixture_store_passes_the_shape_check(self):
+        # The standing-exception rule over an embedded fixture, no local file.
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in deps_audit.IGNORE_FILES:
+                write_ignores(tmp, name, IGNORES)
+            self.assertEqual(deps_audit.check_ignores(Path(tmp)), 0)
+
+
+class StoreWriteTests(unittest.TestCase):
+    def store(self, tmp):
+        return Path(tmp) / "store"
+
+    def test_add_writes_a_parseable_entry_and_dry_run_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = self.store(tmp)
+            say = deps_audit.add_entry(
+                store, "cargo", "RUSTSEC-1", "2027-01-01", "why", dry_run=True
+            )
+            self.assertIn("would add", say)
+            self.assertFalse(store.exists())
+            deps_audit.add_entry(
+                store, "cargo", "RUSTSEC-1", "2027-01-01", "why", dry_run=False
+            )
+            reasons, problems = deps_audit.load_ignores(store, deps_audit.CARGO_IGNORES)
+            self.assertEqual(
+                reasons["RUSTSEC-1"], {"reason": "why", "expires": "2027-01-01"}
+            )
+            self.assertEqual(problems, [])
+
+    def test_add_refuses_no_reason_no_date_a_bad_id_and_a_duplicate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = self.store(tmp)
+            for ident, until, reason in (
+                ("RUSTSEC-1", "2027-01-01", ""),
+                ("RUSTSEC-1", "2027-01-01", "  "),
+                ("RUSTSEC-1", "", "why"),
+                ("RUSTSEC-1", "soon", "why"),
+                ('X", "Y', "2027-01-01", "why"),
+            ):
+                with self.subTest(ident=ident, until=until, reason=reason):
+                    with self.assertRaises(ValueError):
+                        deps_audit.add_entry(
+                            store, "cargo", ident, until, reason, False
+                        )
+            self.assertFalse(store.exists())
+            deps_audit.add_entry(
+                store, "cargo", "RUSTSEC-1", "2027-01-01", "why", False
+            )
+            with self.assertRaises(ValueError):
+                deps_audit.add_entry(
+                    store, "cargo", "RUSTSEC-1", "2027-02-02", "again", False
+                )
+
+    def test_remove_drops_one_entry_and_keeps_the_rest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = self.store(tmp)
+            for ident in ("RUSTSEC-1", "RUSTSEC-2"):
+                deps_audit.add_entry(store, "cargo", ident, "2027-01-01", "why", False)
+            self.assertIn(
+                "would remove", deps_audit.remove_entry(store, "RUSTSEC-1", None, True)
+            )
+            self.assertEqual(len(deps_audit.load_ignores(store, "audit.toml")[0]), 2)
+            deps_audit.remove_entry(store, "RUSTSEC-1", "cargo", False)
+            self.assertEqual(
+                list(deps_audit.load_ignores(store, "audit.toml")[0]), ["RUSTSEC-2"]
+            )
+            with self.assertRaises(ValueError):
+                deps_audit.remove_entry(store, "RUSTSEC-1", None, False)
+
+    def test_list_ranks_by_expiry_and_summarizes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = self.store(tmp)
+            deps_audit.add_entry(
+                store, "cargo", "RUSTSEC-late", "2028-01-01", "x", False
+            )
+            deps_audit.add_entry(store, "pnpm", "GHSA-soon", "2026-12-01", "x", False)
+            deps_audit.add_entry(
+                store, "cargo", "RUSTSEC-mid", "2027-06-01", "x", False
+            )
+            text = deps_audit.list_entries(store, full=False, top=2)
+            lines = text.splitlines()
+            self.assertIn("3 ignore(s): 2 cargo, 1 pnpm, 0 actions", lines[0])
+            self.assertIn("GHSA-soon", lines[1])
+            self.assertIn("RUSTSEC-mid", lines[2])
+            self.assertNotIn("RUSTSEC-late", text)
+            self.assertIn("1 more", lines[3])
+            self.assertIn("RUSTSEC-late", deps_audit.list_entries(store, True, 2))
+
+    def test_import_skips_and_counts_ids_already_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = self.store(tmp)
+            source = Path(tmp) / "old.toml"
+            source.write_text(IGNORES)
+            deps_audit.add_entry(
+                store, "cargo", "RUSTSEC-2025-0111", "2030-01-01", "mine", False
+            )
+            say = deps_audit.import_entries(store, "cargo", source, dry_run=True)
+            self.assertEqual(
+                say, "would import 1 into audit.toml, skipped 1 already present"
+            )
+            self.assertEqual(len(deps_audit.load_ignores(store, "audit.toml")[0]), 1)
+            deps_audit.import_entries(store, "cargo", source, dry_run=False)
+            reasons, problems = deps_audit.load_ignores(store, "audit.toml")
+            self.assertEqual(
+                sorted(reasons), ["RUSTSEC-2025-0111", "RUSTSEC-2099-0001"]
+            )
+            # The existing entry is kept as it was, never duplicated or replaced.
+            self.assertEqual(reasons["RUSTSEC-2025-0111"]["reason"], "mine")
+            self.assertEqual(problems, [])
+            again = deps_audit.import_entries(store, "cargo", source, dry_run=False)
+            self.assertIn("imported 0", again)
+            self.assertIn("skipped 2", again)
+
+    def test_import_of_a_malformed_source_imports_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = self.store(tmp)
+            source = Path(tmp) / "bad.toml"
+            source.write_text('ignore = [\n  "A", # no date\n]\n')
+            with self.assertRaises(ValueError):
+                deps_audit.import_entries(store, "cargo", source, False)
+            self.assertFalse(store.exists())
+
+    def test_the_cli_subcommands_reach_the_store(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = ["--root", str(Path(tmp))]
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = deps_audit.main(
+                    [
+                        "add",
+                        *root,
+                        "--id",
+                        "RUSTSEC-1",
+                        "--ecosystem",
+                        "cargo",
+                        "--until",
+                        "2027-01-01",
+                        "--reason",
+                        "why",
+                        "--dry-run",
+                    ]
+                )
+            self.assertEqual((rc, "would add" in out.getvalue()), (0, True))
+            self.assertFalse(deps_audit.store_dir(Path(tmp)).exists())
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                rc = deps_audit.main(
+                    [
+                        "add",
+                        *root,
+                        "--id",
+                        "RUSTSEC-1",
+                        "--ecosystem",
+                        "cargo",
+                        "--until",
+                        "2027-01-01",
+                    ]
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn("refused", err.getvalue())
 
 
 class SummaryTests(unittest.TestCase):
@@ -404,8 +568,7 @@ class RunTests(unittest.TestCase):
 
     def test_a_failed_scanner_reports_no_stale_ignores(self):
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "cfg").mkdir()
-            (Path(tmp) / deps_audit.CARGO_IGNORES).write_text(IGNORES)
+            write_ignores(tmp, deps_audit.CARGO_IGNORES, IGNORES)
             s, _state, _ = self.run_in(tmp, installed=False)
             self.assertEqual(s["stale_ignores"], [])
             self.assertNotIn("stale ignores", s["line"])
@@ -461,30 +624,82 @@ class RunTests(unittest.TestCase):
             )
             self.assertIn("install failed: error: failed to compile", s["errors"][0])
 
-    def test_ignores_are_read_from_the_root(self):
+    def test_ignores_are_read_from_the_store(self):
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "cfg").mkdir()
-            (Path(tmp) / deps_audit.CARGO_IGNORES).write_text(IGNORES)
-            (Path(tmp) / deps_audit.PNPM_IGNORES).write_text(
-                'ignore = [\n  "GHSA-w5p7-h5w8-2hfq", # decks only\n]\n'
+            write_ignores(tmp, deps_audit.CARGO_IGNORES, IGNORES)
+            write_ignores(
+                tmp,
+                deps_audit.PNPM_IGNORES,
+                'ignore = [\n  "GHSA-w5p7-h5w8-2hfq", # until 2027-01-01: decks only\n]\n',
             )
             s, _state, _run = self.run_in(tmp)
             self.assertEqual(s["ignored"], ["GHSA-w5p7-h5w8-2hfq", "RUSTSEC-2025-0111"])
+            self.assertFalse(s["store_absent"])
+
+    def test_an_absent_store_is_reported_and_files_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "advisories.json"
+            s = run_audit(
+                Path(tmp),
+                run=fake_run(),
+                now=datetime(2026, 10, 29, tzinfo=timezone.utc),
+                advisories_out=out,
+            )
+            self.assertTrue(s["store_absent"])
+            self.assertEqual(s["ignored"], [])
+            self.assertIn("ignore store absent", s["line"])
+            # Every advisory is listed live ...
+            self.assertTrue(s["total"] > 0)
+            # ... and the list tells the filer to propose nothing.
+            self.assertTrue(json.loads(out.read_text())["store_absent"])
+
+    def test_an_empty_store_is_not_an_absent_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            deps_audit.store_dir(Path(tmp)).mkdir(parents=True)
+            s, _state, _run = self.run_in(tmp)
+            self.assertFalse(s["store_absent"])
+            self.assertNotIn("store absent", s["line"])
+
+    def test_a_malformed_entry_fails_the_audit_naming_the_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_ignores(
+                tmp,
+                deps_audit.CARGO_IGNORES,
+                'ignore = [\n  "RUSTSEC-2025-0111", # until 2027-01-01: fine\n'
+                '  "RUSTSEC-2099-0001", # no date\n]\n',
+            )
+            s, _state, _run = self.run_in(tmp)
+            self.assertEqual(len(s["errors"]), 1)
+            self.assertIn(
+                "audit.toml: line 3: RUSTSEC-2099-0001: no expiry", s["errors"][0]
+            )
+            self.assertIn("FAILED", s["line"])
+
+    def test_a_worktree_and_the_base_checkout_resolve_the_same_store(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve() / "base"
+            git = base / ".git"
+            (git / "worktrees" / "wt").mkdir(parents=True)
+            tree = base / ".claude" / "worktrees" / "wt"
+            tree.mkdir(parents=True)
+            (tree / ".git").write_text(f"gitdir: {git / 'worktrees' / 'wt'}\n")
+            (git / "worktrees" / "wt" / "commondir").write_text("../..\n")
+            self.assertEqual(deps_audit.store_dir(tree), deps_audit.store_dir(base))
+            self.assertEqual(
+                deps_audit.store_dir(base),
+                base.resolve() / ".claude" / deps_audit.STORE_DIRNAME,
+            )
 
     def test_a_newly_ignored_id_is_not_counted_resolved(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.run_in(tmp)
-            (Path(tmp) / "cfg").mkdir()
-            (Path(tmp) / deps_audit.CARGO_IGNORES).write_text(IGNORES)
+            write_ignores(tmp, deps_audit.CARGO_IGNORES, IGNORES)
             s, _state, _run = self.run_in(tmp)
             self.assertEqual(s["delta"], {"new": [], "resolved": []})
 
     def test_check_ignores_fails_on_a_reasonless_id(self):
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "cfg").mkdir()
-            (Path(tmp) / deps_audit.PNPM_IGNORES).write_text(
-                'ignore = [\n  "GHSA-x",\n]\n'
-            )
+            write_ignores(tmp, deps_audit.PNPM_IGNORES, 'ignore = [\n  "GHSA-x",\n]\n')
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(deps_audit.check_ignores(Path(tmp)), 1)
             self.assertIn("GHSA-x", out.getvalue())
@@ -738,9 +953,10 @@ class ActionsTests(unittest.TestCase):
     def test_an_actions_ignore_hides_its_advisory(self):
         with tempfile.TemporaryDirectory() as tmp:
             write_pins(tmp)
-            (Path(tmp) / "cfg").mkdir()
-            (Path(tmp) / deps_audit.ACTIONS_IGNORES).write_text(
-                'ignore = [\n  "GHSA-ac00-0000-0001", # until 2027-01-01: test\n]\n'
+            write_ignores(
+                tmp,
+                deps_audit.ACTIONS_IGNORES,
+                'ignore = [\n  "GHSA-ac00-0000-0001", # until 2027-01-01: test\n]\n',
             )
             s = self.run_in(tmp, fake_fetch(), tags_run())
         self.assertEqual(s["ignored"], ["GHSA-ac00-0000-0001"])

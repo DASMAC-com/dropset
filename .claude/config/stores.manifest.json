@@ -256,6 +256,30 @@
     },
     {
       "dirs": [
+        ".claude"
+      ],
+      "entries": [
+        "^\\.deps-audit-ignores$"
+      ],
+      "name": "dependency audit ignore store directory",
+      "purge": "never; its lists are the operator's standing exceptions",
+      "reader": "deps_audit.py",
+      "writer": "deps_audit.py"
+    },
+    {
+      "dirs": [
+        ".claude/.deps-audit-ignores"
+      ],
+      "entries": [
+        "^(audit|pnpm-audit|actions-audit)\\.toml(\\.tmp)?$"
+      ],
+      "name": "dependency audit ignore lists",
+      "purge": "never; standing exceptions the operator ratified",
+      "reader": "deps_audit.py",
+      "writer": "deps_audit.py (add, remove, import)"
+    },
+    {
+      "dirs": [
         ".claude/config"
       ],
       "entries": [

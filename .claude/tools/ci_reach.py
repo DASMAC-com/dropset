@@ -49,10 +49,8 @@ import review_diff
 #: the tools reach so :func:`review_diff.reaches_tools_tests` can read them.
 FRONTEND_PATHS = review_diff.FRONTEND_PATHS
 
-#: The dependency audits' standing exceptions and the frontend manifest's
-#: pnpm pin, which the remote ``tools`` class claims too
-#: (``ci_mirror_check.REMOTE_CLASSES``); defined beside the tools reach.
-AUDIT_IGNORE_FILES = review_diff.AUDIT_IGNORE_FILES
+#: The frontend manifest's pnpm pin, which the remote ``tools`` class claims
+#: too (``ci_mirror_check.REMOTE_CLASSES``); defined beside the tools reach.
 FRONTEND_PIN_FILES = review_diff.FRONTEND_PIN_FILES
 
 #: What ``make tools-tests`` is run for: ``review_diff.TOOLS_TESTS_REACH``,
