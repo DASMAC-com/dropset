@@ -10,6 +10,7 @@ USDTZUSD
 WEXITED
 WNOHANG
 WNOWAIT
+aclexplode
 addrs
 affordance
 affordances
@@ -23,6 +24,8 @@ aptos
 askq
 asym
 atas
+attacl
+attrelid
 audc
 audd
 audm
@@ -82,6 +85,7 @@ dasmac
 dbuser
 dedup
 dedups
+defaclacl
 deletelocalsnapshots
 depeg
 deque
@@ -217,6 +221,7 @@ nonblocking
 nonrequired
 nosniff
 notif
+nspname
 numstat
 oanda
 officedocument
@@ -251,6 +256,7 @@ pgrep
 pids
 pipefail
 pkill
+plpgsql
 poppler
 ppid
 pptxgenjs
@@ -281,7 +287,13 @@ reflog
 refspec
 regclass
 regen
+regnamespace
+regrole
+relacl
 relayout
+relkind
+relname
+relnamespace
 rels
 reorderer
 repeg
@@ -301,6 +313,7 @@ rimraf
 rlib
 rlibs
 rnaps
+roleid
 rollup
 rollups
 rostered
@@ -320,7 +333,9 @@ sbpf
 sccache
 seedable
 serde
+setdatabase
 setext
+setrole
 shellcheck
 shfmt
 shlex

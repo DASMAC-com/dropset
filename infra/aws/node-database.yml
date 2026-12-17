@@ -1,12 +1,39 @@
 ---
+# cspell:word botocore
+# cspell:word cfnresponse
+# cspell:word datacl
+# cspell:word datdba
+# cspell:word datname
+# cspell:word defaclnamespace
+# cspell:word defaclobjtype
+# cspell:word defaclrole
+# cspell:word nocreatedb
+# cspell:word nocreaterole
+# cspell:word nspacl
+# cspell:word nspowner
+# cspell:word objid
+# cspell:word proacl
+# cspell:word proowner
+# cspell:word regprocedure
+# cspell:word relowner
+# cspell:word SQLERRM
+# cspell:word userbyid
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   Dropset node database: the prod Aurora PostgreSQL Serverless v2 cluster, its
   subnet group over the network's two private subnets, and one serverless
   instance. The node logs in with its AWS identity (IAM database
-  authentication); the master password is generated and kept by RDS. Creates
-  no IAM.
+  authentication); the master password is generated and kept by RDS. Declares
+  the read-only database role node_read through a custom resource, and the
+  IAM policy a reader logs in with.
 Outputs:
+  NodeReadConnectPolicyArn:
+    Description: >-
+      The managed policy allowing an IAM database login as node_read, for
+      whichever stack runs a reader.
+    Export:
+      Name: !Sub '${EnvironmentName}-prod-database-node-read-policy-arn'
+    Value: !Ref 'NodeReadConnectPolicy'
   ProdClusterArn:
     Description: 'The prod cluster ARN (the Data API''s resource).'
     Export:
@@ -31,6 +58,13 @@ Outputs:
       Name: !Sub '${EnvironmentName}-prod-database-master-secret-arn'
     Value: !GetAtt 'ProdCluster.MasterUserSecret.SecretArn'
 Parameters:
+  DatabaseName:
+    AllowedPattern: '^[a-z_][a-z0-9_]*$'
+    Default: 'postgres'
+    Description: >-
+      The database node_read is declared in: the one the node user is set up
+      in, as the service stack's DatabaseName.
+    Type: 'String'
   EngineVersion:
     AllowedPattern: '^(18\.([6-9]|[1-9][0-9])|(19|[2-9][0-9])\.[0-9]+)$'
     Default: '18.6'
@@ -57,7 +91,335 @@ Parameters:
     MaxValue: 256
     MinValue: 0.5
     Type: 'Number'
+  ReaderSchema:
+    AllowedPattern: '^[a-z_][a-z0-9_]*$'
+    Default: 'public'
+    Description: >-
+      The schema the node's migrations create their tables in, whose record_
+      and manifest_ tables node_read may read.
+    Type: 'String'
+  RoleRevision:
+    Default: 1
+    Description: >-
+      Raise by one to re-run node_read's statements with no other change:
+      after a major upgrade, or to put back a hand edit.
+    MinValue: 1
+    Type: 'Number'
 Resources:
+  # A reader's stack attaches this policy and logs in as node_read.
+  NodeReadConnectPolicy:
+    Properties:
+      PolicyDocument:
+        Statement:
+        - Action: 'rds-db:connect'
+          Effect: 'Allow'
+          Resource: !Sub >-
+            arn:${AWS::Partition}:rds-db:${AWS::Region}:${AWS::AccountId}:dbuser:${ProdCluster.DBClusterResourceId}/node_read
+        Version: '2012-10-17'
+    Type: 'AWS::IAM::ManagedPolicy'
+  # The role node_read (the storage design's D1, D2), declared: every create
+  # or changed update runs these statements in one Data API transaction, as
+  # the master user, so a hand edit is put back by the next deploy that
+  # touches the resource. Each sets its object to exactly the declared state.
+  # A delete leaves the role in place. The pg_temp helper runs a grant as the
+  # owner of its object, which only an owner (or a member) may grant on; the
+  # event trigger grants SELECT on each prefixed table a migration creates
+  # later, as its creator. It waits for the writer instance, which the Data
+  # API needs.
+  NodeReadRole:
+    DependsOn: 'ProdInstance'
+    Properties:
+      Revision: !Ref 'RoleRevision'
+      ServiceTimeout: 300
+      ServiceToken: !GetAtt 'NodeReadRoleFunction.Arn'
+      Statements:
+      - 'SET LOCAL lock_timeout = ''10s'''
+      - 'SET LOCAL statement_timeout = ''20s'''
+      - |
+          DO $$
+          BEGIN
+          IF to_regrole('node_read') IS NULL THEN
+          CREATE ROLE node_read LOGIN;
+          END IF;
+          END
+          $$
+      - >-
+          ALTER ROLE node_read WITH LOGIN NOCREATEDB NOCREATEROLE INHERIT
+          CONNECTION LIMIT -1 VALID UNTIL 'infinity' PASSWORD NULL
+      - 'ALTER ROLE node_read RESET ALL'
+      - |
+          DO $$
+          DECLARE
+          d name;
+          BEGIN
+          FOR d IN
+          SELECT b.datname FROM pg_db_role_setting s
+          JOIN pg_database b ON b.oid = s.setdatabase
+          WHERE s.setrole = 'node_read'::regrole
+          LOOP
+          EXECUTE format('ALTER ROLE node_read IN DATABASE %I RESET ALL', d);
+          END LOOP;
+          END
+          $$
+      - 'ALTER ROLE node_read SET statement_timeout = ''30s'''
+      - >-
+          ALTER ROLE node_read SET idle_in_transaction_session_timeout = '60s'
+      - |
+          CREATE OR REPLACE FUNCTION pg_temp.node_read_as(who name, stmt text)
+          RETURNS void
+          LANGUAGE plpgsql
+          AS $$
+          DECLARE
+          added boolean;
+          BEGIN
+          IF who = 'pg_database_owner' THEN
+          SELECT pg_get_userbyid(datdba) INTO who FROM pg_database
+          WHERE datname = current_database();
+          END IF;
+          added := NOT pg_has_role(who, 'SET');
+          IF added THEN
+          EXECUTE format(
+          'GRANT %I TO CURRENT_USER WITH INHERIT FALSE, SET TRUE', who);
+          END IF;
+          EXECUTE format('SET LOCAL ROLE %I', who);
+          EXECUTE stmt;
+          RESET ROLE;
+          IF added THEN
+          EXECUTE format('REVOKE %I FROM CURRENT_USER', who);
+          END IF;
+          END
+          $$
+      # Each membership is revoked as its grantor, the only role (with its
+      # members) that may; rds_iam is granted again without admin option.
+      - |
+          DO $$
+          DECLARE
+          m record;
+          BEGIN
+          FOR m IN
+          SELECT pg_get_userbyid(roleid) AS granted,
+          pg_get_userbyid(grantor) AS grantor
+          FROM pg_auth_members
+          WHERE member = 'node_read'::regrole
+          LOOP
+          PERFORM pg_temp.node_read_as(m.grantor,
+          format('REVOKE %I FROM node_read CASCADE', m.granted));
+          END LOOP;
+          END
+          $$
+      - 'GRANT rds_iam TO node_read'
+      - !Sub
+        - |
+            DO $$
+            DECLARE
+            o record;
+            BEGIN
+            FOR o IN
+            SELECT pg_get_userbyid(n.nspowner) AS owner, n.nspname,
+            n.nspname = '${Schema}' AS readable
+            FROM pg_namespace n
+            WHERE EXISTS (SELECT FROM aclexplode(n.nspacl) a
+            WHERE a.grantee = 'node_read'::regrole)
+            OR (n.nspname = '${Schema}'
+            AND NOT has_schema_privilege('node_read', n.oid, 'USAGE'))
+            LOOP
+            PERFORM pg_temp.node_read_as(o.owner,
+            format('REVOKE ALL ON SCHEMA %I FROM node_read CASCADE',
+            o.nspname));
+            IF o.readable THEN
+            PERFORM pg_temp.node_read_as(o.owner,
+            format('GRANT USAGE ON SCHEMA %I TO node_read', o.nspname));
+            END IF;
+            END LOOP;
+            FOR o IN
+            SELECT pg_get_userbyid(b.datdba) AS owner, b.datname
+            FROM pg_database b, aclexplode(b.datacl) a
+            WHERE b.datname = current_database()
+            AND a.grantee = 'node_read'::regrole
+            AND a.privilege_type <> 'CONNECT'
+            LOOP
+            PERFORM pg_temp.node_read_as(o.owner, format(
+            'REVOKE CREATE, TEMPORARY ON DATABASE %I FROM node_read CASCADE',
+            o.datname));
+            END LOOP;
+            FOR o IN
+            SELECT DISTINCT pg_get_userbyid(p.proowner) AS owner,
+            p.oid::regprocedure AS fn
+            FROM pg_proc p, aclexplode(p.proacl) a
+            WHERE a.grantee = 'node_read'::regrole
+            LOOP
+            PERFORM pg_temp.node_read_as(o.owner,
+            format('REVOKE ALL ON ROUTINE %s FROM node_read CASCADE', o.fn));
+            END LOOP;
+            FOR o IN
+            SELECT pg_get_userbyid(c.relowner) AS owner, c.oid::regclass AS rel,
+            c.relkind IN ('r', 'p') AND n.nspname = '${Schema}'
+            AND c.relname ~ '^(record|manifest)_' AS readable
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE (c.relkind IN ('r', 'p') AND n.nspname = '${Schema}'
+            AND c.relname ~ '^(record|manifest)_')
+            OR EXISTS (SELECT FROM aclexplode(c.relacl) a
+            WHERE a.grantee = 'node_read'::regrole)
+            OR EXISTS (SELECT FROM pg_attribute t, aclexplode(t.attacl) a
+            WHERE t.attrelid = c.oid AND a.grantee = 'node_read'::regrole)
+            LOOP
+            PERFORM pg_temp.node_read_as(o.owner,
+            format('REVOKE ALL ON TABLE %s FROM node_read CASCADE', o.rel));
+            IF o.readable THEN
+            PERFORM pg_temp.node_read_as(o.owner,
+            format('GRANT SELECT ON TABLE %s TO node_read', o.rel));
+            END IF;
+            END LOOP;
+            FOR o IN
+            SELECT DISTINCT pg_get_userbyid(d.defaclrole) AS owner,
+            d.defaclnamespace AS nsp, d.defaclobjtype AS kind
+            FROM pg_default_acl d, aclexplode(d.defaclacl) a
+            WHERE a.grantee = 'node_read'::regrole
+            LOOP
+            PERFORM pg_temp.node_read_as(o.owner, format(
+            'ALTER DEFAULT PRIVILEGES %s REVOKE ALL ON %s FROM node_read',
+            CASE WHEN o.nsp = 0 THEN ''
+            ELSE format('IN SCHEMA %s', o.nsp::regnamespace) END,
+            CASE o.kind WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES'
+            WHEN 'f' THEN 'FUNCTIONS' WHEN 'T' THEN 'TYPES'
+            WHEN 'L' THEN 'LARGE OBJECTS' ELSE 'SCHEMAS' END));
+            END LOOP;
+            END
+            $$
+        - Schema: !Ref 'ReaderSchema'
+      - 'DROP FUNCTION pg_temp.node_read_as(name, text)'
+      - 'CREATE SCHEMA IF NOT EXISTS node_read_trigger'
+      # Fails the deploy if another role made the schema first.
+      - 'ALTER SCHEMA node_read_trigger OWNER TO CURRENT_USER'
+      # It never fails a migration: it does nothing while node_read does not
+      # exist, and turns any failure into a warning. Not SECURITY DEFINER, so
+      # it grants as the table's creator, which owns it; its search_path is
+      # pinned, since it runs in every role's DDL.
+      - !Sub
+        - |
+            CREATE OR REPLACE FUNCTION node_read_trigger.grant_select()
+            RETURNS event_trigger
+            LANGUAGE plpgsql
+            SET search_path = pg_catalog
+            AS $$
+            DECLARE
+            t regclass;
+            BEGIN
+            IF to_regrole('node_read') IS NULL THEN
+            RETURN;
+            END IF;
+            FOR t IN
+            SELECT c.oid::regclass
+            FROM pg_event_trigger_ddl_commands() d
+            JOIN pg_class c ON c.oid = d.objid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE d.object_type = 'table'
+            AND n.nspname = '${Schema}'
+            AND c.relname ~ '^(record|manifest)_'
+            LOOP
+            EXECUTE format('GRANT SELECT ON TABLE %s TO node_read', t);
+            END LOOP;
+            EXCEPTION WHEN OTHERS THEN
+            RAISE WARNING 'node_read_select: %', SQLERRM;
+            END
+            $$
+        - Schema: !Ref 'ReaderSchema'
+      - 'DROP EVENT TRIGGER IF EXISTS node_read_select'
+      - |
+          CREATE EVENT TRIGGER node_read_select ON ddl_command_end
+          WHEN TAG IN ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
+          EXECUTE FUNCTION node_read_trigger.grant_select()
+    Type: 'Custom::NodeReadRole'
+  # Runs the role's statements through the Data API, so it needs no network
+  # path. The code is flat - one-line defs, calls continued inside
+  # parentheses - because the repo's yamllint rejects any line indented
+  # deeper than the block scalar's first; exceptions are caught by a future,
+  # not a try block, so every request gets a response.
+  NodeReadRoleFunction:
+    Properties:
+      Code:
+        ZipFile: |
+          import concurrent.futures
+          import os
+          import boto3
+          import botocore.config
+          import cfnresponse
+          POOL = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+          DATA = boto3.client('rds-data', config=botocore.config.Config(
+          read_timeout=45, retries={'max_attempts': 2}))
+          ARNS = {'resourceArn': os.environ['CLUSTER_ARN'],
+          'secretArn': os.environ['SECRET_ARN']}
+          DB = os.environ['DATABASE']
+          REASONS = {'Create': 'node_read declared.',
+          'Update': 'node_read declared.',
+          'Delete': 'node_read left in place; dropping it is deliberate.'}
+          def handler(event, context): return respond(
+          event, context, POOL.submit(act, event).exception())
+          def act(event): return None if (
+          event['RequestType'] == 'Delete') else run(
+          event['ResourceProperties']['Statements'])
+          def run(sql): return settle(DATA.begin_transaction(
+          database=DB, **ARNS)['transactionId'], sql)
+          def settle(tx, sql): return close(
+          tx, POOL.submit(apply, tx, sql).exception())
+          def apply(tx, sql): return [DATA.execute_statement(
+          database=DB, sql=s, transactionId=tx, **ARNS) for s in sql]
+          def close(tx, error): return DATA.commit_transaction(
+          transactionId=tx, **ARNS) if error is None else fail(
+          error, DATA.rollback_transaction(transactionId=tx, **ARNS))
+          def fail(error, _): raise error
+          def respond(event, context, error): return cfnresponse.send(
+          event, context, cfnresponse.FAILED if error else cfnresponse.SUCCESS,
+          {}, 'node-read-role', reason=str(error)[:1000] if error else (
+          REASONS[event['RequestType']]))
+      Description: >-
+        Declares the node_read database role through the RDS Data API.
+      Environment:
+        Variables:
+          CLUSTER_ARN: !GetAtt 'ProdCluster.DBClusterArn'
+          DATABASE: !Ref 'DatabaseName'
+          SECRET_ARN: !GetAtt 'ProdCluster.MasterUserSecret.SecretArn'
+      Handler: 'index.handler'
+      Role: !GetAtt 'NodeReadRoleFunctionRole.Arn'
+      Runtime: 'python3.13'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+      Timeout: 280
+    Type: 'AWS::Lambda::Function'
+  NodeReadRoleFunctionRole:
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+        - Action: 'sts:AssumeRole'
+          Effect: 'Allow'
+          Principal:
+            Service: 'lambda.amazonaws.com'
+        Version: '2012-10-17'
+      ManagedPolicyArns:
+      - 'arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole'
+      Policies:
+      - PolicyDocument:
+          Statement:
+          # The Data API's statement and transaction calls on this one
+          # cluster, and a read of its master secret: nothing else.
+          - Action:
+            - 'rds-data:BeginTransaction'
+            - 'rds-data:CommitTransaction'
+            - 'rds-data:ExecuteStatement'
+            - 'rds-data:RollbackTransaction'
+            Effect: 'Allow'
+            Resource: !GetAtt 'ProdCluster.DBClusterArn'
+          - Action: 'secretsmanager:GetSecretValue'
+            Effect: 'Allow'
+            Resource: !GetAtt 'ProdCluster.MasterUserSecret.SecretArn'
+          Version: '2012-10-17'
+        PolicyName: 'declare-node-read'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::IAM::Role'
   # D2. Snapshot on delete and on replacement, and deletion protection on, so
   # neither a stack delete nor a replacing change loses the data.
   ProdCluster:

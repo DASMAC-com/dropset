@@ -25,7 +25,8 @@ infra/aws/
                       its task roles (prod and staging)
   node-network.yml    the node's VPC, subnets, routing, security groups
   node-database.yml   the node's prod Aurora PostgreSQL Serverless v2
-                      cluster, its subnet group and instance
+                      cluster, its subnet group and instance, and the
+                      read-only database role node_read
   node-service.yml    the node's service stack (prod or staging): log group,
                       and with an image tag the cluster, task definition
                       and service
@@ -370,13 +371,15 @@ service stacks back at them.
 `node-database.yml` is the prod database, the stack
 `dropset-node-database` (`EnvironmentName` `dropset-node`), deployed after
 the network, whose private subnets and `database` group it imports, from
-the same admin login; it creates no IAM:
+the same admin login, which it needs since it creates IAM (the role of the
+function declaring `node_read`, and the policy a reader logs in with):
 
 ```sh
 aws cloudformation deploy \
   --region us-east-1 \
   --template-file infra/aws/node-database.yml \
   --stack-name dropset-node-database \
+  --capabilities CAPABILITY_IAM \
   --parameter-overrides file://infra/aws/params/node-database.prod.json
 ```
 
@@ -399,10 +402,16 @@ cluster first. A change that would replace the cluster fails instead,
 since the cluster is named. While the foundation's `ProdDatabaseEnabled`
 is `true` it imports the cluster's resource id, so the stack delete
 also needs that switch `false` first, which removes the prod node's
-database login. A major version upgrade (16 to 17) is a
+database login. A major version upgrade (18 to 19) is a
 template change too: the cluster does not set `AllowMajorVersionUpgrade`,
-so a major `EngineVersion` alone fails the update. RDS applies minor
-upgrades itself, so the running version can be ahead of `EngineVersion`.
+so a major `EngineVersion` alone fails the update. Before that upgrade, drop
+the event trigger `node_read_select` (below) through the Data API: AWS asks
+for event triggers to be deleted before a major version upgrade of RDS for
+PostgreSQL. After it, deploy once more with `RoleRevision` raised by one,
+which re-runs the role's statements and so declares the trigger again; a
+prefixed table created in between gets its grant at that deploy. RDS
+applies minor upgrades itself, so the running version can be ahead of
+`EngineVersion`.
 
 **The node has no database password.** It logs in as the database user `node`
 with its task role: the foundation's `database` policy, present once
@@ -419,6 +428,49 @@ imported, the database stack cannot change or drop that export; a service stack
 update that sets `DatabaseMode` back to `none`, or empties `ImageTag`, releases
 it. The service stack's `DatabaseName` is the database the `node` user is set up
 in, `postgres` until another is created (the template creates none).
+
+**`node_read` is declared, not created by hand.** Readers of the node's history
+log in as the database user `node_read`, never as `node`, which inserts. The
+stack declares it through the custom resource `NodeReadRole`: a function runs
+its statements through the Data API as the master user, in one transaction, on
+the stack's create and on every update that changes them. Each deploy that runs
+them sets the role to exactly the declared state, so a hand edit is put back at
+the next one (raising the `RoleRevision` parameter by one re-runs them with no
+other change): a login with no password and no other role attribute, a member of
+`rds_iam` (without admin option) and of nothing else, `statement_timeout` 30 s
+and `idle_in_transaction_session_timeout` 60 s with no other setting in any
+database, `USAGE` on the `ReaderSchema` schema (default `public`) and `SELECT`
+on each table there named `record_*` or `manifest_*`. Every other grant an
+object's owner made to it on a schema, table, column, sequence, routine or this
+database (a `CONNECT` aside), and every default privilege naming it, is revoked,
+as is every membership, by its grantor; what `PUBLIC` holds (`CONNECT` and
+`TEMPORARY` on the database, `USAGE` on the schema, types and languages,
+`EXECUTE` on a routine granted to `PUBLIC`) it keeps. Invoking the function runs
+whatever statements its event carries as the master user, so permission to
+invoke it is master access to the database; no committed policy grants it. A
+table a migration creates later is covered without a deploy: the event trigger
+`node_read_select` (its function is in the schema `node_read_trigger`) grants
+`SELECT` on a new prefixed table in that schema as its creator. It does nothing
+while `node_read` does not exist, and turns any failure into a warning, so it
+never fails a migration; a table renamed onto a prefix gets its grant at the
+next deploy. `DatabaseName` (default `postgres`) and `ReaderSchema` must match
+the database and schema the `node` user's migrations run in. A stack delete
+leaves the role in place, and says so; dropping it is a separate, deliberate
+act. A reader's stack attaches the managed policy exported as
+`dropset-node-prod-database-node-read-policy-arn`, which allows `rds-db:connect`
+as `node_read` on this cluster only.
+
+After a deploy, `infra/aws/checks/node-read.sql` is the acceptance check: run it
+through the Data API in `DatabaseName` (`aws rds-data execute-statement` with
+the cluster ARN, the master secret's ARN and `--sql file://…`). It reads only
+the catalog and returns one row per departure from the declaration above
+(table or column privileges, role attributes, settings, memberships, `CREATE`
+on the schema or the database, default privileges, the event trigger), so an
+empty result is a pass. It assumes the default `ReaderSchema`, `public`.
+
+The `node` user is still created by hand, by the database-creation chore,
+which also makes it owner of its schema and picks the database it lives in.
+Declaring it here would change that step, so it stays as it is.
 
 ### The node's service stacks
 

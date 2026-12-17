@@ -53,21 +53,20 @@ stacks, `dropset-node-connection`, `-foundation` and `-network`, pass
 `dropset-node`, and what exists once per environment inside them appends `-prod`
 or `-staging`; the per-environment service stacks pass `dropset-node-prod` and
 `dropset-node-staging` (the only values `node-service.yml` allows; the
-service-stack roles reach only names under them), and
-import the shared stacks' exports through a `SharedStackName` parameter pinned
-to `dropset-node`. Every node resource that takes tags carries
-`project=dropset-node`. Three foundation names carry no prefix, by decision: AWS
-fixes the pull-through cache's `ecr-pullthroughcache/` secret prefix, and the
-cache rule and repository names follow the Docker Hub path. All three are
-created and changed from the admin login, the foundation because it is the
-only node stack that creates IAM. The network's `NodeSubnetMode` is `public`
-(the node has a public address, no NAT gateway) or `private` (no public address,
-one NAT gateway); `infra/aws/README.md` → "The node's shared stacks" carries the
-resources and the two modes. The database stack, `dropset-node-database`, also
-passes `dropset-node` and names its prod cluster `dropset-node-prod`; the node
-logs in to it with IAM database authentication, never a password
-(`infra/aws/README.md` → "The node's database"). The legacy `dropset-dev` stacks
-are left as they are.
+service-stack roles reach only names under them), and import the shared stacks'
+exports through a `SharedStackName` parameter pinned to `dropset-node`. Every
+node resource that takes tags carries `project=dropset-node`. Three foundation
+names carry no prefix, by decision: AWS fixes the pull-through cache's
+`ecr-pullthroughcache/` secret prefix, and the cache rule and repository names
+follow the Docker Hub path. All three are created and changed from the admin
+login, the foundation because it creates IAM, as the database stack does. The
+network's `NodeSubnetMode` is `public` (the node has a public address, no NAT
+gateway) or `private` (no public address, one NAT gateway);
+`infra/aws/README.md` → "The node's shared stacks" carries the resources and the
+two modes. The database stack, `dropset-node-database`, also passes
+`dropset-node` and names its prod cluster `dropset-node-prod`; the node logs in
+to it with IAM database authentication, never a password (`infra/aws/README.md`
+→ "The node's database"). The legacy `dropset-dev` stacks are left as they are.
 
 **`bedrock-agent.yml` deliberately passes a bare `dropset`**, so its
 resources are `dropset-bedrock-agent` and `dropset-bedrock-invoke` with
