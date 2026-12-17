@@ -318,6 +318,25 @@ class ReportTests(unittest.TestCase):
         plain = upkeep.cost_lines([step], False)
         self.assertNotIn(upkeep.digest_tables.STAR_NOTE, "\n".join(plain))
 
+    def test_stored_sessions_reads_yesterday_and_the_complete_days(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            directory = base / upkeep.session_digest.DIGEST_DIR
+            directory.mkdir(parents=True)
+            for date, sid in (
+                ("2026-11-29", "y"),
+                ("2026-11-27", "w"),
+                ("2026-11-30", "t"),
+            ):
+                twin = {"sessions": [{"session_id": sid, "role": "curate", "turns": 5}]}
+                (directory / f"digest-{date}.json").write_text(json.dumps(twin))
+            found = upkeep.stored_sessions(base, self.TABLE)
+            self.assertEqual(found["date"], "11-29")
+            self.assertEqual([s["session_id"] for s in found["day"]], ["y"])
+            # Today's digest is not a complete day, so it stays out.
+            self.assertEqual(sorted(s["session_id"] for s in found["week"]), ["w", "y"])
+            self.assertIsNone(upkeep.stored_sessions(base / "none", self.TABLE))
+
     def test_no_rendered_line_passes_the_column_cap(self):
         """Long values in every block — a step line, its parts, a list item, a
         by-verb list, a pre-launch note — fit 100 columns in both copies."""
