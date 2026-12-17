@@ -172,10 +172,11 @@ operator and is not terminal. The listing marks each such row `TERMINAL`.
 - **Not waited on.** The roll-call completes when every **paused** session has
   stood down, closed or gone unreachable. The lane wipe, the hand-over to the
   curator and the scheduler's unasked end follow from that point, with terminal
-  sessions open (none starts a build after its gate's local check). The scheduler no longer names
-  merged finishers to the operator, nor asks `end this session?` for one: each
-  finisher's own Done ask, in its own tab, is the one ask. A doomed row is
-  terminal too: it stands down at once and its `Standing down` is not counted.
+  sessions open (none starts a build after its gate's local check). The
+  scheduler no longer names merged finishers to the operator, nor asks
+  `end this session?` for one: each finisher's own Done ask, in its own tab, is
+  the one ask. A doomed row is terminal too: it stands down at once and its
+  `Standing down` is not counted.
 - **Queued at close.** The scheduler's last checkpoint lists each terminal
   session still open and unmerged (issue, PR, `queued` or `on checks`, the
   latter for a finish-on-green row, which the listing gives no stage); a merged
