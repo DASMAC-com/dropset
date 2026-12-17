@@ -2365,6 +2365,15 @@ class KickoffRecord(unittest.TestCase):
         once = session_dispatch.add_kickoff_input("Body", text, "2026-12-16")
         self.assertIsNone(session_dispatch.add_kickoff_input(once, text, "2026-12-17"))
 
+    def test_heading_inside_the_text_still_dedups(self):
+        text = "Plan:\n\n## Steps\n\nGo."
+        once = session_dispatch.add_kickoff_input("Body", text, "2026-12-16")
+        self.assertIsNone(session_dispatch.add_kickoff_input(once, text, "2026-12-17"))
+
+    def test_a_shorter_text_inside_an_older_entry_is_still_added(self):
+        once = session_dispatch.add_kickoff_input("Body", "Rebase onto main.", "d")
+        self.assertIsNotNone(session_dispatch.add_kickoff_input(once, "Rebase", "d"))
+
     def test_empty_text_adds_nothing(self):
         self.assertIsNone(session_dispatch.add_kickoff_input("Body", "  \n", "d"))
 

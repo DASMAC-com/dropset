@@ -710,7 +710,10 @@ def add_kickoff_input(stored: str, text: str, day: str) -> str | None:
         elif not fenced and re.match(r"#{1,2} ", lines[i]):
             end = i
             break
-    if text in "\n".join(lines[start:end]):
+    # Whole-line match anywhere after the heading, so a heading inside the text
+    # cannot hide it. A body Linear rewrote (a mention, a link) may miss and
+    # re-add the entry: a duplicate line, never a lost one.
+    if f"\n{text}\n" in "\n" + "\n".join(lines[start:]) + "\n":
         return None
     section = "\n".join(lines[:end]).rstrip()
     tail = "\n".join(lines[end:])
