@@ -82,6 +82,59 @@ class DayTables(unittest.TestCase):
         few = [ln for ln in lines if TOO_FEW in ln][0]
         self.assertEqual(few.split()[-2:], ["too", "few"])
 
+    def test_the_week_option_prints_one_table_with_total_and_stars(self):
+        day = [
+            pr("a", 10),
+            {**pr("b", 10), "substrate": "anthropic", "role": "architect"},
+            {**pr("c", 10), "role": None, "kind": None},
+        ]
+        week = day + [pr("d", 10)]
+        lines = dt.day_lines("12-10", day, week=week)
+        text = "\n".join(lines)
+        self.assertNotIn("Forced rebases", text)
+        self.assertEqual(lines[0].split(), ["Sessions", "12-10", "7", "days"])
+        self.assertIn("unattributed", text)
+        self.assertEqual(sum("*" in ln for ln in lines), 2, text)
+        self.assertEqual(lines[-1], f"  {dt.STAR_NOTE}")
+        total = next(ln for ln in lines if ln.lstrip().startswith("Total")).split()
+        self.assertEqual([total[1], total[-2]], ["3", "4"])
+
+    def test_an_unattributed_subscription_session_is_its_own_starred_row(self):
+        bare = {**pr("u", 10), "role": None, "kind": None, "substrate": "anthropic"}
+        plain = {**pr("v", 10), "role": None, "kind": None}
+        lines = dt.day_lines("12-10", [bare, plain], week=[bare, plain])
+        rows = [ln.split()[0] for ln in lines[2:]]
+        self.assertEqual(rows[:2], ["unattributed", "unattributed*"])
+        self.assertEqual(lines[-1], f"  {dt.STAR_NOTE}")
+
+    def test_the_week_label_and_the_widest_row_fit_the_block(self):
+        big = {
+            **pr("b", 10),
+            "role": None,
+            "kind": None,
+            "substrate": "anthropic",
+            "window_dollars": 12345.67,
+        }
+        lines = dt.day_lines("12-10", [big], week=[big], week_label="7 days (3 of 7)")
+        self.assertTrue(lines[0].endswith("7 days (3 of 7)"))
+        self.assertLessEqual(max(len(ln) for ln in lines), 100, "\n".join(lines))
+
+    def test_unrecorded_turns_print_a_dash_not_zero(self):
+        old = {**pr("o", 10), "turns": None}
+        lines = dt.day_lines("12-10", [old, pr("n", 10)], week=[old, pr("n", 10)])
+        rows = [ln.split() for ln in lines[2:]]
+        # One row mixes a recorded and an unrecorded session: the count of the
+        # recorded ones; a row with none recorded is a dash.
+        self.assertNotIn("0", rows[0])
+        alone = dt.day_lines("12-10", [old], week=[old])
+        self.assertIn("-", alone[2].split())
+
+    def test_the_week_table_prints_no_footnote_or_unattributed_unprompted(self):
+        lines = dt.day_lines("12-10", [pr("a", 10)], week=[pr("a", 10)])
+        text = "\n".join(lines)
+        self.assertNotIn("*", text)
+        self.assertNotIn("unattributed", text)
+
     def test_tokens_behind_flag(self):
         sessions = self.sessions(6)
         self.assertNotIn("Cache wr", "\n".join(dt.day_lines("d", sessions)))

@@ -127,8 +127,124 @@ def _left_out(label: str, count: int, why: str) -> str | None:
     return f"  Left out of the rates: {count} {label} ({why})" if count else None
 
 
-def day_lines(date: str, sessions: list[dict], tokens: bool = False) -> list[str]:
-    """The two day tables over a digest's session records."""
+UNATTRIBUTED = "unattributed"
+SUBSCRIPTION_SUBSTRATES = (
+    sm.SUBSTRATE_SUBSCRIPTION,
+    sm.SUBSTRATE_ANTHROPIC,
+    sm.RETIRED_SEAT,
+)
+STAR_NOTE = f"* on the Anthropic subscription, priced {sm.NOT_BILLED}"
+
+
+def _starred_key(session: dict) -> tuple[str, str]:
+    """The role and model of a row that splits the subscription out: a model on
+    the subscription carries ``*``, a session no verb launched is
+    ``unattributed`` with no model."""
+    star = "*" if session.get("substrate") in SUBSCRIPTION_SUBSTRATES else ""
+    if session.get("role") is None:
+        # No model to carry the mark, so the role does, in a row of its own.
+        return UNATTRIBUTED + star, ""
+    role, _ = group_key(session)
+    model = model_name(session["model"]) if session.get("model") else ""
+    return role, model + star
+
+
+def _sorted_keys(groups) -> list[tuple[str, str]]:
+    return sorted(groups, key=lambda k: (k[0].startswith(UNATTRIBUTED), k))
+
+
+def _usd(dollars: float) -> str:
+    return f"${dollars:,.2f}"
+
+
+def _turns(members: list[dict]) -> str:
+    """The turn count, or ``-`` when no session of the row recorded one (a
+    digest from before the record), never a zero that reads as a count."""
+    known = [s["turns"] for s in members if s.get("turns") is not None]
+    return _num(sum(known)) if known else "-"
+
+
+def _window_cost(members: list[dict]) -> float:
+    return sum(s.get("window_dollars") or 0.0 for s in members)
+
+
+def _by_session(sessions: list[dict]) -> list[dict]:
+    """One record per session id, the cost summed over its days."""
+    merged: dict[str, dict] = {}
+    for s in sessions:
+        sid = s.get("session_id")
+        if sid in merged:
+            merged[sid] = {
+                **merged[sid],
+                "window_dollars": _window_cost([merged[sid], s]),
+                "turns": (merged[sid].get("turns") or 0) + (s.get("turns") or 0),
+            }
+        else:
+            merged[sid or id(s)] = s
+    return list(merged.values())
+
+
+def sessions_with_week(
+    date: str, sessions: list[dict], week: list[dict], week_label: str = "7 days"
+) -> list[str]:
+    """The Sessions table over a day and the seven days: the subscription's
+    rows starred, a ``Total`` row, ``unattributed`` only when it holds a
+    session, the footnote only when a starred row prints. ``week_label``
+    heads the second period, so a caller with fewer digests says so."""
+    day = defaultdict(list)
+    for s in sessions:
+        day[_starred_key(s)].append(s)
+    weekly = defaultdict(list)
+    for s in _by_session(week):
+        weekly[_starred_key(s)].append(s)
+    rows = []
+    for key in _sorted_keys({*day, *weekly}):
+        d, w = day.get(key, []), weekly.get(key, [])
+        cost = _window_cost(d)
+        rows.append(
+            [
+                *key,
+                str(len(d)) if d else "",
+                _turns(d) if d else "",
+                _usd(cost) if d else "",
+                _usd(cost / len(d)) if d else "",
+                str(len(w)) if w else "",
+                _usd(_window_cost(w)) if w else "",
+            ]
+        )
+    total_week = _by_session(week)
+    rows.append(
+        [
+            "Total",
+            "",
+            str(len(sessions)),
+            _turns(sessions),
+            _usd(_window_cost(sessions)),
+            "",
+            str(len(total_week)),
+            _usd(_window_cost(total_week)),
+        ]
+    )
+    heads = ["Role", "Model", "Sessions", "Turns", "Cost", "Per session"]
+    heads += ["Sessions", "Cost"]
+    body = table(heads, rows, 2)
+    first, last = body[0].find("Sessions"), body[0].rfind("Sessions")
+    title = "Sessions".ljust(first) + date.ljust(last - first) + week_label
+    starred = any(part.endswith("*") for k in {*day, *weekly} for part in k)
+    return [title, *body, *([f"  {STAR_NOTE}"] if starred else [])]
+
+
+def day_lines(
+    date: str,
+    sessions: list[dict],
+    tokens: bool = False,
+    week: list[dict] | None = None,
+    week_label: str = "7 days",
+) -> list[str]:
+    """The two day tables over a digest's session records; with ``week`` the
+    Sessions table is the start-up block's, over a day and the seven days."""
+    if week is not None:
+        return sessions_with_week(date, sessions, week, week_label)
     groups = defaultdict(list)
     for s in sessions:
         groups[group_key(s)].append(s)

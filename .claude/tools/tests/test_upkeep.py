@@ -261,12 +261,88 @@ class ReportTests(unittest.TestCase):
         )
         self.assertEqual(rows[3].split(), ["11-25", "to", "27", "—", "—", "—"])
         self.assertEqual(rows[4].split()[0], "yesterday")
-        self.assertEqual(rows[5:7], ["    by verb:", "      build (task) $118.00 (15)"])
         # A named day keeps its own row at zero spend, never folded into a range.
         self.assertEqual(
-            rows[7].split(), ["today", "so", "far", "n/a", "$0.00", "$0.00"]
+            rows[5].split(), ["today", "so", "far", "n/a", "$0.00", "$0.00"]
         )
-        self.assertEqual(rows[-1], "  drift: no settled day past 15%")
+        self.assertEqual(rows[-1].split()[:2], ["7", "days"])
+        # The note and the drift line follow the table, set off by a blank line.
+        tail = render(self._grouped()).split("\nCOST (")[1].split("\n\n")[1]
+        self.assertEqual(
+            tail.splitlines(),
+            [
+                f"  {upkeep.SUBSCRIPTION_NOTE}",
+                "  Drift: no settled day past 15%",
+            ],
+        )
+
+    def test_the_sessions_table_stars_the_subscription_and_totals(self):
+        def s(sid, role, model, substrate="bedrock", cost=1.0, kind=None):
+            return {
+                "session_id": sid,
+                "role": role,
+                "kind": kind,
+                "model": model,
+                "substrate": substrate,
+                "turns": 10,
+                "window_dollars": cost,
+            }
+
+        day = [
+            s("a", "task", "claude-opus-5-5", kind="claude"),
+            s("b", "architect", "claude-fable-5-2"),
+            s("c", "architect", "claude-fable-5-2", "anthropic", 2.0),
+            s("d", None, None, cost=0.5),
+        ]
+        week = [*day, s("e", "task", "claude-opus-5-5", kind="product", cost=4.0)]
+        sessions = {"date": "11-29", "day": day, "week": week}
+        step = {"step": "local-cost", "table": self.TABLE, "sessions": sessions}
+        lines = upkeep.cost_lines([step], False)
+        at = next(i for i, line in enumerate(lines) if line.startswith("Sessions"))
+        table = [line.split() for line in lines[at + 1 :]]
+        self.assertEqual(table[0][:2], ["Role", "Model"])
+        rows = {" ".join(r[:3]): r for r in table[1:-1]}
+        self.assertIn("Architect fable* 1", rows)
+        self.assertIn("Architect fable 1", rows)
+        self.assertIn("Claude task opus", rows)
+        self.assertIn("Product task opus", rows)
+        self.assertEqual(table[-2][:3], ["Total", "4", "40"])
+        self.assertEqual(table[-2][-2:], ["5", "$8.50"])
+        # Unattributed prints last among the rows, with no model.
+        self.assertEqual(table[-3][0], "unattributed")
+        self.assertEqual(lines[-1], f"  {upkeep.digest_tables.STAR_NOTE}")
+        doc = upkeep.cost_lines([step], True)
+        self.assertTrue(any(line.startswith("- Total") for line in doc))
+        # No starred row, no footnote.
+        sessions["day"] = sessions["week"] = day[:2]
+        plain = upkeep.cost_lines([step], False)
+        self.assertNotIn(upkeep.digest_tables.STAR_NOTE, "\n".join(plain))
+
+    def test_stored_sessions_reads_yesterday_and_the_complete_days(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            directory = base / upkeep.session_digest.DIGEST_DIR
+            directory.mkdir(parents=True)
+            for date, sid in (
+                ("2026-11-29", "y"),
+                ("2026-11-27", "w"),
+                ("2026-11-30", "t"),
+            ):
+                twin = {"sessions": [{"session_id": sid, "role": "curate", "turns": 5}]}
+                (directory / f"digest-{date}.json").write_text(json.dumps(twin))
+            found = upkeep.stored_sessions(base, self.TABLE)
+            self.assertEqual(found["date"], "11-29")
+            self.assertEqual([s["session_id"] for s in found["day"]], ["y"])
+            # Today's digest is not a complete day, so it stays out.
+            self.assertEqual(sorted(s["session_id"] for s in found["week"]), ["w", "y"])
+            # Fewer digests than days say so in the week's heading.
+            self.assertRegex(found["week_label"], r"^7 days \(2 of \d+\)$")
+            # A digest whose sessions value is null counts as read, empty.
+            (directory / "digest-2026-11-23.json").write_text('{"sessions": null}')
+            (directory / "digest-2026-11-24.json").write_text("[1]")
+            again = upkeep.stored_sessions(base, self.TABLE)
+            self.assertEqual(sorted(s["session_id"] for s in again["week"]), ["w", "y"])
+            self.assertIsNone(upkeep.stored_sessions(base / "none", self.TABLE))
 
     def test_no_rendered_line_passes_the_column_cap(self):
         """Long values in every block — a step line, its parts, a list item, a
@@ -1095,11 +1171,6 @@ class PassTests(unittest.TestCase):
                 "sessions": 4,
                 "subscription": 10.0,
                 "subscription_sessions": 1,
-                # `--by verb` fills every day; upkeep prints yesterday's.
-                "by_verb": [
-                    {"verb": "task", "dollars": 80.0, "sessions": 3},
-                    {"verb": "schedule", "dollars": 20.0, "sessions": 2},
-                ],
             }
 
         on = billed == "ok"
@@ -1116,11 +1187,6 @@ class PassTests(unittest.TestCase):
                     "billed": 560.0 if on else None,
                     "metered": 630.0,
                     "subscription": 70.0,
-                    "by_verb": [
-                        {"verb": "Task/Bedrock", "dollars": 500.0, "sessions": 9},
-                        {"verb": "task", "dollars": 60.0, "sessions": 2},
-                        {"verb": "schedule", "dollars": 70.0, "sessions": 7},
-                    ],
                 },
                 "unreadable_transcripts": unreadable,
             }
@@ -1183,7 +1249,8 @@ class PassTests(unittest.TestCase):
             cost["drift"], "drift: 1 settled day(s) past 15% (10-06 at +20.0%)"
         )
         block = self.report.split("\nCOST (")[1]
-        self.assertLess(block.index("7 days"), block.index(cost["drift"]))
+        drift = cost["drift"].replace("drift:", "Drift:", 1)
+        self.assertLess(block.index("7 days"), block.index(drift))
         look = self.report.split("NEEDS A LOOK")[1].split("\n\n")[0]
         self.assertIn("fleet-cost", look)
         # Its days are the COST block's, never listed under NEEDS A LOOK.
@@ -1208,76 +1275,38 @@ class PassTests(unittest.TestCase):
             "at Bedrock rates (sessions), the subscription not billed",
         )
         self.assertEqual(
-            local["days"][-4],
+            local["days"][-2],
             "2026-10-08 today so far: billed $5.00 | metered $90.00 (4) | subscription "
             "$10.00 (1)",
         )
         self.assertEqual(
-            local["days"][-3],
+            local["days"][-1],
             "last 7 days: billed $560.00 | metered $630.00 | subscription $70.00",
         )
-        # Yesterday alone of the days carries its by-verb row, under its own
-        # line; the seven days' rides under the week line, a two-member group
-        # with its members on a second line.
-        yesterday = "  by verb: build (task) $80.00 (3) · board (schedule) $20.00 (2)"
-        week = [
-            "  by verb: build $560.00 (11) · board (schedule) $70.00 (7)",
-            "    build: Task/Bedrock $500.00 (9) · task $60.00 (2)",
-        ]
-        verb_rows = [r for r in local["days"] if "by verb" in r]
-        self.assertEqual(verb_rows, [yesterday, week[0]])
-        at = local["days"].index(verb_rows[0])
-        self.assertTrue(local["days"][at - 1].startswith("2026-10-07 yesterday:"))
-        self.assertEqual(local["days"][-2:], week)
+        # No by-verb row rides under a day any more.
+        self.assertFalse([r for r in local["days"] if "by verb" in r])
         # The COST block is an aligned table with no session counts, every day
-        # in it past the list cap, yesterday's by-verb row under its line.
+        # in it past the list cap, then the subscription note.
         block = self.report.split("\nCOST (")[1].split("\n\n")[0].splitlines()
-        self.assertTrue(block[0].endswith("subscription at Bedrock rates, not billed)"))
-        self.assertEqual(block[1].split(), ["day", "billed", "metered", "subscription"])
+        self.assertNotIn("subscription", block[0])
+        self.assertEqual(block[1].split(), ["Day", "Billed", "Metered", "Subscription"])
         self.assertEqual(
             block[2].split(), ["Thu", "10-01", "$80.00", "$90.00", "$10.00"]
         )
         self.assertEqual(block[8].split()[0], "yesterday")
-        # The report lists the by-verb row, one group per line, a group's
-        # members nested under its subtotal.
         self.assertEqual(
-            block[9:12],
-            [
-                "    by verb:",
-                "      build (task) $80.00 (3)",
-                "      board (schedule) $20.00 (2)",
-            ],
+            block[10].split()[:3], ["7", "days", "$560.00"], "\n".join(block)
         )
-        self.assertEqual(
-            block[13].split(), ["7", "days", "$560.00", "$630.00", "$70.00"]
-        )
-        self.assertEqual(
-            block[14:19],
-            [
-                "    by verb:",
-                "      build $560.00 (11)",
-                "        Task/Bedrock $500.00 (9)",
-                "        task $60.00 (2)",
-                "      board (schedule) $70.00 (7)",
-            ],
-        )
-        # The Planning-document form nests the same list as bullets.
+        self.assertEqual(len({len(row) for row in block[1:10] if row}), 1)
+        self.assertNotIn("(4)", "\n".join(block[:10]))
+        self.assertIn(upkeep.SUBSCRIPTION_NOTE, self.report)
+        # The Planning-document form is one bullet a day.
         doc = upkeep.cost_lines(
             [{"step": "local-cost", "table": json.loads(self.local_out())}], True
         )
-        at = doc.index("- 7 days: billed $560.00, metered $630.00, subscription $70.00")
-        self.assertEqual(
-            doc[at + 1 : at + 6],
-            [
-                "  - by verb:",
-                "    - build $560.00 (11)",
-                "      - Task/Bedrock $500.00 (9)",
-                "      - task $60.00 (2)",
-                "    - board (schedule) $70.00 (7)",
-            ],
+        self.assertIn(
+            "- 7 days: billed $560.00, metered $630.00, subscription $70.00", doc
         )
-        self.assertEqual(len({len(row) for row in block[1:9]}), 1)
-        self.assertNotIn("(4)", "\n".join(block[:9]))
 
     def test_hourly_granularity_off_is_a_state_and_a_failed_billed_read_is_not(self):
         off = (0, self.local_out(billed="hourly granularity off"), "")
@@ -3017,7 +3046,7 @@ class BriefTests(unittest.TestCase):
             "- GitHub: Ok\n- Linear: Ok",
         )
         self.assertEqual(blocks[3], "Cost")
-        self.assertIn("drift: no settled day past 15% (12-07 at 4.5%)", blocks[4])
+        self.assertIn("Drift: no settled day past 15% (12-07 at 4.5%)", blocks[4])
         self.assertEqual(len(blocks), 5)
         # No item block, DONE or CLEAN block, and no parked line.
         for gone in (
