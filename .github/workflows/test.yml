@@ -233,7 +233,9 @@ jobs:
     # rust-cache so it lands on top of the restored target/, and saved
     # straight after the build, so a job whose tests then fail keeps the
     # artifact. It also holds the test-only calling program `cpi_caller.so`,
-    # which `make program` builds beside it and the CPI suite loads.
+    # which `make program` builds beside it and the CPI suite loads, and the
+    # IDL `make idl` generates, a pure product of the same inputs (the key
+    # hashes the Makefile's idl rule for this entry).
     - id: 'sbf-key'
       if: |
         needs.changes.outputs.code == 'true'
@@ -252,6 +254,7 @@ jobs:
         path: |
           target/deploy/dropset.so
           target/deploy/cpi_caller.so
+          target/deploy/dropset.idl.json
     # target/deploy/ is git-ignored, so materialize the program keypair from
     # its canonical home (keys/AAAA.json) before the build and tests run.
     # This step is unconditional — on an SBF-cache hit the build step below
@@ -269,8 +272,16 @@ jobs:
         && steps.sbf-cache.outputs.cache-hit != 'true'
       name: 'Build program (.so)'
       run: 'make program'
-    # Saved on a miss once the build succeeds, from any ref, before the tests
-    # can fail the job.
+    # Generate the IDL on a miss while the compile is warm, into a copy under
+    # target/ (not the checked-in file, which the tests then read unchanged),
+    # so the save below stores it and a later hit compiles nothing for it.
+    - if: |
+        needs.changes.outputs.code == 'true'
+        && steps.sbf-cache.outputs.cache-hit != 'true'
+      name: 'Generate IDL'
+      run: 'make idl IDL_OUT=target/deploy/dropset.idl.json'
+    # Saved on a miss once the build and the IDL succeed, from any ref, before
+    # the tests can fail the job.
     - if: |
         needs.changes.outputs.code == 'true'
         && steps.sbf-cache.outputs.cache-hit != 'true'
@@ -282,6 +293,7 @@ jobs:
         path: |
           target/deploy/dropset.so
           target/deploy/cpi_caller.so
+          target/deploy/dropset.idl.json
     # Install the nextest runner (downloaded binary, not compiled). Pinned in
     # every job that installs it, so a required check never floats onto a new
     # runner release; bump them together.
@@ -305,13 +317,18 @@ jobs:
       name: 'Run tests'
       run: 'cargo nextest run'
     # IDL-diff gate (interface.md § SDK): the checked-in IDL must match
-    # what the pinned anchor-cli regenerates from the program.
+    # what the pinned anchor-cli regenerates from the program. The regenerated
+    # copy is the one a miss generated above or a hit restored with the .so;
+    # an entry saved before the copy was cached has none, so it is generated
+    # here, as a miss would. A hand edit to the checked-in file fails either
+    # way.
     - if: |
         needs.changes.outputs.code == 'true'
       name: 'Verify IDL is up to date'
       run: |
-        make idl
-        git diff --exit-code -- sdk/idl/dropset.json
+        copy=target/deploy/dropset.idl.json
+        test -f "$copy" || make idl IDL_OUT="$copy"
+        diff -u sdk/idl/dropset.json "$copy"
     # Visibility guard: a silent regression to cold compiles should be obvious
     # in the run that suffers it rather than inferred weeks later from a
     # timing complaint. sccache reports its own hit rate, and the SBF cache

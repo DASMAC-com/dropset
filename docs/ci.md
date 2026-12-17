@@ -141,16 +141,25 @@ entry:
   `Anchor.toml`, `rust-toolchain.toml`, `keys/AAAA.json` (which
   `anchor keys sync` writes into `declare_id!`), the build wrapper, the
   recipes in `programs/dropset/program.mk` and the script itself. The
-  `default` entry adds `programs/cpi-caller/`. Instead of the whole
-  `Cargo.lock`, the key takes the program's dependency closure out of it.
-  The root Makefile, the program's tests and the wrapper's test are left
-  out, so editing them restores the entry. No recipe pins the sBPF version;
-  the toolchain default picks it, and the runner OS, `SOLANA_VERSION`,
+  `default` entry adds `programs/cpi-caller/` and the root Makefile's `idl`
+  rule, because it also holds the IDL. Instead of the whole `Cargo.lock`,
+  the key takes the program's dependency closure out of it. The rest of the
+  root Makefile, the program's tests and the wrapper's test are left out,
+  so editing them restores the entry. No recipe pins the sBPF version; the
+  toolchain default picks it, and the runner OS, `SOLANA_VERSION`,
   `ANCHOR_VERSION`, `SBF_VERSION` and `PLATFORM_TOOLS_VERSION` are literal
   components of every `sbf-*` key. The tools tests fail when those versions
   drift from the Makefile's anchor pin and its SBF and Solana floors. An
   exact hit skips `cargo build-sbf` entirely. A miss saves straight after
   the build step, so a job whose tests then fail keeps the artifact.
+- **The IDL copy**, in the Tests job's `default` entry beside the `.so`. On
+  a miss, `make idl IDL_OUT=target/deploy/dropset.idl.json` runs after the
+  build, while the compile is warm and before the save. "Verify IDL is up
+  to date" diffs that copy against the checked-in `sdk/idl/dropset.json`,
+  so a hit compiles nothing for it. The IDL is a pure product of the key's
+  inputs, so a restored copy cannot be stale. An entry saved before the
+  copy was cached restores none, and the step then generates it as a miss
+  does. A hand edit to the checked-in IDL fails the step either way.
 - **The Solana toolchain cache**, one entry — keyed on the pinned Solana,
   anchor-cli, platform-tools and crates.io cargo-build-sbf versions.
 
