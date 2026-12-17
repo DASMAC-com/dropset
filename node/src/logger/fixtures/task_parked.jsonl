@@ -1,0 +1,1 @@
+{"ts":"2026-11-30T14:03:22.123456Z","level":"error","msg":"task parked","task":"ingest:kraken","error_kind":"auth","error":"invalid API key","failures":1}

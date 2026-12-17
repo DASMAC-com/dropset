@@ -8,6 +8,7 @@ use std::time::SystemTime;
 
 use super::{time, Level, Value};
 use crate::model::Status;
+use crate::supervisor::ErrorKind;
 
 /// Every line the node writes, with its fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,6 +138,38 @@ pub enum Line {
     /// A task a plan stopped had not ended by the deadline, and was
     /// aborted.
     TaskStopOverran { task: String, deadline_ms: u64 },
+    /// A task returned an error, or returned without being told to stop,
+    /// and will be restarted. `error`, scrubbed, is left out for
+    /// `returned`; `restart_in_ms` is the wait before the restart.
+    TaskFailed {
+        task: String,
+        error_kind: ErrorKind,
+        error: Option<String>,
+        failures: u32,
+        restart_in_ms: Option<u64>,
+    },
+    /// A task ended in a panic, even one told to stop. `location` is
+    /// `file:line:column`; `message` is the hook's, scrubbed and cut;
+    /// `restart_in_ms` is left out when it will not be started again.
+    TaskPanicked {
+        task: String,
+        location: Option<String>,
+        message: Option<String>,
+        failures: u32,
+        restart_in_ms: Option<u64>,
+    },
+    /// A failed or panicked task is started again, after its wait, with
+    /// the count its failure line carried.
+    TaskRestarted { task: String, failures: u32 },
+    /// Once, when a `config` or `auth` error parks a running task.
+    TaskParked {
+        task: String,
+        error_kind: ErrorKind,
+        error: Option<String>,
+        failures: u32,
+    },
+    /// Once, when a run-once task ends without an error.
+    TaskFinished { task: String },
 }
 
 /// A status's name on a line, without its reason.
@@ -296,6 +329,11 @@ msgs! {
     ManifestRefused => "manifest refused",
     MarketStatus => "market status",
     TaskStopOverran => "task stop overran",
+    TaskFailed => "task failed",
+    TaskPanicked => "task panicked",
+    TaskRestarted => "task restarted",
+    TaskParked => "task parked",
+    TaskFinished => "task finished",
 }
 
 impl Line {
@@ -322,6 +360,11 @@ impl Line {
             Line::ManifestRefused { .. } => Msg::ManifestRefused,
             Line::MarketStatus { .. } => Msg::MarketStatus,
             Line::TaskStopOverran { .. } => Msg::TaskStopOverran,
+            Line::TaskFailed { .. } => Msg::TaskFailed,
+            Line::TaskPanicked { .. } => Msg::TaskPanicked,
+            Line::TaskRestarted { .. } => Msg::TaskRestarted,
+            Line::TaskParked { .. } => Msg::TaskParked,
+            Line::TaskFinished { .. } => Msg::TaskFinished,
         }
     }
 
@@ -340,7 +383,9 @@ impl Line {
             | Line::StopAlreadyInProgress { .. }
             | Line::StorageUp { .. }
             | Line::Market { .. }
-            | Line::ManifestLoaded { .. } => Level::Info,
+            | Line::ManifestLoaded { .. }
+            | Line::TaskRestarted { .. }
+            | Line::TaskFinished { .. } => Level::Info,
             Line::ShutdownStageOverran { .. }
             | Line::PidFileFailed { .. }
             | Line::PidFileRemovalFailed { .. }
@@ -352,7 +397,10 @@ impl Line {
             | Line::StorageDown { .. }
             | Line::RecordsDropped { .. }
             | Line::BatchRejected { .. }
-            | Line::ManifestRefused { .. } => Level::Error,
+            | Line::ManifestRefused { .. }
+            | Line::TaskFailed { .. }
+            | Line::TaskPanicked { .. }
+            | Line::TaskParked { .. } => Level::Error,
         }
     }
 
@@ -552,6 +600,67 @@ impl Line {
             Line::TaskStopOverran { task, deadline_ms } => {
                 vec![("task", text(task)), ("deadline_ms", number(*deadline_ms))]
             }
+            Line::TaskFailed {
+                task,
+                error_kind,
+                error,
+                failures,
+                restart_in_ms,
+            } => {
+                let mut fields = vec![
+                    ("task", text(task)),
+                    ("error_kind", text(error_kind.as_str())),
+                ];
+                if let Some(error) = error {
+                    fields.push(("error", text(error)));
+                }
+                fields.push(("failures", number(u64::from(*failures))));
+                if let Some(millis) = restart_in_ms {
+                    fields.push(("restart_in_ms", number(*millis)));
+                }
+                fields
+            }
+            Line::TaskPanicked {
+                task,
+                location,
+                message,
+                failures,
+                restart_in_ms,
+            } => {
+                let mut fields = vec![("task", text(task))];
+                if let Some(location) = location {
+                    fields.push(("location", text(location)));
+                }
+                if let Some(message) = message {
+                    fields.push(("message", text(message)));
+                }
+                fields.push(("failures", number(u64::from(*failures))));
+                if let Some(millis) = restart_in_ms {
+                    fields.push(("restart_in_ms", number(*millis)));
+                }
+                fields
+            }
+            Line::TaskRestarted { task, failures } => vec![
+                ("task", text(task)),
+                ("failures", number(u64::from(*failures))),
+            ],
+            Line::TaskParked {
+                task,
+                error_kind,
+                error,
+                failures,
+            } => {
+                let mut fields = vec![
+                    ("task", text(task)),
+                    ("error_kind", text(error_kind.as_str())),
+                ];
+                if let Some(error) = error {
+                    fields.push(("error", text(error)));
+                }
+                fields.push(("failures", number(u64::from(*failures))));
+                fields
+            }
+            Line::TaskFinished { task } => vec![("task", text(task))],
         }
     }
 }

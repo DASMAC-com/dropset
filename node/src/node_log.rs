@@ -1,11 +1,11 @@
 //! The supervisor's effects as the node runs them: its heartbeat, its
-//! `health file failed` and `task stop overran` lines and the panic
-//! hook's `fatal` line go to the node's logger. The writer, the one task
-//! kind registered, owns no market and returns only at a stop, so nothing
-//! excludes a market or writes a state-table `task …` line, and nothing
-//! yet asks the plan whose abort writes `task stop overran`; its
-//! task-state records are not sent, since the records design owns their
-//! fields. Each arrives with the code that needs it.
+//! `task …`, `health file failed` and `task stop overran` lines and the
+//! panic hook's `fatal` line go to the node's logger. The writer, the one
+//! task kind registered, owns no market and returns only at a stop, so
+//! nothing excludes a market, its only `task …` line is `task panicked`,
+//! and nothing yet asks the plan whose abort writes `task stop overran`;
+//! its task-state records are not sent, since the records design owns
+//! their fields. Each arrives with the code that needs it.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,6 +18,7 @@ use crate::records::{self, QueueReceiver, RecordSender, RecordsLog};
 use crate::supervisor::effects::{
     Effects, FatalLine, MarketExcluder, TaskLine, TaskLog, TaskStateRecord, TaskStateSender,
 };
+use crate::supervisor::transition::LogLine;
 use crate::supervisor::TaskId;
 use crate::writer::{StorageLog, StorageSetup, WriterFigures};
 
@@ -27,19 +28,75 @@ use crate::writer::{StorageLog, StorageSetup, WriterFigures};
 /// thread that is mid-write. The logger drops a line asked for from
 /// inside a write, so that call neither waits on the lock the write holds
 /// nor reports a panic the logger then catches as fatal.
-pub struct NodeLog(Arc<Logger>);
+///
+/// The second field is the scrubber run on a returned error's text before
+/// it reaches a line: `scrub`, or a test's own.
+pub struct NodeLog(Arc<Logger>, fn(&str) -> String);
 
 impl NodeLog {
     pub fn new(log: Arc<Logger>) -> Self {
-        Self(log)
+        Self(log, scrub)
+    }
+
+    #[cfg(test)]
+    fn with_scrub(log: Arc<Logger>, scrub: fn(&str) -> String) -> Self {
+        Self(log, scrub)
     }
 }
 
+/// `text` as a field's value, left out when there is nothing in it.
+fn kept(text: String) -> Option<String> {
+    (!text.is_empty()).then_some(text)
+}
+
+fn millis(wait: Duration) -> u64 {
+    u64::try_from(wait.as_millis()).unwrap_or(u64::MAX)
+}
+
 impl TaskLog for NodeLog {
-    fn write(&mut self, _: &TaskLine) {
-        // The writer, the one task in this build, returns only at a stop,
-        // so the loop has no `task …` line to write; the lines join the
-        // list with the next task kind.
+    /// The loop's `task …` line. The raw error text is scrubbed here and
+    /// cut by the logger; a panic's message arrives scrubbed and cut by
+    /// the hook. Neither is ever formatted with `Debug`.
+    fn write(&mut self, task_line: &TaskLine) {
+        let task = task_line.id.to_string();
+        let error = || task_line.error.as_deref().map(self.1).and_then(kept);
+        let restart_in_ms = task_line.wait.map(millis);
+        let line = match task_line.line {
+            LogLine::Failed {
+                error_kind,
+                failures,
+            } => Line::TaskFailed {
+                task,
+                error_kind,
+                error: error(),
+                failures,
+                restart_in_ms,
+            },
+            LogLine::Panicked { failures } => {
+                let note = task_line.panic.as_ref();
+                Line::TaskPanicked {
+                    task,
+                    location: note
+                        .and_then(|note| note.location.as_ref())
+                        .map(|at| format!("{}:{}:{}", at.file, at.line, at.column)),
+                    message: note.map(|note| note.message.clone()).and_then(kept),
+                    failures,
+                    restart_in_ms,
+                }
+            }
+            LogLine::Restarted { failures } => Line::TaskRestarted { task, failures },
+            LogLine::Parked {
+                error_kind,
+                failures,
+            } => Line::TaskParked {
+                task,
+                error_kind,
+                error: error(),
+                failures,
+            },
+            LogLine::Finished => Line::TaskFinished { task },
+        };
+        self.0.log(&line);
     }
 
     fn heartbeat(&mut self, beat: &Beat) {
@@ -56,7 +113,7 @@ impl TaskLog for NodeLog {
     fn stop_overran(&mut self, task: &TaskId, deadline: Duration) {
         self.0.log(&Line::TaskStopOverran {
             task: task.to_string(),
-            deadline_ms: u64::try_from(deadline.as_millis()).unwrap_or(u64::MAX),
+            deadline_ms: millis(deadline),
         });
     }
 
@@ -128,9 +185,11 @@ pub fn setup(log: &Arc<Logger>, queue_bytes: usize) -> Setup {
     }
 }
 
-/// The scrubber the panic hook runs on a task panic's message. There is
-/// no log scrubber yet, so none of the message is kept, which no secret
-/// can leak through; the scrubber's build replaces this.
+/// The scrubber the panic hook runs on a task panic's message and the
+/// `task …` lines run on an error's text. There is no log scrubber yet,
+/// so none of either is kept, which no secret can leak through, and the
+/// lines leave the field out; the scrubber's build replaces this. It
+/// neither panics nor locks, as the panic path requires.
 pub fn scrub(_: &str) -> String {
     String::new()
 }
@@ -263,5 +322,167 @@ mod tests {
         assert_eq!(line["msg"], "fatal");
         assert_eq!(line["location"], "node/src/main.rs:12:5");
         assert_eq!(line["exit_code"], PANIC_EXIT_CODE);
+    }
+
+    /// A `task …` line for `ingest:kraken`.
+    fn task_line(line: LogLine) -> TaskLine {
+        TaskLine {
+            id: TaskId::new(crate::supervisor::TaskKind::Ingest, Some("kraken")).unwrap(),
+            line,
+            error: None,
+            wait: None,
+            panic: None,
+        }
+    }
+
+    /// Venue input that would break or forge a line if written raw.
+    const HOSTILE: &str = "bad\n{\"msg\":\"forged\"}\u{1}\u{1b}[0m";
+
+    fn written(sink: &Sink) -> Vec<serde_json::Value> {
+        let text = String::from_utf8(sink.out.lock().unwrap().clone()).unwrap();
+        text.lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn hostile_text_stays_inside_one_line() {
+        let sink = Sink::default();
+        let log = Arc::new(Logger::new(
+            Box::new(SystemTime::now),
+            Box::new(sink.clone()),
+        ));
+        let mut node_log = NodeLog::with_scrub(log, str::to_owned);
+        node_log.write(&TaskLine {
+            error: Some(HOSTILE.into()),
+            wait: Some(Duration::from_millis(1_500)),
+            ..task_line(LogLine::Failed {
+                error_kind: crate::supervisor::ErrorKind::Failed,
+                failures: 2,
+            })
+        });
+        node_log.write(&TaskLine {
+            panic: Some(panic_hook::PanicNote {
+                location: Some(panic_hook::PanicLocation {
+                    file: "node/src/ingest.rs".into(),
+                    line: 7,
+                    column: 9,
+                }),
+                message: HOSTILE.into(),
+            }),
+            ..task_line(LogLine::Panicked { failures: 1 })
+        });
+        let lines = written(&sink);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0]["msg"], "task failed");
+        assert_eq!(lines[0]["task"], "ingest:kraken");
+        assert_eq!(lines[0]["error"], HOSTILE);
+        assert_eq!(lines[0]["restart_in_ms"], 1_500);
+        assert_eq!(lines[1]["msg"], "task panicked");
+        assert_eq!(lines[1]["message"], HOSTILE);
+        assert_eq!(lines[1]["location"], "node/src/ingest.rs:7:9");
+        // Stopping: no wait, so no restart.
+        assert!(lines[1].get("restart_in_ms").is_none());
+    }
+
+    #[test]
+    fn the_scrub_seam_keeps_none_of_an_error_yet() {
+        let sink = Sink::default();
+        let log = Arc::new(Logger::new(
+            Box::new(SystemTime::now),
+            Box::new(sink.clone()),
+        ));
+        let mut node_log = NodeLog::new(log);
+        node_log.write(&TaskLine {
+            error: Some("secret=hunter2".into()),
+            ..task_line(LogLine::Parked {
+                error_kind: crate::supervisor::ErrorKind::Auth,
+                failures: 1,
+            })
+        });
+        node_log.write(&task_line(LogLine::Restarted { failures: 3 }));
+        node_log.write(&task_line(LogLine::Finished));
+        // The hook's message went through the same empty scrub.
+        node_log.write(&TaskLine {
+            panic: Some(panic_hook::PanicNote {
+                location: None,
+                message: String::new(),
+            }),
+            ..task_line(LogLine::Panicked { failures: 1 })
+        });
+        let lines = written(&sink);
+        let msgs: Vec<&str> = lines.iter().map(|l| l["msg"].as_str().unwrap()).collect();
+        assert_eq!(
+            msgs,
+            [
+                "task parked",
+                "task restarted",
+                "task finished",
+                "task panicked"
+            ]
+        );
+        assert_eq!(lines[0]["error_kind"], "auth");
+        assert!(lines[0].get("error").is_none(), "{:?}", lines[0]);
+        assert_eq!(lines[1]["failures"], 3);
+        assert!(lines[3].get("message").is_none(), "{:?}", lines[3]);
+        assert!(lines[3].get("location").is_none(), "{:?}", lines[3]);
+    }
+
+    /// A sink that, on its first write, writes a `task …` line through the
+    /// same logger: a write made while this thread holds the logger's lock.
+    /// `returned` is set once that nested write has come back, so a panic
+    /// in it, which the logger would catch, still fails the test.
+    struct Reenters {
+        sink: Sink,
+        log: Arc<std::sync::OnceLock<Arc<Logger>>>,
+        pending: bool,
+        returned: Arc<AtomicBool>,
+    }
+
+    impl Write for Reenters {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if let Some(log) = self.log.get() {
+                if std::mem::take(&mut self.pending) {
+                    NodeLog::new(Arc::clone(log)).write(&task_line(LogLine::Finished));
+                    self.returned.store(true, Ordering::Relaxed);
+                }
+            }
+            self.sink.write(buf)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_task_line_written_under_the_lock_neither_hangs_nor_panics() {
+        let sink = Sink::default();
+        let returned = Arc::new(AtomicBool::new(false));
+        let cell = Arc::new(std::sync::OnceLock::new());
+        let reenters = Reenters {
+            sink: sink.clone(),
+            log: Arc::clone(&cell),
+            pending: true,
+            returned: Arc::clone(&returned),
+        };
+        let log = Arc::new(Logger::new(Box::new(SystemTime::now), Box::new(reenters)));
+        let _ = cell.set(Arc::clone(&log));
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || {
+            log.log(&Line::Heartbeat(Beat::default()));
+            let _ = done.send(());
+        });
+        assert!(
+            finished.recv_timeout(Duration::from_secs(10)).is_ok(),
+            "it hung"
+        );
+        assert!(
+            returned.load(Ordering::Relaxed),
+            "the nested write panicked"
+        );
+        let lines = written(&sink);
+        // The nested line is dropped; the outer one is written whole.
+        let msgs: Vec<&str> = lines.iter().map(|l| l["msg"].as_str().unwrap()).collect();
+        assert_eq!(msgs, ["heartbeat"]);
     }
 }
