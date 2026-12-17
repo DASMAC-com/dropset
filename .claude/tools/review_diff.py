@@ -2809,20 +2809,34 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def after_output_line(path: Path) -> str:
+    """``Gate: <last line> (exit code N)`` of a background run's output file,
+    the form ``review_summary.py --gate-output`` heads the summary with. A
+    trailing harness ``[exited with code N]`` marker is said beside the run's
+    own last line. Self-contained on purpose: importing the summary tool here
+    would widen the tools' import closure that CI's reach filter mirrors."""
+    try:
+        lines = [
+            ln.strip()
+            for ln in path.read_text(encoding="utf-8", errors="replace").splitlines()
+            if ln.strip()
+        ]
+    except OSError as exc:
+        raise ReviewDiffError(f"--after-output: cannot read {path}: {exc}") from exc
+    marker = re.fullmatch(r"\[exited with code (-?\d+)\]", lines[-1]) if lines else None
+    if marker:
+        lines.pop()
+    suffix = f" (exit code {marker.group(1)})" if marker else ""
+    if not lines:
+        return f"Gate: (no output){suffix}"
+    return f"Gate: {lines[-1]}{suffix}"
+
+
 def run(argv: list[str]) -> int:
     parser = build_parser()
     args = parser.parse_args(argv[1:])
     if args.after_output:
-        import review_summary
-
-        try:
-            print(
-                review_summary.gate_line(Path(args.after_output)).strip()
-                or f"Gate: (empty output file {args.after_output})",
-                file=sys.stderr,
-            )
-        except review_summary.SummaryError as exc:
-            raise ReviewDiffError(f"--after-output: {exc}") from exc
+        print(after_output_line(Path(args.after_output)), file=sys.stderr)
     if args.verify and not args.rebase:
         parser.error("--verify needs --rebase: it verifies the rebased tree")
     if args.no_push and not args.rebase:
