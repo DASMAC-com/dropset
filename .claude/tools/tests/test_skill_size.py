@@ -4,7 +4,8 @@
 The load-bearing property is the **cap**: an entry file, description or
 ``CLAUDE.md`` over its cap fails with nothing to excuse it, and the watch below
 the cap notes without failing. A bounded doc fails at the same cap. Each case
-builds a small embedded fixture tree in a temp directory so nothing depends on the real skills' sizes.
+builds a small embedded fixture tree in a temp directory so nothing depends on
+the real skills' sizes.
 """
 
 from __future__ import annotations
