@@ -2,9 +2,10 @@
 //! `health file failed` and `task stop overran` lines and the panic
 //! hook's `fatal` line go to the node's logger. The writer, the one task
 //! kind registered, owns no market and returns only at a stop, so nothing
-//! excludes a market or writes a `task …` line; its task-state records
-//! are not sent, since the records design owns their fields. Each arrives
-//! with the code that needs it.
+//! excludes a market or writes a state-table `task …` line, and nothing
+//! yet asks the plan whose abort writes `task stop overran`; its
+//! task-state records are not sent, since the records design owns their
+//! fields. Each arrives with the code that needs it.
 
 use std::sync::Arc;
 use std::time::Duration;

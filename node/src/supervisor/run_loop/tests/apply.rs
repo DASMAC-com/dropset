@@ -19,7 +19,7 @@ fn is_stopped(seen: &Seen) -> bool {
 }
 
 fn kraken_market() -> MarketId {
-    MarketId::parse("kraken:BTC-USD").unwrap()
+    market_of(&ingest("kraken")).unwrap()
 }
 
 /// `(running, backoff, parked)`.
@@ -336,4 +336,74 @@ async fn a_plan_retries_every_parked_task_it_does_not_name_from_zero() {
     );
     let counts = handle.counts();
     assert_eq!((counts.running, counts.parked, counts.restarts), (1, 0, 1));
+}
+
+/// A task a plan stopped, ending while a stage waits on it and on a task
+/// after it, is forgotten without the stage losing track of the other.
+#[tokio::test(start_paused = true)]
+async fn a_stage_waiting_on_a_task_a_plan_stopped_settles_on_the_rest() {
+    let journal = Journal::new();
+    let first = ingest("kraken");
+    let second = ingest("coinbase");
+    let specs = vec![
+        forever(&journal, &first, vec![Act::StopAfter(SECOND)]),
+        forever(&journal, &second, vec![Act::StopAfter(3 * SECOND)]),
+    ];
+    let handle = start(&journal, specs);
+    journal.until(2, is_ran).await;
+
+    handle.apply(stop(&[&first])).await.unwrap();
+    handle.begin_stop().await;
+    let asked = Instant::now();
+    let aborted = handle.stage(&[TaskKind::Ingest], 10 * SECOND).await;
+    assert!(aborted.is_empty());
+    assert_eq!(
+        Instant::now() - asked,
+        3 * SECOND,
+        "it waited on the second"
+    );
+    assert_eq!(handle.counts(), Counts::default());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_later_plans_stop_drops_a_pending_replacement() {
+    let journal = Journal::new();
+    let id = ingest("kraken");
+    let handle = start(
+        &journal,
+        vec![forever(&journal, &id, vec![Act::StopAfter(SECOND)])],
+    );
+    journal.until(1, is_ran).await;
+
+    let plan = Plan {
+        replace: vec![forever(&journal, &id, vec![Act::UntilStop(Ok(()))])],
+        ..Plan::default()
+    };
+    handle.apply(plan).await.unwrap();
+    let applied = handle.apply(stop(&[&id])).await.unwrap();
+    assert_eq!(applied.stopped, std::slice::from_ref(&id));
+    tokio::time::sleep(10 * SECOND).await;
+
+    assert_eq!(times(&journal, is_ran).len(), 1, "no new run");
+    let expected = [
+        Seen::Ran(id.clone()),
+        Seen::Excluded(id, vec![kraken_market()]),
+    ];
+    assert_eq!(effects(&journal), expected);
+    assert_eq!(handle.counts(), Counts::default());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_writer_a_plan_stops_leaves_storage_up() {
+    let journal = Journal::new();
+    let (handle, marks) = writer_loop(&journal, vec![Act::UntilStop(Ok(()))]);
+    marks.accepted();
+    journal.until(1, is_ran).await;
+
+    let writer = TaskId::new(TaskKind::Writer, None).unwrap();
+    handle.apply(stop(&[&writer])).await.unwrap();
+    journal.until(1, is_stopped).await;
+    assert_eq!(marks.signal().latest(), Storage::Up);
+    let kept = journal.storage.lines();
+    assert_eq!(kept.len(), 1, "no storage down line: {kept:?}");
 }

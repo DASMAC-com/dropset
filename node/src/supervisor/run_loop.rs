@@ -175,13 +175,14 @@ impl Handle {
     /// any task to end. `None` means the node is stopping and nothing was
     /// done.
     ///
-    /// A stopped task waiting or parked stops at once; a running one is
-    /// told, and aborted if it has not ended within the stop's second
-    /// stage deadline. Once it has ended its markets are excluded and the
-    /// loop forgets it, so its id can be started again. A start of an id
-    /// already held, or of a spec whose kind is not its id's, is left
-    /// out. A replacement starts when the old run has ended; one of an id
-    /// not held is a start.
+    /// A task the plan stops that is waiting to restart or parked stops at
+    /// once; a running one is told, and aborted if it has not ended within
+    /// the stop's second stage deadline. Once it has ended its markets are
+    /// excluded and the loop forgets it, so its id can be started again. A
+    /// start of an id already held, or of a spec whose kind is not its
+    /// id's, is left out. A replacement starts when the old run has ended;
+    /// one of an id not held is a start. A later plan's stop or replace of
+    /// a task still ending drops or swaps its pending replacement.
     pub async fn apply(&self, plan: Plan) -> Option<Applied> {
         let (reply, applied) = oneshot::channel();
         self.commands.send(Command::Apply { plan, reply }).ok()?;
@@ -656,7 +657,9 @@ impl Supervisor {
                 continue;
             }
             slot.overrun_at = None;
-            if let Some(abort) = &slot.abort {
+            // A run that ended in the same poll as its deadline waits in
+            // the join arm, and was not aborted.
+            if let Some(abort) = slot.abort.as_ref().filter(|abort| !abort.is_finished()) {
                 abort.abort();
                 self.effects.log.stop_overran(&slot.spec.id, STAGE_TWO);
             }
@@ -799,9 +802,9 @@ impl Supervisor {
                 Action::ExcludeMarkets => {
                     let markets = &slot.spec.markets;
                     self.effects.excluder.exclude(&slot.spec.id, markets);
-                    // The table excludes on a failure or a plan's stop, and
-                    // only then, so a failed writer marks storage down here,
-                    // never on a stop.
+                    // The table excludes on a failure or on a plan's stop;
+                    // only a failure marks a failed writer's storage down
+                    // or runs the spec's failure call.
                     let failed = !slot.task.removed;
                     if failed && slot.spec.kind == TaskKind::Writer {
                         self.storage.failed(&writer_failure(&event));

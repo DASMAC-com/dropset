@@ -1,7 +1,7 @@
 //! The state table: one event and what the supervisor knows of the task
 //! go in, the new state and the actions to carry out, in order, come out.
 //!
-//! | From     | To        | When                                                   |
+//! | From      | To       | When                                                   |
 //! | --------- | --------- | ------------------------------------------------------ |
 //! | (new)     | `Running` | node start; a plan starts it; no stop asked            |
 //! | `Running` | `Backoff` | it failed, not parking, no stop asked                  |
