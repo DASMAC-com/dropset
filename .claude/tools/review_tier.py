@@ -859,7 +859,7 @@ _ADDED_PATTERNS = (
             # A discarded `.send(` / `.close(` / `.set(` result is the
             # idiomatic shutdown path (the receiver may be gone): any other
             # discarded result still matches.
-            r"^\s*let _ = (?!.*\.(send|close|set)\()"
+            r"^\s*let _ = (?![\w:.]*\.(send|close|set)\()"
         ),
     ),
 )
@@ -1002,7 +1002,9 @@ def integrity_hits(
         added_tests = len(added_test_texts)
         # An added test this file's own removals did not use is spare for
         # another file's removed one (a test moved or split out).
-        for text in added_test_texts[len(removed_tests) :]:
+        # Prose files never supply one: their code samples are no move.
+        supplies = kind != "docs"
+        for text in added_test_texts[len(removed_tests) :] if supplies else ():
             spare_tests[_squash(text)] += 1
         for text in removed_tests[added_tests:]:
             defer(
@@ -1016,12 +1018,12 @@ def integrity_hits(
             h for h in fd.hunks if is_test_hunk(fd.path, kind, h, test_ranges or {})
         ]
         dropped, spare = _dropped_asserts(test_hunks)
-        for text in spare:
+        for text in spare if supplies else ():
             spare_asserts[_squash(text)] += 1
         # An assertion added outside a test hunk (a helper) can take over one
         # removed elsewhere.
         for h in fd.hunks:
-            if h not in test_hunks:
+            if supplies and h not in test_hunks:
                 for _, text in h.added:
                     if _ASSERT_RE.search(text):
                         spare_asserts[_squash(text)] += 1

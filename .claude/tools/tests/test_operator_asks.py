@@ -266,6 +266,11 @@ class ScanTest(unittest.TestCase):
         ):
             self.assertIsNone(oa.ask_kind({"header": "Other", "question": question}))
 
+    def test_a_tag_outside_the_known_kinds_is_no_ask(self):
+        self.assertIsNone(
+            oa.ask_kind({"header": "Other", "question": "[integrity:bogus] keep?"})
+        )
+
     def test_an_ask_naming_neither_the_check_nor_a_tag_is_flagged_unmatched(self):
         records = self.records(
             call(

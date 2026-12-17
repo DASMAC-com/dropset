@@ -741,6 +741,21 @@ class MovedAndDeferredTests(unittest.TestCase):
             text = diff("tui/src/a.rs", [f"    let _ = {call};"])
             self.assertNotIn("swallowed-exception", self.kinds(text), call)
 
+    def test_an_assertion_added_in_prose_does_not_cancel_a_removal(self):
+        text = diff("tui/tests/a.rs", removed=["assert!(ok);"]) + diff(
+            "docs/guide.md", ["assert!(ok);"]
+        )
+        self.assertEqual(self.kinds(text).count("assertion-removed"), 1)
+
+    def test_a_swallowed_http_send_still_raises(self):
+        for call in ("client.post(u).send().await", "f(tx.send(x))"):
+            text = diff("tui/src/a.rs", [f"    let _ = {call};"])
+            self.assertIn("swallowed-exception", self.kinds(text), call)
+
+    def test_every_path_root_defers_any_rust_ignore(self):
+        text = diff("tui/tests/a.rs", ["#[ignore]"])
+        self.assertNotIn("test-skipped", self.kinds(text, ("**",)))
+
     def test_any_other_discarded_result_still_raises(self):
         for call in ("f(x)", "fs::remove_file(p)", "m.lock()"):
             text = diff("tui/src/a.rs", [f"    let _ = {call};"])

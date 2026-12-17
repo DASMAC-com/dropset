@@ -3,13 +3,14 @@
 
 The review skill's integrity scan hands the operator one question per kind of
 hit (``review_tier.integrity_ask``). An **ask** is an ``AskUserQuestion`` tool
-call whose header is :data:`review_tier.INTEGRITY_HEADER` and whose question
-opens with the kind's tag; nothing else the operator is asked is read, counted
-or reported. Only the main transcript is scanned (the review tools run in the
-main loop). Asks made before the header existed are not back-filled, and when
-the wording drifts the count goes to zero silently, so the header and tag live
-in ``review_tier`` and the test fixture pins them; the digest's flagged line
-reports a hit run with no matched ask.
+call :func:`ask_kind` reads as one: the tool-made header
+(:data:`review_tier.INTEGRITY_HEADER`) with the kind's tag opening the
+question, or a reworded ask that names the integrity check and one kind;
+nothing else the operator is asked is read, counted or reported. Only the main
+transcript is scanned (the review tools run in the main loop). Asks made before
+the header existed are not back-filled, and a wording past both forms drops out
+silently, so the header and tag live in ``review_tier`` and the test fixture
+pins them; the digest's flagged line reports a hit run with no matched ask.
 
 Each ask is keyed by its tool-use id, so a resumed session's replay counts it
 once. The record carries the day, issue, PR, kind, the **shapes** (kind plus
@@ -222,7 +223,11 @@ def ask_kind(question: dict) -> str | None:
         if re.search(rf"(?<![\w-]){re.escape(k)}(?![\w-])", lowered)
         or (k == "suppression" and "suppression" in lowered)
     ]
-    return found[0] if len(found) == 1 else (tag.group(1) if tag else None)
+    if len(found) == 1:
+        return found[0]
+    if tag and tag.group(1) in review_tier.INTEGRITY_KINDS:
+        return tag.group(1)
+    return None
 
 
 def scan_records(
