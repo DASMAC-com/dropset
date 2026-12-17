@@ -94,8 +94,8 @@ impl SamplerParts {
             let Some(MarketState::Live { snapshot, .. }) = self.store.get(market) else {
                 continue;
             };
-            // An irrefutable pattern: a pool's sample waits for its quoting
-            // design, and a new kind must not compile without a choice here.
+            // An irrefutable pattern: a pool sends no sample, and a new kind
+            // of copy must not compile without a choice here.
             let Snapshot::Book(book) = snapshot.as_ref();
             let (bids, asks) = book.levels();
             self.records.send(Record::Sample {

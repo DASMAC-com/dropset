@@ -1350,12 +1350,11 @@ yet, and a reload does not yet change the store's markets.
   reads the clock once, `get`s each market of the set the store was built with,
   and sends one `Sample` record per live book, moved or not, every sample of a
   tick sharing that `at`. A missing sample means not live or dropped, never
-  quiet. A market not live sends nothing; a pool's sample waits for the pool
-  quoting design. It never touches the database, shares each copy's level lists
-  rather than copying them, and leaves a refused send to the queue's drop. It
-  is registered only with both `ingest` and `record` on, though the supervisor's
-  start does not register it yet; it stops with ingest, makes no last sample,
-  and ends `Ok` on its stop.
+  quiet; a pool sends no sample. It never touches the database, shares each
+  copy's level lists rather than copying them, and leaves a refused send to the
+  queue's drop. It is registered only with both `ingest` and `record` on, though
+  the supervisor's start does not register it yet; it stops with ingest, makes
+  no last sample, and ends `Ok` on its stop.
 
 ## The EVM chain client
 
