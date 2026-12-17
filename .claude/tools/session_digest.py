@@ -99,6 +99,7 @@ import cargo_lanes
 import ci_metrics
 import ci_verdicts
 import dev_config
+import digest_tables
 import fleet_cost
 import flow_shapes
 import gate_tuning
@@ -1013,6 +1014,7 @@ def render(
     record: list[dict] | None = RECORD_NOT_READ,
     digest_full: bool = False,
     gate: list[str] | None = None,
+    tables: list[str] | None = None,
 ) -> tuple[str, list[str]]:
     """The digest's Markdown and its flagged lines; ``ci`` is the
     :func:`ci_report` (``None`` when not requested), ``wait`` the
@@ -1021,7 +1023,8 @@ def render(
     per-session denial rows; ``record`` is the true-up record's rows;
     ``digest_full`` keeps a full block for every :func:`is_trivial`
     session instead of the closing table; ``gate`` is the
-    :func:`gate_tuning.block` lines."""
+    :func:`gate_tuning.block` lines; ``tables`` the role-and-model day tables
+    and the rollup (:mod:`digest_tables`)."""
     flags: list[str] = []
     out = [f"# Session digest — {date}", ""]
     # The latest settled day: a complete UTC day at least two days old.
@@ -1135,6 +1138,8 @@ def render(
         out += ["## Wait", "", *wait, ""]
     if gate is not None:
         out += ["## Gate tuning", "", *gate, ""]
+    if tables is not None:
+        out += ["## Roles and models", "", *tables, ""]
     if flows is not None:
         out += ["## Flows", "", *flows, ""]
     out += ["## Permission denials", "", *denial_lines, ""]
@@ -1275,6 +1280,8 @@ def session_record(s: SessionDigest) -> dict:
         "turns": totals.turns,
         **_tokens_record(totals),
         "estimate_lines": launch.get("estimate"),
+        "rebases_unknown_count": s.report.get("rebases_unknown_count", 0),
+        "enqueues_unread": s.report.get("enqueues_unread", 0),
         "bootstrap": bootstrap_record(s.report),
     }
 
@@ -1293,6 +1300,8 @@ SESSION_RECORD_FIELDS = (
     "cache_creation",
     "cache_read",
     "estimate_lines",
+    "rebases_unknown_count",
+    "enqueues_unread",
     "bootstrap",
 )
 
@@ -1319,6 +1328,7 @@ def to_twin(
     ci: dict | None = None,
     wait: dict | None = None,
     knobs: dict | None = None,
+    rollup: dict | None = None,
 ) -> dict:
     """The JSON twin: what the allowlist-refresh mining and any later
     consumer read instead of re-aggregating transcripts. ``ci`` is the CI
@@ -1334,6 +1344,7 @@ def to_twin(
         "ci": ci,
         "wait": wait,
         "knobs": knobs if knobs is not None else {},
+        "rollup": rollup,
         "sessions": [
             {
                 **session_record(s),
@@ -1422,6 +1433,18 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="a full block for every session, trivial ones included",
     )
+    parser.add_argument(
+        "--tokens",
+        action="store_true",
+        help="add the token columns to the role-and-model tables",
+    )
+    parser.add_argument(
+        "--rollup-days",
+        type=int,
+        default=digest_tables.DEFAULT_ROLLUP_DAYS,
+        help="days of stored digests the rollup spans "
+        f"(default: {digest_tables.DEFAULT_ROLLUP_DAYS})",
+    )
     parser.add_argument("--now", help="override the current instant (testing)")
     parser.add_argument(
         "--projects", help="the Claude projects directory (default: the Claude home's)"
@@ -1480,6 +1503,15 @@ def main(argv: list[str] | None = None) -> int:
             (now - UNTIL_MARGIN).replace(microsecond=0),
             directory / CI_CACHE_NAME,
         )
+    knobs = knob_values()
+    day_twin = to_twin(date, since_text, sessions, figures, [], knobs=knobs)
+    stored = digest_tables.read_digests(directory, date, args.rollup_days)
+    # The rollup starts at the first digest holding episodes, today's included.
+    if stored or digest_tables.has_episodes(day_twin):
+        stored.append(day_twin)
+    rollup = digest_tables.rollup_record(stored, args.rollup_days)
+    table_lines = digest_tables.day_lines(date, day_twin["sessions"], args.tokens)
+    table_lines += ["", *digest_tables.rollup_lines(rollup, args.tokens)]
     wait_lines, wait_twin = wait_section(
         base, sessions, since_text, until_text, ci, args.wait_full
     )
@@ -1504,11 +1536,12 @@ def main(argv: list[str] | None = None) -> int:
             ci_verdicts.read(base / sm.SUBSTRATE_DIR / ci_verdicts.LOG, until_text),
             now,
         ),
+        tables=table_lines,
     )
     md_path = directory / f"digest-{date}.md"
     md_path.write_text(text, encoding="utf-8")
     twin = to_twin(
-        date, since_text, sessions, figures, flags, ci, wait_twin, knob_values()
+        date, since_text, sessions, figures, flags, ci, wait_twin, knobs, rollup
     )
     (directory / f"digest-{date}.json").write_text(
         json.dumps(twin, indent=2), encoding="utf-8"

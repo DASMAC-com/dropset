@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""The digest's role-and-model tables and the multi-day rollup.
+
+Pure functions over the digests' JSON twins (``session_digest.to_twin``), so a
+table reads what a digest stored, never a transcript. Two day tables (every
+session by role and model; forced rebases by role and model) and a rollup over
+the stored ``digest-*.json`` files: PRs by changed-lines band, and the
+estimate against the actual lines by role. The tables print figures and
+suggest nothing; the stored rollup (``rollup_record``) keeps the bands and the
+estimate figures under stable keys for a later reader.
+
+A **PR** is a task session that changed lines. A **forced rebase** is a moved
+rebase after the session's first gate run, and a re-enqueue counts with it. A
+row under :data:`MIN_PRS` PRs prints its count and "too few", no rates.
+A session whose rebase count is unknown, and a task with no estimate, join no
+rate; each table prints how many it left out. Stdlib only; tests live in
+``tests/test_digest_tables.py``.
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import re
+import statistics
+from collections import defaultdict
+from pathlib import Path
+
+import session_metrics as sm
+
+MIN_PRS = 5
+DEFAULT_ROLLUP_DAYS = 14
+TARGET_KEY = "breakdown.pr_target_lines"
+# (key, lower bound, label) in order; a band runs to the next one's bound.
+BANDS = (
+    ("under_150", 0, "under 150"),
+    ("150_299", 150, "150-299"),
+    ("300_799", 300, "300-799"),
+    ("800_999", 800, "800-999"),
+    ("1000_plus", 1000, "1,000+"),
+)
+MODEL_RE = re.compile(r"opus|sonnet|haiku|fable")
+TOKEN_HEADS = ("Input", "Output", "Cache wr", "Cache rd")
+TOKEN_KEYS = ("input", "output", "cache_creation", "cache_read")
+TOO_FEW = "too few"
+
+
+def model_name(model: str | None) -> str:
+    found = MODEL_RE.search(model or "")
+    return found.group(0) if found else (model or "unknown")
+
+
+def role_label(session: dict) -> str:
+    return sm.role_name(session.get("role"), session.get("kind")) or "no verb"
+
+
+def group_key(session: dict) -> tuple[str, str]:
+    return role_label(session), model_name(session.get("model"))
+
+
+def is_pr(session: dict) -> bool:
+    return session.get("role") == "task" and bool(session.get("changed_lines"))
+
+
+def forced_episodes(session: dict) -> list[dict]:
+    """The forced rebases and re-enqueues of a session record."""
+    return [
+        e
+        for e in session.get("rebase_episodes") or []
+        if e.get("kind") == "re-enqueue"
+        or (
+            e.get("kind") == "rebase" and e.get("moved") and e.get("phase") != "opening"
+        )
+    ]
+
+
+def _cost(session: dict) -> float:
+    value = session.get("cumulative_dollars")
+    if value is None:
+        value = session.get("window_dollars")
+    return value or 0.0
+
+
+def _tokens(sessions: list[dict]) -> list[int]:
+    return [sum(s.get(k) or 0 for s in sessions) for k in TOKEN_KEYS]
+
+
+def _num(value: float) -> str:
+    return f"{value:,.0f}"
+
+
+def _share(part: float, whole: float) -> str:
+    return f"{part / whole * 100:.0f}%" if whole else "-"
+
+
+def table(heads: list[str], rows: list[list[str]], lead: int) -> list[str]:
+    """Aligned rows under a header: the first ``lead`` columns left, the rest
+    right, two spaces between, two of indent."""
+    cells = [heads, *rows]
+    widths = [max(len(r[i]) for r in cells if i < len(r)) for i in range(len(heads))]
+
+    def line(row: list[str]) -> str:
+        parts = [
+            c.ljust(widths[i]) if i < lead else c.rjust(widths[i])
+            for i, c in enumerate(row)
+        ]
+        return ("  " + "  ".join(parts)).rstrip()
+
+    return [line(r) for r in cells]
+
+
+def _with_tokens(heads, rows, tokens, per):
+    """Append the token columns when asked; ``per`` is one list per row."""
+    if not tokens:
+        return heads, rows
+    return heads + list(TOKEN_HEADS), [
+        r + ([_num(v) for v in p] or [""] * len(TOKEN_HEADS)) for r, p in zip(rows, per)
+    ]
+
+
+def _left_out(label: str, count: int, why: str) -> str | None:
+    return f"  Left out of the rates: {count} {label} ({why})" if count else None
+
+
+def day_lines(date: str, sessions: list[dict], tokens: bool = False) -> list[str]:
+    """The two day tables over a digest's session records."""
+    groups = defaultdict(list)
+    for s in sessions:
+        groups[group_key(s)].append(s)
+    rows, per = [], []
+    for (role, model), members in sorted(groups.items()):
+        cost = sum(s.get("window_dollars") or 0.0 for s in members)
+        rows.append(
+            [
+                role,
+                model,
+                str(len(members)),
+                _num(sum(s.get("turns") or 0 for s in members)),
+                sm.money(cost),
+                sm.money(cost / len(members)),
+            ]
+        )
+        per.append(_tokens(members))
+    heads, rows = _with_tokens(
+        ["Role", "Model", "Sessions", "Turns", "Cost", "Per session"], rows, tokens, per
+    )
+    out = [f"Sessions, {date}", *table(heads, rows, 2), ""]
+
+    builds = defaultdict(list)
+    unknown = 0
+    for s in sessions:
+        if not is_pr(s):
+            continue
+        if s.get("rebases") is None:
+            unknown += 1
+        else:
+            builds[group_key(s)].append(s)
+    rows, per = [], []
+    for (role, model), members in sorted(builds.items()):
+        forced = [e for s in members for e in forced_episodes(s)]
+        if len(members) < MIN_PRS:
+            rows.append([role, model, str(len(members)), TOO_FEW])
+            per.append([])
+            continue
+        turns = sum(e.get("turns") or 0 for e in forced)
+        cost = sum(e.get("cost") or 0.0 for e in forced)
+        count = len(forced)
+        rows.append(
+            [
+                role,
+                model,
+                str(len(members)),
+                str(count),
+                f"{turns / count:.1f}" if count else "-",
+                sm.money(cost / count) if count else "-",
+                _share(cost, sum(_cost(s) for s in members)),
+            ]
+        )
+        per.append(_tokens(members))
+    heads = ["Role", "Model", "PRs", "Forced", "Turns each", "Cost each", "Share"]
+    heads, rows = _with_tokens(heads, rows, tokens, per)
+    out += [f"Forced rebases, {date}", *table(heads, rows, 2)]
+    note = _left_out("task session(s)", unknown, "rebase count unknown")
+    return out + ([note] if note else [])
+
+
+# --------------------------------------------------------------------------- #
+# The rollup over the stored digests.
+# --------------------------------------------------------------------------- #
+
+
+def _usable(twin: dict) -> bool:
+    """A digest from after the role-and-model record holds sessions with a
+    turn count; an older one has none and the rollup skips it."""
+    return any("turns" in s for s in twin.get("sessions", []))
+
+
+def has_episodes(twin: dict) -> bool:
+    return any(s.get("rebase_episodes") for s in twin.get("sessions", []))
+
+
+def read_digests(directory: Path, date: str, days: int) -> list[dict]:
+    """The usable stored digests dated within ``days`` days up to, not
+    including, ``date``, oldest first, from the first one that holds episodes."""
+    last = datetime.date.fromisoformat(date)
+    first = last - datetime.timedelta(days=days - 1)
+    found = []
+    for path in sorted(directory.glob("digest-*.json")):
+        try:
+            day = datetime.date.fromisoformat(path.stem.removeprefix("digest-"))
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            continue
+        # The day itself is the caller's, from memory: a rerun's file is stale.
+        if not (first <= day < last and isinstance(raw, dict)):
+            continue
+        sessions = raw.get("sessions")
+        if not isinstance(sessions, list) or not all(
+            isinstance(s, dict) and s.get("session_id") for s in sessions
+        ):
+            continue
+        raw.setdefault("date", day.isoformat())
+        if _usable(raw):
+            found.append(raw)
+    while found and not has_episodes(found[0]):
+        found.pop(0)
+    return found
+
+
+def _band(lines: int) -> tuple[str, int, str]:
+    return [b for b in BANDS if lines >= b[1]][-1]
+
+
+def _median(values: list[float]) -> float | None:
+    return statistics.median(values) if values else None
+
+
+def _target(twins: list[dict], default: int) -> int:
+    for twin in reversed(twins):
+        try:
+            return int((twin.get("knobs") or {})[TARGET_KEY])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return default
+
+
+def rollup_record(
+    twins: list[dict],
+    days: int = DEFAULT_ROLLUP_DAYS,
+    target: int = sm.DEFAULT_PR_TARGET,
+) -> dict:
+    """The rollup's figures under stable keys: ``bands`` (one entry per band,
+    ``too_few`` with no rates under :data:`MIN_PRS` PRs) and ``estimate``."""
+    every = {}  # a session spanning days keeps its newest record
+    for twin in twins:
+        for s in twin.get("sessions", []):
+            every[s["session_id"]] = s
+    prs = [s for s in every.values() if is_pr(s)]
+    target = _target(twins, target)
+    bands = []
+    for key, low, label in BANDS:
+        members = [p for p in prs if _band(p["changed_lines"])[0] == key]
+        entry = {"key": key, "label": label, "prs": len(members), "too_few": True}
+        if members:
+            # Per PR and always stored; only the printed rates wait for 5 PRs.
+            entry |= {
+                "turns": sum(p.get("turns") or 0 for p in members) / len(members),
+                "cost": sum(_cost(p) for p in members) / len(members),
+                "tokens": [v / len(members) for v in _tokens(members)],
+            }
+        if len(members) >= MIN_PRS:
+            known = [p for p in members if p.get("rebases") is not None]
+            forced = [forced_episodes(p) for p in known]
+            cost = sum(_cost(p) for p in members)
+            entry |= {
+                "too_few": False,
+                "per_line": cost / sum(p["changed_lines"] for p in members),
+                "rebases": (
+                    sum(p["rebases"] for p in known) / len(known) if known else None
+                ),
+                "forced": sum(map(len, forced)) / len(known) if known else None,
+                "forced_share": (
+                    sum(e.get("cost") or 0.0 for f in forced for e in f)
+                    / sum(_cost(p) for p in known)
+                    if known and sum(_cost(p) for p in known)
+                    else None
+                ),
+            }
+        bands.append(entry)
+    roles = []
+    estimated = [p for p in prs if p.get("estimate_lines")]
+    for role in sorted({role_label(p) for p in estimated}):
+        members = [p for p in estimated if role_label(p) == role]
+        entry = {"role": role, "prs": len(members), "too_few": len(members) < MIN_PRS}
+        if not entry["too_few"]:
+            est = _median([p["estimate_lines"] for p in members])
+            act = _median([p["changed_lines"] for p in members])
+            entry |= {"estimated": est, "actual": act, "drift": act / est - 1}
+        roles.append(entry)
+    return {
+        "days": days,
+        "from": twins[0]["date"] if twins else None,
+        "to": twins[-1]["date"] if twins else None,
+        "digests": len(twins),
+        "prs": len(prs),
+        "target": target,
+        "bands": bands,
+        "estimate": {
+            "roles": roles,
+            "over_target_planned_under": sum(
+                1
+                for p in estimated
+                if p["estimate_lines"] < target < p["changed_lines"]
+            ),
+        },
+        "left_out": {
+            "rebases_unknown": sum(1 for p in prs if p.get("rebases") is None),
+            "no_estimate": len(prs) - len(estimated),
+        },
+        "rebases_unknown_count": sum(
+            s.get("rebases_unknown_count") or 0 for s in every.values()
+        ),
+        "enqueues_unread": sum(s.get("enqueues_unread") or 0 for s in every.values()),
+    }
+
+
+def _f(value: float | None, fmt: str) -> str:
+    return "-" if value is None else format(value, fmt)
+
+
+def rollup_lines(rec: dict, tokens: bool = False) -> list[str]:
+    """The rollup's printed tables over :func:`rollup_record`."""
+    if not rec["digests"]:
+        return ["No stored digest holds rebase episodes yet."]
+    span = (
+        datetime.date.fromisoformat(rec["to"])
+        - datetime.date.fromisoformat(rec["from"])
+    ).days + 1
+    span = min(span, rec["days"])
+    title = f"{span} day" if span == 1 else f"{span} days"
+    out = [
+        f"PRs by changed lines, {title} ({rec['from']} to {rec['to']}), {rec['prs']} PRs"
+    ]
+    rows, per = [], []
+    for b in rec["bands"]:
+        if b["too_few"]:
+            rows.append([b["label"], str(b["prs"]), TOO_FEW])
+            per.append([])
+            continue
+        rows.append(
+            [
+                b["label"],
+                str(b["prs"]),
+                _num(b["turns"]),
+                sm.money(b["cost"]),
+                sm.money(b["per_line"]),
+                _f(b["rebases"], ".1f"),
+                _f(b["forced"], ".1f"),
+                "-" if b["forced_share"] is None else f"{b['forced_share'] * 100:.0f}%",
+            ]
+        )
+        per.append(b["tokens"])
+    heads = [
+        "Lines",
+        "PRs",
+        "Turns",
+        "Cost",
+        "Per line",
+        "Rebases",
+        "Forced",
+        "Forced share",
+    ]
+    heads, rows = _with_tokens(heads, rows, tokens, per)
+    out += table(heads, rows, 1)
+    note = _left_out(
+        "PR(s)", rec["left_out"]["rebases_unknown"], "rebase count unknown"
+    )
+    out += [note] if note else []
+    out += ["", f"Estimate against actual, {title}, {rec['prs']} PRs"]
+    rows = []
+    for r in rec["estimate"]["roles"]:
+        if r["too_few"]:
+            rows.append([r["role"], str(r["prs"]), TOO_FEW])
+        else:
+            rows.append(
+                [
+                    r["role"],
+                    str(r["prs"]),
+                    _num(r["estimated"]),
+                    _num(r["actual"]),
+                    f"{r['drift'] * 100:+.0f}%",
+                ]
+            )
+    out += table(["Role", "PRs", "Estimated", "Actual", "Drift"], rows, 1)
+    note = _left_out("PR(s)", rec["left_out"]["no_estimate"], "no estimate")
+    out += [note] if note else []
+    out += [
+        "",
+        f"  Over target though planned under {rec['target']:,}"
+        f"   {rec['estimate']['over_target_planned_under']}",
+        f"  Rebase runs in the background, outcome unseen   {rec['rebases_unknown_count']}",
+        f"  Enqueues read from the command alone, at most   {rec['enqueues_unread']}",
+    ]
+    return out
