@@ -2233,6 +2233,46 @@ class ExitBrief(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(sm.rebase_count(self._bash_session(command, moved)), 1)
 
+    def test_a_rebase_tool_result_records_its_outcome_on_the_episode(self):
+        cases = (
+            ("rebase: HELD, predicted conflict in a.rs; x", False, "HELD"),
+            ("rebase: nothing to replay, already on origin/main", False, "onto "),
+            ("rebase: onto origin/main (signed)", True, "onto "),
+        )
+        command = "python3 .claude/tools/rebase_overlap.py --base main --pr --rebase"
+        for text, moved, lead in cases:
+            with self.subTest(text=text):
+                report = self._bash_session(command, f"rebase-overlap | {text}")
+                (episode,) = report["rebase_episodes"]
+                self.assertEqual(episode.phase, "opening")
+                self.assertEqual(episode.moved, moved)
+                if "nothing to replay" in text:
+                    lead = "nothing to replay"
+                self.assertEqual(episode.outcome, sm.TOOL_OUTCOMES[lead])
+
+    def test_a_hand_rebase_has_no_tool_outcome(self):
+        report = self._bash_session(
+            "git rebase origin/main", "Successfully rebased and updated"
+        )
+        (episode,) = report["rebase_episodes"]
+        self.assertIsNone(episode.outcome)
+
+    def test_a_moved_rebase_overrides_an_earlier_no_verdict_in_the_row(self):
+        report = self._build_report()
+        stopped_at = dict(kind="rebase", phase="opening", conflicted=False, at=None)
+        report["rebase_episodes"] = [
+            sm.RebaseEpisode(
+                moved=False,
+                index=0,
+                outcome=sm.TOOL_OUTCOMES["HELD"],
+                **stopped_at,
+            ),
+            sm.RebaseEpisode(moved=True, index=1, **stopped_at),
+        ]
+        text = sm.to_brief(report, "x", 5, sm.BriefContext())
+        self.assertIn("Opening rebase  yes", text)
+        self.assertNotIn("held", text)
+
     def test_a_rebase_tool_that_moved_nothing_counts_none(self):
         report = self._bash_session(
             "python3 .claude/tools/rebase_overlap.py --base main --pr --rebase",

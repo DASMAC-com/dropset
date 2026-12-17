@@ -236,7 +236,9 @@ python3 .claude/tools/trim_levers.py compose \
 
 It numbers each batch's parts from 1, demotes their headings, writes
 each part's `**Fingerprint**:` exactly once, sums the `**Grows**:`
-lines into one, and refuses a part in no batch or in two. A batch over
+lines into one, ends the body in one `**Estimate**:` line summing the
+parts' own (40 changed lines for a part with none), and refuses a part
+in no batch or in two. A batch over
 five parts is an advisory, not a refusal. Order parts, and batches,
 turns-eliminated first.
 

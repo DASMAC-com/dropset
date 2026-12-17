@@ -210,14 +210,15 @@ python3 .claude/tools/merge_tasks.py assemble \
 ```
 
 It returns the metadata inline — `title`, `touches`,
-`grows`, `all_meta`, `cross_area` — plus a path to each of
+`grows`, `estimate`, `all_meta`, `cross_area` — plus a path to each of
 the two ways it expressed the fold:
 
 - **`patch_ops_path`** (+ `patch_ops_count`) — the fold as
   Linear `patch` operations: one `append` per `# Part`
   section, plus one `replace` deleting the survivor's
-  `**Touches**:` (legacy) or `**Grows**:` line, when it
-  carries one, before the consolidated one is appended.
+  `**Touches**:` (legacy), `**Grows**:` or `**Estimate**:`
+  line, when it carries one, before the consolidated one is
+  appended.
   A malformed stored `**Grows**:` line stays verbatim, listed
   in `grows_malformed`. **Prefer this.** The
   ops carry only the *folded* bodies, so the survivor's own
@@ -340,9 +341,10 @@ approval:
   cannot be applied.
 
   **A fold is appends only, save a field line.** A `replace`
-  deletes the survivor's `**Touches**:` (legacy) or
-  `**Grows**:` line, emitted only when the survivor carries
-  one, before the union or the sum is appended.
+  deletes the survivor's `**Touches**:` (legacy),
+  `**Grows**:` or `**Estimate**:` line, emitted only when the
+  survivor carries one, before the union or the sum is
+  appended.
 
   **Fall back to wholesale** when `patch_ops_path` is `null`:
   hand `description_path` to the writer, which prints one

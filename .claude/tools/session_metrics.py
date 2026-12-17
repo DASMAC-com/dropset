@@ -3403,13 +3403,14 @@ def to_brief(
             ),
             None,
         )
-        verdict = told or (
-            "yes"
-            if opened
-            else "no, switched off"
-            if ctx.opening_off
-            else "no, main had not moved"
-        )
+        # A moved opening rebase beats an earlier tool verdict of "no" (a held
+        # rebase the operator then ran by hand, or a tool re-run).
+        if opened:
+            verdict = told if told and told.startswith("yes") else "yes"
+        else:
+            verdict = told or (
+                "no, switched off" if ctx.opening_off else "no, main had not moved"
+            )
         rows.append(("Opening rebase", verdict))
     record = report.get("architect") or {}
     for key, label in ARCHITECT_ROWS:
