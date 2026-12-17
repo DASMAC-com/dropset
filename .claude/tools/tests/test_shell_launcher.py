@@ -1162,6 +1162,77 @@ class HandoffTakeTest(unittest.TestCase):
         self.assertNotIn("claude", calls)
 
 
+class StaleSchedulerRetireTest(unittest.TestCase):
+    """A scheduler started by hand before the pre-launch is retired by moving
+    the day's cycle counter, so the dispatch creates a fresh session rather
+    than resuming one older than the state of play."""
+
+    def retire(
+        self,
+        *,
+        exists: bool,
+        live_rc: int,
+        counter: str | None = None,
+        day: str = "20261216",
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / f"schedule-cycle-{day}"
+            if counter is not None:
+                file.write_text(counter + "\n")
+            got = run(
+                f"_DS_SUBSTRATE_DIR={shlex.quote(tmp)}; "
+                f"_ds_session_exists() {{ return {0 if exists else 1}; }}; "
+                f'python3() {{ print -r -- "$*" >> {shlex.quote(tmp)}/probe; '
+                f"return {live_rc}; }}; "
+                f"_ds_plan_retire_stale_scheduler {day}"
+            )
+            after = file.read_text().strip() if file.exists() else None
+            probe = Path(tmp, "probe")
+            self.probed = probe.read_text() if probe.exists() else ""
+        return got, after
+
+    def test_the_probe_names_the_unpadded_day(self) -> None:
+        self.retire(exists=True, live_rc=1, day="20261206")
+        self.assertTrue(self.probed.rstrip().endswith("live-name schedule-6"))
+
+    def test_a_dead_hand_started_session_moves_the_counter(self) -> None:
+        got, after = self.retire(exists=True, live_rc=1)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(after, "1")
+        self.assertIn("fresh one", got.stderr)
+
+    def test_the_counter_moves_past_a_cycled_session(self) -> None:
+        _, after = self.retire(exists=True, live_rc=1, counter="2")
+        self.assertEqual(after, "3")
+
+    def test_a_live_session_is_left_for_the_live_guard(self) -> None:
+        _, after = self.retire(exists=True, live_rc=0)
+        self.assertIsNone(after)
+
+    def test_an_unanswered_probe_retires_nothing(self) -> None:
+        _, after = self.retire(exists=True, live_rc=2)
+        self.assertIsNone(after)
+
+    def test_the_pre_launch_calls_it_after_writing_its_marker(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            got = run(
+                f"_DS_SUBSTRATE_DIR={shlex.quote(tmp)}; "
+                "_ds_substrate_unset() { :; }; _ds_op_gate() { :; }; "
+                "_ds_aws_login() { :; }; _ds_upkeep() { :; }; "
+                "_ds_handoff_bedrock_read() { :; }; python3() { return 1; }; "
+                "analyze() { :; }; "
+                f"_ds_plan_retire_stale_scheduler() {{ "
+                f'print -r -- "retire=$1 marker=$(test -f {shlex.quote(tmp)}/'
+                'plan-prelaunch-20261216 && print yes)"; }; '
+                "_ds_plan_prelaunch 20261216 ''"
+            )
+        self.assertIn("retire=20261216 marker=yes\n", got.stdout)
+
+    def test_no_session_today_retires_nothing(self) -> None:
+        _, after = self.retire(exists=False, live_rc=1)
+        self.assertIsNone(after)
+
+
 class RemovedVerbsTest(unittest.TestCase):
     """`task`, `chore` and `architect` are gone with no alias or stub, and the
     start internals `issue` calls refuse anything but a number and a
