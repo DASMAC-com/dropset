@@ -6,7 +6,6 @@
 # cspell:word defaclobjtype
 # cspell:word defaclrole
 # cspell:word nspacl
-# cspell:word nspname
 # cspell:word nspowner
 # cspell:word objid
 # cspell:word regrole
@@ -95,6 +94,13 @@ Parameters:
       The schema the node's migrations create their tables in, whose record_
       and manifest_ tables node_read may read.
     Type: 'String'
+  RoleRevision:
+    Default: 1
+    Description: >-
+      Raise by one to re-run node_read's statements with no other change:
+      after a major upgrade, or to put back a hand edit.
+    MinValue: 1
+    Type: 'Number'
 Resources:
   # D3. A reader's stack attaches this policy and logs in as node_read.
   NodeReadConnectPolicy:
@@ -116,6 +122,7 @@ Resources:
   # on each prefixed table a migration creates later, as its creator.
   NodeReadRole:
     Properties:
+      Revision: !Ref 'RoleRevision'
       ServiceTimeout: 300
       ServiceToken: !GetAtt 'NodeReadRoleFunction.Arn'
       Statements:

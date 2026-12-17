@@ -217,6 +217,7 @@ nonblocking
 nonrequired
 nosniff
 notif
+nspname
 numstat
 oanda
 officedocument

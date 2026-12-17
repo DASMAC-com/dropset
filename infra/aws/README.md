@@ -402,13 +402,14 @@ cluster first. A change that would replace the cluster fails instead,
 since the cluster is named. While the foundation's `ProdDatabaseEnabled`
 is `true` it imports the cluster's resource id, so the stack delete
 also needs that switch `false` first, which removes the prod node's
-database login. A major version upgrade (16 to 17) is a
+database login. A major version upgrade (18 to 19) is a
 template change too: the cluster does not set `AllowMajorVersionUpgrade`,
 so a major `EngineVersion` alone fails the update. Before that upgrade, drop
 the event trigger `node_read_select` (below) through the Data API: AWS asks
 for event triggers to be deleted before a major version upgrade of RDS for
-PostgreSQL. The next deploy that touches `NodeReadRole` declares it again,
-and a prefixed table created in between gets its grant at that deploy. RDS
+PostgreSQL. After it, deploy once more with `RoleRevision` raised by one,
+which re-runs the role's statements and so declares the trigger again; a
+prefixed table created in between gets its grant at that deploy. RDS
 applies minor upgrades itself, so the running version can be ahead of
 `EngineVersion`.
 
@@ -434,7 +435,8 @@ stack declares it through the custom resource `NodeReadRole`: a function runs
 its statements through the Data API as the master user, in one transaction, on
 the stack's create and on every update that changes them. Each deploy that runs
 them sets the role to exactly the declared state, so a hand edit is put back at
-the next one: a login with no password, a member of `rds_iam` and of nothing
+the next one (raising the `RoleRevision` parameter by one re-runs them with no
+other change): a login with no password, a member of `rds_iam` and of nothing
 else, `statement_timeout` 30 s and `idle_in_transaction_session_timeout` 60 s,
 `USAGE` on the `ReaderSchema` schema (default `public`) and `SELECT` on each
 table there named `record_*` or `manifest_*`, with every other privilege it
@@ -450,6 +452,13 @@ migrations run in. A stack delete leaves the role in place, and says so;
 dropping it is a separate, deliberate act. A reader's stack attaches the managed
 policy exported as `dropset-node-prod-database-node-read-policy-arn`, which
 allows `rds-db:connect` as `node_read` on this cluster only.
+
+After a deploy, `infra/aws/checks/node-read.sql` is the acceptance check: run it
+through the Data API in `DatabaseName` (`aws rds-data execute-statement` with
+the cluster ARN, the master secret's ARN and `--sql file://…`). It reads only
+the catalog and returns one row per violation (a table whose `SELECT` does not
+match the declaration, any write privilege, a missing login, a missing event
+trigger), so an empty result is a pass.
 
 The `node` user is still created by hand, by the database-creation chore,
 which also makes it owner of its schema and picks the database it lives in.
