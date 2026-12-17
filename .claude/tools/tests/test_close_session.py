@@ -2030,9 +2030,32 @@ class LastStepTests(unittest.TestCase):
         _, step = self._step([])
         wrote, written = self._after(step, alive=lambda p: p != 4242)
         self.assertTrue(wrote)
-        self.assertEqual(written, [("/dev/ttys001", close_session.CLEAN_LINE)])
+        self.assertEqual(written, [("/dev/ttys001", "5 marked Done, tab marked green")])
         entry = json.loads(self.log.read_text())
         self.assertIs(entry["client_exited"], True)
+
+    def test_a_done_close_names_the_issue_and_no_position(self):
+        record = {
+            "issue": "ENG-3088",
+            "state": "Done",
+            "marked": True,
+            "moved": True,
+            "misses": [],
+        }
+        line = close_session.tty_line(record, True, 1)
+        self.assertEqual(line, "3088 marked Done, tab marked green")
+        self.assertNotIn("leftmost", line)
+
+    def test_write_tty_is_bold_with_an_empty_line_after(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("NO_COLOR", None)
+            with (
+                mock.patch("os.open", return_value=9),
+                mock.patch("os.close"),
+                mock.patch("os.write") as write,
+            ):
+                close_session.write_tty("/dev/ttys001", "x")
+        write.assert_called_once_with(9, b"\r\n\x1b[1mx\x1b[0m\r\n\r\n")
 
     def test_a_miss_is_named_on_the_tty(self):
         _, step = self._step(["could not move /dev/ttys001 first"])
