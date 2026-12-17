@@ -18,8 +18,10 @@ use tokio::time::Instant;
 
 use crate::health::HealthFile;
 use crate::load::beat::Load;
+use crate::load::venue::VenueLoadReader;
 use crate::logger::{FatalError, Line, Logger, StopSignal, PANIC_EXIT_CODE};
 use crate::manifest::Manifest;
+use crate::model::VenueId;
 use crate::pid_file::{PidFile, WriteError};
 use crate::settings::{Module, Modules, Settings};
 use crate::supervisor::heartbeat::Heartbeat;
@@ -101,6 +103,9 @@ pub struct Node<'a> {
     /// Loaded in setup and already handed on; its lines are printed just
     /// after the settings'.
     pub manifest: Arc<Manifest>,
+    /// Each venue's reading side of the state store's load counters, in
+    /// the manifest's order, for the heartbeat's venue lines.
+    pub venues: Vec<(VenueId, VenueLoadReader)>,
 }
 
 /// What the exit follows: what started the stop, or a panic of the
@@ -148,6 +153,7 @@ pub async fn run(node: Node<'_>) -> ExitCode {
         pid_file,
         writer,
         manifest,
+        venues,
     } = node;
     if let Some(cause) = waiting_cause(&mut signals) {
         let pid_file = logged_pid_file(log, pid_file);
@@ -171,10 +177,9 @@ pub async fn run(node: Node<'_>) -> ExitCode {
     }
     manifest::print_loaded(log, settings, &manifest);
 
-    // No venue yet: nothing builds the state store, so only the queue is
-    // judged.
+    // Every venue the store holds, and the queue.
     let queue_bound = u64::try_from(settings.queue_bytes()).unwrap_or(u64::MAX);
-    let load = Load::new([], queue_bound);
+    let load = Load::new(venues, queue_bound);
     let heartbeat = Heartbeat::new(settings.heartbeat(), started_at).with_load(load);
     let supervised = supervisor
         .with_heartbeat(heartbeat)

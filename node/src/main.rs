@@ -395,6 +395,7 @@ fn run() -> ExitCode {
         records,
         queue,
         writer_figures,
+        venues,
     } = node_log::setup(&log, settings.queue_bytes(), &manifest);
     let (mut supervisor, handle) = Supervisor::new(effects);
     let handoff = Handoff {
@@ -432,6 +433,7 @@ fn run() -> ExitCode {
         pid_file,
         writer: writer_stop,
         manifest,
+        venues,
     }));
     // Without waiting for what is still running: an aborted task that
     // never reaches an await would hold a plain drop open past the stop's

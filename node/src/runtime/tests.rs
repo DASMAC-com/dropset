@@ -227,6 +227,7 @@ impl Fake {
             pid_file,
             writer,
             manifest: Arc::new(crate::manifest::Manifest::for_test()),
+            venues: vec![],
         })
         .await;
         (exit, capture, run_dir)

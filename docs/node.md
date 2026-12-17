@@ -499,15 +499,15 @@ a step back reading as 0. A task told to stop counts as running.
 
 ### The venue lines and falling behind
 
-Straight after each `heartbeat` line comes one `heartbeat venue` line
-per venue instance, in the manifest's order, read from the load counters
-("The load counters") by `node/src/load/beat.rs`, the one taker of each
-venue's histograms. Its fields follow the counting rule above: a venue
-with no update still gets its line, with zero counts. Beat 0's lines
-carry zero counts and no percentile whatever was recorded before them,
-though beat 0 still takes the histograms and keeps the totals, so beat 1
-covers only the time since beat 0. Nothing builds the state
-store yet, so the node watches no venue and writes none of these lines.
+Straight after each `heartbeat` line comes one `heartbeat venue` line per venue
+instance, in the manifest's order, read from the load counters ("The load
+counters") by `node/src/load/beat.rs`, the one taker of each venue's histograms.
+Its fields follow the counting rule above: a venue with no update still gets its
+line, with zero counts. Beat 0's lines carry zero counts and no percentile
+whatever was recorded before them, though beat 0 still takes the histograms and
+keeps the totals, so beat 1 covers only the time since beat 0. The node watches
+every venue the loaded manifest turns on, whose counters setup builds with the
+state store; no adapter records into them yet, so each line carries zero counts.
 
 | Field              | Meaning                                                        |
 | ------------------ | -------------------------------------------------------------- |
