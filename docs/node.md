@@ -1270,21 +1270,22 @@ the heartbeat reads it ("The venue lines and falling behind").
 
 `node/src/state/` holds the one current copy of every market. An adapter
 publishes a new copy; each reader is woken to read the latest state and never
-receives every update. The supervisor holds the store and hands each run its
-handle, but nothing reads the manifest's markets yet, so the running node's
-store has none, and no adapter publishes.
+receives every update. Setup builds the store over the loaded manifest's
+markets and the supervisor hands each run its handle, but no adapter publishes
+yet, and a reload does not yet change the store's markets.
 
-- **The store**, `StateStore`, shared as `Arc<StateStore>`, is built once before
-  any task starts, from the manifest's markets once they are read (until then
-  over none), each with its venue's load counters, and, once it has a market,
-  after the `Node Started` record, so that one keeps the first `seq`. Each
-  market's entry holds a topic of its `MarketState`, its venue, its load
-  counters, and the writer's side (the generation, the count, the rebuild
-  check's notes) behind the market's own lock, so a publish on one market never
-  waits for one on another; the only locks they share are the record queue's and
-  the logger's, taken on a change of status. A market's first state is
-  `Syncing`, its `since` one clock reading for every market, with one status
-  record (`previous` none) and no line.
+- **The store**, `StateStore`, shared as `Arc<StateStore>`, is built once in
+  setup, once the manifest is loaded and before any task starts, from the
+  markets it turns on, each with its venue's load counters (one set per venue).
+  No `Node Started` record is sent yet; the build that sends it sends it before
+  the store, so that one keeps the first `seq`. Each market's entry holds a
+  topic of its `MarketState`, its venue, its load counters, and the writer's
+  side (the generation, the count, the rebuild check's notes) behind the
+  market's own lock, so a publish on one market never waits for one on another;
+  the only locks they share are the record queue's and the logger's, taken on a
+  change of status. A market's first state is `Syncing`, its `since` one clock
+  reading for every market, with one status record (`previous` none) and no
+  line.
 - **The handle**, `StateWriter`, is built by the supervisor for each run of a
   task from the markets it owns, and is in the run's context as `state`; it
   reaches them without the store's map. Its `publish`, `next_version` and
