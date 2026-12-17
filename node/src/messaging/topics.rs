@@ -11,7 +11,7 @@ use crate::writer::StorageSignal;
 /// Every topic's reader, one method each. Cheap to clone. The supervisor
 /// builds it once, before any task starts, and puts it in every task's
 /// context. It holds no logic and hands out no writing end: each method
-/// hands back a reader the topic's owner makes.
+/// hands back a reader the topic's owner makes or copies.
 #[derive(Clone)]
 pub struct Topics {
     storage: StorageSignal,
