@@ -765,13 +765,13 @@ could not be written) and exits 0; a stream already ended writes `fatal` and
 exits 1, and a panic of the signal thread exits 101. A waiting SIGHUP is no
 stop, and the start goes on.
 
-| Exit  | Meaning                                                                                               |
-| ----- | ----------------------------------------------------------------------------------------------------- |
-| `0`   | a stop signal was received and the stages ran, even if one overran                                    |
-| `1`   | fatal: the signal stream ended (the stages run, if anything had started) or the loop ended            |
-| `2`   | setup failed: the settings (no `fatal` line), the signal handlers, the runtime, or the manifest load  |
-| `3`   | a command line it does not know: one usage line, before setup, no node started                        |
-| `101` | a panic outside every task: the panic hook's `fatal` line; on the signal thread, the stages run first |
+| Exit  | Meaning                                                                                                             |
+| ----- | ------------------------------------------------------------------------------------------------------------------- |
+| `0`   | a stop signal was received and the stages ran, even if one overran                                                  |
+| `1`   | fatal: the signal stream ended (the stages run, if anything had started) or the loop ended                          |
+| `2`   | setup failed: the settings (no `fatal` line), the signal handlers, the runtime, the migration, or the manifest load |
+| `3`   | a command line it does not know: one usage line, before setup, no node started                                      |
+| `101` | a panic outside every task: the panic hook's `fatal` line; on the signal thread, the stages run first               |
 
 Setup is everything before `started`: the panic hook first, then the signal
 handlers, the settings, the `tokio` multi-thread runtime, built with the
