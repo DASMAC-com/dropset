@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from unittest import mock
 
 import boot_figures as bf
 import session_digest as sd
@@ -181,11 +182,32 @@ class ArchitectRounds(unittest.TestCase):
         self.assertEqual(got["tasks"], 2)
 
     def test_the_digest_record_prices_each_round(self):
-        report = {"boot_figures": aggregate(BOOT + self.folds(2))}
-        record = sd.architect_record(report)
-        self.assertEqual([r["turns"] for r in record["rounds"]], [2, 2])
-        self.assertTrue(all("cost" in r for r in record["rounds"]))
+        report = {"boot_figures": aggregate(BOOT + self.folds(3))}
+
+        def tokens_priced(by_model):
+            # One dollar per billed token tier unit, so the sum is checkable.
+            return float(
+                sum(
+                    t.input + t.output + t.cache_creation + t.cache_read
+                    for t in by_model.values()
+                )
+            )
+
+        with mock.patch.object(sd, "price", tokens_priced):
+            record = sd.architect_record(report)
+        self.assertEqual([r["turns"] for r in record["rounds"]], [2, 2, 2])
+        # Each turn bills 10 + 1000 + 10 tokens.
+        self.assertEqual([r["cost"] for r in record["rounds"]], [2040.0] * 3)
         self.assertIsNone(sd.architect_record({"boot_figures": aggregate(BOOT)}))
+
+
+class NeverEnded(unittest.TestCase):
+    def test_no_marker_leaves_contents_and_later_reads_absent(self):
+        figs = aggregate(BOOT[:8])
+        report = {"bootstrap": {"ended_by": None}, "boot_figures": figs}
+        self.assertIsNone(sd.figures_after_bootstrap(report, "contents"))
+        report["bootstrap"]["ended_by"] = "edit"
+        self.assertEqual(sd.figures_after_bootstrap(report, "planning_after"), 0)
 
 
 if __name__ == "__main__":

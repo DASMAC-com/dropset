@@ -1274,6 +1274,13 @@ def bootstrap_record(report: dict) -> dict | None:
     }
 
 
+def figures_after_bootstrap(report: dict, key: str):
+    """One ``boot_figures`` value, or ``None`` unless the bootstrap ended."""
+    if not (report.get("bootstrap") or {}).get("ended_by"):
+        return None
+    return (report.get("boot_figures") or {}).get(key)
+
+
 def architect_record(report: dict) -> dict | None:
     """An architect session's rounds (turns, cost, questions, ticks and spec
     lines at each fold) and tasks filed; ``None`` with no fold output."""
@@ -1356,10 +1363,10 @@ def session_record(s: SessionDigest) -> dict:
         "rebases_unknown_count": s.report.get("rebases_unknown_count", 0),
         "enqueues_unread": s.report.get("enqueues_unread", 0),
         "bootstrap": bootstrap_record(s.report),
-        "bootstrap_contents": (s.report.get("boot_figures") or {}).get("contents"),
-        "planning_reads_after": (s.report.get("boot_figures") or {}).get(
-            "planning_after"
-        ),
+        # A session whose bootstrap never ended has no "after" and no
+        # bootstrap-only contents, so both stay absent.
+        "bootstrap_contents": figures_after_bootstrap(s.report, "contents"),
+        "planning_reads_after": figures_after_bootstrap(s.report, "planning_after"),
         "architect": architect_record(s.report) if role == "architect" else None,
         "turn_rows": turn_records(s.report) if role in digest_cycling.ROLES else None,
         "compactions": s.report.get("compactions", 0),

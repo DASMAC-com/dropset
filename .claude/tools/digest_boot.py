@@ -128,7 +128,12 @@ def _cost_of(session: dict) -> float:
 
 
 def architect_rows(sessions: list[dict]) -> dict:
-    """The architect table by model and the rates over all of them."""
+    """The architect table by model and the rates over all of them.
+
+    Questions and ticks are what each round asked of the operator (the open
+    items and unticked boxes standing at its fold), so a session's figure is
+    their sum over its rounds; the spec lines are the last fold's.
+    """
     found = architect_sessions(sessions)
     groups = defaultdict(list)
     for s in found:

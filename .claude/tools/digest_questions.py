@@ -432,9 +432,16 @@ def planning_read_size(ctx: Context) -> Answer:
         key=lambda s: s["date"],
     )
     half = len(dated) // 2
-    old, new = _later_reads(dated[:half]), _later_reads(dated[half:])
-    risen = old is not None and new is not None and new > old
-    if suggested >= current or risen:
+    # Per role, so a change in which roles ran never fakes or hides a rise;
+    # with no role seen in both halves there is no evidence, so no suggestion.
+    compared, risen = 0, False
+    for role in {db.dt.role_label(s) for s in dated}:
+        old = _later_reads([s for s in dated[:half] if db.dt.role_label(s) == role])
+        new = _later_reads([s for s in dated[half:] if db.dt.role_label(s) == role])
+        if old is not None and new is not None:
+            compared += 1
+            risen = risen or new > old
+    if suggested >= current or risen or not compared:
         return a
     return _suggest_with(a, current, suggested, PLANNING_CAVEAT)
 
@@ -498,6 +505,7 @@ def record(found: list[Answer]) -> list[dict]:
             "unit": a.unit,
             "figure": a.figure,
             "suggestion": a.suggestion,
+            "caveat": a.caveat if a.suggestion else None,
         }
         for a in found
     ]
