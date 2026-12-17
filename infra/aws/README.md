@@ -445,10 +445,21 @@ object's owner made to it on a schema, table, column, sequence, routine or this
 database (a `CONNECT` aside), and every default privilege naming it, is revoked,
 as is every membership, by its grantor; what `PUBLIC` holds (`CONNECT` and
 `TEMPORARY` on the database, `USAGE` on the schema, types and languages,
-`EXECUTE` on a routine granted to `PUBLIC`) it keeps. Invoking the function runs
-whatever statements its event carries as the master user, so permission to
-invoke it is master access to the database; no committed policy grants it. A
-table a migration creates later is covered without a deploy: the event trigger
+`EXECUTE` on a routine granted to `PUBLIC`) it keeps.
+
+The set-up function connects as the master user, since only the master may
+create the role and grant on others' tables, but it runs only the statements it
+holds in its own code. Of the event it reads only the request type and the
+reply fields; the database and schema come from its environment, which only the
+stack sets. So an invoke, the stack's or any other, can do one of two things:
+re-run the declaration above, which puts the role back to exactly the declared
+state, or, as a `Delete`, run nothing. It cannot run SQL of its own, and no
+committed policy grants the invoke. The resource carries the code's digest
+(`CodeDigest`), so a change to the statements re-runs them at the next deploy;
+`.claude/tools/tests/test_node_read_function.py` fails while the digest is
+stale, and covers an event carrying its own SQL.
+
+A table a migration creates later is covered without a deploy: the event trigger
 `node_read_select` (its function is in the schema `node_read_trigger`) grants
 `SELECT` on a new prefixed table in that schema as its creator. It does nothing
 while `node_read` does not exist, and turns any failure into a warning, so it
