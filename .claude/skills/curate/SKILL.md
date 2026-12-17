@@ -205,8 +205,8 @@ Otherwise, the full bootstrap:
    the overlap turns on it. It is a
    **first cut**: the scheduler's revisions arrive in its notes.
 
-1. **Write the state of play** in `schedule`'s ephemeral shape
-   ("The Planning document is the living state"), under its
+1. **Write the state of play** in the document's ephemeral shape
+   (`docs/conventions/planning-document.md` → "The sections"), under its
    composition rules (no inline code spans, no emphasis span
    crossing a newline, no machine-parsed field opening with a bare
    hostname-valid `name.ext`). The file's preamble: the header,

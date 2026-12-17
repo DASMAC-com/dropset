@@ -21,39 +21,12 @@ rules are in [`history.md`](history.md).
 
 ## The Planning document is the living state
 
-The session's memory between days is the Linear document
-"Planning", whose id is the dev config's `linear.planning_doc_id`.
-`planning_doc.py` reads it itself (`docs/conventions/linear-automation.md`);
-if it is unset, the tool's first call refuses, naming the key: say so and
-stop — never search Linear for it by title, or decisions land in the
-wrong place.
-
-**The document is ephemeral state only.** Every standing
-instruction is committed in the skill or convention doc it
-governs. Work items live in issues. The document is **not** an
-append log, and it is the **curator's**: its bootstrap and
-close-out rewrites each produce exactly these headings, in this
-order, and nothing else:
-
-1. **Current direction and checkpoints** — the phase, the live
-   tracks, and the next bootstrap's first moves.
-1. **Fleet state and chains** — in flight, in review, queued,
-   held with reasons, and the parked counts.
-1. **Collision clusters** — the curator's first cut; this
-   session's revisions go in its notes (step 1).
-1. **Session-metrics state** (step 7).
-1. **In-session notes** — this session's checkpoint notes, its one document
-   write (step 6), beside the curator's dated notes whose task has not merged;
-   after a close-out, only those notes.
-1. **Notes for the next planning session** — the only heading
-   other sessions write under. The upkeep tool's machine-written
-   report is its level-2 subsection, carried verbatim.
-
-Above them, a header of one line — which also states the
-ownership: the curator's bootstrap and close-out rewrites and
-dated notes, and the scheduler's checkpoint notes under
-`In-session notes` — plus
-the `Bootstrap stamp`.
+The session's memory between days is the Linear document "Planning"
+(`linear.planning_doc_id`), the curator's ephemeral state. Its sections, their
+writers, readers and limits, and the unset-key stop:
+`docs/conventions/planning-document.md`. Your checkpoint notes go under
+`In-session notes` (step 6), the day report under `Session-metrics state`
+(step 7), your overlap revisions in the notes (step 1).
 
 **A new ruling or finding is messaged to the curator that day**
 (`linear-curator.md` → "Where a ruling or finding goes").

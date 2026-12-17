@@ -39,8 +39,11 @@ Usage::
 since many sections are one long line per paragraph.
 
 ``--headings`` prints each section's size in bytes beside its line number,
-marking ``OVER <bound>`` past ``planning.section_max_bytes`` (default
-:data:`SECTION_BOUND_DEFAULT`); it reports and never refuses a write. The
+marking ``OVER <limit>`` past the section's own limit in :data:`SECTIONS`, else
+``planning.section_max_bytes`` (default :data:`SECTION_BOUND_DEFAULT`). The
+sections, their limits and the one refusal (a ``replace-sections`` write
+leaving the direction or the rulings over 8,000 bytes) are in
+``docs/conventions/planning-document.md``. The
 summary line marks the whole document ``OVER <bound>`` the same way, past
 ``planning.total_max_bytes`` (default :data:`TOTAL_BOUND_DEFAULT`).
 
@@ -127,6 +130,7 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import date
+from typing import NamedTuple
 
 import dev_config
 import linear_api
@@ -150,6 +154,43 @@ SECTION_BOUND_DEFAULT = 16000
 #: thousand, so it records that size and cuts nothing.
 TOTAL_BOUND_KEY = "planning.total_max_bytes"
 TOTAL_BOUND_DEFAULT = 62000
+
+
+class Section(NamedTuple):
+    """One row of :data:`SECTIONS`: a title and its limit in bytes.
+
+    ``limit`` is ``None`` for the section knob. A ``hard`` limit refuses a
+    ``replace-sections`` write that leaves the section over it; every other
+    limit only marks the heading map. ``aliases`` are other titles the stored
+    document may carry for the same section.
+    """
+
+    title: str
+    limit: int | None = None
+    hard: bool = False
+    aliases: tuple[str, ...] = ()
+
+
+DIRECTION = "Current direction and checkpoints"
+RULINGS = "Provisional rulings"
+HARD_LIMIT = 8000
+
+#: The document's sections, in document order (writers and readers:
+#: ``docs/conventions/planning-document.md``). A heading this list names and
+#: the stored document lacks can be added at its place here; any other new
+#: heading is refused.
+SECTIONS = (
+    Section(DIRECTION, HARD_LIMIT, hard=True),
+    Section(RULINGS, HARD_LIMIT, hard=True),
+    Section("Fleet state and chains"),
+    Section("Collision clusters"),
+    Section("Session-metrics state"),
+    Section("In-session notes"),
+    Section(
+        "Notes for the next planning session",
+        aliases=("Notes for the next scheduler session",),
+    ),
+)
 
 _DOC_QUERY = """
 query Doc($id: String!) {
@@ -255,6 +296,56 @@ def _heading_arg(flag: str, heading: str) -> tuple[int, str]:
     return len(hashes), title.strip()
 
 
+def listed(heading: str) -> int | None:
+    """Index in :data:`SECTIONS` of the section ``heading`` names (title or alias)."""
+    for n, section in enumerate(SECTIONS):
+        if heading.strip() in (section.title, *section.aliases):
+            return n
+    return None
+
+
+def _titles(heading: str) -> tuple[str, ...]:
+    """Every title ``heading``'s section may carry; ``heading`` alone if unlisted."""
+    n = listed(heading)
+    if n is None:
+        return (heading,)
+    return (SECTIONS[n].title, *SECTIONS[n].aliases)
+
+
+def _block_range(plain: list[str], depth: int, heading: str) -> tuple[int, int]:
+    """``[start, end)`` of the stored section ``heading``, or where it goes.
+
+    A listed section the stored document lacks comes back as an empty range at
+    its listed place: after the nearest earlier listed section stored, else
+    before the nearest later one, else at the end. A stored section matches by
+    any of its titles; an unlisted heading must match exactly once.
+    """
+
+    here = {t for _, d, t in read_result.iter_headings(plain) if d == depth}
+
+    def find(title: str) -> tuple[int, int] | None:
+        for each in _titles(title):
+            if each in here:
+                return _stored_range(plain, depth, each)
+        return None
+
+    n = listed(heading)
+    if n is None:
+        return _stored_range(plain, depth, heading)
+    found = find(heading)
+    if found:
+        return found
+    for m in range(n - 1, -1, -1):
+        found = find(SECTIONS[m].title)
+        if found:
+            return found[1], found[1]
+    for m in range(n + 1, len(SECTIONS)):
+        found = find(SECTIONS[m].title)
+        if found:
+            return found[0], found[0]
+    return len(plain), len(plain)
+
+
 def replace_sections(
     content: str, blocks: list, drops: list[str], keeps: list[str] = ()
 ) -> tuple[str, int]:
@@ -290,7 +381,12 @@ def replace_sections(
                 text = text.rstrip("\n") + "\n\n"
             edits.append((0, end, text))
             continue
-        start, end = _stored_range(plain, depth, heading)
+        start, end = _block_range(plain, depth, heading)
+        if start == end:
+            # A listed section the stored text lacks: added at its place.
+            text = text.rstrip("\n") + "\n"
+            if start and kept[start - 1].strip():
+                text = ("\n" if kept[start - 1].endswith("\n") else "\n\n") + text
         supplied = {(d, t) for _, d, t in read_result.iter_headings(text.splitlines())}
         mine = sorted(r for r in carried if start < r[0] < end)
         for i, d, t in heads:
@@ -319,7 +415,8 @@ def replace_sections(
             "--keep names a section that is not a subsection of a replaced one"
         )
     edits += [(start, end, "") for start, end in dropped]
-    edits.sort()
+    # Position only: two sections added at one place keep the file's order.
+    edits.sort(key=lambda edit: edit[:2])
     for (_, prev_end, _), (start, _, _) in zip(edits, edits[1:]):
         if start < prev_end:
             raise PlanningDocError("two named sections overlap — name each once")
@@ -511,6 +608,13 @@ def run_replace(argv: list[str]) -> int:
 
     def compose(base: str) -> tuple[str, int]:
         out, n = replace_sections(base, blocks, args.drop, args.keep)
+        refusals, warnings = limit_check(out, [h for d, h, _ in blocks if d])
+        if refusals:
+            raise PlanningDocError(
+                "nothing was written: " + "; ".join(refusals) + " — trim and re-run"
+            )
+        for warning in warnings:
+            print(f"planning-doc | WARNING {warning}", file=sys.stderr)
         if args.close_out_stamp:
             out = set_close_out_stamp(out, today)
         return out, n
@@ -913,7 +1017,8 @@ def append_under(content: str, heading: str, note: str) -> str:
     plain = [line.rstrip("\n") for line in lines]
     heads = list(read_result.iter_headings(plain))
     wanted = heading.lstrip("#").strip()
-    found = [(i, d) for i, d, t in heads if t.strip() == wanted]
+    titles = _titles(wanted)
+    found = [(i, d) for i, d, t in heads if t.strip() in titles]
     if len(found) != 1:
         raise PlanningDocError(
             f"heading {wanted!r} matches {len(found)} stored heading(s), not "
@@ -1101,21 +1206,86 @@ def total_bound(raw: object = None) -> tuple[int, str | None]:
     )
 
 
-def sized_headings(lines: list[str], bound: int) -> list[str]:
-    """The heading map, each line with its section's UTF-8 size in bytes.
+def section_limit(heading: str, bound: int) -> int:
+    """The byte limit of ``heading``: its listed one, else the knob ``bound``."""
+    n = listed(heading)
+    limit = None if n is None else SECTIONS[n].limit
+    return bound if limit is None else limit
+
+
+def _sized(lines: list[str]) -> list[tuple[int, int, str, int]]:
+    """``(line index, depth, heading, UTF-8 bytes)`` per heading.
 
     A section runs to the next heading of its depth or shallower, so a
-    parent's size includes its subsections. A size past ``bound`` is marked
-    ``OVER <bound>``.
+    parent's size includes its subsections.
     """
     heads = list(read_result.iter_headings(lines))
     out = []
     for n, (i, depth, text) in enumerate(heads):
         end = next((j for j, d, _ in heads[n + 1 :] if d <= depth), len(lines))
         size = sum(len(line.encode("utf-8")) + 1 for line in lines[i:end])
-        mark = f" OVER {bound}" if size > bound else ""
+        out.append((i, depth, text, size))
+    return out
+
+
+def sized_headings(lines: list[str], bound: int) -> list[str]:
+    """The heading map, each line with its section's UTF-8 size in bytes.
+
+    A size past the heading's own limit (:func:`section_limit`: the listed
+    one, else ``bound``) is marked ``OVER <limit>``.
+    """
+    out = []
+    for i, depth, text, size in _sized(lines):
+        limit = section_limit(text, bound)
+        mark = f" OVER {limit}" if size > limit else ""
         out.append(f"{i + 1}:{'  ' * (depth - 1)}{text} | {size} B{mark}")
     return out
+
+
+def byte_figures(content: str) -> tuple[int, int, list[tuple[str, int, int]]]:
+    """``(total, total limit, [(heading, bytes, limit)])`` for the start-up report.
+
+    The sections are the top-level ones, each against its own limit; the
+    limits are this tool's, so a report prints no size constant of its own.
+    """
+    lines = content.splitlines()
+    bound, _ = section_bound()
+    total_cap, _ = total_bound()
+    sized = _sized(lines)
+    top = min((depth for _, depth, _, _ in sized), default=0)
+    rows = [
+        (text, size, section_limit(text, bound))
+        for _, depth, text, size in sized
+        if depth == top
+    ]
+    return len(content.encode("utf-8")), total_cap, rows
+
+
+def limit_check(content: str, written: list[str]) -> tuple[list[str], list[str]]:
+    """``(refusals, warnings)`` for a composed document and the headings written.
+
+    Only a section the write replaced is held to its hard limit, so a write to
+    another section is never wedged by one already over. Until the document
+    has the rulings section, the direction's overage is a warning, not a
+    refusal (the holdover before its binding-words triage).
+    """
+    sized = _sized(content.splitlines())
+    has_rulings = any(text == RULINGS for _, _, text, _ in sized)
+    names = {listed(h) for h in written}
+    refusals, warnings = [], []
+    for _, _, text, size in sized:
+        n = listed(text)
+        if n is None or not SECTIONS[n].hard or n not in names:
+            continue
+        limit = SECTIONS[n].limit
+        if size <= limit:
+            continue
+        line = f"{text!r} is {size:,} B, over its {limit:,} B limit"
+        if SECTIONS[n].title == DIRECTION and not has_rulings:
+            warnings.append(f"{line} (a warning until the document has {RULINGS!r})")
+        else:
+            refusals.append(line)
+    return refusals, warnings
 
 
 def run(argv: list[str]) -> int:
@@ -1222,7 +1392,7 @@ def run(argv: list[str]) -> int:
         if note:
             print(f"planning-doc | {note}", file=sys.stderr)
         out = sized_headings(lines, bound)
-        over = sum(line.endswith(f" OVER {bound}") for line in out)
+        over = sum(bool(re.search(r" OVER \d+$", line)) for line in out)
         total = len(content.encode("utf-8"))
         total_cap, total_note = total_bound()
         if total_note:
@@ -1230,7 +1400,8 @@ def run(argv: list[str]) -> int:
         mark = f" OVER {total_cap}" if total > total_cap else ""
         summary = (
             f"{title} | {len(out)} heading(s) of {len(lines)} line(s), "
-            f"{total} B{mark}; {over} section(s) over {bound} B"
+            f"{total} B{mark}; {over} section(s) over their limit "
+            f"(the knob's {bound} B unless listed)"
         )
     elif args.section is not None:
         block, start = read_result.section(lines, args.section)

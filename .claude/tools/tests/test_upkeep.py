@@ -999,34 +999,35 @@ class PassTests(unittest.TestCase):
         result = run_pass(ctx)
         return next(s for s in ctx.steps if s["step"] == "planning"), result
 
-    def test_planning_sizes_count_characters_per_top_level_section(self):
+    def test_planning_sizes_are_the_tool_s_bytes_against_the_tool_s_limits(self):
         doc = planning_fixture(direction=100, fleet=200)
-        total, sections = upkeep.planning_sizes(doc)
-        self.assertEqual(total, len(doc))
+        total, total_limit, sections = upkeep.planning_sizes(doc)
+        self.assertEqual(total, len(doc.encode("utf-8")))
+        self.assertEqual(total_limit, planning_doc.total_bound()[0])
         # The nested heading stays inside its parent; the preamble is in the
         # total alone.
         self.assertEqual(
             sections,
             [
                 ("Current direction and checkpoints", 100, 8_000),
-                ("Fleet state", 200, None),
+                ("Fleet state", 200, planning_doc.section_bound()[0]),
             ],
         )
 
-    def test_planning_under_its_targets_prints_under_done(self):
+    def test_planning_under_its_limits_prints_under_done(self):
         step, result = self._planning_step()
         self.assertEqual(step["kind"], upkeep.CHANGED)
         self.assertNotIn("OVER", step["line"])
-        self.assertIn("(target 60,000)", step["line"])
+        self.assertIn(f"(limit {planning_doc.total_bound()[0]:,})", step["line"])
         self.assertEqual(
             step["sections"][0],
-            "Current direction and checkpoints: 100 chars (target 8,000)",
+            "Current direction and checkpoints: 100 B (limit 8,000)",
         )
         for doc in (False, True):
             done = render(result, doc=doc).split("DONE (")[1].split("\n\n")[0]
-            self.assertIn("Fleet state: 200 chars", done)
+            self.assertIn("Fleet state: 200 B", done)
 
-    def test_an_over_target_section_is_marked_and_needs_a_look(self):
+    def test_an_over_limit_section_is_marked_and_needs_a_look(self):
         step, result = self._planning_step(
             planning=lambda: planning_fixture(direction=9_000)
         )
@@ -1034,18 +1035,18 @@ class PassTests(unittest.TestCase):
         self.assertTrue(step["ok"], "a size is advisory, never a failure")
         self.assertEqual(
             step["sections"][0],
-            "Current direction and checkpoints: 9,000 chars (target 8,000) OVER",
+            "Current direction and checkpoints: 9,000 B (limit 8,000) OVER",
         )
-        # The total stays under its own target, so only the section is marked.
+        # The total stays under its own limit, so only the section is marked.
         self.assertNotIn("OVER", step["line"])
         for doc in (False, True):
             look = render(result, doc=doc).split("NEEDS A LOOK (")[1]
-            self.assertIn("9,000 chars (target 8,000) OVER", look.split("\n\n")[0])
+            self.assertIn("9,000 B (limit 8,000) OVER", look.split("\n\n")[0])
 
-    def test_an_over_target_total_is_marked(self):
-        step, _ = self._planning_step(planning=lambda: planning_fixture(fleet=61_000))
+    def test_an_over_limit_total_is_marked(self):
+        step, _ = self._planning_step(planning=lambda: planning_fixture(fleet=70_000))
         self.assertEqual(step["kind"], upkeep.ATTENTION)
-        self.assertIn("(target 60,000) OVER", step["line"])
+        self.assertRegex(step["line"], r"\(limit [\d,]+\) OVER")
 
     def test_an_unreachable_planning_read_is_a_failed_line(self):
         def down():
