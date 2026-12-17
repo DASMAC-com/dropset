@@ -55,6 +55,7 @@ cdds
 cdylib
 cfgs
 cfnlint
+cfnresponse
 chainlink
 chpwd
 cksum
