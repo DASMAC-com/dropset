@@ -44,8 +44,7 @@ clean:
 #   3100  explorer (make explorer) — serves 3000 in-container
 #   3200  Grafana (make grafana, make collectors-up, make demo)
 #   3300  decks (make decks)
-#   5432  Postgres (make indexer-up, make collectors-up, make demo)
-#   8080  indexer /v1 API (make indexer-up)
+#   5432  Postgres (make collectors-up, make demo)
 #   8899  solana-test-validator RPC (validator, not a web port)
 #   8900  solana-test-validator WS (what frontend-localnet subscribes to)
 
@@ -102,7 +101,7 @@ check-solana:
 # Tooling for the non-on-chain subsystems, gated per-consumer (not folded
 # into check-toolchain, which stays the on-chain build path) so a target only
 # demands what it uses: the WASM binding build needs wasm-pack; the localnet
-# Docker stack (explorer / indexer / bots) needs Docker with the compose v2
+# Docker stack (explorer / collectors / bots) needs Docker with the compose v2
 # plugin; the SDK and web dev servers need pnpm.
 .PHONY: check-wasm
 check-wasm:
@@ -841,7 +840,7 @@ decks-build: check-pnpm
 # started. It has no way to tell — `collectors-up` is idempotent, so a demo
 # cannot distinguish the collectors it launched from ones already running —
 # and the project name is shared across worktrees, so a sibling worktree's
-# localnet containers (its indexer, say) go too. All three profiles are named
+# localnet containers (its explorer, say) go too. All three profiles are named
 # so every profiled service is in scope, however a given Compose version treats
 # a profile left off the command line. Nothing it removes holds validator or
 # key state: the validator's ledger is the TUI's own temp directory and `keys/`
@@ -925,10 +924,10 @@ explorer-down: check-docker
 		rm -sf explorer
 
 # Nuke the localnet Docker state for a cold start, KEEPING the recorded market
-# data: stop and remove every stack container (explorer, migrate, indexer,
-# collectors, grafana, bots, postgres — both the `taker` and `fx` profiles
-# included), drop any orphans, remove the untagged images compose built
-# locally (migrate + indexer + collectors + bots), and prune the build cache.
+# data: stop and remove every stack container (explorer, migrate, collectors,
+# grafana, bots, postgres — both the `taker` and `fx` profiles included), drop
+# any orphans, remove the untagged images compose built locally (migrate +
+# collectors + bots), and prune the build cache.
 # The named postgres volume survives; `clean-docker-volume` below is the only
 # target that destroys it.
 #
@@ -955,7 +954,7 @@ explorer-down: check-docker
 # path rather than moving to the destructive one.
 #
 # To stop one app's own services and leave the rest up, use the per-service
-# targets (`indexer-down` / `collectors-down` / `explorer-down`) — each is
+# targets (`collectors-down` / `explorer-down`) — each is
 # scoped precisely because `postgres` is shared.
 CLEAN_DOWN = docker compose -f infra/localnet/docker-compose.yml \
 	--profile taker --profile fx down --rmi local --remove-orphans
@@ -974,45 +973,11 @@ clean-docker-volume: check-docker
 	$(CLEAN_DOWN) -v
 	docker builder prune -f
 
-# Localnet indexer stack: the shared Postgres + the one-shot schema migration
-# + the event indexer worker + the /v1 API (infra/localnet, docs/indexer.md
-# §8). Needs a running validator (the tui or a host-run
-# solana-test-validator) as the live event source. First run builds the Rust
-# images (slow); later runs reuse the cargo-chef dependency cache. The /v1
-# surface comes up on http://localhost:8080.
-#
-# `migrate` is named explicitly even though compose would pull it in as a
-# dependency, so `up` reports its result rather than hiding a failed schema
-# step behind a service that then cannot start.
-#
-# `indexer-down` stops only the indexer's own services and leaves `postgres`
-# running. Postgres is now shared infrastructure — the collectors use the same
-# container (and `coinbase` is `restart: unless-stopped`, so it would
-# error-loop against a removed database), so no per-app `down` target may take
-# it away. `clean-docker` is what stops the whole data plane, and
-# `clean-docker-volume` is the only thing that discards the volume;
-# `docker compose ... stop postgres` covers the ad-hoc case.
-#
-# One first-contact snag: `up` builds only when an image is ABSENT, so a
-# worktree holding a pre-consolidation indexer image reuses it, and that image
-# still runs its own migrator against what is now the shared database —
-# failing with a sqlx checksum mismatch rather than the fence's actionable
-# text. Run `make clean-docker` once, or `up --build`, after picking this up.
-.PHONY: indexer-up
-indexer-up: check-docker
-	docker compose -f infra/localnet/docker-compose.yml \
-		up -d --quiet-pull postgres migrate indexer indexer-api \
-		|| $(BUILD_HINT)
-.PHONY: indexer-down
-indexer-down: check-docker
-	docker compose -f infra/localnet/docker-compose.yml \
-		rm -sf indexer indexer-api
-
 # Market-data collectors: the shared Postgres + the schema migration + every
 # **keyless** feed (docs/data-feeds.md §5, §8), plus the fair-value estimator.
 # Independent of the validator — these poll public REST APIs — so they run
-# with or without a localnet up, and they share the one `dropset` database
-# with the indexer. Stopping them leaves the recorded history on the volume.
+# with or without a localnet up, and they write the one shared `dropset`
+# database. Stopping them leaves the recorded history on the volume.
 #
 # The **estimator** is in this bring-up but is not a feed: it polls nothing, and
 # instead reads `cex_prices` and `spot_ticks` and publishes `fair_price` on its

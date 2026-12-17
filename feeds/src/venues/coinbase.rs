@@ -3,7 +3,7 @@
 //!
 //! It polls the public REST candles endpoint (keyless), which returns
 //! `[time, low, high, open, close, volume]` arrays, newest-first, ≤ 300 per
-//! request. The source **pages its own backfill**: the indexer's
+//! request. The source **pages its own backfill**: a
 //! take-newest-and-advance poll would skip the middle of a 60–90-day backlog,
 //! so this walks `start → now` in ≤ `max_buckets` windows, reporting
 //! `caught_up = false` until the present. Only **closed** buckets are emitted

@@ -74,8 +74,8 @@ pub async fn migrate(pool: &PgPool) -> Result<()> {
 /// turn that supported window into a crash loop. Only a database *behind*
 /// this build is a failure.
 ///
-/// Call this from **DB-primary** apps only — the indexer and the market-data
-/// collectors, which have nothing to do without their tables. Do **not** wire
+/// Call this from **DB-primary** apps only — the market-data collectors,
+/// which have nothing to do without their tables. Do **not** wire
 /// it into the maker's quote path or the TUI go-between: there Postgres is a
 /// soft dependency by design, and a database that is unreachable — or behind
 /// on its migrations — means degraded/fallback operation surfaced in

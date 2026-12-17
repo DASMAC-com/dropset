@@ -9,7 +9,7 @@
 //! in whichever adapter reached for it first.
 //!
 //! Only the `http` venues read the civil-date helpers, so a build without that
-//! feature (the indexer's `rpc` + `store`) finds them unused.
+//! feature (`rpc` + `store` alone, say) finds them unused.
 #![cfg_attr(not(feature = "http"), allow(dead_code))]
 
 use anyhow::{anyhow, Context, Result};

@@ -65,7 +65,7 @@ def matches_any(path: str, patterns) -> bool:
 
 
 # The trust surface: a program handler or account layout, the SDKs that
-# deserialize them, signing and key material, external I/O (feeds, indexer,
+# deserialize them, signing and key material, external I/O (feeds,
 # market data, bots), the deploy and CI surface, and the guard hooks, which
 # parse the agent's own tool calls and decide what may run. Host tooling (the
 # TUI, decks, `util/`) and the rest of `.claude/` are deliberately absent:
@@ -79,7 +79,6 @@ SECURITY_SURFACE = (
     "keys/**",
     "bots/**",
     "feeds/**",
-    "indexer/**",
     "market-data/**",
     "fair-value/**",
     "db-schema/**",

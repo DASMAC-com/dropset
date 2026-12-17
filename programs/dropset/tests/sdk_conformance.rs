@@ -154,7 +154,7 @@ fn predict_and_execute_with_fee(
 /// deliberately doesn't pull in the heavy on-chain `anchor_lang` crate, so
 /// nothing there cross-checks the copy against anchor's real constant — and
 /// this repo tracks an unreleased anchor-v2 fork. If a fork bump moved the
-/// tag, the SDK and the whole indexer would silently decode zero events with
+/// tag, the SDK and every consumer would silently decode zero events with
 /// no other test failing. This pins the two together at build/test time,
 /// mirroring how `dropset_sdk::events` already pins the event discriminators.
 #[test]

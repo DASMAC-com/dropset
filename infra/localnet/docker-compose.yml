@@ -8,18 +8,13 @@
 # 3100 (not 3000) leaves localhost:3000 to the frontend's `next dev`, so the
 # explorer and the frontend can run at the same time.
 #
-# The indexer stack (postgres + indexer + indexer-api) joins this same stack
-# (docs/indexer.md §8): the worker polls the host validator for events and
-# the api serves /v1 on http://localhost:8080. Bring it up with
-# `make indexer-up`.
-#
 # There is exactly ONE Postgres here, the shared `dropset` database
-# (docs/data-feeds.md §8) — on-chain indexer tables, external market-data
-# price tables, and the maker go-between tables as they land. The market-data
-# collectors used to run their own Postgres in a second compose file; that
-# split is gone, because the joins that matter cross it (attributing realized
-# PnL means joining indexer fills against external price history at fill
-# time). Bring the collectors up with `make collectors-up`.
+# (docs/data-feeds.md §8) — external market-data price tables and the maker
+# go-between tables as they land. The market-data collectors used to run
+# their own Postgres in a second compose file; that split is gone, because
+# the joins that matter cross it (attributing realized PnL means joining
+# fills against external price history at fill time). Bring the collectors
+# up with `make collectors-up`.
 #
 # Grafana rides along with the collectors, serving the provisioned
 # dashboards on http://localhost:3200 — the operator's
@@ -380,7 +375,7 @@ services:
       GF_USERS_DEFAULT_THEME: 'dark'
     image: 'grafana/grafana-oss:11.6.0'
     # Loopback only, like the explorer. Host port 3200 keeps clear of the
-    # frontend (3000), the explorer (3100), and the indexer API (8080).
+    # frontend (3000) and the explorer (3100).
     ports:
     - '127.0.0.1:3200:3000'
     restart: 'unless-stopped'
@@ -436,46 +431,6 @@ services:
       source: '../../market-data/grafana/provisioning/alerting'
       target: '/etc/grafana/provisioning/alerting'
       type: 'bind'
-  indexer:
-    # Decode + persist + aggregate. Polls the host-run validator's events.
-    build:
-      args:
-        CHECKOUT: '${DS_CHECKOUT:-${PWD}}'
-      context: '../..'
-      dockerfile: 'infra/localnet/indexer.Dockerfile'
-    command:
-    - 'dropset-indexer'
-    depends_on:
-      migrate:
-        condition: 'service_completed_successfully'
-    environment:
-      DATABASE_URL: 'postgres://dropset:dropset@postgres:5432/dropset'
-      DROPSET_CLUSTER: 'localnet'
-      RPC_URL: 'http://host.docker.internal:8899'
-      RUST_LOG: 'info'
-    extra_hosts:
-    - 'host.docker.internal:host-gateway'
-    restart: 'unless-stopped'
-  indexer-api:
-    # The /v1 REST surface, on loopback http://localhost:8080.
-    build:
-      args:
-        CHECKOUT: '${DS_CHECKOUT:-${PWD}}'
-      context: '../..'
-      dockerfile: 'infra/localnet/indexer.Dockerfile'
-    command:
-    - 'dropset-indexer-api'
-    depends_on:
-      migrate:
-        condition: 'service_completed_successfully'
-    environment:
-      API_BIND: '0.0.0.0:8080'
-      DATABASE_URL: 'postgres://dropset:dropset@postgres:5432/dropset'
-      DROPSET_CLUSTER: 'localnet'
-      RUST_LOG: 'info'
-    ports:
-    - '127.0.0.1:8080:8080'
-    restart: 'unless-stopped'
   kraken:
     # The Kraken spot-tick collector: one batched public-ticker request prices
     # the whole roster into `spot_ticks` (docs/data-feeds.md §9).
@@ -689,16 +644,14 @@ services:
       RUST_LOG: 'info'
     restart: 'unless-stopped'
   postgres:
-    # The one shared `dropset` database: indexer tables, market-data price
-    # tables, and the maker go-between tables as they land (docs/data-feeds.md
-    # §8).
+    # The one shared `dropset` database: market-data price tables and the
+    # maker go-between tables as they land (docs/data-feeds.md §8).
     #
-    # Data is durable, on a named volume. The indexer could always re-sync from
-    # chain via its watermark, but the market-data history cannot be
+    # Data is durable, on a named volume. The market-data history cannot be
     # reconstructed — a CEX backfill window is finite, so anything that scrolls
     # out of it is gone for good. Recording price history from now on is the
     # point of the collectors, so the volume is what makes a restart cost
-    # nothing. `make indexer-down` keeps it; removing it is deliberate
+    # nothing. `make collectors-down` keeps it; removing it is deliberate
     # (`docker compose down -v`), and re-running `migrate` against the fresh
     # volume replays the whole history.
     environment:

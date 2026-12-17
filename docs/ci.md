@@ -408,18 +408,17 @@ node's seeded migration test's output when it passes, so its line per migration
 (rows compared, or schema only) reaches the job log (`docs/node.md`, "The
 database").
 
-The Postgres-backed tests in feeds, indexer, market-data and the schema crate
-were deleted; their code stays, so a change that breaks that database code
-shows up only on `make demo`. The job installs the Rust toolchain and nextest
-and restores the `rust-test` cache entry; it needs no Solana toolchain and no
+The Postgres-backed tests in feeds, market-data and the schema crate were
+deleted; their code stays, so a change that breaks that database code shows up
+only on `make demo`. The job installs the Rust toolchain and nextest and
+restores the `rust-test` cache entry; it needs no Solana toolchain and no
 sccache. An empty variable makes the target print a line and succeed, without
-calling nextest. The target runs with `--run-ignored all`, so it also
-runs every `#[ignore]`d test a listed crate has. A crate with an ignored test
-that needs a network or a credential, such as market-data's `oanda_direction`
-or feeds' `tls_distrust`, needs that binary filtered out with
-`-E 'not binary_id(...)'`. A required check must not depend on a live
-third-party host. Feeds also needs its transport features named, since a `-p`
-selection enables none.
+calling nextest. The target runs with `--run-ignored all`, so it also runs every
+`#[ignore]`d test a listed crate has. A crate with an ignored test that needs a
+network or a credential, such as market-data's `oanda_direction` or feeds'
+`tls_distrust`, needs that binary filtered out with `-E 'not binary_id(...)'`. A
+required check must not depend on a live third-party host. Feeds also needs its
+transport features named, since a `-p` selection enables none.
 
 ## 7. Racing local against CI
 

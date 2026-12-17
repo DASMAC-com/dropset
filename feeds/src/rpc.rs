@@ -1,6 +1,6 @@
 //! The RPC-poll transport (`rpc` feature): poll `getSignaturesForAddress` +
 //! `getTransaction` at `finalized`, generalized over program id. Extracted
-//! from `indexer/src/ingest.rs` (docs/data-feeds.md §2, §4).
+//! from the removed prototype indexer (docs/data-feeds.md §2, §4).
 
 use crate::backfill::{Backfill, BackfillStep};
 use crate::cursor::Cursor;
@@ -197,7 +197,7 @@ pub struct InnerIx {
 /// flattened inner instructions, and the account-key material needed to
 /// resolve each one's emitting program. Consumers run their own event
 /// decoder over `inner_ix_blobs`; the framework does not decode
-/// (docs/data-feeds.md §4). The framework twin of the indexer's `RawTx`.
+/// (docs/data-feeds.md §4).
 ///
 /// The account keys are carried as the three raw pieces the RPC response
 /// supplies rather than as one pre-assembled list, because assembling them

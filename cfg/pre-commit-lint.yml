@@ -399,22 +399,13 @@ repos:
   - id: 'ruff-format'
   repo: 'https://github.com/astral-sh/ruff-pre-commit'
   rev: 'v0.15.18'
-# Lint the externalized indexer SQL (indexer/queries/*.sql, loaded by
-# store.rs via include_str!). Postgres dialect + `$n` placeholder templater
-# are set in cfg/sqlfluff.cfg.
-#
-# The node's migrations (node/migrations/) take the same config with one more
-# rule off, for that path only: RF04, a keyword used as an identifier. Their
-# columns `name`, `chain`, `depth`, `quote`, `at`, `before` and `after` are
-# legal unquoted in PostgreSQL, and quoting them trips RF06 instead
-# (docs/node.md, "The database"). The flag replaces the config's list, so it
-# restates AM04.
+# Lint the node's migrations (node/migrations/). Postgres dialect + `$n`
+# placeholder templater are set in cfg/sqlfluff.cfg, with one more rule off
+# here: RF04, a keyword used as an identifier. Their columns `name`, `chain`,
+# `depth`, `quote`, `at`, `before` and `after` are legal unquoted in
+# PostgreSQL, and quoting them trips RF06 instead (docs/node.md, "The
+# database"). The flag replaces the config's list, so it restates AM04.
 - hooks:
-  - args:
-    - '--config'
-    - 'cfg/sqlfluff.cfg'
-    files: '^indexer/queries/.*\.sql$'
-    id: 'sqlfluff-lint'
   - alias: 'sqlfluff-node-migrations'
     args:
     - '--config'

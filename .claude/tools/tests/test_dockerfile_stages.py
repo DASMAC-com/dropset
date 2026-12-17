@@ -766,17 +766,17 @@ class TestThisCheckout(unittest.TestCase):
         )
 
     def test_the_pin_layer_is_identical_across_the_rust_images(self) -> None:
-        # The measured win — ONE shared pin layer for all four images, so the
-        # toolchain downloads once per machine rather than once per image —
-        # holds only while the layer's cache key matches. Every per-file rule
-        # would still pass if one image drifted to
+        # The measured win — ONE shared pin layer for all three localnet
+        # images, so the toolchain downloads once per machine rather than once
+        # per image — holds only while the layer's cache key matches. Every
+        # per-file rule would still pass if one image drifted to
         # `COPY rust-toolchain.toml /app/`, silently turning one download into
-        # four, so the cross-file identity needs its own assertion.
+        # three, so the cross-file identity needs its own assertion.
         #
         # The BASE IMAGE is part of the compared tuple, and leaving it out was
         # the gap the cross-check found: one image moving to
         # `FROM rust:1-slim` keeps every instruction identical while splitting
-        # the layer four ways — exactly the regression this test exists for.
+        # the layer three ways — exactly the regression this test exists for.
         #
         # What it deliberately does NOT assert, so the name promises no more
         # than it checks: the comparison is on the PARSED form, which collapses
@@ -807,7 +807,7 @@ class TestThisCheckout(unittest.TestCase):
                         for inst in stage.instructions[: index + 1]
                     ),
                 )
-        self.assertGreaterEqual(len(keys), 4, f"expected four pin stages: {keys}")
+        self.assertGreaterEqual(len(keys), 3, f"expected three pin stages: {keys}")
         self.assertEqual(
             len(set(keys.values())),
             1,

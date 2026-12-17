@@ -47,14 +47,14 @@ so the session — and every Bash command its agent runs — inherits the pool
   one shared file per lane, so it rebuilds on each change of builder. No doctest
   reads an SBF artifact and the `.so` is copied out under the lock, so this
   costs time, never correctness. Read a platform-tools bump against it: one
-  carrying cargo 1.100 or newer gets the new layout by itself. The indexer's
-  `doctest = false` predates the fix and stays. `verify_head.py` still retries
-  an `E0463`-only doctest red once, by re-running `cargo test --doc` less every
-  crate whose lib sets `doctest = false` (read from `cargo metadata`; unreadable
-  metadata skips none), and its verdict line records the lane, the key and each
-  missing crate (`race=lane:…,key:…,crate:…`). A key naming another checkout
-  points at a shared key; one naming its own checkout points at a slot the key
-  cannot reach: a cargo before 1.100, or a layout change the pool test flags.
+  carrying cargo 1.100 or newer gets the new layout by itself. `verify_head.py`
+  still retries an `E0463`-only doctest red once, by re-running
+  `cargo test --doc` less every crate whose lib sets `doctest = false` (read
+  from `cargo metadata`; unreadable metadata skips none), and its verdict line
+  records the lane, the key and each missing crate
+  (`race=lane:…,key:…,crate:…`). A key naming another checkout points at a
+  shared key; one naming its own checkout points at a slot the key cannot reach:
+  a cargo before 1.100, or a layout change the pool test flags.
 - **`CARGO_BUILD_JOBS`** comes from the runtime config, **required**
   like the lane count (see "Lanes" below); the hook does not derive
   it. Exported, it also bounds any cargo outside the lock.

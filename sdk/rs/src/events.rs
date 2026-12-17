@@ -53,8 +53,8 @@ use std::str::FromStr;
 /// dependency. The program test crate's `sdk_event_tag_matches_anchor` pins
 /// this literal to `anchor_lang::event::EVENT_IX_TAG_LE`, so a fork bump
 /// that moved the tag fails that test (or the build, if it also renamed the
-/// constant) rather than silently zeroing event decoding here and in the
-/// indexer.
+/// constant) rather than silently zeroing event decoding here and in every
+/// consumer.
 pub const EVENT_IX_TAG: u64 = 0x1d9a_cb51_2ea5_45e4;
 
 /// [`EVENT_IX_TAG`] as the little-endian byte prefix to match on.
@@ -121,7 +121,7 @@ pub const SWEEP_RESIDUAL_EVENT_DISCRIMINATOR: [u8; 8] = [10, 97, 22, 134, 106, 2
 pub const WITHDRAW_EVENT_DISCRIMINATOR: [u8; 8] = [22, 9, 133, 26, 160, 44, 71, 192];
 
 /// Every event the program emits via `emit_cpi!`, decoded into its
-/// generated struct: the ones the indexer rolls up (fills, the
+/// generated struct: the ones an indexer rolls up (fills, the
 /// liquidity-flow events), the admin retuning events the teardown path
 /// reconstructs from history (see `interface.md` §1), and the
 /// custody-and-payout records — `PlatformFee` is an integrator's only
@@ -156,7 +156,7 @@ pub enum DropsetEvent {
 
 impl DropsetEvent {
     /// The discriminator name (the event struct name) — a stable key for
-    /// the indexer's table dispatch.
+    /// a consumer's table dispatch.
     pub fn name(&self) -> &'static str {
         match self {
             Self::Fill(_) => "FillEvent",
@@ -483,6 +483,10 @@ mod tests {
         }
     }
 
+    /// Events the codec deliberately does not decode, each with why. Both
+    /// IDL-driven tests below skip these, so the way out stays one entry.
+    const EXEMPT: &[(&str, &str)] = &[];
+
     /// **The structural pin.** Read the IDL's own `events` list and require
     /// every entry to have a constant here carrying the discriminator the
     /// IDL records.
@@ -493,27 +497,22 @@ mod tests {
     /// this codec fall five events behind the program. It does **not** by
     /// itself prove `try_decode_event_payload` dispatches on those
     /// constants; deleting a `match disc` arm leaves this test green.
-    /// That mutation is caught, but downstream, by the indexer's
-    /// `every_event_payload_carries_every_field_the_idl_declares`, which
-    /// drives the decoder over every IDL event — so `cargo test -p
-    /// dropset-sdk` alone does not pin dispatch, and this crate is
-    /// publishable on its own.
+    /// That mutation is caught by
+    /// `every_idl_event_dispatches_from_a_zeroed_body` below, which drives
+    /// the decoder over every IDL event.
     ///
     /// This is the test whose absence let the codec fall five events behind
     /// the program. `discriminators_match_anchor_scheme` cannot catch that:
     /// it iterates a hand-written list, so an event missing from the list is
     /// missing from the check too. Two of the five were added in a single
     /// commit that regenerated every other client surface — IDL, Rust
-    /// types, TS twins — and touched neither this codec nor the indexer,
+    /// types, TS twins — and touched neither this codec nor its consumers,
     /// with nothing to fail.
     ///
     /// To deliberately leave an event undecoded, add it to `EXEMPT` with a
     /// written reason. An unexplained gap is the failure this guards.
     #[test]
     fn every_idl_event_is_decoded() {
-        /// Events the codec deliberately does not decode, each with why.
-        const EXEMPT: &[(&str, &str)] = &[];
-
         let idl: serde_json::Value = serde_json::from_str(include_str!("../../idl/dropset.json"))
             .expect("the generated IDL parses");
         let events = idl["events"]
@@ -551,6 +550,85 @@ mod tests {
             events.len(),
             "the codec decodes an event the IDL does not declare"
         );
+    }
+
+    /// The wire size of one IDL field type.
+    ///
+    /// `Price` is special-cased because the IDL records it as a struct with
+    /// no fields: it is a `u32` alias whose anchor `IdlType` derive is
+    /// gated off in the off-chain build, so it emits as raw `u32` bits
+    /// (see `sdk/rs/src/generated/types/price.rs`). The `Pod*` wrappers are
+    /// alignment-1 defined types that are exactly their integer on the wire.
+    fn idl_field_size(ty: &serde_json::Value) -> usize {
+        if let Some(name) = ty.as_str() {
+            return match name {
+                "pubkey" => 32,
+                "bool" | "u8" | "i8" => 1,
+                "u16" | "i16" => 2,
+                "u32" | "i32" => 4,
+                "u64" | "i64" => 8,
+                // A zeroed borsh `String` is its `u32` length prefix alone:
+                // the empty string.
+                "string" => 4,
+                other => panic!("unhandled IDL field type {other} — teach idl_field_size"),
+            };
+        }
+        if let Some(array) = ty.get("array").and_then(|a| a.as_array()) {
+            let count = array[1].as_u64().expect("array length") as usize;
+            return count * idl_field_size(&array[0]);
+        }
+        match ty.get("defined").and_then(|d| d["name"].as_str()) {
+            Some("Price") => 4,
+            Some("PodU16") => 2,
+            Some("PodU32") => 4,
+            Some("PodU64" | "PodI64") => 8,
+            _ => panic!("unhandled IDL field type {ty} — teach idl_field_size"),
+        }
+    }
+
+    /// **Dispatch, per variant, against the IDL.** For every event the IDL
+    /// declares, decode a zero-filled body of the size the IDL implies and
+    /// require it to land on the variant of that name. This is the pin
+    /// `every_idl_event_is_decoded` cannot give: deleting a `match disc`
+    /// arm turns it red.
+    ///
+    /// Zero-filling is sound because a zero byte is a valid `bool`, pubkey
+    /// and integer, and four zero bytes are a valid borsh `String` (the
+    /// empty one). That also makes this a size check: if the codec and the
+    /// IDL disagree on a field's width, the decode fails or leaves trailing
+    /// bytes.
+    #[test]
+    fn every_idl_event_dispatches_from_a_zeroed_body() {
+        let idl: serde_json::Value = serde_json::from_str(include_str!("../../idl/dropset.json"))
+            .expect("the generated IDL parses");
+        let types = idl["types"].as_array().expect("IDL types");
+        let events = idl["events"].as_array().expect("IDL events");
+        assert!(!events.is_empty(), "no events read — is the path right?");
+
+        for event in events {
+            let name = event["name"].as_str().expect("event name");
+            if EXEMPT.iter().any(|(exempt, _)| *exempt == name) {
+                continue;
+            }
+            let mut payload: Vec<u8> = event["discriminator"]
+                .as_array()
+                .expect("event discriminator")
+                .iter()
+                .map(|b| b.as_u64().expect("a discriminator byte") as u8)
+                .collect();
+            let fields = types
+                .iter()
+                .find(|t| t["name"].as_str() == Some(name))
+                .unwrap_or_else(|| panic!("{name} has no type definition"))["type"]["fields"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{name} has no fields"));
+            let body_len: usize = fields.iter().map(|f| idl_field_size(&f["type"])).sum();
+            payload.extend(std::iter::repeat_n(0u8, body_len));
+
+            let decoded = try_decode_event_payload(&payload)
+                .unwrap_or_else(|e| panic!("{name} did not decode from a zeroed body: {e:?}"));
+            assert_eq!(decoded.name(), name, "variant name disagrees with the IDL");
+        }
     }
 
     #[test]

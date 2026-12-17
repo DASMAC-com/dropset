@@ -17,7 +17,7 @@
  * inner instructions, verify the emitting program, strip the envelope, decode.
  *
  * Scope: fills only. The Rust decoder dispatches every `#[event]` in the IDL
- * because the indexer and the teardown path consume them; the frontend's
+ * because an indexer and the teardown path consume them; the frontend's
  * recent-fills tape needs just {@link FillEvent}, so adding a variant here is
  * a deliberate step, not an oversight.
  */

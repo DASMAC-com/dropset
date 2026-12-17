@@ -3,7 +3,7 @@
 # runner (docs/data-feeds.md §8), using cargo-chef to cache the dependency
 # graph so only first-time and source-changing builds pay the full compile.
 #
-# Its own image rather than a binary bolted onto the indexer's: the schema
+# Its own image rather than a binary bolted onto a consumer's: the schema
 # owner is a separate deploy unit that runs to completion before anything else
 # starts — locally as the compose init gate, on AWS before binaries are
 # flashed — and must not be versioned with any one consumer.

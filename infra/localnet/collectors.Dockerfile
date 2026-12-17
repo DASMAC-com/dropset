@@ -3,7 +3,7 @@
 # dependency graph so only first-time and source-changing builds pay the full
 # compile. The app depends on `dropset-feeds` with its `http`, `store` and
 # `orca` features. `orca` brings in the Solana client and Orca's SDK (crates.io
-# only), but not the indexer's `rpc` walk and not the on-chain program, so
+# only), but not the `rpc` feature's walk and not the on-chain program, so
 # this build never pulls the anchor-next git source.
 #
 # **Every** binary in the package is built and shipped, not just one, because
