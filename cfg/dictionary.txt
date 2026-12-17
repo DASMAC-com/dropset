@@ -326,6 +326,7 @@ rustc
 rustdoc
 rustdocflags
 rustflags
+rustix
 rustls
 rustsec
 rustup

@@ -1,8 +1,9 @@
 //! The pid file, as the running node keeps it: there with the node's id by
 //! the time `started` is logged, overwritten whatever an earlier process
 //! left, removed on a clean stop only while it still holds this node's id,
-//! and never a reason to refuse to start. Each test has its own run
-//! directory.
+//! and never a reason to refuse to start; and `dropset-node reload`, which
+//! signals the node only while it holds the file's lock. Each test has its
+//! own run directory.
 
 #![cfg(unix)]
 
@@ -113,6 +114,80 @@ fn a_file_another_node_took_over_is_left_in_place_at_stop() {
     assert!(
         lines.iter().all(|line| line["level"] != "warn"),
         "a warning: {lines:?}"
+    );
+}
+
+/// Runs `dropset-node reload` with `run_dir` as the run directory and
+/// nothing else in its environment: its exit status, standard output and
+/// standard error.
+fn reload(run_dir: &str) -> (Option<i32>, String, String) {
+    let output = common::node(&[("DROPSET_NODE_RUN_DIR", run_dir)])
+        .arg("reload")
+        .output()
+        .expect("run dropset-node reload");
+    (
+        output.status.code(),
+        String::from_utf8(output.stdout).expect("UTF-8 stdout"),
+        String::from_utf8(output.stderr).expect("UTF-8 stderr"),
+    )
+}
+
+fn text(path: &Path) -> &str {
+    path.to_str().expect("a UTF-8 test path")
+}
+
+#[test]
+#[ignore = "needs a migrated database: the node loads its manifest before `started`"]
+fn reload_signals_the_running_node_which_runs_on() {
+    let run_dir = RunDir::new("reload-sent");
+    let (node, stdout) = start(run_dir.path());
+    let (exit, out, err) = reload(text(run_dir.path()));
+    assert_eq!(
+        out,
+        format!(
+            "dropset-node reload: signalled the node, pid {}\n",
+            node.0.id()
+        )
+    );
+    assert_eq!((exit, err.as_str()), (Some(0), ""));
+    // The signal does nothing yet: the node stops cleanly, its pid file
+    // removed as after any stop.
+    let lines = stop(node, stdout);
+    assert_eq!(
+        lines.last().map(|line| line["msg"].clone()),
+        Some("shutting down".into())
+    );
+    assert!(!run_dir.pid_file().exists());
+}
+
+#[test]
+fn reload_with_no_live_node_signals_nobody() {
+    let no_node = "dropset-node reload: no running node; the manifest is read at the next start\n";
+    let run_dir = RunDir::new("reload-no-node");
+    assert_eq!(
+        reload(text(run_dir.path())),
+        (Some(0), no_node.to_owned(), String::new()),
+        "no file"
+    );
+    // Process 1 is always alive, so a signal would be refused (exit 5): an
+    // unlocked file must not be signalled at all.
+    for seed in ["1\n", "not a process id\n"] {
+        fs::write(run_dir.pid_file(), seed).expect("seed the file");
+        assert_eq!(
+            reload(text(run_dir.path())),
+            (Some(0), no_node.to_owned(), String::new()),
+            "{seed:?}"
+        );
+    }
+}
+
+#[test]
+fn reload_with_a_bad_run_directory_exits_2() {
+    let (exit, out, err) = reload(" ");
+    assert_eq!((exit, out.as_str()), (Some(2), ""));
+    assert!(
+        err.contains("DROPSET_NODE_RUN_DIR is set but empty"),
+        "{err}"
     );
 }
 

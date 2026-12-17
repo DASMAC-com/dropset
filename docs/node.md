@@ -350,10 +350,16 @@ holds the id in decimal and a newline, nothing else, so
   `started`, to a temporary file beside it that is renamed over, so a
   reader never sees half a number. A file already there is overwritten
   whatever it holds; the node never refuses to start because of it.
-- A failure to write it is one `pid file failed` line just after
-  `started`, and a failure to remove it one `pid file removal failed`
-  line; neither changes anything else, and a node that could not write
-  the file runs on without one.
+- The node holds an exclusive lock on the file for its life, the standard
+  library's file lock, taken on the temporary file before its text and
+  carried through the rename. The system drops it however the node dies,
+  so a file nobody holds the lock on names no live node, though its
+  process id may since be a stranger's. The file is made new with mode
+  `0600`, so no other user can open it to take that lock.
+- A failure to write it or to take the lock is one `pid file failed` line
+  just after `started`, and a failure to remove it one
+  `pid file removal failed` line; neither changes anything else, and a
+  node that could not write the file runs on without one.
 - A clean stop removes it just before `shutting down`, and only if it
   still holds this node's id: a second node started in the same
   directory will have overwritten it, and the first leaves that file
@@ -361,11 +367,33 @@ holds the id in decimal and a newline, nothing else, so
   writing in the instant between them loses its file.
 - A fatal exit, a panic, or a signal the node does not catch (`SIGKILL`)
   leaves it in place, stale until the next start overwrites it.
-- No other command writes or removes it.
+- No other command writes or removes it; `dropset-node reload` reads it.
 - The host must give a run directory that exists, is writable by the
   node's user (uid 10001 in the image) and is not shared with another
   container: two containerized nodes are each process 1, so they would
   take each other's file for their own.
+
+`dropset-node reload` asks the running node to reload its manifest. It reads
+`DROPSET_NODE_RUN_DIR` and nothing else, as `health` does: no database and no
+other setting, and a bad value prints the settings error on standard error and
+exits 2. It opens the pid file without following a link, tries the node's lock,
+shared so two reloads at once never take each other for the node, and sends
+SIGHUP only when the node holds it, so a stale file is not signalled, nor a link
+or anything but a regular file. In a shared run directory such as the `/tmp`
+default another user could plant and lock a file, so a held file's owner must
+match: a caller other than root signals only through a file of its own, and
+root, which an exec into the container may run as, signals only a process owned
+by the file's owner (read from `/proc`) or through a file root owns. The one gap
+left is a node exiting and its id reused in the instant between the check and
+the signal. It never waits for the reload; what the node does on SIGHUP is in
+"Signals, the stop and the exit codes".
+
+| Exit | Stream          | Printed line                                                                   | When                                                                                                    |
+| ---- | --------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `0`  | standard output | `dropset-node reload: signalled the node, pid <n>`                             | the node held the lock and the signal was sent                                                          |
+| `0`  | standard output | `dropset-node reload: no running node; the manifest is read at the next start` | no file, a link or not a regular file, not a process id, a file nobody holds, or the process gone since |
+| `5`  | standard error  | `dropset-node reload: could not signal the node, pid <n>: <reason>`            | nothing sent: the held file's owner does not match, the lock could not be tried, or the signal refused  |
+| `5`  | standard error  | `dropset-node reload: could not signal the node: <reason>`                     | the file is there but could not be opened, such as one this user may not read                           |
 
 Run it locally with the two required database variables and a password
 set; Ctrl-C stops it:
@@ -711,11 +739,12 @@ During the stop the signals are still read. Every further SIGTERM or SIGINT is
 ignored, and the first such repeat writes one `stop already in progress` line
 with the stage running and the milliseconds left of the 25 seconds; SIGHUP is
 caught and can never kill the node, does nothing until the manifest's reload is
-built, and during the stop is ignored with no line. If the signal stream itself
-ends, the stages still run and the node exits 1, its last line `fatal` and its
-pid file left in place. If the thread reading the signals panics, the hook
-writes its `fatal` line, the stages still run, and the node exits 101 with no
-further line and the pid file in place, a stop on a signal included.
+built (`dropset-node reload` sends it), and during the stop is ignored with no
+line. If the signal stream itself ends, the stages still run and the node exits
+1, its last line `fatal` and its pid file left in place. If the thread reading
+the signals panics, the hook writes its `fatal` line, the stages still run, and
+the node exits 101 with no further line and the pid file in place, a stop on a
+signal included.
 
 A stop already waiting once setup is over abandons the start: no `started`, no
 heartbeat and no task, so the stages have nothing to stop. A stop signal then
@@ -1080,6 +1109,20 @@ whose one owner is the loader and from which the writer reads a venue's kind.
 After `started` and the settings' lines it prints the settings' line for each
 RPC variable that names no chain in the manifest, then the lines above. The
 hand-on and the printing are one function each, for the reload to run again.
+
+**The comparison.** A reload restarts only the ingest tasks whose input changed,
+so `manifest::diff` compares two manifests task by task
+(`node/src/manifest/diff.rs`, pure code). `ingest_inputs` names each task's
+input, its chain's `ChainSpec` if it has one and its `VenueSpec`s in id order: a
+venue with no chain (an exchange) is its own task, `ingest:<venue id>`; so is a
+venue on a Solana chain, with its chain's specification; the venues on one EVM
+chain share one task, `ingest:<chain name>`. Two tasks that would take one id,
+an EVM chain named like a venue with its own task, are an error naming the id;
+the caller's line is `two tasks would be named <id>`. `diff` lists, each in id
+order, the tasks to `stop` (only in the old), to `start` (only in the new) and
+to `restart` (in both, input different); a task in both with equal input is
+untouched. `fees` and `retention` say whether those lists differ. The revision
+and `left_out` are part of no input, so a change only to them restarts nothing.
 
 ## The manifest rows
 
