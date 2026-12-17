@@ -1148,7 +1148,7 @@ read) and `errors` (cut to 50), then `fatal` with
 `the manifest could not be loaded`, and exits 2. A good load is handed on: the
 cost board's `set_manifest`, then a publish on the `manifest` topic ("Topics"),
 whose one owner is the loader and from which the writer reads a venue's kind.
-After `started` and the settings' lines it prints the settings' line for each
+After `started` and the `setting` lines it prints `setting unused` for each
 RPC variable that names no chain in the manifest, then the lines above. The
 hand-on and the printing are one function each, for the reload to run again.
 

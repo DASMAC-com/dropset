@@ -29,21 +29,20 @@ impl Handoff {
     }
 }
 
-/// What a good load prints: the settings' line for each RPC variable that
-/// names no chain in the manifest, then the manifest's own lines.
+/// What a good load prints: a `setting unused` line for each RPC variable
+/// that names no chain in the manifest, then the manifest's own lines.
 pub fn print_loaded(log: &Logger, settings: &Settings, manifest: &Manifest) {
-    // Plain text, as the settings' other lines.
     for line in unmatched_rpc(settings, manifest) {
-        println!("{line}");
+        log.log(&line);
     }
     for line in manifest.log_lines() {
         log.log(&line);
     }
 }
 
-/// The settings' line for each RPC variable naming no chain the manifest
-/// holds.
-fn unmatched_rpc(settings: &Settings, manifest: &Manifest) -> Vec<String> {
+/// A `setting unused` line for each RPC variable naming no chain the
+/// manifest holds.
+fn unmatched_rpc(settings: &Settings, manifest: &Manifest) -> Vec<Line> {
     let chains: Vec<&str> = manifest.chains.keys().map(|name| name.as_str()).collect();
     settings.unmatched_rpc_lines(&chains)
 }
@@ -156,7 +155,9 @@ mod tests {
         // The empty manifest names no chain, so `base`'s list is unused.
         assert_eq!(
             unmatched_rpc(&settings, &Manifest::for_test()),
-            ["dropset-node setting DROPSET_NODE_RPC_BASE names no chain in the manifest; not used"]
+            [Line::SettingUnused {
+                name: "DROPSET_NODE_RPC_BASE".to_owned(),
+            }]
         );
         let base = ChainName::parse("base").unwrap();
         let mut manifest = Manifest::for_test();

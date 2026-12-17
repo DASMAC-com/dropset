@@ -45,10 +45,6 @@ pub enum Line {
     },
     /// After the `setting` lines, one per RPC list whose chain is not in
     /// the manifest: likely a mistyped name, which is not an error.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "written once the manifest is read")
-    )]
     SettingUnused { name: String },
     /// Just after `started`, when the pid file could not be written; the
     /// node runs on without it. `error` is the system's text for the

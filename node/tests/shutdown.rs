@@ -106,7 +106,7 @@ impl Running {
 }
 
 /// Starts the node and reads its start lines: `started`, the settings'
-/// block, then beat 0.
+/// block, the manifest's lines, then beat 0.
 fn started(test: &str, extra: &[(&str, &str)]) -> Running {
     let node = Running::start(test, extra);
     // The handlers are installed before the start line is written, so once
@@ -123,7 +123,7 @@ fn started(test: &str, extra: &[(&str, &str)]) -> Running {
     assert_eq!(first["workers"], workers, "the worker threads");
     // The settings' block: one `setting` line each, in name order.
     let mut names = Vec::new();
-    let beat = loop {
+    let mut line = loop {
         let line = node.next_log();
         if line["msg"] != "setting" {
             break line;
@@ -134,6 +134,22 @@ fn started(test: &str, extra: &[(&str, &str)]) -> Running {
         !names.is_empty() && names.is_sorted(),
         "the setting lines: {names:?}"
     );
+    // The load's lines, `setting unused` first, through `manifest loaded`.
+    let load = [
+        "setting unused",
+        "manifest row left out",
+        "market",
+        "manifest loaded",
+    ];
+    let mut loaded = false;
+    while line["msg"] != "heartbeat" {
+        let msg = line["msg"].as_str().unwrap_or_default();
+        assert!(load.contains(&msg), "after the settings: {line}");
+        loaded |= msg == "manifest loaded";
+        line = node.next_log();
+    }
+    assert!(loaded, "no `manifest loaded` before beat 0");
+    let beat = line;
     assert_eq!(beat["msg"], "heartbeat", "after the start lines: {beat}");
     assert_eq!(beat["n"], 0, "beat 0");
     node
