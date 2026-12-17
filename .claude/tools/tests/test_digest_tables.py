@@ -153,6 +153,8 @@ class DayTables(unittest.TestCase):
         self.assertEqual(rows["chore"][1:5], ["1", "0%", "$5.00", "0%"])
         total = next(ln for ln in lines if ln.lstrip().startswith("All roles"))
         self.assertEqual(total.split()[2:6], ["4", "50%", "$115.00", "35%"])
+        self.assertEqual(total.split()[6:10], ["5", "60%", "$120.00", "38%"])
+        self.assertEqual(rows["chore"][5:9], ["2", "50%", "$10.00", "50%"])
         self.assertIn(
             "Not recorded, counted as not Claude: 1 in 12-10, 1 in", lines[-1]
         )

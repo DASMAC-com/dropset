@@ -1120,6 +1120,15 @@ def turn(
     return rec
 
 
+class RecordKindTests(unittest.TestCase):
+    def test_an_issue_role_keeps_its_launch_kind_and_a_daily_role_has_none(self):
+        launch = {"kind": "claude"}
+        for role in ("task", "architect", "chore"):
+            self.assertEqual(sd.record_kind(role, launch), "claude")
+        for role in ("curate", "schedule", "analyze", None):
+            self.assertIsNone(sd.record_kind(role, launch))
+
+
 class SessionRecordTests(DigestFixture):
     def session(self, session: str, command: str, cwd=None, turns=()) -> dict:
         cwd = cwd or str(self.base)

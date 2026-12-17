@@ -318,6 +318,11 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(lines[-1], f"  {upkeep.digest_tables.STAR_NOTE}")
         doc = upkeep.cost_lines([step], True)
         self.assertTrue(any(line.startswith("- Total") for line in doc))
+        # The share table's title and heads stay plain; each row is one item.
+        at = next(i for i, line in enumerate(doc) if line.startswith("Claude share"))
+        self.assertEqual(doc[at + 1].split()[:2], ["Role", "Sessions"])
+        self.assertTrue(doc[at + 2].startswith("- task"))
+        self.assertTrue(any(line.startswith("- All roles") for line in doc))
         # No starred row, no footnote.
         sessions["day"] = sessions["week"] = day[:2]
         plain = upkeep.cost_lines([step], False)

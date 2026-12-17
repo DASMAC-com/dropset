@@ -188,9 +188,10 @@ VERB_OF_COMMAND = {
 }
 # The roles a session record names (the verbs above, bootstrap skill aside).
 ROLES = frozenset(VERB_OF_COMMAND.values())
-# A task is a Claude task or a product task by its launch's recorded flag
-# (`<n>.claude`, beside the substrate marker); a launch with no flag has no kind.
+# The roles launched on an issue, which carry a kind in their record.
 ISSUE_ROLES = frozenset({"task", "architect", "chore"})
+# An issue session is Claude work or product work by its launch's recorded flag
+# (`<n>.claude`, beside the substrate marker); a launch with no flag has no kind.
 KIND_CLAUDE = "claude"
 KIND_PRODUCT = "product"
 # The dev config keys the digest records the value in force of, once a day.
@@ -1342,6 +1343,12 @@ def compaction_lines(sessions: list[SessionDigest]) -> list[str]:
     ]
 
 
+def record_kind(role: str | None, launch: dict) -> str | None:
+    """The launch's Claude or product kind for a role launched on an issue
+    (task, architect, chore); ``None`` for any other role."""
+    return launch.get("kind") if role in ISSUE_ROLES else None
+
+
 def session_record(s: SessionDigest) -> dict:
     """What a session was doing and the model it ran on, the two keys every
     cost figure splits on: its role (a task also a Claude or product kind),
@@ -1354,7 +1361,7 @@ def session_record(s: SessionDigest) -> dict:
     launch = s.launch or {}
     return {
         "role": role,
-        "kind": launch.get("kind") if role in ISSUE_ROLES else None,
+        "kind": record_kind(role, launch),
         "model": models[0] if models else None,
         "models": {m: _tokens_record(totals.by_model[m]) for m in models},
         "tier": launch.get("tier"),

@@ -270,7 +270,7 @@ naming table.)
   tab's tty and the client count, one `Secrets handed to <tab>.` line per tab (a
   failed hand-off names its keys), any hold or driver failure as the tool wrote
   it, and last the wait (`Waiting on curate-<day>'s state of play; …`). **Cost
-  is two tables.** The day table (`Day`, `Billed`, `Metered`, `Subscription`)
+  is three tables.** The day table (`Day`, `Billed`, `Metered`, `Subscription`)
   has the subscription note and the drift line under it. The Sessions table is
   the digest renderer's (`digest_tables.day_lines` with a week), over the stored
   digests: a row per role and model, a Claude task apart from a product task,
