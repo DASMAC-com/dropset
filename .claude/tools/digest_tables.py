@@ -212,7 +212,15 @@ def read_digests(directory: Path, date: str, days: int) -> list[dict]:
         except (ValueError, OSError):
             continue
         # The day itself is the caller's, from memory: a rerun's file is stale.
-        if first <= day < last and _usable(raw):
+        if not (first <= day < last and isinstance(raw, dict)):
+            continue
+        sessions = raw.get("sessions")
+        if not isinstance(sessions, list) or not all(
+            isinstance(s, dict) and s.get("session_id") for s in sessions
+        ):
+            continue
+        raw.setdefault("date", day.isoformat())
+        if _usable(raw):
             found.append(raw)
     while found and not has_episodes(found[0]):
         found.pop(0)
@@ -253,16 +261,20 @@ def rollup_record(
     for key, low, label in BANDS:
         members = [p for p in prs if _band(p["changed_lines"])[0] == key]
         entry = {"key": key, "label": label, "prs": len(members), "too_few": True}
+        if members:
+            # Per PR and always stored; only the printed rates wait for 5 PRs.
+            entry |= {
+                "turns": sum(p.get("turns") or 0 for p in members) / len(members),
+                "cost": sum(_cost(p) for p in members) / len(members),
+                "tokens": [v / len(members) for v in _tokens(members)],
+            }
         if len(members) >= MIN_PRS:
             known = [p for p in members if p.get("rebases") is not None]
             forced = [forced_episodes(p) for p in known]
             cost = sum(_cost(p) for p in members)
             entry |= {
                 "too_few": False,
-                "turns": sum(p.get("turns") or 0 for p in members) / len(members),
-                "cost": cost / len(members),
                 "per_line": cost / sum(p["changed_lines"] for p in members),
-                "tokens": [v / len(members) for v in _tokens(members)],
                 "rebases": (
                     sum(p["rebases"] for p in known) / len(known) if known else None
                 ),

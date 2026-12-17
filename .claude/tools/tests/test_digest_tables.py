@@ -157,6 +157,22 @@ class ReadDigests(unittest.TestCase):
             found = dt.read_digests(Path(tmp), "2026-12-10", 14)
         self.assertEqual([t["date"] for t in found], ["2026-12-07", "2026-12-08"])
 
+    def test_malformed_digests_are_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "digest-2026-12-06.json").write_text("[]", encoding="utf-8")
+            self.write(tmp, "2026-12-07", [{"role": "task", "turns": 1}])
+            Path(tmp, "digest-2026-12-08.json").write_text(
+                json.dumps({"sessions": None}), encoding="utf-8"
+            )
+            self.assertEqual(dt.read_digests(Path(tmp), "2026-12-10", 14), [])
+
+    def test_too_few_band_still_stores_tokens(self):
+        rec = dt.rollup_record([twin("2026-12-10", [pr("a", 100)])])
+        band = rec["bands"][0]
+        self.assertTrue(band["too_few"])
+        self.assertEqual(band["tokens"], [1, 2, 3, 4])
+        self.assertNotIn("per_line", band)
+
     def test_empty_rollup_says_so(self):
         rec = dt.rollup_record([])
         self.assertEqual(
