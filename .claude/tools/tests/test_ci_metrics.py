@@ -1011,6 +1011,21 @@ class ProgramCacheTests(unittest.TestCase):
         }
         self.assertEqual(cm.cache_rows(payload), [])
 
+    def test_a_failure_before_the_build_is_neither_hit_nor_miss(self):
+        failed = cache_job("Tests", False, "10:05", conclusion="failure")
+        failed["steps"][2]["conclusion"] = "skipped"
+        payload = {
+            "runs": [
+                {
+                    "id": 1,
+                    "head_branch": f"{Q}1-a",
+                    "created_at": "2026-10-20T10:00:00Z",
+                }
+            ],
+            "jobs": {"1": [failed]},
+        }
+        self.assertEqual(cm.cache_rows(payload), [])
+
     def test_full_miss_listing_names_each_miss(self):
         report = {
             "counts": {"tests only": 1},

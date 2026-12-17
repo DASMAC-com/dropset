@@ -1126,6 +1126,15 @@ def cache_rows(payload: dict) -> list[dict]:
             if (by_name.get(names["restore"]) or {}).get("conclusion") != "success":
                 continue
             build = by_name.get(names["build"]) or {}
+            # A failure between restore and build skips the build step too:
+            # a hit is proven only by the test step having run after it.
+            reached = (by_name.get(names["test"]) or {}).get("conclusion")
+            if (
+                j.get("conclusion") == "failure"
+                and build.get("conclusion") == "skipped"
+                and reached in (None, "skipped")
+            ):
+                continue
             row = {
                 "pr": number,
                 "job": j["name"],
