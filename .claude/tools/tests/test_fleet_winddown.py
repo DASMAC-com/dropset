@@ -227,6 +227,47 @@ class Rows(unittest.TestCase):
         self.assertNotIn("no PR", fw.line(row))
 
 
+class Terminal(unittest.TestCase):
+    def test_a_finish_or_finish_on_green_row_with_a_pr_is_terminal(self):
+        issues = [
+            issue(1, "In Review"),  # on checks
+            issue(2, "In Review"),  # merged, its Done ask left
+            issue(3, "In Progress"),  # finish-on-green
+            issue(4, "In Review"),  # PR-less: an architect at its filing ask
+            issue(5, "In Progress"),  # a pauser
+        ]
+        prs = {
+            "1": [pr(10)],
+            "2": [pr(20, state="MERGED")],
+            "3": [waiting()],
+            "4": [],
+            "5": [pr(50, mergeable="CONFLICTING")],
+        }
+        listed = {r["tag"]: r for r in fw.rows(issues, set(), prs)}
+        self.assertEqual(
+            [listed[t]["terminal"] for t in "12345"],
+            [True, True, True, False, False],
+        )
+
+    def test_the_listing_marks_each_terminal_row_and_counts_them(self):
+        listed = fw.rows(
+            [issue(1, "In Review"), issue(2, "In Review")],
+            {"1"},
+            {"1": [pr(10, queue="QUEUED")], "2": []},
+        )
+        text = "\n".join(fw.summary(listed, None))
+        self.assertIn("| 1 terminal", text)
+        self.assertTrue(fw.line(listed[0]).endswith(" TERMINAL"))
+        self.assertNotIn("TERMINAL", fw.line(listed[1]))
+
+    def test_the_convention_defines_the_terminal_session(self):
+        root = os.path.join(os.path.dirname(fw.__file__), "..", "..")
+        with open(os.path.join(root, fw.WINDDOWN_DOC), encoding="utf-8") as fh:
+            doc = fh.read()
+        self.assertIn("\n## The terminal session\n", doc)
+        self.assertIn("Entering terminal state:", doc)
+
+
 class Summary(unittest.TestCase):
     def test_the_head_counts_and_every_message_prints(self):
         listed = fw.rows(

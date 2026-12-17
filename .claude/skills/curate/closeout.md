@@ -86,11 +86,17 @@ marked `OVER`, the close-out either deletes under the rule above or names a
 one-line reason in your tab beside the inbox and operator counts. Nothing fails,
 and no write is refused, on a size.
 
-**The day report** goes under `Session-metrics state`, carried from
-the scheduler's last checkpoint: the PRs merged today, the spend
-since the previous close-out, the lane wipe's line
-(`docs/conventions/fleet-winddown.md` → "The day report") and the
-scheduler's cost line.
+**The day report** goes under `Session-metrics state`, carried from the
+scheduler's last checkpoint: the PRs merged today
+(`N merged, M queued at close`), the spend since the previous close-out, the
+lane wipe's line (`docs/conventions/fleet-winddown.md` → "The day report") and
+the scheduler's cost line.
+
+**Carry the terminal sessions** the scheduler's checkpoint lists under
+`Fleet state` as `queued at close` (issue, PR, stage), so a session still on its
+checks or in the queue is on record. The next bootstrap checks each listed PR
+against the git log, a landed or a not-landed one with its resume brief on the
+issue (`fleet-winddown.md` → "The terminal session").
 
 **Read it by section, as at the bootstrap.** Take
 `planning_doc.py --headings` (each section's size), then

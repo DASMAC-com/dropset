@@ -18,14 +18,14 @@ listing" and the sections after it): run `fleet down`, send each open-tab
 session but the curator its one-line message verbatim from the listing (its
 finish, finish-on-green or pause verdict and a pointer to the doc's stand-down
 section, which it reads itself; never paste the rule), and count the stand-down
-replies, a merged finisher's `Closed Done` included (re-running the listing on
-each), until every session messaged has stood down, closed or gone unreachable.
-A later `Standing down` from a session replaces its `Closed Done`. A merged
-finisher with no reply is waiting on its Done question in its own tab: name each
-to the operator, to answer there or park, before the hand-over. A chore listed
-`awaiting Done` is sent no message and counted accounted for, waiting only on
-the operator; the close goes on without it, naming each in the last checkpoint.
-The curator is never stood down here: it is the last session of the day.
+replies (re-running the listing on each) until every **paused** session has
+stood down, closed or gone unreachable. A row the listing marks `TERMINAL` is
+not counted and not waited on: it carries its merge and its own Done ask
+through alone (`fleet-winddown.md` → "The terminal session"), so none is named
+to the operator. A chore listed `awaiting Done` is sent no message and counted
+accounted for, waiting only on the operator; the close goes on without it,
+naming each in the last checkpoint. The curator is never stood down here: it is
+the last session of the day.
 
 **Then dismiss every PR's notifications** (below); then, with the roll-call
 complete, wipe the cargo lanes unasked
@@ -33,11 +33,12 @@ complete, wipe the cargo lanes unasked
 holds any busy lane); then run step 7's tail, and land the **last checkpoint**
 under `In-session notes` (step 6's `append-under`, which needs no read of the
 document: one close-out read an 8.8k dump twice): the day report's figures — PRs
-merged today, spend since the previous close-out from the tail's cost block, and
-the wipe's one-line summary plus each held entry named from the tool's per-entry
-rows — every proposal still unanswered, and every decision not yet in a
-checkpoint. The curator writes the close-out from these notes and the board, so
-what is not here is lost.
+merged today as `N merged, M queued at close`, spend since the previous
+close-out from the tail's cost block, and the wipe's one-line summary plus each
+held entry named from the tool's per-entry rows — each terminal session still
+open (issue, PR, `queued` or `on checks`), every proposal still unanswered, and
+every decision not yet in a checkpoint. The curator writes the close-out from
+these notes and the board, so what is not here is lost.
 
 **Then hand over.** With every session but the curator stood down,
 one `SendMessage` to `curate-<day>`: "closed out, notes written".
@@ -48,6 +49,16 @@ either session dying. No curator live: report `curator: not live`
 **A `cycle` skips the gate, the wind-down and the hand-over** —
 the day goes on under the relaunched session — and lands only the
 checkpoint (`SKILL.md` → "Cycling").
+
+## The stop-dispatching word
+
+On `stop dispatching` the scheduler launches nothing more and prints the
+read-only `fleet down` listing once, so the operator sees which sessions would
+finish and which would pause. It then asks once via `AskUserQuestion`: "keep
+dispatching Claude tasks?" On a yes, only unblocked `Claude:` tasks launch from
+then to the close-out, oldest first as ever; architect sessions and every other
+row do not. On a no, or no answer, nothing launches.
+`stop dispatching except Claude` is that yes without the ask.
 
 ## Dismiss every PR's notifications
 
@@ -95,10 +106,10 @@ whose title read failed `(Claude n/a)`; say the line anyway. A
 
 ## The end: `--end`, unasked
 
-**Once the wind-down is complete** (every session messaged has
-stood down), the session's last tool call ends it, unasked, after
-the hand-over message and the `day_totals.py` line; the close-out
-yes covers it:
+**Once the wind-down is complete** (every paused session has stood down; a
+terminal one is never waited on), the session's last tool call ends it, unasked,
+after the hand-over message and the `day_totals.py` line; the close-out yes
+covers it:
 
 ```sh
 python3 .claude/tools/close_session.py --end
@@ -108,6 +119,6 @@ No issue and no state: the cost line is only printed. The tab
 stays, green and first, and the operator closes it; the
 outcome is on the tab and in the close log
 (`docs/conventions/fleet-winddown.md` → "The day's end order").
-**A session that went unreachable or has not stood down** keeps it
+**A paused session that went unreachable or has not stood down** keeps it
 open: print which, then ask "end this session?" via
 `AskUserQuestion` instead. A `cycle` ends nothing.

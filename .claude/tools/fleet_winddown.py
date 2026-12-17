@@ -14,6 +14,11 @@ terminal brief, listed ``awaiting Done`` with no message: it waits only on the
 operator's answer in its own tab. Prints the three message texts the
 scheduler sends, one ``SendMessage`` per live session.
 
+A finish or finish-on-green row whose issue has a PR is marked **TERMINAL**:
+it carries its merge and its own close alone, so the scheduler's roll-call
+counts only the rows not marked (``docs/conventions/fleet-winddown.md`` → "The
+terminal session").
+
 Each row carries whether the session's **tab is open** (its iTerm session name
 is the tag, as ``fleet_resume.live_tags`` reads it) and, from one GraphQL call
 over every branch, its open PR's ``mergeable``, ``mergeStateStatus`` and merge
@@ -201,6 +206,17 @@ def stage(row: dict) -> str | None:
     return "queued" if row["queue"] else "on checks"
 
 
+def terminal(row: dict) -> bool:
+    """Whether the session carries its merge and its own close alone: a finish
+    or finish-on-green verdict whose issue has a PR (open or merged). A finish
+    row with no PR (an architect parent at its filing ask) waits on the
+    operator, so it is not terminal. The scheduler's roll-call counts only the
+    rows that are not."""
+    return row["group"] in (FINISH, FINISH_ON_GREEN) and (
+        row["pr"] is not None or bool(row["merged"])
+    )
+
+
 def rows(
     issues: list[dict],
     live: set[str],
@@ -238,6 +254,7 @@ def rows(
             row["group"] = AWAITING
         row["stage"] = stage(row) if row["group"] == FINISH else None
         row["doomed"] = read and doomed(row)
+        row["terminal"] = terminal(row)
         out.append(row)
     # Live first, then by verdict (finish, finish-on-green, pause), then number.
     out.sort(key=lambda r: (not r["live"], LISTED.index(r["group"]), int(r["tag"])))
@@ -262,7 +279,8 @@ def line(row: dict) -> str:
     flag = " DOOMED: stands down at once" if row["doomed"] else ""
     where = "tab open" if row["live"] else "no tab"
     stage_ = f" {row['stage']}" if row.get("stage") else ""
-    return f"  {row['tag']} [{row['state']}{stage_}] {where} | {pr}{flag}"
+    mark = " TERMINAL" if row["terminal"] else ""
+    return f"  {row['tag']} [{row['state']}{stage_}] {where} | {pr}{flag}{mark}"
 
 
 def summary(listed: list[dict], note: str | None) -> list[str]:
@@ -271,7 +289,8 @@ def summary(listed: list[dict], note: str | None) -> list[str]:
     head = (
         f"fleet-down | {len(listed)} in flight | {len(live)} tab(s) open | "
         f"{len(listed) - len(live)} no tab | "
-        f"{sum(r['doomed'] for r in listed)} doomed"
+        f"{sum(r['doomed'] for r in listed)} doomed | "
+        f"{sum(r['terminal'] for r in listed)} terminal"
     )
     out = [head]
     if note:
