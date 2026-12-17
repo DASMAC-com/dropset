@@ -4,10 +4,10 @@ use tokio::task::{yield_now, JoinHandle};
 use tokio::time::advance;
 
 use super::*;
-use crate::load::venue::venue_load;
+use crate::load::venue::{venue_load, VenueLoad};
 use crate::model::{
-    Amount, BookParts, BookSnapshot, Level, Mark, OrderRules, Publish, Reason, StateVersion,
-    UnixMicros,
+    Amount, BookParts, BookSnapshot, Level, Mark, MarketId, OrderRules, Publish, Reason,
+    StateVersion, UnixMicros,
 };
 use crate::records::drops::fake::Kept;
 use crate::records::{queue, QueueReceiver};
@@ -35,6 +35,8 @@ struct Fixture {
     store: Arc<StateStore>,
     records: QueueReceiver,
     parts: SamplerParts,
+    /// The load counters a reload's added market is given.
+    venue: VenueLoad,
 }
 
 impl Fixture {
@@ -43,16 +45,14 @@ impl Fixture {
         let (venue, _load) = venue_load();
         let ticks = Arc::new(AtomicU64::new(0));
         let clock: Clock = Arc::new(move || UnixMicros(ticks.fetch_add(1, Ordering::SeqCst)));
-        let markets: Arc<[MarketId]> = vec![eurc(), usdt(), kraken()].into();
         let store = Arc::new(StateStore::with_clock(
-            markets.iter().map(|market| (market.clone(), venue.clone())),
+            [eurc(), usdt(), kraken()].map(|market| (market, venue.clone())),
             sender.clone(),
             Arc::new(Kept::default()),
             Arc::clone(&clock),
         ));
         let parts = SamplerParts {
             store: Arc::clone(&store),
-            markets,
             records: sender,
             every: EVERY,
             clock,
@@ -61,6 +61,7 @@ impl Fixture {
             store,
             records,
             parts,
+            venue,
         };
         // The first states' records.
         fixture.samples();
@@ -233,6 +234,25 @@ async fn syncing_and_excluded_markets_send_nothing() {
     // `eurc` and `usdt` are still syncing.
     fixture.parts.tick();
     assert!(fixture.samples().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reload_is_followed_at_the_next_tick() {
+    let mut fixture = Fixture::new();
+    fixture.go_live(&eurc());
+    let added = MarketId::parse("coinbase:PYUSD-USDC").unwrap();
+    let removed = [eurc()];
+    fixture
+        .store
+        .reload([(added.clone(), fixture.venue.clone())], &removed);
+    fixture.go_live(&added);
+    fixture.parts.tick();
+    let markets: Vec<_> = fixture
+        .samples()
+        .into_iter()
+        .map(|sample| sample.0)
+        .collect();
+    assert_eq!(markets, [added]);
 }
 
 #[tokio::test(start_paused = true)]

@@ -11,7 +11,7 @@ use std::time::Duration;
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
 use super::{Clock, StateStore};
-use crate::model::{AdapterError, MarketId, MarketState, Snapshot};
+use crate::model::{AdapterError, MarketState, Snapshot};
 use crate::records::{Record, RecordSender};
 use crate::settings::{Module, Modules};
 use crate::supervisor::run_loop::{RegisterError, Supervisor};
@@ -21,10 +21,9 @@ use crate::supervisor::{Runs, TaskId, TaskKind};
 /// What the sampler reads and sends through. Cheap to clone.
 #[derive(Clone)]
 pub struct SamplerParts {
+    /// Its markets are listed afresh at each tick, so a reload's added and
+    /// removed markets are sampled from the next tick.
     pub store: Arc<StateStore>,
-    /// The markets it lists at each tick: the set the store was built
-    /// with.
-    pub markets: Arc<[MarketId]>,
     pub records: RecordSender,
     /// `DROPSET_NODE_SAMPLE_SECS`.
     pub every: Duration,
@@ -85,13 +84,13 @@ impl SamplerParts {
     }
 
     /// One tick: a sample of every live book, moved since the last tick
-    /// or not, each with the tick's one clock reading. A market not live
-    /// sends nothing. A refused send is the queue's drop; the next tick
-    /// sends a fresh sample.
+    /// or not, each with the tick's one clock reading. A market not live,
+    /// or removed since the listing, sends nothing. A refused send is the
+    /// queue's drop; the next tick sends a fresh sample.
     fn tick(&self) {
         let at = (self.clock)();
-        for market in self.markets.iter() {
-            let Some(MarketState::Live { snapshot, .. }) = self.store.get(market) else {
+        for market in self.store.markets() {
+            let Some(MarketState::Live { snapshot, .. }) = self.store.get(&market) else {
                 continue;
             };
             // An irrefutable pattern: a pool sends no sample, and a new kind
@@ -99,7 +98,7 @@ impl SamplerParts {
             let Snapshot::Book(book) = snapshot.as_ref();
             let (bids, asks) = book.levels();
             self.records.send(Record::Sample {
-                market: market.clone(),
+                market,
                 version: book.version(),
                 at,
                 venue_time: book.venue_time(),

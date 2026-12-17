@@ -1347,14 +1347,15 @@ yet, and a reload does not yet change the store's markets.
 - **The sampler**, `state::sampler`, is one task for every venue; no adapter
   samples. Every `DROPSET_NODE_SAMPLE_SECS`, the first tick one interval after
   it starts and a late tick followed by one full interval with no catch-up, it
-  reads the clock once, `get`s each market of the set the store was built with,
-  and sends one `Sample` record per live book, moved or not, every sample of a
-  tick sharing that `at`. A missing sample means not live or dropped, never
-  quiet; a pool sends no sample. It never touches the database, shares each
-  copy's level lists rather than copying them, and leaves a refused send to the
-  queue's drop. It is registered only with both `ingest` and `record` on, though
-  the supervisor's start does not register it yet; it stops with ingest, makes
-  no last sample, and ends `Ok` on its stop.
+  reads the clock once, lists the store's `markets` and `get`s each, and sends
+  one `Sample` record per live book, moved or not, every sample of a tick
+  sharing that `at`; a reload's added and removed markets show from the next
+  tick. A missing sample means not live or dropped, never quiet; a pool sends no
+  sample. It never touches the database, shares each copy's level lists rather
+  than copying them, and leaves a refused send to the queue's drop. It is
+  registered only with both `ingest` and `record` on, though the supervisor's
+  start does not register it yet; it stops with ingest, makes no last sample,
+  and ends `Ok` on its stop.
 
 ## The EVM chain client
 
