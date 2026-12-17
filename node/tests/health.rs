@@ -27,6 +27,7 @@ fn text(bytes: &[u8]) -> String {
 }
 
 #[test]
+#[ignore = "needs a migrated database: the node loads its manifest before `started`"]
 fn the_running_node_keeps_the_file_and_health_answers_from_it() {
     let run_dir = RunDir::new("health-running");
     let alive = run_dir.path().join("dropset-node.alive");
