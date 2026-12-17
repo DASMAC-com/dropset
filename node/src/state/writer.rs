@@ -139,12 +139,19 @@ pub(super) fn publish_locked(
         shared.log.write(&status_line(entry, &current, &state));
     }
 
+    if let Some(copy) = &copy {
+        side.last_live = Some(copy.version.generation);
+        side.rebuild_due = false;
+    }
+    // A removed entry is off the counts: a writer outliving the reload
+    // that removed it counts nothing.
+    if side.off_counts {
+        return;
+    }
     if changed {
         entry.load.record_status(Some(current.status()), status);
     }
     if let Some(copy) = copy {
-        side.last_live = Some(copy.version.generation);
-        side.rebuild_due = false;
         entry.load.record_live(now, copy.received, copy.venue_time);
     } else if changed && status == Status::Syncing {
         entry.load.record_resync();

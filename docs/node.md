@@ -1263,7 +1263,8 @@ the heartbeat reads it ("The venue lines and falling behind").
   market, at build or at a reload, and each change of status inside
   `publish` (`record_status`), adding the new status before taking off
   the old. A market a reload removes is published as excluded, then taken
-  off the counts (`record_removed`).
+  off the counts (`record_removed`); a writer outliving the reload records
+  no load through the removed entry.
 
 ## The state store
 

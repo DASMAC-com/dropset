@@ -302,6 +302,21 @@ fn a_reload_counts_the_markets_it_adds_and_drops_those_it_removes() {
 }
 
 #[test]
+fn a_writer_outliving_its_markets_removal_moves_no_count() {
+    let fixture = Fixture::new();
+    let writer = fixture.writer();
+    fixture.store.reload([], &[eurc()]);
+    let after_removal = fixture.load.statuses();
+    assert_eq!(after_removal.syncing, 1);
+    // The old handle still publishes into its removed entry.
+    writer.publish(&eurc(), Publish::Syncing);
+    assert_eq!(fixture.load.statuses(), after_removal);
+    assert_eq!(fixture.load.resyncs().get(), 0);
+    writer.publish(&eurc(), Publish::Excluded(Reason::Gap));
+    assert_eq!(fixture.load.statuses(), after_removal);
+}
+
+#[test]
 fn labels_run_through_generations() {
     let fixture = Fixture::new();
     let writer = fixture.writer();

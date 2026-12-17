@@ -83,6 +83,10 @@ struct WriterSide {
     /// into excluded for any reason but a halt, or its task has ended, so
     /// the next live copy must carry a higher generation.
     rebuild_due: bool,
+    /// A reload removed this entry and took it off its venue's load
+    /// counters, so a publish through it records no load. The copy kept for
+    /// a market added back is taken before this is set.
+    off_counts: bool,
 }
 
 impl Entry {
@@ -212,6 +216,7 @@ impl StateStore {
             entry.load.record_removed(entry.state.value().status());
             // A copy: a writer outliving its task keeps the rebuild check.
             map.removed.insert(market.clone(), side.clone());
+            side.off_counts = true;
             drop(side);
             map.current.remove(market);
             changed = true;
