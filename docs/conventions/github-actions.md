@@ -156,3 +156,32 @@ A `pull_request_target` run, unlike `pull_request`, does receive secrets
 and a write token, so the trigger's limits on a public repository
 belong in the CI doc beside its one user: `docs/ci.md` → "12. Node
 staging" describes that workflow.
+
+## Reading a slow day
+
+Detail: `docs/ci.md` → "3. What the caches are expected to do".
+
+- **The program cache key** is owned by one script,
+  `.github/scripts/program_cache_key.py`. It hashes the program and
+  math-core sources and manifests, the workspace manifest, the anchor
+  config, the toolchain file, the build wrapper, the program makefile, the
+  program's dependency closure from the lockfile, and the Solana, anchor,
+  SBF builder and platform-tools versions. **Not** the root Makefile, the
+  tests or the whole lockfile.
+- **Only main's save reaches the merge queue.** An entry is readable from the
+  ref that saved it and from main, so a key move costs every queued entry a
+  build until main's own run has saved.
+- **The slow-runner signature** is every step slower than its sibling
+  jobs', toolchain setup included. Nothing in the workflow causes it. By the
+  operator's decision of 2026-12-15 there are no larger runners and no job
+  timeout (a timeout fails a required check and removes the PR from the
+  queue).
+- **Decided, not to be re-proposed without new evidence:** no cache warming
+  at worktree creation (a PR-saved entry is unreadable in the queue, and it
+  costs a full run per PR); no scheduled warm on main (the key moves by
+  merge, not by time); no container for the test jobs' program build (a hit
+  already restores the built program); no job of its own for the program
+  build or the IDL check.
+- **The reads:** `make ci-metrics` with `--program-cache` gives the hit and
+  miss split per test job, and with `--miss-classes` each landed miss's merge
+  class (`docs/ci.md` → "4. Re-measuring the merge queue").
