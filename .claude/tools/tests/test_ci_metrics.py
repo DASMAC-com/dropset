@@ -863,7 +863,11 @@ def cache_job(name, miss, total_end, conclusion="success"):
         status_step(names["test"], "success", "10:11", "10:21"),
     ]
     if "idl" in names:
-        steps.append(status_step(names["idl"], "success", "10:21", "10:23"))
+        generate, verify = names["idl"]
+        steps.append(
+            status_step(generate, "success" if miss else "skipped", "10:21", "10:22")
+        )
+        steps.append(status_step(verify, "success", "10:22", "10:24"))
     return job(name, "10:00", total_end, conclusion=conclusion, steps=steps)
 
 
@@ -923,6 +927,8 @@ class ProgramCacheTests(unittest.TestCase):
         self.assertEqual(tests["hit"]["total"]["median"], 20.0)
         self.assertIsNone(tests["hit"]["build"]["median"])
         self.assertEqual(tests["hit"]["idl"]["p90"], 2.0)
+        # A miss's IDL figure sums its generate step and the verify step.
+        self.assertEqual(tests["miss"]["idl"]["median"], 3.0)
 
     def test_summary_is_short_and_full_adds_the_runs(self):
         split = cm.cache_split(self.rows)

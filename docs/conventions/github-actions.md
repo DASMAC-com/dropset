@@ -166,8 +166,9 @@ Detail: `docs/ci.md` → "3. What the caches are expected to do".
   math-core sources and manifests, the workspace manifest, the anchor
   config, the toolchain file, the build wrapper, the program makefile, the
   program's dependency closure from the lockfile, and the Solana, anchor,
-  SBF builder and platform-tools versions. **Not** the root Makefile, the
-  tests or the whole lockfile.
+  SBF builder and platform-tools versions. **Not** the rest of the root
+  Makefile (the Tests entry hashes only its `idl` rule, since that entry
+  also holds the IDL), the tests or the whole lockfile.
 - **Only main's save reaches the merge queue.** An entry is readable from the
   ref that saved it and from main, so a key move costs every queued entry a
   build until main's own run has saved.

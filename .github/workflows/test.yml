@@ -231,8 +231,8 @@ jobs:
     # so an exact hit means the cached .so is valid and the build step below
     # is skipped; any program change misses and rebuilds. Restored after
     # rust-cache so it lands on top of the restored target/, and saved
-    # straight after the build, so a job whose tests then fail keeps the
-    # artifact. It also holds the test-only calling program `cpi_caller.so`,
+    # straight after the build and the IDL, so a job whose tests then fail
+    # keeps the artifact. It also holds the test-only calling program `cpi_caller.so`,
     # which `make program` builds beside it and the CPI suite loads, and the
     # IDL `make idl` generates, a pure product of the same inputs (the key
     # hashes the Makefile's idl rule for this entry).
@@ -272,9 +272,9 @@ jobs:
         && steps.sbf-cache.outputs.cache-hit != 'true'
       name: 'Build program (.so)'
       run: 'make program'
-    # Generate the IDL on a miss while the compile is warm, into a copy under
-    # target/ (not the checked-in file, which the tests then read unchanged),
-    # so the save below stores it and a later hit compiles nothing for it.
+    # Generate the IDL on a miss into a copy under target/ (not the
+    # checked-in file, which the tests then read unchanged), so the save
+    # below stores it and a later hit compiles nothing for it.
     - if: |
         needs.changes.outputs.code == 'true'
         && steps.sbf-cache.outputs.cache-hit != 'true'

@@ -151,15 +151,16 @@ entry:
   components of every `sbf-*` key. The tools tests fail when those versions
   drift from the Makefile's anchor pin and its SBF and Solana floors. An
   exact hit skips `cargo build-sbf` entirely. A miss saves straight after
-  the build step, so a job whose tests then fail keeps the artifact.
-- **The IDL copy**, in the Tests job's `default` entry beside the `.so`. On
-  a miss, `make idl IDL_OUT=target/deploy/dropset.idl.json` runs after the
-  build, while the compile is warm and before the save. "Verify IDL is up
-  to date" diffs that copy against the checked-in `sdk/idl/dropset.json`,
-  so a hit compiles nothing for it. The IDL is a pure product of the key's
-  inputs, so a restored copy cannot be stale. An entry saved before the
-  copy was cached restores none, and the step then generates it as a miss
-  does. A hand edit to the checked-in IDL fails the step either way.
+  the build and IDL steps, so a job whose tests then fail keeps the
+  artifact.
+- **The IDL copy**, in the Tests job's `default` entry beside the `.so`. On a
+  miss, `make idl IDL_OUT=target/deploy/dropset.idl.json` runs after the build
+  and before the save. "Verify IDL is up to date" diffs that copy against the
+  checked-in `sdk/idl/dropset.json`, so a hit compiles nothing for it. The IDL
+  is a pure product of the key's inputs, so a restored copy cannot be stale. An
+  entry saved before the copy was cached restores none, and the step then
+  generates it as a miss does. A hand edit to the checked-in IDL fails the step
+  either way.
 - **The Solana toolchain cache**, one entry — keyed on the pinned Solana,
   anchor-cli, platform-tools and crates.io cargo-build-sbf versions.
 
@@ -313,9 +314,11 @@ ran, with the job's total and its build, test and IDL step durations at median
 and p90. `--miss-classes` attributes each miss on an entry that landed on main
 to the class of the most recent main commit at or before it that touched a key
 input: program source, makefile, lockfile only, build wrapper or tests only. The
-classes the narrowed key no longer hashes (the root Makefile, the tests, the
-lockfile outside the program's closure) should read zero for entries after the
-narrowing. `--full` adds each run or miss.
+classes the narrowed key no longer hashes (the root Makefile save its `idl`
+rule, which keys the Tests entry, the tests, the lockfile outside the program's
+closure) should read zero for entries after the narrowing. The Tests job's IDL
+duration sums the miss-only "Generate IDL" step and the verify step. `--full`
+adds each run or miss.
 
 ## 5. Local lint versus CI
 
