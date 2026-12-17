@@ -252,8 +252,16 @@ fn reload_answer(signalled: &pid_file::Signalled) -> (String, u8) {
             format!("{RELOAD}: no running node; the manifest is read at the next start"),
             0,
         ),
-        pid_file::Signalled::Refused { pid, error } => (
+        pid_file::Signalled::Refused {
+            pid: Some(pid),
+            error,
+        } => (
             format!("{RELOAD}: could not signal the node, pid {pid}: {error}"),
+            SIGNAL_REFUSED,
+        ),
+        // The file could not be read, so there is no pid to name.
+        pid_file::Signalled::Refused { pid: None, error } => (
+            format!("{RELOAD}: could not signal the node: {error}"),
             SIGNAL_REFUSED,
         ),
     }
@@ -550,11 +558,20 @@ mod tests {
             ),
             (
                 pid_file::Signalled::Refused {
-                    pid: 7,
+                    pid: Some(7),
                     error: "Operation not permitted (os error 1)".to_owned(),
                 },
                 "dropset-node reload: could not signal the node, pid 7: \
                  Operation not permitted (os error 1)",
+                5,
+            ),
+            (
+                pid_file::Signalled::Refused {
+                    pid: None,
+                    error: "Permission denied (os error 13)".to_owned(),
+                },
+                "dropset-node reload: could not signal the node: Permission \
+                 denied (os error 13)",
                 5,
             ),
         ];

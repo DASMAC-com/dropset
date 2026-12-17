@@ -393,6 +393,7 @@ the signal. It never waits for the reload; what the node does on SIGHUP is in
 | `0`  | standard output | `dropset-node reload: signalled the node, pid <n>`                             | the node held the lock and the signal was sent                                                          |
 | `0`  | standard output | `dropset-node reload: no running node; the manifest is read at the next start` | no file, a link or not a regular file, not a process id, a file nobody holds, or the process gone since |
 | `5`  | standard error  | `dropset-node reload: could not signal the node, pid <n>: <reason>`            | nothing sent: the held file's owner does not match, the lock could not be tried, or the signal refused  |
+| `5`  | standard error  | `dropset-node reload: could not signal the node: <reason>`                     | the file is there but could not be opened, such as one this user may not read                           |
 
 Run it locally with the two required database variables and a password
 set; Ctrl-C stops it:

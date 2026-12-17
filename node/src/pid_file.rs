@@ -42,10 +42,11 @@ pub enum Signalled {
     /// a file that is not a process id, a file nobody holds the lock on,
     /// or a process gone by the signal.
     NoNode,
-    /// Nothing was sent: the held file's owner may not steer the signal,
-    /// the lock could not be tried, or the signal was refused. With the
-    /// reason, the system's text where it has one.
-    Refused { pid: u32, error: String },
+    /// Nothing was sent: the file could not be opened (no pid, then), the
+    /// held file's owner may not steer the signal, the lock could not be
+    /// tried, or the signal was refused. With the reason, the system's
+    /// text where it has one.
+    Refused { pid: Option<u32>, error: String },
 }
 
 /// A write that failed, with the path it was for.
@@ -179,8 +180,22 @@ pub fn signal_node(run_dir: &Path) -> Signalled {
         .read(true)
         .custom_flags(flags)
         .open(run_dir.join(FILE_NAME));
-    let Ok(file) = opened else {
-        return Signalled::NoNode;
+    let file = match opened {
+        Ok(file) => file,
+        // No file, or a link refused: no node. Any other failure, such as
+        // a file this user may not read, says nothing about the node.
+        Err(error)
+            if error.kind() == ErrorKind::NotFound
+                || error.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) =>
+        {
+            return Signalled::NoNode
+        }
+        Err(error) => {
+            return Signalled::Refused {
+                pid: None,
+                error: error.to_string(),
+            }
+        }
     };
     let Ok(meta) = file.metadata() else {
         return Signalled::NoNode;
@@ -202,7 +217,7 @@ pub fn signal_node(run_dir: &Path) -> Signalled {
         Err(TryLockError::WouldBlock) => {}
         Err(TryLockError::Error(error)) => {
             return Signalled::Refused {
-                pid: id,
+                pid: Some(id),
                 error: error.to_string(),
             }
         }
@@ -210,7 +225,7 @@ pub fn signal_node(run_dir: &Path) -> Signalled {
     let process_owner = fs::metadata(format!("/proc/{id}")).ok().map(|m| m.uid());
     if !may_signal(meta.uid(), geteuid().as_raw(), process_owner) {
         return Signalled::Refused {
-            pid: id,
+            pid: Some(id),
             error: NOT_OURS.to_owned(),
         };
     }
@@ -218,7 +233,7 @@ pub fn signal_node(run_dir: &Path) -> Signalled {
         Ok(()) => Signalled::Sent { pid: id },
         Err(rustix::io::Errno::SRCH) => Signalled::NoNode,
         Err(error) => Signalled::Refused {
-            pid: id,
+            pid: Some(id),
             error: io::Error::from(error).to_string(),
         },
     }
