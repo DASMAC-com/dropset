@@ -14,9 +14,54 @@
 
 <!-- cspell:word zeroize -->
 
-# Maker Key Custody
+# Key Custody
 
-This document answers two questions, and only two:
+## The signing roles
+
+Every key that signs for the program's operation on a public cluster
+lives in a 1Password vault and is reached through the 1Password SSH
+agent only. A tool is configured with each role's **Solana address**,
+never a secret, and asks the agent serving that address to sign; the
+agent prompts the operator once per signature, so no tool holds a
+role's private key. The admin tool (`dropset-admin`) takes the
+addresses from its `--config` file (`admin/src/config.rs`) and refuses
+an address no agent serves (`admin/src/keys.rs`).
+
+| Role              | What it signs                                                                                   |
+| ----------------- | ----------------------------------------------------------------------------------------------- |
+| Admin             | The admin levers: the admin set, market and vault creation, the vault cap, leader share, freeze |
+| Upgrade authority | The program's deploy and upgrades                                                               |
+| Leader            | The vault leader's custody actions: deposit, withdraw, `close-vault`, rotation                  |
+| Quote             | The vault's quote authority; in the admin tool, the emergency `cancel-quote`                    |
+| Program key       | The program id's keypair, signing a first publish only                                          |
+
+Opening a vault to outside deposits takes two keys: `open-vault` has
+the leader allow them and the admin approve. `rotate-leader` takes the
+new leader's signature beside the old one, so the agent serves both.
+
+**The upgrade authority is the admin's key by default**: the config
+records it as `upgrade_auth`, defaulting to `admin`. The program leans on
+that key at genesis too: `init` refuses any payer but the program's
+upgrade authority, which names the genesis admin
+(`programs/dropset/src/instructions/init.rs`). The config refuses two
+roles sharing one address, the default upgrade authority aside.
+
+The guard that keeps agent sessions off these keys is stated in
+`docs/conventions/guard-hooks-edit-attribution-keys.md` → "The
+private-key guard hook"; this document does not restate it. The roles
+are named here, never the vault items that hold them.
+
+The committed `keys/` keypairs are localnet-only and outside this
+custody (`keys/README.md`).
+
+## The maker bot's key
+
+The rest of this document covers the maker bot's leader key alone. The
+maker bot is no longer developed, but its crate still ships in the
+workspace, so the audit below stays as the record of its custody. Its
+§ numbers are cited from the maker's source.
+
+This part answers two questions, and only two:
 
 1. **Can key material leak out of the maker as it stands today?** The
    maker signs on a cadence and the stack is open source, so anyone can
@@ -436,19 +481,18 @@ item in the follow-up audit, not something this document can settle.
 
 ## 4. Two trust domains, kept apart on purpose
 
-There is separate work covering the local secrets enclave — the
-1Password-backed material that agent tooling and the FX collectors read
-through an operator file. **That is a different trust domain from this
-one** and the two must not be merged: the enclave serves developer
-sessions on a workstation, while this document serves a production
-signing identity that moves real value. They differ in who holds them,
-what compromise costs, and what the recovery is. Folding them into one
-mechanism would invite exactly the confusion this audit exists to
-prevent, so the cross-reference is deliberately just this paragraph.
+There is separate work covering the local secrets enclave — the 1Password-backed
+material that agent tooling and the FX collectors read through an operator file.
+**That is a different trust domain from this one** and the two must not be
+merged: the enclave serves developer sessions on a workstation, while this part
+serves the maker's production signing identity, which moves real value. They
+differ in who holds them, what compromise costs, and what the recovery is.
+Folding them into one mechanism would invite exactly the confusion this audit
+exists to prevent, so the cross-reference is deliberately just this paragraph.
 
 **Scope note on the sibling binary.** `bots/taker-bot` uses the
 identical file-based pattern and holds a mint authority as well as its
-taker key. It is **out of scope for this document**, which covers the
+taker key. It is **out of scope for this part**, which covers the
 maker's signing key only — but the exclusion is worth stating rather
 than leaving silent, because §3.4 leans on the maker being separate
 from the mint authority as a *control*, and that control is only worth
