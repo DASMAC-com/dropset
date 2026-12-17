@@ -13,6 +13,7 @@ use super::{Runs, TaskId, TaskKind};
 use crate::messaging::Topics;
 use crate::model::AdapterError;
 use crate::model::MarketId;
+use crate::state::StateWriter;
 
 /// The future one run of a task returns.
 pub type TaskFuture = Pin<Box<dyn Future<Output = Result<(), AdapterError>> + Send>>;
@@ -92,6 +93,9 @@ pub struct TaskContext {
     /// Every topic's reader. A task may read or watch storage, through
     /// `topics.storage()`, but never holds up its own work on it.
     pub topics: Topics,
+    /// This run's handle on the state store, over the markets the task
+    /// owns: none for the writer and the sampler. Ended with the run.
+    pub state: StateWriter,
 }
 
 /// Tells a task when to end. Cheap to clone. Each task's handle is a
@@ -164,16 +168,19 @@ pub mod fake {
     use crate::writer::signal::fake::{setup, Kept};
     use crate::writer::StorageMarks;
 
-    /// A fresh context: an ingest task's id, an unset stop, and topics
-    /// over a storage signal no writer drives and the empty manifest.
+    /// A fresh context: an ingest task's id, an unset stop, topics over a
+    /// storage signal no writer drives and the empty manifest, and a
+    /// handle owning no market.
     pub fn context() -> TaskContext {
         let marks = StorageMarks::new(setup(Instant::now(), &Kept::default()));
         let manifest =
             crate::messaging::topic(std::sync::Arc::new(crate::manifest::Manifest::for_test()));
+        let (store, _, _) = crate::state::fake::store(&[]);
         TaskContext {
             id: TaskId::new(TaskKind::Ingest, Some("test")).unwrap(),
             stop: Stop::default(),
             topics: Topics::new(marks.signal(), manifest.reader()),
+            state: store.writer(&[]),
         }
     }
 

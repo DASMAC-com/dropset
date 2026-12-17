@@ -6,6 +6,7 @@
 //! The loop calls each one in line, on the one future `main` blocks on,
 //! so none may block: a slow write stalls every restart and every stop.
 
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use super::panic_hook::{PanicLocation, PanicNote};
@@ -15,6 +16,7 @@ use crate::health::WriteFailed;
 use crate::logger::{Beat, Line};
 use crate::model::MarketId;
 use crate::records::RecordFigures;
+use crate::state::StateStore;
 use crate::writer::{StorageSetup, WriterFigures};
 
 /// Publishes a failed task's markets as excluded.
@@ -88,10 +90,13 @@ pub struct TaskStateRecord {
     pub at: SystemTime,
 }
 
-/// The three effects the loop is given, and what it makes the storage
-/// signal from.
+/// The three effects the loop is given, the state store, and what it
+/// makes the storage signal from.
 pub struct Effects {
     pub excluder: Box<dyn MarketExcluder>,
+    /// Built once, before any task starts: each run gets a handle on its
+    /// own markets, and each ending calls `task_ended` with them.
+    pub state: Arc<StateStore>,
     pub log: Box<dyn TaskLog>,
     pub records: Box<dyn TaskStateSender>,
     pub storage: StorageSetup,
@@ -145,9 +150,11 @@ pub(crate) mod fake {
             }
         }
 
+        /// The journal's effects, over a store with no market.
         pub fn effects(&self) -> Effects {
             Effects {
                 excluder: Box::new(self.clone()),
+                state: crate::state::fake::store(&[]).0,
                 log: Box::new(self.clone()),
                 records: Box::new(self.clone()),
                 storage: setup(Instant::now(), &self.storage),

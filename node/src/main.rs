@@ -79,8 +79,9 @@ mod records;
 mod runtime;
 mod secrets;
 mod settings;
-// Scaffolding: no adapter publishes and no task reads a market yet, and the
-// supervisor does not build the store; the first adapter's build removes this.
+// Scaffolding: the supervisor hands each run its handle, but no adapter
+// publishes and no task reads a market yet; the first adapter's build
+// removes this.
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "published by the adapters, read by the tasks")

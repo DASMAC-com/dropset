@@ -124,10 +124,6 @@ pub enum Line {
     /// Each time a market's status changes, never for its first state; at
     /// `warn` when the new status is excluded. `previous_secs` is how long
     /// the status before lasted, in whole seconds.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "written by the state store's publish")
-    )]
     MarketStatus {
         market: String,
         venue: String,

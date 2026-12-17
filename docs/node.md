@@ -1270,8 +1270,9 @@ the heartbeat reads it ("The venue lines and falling behind").
 
 `node/src/state/` holds the one current copy of every market. An adapter
 publishes a new copy; each reader is woken to read the latest state and never
-receives every update. No adapter publishes yet and the supervisor does not
-build the store, so only its tests reach it.
+receives every update. The supervisor holds the store and hands each run its
+handle, but nothing reads the manifest's markets yet, so the running node's
+store has none, and no adapter publishes.
 
 - **The store**, `StateStore`, shared as `Arc<StateStore>`, is built once
   before any task starts, from the manifest's markets, each with its venue's
@@ -1283,12 +1284,18 @@ build the store, so only its tests reach it.
   record queue's and the logger's, taken on a change of status. A market's
   first state is `Syncing`, its `since` one clock reading for every market,
   with one status record (`previous` none) and no line.
-- **The handle**, `StateWriter`, is built for each run of a task from the
-  markets it owns, and reaches them without the store's map. Its `publish`,
-  `next_version` and `new_generation` panic, in every build, for a market it
-  does not own. Once the task has ended, the supervisor's `task_ended`
-  publishes each market not already excluded as `Excluded(Disconnected)`; one
-  already excluded keeps its reason and its time.
+- **The handle**, `StateWriter`, is built by the supervisor for each run of a
+  task from the markets it owns, and is in the run's context as `state`; it
+  reaches them without the store's map. Its `publish`, `next_version` and
+  `new_generation` panic, in every build, for a market it does not own, which
+  the supervisor's guard turns into a failed task. Once a run has ended,
+  however it ended, the supervisor ends its handle and then calls
+  `task_ended`, which publishes each market not already excluded as
+  `Excluded(Disconnected)`; one already excluded keeps its reason and its
+  time. A clone of an ended handle that is still running (a task it spawned)
+  publishes nothing, and its labels move no count or generation. Two clones
+  publishing one market may publish out of label order; an adapter doing so
+  owns the order.
 - **A publish** never waits and returns nothing. It reads the clock once; then,
   under the market's lock, compares the statuses (a change of reason is a
   change), stamps `since` on a change and keeps it otherwise, replaces the

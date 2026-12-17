@@ -614,6 +614,11 @@ async fn the_loop_returns_once_every_handle_is_gone_and_nothing_runs() {
 /// The spec reads the worker threads as what drives the timers. With
 /// every worker blocked, a restart due must wait until one is free; the
 /// heartbeat design leans on the same reading.
+///
+/// The restart's wait is drawn on the loop's own thread, off the workers,
+/// before its due time is read from the clock: the draw holds there until
+/// both blockers hold their workers, so the wait starts only then, however
+/// late either was scheduled.
 #[test]
 fn with_every_worker_blocked_no_restart_fires() {
     const BLOCKED: Duration = Duration::from_secs(2);
@@ -634,15 +639,21 @@ fn with_every_worker_blocked_no_restart_fires() {
                 })
             )
         };
+        // Opened by the draw, woken from off the workers, so neither
+        // blocker waits in a slot another worker cannot take it from.
+        let (drawn_tx, _) = tokio::sync::watch::channel(false);
+        // The draw and both blockers: all three pass only together.
+        let holding = Arc::new(std::sync::Barrier::new(3));
         let blocker = |kind| {
-            let journal = journal.clone();
+            let drawn_rx = drawn_tx.subscribe();
+            let holding = Arc::clone(&holding);
             let id = TaskId::new(kind, None).unwrap();
             TaskSpec::new(id, kind, vec![], Runs::Forever, move |context| {
-                let journal = journal.clone();
+                let mut drawn_rx = drawn_rx.clone();
+                let holding = Arc::clone(&holding);
                 async move {
-                    // Blocks its worker once the failure is in hand and the
-                    // restart is due in a second.
-                    journal.until(1, failed_line).await;
+                    drawn_rx.wait_for(|drawn| *drawn).await.unwrap();
+                    holding.wait();
                     std::thread::sleep(BLOCKED);
                     context.stop.wait().await;
                     Ok(())
@@ -654,7 +665,15 @@ fn with_every_worker_blocked_no_restart_fires() {
             blocker(TaskKind::Writer),
             blocker(TaskKind::Sampler),
         ];
-        let (mut supervisor, _handle) = Supervisor::with_random(journal.effects(), || 0);
+        let mut drawn = false;
+        let draw = move || {
+            if !std::mem::replace(&mut drawn, true) {
+                drawn_tx.send_replace(true);
+                holding.wait();
+            }
+            0
+        };
+        let (mut supervisor, _handle) = Supervisor::with_random(journal.effects(), draw);
         for spec in specs {
             supervisor.register(spec).unwrap();
         }
@@ -937,3 +956,4 @@ async fn the_load_lines_follow_each_beat_and_none_follows_the_stop() {
 
 mod apply;
 mod health;
+mod state;

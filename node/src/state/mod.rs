@@ -102,10 +102,6 @@ impl StateStore {
     /// records sent through `records` and its `market status` lines
     /// written to `log`. Build it only after the `Node Started` record is
     /// sent, so that one stays `seq` 1.
-    #[cfg_attr(
-        test,
-        expect(dead_code, reason = "the tests build the store on their clock")
-    )]
     pub fn new(
         markets: impl IntoIterator<Item = (MarketId, VenueLoad)>,
         records: RecordSender,
@@ -279,6 +275,26 @@ impl StateStore {
     #[cfg_attr(not(test), expect(dead_code, reason = "the reload's readers watch it"))]
     pub fn watch_markets(&self) -> MarketsReader {
         MarketsReader::new(self.set.reader())
+    }
+}
+
+/// A store for a test outside this module.
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::*;
+    use crate::load::venue::venue_load;
+    use crate::records::drops::fake::Kept;
+    use crate::records::{queue, QueueReceiver};
+
+    /// A store over `markets`, its records queued on the receiver and its
+    /// lines kept.
+    pub fn store(markets: &[MarketId]) -> (Arc<StateStore>, QueueReceiver, Kept) {
+        let (records, queued) = queue(1_000_000, UnixMicros(1), Arc::new(Kept::default()));
+        let lines = Kept::default();
+        let (load, _) = venue_load();
+        let markets = markets.iter().map(|market| (market.clone(), load.clone()));
+        let store = StateStore::new(markets, records, Arc::new(lines.clone()));
+        (Arc::new(store), queued, lines)
     }
 }
 

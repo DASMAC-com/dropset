@@ -15,6 +15,7 @@ use crate::logger::{Beat, FatalError, Line, Logger};
 use crate::model::MarketId;
 use crate::model::UnixMicros;
 use crate::records::{self, QueueReceiver, RecordSender, RecordsLog};
+use crate::state::StateStore;
 use crate::supervisor::effects::{
     Effects, FatalLine, MarketExcluder, TaskLine, TaskLog, TaskStateRecord, TaskStateSender,
 };
@@ -167,10 +168,14 @@ pub fn setup(log: &Arc<Logger>, queue_bytes: usize) -> Setup {
     let writer_figures = WriterFigures::default();
     let run = UnixMicros::now();
     let records_log: Arc<dyn RecordsLog> = Arc::clone(log) as _;
-    let (records, queue) = records::queue(queue_bytes, run, records_log);
+    let (records, queue) = records::queue(queue_bytes, run, Arc::clone(&records_log));
     let storage_log: Arc<dyn StorageLog> = Arc::clone(log) as _;
+    // No market until the manifest is read, so the store sends no record
+    // here and `Node Started` keeps `seq` 1 once something sends it.
+    let state = StateStore::new(std::iter::empty(), records.clone(), records_log);
     let effects = Effects {
         excluder: Box::new(Unwired),
+        state: Arc::new(state),
         log: Box::new(NodeLog::new(Arc::clone(log))),
         records: Box::new(Unwired),
         storage: StorageSetup {
