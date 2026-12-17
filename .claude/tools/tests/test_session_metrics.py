@@ -201,8 +201,8 @@ class TokenAccounting(unittest.TestCase):
 
     def test_compaction_witnesses_and_snooze_negatives(self):
         agg = sm.SessionAggregator()
-        # A boundary naming no trigger counts; its summary record is the same
-        # compaction, counted once.
+        # A boundary naming no trigger counts; a summary record alone does not
+        # (a manual compaction leaves one too).
         agg.ingest_main_line(
             json.dumps({"type": "system", "subtype": "compact_boundary"})
         )

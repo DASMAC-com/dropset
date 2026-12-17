@@ -1405,8 +1405,6 @@ class SessionAggregator:
         self.turn_rows: list[dict] = []
         self.boot_rows = 0
         self.compactions = 0
-        self._summary_compactions = 0
-        self._boundary_compactions = 0
         self.snoozes = 0
         # Calibration state for the bytes-per-token proxy. Each new request's
         # prefix minus the previous request's prefix and output is what the
@@ -1545,21 +1543,12 @@ class SessionAggregator:
     def _observe_compaction(self, rec: dict) -> None:
         """Count a compaction boundary the harness wrote; only an ``auto`` one
         (or one naming no trigger) is a defect for a cycling role."""
-        # The summary record a compaction leaves is the second witness; the
-        # larger count wins, so a transcript carrying both counts once.
-        if rec.get("isCompactSummary"):
-            self._summary_compactions += 1
-            self.compactions = max(self.compactions, self._summary_compactions)
-            return
         if rec.get("type") != "system" or rec.get("subtype") != "compact_boundary":
             return
         meta = rec.get("compactMetadata")
         trigger = meta.get("trigger") if isinstance(meta, dict) else None
         if trigger != "manual":
-            self._boundary_compactions += 1
-            self.compactions = max(
-                self._boundary_compactions, self._summary_compactions
-            )
+            self.compactions += 1
 
     def _first_usage_sighting(self, msg_id) -> bool:
         """Whether this message's usage has not yet been counted. A message

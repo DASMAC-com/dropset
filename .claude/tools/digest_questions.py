@@ -356,6 +356,7 @@ def record(found: list[Answer]) -> list[dict]:
             "key": a.key,
             "knob": a.knob,
             "sample": a.sample,
+            "unit": a.unit,
             "figure": a.figure,
             "suggestion": a.suggestion,
         }
