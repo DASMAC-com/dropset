@@ -45,7 +45,7 @@ use dropset_fair_value::{
     Anchor, Candidates, ClockCtx, FusionReport, FxSession, LegReport, LegStaleness, Legs, Reading,
     Regime,
 };
-use dropset_feeds::venues::{ErApiSnapshot, FrankfurterSnapshot, FxQuote};
+use dropset_feeds::venues::{ErApiSnapshot, FrankfurterSnapshot};
 use dropset_sdk::layout::LiquidityProfile;
 use solana_pubkey::Pubkey;
 use solana_signer::Signer;
@@ -62,9 +62,6 @@ use tokio::sync::broadcast::{self, error::TryRecvError};
 /// tail. CoinMarketCap is `None` when no selected market names a CMC id — the
 /// tier needs no credential, being on the keyless public route.
 pub struct FeedReceivers {
-    /// Pyth Hermes — the primary FX anchor, carrying a confidence half-width
-    /// and a publish time per reading.
-    pub pyth: broadcast::Receiver<HashMap<String, FxQuote>>,
     /// Kraken — the batched basis secondary and the USDC/USD peg-truth leg.
     pub kraken: broadcast::Receiver<HashMap<String, f64>>,
     /// Coinbase spot tickers — the primary basis leg, one source per product,
@@ -542,8 +539,6 @@ struct StoreStatus {
 /// The tier table itself lives with the legs it feeds, in
 /// [`crate::model::fair_mid`] — this walks it, it does not define it.
 struct FeedHub {
-    /// `currency → (USD per unit + confidence + publish time, when read)`.
-    pyth: HashMap<String, (FxQuote, Instant)>,
     /// `kraken pair → (price, when read)`.
     kraken: HashMap<String, (f64, Instant)>,
     /// `coinbase product id → (USDC per token, when read)`.
@@ -599,7 +594,6 @@ struct FeedHub {
 impl FeedHub {
     fn new() -> Self {
         Self {
-            pyth: HashMap::new(),
             kraken: HashMap::new(),
             coinbase: HashMap::new(),
             cg: HashMap::new(),
@@ -669,7 +663,6 @@ impl FeedHub {
     /// Drain each tier's live-sink receiver into the cache, stamping `now`. The
     /// CoinMarketCap tier is drained only when it's wired up this run.
     fn drain(&mut self, now: Instant, rx: &mut FeedReceivers) {
-        drain_into(&mut rx.pyth, &mut self.pyth, now);
         drain_into(&mut rx.kraken, &mut self.kraken, now);
         for product in &mut rx.coinbase {
             drain_entries_into(product, &mut self.coinbase, now);
@@ -704,21 +697,6 @@ impl FeedHub {
         let now = tick.now;
         let aged =
             |o: Option<&(f64, Instant)>| o.map(|(v, t)| Reading::new(*v, now.duration_since(*t)));
-
-        // FX anchor. Pyth is the one source here designated believable on its
-        // own: it publishes a confidence half-width (the fresh-but-uncertain
-        // regime, §1 fm6, is unobservable without one) and is aged from the
-        // publisher's own clock — see `pyth_reading`. That designation is also
-        // what lets it stand when it and the daily ECB reference drift apart,
-        // which they legitimately can.
-        //
-        // Staleness is no longer filtered here: the engine drops any candidate
-        // it would reject anyway, so a stale Pyth reading simply does not count
-        // toward the set and cannot mask a live fallback.
-        let fx_pyth = self
-            .pyth
-            .get(market.currency)
-            .map(|(q, t)| pyth_reading(q, *t, now, tick.now_unix));
 
         // The ECB reference is suppressed while the FX session is closed, and
         // that suppression is **not** made redundant by honest ageing — it
@@ -785,14 +763,14 @@ impl FeedHub {
             .map(|(v, last_update, t)| erapi_reading(*v, *last_update, *t, now, tick.now_unix));
 
         // The intraday tapes, read from the market-data store. These are what
-        // make the FX leg a live signal rather than a daily fix: with Pyth
-        // dark by decision, every other FX candidate here is a reference tier
-        // that is also suppressed all weekend.
+        // make the FX leg a live signal rather than a daily fix: every other FX
+        // candidate here is a reference tier that is also suppressed all
+        // weekend.
         //
         // Offered *before* the daily references so that an over-full leg drops
         // a fix rather than a live minute bar — offer order's one remaining
         // job. The cap has headroom today, so this is defensive.
-        let mut fx = Candidates::none().push_trusted(SOURCE_PYTH, fx_pyth);
+        let mut fx = Candidates::none();
         if let Some(product) = fx_store::fx_product_id(market.currency) {
             for source in fx_store::FX_STORE_SOURCES {
                 let reading = self
@@ -998,17 +976,15 @@ struct TickCtx {
 ///
 /// Public because the dry run builds its own candidate sets and must tag them
 /// from this same vocabulary. It used to spell the tags as bare literals and
-/// drifted: it offered `pyth` where the live path offers `pyth-hermes`, so a
-/// dry run's dispersion attribution named a source no health row matches. That
-/// is the silent-join failure these names exist to avoid, reintroduced by
-/// duplication — hence one shared set of constants rather than two spellings.
-pub const SOURCE_PYTH: &str = "pyth-hermes";
+/// drifted, so a dry run's dispersion attribution named a source no health row
+/// matched. That is the silent-join failure these names exist to avoid,
+/// reintroduced by duplication — hence one shared set of constants rather than
+/// two spellings.
 pub const SOURCE_FRANKFURTER: &str = "frankfurter";
 /// The er-api daily reference tier.
 ///
 /// Spelled the same as the collector's `spot_ticks.source` **today**, which is
-/// convenient but is not an invariant this block guarantees — `SOURCE_PYTH`
-/// above is `pyth-hermes` while that collector stores `pyth`. The two
+/// convenient but is not an invariant this block guarantees. The two
 /// vocabularies are deliberately separate (see the note above), so this stays a
 /// literal rather than importing the adapter's constant: joining them is the
 /// thing that note says not to do.
@@ -1052,58 +1028,21 @@ pub fn tape_shortfall_for_dry_run(requires_live_tape: bool, fx_leg: &LegReport) 
 }
 
 // The store's fourth-sibling reader lives in `fx_store::store_reading`, not
-// here beside `pyth_reading` and friends. It holds the same
+// here beside `erapi_reading` and friends. It holds the same
 // `age = max(publication_age, receipt_age)` contract they do, and additionally
 // refuses a forward-skewed stamp — which the `max` alone does NOT handle,
 // contrary to what this comment used to claim. It sits in `fx_store` because
 // the dry run needs the identical construction: duplicating it here is what
 // let the two reach different verdicts about the same row.
 
-/// A ceiling on the age [`pyth_reading`] will report, so a wildly skewed clock
-/// or a bogus `publish_time` degrades to "stale" rather than to a negative or
-/// absurd duration. Well past `leg_stale`, so it only ever bites on nonsense.
-const MAX_PYTH_AGE: Duration = Duration::from_secs(24 * 3600);
-
 /// How far ahead of this host's clock a venue-supplied timestamp may sit before
 /// it is treated as bogus rather than as "just published". Ordinary NTP skew
 /// between a publisher and us is sub-second; a minute is generous.
 ///
-/// Shared by every tier that uses a venue's own stamp as a clock — Pyth's
-/// `publish_time` and er-api's snapshot instant — because the hazard is the
-/// property of doing that at all, not of either venue.
+/// Shared by every tier that uses a venue's own stamp as a clock — er-api's
+/// snapshot instant among them — because the hazard is the property of doing
+/// that at all, not of any one venue.
 const MAX_VENUE_CLOCK_SKEW: Duration = Duration::from_secs(60);
-
-/// Turn a cached Pyth quote into a [`Reading`], aged from the **publisher's**
-/// clock rather than from when this process received it.
-///
-/// This is the whole reason the FX anchor tracks `publish_time`. Pyth's FX
-/// feeds follow the interbank schedule and stop publishing over the weekend, so
-/// a reading aged from receipt would show a frozen Friday-close rate as
-/// perpetually fresh and the weekend crypto-only regime (§1 fm2) would never
-/// engage. The receipt age is still taken as a floor: if the poller itself dies
-/// the leg has to go stale even if the last `publish_time` looked recent.
-///
-/// **A `publish_time` in the future is bogus, not fresh.** It is venue-supplied
-/// data being used as a clock, so the forward direction has to be bounded too —
-/// otherwise a stamp an hour (or a century) ahead pins the age at zero and a
-/// frozen rate reads as perpetually fresh, which is the exact failure this
-/// function exists to prevent. Past a minute of tolerated skew the stamp is
-/// discarded in favor of the receipt age.
-fn pyth_reading(q: &FxQuote, read_at: Instant, now: Instant, now_unix: i64) -> Reading {
-    let delta = now_unix.saturating_sub(q.publish_time);
-    let received = now.duration_since(read_at);
-    let published = if delta < -(MAX_VENUE_CLOCK_SKEW.as_secs() as i64) {
-        // Implausibly far ahead of us — trust nothing it says about its age.
-        MAX_PYTH_AGE
-    } else {
-        published_age(now_unix, q.publish_time)
-    };
-    let age = published.max(received).min(MAX_PYTH_AGE);
-    match q.confidence {
-        Some(conf) => Reading::with_confidence(q.value, age, conf),
-        None => Reading::new(q.value, age),
-    }
-}
 
 /// Seconds elapsed since a venue-supplied epoch instant, as a [`Duration`].
 ///
@@ -1111,10 +1050,7 @@ fn pyth_reading(q: &FxQuote, read_at: Instant, now: Instant, now_unix: i64) -> R
 /// before the cast is what makes the cast sound: `saturating_sub` cannot
 /// overflow, the clamp discards a *future* stamp rather than wrapping it into
 /// an enormous age, and only then is the value narrowed to `u64`. Every tier
-/// that ages from a publisher's clock routes through this, [`pyth_reading`]
-/// included — that one keeps its own signed comparison first, because its
-/// forward-skew branch needs the raw delta, but the clamp-and-cast itself is
-/// not duplicated.
+/// that ages from a publisher's clock routes through this.
 fn published_age(now_unix: i64, stamp: i64) -> Duration {
     Duration::from_secs(now_unix.saturating_sub(stamp).max(0) as u64)
 }
@@ -1150,7 +1086,7 @@ fn published_age(now_unix: i64, stamp: i64) -> Duration {
 /// **The receipt age is a floor, and its only job is the forward-skew guard.**
 /// Taking `max` means a stamp can only ever make a reading *older*, never
 /// younger, so a bogus future date cannot pin the age at zero and report a
-/// frozen rate as perpetually fresh — the failure [`pyth_reading`] needs an
+/// frozen rate as perpetually fresh — the failure er-api's stamp needs an
 /// explicit skew bound for.
 ///
 /// It does **not** catch a dead poller, and it cannot: a fix is never received
@@ -1185,7 +1121,7 @@ fn frankfurter_reading(
 /// Turn a cached er-api rate into a [`Reading`], aged from the **provider's**
 /// snapshot instant rather than from when this process received it.
 ///
-/// The reference-class counterpart to [`pyth_reading`], and the same argument:
+/// The same argument as [`frankfurter_reading`]:
 /// a fix is authoritative for the moment it names, so ageing it from receipt
 /// reports this morning's rate as seconds old and reports Friday's rate the
 /// same way on Sunday. That lie is what made the fusion estimator's age
@@ -1323,7 +1259,7 @@ pub fn run_supervisor(
         // The FX session is one fact for every market, read off the imposed
         // fence — the same reader the estimator composes under, so an inline
         // market and a published one cannot disagree about whether the market
-        // is trading. The same second dates every Pyth reading this cycle.
+        // is trading. The same second dates every reading this cycle.
         let now_unix = unix_secs(SystemTime::now()) as i64;
         let session = hub.session(now_unix);
         let clock = ClockCtx { session };
@@ -2529,7 +2465,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let cfg = BotConfig::default();
         let legs = Legs {
-            fx: one("pyth-hermes", 0.0573),
+            fx: one("oanda", 0.0573),
             // Deliberately garbage: were this market not pinned, it would trip.
             crypto_usdc: one("coingecko", 0.03064),
             usdc_usd: one("kraken", 1.0),
@@ -2567,7 +2503,7 @@ mod tests {
 
         let mut ctx = offline_ctx_with(&dir, mxne);
         let legs = Legs {
-            fx: one("pyth-hermes", 0.0573),
+            fx: one("oanda", 0.0573),
             static_usd: mxne.static_usd,
             ..Legs::default()
         };
@@ -2603,7 +2539,7 @@ mod tests {
         assert!(!ctx.basis_checked, "nothing was observable yet");
 
         let live = Legs {
-            fx: one("pyth-hermes", 1.14),
+            fx: one("oanda", 1.14),
             crypto_usdc: one("coinbase", 1.14),
             static_usd: 1.14,
             ..Legs::default()
@@ -2727,15 +2663,10 @@ mod tests {
     /// A channel whose sender is gone drains exactly like an empty one: the
     /// cache is left alone and nothing panics.
     ///
-    /// **This is what makes a parked tier safe**, and it is the one property in
-    /// that path with no other test. `main.rs`'s `parked_receiver` builds a
-    /// channel and drops the sender immediately, so the parked leg reaches the
-    /// engine as "no reading" rather than as an error — and the cascade prices
-    /// off the daily FX references. The sibling tests that reach the same end
-    /// state do it by calling `hub.pyth.clear()`, which never exercises
-    /// `Closed`, so narrowing `drain_into`'s match arm above from
-    /// `Empty | Closed` to `Empty` would leave all of them green while the
-    /// parked tier started panicking on every tick.
+    /// A tier whose source runner exits drops its sender, so its leg must reach
+    /// the engine as "no reading" rather than as an error. Narrowing
+    /// `drain_into`'s match arm above from `Empty | Closed` to `Empty` would
+    /// start panicking on every tick for such a tier.
     #[test]
     fn drain_into_treats_a_closed_channel_as_empty() {
         let (tx, mut rx) = broadcast::channel::<HashMap<String, f64>>(8);
@@ -2752,22 +2683,22 @@ mod tests {
         assert_eq!(cache["euro-coin"].0, 1.14, "a buffered reading survives");
 
         // Draining a closed, now-drained channel is a no-op rather than an
-        // error — the state a parked tier sits in for the life of the process.
+        // error — the state a dead tier sits in for the life of the process.
         drain_into(&mut rx, &mut cache, now);
         assert_eq!(cache.len(), 1);
         assert_eq!(cache["euro-coin"].0, 1.14);
     }
 
-    /// The parked case proper: a channel that never carried anything and whose
-    /// sender is already gone leaves the cache untouched, so the leg resolves
-    /// to `None` and the engine sees no candidate at all.
+    /// A channel that never carried anything and whose sender is already gone
+    /// leaves the cache untouched, so the leg resolves to `None` and the engine
+    /// sees no candidate at all.
     #[test]
-    fn drain_into_leaves_the_cache_empty_for_a_parked_tier() {
+    fn drain_into_leaves_the_cache_empty_for_a_tier_that_never_spoke() {
         let (tx, mut rx) = broadcast::channel::<HashMap<String, f64>>(1);
         drop(tx);
         let mut cache: HashMap<String, (f64, Instant)> = HashMap::new();
         drain_into(&mut rx, &mut cache, Instant::now());
-        assert!(cache.is_empty(), "a parked tier contributes no reading");
+        assert!(cache.is_empty(), "a silent tier contributes no reading");
     }
 
     #[test]
@@ -2861,17 +2792,6 @@ mod tests {
     fn full_hub(now: Instant, now_unix: i64) -> FeedHub {
         let m = eurc();
         let mut hub = FeedHub::new();
-        hub.pyth.insert(
-            m.currency.to_string(),
-            (
-                FxQuote {
-                    value: 1.1500,
-                    confidence: Some(0.0001),
-                    publish_time: now_unix,
-                },
-                now,
-            ),
-        );
         // Stamped with today's reference date, so the fix is honestly fresh and
         // reaches the leg.
         hub.fx
@@ -2927,16 +2847,6 @@ mod tests {
         hub.fx_store_last_ok = Some(now);
     }
 
-    /// `fx_store` duplicates the Pyth tag rather than importing it, to keep
-    /// that module a leaf — it knows venue tags and nothing about this tick
-    /// loop. (Not a cycle: none is possible between modules of one crate.) Pin them equal: if they
-    /// drifted, a Pyth-only FX leg would read as having no live tape and an
-    /// MVP market would halt with its anchor working.
-    #[test]
-    fn the_pyth_tag_is_the_one_fx_store_recognizes() {
-        assert!(fx_store::is_tape_source(SOURCE_PYTH));
-    }
-
     /// The daily references must *not* count as a live tape, or the guard
     /// would pass on exactly the composition it exists to reject.
     #[test]
@@ -2962,8 +2872,7 @@ mod tests {
         assert_eq!(required, ["EURC", "TGBP", "AUDD", "CADC"]);
     }
 
-    /// The store's rows reach the FX leg, and the leg is now six candidates
-    /// deep — which is why `MAX_CANDIDATES` had to grow past six.
+    /// The store's rows reach the FX leg, five candidates deep.
     #[test]
     fn the_store_rows_are_offered_to_the_fx_leg() {
         let (now, now_unix) = (Instant::now(), 1_786_579_250);
@@ -2972,8 +2881,8 @@ mod tests {
         let legs = hub.legs(&eurc(), &tick_at(now, now_unix));
         assert_eq!(
             legs.fx.iter().count(),
-            6,
-            "Pyth, three store venues, and both daily references"
+            5,
+            "three store venues and both daily references"
         );
         for source in fx_store::FX_STORE_SOURCES {
             assert!(
@@ -3035,7 +2944,7 @@ mod tests {
         );
         hub.fx_store_last_ok = Some(now);
         let legs = hub.legs(&eurc(), &tick_at(now, now_unix));
-        assert_eq!(legs.fx.iter().count(), 4, "the two absent venues drop out");
+        assert_eq!(legs.fx.iter().count(), 3, "the two absent venues drop out");
         assert!(!legs.fx.iter().any(|c| c.source == fx_store::SOURCE_OANDA));
     }
 
@@ -3226,42 +3135,9 @@ mod tests {
         // list — that ordering only decides who survives an over-full set.
         let (now, now_unix) = (Instant::now(), 1_786_579_250);
         let legs = full_hub(now, now_unix).legs(&eurc(), &tick_at(now, now_unix));
-        assert_eq!(legs.fx.iter().count(), 3, "Pyth and both daily references");
+        assert_eq!(legs.fx.iter().count(), 2, "both daily references");
         assert_eq!(legs.crypto_usdc.iter().count(), 4, "two CEX, two indices");
         assert_eq!(legs.usdc_usd.iter().count(), 2);
-    }
-
-    #[test]
-    fn the_trusted_fx_source_anchors_its_leg_and_keeps_its_half_width() {
-        // Pyth is the one source designated believable alone, so it anchors
-        // rather than averaging with the daily reference — and it must keep the
-        // confidence half-width Frankfurter cannot publish, or the
-        // fresh-but-uncertain regime (§1 fm6) goes unobservable.
-        let (now, now_unix) = (Instant::now(), 1_786_579_250);
-        let tick = tick_at(now, now_unix);
-        let legs = full_hub(now, now_unix).legs(&eurc(), &tick);
-        let fx = resolved(&legs, |l| l.fx, &tick);
-        assert_eq!(fx.reading.unwrap().value, 1.1500);
-        assert_eq!(fx.reading.unwrap().confidence, Some(0.0001));
-        // Pyth stands alone in the **fast** set: both daily references are
-        // reference class and so corroborate nothing about the live signal. They
-        // are not absent — they are fused into the estimate, and are still
-        // counted as healthy sources of the leg — but a rate that may be hours
-        // old is not a second opinion on where the market is right now, and
-        // reporting `Agreed` would say it was. Adding a *second* reference tier
-        // must not change that: two daily fixes agreeing with each other is
-        // still not corroboration of the fast signal.
-        assert_eq!(
-            fx.state,
-            ConsensusState::SingleTrusted,
-            "neither daily fix corroborates the fast signal"
-        );
-        assert_eq!(fx.n, 1);
-        assert_eq!(
-            fx.healthy().iter().flatten().count(),
-            3,
-            "but all three sources reach the estimator"
-        );
     }
 
     #[test]
@@ -3302,14 +3178,13 @@ mod tests {
         let tick = tick_at(now, now_unix);
         let m = eurc();
         let mut hub = full_hub(now, now_unix);
-        hub.pyth.clear();
         hub.coinbase.clear();
         hub.kraken.remove(USDC_KRAKEN_PAIR);
         // The er-api tier is cleared too, deliberately: what this test pins is
         // the *last source standing* path, and leaving two daily references in
         // place would make them corroborate each other and resolve to their
         // midpoint — a different case, covered by
-        // `the_two_daily_references_corroborate_each_other_when_pyth_drops`.
+        // `the_two_daily_references_corroborate_each_other`.
         hub.erapi.clear();
 
         let legs = hub.legs(&m, &tick);
@@ -3412,58 +3287,6 @@ mod tests {
         assert_eq!(basis.outlier, Some("coingecko"));
     }
 
-    /// The regression the review caught: a Pyth reading too stale for the
-    /// engine must hand the anchor to Frankfurter, not sit in the slot masking
-    /// it. The hand-off used to wait on a 24 h ceiling, so a 20-minute Hermes
-    /// outage darkened the anchor for the rest of the day while a healthy ECB
-    /// rate went unread.
-    #[test]
-    fn a_stale_pyth_reading_hands_the_anchor_over_instead_of_masking_it() {
-        let (now, now_unix) = (Instant::now(), 1_786_579_250);
-        let m = eurc();
-        let mut hub = full_hub(now, now_unix);
-        let (q, t) = hub.pyth[m.currency];
-        // 20 minutes old: inside the old 24 h ceiling, past the 15-minute bound.
-        hub.pyth.insert(
-            m.currency.to_string(),
-            (
-                FxQuote {
-                    publish_time: now_unix - 20 * 60,
-                    ..q
-                },
-                t,
-            ),
-        );
-        let tick = tick_at(now, now_unix);
-        let legs = hub.legs(&m, &tick);
-        let fx = resolved(&legs, |l| l.fx, &tick);
-        // The daily references carry it, and now there are two of them, so the
-        // handover lands on a combination of the pair rather than on one fix.
-        //
-        // Asserted as a strict range rather than the exact midpoint: the two
-        // references only average evenly because this fixture gives them the
-        // same publication instant and so an identical variance. Both are aged
-        // from publication now, so a fixture with realistically different
-        // vintages would weight them apart — deliberately, since that is the
-        // whole point of the age inflation — and a value assertion would then
-        // fail as though the price were wrong.
-        let v = fx.reading.unwrap().value;
-        assert!(
-            v > 1.1400 && v < 1.1420,
-            "the daily references should carry it, combined: {v}"
-        );
-        assert_eq!(fx.n, 2, "both references, and not the stale Pyth reading");
-        // The point of the test, stated directly rather than inferred from the
-        // count: the stale anchor is not among the healthy candidates.
-        assert!(
-            !fx.healthy()
-                .iter()
-                .flatten()
-                .any(|c| c.source == SOURCE_PYTH),
-            "a stale Pyth reading is not a healthy candidate"
-        );
-    }
-
     /// …but not while the FX session is shut. A Friday fix is *honestly* live
     /// all weekend — the reference bound has to clear a holiday-length
     /// publication gap, so three days is well inside it — and standing it up
@@ -3475,8 +3298,7 @@ mod tests {
     fn the_fx_fallback_is_suppressed_while_the_session_is_closed() {
         let (now, now_unix) = (Instant::now(), 1_786_579_250);
         let m = eurc();
-        let mut hub = full_hub(now, now_unix);
-        hub.pyth.clear();
+        let hub = full_hub(now, now_unix);
         let mut tick = tick_at(now, now_unix);
         tick.session = FxSession::Closed;
         assert!(hub.legs(&m, &tick).fx.is_empty());
@@ -3494,17 +3316,6 @@ mod tests {
         let zarp = *MARKETS.iter().find(|m| m.symbol == "ZARP").unwrap();
         hub.cg
             .insert(zarp.coingecko_id.unwrap().to_string(), (0.0605, now));
-        hub.pyth.insert(
-            zarp.currency.to_string(),
-            (
-                FxQuote {
-                    value: 0.0600,
-                    confidence: None,
-                    publish_time: now_unix,
-                },
-                now,
-            ),
-        );
         let tick = tick_at(now, now_unix);
         let legs = hub.legs(&zarp, &tick);
         assert!(zarp.coinbase_product.is_none() && zarp.kraken_pair.is_none());
@@ -3515,22 +3326,6 @@ mod tests {
             ConsensusState::SingleUnverified,
             "an index alone is exactly the uncorroborated case"
         );
-    }
-
-    #[test]
-    fn a_pyth_reading_ages_from_its_publish_time_not_from_receipt() {
-        // The weekend case: the poller keeps answering (receipt age ~0) with a
-        // rate published two hours ago. Ageing from receipt would show this as
-        // fresh forever and the crypto-only regime would never engage.
-        let now = Instant::now();
-        let q = FxQuote {
-            value: 1.15,
-            confidence: Some(0.0001),
-            publish_time: 1_786_579_250,
-        };
-        let r = pyth_reading(&q, now, now, 1_786_579_250 + 7_200);
-        assert_eq!(r.age, Duration::from_secs(7_200));
-        assert!(!r.fresh(Duration::from_secs(15 * 60)));
     }
 
     #[test]
@@ -3595,8 +3390,8 @@ mod tests {
         // The forward-skew guard, which here is just the receipt floor: a stamp
         // ahead of us must not pin the age at zero and report a frozen fix as
         // perpetually fresh. Taking the max of the two means a stamp can only
-        // ever make a reading older, never younger — so unlike `pyth_reading`
-        // this needs no explicit skew bound.
+        // ever make a reading older, never younger — so this needs no explicit
+        // skew bound.
         let now = Instant::now();
         let read_at = now - Duration::from_secs(600);
         let now_unix = 1_786_579_250;
@@ -3700,59 +3495,6 @@ mod tests {
     }
 
     #[test]
-    fn a_dead_poller_still_ages_a_recently_published_reading() {
-        // The converse: `publish_time` looks current but nothing has been
-        // received in an hour, so the receipt age floors the result.
-        let now = Instant::now();
-        let read_at = now - Duration::from_secs(3_600);
-        let q = FxQuote {
-            value: 1.15,
-            confidence: Some(0.0001),
-            publish_time: 1_786_579_250,
-        };
-        let r = pyth_reading(&q, read_at, now, 1_786_579_250);
-        assert!(r.age >= Duration::from_secs(3_600));
-    }
-
-    #[test]
-    fn a_skewed_clock_degrades_to_stale_rather_than_wrapping() {
-        // A `publish_time` in the future must not wrap into a huge age, and a
-        // nonsensical one must not read as fresh either.
-        let now = Instant::now();
-        let q = FxQuote {
-            value: 1.15,
-            confidence: None,
-            publish_time: 1_786_579_250,
-        };
-        // Ordinary sub-minute skew is tolerated: age floors at the receipt age.
-        let skewed = pyth_reading(&q, now, now, 1_786_579_250 - 30);
-        assert_eq!(skewed.age, Duration::ZERO);
-        // Clock absurdly ahead: clamped, and the cascade drops it for the
-        // Frankfurter tier rather than quoting off it.
-        let stale = pyth_reading(&q, now, now, 1_786_579_250 + 10_000_000);
-        assert_eq!(stale.age, MAX_PYTH_AGE);
-    }
-
-    /// The security lens's finding: `publish_time` is venue-supplied data used
-    /// as a clock, so a stamp far in the *future* must not pin the age at zero.
-    /// Left unbounded, a frozen rate re-served with a forward-dated stamp reads
-    /// as perpetually fresh — exactly what publish-time ageing exists to stop.
-    #[test]
-    fn a_far_future_publish_time_is_bogus_rather_than_freshest_possible() {
-        let now = Instant::now();
-        let q = FxQuote {
-            value: 1.15,
-            confidence: Some(0.0001),
-            publish_time: 1_786_579_250,
-        };
-        for ahead in [3_600i64, 86_400, 31_536_000] {
-            let r = pyth_reading(&q, now, now, 1_786_579_250 - ahead);
-            assert_eq!(r.age, MAX_PYTH_AGE, "{ahead}s ahead should read as bogus");
-            assert!(!r.fresh(Duration::from_secs(15 * 60)));
-        }
-    }
-
-    #[test]
     fn a_stalled_erapi_provider_is_dropped_though_its_poller_is_healthy() {
         // The failure the snapshot instant exists to catch, and the one the
         // receipt age cannot express: the poller answers every time, the
@@ -3792,8 +3534,8 @@ mod tests {
         let legs = hub.legs(&eurc(), &tick);
         assert_eq!(
             legs.fx.iter().count(),
-            2,
-            "Pyth and Frankfurter; the stalled tier stands aside"
+            1,
+            "Frankfurter alone; the stalled tier stands aside"
         );
         assert!(
             !legs.fx.iter().any(|c| c.source == SOURCE_ERAPI),
@@ -3815,17 +3557,16 @@ mod tests {
             ..tick_at(now, now_unix)
         };
         let legs = full_hub(now, now_unix).legs(&eurc(), &tick);
-        assert_eq!(
-            legs.fx.iter().count(),
-            1,
-            "only Pyth, which ages from its own publish time"
+        assert!(
+            legs.fx.is_empty(),
+            "no intraday tape here, so nothing stands"
         );
         assert!(!legs.fx.iter().any(|c| c.source == SOURCE_ERAPI));
         assert!(!legs.fx.iter().any(|c| c.source == SOURCE_FRANKFURTER));
     }
 
     #[test]
-    fn the_two_daily_references_corroborate_each_other_when_pyth_drops() {
+    fn the_two_daily_references_corroborate_each_other() {
         // What the second reference tier actually buys. With the fast anchor
         // gone, the fallback used to be one fix believed with nothing to check
         // it against — reported honestly as `SingleUnverified`, but still a
@@ -3835,8 +3576,7 @@ mod tests {
         let (now, now_unix) = (Instant::now(), 1_786_579_250);
         let tick = tick_at(now, now_unix);
         let m = eurc();
-        let mut hub = full_hub(now, now_unix);
-        hub.pyth.clear();
+        let hub = full_hub(now, now_unix);
 
         let legs = hub.legs(&m, &tick);
         let fx = resolved(&legs, |l| l.fx, &tick);
@@ -3861,7 +3601,7 @@ mod tests {
     #[test]
     fn a_sole_er_api_reference_resolves_the_leg_uncorroborated() {
         // The shape the NGN markets run in, simulated on the EUR fixture: with
-        // no Pyth reading and no ECB reference, er-api is the only source that
+        // no ECB reference, er-api is the only source that
         // answers and the leg still resolves off it rather than darking. The
         // currency here is incidental — EUR is one Frankfurter *does* price — so
         // what this pins is the sole-reference resolution path, not coverage.
@@ -3879,32 +3619,6 @@ mod tests {
             fx.state.is_uncorroborated(),
             "one reference fix alone is uncorroborated, not trusted"
         );
-    }
-
-    #[test]
-    fn an_absurdly_aged_pyth_reading_hands_the_anchor_to_the_daily_references() {
-        let now = Instant::now();
-        let now_unix = 1_786_579_250;
-        let mut hub = full_hub(now, now_unix);
-        // Re-stamp the Pyth reading as published long ago.
-        let m = eurc();
-        let (q, t) = hub.pyth[m.currency];
-        hub.pyth.insert(
-            m.currency.to_string(),
-            (
-                FxQuote {
-                    publish_time: now_unix - 10_000_000,
-                    ..q
-                },
-                t,
-            ),
-        );
-        let tick = tick_at(now, now_unix);
-        let legs = hub.legs(&m, &tick);
-        // Between the two fixes, not equal to either — see the strict-range note
-        // in `a_stale_pyth_reading_hands_the_anchor_over_instead_of_masking_it`.
-        let v = resolved(&legs, |l| l.fx, &tick).reading.unwrap().value;
-        assert!(v > 1.1400 && v < 1.1420, "the two daily references: {v}");
     }
 
     #[test]

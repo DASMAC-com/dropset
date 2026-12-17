@@ -123,7 +123,6 @@ COPY --from=builder /out/market-data-coinbase-ticker \
     /out/market-data-frankfurter \
     /out/market-data-kraken \
     /out/market-data-orca \
-    /out/market-data-pyth \
     /usr/local/bin/
 # The fair-value estimator, which is neither: it READS both tables and
 # publishes `fair_price`. Its own COPY rather than a line in either group

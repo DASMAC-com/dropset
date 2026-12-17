@@ -4,9 +4,9 @@ use crate::record::Batch;
 use anyhow::Result;
 use async_trait::async_trait;
 
-/// A data source. Implemented by poll adapters (REST via [`crate::HttpClient`],
-/// RPC via `crate::RpcPollSource`) and subscribe adapters (a stream bridged
-/// through [`crate::ChannelSource`]). The runner drives one source and neither
+/// A data source. Implemented by poll adapters (REST via
+/// [`crate::HttpClient`]) and subscribe adapters (a stream bridged through
+/// [`crate::ChannelSource`]). The runner drives one source and neither
 /// it nor the sinks know which drive shape it is.
 #[async_trait]
 pub trait Source: Send {

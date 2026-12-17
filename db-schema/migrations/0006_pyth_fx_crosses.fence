@@ -4,6 +4,5 @@
 # history, not current coverage.
 #
 # The seeded rows this migration adds are not declared here: `rows` pins an
-# exact count, and the roster is expected to grow. Its content is pinned by
-# market-data/tests/pyth_roster_agreement.rs instead.
+# exact count. Nothing reads the roster any more: its collector was removed.
 column pyth_fx_feeds.quote

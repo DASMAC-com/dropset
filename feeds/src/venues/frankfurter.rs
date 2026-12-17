@@ -167,7 +167,7 @@ impl Source for FrankfurterSnapshotSource {
     }
 }
 
-/// This source's [`Source::name`] — see [`crate::venues::pyth::FEED_NAME`] for
+/// This source's [`Source::name`] — see [`crate::venues::kraken::FEED_NAME`] for
 /// why the name is a constant rather than a literal at each use.
 pub const FEED_NAME: &str = "frankfurter";
 

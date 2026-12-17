@@ -47,7 +47,7 @@
 //! corroboration — otherwise the ladder's bottom rung is unreachable and the
 //! leg darks instead of degrading. OANDA is the roster's FX anchor by role
 //! (deepest history, real tick volume, a per-candle `complete` flag), so it
-//! carries that designation beside Pyth's. Twelve Data is untrusted by
+//! carries that designation. Twelve Data is untrusted by
 //! default: it is a fine corroborating tape and nobody has argued it should
 //! stand alone.
 //!
@@ -166,9 +166,7 @@ pub fn fx_candidate_kind(source: &str) -> Option<FxCandidateKind> {
 
 /// Whether a contributing source is a **live tape** rather than a slow fix.
 ///
-/// Takes the maker's own source tags, so it spans both the in-process Pyth
-/// anchor and the store's venues — the question "is this leg resting on
-/// something live" does not care which transport the reading arrived over.
+/// Takes the maker's own source tags for the store's venues.
 ///
 /// Used to decide whether an MVP market may quote at all: a leg composed
 /// entirely of daily fixes is a market pricing off yesterday, which the
@@ -189,19 +187,8 @@ pub fn is_tape_source(source: &str) -> bool {
     matches!(
         fx_candidate_kind(source),
         Some(FxCandidateKind::Tape | FxCandidateKind::TrustedTape | FxCandidateKind::GridTape)
-    ) || source == PYTH_SOURCE
+    )
 }
-
-/// The Pyth tag, duplicated from `tasks` rather than imported.
-///
-/// The reason is **layering, not a cycle** — an earlier version of this
-/// comment said cycle, which is simply wrong: Rust has no circular-import
-/// restriction between modules of one crate, and `tasks` already imports from
-/// here, so the reverse import would compile. What the duplication buys is
-/// that this module stays a leaf: it knows about venue tags, and nothing about
-/// the tick loop that consumes them. The two are pinned equal by a test in
-/// `tasks`, so the value cannot drift.
-const PYTH_SOURCE: &str = "pyth-hermes";
 
 /// Turn one store row into the [`Reading`] the engine should see, or `None`
 /// if the row must not be offered at all.

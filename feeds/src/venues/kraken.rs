@@ -449,8 +449,12 @@ impl KrakenSource {
     }
 }
 
-/// This source's [`Source::name`] — see [`crate::venues::pyth::FEED_NAME`] for
-/// why the name is a constant rather than a literal at each use.
+/// This source's [`Source::name`] — the key its liveness is recorded under by
+/// [`crate::HealthReporter`], and therefore the value a consumer must join on
+/// to attribute a reading to this venue. Exposed as a constant so that join
+/// has one definition: a consumer writing the name as a literal of its own
+/// would keep matching a renamed source only by luck, and the failure would
+/// be a silently empty dashboard panel rather than a build error.
 pub const FEED_NAME: &str = "kraken";
 
 #[async_trait]

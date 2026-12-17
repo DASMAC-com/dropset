@@ -367,7 +367,7 @@ fn stream<R: Read + Send + 'static>(pipe: Option<R>, symbol: &str, log: Logger) 
 
 #[cfg(test)]
 mod tests {
-    use super::{BotManager, LOCALNET_STORE_URL, STOP_GRACE, STORE_URL_ENV};
+    use super::{BotManager, LOCALNET_STORE_URL, STOP_GRACE};
     use crate::job::{JobEvent, Logger};
     use std::process::Command;
     use std::sync::mpsc;

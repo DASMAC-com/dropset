@@ -16,7 +16,7 @@
 //!
 //! | Engine leg    | Meaning           | Sources offered                                    |
 //! | ------------- | ----------------- | -------------------------------------------------- |
-//! | `fx`          | USD per fiat unit | Pyth Hermes (trusted), ECB/Frankfurter              |
+//! | `fx`          | USD per fiat unit | store tapes (OANDA trusted), ECB/Frankfurter, er-api |
 //! | `crypto_usdc` | USDC per token    | Coinbase `/USDC`, Kraken `/USD`, CoinGecko, CMC     |
 //! | `usdc_usd`    | USD per USDC      | Kraken `USDCUSD`, CoinGecko `usd-coin`             |
 //! | `static_usd`  | last-resort peg   | [`crate::config::MarketConfig::static_usd`]        |
@@ -37,11 +37,8 @@
 //!   [`crate::config::MARKETS`]), so it composes on its FX anchor with a pinned
 //!   basis. The engine drops its whole crypto candidate set unconditionally, so
 //!   a stray reading for it can never price it.
-//! - **Pyth is the one source designated believable alone**, because it
-//!   publishes a confidence half-width (without one the fresh-but-uncertain
-//!   regime, §1 fm6, is unobservable) and is aged from the publisher's clock.
-//!   That designation is also what lets it stand when it and the daily ECB
-//!   reference drift apart — a disagreement the leg still reports.
+//! - **OANDA is the one FX source designated believable alone** (read from the
+//!   market-data store; see `fx_store`), so a quote-on-one-venue rung exists.
 //! - **Staleness is the engine's rule, applied once.** The collection below no
 //!   longer pre-filters on freshness: a stale candidate simply does not count
 //!   toward its leg's consensus, so it cannot mask a live one either.

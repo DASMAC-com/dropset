@@ -21,9 +21,6 @@ tokio = { version = "1", features = [
 ] }
 tracing = "0.1"
 
-# Inner-instruction `data` arrives base58-encoded in the RPC `getTransaction`
-# response; decode it before handing blobs to a consumer's event decoder.
-bs58 = { version = "0.5", optional = true }
 # The async JSON-over-HTTPS client for REST poll sources. `rustls` matches the
 # store sink's TLS backend so a consumer never pulls in openssl.
 reqwest = { version = "0.12", default-features = false, features = [
@@ -44,8 +41,6 @@ orca_whirlpools_core = { version = "2.1", default-features = false, features = [
 solana-client = { version = "~3.1", optional = true }
 solana-commitment-config = { version = "3", optional = true }
 solana-pubkey = { version = "3", optional = true }
-solana-signature = { version = "3", optional = true }
-solana-transaction-status = { version = "~3", optional = true }
 # String-typed runtime queries (no compile-time `DATABASE_URL`, and no
 # `migrate`: the framework no longer creates `feed_cursors` — DDL belongs to
 # `dropset-db-schema`, the single schema owner).
@@ -114,22 +109,12 @@ default = []
 # store (the `feed_cursors` table).
 store = ["dep:sqlx"]
 # The HTTP-REST poll transport, and with it every REST venue adapter in
-# `venues` (Pyth Hermes, Coinbase candles + ticker, Kraken, CoinGecko,
-# CoinMarketCap, ECB/Frankfurter).
+# `venues` (Coinbase candles + ticker, Kraken, CoinGecko, CoinMarketCap,
+# ECB/Frankfurter, er-api and the keyed FX venues).
 http = ["dep:reqwest"]
-# The RPC-poll transport: a program's signature walk.
-rpc = [
-  "dep:solana-client",
-  "dep:solana-commitment-config",
-  "dep:solana-pubkey",
-  "dep:solana-signature",
-  "dep:solana-transaction-status",
-  "dep:bs58",
-]
 # The Orca Whirlpool spot adapter (`venues::orca`): reads pool and mint
 # accounts over JSON-RPC, so it carries the Solana client and Orca's SDK rather
-# than riding `http`. Kept apart from `rpc`, which is a signature walk and
-# needs none of the SDK.
+# than riding `http`.
 #
 # The client's `core-types` feature is its account-to-facade conversions
 # (`Whirlpool` into `WhirlpoolFacade` and the like), which
