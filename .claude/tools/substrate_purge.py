@@ -88,6 +88,7 @@ SESSION_ALLOWANCE_DAYS = 6
 MARKER_QUIET_DAYS = 7 + 1 + SESSION_ALLOWANCE_DAYS
 
 COUNTER_PREFIXES = (
+    # `plan-cycle-` may go from 2026-12-29, 14 days after the rename merged.
     "plan-cycle-",
     "schedule-cycle-",
     "curate-cycle-",

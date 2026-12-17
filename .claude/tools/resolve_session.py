@@ -438,20 +438,14 @@ def adopt_session(
     return "linked", f"{source} -> {target}"
 
 
-#: A kind retired by a rename, mapped to the role that replaced it. A daily
-#: session live across the rename keeps its old seed, counter, marker and
-#: snooze names, so the old kind stays readable for the day after the merge.
-LEGACY_KINDS = {"plan": "schedule"}
-
 #: The kinds `.claude/shell/init.zsh` actually seeds a daily id with — the
 #: scheduler's `schedule`, the curator's `curate` and the analyst's `analyze`
-#: (the `housekeeping` verb retired), then the legacy kinds. Anything else has
-#: no session to name.
-DAILY_KINDS = ("schedule", "curate", "analyze", *LEGACY_KINDS)
+#: (the `housekeeping` verb retired). Anything else has no session to name.
+DAILY_KINDS = ("schedule", "curate", "analyze")
 
 #: The daily kinds that cycle; `analyze` always seeds cycle 0
 #: (`_ds_daily_sid analyze 0`), so no counter file can move it.
-CYCLING_KINDS = ("schedule", "curate", *LEGACY_KINDS)
+CYCLING_KINDS = ("schedule", "curate")
 
 #: The kinds seeded by issue number instead of by day (`_ds_topic_sid chore
 #: <n>`), reached through ``--daily-id chore --tag <n>`` so a chore's tail has

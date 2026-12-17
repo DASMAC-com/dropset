@@ -19,10 +19,7 @@ Usage::
     python3 .claude/tools/daily_cycle.py --kind curate check
 
 The daily kind defaults to ``$DROPSET_DAILY_KIND``, which each launcher sets, else
-``schedule``; each kind keeps its own counter, marker and snooze file. The
-scheduler's retired kind ``plan`` stays readable (``rs.LEGACY_KINDS``) for a
-session launched under it: its files keep the old names, its role is the
-scheduler's.
+``schedule``; each kind keeps its own counter, marker and snooze file.
 
 * ``check`` prints one JSON line — the session's prefix (input + cache read +
   cache write on the last assistant usage), the role's threshold, ``due``, and
@@ -115,24 +112,18 @@ class DailyCycleError(Exception):
     """A user-facing failure: surfaced to stderr, exits 2."""
 
 
-def role_of(kind: str) -> str:
-    """The role a kind serves: a retired kind reads as the role that replaced it."""
-    return rs.LEGACY_KINDS.get(kind, kind)
-
-
 def prefix_threshold(kind: str) -> int:
     """The prefix size at which this kind's role is asked to cycle.
 
     An absent key, an unreadable config or a value below one all fall back to
     the default: the cycle check must never be lost to a config problem.
     """
-    role = role_of(kind)
     try:
         # Literal keys, so the manifest check finds each reader. A new daily
         # role is a branch here and a row in the manifest.
-        if role == "schedule":
+        if kind == "schedule":
             value = dev_config.get("cycle.scheduler_prefix_tokens")
-        elif role == "curate":
+        elif kind == "curate":
             value = dev_config.get("cycle.curator_prefix_tokens")
         else:
             return DEFAULT_PREFIX_TOKENS

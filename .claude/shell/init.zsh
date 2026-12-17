@@ -3310,8 +3310,7 @@ _ds_daily_cycle() {
 # THE DISPLAY NAME is `schedule-<day>` — the verb-form word for the scheduler,
 # beside the curator's `curate-<day>` (operator, 2026-10-26). The verb and its
 # skill followed the name, and so did the daily id seed, the cycle counter and
-# the markers (`schedule`; `daily_cycle.py` still reads the retired `plan`
-# kind for a session launched under it). The iTerm role stays `plan`.
+# the markers (`schedule`). The iTerm role stays `plan`.
 schedule() {
   local -a _ds_mcp_edits
   _ds_mcp_split "$@"
@@ -3557,13 +3556,6 @@ _ds_daily_role() {
   day="$(date +%Y%m%d)" name="$verb-$(date +%-d)"
   counter="$_DS_SUBSTRATE_DIR/$kind-cycle-$day"
   sid="$(_ds_daily_sid "$kind" "$(_ds_daily_cycle "$counter")" "$day")"
-  # For one day after the kind rename: a scheduler launched before it holds
-  # this display name under the retired `plan` id seed, so the guard below
-  # never sees it. Delete with `daily_cycle.py`'s legacy kind.
-  if [[ "$kind" == schedule ]] && _ds_session_exists "$(_ds_daily_sid plan \
-    "$(_ds_daily_cycle "$_DS_SUBSTRATE_DIR/plan-cycle-$day")" "$day")"; then
-    _ds_live_guard "$verb" "$name" || return 1
-  fi
   if _ds_session_exists "$sid"; then
     _ds_live_guard "$verb" "$name" || return 1
     local recorded="$(_ds_substrate_read "sessions/$sid")"

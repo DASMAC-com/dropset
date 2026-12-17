@@ -47,11 +47,11 @@ inert until it is wired". The hook:
 
 It skips a sub-agent's calls (a payload carrying `agent_id`), so a lens never
 spends the main session's crossing. It acts only when `$DROPSET_DAILY_KIND` is
-`schedule` or `curate` (or the retired `plan`), set by the launchers, so every
-other session pays one Python start per call and nothing else; `analyze` has no
-cycle loop. It fails open: any error writes nothing. Launched with
-`DROPSET_CYCLE_HOOK_LOG=1`, it logs each call's event, `agent_id` presence and
-whether a line fired to `.claude/session-substrate/cycle-due-hook.log`.
+`schedule` or `curate`, set by the launchers, so every other session pays one
+Python start per call and nothing else; `analyze` has no cycle loop. It fails
+open: any error writes nothing. Launched with `DROPSET_CYCLE_HOOK_LOG=1`, it
+logs each call's event, `agent_id` presence and whether a line fired to
+`.claude/session-substrate/cycle-due-hook.log`.
 
 ## The threshold
 
@@ -64,13 +64,6 @@ manifest row and a branch in `prefix_threshold`. The check prints the dollar
 cost per turn of replaying the prefix beside it, a figure and not a
 trigger. A no to the cycle ask moves the line out by a fifth of the
 role's threshold; that step has no key.
-
-**The retired names stay readable for the day after the rename.** The
-scheduler's kind was `plan`, and `plan_cycle.py` named the tool. A
-session launched under them keeps `plan-cycle-pending`, its snooze
-file and its id seed, so `daily_cycle.py` reads `plan` as the
-scheduler's kind (`LEGACY_KINDS`) and `plan_cycle.py` is a shim that
-runs it. Delete both the day after the merge.
 
 ## The hold
 
