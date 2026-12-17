@@ -335,6 +335,12 @@ impl BookSnapshot {
         &self.asks
     }
 
+    /// Both level lists, bids then asks, shared with this copy and not
+    /// copied.
+    pub fn levels(&self) -> (Arc<[Level]>, Arc<[Level]>) {
+        (Arc::clone(&self.bids), Arc::clone(&self.asks))
+    }
+
     /// The depth subscribed to, or `None` where the whole book is sent.
     pub fn depth_limit(&self) -> Option<u16> {
         self.depth_limit
