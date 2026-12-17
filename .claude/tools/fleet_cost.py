@@ -84,15 +84,14 @@ bucketed by the machine's own day:
     in another group — its bootstrap prompt's verb second (a daily role, or a
     session from before the record), ``unattributed`` last; an unknown token
     or ``unattributed`` prints under its own name in an ``other`` group. The
-    build, design and chore subtotals add a ``Claude $x (n)`` share: the
-    sessions keyed on a token whose launch also recorded ``<n>.claude`` as
-    ``yes`` (the title was ``Claude:`` work); the board row has none.
+    upkeep pass does not call it: its Cost block is the day table and the
+    stored digests' Sessions table.
 
 ``backfill-claude [--dry-run]``
     One-off: writes ``<n>.claude`` for every ``<n>.token`` with none, from
-    one Linear title read, so the seven-day rows are whole from the first
-    run. Never rewrites a flag; a number the read does not return stays
-    unflagged. Exit 2 when the read fails, nothing written.
+    one Linear title read, which the digest reads as a task's Claude or
+    product kind. Never rewrites a flag; a number the read does not return
+    stays unflagged. Exit 2 when the read fails, nothing written.
 
 **Substrate classes.** ``bedrock`` and ``subscription`` come from a marker: the
 session's own record (``sessions/<id>``, written when the launch creates

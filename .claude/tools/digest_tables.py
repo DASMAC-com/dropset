@@ -140,17 +140,17 @@ def _starred_key(session: dict) -> tuple[str, str]:
     """The role and model of a row that splits the subscription out: a model on
     the subscription carries ``*``, a session no verb launched is
     ``unattributed`` with no model."""
+    star = "*" if session.get("substrate") in SUBSCRIPTION_SUBSTRATES else ""
     if session.get("role") is None:
-        return UNATTRIBUTED, ""
+        # No model to carry the mark, so the role does, in a row of its own.
+        return UNATTRIBUTED + star, ""
     role, _ = group_key(session)
     model = model_name(session["model"]) if session.get("model") else ""
-    if session.get("substrate") in SUBSCRIPTION_SUBSTRATES:
-        model += "*"
-    return role, model
+    return role, model + star
 
 
 def _sorted_keys(groups) -> list[tuple[str, str]]:
-    return sorted(groups, key=lambda k: (k[0] == UNATTRIBUTED, k))
+    return sorted(groups, key=lambda k: (k[0].startswith(UNATTRIBUTED), k))
 
 
 def _usd(dollars: float) -> str:
@@ -227,7 +227,7 @@ def sessions_with_week(date: str, sessions: list[dict], week: list[dict]) -> lis
     body = table(heads, rows, 2)
     first, last = body[0].find("Sessions"), body[0].rfind("Sessions")
     title = "Sessions".ljust(first) + date.ljust(last - first) + "7 days"
-    starred = any(k[1].endswith("*") for k in {*day, *weekly})
+    starred = any(part.endswith("*") for k in {*day, *weekly} for part in k)
     return [title, *body, *([f"  {STAR_NOTE}"] if starred else [])]
 
 

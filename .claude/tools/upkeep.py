@@ -76,9 +76,9 @@ refuses the whole pass, since every later step assumes it.
     file, then the user-level one, every ``over-broad`` rule named), and the
     monthly refresh gate — mining the recent session digests when due and
     stamping the marker whatever the yield, writing no allow-rule;
-12. the fleet cost: ``fleet_cost local --by verb`` first, the last seven
-    local days and today so far, billed beside metered, with yesterday's
-    by-verb list under its line; then ``fleet_cost reconcile``, one line per
+12. the fleet cost: ``fleet_cost local`` first, the last seven local days and
+    today so far, billed beside metered, and the Sessions table the stored
+    digests give for yesterday and the days before it; then ``fleet_cost reconcile``, one line per
     UTC day (billed and drift, with its flag), the friction left to the
     digest;
 13. the session digest (``session_metrics digest``) over every transcript since
@@ -2334,6 +2334,8 @@ def stored_sessions(base: Path, table: dict) -> dict | None:
         except (OSError, ValueError):
             continue
         for s in twin.get("sessions", []):
+            if not isinstance(s, dict):
+                continue
             record = {k: s.get(k) for k in SESSION_FIELDS}
             # An older digest names the verb only: the role, without a kind.
             verb = s.get("verb")

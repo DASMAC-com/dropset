@@ -99,6 +99,14 @@ class DayTables(unittest.TestCase):
         total = next(ln for ln in lines if ln.lstrip().startswith("Total")).split()
         self.assertEqual([total[1], total[-2]], ["3", "4"])
 
+    def test_an_unattributed_subscription_session_is_its_own_starred_row(self):
+        bare = {**pr("u", 10), "role": None, "kind": None, "substrate": "anthropic"}
+        plain = {**pr("v", 10), "role": None, "kind": None}
+        lines = dt.day_lines("12-10", [bare, plain], week=[bare, plain])
+        rows = [ln.split()[0] for ln in lines[2:]]
+        self.assertEqual(rows[:2], ["unattributed", "unattributed*"])
+        self.assertEqual(lines[-1], f"  {dt.STAR_NOTE}")
+
     def test_unrecorded_turns_print_a_dash_not_zero(self):
         old = {**pr("o", 10), "turns": None}
         lines = dt.day_lines("12-10", [old, pr("n", 10)], week=[old, pr("n", 10)])

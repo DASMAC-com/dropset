@@ -111,11 +111,11 @@ What `fleet_cost.py` encodes (the rule and its cadence:
   session in the base checkout is keyed `schedule`, so each Bedrock
   planning cycle is a priced line of the per-issue table.
 - **The daily run.** The `upkeep` pass the `schedule` launcher runs
-  leads its cost section with `fleet_cost.py local --by verb`, the last
+  leads its cost section with `fleet_cost.py local`, the last
   seven days and today by the machine's local midnight: billed from
   Cost Explorer's hourly buckets (it needs the payer account's hourly
-  preference, and says so when it is off), beside the meter, with
-  spend by verb group under yesterday and the week. Then it calls
+  preference, and says so when it is off), beside the meter, then a
+  Sessions table from the stored digests. Then it calls
   `reconcile`, one line per UTC day (`10-28: $463 billed, drift +4.5%`),
   and the bootstrap says those lines out loud, so a rate change or a
   metering bug is flagged as soon as its day settles (D-2). Last,
