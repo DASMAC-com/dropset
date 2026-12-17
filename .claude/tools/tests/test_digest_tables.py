@@ -107,6 +107,18 @@ class DayTables(unittest.TestCase):
         self.assertEqual(rows[:2], ["unattributed", "unattributed*"])
         self.assertEqual(lines[-1], f"  {dt.STAR_NOTE}")
 
+    def test_the_week_label_and_the_widest_row_fit_the_block(self):
+        big = {
+            **pr("b", 10),
+            "role": None,
+            "kind": None,
+            "substrate": "anthropic",
+            "window_dollars": 12345.67,
+        }
+        lines = dt.day_lines("12-10", [big], week=[big], week_label="7 days (3 of 7)")
+        self.assertTrue(lines[0].endswith("7 days (3 of 7)"))
+        self.assertLessEqual(max(len(ln) for ln in lines), 100, "\n".join(lines))
+
     def test_unrecorded_turns_print_a_dash_not_zero(self):
         old = {**pr("o", 10), "turns": None}
         lines = dt.day_lines("12-10", [old, pr("n", 10)], week=[old, pr("n", 10)])

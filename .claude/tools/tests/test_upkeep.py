@@ -335,6 +335,13 @@ class ReportTests(unittest.TestCase):
             self.assertEqual([s["session_id"] for s in found["day"]], ["y"])
             # Today's digest is not a complete day, so it stays out.
             self.assertEqual(sorted(s["session_id"] for s in found["week"]), ["w", "y"])
+            # Fewer digests than days say so in the week's heading.
+            self.assertRegex(found["week_label"], r"^7 days \(2 of \d+\)$")
+            # A digest whose sessions value is null counts as read, empty.
+            (directory / "digest-2026-11-23.json").write_text('{"sessions": null}')
+            (directory / "digest-2026-11-24.json").write_text("[1]")
+            again = upkeep.stored_sessions(base, self.TABLE)
+            self.assertEqual(sorted(s["session_id"] for s in again["week"]), ["w", "y"])
             self.assertIsNone(upkeep.stored_sessions(base / "none", self.TABLE))
 
     def test_no_rendered_line_passes_the_column_cap(self):

@@ -184,10 +184,13 @@ def _by_session(sessions: list[dict]) -> list[dict]:
     return list(merged.values())
 
 
-def sessions_with_week(date: str, sessions: list[dict], week: list[dict]) -> list[str]:
+def sessions_with_week(
+    date: str, sessions: list[dict], week: list[dict], week_label: str = "7 days"
+) -> list[str]:
     """The Sessions table over a day and the seven days: the subscription's
     rows starred, a ``Total`` row, ``unattributed`` only when it holds a
-    session, the footnote only when a starred row prints."""
+    session, the footnote only when a starred row prints. ``week_label``
+    heads the second period, so a caller with fewer digests says so."""
     day = defaultdict(list)
     for s in sessions:
         day[_starred_key(s)].append(s)
@@ -226,7 +229,7 @@ def sessions_with_week(date: str, sessions: list[dict], week: list[dict]) -> lis
     heads += ["Sessions", "Cost"]
     body = table(heads, rows, 2)
     first, last = body[0].find("Sessions"), body[0].rfind("Sessions")
-    title = "Sessions".ljust(first) + date.ljust(last - first) + "7 days"
+    title = "Sessions".ljust(first) + date.ljust(last - first) + week_label
     starred = any(part.endswith("*") for k in {*day, *weekly} for part in k)
     return [title, *body, *([f"  {STAR_NOTE}"] if starred else [])]
 
@@ -236,11 +239,12 @@ def day_lines(
     sessions: list[dict],
     tokens: bool = False,
     week: list[dict] | None = None,
+    week_label: str = "7 days",
 ) -> list[str]:
     """The two day tables over a digest's session records; with ``week`` the
     Sessions table is the start-up block's, over a day and the seven days."""
     if week is not None:
-        return sessions_with_week(date, sessions, week)
+        return sessions_with_week(date, sessions, week, week_label)
     groups = defaultdict(list)
     for s in sessions:
         groups[group_key(s)].append(s)

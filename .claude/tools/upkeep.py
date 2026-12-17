@@ -2295,7 +2295,10 @@ def session_lines(sessions: dict, doc: bool) -> list[str]:
     (:func:`digest_tables.day_lines`); in the document copy each row is one
     list item."""
     lines = digest_tables.day_lines(
-        sessions["date"], sessions["day"], week=sessions["week"]
+        sessions["date"],
+        sessions["day"],
+        week=sessions["week"],
+        week_label=sessions.get("week_label", "7 days"),
     )
     if not doc:
         return lines
@@ -2327,13 +2330,15 @@ def stored_sessions(base: Path, table: dict) -> dict | None:
     if not days or yesterday is None:
         return None
     directory = base / session_digest.DIGEST_DIR
-    day, week = [], []
+    day, week, loaded = [], [], 0
     for date in days:
         try:
             twin = session_digest.load_twin(directory / f"digest-{date}.json")
-        except (OSError, ValueError):
+            found = twin.get("sessions") or []
+        except (OSError, ValueError, AttributeError, TypeError):
             continue
-        for s in twin.get("sessions", []):
+        loaded += 1
+        for s in found:
             if not isinstance(s, dict):
                 continue
             record = {k: s.get(k) for k in SESSION_FIELDS}
@@ -2346,7 +2351,8 @@ def stored_sessions(base: Path, table: dict) -> dict | None:
                 day.append(record)
     if not week:
         return None
-    return {"date": yesterday[5:], "day": day, "week": week}
+    label = "7 days" if loaded == len(days) else f"7 days ({loaded} of {len(days)})"
+    return {"date": yesterday[5:], "day": day, "week": week, "week_label": label}
 
 
 def render(
