@@ -1,3 +1,5 @@
+<!-- cspell:word chainlink -->
+
 <!-- cspell:word delisting -->
 
 # Dropset Dashboards — What They Show and Why
