@@ -70,7 +70,7 @@ never archived.** A passage whose issues are all Done or canceled, or that a
 later state of play supersedes, is deleted whole: there is no archive document,
 since what a design decided stays on its issue. The scheduler's notes fold into
 their sections; `In-session notes` is swept, keeping only the dated notes whose
-task has not merged, and no ruling, doctrine or method text survives outside
+task has not merged, and no doctrine or method text survives outside
 `In-session notes`. A provisional ruling is an entry, never a note: lift each
 whose tasks have all landed by the git log (the `--numbers` read of
 `planning_doc.py rulings`), saying which in your tab (`planning-document.md` →

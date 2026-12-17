@@ -148,8 +148,8 @@ three sources: a session's message handing over a leftover or follow-up because
 it is closing, has merged, or the item is outside its ratified body; a
 mid-flight change, from the worker or relayed by the scheduler; the operator's
 word in the curator's tab. Never on its own judgment: beside the handed filings
-it files only the architect task and a ruling note's task ("Where a ruling or
-finding goes"). A live session with the context
+it files only the architect task and a ruling's or finding's task ("Where a
+ruling or finding goes"). A live session with the context
 to write a full body may still file its own, and the curator does not send a
 hand-over back. A hand-over with no acknowledgement is **not handed**: the
 sender files it itself before its close. The scheduler keeps exactly one filing,
@@ -230,14 +230,16 @@ finding takes one path:
    Planning document, dated**, under `In-session notes`.
 1. The curator works out with the operator **where it belongs in the repo** —
    the skill or convention doc it governs, never a central rulings file — and
-   files a task that writes it there. The note carries that task's number.
-1. The note is **removed when the task merges**. A note that needs no home in
-   the repo is dropped, not kept.
+   files a task that writes it there. The note, or an entry's `Until merged:`,
+   carries that task's number.
+1. The note is **removed when the task merges**, an entry at the close-out. A
+   note that needs no home in the repo is dropped, not kept.
 1. A **practice note** — a session's reading of the operator's words, not yet
    confirmed — takes the same path, and is raised with the operator as a plain
    question in the curator's tab.
 1. At each bootstrap the curator asks the operator in its tab about **every
-   note older than 14 days**; on the operator's answer each is given a task,
+   note older than 14 days** (an entry unfiled that long likewise); on the
+   operator's answer each is given a task,
    re-dated or dropped. No note ages past 14 days unseen. Both asks are plain
    questions, never a batch checkbox: the ratify tool has no proposal kind for a
    note (operator, 2026-12-03).

@@ -913,13 +913,7 @@ def run_patch(argv: list[str]) -> int:
     composed = linear_patch.apply_ops(stored, ops)
     if composed == stored:
         raise PlanningDocError("the ops produced an identical body — nothing to write")
-    if rulings_changed(stored, composed):
-        _, bad = parse_rulings(composed)
-        if bad:
-            raise PlanningDocError(
-                f"nothing was written: the {RULINGS!r} section is malformed: "
-                + "; ".join(bad)
-            )
+    check_rulings(stored, composed)
 
     def summarize(before: str, after: str, note: str = "") -> str:
         heads = changed_headings(before, after)
@@ -1101,6 +1095,7 @@ def run_append_under(argv: list[str]) -> int:
     api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=PlanningDocError)
     title, stored = fetch(api_key, doc_id)
     composed = append_under(stored, args.heading, note)
+    check_rulings(stored, composed)
     summary = (
         f"{title} | under {args.heading!r}, {len(stored)} -> {len(composed)} chars"
     )
@@ -1111,6 +1106,7 @@ def run_append_under(argv: list[str]) -> int:
     _, fresh = fetch(api_key, doc_id)
     if fresh != stored:
         composed = append_under(fresh, args.heading, note)
+        check_rulings(fresh, composed)
         _, again = fetch(api_key, doc_id)
         if again != fresh:
             raise PlanningDocError(
@@ -1314,6 +1310,18 @@ def rulings_changed(before: str, after: str) -> bool:
     return [line for _, line in rulings_body(before)] != [
         line for _, line in rulings_body(after)
     ]
+
+
+def check_rulings(before: str, after: str) -> None:
+    """Refuse a write that leaves a changed rulings section malformed."""
+    if not rulings_changed(before, after):
+        return
+    _, bad = parse_rulings(after)
+    if bad:
+        raise PlanningDocError(
+            f"nothing was written: the {RULINGS!r} section is malformed: "
+            + "; ".join(bad)
+        )
 
 
 def _split(field: str) -> tuple[str, ...]:

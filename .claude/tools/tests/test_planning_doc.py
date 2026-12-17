@@ -1118,6 +1118,24 @@ class AppendUnderRun(unittest.TestCase):
                         )
         return code, out.getvalue(), err.getvalue(), calls
 
+    def test_a_malformed_entry_appended_under_the_rulings_is_refused(self):
+        stored = _doc((pd.RULINGS, E_PLAN))
+        with self.assertRaises(pd.PlanningDocError) as ctx:
+            self._run([self.doc(stored)], "- not an entry\n", "--heading", pd.RULINGS)
+        self.assertIn("nothing was written", str(ctx.exception))
+
+    def test_a_valid_entry_appended_under_the_rulings_is_written(self):
+        stored = _doc((pd.RULINGS, E_PLAN))
+        composed = pd.append_under(stored, pd.RULINGS, E_ALL + "\n")
+        code, _, _, calls = self._run(
+            [self.doc(stored), self.doc(stored), self.OK, self.doc(composed)],
+            E_ALL + "\n",
+            "--heading",
+            pd.RULINGS,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(calls[2][1]["content"], composed)
+
     def test_the_default_heading_writes_reads_back_with_zero_echo(self):
         note = "- a handoff pointer\n"
         composed = pd.append_under(

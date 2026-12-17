@@ -147,7 +147,8 @@ Otherwise, the full bootstrap:
 1. **Verify overnight landings with `git log`** and the In Review
    listing, never the Done column; name each chain a landing
    released. Check each PR the last close-out listed as
-   `queued at close` against the log (`fleet-winddown.md` → "The
+   `queued at close` against the log, naming it landed, or not landed
+   with its resume brief on the issue (`fleet-winddown.md` → "The
    terminal session"), and ask the operator about any provisional-ruling
    entry unfiled 14 days (`planning-document.md` → "Provisional
    rulings").
@@ -588,7 +589,7 @@ holds what the curator files.
 - a chore's dispatch: a chore-token item in Todo is the
   scheduler's;
 - the Planning document, outside the bootstrap and close-out
-  rewrites and its ruling notes.
+  rewrites and its ruling entries.
 
 ## Lifecycle
 
