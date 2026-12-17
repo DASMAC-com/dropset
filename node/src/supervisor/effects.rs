@@ -27,10 +27,15 @@ pub trait MarketExcluder: Send {
 
 /// Writes the supervisor's `task …` lines, its heartbeat and its `health
 /// file failed` line, and the panic hook's `fatal` line.
+///
+/// `task stop overran` has a method of its own: unlike the other `task …`
+/// lines it is not the state table's.
 pub trait TaskLog: Send {
     fn write(&mut self, line: &TaskLine);
     fn heartbeat(&mut self, beat: &Beat);
     fn health_file_failed(&mut self, failed: &WriteFailed);
+    /// `task stop overran`: a task a plan stopped was aborted at `deadline`.
+    fn stop_overran(&mut self, task: &TaskId, deadline: Duration);
     fn fatal(&mut self, line: &FatalLine);
 }
 
@@ -115,6 +120,7 @@ pub(crate) mod fake {
         Line(TaskLine),
         Beat(Beat),
         HealthFileFailed(WriteFailed),
+        StopOverran(TaskId, Duration),
         Fatal(FatalLine),
         Record(TaskStateRecord),
     }
@@ -181,6 +187,10 @@ pub(crate) mod fake {
 
         fn health_file_failed(&mut self, failed: &WriteFailed) {
             self.push(Seen::HealthFileFailed(failed.clone()));
+        }
+
+        fn stop_overran(&mut self, task: &TaskId, deadline: Duration) {
+            self.push(Seen::StopOverran(task.clone(), deadline));
         }
 
         fn fatal(&mut self, line: &FatalLine) {

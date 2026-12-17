@@ -1,24 +1,25 @@
 //! The state table: one event and what the supervisor knows of the task
 //! go in, the new state and the actions to carry out, in order, come out.
 //!
-//! | From      | To        | When                                                  |
-//! | --------- | --------- | ----------------------------------------------------- |
-//! | (new)     | `Running` | node start; a reload adds it; no stop asked           |
-//! | `Running` | `Backoff` | it failed, not parking, no stop asked                 |
-//! | `Running` | `Parked`  | it failed with `Config` or `Auth`, no stop asked      |
-//! | `Running` | `Stopped` | it ended, or was aborted, after a stop was asked      |
-//! | `Running` | `Stopped` | a run-once task returned `Ok`                         |
-//! | `Backoff` | `Running` | the wait ran out; it is started again                 |
-//! | `Backoff` | `Stopped` | a stop was asked during the wait; the wait is dropped |
-//! | `Parked`  | `Running` | a reload; every reload tries every parked task again  |
-//! | `Parked`  | `Stopped` | a stop was asked                                      |
+//! | From      | To       | When                                                   |
+//! | --------- | --------- | ------------------------------------------------------ |
+//! | (new)     | `Running` | node start; a plan starts it; no stop asked            |
+//! | `Running` | `Backoff` | it failed, not parking, no stop asked                  |
+//! | `Running` | `Parked`  | it failed with `Config` or `Auth`, no stop asked       |
+//! | `Running` | `Stopped` | it ended, or was aborted, after a stop was asked       |
+//! | `Running` | `Stopped` | it ended after a plan removed it; markets excluded     |
+//! | `Running` | `Stopped` | a run-once task returned `Ok`                          |
+//! | `Backoff` | `Running` | the wait ran out; it is started again                  |
+//! | `Backoff` | `Stopped` | a stop was asked, or a plan removed it; wait dropped   |
+//! | `Parked`  | `Running` | a reload tries it again, its failures in a row at zero |
+//! | `Parked`  | `Stopped` | a stop was asked, or a plan removed it                 |
 //!
-//! Three readings the rows leave open. A stop asked of a running task is
-//! not a transition: it stays `Running` until it ends, and sends no
-//! record. An aborted future arrives as an ending (`Failed`, `Panicked`
-//! or `ReturnedOk`), and only after a stop was asked. And a wait that
-//! runs out, or a reload, once a stop was asked goes to `Stopped`, not
-//! `Running`.
+//! Three readings the rows leave open. A stop asked of a running task,
+//! or its removal by a plan, is not a transition: it stays `Running`
+//! until it ends, and sends no record. An aborted future arrives as an
+//! ending (`Failed`, `Panicked` or `ReturnedOk`), and only after a stop
+//! was asked. And a wait that runs out, or a reload, once a stop was
+//! asked goes to `Stopped`, not `Running`.
 //!
 //! Any other pair cannot happen, and comes back as an `Unreachable`
 //! value, never a panic.
@@ -44,7 +45,11 @@ pub enum Event {
     /// a stopped task, a finished run-once one included, is skipped. For
     /// a task in `Backoff` the loop drops its pending restart.
     StopAsked,
-    /// A reload asked every parked task to be tried again.
+    /// A plan stops the task for good, and the loop then forgets it. The
+    /// loop sets `stop_asked` and `removed` first, and sends it only to a
+    /// task `Running`, in `Backoff` or `Parked`.
+    Removed,
+    /// A plan tried a parked task again, from zero failures in a row.
     Reload,
 }
 
@@ -57,6 +62,7 @@ impl Event {
             Self::ReturnedOk => "returned ok",
             Self::WaitRanOut => "wait ran out",
             Self::StopAsked => "stop asked",
+            Self::Removed => "removed",
             Self::Reload => "reload",
         }
     }
@@ -74,6 +80,9 @@ pub struct Task {
     pub failures: u32,
     /// Whether a stop has been asked. Every ending after it is `Stopped`.
     pub stop_asked: bool,
+    /// Whether a plan removed it: its ending, once it ends, excludes its
+    /// markets as a failure's does, with no line.
+    pub removed: bool,
 }
 
 /// A log line the supervisor writes, each named `task <variant>` in the
@@ -154,17 +163,26 @@ pub fn transition(task: &Task, event: &Event) -> Result<Outcome, Unreachable> {
         };
     };
     match (from, event) {
-        (Running, Event::StopAsked) => Ok(Outcome {
+        (Running, Event::StopAsked | Event::Removed) => Ok(Outcome {
             state: Running,
             failures: task.failures,
             actions: vec![],
         }),
         (Running, Event::Failed(_) | Event::Panicked | Event::ReturnedOk) => Ok(ended(task, event)),
-        (Backoff, Event::WaitRanOut) | (Parked, Event::Reload) if !task.stop_asked => {
-            Ok(restarted(task, from))
+        (Backoff, Event::WaitRanOut) if !task.stop_asked => Ok(restarted(task, from)),
+        // A retry starts the count again: a parked task waits on a change
+        // of config, not on time, so its count says nothing of the next run.
+        (Parked, Event::Reload) if !task.stop_asked => Ok(restarted(
+            &Task {
+                failures: 0,
+                ..*task
+            },
+            from,
+        )),
+        (Backoff, Event::WaitRanOut | Event::StopAsked | Event::Removed)
+        | (Parked, Event::Reload | Event::StopAsked | Event::Removed) => {
+            Ok(stopped(task, from, vec![]))
         }
-        (Backoff, Event::WaitRanOut | Event::StopAsked)
-        | (Parked, Event::Reload | Event::StopAsked) => Ok(stopped(task, from, vec![])),
         _ => Err(Unreachable {
             from: Some(from),
             event: event.name(),
@@ -219,9 +237,15 @@ fn stopped(task: &Task, from: TaskState, mut actions: Vec<Action>) -> Outcome {
 /// A running task's future ended: by an error, a panic or a return.
 fn ended(task: &Task, event: &Event) -> Outcome {
     // After a stop, however it ends means nothing: no failure line, no
-    // market excluded, no restart. A panic's note goes unread.
-    if task.stop_asked {
-        return stopped(task, TaskState::Running, vec![]);
+    // market excluded, no restart. A panic's note goes unread. A task a
+    // plan removed is gone for good, so its markets are excluded.
+    if task.stop_asked || task.removed {
+        let actions = if task.removed {
+            vec![Action::ExcludeMarkets]
+        } else {
+            vec![]
+        };
+        return stopped(task, TaskState::Running, actions);
     }
     let error_kind = match (event, task.runs) {
         (Event::ReturnedOk, Runs::Once) => {
@@ -287,6 +311,16 @@ mod tests {
             runs: Runs::Forever,
             failures: N,
             stop_asked: false,
+            removed: false,
+        }
+    }
+
+    /// A task a plan removed: the loop sets both flags.
+    fn removed(state: TaskState) -> Task {
+        Task {
+            stop_asked: true,
+            removed: true,
+            ..task(Some(state))
         }
     }
 
@@ -317,6 +351,7 @@ mod tests {
             Event::ReturnedOk,
             Event::WaitRanOut,
             Event::StopAsked,
+            Event::Removed,
             Event::Reload,
         ]
     }
@@ -377,6 +412,13 @@ mod tests {
                 vec![rec(Some(Running), Stopped, None, N)],
             ),
             (
+                "running to stopped after a removal",
+                removed(Running),
+                failed(),
+                Stopped,
+                vec![ExcludeMarkets, rec(Some(Running), Stopped, None, N)],
+            ),
+            (
                 "running to stopped, run once",
                 once,
                 Event::ReturnedOk,
@@ -402,20 +444,34 @@ mod tests {
                 vec![rec(Some(Backoff), Stopped, None, N)],
             ),
             (
+                "backoff to stopped, removed",
+                removed(Backoff),
+                Event::Removed,
+                Stopped,
+                vec![rec(Some(Backoff), Stopped, None, N)],
+            ),
+            (
                 "parked to running",
                 task(Some(Parked)),
                 Event::Reload,
                 Running,
                 vec![
-                    Log(LogLine::Restarted { failures: N }),
+                    Log(LogLine::Restarted { failures: 0 }),
                     Start,
-                    rec(Some(Parked), Running, None, N),
+                    rec(Some(Parked), Running, None, 0),
                 ],
             ),
             (
                 "parked to stopped",
                 task(Some(Parked)),
                 Event::StopAsked,
+                Stopped,
+                vec![rec(Some(Parked), Stopped, None, N)],
+            ),
+            (
+                "parked to stopped, removed",
+                removed(Parked),
+                Event::Removed,
                 Stopped,
                 vec![rec(Some(Parked), Stopped, None, N)],
             ),
@@ -428,15 +484,52 @@ mod tests {
     }
 
     #[test]
+    fn a_removal_of_a_running_task_waits_for_its_ending_and_then_excludes() {
+        let outcome = transition(&removed(Running), &Event::Removed).unwrap();
+        assert_eq!(
+            outcome,
+            Outcome {
+                state: Running,
+                failures: N,
+                actions: vec![]
+            }
+        );
+        for runs in [Runs::Forever, Runs::Once] {
+            for event in [failed(), config(), Event::Panicked, Event::ReturnedOk] {
+                let task = Task {
+                    runs,
+                    ..removed(Running)
+                };
+                let outcome = transition(&task, &event).unwrap();
+                assert_eq!(outcome.state, Stopped, "{event:?}");
+                let actions = [ExcludeMarkets, rec(Some(Running), Stopped, None, N)];
+                assert_eq!(outcome.actions, actions, "{event:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_retry_sets_the_failures_in_a_row_to_zero() {
+        let outcome = transition(&task(Some(Parked)), &Event::Reload).unwrap();
+        assert_eq!(outcome.failures, 0);
+        let waited = transition(&task(Some(Backoff)), &Event::WaitRanOut).unwrap();
+        assert_eq!(waited.failures, N, "a wait running out keeps the count");
+    }
+
+    #[test]
     fn every_pair_the_table_does_not_list_is_an_error_value() {
         let listed = |from: Option<TaskState>, stop_asked: bool, event: &Event| match from {
             None => *event == Event::Started && !stop_asked,
             Some(Running) => matches!(
                 event,
-                Event::Failed(_) | Event::Panicked | Event::ReturnedOk | Event::StopAsked
+                Event::Failed(_)
+                    | Event::Panicked
+                    | Event::ReturnedOk
+                    | Event::StopAsked
+                    | Event::Removed
             ),
-            Some(Backoff) => matches!(event, Event::WaitRanOut | Event::StopAsked),
-            Some(Parked) => matches!(event, Event::Reload | Event::StopAsked),
+            Some(Backoff) => matches!(event, Event::WaitRanOut | Event::StopAsked | Event::Removed),
+            Some(Parked) => matches!(event, Event::Reload | Event::StopAsked | Event::Removed),
             Some(Stopped) => false,
         };
         let mut unlisted = 0;
@@ -447,11 +540,12 @@ mod tests {
             Some(Parked),
             Some(Stopped),
         ] {
-            for stop_asked in [false, true] {
+            for (stop_asked, removed) in [(false, false), (true, false), (true, true)] {
                 for event in all_events() {
                     let result = transition(
                         &Task {
                             stop_asked,
+                            removed,
                             ..task(from)
                         },
                         &event,
@@ -471,8 +565,8 @@ mod tests {
                 }
             }
         }
-        // 34 per stop flag, plus a first start once a stop was asked.
-        assert_eq!(unlisted, 2 * 34 + 1);
+        // 36 per pair of flags, plus a first start once a stop was asked.
+        assert_eq!(unlisted, 3 * 36 + 2);
     }
 
     #[test]

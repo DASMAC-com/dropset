@@ -137,6 +137,7 @@ mod tests {
             runs: Runs::Forever,
             failures: 3,
             stop_asked: false,
+            removed: false,
         };
         let failed = transition(&task(TaskState::Running), &Event::Panicked).unwrap();
         total.record(&failed);

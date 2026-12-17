@@ -249,8 +249,9 @@ fn last_acts(log: &Logger, cause: Cause, pid_file: Option<PidFile>, unwritten: u
 
 /// The deadline of stage 1, execute and quote.
 const STAGE_ONE: Duration = Duration::from_secs(15);
-/// The deadline of stage 2, ingest, the refreshers and the sampler.
-const STAGE_TWO: Duration = Duration::from_secs(2);
+/// The deadline of stage 2, ingest, the refreshers and the sampler; also
+/// what a task a plan stops has before it is aborted.
+pub(crate) const STAGE_TWO: Duration = Duration::from_secs(2);
 /// The whole stop, from the signal; stage 3, the writer, has what is left.
 const STOP_LIMIT: Duration = Duration::from_secs(25);
 
