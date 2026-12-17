@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use common::{kill, log_line, node, node_in, tabled_msgs, Reap, RunDir, SETTING_PREFIX};
+use common::{kill, log_line, node, node_in, tabled_msgs, Reap, RunDir};
 
 /// The longest any one expected line may take to arrive.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -73,21 +73,16 @@ impl Running {
         }
     }
 
-    /// The next log line, past the settings' plain-text block.
+    /// The next log line, which must be JSON with a tabled `msg`.
     fn next_log(&self) -> Value {
-        loop {
-            let line = self.next(PATIENCE).expect("a line before the end");
-            if !line.starts_with(SETTING_PREFIX) {
-                return log_line(&line, &self.msgs);
-            }
-        }
+        let line = self.next(PATIENCE).expect("a line before the end");
+        log_line(&line, &self.msgs)
     }
 
     /// The `msg` of every log line still to come, until standard output
     /// closes, with the lines themselves.
     fn rest(&self) -> (Vec<String>, Vec<Value>) {
         let lines: Vec<Value> = std::iter::from_fn(|| self.next(PATIENCE))
-            .filter(|line| !line.starts_with(SETTING_PREFIX))
             .map(|line| log_line(&line, &self.msgs))
             .collect();
         let msgs = lines
@@ -126,7 +121,19 @@ fn started(test: &str, extra: &[(&str, &str)]) -> Running {
         .find(|(name, _)| *name == "DROPSET_NODE_WORKER_THREADS")
         .map_or(4, |(_, value)| value.parse::<u64>().expect("a number"));
     assert_eq!(first["workers"], workers, "the worker threads");
-    let beat = node.next_log();
+    // The settings' block: one `setting` line each, in name order.
+    let mut names = Vec::new();
+    let beat = loop {
+        let line = node.next_log();
+        if line["msg"] != "setting" {
+            break line;
+        }
+        names.push(line["name"].as_str().expect("a name").to_owned());
+    };
+    assert!(
+        !names.is_empty() && names.is_sorted(),
+        "the setting lines: {names:?}"
+    );
     assert_eq!(beat["msg"], "heartbeat", "after the start lines: {beat}");
     assert_eq!(beat["n"], 0, "beat 0");
     node

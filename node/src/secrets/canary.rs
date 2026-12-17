@@ -7,11 +7,13 @@
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
+use std::time::UNIX_EPOCH;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 
 use super::endpoint::{client_error, redact};
+use crate::logger::{render, Line};
 use crate::settings::{Settings, SettingsError};
 
 // Random-looking, so no piece of one can match a type or variant name in
@@ -401,7 +403,8 @@ fn no_fake_secret_reaches_any_output() {
 
     // The start log and the `Debug` of every type, settings first.
     let settings = Settings::from_env(snap(&populated())).expect("the populated env is valid");
-    output.extend(settings.log_lines());
+    let rendered = |line: &Line| render(line, UNIX_EPOCH);
+    output.extend(settings.log_lines().iter().map(rendered));
     output.push(format!("{settings:?}"));
     let list = super::parse_rpc("DROPSET_NODE_RPC_BASE", &rpc_base()).expect("valid");
     output.push(format!("{list:?}"));
@@ -436,7 +439,7 @@ fn no_fake_secret_reaches_any_output() {
             .check_chains(&["base", "solana"])
             .expect_err("solana has no list"),
     );
-    output.extend(settings.unmatched_rpc_lines(&[]));
+    output.extend(settings.unmatched_rpc_lines(&[]).iter().map(rendered));
     let driven: BTreeSet<String> = errors.iter().map(kind).collect();
     assert_eq!(driven, settings_kinds(), "every error kind is driven");
     for error in &errors {

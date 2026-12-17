@@ -58,10 +58,7 @@ fn stop(mut node: Reap, mut stdout: BufReader<ChildStdout>) -> Vec<Value> {
         .expect("read stderr");
     assert_eq!(stderr, "", "nothing on standard error");
     let msgs = tabled_msgs();
-    rest.lines()
-        .filter(|line| !line.starts_with(common::SETTING_PREFIX))
-        .map(|line| log_line(line, &msgs))
-        .collect()
+    rest.lines().map(|line| log_line(line, &msgs)).collect()
 }
 
 #[test]

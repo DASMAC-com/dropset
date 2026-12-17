@@ -66,12 +66,12 @@ impl Capture {
             .collect()
     }
 
-    /// Every line's `msg` but the heartbeat's.
+    /// Every line's `msg` but the heartbeat's and the settings' block.
     fn msgs(&self) -> Vec<String> {
         self.lines()
             .iter()
             .map(|line| line["msg"].as_str().unwrap().to_owned())
-            .filter(|msg| msg != "heartbeat")
+            .filter(|msg| msg != "heartbeat" && msg != "setting")
             .collect()
     }
 
@@ -280,6 +280,14 @@ async fn stage_three_sends_node_stopped_once_and_the_closed_queue_ends_the_write
             "shutting down"
         ]
     );
+    // The settings' block follows `started` straight away, in name order.
+    let lines = capture.lines();
+    let names: Vec<&str> = lines[1..]
+        .iter()
+        .take_while(|line| line["msg"] == "setting")
+        .map(|line| line["name"].as_str().unwrap())
+        .collect();
+    assert!(!names.is_empty() && names.is_sorted(), "{names:?}");
     let stopped = seen
         .batches()
         .concat()

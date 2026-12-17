@@ -1,0 +1,6 @@
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"setting","name":"AWS_REGION","value":"us-east-2","from":"set"}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"setting","name":"DROPSET_NODE_DB_PASSWORD","from":"unset"}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"setting","name":"DROPSET_NODE_DB_PORT","value":"5432","from":"default"}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"setting","name":"DROPSET_NODE_HEARTBEAT_SECS","value":"5","from":"set"}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"setting","name":"DROPSET_NODE_KRAKEN_SECRET","from":"set"}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"setting","name":"DROPSET_NODE_RPC_BASE","hosts":["one.example","two.example:8443"],"from":"set"}

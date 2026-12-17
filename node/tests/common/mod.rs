@@ -16,10 +16,6 @@ use serde_json::Value;
 /// overwrites it.
 pub const NODE: &str = env!("CARGO_BIN_EXE_dropset-node");
 
-/// The settings' plain-text start lines, which the line check skips until
-/// the event-lines design gives the `setting` line its fields.
-pub const SETTING_PREFIX: &str = "dropset-node setting ";
-
 /// The `msg` values in the table of lines in `docs/node.md`, which a unit
 /// test holds equal to the node's own list.
 pub fn tabled_msgs() -> Vec<String> {

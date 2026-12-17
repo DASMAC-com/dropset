@@ -468,10 +468,13 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::time::UNIX_EPOCH;
+
     use base64::engine::general_purpose::STANDARD;
     use base64::Engine;
 
     use super::*;
+    use crate::logger::{render, Line};
 
     fn snap(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
         pairs
@@ -499,6 +502,32 @@ mod tests {
             .expect_err("the snapshot is invalid")
             .iter()
             .map(ToString::to_string)
+            .collect()
+    }
+
+    /// Each start-log line as `<name> <value or hosts> <from>`, the hosts
+    /// joined by commas; the fixtures hold the lines' JSON.
+    fn shown(lines: &[Line]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|line| match line {
+                Line::Setting {
+                    name,
+                    value,
+                    hosts,
+                    from,
+                } => {
+                    let shown = value
+                        .clone()
+                        .or_else(|| hosts.as_ref().map(|h| h.join(",")));
+                    match shown {
+                        Some(shown) => format!("{name} {shown} {}", from.as_str()),
+                        None => format!("{name} {}", from.as_str()),
+                    }
+                }
+                Line::SettingUnused { name } => format!("{name} unused"),
+                other => panic!("not a start-log line: {other:?}"),
+            })
             .collect()
     }
 
@@ -715,8 +744,8 @@ mod tests {
             ]
         );
         assert_eq!(
-            s.unmatched_rpc_lines(&["base", "solana"]),
-            ["dropset-node setting DROPSET_NODE_RPC_BASES names no chain in the manifest; not used"]
+            shown(&s.unmatched_rpc_lines(&["base", "solana"])),
+            ["DROPSET_NODE_RPC_BASES unused"]
         );
     }
 
@@ -835,9 +864,8 @@ mod tests {
     fn the_run_directory_is_any_path_trimmed_and_never_empty() {
         let s = Settings::from_env(with(&[(RUN_DIR, " /run/dropset node \n")])).expect("valid");
         assert_eq!(s.run_dir(), Path::new("/run/dropset node"));
-        assert!(s.log_lines().contains(
-            &"dropset-node setting DROPSET_NODE_RUN_DIR /run/dropset node set".to_owned()
-        ));
+        assert!(shown(&s.log_lines())
+            .contains(&"DROPSET_NODE_RUN_DIR /run/dropset node set".to_owned()));
         assert_eq!(
             errors(with(&[(RUN_DIR, " ")])),
             ["DROPSET_NODE_RUN_DIR is set but empty"]
@@ -917,29 +945,48 @@ mod tests {
             (KRAKEN_SECRET, "a2V5"),
         ]))
         .expect("valid");
+        let lines = s.log_lines();
         assert_eq!(
-            s.log_lines(),
+            shown(&lines),
             [
-                "dropset-node setting DROPSET_NODE_COINBASE_KEY_ID unset",
-                "dropset-node setting DROPSET_NODE_COINBASE_SECRET unset",
-                "dropset-node setting DROPSET_NODE_DB_HOST db.internal set",
-                "dropset-node setting DROPSET_NODE_DB_NAME dropset set",
-                "dropset-node setting DROPSET_NODE_DB_PASSWORD set",
-                "dropset-node setting DROPSET_NODE_DB_PORT 5432 default",
-                "dropset-node setting DROPSET_NODE_DB_USER node default",
-                "dropset-node setting DROPSET_NODE_ENABLE ingest,record default",
-                "dropset-node setting DROPSET_NODE_FEE_REFRESH_SECS 3600 default",
-                "dropset-node setting DROPSET_NODE_HEARTBEAT_SECS 5 set",
-                "dropset-node setting DROPSET_NODE_KRAKEN_KEY_ID set",
-                "dropset-node setting DROPSET_NODE_KRAKEN_SECRET set",
-                "dropset-node setting DROPSET_NODE_QUEUE_MB 256 default",
-                "dropset-node setting DROPSET_NODE_RPC_BASE \
-                 one.example|ws.one.example,two.example:8443|two.example set",
-                "dropset-node setting DROPSET_NODE_RUN_DIR /tmp default",
-                "dropset-node setting DROPSET_NODE_SAMPLE_SECS 10 default",
-                "dropset-node setting DROPSET_NODE_WORKER_THREADS 4 default",
+                "DROPSET_NODE_COINBASE_KEY_ID unset",
+                "DROPSET_NODE_COINBASE_SECRET unset",
+                "DROPSET_NODE_DB_HOST db.internal set",
+                "DROPSET_NODE_DB_NAME dropset set",
+                "DROPSET_NODE_DB_PASSWORD set",
+                "DROPSET_NODE_DB_PORT 5432 default",
+                "DROPSET_NODE_DB_USER node default",
+                "DROPSET_NODE_ENABLE ingest,record default",
+                "DROPSET_NODE_FEE_REFRESH_SECS 3600 default",
+                "DROPSET_NODE_HEARTBEAT_SECS 5 set",
+                "DROPSET_NODE_KRAKEN_KEY_ID set",
+                "DROPSET_NODE_KRAKEN_SECRET set",
+                "DROPSET_NODE_QUEUE_MB 256 default",
+                "DROPSET_NODE_RPC_BASE one.example,two.example:8443 set",
+                "DROPSET_NODE_RUN_DIR /tmp default",
+                "DROPSET_NODE_SAMPLE_SECS 10 default",
+                "DROPSET_NODE_WORKER_THREADS 4 default",
             ]
         );
+        // A secret and an RPC list carry no `value`; only a list has `hosts`.
+        for line in &lines {
+            let Line::Setting {
+                name, value, hosts, ..
+            } = line
+            else {
+                panic!("not a setting line: {line:?}");
+            };
+            let secret = name.ends_with("_SECRET")
+                || name.ends_with("_KEY_ID")
+                || name.ends_with("_PASSWORD");
+            let list = name.starts_with(crate::secrets::RPC_PREFIX);
+            assert_eq!(value.is_none(), secret || list, "{name}");
+            assert_eq!(hosts.is_some(), list, "{name}");
+        }
+        let rendered: String = lines.iter().map(|l| render(l, UNIX_EPOCH)).collect();
+        for leak in ["hunter2", "kid", "a2V5", "/K", "ws.one.example"] {
+            assert!(!rendered.contains(leak), "{leak} reached the start log");
+        }
         assert!(!format!("{s:?}").contains("hunter2"));
     }
 
@@ -951,9 +998,9 @@ mod tests {
             (AWS_REGION, "us-east-2"),
         ]))
         .expect("valid");
-        let lines = s.log_lines();
-        assert_eq!(lines[0], "dropset-node setting AWS_REGION us-east-2 set");
-        assert!(lines.contains(&"dropset-node setting DROPSET_NODE_DB_PASSWORD unset".to_owned()));
+        let lines = shown(&s.log_lines());
+        assert_eq!(lines[0], "AWS_REGION us-east-2 set");
+        assert!(lines.contains(&"DROPSET_NODE_DB_PASSWORD unset".to_owned()));
     }
 
     #[test]
