@@ -1814,8 +1814,10 @@ _ds_iterm_disabled() {
 # or split, so a coprocess launched later would look under a different key than
 # the shell registered. Keep this rationale so the line is not "simplified" back
 # to the full id. A profile that still carries the same line writes the same
-# file with the same content, harmlessly.
-if [[ -n "${ITERM_SESSION_ID-}" ]] && ! _ds_iterm_disabled; then
+# file with the same content, harmlessly. Only a shell whose standard input is
+# a tty writes it: a non-tty shell that inherits the session id would put the
+# text "not a tty" over the real map.
+if [[ -n "${ITERM_SESSION_ID-}" && -t 0 ]] && ! _ds_iterm_disabled; then
   { tty > "/tmp/iterm-session-tty-${ITERM_SESSION_ID##*:}" } 2>/dev/null
 fi
 

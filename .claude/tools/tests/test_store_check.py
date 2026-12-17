@@ -161,6 +161,12 @@ class WalkTests(unittest.TestCase):
             ],
         )
 
+    def test_a_per_issue_servers_record_is_a_known_store(self):
+        repo = Checkout(self.tmp)
+        for name in ("3169.servers", "eng-3169.servers"):
+            write(repo.root / ".claude" / "session-substrate" / name, "playwright")
+        self.assertEqual(self.unknown(repo.root), [])
+
     def test_the_row_carries_the_path_size_and_age(self):
         repo = Checkout(self.tmp)
         write(repo.root / ".claude" / "stray.log", "12345")
