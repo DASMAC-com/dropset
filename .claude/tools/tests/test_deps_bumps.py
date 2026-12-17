@@ -232,6 +232,23 @@ class RunTests(unittest.TestCase):
                 run(["--advisories", str(path)], board=board, now=NOW)
             self.assertEqual(board.writes, [])
 
+    def test_a_list_written_over_a_malformed_ignore_entry_files_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "advisories.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "ran_at": NOW.isoformat(),
+                        "errors": ["ignores: audit.toml: line 2: X: no expiry"],
+                        "advisories": ADVISORIES,
+                    }
+                )
+            )
+            board = FakeBoard()
+            with self.assertRaisesRegex(DepsBumpsError, "malformed ignore"):
+                run(["--advisories", str(path)], board=board, now=NOW)
+            self.assertEqual(board.writes, [])
+
     def test_a_naive_stamp_or_a_malformed_row_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             naive = self.write(tmp, ADVISORIES, ran_at=NOW.replace(tzinfo=None))

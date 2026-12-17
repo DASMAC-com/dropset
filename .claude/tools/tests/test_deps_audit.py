@@ -311,6 +311,10 @@ class StoreWriteTests(unittest.TestCase):
                 ("RUSTSEC-1", "", "why"),
                 ("RUSTSEC-1", "soon", "why"),
                 ('X", "Y', "2027-01-01", "why"),
+                ("RUSTSEC-1\n", "2027-01-01", "why"),
+                ("RUSTSEC-1", "2027-01-01", "a\rb"),
+                ("RUSTSEC-1", "2027-01-01", "a b"),
+                ("RUSTSEC-1", "2027-01-01", "a b"),
             ):
                 with self.subTest(ident=ident, until=until, reason=reason):
                     with self.assertRaises(ValueError):
@@ -325,6 +329,31 @@ class StoreWriteTests(unittest.TestCase):
                 deps_audit.add_entry(
                     store, "cargo", "RUSTSEC-1", "2027-02-02", "again", False
                 )
+
+    def test_add_writes_the_date_in_the_form_the_parser_reads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = self.store(tmp)
+            deps_audit.add_entry(store, "cargo", "RUSTSEC-1", "20270101", "why", False)
+            reasons, problems = deps_audit.load_ignores(store, "audit.toml")
+            self.assertEqual(reasons["RUSTSEC-1"]["expires"], "2027-01-01")
+            self.assertEqual(problems, [])
+
+    def test_the_cli_remove_and_import_reach_the_store(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = ["--root", str(Path(tmp))]
+            source = Path(tmp) / "old.toml"
+            source.write_text(IGNORES)
+            argv = ["import", *root, "--ecosystem", "cargo", "--file", str(source)]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(deps_audit.main(argv), 0)
+                rm = ["remove", *root, "--id", "RUSTSEC-2025-0111"]
+                self.assertEqual(deps_audit.main(rm), 0)
+            store = deps_audit.store_dir(Path(tmp))
+            left = deps_audit.load_ignores(store, "audit.toml")[0]
+            self.assertEqual(list(left), ["RUSTSEC-2099-0001"])
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    deps_audit.main(["import", *root])
 
     def test_remove_drops_one_entry_and_keeps_the_rest(self):
         with tempfile.TemporaryDirectory() as tmp:

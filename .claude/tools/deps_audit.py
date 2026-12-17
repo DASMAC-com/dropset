@@ -70,8 +70,9 @@ one rule. The writes, each with ``--dry-run``:
     deps_audit.py import --ecosystem E --file PATH
 
 ``add`` refuses a missing reason or date; ``list`` ranks by expiry; ``import``
-reads today's format (a second machine's path) and skips, counting, ids already
-present.
+reads a list in the store's format (a second machine's path) and skips,
+counting, ids already present. A list file the store lacks reads as empty, so
+restore all three (``import`` once per ecosystem) before the next audit.
 
 **The advisory list.** ``--json`` always carries ``advisories``: every finding,
 ignored ones included, as ``id``, ``ecosystem`` (``rust`` / ``javascript`` /
@@ -364,12 +365,14 @@ def add_entry(
     """Add one ignore; a missing reason or date, a bad id and a duplicate are
     refused with a ``ValueError``."""
     reason = (reason or "").strip()
-    if not _IGNORE_ID.match(ident or ""):
+    if not _IGNORE_ID.fullmatch(ident or ""):
         raise ValueError(f"not an advisory id: {ident!r}")
-    if not reason or "\n" in reason:
-        raise ValueError("an ignore needs a one-line reason")
+    # `parse_ignores` reads by `splitlines`, which splits on more than `\n`; a
+    # reason built from an advisory title must not carry a line break.
+    if not reason or len(reason.splitlines()) != 1 or not reason.isprintable():
+        raise ValueError("an ignore needs a one-line, printable reason")
     try:
-        date.fromisoformat(until or "")
+        until = date.fromisoformat(until or "").isoformat()
     except ValueError:
         raise ValueError("an ignore needs an expiry date, YYYY-MM-DD") from None
     name = IGNORE_NAMES[ecosystem]
@@ -1270,7 +1273,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ecosystem", choices=tuple(IGNORE_NAMES))
     parser.add_argument("--until", help="add: the expiry, YYYY-MM-DD")
     parser.add_argument("--reason", help="add: why it is ignored")
-    parser.add_argument("--file", type=Path, help="import: a list in today's format")
+    parser.add_argument(
+        "--file", type=Path, help="import: a list in the store's format"
+    )
     parser.add_argument("--dry-run", action="store_true", help="write nothing")
     parser.add_argument("--full", action="store_true", help="list every advisory")
     parser.add_argument("--json", action="store_true", help="print the JSON twin")

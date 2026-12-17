@@ -328,6 +328,12 @@ def load_advisories(path: Path, now: datetime, max_age: float) -> list[dict]:
             f"{path} was written with no ignore store; filing nothing"
             " (restore it with deps_audit.py import)"
         )
+    if any(str(e).startswith("ignores:") for e in data.get("errors") or []):
+        # A malformed entry hides nothing it should: its advisory reads live.
+        raise DepsBumpsError(
+            f"{path} was written with a malformed ignore entry; filing nothing"
+            " (fix the store, then rerun the audit)"
+        )
     advisories = data.get("advisories")
     if not isinstance(advisories, list):
         raise DepsBumpsError(f"{path} carries no advisories list")
