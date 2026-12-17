@@ -142,7 +142,8 @@ def _starred_key(session: dict) -> tuple[str, str]:
     ``unattributed`` with no model."""
     if session.get("role") is None:
         return UNATTRIBUTED, ""
-    role, model = group_key(session)
+    role, _ = group_key(session)
+    model = model_name(session["model"]) if session.get("model") else ""
     if session.get("substrate") in SUBSCRIPTION_SUBSTRATES:
         model += "*"
     return role, model
@@ -150,6 +151,10 @@ def _starred_key(session: dict) -> tuple[str, str]:
 
 def _sorted_keys(groups) -> list[tuple[str, str]]:
     return sorted(groups, key=lambda k: (k[0] == UNATTRIBUTED, k))
+
+
+def _usd(dollars: float) -> str:
+    return f"${dollars:,.2f}"
 
 
 def _window_cost(members: list[dict]) -> float:
@@ -191,10 +196,10 @@ def sessions_with_week(date: str, sessions: list[dict], week: list[dict]) -> lis
                 *key,
                 str(len(d)) if d else "",
                 _num(sum(s.get("turns") or 0 for s in d)) if d else "",
-                sm.money(cost) if d else "",
-                sm.money(cost / len(d)) if d else "",
+                _usd(cost) if d else "",
+                _usd(cost / len(d)) if d else "",
                 str(len(w)) if w else "",
-                sm.money(_window_cost(w)) if w else "",
+                _usd(_window_cost(w)) if w else "",
             ]
         )
     total_week = _by_session(week)
@@ -204,10 +209,10 @@ def sessions_with_week(date: str, sessions: list[dict], week: list[dict]) -> lis
             "",
             str(len(sessions)),
             _num(sum(s.get("turns") or 0 for s in sessions)),
-            sm.money(_window_cost(sessions)),
+            _usd(_window_cost(sessions)),
             "",
             str(len(total_week)),
-            sm.money(_window_cost(total_week)),
+            _usd(_window_cost(total_week)),
         ]
     )
     heads = ["Role", "Model", "Sessions", "Turns", "Cost", "Per session"]

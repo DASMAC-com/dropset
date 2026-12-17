@@ -2299,7 +2299,8 @@ def session_lines(sessions: dict, doc: bool) -> list[str]:
     )
     if not doc:
         return lines
-    return [lines[0], *(f"- {line.strip()}" for line in lines[1:])]
+    # The title and the column heads stay plain; each row is one item.
+    return [*lines[:2], *(f"- {line.strip()}" for line in lines[2:])]
 
 
 SESSION_FIELDS = (
@@ -2334,7 +2335,10 @@ def stored_sessions(base: Path, table: dict) -> dict | None:
             continue
         for s in twin.get("sessions", []):
             record = {k: s.get(k) for k in SESSION_FIELDS}
-            record["role"] = record["role"] or ("task" if s.get("verb") else None)
+            # An older digest names the verb only: the role, without a kind.
+            verb = s.get("verb")
+            if record["role"] is None and verb in session_digest.ROLES:
+                record["role"] = verb
             week.append(record)
             if date == yesterday:
                 day.append(record)
