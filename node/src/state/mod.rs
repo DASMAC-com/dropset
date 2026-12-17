@@ -278,6 +278,19 @@ impl StateStore {
     }
 }
 
+/// The `market status` line for a change from `previous` to `state`.
+fn status_line(entry: &Entry, previous: &MarketState, state: &MarketState) -> Line {
+    const MICROS_PER_SEC: u64 = 1_000_000;
+    let lasted = state.since().since(previous.since());
+    Line::MarketStatus {
+        market: entry.market.as_str().to_owned(),
+        venue: entry.venue.as_str().to_owned(),
+        status: state.status(),
+        previous: previous.status(),
+        previous_secs: lasted.checked_div(MICROS_PER_SEC).unwrap_or(0),
+    }
+}
+
 /// A store for a test outside this module.
 #[cfg(test)]
 pub(crate) mod fake {
@@ -295,18 +308,5 @@ pub(crate) mod fake {
         let markets = markets.iter().map(|market| (market.clone(), load.clone()));
         let store = StateStore::new(markets, records, Arc::new(lines.clone()));
         (Arc::new(store), queued, lines)
-    }
-}
-
-/// The `market status` line for a change from `previous` to `state`.
-fn status_line(entry: &Entry, previous: &MarketState, state: &MarketState) -> Line {
-    const MICROS_PER_SEC: u64 = 1_000_000;
-    let lasted = state.since().since(previous.since());
-    Line::MarketStatus {
-        market: entry.market.as_str().to_owned(),
-        venue: entry.venue.as_str().to_owned(),
-        status: state.status(),
-        previous: previous.status(),
-        previous_secs: lasted.checked_div(MICROS_PER_SEC).unwrap_or(0),
     }
 }
