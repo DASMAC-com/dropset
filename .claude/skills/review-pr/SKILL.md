@@ -374,8 +374,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    "Commits and PRs"), title and body written to `<scratch>/body.md` — the
    guard never sees MCP writes. Step 17's gate takes it as `--body-file`: the
    `no_ai_attribution.py --scan`, then `rehearse_revert_check.py`, then the
-   PR body write, each refusing (exit 2) before the next and before anything
-   moves. `body scan exit 1` → strip, re-run `/pr-title-description`, re-run
+   PR body write, each refusing (exit 2) before the next and before the
+   signing. `body scan exit 1` → strip, re-run `/pr-title-description`, re-run
    the gate; a rehearsal `absent` is a finding, `skipped` needs the body to
    say it merges under the skip, `hold` is unanswered, never clean.
 

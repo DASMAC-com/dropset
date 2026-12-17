@@ -668,8 +668,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--gate-output",
         type=Path,
-        help="a background gate or wait run's output file: its last line "
-        "heads the summary, so no `read_result.py --tail` turn precedes it",
+        help="a background run's output file whose last line heads the "
+        "summary; by default `<--ci file>.line`, which `ci_runs.py gate` writes",
     )
     parser.add_argument(
         "--issue-body",

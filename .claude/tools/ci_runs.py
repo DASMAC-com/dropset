@@ -32,7 +32,9 @@ head can trail it: the head is re-read until it matches (bounded), and a run
 on that SHA is kept either way. ``resign_branch.py resign`` calls it after
 its force-push.
 
-``gate`` is ``review-pr``'s merge gate in one call: the reviewed-fingerprint
+``gate`` is ``review-pr``'s merge gate in one call: with ``--body-file``, the
+PR body's attribution scan, revert rehearsal and write (:func:`body_checks`,
+the body edited before the capture below); the reviewed-fingerprint
 capture (``review_diff.py --gate-only``) and, with ``--mergeable-out``, the
 mergeability read (``wait_for_checks.py --mergeable``), either refusing with
 nothing moved unless green (:func:`entry_checks`); then ``resign_branch.py
@@ -41,7 +43,7 @@ resign``, ``trigger``, the local gate (``verify_head.py --full``) and
 folded into one line that opens with the full fingerprint::
 
     python3 .claude/tools/ci_runs.py gate --pr 771 --base main --ready \\
-      --mergeable-out <scratch>/mergeable.json \\
+      --body-file <scratch>/body.md --mergeable-out <scratch>/mergeable.json \\
       --snapshot <scratch>/pre-wait.diff --verdict-out <scratch>/ci.json
 
 The line ends with the wait verdict's decisive fields (:func:`decisive`: the
@@ -49,7 +51,8 @@ counts, the failing checks and each failed step's ``next_command``) and, on a
 green, a ``fresh:`` segment from a post-wait ``review_diff.py --gate-only``
 re-check (:func:`freshness`: base freshness, the fingerprint against the
 entry capture's), so neither a read of the verdict file nor a re-diff
-follows the gate.
+follows the gate. The final line also lands in ``<verdict-out>.line`` (with the
+exit code), which ``review_summary.py --ci`` heads its summary with.
 
 **The order is read at each gate** from ``gate.start_together`` (the dev
 config, so a change needs no relaunch). ``true`` or unset: re-sign,

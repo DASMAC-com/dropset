@@ -403,6 +403,33 @@ class MainTest(unittest.TestCase):
             ci_runs.main(["trigger"], runner=FakeRunner([]))
         self.assertEqual(caught.exception.code, 2)
 
+    def test_a_body_that_fails_its_scan_refuses_the_gate_and_leaves_its_line(self):
+        calls: list[list[str]] = []
+
+        def runner(argv):
+            calls.append(argv)
+            if argv[1:2] and argv[1].endswith("no_ai_attribution.py"):
+                return 1, "", "Blocked: attribution"
+            return 0, "", ""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            verdict = Path(tmp) / "ci.json"
+            line = Path(f"{verdict}.line")
+            line.write_text("stale\n")  # an earlier run's line is cleared
+            code, _, err = self.call(
+                ["gate", "--pr", "7", "--base", "main", "--body-file", "b.md",
+                 "--snapshot", str(Path(tmp) / "s.diff"),
+                 "--verdict-out", str(verdict)],
+                runner,
+            )  # fmt: skip
+            self.assertEqual(code, 2)
+            self.assertIn("body scan exit 1", err)
+            self.assertEqual(line.read_text().splitlines()[-1], "[exited with code 2]")
+            self.assertNotIn("stale", line.read_text())
+        # Only the scan ran: nothing was written, signed or triggered.
+        self.assertFalse(any(c[0] == "gh" for c in calls))
+        self.assertFalse(any("rehearse" in " ".join(c) for c in calls))
+
 
 class GateTest(unittest.TestCase):
     """``gate``: re-sign, then trigger, then wait, folded into one line."""
