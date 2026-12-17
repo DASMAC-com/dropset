@@ -675,10 +675,14 @@ def recapture_segment(base: str) -> str:
 
     import review_diff
 
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+    buf, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
         code = review_diff.run(["review_diff.py", "--base", base, "--paths-only"])
-    shown = json.loads(buf.getvalue())
+    try:
+        shown = json.loads(buf.getvalue())
+    except ValueError as exc:
+        said = (err.getvalue().strip().splitlines() or [str(exc)])[-1]
+        raise RuntimeError(f"review_diff printed no verdict: {said}") from exc
     blockers = shown.get("blockers") or []
     return (
         f"recapture: {'ready' if shown.get('ready') else 'NOT ready'} "

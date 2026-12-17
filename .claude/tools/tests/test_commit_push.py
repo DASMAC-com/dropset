@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -127,6 +128,15 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(
             segment, "recapture: NOT ready 12 lines, fingerprint ab, stale (exit 1)"
         )
+
+    def test_recapture_segment_names_the_cause_when_no_verdict_prints(self):
+        def fake(argv):
+            print("review_diff: boom", file=sys.stderr)
+            return 2
+
+        with mock.patch("review_diff.run", fake):
+            with self.assertRaisesRegex(RuntimeError, "boom"):
+                cp.recapture_segment("main")
 
     def test_an_unknown_word_refuses_the_commit_naming_every_word(self):
         handed = []

@@ -128,7 +128,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
 1. **Run lint** — one backgrounded call per lint point, acted on only
    when its `sha` is HEAD's (`docs/ci.md` → "8. Local-first remote
    runs"); the opening rebase's `--verify` already wrote this gate file, so
-   read it instead of starting a run, and run this only for a later lint point:
+   read it instead of starting a run, and run this only for a later lint point
+   or when that file is absent, stale (`head=` not HEAD) or not green; the
+   opening call's non-zero exit is read first (`rebase.md` → "Exit codes"):
 
    ```sh
    python3 .claude/tools/verify_head.py \
@@ -435,8 +437,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
      --verdict-out <scratch>/ci.json --then-mergeable
    ```
 
-   On green, `--then-mergeable` carries the `mergeability` verdict, which
-   the handoff reads instead of its own re-read.
+   On green, `--then-mergeable` carries the `mergeability` verdict (exit 1 on a
+   green `hint` means read that block: conflicting, unknown or a failed probe)
+   for the handoff's re-read.
 
    Never poll, in any wait here: no `sleep` loop, no `jq`, no bare
    `--watch`. Say once, then silent; an interrupted wait reads
@@ -482,8 +485,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    approve. Otherwise one `AskUserQuestion` authorizes the enqueue;
    never without one, never plain text.
 
-   - **Re-read mergeability**: the wait's `mergeability` block when this
-     session's HEAD is unmoved since it, else
+   - **Re-read mergeability**: the wait's `mergeability` block on an unasked
+     in-band handoff with HEAD unmoved since it; after an ask, or a base move
+     during the wait, re-read:
      `wait_for_checks.py --mergeable <number>`: `blocking` → neither; resolve by
      step 2 and re-run from there. Only `green` proceeds.
    - **Re-grade step 3**: a part neither filed nor dropped blocks.
