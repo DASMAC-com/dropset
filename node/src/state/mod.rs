@@ -12,11 +12,11 @@ mod writer;
     not(test),
     expect(unused_imports, reason = "`MarketGone` is matched by the readers")
 )]
-pub use reader::{MarketGone, MarketReader};
+pub use reader::{MarketGone, MarketReader, MarketsReader};
 pub use writer::StateWriter;
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::load::venue::VenueLoad;
 use crate::logger::Line;
@@ -30,8 +30,22 @@ pub type Clock = Arc<dyn Fn() -> UnixMicros + Send + Sync>;
 /// Every market's current state, shared as `Arc<StateStore>`. The
 /// supervisor builds it once, before any task starts.
 pub struct StateStore {
-    markets: BTreeMap<MarketId, Arc<Entry>>,
+    /// Taken by `subscribe`, `get`, `markets`, `writer`, `task_ended` and
+    /// `reload`; never by a publish, since a writer holds its own entries.
+    markets: RwLock<Markets>,
     shared: Arc<Shared>,
+    /// The current set, for `watch_markets`; published once per reload
+    /// that changes it.
+    set: Publisher<Vec<MarketId>>,
+}
+
+/// The store's map of markets.
+#[derive(Default)]
+struct Markets {
+    current: BTreeMap<MarketId, Arc<Entry>>,
+    /// The writer's side of each market removed in this run of the node,
+    /// so one added back continues its generation.
+    removed: BTreeMap<MarketId, WriterSide>,
 }
 
 /// What every market's publish shares: the record sender and where the
@@ -103,45 +117,111 @@ impl StateStore {
         log: Arc<dyn RecordsLog>,
         clock: Clock,
     ) -> StateStore {
-        // One reading for every market's first state.
-        let since = clock();
-        let markets: BTreeMap<_, _> = markets
-            .into_iter()
-            .map(|(market, load)| {
-                let entry = Entry {
-                    venue: market.venue(),
-                    market: market.clone(),
-                    state: topic(MarketState::Syncing { since }),
-                    load,
-                    side: Mutex::default(),
-                };
-                (market, Arc::new(entry))
-            })
-            .collect();
-        // A first state sends its record and writes no line.
-        for market in markets.keys() {
-            records.send(Record::Status {
-                market: market.clone(),
-                status: Status::Syncing,
-                previous: None,
-                at: since,
-            });
-        }
         let shared = Arc::new(Shared {
             records,
             log,
             clock,
         });
-        StateStore { markets, shared }
+        let store = StateStore {
+            markets: RwLock::default(),
+            shared,
+            set: topic(vec![]),
+        };
+        store.add(&mut store.write(), markets);
+        store.set.publish(store.markets());
+        store
+    }
+
+    fn read(&self) -> RwLockReadGuard<'_, Markets> {
+        self.markets.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The map, through a poisoned lock too: a reload changes it only
+    /// after each of its publishes is done.
+    fn write(&self) -> RwLockWriteGuard<'_, Markets> {
+        self.markets.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Adds each market the map does not have: syncing since one clock
+    /// reading, one record each and no line. Whether any was added.
+    fn add(
+        &self,
+        map: &mut Markets,
+        added: impl IntoIterator<Item = (MarketId, VenueLoad)>,
+    ) -> bool {
+        let since = (self.shared.clock)();
+        let mut any = false;
+        for (market, load) in added {
+            if map.current.contains_key(&market) {
+                continue;
+            }
+            let side = map.removed.remove(&market);
+            // A market removed earlier in this run was last excluded,
+            // removed; its generation carries on.
+            let previous = side.as_ref().map(|_| Status::Excluded(Reason::Removed));
+            let entry = Entry {
+                venue: market.venue(),
+                market: market.clone(),
+                state: topic(MarketState::Syncing { since }),
+                load,
+                side: Mutex::new(side.unwrap_or_default()),
+            };
+            map.current.insert(market.clone(), Arc::new(entry));
+            self.shared.records.send(Record::Status {
+                market,
+                status: Status::Syncing,
+                previous,
+                at: since,
+            });
+            any = true;
+        }
+        any
+    }
+
+    /// The supervisor's one call during a manifest reload, after the
+    /// removed markets' tasks have ended and before any new task starts.
+    /// Each market in `removed` is published as excluded, removed, record
+    /// and line included, and its entry goes: `subscribe` and `get` return
+    /// nothing for it, and a reader still held sees `MarketGone` once its
+    /// task's writer is dropped. Each market in `added` starts as at
+    /// start. A reader sees the whole change at once; a market the reload
+    /// does not name is not touched.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the supervisor's reload calls it")
+    )]
+    pub fn reload(
+        &self,
+        added: impl IntoIterator<Item = (MarketId, VenueLoad)>,
+        removed: &[MarketId],
+    ) {
+        let mut map = self.write();
+        let mut changed = false;
+        for market in removed {
+            let Some(entry) = map.current.remove(market) else {
+                continue;
+            };
+            let mut side = entry.lock();
+            let update = Publish::Excluded(Reason::Removed);
+            writer::publish_locked(&self.shared, &entry, &mut side, update);
+            map.removed
+                .insert(market.clone(), std::mem::take(&mut *side));
+            changed = true;
+        }
+        changed |= self.add(&mut map, added);
+        if changed {
+            self.set.publish(map.current.keys().cloned().collect());
+        }
     }
 
     /// The handle for one run of a task owning `markets`. A market the
     /// store does not have is left out, so a publish for it panics.
     pub fn writer(&self, markets: &[MarketId]) -> StateWriter {
+        let map = self.read();
         let owned = markets
             .iter()
             .filter_map(|market| {
-                let entry = self.markets.get(market)?;
+                let entry = map.current.get(market)?;
                 Some((market.clone(), Arc::clone(entry)))
             })
             .collect();
@@ -153,7 +233,8 @@ impl StateStore {
     /// record and line included. One already excluded keeps its reason
     /// and its time. Each must be rebuilt before it is live again.
     pub fn task_ended(&self, markets: &[MarketId]) {
-        for entry in markets.iter().filter_map(|market| self.markets.get(market)) {
+        let map = self.read();
+        for entry in markets.iter().filter_map(|market| map.current.get(market)) {
             let mut side = entry.lock();
             side.rebuild_due = true;
             if !matches!(entry.state.value(), MarketState::Excluded { .. }) {
@@ -166,13 +247,24 @@ impl StateStore {
     /// A reader of one market, which has seen its state now; `None` for a
     /// market the store does not have.
     pub fn subscribe(&self, market: &MarketId) -> Option<MarketReader> {
-        let entry = self.markets.get(market)?;
+        let entry = Arc::clone(self.read().current.get(market)?);
         Some(MarketReader::new(entry.state.reader()))
     }
 
     /// One market's state now, with no subscription.
     pub fn get(&self, market: &MarketId) -> Option<MarketState> {
-        Some(self.markets.get(market)?.state.value())
+        Some(self.read().current.get(market)?.state.value())
+    }
+
+    /// The markets the store has now.
+    pub fn markets(&self) -> Vec<MarketId> {
+        self.read().current.keys().cloned().collect()
+    }
+
+    /// A reader of the set of markets, which has seen the set now.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the reload's readers watch it"))]
+    pub fn watch_markets(&self) -> MarketsReader {
+        MarketsReader::new(self.set.reader())
     }
 }
 

@@ -43,6 +43,9 @@ pub enum Reason {
     Unsupported,
     /// The venue says the market is not trading. Raised by the adapter.
     Halted,
+    /// A manifest reload took the market away. Raised only by the state
+    /// store, as the market's last state before its entry goes.
+    Removed,
 }
 
 impl Reason {
@@ -60,6 +63,7 @@ impl Reason {
             Reason::ReconcileMismatch => "reconcile_mismatch",
             Reason::Unsupported => "unsupported",
             Reason::Halted => "halted",
+            Reason::Removed => "removed",
         }
     }
 }
@@ -85,10 +89,11 @@ mod tests {
             Reason::ReconcileMismatch => "reconcile_mismatch",
             Reason::Unsupported => "unsupported",
             Reason::Halted => "halted",
+            Reason::Removed => "removed",
         }
     }
 
-    const ALL: [Reason; 11] = [
+    const ALL: [Reason; 12] = [
         Reason::Disconnected,
         Reason::Gap,
         Reason::ChecksumMismatch,
@@ -100,6 +105,7 @@ mod tests {
         Reason::ReconcileMismatch,
         Reason::Unsupported,
         Reason::Halted,
+        Reason::Removed,
     ];
 
     #[test]
