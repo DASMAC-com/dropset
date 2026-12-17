@@ -406,7 +406,7 @@ def remove_entry(store: Path, ident: str, ecosystem: str | None, dry_run: bool) 
 
 
 def import_entries(store: Path, ecosystem: str, source: Path, dry_run: bool) -> str:
-    """Import a list in today's format into one ecosystem's list. Ids already
+    """Import a list in the store's format into one ecosystem's list. Ids already
     present are skipped and counted; a malformed source imports nothing."""
     entries, problems = parse_ignores(source.read_text("utf-8"))
     if problems:
