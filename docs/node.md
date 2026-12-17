@@ -1,11 +1,11 @@
 # The node
 
 `dropset-node` (the `node/` crate) is the Dropset node: an always-on
-process. Today it does nothing useful on purpose. It exists so that the
-deploy path, the logs and the stop signal can be proven on a program
-that cannot fail for its own reasons. It reads its settings and refuses
-a bad one. Its database code ("The database") exists, but the node
-does not call it when it starts yet.
+process. Today it does little on purpose. It exists so that the deploy
+path, the logs and the stop signal can be proven on a program with few
+reasons of its own to fail. It reads its settings and refuses a bad one,
+migrates its database at start ("The database"), refusing to start if
+it cannot, and stores the records its writer is sent ("The sinks").
 
 Whether a deploy of it landed, and how to run a node command on the
 deployed task, is in [`node-deploy.md`](node-deploy.md).
@@ -280,6 +280,7 @@ their usage and database errors to standard error ("The database"),
 | `heartbeat venue`          | info  | the fields in "The venue lines and falling behind"           | each beat, one per venue, after `heartbeat`                |
 | `falling behind`           | warn  | `cause`, then `venue` and `lag_ms_p99`, or `queue_bytes`     | a venue or the queue starts running late ("The heartbeat") |
 | `caught up`                | info  | as `falling behind`; `lag_ms_p99` left out with no update    | the first beat where that has ended ("The heartbeat")      |
+| `migration refused`        | error | `error`                                                      | setup's migration failed, just before `fatal`              |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -294,6 +295,9 @@ their usage and database errors to standard error ("The database"),
   that failed, never a library's or the system's text. `location`
   (`file:line:column`) is only on the panic hook's line, for a panic
   outside every task.
+- `migration refused` carries the database error's text as `error`, which
+  names the host and user and never a secret ("The database"); the
+  `fatal` after it exits 2.
 - The two pid file lines and `health file failed` carry the file's
   `path` and the system's text for the failure as `error`, which names
   no secret ("The pid file", "The health check").
@@ -597,17 +601,54 @@ so the writer can run on a spawned task.
 The rest of the contract, what the writer promises a sink and what a sink
 owes in return, is stated once, on the trait's doc comments.
 
-`CountingSink` accepts every batch, stores nothing and cannot fail. It counts
-batches and records, read through a `SinkCounts` handle taken before the sink is
-given away. The writer runs with it until a real store exists. A scripted
-sink, compiled for tests only, answers each call from a script (accept,
-unavailable, rejected, or wait and then answer) and records every batch it was
-handed.
+`PostgresSink` (`postgres.rs`) is the sink the writer runs with. It stores
+records in the four `record_` tables ("The database").
+
+- **Building it** takes the opener, the venue-kind lookup the writer's parts
+  carry and a clone of the record sender. It reaches for nothing.
+- **One connection at most**, opened inside `write` through the opener, each
+  opening fetching its own credentials, and kept from one write to the next.
+  There is no pool. A write that does not finish, cancelled or failed, throws
+  the connection away, and the next write opens a new one.
+- **One transaction per batch**, with `synchronous_commit` left on, and `Ok`
+  only after the commit. Inside it there is one `INSERT` per kind present,
+  its rows sent as one array per column. Every insert ends
+  `ON CONFLICT DO NOTHING` on `(run, seq)`, so a record already stored is
+  success.
+- **`Rejected`** only when PostgreSQL refuses the data itself, SQLSTATE class
+  22 or 23, or for a whole number past `BIGINT`, which no store could take.
+  Everything else is `Unavailable`: no connection, a timeout, a refused login,
+  a missing table or column.
+- **Each field.** A time is sent as whole microseconds and made a
+  `TIMESTAMPTZ` exactly in SQL; `run` and `seq` go as `BIGINT`. An amount goes
+  as its string of digits, its decimals beside it. Every word comes from one
+  function per type, which a test lists: `started` or `stopped`; `syncing`,
+  `live` or `excluded`, with the reason's name exactly when excluded, and
+  likewise `previous` and `previous_reason`, both empty on a market's first
+  status; `sell_base` or `buy_base`. A print's `version_mark` is
+  `sequence:<n>`, `checksum:<n>`, `slot:<n>` or
+  `block:<number>:<hash in lower-case hex>:<log index>`, beside the label's
+  generation and count, all three empty with no label. A gap's `from` and `to`
+  are stored as `dropped_from` and `dropped_to`.
+- **A raw message or a sample** has no table yet. It is not stored and does not
+  fail its batch. Once the rest is committed, each one is noted as a drop, a
+  raw message by its venue's kind and a sample as a kept record, so it shows in
+  `records dropped` and the next gap record. Its bytes come off the queue's
+  count with the accepted batch's, and the writer's totals count it as written.
+  So a gap's `first_seq` to `last_seq` can span stored records, its counts
+  saying how many were dropped, and each batch carrying one opens a run of
+  drops. No task sends either kind yet.
+
+`CountingSink`, compiled for tests only, accepts every batch, stores nothing
+and cannot fail. It counts batches and records, read through a `SinkCounts`
+handle taken before the sink is given away. A scripted sink, also compiled for
+tests only, answers each call from a script (accept, unavailable, rejected, or
+wait and then answer) and records every batch it was handed.
 
 ## The writer
 
 `node/src/writer/run.rs` is the writer task: one task, registered with a
-`CountingSink` when the `record` module is on, never otherwise. Each run
+`PostgresSink` when the `record` module is on, never otherwise. Each run
 borrows the queue's receiving end, which the supervisor lends under a lock, and
 writes batch after batch, and a gap record after each run of drops, until the
 queue is closed and empty.
@@ -734,12 +775,14 @@ stop, and the start goes on.
 
 Setup is everything before `started`: the panic hook first, then the signal
 handlers, the settings, the `tokio` multi-thread runtime, built with the
-worker-thread setting and its socket driver, the pid file, the one database
-opener and the manifest's load ("The manifest in memory"), then the run's
-effects with the state store built over the loaded manifest's markets ("The
-state store"), the supervisor and the writer's task. A stop signal sent during
-the load waits on the stream and is acted on when the load ends; a failed load
-exits 2 with the pid file left in place.
+worker-thread setting and its socket driver, the one database opener and the
+migration ("The database"), the pid file, the manifest's load through that
+opener ("The manifest in memory"), then the run's effects with the state store
+built over the loaded manifest's markets ("The state store"), the supervisor
+and the writer's task, whose sink connects through the same opener. A stop
+signal sent during the migration or the load waits on the stream and is acted
+on when it ends; a failed migration exits 2 before the pid file is written, and
+a failed load exits 2 with the pid file left in place.
 
 ## The model
 
@@ -1644,9 +1687,11 @@ task sends a record yet.
 
 ## The database
 
-`node/src/db/` opens the node's PostgreSQL database and migrates it. The node
-makes one opener at start, in setup, and its manifest load connects through it
-("The manifest in memory"); starting never migrates.
+`node/src/db/` opens the node's PostgreSQL database and migrates it. At start,
+before the writer is registered and the pid file written, the node makes its
+one opener and migrates, with no retry; a failure writes `migration refused`
+and `fatal` and exits 2 before `started`. The same opener serves the manifest's
+load ("The manifest in memory") and every connect of the writer's sink.
 
 - **Opening.** The connect options are built field by field from the database
   settings; no connection URL is ever assembled. With a password set, the node
@@ -1717,8 +1762,8 @@ makes one opener at start, in setup, and its manifest load connects through it
   not know, 1 for a database failure.
 
 Migration 1 creates the eight `manifest_` tables and their checks. Migration 2
-creates the four `record_` tables, which keep records for good; nothing writes
-to them yet:
+creates the four `record_` tables, which keep records for good; the writer's
+`PostgresSink` fills them ("The sinks"):
 
 - **`record_node`**: one row per start and stop of the node, with its event
   word, time, version and build.

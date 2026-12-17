@@ -5,7 +5,7 @@
 # (docs/node.md, "The database").
 
 # The node's process tests that run it past setup need a migrated database,
-# since it loads its manifest before `started`, and nothing gives them one
+# since it opens its database before `started`, and nothing gives them one
 # yet. They are `#[ignore]`d, and left out here too, so the Postgres job's
 # `--run-ignored all` does not run them against no database. The build that
 # gives them a database removes both.

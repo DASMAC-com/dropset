@@ -22,7 +22,6 @@
 // cspell:word tgisinternal
 // cspell:word tgrelid
 // cspell:word triggerdef
-// cspell:word timestamptz
 
 //! The seeded migration test: every migration after the first ships a seed,
 //! inserts valid for the schema just before it, and its down file must give

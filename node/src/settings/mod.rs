@@ -188,7 +188,8 @@ impl Settings {
         &self.modules
     }
 
-    /// The database the node reads its manifest from.
+    /// The database the node migrates at start, reads its manifest from
+    /// and stores to.
     pub fn db(&self) -> &Db {
         &self.db
     }

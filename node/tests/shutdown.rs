@@ -159,19 +159,19 @@ fn assert_signal_shuts_down(signal: &str, name: &str, test: &str) {
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node loads its manifest before `started`"]
+#[ignore = "needs a migrated database: the node opens its database before `started`"]
 fn terminate_logs_stopping_then_shutting_down_and_exits_zero() {
     assert_signal_shuts_down("-TERM", "SIGTERM", "terminate");
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node loads its manifest before `started`"]
+#[ignore = "needs a migrated database: the node opens its database before `started`"]
 fn interrupt_logs_stopping_then_shutting_down_and_exits_zero() {
     assert_signal_shuts_down("-INT", "SIGINT", "interrupt");
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node loads its manifest before `started`"]
+#[ignore = "needs a migrated database: the node opens its database before `started`"]
 fn hang_up_neither_stops_the_node_nor_writes_a_line() {
     let mut node = started("hang-up", &[("DROPSET_NODE_HEARTBEAT_SECS", "1")]);
     kill("-HUP", node.id());
@@ -212,8 +212,9 @@ fn a_bad_environment_prints_every_error_and_exits_two() {
     );
 }
 
-/// Nothing listens on port 1, so the manifest's load is refused at the
-/// connect: no `started`, the refusal and `fatal`, exit 2.
+/// Nothing listens on port 1, so the migration is refused at the connect,
+/// before the pid file and the manifest's load: no `started`, the refusal
+/// and `fatal`, exit 2.
 #[test]
 fn a_database_that_is_down_stops_the_start_with_exit_two() {
     let run_dir = RunDir::new("database-down");
@@ -234,21 +235,20 @@ fn a_database_that_is_down_stops_the_start_with_exit_two() {
         .map(|line| log_line(line, &msgs))
         .collect();
     let names: Vec<&str> = lines.iter().filter_map(|l| l["msg"].as_str()).collect();
-    assert_eq!(names, ["manifest refused", "fatal"]);
-    assert!(lines[0].get("rev").is_none(), "the database was not read");
-    let error = lines[0]["errors"][0].as_str().expect("one error");
+    assert_eq!(names, ["migration refused", "fatal"]);
+    let error = lines[0]["error"].as_str().expect("the error");
     assert!(
         error.starts_with("cannot connect to node@127.0.0.1:1"),
         "{error}"
     );
-    assert_eq!(lines[1]["error"], "the manifest could not be loaded");
+    assert_eq!(lines[1]["error"], "the database could not be migrated");
     assert_eq!(lines[1]["exit_code"], 2);
     assert!(out.stderr.is_empty(), "nothing on standard error");
-    assert!(run_dir.pid_file().exists(), "the file stays");
+    assert!(!run_dir.pid_file().exists(), "no file before the migration");
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node loads its manifest before `started`"]
+#[ignore = "needs a migrated database: the node opens its database before `started`"]
 fn the_heartbeat_follows_its_setting() {
     let node = started(
         "heartbeat",

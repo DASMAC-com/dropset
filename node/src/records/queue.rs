@@ -51,6 +51,17 @@ pub enum VenueKind {
     Chain,
 }
 
+/// How records came to be lost, for `RecordSender::lose`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lost {
+    /// A failed run's batch in hand.
+    Batch,
+    /// A batch the sink rejected.
+    Rejected,
+    /// Records an accepted batch stored without.
+    NotStored,
+}
+
 /// The count of the bytes on the queue. A batch's bytes come off once the
 /// sink has accepted it, not when its records leave the queue; the count
 /// is read with no lock.
@@ -265,7 +276,23 @@ impl RecordSender {
         kind_of: impl Fn(&VenueId) -> Option<VenueKind>,
     ) {
         let entries = records.iter().zip(sizes.iter().copied());
-        let (opened, _) = self.lose(entries, &kind_of, false);
+        let (opened, _) = self.lose(entries, &kind_of, Lost::Batch);
+        if let Some(line) = opened {
+            self.shared.log.write(&line);
+        }
+    }
+
+    /// The sink's call for records of a batch it stored without them, a
+    /// kind with no table yet: each is noted as a drop by its own kind,
+    /// size and `seq`, like a lost batch's, but its bytes stay on the count,
+    /// since the writer takes the whole accepted batch's off.
+    pub fn not_stored<'a>(
+        &self,
+        records: impl Iterator<Item = &'a Stamped>,
+        kind_of: impl Fn(&VenueId) -> Option<VenueKind>,
+    ) {
+        let entries = records.map(|stamped| (stamped, stamped.record.size()));
+        let (opened, _) = self.lose(entries, &kind_of, Lost::NotStored);
         if let Some(line) = opened {
             self.shared.log.write(&line);
         }
@@ -284,7 +311,7 @@ impl RecordSender {
         error: &str,
     ) {
         let entries = records.iter().zip(sizes.iter().copied());
-        let (opened, first) = self.lose(entries, &kind_of, true);
+        let (opened, first) = self.lose(entries, &kind_of, Lost::Rejected);
         if let Some(line) = opened {
             self.shared.log.write(&line);
         }
@@ -299,24 +326,27 @@ impl RecordSender {
         }
     }
 
-    /// Takes a lost batch's bytes off the count and notes each record as
-    /// a drop, a gap record passed over. Returns the `records dropped`
-    /// line when the batch opened a run and, for a `rejected` batch,
-    /// whether it is the first since the last clear.
+    /// Takes lost records' bytes off the count, unless they were not
+    /// stored from an accepted batch, and notes each as a drop, a gap
+    /// record passed over. Returns the `records dropped` line when they
+    /// opened a run and, for a rejected batch, whether it is the first
+    /// since the last clear.
     fn lose<'a>(
         &self,
         entries: impl Iterator<Item = (&'a Stamped, usize)>,
         kind_of: &dyn Fn(&VenueId) -> Option<VenueKind>,
-        rejected: bool,
+        lost: Lost,
     ) -> (Option<Line>, bool) {
         let shared = &*self.shared;
         let batch: Vec<(&Stamped, usize)> = entries
             .filter(|(stamped, _)| !matches!(stamped.record, Record::Gap { .. }))
             .collect();
-        let bytes = batch
-            .iter()
-            .fold(0usize, |sum, (_, size)| sum.saturating_add(*size));
-        shared.bytes.take_off(bytes);
+        if lost != Lost::NotStored {
+            let bytes = batch
+                .iter()
+                .fold(0usize, |sum, (_, size)| sum.saturating_add(*size));
+            shared.bytes.take_off(bytes);
+        }
         let mut state = self.lock();
         let at = (shared.clock)();
         let mut opened = false;
@@ -327,7 +357,7 @@ impl RecordSender {
             };
             opened |= self.note(&mut state, exchange_raw, size, stamped.seq, at);
         }
-        let first = rejected && state.drops.first_rejection();
+        let first = lost == Lost::Rejected && state.drops.first_rejection();
         (opened.then(|| state.drops.open().dropped_line()), first)
     }
 

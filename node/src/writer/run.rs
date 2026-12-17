@@ -15,7 +15,9 @@ use tokio::time::{sleep, sleep_until, timeout, Instant};
 
 use super::figures::WriterFigures;
 use super::signal::StorageMarks;
-use super::sink::{CountingSink, Sink, SinkError};
+use super::sink::postgres::PostgresSink;
+use super::sink::{Sink, SinkError};
+use crate::db::Opener;
 use crate::model::{AdapterError, UnixMicros, VenueId};
 use crate::records::queue::{Queued, VenueKind};
 use crate::records::{NodeEvent, QueueReceiver, Record, RecordSender, Stamped};
@@ -252,18 +254,34 @@ enum Answered {
     Rejected(String),
 }
 
-/// Registers the writer, running with a counting sink, when the `record`
-/// module is on; true if it did. With it off there is no writer, and the
-/// storage signal stays down for the whole run.
+/// Registers the writer, storing to PostgreSQL through `opener`, when the
+/// `record` module is on; true if it did. With it off there is no writer,
+/// and the storage signal stays down for the whole run. Each run's sink
+/// takes the same venue-kind lookup the parts carry.
 pub fn register(
     supervisor: &mut Supervisor,
     modules: &Modules,
     parts: WriterParts,
+    opener: Arc<Opener>,
+) -> Result<bool, RegisterError> {
+    let kind_of = Arc::clone(&parts.kind_of);
+    let records = parts.records.clone();
+    register_with(supervisor, modules, parts, move || {
+        PostgresSink::new(Arc::clone(&opener), Arc::clone(&kind_of), records.clone())
+    })
+}
+
+/// `register`, with a sink from `make_sink` for each run.
+pub fn register_with<S: Sink>(
+    supervisor: &mut Supervisor,
+    modules: &Modules,
+    parts: WriterParts,
+    make_sink: impl Fn() -> S + Send + Sync + 'static,
 ) -> Result<bool, RegisterError> {
     if !modules.has(Module::Record) {
         return Ok(false);
     }
-    supervisor.register(spec(parts, CountingSink::new))?;
+    supervisor.register(spec(parts, make_sink))?;
     Ok(true)
 }
 

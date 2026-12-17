@@ -102,6 +102,7 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
                 FatalError::SignalThreadEnded,
                 FatalError::SupervisorEnded,
                 FatalError::ManifestNotLoaded,
+                FatalError::NotMigrated,
             ]
             .into_iter()
             .map(|error| Line::Fatal {
@@ -135,6 +136,12 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
                 since: fixed() - Duration::from_secs(30),
             }],
             include_str!("fixtures/storage_down.jsonl"),
+        ),
+        Msg::MigrationRefused => (
+            vec![Line::MigrationRefused {
+                error: "cannot connect to node@db.internal:5432: connection refused".to_owned(),
+            }],
+            include_str!("fixtures/migration_refused.jsonl"),
         ),
         Msg::StorageUp => (
             vec![Line::StorageUp { down_secs: 30 }],

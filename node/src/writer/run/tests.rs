@@ -20,6 +20,7 @@ use crate::supervisor::effects::fake::Journal;
 use crate::supervisor::run_loop::Supervisor;
 use crate::writer::signal::fake::{setup, Kept as StorageKept, START};
 use crate::writer::sink::scripted::{Answer, ScriptedSink, Seen};
+use crate::writer::sink::CountingSink;
 use crate::writer::Storage;
 
 const MS: Duration = Duration::from_millis(1);
@@ -399,7 +400,13 @@ async fn storage_after_a_record(modules: &[Module]) -> (bool, Storage) {
         kind_of: Arc::new(|_| None),
     };
     let mut signal = parts.storage.signal();
-    let registered = register(&mut supervisor, &Modules::of(modules), parts).unwrap();
+    let registered = register_with(
+        &mut supervisor,
+        &Modules::of(modules),
+        parts,
+        CountingSink::new,
+    )
+    .unwrap();
     let running = tokio::spawn(supervisor.run());
     sender.send(fixtures::status());
     sleep(5 * SECOND).await;
