@@ -34,8 +34,8 @@ pub struct StateStore {
     /// `reload`; never by a publish, since a writer holds its own entries.
     markets: RwLock<Markets>,
     shared: Arc<Shared>,
-    /// The current set, for `watch_markets`; published once per reload
-    /// that changes it.
+    /// The current set, for `watch_markets`; published once at build and
+    /// once per reload that changes it.
     set: Publisher<Vec<MarketId>>,
 }
 
@@ -71,7 +71,7 @@ struct Entry {
 /// The writer's side of one market: the labels and the rebuild check's
 /// notes. Its lock is held across the whole of a publish, so two clones of
 /// a handle publishing one market keep their records in order.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct WriterSide {
     /// `None` until the first `new_generation` of this run of the node.
     generation: Option<u32>,
@@ -136,8 +136,8 @@ impl StateStore {
         self.markets.read().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The map, through a poisoned lock too: a reload changes it only
-    /// after each of its publishes is done.
+    /// The map, through a poisoned lock too: a removed market leaves the
+    /// map only once its publish is done, so a panic in one leaves it.
     fn write(&self) -> RwLockWriteGuard<'_, Markets> {
         self.markets.write().unwrap_or_else(PoisonError::into_inner)
     }
@@ -182,10 +182,10 @@ impl StateStore {
     /// removed markets' tasks have ended and before any new task starts.
     /// Each market in `removed` is published as excluded, removed, record
     /// and line included, and its entry goes: `subscribe` and `get` return
-    /// nothing for it, and a reader still held sees `MarketGone` once its
-    /// task's writer is dropped. Each market in `added` starts as at
-    /// start. A reader sees the whole change at once; a market the reload
-    /// does not name is not touched.
+    /// nothing for it, and a reader still held gets that last state, then
+    /// `MarketGone` once its task's writer is dropped. Each market in
+    /// `added` starts as at start. A reader sees the whole change at once;
+    /// a market the reload does not name is not touched.
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "the supervisor's reload calls it")
@@ -198,14 +198,16 @@ impl StateStore {
         let mut map = self.write();
         let mut changed = false;
         for market in removed {
-            let Some(entry) = map.current.remove(market) else {
+            let Some(entry) = map.current.get(market).map(Arc::clone) else {
                 continue;
             };
             let mut side = entry.lock();
             let update = Publish::Excluded(Reason::Removed);
             writer::publish_locked(&self.shared, &entry, &mut side, update);
-            map.removed
-                .insert(market.clone(), std::mem::take(&mut *side));
+            // A copy: a writer outliving its task keeps the rebuild check.
+            map.removed.insert(market.clone(), side.clone());
+            drop(side);
+            map.current.remove(market);
             changed = true;
         }
         changed |= self.add(&mut map, added);

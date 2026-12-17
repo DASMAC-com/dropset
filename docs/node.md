@@ -1228,11 +1228,13 @@ build the store, so only its tests reach it.
   and a reader sees the whole change at once. A removed market is published
   as `Excluded(Removed)` through the usual publish, record and line included,
   and its entry then goes: `subscribe` and `get` return nothing, and a reader
-  still held gets that last state, then `MarketGone`. An added market starts
-  as at start: `Syncing` since the reload, one record and no line, its
-  `previous` none, or `Excluded(Removed)` when it was removed earlier in this
-  run, whose generation the store keeps so the next `new_generation` follows
-  it. A market the reload does not name is not touched.
+  still held gets that last state, then `MarketGone` once the task's writer is
+  dropped. An added market starts as at start: `Syncing` since the reload, one
+  record and no line, its `previous` none, or `Excluded(Removed)` when it was
+  removed earlier in this run. The store keeps a removed market's writer side
+  (its generation, last live copy and rebuild mark) for the rest of the run,
+  so the next `new_generation` follows it. A market the reload does not name
+  is not touched.
 
 ## The EVM chain client
 
