@@ -1771,7 +1771,7 @@ GH_STEPS = ("prs", "board", "notifications", "deps")
 LINEAR_STEPS = ("board", "prune", "parked", "planning")
 REAUTH = {
     "gh": "gh auth login",
-    "linear": "export DROPSET_LINEAR_API_KEY",
+    "linear": "set DROPSET_LINEAR_API_KEY in the shell that launches the pass",
     "aws": "aws sso login --use-device-code",
 }
 
@@ -2460,14 +2460,15 @@ def _rerun(row: str) -> list[str]:
     return tool_argv("upkeep.py", "step", ROW_STEP.get(row, row))
 
 
-def _listed(kind: str, key: str):
+def _listed(kind: str, key: str, suffix: str = ""):
     """One ``kind`` item for a row whose ``key`` list is non-empty, the list
-    as its detail."""
+    as its detail; ``suffix`` says why it matters and the one action."""
 
     def rule(s: dict) -> list[dict]:
         if not s.get(key):
             return []
-        return [_item(s["step"], kind, f"{s['step']}: {s['line']}", detail=s[key])]
+        text = f"{s['step']}: {s['line']}{suffix}"
+        return [_item(s["step"], kind, text, detail=s[key])]
 
     return rule
 
@@ -2627,6 +2628,24 @@ def _lanes(s: dict) -> list[dict]:
     return [_item("lanes", FIX, text, command, [f"dropset-{n}" for n in orphans])]
 
 
+# What each operator-routed row adds to its line: why it matters, then the one
+# action that clears it. None of these is a tick, since each edits a file the
+# operator owns (the dev config, a settings file) or needs a browser.
+TRUE_UP_WHY = (
+    "; the spend cap prices these models at rates the bill does not match;"
+    " paste each listed line under `models.rates` in the dev config"
+    " (.claude/config/dev.toml)"
+)
+DENY_WHY = (
+    "; without them a session could read the mainnet keys; add each listed"
+    " rule to `permissions.deny` in your user settings (~/.claude/settings.json)"
+)
+CONFIG_WHY = (
+    "; a tool that reads a missing row fails; add each MISSING key to the dev"
+    " config (.claude/config/dev.toml), its type and meaning in"
+    " .claude/config/dev.manifest.json"
+)
+SCOPE_WHY = "; the steps that need the scope are skipped until you run it"
 # Each healthy row's items; a row not named here makes none. A failed row is a
 # `failed` item before any rule runs.
 ROW_RULES: dict[str, Callable[[dict], list[dict]]] = {
@@ -2635,8 +2654,8 @@ ROW_RULES: dict[str, Callable[[dict], list[dict]]] = {
     "lanes": _lanes,
     "fleet-cost": _attention(HAND, text_key="drift"),
     "rate-ceiling": _attention(OPERATOR, "findings"),
-    "true-up": _listed(OPERATOR, "parts"),
-    "deny-rules": _attention(OPERATOR, "missing"),
+    "true-up": _listed(OPERATOR, "parts", TRUE_UP_WHY),
+    "deny-rules": _attention(OPERATOR, "missing", DENY_WHY),
     "hook-wiring": _fix_all("upkeep_fixes.py", "wire", "inert", "guard(s) cannot fire"),
     "inline-deny": _fix_all(
         "upkeep_fixes.py", "deny", "missing", "inline-code deny rule(s) missing"
@@ -2662,9 +2681,12 @@ def row_items(s: dict) -> list[dict]:
     if s.get("gated") or row in QUIET_ROWS:
         return []
     if row in SIGN_IN_ROWS:
-        return [] if ok else [_item(row, OPERATOR, s["line"])]
+        if ok:
+            return []
+        tail = SCOPE_WHY if row == "gh_scopes" else ""
+        return [_item(row, OPERATOR, s["line"] + tail)]
     if row == "config" and s.get("config_missing"):
-        return [_item(row, OPERATOR, f"config: {s['line']}")]
+        return [_item(row, OPERATOR, f"config: {s['line']}{CONFIG_WHY}")]
     if not ok:
         return [_item(row, FAILED, f"{row}: {s['line']}", _rerun(row))]
     rule = ROW_RULES.get(row)

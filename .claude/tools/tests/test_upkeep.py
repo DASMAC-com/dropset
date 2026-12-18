@@ -2743,6 +2743,39 @@ ITEM_FIXTURE = [
 
 
 class ItemTests(unittest.TestCase):
+    def test_operator_items_name_the_one_action(self):
+        # Each operator-routed row says why it matters and where the one action
+        # lands: the file or key it names.
+        cases = [
+            (
+                row("true-up", "12-14 recorded", parts=["m: paste `X=1`"]),
+                ["`models.rates`", ".claude/config/dev.toml"],
+            ),
+            (
+                row("deny-rules", kind="attention", missing=["Read(~/.k)"]),
+                ["mainnet keys", "permissions.deny", "~/.claude/settings.json"],
+            ),
+            (
+                row("config", "MISSING a.b", ok=False, config_missing=True),
+                ["MISSING key", ".claude/config/dev.toml", "dev.manifest.json"],
+            ),
+            (
+                row("gh_scopes", "gh token lacks notifications", ok=False),
+                ["skipped until you run it"],
+            ),
+        ]
+        for record, words in cases:
+            with self.subTest(row=record["step"]):
+                (item,) = upkeep.row_items(record)
+                self.assertEqual(item["kind"], "operator")
+                for word in words:
+                    self.assertIn(word, item["text"])
+
+    def test_linear_sign_in_names_the_key_and_where_to_set_it(self):
+        line, ok = upkeep.auth_line({"gh": None, "linear": "no key", "aws": None})
+        self.assertFalse(ok)
+        self.assertIn("DROPSET_LINEAR_API_KEY in the shell", line)
+
     def test_every_row_maps_to_its_kind_and_command(self):
         for record, kind, command in ITEM_FIXTURE:
             with self.subTest(row=record["step"], line=record["line"]):
