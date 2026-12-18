@@ -199,9 +199,10 @@ pub enum Line {
     /// A retention run deleted, from a day some venues still keep, the
     /// `rows` of the venues that have let it go.
     RetentionRowsDeleted { day: String, rows: u64 },
-    /// A retention run's drop of a day gave up waiting for a lock, its
-    /// `error` the database's; the next run tries again.
-    RetentionDropDeferred { day: String, error: String },
+    /// A retention run's drop of a day, or delete from one, gave up on a
+    /// lock wait or the statement limit, its `error` the database's; the
+    /// next run tries again.
+    RetentionDeferred { day: String, error: String },
     /// A retention run found a refused row in a set of rules, so deleted
     /// nothing under them: `rules` is their venue, or `*` for the rules
     /// with no venue, and `error` the first refusal as the manifest's
@@ -455,7 +456,7 @@ msgs! {
     RetentionDayMade => "retention day made",
     RetentionDayDropped => "retention day dropped",
     RetentionRowsDeleted => "retention rows deleted",
-    RetentionDropDeferred => "retention drop deferred",
+    RetentionDeferred => "retention deferred",
     RetentionRefused => "retention refused",
 }
 
@@ -497,7 +498,7 @@ impl Line {
             Line::RetentionDayMade { .. } => Msg::RetentionDayMade,
             Line::RetentionDayDropped { .. } => Msg::RetentionDayDropped,
             Line::RetentionRowsDeleted { .. } => Msg::RetentionRowsDeleted,
-            Line::RetentionDropDeferred { .. } => Msg::RetentionDropDeferred,
+            Line::RetentionDeferred { .. } => Msg::RetentionDeferred,
             Line::RetentionRefused { .. } => Msg::RetentionRefused,
         }
     }
@@ -526,7 +527,7 @@ impl Line {
             | Line::RetentionDayMade { .. }
             | Line::RetentionDayDropped { .. }
             | Line::RetentionRowsDeleted { .. } => Level::Info,
-            Line::RetentionDropDeferred { .. } | Line::RetentionRefused { .. } => Level::Warn,
+            Line::RetentionDeferred { .. } | Line::RetentionRefused { .. } => Level::Warn,
             Line::ShutdownStageOverran { .. }
             | Line::FallingBehind(_)
             | Line::SettingUnused { .. }
@@ -851,7 +852,7 @@ impl Line {
             Line::RetentionRowsDeleted { day, rows } => {
                 vec![("day", text(day)), ("rows", number(*rows))]
             }
-            Line::RetentionDropDeferred { day, error } => {
+            Line::RetentionDeferred { day, error } => {
                 vec![("day", text(day)), ("error", text(error))]
             }
             Line::RetentionRefused { rules, error } => {

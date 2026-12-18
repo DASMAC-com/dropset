@@ -424,6 +424,20 @@ async fn every_record_check_refuses_its_row_in_postgres() {
     .await
     .expect("compression");
     assert_eq!(compression, "l");
+    // The two raw indexes beyond the keys.
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE indexname IN \
+         ('record_raw_exchange_received', 'record_raw_chain_market_received') ORDER BY indexname",
+    )
+    .fetch_all(&mut conn)
+    .await
+    .expect("indexes");
+    assert_eq!(indexes.len(), 2, "{indexes:?}");
+    assert!(
+        indexes[0].contains("USING btree (market, received)"),
+        "{indexes:?}"
+    );
+    assert!(indexes[1].contains("USING brin (received)"), "{indexes:?}");
 
     // Each case runs in a transaction rolled back after it. The good rows
     // go in, with no manifest row behind their market: no foreign key.
@@ -473,6 +487,14 @@ async fn every_record_check_refuses_its_row_in_postgres() {
         .expect("count");
         assert_eq!(stored, 1, "{table}");
     }
+
+    // A day the retention job detached and had not yet dropped is no
+    // partition, so the down file drops it by name.
+    exec(
+        &mut conn,
+        "CREATE TABLE record_raw_exchange_20261218 (LIKE record_raw_exchange)",
+    )
+    .await;
 
     // The whole tree reverts, rows and all, newest first, to no table.
     let done = db::revert(&opener, 0).await.expect("revert");

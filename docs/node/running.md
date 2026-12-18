@@ -66,7 +66,7 @@ health check").
 | `retention day made`       | info  | `day`                                                        | a retention run made a day's partition ("The database")         |
 | `retention day dropped`    | info  | `day`                                                        | a retention run dropped a day every venue let go of             |
 | `retention rows deleted`   | info  | `day`, `rows`                                                | a retention run deleted the rows of a day's released venues     |
-| `retention drop deferred`  | warn  | `day`, `error`                                               | a day's drop gave up waiting for a lock; the next run tries     |
+| `retention deferred`       | warn  | `day`, `error`                                               | a day's drop or delete gave up; the next run tries again        |
 | `retention refused`        | warn  | `rules`, `error`                                             | a retention run found a refused rule, deleting nothing under it |
 
 - `version` is the crate version; `build` is the full git commit SHA the
@@ -93,10 +93,10 @@ health check").
   names the host and user and never a secret ("The database"); the
   `fatal` after it exits 2.
 - The retention lines' `day` is a UTC date, `2026-12-17`. `rows` is the count
-  deleted from that day. `retention drop deferred` carries the database's
-  text for the lock wait that ran out. `retention refused` names the rules it
-  held back as their venue, or `*` for the rules with no venue, and carries
-  the first refusal as `error`, as `manifest refused` prints one.
+  deleted from that day. `retention deferred` carries the database's text for
+  the lock wait or statement limit that ran out. `retention refused` names the
+  rules it found refused as their venue, or `*` for the rules with no venue,
+  and carries the first refusal as `error`, as `manifest refused` prints one.
 - The two pid file lines and `health file failed` carry the file's
   `path` and the system's text for the failure as `error`, which names
   no secret ("The pid file", "The health check").

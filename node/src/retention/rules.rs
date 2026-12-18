@@ -35,7 +35,7 @@ impl Goes {
 /// The rules read from one revision's rows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Schedule {
-    /// The venues with rules of their own.
+    /// The exchange venues the manifest lists with rules of their own.
     pub own: BTreeMap<String, Goes>,
     /// Every other venue, under the rules with no venue.
     pub others: Goes,
@@ -85,9 +85,18 @@ pub fn schedule(rows: &ManifestRows) -> Schedule {
         };
         goes_by(rules)
     };
+    // Only an exchange venue's raw is in the exchange table, so only its
+    // rules can hold a day back. A rule naming a chain venue or no venue at
+    // all is refused, and logged, but holds nothing.
+    let exchange = |name: &str| {
+        rows.venues
+            .iter()
+            .any(|venue| venue.name == name && venue.chain.is_none())
+    };
     let own = sets
         .keys()
         .flatten()
+        .filter(|venue| exchange(venue))
         .map(|venue| ((*venue).to_owned(), goes(Some(*venue))))
         .collect();
     let others = goes(None);
@@ -204,6 +213,20 @@ mod tests {
             schedule.plan(ago(3), TODAY),
             Plan::Delete(vec!["kraken".into()])
         );
+        assert_eq!(schedule.plan(ago(7), TODAY), Plan::Drop);
+    }
+
+    #[test]
+    fn a_rule_for_a_chain_venue_or_no_venue_holds_no_day_back() {
+        // Both are always refused, and neither venue has exchange rows.
+        let schedule = schedule_of(&[
+            (None, 7, "none"),
+            (Some("aerodrome-base"), 0, "all"),
+            (Some("nowhere"), 0, "all"),
+        ]);
+        assert!(schedule.own.is_empty(), "{:?}", schedule.own);
+        let refused: Vec<&str> = schedule.refused.iter().map(|(v, _)| v.as_str()).collect();
+        assert_eq!(refused, ["aerodrome-base", "nowhere"]);
         assert_eq!(schedule.plan(ago(7), TODAY), Plan::Drop);
     }
 

@@ -14,7 +14,6 @@
 // cspell:word connamespace
 // cspell:word conrelid
 // cspell:word constraintdef
-// cspell:word indexdef
 // cspell:word regcollation
 // cspell:word schemaname
 // cspell:word tablename

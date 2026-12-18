@@ -115,15 +115,22 @@ fn stamped(run: u64, seq: u64, record: Record) -> Stamped {
 
 /// The sink, `aerodrome-base` a chain venue and every other an exchange.
 fn sink(opener: &Arc<Opener>) -> PostgresSink {
+    sink_with(
+        opener,
+        Arc::new(|venue: &VenueId| {
+            Some(if venue.as_str() == "aerodrome-base" {
+                VenueKind::Chain
+            } else {
+                VenueKind::Exchange
+            })
+        }),
+    )
+}
+
+/// The sink with `kind_of`, its today the test's.
+fn sink_with(opener: &Arc<Opener>, kind_of: KindOf) -> PostgresSink {
     let (records, _receiver) = queue(usize::MAX, UnixMicros(1), Arc::new(Kept::default()));
-    let kind_of: KindOf = Arc::new(|venue: &VenueId| {
-        Some(if venue.as_str() == "aerodrome-base" {
-            VenueKind::Chain
-        } else {
-            VenueKind::Exchange
-        })
-    });
-    PostgresSink::new(Arc::clone(opener), kind_of, records)
+    PostgresSink::new(Arc::clone(opener), kind_of, records).with_clock(Arc::new(|| noon(TODAY)))
 }
 
 async fn count(conn: &mut PgConnection, sql: &str) -> i64 {
@@ -148,6 +155,7 @@ async fn the_retention_job_against_postgres_18() {
     an_empty_rule_table_drops_nothing(&job, &mut conn).await;
     a_day_is_dropped_and_released_venues_deleted(&opener, &job, &mut conn).await;
     a_refused_rule_set_deletes_nothing_for_its_venues(&opener, &job, &mut conn).await;
+    a_released_venue_is_deleted_and_a_loose_day_left_alone(&opener, &job, &mut conn).await;
     a_long_read_makes_the_drop_give_up_not_inserts_wait(&opener, &job, &mut conn).await;
     conn.close().await.expect("close");
 }
@@ -210,6 +218,14 @@ async fn a_chain_venue_lands_in_the_chain_table(opener: &Arc<Opener>, conn: &mut
         .await
         .expect("bytes");
     assert_eq!(bytes, b"{\"type\":\"trade\"}");
+    // A venue the manifest does not list is kept for good, with the chain's.
+    let mut unlisted = sink_with(opener, Arc::new(|_: &VenueId| None));
+    unlisted
+        .write(&[stamped(2, 3, raw("coinbase", noon(TODAY)))])
+        .await
+        .expect("an unlisted venue's raw");
+    let kept = "SELECT count(*) FROM record_raw_chain WHERE run = 2 AND venue = 'coinbase'";
+    assert_eq!(count(conn, kept).await, 1);
 }
 
 async fn an_empty_rule_table_drops_nothing(job: &Job, conn: &mut PgConnection) {
@@ -264,6 +280,12 @@ async fn a_day_is_dropped_and_released_venues_deleted(
     // A second run finds nothing more to do.
     let lines = job.run().await;
     assert!(lines.is_empty(), "{lines:?}");
+    // A row for a dropped day is never made a home again: rejected, not
+    // retried for ever.
+    let answer = sink
+        .write(&[stamped(3, 3, raw("coinbase", noon(TODAY.plus(-30))))])
+        .await;
+    assert!(matches!(answer, Err(SinkError::Rejected(_))), "{answer:?}");
 }
 
 async fn a_refused_rule_set_deletes_nothing_for_its_venues(
@@ -309,6 +331,71 @@ async fn a_refused_rule_set_deletes_nothing_for_its_venues(
     .await;
 }
 
+async fn a_released_venue_is_deleted_and_a_loose_day_left_alone(
+    opener: &Arc<Opener>,
+    job: &Job,
+    conn: &mut PgConnection,
+) {
+    // Everyone keeps all but kraken, whose raw goes at 2 days.
+    exec(
+        conn,
+        "DELETE FROM manifest_retention WHERE venue IS NULL AND after_days = 7",
+    )
+    .await;
+    exec(
+        conn,
+        "INSERT INTO manifest_retention (venue, after_days, keep) VALUES \
+         ('kraken', 0, 'all'), ('kraken', 2, 'none')",
+    )
+    .await;
+    let day = TODAY.plus(-23);
+    sink(opener)
+        .write(&[
+            stamped(6, 1, raw("kraken", noon(day))),
+            stamped(6, 2, raw("coinbase", noon(day))),
+        ])
+        .await
+        .expect("rows");
+    let lines = job.run().await;
+    assert!(msgs(&lines, "retention rows deleted") >= 1, "{lines:?}");
+    assert_eq!(msgs(&lines, "retention day dropped"), 0, "{lines:?}");
+    let left: Vec<String> =
+        sqlx::query_scalar("SELECT venue FROM record_raw_exchange WHERE run = 6")
+            .fetch_all(&mut *conn)
+            .await
+            .expect("rows left");
+    assert_eq!(left, ["coinbase"]);
+
+    // A day detached by hand, which the rules keep, is left as it is.
+    exec(
+        conn,
+        &format!(
+            "ALTER TABLE record_raw_exchange DETACH PARTITION {}",
+            day.table()
+        ),
+    )
+    .await;
+    let lines = job.run().await;
+    assert!(lines.is_empty(), "{lines:?}");
+    let held = day_tables(conn).await.expect("day tables");
+    assert!(held.contains(&(day, Held::Loose)), "{held:?}");
+
+    // Back to raw going at 7 days for everyone, and eight later days made,
+    // as the job saw them 22 days ago.
+    exec(
+        conn,
+        "DELETE FROM manifest_retention WHERE venue = 'kraken'",
+    )
+    .await;
+    exec(
+        conn,
+        "INSERT INTO manifest_retention (venue, after_days, keep) VALUES (NULL, 7, 'none')",
+    )
+    .await;
+    job.on(TODAY.plus(-22)).run().await;
+    job.on(TODAY);
+}
+
 async fn a_long_read_makes_the_drop_give_up_not_inserts_wait(
     opener: &Arc<Opener>,
     job: &Job,
@@ -347,16 +434,21 @@ async fn a_long_read_makes_the_drop_give_up_not_inserts_wait(
     );
     assert!(
         lines.contains(&(
-            "retention drop deferred".to_owned(),
+            "retention deferred".to_owned(),
             format!("Text({:?})", oldest.iso())
         )),
         "{lines:?}"
     );
     // The detach waits on the read after marking the day pending, so the
-    // day is left pending, and the run detached no later day after it.
+    // day is left pending, and the run detached no later day after it; the
+    // loose day, which needs no detach, is dropped.
     let held = day_tables(conn).await.expect("day tables");
     assert!(held.contains(&(oldest, Held::DetachPending)), "{held:?}");
-    assert!(held.contains(&(oldest.plus(1), Held::Attached)), "{held:?}");
+    assert!(
+        !held.iter().any(|(day, _)| *day == oldest.plus(1)),
+        "{held:?}"
+    );
+    assert!(held.contains(&(oldest.plus(2), Held::Attached)), "{held:?}");
 
     // Once the read ends, the next run finishes the drop.
     exec(&mut reader, "ROLLBACK").await;

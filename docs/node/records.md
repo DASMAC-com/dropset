@@ -187,8 +187,9 @@ built for querying:
   `(received, run, seq)`, since PostgreSQL needs the partition column in the
   key; a batch written twice carries the same `received`, so it still stores
   once. A block-range index on `received` is the one index beyond the key.
-  There is no default partition, so a row for a day not yet made is refused,
-  and the sink answers it as not yet available ("The sinks").
+  There is no default partition, so a row for a day with no partition is
+  refused; the sink answers it as not yet available for a day from today on,
+  and as rejected for an earlier one, which the job never makes ("The sinks").
 - **`record_raw_chain`**: a chain venue's events, kept for good, keyed by
   `(run, seq)` and indexed on market and time received.
 
@@ -197,28 +198,36 @@ registered with the `record` module, runs at start and then once an hour, each
 run on a connection of its own, closed after:
 
 - **Days ahead.** It makes the partitions for today and the next seven UTC
-  days where they are missing.
+  days where no table of the day's name exists.
 - **The rules.** It reads `manifest_retention` itself each run and, for each
-  exchange venue, works out the age at which its raw messages go, by the
-  manifest's rules: a venue's own rows if it has any, otherwise the rows with
-  no venue, never a mix. The rows with no venue also govern any venue the
-  manifest does not list. Data of an age is governed by the row with the largest
-  `after_days` not above it, age counted in UTC days from `received`; under
-  `all` nothing goes, under `cuts` or `none` raw goes. With no row, nothing is
-  deleted. A set of rules with a row the manifest's checks refuse (a hand edit)
-  deletes nothing, and the job logs `retention refused`.
+  exchange venue the manifest lists, works out the age at which its raw
+  messages go, by the manifest's rules: a venue's own rows if it has any,
+  otherwise the rows with no venue, never a mix. The rows with no venue also
+  govern any venue the manifest does not list. Data of an age is governed by
+  the row with the largest `after_days` not above it, age counted in UTC days
+  from `received`; under `all` nothing goes, under `cuts` or `none` raw goes.
+  With no row, nothing is deleted. A set of rules with a row the manifest's
+  checks refuse (a hand edit) deletes nothing, and the job logs
+  `retention refused`. A rule naming a chain venue, or a venue the manifest
+  does not list, is always refused and holds no day back, since that venue has
+  no exchange rows.
 - **A day every venue has let go of** is dropped whole. It is first detached
   without blocking inserts (`DETACH PARTITION … CONCURRENTLY`), then dropped,
-  each step waiting at most two seconds for a lock. If a wait runs out, the day
-  stays and `retention drop deferred` says so; the next run finishes a detach
-  left pending and drops a day left detached. A long read holds a drop back,
-  but inserts never queue behind it.
+  each step waiting at most two seconds for a lock. A long read holds a drop
+  back, but inserts never queue behind it. PostgreSQL starts no detach while
+  another is pending, so a run finishes a pending detach first, and once a
+  detach gives up, it starts no other.
 - **A day only some venues have let go of** keeps its partition, and those
-  venues' rows are deleted from it. Days from today on are only made.
-- **Statements** each wait at most two seconds for a lock and run up to five
-  minutes, past the node's ordinary 10 seconds, since a delete reads a whole
-  day. A run that fails is the task's failure: the supervisor's ordinary
-  backoff restarts it, and the node runs on.
+  venues' rows are deleted from it. Every run deletes again from each such
+  day, reading it whole. Days from today on are only made.
+- **A step that gives up**, on its lock wait or on the statement limit of five
+  minutes (past the node's ordinary 10 seconds, since a delete reads a whole
+  day), leaves its day as it stands, and `retention deferred` says so. The next
+  run finishes a detach left pending and drops a day left detached. A pending
+  detach the rules no longer ask for is finished, and the day left detached
+  with its rows, never dropped and never attached again.
+- **A run that fails** otherwise is the task's failure: the supervisor's
+  ordinary backoff restarts it, and the node runs on.
 - **Samples** are not thinned: `cuts_every_secs` is read and not acted on
   until the sample table exists.
 

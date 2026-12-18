@@ -21,6 +21,7 @@ use crate::model::{Mark, Side, StateVersion, Status, UnixMicros};
 use crate::records::queue::VenueKind;
 use crate::records::{amount_digits, NodeEvent, Record, RecordSender, Stamped};
 use crate::retention::days::Day;
+use crate::state::Clock;
 use crate::writer::run::KindOf;
 
 /// A time sent as whole microseconds, made a `TIMESTAMPTZ` exactly: each
@@ -94,7 +95,8 @@ const INSERT_PRINT: &str = concat!(
     "ON CONFLICT (run, seq) DO NOTHING"
 );
 
-/// The raw insert, the same for both raw tables but the table's name.
+/// The raw insert, the same for both raw tables but the table's name and
+/// its key.
 macro_rules! insert_raw {
     ($table:literal, $key:literal) => {
         concat!(
@@ -125,17 +127,19 @@ const ATTACHED_DAYS: &str = "\
 /// Stores each batch in PostgreSQL. Building it reaches for nothing; the
 /// connection is opened at the first `write`.
 ///
-/// A raw message goes to `record_raw_chain` when the manifest gives its
-/// venue a chain, else to `record_raw_exchange`; one whose venue the
-/// manifest does not list is kept for good with the chain's, as the drop
-/// count counts it kept. A `Sample` record has no table yet. It is not
-/// stored and does not fail its batch: once the rest of the batch is
+/// A raw message goes to `record_raw_exchange` when the manifest gives its
+/// venue as an exchange, and to `record_raw_chain` otherwise: a chain
+/// venue's, and one whose venue the manifest does not list, kept for good,
+/// as the drop count counts it kept. A `Sample` record has no table yet. It
+/// is not stored and does not fail its batch: once the rest of the batch is
 /// committed, each one is noted as a drop, so it shows in `records dropped`
 /// and in the next gap record.
 pub struct PostgresSink {
     opener: Arc<Opener>,
     kind_of: KindOf,
     records: RecordSender,
+    /// Read for today's UTC day when a refusal may be a day not yet made.
+    clock: Clock,
     /// The connection kept from the last write that finished.
     conn: Option<PgConnection>,
 }
@@ -149,8 +153,16 @@ impl PostgresSink {
             opener,
             kind_of,
             records,
+            clock: Arc::new(UnixMicros::now),
             conn: None,
         }
+    }
+
+    /// The sink reading `clock` for today.
+    #[cfg(test)]
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
     }
 }
 
@@ -165,7 +177,7 @@ impl Sink for PostgresSink {
                     .await
                     .map_err(|error| SinkError::Unavailable(error.to_string()))?,
             };
-            let days = rows.exchange_days();
+            let days = rows.exchange_days(Day::of((self.clock)()));
             if let Err(error) = rows.store(&mut conn).await {
                 return Err(answer_raw(&mut conn, error, days).await);
             }
@@ -194,13 +206,14 @@ fn answer(error: sqlx::Error) -> SinkError {
     }
 }
 
-/// The one exception to class 23 as `Rejected`: a batch with an exchange
-/// raw message refused for a broken constraint is asked again whether each
-/// of its days has a partition, since a row whose day has none is refused
-/// the same way. A missing day is `Unavailable`, so the writer tries again
-/// until the retention job has made it. The connection is asked after the
-/// failed transaction's rollback, and then thrown away like every failed
-/// write's.
+/// The one exception to `Rejected`: when a batch refused as `Rejected`
+/// holds an exchange raw message for today or a later UTC day, the
+/// database is asked whether each such day has a partition, since a row
+/// whose day has none is refused the same way. A missing day is
+/// `Unavailable`, so the writer tries again until the retention job has
+/// made it. An earlier day is never made again, so a refusal on one stays
+/// `Rejected`. The connection is asked after the failed transaction's
+/// rollback, and then thrown away like every failed write's.
 async fn answer_raw(conn: &mut PgConnection, error: sqlx::Error, days: Vec<String>) -> SinkError {
     let answered = answer(error);
     if days.is_empty() || !matches!(answered, SinkError::Rejected(_)) {
@@ -370,13 +383,16 @@ impl Rows {
             && self.raw_chain.run.is_empty()
     }
 
-    /// The partitions the batch's exchange raw messages fall in, each once.
-    fn exchange_days(&self) -> Vec<String> {
+    /// The partitions the batch's exchange raw messages fall in, each once,
+    /// of `today` or a later day.
+    fn exchange_days(&self, today: Day) -> Vec<String> {
         let mut days: Vec<String> = self
             .raw_exchange
             .received
             .iter()
-            .map(|micros| Day::of_micros(*micros).table())
+            .map(|micros| Day::of_micros(*micros))
+            .filter(|day| *day >= today)
+            .map(Day::table)
             .collect();
         days.sort();
         days.dedup();
