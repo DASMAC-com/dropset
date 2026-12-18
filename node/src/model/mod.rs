@@ -47,7 +47,10 @@ mod status;
 mod time;
 mod version;
 
-#[expect(unused_imports, reason = "implemented by the venue adapters")]
+#[cfg_attr(
+    not(test),
+    expect(unused_imports, reason = "implemented by the venue adapters")
+)]
 pub use adapter::Adapter;
 pub use amount::Amount;
 #[expect(
