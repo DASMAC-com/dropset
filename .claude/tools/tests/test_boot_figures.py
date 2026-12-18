@@ -149,7 +149,7 @@ class PlanningReads(unittest.TestCase):
         self.assertEqual(aggregate(BOOT[:8])["planning_after"], 0)
 
 
-class ArchitectRounds(unittest.TestCase):
+class PlanSessionRounds(unittest.TestCase):
     def folds(self, count: int) -> list[str]:
         out = []
         for i in range(count):

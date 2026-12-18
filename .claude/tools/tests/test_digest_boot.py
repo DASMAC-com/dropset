@@ -131,6 +131,19 @@ class Questions(unittest.TestCase):
         self.assertIn("what a shorter document costs in later research is not", line)
         self.assertIn("the later-reads count is the only sign of it", line)
 
+    def test_one_old_record_in_a_mixed_window_gives_no_suggestion(self):
+        sessions = [
+            session(f"s{i}", role="schedule", date=f"2026-12-{10 + i:02d}")
+            for i in range(6)
+        ]
+        for s in sessions:
+            s["bootstrap_bytes"] = contents(planning=12500)
+        sessions[0].pop("bootstrap_bytes")
+        a = dq.planning_read_size(
+            self.ctx(sessions, {"planning.total_max_bytes": "40000"})
+        )
+        self.assertIsNone(a.suggestion)
+
     def test_a_record_without_raw_bytes_gives_no_suggestion(self):
         sessions = [
             session(f"s{i}", role="schedule", date=f"2026-12-{10 + i:02d}")

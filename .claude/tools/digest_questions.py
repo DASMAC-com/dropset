@@ -272,16 +272,16 @@ def opening_rebase_pays(ctx: Context) -> Answer:
     """With the knob off there are no opening rebases to price, so it prints
     "not enough data yet" and never suggests turning it back on: re-enabling is
     the operator's call."""
-    a = Answer(
-        "opening_rebase_pays",
-        "Does the opening rebase pay (its cost against the dequeues)",
-        OPENING_KEY,
-        len([p for p in ctx.prs if not p.get("opening_rebase_unknown")]),
-    )
     # A backgrounded opening rebase has no outcome or cost on record, so its PR
     # is left out of both per-PR figures rather than diluting them with a zero.
     known = [p for p in ctx.prs if not p.get("opening_rebase_unknown")]
     left_out = len(ctx.prs) - len(known)
+    a = Answer(
+        "opening_rebase_pays",
+        "Does the opening rebase pay (its cost against the dequeues)",
+        OPENING_KEY,
+        len(known),
+    )
     opening = [
         e.get("cost") or 0.0
         for p in known
@@ -426,15 +426,15 @@ def planning_read_size(ctx: Context) -> Answer:
     current = _int(ctx.knobs.get(PLANNING_KEY))
     if current is None:
         return a
-    # The largest single read, so the cap truncates none of the window's reads.
-    # from the raw byte counts, so no tokens-to-bytes ratio is assumed; a record
-    # from before they were kept has none and is left out.
-    reads = [
-        s["bootstrap_bytes"].get("planning") or 0
-        for s in ctx.sessions
-        if db.ended(s) and s.get("bootstrap_bytes")
-    ]
-    if not reads:
+    # The largest single read, so the cap truncates none of the window's reads,
+    # from the raw byte counts (no tokens-to-bytes ratio is assumed). A record
+    # from before they were kept has none, and its read could be the largest, so
+    # one such record in the window means no suggestion until it ages out.
+    ended = [s for s in ctx.sessions if db.ended(s) and s.get("bootstrap_contents")]
+    if any(not s.get("bootstrap_bytes") for s in ended):
+        return a
+    reads = [s["bootstrap_bytes"].get("planning") or 0 for s in ended]
+    if not reads or not max(reads):
         return a
     suggested = -(-max(reads) // PLANNING_ROUND) * PLANNING_ROUND
     dated = sorted(

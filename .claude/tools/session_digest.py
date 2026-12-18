@@ -1284,7 +1284,7 @@ def figures_after_bootstrap(report: dict, key: str):
 
 
 def architect_record(report: dict) -> dict | None:
-    """An architect session's rounds (turns, cost, questions, ticks and spec
+    """A plan session's rounds (turns, cost, questions, ticks and spec
     lines at each fold) and tasks filed; ``None`` with no fold output."""
     found = (report.get("boot_figures") or {}).get("architect")
     if not found:
