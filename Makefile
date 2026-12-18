@@ -611,6 +611,16 @@ admin-localnet-test: program
 admin-rent-test: program
 	cargo test -p dropset-admin --test rent -- --ignored --nocapture
 
+# The node's full load run: 8 venues over 40 markets at 500 updates a second
+# for a minute, then 5,000 a second for 10 seconds, through the real
+# supervisor, store, queue and writer into a counting sink (docs/node/
+# manifest.md, "The load counters"). Ignored by plain `cargo test`, which
+# runs only its 2-second pass; built in release, for a quiet machine.
+.PHONY: node-load-test
+node-load-test:
+	cargo test -p dropset-node --release --bin dropset-node load_test:: \
+		-- --ignored --nocapture
+
 # Headless rent reclamation — the same teardown the TUI's "Teardown & reclaim"
 # action runs, with no UI. Defaults to localnet; pass WALLET to override the
 # admin keypair and ARGS for the rest (e.g. a real cluster, which prompts for

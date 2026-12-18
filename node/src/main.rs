@@ -55,6 +55,11 @@ mod db;
 #[allow(dead_code, unused_imports, reason = "used by the EVM connection")]
 mod evm;
 mod health;
+// The load test, kept under `node/tests/` and compiled into the test build
+// only: a binary crate's own tests are the one place that reaches its parts.
+#[cfg(test)]
+#[path = "../tests/load/mod.rs"]
+mod load_test;
 // Scaffolding: setup builds each venue's counters for the state store and
 // the heartbeat reads them, but no adapter publishes into them yet, so only
 // tests reach the rest.
