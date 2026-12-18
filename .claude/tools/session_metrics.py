@@ -3435,15 +3435,12 @@ def to_brief(
         # rebase the operator then ran by hand, or a tool re-run).
         if opened:
             verdict = told if told and told.startswith("yes") else "yes"
+        elif report.get("opening_rebase_unknown"):
+            # The backgrounded call's output is never read, so any "no" would
+            # lie: it may have moved the branch before a foreground no-op.
+            verdict = "unknown, ran in the background"
         elif told:
             verdict = told
-        elif report.get("opening_rebase_unknown") and not any(
-            e.kind == "rebase" and e.phase == "opening"
-            for e in report.get("rebase_episodes") or []
-        ):
-            # The backgrounded call's output is never read, so "no" would lie;
-            # a foreground opening rebase that did not move already says it.
-            verdict = "unknown, ran in the background"
         else:
             verdict = (
                 "no, switched off" if ctx.opening_off else "no, main had not moved"

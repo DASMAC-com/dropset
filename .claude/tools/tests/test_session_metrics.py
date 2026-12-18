@@ -2117,7 +2117,7 @@ class ExitBrief(unittest.TestCase):
             )
         ]
         text = sm.to_brief(report, "x", 5, sm.BriefContext())
-        self.assertIn("Opening rebase  no, main had not moved", text)
+        self.assertIn("Opening rebase  unknown, ran in the background", text)
 
     def test_the_opening_rebase_row_carries_the_tools_own_outcome(self):
         report = self._build_report()
@@ -3315,6 +3315,22 @@ class FrictionLines(unittest.TestCase):
         self.assertIn(
             "2 backgrounded rebase tools not counted", sm.to_markdown(report, "x")
         )
+
+    def test_a_backgrounded_rebase_after_the_first_gate_is_not_opening(self):
+        tool = "python3 .claude/tools/review_diff.py --base main --rebase --verify"
+        gate = "python3 .claude/tools/ci_runs.py gate --pr 1 --base main --ready"
+        bg = '"Command running in background with ID: b1. Output: x"'
+        report = self._finish(
+            [
+                ("2026-10-26T10:00:00Z", self._turn("m1", bash("t1", gate))),
+                ("2026-10-26T10:00:05Z", tool_result("t1", '"ok"')),
+                ("2026-10-26T10:10:00Z", self._turn("m2", bash("t2", tool))),
+                ("2026-10-26T10:10:05Z", tool_result("t2", bg)),
+                ("2026-10-26T10:11:00Z", self._turn("m3")),
+            ]
+        )
+        self.assertEqual(report["rebases_unknown_count"], 1)
+        self.assertFalse(report["opening_rebase_unknown"])
 
     def test_a_plain_fallback_or_an_errored_enqueue_is_not_a_re_enqueue(self):
         failed = json.loads(tool_result("t1", '"GraphQL: error"'))
