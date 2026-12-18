@@ -91,8 +91,14 @@ def split_sql(text: str, name: str) -> list[tuple[str, str]]:
             if line.startswith("--"):
                 items.append(("comment", line[2:].strip()))
                 continue
-        if not dollar and "$$" not in line:
-            check_plain(line, f"{name}:{number}")
+        # Check every part of the line outside a `$$` body: the pieces between
+        # `$$` marks alternate, the first outside when the line opens outside.
+        # Only the line's last piece may end in the statement's `;`.
+        pieces = line.split("$$")
+        last = len(pieces) - 1
+        for index in range(1 if dollar else 0, len(pieces), 2):
+            tail = "" if index == last else " "
+            check_plain(pieces[index] + tail, f"{name}:{number}")
         lines.append(line)
         dollar ^= line.count("$$") % 2 == 1
         if not dollar and line.endswith(";"):

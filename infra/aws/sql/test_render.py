@@ -71,6 +71,9 @@ class SplitSqlTest(unittest.TestCase):
             "GRANT a TO b /* x */;\n": "comment inside",
             "SELECT 1; SELECT 2;\n": "before the line's end",
             "SELECT 'a\nb';\n": "spans lines",
+            "DO $$\nBEGIN\nEND\n$$; -- why\nSELECT 1;\n": "comment inside",
+            "DO $$\nBEGIN\nEND\n$$; SELECT 1;\n": "before the line's end",
+            "DO $$ BEGIN END $$; SELECT 1;\n": "before the line's end",
         }
         for sql, message in cases.items():
             with (
