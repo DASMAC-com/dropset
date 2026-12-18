@@ -262,6 +262,11 @@ test-parity: check-nextest program-parity
 # "Tests (Postgres)").
 POSTGRES_TEST_CRATES := dropset-node
 
+# What `--run-ignored all` must still leave out: the node's full load run,
+# ignored because it is a minute of load timed on a quiet machine, never CI
+# (`make node-load-test`; docs/node/manifest.md, "The load counters").
+POSTGRES_TEST_FILTER := not test(/^load_test::the_full_run_/)
+
 # The node's process tests share one Postgres for the whole run rather than
 # start their own: it is started here, its port handed on in
 # DROPSET_NODE_TEST_DB_PORT, and removed when the run ends, pass, fail or
@@ -291,7 +296,8 @@ else
 	done; \
 	port=$$(docker port $$id 5432/tcp | head -n 1); \
 	DROPSET_NODE_TEST_DB_PORT=$${port##*:} cargo nextest run \
-		--run-ignored all $(addprefix -p ,$(POSTGRES_TEST_CRATES))
+		--run-ignored all $(addprefix -p ,$(POSTGRES_TEST_CRATES)) \
+		-E '$(POSTGRES_TEST_FILTER)'
 endif
 
 # The node's own tests, filtered: `make node-test F='name_a name_b'`.

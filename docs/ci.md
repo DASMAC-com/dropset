@@ -461,7 +461,10 @@ calling nextest. The target runs with `--run-ignored all`, so it also runs every
 network or a credential, such as market-data's `oanda_direction` or feeds'
 `tls_distrust`, needs that binary filtered out with `-E 'not binary_id(...)'`. A
 required check must not depend on a live third-party host. Feeds also needs its
-transport features named, since a `-p` selection enables none.
+transport features named, since a `-p` selection enables none. The target's
+`POSTGRES_TEST_FILTER` leaves out the node's full load run, an ignored minute
+of timed load that `make node-load-test` runs on a quiet machine and no CI job
+runs; its 2-second pass is an ordinary test in the `Tests` job.
 
 ## 7. Racing local against CI
 
