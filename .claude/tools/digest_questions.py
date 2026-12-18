@@ -273,7 +273,8 @@ def opening_rebase_pays(ctx: Context) -> Answer:
     "not enough data yet" and never suggests turning it back on: re-enabling is
     the operator's call."""
     # A backgrounded opening rebase has no outcome or cost on record, so its PR
-    # is left out of both per-PR figures rather than diluting them with a zero.
+    # is left out entirely (its dequeues too) rather than diluting the opening
+    # figure with a zero.
     known = [p for p in ctx.prs if not p.get("opening_rebase_unknown")]
     left_out = len(ctx.prs) - len(known)
     a = Answer(
