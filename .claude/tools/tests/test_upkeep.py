@@ -2761,7 +2761,7 @@ class ItemTests(unittest.TestCase):
             ),
             (
                 row("gh_scopes", "gh token lacks notifications", ok=False),
-                ["skipped until you run it"],
+                ["skipped until it is granted"],
             ),
         ]
         for record, words in cases:

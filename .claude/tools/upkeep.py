@@ -2645,7 +2645,7 @@ CONFIG_WHY = (
     " config (.claude/config/dev.toml), its type and meaning in"
     " .claude/config/dev.manifest.json"
 )
-SCOPE_WHY = "; the steps that need the scope are skipped until you run it"
+SCOPE_WHY = "; the steps that need the scope are skipped until it is granted"
 # Each healthy row's items; a row not named here makes none. A failed row is a
 # `failed` item before any rule runs.
 ROW_RULES: dict[str, Callable[[dict], list[dict]]] = {
