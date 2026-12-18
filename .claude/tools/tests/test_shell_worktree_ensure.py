@@ -1,4 +1,4 @@
-"""Tests for ``_ds_worktree_ensure`` in ``.claude/shell/init.zsh``: every
+"""Tests for ``_dropset_worktree_ensure`` in ``.claude/shell/init.zsh``: every
 issue-keyed verb's worktree is the bare number on branch ``eng-<n>``.
 
 The helper is sourced from a copy of the file placed in a throwaway repo (the
@@ -44,7 +44,7 @@ class WorktreeEnsureTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def ensure(self, tag: str, fn: str = "_ds_worktree_ensure"):
+    def ensure(self, tag: str, fn: str = "_dropset_worktree_ensure"):
         script = f'source "$1" && {fn} "$2"'
         init = str(self.repo / ".claude" / "shell" / "init.zsh")
         return subprocess.run(
@@ -86,7 +86,7 @@ class WorktreeEnsureTest(unittest.TestCase):
         self.assertEqual(branches, ["main"])
 
     def test_an_advisor_marks_only_a_tree_it_creates_or_already_owns(self) -> None:
-        may = "_ds_advisor_may_mark"
+        may = "_dropset_advisor_may_mark"
         # No worktree yet: this launch creates it.
         self.assertEqual(self.ensure("1960", may).returncode, 0)
         # An unmarked tree another launch made: never.

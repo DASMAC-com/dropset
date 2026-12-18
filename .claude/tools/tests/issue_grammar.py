@@ -73,7 +73,7 @@ CASES: tuple[Case, ...] = (
     neither("resume", "88"),
     neither("issue", "1234"),
     # Shapes `\Z` and `re.ASCII` exist to refuse. The shell takes the
-    # newline-ended one only because `$(_ds_tag_of …)` strips the newline, so
+    # newline-ended one only because `$(_dropset_tag_of …)` strips the newline, so
     # it launches 1234, the number the words name.
     shell_only("1234\n", tag="1234"),
     neither("١٢٣"),

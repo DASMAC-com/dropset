@@ -43,18 +43,18 @@ KEYS = ("CARGO_BUILD_BUILD_DIR", "RUSTC_WORKSPACE_WRAPPER", "CLIPPY_CONF_DIR")
 PROBED = (*KEYS, "CARGO_TARGET_DIR")
 
 _PROBE = "; ".join(f'print -r -- "{k}=${{{k}-}}"' for k in PROBED)
-#: Every step of `_ds_task_start` that reaches outside the shell is stubbed,
+#: Every step of `_dropset_task_start` that reaches outside the shell is stubbed,
 #: so only the launch's own keying runs.
 SCRIPT = f"""
 source "$1" || exit 9
-for fn in _ds_base _ds_secrets _ds_substrate_enter \\
-  _ds_substrate_write _ds_session_mark _ds_load_record _ds_exit_estimate \\
-  _ds_worktree_ensure _ds_op_signout; do
+for fn in _dropset_base _dropset_secrets _dropset_substrate_enter \\
+  _dropset_substrate_write _dropset_session_mark _dropset_load_record _dropset_exit_estimate \\
+  _dropset_worktree_ensure _dropset_op_signout; do
   functions[$fn]=':'
 done
-_ds_tier() {{ print model; print bedrock; }}
-_ds_new_sid() {{ print sid-1; }}
-_ds_mcp_args() {{ reply=(); }}
+_dropset_tier() {{ print model; print bedrock; }}
+_dropset_new_sid() {{ print sid-1; }}
+_dropset_mcp_args() {{ reply=(); }}
 claude() {{ print -- '--in--'; {_PROBE}; print -r -- "ARGV=$*"; }}
 cd "$2" || exit 8
 {{ eval "$3" }}
@@ -129,7 +129,7 @@ class LaunchKeysTest(unittest.TestCase):
     def test_a_task_launch_hands_its_session_the_worktree_s_keys(self) -> None:
         # The launcher runs in the base checkout and `-w` moves inside the CLI,
         # so a launch that skips the keying starts on the base's slots.
-        out = self.launch("_ds_task_start 2281 bedrock")
+        out = self.launch("_dropset_task_start 2281 bedrock")
         self.assertEqual(out["in"], self.keys_of(self.worktree, "-1"))
         self.assertEqual(out["after"], self.keys_of(self.repo, ""))
 
@@ -142,7 +142,7 @@ class LaunchKeysTest(unittest.TestCase):
         slug = Path(self.tmp.name) / "projects" / "-base-slug"
         slug.mkdir(parents=True)
         (slug / "sid-2.jsonl").write_text("{}\n")
-        out = self.launch("_ds_session sid-2 2281 '' model 2281")
+        out = self.launch("_dropset_session sid-2 2281 '' model 2281")
         # The resume branch ran, not the fresh one (same keys, other flags).
         self.assertIn("--resume sid-2", self.argv)
         self.assertEqual(out["in"], self.keys_of(self.worktree, "-1"))
@@ -155,8 +155,8 @@ class LaunchKeysTest(unittest.TestCase):
         # so the session would build on the base checkout's slots. Refused, it
         # never reaches `claude` and the tab keeps its own keys.
         for command in (
-            "_ds_task_start my-thing bedrock",
-            "_ds_architect_start feeds bedrock",
+            "_dropset_task_start my-thing bedrock",
+            "_dropset_architect_start feeds bedrock",
         ):
             with self.subTest(command=command):
                 out = self.launch(command)
@@ -168,17 +168,17 @@ class LaunchKeysTest(unittest.TestCase):
 
     def test_the_launch_s_exit_status_survives_the_restore(self) -> None:
         out = self.launch(
-            "claude() { return 3; }; _ds_claude_pooled 2281 model; rc=$?; "
+            "claude() { return 3; }; _dropset_claude_pooled 2281 model; rc=$?; "
             "print -- --in--; print -r -- RC=$rc"
         )
         self.assertEqual(out["in"]["RC"], "3")
 
     def test_a_launch_with_no_worktree_keeps_the_base_keys(self) -> None:
-        out = self.launch("_ds_claude_pooled '' model")
+        out = self.launch("_dropset_claude_pooled '' model")
         self.assertEqual(out["in"], self.keys_of(self.repo, ""))
 
     def test_only_the_pooled_launcher_calls_the_bare_one(self) -> None:
-        # A launch calling `_ds_claude` directly is the bug this guards: a
+        # A launch calling `_dropset_claude` directly is the bug this guards: a
         # `-w` session would build on the base checkout's slots. Keyed on the
         # call itself, not its flags, so a flag on a continuation line or in
         # an array (`"${worktree_flag[@]}"`) cannot slip past.
@@ -191,9 +191,9 @@ class LaunchKeysTest(unittest.TestCase):
                 fn = None
             if line.lstrip().startswith("#"):
                 continue
-            if re.search(r"(^|[\s;(&|])_ds_claude(\s|$)", line):
+            if re.search(r"(^|[\s;(&|])_dropset_claude(\s|$)", line):
                 callers.append(fn)
-        self.assertEqual(callers, ["_ds_claude_pooled"])
+        self.assertEqual(callers, ["_dropset_claude_pooled"])
 
 
 CRATE_A = "pub struct Level {\n    pub price: u64,\n}\n"

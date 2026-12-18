@@ -411,7 +411,7 @@ never exported, its shape the committed `.claude/config/dev.manifest.json`, held
 to the code and its generated template by `dev_config.py check`. Detail:
 `docs/conventions/local-integrations.md`.
 
-**Every launch loads only its session's MCP server set**: `_ds_claude`
+**Every launch loads only its session's MCP server set**: `_dropset_claude`
 passes `--strict-mcp-config` and one mode-600 set file that
 `mcp_server_set.py` resolves (every role's default is empty). The hosted
 connectors stay off. A changed set means quit and

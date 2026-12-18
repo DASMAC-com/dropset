@@ -1271,7 +1271,7 @@ class SubstrateDetection(unittest.TestCase):
         self.assertIn("launch verb", reason)
 
     def test_an_absent_marker_reads_as_subscription(self):
-        # Matches `_ds_substrate_read` in `.claude/shell/init.zsh`, and fails
+        # Matches `_dropset_substrate_read` in `.claude/shell/init.zsh`, and fails
         # toward the branch that prints no dollar figure.
         self.assertIsNone(sm.read_substrate_marker(self.worktree))
         substrate, reason = sm.resolve_substrate(self.worktree)

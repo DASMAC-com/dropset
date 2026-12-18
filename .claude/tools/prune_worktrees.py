@@ -68,13 +68,13 @@ import sys
 from pathlib import Path
 
 MAIN_BRANCH_REF = "refs/heads/main"
-# Where the shell's `_ds_substrate_write` records each launch, relative to the
+# Where the shell's `_dropset_substrate_write` records each launch, relative to the
 # base checkout: `<key>` holds the substrate, `<key>.tier` the advisor or
 # helper tier (absent for a `task`).
 SUBSTRATE_DIR = Path(".claude") / "session-substrate"
 ADVISOR = "advisor"
 # A worktree directory named for an issue: the bare number, or a pre-rename
-# `eng-` / `ceo-` / `exp-` spelling — the forms `_ds_worktree_of` resolves.
+# `eng-` / `ceo-` / `exp-` spelling — the forms `_dropset_worktree_of` resolves.
 ISSUE_DIR_RE = re.compile(r"(?:eng-|ceo-|exp-)?(\d+)", re.IGNORECASE | re.ASCII)
 # The reason Claude Code writes when it locks a session's worktree.
 LOCK_RE = re.compile(r"^claude session \S+ \(pid (\d+) start (.+)\)$")
@@ -222,7 +222,7 @@ def tier_of(base: str, tree_path: str) -> str | None:
 
     The shell reads an ABSENT marker as advisor (the retired ``explore``
     verb once wrote none), but this is the destructive side, so absent stays
-    unknown and gets the executor gate. Keys mirror ``_ds_marker_key``: the
+    unknown and gets the executor gate. Keys mirror ``_dropset_marker_key``: the
     bare number first, then a pre-rename ``eng-<n>``.
 
     An advisor reading counts only for a tree named by the bare number. The

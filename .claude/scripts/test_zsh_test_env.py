@@ -17,10 +17,10 @@ import dev_config  # on sys.path once zsh_test_env is imported
 _OPERATOR = {
     "PATH": "/usr/bin",
     "HOME": "/home/someone",
-    "DS_MODEL_EXECUTOR": "real-model",
+    "DROPSET_MODEL_EXECUTOR": "real-model",
     "DROPSET_MODEL_RATES": "claude-real 1 2 3 4",
     "LINEAR_TEAM_ID": "real-team",
-    "_DS_REPO": "/repo",
+    "_DROPSET_REPO": "/repo",
     "ANTHROPIC_MODEL": "real-model",
     "AWS_PROFILE": "ds-dev",
     "CLAUDE_CODE_USE_BEDROCK": "1",
@@ -44,10 +44,10 @@ class HermeticEnv(unittest.TestCase):
     def test_every_operator_family_is_dropped(self):
         child = self.build()
         for name in (
-            "DS_MODEL_EXECUTOR",
+            "DROPSET_MODEL_EXECUTOR",
             "DROPSET_MODEL_RATES",
             "LINEAR_TEAM_ID",
-            "_DS_REPO",
+            "_DROPSET_REPO",
             "ANTHROPIC_MODEL",
             "AWS_PROFILE",
             "CLAUDE_CODE_USE_BEDROCK",
@@ -100,11 +100,11 @@ class HermeticEnv(unittest.TestCase):
         self.assertNotIn("CARGO_TARGET_DIR", self.build("CARGO_TARGET_DIR"))
 
     def test_iterm_is_always_disabled(self):
-        self.assertEqual(self.build()["DS_ITERM_DISABLED"], "1")
+        self.assertEqual(self.build()["DROPSET_ITERM_DISABLED"], "1")
 
     def test_the_case_env_wins(self):
-        child = self.build(env={"DS_MODEL_EXECUTOR": "placeholder"})
-        self.assertEqual(child["DS_MODEL_EXECUTOR"], "placeholder")
+        child = self.build(env={"DROPSET_MODEL_EXECUTOR": "placeholder"})
+        self.assertEqual(child["DROPSET_MODEL_EXECUTOR"], "placeholder")
 
     def test_the_case_env_wins_over_the_forced_values_too(self):
         child = self.build(env={"CLAUDE_CONFIG_DIR": "/elsewhere"})
@@ -157,14 +157,14 @@ class OperatorZshenvDoesNotRun(unittest.TestCase):
             operator_home = Path(tmp) / "operator"
             operator_home.mkdir()
             (operator_home / ".zshenv").write_text(
-                "export DS_MODEL_EXECUTOR=leaked\n", encoding="utf-8"
+                "export DROPSET_MODEL_EXECUTOR=leaked\n", encoding="utf-8"
             )
             with mock.patch.dict(
                 os.environ, {"HOME": str(operator_home), "ZDOTDIR": str(operator_home)}
             ):
                 env = hermetic_env(Path(tmp) / "scratch")
             out = subprocess.run(
-                ["zsh", "-c", 'print -r -- "${DS_MODEL_EXECUTOR-unset}"'],
+                ["zsh", "-c", 'print -r -- "${DROPSET_MODEL_EXECUTOR-unset}"'],
                 capture_output=True,
                 text=True,
                 check=True,

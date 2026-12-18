@@ -26,7 +26,7 @@ owner-only:
   there at once (the scheduler, the curator, the analyst, a chore), so one
   shared directory would be each other's to overwrite. The key is the
   session's own id, ``$CLAUDE_SESSION_ID``: every launch verb exports it, and a
-  base-checkout verb derives it from its topic (``_ds_topic_sid`` in
+  base-checkout verb derives it from its topic (``_dropset_topic_sid`` in
   ``.claude/shell/init.zsh``), so a parked session reopened by the same verb
   resumes under the same id and gets the same directory back. ``--session``
   overrides it; with neither, the tool refuses rather than guess.

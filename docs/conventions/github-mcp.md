@@ -296,7 +296,7 @@ The server is added at **user scope** with a PAT in an `Authorization`
 header, read from `DROPSET_GITHUB_MCP_PAT` — never a committed file or
 `~/.claude.json`. Unlike the plain `LINEAR_*` ids, the token is a
 **secret**, so it is not written into `~/.zshrc` either: a
-`_ds_secrets` helper resolves it from 1Password at session launch (see
+`_dropset_secrets` helper resolves it from 1Password at session launch (see
 `session-secrets.md` → "Launch-time resolution"), and
 the registration below only references the variable, expanded when a
 session starts. So a rotated token needs no config edit: replace the

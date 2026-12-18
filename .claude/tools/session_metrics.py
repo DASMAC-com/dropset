@@ -308,7 +308,7 @@ def rates_for(model: str) -> Rates | None:
 UNRECORDED_MODEL = "<unrecorded>"
 
 # Where a launch records the substrate it started on, relative to the base repo.
-# Written by `_ds_substrate_write` in `.claude/shell/init.zsh` and read back by
+# Written by `_dropset_substrate_write` in `.claude/shell/init.zsh` and read back by
 # the resume verbs; git-ignored, so it is per-machine state, not history.
 SUBSTRATE_DIR = Path(".claude") / "session-substrate"
 
@@ -2874,7 +2874,7 @@ def read_substrate_marker(cwd: str | None, session_id: str | None = None) -> str
     """The substrate recorded for this session, or ``None``.
 
     The per-session record (``sessions/<id>``, written at create, never on a resume, by
-    `_ds_session_mark`) wins: it is the only one a base-repo session has, and
+    `_dropset_session_mark`) wins: it is the only one a base-repo session has, and
     the only one a later relaunch of the same worktree cannot overwrite. A
     session from before it existed falls back to its worktree's tag marker.
 
@@ -2942,7 +2942,7 @@ def resolve_substrate(
     only durable signal is the marker a launch writes, which is exactly what the
     resume verbs already steer by.
 
-    **Absent reads as the subscription**, matching `_ds_substrate_read` in
+    **Absent reads as the subscription**, matching `_dropset_substrate_read` in
     `.claude/shell/init.zsh` and for a sharper reason here: a subscription figure is
     labelled not billed and kept out of the Bedrock reconciliation, so an
     unknown substrate degrades to a figure nobody reads as a charge rather than
