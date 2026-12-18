@@ -63,6 +63,9 @@ health check").
 | `falling behind`           | warn  | `cause`, then `venue` and `lag_ms_p99`, or `queue_bytes`     | a venue or the queue starts running late ("The heartbeat") |
 | `caught up`                | info  | as `falling behind`; `lag_ms_p99` left out with no update    | the first beat where that has ended ("The heartbeat")      |
 | `migration refused`        | error | `error`                                                      | setup's migration failed, just before `fatal`              |
+| `manifest reloaded`        | info  | `rev`, `from_rev`, four task lists, `fees`, `retention`      | a reload loaded ("The reload")                             |
+| `manifest reload refused`  | error | `running_rev`, `rev` when the database was read, `errors`    | a reload gave no manifest ("The reload")                   |
+| `ingest task not built`    | warn  | `task`                                                       | at a manifest load, one per task with no adapter           |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -269,24 +272,26 @@ behind"). The
 worker threads are what make the loop's timer fire, so with all of them
 blocked no beat is written.
 
-| Field                        | Meaning                                                        |
-| ---------------------------- | -------------------------------------------------------------- |
-| `n`                          | the beat's number, from 0                                      |
-| `uptime_secs`                | whole seconds since `started`, rounded down                    |
-| `interval_ms`                | milliseconds since the previous beat, or `started`             |
-| `tasks`                      | `running`, `backoff` and `parked`, always all three            |
-| `restarts`                   | restarts made since the previous beat                          |
-| `restarts_total`             | restarts made since start                                      |
-| `storage`                    | `up` or `down`, the storage signal now                         |
-| `storage_down_secs`          | whole seconds since storage went down; left out when up        |
-| `queue_bytes`                | the record queue's byte count now: everything not yet stored   |
-| `records_dropped`            | records dropped since the previous beat, every kind and source |
-| `records_dropped_total`      | records dropped since start                                    |
-| `records_dropped_kept`       | of those, the kept-for-good kinds, since the previous beat     |
-| `records_dropped_kept_total` | the kept-for-good kinds dropped since start                    |
-| `batches`                    | batches the sink accepted since the previous beat              |
-| `records_written`            | records in those batches                                       |
-| `write_ms_p99`               | the p99 time of writes since the previous beat; none: left out |
+| Field                        | Meaning                                                         |
+| ---------------------------- | --------------------------------------------------------------- |
+| `n`                          | the beat's number, from 0                                       |
+| `uptime_secs`                | whole seconds since `started`, rounded down                     |
+| `interval_ms`                | milliseconds since the previous beat, or `started`              |
+| `tasks`                      | `running`, `backoff` and `parked`, always all three             |
+| `restarts`                   | restarts made since the previous beat                           |
+| `restarts_total`             | restarts made since start                                       |
+| `storage`                    | `up` or `down`, the storage signal now                          |
+| `storage_down_secs`          | whole seconds since storage went down; left out when up         |
+| `queue_bytes`                | the record queue's byte count now: everything not yet stored    |
+| `records_dropped`            | records dropped since the previous beat, every kind and source  |
+| `records_dropped_total`      | records dropped since start                                     |
+| `records_dropped_kept`       | of those, the kept-for-good kinds, since the previous beat      |
+| `records_dropped_kept_total` | the kept-for-good kinds dropped since start                     |
+| `batches`                    | batches the sink accepted since the previous beat               |
+| `records_written`            | records in those batches                                        |
+| `write_ms_p99`               | the p99 time of writes since the previous beat; none: left out  |
+| `manifest_rev`               | the running manifest's revision                                 |
+| `manifest_refused_secs`      | whole seconds since the first reload refusal standing; else out |
 
 The record figures are read off the queue with no lock: its byte count
 and the two drop totals, which are never reset ("The records"). A
@@ -307,7 +312,11 @@ whole numbers, one flat object of them, or a string from a short fixed
 set; the line never carries a list, free text or anything that grows
 with venues, markets or tasks. `uptime_secs` and `interval_ms` come from
 a clock that never steps; `storage_down_secs` comes from the wall clock,
-a step back reading as 0. A task told to stop counts as running.
+a step back reading as 0. A task told to stop counts as running. The
+reload writes `manifest_rev` and the start of `manifest_refused_secs`
+("The reload") to atomics the beat reads with no lock; a refusal
+standing is left out once a reload has loaded, and the seconds come from
+the clock that never steps.
 
 ### The venue lines and falling behind
 

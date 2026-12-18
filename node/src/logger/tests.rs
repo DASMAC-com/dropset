@@ -81,6 +81,8 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
                     batches: 12,
                     records_written: 8_400,
                     write_ms_p99: Some(38),
+                    manifest_rev: 42,
+                    manifest_refused_secs: Some(90),
                 }),
             ],
             include_str!("fixtures/heartbeat.jsonl"),
@@ -400,6 +402,54 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             ];
             (lines, include_str!("fixtures/caught_up.jsonl"))
         }
+        Msg::ManifestReloaded => {
+            let ids = |list: &[&str]| list.iter().map(|id| (*id).to_owned()).collect();
+            let lines = vec![
+                Line::ManifestReloaded {
+                    rev: 43,
+                    from_rev: 42,
+                    started: ids(&["ingest:orca-solana"]),
+                    stopped: ids(&["ingest:kraken"]),
+                    restarted: ids(&["ingest:base"]),
+                    retried: ids(&["ingest:coinbase"]),
+                    fees: true,
+                    retention: false,
+                },
+                // Nothing to do.
+                Line::ManifestReloaded {
+                    rev: 42,
+                    from_rev: 42,
+                    started: vec![],
+                    stopped: vec![],
+                    restarted: vec![],
+                    retried: vec![],
+                    fees: false,
+                    retention: false,
+                },
+            ];
+            (lines, include_str!("fixtures/manifest_reloaded.jsonl"))
+        }
+        Msg::ManifestReloadRefused => (
+            vec![
+                Line::ManifestReloadRefused {
+                    running_rev: 42,
+                    rev: Some(43),
+                    errors: vec!["error: V16: chain base: no RPC list".to_owned()],
+                },
+                Line::ManifestReloadRefused {
+                    running_rev: 42,
+                    rev: None,
+                    errors: vec!["timed out after 10 seconds".to_owned()],
+                },
+            ],
+            include_str!("fixtures/manifest_reload_refused.jsonl"),
+        ),
+        Msg::IngestTaskNotBuilt => (
+            vec![Line::IngestTaskNotBuilt {
+                task: "ingest:kraken".to_owned(),
+            }],
+            include_str!("fixtures/ingest_task_not_built.jsonl"),
+        ),
     }
 }
 
