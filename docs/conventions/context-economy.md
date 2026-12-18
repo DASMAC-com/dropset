@@ -399,17 +399,21 @@ move its procedure into a tool.
 **Bounded docs.** Class C splits three ways, and the same hook caps
 the first:
 
-- **Bounded:** every `docs/conventions/*.md`, every markdown file under
+- **Bounded:** every `.md` file under `docs/` (product docs included,
+  searched recursively), every markdown file under
   `.claude/skills/<name>/` except `SKILL.md`, and every
   `.claude/shared/*.md` — the text a session is told to read by
   pointer. Each is capped at **32,000 bytes**, as an entry file is.
 - **Cold:** a file no session is told to read. It says so with a
   `<!-- cold-file: <why> -->` comment in its first five lines, and the
   cap skips it. `review-pr`'s `history.md` is the example.
-- **Out of scope:** product docs under `docs/` outside `conventions/`.
 
-**A bounded file over the cap fails.** No baseline or exception admits
-one.
+**A bounded file over the cap fails.** The one admission is
+`FROZEN_DOCS` in `skill_size.py`: the seven product docs over the cap
+the day it reached them, each at its size. It is closed to additions
+and a ceiling only falls; the split or removal that retires a doc
+deletes its entry, and an entry whose file is gone or back under the
+cap fails.
 
 **At the bound, make room in the same PR.** A bounded file that would
 cross its cap makes room for the addition: move evidence or
