@@ -25,6 +25,10 @@ mod on;
 pub(crate) mod cases;
 #[cfg(test)]
 mod tests;
+/// Rows that pass every rule of both passes, for a test that needs a
+/// manifest that loads.
+#[cfg(test)]
+pub(crate) use on::tests::rows as loadable;
 
 /// Judges `rows` and builds the manifest of what is switched on.
 /// `rpc_chains` names the chains that have an RPC variable, the one fact

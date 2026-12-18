@@ -423,8 +423,8 @@ where
     r.finish(settings)
 }
 
-/// The loader the database commands (`dropset-node db …`, and the manifest
-/// commands to come) use: it requires only the database variables, and
+/// The loader the database commands (`dropset-node db …` and
+/// `dropset-node manifest …`) use: it requires only the database variables, and
 /// still refuses an unknown `DROPSET_NODE_` name.
 pub fn db_from_env<I>(snapshot: I) -> Result<Db, Vec<SettingsError>>
 where
@@ -433,6 +433,20 @@ where
     let mut r = Reader::new(snapshot);
     let db = r.db();
     r.finish(db)
+}
+
+/// The chains named by the `DROPSET_NODE_RPC_<CHAIN>` variables that are
+/// set and not empty, for the manifest commands that validate. The values
+/// are not parsed, checked or kept.
+pub fn rpc_chains_from_env<I>(snapshot: I) -> BTreeSet<String>
+where
+    I: IntoIterator<Item = (OsString, OsString)>,
+{
+    snapshot
+        .into_iter()
+        .filter(|(_, value)| !value.to_string_lossy().trim().is_empty())
+        .filter_map(|(name, _)| rpc_chain(&name.to_string_lossy()))
+        .collect()
 }
 
 /// The run directory, `/tmp` when unset. Any path: whether it can be
@@ -858,6 +872,20 @@ mod tests {
         let empty = run_dir_from_env(snap(&[(RUN_DIR, " ")])).unwrap_err();
         let lines: Vec<String> = empty.iter().map(ToString::to_string).collect();
         assert_eq!(lines, ["DROPSET_NODE_RUN_DIR is set but empty"]);
+    }
+
+    #[test]
+    fn the_manifest_commands_take_only_the_chain_names_set() {
+        let chains = rpc_chains_from_env(snap(&[
+            ("DROPSET_NODE_RPC_BASE", "not a URL, never parsed"),
+            ("DROPSET_NODE_RPC_SOLANA", " "),
+            ("DROPSET_NODE_RPC_L2CHAIN9", "x"),
+            ("DROPSET_NODE_RPC_base", "x"),
+            ("DROPSET_NODE_RPC_", "x"),
+            (RUN_DIR, "/run/dropset"),
+        ]));
+        let names: Vec<&str> = chains.iter().map(String::as_str).collect();
+        assert_eq!(names, ["base", "l2chain9"]);
     }
 
     #[test]

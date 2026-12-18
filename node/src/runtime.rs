@@ -16,10 +16,11 @@ use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::time::Instant;
 
+use crate::exit::Exit;
 use crate::health::HealthFile;
 use crate::load::beat::Load;
 use crate::load::venue::VenueLoadReader;
-use crate::logger::{FatalError, Line, Logger, StopSignal, PANIC_EXIT_CODE};
+use crate::logger::{FatalError, Line, Logger, StopSignal};
 use crate::manifest::Manifest;
 use crate::model::VenueId;
 use crate::pid_file::{PidFile, WriteError};
@@ -83,7 +84,7 @@ pub fn fatal(log: &Logger, error: FatalError) -> ExitCode {
         error,
         location: None,
     });
-    ExitCode::from(error.exit_code())
+    error.exit().into()
 }
 
 /// What the running node needs from setup.
@@ -245,7 +246,7 @@ fn last_acts(log: &Logger, cause: Cause, pid_file: Option<PidFile>, unwritten: u
         // A host reads exit 0 or `shutting down` as a clean stop.
         Cause::StreamEnded => return fatal(log, FatalError::SignalThreadEnded),
         // The hook's `fatal` line is already written, naming this code.
-        Cause::ThreadPanicked => return ExitCode::from(PANIC_EXIT_CODE),
+        Cause::ThreadPanicked => return Exit::Panic.into(),
     }
     // Removed just before `shutting down`, so that line stays the last one
     // logged. A failed removal changes no exit code.
@@ -261,7 +262,7 @@ fn last_acts(log: &Logger, cause: Cause, pid_file: Option<PidFile>, unwritten: u
     log.log(&Line::ShuttingDown {
         records_unwritten: unwritten,
     });
-    ExitCode::SUCCESS
+    Exit::Done.into()
 }
 
 /// The deadline of stage 1, execute and quote.

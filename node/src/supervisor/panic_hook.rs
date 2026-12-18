@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::effects::{FatalLine, TaskLog};
 use super::task::current_note_slot;
-use crate::logger::PANIC_EXIT_CODE;
+use crate::exit::Exit;
 
 /// The most characters of a panic's message the log keeps, counted
 /// after the scrubber has run, so a cut never splits a secret the
@@ -92,7 +92,7 @@ fn on_panic(
             .unwrap_or_else(PoisonError::into_inner)
             .fatal(&FatalLine {
                 location,
-                exit_code: PANIC_EXIT_CODE,
+                exit_code: Exit::Panic.code(),
             }),
     }
 }
