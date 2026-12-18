@@ -27,6 +27,35 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             }],
             include_str!("fixtures/started.jsonl"),
         ),
+        Msg::Setting => {
+            let line =
+                |name: &str, value: Option<&str>, hosts: Option<&[&str]>, from| Line::Setting {
+                    name: name.to_owned(),
+                    value: value.map(str::to_owned),
+                    hosts: hosts.map(|h| h.iter().map(|&s| s.to_owned()).collect()),
+                    from,
+                };
+            let lines = vec![
+                line("AWS_REGION", Some("us-east-2"), None, Origin::Set),
+                line("DROPSET_NODE_DB_PASSWORD", None, None, Origin::Unset),
+                line("DROPSET_NODE_DB_PORT", Some("5432"), None, Origin::Default),
+                line("DROPSET_NODE_HEARTBEAT_SECS", Some("5"), None, Origin::Set),
+                line("DROPSET_NODE_KRAKEN_SECRET", None, None, Origin::Set),
+                line(
+                    "DROPSET_NODE_RPC_BASE",
+                    None,
+                    Some(&["one.example", "two.example:8443"]),
+                    Origin::Set,
+                ),
+            ];
+            (lines, include_str!("fixtures/setting.jsonl"))
+        }
+        Msg::SettingUnused => (
+            vec![Line::SettingUnused {
+                name: "DROPSET_NODE_RPC_BASES".to_owned(),
+            }],
+            include_str!("fixtures/setting_unused.jsonl"),
+        ),
         Msg::Heartbeat => (
             vec![
                 Line::Heartbeat(Beat {

@@ -34,6 +34,18 @@ pub enum Line {
         tasks: Vec<String>,
         deadline_ms: u64,
     },
+    /// One per setting after `started`, in name order. `value` is left out
+    /// for a secret and an RPC list; `hosts` is only an RPC list's, each
+    /// entry's HTTP host, with its port when not the default.
+    Setting {
+        name: String,
+        value: Option<String>,
+        hosts: Option<Vec<String>>,
+        from: Origin,
+    },
+    /// After the `setting` lines, one per RPC list whose chain is not in
+    /// the manifest: likely a mistyped name, which is not an error.
+    SettingUnused { name: String },
     /// Just after `started`, when the pid file could not be written; the
     /// node runs on without it. `error` is the system's text for the
     /// failure, which names no secret.
@@ -247,6 +259,24 @@ fn status_name(status: Status) -> &'static str {
     }
 }
 
+/// Where a setting's value came from; a secret is only `Set` or `Unset`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    Default,
+    Set,
+    Unset,
+}
+
+impl Origin {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Origin::Default => "default",
+            Origin::Set => "set",
+            Origin::Unset => "unset",
+        }
+    }
+}
+
 /// One heartbeat's numbers. A count with no ending covers the time since
 /// the previous beat; one ending `_total` covers the time since start.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -379,6 +409,8 @@ macro_rules! msgs {
 
 msgs! {
     Started => "started",
+    Setting => "setting",
+    SettingUnused => "setting unused",
     Heartbeat => "heartbeat",
     Stopping => "stopping",
     ShutdownStageOverran => "shutdown stage overran",
@@ -417,6 +449,8 @@ impl Line {
             Line::Heartbeat(_) => Msg::Heartbeat,
             Line::Stopping { .. } => Msg::Stopping,
             Line::ShutdownStageOverran { .. } => Msg::ShutdownStageOverran,
+            Line::Setting { .. } => Msg::Setting,
+            Line::SettingUnused { .. } => Msg::SettingUnused,
             Line::PidFileFailed { .. } => Msg::PidFileFailed,
             Line::PidFileRemovalFailed { .. } => Msg::PidFileRemovalFailed,
             Line::ShuttingDown { .. } => Msg::ShuttingDown,
@@ -457,6 +491,7 @@ impl Line {
             Line::Started { .. }
             | Line::Heartbeat(_)
             | Line::Stopping { .. }
+            | Line::Setting { .. }
             | Line::ShuttingDown { .. }
             | Line::StopAlreadyInProgress { .. }
             | Line::StorageUp { .. }
@@ -468,6 +503,7 @@ impl Line {
             | Line::CaughtUp(_) => Level::Info,
             Line::ShutdownStageOverran { .. }
             | Line::FallingBehind(_)
+            | Line::SettingUnused { .. }
             | Line::PidFileFailed { .. }
             | Line::PidFileRemovalFailed { .. }
             | Line::HealthFileFailed { .. }
@@ -555,6 +591,23 @@ impl Line {
                 ("tasks", Value::List(tasks.clone())),
                 ("deadline_ms", number(*deadline_ms)),
             ],
+            Line::Setting {
+                name,
+                value,
+                hosts,
+                from,
+            } => {
+                let mut fields = vec![("name", text(name))];
+                if let Some(value) = value {
+                    fields.push(("value", text(value)));
+                }
+                if let Some(hosts) = hosts {
+                    fields.push(("hosts", Value::List(hosts.clone())));
+                }
+                fields.push(("from", text(from.as_str())));
+                fields
+            }
+            Line::SettingUnused { name } => vec![("name", text(name))],
             Line::ShuttingDown { records_unwritten } => {
                 vec![("records_unwritten", number(*records_unwritten))]
             }

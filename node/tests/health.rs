@@ -44,9 +44,6 @@ fn the_running_node_keeps_the_file_and_health_answers_from_it() {
     loop {
         line.clear();
         stdout.read_line(&mut line).expect("read a line");
-        if line.starts_with(common::SETTING_PREFIX) {
-            continue;
-        }
         let parsed: Value = log_line(line.trim_end(), &msgs);
         if parsed["msg"] == "heartbeat" {
             break;

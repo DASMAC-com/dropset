@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use secrecy::SecretString;
 
+use crate::logger::{Line, Origin};
 use crate::secrets::{rpc_var, CoinbaseCredentials, KrakenCredentials, RpcMap};
 
 pub use error::{SettingsError, LINE_PREFIX};
@@ -200,38 +201,38 @@ impl Settings {
         self.rpc.chains().map(str::to_owned).collect()
     }
 
-    /// The start log: one line per setting, in name order, each naming the
-    /// value and whether it was `set` or is the `default`. A secret logs
-    /// only `set` or `unset`; an RPC list logs each entry's two hosts, in
-    /// order, which is where two providers paired by mistake show.
-    pub fn log_lines(&self) -> Vec<String> {
-        let origin = |var: &str| {
-            if self.set.contains(var) {
-                "set"
-            } else {
-                "default"
-            }
+    /// The start log: one `setting` line per setting, in name order, each
+    /// naming the value and whether it was `set` or is the `default`. A
+    /// secret logs only `set` or `unset`; an RPC list logs each entry's
+    /// HTTP host, with its port when not the default, in order, and nothing
+    /// else of its URLs.
+    pub fn log_lines(&self) -> Vec<Line> {
+        // Keyed by the variable's name, the sort key.
+        let setting = |var: &str, value: Option<String>, hosts, from| {
+            let line = Line::Setting {
+                name: var.to_owned(),
+                value,
+                hosts,
+                from,
+            };
+            (var.to_owned(), line)
         };
         let line = |var: &str, value: String| {
-            (
-                var.to_owned(),
-                format!("dropset-node setting {var} {value} {}", origin(var)),
-            )
+            let from = if self.set.contains(var) {
+                Origin::Set
+            } else {
+                Origin::Default
+            };
+            setting(var, Some(value), None, from)
         };
         let secret = |var: &str, set: bool| {
-            let state = if set { "set" } else { "unset" };
-            (
-                var.to_owned(),
-                format!("dropset-node setting {var} {state}"),
-            )
+            let from = if set { Origin::Set } else { Origin::Unset };
+            setting(var, None, None, from)
         };
         let modules: Vec<&str> = self.modules.0.iter().map(|m| m.name()).collect();
         let mut lines = Vec::new();
         if let DbAuth::Iam { region } = &self.db.auth {
-            lines.push((
-                AWS_REGION.to_owned(),
-                format!("dropset-node setting {AWS_REGION} {region} set"),
-            ));
+            lines.push(setting(AWS_REGION, Some(region.clone()), None, Origin::Set));
         }
         lines.push(line(DB_HOST, self.db.host.clone()));
         lines.push(line(DB_NAME, self.db.name.clone()));
@@ -258,18 +259,18 @@ impl Settings {
             lines.push(secret(var, self.coinbase.is_some()));
         }
         for chain in self.rpc.chains() {
-            let var = rpc_var(chain);
+            // `RpcUrl` prints as its host and any port alone, never the path
+            // or query a provider's key sits in.
             let hosts: Vec<String> = self
                 .rpc
                 .for_chain(chain)
                 .into_iter()
                 .flat_map(|list| list.iter())
-                .map(|endpoint| format!("{}|{}", endpoint.http, endpoint.ws))
+                .map(|endpoint| endpoint.http.to_string())
                 .collect();
-            let line = format!("dropset-node setting {var} {} set", hosts.join(","));
-            lines.push((var, line));
+            lines.push(setting(&rpc_var(chain), None, Some(hosts), Origin::Set));
         }
-        lines.sort();
+        lines.sort_by(|(a, _), (b, _)| a.cmp(b));
         lines.into_iter().map(|(_, line)| line).collect()
     }
 
@@ -299,18 +300,16 @@ impl Settings {
         }
     }
 
-    /// One log line per RPC list whose chain is not among the manifest's
-    /// `chains`: likely a mistyped name, which is not an error, since the
-    /// chain it was meant for is caught by [`Settings::check_chains`].
-    pub fn unmatched_rpc_lines(&self, chains: &[&str]) -> Vec<String> {
+    /// One `setting unused` line per RPC list whose chain is not among the
+    /// manifest's `chains`: likely a mistyped name, which is not an error,
+    /// since the chain it was meant for is caught by
+    /// [`Settings::check_chains`].
+    pub fn unmatched_rpc_lines(&self, chains: &[&str]) -> Vec<Line> {
         self.rpc
             .chains()
             .filter(|chain| !chains.contains(chain))
-            .map(|chain| {
-                format!(
-                    "dropset-node setting {} names no chain in the manifest; not used",
-                    rpc_var(chain)
-                )
+            .map(|chain| Line::SettingUnused {
+                name: rpc_var(chain),
             })
             .collect()
     }

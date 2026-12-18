@@ -221,16 +221,15 @@ call times out after 30 seconds.
 
 ## What it prints
 
-The node logs to standard output, one JSON object per line (the
-settings' start lines excepted, below), and writes no log line to a
-file; its two files are the pid file ("The pid file") and the health
-file ("The health check"). Standard error carries only the settings
-errors of a bad environment, before any log line, with exit status 2,
-and the usage line refusing a command line it does not know, with exit
-status 3. The `db revert`, `db status` and `health` commands are not the
-running node: each prints plain text, `db revert` and `db status` writing
-their usage and database errors to standard error ("The database"),
-`health` its one line to standard output ("The health check").
+The node logs to standard output, one JSON object per line, and writes no log
+line to a file; its two files are the pid file ("The pid file") and the health
+file ("The health check"). Standard error carries only the settings errors of a
+bad environment, before any log line, with exit status 2, and the usage line
+refusing a command line it does not know, with exit status 3. The `db revert`,
+`db status` and `health` commands are not the running node: each prints plain
+text, `db revert` and `db status` writing their usage and database errors to
+standard error ("The database"), `health` its one line to standard output ("The
+health check").
 
 - The fields come in a fixed order: `ts`, the time of the event (UTC,
   RFC 3339, six decimal places, `Z`, so lines sort as text); `level`
@@ -252,6 +251,8 @@ their usage and database errors to standard error ("The database"),
 | Line                       | Level | Fields, in order                                             | When                                                       |
 | -------------------------- | ----- | ------------------------------------------------------------ | ---------------------------------------------------------- |
 | `started`                  | info  | `version`, `build`, `pid`, `workers`                         | once setup is over                                         |
+| `setting`                  | info  | `name`, `value`, `hosts`, `from`                             | after `started`, one per setting, in name order            |
+| `setting unused`           | warn  | `name`                                                       | at a manifest load, one per RPC list it does not name      |
 | `heartbeat`                | info  | the fields below                                             | from beat 0, at each heartbeat interval                    |
 | `stopping`                 | info  | `signal`                                                     | on the first SIGTERM or SIGINT                             |
 | `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`                              | a stop stage passed its deadline                           |
@@ -287,6 +288,13 @@ their usage and database errors to standard error ("The database"),
   `DROPSET_NODE_BUILD` environment variable, or `unknown` when that is
   absent or empty; `pid` is the process id; `workers` is the async
   runtime's worker threads, `DROPSET_NODE_WORKER_THREADS`.
+- `setting`'s `name` is the variable's full name, and `from` is `default` or
+  `set`, a secret's `set` or `unset`. `value` is the value as text, left out for
+  a secret and an RPC list; `hosts` is only an RPC list's, each entry's HTTP
+  host in order, with its port when not the default, and no scheme, path or key.
+  `AWS_REGION` gets a line only when the IAM login is chosen. `setting unused`
+  names an RPC list whose chain the manifest does not have, likely a mistyped
+  name.
 - `stopping`'s `signal` is `SIGTERM` or `SIGINT`. `shutting down` is
   written once the stop stages have run, and the process then exits
   with success. Any other exit is a failure, without `shutting down`.
@@ -321,10 +329,9 @@ their usage and database errors to standard error ("The database"),
   written by the build that creates the event. The writer's loop writes the two
   storage lines, `batch rejected` and `records gap closed`, though the one
   record sent yet is stage 3's `Node Stopped` ("Signals, the stop and the exit
-  codes"). Their fields are the build's own until the event-lines design gives
-  them: `records dropped` carries the run's two counts and its first `seq` as
-  the line is written, `batch rejected` the batch's record count, its first and
-  last `seq` and the sink's text, and `records gap closed` the closed gap's
+  codes"). `records dropped` carries the run's two counts and its first `seq`
+  as the line is written, `batch rejected` the batch's record count, its first
+  and last `seq` and the sink's text, and `records gap closed` the closed gap's
   `dropped_raw`, `dropped_kept`, `dropped_bytes`, `first_seq`, `last_seq`,
   `from` and `to`, the two times written like `ts`. The node already writes
   `shutdown stage overran` and `stop already in progress`, but each needs a task
@@ -333,14 +340,6 @@ their usage and database errors to standard error ("The database"),
 
 The table is held to the node's list of lines by a test. Every line also
 has a fixture under `node/src/logger/fixtures/`.
-
-The settings' start lines are still plain text, one per setting after
-`started`, until the event-lines design gives the `setting` line its
-fields: `dropset-node setting <VAR> <value> <set or default>`, in name
-order. A secret's line reads only `set` or `unset`, an RPC list's names
-each entry's two hosts in order (`<http host>|<ws host>,…`, where two
-providers paired by mistake show), and the region gets a line when the
-IAM login is chosen.
 
 ## The pid file
 
@@ -1149,7 +1148,7 @@ read) and `errors` (cut to 50), then `fatal` with
 `the manifest could not be loaded`, and exits 2. A good load is handed on: the
 cost board's `set_manifest`, then a publish on the `manifest` topic ("Topics"),
 whose one owner is the loader and from which the writer reads a venue's kind.
-After `started` and the settings' lines it prints the settings' line for each
+After `started` and the `setting` lines it prints `setting unused` for each
 RPC variable that names no chain in the manifest, then the lines above. The
 hand-on and the printing are one function each, for the reload to run again.
 

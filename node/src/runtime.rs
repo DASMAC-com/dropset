@@ -170,10 +170,8 @@ pub async fn run(node: Node<'_>) -> ExitCode {
         workers: settings.worker_threads() as u64,
     });
     let pid_file = logged_pid_file(log, pid_file);
-    // Plain text until the event-lines design gives the `setting` line its
-    // fields (docs/node.md, "What it prints").
     for line in settings.log_lines() {
-        println!("{line}");
+        log.log(&line);
     }
     manifest::print_loaded(log, settings, &manifest);
 
