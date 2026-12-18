@@ -755,7 +755,12 @@ class HandoffTakeTest(unittest.TestCase):
                         pipe.read()
             stub = op_env(tmp)
             # One mapping, so a case's own entry overrides a default.
-            merged = {**stub, **OP_REFS, **TIERS, "timeouts.handoff_read_s": "0.5"}
+            merged = {
+                **stub,
+                **OP_REFS,
+                **TIERS,
+                "timeouts.handoff_read_s": OP_READ_BOUND,
+            }
             got = run(
                 f"{stubs}_DS_SUBSTRATE_DIR='{state}'; {command}",
                 **{**merged, **extra},
@@ -830,7 +835,10 @@ class HandoffTakeTest(unittest.TestCase):
             f"_ds_launch_key=1234; _ds_secrets; {HELD}", stale=True
         )
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertIn("no secrets hand-off for 1234 arrived within 0.5s", got.stderr)
+        self.assertIn(
+            f"no secrets hand-off for 1234 arrived within {OP_READ_BOUND}s",
+            got.stderr,
+        )
         self.assertIn("linear=secret github=secret", got.stdout)
         self.assertEqual(len(calls), 2)
         self.assertEqual(pipes, [])
