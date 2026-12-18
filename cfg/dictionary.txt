@@ -161,6 +161,7 @@ idempotently
 idrx
 ifeq
 impls
+indexdef
 inhdetachpending
 inhparent
 inhrelid

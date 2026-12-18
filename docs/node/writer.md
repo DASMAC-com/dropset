@@ -56,7 +56,7 @@ The rest of the contract, what the writer promises a sink and what a sink
 owes in return, is stated once, on the trait's doc comments.
 
 `PostgresSink` (`postgres.rs`) is the sink the writer runs with. It stores
-records in the four `record_` tables ("The database").
+records in the four `record_` tables and the two raw tables ("The database").
 
 - **Building it** takes the opener, the venue-kind lookup the writer's parts
   carry and a clone of the record sender. It reaches for nothing.
@@ -73,15 +73,16 @@ records in the four `record_` tables ("The database").
 - **`Rejected`** only when PostgreSQL refuses the data itself, SQLSTATE class
   22 or 23, or for a whole number past `BIGINT`, which no store could take.
   Everything else is `Unavailable`: no connection, a timeout, a refused login,
-  a missing table or column. The one exception: a batch with an exchange raw
-  message refused under class 23 is asked again whether each of its UTC days
-  has a partition, since a row for a day not made is refused the same way. A
-  missing day is `Unavailable`, so the writer tries again until the retention
-  job makes it ("The database").
-- **A raw message** goes to `record_raw_chain` when the manifest gives its
-  venue a chain, and to `record_raw_exchange` when it does not. One from a
-  venue the manifest does not list goes to the chain table, kept for good, as
-  the drop count counts it kept. Its bytes are stored untouched.
+  a missing table or column. The one exception: when a batch refused as
+  `Rejected` holds an exchange raw message for today or a later UTC day, the
+  database is asked whether each such day has a partition, since a row for a
+  day not made is refused the same way. A missing day is `Unavailable`, so the
+  writer tries again until the retention job makes it ("The database"). An
+  earlier day is never made again, so a refusal on one stays `Rejected`.
+- **A raw message** goes to `record_raw_exchange` when the manifest gives its
+  venue as an exchange, and to `record_raw_chain` otherwise: a chain venue's,
+  and one from a venue the manifest does not list, kept for good, as the drop
+  count counts it kept. Its bytes are stored untouched.
 - **Each field.** A time is sent as whole microseconds and made a
   `TIMESTAMPTZ` exactly in SQL; `run` and `seq` go as `BIGINT`. An amount goes
   as its string of digits, its decimals beside it. Every word comes from one

@@ -54,6 +54,9 @@ const STATEMENT_LIMIT: &str = "300s";
 /// SQLSTATE `lock_not_available`, what a lock wait that ran out raises.
 const LOCK_NOT_AVAILABLE: &str = "55P03";
 
+/// SQLSTATE `query_canceled`, what the statement limit raises.
+const QUERY_CANCELED: &str = "57014";
+
 /// Every table named as a day of the exchange raw table, with whether it
 /// is a partition and whether its detach is still to be finished. A day
 /// detached and not yet dropped is no longer a partition.
@@ -147,8 +150,7 @@ impl RetentionParts {
     }
 
     /// The run, today read once at its start. Days from today on are only
-    /// made: a rule that lets go of a day at age 0 is one under which no
-    /// raw message of that venue is recorded.
+    /// made, never dropped or deleted from: the sink still writes to them.
     async fn once_on(&self, conn: &mut PgConnection) -> Result<(), Failed> {
         let today = Day::of((self.clock)());
         statement(conn, &format!("SET lock_timeout = '{LOCK_WAIT}'")).await?;
@@ -159,10 +161,8 @@ impl RetentionParts {
         .await?;
         let mut held = day_tables(conn).await?;
         for day in (0..=DAYS_AHEAD).map(|n| today.plus(n)) {
-            if held
-                .iter()
-                .any(|(d, state)| *d == day && *state != Held::Loose)
-            {
+            // A table of the name, partition or not, is left as it is.
+            if held.iter().any(|(d, _)| *d == day) {
                 continue;
             }
             if make(conn, day).await.or_else(deferred)? {
@@ -187,56 +187,74 @@ impl RetentionParts {
             if day >= today {
                 continue;
             }
-            match (schedule.plan(day, today), state) {
-                (Plan::Keep, Held::Attached) => {}
-                (Plan::Drop, Held::Attached) if !detaching => {}
-                // A day let go of and half dropped by an earlier run, or
-                // one that is no partition: what is left of the drop.
-                (Plan::Drop, _) | (_, Held::DetachPending | Held::Loose) => {
-                    let dropped = self.drop_day(conn, day, state).await?;
-                    if !dropped && state != Held::Loose {
-                        detaching = false;
-                    }
-                }
+            let plan = schedule.plan(day, today);
+            let done = match (&plan, state) {
+                (Plan::Drop, Held::Attached) if !detaching => true,
+                (Plan::Drop, _) => self.drop_day(conn, day, state, true).await?,
+                // A detach the rules no longer ask for is finished, since
+                // no other detach can start while it is pending, and the
+                // day is left detached with its rows: never dropped, and
+                // never attached again, which could refuse or scan.
+                (_, Held::DetachPending) => self.drop_day(conn, day, state, false).await?,
+                (_, Held::Loose) | (Plan::Keep, Held::Attached) => true,
                 (Plan::Delete(venues), Held::Attached) => {
                     let sql = format!("DELETE FROM {} WHERE venue = ANY($1)", day.table());
                     self.delete(conn, day, &sql, venues).await?;
+                    true
                 }
                 (Plan::DeleteAllBut(venues), Held::Attached) => {
                     let sql = format!("DELETE FROM {} WHERE venue <> ALL($1)", day.table());
                     self.delete(conn, day, &sql, venues).await?;
+                    true
                 }
+            };
+            if !done && state != Held::Loose {
+                detaching = false;
             }
         }
         Ok(())
     }
 
+    /// Deletes the venues' rows from the day. One that gives up, on a lock
+    /// wait or the statement limit, is left to the next run, and the run
+    /// goes on to the next day.
     async fn delete(
         &self,
         conn: &mut PgConnection,
         day: Day,
         sql: &str,
-        venues: Vec<String>,
+        venues: &[String],
     ) -> Result<(), sqlx::Error> {
-        let done = sqlx::query(sql).bind(venues).execute(&mut *conn).await?;
-        if done.rows_affected() > 0 {
-            self.log.write(&Line::RetentionRowsDeleted {
-                day: day.iso(),
-                rows: done.rows_affected(),
-            });
+        match sqlx::query(sql).bind(venues).execute(&mut *conn).await {
+            Ok(done) if done.rows_affected() > 0 => {
+                self.log.write(&Line::RetentionRowsDeleted {
+                    day: day.iso(),
+                    rows: done.rows_affected(),
+                });
+                Ok(())
+            }
+            Ok(_) => Ok(()),
+            Err(error) if gave_up(&error) => {
+                self.log.write(&Line::RetentionDeferred {
+                    day: day.iso(),
+                    error: error.to_string(),
+                });
+                Ok(())
+            }
+            Err(error) => Err(error),
         }
-        Ok(())
     }
 
-    /// Detaches the day without blocking inserts, then drops it. A lock
-    /// wait that runs out leaves the day as it stands for the next run:
-    /// one detach left pending is finished there, and a detached day
-    /// dropped. True if the day is gone.
+    /// Detaches the day without blocking inserts, then, with `and_drop`,
+    /// drops it. A step that gives up leaves the day as it stands for the
+    /// next run: one detach left pending is finished there, and a detached
+    /// day dropped. True if every step ran.
     async fn drop_day(
         &self,
         conn: &mut PgConnection,
         day: Day,
         state: Held,
+        and_drop: bool,
     ) -> Result<bool, sqlx::Error> {
         let table = day.table();
         let detach = match state {
@@ -250,21 +268,26 @@ impl RetentionParts {
                 "ALTER TABLE {EXCHANGE_TABLE} DETACH PARTITION {table} {how}"
             ));
         }
-        steps.push(format!("DROP TABLE {table}"));
+        if and_drop {
+            steps.push(format!("DROP TABLE {table}"));
+        }
         for step in steps {
-            if let Err(error) = statement(conn, &step).await {
-                if !lock_ran_out(&error) {
-                    return Err(error);
+            match statement(conn, &step).await {
+                Ok(()) => {}
+                Err(error) if gave_up(&error) => {
+                    self.log.write(&Line::RetentionDeferred {
+                        day: day.iso(),
+                        error: error.to_string(),
+                    });
+                    return Ok(false);
                 }
-                self.log.write(&Line::RetentionDropDeferred {
-                    day: day.iso(),
-                    error: error.to_string(),
-                });
-                return Ok(false);
+                Err(error) => return Err(error),
             }
         }
-        self.log
-            .write(&Line::RetentionDayDropped { day: day.iso() });
+        if and_drop {
+            self.log
+                .write(&Line::RetentionDayDropped { day: day.iso() });
+        }
         Ok(true)
     }
 }
@@ -287,51 +310,35 @@ async fn day_tables(conn: &mut PgConnection) -> Result<Vec<(Day, Held)>, sqlx::E
         .collect())
 }
 
-/// Makes the day's partition, or attaches it if it was made and left
-/// loose; false if a lock wait ran out, for the next run to try again.
-/// The partition takes the table's columns, checks, compression and
-/// indexes.
+/// Makes the day's partition, which takes the table's columns, checks,
+/// compression and indexes. Always true; the caller's `deferred` turns a
+/// lock wait that ran out into false, for the next run to try again.
 async fn make(conn: &mut PgConnection, day: Day) -> Result<bool, sqlx::Error> {
     let (table, from, to) = (day.table(), day.iso(), day.plus(1).iso());
-    // A table of the name already there is left as it is, partition or not.
     let sql = format!(
         "CREATE TABLE IF NOT EXISTS {table} PARTITION OF {EXCHANGE_TABLE} \
          FOR VALUES FROM ('{from} 00:00:00+00') TO ('{to} 00:00:00+00')"
     );
     statement(conn, &sql).await?;
-    if !is_partition(conn, &table).await? {
-        // No partition: a day detached, or made and never attached. One of
-        // today or later was never let go of, so it is attached again.
-        let attach = format!(
-            "ALTER TABLE {EXCHANGE_TABLE} ATTACH PARTITION {table} \
-             FOR VALUES FROM ('{from} 00:00:00+00') TO ('{to} 00:00:00+00')"
-        );
-        statement(conn, &attach).await?;
-    }
     Ok(true)
 }
 
-async fn is_partition(conn: &mut PgConnection, table: &str) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM pg_inherits \
-         WHERE inhrelid = to_regclass($1) AND inhparent = 'record_raw_exchange'::regclass)",
-    )
-    .bind(table)
-    .fetch_one(&mut *conn)
-    .await
-}
-
-/// A make whose lock wait ran out is a day not made this run, not a failure.
+/// A make that gave up is a day not made this run, not a failure.
 fn deferred(error: sqlx::Error) -> Result<bool, sqlx::Error> {
-    if lock_ran_out(&error) {
+    if gave_up(&error) {
         Ok(false)
     } else {
         Err(error)
     }
 }
 
-fn lock_ran_out(error: &sqlx::Error) -> bool {
-    code(error).as_deref() == Some(LOCK_NOT_AVAILABLE)
+/// Whether a statement gave up waiting: a lock wait that ran out, or the
+/// statement limit.
+fn gave_up(error: &sqlx::Error) -> bool {
+    matches!(
+        code(error).as_deref(),
+        Some(LOCK_NOT_AVAILABLE | QUERY_CANCELED)
+    )
 }
 
 fn code(error: &sqlx::Error) -> Option<String> {

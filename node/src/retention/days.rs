@@ -43,7 +43,7 @@ impl Day {
         let day = doy - (153 * mp + 2) / 5 + 1;
         let month = if mp < 10 { mp + 3 } else { mp - 9 };
         let year = yoe + era * 400 + i64::from(month <= 2);
-        // Both are in range by construction: 1 to 31 and 1 to 12.
+        // Both are in range by construction: 1 to 12 and 1 to 31.
         (year, day_part(month), day_part(day))
     }
 

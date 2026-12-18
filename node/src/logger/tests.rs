@@ -419,13 +419,13 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             }],
             include_str!("fixtures/retention_rows_deleted.jsonl"),
         ),
-        Msg::RetentionDropDeferred => (
-            vec![Line::RetentionDropDeferred {
+        Msg::RetentionDeferred => (
+            vec![Line::RetentionDeferred {
                 day: "2026-11-23".to_owned(),
                 error: "error returned from database: canceling statement due to lock timeout"
                     .to_owned(),
             }],
-            include_str!("fixtures/retention_drop_deferred.jsonl"),
+            include_str!("fixtures/retention_deferred.jsonl"),
         ),
         Msg::RetentionRefused => (
             vec![Line::RetentionRefused {
