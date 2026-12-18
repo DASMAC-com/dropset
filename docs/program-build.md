@@ -130,7 +130,9 @@ Two sBPF v3 facts to hold in review:
 
 The publication build is the one program build that runs in a container;
 every other one (tests, localnet, the demo) stays native. The host needs git,
-Docker and the `python3` that runs the driver, and no Solana toolchain:
+Docker and a `python3` of 3.12 or newer for the driver, however installed (the
+`/usr/bin/python3` of macOS's command-line tools is older, 3.9), and no
+Solana toolchain:
 
 ```sh
 make program-image                          # once: build the image locally
