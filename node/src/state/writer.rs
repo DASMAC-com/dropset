@@ -6,7 +6,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use super::{status_line, Entry, Shared, WriterSide};
+use super::{status_line, Entry, Shared, Watcher, WriterSide};
 use crate::model::{
     Mark, MarketId, MarketState, Publish, Reason, Snapshot, StateVersion, Status, UnixMicros,
 };
@@ -167,6 +167,8 @@ pub(super) fn publish_locked(
         (None, _) => MarketState::Syncing { since },
     };
     entry.state.publish(state.clone());
+    // Flag every set reader over the market, letting go of the dropped.
+    side.watchers.retain(Watcher::flag);
 
     if changed {
         if needs_rebuild(status) {

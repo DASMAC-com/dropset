@@ -302,7 +302,11 @@ impl Supervisor {
         };
         let storage = StorageMarks::new(effects.storage.clone());
         let manifest = topic(Arc::new(Manifest::empty()));
-        let topics = Topics::new(storage.signal(), manifest.reader());
+        let topics = Topics::new(
+            storage.signal(),
+            manifest.reader(),
+            Arc::clone(&effects.state),
+        );
         let supervisor = Self {
             slots: vec![],
             running: JoinSet::new(),
