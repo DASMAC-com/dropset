@@ -18,10 +18,6 @@ fn is_stopped(seen: &Seen) -> bool {
     matches!(seen, Seen::Record(record) if record.to == Stopped)
 }
 
-fn kraken_market() -> MarketId {
-    market_of(&ingest("kraken")).unwrap()
-}
-
 /// `(running, backoff, parked)`.
 fn tasks(handle: &Handle) -> (u64, u64, u64) {
     let counts = handle.counts();
@@ -39,16 +35,13 @@ async fn a_plan_stops_a_running_task_then_forgets_it() {
     let journal = Journal::new();
     let id = ingest("kraken");
     let polite = || forever(&journal, &id, vec![Act::UntilStop(Ok(()))]);
-    let handle = start(&journal, vec![polite()]);
+    let handle = start_watched(&journal, vec![polite()]);
     journal.until(1, is_ran).await;
 
     let applied = handle.apply(stop(&[&id])).await.unwrap();
     assert_eq!(applied.stopped, std::slice::from_ref(&id));
     journal.until(1, is_stopped).await;
-    let expected = [
-        Seen::Ran(id.clone()),
-        Seen::Excluded(id.clone(), vec![kraken_market()]),
-    ];
+    let expected = [Seen::Ran(id.clone()), disconnected(&id)];
     assert_eq!(effects(&journal), expected, "its markets, and no line");
     assert_eq!(
         moves(&journal, &id),
@@ -117,7 +110,7 @@ async fn a_plan_stops_a_waiting_and_a_parked_task_at_once() {
 async fn a_task_that_ignores_a_plans_stop_is_aborted_at_two_seconds() {
     let journal = Journal::new();
     let id = ingest("kraken");
-    let handle = start(
+    let handle = start_watched(
         &journal,
         vec![forever(&journal, &id, vec![Act::IgnoreStop])],
     );
@@ -133,7 +126,7 @@ async fn a_task_that_ignores_a_plans_stop_is_aborted_at_two_seconds() {
     let expected = [
         Seen::Ran(id.clone()),
         Seen::StopOverran(id.clone(), 2 * SECOND),
-        Seen::Excluded(id.clone(), vec![kraken_market()]),
+        disconnected(&id),
     ];
     assert_eq!(effects(&journal), expected, "the abort is no failure line");
     assert_eq!(handle.counts(), Counts::default());
@@ -174,7 +167,7 @@ async fn a_replacement_starts_only_once_the_old_run_has_ended() {
     let journal = Journal::new();
     let id = ingest("kraken");
     let old = forever(&journal, &id, vec![Act::StopAfter(SECOND)]);
-    let handle = start(&journal, vec![old]);
+    let handle = start_watched(&journal, vec![old]);
     journal.until(1, is_ran).await;
 
     let asked = Instant::now();
@@ -191,7 +184,7 @@ async fn a_replacement_starts_only_once_the_old_run_has_ended() {
     assert_eq!(times(&journal, is_ran)[1] - asked, SECOND);
     let expected = [
         Seen::Ran(id.clone()),
-        Seen::Excluded(id.clone(), vec![kraken_market()]),
+        disconnected(&id),
         Seen::Ran(id.clone()),
     ];
     assert_eq!(effects(&journal), expected, "no line of its own");
@@ -369,7 +362,7 @@ async fn a_stage_waiting_on_a_task_a_plan_stopped_settles_on_the_rest() {
 async fn a_later_plans_stop_drops_a_pending_replacement() {
     let journal = Journal::new();
     let id = ingest("kraken");
-    let handle = start(
+    let handle = start_watched(
         &journal,
         vec![forever(&journal, &id, vec![Act::StopAfter(SECOND)])],
     );
@@ -385,10 +378,7 @@ async fn a_later_plans_stop_drops_a_pending_replacement() {
     tokio::time::sleep(10 * SECOND).await;
 
     assert_eq!(times(&journal, is_ran).len(), 1, "no new run");
-    let expected = [
-        Seen::Ran(id.clone()),
-        Seen::Excluded(id, vec![kraken_market()]),
-    ];
+    let expected = [Seen::Ran(id.clone()), disconnected(&id)];
     assert_eq!(effects(&journal), expected);
     assert_eq!(handle.counts(), Counts::default());
 }

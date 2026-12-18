@@ -336,16 +336,25 @@ pub(crate) mod fake {
     use super::*;
     use crate::load::venue::venue_load;
     use crate::records::drops::fake::Kept;
-    use crate::records::{queue, QueueReceiver};
+    use crate::records::{queue, QueueReceiver, RecordsLog};
 
     /// A store over `markets`, its records queued on the receiver and its
     /// lines kept.
     pub fn store(markets: &[MarketId]) -> (Arc<StateStore>, QueueReceiver, Kept) {
-        let (records, queued) = queue(1_000_000, UnixMicros(1), Arc::new(Kept::default()));
         let lines = Kept::default();
+        let (store, queued) = logged(markets, Arc::new(lines.clone()));
+        (store, queued, lines)
+    }
+
+    /// A store over `markets` writing its lines to `lines`.
+    pub fn logged(
+        markets: &[MarketId],
+        lines: Arc<dyn RecordsLog>,
+    ) -> (Arc<StateStore>, QueueReceiver) {
+        let (records, queued) = queue(1_000_000, UnixMicros(1), Arc::new(Kept::default()));
         let (load, _) = venue_load();
         let markets = markets.iter().map(|market| (market.clone(), load.clone()));
-        let store = StateStore::new(markets, records, Arc::new(lines.clone()));
-        (Arc::new(store), queued, lines)
+        let store = StateStore::new(markets, records, lines);
+        (Arc::new(store), queued)
     }
 }

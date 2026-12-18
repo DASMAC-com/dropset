@@ -113,9 +113,10 @@ pub enum LogLine {
 /// is the only harm that grows with each microsecond.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Action {
-    /// Publish each of the task's markets as excluded, leaving any it had
-    /// already excluded as they are. Nothing for the writer and the
-    /// sampler, which own no markets.
+    /// The ending of a failure or of a plan's removal. The state store
+    /// has already excluded the task's markets, as it does on every
+    /// ending; on a failure the loop marks a failed writer's storage down
+    /// and runs the spec's failure call.
     ExcludeMarkets,
     /// Write the line, with the task's id and the error's scrubbed text.
     Log(LogLine),

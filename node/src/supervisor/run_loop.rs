@@ -829,9 +829,8 @@ impl Supervisor {
             let slot = &self.slots[index];
             match *action {
                 Action::ExcludeMarkets => {
-                    let markets = &slot.spec.markets;
-                    self.effects.excluder.exclude(&slot.spec.id, markets);
-                    // The table excludes on a failure or on a plan's stop;
+                    // The store excluded the markets as the run ended; the
+                    // table excludes on a failure or on a plan's stop;
                     // only a failure marks a failed writer's storage down
                     // or runs the spec's failure call.
                     let failed = !slot.task.removed;

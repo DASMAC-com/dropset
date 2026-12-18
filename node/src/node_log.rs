@@ -21,7 +21,7 @@ use crate::model::VenueId;
 use crate::records::{self, QueueReceiver, RecordSender, RecordsLog};
 use crate::state::StateStore;
 use crate::supervisor::effects::{
-    Effects, FatalLine, MarketExcluder, TaskLine, TaskLog, TaskStateRecord, TaskStateSender,
+    Effects, FatalLine, TaskLine, TaskLog, TaskStateRecord, TaskStateSender,
 };
 use crate::supervisor::transition::LogLine;
 use crate::supervisor::TaskId;
@@ -140,12 +140,8 @@ impl TaskLog for NodeLog {
     }
 }
 
-/// The two effects no task can reach yet.
+/// The effect no task can reach yet.
 struct Unwired;
-
-impl MarketExcluder for Unwired {
-    fn exclude(&mut self, _: &TaskId, _: &[MarketId]) {}
-}
 
 impl TaskStateSender for Unwired {
     fn send(&mut self, _: &TaskStateRecord) {}
@@ -184,7 +180,6 @@ pub fn setup(log: &Arc<Logger>, queue_bytes: usize, manifest: &Manifest) -> Setu
     let (markets, venues) = loads(manifest);
     let state = StateStore::new(markets, records.clone(), records_log);
     let effects = Effects {
-        excluder: Box::new(Unwired),
         state: Arc::new(state),
         log: Box::new(NodeLog::new(Arc::clone(log))),
         records: Box::new(Unwired),
