@@ -9,8 +9,8 @@
 name = "dropset-node"
 path = "src/main.rs"
 
-# The temporary fee probe (docs/node/settings.md, "The fee probe"). `test` so the
-# workspace's test run covers its unit tests.
+# The temporary fee probe (docs/node/settings.md, "The fee probe"). `test` so
+# the workspace's test run covers its unit tests.
 [[example]]
 name = "fee_probe"
 test = true
@@ -66,9 +66,9 @@ ruint = { version = "1.21", default-features = false }
 rustix = { version = "1", features = ["fs", "process"] }
 # Wraps a secret on arrival so it prints as redacted (docs/node/settings.md).
 secrecy = "0.10"
-# Escapes the log lines' values (docs/node/running.md, "What it prints") and parses
-# the health file (docs/node/running.md, "The health check"); writes the Coinbase
-# token's header and claims.
+# Escapes the log lines' values (docs/node/running.md, "What it prints") and
+# parses the health file (docs/node/running.md, "The health check"); writes the
+# Coinbase token's header and claims.
 serde_json = "1"
 # SHA-256 and SHA-512 for Kraken's signature, with `hmac`.
 sha2 = "0.10"
@@ -116,8 +116,8 @@ testcontainers = "0.28"
 # The paused clock the supervisor's timing tests run on.
 tokio = { version = "1", features = ["test-util"] }
 
-# No floating point in the node (docs/node/model.md, "The model"). A line outside
-# `src/model/` may allow it with a written reason, which the second lint
+# No floating point in the node (docs/node/model.md, "The model"). A line
+# outside `src/model/` may allow it with a written reason, which the second lint
 # requires of every allow; the model forbids it.
 [lints.clippy]
 allow_attributes_without_reason = "deny"

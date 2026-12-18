@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 # cspell:word nologin
-# The Dropset node image (`dropset-node`, see docs/node/README.md). Built by
-# `.github/workflows/node-image-build.yml` and run on AWS; it is not part
-# of the localnet compose project and has no local make target, since
-# `cargo run -p dropset-node` is the local check.
+# The Dropset node image (`dropset-node`, see docs/node/release.md, "The
+# image"). Built by `.github/workflows/node-image-build.yml` and run on AWS; it
+# is not part of the localnet compose project and has no local make target,
+# since `cargo run -p dropset-node` is the local check.
 #
 # Context is the repo root, so the root `.dockerignore` applies: the build
 # needs only the workspace manifests, `rust-toolchain.toml` and the member
