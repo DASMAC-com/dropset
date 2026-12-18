@@ -8,14 +8,16 @@ Lambda code holds them as Python string literals between two marker lines;
 the committed region differs from what `render` would write.
 
 The files are cut into statements at each line ending in `;` outside a `$$`
-body. Every line is left-stripped, because the repo's yamllint rejects a line
-indented deeper than its block scalar's first, and the closing `;` is dropped,
-since the Data API takes one statement per call. A run of full-line `--`
-comments between statements becomes Python comments above the next one,
+body. Every line is stripped at both ends, because the repo's yamllint rejects
+a line indented deeper than its block scalar's first, and the closing `;` is
+dropped, since the Data API takes one statement per call. A run of full-line
+`--` comments between statements becomes Python comments above the next one,
 re-flowed to fit the template's line cap, and a `-- noqa` line (a lint
-directive) is left out, so neither reaches the database. A one-line statement
-that fits renders as a one-line literal, any other as a triple-quoted block;
-a statement line too long for the template is an error.
+directive) outside a `$$` body is left out, so neither reaches the database.
+Outside a `$$` body, a statement line may hold no comment, no `;` but a final
+one and no literal spanning lines: the cut refuses each rather than guess. A
+one-line statement that fits renders as a one-line literal, any other as a
+triple-quoted block; a statement line too long for the template is an error.
 
 `render` also sets the custom resource's `CodeDigest` to the digest of the
 function's code, so a change to any statement changes a resource property and
@@ -58,6 +60,22 @@ class Stack:
 STACKS = (Stack("infra/aws/node-database.yml", "infra/aws/sql/node-database"),)
 
 
+def check_plain(line: str, where: str) -> None:
+    """Refuse a statement line outside a `$$` body the cut cannot handle.
+
+    A comment there would reach the database, hide a `;` that ends the
+    statement, or end in one that does not; a `;` before the line's end would
+    put two statements in one call; and an odd count of `'` means a literal
+    spans lines, whose value the stripping would change.
+    """
+    if "--" in line or "/*" in line:
+        raise RenderError(f"{where}: a comment inside a statement")
+    if ";" in line[:-1]:
+        raise RenderError(f"{where}: a ';' before the line's end")
+    if line.count("'") % 2:
+        raise RenderError(f"{where}: a quoted literal spans lines")
+
+
 def split_sql(text: str, name: str) -> list[tuple[str, str]]:
     """A file's items in order: ("comment", line) or ("sql", statement)."""
     items: list[tuple[str, str]] = []
@@ -73,6 +91,8 @@ def split_sql(text: str, name: str) -> list[tuple[str, str]]:
             if line.startswith("--"):
                 items.append(("comment", line[2:].strip()))
                 continue
+        if not dollar and "$$" not in line:
+            check_plain(line, f"{name}:{number}")
         lines.append(line)
         dollar ^= line.count("$$") % 2 == 1
         if not dollar and line.endswith(";"):
@@ -140,6 +160,8 @@ def region(stack: Stack, root: pathlib.Path = ROOT) -> list[str]:
             out.extend(literal(value, stack.indent, path.name))
         if words:
             out.extend(comment(words, stack.indent))
+    if any(line in (BEGIN, END) for line in out[1:]):
+        raise RenderError(f"{stack.sql_dir}: a comment reads as a marker line")
     out.append(END)
     return out
 
@@ -167,7 +189,7 @@ def rendered(text: str, stack: Stack, root: pathlib.Path = ROOT) -> str:
     pad = " " * stack.indent
     lines = text.split("\n")
     marks = [i for i, line in enumerate(lines) if line in (pad + BEGIN, pad + END)]
-    if len(marks) != 2 or lines[marks[0]] != pad + BEGIN:
+    if [lines[i] for i in marks] != [pad + BEGIN, pad + END]:
         raise RenderError(f"{stack.template}: want one BEGIN then one END marker")
     body = [pad + line if line else line for line in region(stack, root)]
     lines[marks[0] : marks[1] + 1] = body

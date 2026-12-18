@@ -104,8 +104,9 @@ Resources:
   # own code, so the resource passes none. The statements are rendered into
   # that code from infra/aws/sql/node-database/ by infra/aws/sql/render.py,
   # which also sets CodeDigest, the code's digest, so a change to the
-  # statements changes a property and re-runs them; its check fails lint, and
-  # .claude/tools/tests/test_node_read_function.py fails, while either is stale.
+  # statements changes a property and re-runs them; its check fails lint while
+  # either is stale, and .claude/tools/tests/test_node_read_function.py fails
+  # while CodeDigest is.
   # DatabaseName and ReaderSchema re-run them when either changes, though the
   # function reads both from its environment. It waits for the writer instance,
   # which the Data API needs.

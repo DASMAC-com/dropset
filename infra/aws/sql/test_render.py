@@ -60,6 +60,25 @@ class SplitSqlTest(unittest.TestCase):
         with self.assertRaisesRegex(render.RenderError, "no closing ';'"):
             render.split_sql("SELECT 1\n", "x.sql")
 
+    def test_a_noqa_line_inside_a_dollar_body_is_kept(self):
+        items = render.split_sql("DO $$\n-- noqa: x\n$$;\n", "x.sql")
+        self.assertEqual(items, [("sql", "DO $$\n-- noqa: x\n$$")])
+
+    def test_shapes_the_cut_cannot_handle_are_refused(self):
+        cases = {
+            "GRANT a TO b; -- why\nGRANT c TO d;\n": "comment inside",
+            "GRANT a\n-- why;\nTO b;\n": "comment inside",
+            "GRANT a TO b /* x */;\n": "comment inside",
+            "SELECT 1; SELECT 2;\n": "before the line's end",
+            "SELECT 'a\nb';\n": "spans lines",
+        }
+        for sql, message in cases.items():
+            with (
+                self.subTest(sql=sql),
+                self.assertRaisesRegex(render.RenderError, message),
+            ):
+                render.split_sql(sql, "x.sql")
+
     def test_a_file_with_no_statement_is_an_error(self):
         with self.assertRaisesRegex(render.RenderError, "no statement"):
             render.split_sql("-- only a comment\n", "x.sql")
@@ -79,9 +98,17 @@ class LiteralTest(unittest.TestCase):
         with self.assertRaisesRegex(render.RenderError, "70 columns"):
             render.literal("A\n" + "b" * 71, 10, "x")
 
-    def test_a_backslash_is_an_error(self):
-        with self.assertRaisesRegex(render.RenderError, "backslash"):
-            render.literal("SELECT '\\n'", 10, "x")
+    def test_a_backslash_or_triple_quote_is_an_error(self):
+        for sql in ("SELECT '\\n'", 'SELECT """'):
+            with (
+                self.subTest(sql=sql),
+                self.assertRaisesRegex(render.RenderError, "backslash"),
+            ):
+                render.literal(sql, 10, "x")
+
+    def test_both_quotes_fall_through_to_a_block(self):
+        sql = "SELECT 'a' AS \"b\""
+        self.assertEqual(render.literal(sql, 10, "x"), ['"""', sql, '""",'])
 
     def test_comments_reflow_under_the_cap(self):
         lines = render.comment(["word " * 30], 10)
@@ -136,9 +163,35 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("NN-<name>.sql", err)
 
-    def test_a_missing_marker_is_an_error(self):
-        (self.root / "t.yml").write_text(TEMPLATE.replace(render.END, "x"))
-        self.assertEqual(self.run_main("render")[0], 2)
+    def test_a_missing_or_swapped_marker_is_an_error(self):
+        swapped = (
+            TEMPLATE.replace(render.BEGIN, "@")
+            .replace(render.END, render.BEGIN)
+            .replace("@", render.END)
+        )
+        for text in (
+            TEMPLATE.replace(render.END, "x"),
+            TEMPLATE.replace(render.END, render.BEGIN),
+            swapped,
+        ):
+            with self.subTest(text=text):
+                (self.root / "t.yml").write_text(text)
+                code, err = self.run_main("render")
+                self.assertEqual(code, 2)
+                self.assertIn("one BEGIN then one END", err)
+
+    def test_a_comment_reading_as_a_marker_is_an_error(self):
+        (self.root / "sql" / "20-b.sql").write_text("-- END GENERATED\nSELECT 2;\n")
+        code, err = self.run_main("render")
+        self.assertEqual(code, 2)
+        self.assertIn("reads as a marker", err)
+
+    def test_render_on_a_current_template_writes_nothing(self):
+        self.run_main("render")
+        path = self.root / "t.yml"
+        before = path.stat().st_mtime_ns
+        self.assertEqual(self.run_main("render"), (0, ""))
+        self.assertEqual(path.stat().st_mtime_ns, before)
 
 
 class CommittedTemplateTest(unittest.TestCase):
