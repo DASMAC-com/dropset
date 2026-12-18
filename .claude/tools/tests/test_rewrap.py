@@ -370,10 +370,23 @@ class Rewrap(unittest.TestCase):
         with self.assertRaises(rewrap.RewrapError) as ctx:
             self._run(path, "--line", "3")
         message = str(ctx.exception)
-        self.assertIn("a blank line between blocks", message)
+        self.assertIn("between two blocks", message)
         self.assertIn("lines 1-2", message)
-        self.assertIn("lines 4-4", message)
+        self.assertIn("(line 4)", message)
         self.assertEqual(path.read_text(), text)
+
+    def test_an_empty_line_and_a_slash_leader_are_refused_too(self):
+        path = self._file("x.rs", "// one\n\n// two\n")
+        with self.assertRaises(rewrap.RewrapError):
+            self._run(path, "--line", "2")
+        path = self._file("y.rs", "// one\n//\n// two\n")
+        with self.assertRaises(rewrap.RewrapError):
+            self._run(path, "--line", "2")
+
+    def test_inferred_width_is_capped_and_a_one_line_block_gets_the_cap(self):
+        self.assertEqual(rewrap.inferred_width(["a" * 120, "b"], 100), 100)
+        self.assertEqual(rewrap.inferred_width(["a" * 50, "b" * 40], 100), 50)
+        self.assertEqual(rewrap.inferred_width(["a" * 10], 100), 100)
 
     def test_a_changed_line_count_names_the_new_range(self):
         path = self._file("n.md", "one two three four five six\n")

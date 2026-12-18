@@ -314,14 +314,19 @@ re-prompts until firmed, and a quoted `\|` alternation trips the
 harness's per-subcommand `|` guard so it **can't be firmed at all** —
 allow-listing would leave the alternation broken and might *increase*
 `git grep` use. The Grep tool sidesteps both (real regex, cross-path,
-zero prompts), so — unlike the compound guard — this hook has **no
-escape hatch**.
+zero prompts), so — unlike the compound guard — the `git grep` check has
+**no escape hatch**.
 
-That is deliberate, not an oversight, but it does cost one real
-capability: **revision-scoped** content search, which the Grep tool
+The hook has a second check: it denies `git show <ref>:<path>` carrying
+neither `--stat` nor `--name-only`, since that prints a whole blob into
+context, and its refusal names `show_at_ref.py`. That check alone has an
+escape marker, `#blob-ok`, a plain substring anywhere in the command.
+
+The `git grep` ban is deliberate, not an oversight, but it does cost one
+real capability: **revision-scoped** content search, which the Grep tool
 structurally cannot do. The full adjudication — why a rev-vs-pathspec
 carve-out can't be made guard-safe, the indirect workarounds
-(`git log -S` / `-G`, `git show <rev>:<path>`, a throwaway
+(`git log -S` / `-G`, `show_at_ref.py`, a throwaway
 `git worktree add --detach` plus the Grep tool), and the pre-registered
 trigger for building a tool instead of a carve-out — is in
 [shell-commands](shell-commands.md) → "Why the `git grep` ban stays

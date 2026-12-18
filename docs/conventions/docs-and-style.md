@@ -79,10 +79,15 @@ the default response to an MD013 or yamllint line-length failure, and the
 cheapest way to settle a paragraph after any edit that changed a line's length.
 
 **Add `--changed-only` when the paragraph is wrapped narrower than the cap.**
-A plain rewrap re-flows the whole block to 80, so a one-clause edit in a
+A plain rewrap re-flows a markdown block to 80, so a one-clause edit in a
 paragraph wrapped at 60 becomes a 27- to 65-line diff. With the flag, the lines
 above the block's first over-cap line keep their wrap and only that line to the
 block's end re-flows.
+
+**A comment block keeps its own width.** With no `--width`, a multi-line
+comment block or docstring paragraph re-flows to its widest existing line,
+never past the cap, so a module doc wrapped at 72 stays at 72. A blank
+comment line between blocks is refused, naming the blocks above and below.
 
 **Run it straight after the edit, before the lint.** Six sessions lost a lint
 round or a commit to mdformat joining or splitting a code span, or realigning a

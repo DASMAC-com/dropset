@@ -458,12 +458,16 @@ def _adjacent_blocks(lines: list[str], index: int) -> str:
     below = index
     while below + 1 < len(lines) and not _blank_comment_line(lines[below + 1]):
         below += 1
+
+    def span(first: int, last: int) -> str:
+        return f"line {first}" if first == last else f"lines {first}-{last}"
+
     spans = []
     if above < index:
-        spans.append(f"above (lines {above + 1}-{index})")
+        spans.append(f"above ({span(above + 1, index)})")
     if below > index:
-        spans.append(f"below (lines {index + 2}-{below + 1})")
-    return " or ".join(spans) or "nearby"
+        spans.append(f"below ({span(index + 2, below + 1)})")
+    return " or ".join(spans) or "next to it"
 
 
 def locate(lines: list[str], line: int | None, anchor: str | None) -> int:
@@ -515,11 +519,13 @@ def run(argv: list[str]) -> int:
     rewrap = rewrap_markdown if kind == "markdown" else rewrap_source(args.path)
     if kind == "comment" and _blank_comment_line(lines[index]):
         raise RewrapError(
-            f"line {index + 1} is blank, a blank line between blocks; "
-            f"pass --line of a line inside the block {_adjacent_blocks(lines, index)}"
+            f"line {index + 1} is blank, between two blocks; pass --line of a "
+            f"line inside the block {_adjacent_blocks(lines, index)}"
         )
     first, last, new = rewrap(lines, index, width, changed_only=args.changed_only)
     if args.width is None and kind == "comment":
+        # The first pass, at the cap, only finds the block; wrap it again at
+        # the width its own lines already use.
         width = inferred_width(lines[first : last + 1], width)
         first, last, new = rewrap(lines, index, width, changed_only=args.changed_only)
 

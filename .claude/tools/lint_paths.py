@@ -563,7 +563,8 @@ def lint(config: str, hook_args: list[str], files: list[str], root: str) -> int:
         # reason to lint again by hand.
         print(
             f"lint-paths: second run {'passed' if code == 0 else 'FAILED'} — "
-            "its verdict stands; the tree change is the hook rewrites above",
+            "its verdict stands (a `tree changed during run` note after it is "
+            "these rewrites)",
             file=sys.stderr,
         )
         # The rewrite is in the working tree, not a commit: CI lints what is

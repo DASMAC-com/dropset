@@ -38,6 +38,7 @@ alone has an escape marker, `#blob-ok`, anywhere in the command.
 
 import json
 import os
+import re
 import sys
 
 try:
@@ -94,6 +95,13 @@ def _subcommand_is_grep(rest):
 # `git show` flags that keep the output to a listing, so a blob is not printed.
 LISTING_FLAGS = ("--stat", "--name-only")
 
+# The escape marker for the blob check alone (a plain substring of the command).
+BLOB_ESCAPE = "#blob-ok"
+
+# A `<ref>:<path>` argument: no whitespace or `%` (a `--format` value), a
+# non-empty ref and path. An index blob (`:path`) has no ref and is not matched.
+BLOB_ARG = re.compile(r"^[^\s%:-][^\s%]*:[^\s%]+$")
+
 
 def _is_blob_show(rest):
     """True iff `rest` is `git show <ref>:<path>` that would print a blob:
@@ -103,7 +111,7 @@ def _is_blob_show(rest):
         return False
     if any(a == f or a.startswith(f + "=") for a in args for f in LISTING_FLAGS):
         return False
-    return any(not a.startswith("-") and ":" in a.strip(":") for a in args)
+    return any(BLOB_ARG.match(a) for a in args)
 
 
 def is_git_command(cmd, test, depth=0):
@@ -155,8 +163,6 @@ DENY_MESSAGE = (
     "reach for Grep (or bare `grep`), never `git grep`."
 )
 
-
-BLOB_ESCAPE = "#blob-ok"
 
 BLOB_MESSAGE = (
     "Blocked: `git show <ref>:<path>` prints the whole blob into context, "
@@ -237,6 +243,12 @@ def _self_test():
         ("git -C /x show origin/main:docs/a.md", True),
         ("git show --output=/tmp/o main:a.md", True),
         ("echo $(git show HEAD~1:a.rs)", True),
+        # A flag value or a ref-less index path is not a `<ref>:<path>`.
+        ("git show --format '%H:%s' HEAD", False),
+        ("git show --pretty format:%h HEAD", False),
+        ("git show :Makefile", False),
+        # The git grep ban has no escape marker.
+        ("git grep foo #blob-ok", True),
         ("git show --stat HEAD:a.md", False),
         ("git show --name-only HEAD:a.md", False),
         ("git show HEAD:a.md #blob-ok", False),  # the escape marker
@@ -257,6 +269,10 @@ def _self_test():
             failures.append(
                 "  %-40r expected block=%s got block=%s" % (cmd, should_block, blocked)
             )
+    # The blob refusal names the tool that reads a file at a ref.
+    blob = {"tool_name": "Bash", "tool_input": {"command": "git show HEAD:a.md"}}
+    if "show_at_ref.py" not in evaluate(blob)[1]:
+        failures.append("  blob refusal does not name show_at_ref.py")
     # Non-Bash tools are never touched.
     if evaluate({"tool_name": "Read", "tool_input": {}})[0] != 0:
         failures.append("  non-Bash tool was blocked")
