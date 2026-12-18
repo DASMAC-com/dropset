@@ -12,6 +12,8 @@ unset, because in another Anchor repo a pooled target dir re-keys its program).
 
 from __future__ import annotations
 
+import os
+import pty
 import shutil
 import subprocess
 import tempfile
@@ -509,6 +511,13 @@ class TheItermLinesRunTwice(CargoPoolHarness):
 
     UUID = "3156-test-uuid"
 
+    def _tty_stdin(self):
+        """A pty slave to stand in for the terminal the map is written from."""
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        return slave
+
     def _source(self, *, disabled=False, twice=True):
         tty_file = Path("/tmp") / f"iterm-session-tty-{self.UUID}"
         self.addCleanup(lambda: tty_file.unlink(missing_ok=True))
@@ -524,6 +533,7 @@ class TheItermLinesRunTwice(CargoPoolHarness):
             [ZSH, "-c", script],
             capture_output=True,
             text=True,
+            stdin=self._tty_stdin(),
             env=hermetic_env(
                 Path(self.outside) / "claude-home",
                 *_SUITE_OWNED_ENV,
@@ -539,7 +549,7 @@ class TheItermLinesRunTwice(CargoPoolHarness):
         self.assertIn("title=true", result.stdout.splitlines())
         self.assertTrue(tty_file.exists())
 
-    def _init_alone(self, disabled):
+    def _init_alone(self, disabled, *, tty=True):
         # No stand-in profile line: only the init writes the map.
         tty_file = Path("/tmp") / f"iterm-session-tty-{self.UUID}"
         self.addCleanup(lambda: tty_file.unlink(missing_ok=True))
@@ -549,6 +559,7 @@ class TheItermLinesRunTwice(CargoPoolHarness):
             capture_output=True,
             text=True,
             check=True,
+            stdin=self._tty_stdin() if tty else subprocess.DEVNULL,
             env=hermetic_env(
                 Path(self.outside) / "claude-home",
                 *_SUITE_OWNED_ENV,
@@ -560,6 +571,9 @@ class TheItermLinesRunTwice(CargoPoolHarness):
 
     def test_the_init_writes_the_map_keyed_by_the_bare_uuid(self):
         self.assertTrue(self._init_alone(disabled=False).exists())
+
+    def test_a_non_tty_shell_writes_no_map(self):
+        self.assertFalse(self._init_alone(disabled=False, tty=False).exists())
 
     def test_the_opt_out_writes_no_map_from_the_init(self):
         self.assertFalse(self._init_alone(disabled=True).exists())
