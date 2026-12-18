@@ -2978,6 +2978,35 @@ class FrictionLines(unittest.TestCase):
         self.assertAlmostEqual(second.cost, self.ONE)
         self.assertEqual(second.seconds, 50)
 
+    def test_episodes_partition_the_session_across_a_stand_down(self):
+        steps = [("2026-10-26T10:00:00Z", self._turn("m0", bash("g0", self.GATE)))]
+        steps.append(("2026-10-26T10:00:10Z", text_result("g0", "gate: ready")))
+        # Four rebases with no gate pass between them, one turn each; a
+        # stand-down and resume of 12 hours sits between the second and third.
+        days = ["2026-10-26T10", "2026-10-26T11", "2026-10-26T23", "2026-10-27T00"]
+        for n, hour in enumerate(days):
+            steps.append(
+                (
+                    f"{hour}:01:00Z",
+                    self._turn(f"r{n}", bash(f"t{n}", "git rebase origin/main")),
+                )
+            )
+            steps.append(
+                (f"{hour}:01:05Z", text_result(f"t{n}", "Successfully rebased"))
+            )
+            steps.append((f"{hour}:02:00Z", self._turn(f"w{n}")))
+        steps.append(("2026-10-27T00:10:00Z", self._turn("end")))
+        report = self._finish(steps)
+        forced = [e for e in report["rebase_episodes"] if e.forced()]
+        self.assertEqual(len(forced), 4)
+        # Each turn belongs to one episode: the rows' turns never exceed the
+        # session's: each episode starts after the turn that ran its rebase.
+        self.assertLessEqual(sum(e.turns for e in forced), report["totals"].turns)
+        self.assertEqual(sum(e.turns for e in forced), 8)
+        self.assertAlmostEqual(sum(e.cost for e in forced), 8 * self.ONE)
+        # The 12-hour resume gap is no episode's time.
+        self.assertLess(sum(e.seconds for e in forced), 3 * 3600)
+
     def test_the_opening_rebase_and_a_later_one_are_one_of_each_class(self):
         first, second = self._finish(self._episode_steps())["rebase_episodes"]
         self.assertEqual((first.phase, second.phase), ("opening", "review"))
