@@ -24,6 +24,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import importlib
 import json
@@ -44,7 +45,7 @@ GROWTH_SPAN = 7
 # Aurora standard storage, dollars per GiB-month (us-east-1). Read from the
 # AWS price list on the date below; re-read it when the date goes stale.
 AURORA_USD_PER_GB_MONTH = 0.10
-AURORA_PRICE_READ_ON = "2026-12-17"
+AURORA_PRICE_READ_ON = "not yet verified against the price list"
 GIB = 1024**3
 RAW_TABLE = "record_raw_exchange"
 COUNTERS = (
@@ -58,6 +59,7 @@ COUNTERS = (
     "blocks_dirtied",
     "wal_bytes",
 )
+REPO_ROOT = Path(__file__).resolve().parents[2]
 RENDER_SCRIPT = Path("infra/aws/sql/render.py")
 _PARTITION = re.compile(rf"^({RAW_TABLE})_\d{{8}}$")
 
@@ -128,9 +130,12 @@ def list_keys(bucket: str, kind: str, run=aws) -> list[str]:
 def read_key(bucket: str, key: str, run=aws) -> dict:
     out = run(["s3", "cp", f"s3://{bucket}/{key}", "-"])
     try:
-        return json.loads(out)
+        body = json.loads(out)
     except ValueError:
         raise ReadError(f"no readings: {key} is not JSON") from None
+    if not isinstance(body, dict):
+        raise ReadError(f"no readings: {key} is not a reading")
+    return body
 
 
 def load_readings(
@@ -165,18 +170,27 @@ def fingerprint(text: str) -> str:
 
 
 def _by_key(reading: dict) -> dict[tuple[str, str], dict]:
-    return {
-        (fingerprint(s["text"]), s.get("role", "")): s for s in reading["statements"]
-    }
+    out: dict[tuple[str, str], dict] = {}
+    for s in reading["statements"]:
+        key = (fingerprint(s["text"]), s.get("role", ""))
+        if key in out:  # one text from several Postgres ids: sum them
+            for c in COUNTERS:
+                out[key][c] = out[key].get(c, 0) + s.get(c, 0)
+        else:
+            out[key] = dict(s)
+    return out
 
 
 def statement_figures(today: dict, before: dict) -> dict:
     """W5: today's totals less the reading before, matched by fingerprint
     and role. Returns ``{"reset": bool, "rows": [...], "rest": {...}}``.
-    Any total that fell means the counters were reset: no figures at all.
-    A statement present in only one reading has no figure (new today: its
-    totals are the day's only if it was absent before, which a reset or an
-    eviction from the top 200 also looks like, so it is not guessed)."""
+    Any matched statement's total that fell means the counters were reset:
+    no figures at all. ``rest`` is not a reset test: a statement promoted
+    into the top 200 leaves it, so its totals can fall with no reset (its
+    delta is clamped at zero). A statement present in only one reading has
+    no figure (new today: its totals are the day's only if it was absent
+    before, which a reset or an eviction from the top 200 also looks like,
+    so it is not guessed)."""
     now, prev = _by_key(today), _by_key(before)
     rows = []
     for key, cur in now.items():
@@ -188,9 +202,9 @@ def statement_figures(today: dict, before: dict) -> dict:
             return {"reset": True, "rows": [], "rest": {}}
         delta.update(text=cur["text"], role=key[1], fingerprint=key[0])
         rows.append(delta)
-    rest = {c: today["rest"].get(c, 0) - before["rest"].get(c, 0) for c in COUNTERS}
-    if any(v < 0 for v in rest.values()):
-        return {"reset": True, "rows": [], "rest": {}}
+    rest = {
+        c: max(0, today["rest"].get(c, 0) - before["rest"].get(c, 0)) for c in COUNTERS
+    }
     return {"reset": False, "rows": rows, "rest": rest}
 
 
@@ -239,7 +253,7 @@ def table_sizes(reading: dict) -> dict[str, dict]:
         m = _PARTITION.match(t["name"])
         name = m.group(1) if m else t["name"]
         slot = out.setdefault(name, {"rows": 0, "bytes": 0})
-        slot["rows"] += t.get("rows_estimate", 0)
+        slot["rows"] += max(0, t.get("rows_estimate", 0))  # -1: never analyzed
         slot["bytes"] += t.get("table_bytes", 0) + t.get("index_bytes", 0)
     return out
 
@@ -271,7 +285,7 @@ def projected_month_cost(total_bytes: int, bytes_a_day: float) -> float:
 # --------------------------------------------------------------------------- #
 
 
-def sql_behind(reading: dict, root: Path = Path(".")) -> str | None:
+def sql_behind(reading: dict, root: Path = REPO_ROOT) -> str | None:
     script = root / RENDER_SCRIPT
     if not script.is_file():
         return None
@@ -327,7 +341,7 @@ def report(
             cost = projected_month_cost(latest["database_bytes"], total)
             lines.append(
                 f"storage in 30 days: ~${cost:.2f} a month "
-                f"(${AURORA_USD_PER_GB_MONTH}/GiB, price read {AURORA_PRICE_READ_ON})"
+                f"(${AURORA_USD_PER_GB_MONTH}/GiB, price {AURORA_PRICE_READ_ON})"
             )
         behind = sql_behind(latest)
         if behind:
@@ -336,10 +350,21 @@ def report(
         figures = statement_figures(statements[-1], statements[-2])
         add_dollars(figures, charges)
         day = statements[-1]["_day"]
-        if figures["reset"]:
+        gap = (
+            datetime.date.fromisoformat(day)
+            - datetime.date.fromisoformat(statements[-2]["_day"])
+        ).days
+        if gap != 1:
+            lines.append(
+                f"statements {day}: the reading before is {gap} days back, "
+                "no figure for one day"
+            )
+        elif figures["reset"]:
             lines.append(
                 f"statements {day}: counters were reset, no figure for the day"
             )
+        elif not figures["rows"]:
+            lines.append(f"statements {day}: no statement in both readings")
         else:
             rows = figures["rows"]
             n = len(rows) if full else 5
@@ -398,13 +423,29 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         bucket = find_bucket()
-        statements, n1 = load_readings("statements", 2, bucket=bucket)
-        sizes, n2 = load_readings("sizes", GROWTH_SPAN + 1, bucket=bucket)
     except ReadError as exc:
         print(exc)
         return 0
-    day = (sizes or statements or [{"_day": ""}])[-1]["_day"]
-    for line in report(statements, sizes, n1 + n2, args.full, io_charges(day)):
+    notes: list[str] = []
+    loaded: dict[str, list[dict]] = {}
+    for kind, count in (("statements", 2), ("sizes", GROWTH_SPAN + 1)):
+        try:
+            loaded[kind], more = load_readings(kind, count, bucket=bucket)
+            notes += more
+        except ReadError as exc:  # one kind missing keeps the other's lines
+            loaded[kind] = []
+            notes.append(str(exc))
+    statements, sizes = loaded["statements"], loaded["sizes"]
+    if not statements and not sizes:
+        print(notes[0] if notes else "no readings")
+        return 0
+    day = (sizes or statements)[-1]["_day"]
+    try:
+        lines = report(statements, sizes, notes, args.full, io_charges(day))
+    except (KeyError, TypeError, AttributeError) as exc:
+        print(f"no readings: a reading is malformed ({type(exc).__name__}: {exc})")
+        return 0
+    for line in lines:
         print(line)
     return 0
 

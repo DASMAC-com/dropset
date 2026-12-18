@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import db_readings as dr
 
@@ -135,6 +140,65 @@ class StatementFigureTests(unittest.TestCase):
         self.assertIsNone(fig["rows"][0]["est_usd"])
 
 
+class StatementEdgeTests(unittest.TestCase):
+    def test_promotion_out_of_rest_is_not_a_reset(self):
+        a = statements_reading("2026-12-01", [stmt("a", calls=1)], rest={"calls": 50})
+        b = statements_reading("2026-12-02", [stmt("a", calls=2)], rest={"calls": 10})
+        fig = dr.statement_figures(b, a)
+        self.assertFalse(fig["reset"])
+        self.assertEqual(fig["rest"]["calls"], 0)
+
+    def test_duplicate_text_is_summed(self):
+        a = statements_reading("2026-12-01", [stmt("a", calls=1), stmt("a ", calls=2)])
+        b = statements_reading("2026-12-02", [stmt("a", calls=5), stmt(" a", calls=6)])
+        fig = dr.statement_figures(b, a)
+        self.assertEqual(len(fig["rows"]), 1)
+        self.assertEqual(fig["rows"][0]["calls"], 8)
+
+    def test_report_names_a_reset(self):
+        a = statements_reading("2026-12-01", [stmt("a", calls=9)])
+        b = statements_reading("2026-12-02", [stmt("a", calls=1)])
+        out = dr.report([a, b], [])
+        self.assertTrue(any("counters were reset" in line for line in out))
+
+    def test_report_refuses_a_gap_of_days(self):
+        a = statements_reading("2026-12-01", [stmt("a", calls=1)])
+        b = statements_reading("2026-12-04", [stmt("a", calls=2)])
+        out = dr.report([a, b], [])
+        self.assertTrue(any("3 days back" in line for line in out))
+
+    def test_report_lists_costliest_with_a_dollar_estimate(self):
+        a = statements_reading(
+            "2026-12-01", [stmt("a", total_ms=1), stmt("b", total_ms=1)]
+        )
+        b = statements_reading(
+            "2026-12-02",
+            [
+                stmt("a", total_ms=9, blocks_read=5),
+                stmt("b", total_ms=3, blocks_read=5),
+            ],
+        )
+        out = dr.report([a, b], [], charges=(10.0, 0.0))
+        text = "\n".join(out)
+        self.assertIn("by estimated dollars (an estimate)", text)
+        self.assertIn("~$5.0000", text)
+
+
+class SqlBehindTests(unittest.TestCase):
+    def test_absent_script_skips_silently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(dr.sql_behind({"sql_hash": "x"}, Path(tmp)))
+
+    def test_behind_prints_one_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / dr.RENDER_SCRIPT
+            script.parent.mkdir(parents=True)
+            script.write_text("print('repo-hash')\n")
+            line = dr.sql_behind({"sql_hash": "old"}, Path(tmp))
+            self.assertIn("behind main", line)
+            self.assertIsNone(dr.sql_behind({"sql_hash": "repo-hash"}, Path(tmp)))
+
+
 class SizeTests(unittest.TestCase):
     def test_partitions_are_summed(self):
         sizes = dr.table_sizes(sizes_reading("2026-12-01", 400))
@@ -195,12 +259,36 @@ class ReaderTests(unittest.TestCase):
 
         with self.assertRaises(dr.ReadError):
             dr.find_bucket(run=refuse)
-        orig = dr.find_bucket
-        dr.find_bucket = lambda *a, **k: refuse([])
-        try:
+        failed = mock.Mock(returncode=255, stdout="", stderr="token expired\n")
+        out = io.StringIO()
+        with (
+            mock.patch.object(dr.dev_config, "get", return_value=""),
+            mock.patch.object(dr.subprocess, "run", return_value=failed),
+            contextlib.redirect_stdout(out),
+        ):
             self.assertEqual(dr.main([]), 0)
-        finally:
-            dr.find_bucket = orig
+        self.assertEqual(len(out.getvalue().splitlines()), 1)
+        self.assertIn("token expired", out.getvalue())
+
+    def test_one_kind_missing_keeps_the_other(self):
+        sizes = [sizes_reading(f"2026-12-0{i}", 100 * i) for i in range(1, 3)]
+
+        def fake_load(kind, count, run=None, bucket=None):
+            if kind == "statements":
+                raise dr.ReadError("no readings: no statements object in the bucket")
+            return sizes, []
+
+        out = io.StringIO()
+        with (
+            mock.patch.object(dr, "find_bucket", return_value="b"),
+            mock.patch.object(dr, "load_readings", fake_load),
+            mock.patch.object(dr, "io_charges", return_value=None),
+            contextlib.redirect_stdout(out),
+        ):
+            self.assertEqual(dr.main([]), 0)
+        text = out.getvalue()
+        self.assertIn("no statements object", text)
+        self.assertIn("database", text)
 
     def test_no_bucket_export(self):
         def run(args):
