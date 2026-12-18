@@ -42,8 +42,9 @@ KNOWN_VERSIONS = (1,)
 BUCKET_EXPORT_SUFFIX = "-prod-database-readings-bucket"
 # How many readings growth needs: the latest and the one seven before it.
 GROWTH_SPAN = 7
-# Aurora standard storage, dollars per GiB-month (us-east-1). Read from the
-# AWS price list on the date below; re-read it when the date goes stale.
+# Aurora standard storage, dollars per GiB-month (us-east-1). A placeholder
+# not yet checked against the AWS price list: set the constant below to the
+# date it is read from the list, and correct this figure then.
 AURORA_USD_PER_GB_MONTH = 0.10
 AURORA_PRICE_READ_ON = "not yet verified against the price list"
 GIB = 1024**3
@@ -99,7 +100,8 @@ def find_bucket(run=aws) -> str:
         raise ReadError("no readings: list-exports output is not JSON") from None
     for export in exports:
         if str(export.get("Name", "")).endswith(BUCKET_EXPORT_SUFFIX):
-            return export["Value"]
+            if export.get("Value"):
+                return export["Value"]
     raise ReadError("no readings: the database stack exports no readings bucket")
 
 
@@ -213,7 +215,7 @@ def io_charges(day: str):
     when that tool is absent or has no figure."""
     try:
         db_cost = importlib.import_module("db_cost")
-    except ImportError:
+    except Exception:  # absent, or broken: either way no figure
         return None
     fn = getattr(db_cost, "io_charges", None)
     try:
@@ -439,10 +441,10 @@ def main(argv: list[str] | None = None) -> int:
     if not statements and not sizes:
         print(notes[0] if notes else "no readings")
         return 0
-    day = (sizes or statements)[-1]["_day"]
+    day = (statements or sizes)[-1]["_day"]  # the dollars are the statements'
     try:
         lines = report(statements, sizes, notes, args.full, io_charges(day))
-    except (KeyError, TypeError, AttributeError) as exc:
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
         print(f"no readings: a reading is malformed ({type(exc).__name__}: {exc})")
         return 0
     for line in lines:

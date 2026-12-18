@@ -290,6 +290,26 @@ class ReaderTests(unittest.TestCase):
         self.assertIn("no statements object", text)
         self.assertIn("database", text)
 
+    def test_malformed_reading_is_one_line(self):
+        bad = [
+            statements_reading("2026-13-45", [stmt("a")]),
+            statements_reading("2026-12-02", [stmt("a")]),
+        ]
+
+        def fake_load(kind, count, run=None, bucket=None):
+            return (bad, []) if kind == "statements" else ([], [])
+
+        out = io.StringIO()
+        with (
+            mock.patch.object(dr, "find_bucket", return_value="b"),
+            mock.patch.object(dr, "load_readings", fake_load),
+            mock.patch.object(dr, "io_charges", return_value=None),
+            contextlib.redirect_stdout(out),
+        ):
+            self.assertEqual(dr.main([]), 0)
+        self.assertEqual(len(out.getvalue().splitlines()), 1)
+        self.assertIn("malformed", out.getvalue())
+
     def test_no_bucket_export(self):
         def run(args):
             return json.dumps({"Exports": []})
