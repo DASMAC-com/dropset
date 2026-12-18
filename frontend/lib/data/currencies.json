@@ -178,6 +178,20 @@
           "url": "https://transfero.com/stablecoins/brz/",
           "socials": { "x": "BrzToken" }
         }
+      },
+      {
+        "symbol": "BRS",
+        "name": "Brazilian Real Stablecoin",
+        "mint": "BRSxQRUaGswjLs7ewcH7uXj3r7SgmfKSSLLXyCKHZtUo",
+        "mintSourceUrl": "https://www.nora.finance/brs",
+        "decimals": 6,
+        "tokenProgram": "classic",
+        "icon": "https://static.nora.finance/brs/icon.png",
+        "issuer": {
+          "name": ["Nora Finance Tecnologia Ltda"],
+          "url": "https://nora.finance",
+          "socials": { "x": "norafinancexyz" }
+        }
       }
     ]
   },

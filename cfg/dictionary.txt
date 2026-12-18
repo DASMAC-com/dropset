@@ -194,6 +194,7 @@ logits
 lookahead
 lookaheads
 lpad
+ltda
 macropod
 makeflags
 maxage
@@ -220,6 +221,7 @@ nextest
 nohup
 nonblocking
 nonrequired
+norafinancexyz
 nosniff
 notif
 nspname
@@ -371,6 +373,7 @@ sysparams
 sysvar
 taiki
 taplo
+tecnologia
 templater
 tgbp
 thinlocalsnapshots
