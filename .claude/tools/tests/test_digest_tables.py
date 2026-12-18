@@ -135,6 +135,37 @@ class DayTables(unittest.TestCase):
         self.assertNotIn("*", text)
         self.assertNotIn("unattributed", text)
 
+    def test_the_claude_share_table_counts_roles_with_an_issue(self):
+        def s(sid, role, kind, cost):
+            return {**pr(sid, 10, kind=kind), "role": role, "window_dollars": cost}
+
+        day = [
+            s("a", "task", "claude", 30.0),
+            s("b", "task", "product", 70.0),
+            s("c", "architect", "claude", 10.0),
+            s("d", "chore", None, 5.0),
+            s("e", "curate", None, 99.0),
+        ]
+        lines = dt.claude_share("12-10", day, day + [s("f", "chore", "claude", 5.0)])
+        self.assertEqual(lines[0].split(), ["Claude", "share", "12-10", "7", "days"])
+        rows = {ln.split()[0]: ln.split() for ln in lines[2:5]}
+        self.assertEqual(rows["task"][1:5], ["2", "50%", "$100.00", "30%"])
+        self.assertEqual(rows["chore"][1:5], ["1", "0%", "$5.00", "0%"])
+        total = next(ln for ln in lines if ln.lstrip().startswith("All roles"))
+        self.assertEqual(total.split()[2:6], ["4", "50%", "$115.00", "35%"])
+        self.assertEqual(total.split()[6:10], ["5", "60%", "$120.00", "38%"])
+        self.assertEqual(rows["chore"][5:9], ["2", "50%", "$10.00", "50%"])
+        self.assertIn(
+            "Not recorded, counted as not Claude: 1 in 12-10, 1 in", lines[-1]
+        )
+        self.assertLessEqual(max(len(ln) for ln in lines), 100, "\n".join(lines))
+
+    def test_the_claude_share_table_is_absent_without_an_issue_session(self):
+        curate = {**pr("x", 10), "role": "curate", "kind": None}
+        self.assertEqual(dt.claude_share("12-10", [curate], [curate]), [])
+        full = dt.claude_share("12-10", [pr("a", 10)], [pr("a", 10)])
+        self.assertNotIn("Not recorded", "\n".join(full))
+
     def test_tokens_behind_flag(self):
         sessions = self.sessions(6)
         self.assertNotIn("Cache wr", "\n".join(dt.day_lines("d", sessions)))

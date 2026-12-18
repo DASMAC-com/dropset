@@ -299,6 +299,11 @@ class ReportTests(unittest.TestCase):
         step = {"step": "local-cost", "table": self.TABLE, "sessions": sessions}
         lines = upkeep.cost_lines([step], False)
         at = next(i for i, line in enumerate(lines) if line.startswith("Sessions"))
+        end = lines.index("", at)
+        # The Claude share table follows the Sessions table, after a blank line.
+        self.assertTrue(lines[end + 1].startswith("Claude share"))
+        self.assertEqual(lines[end + 2].split()[:2], ["Role", "Sessions"])
+        lines = lines[:end]
         table = [line.split() for line in lines[at + 1 :]]
         self.assertEqual(table[0][:2], ["Role", "Model"])
         rows = {" ".join(r[:3]): r for r in table[1:-1]}
@@ -313,6 +318,11 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(lines[-1], f"  {upkeep.digest_tables.STAR_NOTE}")
         doc = upkeep.cost_lines([step], True)
         self.assertTrue(any(line.startswith("- Total") for line in doc))
+        # The share table's title and heads stay plain; each row is one item.
+        at = next(i for i, line in enumerate(doc) if line.startswith("Claude share"))
+        self.assertEqual(doc[at + 1].split()[:2], ["Role", "Sessions"])
+        self.assertTrue(doc[at + 2].startswith("- task"))
+        self.assertTrue(any(line.startswith("- All roles") for line in doc))
         # No starred row, no footnote.
         sessions["day"] = sessions["week"] = day[:2]
         plain = upkeep.cost_lines([step], False)

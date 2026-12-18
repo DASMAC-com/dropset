@@ -234,6 +234,60 @@ def sessions_with_week(
     return [title, *body, *([f"  {STAR_NOTE}"] if starred else [])]
 
 
+SHARE_ROLES = ("task", "architect", "chore")
+
+
+def _share_cells(members: list[dict]) -> list[str]:
+    """``Sessions``, ``Claude``, ``Cost``, ``Claude`` of one row and period."""
+    if not members:
+        return ["", "", "", ""]
+    claude = [s for s in members if s.get("kind") == "claude"]
+    cost = _window_cost(members)
+    return [
+        str(len(members)),
+        _share(len(claude), len(members)),
+        _usd(cost),
+        _share(_window_cost(claude), cost),
+    ]
+
+
+def claude_share(
+    date: str, sessions: list[dict], week: list[dict], week_label: str = "7 days"
+) -> list[str]:
+    """The Claude share table under the Sessions table: for the roles that
+    have an issue (task, architect, chore), the sessions and the cost of a day
+    and of the seven days, each beside the share that was Claude work (a
+    recorded ``claude`` kind). A session with no recorded kind counts as not
+    Claude work, and a note says how many a period holds. ``[]`` when neither
+    period holds such a session."""
+    day = [s for s in sessions if s.get("role") in SHARE_ROLES]
+    weekly = [s for s in _by_session(week) if s.get("role") in SHARE_ROLES]
+    if not day and not weekly:
+        return []
+    rows = []
+    for role in (*SHARE_ROLES, "All roles"):
+        keep = SHARE_ROLES if role == "All roles" else (role,)
+        rows.append(
+            [
+                role,
+                *_share_cells([s for s in day if s["role"] in keep]),
+                *_share_cells([s for s in weekly if s["role"] in keep]),
+            ]
+        )
+    heads = ["Role", *["Sessions", "Claude", "Cost", "Claude"] * 2]
+    body = table(heads, rows, 1)
+    first, last = body[0].find("Sessions"), body[0].rfind("Sessions")
+    title = "Claude share".ljust(first) + date.ljust(last - first) + week_label
+    out = [title, *body]
+    unrecorded = [sum(1 for s in group if not s.get("kind")) for group in (day, weekly)]
+    if any(unrecorded):
+        out.append(
+            f"  Not recorded, counted as not Claude: {unrecorded[0]} in {date},"
+            f" {unrecorded[1]} in {week_label}"
+        )
+    return out
+
+
 def day_lines(
     date: str,
     sessions: list[dict],
