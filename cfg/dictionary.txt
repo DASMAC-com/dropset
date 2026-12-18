@@ -431,6 +431,7 @@ vercel
 vertible
 vgbp
 vitest
+vpath
 vwap
 waitid
 wakeup

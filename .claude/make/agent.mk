@@ -4,10 +4,12 @@
 # every target here runs from the repo root as `make <target>`. A file under
 # .claude/ so an edit here is not code-relevant to the test workflow's Detect
 # changes filter, which excludes that tree: no Rust test can see these
-# recipes. `agent_mk_check.py` (a lint hook) keeps that true, failing any
-# recipe here that runs cargo, anchor or nextest, or that reaches a target
-# defined outside this file. Named `.mk`, not Makefile, so no make run in this
-# directory picks it up.
+# recipes. `agent_mk_check.py` (a lint hook) keeps that true, failing a line
+# here that names cargo, anchor or nextest, or any name the root Makefile or
+# another included file also defines: this file is included last, so its
+# definition would win. Names here stay to this file's own targets and
+# variables. Named `.mk`, not Makefile, so no make run in this directory picks
+# it up.
 
 # Hard byte caps on what every session carries: skill entry files, skill
 # descriptions and CLAUDE.md, and the bounded docs read by pointer, with no

@@ -325,15 +325,18 @@ repos:
   repo: 'local'
 # The agent-tooling makefile sits in .claude/, a tree the test workflow's code
 # filter excludes, so a PR editing only it skips the Rust suite. This keeps
-# that safe: it fails a recipe there that runs cargo, anchor or nextest or
-# reaches a target outside the file, and a root `-include` of it.
+# that safe: it fails a line there naming cargo, anchor or nextest, a name the
+# root Makefile or another included file also defines (agent.mk is included
+# last, so it would win), a special target, variable or directive, a make run
+# outside the file, and a root `-include`. Scoped to every makefile, since a
+# root or included target can newly collide with one in agent.mk.
 - hooks:
   - entry: 'python3 .claude/tools/agent_mk_check.py'
     files: >-
       (?x)^(
       Makefile
-      | \.claude/make/agent\.mk
-      | \.claude/tools/agent_mk_check\.py
+      | .*\.mk
+      | \.claude/tools/(agent_mk_check|review_diff)\.py
       )$
     id: 'agent-mk-check'
     language: 'system'
