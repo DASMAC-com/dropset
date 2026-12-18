@@ -262,6 +262,11 @@ test-parity: check-nextest program-parity
 # "Tests (Postgres)").
 POSTGRES_TEST_CRATES := dropset-node
 
+# What `--run-ignored all` must still leave out: the node's full load run,
+# ignored because it is a minute of load timed on a quiet machine, never CI
+# (`make node-load-test`; docs/node/manifest.md, "The load counters").
+POSTGRES_TEST_FILTER := not test(/^load_test::the_full_run_/)
+
 # The node's process tests share one Postgres for the whole run rather than
 # start their own: it is started here, its port handed on in
 # DROPSET_NODE_TEST_DB_PORT, and removed when the run ends, pass, fail or
@@ -291,7 +296,8 @@ else
 	done; \
 	port=$$(docker port $$id 5432/tcp | head -n 1); \
 	DROPSET_NODE_TEST_DB_PORT=$${port##*:} cargo nextest run \
-		--run-ignored all $(addprefix -p ,$(POSTGRES_TEST_CRATES))
+		--run-ignored all $(addprefix -p ,$(POSTGRES_TEST_CRATES)) \
+		-E '$(POSTGRES_TEST_FILTER)'
 endif
 
 # Prove the Rust TLS stack refuses the distrusted eMudhra intermediates: the
@@ -598,6 +604,16 @@ admin-localnet-test: program
 .PHONY: admin-rent-test
 admin-rent-test: program
 	cargo test -p dropset-admin --test rent -- --ignored --nocapture
+
+# The node's full load run: 8 venues over 40 markets at 500 updates a second
+# for a minute, then 5,000 a second for 10 seconds, through the real
+# supervisor, store, queue and writer into a counting sink (docs/node/
+# manifest.md, "The load counters"). Ignored by plain `cargo test`, which
+# runs only its 2-second pass; built in release, for a quiet machine.
+.PHONY: node-load-test
+node-load-test:
+	cargo test -p dropset-node --release --bin dropset-node load_test:: \
+		-- --ignored --nocapture
 
 # Headless rent reclamation — the same teardown the TUI's "Teardown & reclaim"
 # action runs, with no UI. Defaults to localnet; pass WALLET to override the

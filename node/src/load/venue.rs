@@ -38,6 +38,10 @@ struct Counters {
     updates: Total,
     resyncs: Total,
     update_lag: Histogram,
+    /// The update lag again, never taken: the heartbeat zeroes the one
+    /// above at each beat, and the load test reads the whole run's.
+    #[cfg(test)]
+    update_lag_so_far: Histogram,
     venue_lag: Histogram,
     live: AtomicU64,
     syncing: AtomicU64,
@@ -82,10 +86,20 @@ impl VenueLoad {
     ) {
         let counters = &self.0;
         counters.updates.add_one();
-        counters.update_lag.record(published.since(received));
+        let lag = published.since(received);
+        counters.update_lag.record(lag);
+        #[cfg(test)]
+        counters.update_lag_so_far.record(lag);
         if let Some(venue_time) = venue_time {
             counters.venue_lag.record(received.since(venue_time));
         }
+    }
+
+    /// Every update lag recorded since the venue instance began, read and
+    /// left as it is; the heartbeat's takes do not reach it.
+    #[cfg(test)]
+    pub fn update_lag_so_far(&self) -> Taken {
+        self.0.update_lag_so_far.read()
     }
 
     /// Counts one change into syncing.
