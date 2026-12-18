@@ -442,13 +442,14 @@ starts it before the run, hands its port on in `DROPSET_NODE_TEST_DB_PORT` and
 removes it at the end. Each test makes an empty database of its own there, which
 the node migrates at its start. On a pull request and in the merge queue, the
 job's steps run only when a change reaches the node's migrations, its database
-module or the few build inputs the `postgres` class lists (section 9, "The
-Postgres tests are gated in the queue too"); otherwise the job passes without
-running them. A push to main always runs them. `postgres_ci_wiring.py`, the
-`postgres-ci-wiring` lint hook, fails when a crate gains such a test without
-being named there. `.config/nextest.toml` shows the node's seeded migration
-test's output when it passes, so its line per migration (rows compared, or
-schema only) reaches the job log (`docs/node/records.md`, "The database").
+module, its process tests or the few build inputs the `postgres` class lists
+(section 9, "The Postgres tests are gated in the queue too"); otherwise the job
+passes without running them. A push to main always runs them.
+`postgres_ci_wiring.py`, the `postgres-ci-wiring` lint hook, fails when a crate
+gains such a test without being named there. `.config/nextest.toml` shows the
+node's seeded migration test's output when it passes, so its line per migration
+(rows compared, or schema only) reaches the job log (`docs/node/records.md`,
+"The database").
 
 The Postgres-backed tests in feeds, market-data and the schema crate were
 deleted; their code stays, so a change that breaks that database code shows up

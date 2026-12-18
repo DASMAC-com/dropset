@@ -264,7 +264,8 @@ POSTGRES_TEST_CRATES := dropset-node
 
 # The node's process tests share one Postgres for the whole run rather than
 # start their own: it is started here, its port handed on in
-# DROPSET_NODE_TEST_DB_PORT, and removed when the run ends, pass or fail. Each
+# DROPSET_NODE_TEST_DB_PORT, and removed when the run ends, pass, fail or
+# interrupt (dash runs the EXIT trap after a signal only through `exit`). Each
 # test makes an empty database of its own on it (docs/ci.md, "Tests
 # (Postgres)"). The tag is the container tests' IMAGE, which
 # `postgres_version_sync.py` holds equal. `pg_isready` over TCP answers only
@@ -278,7 +279,8 @@ ifeq ($(strip $(POSTGRES_TEST_CRATES)),)
 else
 	@id=$$(docker run -d --rm -p 127.0.0.1::5432 -e POSTGRES_USER=node \
 		-e POSTGRES_PASSWORD=local-only $(NODE_TEST_POSTGRES)) || exit 1; \
-	trap 'docker stop $$id >/dev/null' EXIT; \
+	trap 'docker stop $$id >/dev/null' EXIT; trap 'exit 130' INT; \
+	trap 'exit 143' TERM; \
 	tries=240; \
 	until docker exec $$id pg_isready -q -h 127.0.0.1 -U node; do \
 		tries=$$((tries - 1)); \

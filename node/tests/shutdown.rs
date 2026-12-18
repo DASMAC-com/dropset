@@ -1,3 +1,5 @@
+// cspell:word datname
+
 //! The node, sent the terminate signal (a host's stop) or the interrupt
 //! signal (Ctrl-C), logs `stopping`, then `storage up` as its writer
 //! stores `Node Stopped`, then `shutting down`, and exits with
@@ -27,6 +29,9 @@ use common::{kill, log_line, node, node_in, node_on, tabled_msgs, Database, Reap
 /// The longest any one expected line may take to arrive.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// The longest `started` may take: the migration and the load come first.
+const START_PATIENCE: Duration = Duration::from_secs(30);
+
 /// A running node in a run directory and a database of its own, its
 /// standard output read line by line on a thread so a test can wait for a
 /// line with a limit.
@@ -39,10 +44,6 @@ struct Running {
 }
 
 impl Running {
-    fn start(test: &str, extra: &[(&str, &str)]) -> Running {
-        Running::start_on(Database::new(test), test, extra)
-    }
-
     fn start_on(db: Database, test: &str, extra: &[(&str, &str)]) -> Running {
         let run_dir = RunDir::new(test);
         let mut child = node_on(&db, run_dir.path(), extra)
@@ -122,10 +123,17 @@ fn started(test: &str, extra: &[(&str, &str)]) -> Running {
 
 /// `started`, with the `manifest loaded` line it read.
 fn started_with(test: &str, extra: &[(&str, &str)]) -> (Running, Value) {
-    let node = Running::start(test, extra);
+    started_on(Database::new(test), test, extra)
+}
+
+/// `started_with` on `db`, a database already made.
+fn started_on(db: Database, test: &str, extra: &[(&str, &str)]) -> (Running, Value) {
+    let node = Running::start_on(db, test, extra);
     // The handlers are installed before the start line is written, so once
     // the line is read a signal is caught rather than killing the process.
-    let line = node.next(PATIENCE).expect("the start line");
+    // Before it the node migrates its fresh database, beside every other
+    // test's node on the one server, so it has longer than a later line.
+    let line = node.next(START_PATIENCE).expect("the start line");
     let first = log_line(&line, &node.msgs);
     assert_eq!(first["msg"], "started", "first line: {line:?}");
     assert_eq!(first["pid"], node.id(), "the pid on {line:?}");
@@ -238,36 +246,54 @@ fn an_empty_database_loads_no_market_at_warn_and_the_node_runs() {
 const MANIFEST_TABLES: &str = "manifest_asset, manifest_chain, manifest_change, manifest_fee, \
      manifest_market, manifest_retention, manifest_token, manifest_venue";
 
+/// The node's connections waiting on a lock in the watcher's database.
+const LOAD_WAITING: &str = "SELECT count(*) FROM pg_stat_activity \
+     WHERE datname = current_database() AND application_name = 'dropset-node' \
+     AND wait_event_type = 'Lock'";
+
 /// A stop sent while the start's load waits on the manifest's tables is
 /// acted on once the load ends well: no `started`, `stopping` and
-/// `shutting down`, exit 0. The pid file shows the migration is over and
-/// the load is next; the tables are held until the signal is sent.
+/// `shutting down`, exit 0. The tables are held until the node's load is
+/// seen waiting on them and the signal is sent.
 #[test]
 #[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
 fn a_stop_sent_during_the_manifest_load_is_acted_on_after_it() {
     let db = Database::new("stop-in-load");
     // Migrated ahead, so the node's own migration finds nothing to do and
     // never waits on the held tables.
-    let mut warm = started_on(db, "stop-in-load-warm");
+    let (mut warm, _) = started_on(db, "stop-in-load-warm", &[]);
     kill("-TERM", warm.id());
     let (msgs, _) = warm.rest();
     assert_eq!(msgs, ["stopping", "storage up", "shutting down"], "warm");
     assert_eq!(warm.node.0.wait().expect("wait").code(), Some(0));
 
+    // One runtime for the whole hold, not `common::block_on`'s one per call:
+    // a connection stays on the runtime that opened it.
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("a runtime");
     let mut holder = runtime.block_on(warm.db.connect());
+    // A second connection, outside the hold's transaction, whose view of
+    // `pg_stat_activity` is taken afresh at each statement.
+    let mut watcher = runtime.block_on(warm.db.connect());
     let hold = format!("BEGIN; LOCK TABLE {MANIFEST_TABLES} IN ACCESS EXCLUSIVE MODE");
     runtime
         .block_on(sqlx::raw_sql(&hold).execute(&mut holder))
         .expect("hold the tables");
 
     let mut node = Running::start_on(warm.db, "stop-in-load", &[]);
-    let deadline = Instant::now() + PATIENCE;
-    while !node.run_dir.pid_file().exists() {
-        assert!(Instant::now() < deadline, "no pid file within {PATIENCE:?}");
+    // Once the load is seen waiting, the hold lasts only the signal and the
+    // pause below, well inside the load's own 10 s statement limit.
+    let deadline = Instant::now() + START_PATIENCE;
+    loop {
+        assert!(Instant::now() < deadline, "the load never waited");
+        let waiting: i64 = runtime
+            .block_on(sqlx::query_scalar(LOAD_WAITING).fetch_one(&mut watcher))
+            .expect(LOAD_WAITING);
+        if waiting > 0 {
+            break;
+        }
         thread::sleep(Duration::from_millis(20));
     }
     kill("-TERM", node.id());
@@ -283,17 +309,6 @@ fn a_stop_sent_during_the_manifest_load_is_acted_on_after_it() {
     assert_eq!(node.node.0.wait().expect("wait").code(), Some(0));
     assert_eq!(node.stderr(), "", "nothing on standard error");
     assert!(!node.run_dir.pid_file().exists(), "removed at the stop");
-}
-
-/// `started` on `db`, a database already made.
-fn started_on(db: Database, test: &str) -> Running {
-    let node = Running::start_on(db, test, &[]);
-    loop {
-        let line = node.next_log();
-        if line["msg"] == "heartbeat" {
-            return node;
-        }
-    }
 }
 
 #[test]

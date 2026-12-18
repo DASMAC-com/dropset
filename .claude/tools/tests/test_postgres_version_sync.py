@@ -89,9 +89,9 @@ class SyncTest(unittest.TestCase):
     def test_any_one_bumped_alone_fails(self) -> None:
         for bumped in range(4):
             with self.subTest(bumped=bumped):
-                four = ["18.6", "18.6", "18.6", "18.6"]
-                four[bumped] = "18.7"
-                self.write(*four)
+                versions = ["18.6", "18.6", "18.6", "18.6"]
+                versions[bumped] = "18.7"
+                self.write(*versions)
                 problems = pvs.check(self.root)
                 self.assertEqual(len(problems), 1)
                 self.assertIn("differ", problems[0])

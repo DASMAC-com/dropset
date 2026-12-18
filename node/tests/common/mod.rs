@@ -31,7 +31,8 @@ impl Database {
         let port = std::env::var(DB_PORT_VAR).unwrap_or_else(|_| {
             panic!("{DB_PORT_VAR} is not set: run this through `make test-postgres`")
         });
-        let name = format!("process_{}", test.replace('-', "_"));
+        // The test binary's name first, so two binaries never share one.
+        let name = format!("{}_{}", env!("CARGO_CRATE_NAME"), test.replace('-', "_"));
         let database = Database { name, port };
         block_on(async {
             let mut conn = database.connect_to("node").await;

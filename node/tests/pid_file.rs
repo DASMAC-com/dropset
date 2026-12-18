@@ -1,9 +1,10 @@
 //! The pid file, as the running node keeps it: there with the node's id by
-//! the time `started` is logged, overwritten whatever an earlier process
-//! left, removed on a clean stop only while it still holds this node's id,
-//! and never a reason to refuse to start; and `dropset-node reload`, which
-//! signals the node only while it holds the file's lock. Each test has its
-//! own run directory, and one that starts the node its own database on the
+//! the time `started` is logged, removed on a clean stop, and never a
+//! reason to refuse to start; and `dropset-node reload`, which signals the
+//! node only while it holds the file's lock. The file's overwrite of what an
+//! earlier process left, and its removal only while it holds this node's
+//! id, are the unit tests' in `src/pid_file.rs`. Each test has its own run
+//! directory, and one that starts the node has its own database on the
 //! shared Postgres.
 
 #![cfg(unix)]
@@ -85,38 +86,6 @@ fn the_file_holds_the_id_at_start_and_is_gone_after_a_stop() {
         .filter(|name| name != "dropset-node.alive")
         .collect();
     assert!(left.is_empty(), "left behind: {left:?}");
-}
-
-#[test]
-#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
-fn a_file_left_by_another_process_is_overwritten_at_start() {
-    let run_dir = RunDir::new("stale");
-    fs::write(run_dir.pid_file(), "1\n").expect("seed a stale file");
-    let (node, stdout) = start("stale", run_dir.path());
-    assert_eq!(
-        fs::read_to_string(run_dir.pid_file()).expect("read"),
-        format!("{}\n", node.0.id())
-    );
-    stop(node, stdout);
-}
-
-#[test]
-#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
-fn a_file_another_node_took_over_is_left_in_place_at_stop() {
-    let run_dir = RunDir::new("taken-over");
-    let (node, stdout) = start("taken-over", run_dir.path());
-    // A second node started in the same directory writes its own id.
-    fs::write(run_dir.pid_file(), "999999\n").expect("overwrite");
-    let lines = stop(node, stdout);
-    assert_eq!(
-        fs::read_to_string(run_dir.pid_file()).expect("still there"),
-        "999999\n"
-    );
-    // Leaving another node's file is not a failure, so nothing warns.
-    assert!(
-        lines.iter().all(|line| line["level"] != "warn"),
-        "a warning: {lines:?}"
-    );
 }
 
 /// Runs `dropset-node reload` with `run_dir` as the run directory and
