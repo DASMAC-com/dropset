@@ -98,7 +98,15 @@ FILES = {
     "rust-toolchain.toml": "[toolchain]\n",
     "keys/AAAA.json": "[1, 2]\n",
     ".github/scripts/program_cache_key.py": "# script\n",
-    "Makefile": "include programs/dropset/program.mk\n",
+    "Makefile": (
+        "include programs/dropset/program.mk\n"
+        "IDL_OUT ?= sdk/idl/dropset.json\n"
+        "idl: program-keypair\n"
+        "\tanchor idl build -o $(IDL_OUT)\n"
+        "\n"
+        "sdk:\n"
+        "\tcodama\n"
+    ),
     "frontend/package.json": "{}\n",
     "Cargo.lock": LOCK,
 }
@@ -199,6 +207,45 @@ class KeyTest(unittest.TestCase):
         self.assertNotEqual(before["default"], after["default"])
         self.assertEqual(before["no-teardown"], after["no-teardown"])
         self.assertEqual(before["parity"], after["parity"])
+
+    def replace(self, rel, old, new):
+        path = self.root / rel
+        text = path.read_text()
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new))
+
+    def test_idl_rule_moves_only_default(self):
+        # The default entry holds the IDL copy, so the rule generating it
+        # (and the default its recipe expands) keys that entry alone.
+        for old, new in (
+            ("-o $(IDL_OUT)", "--no-docs -o $(IDL_OUT)"),
+            ("IDL_OUT ?= sdk/idl/dropset.json", "IDL_OUT ?= out.json"),
+            ("idl: program-keypair", "idl: check-toolchain program-keypair"),
+        ):
+            with self.subTest(old=old):
+                before = self.keys()
+                self.replace("Makefile", old, new)
+                after = self.keys()
+                self.assertNotEqual(before["default"], after["default"])
+                self.assertEqual(before["no-teardown"], after["no-teardown"])
+                self.assertEqual(before["parity"], after["parity"])
+
+    def test_any_assignment_form_of_an_expanded_variable_keys(self):
+        self.replace("Makefile", "IDL_OUT ?= sdk/idl/dropset.json", "IDL_OUT := a.json")
+        before = self.key("default")
+        self.replace("Makefile", "IDL_OUT := a.json", "IDL_OUT:=b.json")
+        self.assertNotEqual(before, self.key("default"))
+
+    def test_other_makefile_rules_leave_every_key(self):
+        before = self.keys()
+        self.replace("Makefile", "\tcodama\n", "\tcodama --fmt\n")
+        self.assertEqual(before, self.keys())
+
+    def test_missing_idl_rule_refuses(self):
+        self.replace("Makefile", "idl: program-keypair", "idl-old: program-keypair")
+        with self.assertRaises(pck.CacheKeyError):
+            self.key("default")
+        self.key("parity")
 
     def test_dropped_inputs_leave_every_key(self):
         for rel in DROPPED:

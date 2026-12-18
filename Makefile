@@ -287,9 +287,14 @@ tls-distrust-check:
 # Depend on program-keypair (like program: does) so the canonical
 # keys/AAAA.json is staged before the build — otherwise anchor syncs
 # declare_id! and the IDL `address` to a throwaway build keypair.
+# IDL_OUT redirects the output: the Tests workflow writes a copy under
+# target/ that it caches beside the .so and diffs against the checked-in
+# file. That workflow's program cache key hashes this rule's text
+# (.github/scripts/program_cache_key.py), so an edit here moves it.
+IDL_OUT ?= sdk/idl/dropset.json
 .PHONY: idl
 idl: check-toolchain program-keypair
-	anchor idl build -o sdk/idl/dropset.json
+	anchor idl build -o $(IDL_OUT)
 
 # Regenerate the TS + Rust clients from the checked-in IDL via Codama,
 # then normalize the Rust output with `cargo fmt` so it lands in canonical

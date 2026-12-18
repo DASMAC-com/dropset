@@ -1034,13 +1034,14 @@ def pr_runs_lines(report: dict, limit: int) -> list[str]:
 
 TEST_JOBS = ("Tests", "Tests (no teardown)", "Tests (asm parity)")
 # Each test job's own step names in ``test.yml``: restore, build, test, IDL
-# (only the first job verifies the IDL).
+# (only the first job verifies the IDL). The IDL figure sums the miss-only
+# generate step and the verify step, so a miss still counts its IDL compile.
 JOB_STEPS = {
     "Tests": {
         "restore": "Restore program .so",
         "build": "Build program (.so)",
         "test": "Run tests",
-        "idl": "Verify IDL is up to date",
+        "idl": ("Generate IDL", "Verify IDL is up to date"),
     },
     "Tests (no teardown)": {
         "restore": "Restore program .so",
@@ -1085,7 +1086,10 @@ MERGE_CLASSES = (
 # What the narrowed key no longer hashes, so the class should read zero once
 # the narrowing has landed (the key script's ``FILE_INPUTS`` is the truth).
 NARROWED = {
-    "makefile": "root Makefile edits left the key, program.mk's did not",
+    "makefile": (
+        "root Makefile edits left the key (save its idl rule, Tests only),"
+        " program.mk's did not"
+    ),
     "lockfile only": "only edits inside the program's dependency closure move it",
     "tests only": "the tests left the key; expect 0 once narrowed",
 }
@@ -1098,6 +1102,14 @@ def _step_minutes(job: dict, name: str) -> float | None:
             if s.get("started_at") and s.get("completed_at"):
                 return minutes(parse_ts(s["completed_at"]) - parse_ts(s["started_at"]))
     return None
+
+
+def _steps_minutes(job: dict, names: str | tuple[str, ...]) -> float | None:
+    """One step's minutes, or the sum over the named steps that ran."""
+    if isinstance(names, str):
+        return _step_minutes(job, names)
+    ran = [m for m in (_step_minutes(job, n) for n in names) if m is not None]
+    return sum(ran) if ran else None
 
 
 def cache_rows(payload: dict) -> list[dict]:
@@ -1145,7 +1157,7 @@ def cache_rows(payload: dict) -> list[dict]:
                 ),
             }
             for key in ("build", "test", "idl"):
-                row[key] = _step_minutes(j, names[key]) if key in names else None
+                row[key] = _steps_minutes(j, names[key]) if key in names else None
             rows.append(row)
     rows.sort(key=lambda r: (r["created_at"], r["job"]))
     return rows

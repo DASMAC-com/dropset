@@ -13,8 +13,9 @@ variant's extra inputs) and the program's dependency closure out of `Cargo.lock`
 package reachable from the program packages, as name, version, source and checksum (a
 git dependency's commit is in its source), read with `tomllib` (no cargo call, no
 network). The closure over-counts, since `Cargo.lock` does not split dev-dependencies
-out; that only costs a miss. The root Makefile, the program's tests, the wrapper's test
-and the rest of `Cargo.lock` are deliberately not inputs. `--github-output` also appends
+out; that only costs a miss. The root Makefile (save the `default` variant's
+`VARIANT_MAKE_RULES`, since that entry also holds the generated IDL), the program's
+tests, the wrapper's test and the rest of `Cargo.lock` are deliberately not inputs. `--github-output` also appends
 `key=<key>` to `$GITHUB_OUTPUT`.
 
 `check-versions` fails when the workflow's tool versions drift from the
@@ -58,6 +59,11 @@ FILE_INPUTS = (
 )
 
 VARIANT_FILE_INPUTS = {"default": ("programs/cpi-caller/",)}
+
+# Root Makefile rules whose text is an input, while the rest of that file is
+# not. The `default` entry also stores the IDL `make idl` generates, so the
+# rule that generates it keys that entry.
+VARIANT_MAKE_RULES = {"default": ("idl",)}
 
 # The lockfile packages the closure walk starts from.
 CLOSURE_ROOTS = ("dropset", "dropset-math-core")
@@ -151,14 +157,37 @@ def lock_closure(lock_text: str, roots: tuple[str, ...]) -> list[str]:
     return sorted(seen)
 
 
+def make_rule(makefile: str, target: str) -> str:
+    """The `target:` rule line and its tab-indented recipe, plus every
+    assignment (`?=`, `:=`, `::=`, `=`) of a variable the rule expands."""
+    match = re.search(rf"^{re.escape(target)}:.*\n(?:\t.*\n?)*", makefile, re.MULTILINE)
+    if not match:
+        raise CacheKeyError(f"{MAKEFILE}: no {target} rule")
+    rule = match.group(0)
+    defaults = [
+        m.group(0)
+        for name in sorted(set(re.findall(r"\$\((\w+)\)", rule)))
+        if (m := re.search(rf"^{name}\s*(?:\?|::?)?=.*$", makefile, re.MULTILINE))
+    ]
+    return "\n".join(defaults + [rule])
+
+
 def digest(root: Path, variant: str) -> str:
-    """The hex digest over the variant's file inputs and lock closure."""
+    """The hex digest over the variant's file inputs, Makefile rules and lock
+    closure."""
     h = hashlib.sha256()
     entries = FILE_INPUTS + VARIANT_FILE_INPUTS.get(variant, ())
     for rel, path in iter_input_files(root, entries):
         content = path.read_bytes() if path else b"<absent>"
         h.update(f"file {rel}\0".encode())
         h.update(hashlib.sha256(content).hexdigest().encode() + b"\n")
+    rules = VARIANT_MAKE_RULES.get(variant, ())
+    if rules:
+        makefile = (root / MAKEFILE).read_text(encoding="utf-8")
+        for target in rules:
+            rule = make_rule(makefile, target).encode()
+            h.update(f"rule {target}\0".encode())
+            h.update(hashlib.sha256(rule).hexdigest().encode() + b"\n")
     lock = (root / "Cargo.lock").read_text(encoding="utf-8")
     roots = CLOSURE_ROOTS + VARIANT_CLOSURE_ROOTS.get(variant, ())
     for line in lock_closure(lock, roots):
