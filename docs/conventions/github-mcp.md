@@ -284,7 +284,7 @@ rules follow, and the second is the general one:
 ## Authentication (PAT header, not OAuth)
 
 **How to add the GitHub MCP server for one session.** No role's set
-names `github` (`session-helpers.md` → "MCP server sets"); a session
+names `github` (`mcp-server-sets.md` → "MCP server sets"); a session
 that needs it names it in its issue body or launch line. The server
 runs at a GitHub URL, yet it is registered in user-local settings with
 our own credential rather than riding claude.ai account auth, so a

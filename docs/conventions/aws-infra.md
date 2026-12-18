@@ -209,7 +209,7 @@ through the credentialed server. The rules:
   server's own bug — **not** as a substrate problem: it is locally configured,
   so it is offered on Bedrock and subscription sessions alike (see "Hosted
   versus locally configured" below) — once the session's MCP server set names
-  it, which no role default does (`session-helpers.md` → "MCP server sets").
+  it, which no role default does (`mcp-server-sets.md` → "MCP server sets").
   Until it is fixed, do account work with the AWS CLI under an SSO profile,
   which covers the same actions; the Bedrock work has been CLI-first throughout.
   What has no CLI equivalent, and so is the real loss, is
@@ -313,7 +313,7 @@ session alike, whenever the session's MCP server set names it. A
 **claude.ai-hosted connector** rides claude.ai account authentication, which a
 Bedrock session does not hold, so it is **structurally absent** there — not
 misconfigured, absent — and every managed launch now drops it on either
-substrate (`session-helpers.md` → "MCP server sets").
+substrate (`mcp-server-sets.md` → "MCP server sets").
 
 Verified by an exact hosted-versus-local split across the two
 substrates: every locally configured server connected on both, while the

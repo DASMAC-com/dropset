@@ -41,8 +41,7 @@ telemetry check-in" introduces: what each part of
   lever. The asks ride `history.jsonl`; a hit run with no matched ask
   is flagged.
 - **A `## Instruction load` section follows** (when
-  present): one row per verb (`context-economy.md` → "The
-  instruction-load meter").
+  present): one row per verb ("The instruction-load meter", below).
 - **One block per session** (a trivial one excepted, below). Each block
   gives the session's per-UTC-day slices and its cumulative cost, the
   exit-time estimate when the session left one, its sinks, instruction
@@ -104,3 +103,54 @@ telemetry check-in" introduces: what each part of
   re-running the metrics tool once per session. The purge ages the
   `digest-*` files out with the transcripts. The medians' `history.jsonl`
   is never pruned.
+
+## The instruction-load meter
+
+File size is a proxy. What a session pays is what its verb loads at
+entry and what each pointer leads it to read, so each session gets one
+measured figure, the **instruction load**, in bytes, from its main
+transcript (`instruction_load.py`; sub-agent transcripts are not
+counted). It sums four terms:
+
+- **Resident prose**: every resident line the session report
+  records (the project file, each invoked skill's entry file, the
+  skills listing).
+- **Reads of a bounded file**: the result bytes of the first `Read` of
+  each `docs/conventions/*.md`, markdown file under `.claude/skills/*/`
+  other than `SKILL.md`, or `.claude/shared/*.md`.
+- **The connected servers**: each server tool's deferred-listing line
+  and each server's instructions block.
+- **The Planning document**: the result bytes of every
+  `planning_doc.py` run, and of every `Read` of the file a run's
+  `--out` spilled the document to. A command that only names the tool
+  (a diff of it, its tests) is not a run. The document has no bound,
+  on read or write; its bytes are counted only so its growth shows in
+  the trend.
+
+Two side counts ride beside it, each naming the files behind it. A
+**whole read** is a `Read` of a bounded file with no offset or limit
+whose result is over 8,000 bytes (the architect `closeout.md` is
+exempt). A **cold read** is any `Read` of a **cold file**: a markdown
+file no session is told to read, declared by a `<!-- cold-file -->`
+comment in its first five lines.
+
+**Where it shows.** `session_metrics.py --brief` prints the figure in
+KB; the digest's session row adds the servers' share and count and
+the side counts; the JSON carries every term. The
+daily digest prints one row per verb per day: sessions, median,
+maximum, and the trailing median over the last seven digests that
+recorded the verb (n/a below three). It writes the per-verb medians to
+`history.jsonl`. A session resumed across days is counted in each
+day's row with its figure so far.
+
+**Who acts.** The digest flags a verb whose median is more than 20%
+over its trailing median, and every session with a nonzero side count;
+a day with no change flags nothing. The analyst's daily fold
+(`trim-context`) reads each flag as a candidate under its existing
+rules. The meter is reported and trended, **never a gate**: no session
+files a trim from it, and it adds no ask.
+
+**The two constants are lowered only by a ratified task.** The
+32,000-byte resident cap (`context-economy.md` → "Resident size has a
+hard cap") and the 8,000-byte whole-read threshold come down only
+through a task the operator ratifies, with the trend as its evidence.
