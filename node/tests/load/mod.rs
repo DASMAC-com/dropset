@@ -24,7 +24,7 @@ use synthetic::{Phase, PhaseDone, Plan, Synthetic};
 
 use crate::load::beat::Load;
 use crate::load::histogram::Taken;
-use crate::load::venue::{venue_load, VenueLoad};
+use crate::load::venue::venue_load;
 use crate::logger::Line;
 use crate::model::{Adapter, MarketId, UnixMicros, VenueId};
 use crate::records::drops::fake::Kept;
@@ -41,12 +41,18 @@ use crate::writer::run::{register_with, WriterStop};
 use crate::writer::sink::CountingSink;
 use crate::writer::{InHandSlot, WriterFigures, WriterParts};
 
-/// Venue instances and markets, from the figures the node is sized by.
-const VENUES: u64 = 8;
-const MARKETS_PER_VENUE: u64 = 5;
+// The figures the node is sized by.
 
-/// The updates a second the node holds, and its burst.
+/// Venue instances.
+const VENUES: u64 = 8;
+/// Markets on each venue instance.
+const MARKETS_PER_VENUE: u64 = 5;
+/// Markets across every venue instance.
+const MARKETS: u64 = VENUES * MARKETS_PER_VENUE;
+
+/// The updates a second the node holds, across every venue.
 const SUSTAINED: u64 = 500;
+/// The updates a second of a burst.
 const BURST: u64 = 5_000;
 
 /// The record queue's bound.
@@ -80,10 +86,6 @@ struct Ran {
 }
 
 impl Ran {
-    fn markets() -> u64 {
-        VENUES * MARKETS_PER_VENUE
-    }
-
     /// Every count the CI pass asserts, the full run's too.
     fn assert_counts(&self) {
         assert!(self.overran.is_empty(), "overran: {:?}", self.overran);
@@ -115,12 +117,12 @@ impl Ran {
             .filter(|line| matches!(line, Line::MarketStatus { .. }))
             .count();
         let changes = u64::try_from(changes).unwrap();
-        assert_eq!(changes, 2 * Self::markets(), "status changes");
+        assert_eq!(changes, 2 * MARKETS, "status changes");
 
         // Every copy's raw message, each market's first status and one per
         // change, and the stop's `Node Stopped`.
         let raw: u64 = self.published.iter().map(|(_, n)| n).sum();
-        let sent = raw + Self::markets() + changes + 1;
+        let sent = raw + MARKETS + changes + 1;
         assert_eq!(self.sunk, sent, "the sink's count of the records sent");
     }
 }
@@ -140,7 +142,7 @@ async fn run(phases: Vec<Phase>, every: Duration) -> Ran {
     let mut markets = vec![];
     let mut readers = vec![];
     for v in 1..=VENUES {
-        let venue = VenueId::parse(&format!("kraken-load{v}")).unwrap();
+        let venue = VenueId::parse(&format!("coinbase-load{v}")).unwrap();
         let (load, reader) = venue_load();
         let ids: Vec<MarketId> = (1..=MARKETS_PER_VENUE)
             .map(|m| MarketId::parse(&format!("{venue}:A{m}-USD")).unwrap())
@@ -233,7 +235,7 @@ async fn run(phases: Vec<Phase>, every: Duration) -> Ran {
             published[at] = n;
         }
         for (at, (_, _, load)) in venues.iter().enumerate() {
-            let now = VenueLoad::update_lag_so_far(load);
+            let now = load.update_lag_so_far();
             lags[at].push(now.since(&so_far[at]));
             so_far[at] = now;
         }
@@ -241,15 +243,20 @@ async fn run(phases: Vec<Phase>, every: Duration) -> Ran {
     }
 
     // The stop, as the node's: the adapters, then the writer once the queue
-    // is closed. A beat after the last publish counts the last of it.
+    // is closed. A beat begun after the last publish counts the last of it;
+    // its venue lines follow its `heartbeat` line, so the wait is for the
+    // venue lines of every beat begun so far and of one more, each beat
+    // writing one per venue.
     let mut overran = handle.stage(&[TaskKind::Ingest], STAGE).await;
     let is_beat = |seen: &Seen| matches!(seen, Seen::Beat(_));
-    let beats = journal
+    let is_venue_line = |seen: &Seen| matches!(seen, Seen::Load(Line::HeartbeatVenue(_)));
+    let begun = journal
         .all()
         .iter()
         .filter(|(_, seen)| is_beat(seen))
         .count();
-    timeout(STAGE, journal.until(beats + 1, is_beat))
+    let lines = usize::try_from(VENUES).unwrap() * (begun + 1);
+    timeout(STAGE, journal.until(lines, is_venue_line))
         .await
         .unwrap();
     writer.close();
