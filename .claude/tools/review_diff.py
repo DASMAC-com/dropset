@@ -341,6 +341,7 @@ CODE_FILTER_EXCLUDES = (
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     "cfg/**",
+    ".gitignore",
     "infra/aws/**",
     "market-data/grafana/**",
 )
