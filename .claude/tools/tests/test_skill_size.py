@@ -354,6 +354,18 @@ class Frozen(Fixture):
         self.assertNotIn(self.PRODUCT, err)
         self.assertEqual(self.run_tool("--utilization")[0], 0)
 
+    def test_a_frozen_doc_reads_its_ceiling_as_room_without_a_watch_warning(self):
+        self.put(self.PRODUCT, "x" * 40_000)
+        line = ss.headroom_line(self.root, self.root / self.PRODUCT)
+        self.assertIn("40,000 / 40,000 cap", line)
+        self.assertNotIn("trim before", line)
+        rows, over = ss.delta_rows(
+            [s for s in ss.collect(self.root) if s.key == self.PRODUCT],
+            {self.PRODUCT: 40_000},
+        )
+        self.assertEqual(over, [])
+        self.assertTrue(rows[0].startswith(" "))
+
     def test_a_frozen_doc_back_under_the_cap_must_leave_the_list(self):
         self.put(self.PRODUCT, "x" * ss.DOC_CAP)
         code, _, err = self.run_tool("--check")

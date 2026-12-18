@@ -396,7 +396,7 @@ admission path exists for them, so the only remedies for an over-cap
 entry file are to split it into siblings read at their trigger or to
 move its procedure into a tool.
 
-**Bounded docs.** Class C splits three ways, and the same hook caps
+**Bounded docs.** Class C splits two ways, and the same hook caps
 the first:
 
 - **Bounded:** every `.md` file under `docs/` (product docs included,
@@ -422,6 +422,7 @@ bounded file. A new exception is not an option.
 
 **A pointer is bounded too.** A pointer (a citation in `CLAUDE.md`, a
 skill file, a shared fragment or a convention doc) to a bounded file
+(product docs excepted: their pointers are unbudgeted)
 costs its target extent when followed: a heading's block down to the
 next heading of the same or a shallower level; a bold lead-in's
 paragraph down to the next bold lead-in or heading; for a file named

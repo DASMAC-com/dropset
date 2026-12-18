@@ -34,9 +34,10 @@ calibrates one per session for its token-turn line) is never a reason to move
 a cap. A rendered ``.claude/shared/`` region counts in full: rendering solves
 sync, not size.
 
-**One cap per subject, no exceptions.** ``--check`` fails any
+**One cap per subject, no exceptions for A and B.** ``--check`` fails any
 subject larger than its cap; an over-cap entry file is split into siblings or
-its procedure moved into a tool, never excused.
+its procedure moved into a tool, never excused. The one admission is a bounded
+doc in ``FROZEN_DOCS``.
 
 **A watch below the cap.** ``--check`` also notes, without failing, every
 subject above ``WATCH_PERCENT`` of its cap, so a file nearing the cap is
@@ -314,7 +315,10 @@ def report(root: Path, subjects: list[Subject], show_all: bool) -> list[str]:
     if project is not None:
         lines.append(f"  {PROJECT_FILE:<24} {project.size:>14,}  (cap {project.cap:,})")
     bounded = sorted((s for s in subjects if s.bounded), key=lambda s: (-s.size, s.key))
-    lines.append(f"  bounded files (cap {DOC_CAP:,}, cold files skipped):")
+    lines.append(
+        f"  bounded files (cap {DOC_CAP:,}, cold files skipped; "
+        f"{len(FROZEN_DOCS)} frozen docs cap at their own ceiling):"
+    )
     for subject in bounded[:limit]:
         flag = "*" if subject.size > subject.cap else " "
         lines.append(f"{flag}   {subject.size:>9,}  {subject.key}")
