@@ -933,9 +933,13 @@ suite's heavy steps. The file is included last, so a definition there
 would win over the root's. The `agent-mk-check` hook keeps the skip safe.
 It fails a non-comment line there naming cargo, anchor or nextest, and a
 target or variable the root Makefile or another included file also
-defines or expands. It fails a special target, variable or directive, and a
-prerequisite or make run that leaves the file. It also fails a root
-`-include` of it or of `node/node.mk`. The node's targets live in
+defines or expands. Every variable the file assigns must start with
+`TOOLS_` or `tools_`, so it cannot set one the root reads or the
+environment supplies. It fails a special target, variable or directive, a
+pattern target, and a prerequisite or make run that leaves the file. It
+fails anything run at parse time but a `command -v` probe, and any line
+that is neither an assignment nor a rule. It also fails a root `-include`
+of it or of `node/node.mk`. The node's targets live in
 `node/node.mk` and the program recipes in `programs/dropset/program.mk`;
 both stay code-relevant. `.gitignore` is excluded too: no Rust test reads
 it.

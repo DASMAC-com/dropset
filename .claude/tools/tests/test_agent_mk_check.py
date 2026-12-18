@@ -13,25 +13,31 @@ import agent_mk_check as amc
 
 CLEAN = """\
 # A comment may say cargo, anchor or nextest.
-TOOLS_PY := python3
-QUIET = $(if $(CI),,@python3 run_quiet.py \\
+TOOLS_PY := $(if $(shell command -v uv),uv run python,python3)
+TOOLS_QUIET = $(if $(CI),,@python3 run_quiet.py \\
 \t--label '$@' --)
+tools_name = $(basename $(1)).py
 
 .PHONY: tools-tests
 tools-tests:
+\t# make each tree run, one after another
 \t$(MAKE) --no-print-directory -j1 -k \\
 \t\ttools-tests-a tools-tests-b
 
 .PHONY: tools-tests-a
 tools-tests-a:
-\t$(QUIET) $(TOOLS_PY) -m unittest discover -s a
+\t$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover -s a $(ARGS)
 
 .PHONY: tools-tests-b
 tools-tests-b: tools-tests-a
-\t$(QUIET) $(TOOLS_PY) -m unittest discover -s b
+\t$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover -s b
 """
 
 ROOT_OK = "all: lint\n\ninclude .claude/make/agent.mk\ninclude node/node.mk\n"
+
+
+def any_has(problems, text):
+    return any(text in p for p in problems)
 
 
 class AgentMkTest(unittest.TestCase):
@@ -45,7 +51,7 @@ class AgentMkTest(unittest.TestCase):
         self.assertIn("`cargo`", problems[0])
 
     def test_forbidden_word_in_a_variable_fails(self):
-        problems = amc.check_agent_mk("T := $(CARGO_TARGET)/deploy\n")
+        problems = amc.check_agent_mk("TOOLS_T := $(CARGO_TARGET)/deploy\n")
         self.assertEqual(len(problems), 1)
         self.assertIn("CARGO", problems[0])
 
@@ -83,7 +89,7 @@ class AgentMkTest(unittest.TestCase):
         for flag in flags:
             with self.subTest(flag=flag):
                 problems = amc.check_agent_mk(f"x:\n\t$(MAKE) {flag} x\n")
-                self.assertTrue(any("outside" in p for p in problems), problems)
+                self.assertTrue(any_has(problems, "outside"), problems)
 
     def test_make_call_with_an_assignment_passes(self):
         text = "a:\n\techo\nx:\n\t$(MAKE) VERBOSE=1 a\n"
@@ -93,20 +99,89 @@ class AgentMkTest(unittest.TestCase):
         for recipe in ("make test", "@make a", "cd x && make a"):
             with self.subTest(recipe=recipe):
                 problems = amc.check_agent_mk(f"a:\n\techo\nx:\n\t{recipe}\n")
-                self.assertTrue(any("bare `make`" in p for p in problems), problems)
+                self.assertTrue(any_has(problems, "bare `make`"), problems)
+
+    def test_make_in_a_recipe_comment_passes(self):
+        text = "x:\n\t# make sure it runs\n\techo\n"
+        self.assertEqual(amc.check_agent_mk(text), [])
 
     def test_continued_shell_comment_hides_no_cargo(self):
         text = "x:\n\t# note \\\n\tcargo build\n"
-        self.assertTrue(any("`cargo`" in p for p in amc.check_agent_mk(text)))
+        self.assertTrue(any_has(amc.check_agent_mk(text), "`cargo`"))
 
     def test_variable_assignment_is_not_a_rule(self):
-        self.assertEqual(amc.check_agent_mk("A ::= b\nB := c:d\n"), [])
+        text = "TOOLS_A ::= b\nTOOLS_B := c:d\n"
+        self.assertEqual(amc.check_agent_mk(text), [])
+
+    def test_directive_word_inside_a_target_name_passes(self):
+        for name in ("export-x", "include-y", "define-z", "override-w"):
+            with self.subTest(name=name):
+                text = f".PHONY: {name}\n{name}:\n\techo\n"
+                self.assertEqual(amc.check_agent_mk(text), [])
+
+
+class NamespaceTest(unittest.TestCase):
+    """A name outside TOOLS_ could be one the root reads or the environment
+    supplies, which no collision list can see."""
+
+    def test_names_outside_the_namespace_fail(self):
+        for line in (
+            "ARGS := --evil",
+            "PATH := /x:$(PATH)",
+            "RUSTFLAGS := -D",
+            "CI :=",
+        ):
+            with self.subTest(line=line):
+                problems = amc.check_agent_mk(line + "\n")
+                self.assertTrue(any_has(problems, "namespace"), problems)
+
+    def test_names_inside_the_namespace_pass(self):
+        text = "TOOLS_X := 1\ntools_f = $(1)\n"
+        self.assertEqual(amc.check_agent_mk(text), [])
+
+
+class ParseTimeTest(unittest.TestCase):
+    """Anything evaluated at parse time runs on every make invocation."""
+
+    def test_parse_time_runs_fail(self):
+        allowed = "the only one allowed"
+        cases = {
+            "TOOLS_X != touch f": "`!=` assignment",
+            "TOOLS_X := $(shell touch f)": allowed,
+            "$(shell touch f)": allowed,
+            "$(file >x.rs,junk)": allowed,
+            "TOOLS_Y = $(shell command -v uv; touch f)": allowed,
+        }
+        for line, want in cases.items():
+            with self.subTest(line=line):
+                problems = amc.check_agent_mk(line + "\n")
+                self.assertTrue(any_has(problems, want), problems)
+
+    def test_unreadable_top_level_lines_fail(self):
+        for text in ("ifeq ($(CI),)\nendif\n", "$(info hello)\n", "endif\n"):
+            with self.subTest(text=text):
+                problems = amc.check_agent_mk(text)
+                self.assertTrue(any_has(problems, "neither"), problems)
+
+    def test_the_command_probe_is_allowed(self):
+        text = "TOOLS_PY := $(if $(shell command -v uv),a,b)\n"
+        self.assertEqual(amc.check_agent_mk(text), [])
+
+    def test_pattern_and_computed_targets_fail(self):
+        for target in ("target/%.so", "$(TOOLS_GOAL)"):
+            with self.subTest(target=target):
+                problems = amc.check_agent_mk(f"{target}:\n\tpython3 x.py\n")
+                self.assertTrue(any_has(problems, "pattern or computed"), problems)
 
 
 class OverrideTest(unittest.TestCase):
     """agent.mk is included last, so a shared name would override the root."""
 
-    OTHERS = ({"program", "test"}, {"POSTGRES_TEST_CRATES", "DS_CHECKOUT"})
+    OTHERS = (
+        {"program", "test"},
+        {"POSTGRES_TEST_CRATES", "DS_CHECKOUT", "TOOLS_SHARED"},
+        {"ARGS", "TOOLS_READ"},
+    )
 
     def problems(self, text):
         return amc.check_agent_mk(text, self.OTHERS)
@@ -121,14 +196,14 @@ class OverrideTest(unittest.TestCase):
 
     def test_adding_a_prerequisite_to_a_root_target_fails(self):
         text = CLEAN + "\ntest: tools-tests\n"
-        self.assertTrue(
-            any("`test` is also a target" in p for p in self.problems(text))
-        )
+        self.assertTrue(any_has(self.problems(text), "`test` is also a target"))
 
-    def test_overriding_a_root_variable_fails(self):
-        problems = self.problems("POSTGRES_TEST_CRATES := none\n")
-        self.assertEqual(len(problems), 1)
-        self.assertIn("override it", problems[0])
+    def test_assigning_a_name_the_root_assigns_or_reads_fails(self):
+        for var in ("TOOLS_SHARED", "TOOLS_READ"):
+            with self.subTest(var=var):
+                problems = self.problems(f"{var} := none\n")
+                self.assertEqual(len(problems), 1)
+                self.assertIn("would change it", problems[0])
 
     def test_expanding_a_root_variable_fails(self):
         problems = self.problems("x:\n\tpython3 a.py $(DS_CHECKOUT)\n")
@@ -139,21 +214,19 @@ class OverrideTest(unittest.TestCase):
         for line in ("SHELL := /bin/true", "MAKEFLAGS += -k", ".SHELLFLAGS := -c"):
             with self.subTest(line=line):
                 problems = self.problems(line + "\n")
-                self.assertTrue(
-                    any("special variable" in p for p in problems), problems
-                )
+                self.assertTrue(any_has(problems, "special variable"), problems)
 
     def test_special_targets_fail(self):
         for target in (".ONESHELL", ".NOTPARALLEL", ".DEFAULT"):
             with self.subTest(target=target):
                 problems = self.problems(f"{target}:\n")
-                self.assertTrue(any("special target" in p for p in problems), problems)
+                self.assertTrue(any_has(problems, "special target"), problems)
 
     def test_directives_fail(self):
         lines = (
             "export RUSTFLAGS := -Dx",
             "unexport CI",
-            "override X := y",
+            "override TOOLS_X := y",
             "vpath %.rs src",
             "define BODY",
             "include other.mk",
@@ -161,15 +234,15 @@ class OverrideTest(unittest.TestCase):
         for line in lines:
             with self.subTest(line=line):
                 problems = self.problems(line + "\n")
-                self.assertTrue(any("reaches beyond" in p for p in problems), problems)
+                self.assertTrue(any_has(problems, "reaches beyond"), problems)
 
     def test_eval_fails(self):
         problems = self.problems("$(eval x: ; car$(EMPTY)go build)\n")
-        self.assertTrue(any("$(eval" in p for p in problems), problems)
+        self.assertTrue(any_has(problems, "$(eval"), problems)
 
     def test_definitions_read_targets_and_variables(self):
-        text = "A := 1\nB ?= 2\n\tC := recipe\n.PHONY: t\nt u: A\n\techo\n"
-        self.assertEqual(amc.definitions(text), ({"t", "u"}, {"A", "B"}))
+        text = "A := 1\nB ?= 2\n\tC := recipe\n.PHONY: t\nt u: A\n\techo $(B) $(D)\n"
+        self.assertEqual(amc.definitions(text), ({"t", "u"}, {"A", "B"}, {"B", "D"}))
 
 
 class IncludeTest(unittest.TestCase):
@@ -206,7 +279,10 @@ class CheckTest(unittest.TestCase):
             # A target the node file defines is an outside definition too.
             (root / "node/node.mk").write_text("tools-tests-a:\n\techo\n")
             problems = amc.check(root)
-            self.assertTrue(any("`tools-tests-a` is also" in p for p in problems))
+            self.assertTrue(any_has(problems, "`tools-tests-a` is also"))
+            # So is a name a root recipe expands.
+            (root / "node/node.mk").write_text("n:\n\techo $(TOOLS_PY)\n")
+            self.assertTrue(any_has(amc.check(root), "`TOOLS_PY` is also"))
             (root / amc.MAKEFILE).write_text("-include .claude/make/agent.mk\n")
             self.assertEqual(amc.main(["--root", tmp]), 1)
 

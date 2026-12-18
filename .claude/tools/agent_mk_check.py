@@ -18,14 +18,20 @@ when
 - a non-comment line of the file names cargo, anchor or nextest (any case,
   inside a longer word too, so a variable such as ``CARGO_TARGET`` counts);
   physical lines are scanned, so a backslash-continued comment hides nothing;
+- an assigned name lies outside the file's namespace (``TOOLS_`` /
+  ``tools_``): a name the root reads but never assigns (``ARGS``), or one
+  make takes from the environment and re-exports once assigned (``PATH``,
+  ``RUSTFLAGS``), would reach the Rust suite's recipes;
 - a target or assigned variable shares a name with one the root Makefile or
-  another included file defines, or a recipe expands such a variable (a
-  redefinition, an added prerequisite or a borrowed value would reach the
-  Rust suite's targets);
+  another included file defines or expands, a recipe expands a variable
+  assigned there, or a target is a pattern (``%``) or computed one;
 - a special target other than ``.PHONY``, a special variable (``SHELL``,
   ``MAKEFLAGS`` and the like), or a directive that reaches other recipes
   (``export``, ``override``, ``vpath``, ``define``, ``include``, ``$(eval``)
   appears;
+- a top-level line is neither an assignment nor a rule (a conditional or a
+  bare function call), or anything runs at parse time: a ``!=`` assignment,
+  ``$(file``, or any ``$(shell`` but a one-word ``command -v`` probe;
 - a rule's prerequisite is a target the file does not define;
 - a recipe runs make other than ``$(MAKE)`` on a target the file defines: a
   bare ``make``, an undefined or computed target, or ``-C`` / ``-f`` /
@@ -85,9 +91,20 @@ _ASSIGN_RE = re.compile(
 )
 _DIRECTIVE_RE = re.compile(
     r"^\s*(export|unexport|override|private|vpath|define|endef|undefine"
-    r"|-?include|sinclude)\b"
+    r"|-?include|sinclude)(?=\s|$)"
 )
 _EVAL_RE = re.compile(r"\$[({]eval\b")
+#: The prefixes every name this file assigns must carry: a name the root reads
+#: but never assigns (``ARGS``), or one make takes from the environment and
+#: re-exports once assigned (``PATH``, ``RUSTFLAGS``), cannot be listed as a
+#: collision, so the file is held to its own namespace instead.
+NAMESPACES = ("TOOLS_", "tools_")
+#: The one parse-time shell form allowed: a ``command -v`` probe of one word,
+#: as ``TOOLS_PY`` uses. Any other ``$(shell`` or ``$(file`` runs (or writes)
+#: on every make invocation, the Rust jobs' included.
+_ALLOWED_SHELL_RE = re.compile(r"\$\(shell command -v [\w.-]+\)")
+_PARSE_TIME_RE = re.compile(r"\$[({](shell|file)\b")
+_SHELL_ASSIGN_RE = re.compile(r"^[^\s:#=]+\s*!=")
 _INCLUDE_RE = re.compile(r"^(-|s)?include\s+(\S+)\s*$", re.M)
 _MAKE_CALL_RE = re.compile(r"\$[({]MAKE[)}]((?:\s+[^\s;&|]+)*)")
 #: ``make`` as a command word: at a line start or after a shell separator.
@@ -120,18 +137,27 @@ def rules(lines: list[str]) -> list[tuple[list[str], list[str], list[str]]]:
     return out
 
 
-def definitions(text: str) -> tuple[set[str], set[str]]:
-    """The (targets, assigned variable names) a makefile defines."""
+#: What a makefile defines: (targets, assigned names, expanded names).
+Defs = tuple[set[str], set[str], set[str]]
+
+
+def definitions(text: str) -> Defs:
+    """The targets a makefile defines, the names it assigns and every plain
+    ``$(NAME)`` it expands."""
     lines = makefile_logical_lines(text)
     targets = {
         t for names, _, _ in rules(lines) for t in names if not t.startswith(".")
     }
-    variables = set()
+    assigned: set[str] = set()
+    expanded: set[str] = set()
     for line in lines:
+        if _is_comment(line):
+            continue
         match = _ASSIGN_RE.match(line)
         if match and not line.startswith("\t"):
-            variables.add(match.group(1))
-    return targets, variables
+            assigned.add(match.group(1))
+        expanded.update(_REF_RE.findall(line))
+    return targets, assigned, expanded
 
 
 def _make_problems(name: str, line: str, defined: set[str]) -> list[str]:
@@ -150,19 +176,16 @@ def _make_problems(name: str, line: str, defined: set[str]) -> list[str]:
                         f"`{name}` runs `$(MAKE) {arg}`, which {AGENT_MK} "
                         f"does not define"
                     )
-    if _BARE_MAKE_RE.search(_MAKE_CALL_RE.sub(" ", line)):
+    if not _is_comment(line) and _BARE_MAKE_RE.search(_MAKE_CALL_RE.sub(" ", line)):
         problems.append(
             f"`{name}` runs a bare `make`; use `$(MAKE)` on a target {AGENT_MK} defines"
         )
     return problems
 
 
-def check_agent_mk(
-    text: str,
-    others: tuple[set[str], set[str]] = (set(), set()),
-) -> list[str]:
-    """Every problem in the agent makefile's text; ``others`` is the
-    (targets, variables) the root Makefile and its other includes define."""
+def check_agent_mk(text: str, others: Defs | None = None) -> list[str]:
+    """Every problem in the agent makefile's text; ``others`` is what the root
+    Makefile and its other includes define (``definitions``)."""
     problems = []
     for line in text.splitlines():
         if _is_comment(line):
@@ -175,15 +198,20 @@ def check_agent_mk(
                 f"excluded {AGENT_MK}"
             )
     lines = makefile_logical_lines(text)
-    other_targets, other_vars = others
+    other_targets, other_assigned, other_expanded = others or (set(), set(), set())
     for line in lines:
-        if line.startswith("\t") or _is_comment(line):
+        if line.startswith("\t") or not line.strip() or _is_comment(line):
             continue
         directive = _DIRECTIVE_RE.match(line)
         if directive:
             problems.append(
                 f"`{line.strip()}` uses `{directive.group(1)}`, which reaches "
                 f"beyond {AGENT_MK}'s own recipes"
+            )
+        if _SHELL_ASSIGN_RE.match(line):
+            problems.append(
+                f"`{line.strip()}` is a `!=` assignment, a shell run on every "
+                f"make invocation"
             )
         match = _ASSIGN_RE.match(line)
         if match:
@@ -192,18 +220,37 @@ def check_agent_mk(
                 problems.append(
                     f"`{var}` is a special variable: it changes every recipe"
                 )
-            elif var in other_vars:
+            elif not var.startswith(NAMESPACES):
                 problems.append(
-                    f"`{var}` is also assigned outside {AGENT_MK}; included "
-                    f"last, this assignment would override it"
+                    f"`{var}` lies outside {AGENT_MK}'s namespace; every name "
+                    f"it assigns starts with {' or '.join(NAMESPACES)}"
                 )
+            elif var in other_assigned | other_expanded:
+                problems.append(
+                    f"`{var}` is also assigned or expanded outside {AGENT_MK}; "
+                    f"included last, this assignment would change it"
+                )
+        elif not directive and not _RULE_RE.match(line):
+            problems.append(
+                f"`{line.strip()}` is neither an assignment nor a rule (a "
+                f"conditional or a bare function call), which the check cannot "
+                f"read"
+            )
     for line in lines:
-        if not _is_comment(line) and _EVAL_RE.search(line):
+        if _is_comment(line):
+            continue
+        if _EVAL_RE.search(line):
             problems.append(
                 f"`{line.strip()}` uses `$(eval`, which the check cannot read"
             )
+        parse_time = _PARSE_TIME_RE.search(_ALLOWED_SHELL_RE.sub("", line))
+        if parse_time:
+            problems.append(
+                f"`{line.strip()}` uses `$({parse_time.group(1)}`; the only "
+                f"one allowed is `$(shell command -v <word>)`"
+            )
         for ref in _REF_RE.findall(line):
-            if ref in other_vars:
+            if ref in other_assigned:
                 problems.append(
                     f"`{line.strip()}` expands `$({ref})`, which is assigned "
                     f"outside {AGENT_MK}"
@@ -220,7 +267,12 @@ def check_agent_mk(
             continue
         name = " ".join(targets)
         for target in targets:
-            if target in other_targets:
+            if "%" in target or "$" in target:
+                problems.append(
+                    f"`{target}` is a pattern or computed target, which can "
+                    f"supply a recipe for a file outside {AGENT_MK}"
+                )
+            elif target in other_targets:
                 problems.append(
                     f"`{target}` is also a target outside {AGENT_MK}; included "
                     f"last, this rule would change it"
@@ -252,11 +304,11 @@ def check_include(makefile: str) -> list[str]:
     return problems
 
 
-def other_definitions(root: Path, makefile: str) -> tuple[set[str], set[str]]:
-    """The targets and variables the root Makefile and every literal include
-    but the agent makefile define; an unreadable include is skipped (its
-    absence fails the make run itself)."""
-    targets, variables = definitions(makefile)
+def other_definitions(root: Path, makefile: str) -> Defs:
+    """``definitions`` over the root Makefile and every literal include but
+    the agent makefile, merged; an unreadable include is skipped (its absence
+    fails the make run itself)."""
+    merged = definitions(makefile)
     for _, rel in _INCLUDE_RE.findall(makefile):
         if rel == AGENT_MK or "$" in rel:
             continue
@@ -264,10 +316,9 @@ def other_definitions(root: Path, makefile: str) -> tuple[set[str], set[str]]:
             text = (root / rel).read_text(encoding="utf-8")
         except OSError:
             continue
-        more_targets, more_vars = definitions(text)
-        targets |= more_targets
-        variables |= more_vars
-    return targets, variables
+        for acc, more in zip(merged, definitions(text)):
+            acc |= more
+    return merged
 
 
 def check(root: Path) -> list[str]:
@@ -281,11 +332,7 @@ def check(root: Path) -> list[str]:
     if MAKEFILE in texts:
         problems.extend(check_include(texts[MAKEFILE]))
     if AGENT_MK in texts:
-        others = (
-            other_definitions(root, texts[MAKEFILE])
-            if MAKEFILE in texts
-            else (set(), set())
-        )
+        others = other_definitions(root, texts[MAKEFILE]) if MAKEFILE in texts else None
         problems.extend(check_agent_mk(texts[AGENT_MK], others))
     return problems
 

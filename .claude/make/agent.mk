@@ -7,9 +7,9 @@
 # recipes. `agent_mk_check.py` (a lint hook) keeps that true, failing a line
 # here that names cargo, anchor or nextest, or any name the root Makefile or
 # another included file also defines: this file is included last, so its
-# definition would win. Names here stay to this file's own targets and
-# variables. Named `.mk`, not Makefile, so no make run in this directory picks
-# it up.
+# definition would win. Every variable this file assigns starts with `TOOLS_`
+# or `tools_`, and nothing here runs at parse time but a `command -v` probe.
+# Named `.mk`, not Makefile, so no make run in this directory picks it up.
 
 # Hard byte caps on what every session carries: skill entry files, skill
 # descriptions and CLAUDE.md, and the bounded docs read by pointer, with no
@@ -133,11 +133,11 @@ TOOLS_QUIET = $(if $(VERBOSE)$(CI),,@python3 .claude/tools/run_quiet.py \
 # A bare run takes one of the machine-wide gate slots (`gate_slots.py`), so it
 # waits asleep while `gate.slots` heavy runs are in progress; one nested
 # in the merge gate inherits the gate's slot, and CI takes none.
-GATE_SLOT = $(if $(CI),,python3 .claude/tools/gate_slots.py run --)
+TOOLS_GATE_SLOT = $(if $(CI),,python3 .claude/tools/gate_slots.py run --)
 .PHONY: tools-tests
 tools-tests:
-	$(if $(VERBOSE)$(CI),,@)$(GATE_SLOT) $(MAKE) --no-print-directory -j1 -k \
-		tools-tests-tools tools-tests-scripts \
+	$(if $(VERBOSE)$(CI),,@)$(TOOLS_GATE_SLOT) $(MAKE) \
+		--no-print-directory -j1 -k tools-tests-tools tools-tests-scripts \
 		tools-tests-keys tools-tests-release tools-tests-github
 
 .PHONY: tools-tests-tools
