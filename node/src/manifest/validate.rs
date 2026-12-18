@@ -1,6 +1,6 @@
 //! The one function that decides whether a manifest's rows are valid,
 //! what is wrong with them, and the first of validation's two passes: the
-//! rules that hold for every row, switched on or not (`docs/node.md`,
+//! rules that hold for every row, switched on or not (`docs/node/manifest.md`,
 //! "The manifest rows"). No database, no network, no environment, no
 //! clock and no log.
 //!

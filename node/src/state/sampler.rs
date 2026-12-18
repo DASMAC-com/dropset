@@ -1,6 +1,6 @@
 //! The sampler: one task for every venue that, every sample interval,
 //! sends a `Sample` record of each live book, so the recorded book has an
-//! even grid. No adapter samples. See `docs/node.md`, "The state store".
+//! even grid. No adapter samples. See `docs/node/supervisor.md`, "The state store".
 
 #[cfg(test)]
 mod tests;

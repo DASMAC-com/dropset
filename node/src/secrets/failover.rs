@@ -2,7 +2,7 @@
 //! and no timer, driven by whichever client owns the chain's connection. It
 //! is told what happened and answers which endpoint to try next; the caller
 //! owns excluding the chain's markets, the resync and the backoff. See
-//! `docs/node.md` → "RPC failover".
+//! `docs/node/settings.md` → "RPC failover".
 
 use std::fmt;
 

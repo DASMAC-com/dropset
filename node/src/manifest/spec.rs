@@ -1,6 +1,6 @@
 //! The checked manifest the running node holds in memory: built once at
 //! start and again at each reload, never changed in place and never
-//! written back (`docs/node.md`, "The manifest in memory").
+//! written back (`docs/node/manifest.md`, "The manifest in memory").
 
 use std::collections::BTreeMap;
 use std::fmt;

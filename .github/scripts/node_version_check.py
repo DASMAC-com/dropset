@@ -26,7 +26,7 @@ The rules, read at the head:
 - Always: `ImageTag` in the prod deployment file equals the version in
   `node/Cargo.toml`.
 - Always: `ImageTag` in the staging deployment file is empty, so a
-  candidate tag never reaches main (docs/node.md, "Staging").
+  candidate tag never reaches main (docs/node/release.md, "Staging").
 - On a release: the version parses as `MAJOR.MINOR.PATCH` with nothing after
   it and is greater than the version at the base. A base where the crate
   states no version of its own (it inherits the workspace's, or has no

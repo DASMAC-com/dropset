@@ -1,6 +1,6 @@
 //! What the node keeps: every record it sends to storage, the stamp each
 //! one carries, how many bytes a record holds in memory, and the queue
-//! those bytes bound (`docs/node.md`, "The records").
+//! those bytes bound (`docs/node/records.md`, "The records").
 //!
 //! The sender assigns the stamp; no task sends a record yet, only stage
 //! 3 of the stop its `Node Stopped`.

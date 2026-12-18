@@ -1,7 +1,7 @@
 //! The plain data a quote is built from: what it is asked, the fee a venue
 //! charges and how an answer lists it, whether a fill was partial, every
 //! way a quote can fail, the answer a quote returns and the trait every
-//! snapshot quotes through (`docs/node.md`, "The model").
+//! snapshot quotes through (`docs/node/model.md`, "The model").
 
 use std::fmt;
 

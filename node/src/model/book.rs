@@ -1,6 +1,6 @@
 //! An exchange's order book as the node holds it: the rules an order must
 //! meet, the price levels on each side, and the checks a copy passes before
-//! it is held (`docs/node.md`, "The model").
+//! it is held (`docs/node/model.md`, "The model").
 
 use std::fmt;
 use std::sync::Arc;

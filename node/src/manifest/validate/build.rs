@@ -1,5 +1,5 @@
 //! The manifest built from rows both passes found no fault in, the
-//! defaults applied (`docs/node.md`, "The manifest rows"). Every
+//! defaults applied (`docs/node/manifest.md`, "The manifest rows"). Every
 //! conversion here is one a rule already guarantees, so none fails on
 //! such rows; each is still checked, since nothing here may panic.
 

@@ -16,7 +16,7 @@ a time, once it has agreed its turn with the scheduler.
   operator's alone.
 - A **release PR** is any PR that changes the version in
   `node/Cargo.toml`, whatever else it carries.
-- The **node's inputs** are `docs/node.md`'s ("The version"). The
+- The **node's inputs** are `docs/node/release.md`'s ("The version"). The
   version check's `--inputs-changed` mode says whether a PR changes them.
 
 ## Which PRs take a turn

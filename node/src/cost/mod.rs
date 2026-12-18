@@ -1,5 +1,5 @@
 //! The cost board: the one place the node's current fees and chain costs
-//! are held, and the writers that change them (`docs/node.md`, "The cost
+//! are held, and the writers that change them (`docs/node/manifest.md`, "The cost
 //! board").
 
 mod board;

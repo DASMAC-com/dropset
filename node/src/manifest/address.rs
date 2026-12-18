@@ -1,7 +1,7 @@
 // cspell:word replacen
 
 //! A contract, pool or token address, parsed once, here: no adapter
-//! parses address text (`docs/node.md`, "The manifest in memory").
+//! parses address text (`docs/node/manifest.md`, "The manifest in memory").
 
 use std::fmt;
 

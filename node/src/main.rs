@@ -12,7 +12,7 @@
 //! before that last line. A failure after the settings are read
 //! is one `fatal` line and the exit status it names, a failed migration's
 //! after its `migration refused`. The loop also
-//! rewrites a health file every 10 seconds. See `docs/node.md`.
+//! rewrites a health file every 10 seconds. See `docs/node/README.md`.
 //!
 //! The `db` commands never start the node and write no pid file; each prints
 //! plain text and exits. `dropset-node db revert --to <version>` prints the

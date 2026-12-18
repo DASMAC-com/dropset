@@ -1,7 +1,7 @@
 //! The supervisor: the task types, the state table and the restart wait
 //! as pure code, and the loop that runs tasks on the async runtime,
 //! feeding events to the table and carrying out the actions that come
-//! back. See `docs/node.md`.
+//! back. See `docs/node/supervisor.md`.
 
 pub mod backoff;
 pub mod effects;

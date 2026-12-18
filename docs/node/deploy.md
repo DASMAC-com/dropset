@@ -29,12 +29,12 @@ in full instead.
 | `verdict` | `AGREE`, `DISAGREE` naming the first pair that differs, or `UNKNOWN` naming a read that was denied or failed    |
 
 The start line is read in either form, so a task of any node release
-reads ([`node.md`](node.md), "What it prints"): a JSON object whose
+reads ([`running.md`](running.md), "What it prints"): a JSON object whose
 `msg` is `started`, its `version` and `build` fields, or the plain
 `dropset-node <version> <build> started`.
 
 **Who may run it.** `status` needs only the read policy
-`dropset-node-deploy-read` ([`infra/aws/README.md`](../infra/aws/README.md)),
+`dropset-node-deploy-read` ([`infra/aws/README.md`](../../infra/aws/README.md)),
 which the agent identity holds, so a session may run it.
 
 ### Reading `DISAGREE`
@@ -112,7 +112,7 @@ node.
 ## Rolling back past a migration
 
 An older image refuses a database that holds a migration it does not
-know ([`node.md`](node.md), "Rolling back past a migration"), so when a
+know ([`records.md`](records.md), "The database"), so when a
 version that carried a migration has to go back, the schema goes back
 first, on the newer image, the only one holding the down files. Three
 steps:

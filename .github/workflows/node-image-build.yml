@@ -4,11 +4,10 @@
 # cspell:word opencontainers
 # Build the node image (node/Dockerfile) at a ref and push it to Docker Hub as
 # `dasmac/dropset-node:<tag>`, the image AWS's pull-through cache serves
-# (docs/node.md, "The image"). Reusable only: node-image.yml calls it on a
-# node merge, with the tag read from the prod deployment file. It holds no
-# AWS secret, variable or identity, only the Docker Hub login: the token
-# secret and the username repository variable, which reach the login step
-# alone.
+# (docs/node/release.md, "The image"). Reusable only: node-image.yml calls it on
+# a node merge, with the tag read from the prod deployment file. It holds no AWS
+# secret, variable or identity, only the Docker Hub login: the token secret and
+# the username repository variable, which reach the login step alone.
 #
 # A tag is written once. A tag already on Docker Hub is never rebuilt or
 # overwritten: the job prints that image's digest and pushes nothing, so a

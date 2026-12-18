@@ -2,7 +2,7 @@
 # asked; the node's seeded migration test prints, for each migration, whether
 # its rows were compared or only its schema (a down file marked
 # `-- revert: rows not restored`), so its output is shown on success too
-# (docs/node.md, "The database").
+# (docs/node/records.md, "The database").
 
 # The node's process tests that run it past setup need a migrated database,
 # since it opens its database before `started`, and nothing gives them one

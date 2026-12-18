@@ -267,7 +267,7 @@ What each holds:
   `<env>/coinbase/key-id` and `<env>/coinbase/secret`. The node reads no
   other secret: the service template names only these. The node's five plain
   settings in Parameter Store, per environment, each at the node's own
-  default (`docs/node.md`): `/<env>/enable` `ingest,record`,
+  default (`docs/node/settings.md`): `/<env>/enable` `ingest,record`,
   `/<env>/queue-mb` `256`, `/<env>/fee-refresh-secs` `3600`,
   `/<env>/heartbeat-secs` `60` and `/<env>/sample-secs` `10`. A value
   changes by a commit and a foundation deploy, never a `put-parameter`,
@@ -501,9 +501,9 @@ the prod stack from `deploy/node-prod.yml` on the `prod` branch, which only the
 `Node image` workflow moves, on the operator's approval (`docs/ci.md`, "11. The
 node image"), and the staging stack from `deploy/node-staging.yml` on the
 `staging` pointer branch, which the `Node staging` workflow moves
-(`docs/node.md`, "Staging"). The prod stack is first created from the admin
-login with `params/node-service.prod.json`, which runs no task. Nothing in it
-creates IAM or a security group: the task roles come from the foundation's
+(`docs/node/release.md`, "Staging"). The prod stack is first created from the
+admin login with `params/node-service.prod.json`, which runs no task. Nothing in
+it creates IAM or a security group: the task roles come from the foundation's
 exports and the node's group, subnet and public-address setting from the
 network's.
 
@@ -524,7 +524,7 @@ environment's sync switch on the foundation to `true`.
 `python3 .claude/tools/node_deploy.py status prod` first reads `AGREE`, set
 `deployed = true` under `[node]` in the base checkout's dev config. Until then
 the rehearse-revert check skips every PR adding a node migration
-(`docs/node-deploy.md`, "`rehearse-revert`"), and `status prod` prints a note
+(`docs/node/deploy.md`, "`rehearse-revert`"), and `status prod` prints a note
 saying so on each `AGREE`.
 
 **With `ImageTag` empty the stack holds only the log group**

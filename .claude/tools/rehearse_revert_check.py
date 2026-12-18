@@ -2,7 +2,7 @@
 """Does a PR adding a node migration carry its revert rehearsal's verdict?
 
 A node migration is proved revertible on the staging clone before it reaches
-prod (``node_deploy.py rehearse-revert staging``, ``docs/node-deploy.md``),
+prod (``node_deploy.py rehearse-revert staging``, ``docs/node/deploy.md``),
 and the PR carries the ``REHEARSE-REVERT PASS`` line in its description.
 GitHub Actions hold no AWS identity, so no required check can run it: this is
 the review's look, run by ``review-pr`` over the body file it scans.

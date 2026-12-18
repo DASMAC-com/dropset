@@ -1,8 +1,8 @@
 ---
 # Hold the node's version to the prod deployment file, and a release to the
-# commit it staged: the rules are docs/node.md's ("The version", "Staging"),
-# the base each event compares with is docs/ci.md's (section 10), and the
-# script is .github/scripts/node_version_check.py, tested by
+# commit it staged: the rules are docs/node/release.md's ("The version",
+# "Staging"), the base each event compares with is docs/ci.md's (section 10),
+# and the script is .github/scripts/node_version_check.py, tested by
 # `make tools-tests`.
 #
 # It runs on every pull request and every merge group with no path filter,
@@ -25,8 +25,9 @@ jobs:
     name: 'Dropset node version'
     # `deployments: read` is the staging records' read: the holder record
     # for the merge-queue rule, and a release's own record for the wall, on
-    # a PR and in the queue (docs/node.md, "Staging"). `pull-requests: read`
-    # is the queue's read of the PR's own head, which decides a release.
+    # a PR and in the queue (docs/node/release.md, "Staging").
+    # `pull-requests: read` is the queue's read of the PR's own head, which
+    # decides a release.
     permissions:
       contents: 'read'
       deployments: 'read'

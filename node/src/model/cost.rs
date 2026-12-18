@@ -1,6 +1,6 @@
 //! What a quote is handed besides a market's state: the exchange's fee for
 //! an exchange market, and what a transaction costs on an on-chain market's
-//! chain (`docs/node.md`, "The model").
+//! chain (`docs/node/model.md`, "The model").
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

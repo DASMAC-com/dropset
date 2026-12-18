@@ -445,8 +445,8 @@ always runs them.
 `postgres_ci_wiring.py`, the `postgres-ci-wiring` lint hook, fails when a crate
 gains such a test without being named there. `.config/nextest.toml` shows the
 node's seeded migration test's output when it passes, so its line per migration
-(rows compared, or schema only) reaches the job log (`docs/node.md`, "The
-database").
+(rows compared, or schema only) reaches the job log (`docs/node/records.md`,
+"The database").
 
 The Postgres-backed tests in feeds, market-data and the schema crate were
 deleted; their code stays, so a change that breaks that database code shows up
@@ -1060,7 +1060,7 @@ wrongly.
 `pull_request` and every `merge_group`, with no path filter, so it
 always reports. It runs `.github/scripts/node_version_check.py`, which
 the Lint workflow's `make tools-tests` tests, to hold the tag rule and
-the bump rule `docs/node.md` states ("The version"), and the release
+the bump rule `docs/node/release.md` states ("The version"), and the release
 wall ("Staging").
 
 The base the bump rule compares with is the merge base of the two commits the
@@ -1085,11 +1085,11 @@ A queue branch names only its own entry, so a release ahead in a group is
 walled by its own entry's run: the ruleset's merge queue merges only
 entries whose own runs passed, never a group on its head's run alone.
 
-Two staging rules ride on it (`docs/node.md`, "Staging"). On a PR and in the
-queue, `ImageTag` in `infra/aws/deploy/node-staging.yml` at the checked commit
-must be empty. In the queue only, while staging is held, the check fails if no
-active holder record exists, if the staging tip is in the group's history (a
-holder anywhere in a group of several PRs), or if the record names the PR the
+Two staging rules ride on it (`docs/node/release.md`, "Staging"). On a PR and in
+the queue, `ImageTag` in `infra/aws/deploy/node-staging.yml` at the checked
+commit must be empty. In the queue only, while staging is held, the check fails
+if no active holder record exists, if the staging tip is in the group's history
+(a holder anywhere in a group of several PRs), or if the record names the PR the
 queue branch is for; the PR number is read from the queue branch's name, and a
 name that yields none fails too. That rule and the wall read the API with the
 job's token, so the job holds `deployments: read` and `pull-requests: read`
@@ -1104,7 +1104,7 @@ The workflow runs no `make` target, and carries the usual concurrency backstop
 ## 11. The node image
 
 `node-image.yml` runs on a push to main that touches a node code path
-(`docs/node.md`, "The version"), the service template
+(`docs/node/release.md`, "The version"), the service template
 `infra/aws/node-service.yml`, a deployment file under `infra/aws/deploy/` or
 either image workflow, and by hand (`workflow_dispatch`) for a rollback; on
 nothing else: no pull request, no merge group. Its `target` job
@@ -1218,17 +1218,16 @@ release (section 10).
 ## 12. Node staging
 
 `node-staging.yml`, display name `Node staging`, keeps the staging lease
-`docs/node.md` describes ("Staging"). It is **not a required check** and is
-never added to the ruleset. It runs on `pull_request` (labeled, unlabeled,
-synchronize, closed) and on a hand `workflow_dispatch` whose one boolean
-input, `force_release`, must be true for it to run. A job-level condition
-starts a run only for a PR from this repository carrying the `staging` label
-or for the event that removed it, so every other PR, and every fork's, starts
-no runner. Its concurrency
-group is one per PR number, cancellation off, so a newer waiting run replaces
-an older one; there is no group across PRs, since GitHub keeps one waiting run
-per group and would drop a release. This is the third exception to section 8's
-run-id rule.
+`docs/node/release.md` describes ("Staging"). It is **not a required check** and
+is never added to the ruleset. It runs on `pull_request` (labeled, unlabeled,
+synchronize, closed) and on a hand `workflow_dispatch` whose one boolean input,
+`force_release`, must be true for it to run. A job-level condition starts a run
+only for a PR from this repository carrying the `staging` label or for the event
+that removed it, so every other PR, and every fork's, starts no runner. Its
+concurrency group is one per PR number, cancellation off, so a newer waiting run
+replaces an older one; there is no group across PRs, since GitHub keeps one
+waiting run per group and would drop a release. This is the third exception to
+section 8's run-id rule.
 
 **Why not `pull_request_target`.** GitHub blocks that trigger on a public
 repository by default, and the block shows as a run ending in

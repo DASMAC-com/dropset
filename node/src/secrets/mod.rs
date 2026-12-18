@@ -1,7 +1,7 @@
 //! The node's secrets: the per-chain RPC lists and the exchange
 //! credentials, parsed from the text the settings loader borrows out of the
 //! environment snapshot and wrapped as each value is built, so no plain copy
-//! outlives the load. See `docs/node.md`.
+//! outlives the load. See `docs/node/settings.md`.
 //!
 //! A secret is unwrapped in exactly two files: [`mod@endpoint`], which hands
 //! a URL to a client library, and `sign.rs`, which signs a request. A test

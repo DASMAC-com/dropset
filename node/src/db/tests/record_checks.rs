@@ -1,7 +1,7 @@
 //! Migration 2's record tables against PostgreSQL 18: every named check
 //! refuses its bad row and takes its widest good one, a `(run, seq)` written
 //! twice with `ON CONFLICT DO NOTHING` stores once, and the whole tree
-//! reverts to empty (`docs/node.md`, "The database").
+//! reverts to empty (`docs/node/records.md`, "The database").
 
 use sqlx::{Connection, PgConnection};
 

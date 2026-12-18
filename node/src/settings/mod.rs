@@ -1,7 +1,7 @@
 //! The node's settings: its environment, read once at the top of `main`
 //! and turned into one [`Settings`] value or the full list of what is
 //! wrong with it. The node never starts half-configured. See
-//! `docs/node.md`.
+//! `docs/node/settings.md`.
 //!
 //! The environment is read in [`mod@env`] and nowhere else; everything here
 //! works on the snapshot it takes, so tests never touch the real one.

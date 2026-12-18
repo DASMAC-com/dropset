@@ -28,7 +28,7 @@
 //! back the schema and the rows that seed laid down. The empty-database pass
 //! in `container.rs` proves the files run; this proves a down file restores.
 //! The container tests are `#[ignore]`d like the rest, so `make test-postgres`
-//! runs them. See `docs/node.md`, "The database".
+//! runs them. See `docs/node/records.md`, "The database".
 //!
 //! SQLx reads every `.sql` file directly in `node/migrations/` as a
 //! migration, so the seeds sit one directory down, in `node/migrations/seeds/`,

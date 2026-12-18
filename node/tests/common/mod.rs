@@ -16,10 +16,10 @@ use serde_json::Value;
 /// overwrites it.
 pub const NODE: &str = env!("CARGO_BIN_EXE_dropset-node");
 
-/// The `msg` values in the table of lines in `docs/node.md`, which a unit
+/// The `msg` values in the table of lines in `docs/node/running.md`, which a unit
 /// test holds equal to the node's own list.
 pub fn tabled_msgs() -> Vec<String> {
-    include_str!("../../../docs/node.md")
+    include_str!("../../../docs/node/running.md")
         .lines()
         .skip_while(|line| *line != "## What it prints")
         .skip(1)

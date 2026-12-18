@@ -6,7 +6,7 @@
 //! and the error a task returns; what a quote is asked, the fee it lists
 //! and how it fails; an exchange's order book, checked when it is built;
 //! and a market's state, the update an adapter publishes and the trait
-//! every adapter implements (`docs/node.md`, "The model").
+//! every adapter implements (`docs/node/model.md`, "The model").
 //!
 //! Nothing in this module may panic or lose a value quietly. So beyond the
 //! crate's own settings it refuses plain integer arithmetic that could

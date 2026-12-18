@@ -1,8 +1,8 @@
 //! The manifest in memory: the checked copy of the manifest the running
 //! node holds, its types, the one place address text is parsed, and the
-//! lines that say what was loaded (`docs/node.md`, "The manifest in
+//! lines that say what was loaded (`docs/node/manifest.md`, "The manifest in
 //! memory"), and the rows it is checked from with the rules that check
-//! them (`docs/node.md`, "The manifest rows").
+//! them (`docs/node/manifest.md`, "The manifest rows").
 //!
 //! As in the model, nothing here may panic: the parsers take any text.
 

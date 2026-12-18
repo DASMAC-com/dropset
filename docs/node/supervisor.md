@@ -1,0 +1,332 @@
+# The supervisor and its clients
+
+## The state store
+
+`node/src/state/` holds the one current copy of every market. An adapter
+publishes a new copy; each reader is woken to read the latest state and never
+receives every update. Setup builds the store over the loaded manifest's
+markets and the supervisor hands each run its handle, but no adapter publishes
+yet, and a reload does not yet change the store's markets.
+
+- **The store**, `StateStore`, shared as `Arc<StateStore>`, is built once in
+  setup, once the manifest is loaded and before any task starts, from the
+  markets it turns on, each with its venue's load counters (one set per venue).
+  No `Node Started` record is sent yet; the build that sends it sends it before
+  the store, so that one keeps the first `seq`. Each market's entry holds a
+  topic of its `MarketState`, its venue, its load counters, and the writer's
+  side (the generation, the count, the rebuild check's notes) behind the
+  market's own lock, so a publish on one market never waits for one on another;
+  the only locks they share are the record queue's and the logger's, taken on a
+  change of status. A market's first state is `Syncing`, its `since` one clock
+  reading for every market, with one status record (`previous` none) and no
+  line.
+- **The handle**, `StateWriter`, is built by the supervisor for each run of a
+  task from the markets it owns, and is in the run's context as `state`; it
+  reaches them without the store's map. Its `publish`, `next_version` and
+  `new_generation` panic, in every build, for a market it does not own, which
+  the supervisor's guard turns into a failed task. Once a run has ended,
+  however it ended, the supervisor ends its handle and then calls
+  `task_ended`, which publishes each market not already excluded as
+  `Excluded(Disconnected)`; one already excluded keeps its reason and its
+  time. A clone of an ended handle that is still running (a task it spawned)
+  publishes nothing, and its labels move no count or generation. Two clones
+  publishing one market may publish out of label order; an adapter doing so
+  owns the order.
+- **A publish** never waits and returns nothing. It reads the clock once; then,
+  under the market's lock, compares the statuses (a change of reason is a
+  change), stamps `since` on a change and keeps it otherwise, replaces the
+  topic's value, and on a change sends the status record (`at` the new
+  `since`) and writes `market status`; then counts the load: a live copy adds
+  an update and its lags, a change into syncing a resync. The status a market
+  already has changes nothing and wakes nobody, but a live copy on a live
+  market replaces the copy and keeps `since`. A record the queue refuses is
+  its drop: the state still changes and the line is still written.
+- **The labels**: a market has no generation until its first `new_generation`
+  (generation 0, count 0); each later one returns the next generation, count
+  0, and `next_version` the current generation and the next count. A
+  `next_version` before any `new_generation` in this run of the node, and a
+  generation or count that would run out, panics.
+- **The rebuild check**: a change into syncing, or into excluded for any
+  reason but `Halted`, and a `task_ended` naming the market, mark it for a
+  rebuild, so its next live copy must carry a higher generation than the last
+  live copy did; every live copy must carry the current generation. A copy
+  breaking either is not published, and the call panics. A halted market goes
+  live again in the same generation.
+- **Reading**: `subscribe` returns a `MarketReader` on the messaging module's
+  generic reader, or `None` for a market the store does not have; `latest`
+  copies the state now and marks it seen, and `changed` waits for a newer one,
+  returning `MarketGone` once the entry is gone. `get` is a one-off read.
+- **The map** of markets sits behind a lock taken by `subscribe`, `get`,
+  `markets`, `market_set`, `writer`, `task_ended` and a reload, never by a
+  publish.
+  `markets` lists the current set, and `watch_markets` returns a
+  `MarketsReader`, whose `changed` waits for the next reload that adds or
+  removes a market and returns the new set. A reader calls `watch_markets`
+  before `markets`, since the other order misses a reload between the two.
+- **A reload**: the supervisor's one call, `reload`, names the markets added,
+  each with its venue's load counters, and the markets removed; it is made
+  after the removed markets' tasks have ended and before any new task starts,
+  and a reader sees the whole change at once. A removed market is published
+  as `Excluded(Removed)` through the usual publish, record and line included,
+  and its entry then goes: `subscribe` and `get` return nothing, and a reader
+  still held gets that last state, then `MarketGone` once the task's writer is
+  dropped. An added market starts as at start: `Syncing` since the reload, one
+  record and no line, its `previous` none, or `Excluded(Removed)` when it was
+  removed earlier in this run. The store keeps a removed market's writer side
+  (its generation, last live copy and rebuild mark) for the rest of the run,
+  so the next `new_generation` follows it. A market the reload does not name
+  is not touched.
+- **The sampler**, `state::sampler`, is one task for every venue; no adapter
+  samples. Every `DROPSET_NODE_SAMPLE_SECS`, the first tick one interval after
+  it starts and a late tick followed by one full interval with no catch-up, it
+  reads the clock once, lists the store's `markets` and `get`s each, and sends
+  one `Sample` record per live book, moved or not, every sample of a tick
+  sharing that `at`; a reload's added and removed markets show from the next
+  tick. A missing sample means not live or dropped, never quiet; a pool sends no
+  sample. It never touches the database, shares each copy's level lists rather
+  than copying them, and leaves a refused send to the queue's drop. It is
+  registered only with both `ingest` and `record` on, though the supervisor's
+  start does not register it yet; it stops with ingest, makes no last sample,
+  and ends `Ok` on its stop.
+- **Reading many markets**: `market_set` returns one `MarketSetReader` over
+  the markets named, leaving out any the store does not have. Its `changed`
+  waits until at least one of them was published since it last returned, then
+  lists each such market once, however many times it was published; its
+  `latest` copies one market's state now, or nothing for a market not in the
+  set or gone. Each market keeps a flag per set reader over it, which a
+  publish raises after replacing the value, under the market's own lock,
+  waking the reader; nothing waits on the reader (the wake, like the topic's
+  own channel, takes only its library's brief internal lock), and a slow
+  reader owes at most one flag per market. A publish that changes nothing
+  flags nobody, and a dropped reader stops being flagged. A market a reload
+  removes is listed once more and marked gone for good, so `latest` returns
+  nothing for it even when a writer still holding its old entry publishes
+  again. A market a reload adds is in no earlier set: a reader watches
+  `watch_markets` and asks for a new set.
+
+## The EVM chain client
+
+`node/src/evm/` holds the listening side of the EVM chain client as plain
+values; nothing calls them yet, and the connection that feeds them (the
+websocket, `subscribe`, the per-stream queue, the height poll) is built on top.
+A pool's logs arrive pushed over a websocket, in order, with no sequence
+number; the newest blocks can be replaced (a reorg), and the provider then sends
+the replaced block's logs again marked removed. The module keeps the model's
+lint rules (no overflow, no `as`, no panic). Its address, hash and byte types
+come from `alloy-primitives`, the node's one EVM dependency, with no features;
+that crate's 256-bit integer is the model's `ruint`, one copy.
+
+- **The stream types.** A block is named only by a `BlockRef` (number and hash),
+  since two rival blocks can share a number. A `ChainLog` carries the log object
+  it was parsed from, as received (`raw`). A stream delivers `Log`, `Removed`
+  and, always last, `Lost` with a cause (`Disconnected`, `Failover`,
+  `OutOfOrder`, `Invalid`, `Stalled`, `Lagged`, `Shutdown`), which every
+  consumer treats alike: exclude the market, then resync. A `LogFilter` refuses
+  an empty address list.
+- **`ChainLog::parse`** reads one log object of a logs notification and its
+  `removed` flag. A pending log (no block hash, block number or log index), a
+  message that does not parse, one with more than four topics, or one over 4 MB
+  is `Invalid`.
+- **`StreamOrder`** accepts the first log anywhere, then only a log of the
+  filter's addresses that sorts strictly after the last by (block number, log
+  index), with the same hash at the same number; else `OutOfOrder`. A removed
+  log moves the expected position back to the start of its block (the lowest,
+  over a run of them), after which that block is accepted again only with a new
+  hash, so a stale repeat of a removed log is `OutOfOrder`. It never moves the
+  position forward, since a replaced block without a pool log sends none.
+- **`HeightWatch`** takes the chain height the caller polls. A rise is
+  `Rising`; a run of `stall_polls` flat polls is `Stalled`, and the caller moves
+  to the next endpoint. If that endpoint's first height is no higher, the chain
+  itself is `Halted` (and `status()` says since when), until a height above the
+  halted one, `Resumed`.
+- **`UndoBuffer`** holds a market's state after each block in which it changed,
+  `depth` blocks of the chain back (from the chain's settings, no default),
+  always keeping one older entry as the floor. A removed log rolls back to the
+  newest state before its block: `AlreadyDone` when nothing is at or above it,
+  `Mismatch` when the entry there has another hash, `TooDeep` when no state from
+  before it is held.
+
+A model test drives random chain histories, with reorgs past the depth and
+repeated (stale ones included) and dropped messages, through the order check and
+the buffer, and requires the state to match the chain after every message or a
+resync to be signalled. After a dropped message a difference can pass unseen, so
+a history is checked only up to its first drop.
+
+## The supervisor
+
+`node/src/supervisor/` holds the supervisor's decisions as pure code and the
+loop that carries them out on the `tokio` runtime. `main` runs the loop on its
+own thread, never spawned, with no task kind registered yet, so it supervises
+nothing but writes the heartbeat and the health file. Each task
+(`ingest:<name>`, `refresher:<name>`, `writer`, `sampler`) is in one of four
+states:
+
+| State     | Meaning                                                    |
+| --------- | ---------------------------------------------------------- |
+| `Running` | started and not yet ended, including after a stop is asked |
+| `Backoff` | it failed and a restart is scheduled                       |
+| `Parked`  | it failed with a `Config` or `Auth` error; no restart      |
+| `Stopped` | ended or dropped after a stop, or a run-once task finished |
+
+A task's name is 1 to 40 characters: a lower-case letter, then lower-case
+letters and digits with single hyphens between runs (`kraken`,
+`uniswap-v3-base`, `base`), the shape of every venue id and chain name.
+`TaskId::new` refuses any other non-empty name with `NameMalformed` (an empty
+one is `NameMissing`) and lower-cases nothing; a venue id's or chain name's
+text fits the shape, so it is never refused. It takes text, not a `VenueId` or
+a `ChainName`, which keeps the task id free of the manifest's types. The one
+colon in an id is the one after its kind, which the loop's kind check reads.
+
+A failure is an `AdapterError` returned, a panic, or a return from a
+task meant to run for good. On a failure the task's markets are
+excluded first, then the task spec's own failure call runs if it has
+one (the writer's, "The writer"), then one line is logged, then the
+restart is scheduled. Only an ingest
+task or a refresher returning `Config` or `Auth` parks; a reload, or a
+node restart, tries every parked task again, with its count of failures
+in a row set back to zero. Once a stop is asked, however a task ends is
+`Stopped`, with no failure line and no restart, and no market excluded
+unless a plan stopped the task (below).
+
+The wait before a restart is 1 second, doubling with each failure in a
+row up to 60, plus a random 0 to 25 percent; nothing is taken off. A
+run that lasts at least 120 seconds sets the count of failures in a row
+back to zero.
+There is no limit on restarts, and the node keeps a total of restarts
+made that is never reset.
+
+The loop owns every task. It calls a task's `run` inside the spawned
+task, so a panic there is caught like any other, and every run sees
+its own id as a task-local value. Each task gets a stop handle, a
+child of its kind's, which is a child of the node's. A stop asked
+while a task waits to restart stops the task at once.
+
+A handle reaches the running loop. Its apply call, for the reload to
+make, carries out a plan of tasks to stop, to start and to replace in
+one step of the loop, so a stop of the node lands before it or after it,
+never inside it, and answers once the loop has taken it, without waiting
+for any task to end. A task waiting to restart or parked stops at once;
+a running one is told, and aborted with one `task stop overran` line if
+it has not ended within 2 seconds, stage 2's deadline. Once it has ended
+its markets are excluded and the loop forgets it, so its id can be
+started again. A start adds and starts a task with no failures in a row,
+leaving out an id already held or a spec whose kind is not its id's. A
+replacement starts, with a stop handle of its own, once the old run has
+ended, at once for a task waiting or parked; one of an id not held is a
+start, and a later plan's stop or replace of a task still ending drops
+or swaps the replacement. The plan's stops, starts and replacements
+write no line of their own, but each sends its task-state records. Every
+apply also starts again each parked task the plan does not name, from
+zero failures in a row, and names it in its answer. Once the node's stop
+is asked the call does nothing and answers so, and a replacement whose
+old run ends after it never starts. Its begin-stop call, the node's
+first act on a stop, ends the heartbeat and the health file's timer and
+counts a stop as asked of every task without telling any of them: a task
+waiting to restart or parked is stopped at once, and a running one is
+`Stopped` however it later ends, so nothing restarts from `stopping` on.
+Its stage call stops every task of the named kinds, waits up to a
+deadline, aborts the rest and returns their ids. Its counts of
+`Running`, `Backoff` and `Parked` tasks and of restarts are read without
+a lock. Excluding markets, writing the
+`task …` lines and sending one task-state record per transition go
+through traits; the lines are written to the node's log ("What it
+prints"), and the other two are not yet written.
+
+A panic unwinds: the node crate fails to compile with `panic = "abort"`, since
+an abort would end the whole node where the supervisor restarts one task. The
+panic hook (`supervisor/panic_hook.rs`, installed first in `main`) replaces
+Rust's own and writes nothing to standard error. Until the log scrubber exists,
+it keeps none of a task panic's message. Inside a supervised task it notes the
+location (file, line, column) and the message, scrubbed and then cut to 300
+characters, and the `task panicked` line carries both beside the failure count
+and the wait, each left out when empty ("What it prints"). Anywhere else it
+writes one `fatal` line with the location and exit code 101, the code Rust exits
+with when `main` panics. A panic inside the hook aborts the node with Rust's own
+message on standard error; a second panic while one unwinds reaches the hook
+first, then aborts.
+
+## Topics and commands
+
+`node/src/messaging/` holds how the node's modules message each other:
+by design they send messages rather than call each other. There are four
+kinds of message:
+
+- A **topic** is a value that changes: one latest value, one owner that
+  may publish it, and any task may read it. A reader that falls behind
+  skips to the newest and never gets a backlog.
+- A **record** is a fact sent down the record queue to storage, never
+  read back in the process (see "The records").
+- A **command** is one module asking one other to act, through a
+  bounded inbox.
+- A **reply** is the answer to one command, sent once, to the asker.
+
+### Topics
+
+Every topic is read through one generic reader. Its first read returns
+the value now; after that it waits for a value newer than the last one
+it saw, so a reader busy through five publishes wakes once, with the
+fifth. Publishing never waits, whether or not anyone reads, and no
+reader can make it wait. A topic always has a value, and its value is
+cheap to copy. The runtime owns each topic and lends its writing end to
+each run of the owning task, so a reader outlives the owner's restarts.
+Once the topic is gone for good, the reader's wait returns `Closed`.
+
+Every task reaches every topic through one handle, `Topics`, in its
+context as `topics`. The supervisor builds it once, before any task
+starts. It holds no logic and hands out no writing end: each method
+hands back a reader the owner makes or copies, which has seen the value
+now, so a run started long after the handle was built still waits for
+the next change. The PR that first builds a topic or a command adds its
+row here.
+
+| Topic          | Method                              | Owner                                             | Readers                         |
+| -------------- | ----------------------------------- | ------------------------------------------------- | ------------------------------- |
+| `Storage`      | `storage()`                         | the writer (the supervisor when the writer fails) | any task                        |
+| `manifest`     | `manifest()`                        | the manifest loader                               | any task; the writer's kind map |
+| a market       | `market(id)`, `market_set(markets)` | the state store                                   | any task                        |
+| the market set | `markets()`                         | the state store                                   | any task                        |
+
+A market's topic is its `MarketState`. `market` returns the store's
+`MarketReader` for one market, or nothing for one the store does not have;
+`market_set` returns one `MarketSetReader` over many, which wakes once when
+any of them is published and lists which (see "The state store"). `markets`
+returns the store's `MarketsReader`, whose `changed` returns the new list
+after a reload that adds or removes a market.
+
+The `manifest` topic's value is the current `Arc<Manifest>`, the empty
+manifest until the start's load publishes, which is before any task runs.
+
+### Commands and replies
+
+A command goes in the receiver's **inbox**, a bounded queue with one receiver.
+The runtime is to build each inbox once, at start, with a capacity the design
+that owns it names (there is no default), and give a sender only to the tasks
+named for it. A send never waits: it returns once the inbox holds the command,
+or hands the command back as refused, `Full` or `Closed`, and nothing retries it
+for the sender. The receiver takes commands in the order they were sent, each
+stamped with the time of its send, so it can refuse a stale one. A command is
+never called an instruction, so it is not confused with a Solana instruction.
+
+A command that wants an answer carries a `Reply`; one without wants none.
+Answering consumes the reply, never waits, and is not an error when the asker
+has gone. Every wait for a reply has a deadline, and past it the asker gets
+`TimedOut`. A reply dropped unanswered wakes the asker at once with `Dropped`,
+so a dead receiver never leaves an asker hanging.
+
+The runtime is to own each inbox and lend it to every run of the receiving task,
+one run at a time, so the inbox outlives a run. Once a run's task has finished,
+the runtime empties the inbox with one call: each waiting asker gets `Dropped`,
+and a restarted receiver never acts on a command from before it failed. An inbox
+keeps two totals never reset, commands sent and commands refused, and reports
+its depth.
+
+Something that must never be refused is a topic the receiver reads, not an inbox
+entry, and its acknowledgement is a second topic the receiver publishes with its
+own state.
+
+No inbox exists yet, so the runtime's building, lending and emptying of one is
+not yet written. Each inbox is listed here with its receiver, senders, capacity
+and command:
+
+| Inbox | Receiver | Senders | Capacity | Command |
+| ----- | -------- | ------- | -------- | ------- |
