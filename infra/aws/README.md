@@ -32,6 +32,8 @@ infra/aws/
   deploy/             Git sync deployment files (node-prod.yml, the node's
                       prod service stack)
   params/             per-stack example parameter files (<stack>.<env>.json)
+  sql/                a database stack's SQL (sql/<stack>/NN-<name>.sql)
+                      and render.py, which renders it into the template
 ```
 
 ## Conventions
@@ -460,13 +462,27 @@ policy grants the invoke. The resource carries the code's digest
 `.claude/tools/tests/test_node_read_function.py` fails while the digest is
 stale, and covers an event carrying its own SQL.
 
-Since the statements live in the function's code, a rollback re-runs the old
-ones only if CloudFormation restores the function's code before it rolls back
-`NodeReadRole`. If a deploy lands in `UPDATE_ROLLBACK_FAILED` on
+**The statements live in `sql/node-database/`, not in the template.** Each
+`NN-<name>.sql` file there holds a piece of the declaration, applied in
+file-name order, and is linted by `sqlfluff` with the migrations' settings. The
+region of the function's code between `# BEGIN GENERATED` and `# END GENERATED`
+is generated from them: never edit it by hand. After changing a file, run
+
+```sh
+python3 infra/aws/sql/render.py render
+```
+
+which rewrites the region (one Python string per statement, its `;` dropped,
+its indentation stripped for yamllint) and sets `CodeDigest`. Its `check` form,
+the `stack-sql-render` hook, fails `make lint` while the template is stale.
+
+Since the statements are rendered into the function's code, a rollback re-runs
+the old ones only if CloudFormation restores the function's code before it rolls
+back `NodeReadRole`. If a deploy lands in `UPDATE_ROLLBACK_FAILED` on
 `NodeReadRole`, continue the rollback skipping it (`continue-update-rollback`
 with `--resources-to-skip NodeReadRole`), then deploy again with `RoleRevision`
-raised by one. Each run is one transaction, so the role is in the old or the
-new declared state, never between; the re-run sets it to the template's.
+raised by one. Each run is one transaction, so the role is in the old or the new
+declared state, never between; the re-run sets it to the template's.
 
 A table a migration creates later is covered without a deploy: the event trigger
 `node_read_select` (its function is in the schema `node_read_trigger`) grants

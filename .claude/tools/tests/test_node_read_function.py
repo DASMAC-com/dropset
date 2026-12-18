@@ -1,10 +1,11 @@
 """Tests for the node_read set-up function in infra/aws/node-database.yml.
 
-The function is inline Lambda code (`NodeReadRoleFunction`'s `ZipFile`) that
-runs, as the database's master user, the statements declaring the read-only
-role `node_read`. It must run only the statements it holds, whatever its event
-carries, and the custom resource's `CodeDigest` must track its code, or a
-change to the statements would deploy without re-running them.
+The function is inline Lambda code (`NodeReadRoleFunction`'s `ZipFile`) that runs, as
+the database's master user, the statements declaring the read-only role `node_read`,
+rendered into it from `infra/aws/sql/node-database/` by `infra/aws/sql/render.py`. It
+must run only the statements it holds, whatever its event carries, and the custom
+resource's `CodeDigest` must track its code, or a change to the statements would deploy
+without re-running them.
 
 The code is loaded from the template with fake `boto3` / `botocore` /
 `cfnresponse` modules, so nothing reaches AWS or a database.
@@ -132,7 +133,8 @@ class TestNodeReadFunction(unittest.TestCase):
         self.assertEqual(
             match.group(1),
             want,
-            f"NodeReadRole's CodeDigest is stale: set it to '{want}'",
+            "NodeReadRole's CodeDigest is stale: run "
+            "python3 infra/aws/sql/render.py render",
         )
 
     def test_resource_passes_no_statements(self):
