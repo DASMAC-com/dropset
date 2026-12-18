@@ -107,7 +107,7 @@ import dev_config
 
 GIB = 1024**3
 
-#: Mirrors `_DS_SUBSTRATE_DIR` in `.claude/shell/init.zsh`, relative to the
+#: Mirrors `_DROPSET_SUBSTRATE_DIR` in `.claude/shell/init.zsh`, relative to the
 #: base checkout (one directory shared by every worktree).
 STATE_DIR = Path(".claude") / "session-substrate"
 WORKTREE_SEGMENT = "/.claude/worktrees/"

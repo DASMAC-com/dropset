@@ -179,7 +179,7 @@ class OverrideTest(unittest.TestCase):
 
     OTHERS = (
         {"program", "test"},
-        {"POSTGRES_TEST_CRATES", "DS_CHECKOUT", "TOOLS_SHARED"},
+        {"POSTGRES_TEST_CRATES", "DROPSET_CHECKOUT", "TOOLS_SHARED"},
         {"ARGS", "TOOLS_READ"},
     )
 
@@ -206,9 +206,9 @@ class OverrideTest(unittest.TestCase):
                 self.assertIn("would change it", problems[0])
 
     def test_expanding_a_root_variable_fails(self):
-        problems = self.problems("x:\n\tpython3 a.py $(DS_CHECKOUT)\n")
+        problems = self.problems("x:\n\tpython3 a.py $(DROPSET_CHECKOUT)\n")
         self.assertEqual(len(problems), 1)
-        self.assertIn("$(DS_CHECKOUT)", problems[0])
+        self.assertIn("$(DROPSET_CHECKOUT)", problems[0])
 
     def test_special_variables_fail(self):
         for line in ("SHELL := /bin/true", "MAKEFLAGS += -k", ".SHELLFLAGS := -c"):

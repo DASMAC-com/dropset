@@ -222,7 +222,7 @@ being shorter than six), it is delivered then, once, under a
 
 **Tuning the debounce.** Set `iterm.perm_debounce_seconds` in the
 dev config (default 5; a manifest row like every other value). The
-session launcher (`_ds_claude`) hands it to the hooks as
+session launcher (`_dropset_claude`) hands it to the hooks as
 `ITERM_PERM_DEBOUNCE_SECONDS`, the name `iterm-colors.sh` reads, and
 the row's `maps_to` names the script whose own fallback matches the
 row's default. The value travels in

@@ -2,7 +2,7 @@
 # cspell:word strerror
 """Report the cargo pool's lanes, and on ``--apply`` wipe every idle one.
 
-The pool (``_ds_cargo_pool`` in ``.claude/shell/init.zsh``) points every dropset
+The pool (``_dropset_cargo_pool`` in ``.claude/shell/init.zsh``) points every dropset
 checkout's cargo at one of ``cargo_pool.lanes`` directories under the cargo target
 root — ``dropset`` for lane 0, ``dropset-<i>`` for lane ``i``. Nothing else ever
 removes from them, and they grow without bound (see

@@ -135,7 +135,11 @@ class EnvDumpTests(unittest.TestCase):
         self.assertNotIn('test -n "$NAME"', message)
 
     def test_a_named_read_and_a_command_under_env_pass(self):
-        for command in ("printenv DS_MODEL_ADVISOR", "env FOO=1 make lint", "set -x"):
+        for command in (
+            "printenv DROPSET_MODEL_ADVISOR",
+            "env FOO=1 make lint",
+            "set -x",
+        ):
             with self.subTest(command=command):
                 self.assertEqual(_evaluate(command), 0)
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a command under a time bound, its standard streams passed straight through.
 
-The launcher's 1Password reads go through this (``_ds_op_read`` in
+The launcher's 1Password reads go through this (``_dropset_op_read`` in
 ``.claude/shell/init.zsh``). 1Password asks for an approval per terminal
 session, and a dispatched tab nobody is watching used to wait on that prompt
 forever. Bounded, the read returns ``124`` instead, and the launcher refuses in

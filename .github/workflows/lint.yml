@@ -323,7 +323,7 @@ jobs:
     - if: |
         steps.reach.outputs.hit == 'true'
       run: 'pip install -r .github/workflows/lint/requirements.txt'
-    # The session helpers are zsh, and `test_ds_pull.py` drives the real
+    # The session helpers are zsh, and `test_dropset_pull.py` drives the real
     # function rather than a Python port of it — the shell branches are the
     # substance there. This runner image ships no zsh, so without this the whole
     # suite `skipUnless`-skips and 12 assertions about the base-repo

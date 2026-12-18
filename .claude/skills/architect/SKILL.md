@@ -618,5 +618,5 @@ economy — and differ in the **briefing** (the duty list and
 what each may write) and the **launch directory** (`schedule` the
 base repo, this a temporary worktree). Verbatim overlap lives
 in `make render-skills` regions; the launchers are one helper
-(`_ds_session`), differing in session name, initial prompt and
+(`_dropset_session`), differing in session name, initial prompt and
 worktree tag.

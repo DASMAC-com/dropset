@@ -2,15 +2,15 @@
 
 ## The family, one line each
 
-(A task worktree arrives on its `eng-<n>` branch, which `_ds_worktree_ensure`
+(A task worktree arrives on its `eng-<n>` branch, which `_dropset_worktree_ensure`
 pre-creates before `claude -w` reuses it; only a failed pre-create leaves the
 CLI's `worktree-<n>`, which `init-pr` renames — see
 `plan-sessions-and-gates.md` → "Session and worktree naming" for the
 naming table.)
 
-- **`_ds_pull`** (internal) — fast-forward the **base** checkout's
+- **`_dropset_pull`** (internal) — fast-forward the **base** checkout's
   `main`. Everything below inherits it, via `cdds` or via the internal
-  `_ds_base`, because the standing direction is that entering the repo —
+  `_dropset_base`, because the standing direction is that entering the repo —
   or entering a worktree *from* the repo — means having current code.
   Four properties carry the design:
 
@@ -34,9 +34,9 @@ naming table.)
   throttled skip and a scrolled-past failure warning otherwise look
   identical from outside:
 
-  - **The outcome is recorded**, in `_DS_PULL_LAST_OUTCOME`:
+  - **The outcome is recorded**, in `_DROPSET_PULL_LAST_OUTCOME`:
     `not-a-repo` / `throttled` / `fetched` / `ok` / `failed`, with
-    `_DS_PULL_LAST_ERROR` carrying **git's own last stderr line** rather
+    `_DROPSET_PULL_LAST_ERROR` carrying **git's own last stderr line** rather
     than a generic sentence, so a divergence, a dirty tree, an expired
     credential and a dead network read apart. `[fleet] pull_debug = true`
     in the dev config prints the outcome on every path, the early
@@ -51,7 +51,7 @@ naming table.)
     reads as unchanged. A recursion guard keeps a future top-level
     statement in `init.zsh` from re-entering the pull.
 
-  Both are covered by `.claude/scripts/test_ds_pull.py`, which drives
+  Both are covered by `.claude/scripts/test_dropset_pull.py`, which drives
   the real function against a two-repository git fixture — the throttle,
   the ff-only and non-`main` branches, the failure text, the debug flag
   and the self-refresh. It runs inside `make tools-tests`.
@@ -59,7 +59,7 @@ naming table.)
 - **`cdds`** — `cd` to the base repo checkout. The starting point for
   anything that must not run inside a worktree (a scheduler session).
   **It fast-forwards `main` on the way in**, through
-  the shared `_ds_pull` helper described above. With a tag
+  the shared `_dropset_pull` helper described above. With a tag
   (`cdds 1077`), the pull happens in the base repo *before* the `cd`, so
   the worktree gets fresh `origin` refs through the shared object store
   without its work branch being touched.
@@ -264,7 +264,7 @@ naming table.)
   `state of play written` the analyst dispatches the verb
   `DROPSET_ANALYZE_SCHEDULER` names, which the `analyze` helper reads from the
   marker. The AWS login prints **two lines**: `If no browser opened: <link>`
-  (the filter in `_ds_aws_login` opens that link itself) and the CLI's success
+  (the filter in `_dropset_aws_login` opens that link itself) and the CLI's success
   line. The terminal printout is **three headed blocks**: Sign-ins, Cost and
   **Handoffs**, which the shell prints after a blank line: `Opened` with each
   tab's tty and the client count, one `Secrets handed to <tab>.` line per tab (a
@@ -289,7 +289,7 @@ naming table.)
   to the Planning document and the items file, which the analyst reads.
   `run --all` prints the full grouped report. Either form's cap cuts from the
   bottom. Lines from other pre-launch checks have one place,
-  `_ds_prelaunch_notes`, and print above the first block. The typed tab's prompt
+  `_dropset_prelaunch_notes`, and print above the first block. The typed tab's prompt
   returns with the log in its scrollback. A tab the machine gate **holds** is
   said out loud and never overridden here. For a tab that neither opened nor was
   held: an analyst runs in the typed tab instead, and an analyst that finds no
@@ -333,7 +333,7 @@ naming table.)
   resume** the **curator**'s daily session: the development session's bootstrap
   that writes the state of play, then review between Backlog and Todo — the
   scheduler's companion, opened by the `dev` pre-launch beside the analyst.
-  Built from the same parts as `schedule` (one shared `_ds_daily_role` body):
+  Built from the same parts as `schedule` (one shared `_dropset_daily_role` body):
   the advisor tier, Bedrock by default, `anthropic` by word, a reopen keeping
   the substrate its session recorded; the base repo, no worktree, no PR, no
   issue; display name `curate-<day>`, initial prompt `/curate`; the same
@@ -429,7 +429,7 @@ naming table.)
 
   It keys on the **issue, not the date**, which is the one substantive
   difference from `schedule`: a design thread outlives a day, so
-  `_ds_topic_sid` omits the date from the seed. Putting the date in
+  `_dropset_topic_sid` omits the date from the seed. Putting the date in
   would silently start a fresh conversation each day and lose the
   thread — the failure the verb exists to prevent. Each issue gets its
   own resumable session, so parallel threads never share context, and a
@@ -443,9 +443,9 @@ naming table.)
   worktree naming"; what these sessions never do is **commit to or push** it,
   which is why the pruner gates them by tier rather than by pushed state.
 
-  These verbs share one core, `_ds_session`, taking an already-computed id,
+  These verbs share one core, `_dropset_session`, taking an already-computed id,
   so they differ **only in the briefing**; its `-w` and existence-check rules
-  are in `session-verbs-ids.md` → "The `_ds_session` core".
+  are in `session-verbs-ids.md` → "The `_dropset_session` core".
 
   An architect start records its substrate in the marker **and** an
   `advisor` tier beside it (`<n>.tier`), so a Bedrock architect comes

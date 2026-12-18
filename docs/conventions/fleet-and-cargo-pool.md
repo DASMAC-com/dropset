@@ -4,12 +4,12 @@
 
 ## The cargo pool
 
-`.claude/shell/init.zsh` exports three variables (`_ds_cargo_pool`) whenever
-the shell is inside a dropset checkout, so every cargo there pools its
+`.claude/shell/init.zsh` exports three variables (`_dropset_cargo_pool`)
+whenever the shell is inside a dropset checkout, so every cargo there pools its
 compile load with no Makefile or CI in the loop. Cargo reads them from the
-environment, and every session verb `cd`s into the repo before launching,
-so the session — and every Bash command its agent runs — inherits the pool
-(the launcher re-points it at the session's worktree first; see below).
+environment, and every session verb `cd`s into the repo before launching, so the
+session — and every Bash command its agent runs — inherits the pool (the
+launcher re-points it at the session's worktree first; see below).
 
 - **`CARGO_BUILD_BUILD_DIR`** is the checkout's **lane** (see "Lanes"
   below): `$CARGO_HOME/target/dropset` for lane 0 and `…/dropset-<lane>`
@@ -95,12 +95,12 @@ lane.
 launches from the base checkout and `claude -w` enters the worktree inside the
 CLI, where no `chpwd` fires, so on its own the hook would hand every session
 lane 0 and the base checkout's keys — the shared slot the keys exist to prevent.
-Every launch therefore goes through `_ds_claude_pooled`, which evaluates the
-pool for the worktree it is about to start (`_ds_cargo_pool <dir>`, when that
-directory exists) and re-evaluates for the tab's own directory once the session
-exits, however it exits. A worded tag's worktree would be created by the CLI
-itself, after that point, and keep the base keys — one reason a worded tag
-refuses at launch (`plan-sessions-and-gates.md` → "Session and worktree
+Every launch therefore goes through `_dropset_claude_pooled`, which evaluates
+the pool for the worktree it is about to start (`_dropset_cargo_pool <dir>`,
+when that directory exists) and re-evaluates for the tab's own directory once
+the session exits, however it exits. A worded tag's worktree would be created by
+the CLI itself, after that point, and keep the base keys — one reason a worded
+tag refuses at launch (`plan-sessions-and-gates.md` → "Session and worktree
 naming").
 
 ### Lanes
@@ -120,7 +120,7 @@ how many builds run at once and `cargo_pool.build_jobs` bounds each build,
 so the fleet's compiler ceiling is **lanes × jobs**. That budget belongs
 to one machine, so the runtime config sets both. While the pool is on,
 a launch with either unset or not a whole number of at least 1
-refuses and names the key (`_ds_fleet_knobs`; an inherited
+refuses and names the key (`_dropset_fleet_knobs`; an inherited
 `CARGO_BUILD_JOBS` still stands in for an unset job key), as an unset model
 tier does. A bare shell with no lane count falls back to the single
 pool, as it does for a malformed one. The values in use are 2 lanes and
