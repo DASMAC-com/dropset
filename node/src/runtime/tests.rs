@@ -12,8 +12,10 @@ use std::time::SystemTime;
 use serde_json::Value;
 
 use super::*;
+use crate::cost::CostBoard;
 use crate::node_log;
 use crate::records::{NodeEvent, Record};
+use crate::runtime::manifest::Handoff;
 use crate::supervisor::panic_hook::{self, child};
 use crate::supervisor::task::{TaskContext, TaskSpec};
 use crate::supervisor::{Runs, TaskId};
@@ -142,6 +144,11 @@ struct Fake {
     writer: WriterStop,
     parts: WriterParts,
     venues: Vec<(VenueId, VenueLoadReader)>,
+    /// Loads the empty manifest and builds no task, until a test sets its
+    /// own.
+    reloader: Reloader,
+    /// The manifest the node starts running: the empty one, or a test's.
+    manifest: Arc<crate::manifest::Manifest>,
 }
 
 impl Fake {
@@ -173,6 +180,16 @@ impl Fake {
             parts.in_hand.clone(),
         );
         let (sender, signals) = mpsc::unbounded_channel();
+        let reloader = Reloader {
+            load: Box::new(|| {
+                Box::pin(async { Ok(Arc::new(crate::manifest::Manifest::for_test())) })
+            }),
+            build: Box::new(|_, _| None),
+            handoff: Handoff {
+                cost: Arc::new(CostBoard::new()),
+                topic: supervisor.manifest_topic(),
+            },
+        };
         Fake {
             capture,
             log,
@@ -185,6 +202,8 @@ impl Fake {
             writer,
             parts,
             venues: setup.venues,
+            reloader,
+            manifest: Arc::new(manifest),
         }
     }
 
@@ -215,6 +234,8 @@ impl Fake {
             writer,
             parts: _,
             venues,
+            reloader,
+            manifest,
         } = self;
         // The test keeps no sender, so `sender` is the stream's only one.
         drop(sender);
@@ -229,8 +250,10 @@ impl Fake {
             signals,
             pid_file,
             writer,
-            manifest: Arc::new(crate::manifest::Manifest::for_test()),
+            manifest,
             venues,
+            reloader,
+            not_built: vec![],
         })
         .await;
         (exit, capture, run_dir)
@@ -469,7 +492,7 @@ async fn a_panic_of_the_signal_thread_during_a_stop_exits_101_after_it() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_hang_up_waiting_before_started_does_not_abandon_the_start() {
+async fn a_hang_up_waiting_before_started_reloads_just_after_the_start() {
     let told = Arc::default();
     let fake = Fake::new(
         "hang-up-first",
@@ -477,13 +500,22 @@ async fn a_hang_up_waiting_before_started_does_not_abandon_the_start() {
         vec![task(&ingest(), OnStop::End, &told)],
     );
     fake.sender.send(Signal::Reload).unwrap();
+    fake.sender.send(Signal::Reload).unwrap();
     send_after(&fake.sender, SECOND, TERM);
     let (exit, capture, _) = fake.run().await;
 
     assert_eq!(exit, ExitCode::from(Exit::Done));
     assert_eq!(
         capture.msgs(),
-        ["started", "manifest loaded", "stopping", "shutting down"]
+        [
+            "started",
+            "manifest loaded",
+            "manifest loaded",
+            "manifest reloaded",
+            "stopping",
+            "shutting down"
+        ],
+        "one reload for both, and the start goes on"
     );
     // The empty manifest's one line, at warn.
     assert_eq!(capture.the("manifest loaded")[0]["level"], "warn");
@@ -596,3 +628,5 @@ fn signal_thread_panic_child() {
     assert_eq!(capture.the("fatal")[0]["exit_code"], Exit::Panic.code());
     assert!(run_dir.join("dropset-node.pid").exists(), "the file stays");
 }
+
+mod reload;

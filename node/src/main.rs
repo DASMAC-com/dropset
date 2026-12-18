@@ -58,6 +58,7 @@ mod exit;
 #[allow(dead_code, unused_imports, reason = "used by the EVM connection")]
 mod evm;
 mod health;
+mod ingest;
 // Scaffolding: setup builds each venue's counters for the state store and
 // the heartbeat reads them, but no adapter publishes into them yet, so only
 // tests reach the rest.
@@ -459,9 +460,22 @@ fn run() -> ExitCode {
     // A stop signal sent meanwhile waits on the stream, and the run acts on
     // it first. Before the rest of setup, whose state store is built over
     // its markets.
-    let loaded = tokio.block_on(manifest::load(&opener, &settings.rpc_chains()));
-    let manifest = match loaded {
-        Ok(manifest) => manifest,
+    // Its ingest tasks are built through the reload's own function, so two
+    // tasks with one id refuse the start as they refuse a reload.
+    let build_ingest: runtime::reload::BuildFn = Box::new(ingest::ingest_spec);
+    let loaded = tokio
+        .block_on(manifest::load(&opener, &settings.rpc_chains()))
+        .and_then(
+            |manifest| match runtime::reload::build_tasks(&build_ingest, &manifest) {
+                Ok(tasks) => Ok((manifest, tasks)),
+                Err(id) => Err(manifest::LoadError::Refused {
+                    rev: manifest.revision,
+                    errors: vec![runtime::reload::clash(&id)],
+                }),
+            },
+        );
+    let (manifest, (ingest_tasks, not_built)) = match loaded {
+        Ok(loaded) => loaded,
         Err(error) => {
             runtime::logged_pid_file(&log, pid_file);
             let exit = runtime::manifest::refused(&log, &error);
@@ -503,7 +517,22 @@ fn run() -> ExitCode {
     {
         unreachable!("a new supervisor takes its one writer: {error}");
     }
+    for spec in ingest_tasks.into_values() {
+        if let Err(error) = supervisor.register(spec) {
+            unreachable!("each ingest id is built once: {error}");
+        }
+    }
     handoff.hand_on(&manifest);
+    let rpc_chains = settings.rpc_chains();
+    let reloader = runtime::reload::Reloader {
+        load: Box::new(move || {
+            let opener = Arc::clone(&opener);
+            let rpc_chains = rpc_chains.clone();
+            Box::pin(async move { manifest::load(&opener, &rpc_chains).await })
+        }),
+        build: build_ingest,
+        handoff,
+    };
 
     // The loop is never spawned: it runs on this thread, so a panic in it
     // reaches `main`, and the hook's `fatal` line ends the node with 101.
@@ -519,6 +548,8 @@ fn run() -> ExitCode {
         writer: writer_stop,
         manifest,
         venues,
+        reloader,
+        not_built,
     }));
     // Without waiting for what is still running: an aborted task that
     // never reaches an await would hold a plain drop open past the stop's

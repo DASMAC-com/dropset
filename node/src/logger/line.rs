@@ -190,6 +190,29 @@ pub enum Line {
     /// Setup's migration of the database failed, just before `fatal`;
     /// `error` is the database error's text, which names no secret.
     MigrationRefused { error: String },
+    /// A reload that loaded, after the manifest's own lines: the four task
+    /// lists `apply` answered, and whether the fee and retention rows
+    /// changed. A reload with nothing to do has `rev` equal to `from_rev`.
+    ManifestReloaded {
+        rev: u64,
+        from_rev: u64,
+        started: Vec<String>,
+        stopped: Vec<String>,
+        restarted: Vec<String>,
+        retried: Vec<String>,
+        fees: bool,
+        retention: bool,
+    },
+    /// A reload that did not load, which changed nothing. `rev` is the
+    /// database's revision, left out when it was not read.
+    ManifestReloadRefused {
+        running_rev: u64,
+        rev: Option<u64>,
+        errors: Vec<String>,
+    },
+    /// At each load, once per ingest task no adapter is built for; the
+    /// task is not started.
+    IngestTaskNotBuilt { task: String },
 }
 
 /// One venue's numbers at a beat. A count covers the time since the
@@ -311,6 +334,11 @@ pub struct Beat {
     /// The 99th percentile of the times of the writes since the previous
     /// beat, `None` with no write.
     pub write_ms_p99: Option<u64>,
+    /// The running manifest's revision.
+    pub manifest_rev: u64,
+    /// Whole seconds since the first of the reload refusals now standing,
+    /// `None` once a reload has loaded.
+    pub manifest_refused_secs: Option<u64>,
 }
 
 /// The two signals that stop the node.
@@ -435,6 +463,9 @@ msgs! {
     FallingBehind => "falling behind",
     CaughtUp => "caught up",
     MigrationRefused => "migration refused",
+    ManifestReloaded => "manifest reloaded",
+    ManifestReloadRefused => "manifest reload refused",
+    IngestTaskNotBuilt => "ingest task not built",
 }
 
 impl Line {
@@ -472,6 +503,9 @@ impl Line {
             Line::FallingBehind(_) => Msg::FallingBehind,
             Line::CaughtUp(_) => Msg::CaughtUp,
             Line::MigrationRefused { .. } => Msg::MigrationRefused,
+            Line::ManifestReloaded { .. } => Msg::ManifestReloaded,
+            Line::ManifestReloadRefused { .. } => Msg::ManifestReloadRefused,
+            Line::IngestTaskNotBuilt { .. } => Msg::IngestTaskNotBuilt,
         }
     }
 
@@ -492,6 +526,7 @@ impl Line {
             | Line::StorageUp { .. }
             | Line::Market { .. }
             | Line::ManifestLoaded { .. }
+            | Line::ManifestReloaded { .. }
             | Line::TaskRestarted { .. }
             | Line::TaskFinished { .. }
             | Line::HeartbeatVenue(_)
@@ -504,6 +539,7 @@ impl Line {
             | Line::HealthFileFailed { .. }
             | Line::RecordsGapClosed { .. }
             | Line::ManifestRowLeftOut { .. }
+            | Line::IngestTaskNotBuilt { .. }
             | Line::TaskStopOverran { .. } => Level::Warn,
             Line::Fatal { .. }
             | Line::MigrationRefused { .. }
@@ -511,6 +547,7 @@ impl Line {
             | Line::RecordsDropped { .. }
             | Line::BatchRejected { .. }
             | Line::ManifestRefused { .. }
+            | Line::ManifestReloadRefused { .. }
             | Line::TaskFailed { .. }
             | Line::TaskPanicked { .. }
             | Line::TaskParked { .. } => Level::Error,
@@ -573,6 +610,10 @@ impl Line {
                 ]);
                 if let Some(millis) = beat.write_ms_p99 {
                     fields.push(("write_ms_p99", number(millis)));
+                }
+                fields.push(("manifest_rev", number(beat.manifest_rev)));
+                if let Some(secs) = beat.manifest_refused_secs {
+                    fields.push(("manifest_refused_secs", number(secs)));
                 }
                 fields
             }
@@ -814,6 +855,38 @@ impl Line {
             }
             Line::FallingBehind(behind) | Line::CaughtUp(behind) => behind.fields(),
             Line::MigrationRefused { error } => vec![("error", text(error))],
+            Line::ManifestReloaded {
+                rev,
+                from_rev,
+                started,
+                stopped,
+                restarted,
+                retried,
+                fees,
+                retention,
+            } => vec![
+                ("rev", number(*rev)),
+                ("from_rev", number(*from_rev)),
+                ("started", Value::List(started.clone())),
+                ("stopped", Value::List(stopped.clone())),
+                ("restarted", Value::List(restarted.clone())),
+                ("retried", Value::List(retried.clone())),
+                ("fees", Value::Bool(*fees)),
+                ("retention", Value::Bool(*retention)),
+            ],
+            Line::ManifestReloadRefused {
+                running_rev,
+                rev,
+                errors,
+            } => {
+                let mut fields = vec![("running_rev", number(*running_rev))];
+                if let Some(rev) = rev {
+                    fields.push(("rev", number(*rev)));
+                }
+                fields.push(("errors", Value::List(errors.clone())));
+                fields
+            }
+            Line::IngestTaskNotBuilt { task } => vec![("task", text(task))],
         }
     }
 }
