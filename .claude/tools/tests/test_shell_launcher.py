@@ -336,6 +336,15 @@ class SharedLauncherTest(unittest.TestCase):
         self.assertEqual(off.returncode, 0, off.stderr)
 
 
+#: The read bound the stub runs under, in seconds. The bound starts when
+#: `run_bounded.py` does, so it also covers the interpreter's and the stub
+#: shell's start: under the full suite's parallel load a sub-second bound
+#: expired before the stub logged its call (a hang test then lacked the
+#: `op read` line; a plain read would have been cut off the same way). The
+#: stub logs before it hangs, so the one remaining race is that start, and
+#: a bound well past any loaded start closes it; a hang test pays the bound.
+OP_READ_BOUND = "3"
+
 #: A stub `op` EXECUTABLE — the reads run through `run_bounded.py`, which execs
 #: `op` from PATH, so a shell function would never be reached. Each call is
 #: appended to `$OP_LOG`; a read prints `$OP_VALUE` (default `secret`), and one
@@ -364,7 +373,7 @@ def op_env(tmp: str) -> dict[str, str]:
     log = Path(tmp) / "op.log"
     log.touch()
     path = f"{bin_dir}:{os.path.dirname(sys.executable)}:{BASE_PATH}"
-    return {"PATH": path, "OP_LOG": str(log), "timeouts.op_read_s": "0.5"}
+    return {"PATH": path, "OP_LOG": str(log), "timeouts.op_read_s": OP_READ_BOUND}
 
 
 #: A stub `claude` that appends to `$OP_LOG` beside the `op` calls; the reads
@@ -401,7 +410,7 @@ class OpSignoutTest(unittest.TestCase):
             ["op read op://vault/linear/credential", "op signout acct.example.com"],
         )
         self.assertIn(
-            "the 1Password read of DROPSET_LINEAR_API_KEY timed out after 0.5s",
+            f"the 1Password read of DROPSET_LINEAR_API_KEY timed out after {OP_READ_BOUND}s",
             got.stderr,
         )
         self.assertIn("approval prompt was not answered", got.stderr)
