@@ -50,6 +50,17 @@ hmac = "0.12"
 # `HeaderValue`, which the signing functions return flagged sensitive; also
 # builds a real client error, with a URL in it, for the canary test.
 http = "1"
+# Orca's account layouts, decoders and derived addresses (`src/orca/`).
+# `core-types` converts the accounts into the core crate's types; never
+# `fetch`, which pulls in the Solana RPC client. The client crate requires
+# Solana's program crate and its line outright, whatever features are off.
+orca_whirlpools_client = { version = "8", default-features = false, features = [
+  "core-types",
+] }
+# Orca's swap math, integer only: never `floats`, never `wasm`.
+orca_whirlpools_core = { version = "2.1", default-features = false, features = [
+  "swap",
+] }
 # The random part of each restart wait, and the Coinbase token's header
 # nonce, which relies on `thread_rng` being cryptographically secure; keep a
 # cryptographic generator here.
@@ -79,6 +90,13 @@ sha3 = "0.10"
 # settings are read, so before the runtime exists, which tokio's `signal`
 # feature would need.
 signal-hook = "0.3"
+# Solana addresses and derived addresses for `src/orca/`: the 3 line Orca's
+# client crate requires. The workspace's 4.1 pin for the program is apart.
+solana-pubkey = "3"
+# Reads a mint and its transfer fee (`src/orca/`), at the version the
+# Solana 3 line admits; the program's `anchor-spl` already builds the same
+# one.
+spl-token-2022-interface = { version = "2.1", default-features = false }
 # The database client. `migrate` embeds `node/migrations` through the
 # `migrate!` macro (hence `macros`); `rustls` matches the other crates' TLS
 # backend, so nothing pulls in openssl. Queries are string-typed, so no
@@ -106,6 +124,9 @@ tokio-util = "0.7"
 url = "2"
 
 [dev-dependencies]
+# Writes Orca accounts the decoders' tests read back, through the same
+# derives the client crate decodes with.
+borsh = "1"
 # The fee probe's HTTPS client (`examples/fee_probe.rs`). A dev-dependency,
 # so the TLS feature reaches the examples and tests, never the node binary.
 reqwest = { version = "0.12", default-features = false, features = [

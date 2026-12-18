@@ -81,6 +81,10 @@ mod messaging;
 )]
 mod model;
 mod node_log;
+// Scaffolding: Orca's account decoders have no caller until the adapter
+// is built on them, and its build removes this.
+#[cfg_attr(not(test), expect(dead_code, reason = "read by the Orca adapter"))]
+mod orca;
 mod pid_file;
 // Scaffolding: the queue is built at setup and the writer takes from it,
 // but no task sends a record yet, only the stop its `Node Stopped`. The
