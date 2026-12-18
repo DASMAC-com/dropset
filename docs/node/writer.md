@@ -67,12 +67,21 @@ records in the four `record_` tables ("The database").
 - **One transaction per batch**, with `synchronous_commit` left on, and `Ok`
   only after the commit. Inside it there is one `INSERT` per kind present,
   its rows sent as one array per column. Every insert ends
-  `ON CONFLICT DO NOTHING` on `(run, seq)`, so a record already stored is
+  `ON CONFLICT DO NOTHING` on its table's key, `(run, seq)` or, for the
+  exchange raw table, `(received, run, seq)`, so a record already stored is
   success.
 - **`Rejected`** only when PostgreSQL refuses the data itself, SQLSTATE class
   22 or 23, or for a whole number past `BIGINT`, which no store could take.
   Everything else is `Unavailable`: no connection, a timeout, a refused login,
-  a missing table or column.
+  a missing table or column. The one exception: a batch with an exchange raw
+  message refused under class 23 is asked again whether each of its UTC days
+  has a partition, since a row for a day not made is refused the same way. A
+  missing day is `Unavailable`, so the writer tries again until the retention
+  job makes it ("The database").
+- **A raw message** goes to `record_raw_chain` when the manifest gives its
+  venue a chain, and to `record_raw_exchange` when it does not. One from a
+  venue the manifest does not list goes to the chain table, kept for good, as
+  the drop count counts it kept. Its bytes are stored untouched.
 - **Each field.** A time is sent as whole microseconds and made a
   `TIMESTAMPTZ` exactly in SQL; `run` and `seq` go as `BIGINT`. An amount goes
   as its string of digits, its decimals beside it. Every word comes from one
@@ -84,14 +93,13 @@ records in the four `record_` tables ("The database").
   `block:<number>:<hash in lower-case hex>:<log index>`, beside the label's
   generation and count, all three empty with no label. A gap's `from` and `to`
   are stored as `dropped_from` and `dropped_to`.
-- **A raw message or a sample** has no table yet. It is not stored and does not
-  fail its batch. Once the rest is committed, each one is noted as a drop, a
-  raw message by its venue's kind and a sample as a kept record, so it shows in
-  `records dropped` and the next gap record. Its bytes come off the queue's
-  count with the accepted batch's, and the writer's totals count it as written.
-  So a gap's `first_seq` to `last_seq` can span stored records, its counts
-  saying how many were dropped, and each batch carrying one opens a run of
-  drops. No task sends either kind yet.
+- **A sample** has no table yet. It is not stored and does not fail its batch.
+  Once the rest is committed, each one is noted as a drop, as a kept record, so
+  it shows in `records dropped` and the next gap record. Its bytes come off the
+  queue's count with the accepted batch's, and the writer's totals count it as
+  written. So a gap's `first_seq` to `last_seq` can span stored records, its
+  counts saying how many were dropped, and each batch carrying one opens a run
+  of drops. No task sends a sample or a raw message yet.
 
 `CountingSink`, compiled for tests only, accepts every batch, stores nothing
 and cannot fail. It counts batches and records, read through a `SinkCounts`

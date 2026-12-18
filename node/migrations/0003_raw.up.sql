@@ -1,7 +1,7 @@
 -- cspell:word noqa
 
 -- Migration 3: the raw tables. Each message exactly as a venue sent it: an
--- exchange's kept one week, a chain's kept for good (docs/node.md, "The
+-- exchange's kept one week, a chain's kept for good (docs/node/records.md, "The
 -- database"). They are for looking back and for replay, not analysis, so they
 -- carry little built for querying. Keyed, like the other record tables, by run
 -- and sequence, so a batch written twice stores once.
