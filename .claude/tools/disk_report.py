@@ -100,6 +100,11 @@ COMMAND_LEAD = "    "
 # The command of a row whose commands are per entry in the list under it;
 # printed as prose, never on the command line.
 BELOW = "per entry, in the list below"
+# The operator item's step for a bucket no command clears: an app owns it.
+REPORT_ONLY_STEP = (
+    "no command clears it; reclaim it from inside the app that owns it"
+    " (or delete the path by hand if you know it is unused)"
+)
 # Dev-tool buckets printed only under `--all` (the suspect-worktree rows are too).
 ALL_ONLY_TOOLS = frozenset({"uv cache"})
 LOW_FREE = 100 * GB
@@ -847,7 +852,8 @@ def temp_items(sizes: dict[str, int | None], dirs: list[Path]) -> list[dict]:
             "kind": "operator",
             "bucket": "Agent temp files",
             "text": f"Agent temp files: {human(total)} across {len(dirs)}"
-            " temp directories; report only, left to the reboot",
+            " temp directories the agent's tools left behind; nothing to run,"
+            " they are left to the reboot, so restart the machine to free them",
         }
     ]
 
@@ -889,7 +895,11 @@ def pass_items(rows: list[Row], dates: list[str]) -> list[dict]:
             and not r.fixes
             and max(r.claimable, r.size) >= ITEM_FLOOR
         ):
-            how = r.command if r.command and r.command != BELOW else "report only"
+            how = (
+                f"run: {r.command}"
+                if r.command and r.command != BELOW
+                else REPORT_ONLY_STEP
+            )
             items.append(
                 {"kind": "operator", "bucket": r.bucket, "text": f"{text}; {how}"}
             )

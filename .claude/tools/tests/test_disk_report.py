@@ -780,7 +780,10 @@ class PassItemsTest(unittest.TestCase):
         by = {i["bucket"]: i for i in items}
         self.assertEqual(by["Homebrew"]["fixes"], [["brew-cleanup", None]])
         self.assertIn("/purge-conversations", by["claude-cli-nodejs cache"]["text"])
-        self.assertTrue(by["Cowork VM"]["text"].endswith("; report only"))
+        self.assertTrue(by["Cowork VM"]["text"].endswith(disk_report.REPORT_ONLY_STEP))
+        self.assertIn(
+            "; run: /purge-conversations", by["claude-cli-nodejs cache"]["text"]
+        )
 
     def test_no_snapshots_no_item(self):
         items = disk_report.pass_items(self.ROWS, [])
