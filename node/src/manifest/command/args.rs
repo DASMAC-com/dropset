@@ -81,8 +81,8 @@ pub fn usage_of(name: &str) -> Option<&'static Usage> {
 /// the reason is for the tests.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// A word that is not `--` and a flag this command takes: a bare word,
-    /// a short flag, an `=` form or an abbreviation.
+    /// A word that is not `--` followed by the name of a flag this command
+    /// takes: a bare word, a short flag, an `=` form or an abbreviation.
     NotAFlag(String),
     /// A flag given twice that does not repeat.
     Repeated(&'static str),

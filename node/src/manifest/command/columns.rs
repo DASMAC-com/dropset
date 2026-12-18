@@ -1,7 +1,8 @@
 //! A manifest row as its columns: the key validation spells it by, and
 //! each column by name with its value as JSON, in the table's column
 //! order, an unset column as `null`. `manifest list` prints it; the change
-//! record's `before` and `after` are the same object.
+//! record's `before` and `after`, when it is written, are to be the same
+//! object.
 
 use serde_json::{Map, Value};
 
@@ -135,7 +136,7 @@ pub fn entries(rows: &ManifestRows, table: Table) -> Vec<Entry> {
                 off: !r.active,
             })
             .collect(),
-        // `created_at` is left out, as the change record leaves it out.
+        // `created_at` is left out, as the change record is to leave it out.
         Table::Fee => rows
             .fees
             .iter()

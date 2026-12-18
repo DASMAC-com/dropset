@@ -1,8 +1,10 @@
-//! `dropset-node manifest <command>`: the operator's commands on the manifest tables
-//! (`docs/node/manifest.md`, "The manifest commands"). Each loads only the database settings,
-//! `check` the chain names of the RPC variables too; each but `help` first compares the database's
-//! version with the binary's, as `db status` does, and stops when they differ. No command migrates,
-//! prints a secret or an RPC URL, or contacts a venue or a chain.
+//! `dropset-node manifest <command>`: the operator's commands on the
+//! manifest tables (`docs/node/manifest.md`, "The manifest commands").
+//! `help` loads nothing; every other command loads only the database
+//! settings, `check` the chain names of the RPC variables too, and first
+//! compares the database's version with the binary's, as `db status`
+//! does, stopping when they differ. No command migrates, prints a secret
+//! or an RPC URL, or contacts a venue or a chain.
 
 mod args;
 mod columns;
@@ -19,8 +21,9 @@ use crate::exit::Exit;
 use crate::manifest::{store, Table};
 use crate::{db, settings};
 
-/// The most `manifest log --limit` takes, and its default.
+/// The most `manifest log --limit` takes.
 const LOG_MOST: u16 = 1000;
+/// The records `manifest log` prints with no `--limit`.
 const LOG_DEFAULT: u16 = 20;
 
 /// What the command line asks for.

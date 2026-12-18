@@ -207,7 +207,8 @@ not refused.
 `dropset-node manifest <command>` reads the manifest tables from a shell, so
 `psql` is not needed to see them. `node/src/manifest/command/` holds the
 commands; `manifest help` prints every command's usage line on standard output
-and exits 0, and `manifest` alone prints the same lines on standard error.
+and exits 0, and `manifest` alone or with a command it does not know prints the
+same lines on standard error and exits 3.
 
 - **The command line.** A flag is `--name value`, two words: no `=` form, no
   short flags, no abbreviations. Flags come in any order, each at most once. A
@@ -250,13 +251,16 @@ The commands:
   `added`, `changed` or `cleared`, and the note if there is one. The limit is 20
   by default and 1,000 at most.
 
-With `--json` a command prints one JSON object on standard output in place of
-its text, holding `command`, `revision` and `errors` (the violation lines). For
-`list` it also holds `tables`, each table's rows as objects keyed by column name
-with an unset column as `null`; for `check`, `markets`, `venues` and `left_out`;
-for `log`, `changes`, each record's `id`, `at`, `command`, `table`, `key`,
-`change` and `note`. A refused `check` puts its violations in `errors` and
-still exits 6.
+With `--json` a command that reaches its read prints one JSON object on standard
+output in place of its text, holding `command`, `revision` and `errors` (the
+violation lines). For `list` it also holds `tables`, each table's rows as
+objects keyed by column name with an unset column as `null`; for a good `check`,
+`markets`, `venues` and `left_out`; for `log`, `changes`, each record's `id`,
+`at`, `command`, `table`, `key`, `change` and `note`. A refused `check` holds
+only `command`, `revision` and its violations in `errors`, and still exits 6.
+A failure before the read (a usage error, a bad setting, a version mismatch or
+a database failure) prints its text line on standard error and nothing on
+standard output, whatever `--json` says.
 
 ## The cost board
 

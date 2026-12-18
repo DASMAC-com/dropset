@@ -229,7 +229,7 @@ its number:
 | `0`   | `Done`    | a command did what it was asked, or a stop signal was received and the stages ran, even if one overran                                          |
 | `1`   | `Failed`  | the database could not be reached or a statement failed; an unhealthy `health` answer; fatal: the signal stream ended or the loop ended         |
 | `2`   | `Setting` | a setting is missing or wrong (no `fatal` line), or setup failed: the signal handlers, the runtime, the migration, or the manifest load         |
-| `3`   | `Usage`   | a command line it does not know: one usage line, before setup, no node started                                                                  |
+| `3`   | `Usage`   | a command line it does not know: its usage line or lines, before setup, no node started                                                         |
 | `4`   | `Version` | the database is behind or ahead of the binary: `db status`, and every `manifest` command but `help`; the deploy tool keys on it for `db status` |
 | `5`   | `Signal`  | `reload` could not signal the running node                                                                                                      |
 | `6`   | `Refused` | validation refused the manifest: `manifest check` ("The manifest commands")                                                                     |

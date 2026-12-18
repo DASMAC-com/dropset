@@ -22,9 +22,11 @@ pub enum Exit {
     /// The database is behind or ahead of this binary. The deploy tool
     /// (`node_deploy.py`, `DB_STATUS_EXITS`) keys on it for `db status`.
     Version,
-    /// The change is written and the signal to a running node was refused.
+    /// The signal to the running node was refused: `reload`, and a
+    /// changing command whose change is written all the same.
     Signal,
-    /// Validation refused the result and nothing was written.
+    /// Validation refused the manifest: `manifest check`, and a changing
+    /// command whose result it refused, which then writes nothing.
     Refused,
     /// A panic: the status Rust gives a process whose `main` panicked.
     Panic,

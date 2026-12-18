@@ -176,7 +176,7 @@ pub fn log(changes: &[ChangeEntry], as_json: bool) -> Answer {
 )]
 mod tests {
     use super::*;
-    use crate::manifest::cases::fixture;
+    use crate::manifest::cases::{fee, fixture, rule, venue};
     use crate::manifest::loadable;
 
     fn chains(names: &[&str]) -> BTreeSet<String> {
@@ -290,6 +290,52 @@ mod tests {
             Some(rows.assets.len())
         );
         assert!(object["tables"].get("market").is_none());
+    }
+
+    /// The loadable rows with a switched-off venue whose exchange this
+    /// binary does not know, and a fee and a retention row on it, which
+    /// validation leaves out rather than refuses.
+    fn with_rows_left_out() -> ManifestRows {
+        let mut rows = loadable();
+        let mut newdex = venue("newdex", None);
+        newdex.active = false;
+        rows.venues.push(newdex);
+        rows.fees.push(fee("newdex", None, 1_000_000));
+        rows.retention.push(rule(Some("newdex"), 0, "all", None));
+        rows
+    }
+
+    #[test]
+    fn a_good_check_names_its_counts_and_each_row_left_out() {
+        let rows = with_rows_left_out();
+        let chains = every_chain(&rows);
+        let text = check(&rows, &chains, false);
+        assert_eq!(text.exit, Exit::Done, "{:?}", text.err);
+        assert_eq!(
+            text.out,
+            [
+                "ok: revision 12, 6 markets on 5 venues",
+                "row left out: fee newdex",
+                "row left out: retention newdex/0",
+            ]
+        );
+        let json = check(&rows, &chains, true);
+        assert_eq!(json.exit, Exit::Done);
+        let object: Value = serde_json::from_str(&json.out[0]).expect("json");
+        assert_eq!(
+            object,
+            json!({
+                "command": "check",
+                "revision": 12,
+                "markets": 6,
+                "venues": 5,
+                "left_out": [
+                    {"table": "fee", "key": "newdex"},
+                    {"table": "retention", "key": "newdex/0"},
+                ],
+                "errors": [],
+            })
+        );
     }
 
     #[test]

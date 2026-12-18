@@ -157,7 +157,7 @@ pub enum Verdict {
 }
 
 impl Verdict {
-    /// 0 when healthy, else 1: the check itself never exits otherwise.
+    /// `Done` when healthy, else `Failed`: the check never exits otherwise.
     pub fn exit(&self) -> Exit {
         match self {
             Verdict::Healthy { .. } => Exit::Done,
