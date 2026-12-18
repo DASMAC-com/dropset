@@ -938,6 +938,9 @@ class Friction:
         # How many rebase tool runs went to the background, each one a rebase
         # the count cannot tell; any makes the count not whole.
         self.rebase_unknown_count = 0
+        # A backgrounded rebase tool ran before the first gate: the opening
+        # rebase happened or not, unread.
+        self.opening_unknown = False
         # Enqueues counted from the command alone: the queue watch's merged or
         # dequeued verdict was not in the result, so a re-enqueue is the second
         # enqueue call, not a confirmed dequeue. A refused enqueue (a stale
@@ -1028,6 +1031,8 @@ class Friction:
                     # Its output went to a file this walk never reads, so
                     # whether it rebased cannot be told.
                     self.rebase_unknown_count += 1
+                    if self._phase() == "opening":
+                        self.opening_unknown = True
                     return
                 if found in ("rebase-tool", "rebase-gate"):
                     moved = bool(_TOOL_REBASED_RE.search(text))
@@ -1983,6 +1988,7 @@ class SessionAggregator:
             "rebases": rebases,
             "rebases_unknown": self.friction.rebase_unknown_count > 0,
             "rebases_unknown_count": self.friction.rebase_unknown_count,
+            "opening_rebase_unknown": self.friction.opening_unknown,
             "enqueues_unread": self.friction.enqueue_unread_count,
             "rebase_episodes": self.friction.episodes,
             "reached_review": self.friction._gate_seen,
@@ -3429,8 +3435,14 @@ def to_brief(
         # rebase the operator then ran by hand, or a tool re-run).
         if opened:
             verdict = told if told and told.startswith("yes") else "yes"
+        elif report.get("opening_rebase_unknown"):
+            # The backgrounded call's output is never read, so any "no" would
+            # lie: it may have moved the branch before a foreground no-op.
+            verdict = "unknown, ran in the background"
+        elif told:
+            verdict = told
         else:
-            verdict = told or (
+            verdict = (
                 "no, switched off" if ctx.opening_off else "no, main had not moved"
             )
         rows.append(("Opening rebase", verdict))
