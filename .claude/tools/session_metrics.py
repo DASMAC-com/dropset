@@ -929,6 +929,9 @@ class Friction:
         # The first gap past the stall bound, which need not be the longest.
         self.stall_index: int | None = None
         self.stall_day: str | None = None
+        # Every idle gap past the stall bound, as (start, end) stamps: a
+        # stand-down and resume, whose wait is no episode's time.
+        self.stalls: list[tuple[str, str]] = []
         self._seen = set() if seen is None else seen
         self._pending: dict[str, str] = {}
         self._enqueued = False
@@ -987,9 +990,11 @@ class Friction:
                 self.gap_seconds = gap
                 self.gap_start, self.gap_end = self.last, stamp
                 self.gap_index = len(self.timeline)
-            if gap >= STALL_GAP_HOURS * 3600 and self.stall_index is None:
-                self.stall_index = len(self.timeline)
-                self.stall_day = stamp[:10]
+            if gap >= STALL_GAP_HOURS * 3600:
+                self.stalls.append((self.last, stamp))
+                if self.stall_index is None:
+                    self.stall_index = len(self.timeline)
+                    self.stall_day = stamp[:10]
         if self.last is None or stamp > self.last:
             self.last = stamp
 
@@ -1108,9 +1113,28 @@ class Friction:
             episode.end_at = stamp
         self._open = []
 
+    def _idle_seconds(self, start: str, stop: str) -> int:
+        """The seconds of ``start``..``stop`` that fall in a stall gap."""
+        idle = 0
+        for gap_start, gap_end in self.stalls:
+            lo, hi = max(start, gap_start), min(stop, gap_end)
+            if hi > lo:
+                idle += int((_parse_stamp(hi) - _parse_stamp(lo)).total_seconds())
+        return idle
+
     def _price_episodes(self) -> None:
-        for ep in self.episodes:
+        """Price each episode over a window that ends at its own close or at
+        the next episode's start, whichever is first, so the windows are a
+        partition of the timeline: no turn, dollar or second is counted twice
+        and the rows' sum never passes the session's. The time leaves out any
+        stall gap, an overnight stand-down and resume."""
+        for n, ep in enumerate(self.episodes):
             end = len(self.timeline) if ep.end_index is None else ep.end_index
+            stop = self.last if ep.end_index is None else ep.end_at
+            if n + 1 < len(self.episodes):
+                nxt = self.episodes[n + 1]
+                if nxt.index < end or (nxt.index == end and ep.end_index is None):
+                    end, stop = nxt.index, nxt.at
             span = self.timeline[ep.index : end]
             ep.open = ep.end_index is None
             ep.turns = len(span)
@@ -1124,11 +1148,9 @@ class Friction:
                 _, _, before = self.timeline[ep.index - 1]
                 ep.prefix = before.input + before.cache_creation + before.cache_read
             ep.after_cost = price_or_none(self.after(ep.index))
-            stop = self.last if ep.open else ep.end_at
             if ep.at is not None and stop is not None:
-                ep.seconds = max(
-                    0, int((_parse_stamp(stop) - _parse_stamp(ep.at)).total_seconds())
-                )
+                total = int((_parse_stamp(stop) - _parse_stamp(ep.at)).total_seconds())
+                ep.seconds = max(0, total - self._idle_seconds(ep.at, stop))
 
     def after(self, index: int) -> dict[str, Tokens]:
         return _sum_by_model(self.timeline[index:])
