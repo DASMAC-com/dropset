@@ -436,7 +436,9 @@ before it runs:
   Grep tool. It has **no** escape hatch, and that is deliberate — see
   [why the ban stays absolute](#why-the-git-grep-ban-stays-absolute)
   below for what the one legitimate use is and why it doesn't earn a
-  carve-out.
+  carve-out. It also blocks `git show <ref>:<path>` without `--stat` or
+  `--name-only` (a whole blob into context), naming `show_at_ref.py`; that
+  one check carries the `#blob-ok` escape marker.
 - **`.claude/hooks/no_destructive_bash.py`** covers command **danger**,
   which the other two do not: they check shell *form*. Two tiers — an
   **ask** tier (recursive force-delete, force-push, hard reset,
@@ -536,14 +538,15 @@ because that would rebuild the whole-file `git show` it replaces.
 working tree; `git grep` is guard-blocked; piping `git show` into `grep`
 is a forbidden compound; and a throwaway `git worktree add --detach`
 costs more than the read it avoids, leaving only a whole-blob
-`git show`.
+`git show` (itself guard-denied without the `#blob-ok` marker).
 
 Two narrower questions still have better answers than a content search:
 
 - `git log -S` / `-G` answers *when and where* a string appeared.
 - `git show <rev>:<path>` answers *what a known file said* — but prints
-  the **whole blob**, so prefer `show_at_ref.py` unless you genuinely
-  want all of it. (`--no-patch` suppresses a *diff*, not a blob dump.)
+  the **whole blob**, so the guard denies it without the `#blob-ok`
+  marker: use `show_at_ref.py` unless you genuinely want all of it.
+  (`--no-patch` suppresses a *diff*, not a blob dump.)
 
 **Never add a hook carve-out** for rev-scoped reading; the tool is what
 makes one unnecessary.

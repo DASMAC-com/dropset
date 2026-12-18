@@ -288,6 +288,25 @@ class FixThenFail(unittest.TestCase):
         # CI lints what is committed; the passing rewrite still needs a commit.
         self.assertIn("stage and commit", err)
 
+    def test_the_re_run_names_the_files_the_hook_rewrote_and_its_verdict(self):
+        snaps = [{"a.md": "1", "b.py": "x"}, {"a.md": "2", "b.py": "x", "c.yml": "y"}]
+        with mock.patch.object(lp, "_tree_snapshot", side_effect=snaps):
+            code, _, err = self._lint([(1, True, None), (0, False, None)])
+        self.assertEqual(code, 0)
+        self.assertIn("rewrote files (a.md, c.yml)", err)
+        self.assertNotIn("b.py", err)
+        self.assertIn("second run passed", err)
+
+    def test_a_failing_second_run_is_reported_as_the_verdict(self):
+        code, _, err = self._lint([(1, True, None), (1, False, None)])
+        self.assertEqual(code, 1)
+        self.assertIn("second run FAILED", err)
+
+    def test_rewritten_is_the_paths_whose_hash_differs(self):
+        before = {"a": "1", "b": "2"}
+        after = {"a": "1", "b": "3", "c": "4"}
+        self.assertEqual(lp._rewritten(before, after), ["b", "c"])
+
     def test_a_second_failure_is_real(self):
         code, calls, _ = self._lint([(1, True, None), (1, True, None)])
         self.assertEqual((code, calls), (1, 2))
@@ -325,6 +344,10 @@ class FrontendHooks(unittest.TestCase):
         which = mock.patch.object(lp.shutil, "which", return_value="/bin/pnpm")
         self.which = which.start()
         self.addCleanup(which.stop)
+        # The rewrite snapshot shells out to git, which these tests mock away.
+        snap = mock.patch.object(lp, "_tree_snapshot", return_value={})
+        snap.start()
+        self.addCleanup(snap.stop)
 
     def _install_bins(self, *hooks):
         for hook in hooks:

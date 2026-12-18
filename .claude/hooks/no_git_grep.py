@@ -25,14 +25,20 @@ word by word rather than skipped, as the shared tokenizer does for every
 guard. The guard fails *open* on an unparseable payload, an internal
 error, or a shared module that does not import.
 
-There is deliberately **no escape hatch** (unlike the compound guard's
-`#compound-ok`): the Grep tool — or a bare `grep` — covers every
-legitimate content search, so there is no `git grep` worth letting
+There is deliberately **no escape hatch** for `git grep` (unlike the
+compound guard's `#compound-ok`): the Grep tool — or a bare `grep` — covers
+every legitimate content search, so there is no `git grep` worth letting
 through.
+
+The guard also blocks `git show <ref>:<path>` without `--stat` or
+`--name-only`, which prints a whole blob into context (replayed on every
+later turn); the refusal names `.claude/tools/show_at_ref.py`. That check
+alone has an escape marker, `#blob-ok`, anywhere in the command.
 """
 
 import json
 import os
+import re
 import sys
 
 try:
@@ -57,9 +63,9 @@ VALUE_FLAGS = {
 }
 
 
-def _subcommand_is_grep(rest):
-    """Given the tokens *after* a `git` word, return True iff the git
-    subcommand is `grep`, skipping any leading global options."""
+def _split_subcommand(rest):
+    """Given the tokens *after* a `git` word, return `(subcommand, args)`,
+    skipping any leading global options; `(None, [])` when there is none."""
     i = 0
     n = len(rest)
     while i < n:
@@ -77,17 +83,45 @@ def _subcommand_is_grep(rest):
             i += 1
             continue
         # First non-flag token is the subcommand.
-        return t == "grep"
-    return False
+        return t, rest[i + 1 :]
+    return None, []
 
 
-def is_git_grep(cmd, depth=0):
-    """Return True iff `cmd` invokes `git grep` as a command.
+def _subcommand_is_grep(rest):
+    """True iff the git subcommand after any global options is `grep`."""
+    return _split_subcommand(rest)[0] == "grep"
+
+
+# `git show` flags that keep the output to a listing, so a blob is not printed.
+LISTING_FLAGS = ("--stat", "--name-only")
+
+# The escape marker for the blob check alone (a plain substring of the command).
+BLOB_ESCAPE = "#blob-ok"
+
+# A `<ref>:<path>` argument: no whitespace or `%` (a `--format` value), a
+# non-empty ref and path. An index blob (`:path`) has no ref and is not matched.
+BLOB_ARG = re.compile(r"^[^\s%:-][^\s%]*:[^\s%]+$")
+
+
+def _is_blob_show(rest):
+    """True iff `rest` is `git show <ref>:<path>` that would print a blob:
+    a `<ref>:<path>` argument and no `--stat` / `--name-only` flag."""
+    sub, args = _split_subcommand(rest)
+    if sub != "show":
+        return False
+    if any(a == f or a.startswith(f + "=") for a in args for f in LISTING_FLAGS):
+        return False
+    return any(BLOB_ARG.match(a) for a in args)
+
+
+def is_git_command(cmd, test, depth=0):
+    """Return True iff `cmd` runs `git` with args that satisfy `test`.
 
     Each command the shared tokenizer finds is unwrapped to the argv that
-    runs; one whose program is `git` with a `grep` subcommand blocks. The
-    substitutions the shell would run, and the nested strings a wrapper
-    hands a shell, are scanned the same way, to a bounded depth.
+    runs; one whose program is `git` and whose post-`git` tokens pass
+    `test` matches. The substitutions the shell would run, and the nested
+    strings a wrapper hands a shell, are scanned the same way, to a bounded
+    depth.
     """
     if sh is None or depth > MAX_DEPTH:
         return False
@@ -97,13 +131,23 @@ def is_git_grep(cmd, depth=0):
         argv, inner, _, _ = sh.unwrap(seg)
         nested.extend(inner)
         if argv and os.path.basename(argv[0]) == "git":
-            if _subcommand_is_grep(argv[1:]):
+            if test(argv[1:]):
                 return True
     return any(
-        is_git_grep(payload, depth + 1)
+        is_git_command(payload, test, depth + 1)
         for payload in nested
         if payload and payload != cmd
     )
+
+
+def is_git_grep(cmd):
+    """Return True iff `cmd` invokes `git grep` as a command."""
+    return is_git_command(cmd, _subcommand_is_grep)
+
+
+def is_blob_show(cmd):
+    """Return True iff `cmd` runs `git show <ref>:<path>` and no escape marker."""
+    return BLOB_ESCAPE not in cmd and is_git_command(cmd, _is_blob_show)
 
 
 DENY_MESSAGE = (
@@ -120,6 +164,19 @@ DENY_MESSAGE = (
 )
 
 
+BLOB_MESSAGE = (
+    "Blocked: `git show <ref>:<path>` prints the whole blob into context, "
+    "where every later turn replays it, and `--output=` does not suppress "
+    "it.\n\n"
+    "Read the file at another ref through "
+    "`python3 .claude/tools/show_at_ref.py <ref> <path>` (a slice, or "
+    "`--count` for its size). A commit's file listing (`git show --stat <commit>`) "
+    "is fine. "
+    "If you truly need the whole blob, add the marker `" + BLOB_ESCAPE + "` "
+    "to the command."
+)
+
+
 def evaluate(payload):
     """Return (exit_code, message). exit_code 2 blocks; 0 allows."""
     if not isinstance(payload, dict):
@@ -132,6 +189,8 @@ def evaluate(payload):
         return 0, ""
     if is_git_grep(cmd):
         return 2, DENY_MESSAGE
+    if is_blob_show(cmd):
+        return 2, BLOB_MESSAGE
     return 0, ""
 
 
@@ -179,6 +238,24 @@ def _self_test():
         ("git log -n 5", False),
         ("git -C /path/to/repo status --short", False),
         ("git show HEAD", False),
+        # `git show <ref>:<path>` prints a whole blob: blocked unless a
+        # listing flag or the escape marker is present.
+        ("git show HEAD:Makefile", True),
+        ("git -C /x show origin/main:docs/a.md", True),
+        ("git show --output=/tmp/o main:a.md", True),
+        ("echo $(git show HEAD~1:a.rs)", True),
+        # A flag value or a ref-less index path is not a `<ref>:<path>`.
+        ("git show --format '%H:%s' HEAD", False),
+        ("git show --pretty format:%h HEAD", False),
+        ("git show :Makefile", False),
+        # The git grep ban has no escape marker.
+        ("git grep foo #blob-ok", True),
+        ("git show --stat HEAD:a.md", False),
+        ("git show --name-only HEAD:a.md", False),
+        ("git show HEAD:a.md #blob-ok", False),  # the escape marker
+        ("git show --stat HEAD", False),
+        ("git show -s --format=%H:%s HEAD", False),
+        ("echo 'git show HEAD:a.md'", False),
         ("rg foo", False),
         ("cargo test grep", False),
         # `git` is an argument here, not a command word.
@@ -193,6 +270,10 @@ def _self_test():
             failures.append(
                 "  %-40r expected block=%s got block=%s" % (cmd, should_block, blocked)
             )
+    # The blob refusal names the tool that reads a file at a ref.
+    blob = {"tool_name": "Bash", "tool_input": {"command": "git show HEAD:a.md"}}
+    if "show_at_ref.py" not in evaluate(blob)[1]:
+        failures.append("  blob refusal does not name show_at_ref.py")
     # Non-Bash tools are never touched.
     if evaluate({"tool_name": "Read", "tool_input": {}})[0] != 0:
         failures.append("  non-Bash tool was blocked")
