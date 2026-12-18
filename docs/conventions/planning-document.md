@@ -75,7 +75,15 @@ keeps those naming the role or `all`, `--since <date>` those made on or after
 it, `--numbers` prints the task numbers the entries wait on. It ends with
 `shown N of M` (`shown 0 of 0` with no section). A write changing the section
 is refused, naming the line, when a bullet does not parse, a role is not one
-of the five or an entry passes 600 bytes.
+of the five or an entry passes 600 bytes. A read prints the valid entries and
+names each bad line on standard error, exiting non-zero, so one hand edit never
+blocks a reader.
+
+**Who reads**: a plan, task or chore session runs `rulings --for <role>` as its
+first step (a reopened one does not, and a failed read is said in the tab, not a
+block); the scheduler and the curator read the section whole with the document,
+the auditor with its start-up read. The scheduler sends a new entry to the live
+sessions it is for, and a resumed session gets the entries since its stand-down.
 
 **The curator's rules**:
 

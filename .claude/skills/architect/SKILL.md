@@ -119,7 +119,7 @@ python3 .claude/tools/linear_issue.py create --body-dir <scratch>/<dir> \
   [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <scratch>/ops.json ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<scratch>/<file>] [--notes <scratch>/notes.md] issue <n>
+  [--kickoff <n>=<scratch>/<file>] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the
@@ -141,6 +141,11 @@ precedes a dispatched verb.
 <!-- render:end board-tool-shapes -->
 
 ## Bootstrap: minimal, deliberately
+
+**First, fetch the provisional rulings** and obey what prints:
+`python3 .claude/tools/planning_doc.py rulings --for plan`. If it fails
+(Linear unreachable), say so in the tab and go on from the brief. A
+reopened session does not run it again.
 
 Read **the Planning document** (`linear.planning_doc_id`) by section. This is
 the non-negotiable read — strategy direction, settled decisions, the vocabulary

@@ -100,7 +100,7 @@ python3 .claude/tools/linear_issue.py create --body-dir <scratch>/<dir> \
   [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <scratch>/ops.json ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<scratch>/<file>] [--notes <scratch>/notes.md] issue <n>
+  [--kickoff <n>=<scratch>/<file>] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the
@@ -593,7 +593,9 @@ mid-flight split, a ruling), when an executor asks for a **rebase
 adjudication** (rule on it in the same turn, the batch in flight
 notwithstanding) or when a spec's design is open (the **architecture
 spin-off**), read [`branches.md`](branches.md) and act on it; it also
-holds what the curator files.
+holds what the curator files. A new ruling entry goes by message to the
+scheduler, which sends it to the live sessions it is for; with none live, the
+curator sends it.
 
 **What the curator never writes:**
 

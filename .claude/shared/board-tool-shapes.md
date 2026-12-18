@@ -19,7 +19,7 @@ python3 .claude/tools/linear_issue.py create --body-dir <scratch>/<dir> \
   [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <scratch>/ops.json ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<scratch>/<file>] [--notes <scratch>/notes.md] issue <n>
+  [--kickoff <n>=<scratch>/<file>] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the

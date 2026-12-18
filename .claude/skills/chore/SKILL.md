@@ -51,6 +51,11 @@ the analyst's purge ask).
 1. **Validate the argument.** It is an issue number (`1843`) or tag
    (`eng-1843`); anything else, stop and ask.
 
+1. **Fetch the provisional rulings first**, before any work, and obey
+   what prints: `python3 .claude/tools/planning_doc.py rulings --for chore`.
+   If it fails (Linear unreachable), say so in the tab and go on from
+   the brief. A reopened session does not run it again.
+
 1. **Mark the issue In Progress, then read the spec**, both zero-echo
    — never through `save_issue`, which echoes the whole body:
 
