@@ -5,7 +5,6 @@
 // cspell:word attgenerated
 // cspell:word attidentity
 // cspell:word attisdropped
-// cspell:word attname
 // cspell:word attnotnull
 // cspell:word attnum
 // cspell:word attrdef

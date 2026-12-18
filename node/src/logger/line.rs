@@ -189,6 +189,23 @@ pub enum Line {
     /// Setup's migration of the database failed, just before `fatal`;
     /// `error` is the database error's text, which names no secret.
     MigrationRefused { error: String },
+    /// A retention run made the exchange raw table's partition for `day`,
+    /// a UTC date (`2026-12-17`).
+    RetentionDayMade { day: String },
+    /// A retention run dropped the day's partition, every venue having let
+    /// it go.
+    RetentionDayDropped { day: String },
+    /// A retention run deleted, from a day some venues still keep, the
+    /// `rows` of the venues that have let it go.
+    RetentionRowsDeleted { day: String, rows: u64 },
+    /// A retention run's drop of a day gave up waiting for a lock, its
+    /// `error` the database's; the next run tries again.
+    RetentionDropDeferred { day: String, error: String },
+    /// A retention run found a refused row in a set of rules, so deleted
+    /// nothing under them: `rules` is their venue, or `*` for the rules
+    /// with no venue, and `error` the first refusal as the manifest's
+    /// checks print it.
+    RetentionRefused { rules: String, error: String },
 }
 
 /// One venue's numbers at a beat. A count covers the time since the
@@ -440,6 +457,11 @@ msgs! {
     FallingBehind => "falling behind",
     CaughtUp => "caught up",
     MigrationRefused => "migration refused",
+    RetentionDayMade => "retention day made",
+    RetentionDayDropped => "retention day dropped",
+    RetentionRowsDeleted => "retention rows deleted",
+    RetentionDropDeferred => "retention drop deferred",
+    RetentionRefused => "retention refused",
 }
 
 impl Line {
@@ -477,6 +499,11 @@ impl Line {
             Line::FallingBehind(_) => Msg::FallingBehind,
             Line::CaughtUp(_) => Msg::CaughtUp,
             Line::MigrationRefused { .. } => Msg::MigrationRefused,
+            Line::RetentionDayMade { .. } => Msg::RetentionDayMade,
+            Line::RetentionDayDropped { .. } => Msg::RetentionDayDropped,
+            Line::RetentionRowsDeleted { .. } => Msg::RetentionRowsDeleted,
+            Line::RetentionDropDeferred { .. } => Msg::RetentionDropDeferred,
+            Line::RetentionRefused { .. } => Msg::RetentionRefused,
         }
     }
 
@@ -500,7 +527,11 @@ impl Line {
             | Line::TaskRestarted { .. }
             | Line::TaskFinished { .. }
             | Line::HeartbeatVenue(_)
-            | Line::CaughtUp(_) => Level::Info,
+            | Line::CaughtUp(_)
+            | Line::RetentionDayMade { .. }
+            | Line::RetentionDayDropped { .. }
+            | Line::RetentionRowsDeleted { .. } => Level::Info,
+            Line::RetentionDropDeferred { .. } | Line::RetentionRefused { .. } => Level::Warn,
             Line::ShutdownStageOverran { .. }
             | Line::FallingBehind(_)
             | Line::SettingUnused { .. }
@@ -819,6 +850,18 @@ impl Line {
             }
             Line::FallingBehind(behind) | Line::CaughtUp(behind) => behind.fields(),
             Line::MigrationRefused { error } => vec![("error", text(error))],
+            Line::RetentionDayMade { day } | Line::RetentionDayDropped { day } => {
+                vec![("day", text(day))]
+            }
+            Line::RetentionRowsDeleted { day, rows } => {
+                vec![("day", text(day)), ("rows", number(*rows))]
+            }
+            Line::RetentionDropDeferred { day, error } => {
+                vec![("day", text(day)), ("error", text(error))]
+            }
+            Line::RetentionRefused { rules, error } => {
+                vec![("rules", text(rules)), ("error", text(error))]
+            }
         }
     }
 }

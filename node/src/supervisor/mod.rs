@@ -24,6 +24,7 @@ pub enum TaskKind {
     Refresher,
     Writer,
     Sampler,
+    Retention,
 }
 
 impl TaskKind {
@@ -34,18 +35,20 @@ impl TaskKind {
             Self::Refresher => "refresher",
             Self::Writer => "writer",
             Self::Sampler => "sampler",
+            Self::Retention => "retention",
         }
     }
 
     /// Whether the node runs more than one task of this kind, so each
-    /// needs a name. The writer and the sampler are one task each.
+    /// needs a name. The writer, the sampler and the retention job are one
+    /// task each.
     fn is_named(self) -> bool {
         matches!(self, Self::Ingest | Self::Refresher)
     }
 
     /// Whether a `Config` or `Auth` error parks a task of this kind. The
-    /// writer retries its sink's errors itself and the sampler has none
-    /// to return, so neither ever parks.
+    /// writer retries its sink's errors itself, the sampler has none to
+    /// return and the retention job's are all `Failed`, so none ever parks.
     fn can_park(self) -> bool {
         matches!(self, Self::Ingest | Self::Refresher)
     }

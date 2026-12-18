@@ -83,6 +83,7 @@ mod pid_file;
 // first sending task's build removes this.
 #[cfg_attr(not(test), expect(dead_code, reason = "sent by the task kinds"))]
 mod records;
+mod retention;
 mod runtime;
 mod secrets;
 mod settings;
@@ -503,6 +504,14 @@ fn run() -> ExitCode {
         writer::run::register(&mut supervisor, settings.modules(), parts, sink_opener)
     {
         unreachable!("a new supervisor takes its one writer: {error}");
+    }
+    let retention_parts = retention::RetentionParts {
+        opener: Arc::clone(&opener),
+        log: Arc::clone(&log) as Arc<dyn records::RecordsLog>,
+        clock: Arc::new(model::UnixMicros::now),
+    };
+    if let Err(error) = retention::register(&mut supervisor, settings.modules(), retention_parts) {
+        unreachable!("a new supervisor takes its one retention job: {error}");
     }
     handoff.hand_on(&manifest);
 

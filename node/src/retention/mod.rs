@@ -1,0 +1,332 @@
+//! The retention job: one supervised task, `retention`, registered when the
+//! `record` module is on. At start and then once an hour it makes the
+//! exchange raw table's day partitions for today and the next seven UTC
+//! days, reads the retention rules from the manifest's rows itself, and
+//! lets go of each day the rules let go of: a day every venue has let go of
+//! is dropped whole, and from a day only some have, those venues' rows are
+//! deleted. It does not thin samples: `cuts_every_secs` is read and not acted
+//! on until the sample table exists. See `docs/node.md`, "The database".
+//!
+//! Each run opens its own connection through the opener and closes it after.
+//! A failed run is the task's failure, so the supervisor's ordinary backoff
+//! applies and the rest of the node runs on; a drop that cannot take its lock
+//! within `LOCK_WAIT` is left to the next run, not a failure.
+
+#[cfg(test)]
+mod tests;
+
+pub mod days;
+mod rules;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use sqlx::{Connection, PgConnection};
+use tokio::time::{interval, MissedTickBehavior};
+
+use self::days::{Day, EXCHANGE_TABLE};
+use self::rules::{schedule, Plan};
+use crate::db::{self, Opener};
+use crate::logger::Line;
+use crate::manifest;
+use crate::model::AdapterError;
+use crate::records::RecordsLog;
+use crate::settings::{Module, Modules};
+use crate::state::Clock;
+use crate::supervisor::run_loop::{RegisterError, Supervisor};
+use crate::supervisor::task::{Stop, TaskSpec};
+use crate::supervisor::{Runs, TaskId, TaskKind};
+
+/// How often the job runs, after its run at start.
+pub const EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// The days past today the job makes partitions for.
+pub const DAYS_AHEAD: i64 = 7;
+
+/// The longest a statement waits for a lock: a long read holding a day
+/// back makes its drop give up, so inserts never queue behind the drop.
+const LOCK_WAIT: &str = "2s";
+
+/// The limit on one statement of the job's: above the node's ordinary
+/// limit, since deleting a venue's rows reads a whole day.
+const STATEMENT_LIMIT: &str = "300s";
+
+/// SQLSTATE `lock_not_available`, what a lock wait that ran out raises.
+const LOCK_NOT_AVAILABLE: &str = "55P03";
+
+/// Every table named as a day of the exchange raw table, with whether it
+/// is a partition and whether its detach is still to be finished. A day
+/// detached and not yet dropped is no longer a partition.
+const DAY_TABLES: &str = "\
+    SELECT c.relname::text, i.inhrelid IS NOT NULL, coalesce(i.inhdetachpending, false) \
+    FROM pg_class c \
+    LEFT JOIN pg_inherits i \
+        ON i.inhrelid = c.oid AND i.inhparent = 'record_raw_exchange'::regclass \
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' \
+        AND c.relname ~ '^record_raw_exchange_[0-9]{8}$'";
+
+/// Why a run failed: the database's error, or the manifest read's.
+type Failed = Box<dyn std::error::Error + Send + Sync>;
+
+/// What the job is given. Cheap to clone.
+#[derive(Clone)]
+pub struct RetentionParts {
+    pub opener: Arc<Opener>,
+    pub log: Arc<dyn RecordsLog>,
+    /// Read once per run, for its today.
+    pub clock: Clock,
+}
+
+/// Registers the job when the `record` module is on; true if it did.
+pub fn register(
+    supervisor: &mut Supervisor,
+    modules: &Modules,
+    parts: RetentionParts,
+) -> Result<bool, RegisterError> {
+    if !modules.has(Module::Record) {
+        return Ok(false);
+    }
+    supervisor.register(spec(parts))?;
+    Ok(true)
+}
+
+/// The job's task. It owns no market, and it ends `Ok` on its stop.
+pub fn spec(parts: RetentionParts) -> TaskSpec {
+    let id = TaskId::new(TaskKind::Retention, None).unwrap_or_else(|_| unreachable!("no name"));
+    TaskSpec::new(
+        id,
+        TaskKind::Retention,
+        vec![],
+        Runs::Forever,
+        move |context| {
+            let parts = parts.clone();
+            async move { parts.run(&context.stop).await }
+        },
+    )
+}
+
+/// The state of one table named as a day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Held {
+    Attached,
+    /// A `DETACH … CONCURRENTLY` that did not finish.
+    DetachPending,
+    /// No longer a partition: detached and not yet dropped, or made and not
+    /// yet attached.
+    Loose,
+}
+
+impl RetentionParts {
+    /// A run at once, then one every `EVERY`, until the stop; a late run is
+    /// followed by a full interval, with no catch-up.
+    async fn run(&self, stop: &Stop) -> Result<(), AdapterError> {
+        let mut ticks = interval(EVERY);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                biased;
+                () = stop.wait() => return Ok(()),
+                _ = ticks.tick() => {}
+            }
+            tokio::select! {
+                biased;
+                () = stop.wait() => return Ok(()),
+                done = self.once() => done.map_err(AdapterError::Failed)?,
+            }
+        }
+    }
+
+    /// One run on its own connection, closed after, whatever its end.
+    pub async fn once(&self) -> Result<(), String> {
+        let mut conn = db::connect(&self.opener)
+            .await
+            .map_err(|error| error.to_string())?;
+        let done = self.once_on(&mut conn).await;
+        let _ = conn.close().await;
+        done.map_err(|error| error.to_string())
+    }
+
+    /// The run, today read once at its start. Days from today on are only
+    /// made: a rule that lets go of a day at age 0 is one under which no
+    /// raw message of that venue is recorded.
+    async fn once_on(&self, conn: &mut PgConnection) -> Result<(), Failed> {
+        let today = Day::of((self.clock)());
+        sqlx::raw_sql(&format!(
+            "SET lock_timeout = '{LOCK_WAIT}'; SET statement_timeout = '{STATEMENT_LIMIT}'"
+        ))
+        .execute(&mut *conn)
+        .await?;
+        let mut held = day_tables(conn).await?;
+        for day in (0..=DAYS_AHEAD).map(|n| today.plus(n)) {
+            if held
+                .iter()
+                .any(|(d, state)| *d == day && *state != Held::Loose)
+            {
+                continue;
+            }
+            if make(conn, day).await.or_else(deferred)? {
+                self.log.write(&Line::RetentionDayMade { day: day.iso() });
+                held.push((day, Held::Attached));
+            }
+        }
+        let rows = manifest::read(conn).await?;
+        let schedule = schedule(&rows);
+        for (rules, error) in &schedule.refused {
+            self.log.write(&Line::RetentionRefused {
+                rules: rules.clone(),
+                error: error.clone(),
+            });
+        }
+        held.sort();
+        for (day, state) in held {
+            if day >= today {
+                continue;
+            }
+            match (schedule.plan(day, today), state) {
+                (Plan::Keep, Held::Attached) => {}
+                // A day let go of and half dropped by an earlier run, or
+                // one that is no partition: what is left of the drop.
+                (Plan::Drop, _) | (_, Held::DetachPending | Held::Loose) => {
+                    self.drop_day(conn, day, state).await?;
+                }
+                (Plan::Delete(venues), Held::Attached) => {
+                    let sql = format!("DELETE FROM {} WHERE venue = ANY($1)", day.table());
+                    self.delete(conn, day, &sql, venues).await?;
+                }
+                (Plan::DeleteAllBut(venues), Held::Attached) => {
+                    let sql = format!("DELETE FROM {} WHERE venue <> ALL($1)", day.table());
+                    self.delete(conn, day, &sql, venues).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn delete(
+        &self,
+        conn: &mut PgConnection,
+        day: Day,
+        sql: &str,
+        venues: Vec<String>,
+    ) -> Result<(), sqlx::Error> {
+        let done = sqlx::query(sql).bind(venues).execute(&mut *conn).await?;
+        if done.rows_affected() > 0 {
+            self.log.write(&Line::RetentionRowsDeleted {
+                day: day.iso(),
+                rows: done.rows_affected(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Detaches the day without blocking inserts, then drops it. A lock
+    /// wait that runs out leaves the day as it stands for the next run:
+    /// one detach left pending is finished there, and a detached day
+    /// dropped.
+    async fn drop_day(
+        &self,
+        conn: &mut PgConnection,
+        day: Day,
+        state: Held,
+    ) -> Result<(), sqlx::Error> {
+        let table = day.table();
+        let detach = match state {
+            Held::Attached => Some("CONCURRENTLY"),
+            Held::DetachPending => Some("FINALIZE"),
+            Held::Loose => None,
+        };
+        let mut steps = Vec::new();
+        if let Some(how) = detach {
+            steps.push(format!(
+                "ALTER TABLE {EXCHANGE_TABLE} DETACH PARTITION {table} {how}"
+            ));
+        }
+        steps.push(format!("DROP TABLE {table}"));
+        for step in steps {
+            if let Err(error) = sqlx::raw_sql(&step).execute(&mut *conn).await {
+                if !lock_ran_out(&error) {
+                    return Err(error);
+                }
+                self.log.write(&Line::RetentionDropDeferred {
+                    day: day.iso(),
+                    error: error.to_string(),
+                });
+                return Ok(());
+            }
+        }
+        self.log
+            .write(&Line::RetentionDayDropped { day: day.iso() });
+        Ok(())
+    }
+}
+
+/// Every table named as a day, by day. A name that is no real date is not
+/// one the job made, and is left alone.
+async fn day_tables(conn: &mut PgConnection) -> Result<Vec<(Day, Held)>, sqlx::Error> {
+    let tables: Vec<(String, bool, bool)> = sqlx::query_as(DAY_TABLES).fetch_all(conn).await?;
+    Ok(tables
+        .into_iter()
+        .filter_map(|(name, attached, pending)| {
+            let held = match (attached, pending) {
+                (true, true) => Held::DetachPending,
+                (true, false) => Held::Attached,
+                (false, _) => Held::Loose,
+            };
+            Day::from_table(&name).map(|day| (day, held))
+        })
+        .collect())
+}
+
+/// Makes the day's partition, or attaches it if it was made and left
+/// loose; false if a lock wait ran out, for the next run to try again.
+/// The partition takes the table's columns, checks, compression and
+/// indexes.
+async fn make(conn: &mut PgConnection, day: Day) -> Result<bool, sqlx::Error> {
+    let (table, from, to) = (day.table(), day.iso(), day.plus(1).iso());
+    // A table of the name already there is left as it is, partition or not.
+    let sql = format!(
+        "CREATE TABLE IF NOT EXISTS {table} PARTITION OF {EXCHANGE_TABLE} \
+         FOR VALUES FROM ('{from} 00:00:00+00') TO ('{to} 00:00:00+00')"
+    );
+    sqlx::raw_sql(&sql).execute(&mut *conn).await?;
+    if !is_partition(conn, &table).await? {
+        // No partition: a day detached, or made and never attached. One of
+        // today or later was never let go of, so it is attached again.
+        let attach = format!(
+            "ALTER TABLE {EXCHANGE_TABLE} ATTACH PARTITION {table} \
+             FOR VALUES FROM ('{from} 00:00:00+00') TO ('{to} 00:00:00+00')"
+        );
+        sqlx::raw_sql(&attach).execute(&mut *conn).await?;
+    }
+    Ok(true)
+}
+
+async fn is_partition(conn: &mut PgConnection, table: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pg_inherits \
+         WHERE inhrelid = to_regclass($1) AND inhparent = 'record_raw_exchange'::regclass)",
+    )
+    .bind(table)
+    .fetch_one(conn)
+    .await
+}
+
+/// A make whose lock wait ran out is a day not made this run, not a failure.
+fn deferred(error: sqlx::Error) -> Result<bool, sqlx::Error> {
+    if lock_ran_out(&error) {
+        Ok(false)
+    } else {
+        Err(error)
+    }
+}
+
+fn lock_ran_out(error: &sqlx::Error) -> bool {
+    code(error).as_deref() == Some(LOCK_NOT_AVAILABLE)
+}
+
+fn code(error: &sqlx::Error) -> Option<String> {
+    error
+        .as_database_error()
+        .and_then(|e| e.code())
+        .map(|code| code.into_owned())
+}
