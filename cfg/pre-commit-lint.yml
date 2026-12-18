@@ -137,8 +137,10 @@ repos:
 - hooks:
   # `programs/dropset/program.mk` is a fragment the root Makefile includes,
   # so checkmake's whole-Makefile rules (no `all` / `clean` / `test` target)
-  # cannot hold for it alone; the line-length hook below still runs.
-  - exclude: '^programs/dropset/program\.mk$'
+  # cannot hold for it alone; the line-length hook below still runs. The
+  # release Makefile runs only inside the publication image, with `mainnet`
+  # its one entry, so the same rules have nothing to hold it to.
+  - exclude: '^programs/dropset/(program\.mk|release/Makefile)$'
     id: 'checkmake'
   repo: 'https://github.com/checkmake/checkmake.git'
   rev: 'v0.3.2'

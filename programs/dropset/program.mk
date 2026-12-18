@@ -84,24 +84,31 @@ program-parity: check-toolchain program-keypair
 	cp target/deploy/dropset.so target/deploy/dropset_ref.so
 	$(SBF_BUILD) anchor build $(ANCHOR_OUT)
 
-# Build the mainnet program: the `mainnet` feature selects the mainnet
-# declare_id! (keys/dropset-mainnet.pubkey), everything else as `program`,
-# so `admin-teardown` stays on (an early-mainnet build, per its Cargo.toml
-# comment; the final immutable deploy drops it).
-# The artifact is MOVED to dropset_mainnet.so so no localnet test or deploy
-# can pick it up as dropset.so; run `make program` again for localnet. No
-# secret is read here: the mainnet keypair lives only in 1Password and is
-# used by the publish step, never by the build (anchor's id check still
-# compares the first, localnet declare_id! against keys/AAAA.json).
-# The last step fails unless the ELF's e_flags is 0x3 (sBPF v3), then
-# records its sha256 beside it (dropset_mainnet.so.sha256, sha256sum
-# format) with a provenance record naming the commit it was built at
-# (dropset_mainnet.so.provenance.json) — the hash the deploy ceremony
-# compares the on-chain bytes against. Nothing here holds an expected
-# hash, so an upgrade changes nothing in this target.
+# The mainnet publication build, the one program build that runs in a
+# container: `make program-mainnet MAINNET_COMMIT=<sha>` exports that commit
+# (on main's history) with `git archive`, builds it in the image
+# MAINNET_IMAGE as Linux x86-64 with none of this shell's environment, and
+# copies dropset_mainnet.so, its .sha256 and its .provenance.json to
+# target/deploy/. The working tree is never read. It never falls back to a
+# native build. The build itself is programs/dropset/release/Makefile (the
+# `mainnet` feature selects keys/dropset-mainnet.pubkey's declare_id!;
+# `admin-teardown` stays on, per its Cargo.toml comment); the driver is
+# container_build.py beside it. No secret is read: the mainnet keypair lives
+# only in 1Password and is used by the publish step. Nothing here holds an
+# expected hash, so an upgrade changes nothing in this target.
+# docs/program-build.md § The mainnet artifact.
+MAINNET_COMMIT ?=
+MAINNET_IMAGE ?= dropset-program-build:local
+
 .PHONY: program-mainnet
-program-mainnet: check-toolchain program-keypair
-	$(SBF_BUILD) anchor build --no-idl -- --features mainnet
-	mv target/deploy/dropset.so target/deploy/dropset_mainnet.so
-	python3 programs/dropset/release/record_artifact.py \
-		target/deploy/dropset_mainnet.so
+program-mainnet:
+	python3 programs/dropset/release/container_build.py \
+		--commit '$(MAINNET_COMMIT)' --image '$(MAINNET_IMAGE)'
+
+# Build the publication image from programs/dropset/release/Dockerfile, tagged
+# MAINNET_IMAGE. Its context is the repo root, cut to rust-toolchain.toml by
+# the Dockerfile's own .dockerignore.
+.PHONY: program-image
+program-image:
+	docker build --platform linux/amd64 -t '$(MAINNET_IMAGE)' \
+		-f programs/dropset/release/Dockerfile .
