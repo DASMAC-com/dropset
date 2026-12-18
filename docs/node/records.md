@@ -223,14 +223,15 @@ run on a connection of its own, closed after:
   until the sample table exists.
 
 Every record table is keyed by `(run, seq)`, the exchange raw table with
-`received` before them: `run` is the run's start in microseconds, a name for
-the run rather than a time to read, and `seq` the record's place in it. A row written twice meets its own key, so an insert with
-`ON CONFLICT DO NOTHING` stores it once; a plain insert is refused. Each carries
-`stored_at`, the time of the insert.
-An amount is digits only, `0` or up to 39 digits with no leading zero, with
-its decimals beside it, 0 to 36. No record table refers to the manifest: a
-market is stored as its id. A word list that grows with the code (event and
-status words) is checked in code; the SQL checks only each word's shape.
+`received` before them: `run` is the run's start in microseconds, a name for the
+run rather than a time to read, and `seq` the record's place in it. A row
+written twice meets its own key, so an insert with `ON CONFLICT DO NOTHING`
+stores it once; a plain insert is refused. Each carries `stored_at`, the time of
+the insert. An amount is digits only, `0` or up to 39 digits with no leading
+zero, with its decimals beside it, 0 to 36. No record table refers to the
+manifest: a market is stored as its id. A word list that grows with the code
+(event and status words) is checked in code; the SQL checks only each word's
+shape.
 
 The SQL lint covers `node/migrations/` with one rule off there only: a
 keyword used as a column name (`name`, `quote`, `at` and the like),
