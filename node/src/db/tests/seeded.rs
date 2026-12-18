@@ -5,7 +5,6 @@
 // cspell:word attgenerated
 // cspell:word attidentity
 // cspell:word attisdropped
-// cspell:word attname
 // cspell:word attnotnull
 // cspell:word attnum
 // cspell:word attrdef
@@ -15,7 +14,6 @@
 // cspell:word connamespace
 // cspell:word conrelid
 // cspell:word constraintdef
-// cspell:word indexdef
 // cspell:word regcollation
 // cspell:word schemaname
 // cspell:word tablename

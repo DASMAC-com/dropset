@@ -56,6 +56,11 @@ impl Running {
         thread::spawn(move || {
             for line in stdout.lines() {
                 let Ok(line) = line else { return };
+                // The retention job's lines come on its own clock, between
+                // any two of these; its own tests read them.
+                if line.contains("\"msg\":\"retention ") {
+                    continue;
+                }
                 if sender.send(line).is_err() {
                     return;
                 }
@@ -404,10 +409,11 @@ fn the_heartbeat_follows_its_setting() {
     assert_eq!(beat["n"], 1, "the next beat's n");
     let interval = beat["interval_ms"].as_u64().expect("interval_ms");
     assert!((900..5_000).contains(&interval), "interval_ms {interval}");
-    // The writer, on with the default `record` module, is the one task.
+    // The writer and the retention job, on with the default `record`
+    // module, are the two tasks.
     assert_eq!(
         beat["tasks"],
-        serde_json::json!({"running": 1, "backoff": 0, "parked": 0})
+        serde_json::json!({"running": 2, "backoff": 0, "parked": 0})
     );
     assert!(
         since.elapsed() < PATIENCE,

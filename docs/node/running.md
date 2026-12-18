@@ -29,40 +29,45 @@ health check").
   panic in the logger itself) is dropped, so it can neither deadlock nor
   report as fatal a panic the logger catches.
 
-| Line                       | Level | Fields, in order                                             | When                                                       |
-| -------------------------- | ----- | ------------------------------------------------------------ | ---------------------------------------------------------- |
-| `started`                  | info  | `version`, `build`, `pid`, `workers`                         | once setup is over                                         |
-| `setting`                  | info  | `name`, `value`, `hosts`, `from`                             | after `started`, one per setting, in name order            |
-| `setting unused`           | warn  | `name`                                                       | at a manifest load, one per RPC list it does not name      |
-| `heartbeat`                | info  | the fields below                                             | from beat 0, at each heartbeat interval                    |
-| `stopping`                 | info  | `signal`                                                     | on the first SIGTERM or SIGINT                             |
-| `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`                              | a stop stage passed its deadline                           |
-| `pid file failed`          | warn  | `path`, `error`                                              | just after `started`, if the pid file was not written      |
-| `pid file removal failed`  | warn  | `path`, `error`                                              | just before `shutting down`, if it could not be removed    |
-| `shutting down`            | info  | `records_unwritten`                                          | the last line of a clean stop                              |
-| `fatal`                    | error | `error`, `location`, `exit_code`                             | the last line of a failed run                              |
-| `stop already in progress` | info  | `stage`, `remaining_ms`                                      | a second stop signal during the stop                       |
-| `health file failed`       | warn  | `path`, `error`                                              | a write failed, at the first or after one that worked      |
-| `storage down`             | error | `error`, `since`                                             | storage goes down ("The storage signal")                   |
-| `storage up`               | info  | `down_secs`                                                  | storage goes up ("The storage signal")                     |
-| `records dropped`          | error | `dropped_raw`, `dropped_kept`, `first_seq`                   | once per run of drops ("The records")                      |
-| `batch rejected`           | error | `records`, `first_seq`, `last_seq`, `error`                  | the first rejected batch since a clear ("The writer")      |
-| `records gap closed`       | warn  | the gap's seven fields                                       | a stored gap record is cleared ("The records")             |
-| `manifest row left out`    | warn  | `table`, `key`                                               | at a manifest load ("The manifest in memory")              |
-| `market`                   | info  | `id`, `base_decimals`, `quote_decimals`, `address` on a pool | at a manifest load, one per market that is on              |
-| `manifest loaded`          | info  | `rev`, `chains`, `venues`, `markets`; warn at 0 markets      | at a manifest load, after the `market` lines               |
-| `manifest refused`         | error | `rev` when the database was read, `errors`                   | a load gave no manifest ("The manifest in memory")         |
-| `market status`            | info  | the fields below; warn when the new status is excluded       | a market's status changes ("The state store")              |
-| `task stop overran`        | warn  | `task`, `deadline_ms`                                        | a task a plan stopped was aborted ("The supervisor")       |
-| `task failed`              | error | `task`, `error_kind`, `error`, `failures`, `restart_in_ms`   | a task failed and will be restarted                        |
-| `task panicked`            | error | `task`, `location`, `message`, `failures`, `restart_in_ms`   | a task ended in a panic, even one told to stop             |
-| `task restarted`           | info  | `task`, `failures`                                           | a failed or panicked task is started again                 |
-| `task parked`              | error | `task`, `error_kind`, `error`, `failures`                    | a `config` or `auth` error parks a running task            |
-| `task finished`            | info  | `task`                                                       | a run-once task ended without an error                     |
-| `heartbeat venue`          | info  | the fields in "The venue lines and falling behind"           | each beat, one per venue, after `heartbeat`                |
-| `falling behind`           | warn  | `cause`, then `venue` and `lag_ms_p99`, or `queue_bytes`     | a venue or the queue starts running late ("The heartbeat") |
-| `caught up`                | info  | as `falling behind`; `lag_ms_p99` left out with no update    | the first beat where that has ended ("The heartbeat")      |
-| `migration refused`        | error | `error`                                                      | setup's migration failed, just before `fatal`              |
+| Line                       | Level | Fields, in order                                             | When                                                            |
+| -------------------------- | ----- | ------------------------------------------------------------ | --------------------------------------------------------------- |
+| `started`                  | info  | `version`, `build`, `pid`, `workers`                         | once setup is over                                              |
+| `setting`                  | info  | `name`, `value`, `hosts`, `from`                             | after `started`, one per setting, in name order                 |
+| `setting unused`           | warn  | `name`                                                       | at a manifest load, one per RPC list it does not name           |
+| `heartbeat`                | info  | the fields below                                             | from beat 0, at each heartbeat interval                         |
+| `stopping`                 | info  | `signal`                                                     | on the first SIGTERM or SIGINT                                  |
+| `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`                              | a stop stage passed its deadline                                |
+| `pid file failed`          | warn  | `path`, `error`                                              | just after `started`, if the pid file was not written           |
+| `pid file removal failed`  | warn  | `path`, `error`                                              | just before `shutting down`, if it could not be removed         |
+| `shutting down`            | info  | `records_unwritten`                                          | the last line of a clean stop                                   |
+| `fatal`                    | error | `error`, `location`, `exit_code`                             | the last line of a failed run                                   |
+| `stop already in progress` | info  | `stage`, `remaining_ms`                                      | a second stop signal during the stop                            |
+| `health file failed`       | warn  | `path`, `error`                                              | a write failed, at the first or after one that worked           |
+| `storage down`             | error | `error`, `since`                                             | storage goes down ("The storage signal")                        |
+| `storage up`               | info  | `down_secs`                                                  | storage goes up ("The storage signal")                          |
+| `records dropped`          | error | `dropped_raw`, `dropped_kept`, `first_seq`                   | once per run of drops ("The records")                           |
+| `batch rejected`           | error | `records`, `first_seq`, `last_seq`, `error`                  | the first rejected batch since a clear ("The writer")           |
+| `records gap closed`       | warn  | the gap's seven fields                                       | a stored gap record is cleared ("The records")                  |
+| `manifest row left out`    | warn  | `table`, `key`                                               | at a manifest load ("The manifest in memory")                   |
+| `market`                   | info  | `id`, `base_decimals`, `quote_decimals`, `address` on a pool | at a manifest load, one per market that is on                   |
+| `manifest loaded`          | info  | `rev`, `chains`, `venues`, `markets`; warn at 0 markets      | at a manifest load, after the `market` lines                    |
+| `manifest refused`         | error | `rev` when the database was read, `errors`                   | a load gave no manifest ("The manifest in memory")              |
+| `market status`            | info  | the fields below; warn when the new status is excluded       | a market's status changes ("The state store")                   |
+| `task stop overran`        | warn  | `task`, `deadline_ms`                                        | a task a plan stopped was aborted ("The supervisor")            |
+| `task failed`              | error | `task`, `error_kind`, `error`, `failures`, `restart_in_ms`   | a task failed and will be restarted                             |
+| `task panicked`            | error | `task`, `location`, `message`, `failures`, `restart_in_ms`   | a task ended in a panic, even one told to stop                  |
+| `task restarted`           | info  | `task`, `failures`                                           | a failed or panicked task is started again                      |
+| `task parked`              | error | `task`, `error_kind`, `error`, `failures`                    | a `config` or `auth` error parks a running task                 |
+| `task finished`            | info  | `task`                                                       | a run-once task ended without an error                          |
+| `heartbeat venue`          | info  | the fields in "The venue lines and falling behind"           | each beat, one per venue, after `heartbeat`                     |
+| `falling behind`           | warn  | `cause`, then `venue` and `lag_ms_p99`, or `queue_bytes`     | a venue or the queue starts running late ("The heartbeat")      |
+| `caught up`                | info  | as `falling behind`; `lag_ms_p99` left out with no update    | the first beat where that has ended ("The heartbeat")           |
+| `migration refused`        | error | `error`                                                      | setup's migration failed, just before `fatal`                   |
+| `retention day made`       | info  | `day`                                                        | a retention run made a day's partition ("The database")         |
+| `retention day dropped`    | info  | `day`                                                        | a retention run dropped a day every venue let go of             |
+| `retention rows deleted`   | info  | `day`, `rows`                                                | a retention run deleted the rows of a day's released venues     |
+| `retention deferred`       | warn  | `day`, `error`                                               | a day's drop or delete gave up; the next run tries again        |
+| `retention refused`        | warn  | `rules`, `error`                                             | a retention run found a refused rule, deleting nothing under it |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -87,6 +92,11 @@ health check").
 - `migration refused` carries the database error's text as `error`, which
   names the host and user and never a secret ("The database"); the
   `fatal` after it exits 2.
+- The retention lines' `day` is a UTC date, `2026-12-17`. `rows` is the count
+  deleted from that day. `retention deferred` carries the database's text for
+  the lock wait or statement limit that ran out. `retention refused` names the
+  rules it found refused as their venue, or `*` for the rules with no venue,
+  and carries the first refusal as `error`, as `manifest refused` prints one.
 - The two pid file lines and `health file failed` carry the file's
   `path` and the system's text for the failure as `error`, which names
   no secret ("The pid file", "The health check").

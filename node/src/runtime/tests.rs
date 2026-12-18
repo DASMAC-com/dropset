@@ -250,15 +250,24 @@ const SECOND: Duration = Duration::from_secs(1);
 const TERM: Signal = Signal::Stop(StopSignal::Term);
 
 #[test]
-fn stage_three_stops_the_writer_only_with_the_record_module() {
+fn the_writer_and_the_retention_job_stop_only_with_the_record_module() {
     let [one, two, three] = stage_kinds(settings("ingest,record", "/tmp").modules());
     assert!(one.is_empty());
     assert_eq!(
         two,
-        [TaskKind::Ingest, TaskKind::Refresher, TaskKind::Sampler]
+        [
+            TaskKind::Ingest,
+            TaskKind::Refresher,
+            TaskKind::Sampler,
+            TaskKind::Retention
+        ]
     );
     assert_eq!(three, [TaskKind::Writer]);
-    let [_, _, three] = stage_kinds(settings("ingest", "/tmp").modules());
+    let [_, two, three] = stage_kinds(settings("ingest", "/tmp").modules());
+    assert_eq!(
+        two,
+        [TaskKind::Ingest, TaskKind::Refresher, TaskKind::Sampler]
+    );
     assert!(three.is_empty());
 }
 
