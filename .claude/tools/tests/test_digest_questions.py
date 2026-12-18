@@ -119,6 +119,23 @@ class Questions(unittest.TestCase):
         a = dq.opening_rebase_pays(ctx(sessions, **{dq.OPENING_KEY: "on"}))
         self.assertIsNone(a.suggestion)
 
+    def test_an_unseen_opening_rebase_leaves_its_pr_out_of_the_denominator(self):
+        seen = [pr(f"s{i}", opening=5.0) for i in range(5)]
+        unseen = [{**pr(f"u{i}"), "opening_rebase_unknown": True} for i in range(5)]
+        a = dq.opening_rebase_pays(ctx(seen + unseen, **{dq.OPENING_KEY: "on"}))
+        self.assertEqual(a.sample, 5)
+        self.assertIn("opening $5.00 per PR over 5 rebases", a.figure)
+        self.assertIn("5 PRs left out", a.figure)
+
+    def test_too_few_seen_opening_rebases_say_not_enough(self):
+        unseen = [
+            {**pr(f"u{i}", opening=5.0), "opening_rebase_unknown": True}
+            for i in range(3)
+        ]
+        seen = [pr(f"s{i}", opening=5.0) for i in range(4)]
+        a = dq.opening_rebase_pays(ctx(seen + unseen, **{dq.OPENING_KEY: "on"}))
+        self.assertFalse(a.enough)
+
     def test_estimate_drift_suggests_the_margin(self):
         sessions = [pr(f"s{i}", lines=200, estimate=100) for i in range(5)]
         a = dq.estimate_drift(ctx(sessions, **{PRODUCT_KEY: 800}), "product")

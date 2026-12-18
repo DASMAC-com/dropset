@@ -110,6 +110,19 @@ class Contents(unittest.TestCase):
             },
         )
 
+    def test_the_raw_bytes_per_kind_are_kept(self):
+        got = aggregate(BOOT)["bytes"]
+        self.assertEqual(got["planning"], 300)
+        self.assertEqual(got["issue"], 140)
+
+    def test_only_the_planning_spill_is_the_planning_document(self):
+        spill = "/w/.claude/scratch/planning.md"
+        self.assertEqual(bf.classify("Read", {"file_path": spill}), "planning")
+        for decoy in ("planning-notes.md", "replanning.md", "planning_doc.py"):
+            with self.subTest(decoy=decoy):
+                path = f"/w/docs/{decoy}"
+                self.assertEqual(bf.classify("Read", {"file_path": path}), "files")
+
     def test_a_call_matching_no_kind_is_other(self):
         self.assertEqual(bf.classify("WebFetch", {"url": "x"}), "other")
         self.assertEqual(bf.classify("Bash", None), "other")
@@ -136,7 +149,7 @@ class PlanningReads(unittest.TestCase):
         self.assertEqual(aggregate(BOOT[:8])["planning_after"], 0)
 
 
-class ArchitectRounds(unittest.TestCase):
+class PlanSessionRounds(unittest.TestCase):
     def folds(self, count: int) -> list[str]:
         out = []
         for i in range(count):

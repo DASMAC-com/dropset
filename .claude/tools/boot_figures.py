@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What a session loaded in its bootstrap, the Planning reads after it, and an
-architect session's rounds: three figures read off the main transcript, one
+plan session's rounds: three figures read off the main transcript, one
 call per record from :class:`session_metrics.SessionAggregator`.
 
 **Bootstrap contents** are the bytes the transcript records before the
@@ -15,7 +15,7 @@ they are not counted.
 **Planning reads after** counts the ``planning_doc.py`` calls (a ``patch`` is a
 write, not a read) made once the bootstrap has ended.
 
-**Architect rounds**: ``spec_markers.py fold`` prints the spec's line, open,
+**Plan session rounds** (the ``architect`` key): ``spec_markers.py fold`` prints the spec's line, open,
 tick and round counts on every fold; each fold whose output carries them is one
 round, closed at that fold's turn. A round's turns and cost are the main-loop
 turns since the previous fold (the first from the bootstrap's end). A session
@@ -46,6 +46,10 @@ _SIZES = re.compile(
     r"lines (\d+)/[^,\n]*, open (\d+)/[^,\n]*, ticks (\d+)/[^,\n]*, rounds (\d+)/"
 )
 _ISSUE_FILES = frozenset({"spec.md", "comments.md"})
+# ``planning_doc.py --out <scratch>/planning.md`` is the one spill the skills
+# name, so only that basename is the Planning document; a decoy such as
+# ``planning-notes.md`` is an ordinary file.
+_PLANNING_SPILL = "planning.md"
 
 
 def classify(name: str, tool_input) -> str:
@@ -67,7 +71,7 @@ def classify(name: str, tool_input) -> str:
         path = data.get("file_path")
         path = path if isinstance(path, str) else ""
         base = path.rsplit("/", 1)[-1]
-        if "planning" in base.lower():
+        if base == _PLANNING_SPILL:
             return "planning"
         return "issue" if base in _ISSUE_FILES else "files"
     return "other"
@@ -122,8 +126,9 @@ class Tracker:
                 self.folds.append(Fold(*map(int, found.groups()), turn))
 
     def finish(self, ratio: float, rows: list[dict], boot_rows: int) -> dict:
-        """The report figures: ``contents`` (tokens by kind), the later Planning
-        reads and the ``architect`` block (``None`` with no fold output)."""
+        """The report figures: ``contents`` (tokens by kind), ``bytes`` (the raw
+        count by kind), the later Planning reads and the ``architect`` block (the
+        plan session's rounds; ``None`` with no fold output)."""
         contents = {k: round(v / ratio) for k, v in self.bytes.items()}
         rounds = []
         start = boot_rows
@@ -143,6 +148,7 @@ class Tracker:
             start = end
         return {
             "contents": contents,
+            "bytes": dict(self.bytes),
             "planning_after": self.planning_after,
             "architect": ({"rounds": rounds, "tasks": self.tasks} if rounds else None),
         }
