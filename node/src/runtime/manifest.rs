@@ -1,6 +1,6 @@
 //! The loaded manifest's way into the running node: where it is handed on,
 //! what is printed of it, and the refusal that stops the start
-//! (`docs/node.md`, "The manifest in memory"). The start runs each once;
+//! (`docs/node/manifest.md`, "The manifest in memory"). The start runs each once;
 //! the reload runs them again.
 
 use std::process::ExitCode;

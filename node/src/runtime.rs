@@ -1,6 +1,6 @@
 //! The node once setup is over: the `started` line, the loaded manifest's
 //! lines, the supervisor's loop with its heartbeat, and the stop. See
-//! `docs/node.md`, "Signals, the stop and the exit codes".
+//! `docs/node/writer.md`, "Signals, the stop and the exit codes".
 
 use std::cell::Cell;
 use std::io;

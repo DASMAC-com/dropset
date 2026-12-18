@@ -1,5 +1,5 @@
 //! Two manifests compared task by task, so a reload restarts only the
-//! ingest tasks whose input changed (`docs/node.md`, "The manifest in
+//! ingest tasks whose input changed (`docs/node/manifest.md`, "The manifest in
 //! memory"). Pure code: it reads two manifests and builds nothing.
 
 use std::collections::btree_map::Entry;

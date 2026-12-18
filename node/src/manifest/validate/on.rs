@@ -1,5 +1,5 @@
 //! The second pass: the rules that hold only for what is switched on
-//! (`docs/node.md`, "The manifest rows"). A market is on when it and its
+//! (`docs/node/manifest.md`, "The manifest rows"). A market is on when it and its
 //! venue are active; a venue or a chain is judged, and a token read, when a
 //! market that is on leads to it, so an older binary starts beside a row
 //! naming an exchange, a kind or a word it does not know, as long as that

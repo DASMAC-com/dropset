@@ -459,7 +459,7 @@ fn msg_values_are_unique() {
     }
 }
 
-/// The `msg` cell of each row of the table of lines in `docs/node.md`.
+/// The `msg` cell of each row of the table of lines in `docs/node/running.md`.
 fn docs_table_msgs(doc: &str) -> Vec<String> {
     doc.lines()
         .skip_while(|line| *line != "## What it prints")
@@ -473,10 +473,10 @@ fn docs_table_msgs(doc: &str) -> Vec<String> {
 
 #[test]
 fn the_docs_table_lists_exactly_the_lines() {
-    let doc = include_str!("../../../docs/node.md");
+    let doc = include_str!("../../../docs/node/running.md");
     let tabled = docs_table_msgs(doc);
     let listed: Vec<String> = Msg::ALL.iter().map(|m| m.as_str().to_owned()).collect();
-    assert_eq!(tabled, listed, "docs/node.md, \"What it prints\"");
+    assert_eq!(tabled, listed, "docs/node/running.md, \"What it prints\"");
 }
 
 #[test]

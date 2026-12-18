@@ -2,7 +2,7 @@
 // cspell:word PGOPTIONS
 
 //! The node's database: the opener, the IAM token, and the migration runner
-//! and its revert. See `docs/node.md`, "The database".
+//! and its revert. See `docs/node/records.md`, "The database".
 //!
 //! Nothing here logs a token, a password or an AWS credential. A password
 //! and a token travel only inside `SecretString` until the one call that
@@ -186,7 +186,7 @@ fn options(db: &Db, password: &SecretString, statement: Duration) -> PgConnectOp
         DbAuth::Password(_) => PgSslMode::Prefer,
         // The token is a password for 15 minutes: never sent in the clear.
         // The server's certificate is not verified, and no certificate file
-        // is carried (docs/node.md, "The database").
+        // is carried (docs/node/records.md, "The database").
         DbAuth::Iam { .. } => PgSslMode::Require,
     };
     let options = PgConnectOptions::new_without_pgpass()

@@ -1,5 +1,5 @@
 //! The sink that stores records in the node's PostgreSQL database, in the
-//! four `record_` tables of migration 2. See `docs/node.md`, "The sinks".
+//! four `record_` tables of migration 2. See `docs/node/writer.md`, "The sinks".
 //!
 //! One connection at most, opened inside `write` and kept from one write to
 //! the next; a write that does not finish throws it away. Each batch is one

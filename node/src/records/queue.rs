@@ -1,6 +1,6 @@
 //! The record queue and its sender: every record kind goes down one
 //! unbounded channel, and one count of the bytes in it is the bound
-//! (`docs/node.md`, "The records").
+//! (`docs/node/records.md`, "The records").
 //!
 //! A send never waits. A record the count has no room for is dropped and
 //! noted, and its sender is told nothing; so is each record of a batch

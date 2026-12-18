@@ -2,7 +2,7 @@
 //! stream's types and the parser for one log message, the ordering check
 //! a stream's logs pass, the height watch that tells a dead endpoint from
 //! a halted chain, and the undo buffer that steps a market's state back
-//! through a reorg (`docs/node.md`, "The EVM chain client"). No value here
+//! through a reorg (`docs/node/supervisor.md`, "The EVM chain client"). No value here
 //! opens a socket or runs a task; the connection that feeds them is built
 //! on top.
 //!

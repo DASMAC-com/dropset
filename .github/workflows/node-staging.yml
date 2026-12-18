@@ -1,11 +1,11 @@
 ---
-# The staging lease (docs/node.md, "Staging"): a PR carrying the `staging`
-# label takes the node's staging environment by setting a candidate tag in
-# infra/aws/deploy/node-staging.yml; this workflow builds that image and
+# The staging lease (docs/node/release.md, "Staging"): a PR carrying the
+# `staging` label takes the node's staging environment by setting a candidate
+# tag in infra/aws/deploy/node-staging.yml; this workflow builds that image and
 # points the `staging` branch, which Git sync watches, at the PR's head. It
 # gives staging back when the tag is emptied, the label removed or the PR
-# closed, and a hand dispatch with `force_release` takes it back from
-# whoever holds it.
+# closed, and a hand dispatch with `force_release` takes it back from whoever
+# holds it.
 #
 # `decide` is .github/scripts/staging_decide.py (tested by `make
 # tools-tests`). It reads the state through the API and never the event,

@@ -2,7 +2,7 @@
 """Decide who holds the node's staging environment, and keep its record.
 
 This is the core of the `Node staging` workflow
-(`.github/workflows/node-staging.yml`); the lease it keeps is docs/node.md's
+(`.github/workflows/node-staging.yml`); the lease it keeps is docs/node/release.md's
 ("Staging"). It needs nothing beyond stdlib. Every read is an API read, so
 no code of the PR is ever checked out or run here.
 
@@ -156,7 +156,7 @@ def stage_checks(state: State, probe: Probe) -> str | None:
 
 
 def decide(state: State, probe: Probe) -> Decision:
-    """The outcomes of docs/node.md ("Staging"), in their order."""
+    """The outcomes of docs/node/release.md ("Staging"), in their order."""
     pr = state.pr
     assert pr is not None, "a force-release goes through force_release"
 

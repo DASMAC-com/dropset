@@ -1,6 +1,6 @@
 //! The `Sink` trait the writer sends batches through, its error, the
 //! PostgreSQL sink the writer runs with, a counting sink for tests, and, in
-//! tests only, a scripted sink. See `docs/node.md`, "The sinks".
+//! tests only, a scripted sink. See `docs/node/writer.md`, "The sinks".
 
 #[cfg(test)]
 mod counting;

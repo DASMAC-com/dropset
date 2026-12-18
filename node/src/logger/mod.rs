@@ -1,7 +1,7 @@
 //! The node's log: one JSON object per line on standard output, `ts`,
 //! `level` and `msg` first, then the line's own fields in a fixed order.
 //! Every line the node writes is an entry in [`Line`]'s one list; see
-//! `docs/node.md`, "What it prints".
+//! `docs/node/running.md`, "What it prints".
 //!
 //! A line is written whole, in one write under one lock, so two never mix.
 //! A failed write loses that one line and the node runs on: the logger

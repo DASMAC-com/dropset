@@ -1,0 +1,199 @@
+# The records and the database
+
+## The records
+
+`node/src/records/` holds what the node sends to storage and the queue it goes
+down. Setup builds the queue and the writer takes from it ("The writer"); no
+task sends a record yet.
+
+- **The stamp** wraps each record as a `Stamped`. The sender sets `run` to the
+  run's start, the same on every record of a run, and `seq` from 1 in each run,
+  one higher per send. `(run, seq)` is a stored record's unique key. Setup
+  reads the clock once for `run`, and the storage signal starts at that same
+  moment.
+- **The kinds** are `Node` (started or stopped, with the crate's version and
+  the build commit, both filled from the binary by `Record::node`); `Status`
+  (a market's new status and the one before it, `None` on its first in a
+  run); `Raw` (one message exactly as the venue sent it, with no field saying
+  whether the venue is an exchange or a chain); `Sample` (a copy of one book
+  taken by the sampler: `at` when it took it, the copy's own `received` and
+  `venue_time`, its label and decimals, and the snapshot's bid and ask lists,
+  shared and not copied); `Print` (one trade, `side` the taker's, with no fee
+  field); and `Gap` (one per run of drops: exchange raw messages lost, every
+  other record lost, the bytes, and the first and last `seq` and times). The
+  market and venue ids and the level type are the model's.
+- **The size** (`Record::size`) is the size of `Stamped` plus the length of
+  everything the record holds on the heap: the raw bytes, each level list (its
+  length times the size of `Level`), each string and each id's text. It counts
+  lengths, not what the allocator set aside, and counts a shared part in full.
+  It is a `match` with no wildcard arm, so a new kind does not compile without a
+  size.
+- **The queue** is one unbounded channel for every kind, plus one count of the
+  bytes in it, which is the bound: `DROPSET_NODE_QUEUE_MB`, in bytes as `size`
+  counts them. Each entry carries its size, so the number added to the count is
+  the number later taken off. Bytes leave the count when the sink has accepted
+  the batch holding the record, not when the writer takes it off the queue.
+  The count is read with no lock. Setup holds the receiving end for the run.
+- **The sender** (`RecordSender::send`) never waits and returns nothing. It
+  measures the size, then, under one standard mutex, takes the next `seq`,
+  tests the count, and either adds the size and pushes the record or drops it.
+  The queue's order is therefore `seq` order, and a drop still uses up a
+  `seq`. A sender is built for one task with that task's venue kind. An
+  exchange's raw message is accepted only while the count plus its size is at
+  most 90 percent of the bound. Every other record, a chain's raw events
+  included, is accepted up to 100 percent. A send that finds the receiving end
+  gone is a drop. The sender never prints a record, and a queued entry's
+  `Debug` shows its `seq` and size, never the record.
+- **A drop** is noted in the open run of drops, under the same lock. It counts
+  the drop in `dropped_raw` (an exchange raw message) or `dropped_kept`
+  (anything else) and adds its bytes; the run's `first_seq` and `last_seq` are
+  the lowest and highest `seq` dropped, `from` the earliest drop time and `to`
+  the last drop's, so a wall clock stepped back delays no gap. Two totals beside
+  the run, records dropped and those of them kept for good, are never reset and
+  are read by the heartbeat with no lock. The record's sender is told nothing.
+  The first drop of a run writes one `records dropped` line, once the lock is
+  let go; a later drop of the same run writes none.
+- **A lost batch** (`RecordSender::batch_lost`) is the call, made through the
+  writer's failure call the supervisor runs, for a batch the writer had in
+  hand when it failed: its bytes come off the count and each record is noted
+  as a drop by its own kind, size and `seq`, joining the same run. A raw
+  message counts as `dropped_raw` only when the manifest's venue kind, which
+  the writer's call passes, is an exchange. A gap record in the batch is
+  passed over: it was never counted, and its run stays open for the next
+  take.
+- **A rejected batch** (`RecordSender::batch_rejected`) is the writer's call
+  for a batch the sink refused, with the same accounting. The first since the
+  last clear also writes `batch rejected`, after any `records dropped` it
+  opened; a clear lets the next rejection write it again.
+- **The gap** closes a run. A run has ended once it holds drops and none has
+  been added for one second; `take_gap` then returns a stamped `Gap` record,
+  and `take_gap_at_stop` returns it without waiting out the second, for the
+  writer's last act at the stop. A gap takes the next `seq` under the lock,
+  carries the run's `run`, and adds nothing to the byte count. Taking clears
+  nothing: a gap never accepted leaves the run open, later drops join it, and
+  the next take covers them all, so a long outage is one gap. Once the sink
+  has accepted the gap, `gap_stored` clears what it carried and writes
+  `records gap closed`; a drop noted after the take opens the next run, with
+  its own `records dropped` line. Records between a gap's `first_seq` and
+  `last_seq` may have been stored; its counts say how many were not.
+- **A stored amount** goes to storage as a string of decimal digits
+  (`amount_digits`), never a number, with the decimals it is read with on the
+  same record, so the largest 128-bit amount survives.
+
+## The database
+
+`node/src/db/` opens the node's PostgreSQL database and migrates it. At start,
+before the writer is registered and the pid file written, the node makes its
+one opener and migrates, with no retry; a failure writes `migration refused`
+and `fatal` and exits 2 before `started`. The same opener serves the manifest's
+load ("The manifest in memory") and every connect of the writer's sink.
+
+- **Opening.** The connect options are built field by field from the database
+  settings; no connection URL is ever assembled. With a password set, the node
+  logs in with it and uses TLS if the server offers it, without demanding it,
+  since a local container offers none. With no password (always, on AWS) it logs
+  in with a fresh IAM token per connection, from the AWS RDS crate's token
+  generator, and TLS is required. The AWS config the token is signed with is
+  loaded once, when the opener is made, so a reconnect does not reload it. The
+  opener also holds the credentials it last fetched and signs each token with
+  them until five minutes before they expire, so on AWS a connect calls the
+  credential endpoint only when they near expiry; a failed fetch is not held. A
+  refused connect keeps them, so credentials revoked early fail connects until
+  that margin. The server's certificate is not verified and no certificate file
+  is carried, so an attacker already inside the private network could pose as
+  the database and capture a token, which works as a password for 15 minutes.
+  The connect, token included, has 10 seconds; each statement has 10 seconds.
+  The connection names itself `dropset-node`.
+- **Secrets.** The token comes back as a secret and prints as
+  redacted. Nothing in the module logs a token, a password or an AWS
+  credential, and no database error's text names one; a test proves it
+  for every error.
+- **Migrations.** Each migration is a pair under `node/migrations/`,
+  `NNNN_name.up.sql` and `NNNN_name.down.sql`, compiled into the
+  binary. Migrating applies what is missing over one connection, each
+  migration in its own transaction, with 60 seconds per statement. Two
+  nodes migrating at once take turns on a lock: the second waits up to
+  10 minutes, then finds nothing to do.
+- **Refusals.** Migrating refuses, applying nothing, when the database is dirty,
+  when an applied migration's file has changed, or when the database holds a
+  migration the binary does not know. Every applied migration is checked before
+  anything runs. The last names both versions and the line to run: "the
+  database is at 7, this binary knows up to 6; run
+  `dropset-node db revert --to 6` from the newer image". That line prints the
+  plan; adding `--apply` runs it.
+- **`dropset-node db revert --to <version>`** prints the plan and changes
+  nothing: each applied migration above that version, newest first, with the
+  full text of its down file, then a line saying nothing was changed. It does
+  not even create the bookkeeping table. **`--apply`** after it runs those down
+  files, newest first, each in its own transaction, prints one line per file it
+  ran and the version the database now rests at, and exits. A down file that
+  fails rolls back alone, so the database rests at that file's version, which
+  the error names with the versions already reverted. A down file deletes
+  whatever its up file added: reverting migration 1 drops the manifest.
+- **The marked line.** A down file whose first line is the comment
+  `-- revert: rows not restored` cannot give back the rows its up file removed;
+  the plan prints a warning line for each one, and the seeded test compares
+  only its schema, saying rows were not compared.
+- **Seeds.** Every migration after the first ships a seed,
+  `node/migrations/seeds/NNNN_name.seed.sql`: inserts valid for the schema
+  just before that migration. They sit one directory down because SQLx reads
+  every `.sql` file in `node/migrations/` as a migration. The seeded test
+  migrates to the version before each one, loads its seed, records every
+  table's columns, constraints, indexes, triggers and rows, goes up, comes down
+  and compares, failing on any difference and naming the table. A column's type
+  is compared with its length or precision, so a column widened from 32
+  characters to 64 and never narrowed back fails. Functions, types and
+  sequences outside a table are not compared. A missing seed fails naming the
+  file to add; a seed that names no migration after the first, or inserts no
+  row, fails naming itself.
+- **`dropset-node db status`** prints one line: the database's highest applied
+  version (0 for none), the highest this binary knows, and `match`,
+  `database-behind` or `database-ahead`. It takes no lock and applies nothing.
+  The deploy tool's revert keys on its exit status.
+- **The `db` commands** never start the node and write no pid file. They read
+  only the database variables, and `db revert` refuses like migrating does.
+  Exit status: 0 on success (for `db status`, a match), 4 when `db status`
+  finds the versions differ, 2 for bad settings, 3 for a command line they do
+  not know, 1 for a database failure.
+
+Migration 1 creates the eight `manifest_` tables and their checks. Migration 2
+creates the four `record_` tables, which keep records for good; the writer's
+`PostgresSink` fills them ("The sinks"):
+
+- **`record_node`**: one row per start and stop of the node, with its event
+  word, time, version and build.
+- **`record_gap`**: one row per run of drops, with the raw, kept and byte
+  counts dropped, the first and last sequence and the span of time.
+- **`record_status`**: one row per change of a market's status, with its
+  reason and the status and reason before it. Indexed on market and time,
+  newest first.
+- **`record_print`**: one row per trade at a venue, with the market's version
+  (its three columns set together or not at all), the venue's time and the
+  time received, the side, both amounts, their decimals and the venue's trade
+  id. Indexed on market and time received, newest first. A trade id is not
+  unique, since a venue can resend a trade.
+
+Every record table is keyed by `(run, seq)`: `run` is the run's start in
+microseconds, a name for the run rather than a time to read, and `seq` the
+record's place in it. A row written twice meets its own key, so an insert with
+`ON CONFLICT DO NOTHING` stores it once; a plain insert is refused. Each carries
+`stored_at`, the time of the insert.
+An amount is digits only, `0` or up to 39 digits with no leading zero, with
+its decimals beside it, 0 to 36. No record table refers to the manifest: a
+market is stored as its id. A word list that grows with the code (event and
+status words) is checked in code; the SQL checks only each word's shape.
+
+The SQL lint covers `node/migrations/` with one rule off there only: a
+keyword used as a column name (`name`, `quote`, `at` and the like),
+which PostgreSQL accepts unquoted. The database tests (`node/src/db/tests/`)
+run on PostgreSQL 18 in a Docker container under `make test-postgres`
+(`docs/ci.md`, "Tests (Postgres)"). The runner takes its migration set as an
+argument there, so two sets stand in for two binaries: the newer set migrates,
+the older refuses, the plan writes nothing, the apply reverts, and the older
+set then matches and starts. Those proofs build every set on migration 1
+alone, so a later migration changes none of their versions.
+
+The applied migrations 0001 and 0002 cite this document in their
+comments by its old single-file path, from before the node document was
+split by subject; a shipped migration is never edited, so this section
+is where that text now lives.

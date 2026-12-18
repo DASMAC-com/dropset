@@ -1,5 +1,5 @@
 //! The manifest's one read from the database, and the load built on it:
-//! connect, read, validate (`docs/node.md`, "The manifest in memory"). The
+//! connect, read, validate (`docs/node/manifest.md`, "The manifest in memory"). The
 //! start and the reload load through here; the load never migrates, so a
 //! database without the manifest tables is a failed load like any other.
 

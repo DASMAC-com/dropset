@@ -3,14 +3,14 @@
 # The Dropset node: an always-on process. Today it does nothing useful on
 # purpose. It logs a start line, a heartbeat at its interval and a shutdown
 # line, so the deploy path, the logs and the stop signal can be proven on a
-# program that cannot fail for its own reasons (docs/node.md).
+# program that cannot fail for its own reasons (docs/node/README.md).
 
 [[bin]]
 name = "dropset-node"
 path = "src/main.rs"
 
-# The temporary fee probe (docs/node.md, "The fee probe"). `test` so the
-# workspace's test run covers its unit tests.
+# The temporary fee probe (docs/node/settings.md, "The fee probe"). `test` so
+# the workspace's test run covers its unit tests.
 [[example]]
 name = "fee_probe"
 test = true
@@ -43,7 +43,7 @@ base64 = "0.22"
 bs58 = "0.5"
 # Holds a raw venue message exactly as it arrived, shareable without a copy.
 bytes = "1"
-# Signs the Coinbase token (docs/node.md, "Signing").
+# Signs the Coinbase token (docs/node/settings.md, "Signing").
 ed25519-dalek = "2"
 # Kraken's HMAC-SHA512 request signature, with `sha2`.
 hmac = "0.12"
@@ -64,11 +64,11 @@ ruint = { version = "1.21", default-features = false }
 # reads the pid file's owner and open flags with (`src/pid_file.rs`), so the
 # crate keeps no `unsafe`.
 rustix = { version = "1", features = ["fs", "process"] }
-# Wraps a secret on arrival so it prints as redacted (docs/node.md).
+# Wraps a secret on arrival so it prints as redacted (docs/node/settings.md).
 secrecy = "0.10"
-# Escapes the log lines' values (docs/node.md, "What it prints") and parses
-# the health file (docs/node.md, "The health check"); writes the Coinbase
-# token's header and claims.
+# Escapes the log lines' values (docs/node/running.md, "What it prints") and
+# parses the health file (docs/node/running.md, "The health check"); writes the
+# Coinbase token's header and claims.
 serde_json = "1"
 # SHA-256 and SHA-512 for Kraken's signature, with `hmac`.
 sha2 = "0.10"
@@ -116,8 +116,8 @@ testcontainers = "0.28"
 # The paused clock the supervisor's timing tests run on.
 tokio = { version = "1", features = ["test-util"] }
 
-# No floating point in the node (docs/node.md, "The model"). A line outside
-# `src/model/` may allow it with a written reason, which the second lint
+# No floating point in the node (docs/node/model.md, "The model"). A line
+# outside `src/model/` may allow it with a written reason, which the second lint
 # requires of every allow; the model forbids it.
 [lints.clippy]
 allow_attributes_without_reason = "deny"
@@ -129,7 +129,7 @@ name = "dropset-node"
 publish = false
 # The node's own version, not the workspace's: it names the node's image, and
 # the prod deployment file's `ImageTag` must equal it. A change to a node code
-# path leaves it alone; only a release PR raises it (docs/node.md, "The
+# path leaves it alone; only a release PR raises it (docs/node/release.md, "The
 # version").
 version = "0.2.0"
 edition.workspace = true

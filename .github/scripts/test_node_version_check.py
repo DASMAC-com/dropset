@@ -246,7 +246,7 @@ class Inputs(unittest.TestCase):
                 self.assertEqual(fake.change(), path)
 
     def test_other_paths_do_not_count(self):
-        for path in (nvc.STAGING_FILE, "docs/node.md", "tui/src/main.rs"):
+        for path in (nvc.STAGING_FILE, "docs/node/release.md", "tui/src/main.rs"):
             with self.subTest(path=path):
                 fake = Fake({STAGED: tree(), HEAD: tree(**{path: "changed\n"})})
                 self.assertIsNone(fake.change())
@@ -357,7 +357,7 @@ class Wall(unittest.TestCase):
         self.assertIn("node/src/main.rs differs between the staged", verdict.line)
 
     def test_a_change_outside_the_inputs_passes(self):
-        head = tree(**{"docs/node.md": "changed\n"})
+        head = tree(**{"docs/node/release.md": "changed\n"})
         self.assertIsNone(self.wall(nvc.Staged(STAGED, "0.1.0-rc.1"), head))
 
 
@@ -476,8 +476,8 @@ class Git(unittest.TestCase):
             self.assertEqual(code, 0, line)
             self.assertIn("with the same inputs", line)
             # A docs commit after staging changes no input.
-            (self.repo / "docs").mkdir()
-            (self.repo / "docs/node.md").write_text("x\n")
+            (self.repo / "docs/node").mkdir(parents=True)
+            (self.repo / "docs/node/release.md").write_text("x\n")
             self.git("add", "-A")
             self.git("commit", "-q", "-m", "docs")
             self.assertEqual(self.run_main(self.main_tip, "HEAD", "--pr", "5")[0], 0)

@@ -1,5 +1,5 @@
 //! The names the node gives an asset, a chain, an exchange, a venue and a
-//! market (`docs/node.md`, "The model"). Each `parse` checks the text's
+//! market (`docs/node/model.md`, "The model"). Each `parse` checks the text's
 //! shape and nothing else: whether a name refers to a real row is the
 //! manifest's check, not the type's.
 

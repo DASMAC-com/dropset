@@ -2,7 +2,7 @@
 //! check. The migrations are the pairs in `node/migrations/`, compiled into
 //! the binary; nothing else applies or undoes one. Each entry point has a
 //! `_with` form taking the migration set, so a test can stand two sets in
-//! for two binaries. See `docs/node.md`, "The database".
+//! for two binaries. See `docs/node/records.md`, "The database".
 
 use std::time::Duration;
 

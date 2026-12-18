@@ -4,7 +4,7 @@
 //! to compute a signature or a token, and what leaves is a header value
 //! flagged sensitive, which `HeaderValue`'s `Debug` prints as `Sensitive`.
 //! Nothing here returns, logs or formats a secret, and no error carries
-//! any of the text it was given. See `docs/node.md`, "Signing".
+//! any of the text it was given. See `docs/node/settings.md`, "Signing".
 
 use std::fmt;
 

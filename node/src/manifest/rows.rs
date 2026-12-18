@@ -1,5 +1,5 @@
 //! The manifest's rows as the database holds them, unchecked: what the
-//! one validation function is handed (`docs/node.md`, "The manifest
+//! one validation function is handed (`docs/node/manifest.md`, "The manifest
 //! rows"). Text is text and numbers stay signed, so a row a test writes
 //! with any value is reported by the rule it breaks, never refused here.
 

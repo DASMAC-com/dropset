@@ -1,6 +1,6 @@
 //! The manifest's read and load against a real PostgreSQL: every table
 //! read back as written, the revision, and the load's three outcomes
-//! (`docs/node.md`, "The manifest in memory").
+//! (`docs/node/manifest.md`, "The manifest in memory").
 
 use std::collections::BTreeSet;
 

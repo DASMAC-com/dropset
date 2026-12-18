@@ -1,7 +1,7 @@
 //! What the heartbeat's loop prints from the load counters: one
 //! `heartbeat venue` line per venue instance at each beat, and a
 //! `falling behind` or `caught up` line where a venue or the queue starts
-//! or stops running late. See `docs/node.md`, "The heartbeat".
+//! or stops running late. See `docs/node/running.md`, "The heartbeat".
 //!
 //! The counters keep totals that are never reset; this remembers what it
 //! last printed and subtracts. It is the one taker of each venue's

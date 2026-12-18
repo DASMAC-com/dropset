@@ -1,6 +1,6 @@
 //! The one way a venue's text becomes a whole number: `parse_decimal`
 //! reads a decimal string at a stated number of decimals, exactly or not
-//! at all, and `format_decimal` writes one back (`docs/node.md`, "The
+//! at all, and `format_decimal` writes one back (`docs/node/model.md`, "The
 //! model").
 //!
 //! The parser reads bytes, never a float. An exponent is never turned into

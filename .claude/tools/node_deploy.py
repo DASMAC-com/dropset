@@ -64,7 +64,7 @@ An exec's exit is the session's, not the node command's, so read its output.
 
 The AWS calls take ``--profile`` (default ``aws.profile`` in the dev config,
 ``dev_config.py``; an unreadable file is exit 3 before any call) and
-``--region``. See ``docs/node-deploy.md``.
+``--region``. See ``docs/node/deploy.md``.
 """
 
 from __future__ import annotations

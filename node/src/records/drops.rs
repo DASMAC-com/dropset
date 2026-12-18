@@ -1,5 +1,5 @@
 //! The drops: the run of drops now open, the gap record that closes it,
-//! and the totals the heartbeat reads (`docs/node.md`, "The records").
+//! and the totals the heartbeat reads (`docs/node/records.md`, "The records").
 //!
 //! A run is every drop noted since the last gap was stored. It has ended
 //! once a second passes with no new drop; the writer then takes its gap

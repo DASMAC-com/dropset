@@ -1,5 +1,5 @@
 //! The node's one list of lines. A line is added here, with a fixture in
-//! `fixtures/` and a row in the table in `docs/node.md`; the tests hold the
+//! `fixtures/` and a row in the table in `docs/node/running.md`; the tests hold the
 //! three together. A line whose event does not exist yet is listed here
 //! with its fixture, and first written by the build that creates its
 //! event.
@@ -394,7 +394,7 @@ macro_rules! msgs {
         }
 
         impl Msg {
-            /// Every `msg`, in the order `docs/node.md` tables them.
+            /// Every `msg`, in the order `docs/node/running.md` tables them.
             #[cfg(test)]
             pub const ALL: &[Msg] = &[$(Msg::$variant,)*];
 

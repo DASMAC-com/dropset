@@ -157,7 +157,7 @@ repos:
     language: 'pygrep'
     name: 'Lines over 80 columns'
   repo: 'local'
-# The node has no floating point (docs/node.md, "The model"). Clippy's
+# The node has no floating point (docs/node/model.md, "The model"). Clippy's
 # `float_arithmetic` refuses float arithmetic, but neither it nor
 # `disallowed-types` (tried on the pinned toolchain) refuses a float type
 # named in a signature, a constant or a literal suffix. So this fails on the
@@ -404,7 +404,7 @@ repos:
 # placeholder templater are set in cfg/sqlfluff.cfg, with one more rule off
 # here: RF04, a keyword used as an identifier. Their columns `name`, `chain`,
 # `depth`, `quote`, `at`, `before` and `after` are legal unquoted in
-# PostgreSQL, and quoting them trips RF06 instead (docs/node.md, "The
+# PostgreSQL, and quoting them trips RF06 instead (docs/node/records.md, "The
 # database"). The flag replaces the config's list, so it restates AM04.
 - hooks:
   - alias: 'sqlfluff-node-migrations'

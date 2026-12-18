@@ -122,7 +122,7 @@ class TouchesTests(unittest.TestCase):
         self.assertTrue(is_meta_glob(".claude/tools/**"))
         self.assertTrue(is_meta_glob("cfg/dictionary.txt"))
         self.assertFalse(is_meta_glob("programs/dropset/src/lib.rs"))
-        self.assertFalse(is_meta_glob("docs/node.md"))
+        self.assertFalse(is_meta_glob("docs/node/model.md"))
         # the relocated build script's home is product-adjacent, not meta-work
         self.assertFalse(is_meta_glob("brand-assets/**"))
 

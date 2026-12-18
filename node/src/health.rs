@@ -3,7 +3,7 @@
 //! [`WRITE_EVERY`]; the subcommand reads it, prints one line and exits 0
 //! when it is fresh, 1 when it is not. A container host can only run a
 //! command and read its exit code, so this is how it learns the loop is
-//! still turning. See `docs/node.md`, "The health check".
+//! still turning. See `docs/node/running.md`, "The health check".
 
 use std::ffi::OsString;
 use std::fmt;

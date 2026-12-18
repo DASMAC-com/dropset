@@ -8,7 +8,7 @@
 //! running node a signal without assuming it is process 1. Only the running
 //! node writes or removes it, and it holds an exclusive lock on the file for
 //! its life, so a file nobody holds the lock on names no live node. See
-//! `docs/node.md`, "The pid file".
+//! `docs/node/running.md`, "The pid file".
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};

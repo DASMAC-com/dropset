@@ -1,7 +1,7 @@
 //! The state store: the one current copy of every market the node keeps.
 //! An adapter publishes through its [`StateWriter`]; each reader is woken
 //! to read the latest state and never receives every update. See
-//! `docs/node.md`, "The state store".
+//! `docs/node/supervisor.md`, "The state store".
 
 mod reader;
 pub mod sampler;

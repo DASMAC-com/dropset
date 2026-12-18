@@ -1,0 +1,274 @@
+# The manifest
+
+## The manifest in memory
+
+The manifest lasts in the database; the running node holds a checked copy
+in memory (`node/src/manifest/`), built once at start and again at each
+reload, never changed in place and never written back. It is shared as
+`Arc<Manifest>`, and every type in it has public fields, so a test builds
+any manifest by hand from `Manifest::for_test()`, an empty one at revision
+0, with no rows and no database. The same lints as the model's hold there.
+
+- **`Manifest`**: its `revision`; the `chains` and `venues` a switched-on
+  market leads to, and nothing more; the hand `fees` and the `retention`
+  rules, sorted by venue, then by market or by age; and `left_out`, the
+  fee and retention rows dropped because their venue's exchange is one
+  this binary does not know.
+- **`ChainSpec`**: the chain's kind (EVM or Solana), its chain id, its
+  confirmations and undo depth, its poll interval (unset stays unset: the
+  default is the EVM client's), its data fee (none, or OP Stack's) and its
+  gas asset.
+- **`VenueSpec`**: everything one adapter is given, defaults already
+  applied: its exchange, its chain, its named contracts, its depth and
+  reconcile interval, and its `markets`, those that are on, in id order,
+  never empty.
+- **`MarketSpec`**: the market's id and its base and quote tokens. On an
+  exchange the two decimals are the market row's; on a pool they are the
+  token rows', and `pool` holds the pool's address and its two tokens'.
+  A `uniswap-v4` pool, and no other, also carries its key's fee and tick
+  spacing; that fee is the pool's identity and stays a plain number, not
+  a `FeeRate`.
+
+Two questions are asked of it. A market's **hand fee** is its own fee row
+if it has one, else its venue's, else none, and the fee is then read from
+the exchange; a `HandFee` keeps its row's `created_at`, when it was set. A
+venue **records raw** messages unless a retention rule
+that applies to it, at 0 days, keeps less than everything; the rules that
+apply are the venue's own if it has any, else those with no venue.
+
+**Addresses** are parsed once, there, and no adapter parses address text. An
+address is an EVM address (`0x` and 40 lower-case hex digits), an EVM word such
+as a Uniswap v4 pool id (`0x` and 64), or a Solana address (base58 text of
+exactly 32 bytes). Any other text is refused, never a panic, and each prints as
+the spelling it was parsed from. A Uniswap v4 pool's id is the Keccak-256 hash
+of its key's five 32-byte words: the two token addresses, the numerically lower
+first, the fee, the tick spacing and a zero hook address. Native ETH is the zero
+address, valid there, and sorts first.
+
+**The lines.** `Manifest::log_lines` returns what a load prints, in order:
+a `manifest row left out` line per entry of `left_out`, at warn; a
+`market` line per market that is on, in id order, a pool market's with
+its `address`; then `manifest loaded`, with the revision and the counts,
+at warn when no market is on. It prints nothing itself; the start prints them.
+
+**The load** (`node/src/manifest/store.rs`) connects and reads inside 10
+seconds, then validates, which does no I/O. `read` takes the seven tables and
+the revision in one read-only transaction at repeatable read, so a change
+committed meanwhile is seen whole or not at all; the revision is the highest
+`manifest_change.id`, 0 with none. The load never migrates: a database without
+the manifest tables is a failed load like any other. It fails as `Database`,
+with the database error's own text (which names no secret) or
+`timed out after 10 seconds`, or as `Refused`, with the revision read and one
+line per violation.
+
+**At start** the node loads during setup, with no retry. A failed load writes
+`manifest refused` at error, with `rev` (left out when the database was not
+read) and `errors` (cut to 50), then `fatal` with
+`the manifest could not be loaded`, and exits 2. A good load is handed on: the
+cost board's `set_manifest`, then a publish on the `manifest` topic ("Topics"),
+whose one owner is the loader and from which the writer reads a venue's kind.
+After `started` and the `setting` lines it prints `setting unused` for each
+RPC variable that names no chain in the manifest, then the lines above. The
+hand-on and the printing are one function each, for the reload to run again.
+
+**The comparison.** A reload restarts only the ingest tasks whose input changed,
+so `manifest::diff` compares two manifests task by task
+(`node/src/manifest/diff.rs`, pure code). `ingest_inputs` names each task's
+input, its chain's `ChainSpec` if it has one and its `VenueSpec`s in id order: a
+venue with no chain (an exchange) is its own task, `ingest:<venue id>`; so is a
+venue on a Solana chain, with its chain's specification; the venues on one EVM
+chain share one task, `ingest:<chain name>`. Two tasks that would take one id,
+an EVM chain named like a venue with its own task, are an error naming the id;
+the caller's line is `two tasks would be named <id>`. `diff` lists, each in id
+order, the tasks to `stop` (only in the old), to `start` (only in the new) and
+to `restart` (in both, input different); a task in both with equal input is
+untouched. `fees` and `retention` say whether those lists differ. The revision
+and `left_out` are part of no input, so a change only to them restarts nothing.
+
+## The manifest rows
+
+One function, `validate`, decides whether a manifest is valid; the start's load
+calls it, and a reload, every command and the import will. It is
+handed **`ManifestRows`** (`node/src/manifest/rows.rs`): the revision, passed
+through and judged by no rule, and one list per table, whose order means
+nothing. A row holds every column of its table under the column's name, as
+stored: text is a `String`, a column that may be unset an `Option`, the numbers
+stay signed (`i16`, `i32`, `i64`) and a yes-or-no is a `bool`, so a negative
+value is reported by its rule rather than refused by a type. No row holds an id
+type. A venue's `contracts` is a map of name to address text; the read turns an
+entry whose value is not text into its JSON type, a space and its JSON
+(`number 7`), which no address spelling has, so `V2` refuses it. Of the
+`created_at` columns only the fee row's is kept, for the hand fee's time.
+
+**The violation.** What is wrong is a list of `Violation`s, each a `Rule`
+(the design's ids: `V1`, `V2`, `V5`, `V7` to `V16`, `V24`, `V25`), a table,
+a key naming the row and a text, printed as one line:
+
+```text
+error: V12: market aerodrome-base:0x…: a pool market states decimals
+```
+
+The key is an asset's symbol, a chain's or a venue's name, a token as
+`EURC@base`, a market's id, a fee row's market (or its venue when it has none),
+and a retention row as `kraken/7` (`*/7` with no venue). Every violation is
+returned, sorted by table (asset, chain, token, venue, market, fee, retention),
+then key, then rule number. One mistake gives one line: a row failing a rule
+about its own shape is not judged by the rules that build on it, and a row
+naming a row that is not sound (an asset or chain of the wrong shape, a venue
+whose name is not derived, a market whose id is not) is reported for the
+reference alone. The text may quote the row; the manifest holds no secret and no
+URL.
+
+**The every-row pass** (`node/src/manifest/validate.rs`) is the first of
+two, the rules that hold for every row, switched on or not. It reads no
+database, network, environment or clock, and logs nothing.
+
+- **`V1`**: every check migration 1 states, repeated in code with one text
+  per check (`contracts_is_object` excepted: a row's contracts is
+  already a map). A venue's name is its exchange, or its exchange, a hyphen
+  and its chain (`name_is_derived`), and a market's id names its own venue
+  (`id_is_derived`).
+- **`V2`**: an address is spelled as its chain's kind requires, for a token,
+  a market and a contract entry: on `evm`, `0x` and 40 lower-case hex digits,
+  or 64 for a `uniswap-v4` market; on `solana`, base58 of exactly 32 bytes.
+  It is skipped where the chain's kind, or a market's exchange, is one this
+  binary does not know.
+- **`V5`**: a fee row's venue has no chain; a pool's fee is read from the
+  pool.
+- **`V7`**: a retention row's venue has no chain, its `keep` is `all`,
+  `cuts` or `none`, and `cuts_every_secs` is set only with `cuts`.
+- **`V8`**: retention never keeps more of older data. One venue's rows,
+  and apart from them the rows with no venue, in order of `after_days`,
+  each keep the same as the one before or less: `all`, then `cuts` with no
+  interval, then `cuts` at an interval, smaller first, then `none`. The
+  later row is reported.
+
+Whether an exchange, a chain kind or a data-fee word is known is not judged
+here, so an older binary starts beside a row it never loads; those rules are
+the second pass's. The pass's tests and a container test share one table of
+cases, so each `V1` line is held both to its text and to the migration
+refusing the same rows by the check's name.
+
+**`validate`** (`validate(rows, rpc_chains)`, the one function) runs the
+every-row pass, then the switched-on pass (`node/src/manifest/validate/on.rs`),
+and returns every violation of both, sorted as above, or with none the
+`Manifest`. An empty list of violations means rows that broke no rule still did
+not convert, a fault in the binary. `rpc_chains`, the chains that have an RPC
+variable, is the one fact about its surroundings it is told. A row the every-row
+pass reported is not judged again, nor is a rule that builds on it: a market is
+judged only on a venue whose exchange, chain and chain kind are known and fit,
+and a pool id only from token rows and an address that are sound.
+
+**What is judged.** A market is **on** when it and its venue are active. A
+market is judged when it is on, and a venue or a chain when a market that is on
+leads to it; a token row is read then, for `V12` and `V13`. An active venue with
+no market on counts as off. All else is the every-row pass's alone, so a venue
+that is off may name an exchange this binary does not know, and a chain nothing
+uses may have an unknown kind.
+
+- **`V9`**: a venue's exchange is one this binary knows.
+- **`V10`**: a chain's kind is `evm` or `solana`; `chain_id` is set on `evm`
+  and unset on `solana`.
+- **`V24`**: `data_fee` is `none` or `op_stack`, and `none` on `solana`.
+- **`V25`**: `poll_secs` is unset on `solana`.
+- **`V11`**: the exchange fits the chain: `orca` on `solana`; `uniswap-v3`,
+  `uniswap-v4` and `aerodrome` on `evm`; `kraken` and `coinbase` on none.
+- **`V12`**: on a venue with a chain, a market has an address, no decimals and
+  a token row on that chain for its base and its quote; on one with none, no
+  address and both decimals.
+- **`V13`**: a `uniswap-v4` market has both key columns, `key_fee` at most
+  1,000,000 and `key_tick_spacing` at most 32,767 (v4-core's limits), and its
+  address is the pool id of its tokens' addresses and its key. The limits are
+  judged first, and a key past one gets no pool id line. A key on any other
+  exchange is refused. The lower bounds are `V1`'s.
+- **`V14`**: a venue's `contracts` holds exactly the names its exchange needs,
+  one table in the module (`contract_names`): `uniswap-v3` `factory`,
+  `quoter`, `tick_lens`; `uniswap-v4` `pool_manager`, `state_view`, `quoter`;
+  `aerodrome` `factory`, `quoter`; the rest none.
+- **`V15`**: `depth` is set only on `kraken`, at 10, 25, 100, 500 or 1000;
+  `reconcile_secs` is unset on `kraken` and `coinbase`.
+- **`V16`**: a chain in use has an RPC variable.
+
+There is no `V17`: two active markets with one pair on one venue have one id,
+which `V1` refuses. No rule needs the network; those checks are each adapter's,
+when it starts a market.
+
+**The build.** `chains` and `venues` hold only what a market that is on leads
+to, a venue's markets in id order. Defaults are applied there: Kraken's `depth`
+is 100; `reconcile_secs` is 60 on `orca` and 300 on an EVM venue. A pool
+market's decimals and token addresses are its token rows', and its `v4_key` is
+set on `uniswap-v4` alone. `fees` and `retention` keep every row whose venue's
+exchange is known, on or off, and the retention rows with no venue. A fee or
+retention row whose venue's exchange is unknown is named in `left_out` instead,
+not refused.
+
+## The cost board
+
+`node/src/cost/` holds the one `CostBoard`, the node's current fees and
+chain costs. `current()` hands out the current `Arc<CostState>`. Each fee
+or chain writer replaces one part and publishes a new state that shares the
+other part's `Arc`, and `set_manifest` rebuilds both, so a reader never
+sees a half-written state and a state already handed out never changes. One
+standard-library mutex guards the inputs and the current state together;
+it is never held across an await, and a poisoned lock is recovered.
+
+There are four writers: `set_manifest(manifest)`, which the manifest loader
+calls at the start's load and will at each reload; and, with no caller yet,
+`set_venue_fees(readings)`, for a fee task after a good read;
+`set_stored_fees(readings)`, for the stored read; and
+`set_chain_costs(entries)`, for a chain task. A fee writer hands in a
+`FeeReading` (a rate and when it was read) per market. The last three
+replace the entries they name and leave every other market's alone. The
+board holds listed markets only: `set_manifest` drops every entry and kept
+reading of a market no longer listed, and a write naming a market that is
+not listed, or of the wrong kind, is dropped and counted
+(`dropped_writes`), not an error. So the stored read must follow the first
+`set_manifest`, and a market a later reload newly lists has no stored
+reading until the stored read runs again. A chain writer hands in a
+market's `Costs` only once every part that applies is known.
+
+After each fee write the board works the table out again, in one function with
+no clock and no I/O. An exchange market's fee is the first of: its hand fee (the
+market's own row, else its venue's), with `source` `Setting` and `observed` the
+fee row's `created_at`, so the board reads no clock; the exchange's last reading
+in this run, however old; and the stored reading. A reading from this run beats
+a stored one whatever their times, and a reading under a setting is kept, so
+removing the setting at a reload shows it at once. A market with none of the
+three has no entry. `paid_in` and `rounds` come from the exchange's `fee_terms`.
+
+## The load counters
+
+`node/src/load/` holds how busy and how late each venue is. The state store
+records into it inside `publish`, so no adapter carries telemetry code, and
+the heartbeat reads it ("The venue lines and falling behind").
+
+- **The histogram** counts durations in microseconds in 105 fixed buckets,
+  from 1 microsecond to 60 seconds, four to each doubling. A value under
+  1 microsecond lands in the first bucket and one over 60 seconds in the
+  last. Each bucket is one atomic number, so recording takes no lock. A
+  take reads each bucket and zeroes it, one after another, so a value
+  recorded meanwhile lands in this take or the next, never both. From a
+  take, the 99th percentile is the top of the first bucket at or under
+  which 99 in 100 of the values fall, at most about a fifth above the true
+  value up to 60 seconds; a value over 60 seconds reads as 60 seconds. It
+  is `None` when the take holds nothing. It reads in microseconds, or in
+  whole milliseconds rounded up, so a lag under 1 ms is 1.
+- **The per-venue counters** are one set per venue instance, shared by every
+  market of the venue: a total of updates, a total of resyncs, and histograms of
+  update lag and venue lag. `venue_load()` returns the store's side,
+  `VenueLoad`, which is cloned to each market and only records, and the
+  heartbeat's side, `VenueLoadReader`, which is not `Clone` and takes with
+  `&mut`, so only its one holder takes. The totals are `Total`s, which can only
+  be added to and read; the heartbeat subtracts the total it last printed.
+- **A live copy** (`record_live`) adds an update, an update lag of the
+  publish's clock reading less the copy's `received`, and, when the copy
+  has a venue time, a venue lag of `received` less that time. Both are
+  wall-clock microseconds through `UnixMicros::since`, so a negative lag
+  counts as zero. A change into syncing (`record_resync`) adds a resync.
+- **The status counts** are three gauges, live, syncing and excluded. The
+  store counts each market's first state as syncing when it adds the
+  market, at build or at a reload, and each change of status inside
+  `publish` (`record_status`), adding the new status before taking off
+  the old. A market a reload removes is published as excluded, then taken
+  off the counts (`record_removed`); a writer outliving the reload records
+  no load through the removed entry.

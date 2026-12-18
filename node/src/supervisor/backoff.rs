@@ -27,7 +27,7 @@ const RESET_AFTER: Duration = Duration::from_secs(120);
 /// failure in a row: 1 second doubling to 60, plus `draw` (from the loop's
 /// random source, read as a share of 2^32) times a quarter of that,
 /// rounded to the millisecond. Integers only: the node has no floating
-/// point (`docs/node.md`, "The model").
+/// point (`docs/node/model.md`, "The model").
 ///
 /// So the waits run 1, 2, 4, 8, 16, 32, 60, 60… seconds with nothing
 /// added, and 1.25, 2.5, 5… 75 with all of it (`u32::MAX`). Zero failures

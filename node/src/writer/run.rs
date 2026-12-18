@@ -2,7 +2,7 @@
 //! each to its sink, sends a batch again until the store takes it, and
 //! discards one the store refuses. After a run of drops it hands the sink
 //! the run's gap record, and at the stop it stores what is queued, then
-//! ends. See `docs/node.md`, "The writer".
+//! ends. See `docs/node/writer.md`, "The writer".
 
 #[cfg(test)]
 mod tests;

@@ -9,7 +9,7 @@
 //! confirms against the real exchanges what the fee design assumes. It makes
 //! five signed requests and prints only their fee and permission fields.
 //! It is not a command of the node and nothing in the node calls it
-//! (`docs/node.md`, "The fee probe").
+//! (`docs/node/settings.md`, "The fee probe").
 //!
 //! It signs with the node's own signer, `src/secrets/sign.rs`, compiled in by
 //! path. The two credential types below copy the node's, so that file is
