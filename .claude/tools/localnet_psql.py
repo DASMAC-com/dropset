@@ -20,7 +20,7 @@ a human is going to read the table directly.
 Usage::
 
     python3 .claude/tools/localnet_psql.py --sql 'select count(*) from candles'
-    python3 .claude/tools/localnet_psql.py --file market-data/analytics/q.sql \\
+    python3 .claude/tools/localnet_psql.py --file .claude/scratch/q.sql \\
         --var source=coinbase --var product_id=EURC-USDC
     python3 .claude/tools/localnet_psql.py --sql 'select 1' --count
 

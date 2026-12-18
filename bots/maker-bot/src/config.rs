@@ -78,14 +78,6 @@ pub struct MarketConfig {
     /// ISO 4217 code of the fiat the token tracks — the symbol the keyless
     /// ECB/Frankfurter FX anchor and the static last-resort peg to.
     pub currency: &'static str,
-    /// Pyth Hermes feed id for this market's fiat cross — the **primary** FX
-    /// anchor, which unlike Frankfurter publishes a confidence half-width.
-    pub pyth_feed_id: &'static str,
-    /// Whether [`MarketConfig::pyth_feed_id`] is published as `USD/<ccy>` and
-    /// must be reciprocated into USD per `<ccy>`. Pyth quotes each cross one
-    /// way only, and for six of the nine roster currencies that is the
-    /// inverted direction.
-    pub pyth_invert: bool,
     /// Coinbase product id for the token against USDC — the **primary** basis
     /// leg, in exactly the engine's units. `None` for every token but EURC and
     /// TGBP: Coinbase lists none of the others except AUDD, which is left
@@ -174,11 +166,6 @@ pub struct MarketConfig {
 /// multi-source composite work; this constant is the interim admission that
 /// one market has nothing to corroborate against.
 ///
-/// The Pyth feed ids are from the Hermes FX catalogue
-/// (`/v2/price_feeds?asset_type=fx`, which is still keyless even though the
-/// price reads are not). Only EUR, GBP and AUD are published as `<ccy>/USD`;
-/// the rest are `USD/<ccy>` and carry `pyth_invert: true`.
-///
 /// **Only EURC and TGBP reach a CEX as a wired basis leg.** Coinbase lists
 /// `EURC-USDC` and `TGBP-USDC`, and Kraken lists `EURC/USD` and `TGBP/USD`, so
 /// both compose on an observed basis; four of the others reach no CEX at all,
@@ -213,8 +200,6 @@ pub const MARKETS: [MarketConfig; 9] = [
         mainnet_mint: None,
         base_decimals: 6,
         currency: "EUR",
-        pyth_feed_id: "a995d00bb36a63cef7fd2c287dc105fc8f3d93779f062f09551b0af3e81ec30b",
-        pyth_invert: false,
         coinbase_product: Some("EURC-USDC"),
         kraken_pair: Some("EURCUSD"),
         coingecko_id: Some("euro-coin"),
@@ -229,8 +214,6 @@ pub const MARKETS: [MarketConfig; 9] = [
         mainnet_mint: None,
         base_decimals: 9,
         currency: "CHF",
-        pyth_feed_id: "0b1e3297e69f162877b577b0d6a47a0d63b2392bc8499e6540da4187a63e28f8",
-        pyth_invert: true,
         coinbase_product: None,
         kraken_pair: None,
         coingecko_id: Some("vnx-swiss-franc"),
@@ -245,8 +228,6 @@ pub const MARKETS: [MarketConfig; 9] = [
         mainnet_mint: Some(pubkey!("2zMqyX4AYCk6mgy5UZ2S7zUaLxwERhK5WjqDzkPPbSpW")),
         base_decimals: 9,
         currency: "GBP",
-        pyth_feed_id: "84c2dde9633d93d1bcad84e7dc41c9d56578b7ec52fabedc1f335d673df0a7c1",
-        pyth_invert: false,
         coinbase_product: Some("TGBP-USDC"),
         kraken_pair: Some("TGBPUSD"),
         coingecko_id: Some("tokenised-gbp"),
@@ -261,8 +242,6 @@ pub const MARKETS: [MarketConfig; 9] = [
         mainnet_mint: None,
         base_decimals: 6,
         currency: "ZAR",
-        pyth_feed_id: "389d889017db82bf42141f23b61b8de938a4e2d156e36312175bebf797f493f1",
-        pyth_invert: true,
         coinbase_product: None,
         kraken_pair: None,
         coingecko_id: Some("zarp-stablecoin"),
@@ -277,8 +256,6 @@ pub const MARKETS: [MarketConfig; 9] = [
         mainnet_mint: None,
         base_decimals: 9,
         currency: "MXN",
-        pyth_feed_id: "e13b1c1ffb32f34e1be9545583f01ef385fde7f42ee66049d30570dc866b77ca",
-        pyth_invert: true,
         coinbase_product: None,
         kraken_pair: None,
         // No source tier reaches this token: not on Coinbase or Kraken, no CMC
@@ -310,8 +287,6 @@ pub const MARKETS: [MarketConfig; 9] = [
         mainnet_mint: None,
         base_decimals: 6,
         currency: "SGD",
-        pyth_feed_id: "396a969a9c1480fa15ed50bc59149e2c0075a72fe8f458ed941ddec48bdb4918",
-        pyth_invert: true,
         coinbase_product: None,
         kraken_pair: None,
         coingecko_id: Some("xsgd"),
@@ -326,8 +301,6 @@ pub const MARKETS: [MarketConfig; 9] = [
         mainnet_mint: None,
         base_decimals: 2,
         currency: "IDR",
-        pyth_feed_id: "6693afcd49878bbd622e46bd805e7177932cf6ab0b1c91b135d71151b9207433",
-        pyth_invert: true,
         coinbase_product: None,
         kraken_pair: None,
         coingecko_id: Some("idrx"),
@@ -346,8 +319,6 @@ pub const MARKETS: [MarketConfig; 9] = [
         mainnet_mint: None,
         base_decimals: 6,
         currency: "AUD",
-        pyth_feed_id: "67a6f93030420c1c9e3fe37c1ab6b77966af82f995944a9fefce357a22854a80",
-        pyth_invert: false,
         coinbase_product: None,
         kraken_pair: None,
         coingecko_id: None,
@@ -363,8 +334,6 @@ pub const MARKETS: [MarketConfig; 9] = [
         mainnet_mint: None,
         base_decimals: 6,
         currency: "CAD",
-        pyth_feed_id: "3112b03a41c910ed446852aacf67118cb1bec67b2cd0b9a214c58cc0eaa2ecca",
-        pyth_invert: true,
         coinbase_product: None,
         kraken_pair: None,
         coingecko_id: None,
@@ -557,11 +526,6 @@ pub struct FeedConfig {
     /// estimator is noticed against
     /// [`crate::fair_price::MAX_PUBLISHED_FAIR_AGE`].
     pub fair_price_poll: Duration,
-    /// Pyth Hermes FX-anchor poll interval — the primary anchor tier. Hermes
-    /// republishes on the order of a second, so this is the cadence at which
-    /// the anchor actually moves and is polled far harder than the daily ECB
-    /// fallback below.
-    pub pyth_poll: Duration,
     /// Kraken poll interval — the batched basis / peg-truth tier.
     pub kraken_poll: Duration,
     /// Coinbase spot-ticker poll interval — the primary basis tier.
@@ -576,8 +540,6 @@ pub struct FeedConfig {
     pub erapi_base_url: String,
     /// Frankfurter REST base URL (`/latest`), the keyless ECB FX-rate feed.
     pub frankfurter_base_url: String,
-    /// Pyth Hermes base URL (`/v2/updates/price/latest`).
-    pub pyth_base_url: String,
     /// Kraken public REST base URL (`/0/public/Ticker`).
     pub kraken_base_url: String,
     /// Coinbase Exchange REST base URL (`/products/{id}/ticker`).
@@ -728,17 +690,14 @@ impl Default for FeedConfig {
             fx_store_poll: Duration::from_secs(30),
             fair_price_poll: Duration::from_secs(5),
             // The primaries are keyless but not rate-limit-free, and one poll
-            // covers the whole roster in each case. A 5 s Hermes cadence tracks
-            // the anchor at the bot's own tick rate; the CEX basis legs move
+            // covers the whole roster in each case. The CEX basis legs move
             // slowly enough (a pegged token against its peg) that 15 s is ample.
-            pyth_poll: Duration::from_secs(5),
             kraken_poll: Duration::from_secs(15),
             coinbase_poll: Duration::from_secs(15),
             coingecko_base_url: "https://api.coingecko.com/api/v3".to_string(),
             coinmarketcap_base_url: "https://pro-api.coinmarketcap.com".to_string(),
             erapi_base_url: "https://open.er-api.com".to_string(),
             frankfurter_base_url: "https://api.frankfurter.dev/v1".to_string(),
-            pyth_base_url: "https://hermes.pyth.network".to_string(),
             kraken_base_url: "https://api.kraken.com".to_string(),
             coinbase_base_url: "https://api.exchange.coinbase.com".to_string(),
         }
@@ -823,8 +782,8 @@ impl Default for BotConfig {
             invalidate: InvalidateConfig::default(),
             fair_value: FairValueConfig {
                 // One bound used to cover legs whose cadences differ by orders
-                // of magnitude: Pyth republishes every second or so, while the
-                // Frankfurter fallback behind it is a once-a-working-day ECB
+                // of magnitude: an intraday tape prints every few seconds, while
+                // the Frankfurter fallback behind it is a once-a-working-day ECB
                 // reference. It was therefore set by the *slowest* leg —
                 // anything tighter dropped the fallback out of the composition
                 // permanently, which is the tier that keeps the six CEX-less
@@ -832,7 +791,7 @@ impl Default for BotConfig {
                 //
                 // That is now split by source class rather than by leg, which
                 // is the only split that can express it: a daily fix and a live
-                // Pyth tape sit on the *same* FX leg, so the leg never
+                // tape sit on the *same* FX leg, so the leg never
                 // identified the convention. See `LegStaleness`.
                 leg_stale: LegStaleness {
                     // Held where it was rather than tightened, on measurement.
@@ -846,13 +805,8 @@ impl Default for BotConfig {
                     // seconds. A materially tighter bound would reject readings
                     // during gaps that actually happened.
                     //
-                    // The standing cost is unchanged and worth restating: a
-                    // dead Pyth is not caught for the width of this bound. Pyth
-                    // ages from its `publish_time` rather than from receipt, so
-                    // a frozen FX session does go stale here rather than
-                    // reading as perpetually fresh. Recalibratable; the
-                    // supporting measurements are dev-stack figures recorded in
-                    // the issue, not production figures.
+                    // Recalibratable; the supporting measurements are dev-stack
+                    // figures recorded in the issue, not production figures.
                     tape: Duration::from_secs(15 * 60),
                     // The reference bound is the crate default, sized to clear
                     // the longest gap between two published fixes rather than
@@ -1258,33 +1212,6 @@ mod tests {
             }
         }
         assert_eq!(MAINNET_USDC.to_string(), listed("USDC"));
-    }
-
-    /// Every market names a Pyth FX feed, and each id is a distinct 32-byte
-    /// hex string. A duplicated id would silently anchor two currencies on one
-    /// cross — the copy-paste failure this roster is most exposed to.
-    #[test]
-    fn every_market_has_a_distinct_pyth_feed() {
-        use std::collections::HashSet;
-        let mut ids = HashSet::new();
-        for m in MARKETS {
-            assert_eq!(
-                m.pyth_feed_id.len(),
-                64,
-                "{} pyth feed id is 32 bytes of hex",
-                m.symbol
-            );
-            assert!(
-                m.pyth_feed_id.chars().all(|c| c.is_ascii_hexdigit()),
-                "{} pyth feed id is hex",
-                m.symbol
-            );
-            assert!(
-                ids.insert(m.pyth_feed_id),
-                "{} reuses another market's pyth feed",
-                m.symbol
-            );
-        }
     }
 
     /// The CEX tiers are opt-in per token and must not be invented: only EURC

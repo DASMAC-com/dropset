@@ -2025,7 +2025,7 @@ mod tests {
     fn leg_samples_record_the_consensus_and_skip_legs_that_resolved_to_nothing() {
         let legs = Legs {
             fx: Candidates::none().push(
-                "pyth-hermes",
+                "oanda",
                 Some(Reading::with_confidence(
                     1.14,
                     Duration::from_secs(2),
@@ -2064,8 +2064,7 @@ mod tests {
     #[test]
     fn the_two_single_source_states_are_recorded_distinctly() {
         let trusted = Legs {
-            fx: Candidates::none()
-                .push_trusted("pyth-hermes", Some(Reading::new(1.14, Duration::ZERO))),
+            fx: Candidates::none().push_trusted("oanda", Some(Reading::new(1.14, Duration::ZERO))),
             crypto_usdc: Candidates::none(),
             usdc_usd: Candidates::none(),
             crypto_stand_in: Candidates::none(),
@@ -2120,7 +2119,7 @@ mod tests {
         use dropset_fair_value::{FairValueConfig, FairValueEngine};
 
         let legs = Legs {
-            fx: one("pyth-hermes", 1.0),
+            fx: one("oanda", 1.0),
             crypto_usdc: one("coinbase", 1.020)
                 .push("kraken", Some(Reading::new(1.021, Duration::ZERO)))
                 .push("coingecko", Some(Reading::new(0.530, Duration::ZERO))),

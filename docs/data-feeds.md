@@ -230,14 +230,9 @@ same source to a forward sink and quotes off it.
   client: a base URL, a shared client, and `get_json(path, query)`.
   Consumers: the Coinbase reference feed, the FX and issuer-rate feeds,
   and the maker's own price polls.
-- **RPC-poll** (`feature = "rpc"`, the solana 3.x client tree) —
-  `RpcPollSource`, generalized over program id from the indexer's
-  original poll source: enumerate signatures backwards to the resume
-  cursor, then emit oldest-first, fetching each transaction at
-  `finalized` and flattening inner instructions into ordered, decoded
-  blobs. It is generic over an `RpcTransport` seam — the shape a geyser
-  transport would implement. Its one consumer, the prototype eCLOB
-  indexer, has been removed.
+- **RPC-poll** — a program signature walk once lived here behind an
+  `rpc` feature. Its one consumer, the prototype eCLOB indexer, was
+  removed, and the transport went with it.
 - **Streaming / WebSocket** (`feature = "stream"`) — a subscribe source
   for the low-latency bot path (a CEX ticker socket, an RPC
   `logsSubscribe`, or geyser). The first concrete adapter is the maker's
@@ -634,35 +629,19 @@ for rendering, that document for intent.
 | `maker_leg_contributions`                                          | maker bot           | Per-source fusion weights behind each leg's fused estimate                                     |
 | `feed_health`                                                      | maker bot *(today)* | Polled-source feed liveness, upserted in place                                                 |
 | `push_health`                                                      | maker bot *(today)* | Push-source transport state, upserted in place                                                 |
-| `parked_sources`, `parked_source_feeds`                            | market-data         | Parked-by-decision set, mirrored from code at every collector startup                          |
+| `parked_sources`, `parked_source_feeds`                            | *(none)*            | Parked-by-decision set, as last mirrored before its writer was removed                         |
 | Maker parameter tables *(planned)*                                 | maker go-between    | Slow parameters published to the bot                                                           |
 
 Adding a table means naming its writer here. A table with two writers is
 a design error, not a configuration choice.
 
-**The parked-source mirror is the one entry whose writer is plural, and
-it is a real exception to that rule rather than a loophole in it.** Every
-market-data collector writes the whole of both tables at startup, so an
-ordinary bring-up has **eight** processes writing them — nine binaries
-carry the call, but the ninth is the parked venue's own collector, which
-a bring-up deliberately does not start (that is what the park means, and
-`feeds/tests/parked_compose_agreement.rs` holds it). What the rule
-protects against
-is two writers holding *different* notions of a row and overwriting each
-other's — and that cannot arise here, because the content is a pure
-function of one compile-time constant (`PARKED_SOURCES` in
-`feeds/src/parked.rs`) through one code path
-(`market-data/src/parked_mirror.rs`). Two collectors racing write
-byte-identical rows differing only in `mirrored_at`.
-
-The alternative was considered and is worse in a way this document has
-already recorded: designating one writer means either electing a
-collector, which makes the mirror depend on whether that particular one
-is running, or adding a process of its own — the deploy-unit wiring that
-left er-api never running for weeks (`docs/dashboards.md` §8, item 3).
-So the honest statement of the rule is that a table wants one writer *of
-its content*, which this has; the plural is in how many processes replay
-it.
+**The parked-source tables have no writer.** The collectors used to
+mirror a compile-time parked set into them at every startup; that set
+and its mirror were removed with Pyth, its one entry. The tables remain
+because an applied migration created them. A database the mirror wrote
+to keeps Pyth's rows, so the dashboard joins still render it parked and
+the alert still exempts its frozen `feed_health` row (below); a fresh
+database holds no rows, and the joins exclude nothing.
 
 `feed_health` is the table to watch on that rule. It is maker-owned
 today — the maker is the only process wiring a `HealthReporter` — but it
@@ -673,14 +652,13 @@ second writer. At that point it should become a carve-out on the
 name) rather than quietly acquiring two app writers. The upsert SQL
 moving out of `bots/maker-bot/queries/` is the signal that has happened.
 
-**Operator action outstanding: delete the frozen `pyth-hermes` row.**
-Parking Pyth removed that feed's only writer, so its `feed_health` row is
-left with `last_ok_at` NULL and no process able to advance it. The
-staleness alert now excludes parked feeds, so it no longer fires on it —
-but the row itself is stale data that no code path will ever clean up,
-and it renders on any surface that does not carry the exclusion. On a
-database that has one (shared dev does, as of 2026-09-14; a fresh one
-never will):
+**Operator action outstanding: delete the frozen `pyth-hermes` row.** Parking,
+then removing, Pyth took that feed's only writer, so its `feed_health` row is
+left with `last_ok_at` NULL and no process able to advance it. The staleness
+alert now excludes parked feeds, so it no longer fires on it — but the row
+itself is stale data that no code path will ever clean up, and it renders on any
+surface that does not carry the exclusion. On a database that has one (shared
+dev does, as of 2026-09-14; a fresh one never will):
 
 ```sql
 DELETE FROM feed_health WHERE feed = 'pyth-hermes';
@@ -690,9 +668,7 @@ DELETE FROM feed_health WHERE feed = 'pyth-hermes';
 to every cleanup of accumulated state. A migration is replayed by every
 fresh database, so it would encode one database's history as schema
 history — and the runner checksums an applied migration's raw bytes, so
-it could never be corrected afterwards, only superseded. Un-parking Pyth
-needs no counterpart action: the tier would start writing its row again
-on its first successful poll.
+it could never be corrected afterwards, only superseded.
 
 `push_health` sits under the same watch for the same reason — a
 framework recorder (`LivenessReporter`), keyed by source name, with the
@@ -908,7 +884,7 @@ sources feed each leg and on what terms.
 
 | Role                             | Source                                                                             |
 | -------------------------------- | ---------------------------------------------------------------------------------- |
-| FX anchor (`fiat/USD`)           | Pyth Hermes FX + the FX roster below, all wired; ECB / Frankfurter daily reference |
+| FX anchor (`fiat/USD`)           | The FX roster below (OANDA, Twelve Data, Alpha Vantage); ECB / Frankfurter, er-api |
 | Basis (`token/fiat`, `USDC/USD`) | Coinbase `<token>/USDC` (wired), Kraken `<token>/USD` (wired)                      |
 | Peg truth                        | Kraken `USDC/USD` (wired); Circle / issuer redemption rate                         |
 | Token/USD, thin coverage         | CoinGecko / CoinMarketCap — reflexive, and the only basis source most markets have |
@@ -1025,14 +1001,13 @@ nothing was recorded. Each now also has a **store** collector writing into
 and makes a dislocation readable after the fact rather than only watchable
 live.
 
-| Collector                     | Shape                      | What it uniquely carries                                        |
-| ----------------------------- | -------------------------- | --------------------------------------------------------------- |
-| `market-data-pyth`            | Batched, roster from store | A published **confidence** half-width and a publisher timestamp |
-| `market-data-kraken`          | Batched, roster from env   | A real market print of `USDC/USD` — peg truth, wired            |
-| `market-data-coinbase-ticker` | One feed per product       | The prints **between** candle closes on the reference venue     |
-| `market-data-erapi`           | Batched, roster from env   | The only keyless **NGN**, and a blend of ≥3 upstreams per code  |
-| `market-data-frankfurter`     | Batched, roster from env   | The ECB reference fix itself — breadth, at a daily cadence      |
-| `market-data-orca`            | One feed per pinned pool   | The **on-chain** pool price — the route Jupiter actually takes  |
+| Collector                     | Shape                    | What it uniquely carries                                       |
+| ----------------------------- | ------------------------ | -------------------------------------------------------------- |
+| `market-data-kraken`          | Batched, roster from env | A real market print of `USDC/USD` — peg truth, wired           |
+| `market-data-coinbase-ticker` | One feed per product     | The prints **between** candle closes on the reference venue    |
+| `market-data-erapi`           | Batched, roster from env | The only keyless **NGN**, and a blend of ≥3 upstreams per code |
+| `market-data-frankfurter`     | Batched, roster from env | The ECB reference fix itself — breadth, at a daily cadence     |
+| `market-data-orca`            | One feed per pinned pool | The **on-chain** pool price — the route Jupiter actually takes |
 
 Three things about this tier are load-bearing.
 
@@ -1135,21 +1110,10 @@ uncertainty from bid/ask or cross-source spread instead. The 10 requests
 per 10 s per IP limit documented for Hermes is the old *public* limit,
 from before the gate, and no longer describes a path anyone can take.
 
-**So `market-data-pyth` is parked, and the table above lists a collector
-that no longer starts by default.** It sits behind the compose `pyth`
-profile and is not in `make collectors-up`; it will read dark in the
-ingestion dashboard's source-coverage panel, by decision rather than by
-fault, until a credential or a self-hosted endpoint exists. It is the
-first deliberately-parked source, and nothing yet distinguishes one from
-a genuinely broken collector on that panel — so treat every *other* dark
-source as a fault.
-
-One caveat on the self-hosting option, since the collector does not
-support it today: `market-data/src/bin/pyth.rs` resolves `pyth/api-key`
-unconditionally at startup, so pointing `BASE_URL` at a self-hosted
-Hermes still fails on the missing credential. Taking that path means
-making the credential optional there as well — deliberately left alone
-here rather than adding a config knob for an endpoint nobody runs yet.
+**The Pyth collector, the maker's Pyth tier and the parked-source
+mechanism have since been removed**; the account above records why.
+Self-hosting Hermes remains the free path back to a published
+confidence, and would arrive as a new adapter.
 
 The CEX WebSocket adapter remains **deliberately out of scope**: §13 holds
 that question, and its trigger is a *quoting* need, not a visualization
@@ -1250,17 +1214,15 @@ makes the join work: over 1608 overlapping minutes, `oanda` and
 (r = 0.993), which is the end-to-end check that both decoders and both
 timestamp paths are right.
 
-**The third intraday source already exists, and it is Pyth.** Read as a
-table of vendors, the roster above is two independent intraday sources
+**The third intraday source was Pyth, and it has been removed.** Read as
+a table of vendors, the roster above is two independent intraday sources
 with a daily-only third behind them — the stated two-source floor with
 no margin, and a two-input consensus can detect disagreement without
-being able to adjudicate it. That framing counts one source short of
-what is already wired. Pyth Hermes is keyless, intraday, publishes a
-confidence half-width, and is the one source designated believable on
-its own above. Where it is configured, the intraday composite already
-has **three** inputs, not two. How its readings reach the store is a
-separate question, answered by the tick tier above; what follows is
-only which currencies it covers.
+being able to adjudicate it. While Pyth Hermes was wired (intraday, with
+a published confidence half-width) it made the composite **three**
+inputs; it went keyed, was parked, and its collector and the maker's
+tier have since been removed, so two is the current count. What follows
+records which currencies it covered, as history.
 
 What is short is *configuration*, not vendors. Hermes publishes 290 FX
 feeds; measured against the roster on 2026-08-24:
@@ -1418,9 +1380,9 @@ rather than by oversight. Restoring it would raise every figure in this
 subsection, but that is a **commercial** question rather than a
 configuration one: the permanent free tier carries no API permissions, the
 advertised free key is a time-boxed trial, and FX access sits behind the
-paid tier. Hence parked dark rather than pending a config change, with the
-adapter kept so a future credential — or a self-hosted Hermes, once its
-credential is made optional (§8) — is a small change and not a rebuild.
+paid tier. Hence parked dark rather than pending a config change, and
+since removed: a future credential, or a self-hosted Hermes, would arrive
+as a new adapter.
 
 *The FX leg — intraday.* Both vendors quote all three pairs, over a
 14-day window at 60s granularity:
@@ -2120,12 +2082,11 @@ its own. These are the numbers the maker spec defers to:
 
 ### What is implemented today
 
-The first slice of the above ships as committed SQL in
-`market-data/analytics/` (see its README) plus an **FX analytics**
-dashboard beside the ingestion one, in the same provisioning tree.
-Four queries: the basis against an FX anchor in bps, and — the three
-that need only the venue's own candles — weekend versus weekday,
-behavior by FX session, and realized volatility by hour and regime.
+The first slice of the above ships as an **FX analytics** dashboard beside the
+ingestion one, in the same provisioning tree. Four queries: the basis against an
+FX anchor in bps, and — the three that need only the venue's own candles —
+weekend versus weekday, behavior by FX session, and realized volatility by hour
+and regime.
 
 The dashboard is ordered **raw first**: the plain price series for one
 selected venue and product, beside a table of what the store holds per
@@ -2570,21 +2531,15 @@ ______________________________________________________________________
   the former rather than trusting either alone.
 
   What remains genuinely open is narrower: whether a *streaming* FX
-  source (Pyth Hermes, already wired, or an OANDA price stream) should
-  also feed the store rather than only the maker. That is a latency
-  question for the quote path, not a history question, and it waits on a
-  consumer that needs sub-minute FX.
+  source (an OANDA price stream) should also feed the store rather than
+  only the maker. That is a latency question for the quote path, not a
+  history question, and it waits on a consumer that needs sub-minute FX.
+  Pyth Hermes, the other candidate, has been removed (§9).
 
-  **Half of that is now answered**: the tick tier (§9) polls Pyth into
-  the store on a batched roster, so the Pyth-into-the-store question is
-  settled and only the OANDA price stream is still open.
-
-  The related "is a third intraday source needed" question is
-  **resolved** (§9 "The free-tier FX roster"): Pyth is the third, it is
-  already wired, and the shortfall is five currency feeds left unwired
-  rather than a missing vendor. What that resolution leaves open is one
-  measurement, not a decision — **per-currency intraday coverage for
-  OANDA and Twelve Data across the roster**.
+  The related "is a third intraday source needed" question was answered
+  with Pyth (§9 "The free-tier FX roster"), and reopens with its removal.
+  What stays open beside it is one measurement — **per-currency intraday
+  coverage for OANDA and Twelve Data across the roster**.
 
   **Partly measured 2026-09-11/12.** The three MVP pairs are done and
   their result is in §9 "MVP-pair redundancy, measured": both vendors

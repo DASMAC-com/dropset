@@ -12,8 +12,8 @@
 //!   bot path).
 //!
 //! Transports are feature-gated ([`HttpClient`] behind `http`,
-//! `RpcPollSource` behind `rpc`, [`ChannelSource`] behind `stream`) so a
-//! consumer compiles only the transport it uses. The concrete venue adapters
+//! [`ChannelSource`] behind `stream`) so a consumer compiles only the
+//! transport it uses. The concrete venue adapters
 //! built on them live in [`venues`] — written once here rather than stranded
 //! in whichever app needed one first, so a collector and a bot share the same
 //! source and differ only in which sink they wire it to. The design is
@@ -49,13 +49,6 @@
 //! A keyed venue's credential is resolved through [`secrets`], never read from
 //! the environment by an adapter: an adapter takes its key as an argument, and
 //! the app decides which store it came from.
-//!
-//! One state sits outside the health axes entirely: a source may be *parked* —
-//! configured out by decision rather than failing — which [`PARKED_SOURCES`]
-//! declares and [`parked_source`] looks up. The health tables cannot express
-//! that (they report on pollers that are running), and a parked source spawned
-//! anyway logs a failure every poll forever, so the decision is declared in
-//! code and read at the spawn site.
 
 mod backfill;
 mod best_effort;
@@ -64,7 +57,6 @@ mod damped;
 mod forward;
 mod health;
 mod liveness;
-mod parked;
 mod record;
 mod runner;
 pub mod secrets;
@@ -84,7 +76,6 @@ pub use health::{
 // [`ChannelSource`] to have a socket worth reporting on. Gating would make a
 // consumer enable a transport feature to name a state.
 pub use liveness::{LinkState, LivenessReporter, LivenessUpdate};
-pub use parked::{parked_source, ParkedSource, PARKED_SOURCES};
 pub use record::Batch;
 pub use runner::{
     run, run_until, run_until_with_metrics, run_with_metrics, BatchStats, FeedMetrics, NoopMetrics,
@@ -117,11 +108,6 @@ mod testing;
 // REST adapter rides `http`, and the one chain-state adapter (`orca`) rides its
 // own feature.
 pub mod venues;
-
-#[cfg(feature = "rpc")]
-mod rpc;
-#[cfg(feature = "rpc")]
-pub use rpc::{InnerIx, RawTx, RpcPollSource, RpcTransport};
 
 #[cfg(feature = "stream")]
 mod stream;

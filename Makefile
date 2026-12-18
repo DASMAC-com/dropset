@@ -251,15 +251,11 @@ test-parity: check-nextest program-parity
 # `postgres_ci_wiring.py` (a lint hook) fails when a crate gains a Docker-gated
 # test without being named in POSTGRES_TEST_CRATES.
 #
-# An empty list runs nothing and succeeds, rather than calling nextest, which
-# exits non-zero when given no test to run. A crate added here runs under
-# nextest, in one invocation so the shared dependency graph compiles once; the
-# CI job then needs its toolchain steps back too. `--run-ignored all` also runs
-# every #[ignore]d test the crate has, so a crate whose ignored tests need a
-# network or a credential (market-data's `oanda_direction`, feeds'
-# `tls_distrust`) needs a `-E 'not binary_id(...)'` filter for them, and feeds
-# needs its transport features named, since `-p` enables none (docs/ci.md,
-# "Tests (Postgres)").
+# The listed crates run under nextest in one invocation, so the shared
+# dependency graph compiles once; an empty list runs nothing and succeeds.
+# `--run-ignored all` also runs every #[ignore]d test a crate has, so a crate
+# added here whose ignored tests need a network or a credential needs a
+# `-E 'not binary_id(...)'` filter for them (docs/ci.md, "Tests (Postgres)").
 POSTGRES_TEST_CRATES := dropset-node
 
 # The node's process tests share one Postgres for the whole run rather than
@@ -791,7 +787,7 @@ FRONTEND_LOG ?= /tmp/dropset-frontend.log
 DEMO_FRONTEND = $(MAKE) --no-print-directory frontend-localnet \
 	>$(FRONTEND_LOG) 2>&1 </dev/null
 DEMO_DOWN = docker compose -f infra/localnet/docker-compose.yml \
-	--profile taker --profile fx --profile pyth down --remove-orphans
+	--profile fx down --remove-orphans
 # Make runs a `$(MAKE)` line even under `-n`, so `make -n demo` arms this trap
 # for real; the guard keeps a dry run from taking the live stack down. It reads
 # `MFLAGS`, which carries flags but never variable assignments, minus the long
@@ -858,9 +854,9 @@ explorer-down: check-docker
 
 # Nuke the localnet Docker state for a cold start, KEEPING the recorded market
 # data: stop and remove every stack container (explorer, migrate, collectors,
-# grafana, bots, postgres — both the `taker` and `fx` profiles included), drop
-# any orphans, remove the untagged images compose built locally (migrate +
-# collectors + bots), and prune the build cache.
+# grafana, postgres — the `fx` profile included), drop any orphans, remove the
+# untagged images compose built locally (migrate + collectors), and prune the
+# build cache.
 # The named postgres volume survives; `clean-docker-volume` below is the only
 # target that destroys it.
 #
@@ -870,11 +866,6 @@ explorer-down: check-docker
 # backfilled at any depth, so a dropped volume is unrecoverable data rather
 # than a rebuild. This target used to pass `-v` and take the volume with it;
 # the split exists so the destructive half has to be named on purpose.
-#
-# Both profiles are named explicitly, and that is a fix rather than a
-# flourish: `down` only reaches services in the profiles it is given, so the
-# previous lone `--profile taker` left the three keyed FX collectors running
-# behind what called itself a full reset.
 #
 # The container removal takes each container's logs with it. `--rmi local`
 # removes only untagged local builds, so the tagged explorer image
@@ -890,7 +881,7 @@ explorer-down: check-docker
 # targets (`collectors-down` / `explorer-down`) — each is
 # scoped precisely because `postgres` is shared.
 CLEAN_DOWN = docker compose -f infra/localnet/docker-compose.yml \
-	--profile taker --profile fx down --rmi local --remove-orphans
+	--profile fx down --rmi local --remove-orphans
 .PHONY: clean-docker
 clean-docker: check-docker
 	$(CLEAN_DOWN)
@@ -933,17 +924,6 @@ clean-docker-volume: check-docker
 # also daily, and the one source that is deliberately never a live-quote
 # lead). The two daily tiers overlap everywhere except NGN, which the ECB
 # set does not carry — so er-api remains its only keyless source.
-# er-api took the slot Pyth vacated, and Frankfurter is the fifth added
-# on top; the paragraph below is about that earlier fourth, not either
-# of them.
-#
-# Pyth Hermes used to be the fourth and is no longer started here. It went
-# from keyless to keyed on 2026-08-26 and Pyth sells no usable free API tier,
-# so on any machine running this stack it would start, find no credential,
-# exit, and restart forever. It keeps its compose service behind a `pyth`
-# profile; start it deliberately once a key exists. Dropping it costs the only
-# FX confidence half-width we collect — the pricing and the open
-# self-host-or-degrade decision are in docs/data-feeds.md §9.
 #
 # The three credentialed venues (`KEYED_UP` below) come up in the same breath,
 # behind a gate on the secrets enclave existing. There is deliberately no
@@ -984,12 +964,6 @@ collectors-up: check-docker
 		|| $(BUILD_HINT)
 	@$(KEYED_UP)
 
-# Both profiles, because a profiled service is only addressable under a
-# profile that is enabled: the keyed three live in `fx` (`FX_COMPOSE` carries
-# it) and `pyth` lives in its own. Naming pyth under `fx` alone silently
-# skipped it while removing every other collector in this list — measured,
-# compose exits 0 and says nothing for a service behind a disabled profile,
-# while erroring `no such service` for a name it does not know at all.
 # Every service group here is a variable — grafana aside — rather than a
 # second copy of the list: a teardown that loses a name fails quietly,
 # leaving the container up for the next bring-up to reuse. Grafana stays
@@ -998,8 +972,8 @@ collectors-up: check-docker
 # `KEYLESS_SERVICES` would make that variable's name lie.
 .PHONY: collectors-down
 collectors-down: check-docker
-	$(FX_COMPOSE) --profile pyth rm -sf $(KEYLESS_SERVICES) grafana \
-		$(PYTH_SERVICES) $(KEYED_SERVICES)
+	$(FX_COMPOSE) rm -sf $(KEYLESS_SERVICES) grafana \
+		$(KEYED_SERVICES)
 
 # Grafana alone, on http://localhost:3200, serving the provisioned
 # dashboards (market-data/grafana/, docs/data-feeds.md
@@ -1123,14 +1097,6 @@ KEYED_SERVICES = oanda twelvedata alphavantage
 # keyed endpoint from the enclave, so `FX_UP` below names it as well.
 KEYLESS_SERVICES = coinbase coinbase-ticker kraken erapi frankfurter orca \
 	estimator
-# Pyth is removal-only, and the asymmetry is the point: no target here starts
-# it (it went keyed and is started deliberately once a key exists — see the
-# `collectors-up` comment above), but `collectors-down` still removes it so a
-# hand-started container is not left for the next bring-up to reuse. A single
-# home for that profile's list, not a discovery mechanism: compose cannot
-# enumerate a profile's members, so a service added to `pyth` still has to be
-# added here.
-PYTH_SERVICES = pyth
 FX_COMPOSE = docker compose -f infra/localnet/docker-compose.yml --profile fx
 # `--build` for the same reason as `collectors-up` above: without it these
 # services keep whichever image another worktree last built.
@@ -1303,34 +1269,6 @@ KEYED_UP = affected='OANDA, Twelve Data and Alpha Vantage'; \
 	reason="started, then stopped or restarted — try: \
 	$(FX_COMPOSE) logs $$dead"; \
 	$(KEYED_WARN); fi; fi
-
-# Localnet bot stack: the maker bot (infra/localnet). It signs with the repo
-# keys/ keypairs and reaches the host-run validator at
-# host.docker.internal:8899. Needs a running validator with the market
-# bootstrapped and seeded (the tui control plane). First run builds the Rust
-# image (slow); later runs reuse the cargo-chef dependency cache. The taker is
-# opt-in (`taker-up`), never started here — the demo market stays quiet until
-# an operator asks for organic flow.
-.PHONY: bots-up
-bots-up: check-docker
-	docker compose -f infra/localnet/docker-compose.yml \
-		up -d --quiet-pull maker-bot || $(BUILD_HINT)
-.PHONY: bots-down
-bots-down: check-docker
-	docker compose -f infra/localnet/docker-compose.yml \
-		rm -sf maker-bot taker-bot
-
-# Opt-in localnet flow: start / stop the benign stochastic taker so the seeded
-# books move and the maker takes fills. Off by default (gated behind the compose
-# `taker` profile); flip it on for a walkthrough, off to leave the market quiet.
-.PHONY: taker-up
-taker-up: check-docker
-	docker compose -f infra/localnet/docker-compose.yml \
-		--profile taker up -d --quiet-pull taker-bot || $(BUILD_HINT)
-.PHONY: taker-down
-taker-down: check-docker
-	docker compose -f infra/localnet/docker-compose.yml \
-		rm -sf taker-bot
 
 # === Repo tooling ===
 

@@ -9,11 +9,10 @@
 //! exits — a second signal exits at once. `--dry-run` instead polls the tiered feeds
 //! once and prints the reference each market *would* stamp — the wiring check
 //! that every venue is reachable and decoding, with no validator and no writes.
-//! Pass `--drop <tier>` (repeatable: `pyth`, `coinbase`, `kraken`, `coingecko`,
-//! `cmc`, `fx`, `erapi`) in a dry run to suppress a tier and watch the cascade
-//! fall through to the next one — dropping `pyth` is how you check the daily FX
-//! references still carry the anchor, and dropping `fx` leaves er-api as the
-//! only one, which is the shape the NGN markets run in permanently.
+//! Pass `--drop <tier>` (repeatable: `coinbase`, `kraken`, `coingecko`, `cmc`,
+//! `fx`, `erapi`) in a dry run to suppress a tier and watch the cascade fall
+//! through to the next one — dropping `fx` leaves er-api as the only daily FX
+//! reference, which is the shape the NGN markets run in permanently.
 //!
 //! Flags:
 //!   --cluster <name>       localnet (default) | mainnet
@@ -29,7 +28,7 @@
 //!                          re-centering only on a trigger (default: active)
 //!   --recenter             passive only: re-center once on the first tick
 //!   --dry-run              poll feeds and print the intended quotes, then exit
-//!   --drop <tier>          dry-run only: suppress pyth | coinbase | kraken |
+//!   --drop <tier>          dry-run only: suppress coinbase | kraken |
 //!                          coingecko | cmc | fx | erapi
 
 use anyhow::{anyhow, Context, Result};
@@ -38,11 +37,11 @@ use dropset_fair_value::{
 };
 use dropset_feeds::venues::{
     CmcSource, CoinGeckoSource, CoinbaseTicker, ErApiSource, FrankfurterSnapshotSource,
-    FrankfurterSource, KrakenSource, PythFeed, PythHermesSource,
+    FrankfurterSource, KrakenSource,
 };
 use dropset_feeds::{
-    connect_lazy, forward_channel, parked_source, redact_to_origin, run_until,
-    run_until_with_metrics, HttpClient, RunConfig, Sink, Source, MAX_ERROR_CHARS, PARKED_SOURCES,
+    connect_lazy, forward_channel, redact_to_origin, run_until, run_until_with_metrics, HttpClient,
+    RunConfig, Sink, Source, MAX_ERROR_CHARS,
 };
 use dropset_maker_bot::cluster::{self, Cluster};
 use dropset_maker_bot::config::{
@@ -58,7 +57,7 @@ use dropset_maker_bot::quote_state::QuoteStateStore;
 use dropset_maker_bot::session_fence::SessionFenceSource;
 use dropset_maker_bot::tasks::{
     FeedReceivers, SOURCE_CMC, SOURCE_COINBASE, SOURCE_COINGECKO, SOURCE_ERAPI, SOURCE_FRANKFURTER,
-    SOURCE_KRAKEN, SOURCE_PYTH,
+    SOURCE_KRAKEN,
 };
 use dropset_maker_bot::telemetry::{self, Telemetry};
 use dropset_maker_bot::{chain, fills, tasks};
@@ -507,31 +506,6 @@ enum HealthRow {
     Skip,
 }
 
-/// Pyth's **bare venue token**, the key `PARKED_SOURCES` is indexed by.
-///
-/// Deliberately not [`SOURCE_PYTH`], which is the fusion attribution tag
-/// (`pyth-hermes`) and would silently match no park record — the two
-/// vocabularies are separate on purpose and this is the kind of mix-up that
-/// fails by returning `None`, i.e. by reading as "not parked". Spelled here
-/// rather than imported from the adapter for the same reason `SOURCE_ERAPI` is:
-/// agreeing with a collector's `spot_ticks.source` today is convenient, not an
-/// invariant either side guarantees.
-const VENUE_PYTH: &str = "pyth";
-
-/// A receiver for a tier that will never deliver: an empty channel whose sender
-/// is dropped immediately.
-///
-/// `drain_into` treats `Closed` exactly as it treats `Empty` — it stops and
-/// leaves the cache alone — so a parked tier's cache stays empty and its leg
-/// resolves to `None`, which is the same state a spawned-but-failing tier
-/// reaches. That equivalence is the point: parking a source changes what gets
-/// logged, not how the cascade prices. A unit test in `tasks.rs` pins the
-/// `Closed`-drains-like-`Empty` half that this function relies on.
-fn parked_receiver<T: Clone>() -> broadcast::Receiver<T> {
-    let (_, rx) = broadcast::channel(1);
-    rx
-}
-
 /// Spawn a feeds `source` on `rt`, forwarding its records onto an in-process
 /// live sink, and return the receiver the supervisor drains. The runner is
 /// given a never-resolving shutdown (`pending`) so it lives with the process: a
@@ -544,12 +518,7 @@ fn parked_receiver<T: Clone>() -> broadcast::Receiver<T> {
 /// with a health recorder attached, which is what makes the `feed_health`
 /// table complete by construction: the recorder keys on the source's own name,
 /// so a venue adapter added later reports without this function learning
-/// anything about it. That completeness now has one exception: a caller that
-/// gates on `PARKED_SOURCES` — today only the Pyth tier — skips this function
-/// entirely for a parked venue, which then contributes no health row at all
-/// (see `parked_receiver`). Note the exception is a property of the *call
-/// site*, not of the set: an entry nobody gated on still reaches this function
-/// and still reports.
+/// anything about it.
 ///
 /// When telemetry is disabled the plain `run_until` is
 /// used, so a run with no database costs nothing rather than reporting into a
@@ -604,8 +573,6 @@ where
 /// the live path and `--dry-run` batch identically instead of each rebuilding
 /// the rosters from `MarketConfig` and drifting apart.
 struct FeedRoster {
-    /// Pyth FX feeds, deduped by currency — several markets can track one fiat.
-    pyth: Vec<PythFeed>,
     /// Kraken pairs: each listed token, plus the shared USDC/USD peg leg.
     kraken: Vec<String>,
     /// Coinbase product ids, one source each (the ticker endpoint is per
@@ -629,21 +596,6 @@ impl FeedRoster {
         let mut currencies: Vec<String> = markets.iter().map(|m| m.currency.to_string()).collect();
         currencies.sort_unstable();
         currencies.dedup();
-
-        // One Pyth feed per *currency*, not per market: two tokens tracking the
-        // same fiat share one cross, and asking Hermes for it twice would only
-        // pay the request twice.
-        let mut pyth: Vec<PythFeed> = Vec::new();
-        for m in markets {
-            if pyth.iter().any(|f| f.key == m.currency) {
-                continue;
-            }
-            pyth.push(if m.pyth_invert {
-                PythFeed::inverted(m.currency, m.pyth_feed_id)
-            } else {
-                PythFeed::direct(m.currency, m.pyth_feed_id)
-            });
-        }
 
         // The USDC peg leg rides the batched Kraken call the token pairs use.
         let mut kraken: Vec<String> = markets
@@ -681,7 +633,6 @@ impl FeedRoster {
             .collect();
 
         Self {
-            pyth,
             kraken,
             coinbase,
             coingecko,
@@ -705,37 +656,6 @@ fn spawn_price_feeds(
     roster: &FeedRoster,
     telemetry: &Telemetry,
 ) -> Result<FeedReceivers> {
-    // Keyless on purpose: the bot resolves no secrets, and wiring a credential
-    // into it is deliberately out of scope here. Against a self-hosted Hermes
-    // it works unchanged — but `pyth_base_url` is a compile-time default with
-    // no override, so reaching one is a code edit that also clears the park.
-    let pyth = match parked_source(VENUE_PYTH) {
-        // Parked: don't spawn a poller that cannot succeed. Keyless against
-        // upstream Hermes every poll 401s, and the runner logs one `warn!` per
-        // poll for the life of the process — a per-tick failure report for a
-        // tier that is off by decision, which is noise rather than signal.
-        Some(park) => {
-            // `eprintln!` with a `[feed]` tag, matching this file's own
-            // diagnostics: the `tracing` macros here belong to the feeds crate,
-            // whose output the subscriber in `main` renders, and the bot is not
-            // a direct dependent of `tracing`.
-            eprintln!(
-                "[feed] {} parked by decision since {} — {}",
-                park.venue, park.since, park.reason
-            );
-            parked_receiver()
-        }
-        None => spawn_feed(
-            rt,
-            PythHermesSource::new(&cfg.pyth_base_url, None, roster.pyth.clone())?,
-            RunConfig {
-                poll_interval: cfg.pyth_poll,
-                error_backoff: FEED_ERROR_BACKOFF,
-            },
-            telemetry,
-            HealthRow::Report,
-        ),
-    };
     let kraken = spawn_feed(
         rt,
         KrakenSource::new(&cfg.kraken_base_url, roster.kraken.clone())?,
@@ -904,7 +824,6 @@ fn spawn_price_feeds(
         HealthRow::Report,
     );
     Ok(FeedReceivers {
-        pyth,
         kraken,
         coinbase,
         coingecko,
@@ -954,15 +873,6 @@ fn dry_run(cfg: &BotConfig, args: &Args) -> Result<()> {
     // Each tier is polled once. A failed poll leaves the tier empty, as a
     // suppressed one does, so the cascade below shows what still prices — but
     // it says why on stderr, so the two are never mistaken for each other.
-    let pyth = if drop("pyth") {
-        Default::default()
-    } else {
-        // Keyless for the same reason as the live path above.
-        dry_run_tier(
-            "pyth",
-            rt.block_on(PythHermesSource::new(&cfg.feeds.pyth_base_url, None, roster.pyth)?.poll()),
-        )
-    };
     let kraken = if drop("kraken") {
         Default::default()
     } else {
@@ -1106,10 +1016,9 @@ fn dry_run(cfg: &BotConfig, args: &Args) -> Result<()> {
     };
 
     println!(
-        "Tiers live: pyth {} feeds, coinbase {} products, kraken {} pairs, \
+        "Tiers live: coinbase {} products, kraken {} pairs, \
          coingecko {} ids, coinmarketcap {} ids, fx {} currencies, \
          erapi {} currencies, fx-store {} rows",
-        pyth.len(),
         coinbase.len(),
         kraken.len(),
         cg.len(),
@@ -1120,22 +1029,6 @@ fn dry_run(cfg: &BotConfig, args: &Args) -> Result<()> {
     );
     if !args.drop.is_empty() {
         println!("Suppressed tiers: {}", args.drop.join(", "));
-    }
-    // A dry run still POLLS a parked venue, unlike the live path which does not
-    // spawn it: this is the wiring check, so "has it come back, does my
-    // self-hosted instance answer" is exactly the question being asked, and a
-    // check that declines to check is worthless. What the live path avoids is
-    // the per-poll warning of a permanent poller, which one deliberate poll
-    // does not have. Naming the park here is what keeps an empty tier from
-    // reading as a fault — the same ambiguity, in the surface where a zero is
-    // printed rather than rendered.
-    for park in PARKED_SOURCES {
-        // Same field order as the live path's `[feed]` line: the venue is the
-        // subject of the sentence, so it leads.
-        println!(
-            "Parked by decision: {} since {} — {}",
-            park.venue, park.since, park.reason
-        );
     }
     // Column widths fit the longest value each can take: `Unverified` for
     // health, and a pinned basis rendered as `1.0000 pinned`.
@@ -1183,19 +1076,10 @@ fn dry_run(cfg: &BotConfig, args: &Args) -> Result<()> {
         .push(SOURCE_KRAKEN, q(kraken.get(USDC_KRAKEN_PAIR).copied()))
         .push(SOURCE_COINGECKO, q(cg.get(USDC_COINGECKO_ID).copied()));
     for &m in &markets {
-        // FX anchor: Pyth carries its confidence half-width and is the source
-        // designated believable on its own; the ECB reference corroborates it.
-        // A dry run has no wall-clock history, so every reading is age zero and
-        // `pyth_reading`'s publish-time ageing has nothing to bite on — the
-        // point here is which sources answered, not staleness.
-        let fx_pyth = pyth.get(m.currency).map(|p| match p.confidence {
-            Some(conf) => Reading::with_confidence(p.value, now, conf),
-            None => Reading::new(p.value, now),
-        });
         // The store's intraday tapes, then the reference class — the same
         // order and the same designations as `FeedHub::legs`, which the two
         // collections must agree on or a dry run stops predicting the live mid.
-        let mut fx_q = Candidates::none().push_trusted(SOURCE_PYTH, fx_pyth);
+        let mut fx_q = Candidates::none();
         if let Some(product) = fx_store::fx_product_id(m.currency) {
             for source in fx_store::FX_STORE_SOURCES {
                 // Aged honestly from the row's own publication stamp, NOT at
@@ -1418,19 +1302,12 @@ mod tests {
         }
     }
 
-    /// One Pyth feed per *currency*, not per market — and every venue roster
-    /// deduped, so no batch asks a venue for the same symbol twice.
+    /// Every venue roster deduped, so no batch asks a venue for the same
+    /// symbol twice.
     #[test]
     fn feed_roster_batches_each_symbol_exactly_once() {
         let markets = args(&[]).selected();
         let roster = FeedRoster::for_markets(&markets);
-
-        let currencies: Vec<&str> = roster.pyth.iter().map(|f| f.key.as_str()).collect();
-        let mut deduped = currencies.clone();
-        deduped.sort_unstable();
-        deduped.dedup();
-        assert_eq!(currencies.len(), deduped.len(), "duplicate Pyth currency");
-
         for (label, len, deduped_len) in [
             ("kraken", roster.kraken.len(), dedup_len(&roster.kraken)),
             (
@@ -1474,32 +1351,10 @@ mod tests {
         assert!(roster.coinbase.is_empty());
         // Neither is on Kraken either — only the shared peg pair remains.
         assert_eq!(roster.kraken, vec![USDC_KRAKEN_PAIR.to_string()]);
-        // But both still get an FX anchor and an index fallback.
-        assert_eq!(roster.pyth.len(), 2);
+        // But both still get an FX reference and an index fallback.
         assert_eq!(
             roster.currencies,
             vec!["IDR".to_string(), "ZAR".to_string()]
         );
-    }
-
-    /// The inversion flag has to travel with the feed id, not be re-derived —
-    /// most roster currencies are published as `USD/<ccy>` and only EUR, GBP
-    /// and AUD the other way, so the direction is a per-market fact.
-    #[test]
-    fn pyth_feeds_carry_each_markets_own_direction() {
-        // AUDD and CADC are here because the doc above now names AUD as one
-        // of the three non-inverted crosses, and the two new markets are
-        // where that claim is newly true — asserting only EUR and ZAR would
-        // leave the diff's own direction claim unexercised.
-        let markets = args(&["EURC", "ZARP", "AUDD", "CADC"]).selected();
-        let roster = FeedRoster::for_markets(&markets);
-        let eur = roster.pyth.iter().find(|f| f.key == "EUR").unwrap();
-        let zar = roster.pyth.iter().find(|f| f.key == "ZAR").unwrap();
-        let aud = roster.pyth.iter().find(|f| f.key == "AUD").unwrap();
-        let cad = roster.pyth.iter().find(|f| f.key == "CAD").unwrap();
-        assert!(!eur.invert, "EUR/USD is published direct");
-        assert!(zar.invert, "ZAR is published as USD/ZAR");
-        assert!(!aud.invert, "AUD/USD is published direct");
-        assert!(cad.invert, "CAD is published as USD/CAD");
     }
 }

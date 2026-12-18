@@ -1,10 +1,8 @@
 //! Registering this collector's roster in the instruments dimension.
 //!
-//! The exact mirror of [`crate::pyth_roster`]: that module *reads* roster
-//! reference data the store owns, and this one *writes* the roster the
-//! environment owns into the store. Both run once, at startup, for the same
-//! reason — a process whose effective roster is fixed at start can state it in
-//! one log line.
+//! This *writes* the roster the environment owns into the store, once, at
+//! startup — a process whose effective roster is fixed at start can state it
+//! in one log line.
 //!
 //! **Why the collectors write this rather than a view deriving it from the
 //! measurement tables.** Because `product_id` leads no index on either of them,

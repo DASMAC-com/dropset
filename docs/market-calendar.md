@@ -252,11 +252,10 @@ encodings predict identical instants.
 The repo was heading for two authorities on this, which would have
 drifted:
 
-- `market-data/analytics/session_windows.sql` and
-  `weekend_vs_weekday.sql` already resolve sessions and the FX week
-  through Postgres `AT TIME ZONE`, against the IANA database, and
-  argue explicitly that fixed UTC hours are wrong for most of any
-  window longer than a few months.
+- The analytics SQL (session windows, weekend versus weekday, since removed)
+  resolved sessions and the FX week through Postgres `AT TIME ZONE`, against the
+  IANA database, and argued explicitly that fixed UTC hours are wrong for most
+  of any window longer than a few months.
 - The ingestion design specified an authored DST transition table in
   Rust, on a standing "no timezone crate, store UTC instants only"
   decision.

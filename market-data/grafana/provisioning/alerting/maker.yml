@@ -167,16 +167,11 @@ groups:
   # never-answered feed, with nothing in a diff to show it.
   #
   # `parked_source_feeds` holds the `feed_health.feed` spellings each park
-  # silences, mirrored from `PARKED_SOURCES` in `feeds/src/parked.rs` by the
-  # collectors at startup. The join is a plain equality on one vocabulary
-  # because that table exists to carry the bare-token-to-framework-name bridge
-  # in code rather than here -- see `0016_parked_sources.sql`.
-  #
-  # The live instance: Pyth's row has sat `last_ok_at` NULL since the park
-  # removed its only writer, firing continuously with nothing left running that
-  # could ever clear it. The row itself
-  # is retired by an operator DELETE (`docs/data-feeds.md` §8); this exclusion
-  # is what keeps the next park from doing the same thing.
+  # silenced. Its writer, a collector-startup mirror of a `feeds` constant, was
+  # removed with Pyth, the one park. A database the mirror wrote to keeps its
+  # `pyth-hermes` row, so this exclusion still holds the frozen row quiet there
+  # until an operator deletes it; a fresh database has nothing to exclude
+  # (`docs/data-feeds.md` §8).
   - annotations:
       description: >-
         A feed source has not completed a successful poll in over 30 minutes

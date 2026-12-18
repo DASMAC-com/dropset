@@ -1,10 +1,9 @@
 # AWS infrastructure (CloudFormation)
 
-Account foundation for the market-data warehouse and any later AWS
-work. These templates stand up the network and identity baseline that
-the warehouse stack (S3 + RDS + Fargate collectors, authored separately)
-attaches to. The node's stacks stand apart, with their own network and
-roles in us-east-1: see "The node's shared stacks" below.
+Account foundation for Dropset's AWS work. These templates stand up the
+network and identity baseline a service stack attaches to. The node's
+stacks stand apart, with their own network and roles in us-east-1: see
+"The node's shared stacks" below.
 
 Templates are CloudFormation YAML. They are deliberately plain and
 parameterized — no CDK, no hard-coded account ids, regions, or CIDRs.
@@ -167,7 +166,7 @@ create IAM roles, and it cannot pass a role to CloudFormation
    exports — verified before the rename — which is what made it free to
    take now rather than later.
 
-A stack that creates IAM (the warehouse stack's task roles), or that
+A stack that creates IAM (a service stack's task roles), or that
 passes a role when created (the node service stacks), deploys from the
 admin login, as the baseline does; `PowerUserAccess` deploys the rest
 directly. The `*-agent-provisioning` role is inert by decision: no

@@ -18,13 +18,11 @@
 //!   batching is not on offer and one source covers one product. [`coinbase`]
 //!   is both cases: its candles endpoint pages its own backfill, and its
 //!   ticker endpoint yields one spot price.
-//! - **Batched venues richer than a price** — [`pyth`] and [`erapi`] batch like
-//!   the first group but carry more than a rate, so neither rides [`Quotes`]'
-//!   bare `f64`. Pyth yields a confidence half-width and a publish time
-//!   alongside each rate, which is what makes it the FX anchor's *primary* tier
-//!   rather than another fallback; [`erapi`] yields the provider's own refresh
-//!   instants, without which a once-daily snapshot would be stored as though it
-//!   described the moment it happened to be fetched.
+//! - **Batched venues richer than a price** — [`erapi`] batches like the first
+//!   group but carries more than a rate, so it does not ride [`Quotes`]' bare
+//!   `f64`: it yields the provider's own refresh instants, without which a
+//!   once-daily snapshot would be stored as though it described the moment it
+//!   happened to be fetched.
 //! - **Chain-state venues** — [`orca`] reads a pool account over JSON-RPC
 //!   rather than a REST endpoint, so it rides its own `orca` feature and its own
 //!   endpoint failover rather than [`crate::HttpClient`]. Per product, like the
@@ -116,8 +114,6 @@ pub mod oanda;
 #[cfg(feature = "orca")]
 pub mod orca;
 #[cfg(feature = "http")]
-pub mod pyth;
-#[cfg(feature = "http")]
 pub mod twelvedata;
 
 #[cfg(feature = "http")]
@@ -138,8 +134,6 @@ pub use kraken::KrakenSource;
 pub use oanda::OandaCandles;
 #[cfg(feature = "orca")]
 pub use orca::{OrcaSpot, RpcFailover};
-#[cfg(feature = "http")]
-pub use pyth::{FxQuote, PythFeed, PythHermesSource};
 #[cfg(feature = "http")]
 pub use twelvedata::TwelveDataCandles;
 

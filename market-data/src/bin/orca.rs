@@ -29,7 +29,6 @@ use dropset_feeds::{
 use dropset_market_data::{
     fx::optional_secret,
     instruments::register as register_instruments,
-    parked_mirror::mirror as mirror_parked_sources,
     roster::{roster_from_env, RosterEntry},
     supervise::run_all,
     tick_store::SOURCE_ORCA,
@@ -150,7 +149,6 @@ async fn main() -> Result<()> {
     dropset_db_schema::require_schema(&pool).await?;
     let ids: Vec<String> = pools.iter().map(|p| p.product_id.clone()).collect();
     register_instruments(&pool, SOURCE_ORCA, &ids).await?;
-    mirror_parked_sources(&pool).await?;
     tracing::info!(
         products = %ids.join(","),
         poll_secs = cfg.poll_interval_secs,

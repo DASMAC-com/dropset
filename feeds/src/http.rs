@@ -101,11 +101,9 @@ const BENIGN_QUERY_PARAMS: &[&str] = &[
     "function",
     "granularity",
     "ids",
-    "ids[]",
     "interval",
     "outputsize",
     "pair",
-    "parsed",
     "price",
     "start",
     "start_date",
@@ -285,19 +283,6 @@ impl HttpClient {
         value.set_sensitive(true);
         self.headers.insert(name, value);
         Ok(self)
-    }
-
-    /// The value of a header this client will send, for tests only.
-    ///
-    /// A venue builds its credential header by string-formatting a scheme onto
-    /// a token (`Bearer {api_key}`), and nothing else in the crate can observe
-    /// the result without a live request — so a wrong header name, a missing
-    /// space, or a dropped scheme is invisible to every other test. Marking
-    /// the value sensitive affects `Debug`, not `to_str`, so the assertion is
-    /// still possible here.
-    #[cfg(test)]
-    pub(crate) fn header_value(&self, name: &str) -> Option<&str> {
-        self.headers.get(name).and_then(|value| value.to_str().ok())
     }
 
     /// Validate a header `name` / `value` pair for the two constructors above.
@@ -894,7 +879,6 @@ mod tests {
             ("frankfurter", &["base", "symbols"]),
             ("kraken", &["pair"]),
             ("oanda", &["granularity", "from", "to", "price"]),
-            ("pyth", &["ids[]", "parsed"]),
             (
                 "twelvedata",
                 &["symbol", "interval", "timezone", "start_date", "end_date"],

@@ -6,7 +6,7 @@
 //! so no polling cadence makes a candle series show anything between closes.
 //! These are the prints in between.
 //!
-//! Unlike the Kraken and Pyth tick feeds, the Coinbase ticker endpoint is keyed
+//! Unlike the batched Kraken tick feed, the Coinbase ticker endpoint is keyed
 //! by a single product, so a roster needs one source per product — several
 //! feeds in one process rather than one batched request. They share a transport
 //! so the venue still sees one request budget, and each is supervised together
@@ -22,7 +22,6 @@
 use dropset_feeds::{connect, run, venues::CoinbaseTicker, HttpClient, RunConfig, Sink, StoreSink};
 use dropset_market_data::{
     instruments::register as register_instruments,
-    parked_mirror::mirror as mirror_parked_sources,
     roster::{canonical_only, roster_from_env},
     supervise::run_all,
     ticks::{Tick, TickConfig, TickDefaults, TickSource, TickWriter},
@@ -87,7 +86,6 @@ async fn main() -> anyhow::Result<()> {
     // is rejected rather than silently dropped.
     let ids = canonical_only(&products)?;
     register_instruments(&pool, SOURCE, &ids).await?;
-    mirror_parked_sources(&pool).await?;
     tracing::info!(
         products = %ids.join(","),
         poll_secs = cfg.poll_interval_secs,

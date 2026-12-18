@@ -27,11 +27,10 @@
 # pointing it at a fresh volume replays the whole history — which is also the
 # local reset story.
 #
-# The maker + taker bots join too (`make bots-up`): both sign with the repo
-# `keys/` keypairs bind-mounted in, reach the host-run validator at
-# host.docker.internal:8899, and refuse any non-localnet genesis. The host
-# validator is intentionally not a service here — the dropset-tui control
-# plane owns its lifecycle. Future localnet services join this stack too.
+# The maker and taker bots are not services here: the dropset-tui control
+# plane runs them as host processes. The host validator is intentionally not
+# a service either — the TUI owns its lifecycle. Future localnet services
+# join this stack.
 #
 # The dropset-tui control plane owns this stack's lifecycle: it brings the
 # explorer up in the background at launch and tears it down on quit.
@@ -473,57 +472,6 @@ services:
         QCAD-USD}
       RUST_LOG: 'info'
     restart: 'unless-stopped'
-  maker-bot:
-    # The leader market-maker: polls feeds, composes a fair mid, and drives
-    # the relative-quoting hot + cold paths. Funds its leader (keys/EEEE.json)
-    # from the localnet faucet over RPC, so it needs no host wallet — only the
-    # repo keys/ mount. Every price feed is keyless, so no secret is passed in.
-    #
-    # NOTE THE ABSENT `depends_on`, which is a design decision rather than an
-    # omission. Every other database-writing service here gates on `migrate`
-    # via `service_completed_successfully`; this one must not. The maker's
-    # relationship to Postgres is a soft one — it writes operational telemetry
-    # and reads nothing back — so gating it would convert a database problem
-    # into a *quoting* problem, which is the one outcome the design refuses
-    # (db-schema's `require_schema` carries the same rule, and the maker
-    # deliberately never calls it).
-    #
-    # The cost is that a cold `up` can start the bot before the schema
-    # exists. That is handled rather than avoided: the telemetry pool is lazy
-    # and its sink is best-effort, so the early batches are dropped with a log
-    # line and reporting begins on its own once `migrate` has run.
-    build:
-      args:
-        CHECKOUT: '${DS_CHECKOUT:-${PWD}}'
-      context: '../..'
-      dockerfile: 'infra/localnet/bots.Dockerfile'
-    command:
-    - 'dropset-maker-bot'
-    - '--rpc'
-    - 'http://host.docker.internal:8899'
-    environment:
-      # Connects as the `dropset` owner, not `dropset_ro`: this is the one
-      # maker path that WRITES. Grafana reads the same tables through the
-      # read-only role instead (§8's one-writer-per-table rule — the maker
-      # owns these three tables and nothing else writes them).
-      #
-      # Unset this to run the bot with no telemetry at all; it quotes
-      # identically either way, which is what makes the dependency soft in
-      # practice and not just in principle.
-      DROPSET_DATABASE_URL: >-
-        ${DROPSET_DATABASE_URL:-postgres://dropset:dropset@postgres:5432/dropset}
-      RUST_LOG: 'info'
-    extra_hosts:
-    - 'host.docker.internal:host-gateway'
-    restart: 'unless-stopped'
-    # `docker stop` sends SIGTERM, on which the maker pulls every market's
-    # liquidity — up to a confirmed kill stamp and a confirmed zeroed
-    # profile per market, one market after another — before exiting.
-    # Docker's default 10 s would SIGKILL a full-roster take-off part-way
-    # through.
-    stop_grace_period: '60s'
-    volumes:
-    - '../../keys:/app/keys:ro'
   migrate:
     # The single schema owner (docs/data-feeds.md §8). Run-once, idempotent, and
     # the only thing in the stack that issues DDL: every database-writing
@@ -670,99 +618,6 @@ services:
     restart: 'unless-stopped'
     volumes:
     - 'postgres-data:/var/lib/postgresql/data'
-  pyth:
-    # The Pyth Hermes FX tick collector: one batched request prices every cross
-    # on the roster into `spot_ticks`, with the publisher's confidence
-    # half-width (docs/data-feeds.md §9).
-    #
-    # This is the FX tier that publishes a confidence alongside its rate, which
-    # is why it outranks the daily fallbacks — and why storing it matters: a
-    # rate whose uncertainty was not recorded cannot later be told apart from
-    # one that was firm.
-    #
-    # **It takes no `PRODUCT_IDS`.** Its roster is reference data in the shared
-    # database (`pyth_fx_feeds`, seeded by the migration): a Pyth feed is
-    # addressed by a 32-byte hex id that no rule derives from a product id — and
-    # because post-gate these collectors run on ECS, which offers environment
-    # variables but no way to mount a configuration file. Adding a cross is an
-    # INSERT plus a restart of this service; the roster is read once at startup
-    # and every row is logged, so the effective set is legible without querying
-    # the database it came from.
-    #
-    # Batched: one request per poll for the whole roster. Keyed since
-    # 2026-08-26, when the Pyth Core upgrade put Hermes behind a bearer token.
-    #
-    # **Opt-in, off by default**, which is why the `pyth` profile keeps it out
-    # of a plain `docker compose up` and out of `make collectors-up`. Pyth
-    # sells no usable free API tier (docs/data-feeds.md §9), so in practice
-    # nobody running this stack holds a key. Left in the default set the
-    # service would exit at startup and restart forever, and a permanently
-    # crash-looping container teaches operators to ignore a red container,
-    # which is the habit that let the original outage run for a week.
-    #
-    # To start it once a key IS held: uncomment PYTH_API_KEY in your
-    # secrets.local.env (it ships commented out, because a reference to a
-    # vault item you do not have can fail the whole enclave), then go through
-    # `op run` the way the keyed collectors do. A bare
-    # `docker compose --profile pyth up pyth` runs outside the enclave, so
-    # PYTH_API_KEY interpolates to empty from the ambient shell and the
-    # container exits naming it:
-    #
-    #   op run --env-file=infra/localnet/secrets.local.env -- \
-    #     docker compose -f infra/localnet/docker-compose.yml \
-    #     --profile pyth up pyth
-    build:
-      args:
-        CHECKOUT: '${DS_CHECKOUT:-${PWD}}'
-      context: '../..'
-      dockerfile: 'infra/localnet/collectors.Dockerfile'
-    command:
-    - 'market-data-pyth'
-    depends_on:
-      migrate:
-        condition: 'service_completed_successfully'
-    environment:
-      DATABASE_URL: 'postgres://dropset:dropset@postgres:5432/dropset'
-      POLL_INTERVAL_SECS: '${TICK_POLL_INTERVAL_SECS:-15}'
-      # Required since the Pyth Core upgrade of 2026-08-26 put Hermes behind a
-      # bearer token. Empty, the collector names this variable and exits at
-      # startup rather than polling into a 401 — the failure has to be a
-      # process that dies, because the one that stayed up wrote nothing for a
-      # week and looked healthy throughout.
-      PYTH_API_KEY: '${PYTH_API_KEY:-}'
-      RUST_LOG: 'info'
-    profiles:
-    - 'pyth'
-    restart: 'unless-stopped'
-  taker-bot:
-    # The benign flow taker: stochastic swaps so the book moves and the maker
-    # takes fills. Signs swaps with keys/FFFF.json and mints itself back up to
-    # target inventory under the mock-mint authority (keys/BBBB.json, the same
-    # committed admin key the host TUI created the mints under) — so, like the
-    # maker, it needs only the repo keys/ mount and no host wallet.
-    #
-    # Opt-in, off by default: the `taker` profile keeps it out of a plain
-    # `docker compose up` (and `make bots-up`), so the seeded market stays quiet
-    # until the operator explicitly starts it with `make taker-up`. Real takes
-    # are operator-driven; this only exists to make localnet books look alive.
-    build:
-      args:
-        CHECKOUT: '${DS_CHECKOUT:-${PWD}}'
-      context: '../..'
-      dockerfile: 'infra/localnet/bots.Dockerfile'
-    command:
-    - 'dropset-taker-bot'
-    - '--rpc'
-    - 'http://host.docker.internal:8899'
-    environment:
-      RUST_LOG: 'info'
-    extra_hosts:
-    - 'host.docker.internal:host-gateway'
-    profiles:
-    - 'taker'
-    restart: 'unless-stopped'
-    volumes:
-    - '../../keys:/app/keys:ro'
   twelvedata:
     # The Twelve Data FX cross-check: an independent minute-bar opinion for the
     # fusion estimator to disagree with (docs/data-feeds.md §9).

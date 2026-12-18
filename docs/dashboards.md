@@ -1,3 +1,5 @@
+<!-- cspell:word chainlink -->
+
 <!-- cspell:word delisting -->
 
 # Dropset Dashboards — What They Show and Why
@@ -256,134 +258,31 @@ the failure mode this dashboard exists to prevent.
 - **Faulted** — expected to produce and not producing. Loud.
 - **Parked** — deliberately not producing. Quiet, legible, never red.
 
-Parked is a real state with real occupants, and it must be visibly
-*chosen*: Pyth is dark by decision — Hermes now requires a Bearer key,
-and we hold none, which is why it stays parked. Note that is the reason
-it is *not restarted*, not a diagnosis of the original outage: our
-collector's failure was never pinned to a status code, because the log
-line omits one. CADC's
-basis is an assumed peg, not a broken feed. A parked source rendered as
-a fault trains the operator to ignore red, which costs more than the
-outage it was meant to surface.
+A parked source rendered as a fault trains the operator to ignore red,
+which costs more than the outage it was meant to surface. CADC's basis
+is the standing example: an assumed peg, not a broken feed.
 
-**Parked means not running.** A parked venue whose container is still
-up is not parked — it is a fault wearing the label, and it burns
-requests against a venue that has already refused us. Pyth is gated
-behind a compose profile precisely so that it stays stopped, and on
-2026-09-07 a stray start had it retrying an erroring host every five
-seconds while the board recorded it as parked. The dashboard must be
-able to tell those two apart, because the whole value of the parked
-state is that it is quiet, and a quiet fault is the worst thing this
-page can render.
+**No source is parked in code any more.** The one that was — the Pyth
+Hermes FX collector, dark once Hermes required a key we do not hold —
+was removed with the mechanism that declared it (a `feeds` constant
+mirrored into SQL at collector startup). The two reference tables it
+wrote, `parked_sources` and `parked_source_feeds`, come from an applied
+migration and stay in the schema with nothing writing them. The
+**Source coverage** panel, the maker's **Feed health** panel and the
+staleness alert still join them, so what they show depends on the
+database:
 
-**The parked set is declared in code**, as `PARKED_SOURCES` in
-`feeds/src/parked.rs`: one entry per parked source, carrying the date it
-has been parked since and the reason. It is keyed on the bare venue
-token (`pyth`), not the framework feed name (`pyth-hermes`) that
-`feed_health` records — and each entry names the `feed_health` spellings
-it silences, so that bridge between the two vocabularies is declared
-where both are known rather than related in a query. It is a Rust
-constant rather than a column on `instrument_registry` because that table
-is written only by a *running* collector, through `register_instruments`
-— so a parked source can never write the row that would say it is parked.
-It reaches SQL as a mirror instead; see below. The maker bot reads the set at
-its Pyth spawn site and does not start that tier, which makes the
-*not-running* half of the rule above hold by construction — but only for a
-venue whose spawn site is wired to check. There is no central dispatcher
-that reads the set and suppresses a tier; each call site opts in, so an
-entry for a venue nobody gated on describes a source as parked while it
-goes on running. Add the entry and the check together.
-`feeds/tests/parked_compose_agreement.rs` pins each
-entry against the deployment: the service must sit behind a compose
-profile, that profile must not be the one `collectors-up` enables, and
-the Makefile's start lists must not name it. A deliberate opt-in start
-(the `op run … --profile pyth up pyth` recipe in the pyth service's
-comment in `infra/localnet/docker-compose.yml`) is still possible and is
-what a park is for; what the test forbids is starting as a side effect
-of the ordinary bring-up.
+- **One the mirror wrote to** (the shared dev volume) keeps the last
+  mirror's Pyth rows, so Pyth still reads parked on Source coverage, and
+  the frozen `pyth-hermes` `feed_health` row stays excluded from Feed
+  health and the alert until an operator deletes it
+  (`docs/data-feeds.md` §8).
+- **A fresh database** holds no rows. The joins exclude nothing, and
+  Source coverage, whose declared roster no longer names `pyth`, shows
+  no Pyth row at all.
 
-**How the panels reach it: a mirror, not a move.** The set stays in code
-and the market-data collectors replace the whole of it at startup in
-`parked_sources` and `parked_source_feeds`
-(`0016_parked_sources.sql`), so a query joins the tables while the
-constant remains the only place a park is decided. Every collector writes
-the same content, because a park is a platform-wide decision that belongs
-to no single collector; the rejected alternatives — seeding the list in
-the migration, or a dedicated writer with its own deploy unit — are
-argued in that migration's own comment.
-
-Two panels use it, and a third case is deliberately left alone:
-
-- **Source coverage** joins the parked set for a source's park *state*
-  rather than restating it in the query. Its declared roster still names
-  all eight sources — that literal is what gives the table its
-  unconditional eight-row floor — but it no longer says which of them is
-  parked: Pyth is declared with a **null role**, and the mirror supplies
-  the role text plus **Parked since** and **Park confirmed**. A park the
-  mirror has not confirmed therefore reads `UNCLASSIFIED` and sorts
-  first, rather than the row disappearing.
-- **Feed health** on the maker dashboard, and the **staleness alert**,
-  exclude any feed named by `parked_source_feeds`. Exclusion rather than
-  a grey row is right *here specifically* because both read
-  `feed_health`, where a parked source has no honest row to render.
-- **Live venues per pair** gains nothing and was not changed. Its
-  constant Pyth column was removed by the 2026-09-10 adjudication for
-  reading zero in every row, and restoring it on the strength of a join
-  would undo that ruling; the panel points at source coverage for
-  by-name parked visibility instead.
-
-**The exclusion keys on parked-ness, never on a NULL `last_ok_at`.** The
-two coincide on exactly the row that motivated this work and mean
-opposite things: a park says nothing is running to clear the row, while a
-NULL `last_ok_at` is the never-answered state the alert deliberately
-fires on (§4 above, and the rule's own comment). Exempting NULL would be
-a shorter change and would blind the alert to every genuinely
-never-answered feed, invisibly.
-
-**What a mirror still cannot tell you.** The rows say what the
-last-started collector's build believed, so a park decided since then is
-real in code and not yet in SQL. `parked_sources.mirrored_at` is what
-dates that, and the coverage panel renders it as **Park confirmed** —
-which is the only place it is legible, so do not describe the column as
-a safeguard on any page that does not show it. A source declared in the
-roster whose park the mirror has *not* confirmed reads `UNCLASSIFIED`
-and sorts first, which is the loud reading it should get.
-
-**A parked venue started anyway is caught only incidentally, and this
-is the open half of item 8 below.** Because the mirror describes the
-*decision*, it renders as properly parked whatever the process is doing.
-There are two tells, neither of them labeled. The coverage row's own
-counts — a running collector registers products and prints, so a parked
-row with non-zero `Products` or `Printing now` is a started-anyway
-venue. And `Batch ingestion by feed`: a parked collector is never
-spawned, so it emits no batches rather than empty ones, which makes
-any row there for a parked source dated after its park the fault
-itself — the panel deliberately does not join parked sources out for
-exactly that reason. A collector whose every poll errors (a rejected
-credential) shows on neither the panel nor `Printing now`. It does
-refresh `instrument_registry.last_registered_at` at startup, but no
-panel reads that column, and `Products` is an all-time count that
-pre-park registrations can already hold up — so that case has no tell
-today. Pyth with no key at all is louder: it refuses to start.
-**Do not send a
-reader to `Collector cursor age` for it**: that panel builds its
-expectation from a four-source literal Pyth is not in, and a
-latest-price feed writes no cursor row even when perfectly healthy, so
-it is structurally incapable of showing this for the only parked source
-that exists. The marker changes nothing about what the coverage query's
-registry read returns, either — a parked source never wrote
-`instrument_registry` in the first place.
-
-**The frozen row is data, and needs an operator.** Parking removed the
-tier's only writer, so a `feed_health` row written before the park keeps
-`last_ok_at` NULL and the pre-exclusion alert fired on it continuously
-with nothing able to clear it — where before the park a credential
-arriving would have. The exclusion above stops the next park doing that;
-retiring the existing Pyth row is a one-off `DELETE` an operator runs
-against the shared database, recorded in `docs/data-feeds.md` §8. It is
-deliberately not a migration: an applied migration is replayed by every
-fresh database, which would bake one database's accumulated state into
-the history.
+A future park needs a new declaration and writer, added with its first
+occupant.
 
 **A weekend is not a fault either.** Alpha Vantage produces weekday
 daily bars, so on any Sunday it is correctly silent while reading dark
@@ -515,8 +414,7 @@ one missing.
   stablecoin, so it can never be CADC's peg. It appears only as the
   §3.1 tripwire.
 - **Per-request logs and CU counts.** Not observability; noise.
-- **Anything Pyth-shaped** beyond its parked row, while it stays
-  parked.
+- **Anything Pyth-shaped.** The collector was removed.
 
 ## 8. Known gaps — the punch list this spec produced
 
@@ -648,29 +546,16 @@ Both directions of drift are real, so both checks are worth running.
    poll is batched so it costs no extra request.
 
 1. **A crash-looping collector is invisible after bring-up**, which is
-   the standing issue 1128 and now has a live instance to point at: on
-   2026-09-07 the parked Pyth collector was found retrying an erroring
-   host every five seconds, having been started outside any bring-up
-   target, with nothing on any dashboard saying so. The §4
-   parked-versus-faulted rendering is the front half of that fix — it
-   is what makes the state legible; the back half is noticing the
-   process at all, which no panel does today.
+   the standing issue 1128: on 2026-09-07 the since-removed Pyth
+   collector was found retrying an erroring host every five seconds,
+   having been started outside any bring-up target, with nothing on any
+   dashboard saying so. The back half of the fix is noticing the process
+   at all, which no panel does today.
 
-   *The front half is built and the back half is not, which sharpens
-   rather than closes this item.* Source coverage now labels a parked
-   source by joining the mirrored parked set, and the staleness alert
-   and maker feed-health panel exclude it. But every one of those
-   surfaces describes the **decision**, so a parked venue started anyway
-   reads as properly parked on all three — the quiet fault §4 calls the
-   worst thing this page can render. **Still no panel surfaces it**, as
-   this item said before and continues to say: the cursor-age panel is
-   not the exception it might look like, since its expectation comes
-   from a four-source literal Pyth is not in and a latest-price feed
-   writes no cursor at all. The incidental tells are the coverage row's
-   own non-zero counts and any `Batch ingestion by feed` row for a
-   parked source (§4), and neither catches a collector whose every
-   poll errors. Making the state legible has, if anything,
-   made the back half easier to forget.
+   *The front half was built around a parked source that no longer
+   exists, and the back half is not built.* No source is parked now
+   (§4), and **still no panel surfaces** a restart-looping collector, nor
+   a running one whose every poll errors.
 
 1. **The §3.1 QCAD tripwire is specified but not collected.** *Closed* —
    `QCAD-USD` is on the Kraken roster, so §2's row for it describes a
@@ -709,16 +594,13 @@ Both directions of drift are real, so both checks are worth running.
    the clause would have re-coupled the two things §3 now tells them to
    keep apart.
 
-   The same ruling settled the **unit**: bps everywhere, never pips —
-   see the note in §3 for why a level-drifting increment is the wrong
-   denomination for a maker's relative spread. A tree-wide sweep found
-   pips in exactly three places: §3's two *spread figures*, both now
-   bps, and a bps→pip conversion in
-   `docs/research/crypto-oracle-survey.md` illustrating a third party's
-   oracle threshold, which is bps-primary already and was left alone.
-   Note §3 still mentions pips — the ruling bans them as a
-   **denomination**, not as a word, and the note explaining why quotes
-   the conversion it rejects.
+   The same ruling settled the **unit**: bps everywhere, never pips — see the
+   note in §3 for why a level-drifting increment is the wrong denomination for a
+   maker's relative spread. A tree-wide sweep found pips in exactly three
+   places: §3's two *spread figures*, both now bps, and a bps→pip conversion in
+   a since-removed research note illustrating a third party's oracle threshold.
+   Note §3 still mentions pips — the ruling bans them as a **denomination**, not
+   as a word, and the note explaining why quotes the conversion it rejects.
 
 1. **A panel can render an ambiguous blank.** The fusion-weight reading
    comes from `maker_leg_contributions`, which is empty whenever no

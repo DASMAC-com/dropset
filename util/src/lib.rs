@@ -1,5 +1,5 @@
-//! Cross-cutting plumbing shared by the off-chain crates (the TUI and the
-//! maker / taker bots).
+//! Cross-cutting plumbing shared by the off-chain crates (the TUI, `admin`
+//! and the maker / taker bots).
 //!
 //! Three parallel copies of this code had drifted across `tui/`,
 //! `bots/maker-bot/`, and `bots/taker-bot/`; hoisting it here means a fix

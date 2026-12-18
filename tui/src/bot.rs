@@ -265,9 +265,8 @@ impl Drop for BotManager {
 ///
 /// The compose stack publishes Postgres on `127.0.0.1:5432` and carries the
 /// same throwaway localnet credentials in
-/// `infra/localnet/docker-compose.yml`; a containerized bot reaches it as
-/// `postgres:5432` on the compose network, and a bot this panel spawns is a
-/// host process, so it needs the published address instead.
+/// `infra/localnet/docker-compose.yml`'s `postgres` service; a bot this panel
+/// spawns is a host process, so it needs the published address.
 const LOCALNET_STORE_URL: &str = "postgres://dropset:dropset@127.0.0.1:5432/dropset";
 
 /// The variable the maker reads for the store. Spelled here rather than
@@ -286,12 +285,10 @@ const STORE_URL_ENV: &str = "DROPSET_DATABASE_URL";
 /// and a maker quoting without it would be pricing off a daily fix. But a
 /// child process only inherits what this panel's own shell happens to carry,
 /// and nothing sets this variable interactively, so every maker launched from
-/// here failed at startup until this defaulted it. The Docker path never hit
-/// it because compose supplies the variable.
+/// here failed at startup until this defaulted it.
 ///
 /// An ambient value still wins, so pointing the demo at another store stays a
-/// matter of exporting it before launching the TUI — the same precedence
-/// compose uses.
+/// matter of exporting it before launching the TUI.
 pub fn maker_command(repo_root: &Path, symbol: &str, rpc_url: &str) -> Command {
     let mut cmd = bot_command(
         repo_root,
@@ -370,7 +367,7 @@ fn stream<R: Read + Send + 'static>(pipe: Option<R>, symbol: &str, log: Logger) 
 
 #[cfg(test)]
 mod tests {
-    use super::{BotManager, LOCALNET_STORE_URL, STOP_GRACE, STORE_URL_ENV};
+    use super::{BotManager, LOCALNET_STORE_URL, STOP_GRACE};
     use crate::job::{JobEvent, Logger};
     use std::process::Command;
     use std::sync::mpsc;
@@ -481,40 +478,29 @@ mod tests {
         assert_eq!(bots.stopping_count(), 0);
     }
 
-    /// The compose file is the third copy of both strings, and the one that
-    /// actually has to agree with them.
-    ///
-    /// Neither constant can be imported: the variable's canonical definition
-    /// lives in the maker crate, which this one deliberately does not depend
-    /// on, and the URL is compose's. So nothing the compiler checks connects
-    /// the three — rename the canonical const and every TUI-spawned maker
-    /// fails at startup with no build error, which is precisely the bug this
-    /// module was changed to fix.
-    ///
-    /// Pinning against the committed artifact costs one `include_str!` and
-    /// no dependency. It is a weaker guarantee than a shared symbol and a
-    /// strictly better one than nothing.
+    /// The compose file's `postgres` service is the other copy of the
+    /// localnet store's credentials, and the one that has to agree with
+    /// [`LOCALNET_STORE_URL`]: nothing the compiler checks connects them, so a
+    /// changed password would hand every TUI-spawned maker a URL the stack
+    /// refuses, with no build error. Pinning against the committed artifact
+    /// costs one `include_str!` and no dependency.
     #[test]
-    fn the_store_url_and_its_variable_match_the_compose_file() {
+    fn the_store_url_matches_the_compose_postgres_service() {
         let compose = include_str!("../../infra/localnet/docker-compose.yml");
-        assert!(
-            compose.contains(STORE_URL_ENV),
-            "{STORE_URL_ENV} is not named in the compose file — the canonical \
-             constant in the maker crate has probably been renamed"
+        let field = |key: &str| {
+            compose
+                .lines()
+                .find_map(|l| l.trim().strip_prefix(key))
+                .map(|v| v.trim().trim_matches('\'').to_string())
+                .unwrap_or_else(|| panic!("the compose file no longer sets {key}"))
+        };
+        let user = field("POSTGRES_USER:");
+        let password = field("POSTGRES_PASSWORD:");
+        let db = field("POSTGRES_DB:");
+        assert_eq!(
+            LOCALNET_STORE_URL,
+            format!("postgres://{user}:{password}@127.0.0.1:5432/{db}"),
+            "the TUI would hand its makers a URL the compose Postgres refuses"
         );
-        // The host form differs from compose's in-network form only by host
-        // and port, so pin the parts that must agree: the credentials and the
-        // database name.
-        for part in ["dropset:dropset", "/dropset"] {
-            assert!(
-                LOCALNET_STORE_URL.contains(part),
-                "the localnet store URL no longer carries {part:?}"
-            );
-            assert!(
-                compose.contains(part),
-                "the compose file no longer carries {part:?} — the TUI would \
-                 hand its makers a URL the stack does not accept"
-            );
-        }
     }
 }

@@ -1,18 +1,18 @@
 //! Spot ticks: the point-in-time print, and the one path that persists it.
 //!
-//! Three venues feed the `spot_ticks` table and none of them yields the same
-//! record type: Kraken's batched ticker gives `pair → price`, Pyth Hermes gives
-//! `key → (price, confidence, publish_time)`, and the Coinbase ticker gives one
-//! `(product_id, price)` pair per poll. Rather than write three
-//! [`StoreWriter`]s — three copies of one INSERT, drifting — this module
+//! Several venues feed the `spot_ticks` table and they do not yield the same
+//! record type: Kraken's batched ticker gives `pair → price`, er-api and
+//! Frankfurter give a dated snapshot, and the Coinbase ticker gives one
+//! `(product_id, price)` pair per poll. Rather than write one
+//! [`StoreWriter`] per venue — copies of one INSERT, drifting — this module
 //! defines the single row shape ([`Tick`]), the single writer
 //! ([`TickWriter`]), and a [`TickSource`] adapter that maps whatever a venue
 //! yields onto it.
 //!
 //! The mapping is a closure the collector supplies, so this module knows
 //! nothing about any venue: the pair-name translation Kraken needs and the
-//! confidence Pyth carries stay with the collector that understands them,
-//! which is the same division [`crate::store`] already keeps for candles.
+//! snapshot instant er-api carries stay with the collector that understands
+//! them, which is the same division [`crate::store`] already keeps for candles.
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -34,9 +34,8 @@ pub struct TickDefaults {
 /// Deliberately smaller than [`crate::fx::FxConfig`]: a ticker has no window,
 /// no backfill, and no request cap, so carrying those fields would invite
 /// someone to set them and expect something to happen. It also holds **no
-/// roster** — the two keyless venues read theirs from the environment while the
-/// Pyth collector reads its own from the store, and folding both into one type
-/// would leave a field that is meaningless for one of them.
+/// roster**: each collector reads its own from the environment, in the shape
+/// its venue wants.
 #[derive(Clone, Debug)]
 pub struct TickConfig {
     pub database_url: String,
@@ -231,7 +230,7 @@ where
 /// **Why this is not optional.** The batched adapters *omit* a symbol they got
 /// no answer for rather than erroring — deliberately, so one unquoted pair
 /// cannot take a whole roster down. The cost is that every misconfiguration
-/// looks exactly like a venue outage: a mistyped Pyth feed id, a Kraken pair
+/// looks exactly like a venue outage: a mistyped product id, a Kraken pair
 /// spelled the way we name it rather than the way Kraken does, or a currency
 /// the venue simply does not publish all produce the same thing, which is
 /// silence. Nothing errors, nothing is logged, and the missing series reads as
