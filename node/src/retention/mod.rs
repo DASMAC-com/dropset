@@ -5,7 +5,7 @@
 //! lets go of each day the rules let go of: a day every venue has let go of
 //! is dropped whole, and from a day only some have, those venues' rows are
 //! deleted. It does not thin samples: `cuts_every_secs` is read and not acted
-//! on until the sample table exists. See `docs/node.md`, "The database".
+//! on until the sample table exists. See `docs/node/records.md`, "The database".
 //!
 //! Each run opens its own connection through the opener and closes it after.
 //! A failed run is the task's failure, so the supervisor's ordinary backoff
@@ -106,7 +106,7 @@ pub fn spec(parts: RetentionParts) -> TaskSpec {
 }
 
 /// The state of one table named as a day.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Held {
     Attached,
     /// A `DETACH … CONCURRENTLY` that did not finish.
@@ -151,10 +151,11 @@ impl RetentionParts {
     /// raw message of that venue is recorded.
     async fn once_on(&self, conn: &mut PgConnection) -> Result<(), Failed> {
         let today = Day::of((self.clock)());
-        sqlx::raw_sql(&format!(
-            "SET lock_timeout = '{LOCK_WAIT}'; SET statement_timeout = '{STATEMENT_LIMIT}'"
-        ))
-        .execute(&mut *conn)
+        statement(conn, &format!("SET lock_timeout = '{LOCK_WAIT}'")).await?;
+        statement(
+            conn,
+            &format!("SET statement_timeout = '{STATEMENT_LIMIT}'"),
+        )
         .await?;
         let mut held = day_tables(conn).await?;
         for day in (0..=DAYS_AHEAD).map(|n| today.plus(n)) {
@@ -177,17 +178,25 @@ impl RetentionParts {
                 error: error.clone(),
             });
         }
-        held.sort();
+        // PostgreSQL refuses a detach while another of the same table is
+        // pending, so a pending one is finished first, and once a detach
+        // gives up, the run detaches nothing more.
+        held.sort_by_key(|(day, state)| (*state != Held::DetachPending, *day));
+        let mut detaching = true;
         for (day, state) in held {
             if day >= today {
                 continue;
             }
             match (schedule.plan(day, today), state) {
                 (Plan::Keep, Held::Attached) => {}
+                (Plan::Drop, Held::Attached) if !detaching => {}
                 // A day let go of and half dropped by an earlier run, or
                 // one that is no partition: what is left of the drop.
                 (Plan::Drop, _) | (_, Held::DetachPending | Held::Loose) => {
-                    self.drop_day(conn, day, state).await?;
+                    let dropped = self.drop_day(conn, day, state).await?;
+                    if !dropped && state != Held::Loose {
+                        detaching = false;
+                    }
                 }
                 (Plan::Delete(venues), Held::Attached) => {
                     let sql = format!("DELETE FROM {} WHERE venue = ANY($1)", day.table());
@@ -222,13 +231,13 @@ impl RetentionParts {
     /// Detaches the day without blocking inserts, then drops it. A lock
     /// wait that runs out leaves the day as it stands for the next run:
     /// one detach left pending is finished there, and a detached day
-    /// dropped.
+    /// dropped. True if the day is gone.
     async fn drop_day(
         &self,
         conn: &mut PgConnection,
         day: Day,
         state: Held,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<bool, sqlx::Error> {
         let table = day.table();
         let detach = match state {
             Held::Attached => Some("CONCURRENTLY"),
@@ -243,7 +252,7 @@ impl RetentionParts {
         }
         steps.push(format!("DROP TABLE {table}"));
         for step in steps {
-            if let Err(error) = sqlx::raw_sql(&step).execute(&mut *conn).await {
+            if let Err(error) = statement(conn, &step).await {
                 if !lock_ran_out(&error) {
                     return Err(error);
                 }
@@ -251,19 +260,20 @@ impl RetentionParts {
                     day: day.iso(),
                     error: error.to_string(),
                 });
-                return Ok(());
+                return Ok(false);
             }
         }
         self.log
             .write(&Line::RetentionDayDropped { day: day.iso() });
-        Ok(())
+        Ok(true)
     }
 }
 
 /// Every table named as a day, by day. A name that is no real date is not
 /// one the job made, and is left alone.
 async fn day_tables(conn: &mut PgConnection) -> Result<Vec<(Day, Held)>, sqlx::Error> {
-    let tables: Vec<(String, bool, bool)> = sqlx::query_as(DAY_TABLES).fetch_all(conn).await?;
+    let tables: Vec<(String, bool, bool)> =
+        sqlx::query_as(DAY_TABLES).fetch_all(&mut *conn).await?;
     Ok(tables
         .into_iter()
         .filter_map(|(name, attached, pending)| {
@@ -288,7 +298,7 @@ async fn make(conn: &mut PgConnection, day: Day) -> Result<bool, sqlx::Error> {
         "CREATE TABLE IF NOT EXISTS {table} PARTITION OF {EXCHANGE_TABLE} \
          FOR VALUES FROM ('{from} 00:00:00+00') TO ('{to} 00:00:00+00')"
     );
-    sqlx::raw_sql(&sql).execute(&mut *conn).await?;
+    statement(conn, &sql).await?;
     if !is_partition(conn, &table).await? {
         // No partition: a day detached, or made and never attached. One of
         // today or later was never let go of, so it is attached again.
@@ -296,7 +306,7 @@ async fn make(conn: &mut PgConnection, day: Day) -> Result<bool, sqlx::Error> {
             "ALTER TABLE {EXCHANGE_TABLE} ATTACH PARTITION {table} \
              FOR VALUES FROM ('{from} 00:00:00+00') TO ('{to} 00:00:00+00')"
         );
-        sqlx::raw_sql(&attach).execute(&mut *conn).await?;
+        statement(conn, &attach).await?;
     }
     Ok(true)
 }
@@ -307,7 +317,7 @@ async fn is_partition(conn: &mut PgConnection, table: &str) -> Result<bool, sqlx
          WHERE inhrelid = to_regclass($1) AND inhparent = 'record_raw_exchange'::regclass)",
     )
     .bind(table)
-    .fetch_one(conn)
+    .fetch_one(&mut *conn)
     .await
 }
 
@@ -329,4 +339,15 @@ fn code(error: &sqlx::Error) -> Option<String> {
         .as_database_error()
         .and_then(|e| e.code())
         .map(|code| code.into_owned())
+}
+
+/// One statement with no parameters, not kept as a prepared statement:
+/// each day's names its own table. Not `raw_sql`, whose future the
+/// compiler cannot prove `Send` inside a supervised task.
+async fn statement(conn: &mut PgConnection, sql: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(sql)
+        .persistent(false)
+        .execute(&mut *conn)
+        .await
+        .map(|_| ())
 }

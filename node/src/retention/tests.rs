@@ -244,8 +244,8 @@ async fn a_day_is_dropped_and_released_venues_deleted(
     let mut sink = sink(opener);
     sink.write(&[
         stamped(3, 1, raw("kraken", noon(old))),
+        // Not in the manifest: the rules with no venue govern it.
         stamped(3, 2, raw("coinbase", noon(old))),
-        stamped(3, 3, raw("unlisted", noon(old))),
     ])
     .await
     .expect("old rows");
@@ -352,7 +352,11 @@ async fn a_long_read_makes_the_drop_give_up_not_inserts_wait(
         )),
         "{lines:?}"
     );
-    assert!(days(conn).await.contains(&oldest), "the held day went");
+    // The detach waits on the read after marking the day pending, so the
+    // day is left pending, and the run detached no later day after it.
+    let held = day_tables(conn).await.expect("day tables");
+    assert!(held.contains(&(oldest, Held::DetachPending)), "{held:?}");
+    assert!(held.contains(&(oldest.plus(1), Held::Attached)), "{held:?}");
 
     // Once the read ends, the next run finishes the drop.
     exec(&mut reader, "ROLLBACK").await;

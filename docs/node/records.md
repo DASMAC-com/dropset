@@ -175,9 +175,56 @@ creates the four `record_` tables, which keep records for good; the writer's
   id. Indexed on market and time received, newest first. A trade id is not
   unique, since a venue can resend a trade.
 
-Every record table is keyed by `(run, seq)`: `run` is the run's start in
-microseconds, a name for the run rather than a time to read, and `seq` the
-record's place in it. A row written twice meets its own key, so an insert with
+Migration 3 creates the two raw tables, each holding one message per row
+exactly as its venue sent it, with its venue, its market when it has one, the
+time received and the bytes, compressed with `lz4`. They exist for looking
+back and for replay; analysis reads the tables above, so these carry little
+built for querying:
+
+- **`record_raw_exchange`**: an exchange's messages, kept as long as the
+  retention rules say. Partitioned by `received`, one partition per UTC day,
+  `record_raw_exchange_YYYYMMDD`. Keyed by
+  `(received, run, seq)`, since PostgreSQL needs the partition column in the
+  key; a batch written twice carries the same `received`, so it still stores
+  once. A block-range index on `received` is the one index beyond the key.
+  There is no default partition, so a row for a day not yet made is refused,
+  and the sink answers it as not yet available ("The sinks").
+- **`record_raw_chain`**: a chain venue's events, kept for good, keyed by
+  `(run, seq)` and indexed on market and time received.
+
+The migration makes no day. The **retention job**, a supervised task
+registered with the `record` module, runs at start and then once an hour, each
+run on a connection of its own, closed after:
+
+- **Days ahead.** It makes the partitions for today and the next seven UTC
+  days where they are missing.
+- **The rules.** It reads `manifest_retention` itself each run and, for each
+  exchange venue, works out the age at which its raw messages go, by the
+  manifest's rules: a venue's own rows if it has any, otherwise the rows with
+  no venue, never a mix. The rows with no venue also govern any venue the
+  manifest does not list. Data of an age is governed by the row with the largest
+  `after_days` not above it, age counted in UTC days from `received`; under
+  `all` nothing goes, under `cuts` or `none` raw goes. With no row, nothing is
+  deleted. A set of rules with a row the manifest's checks refuse (a hand edit)
+  deletes nothing, and the job logs `retention refused`.
+- **A day every venue has let go of** is dropped whole. It is first detached
+  without blocking inserts (`DETACH PARTITION … CONCURRENTLY`), then dropped,
+  each step waiting at most two seconds for a lock. If a wait runs out, the day
+  stays and `retention drop deferred` says so; the next run finishes a detach
+  left pending and drops a day left detached. A long read holds a drop back,
+  but inserts never queue behind it.
+- **A day only some venues have let go of** keeps its partition, and those
+  venues' rows are deleted from it. Days from today on are only made.
+- **Statements** each wait at most two seconds for a lock and run up to five
+  minutes, past the node's ordinary 10 seconds, since a delete reads a whole
+  day. A run that fails is the task's failure: the supervisor's ordinary
+  backoff restarts it, and the node runs on.
+- **Samples** are not thinned: `cuts_every_secs` is read and not acted on
+  until the sample table exists.
+
+Every record table is keyed by `(run, seq)`, the exchange raw table with
+`received` before them: `run` is the run's start in microseconds, a name for
+the run rather than a time to read, and `seq` the record's place in it. A row written twice meets its own key, so an insert with
 `ON CONFLICT DO NOTHING` stores it once; a plain insert is refused. Each carries
 `stored_at`, the time of the insert.
 An amount is digits only, `0` or up to 39 digits with no leading zero, with
