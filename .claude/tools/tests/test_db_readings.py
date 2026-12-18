@@ -203,12 +203,16 @@ class ReaderTests(unittest.TestCase):
             dr.find_bucket = orig
 
     def test_no_bucket_export(self):
-        run = lambda args: json.dumps({"Exports": []})  # noqa: E731
+        def run(args):
+            return json.dumps({"Exports": []})
+
         with self.assertRaises(dr.ReadError):
             dr.find_bucket(run=run)
 
     def test_no_object(self):
-        run = lambda args: "null" if args[0] == "s3api" else json.dumps({"Exports": []})  # noqa: E731
+        def run(args):
+            return "null" if args[0] == "s3api" else json.dumps({"Exports": []})
+
         with self.assertRaises(dr.ReadError):
             dr.load_readings("sizes", 8, run=run, bucket="b")
 

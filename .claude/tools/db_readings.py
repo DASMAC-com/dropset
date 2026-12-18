@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import json
 import re
 import subprocess
@@ -197,7 +198,7 @@ def io_charges(day: str):
     """The day's (reads, writes) dollars from ``db_cost.py``, or ``None``
     when that tool is absent or has no figure."""
     try:
-        import db_cost  # type: ignore[import-not-found]
+        db_cost = importlib.import_module("db_cost")
     except ImportError:
         return None
     fn = getattr(db_cost, "io_charges", None)
