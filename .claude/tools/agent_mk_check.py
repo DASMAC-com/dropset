@@ -103,7 +103,11 @@ NAMESPACES = ("TOOLS_", "tools_")
 #: as ``TOOLS_PY`` uses. Any other ``$(shell`` or ``$(file`` runs (or writes)
 #: on every make invocation, the Rust jobs' included.
 _ALLOWED_SHELL_RE = re.compile(r"\$\(shell command -v [\w.-]+\)")
-_PARSE_TIME_RE = re.compile(r"\$[({](shell|file)\b")
+_PARSE_TIME_RE = re.compile(r"\$[({](shell|file|guile)\b")
+#: ``$(call NAME,…)``: make runs a builtin when ``call`` names one
+#: (``$(call shell,…)``), so only the file's own ``tools_`` functions are
+#: allowed.
+_CALL_RE = re.compile(r"\$[({]call\s+([^,)}\s]*)")
 _SHELL_ASSIGN_RE = re.compile(r"^[^\s:#=]+\s*!=")
 _INCLUDE_RE = re.compile(r"^(-|s)?include\s+(\S+)\s*$", re.M)
 _MAKE_CALL_RE = re.compile(r"\$[({]MAKE[)}]((?:\s+[^\s;&|]+)*)")
@@ -118,13 +122,36 @@ def _is_comment(line: str) -> bool:
     return line.lstrip().startswith("#")
 
 
+def _is_rule(line: str) -> bool:
+    return bool(_RULE_RE.match(line)) and not _ASSIGN_RE.match(line)
+
+
+def tag_lines(lines: list[str]) -> list[tuple[bool, str]]:
+    """Each logical line as (is a recipe line, text). As make reads it, a
+    tab-led line is a recipe only while a rule is open: a rule line opens one,
+    blank, comment and recipe lines keep it open, any other line closes it. A
+    tab-led line with no rule open is a normal makefile line (``\\tARGS :=
+    x`` after an assignment assigns ``ARGS``), returned with its tabs
+    stripped."""
+    out: list[tuple[bool, str]] = []
+    rule_open = False
+    for line in lines:
+        if line.startswith("\t") and rule_open:
+            out.append((True, line))
+            continue
+        body = line.lstrip("\t")
+        if body.strip() and not _is_comment(body):
+            rule_open = _is_rule(body)
+        out.append((False, body))
+    return out
+
+
 def rules(lines: list[str]) -> list[tuple[list[str], list[str], list[str]]]:
     """Each rule as (targets, prerequisites, recipe lines)."""
     out: list[tuple[list[str], list[str], list[str]]] = []
-    for line in lines:
-        if line.startswith("\t"):
-            if out:
-                out[-1][2].append(line)
+    for is_recipe, line in tag_lines(lines):
+        if is_recipe:
+            out[-1][2].append(line)
             continue
         if not line.strip() or _is_comment(line) or _ASSIGN_RE.match(line):
             continue
@@ -150,11 +177,11 @@ def definitions(text: str) -> Defs:
     }
     assigned: set[str] = set()
     expanded: set[str] = set()
-    for line in lines:
+    for is_recipe, line in tag_lines(lines):
         if _is_comment(line):
             continue
         match = _ASSIGN_RE.match(line)
-        if match and not line.startswith("\t"):
+        if match and not is_recipe:
             assigned.add(match.group(1))
         expanded.update(_REF_RE.findall(line))
     return targets, assigned, expanded
@@ -199,8 +226,8 @@ def check_agent_mk(text: str, others: Defs | None = None) -> list[str]:
             )
     lines = makefile_logical_lines(text)
     other_targets, other_assigned, other_expanded = others or (set(), set(), set())
-    for line in lines:
-        if line.startswith("\t") or not line.strip() or _is_comment(line):
+    for is_recipe, line in tag_lines(lines):
+        if is_recipe or not line.strip() or _is_comment(line):
             continue
         directive = _DIRECTIVE_RE.match(line)
         if directive:
@@ -249,6 +276,13 @@ def check_agent_mk(text: str, others: Defs | None = None) -> list[str]:
                 f"`{line.strip()}` uses `$({parse_time.group(1)}`; the only "
                 f"one allowed is `$(shell command -v <word>)`"
             )
+        for fn in _CALL_RE.findall(line):
+            if not fn.startswith("tools_"):
+                problems.append(
+                    f"`{line.strip()}` calls `{fn}`; `$(call` may name only "
+                    f"this file's own `tools_` functions (a builtin named by "
+                    f"call runs)"
+                )
         for ref in _REF_RE.findall(line):
             if ref in other_assigned:
                 problems.append(
@@ -264,6 +298,12 @@ def check_agent_mk(text: str, others: Defs | None = None) -> list[str]:
                 f"`{' '.join(special)}` is a special target: it changes every recipe"
             )
         if ".PHONY" in targets:
+            for dep in deps:
+                if dep not in defined:
+                    problems.append(
+                        f"`.PHONY` names `{dep}`, which {AGENT_MK} does not "
+                        f"define; marking an outside target phony reruns it"
+                    )
             continue
         name = " ".join(targets)
         for target in targets:

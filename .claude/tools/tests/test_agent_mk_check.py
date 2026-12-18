@@ -240,9 +240,43 @@ class OverrideTest(unittest.TestCase):
         problems = self.problems("$(eval x: ; car$(EMPTY)go build)\n")
         self.assertTrue(any_has(problems, "$(eval"), problems)
 
+    def test_call_of_a_builtin_fails(self):
+        for line in (
+            "TOOLS_A := $(call shell,touch f)",
+            "TOOLS_B := $(call file,>x.rs,junk)",
+            "TOOLS_C := $(call eval,ARGS := x)",
+        ):
+            with self.subTest(line=line):
+                problems = self.problems(line + "\n")
+                self.assertTrue(any_has(problems, "may name only"), problems)
+
+    def test_call_of_an_own_function_passes(self):
+        text = "tools_f = $(1).py\nTOOLS_X := $(call tools_f,a)\n"
+        self.assertEqual(self.problems(text), [])
+
+    def test_tab_line_outside_a_rule_is_read_as_a_makefile_line(self):
+        problems = self.problems("TOOLS_C := 1\n\tARGS := evil\n")
+        self.assertTrue(any_has(problems, "`ARGS` lies outside"), problems)
+
+    def test_tab_line_after_a_blank_inside_a_rule_stays_a_recipe(self):
+        text = "x:\n\techo a\n\n\techo b\n"
+        self.assertEqual(self.problems(text), [])
+
+    def test_phony_of_an_outside_target_fails(self):
+        for target in ("test", "target/deploy/dropset.so"):
+            with self.subTest(target=target):
+                problems = self.problems(f".PHONY: {target}\n")
+                self.assertTrue(any_has(problems, "`.PHONY` names"), problems)
+
     def test_definitions_read_targets_and_variables(self):
-        text = "A := 1\nB ?= 2\n\tC := recipe\n.PHONY: t\nt u: A\n\techo $(B) $(D)\n"
-        self.assertEqual(amc.definitions(text), ({"t", "u"}, {"A", "B"}, {"B", "D"}))
+        # A tab-led line with no rule open is an assignment; inside one, a recipe.
+        text = (
+            "A := 1\nB ?= 2\n\tE := real\n.PHONY: t\n"
+            "t u: A\n\tC := recipe\n\techo $(B) $(D)\n"
+        )
+        self.assertEqual(
+            amc.definitions(text), ({"t", "u"}, {"A", "B", "E"}, {"B", "D"})
+        )
 
 
 class IncludeTest(unittest.TestCase):
