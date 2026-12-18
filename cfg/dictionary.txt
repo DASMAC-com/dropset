@@ -25,6 +25,7 @@ askq
 asym
 atas
 attacl
+attname
 attrelid
 audc
 audd
@@ -46,6 +47,7 @@ borsh
 boto
 bpf
 brale
+bytea
 bytemuck
 cadc
 cadd
@@ -166,6 +168,9 @@ idempotently
 idrx
 ifeq
 impls
+inhdetachpending
+inhparent
+inhrelid
 intraday
 iterm
 jsdom

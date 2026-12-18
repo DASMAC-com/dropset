@@ -1,0 +1,369 @@
+//! The retention job and the sink's raw inserts against a real PostgreSQL
+//! 18 in a Docker container: a day is made, a row for a day not made is
+//! `Unavailable` until it is, an empty rule table drops nothing, a day is
+//! dropped and a day's released venues deleted, a refused rule set holds
+//! back only its own venues, and a long read makes a drop give up without
+//! holding up inserts. `#[ignore]`d like every container test; `make
+//! test-postgres` runs it. The cases share one container, in order.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use sqlx::{Connection, PgConnection};
+
+use super::*;
+use crate::db::tests::container::{exec, start};
+use crate::model::{MarketId, UnixMicros, VenueId};
+use crate::records::drops::fake::Kept;
+use crate::records::queue::{queue, VenueKind};
+use crate::records::{Record, Stamped};
+use crate::writer::run::KindOf;
+use crate::writer::sink::postgres::PostgresSink;
+use crate::writer::sink::{Sink, SinkError};
+
+/// 2026-12-17, the test's today unless a case moves it.
+const TODAY: Day = Day(20_804);
+
+const MICROS_PER_DAY: u64 = 86_400_000_000;
+
+/// Noon on `day`.
+fn noon(day: Day) -> UnixMicros {
+    let start = u64::try_from(day.0).unwrap() * MICROS_PER_DAY;
+    UnixMicros(start + MICROS_PER_DAY / 2)
+}
+
+/// The job, its clock settable and its lines kept.
+struct Job {
+    parts: RetentionParts,
+    lines: Kept,
+    today: Arc<Mutex<Day>>,
+}
+
+impl Job {
+    fn new(opener: &Arc<Opener>) -> Job {
+        let lines = Kept::default();
+        let today = Arc::new(Mutex::new(TODAY));
+        let read = Arc::clone(&today);
+        let parts = RetentionParts {
+            opener: Arc::clone(opener),
+            log: Arc::new(lines.clone()),
+            clock: Arc::new(move || noon(*read.lock().unwrap())),
+        };
+        Job {
+            parts,
+            lines,
+            today,
+        }
+    }
+
+    fn on(&self, day: Day) -> &Self {
+        *self.today.lock().unwrap() = day;
+        self
+    }
+
+    /// One run, returning the `msg` and day of each line it wrote.
+    async fn run(&self) -> Vec<(String, String)> {
+        let before = self.lines.lines().len();
+        self.parts.once().await.expect("a retention run");
+        self.lines.lines()[before..]
+            .iter()
+            .map(|line| {
+                let day = line
+                    .fields()
+                    .into_iter()
+                    .find(|(name, _)| *name == "day" || *name == "rules")
+                    .map(|(_, value)| format!("{value:?}"))
+                    .unwrap_or_default();
+                (line.msg().as_str().to_owned(), day)
+            })
+            .collect()
+    }
+}
+
+fn msgs(lines: &[(String, String)], msg: &str) -> usize {
+    lines.iter().filter(|(m, _)| m == msg).count()
+}
+
+/// The days with a table, attached or not, in order.
+async fn days(conn: &mut PgConnection) -> Vec<Day> {
+    let mut days: Vec<Day> = day_tables(conn)
+        .await
+        .expect("day tables")
+        .into_iter()
+        .map(|(day, _)| day)
+        .collect();
+    days.sort();
+    days
+}
+
+fn raw(venue: &str, received: UnixMicros) -> Record {
+    Record::Raw {
+        venue: VenueId::parse(venue).unwrap(),
+        market: Some(MarketId::parse(&format!("{venue}:ETH-USDC")).unwrap()),
+        received,
+        bytes: bytes::Bytes::from_static(b"{\"type\":\"trade\"}"),
+    }
+}
+
+fn stamped(run: u64, seq: u64, record: Record) -> Stamped {
+    Stamped {
+        run: UnixMicros(run),
+        seq,
+        record,
+    }
+}
+
+/// The sink, `aerodrome-base` a chain venue and every other an exchange.
+fn sink(opener: &Arc<Opener>) -> PostgresSink {
+    let (records, _receiver) = queue(usize::MAX, UnixMicros(1), Arc::new(Kept::default()));
+    let kind_of: KindOf = Arc::new(|venue: &VenueId| {
+        Some(if venue.as_str() == "aerodrome-base" {
+            VenueKind::Chain
+        } else {
+            VenueKind::Exchange
+        })
+    });
+    PostgresSink::new(Arc::clone(opener), kind_of, records)
+}
+
+async fn count(conn: &mut PgConnection, sql: &str) -> i64 {
+    sqlx::query_scalar(sql)
+        .fetch_one(conn)
+        .await
+        .unwrap_or_else(|e| panic!("{sql}: {e}"))
+}
+
+#[tokio::test]
+#[ignore = "requires a Docker daemon: starts PostgreSQL 18 in a container"]
+async fn the_retention_job_against_postgres_18() {
+    let (_container, opener) = start().await;
+    db::migrate(&opener).await.expect("migrate");
+    let opener = Arc::new(opener);
+    let mut conn = db::connect(&opener).await.expect("connect");
+    let job = Job::new(&opener);
+
+    a_row_for_a_day_not_made_is_unavailable_until_it_is(&opener, &job, &mut conn).await;
+    a_day_is_made_once(&job, &mut conn).await;
+    a_chain_venue_lands_in_the_chain_table(&opener, &mut conn).await;
+    an_empty_rule_table_drops_nothing(&job, &mut conn).await;
+    a_day_is_dropped_and_released_venues_deleted(&opener, &job, &mut conn).await;
+    a_refused_rule_set_deletes_nothing_for_its_venues(&opener, &job, &mut conn).await;
+    a_long_read_makes_the_drop_give_up_not_inserts_wait(&opener, &job, &mut conn).await;
+    conn.close().await.expect("close");
+}
+
+async fn a_row_for_a_day_not_made_is_unavailable_until_it_is(
+    opener: &Arc<Opener>,
+    job: &Job,
+    conn: &mut PgConnection,
+) {
+    assert!(days(conn).await.is_empty(), "the migration made a day");
+    let mut sink = sink(opener);
+    let batch = [stamped(1, 1, raw("kraken", noon(TODAY)))];
+    let answer = sink.write(&batch).await;
+    match answer {
+        Err(SinkError::Unavailable(text)) => {
+            assert!(text.contains("record_raw_exchange_20261217"), "{text}");
+        }
+        other => panic!("{other:?}"),
+    }
+    job.run().await;
+    sink.write(&batch).await.expect("the day is made");
+    // A repeated raw batch stores once.
+    sink.write(&batch).await.expect("again");
+    assert_eq!(
+        count(
+            conn,
+            "SELECT count(*) FROM record_raw_exchange WHERE run = 1"
+        )
+        .await,
+        1
+    );
+}
+
+async fn a_day_is_made_once(job: &Job, conn: &mut PgConnection) {
+    let made: Vec<Day> = (0..=DAYS_AHEAD).map(|n| TODAY.plus(n)).collect();
+    assert_eq!(days(conn).await, made);
+    // Every day is there, so the next run makes none.
+    let lines = job.run().await;
+    assert_eq!(msgs(&lines, "retention day made"), 0, "{lines:?}");
+    // A day on, the one new day is made.
+    let lines = job.on(TODAY.plus(1)).run().await;
+    assert_eq!(msgs(&lines, "retention day made"), 1, "{lines:?}");
+    job.on(TODAY);
+}
+
+async fn a_chain_venue_lands_in_the_chain_table(opener: &Arc<Opener>, conn: &mut PgConnection) {
+    let mut sink = sink(opener);
+    let batch = [
+        stamped(2, 1, raw("aerodrome-base", noon(TODAY))),
+        stamped(2, 2, raw("coinbase", noon(TODAY))),
+    ];
+    sink.write(&batch).await.expect("stored");
+    sink.write(&batch).await.expect("again");
+    let chain = "SELECT count(*) FROM record_raw_chain WHERE run = 2 AND venue = 'aerodrome-base'";
+    assert_eq!(count(conn, chain).await, 1);
+    let exchange = "SELECT count(*) FROM record_raw_exchange WHERE run = 2 AND venue = 'coinbase'";
+    assert_eq!(count(conn, exchange).await, 1);
+    let bytes: Vec<u8> = sqlx::query_scalar("SELECT bytes FROM record_raw_chain WHERE run = 2")
+        .fetch_one(&mut *conn)
+        .await
+        .expect("bytes");
+    assert_eq!(bytes, b"{\"type\":\"trade\"}");
+}
+
+async fn an_empty_rule_table_drops_nothing(job: &Job, conn: &mut PgConnection) {
+    // Thirty days ago, as the job saw it then: those days are made.
+    job.on(TODAY.plus(-30)).run().await;
+    job.on(TODAY);
+    let before = days(conn).await;
+    assert_eq!(before.first(), Some(&TODAY.plus(-30)));
+    let lines = job.run().await;
+    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!(days(conn).await, before);
+}
+
+async fn a_day_is_dropped_and_released_venues_deleted(
+    opener: &Arc<Opener>,
+    job: &Job,
+    conn: &mut PgConnection,
+) {
+    // Raw goes at 7 days for everyone but kraken, which keeps it until 25.
+    exec(
+        conn,
+        "INSERT INTO manifest_venue (name, exchange) VALUES ('kraken', 'kraken')",
+    )
+    .await;
+    exec(
+        conn,
+        "INSERT INTO manifest_retention (venue, after_days, keep) VALUES \
+         (NULL, 0, 'all'), (NULL, 7, 'none'), ('kraken', 0, 'all'), ('kraken', 25, 'none')",
+    )
+    .await;
+    let old = TODAY.plus(-24);
+    let mut sink = sink(opener);
+    sink.write(&[
+        stamped(3, 1, raw("kraken", noon(old))),
+        stamped(3, 2, raw("coinbase", noon(old))),
+        stamped(3, 3, raw("unlisted", noon(old))),
+    ])
+    .await
+    .expect("old rows");
+    let lines = job.run().await;
+    // Days 30 to 25 ago are let go of by every rule set: dropped whole.
+    assert_eq!(msgs(&lines, "retention day dropped"), 6, "{lines:?}");
+    assert_eq!(days(conn).await.first(), Some(&TODAY.plus(-24)));
+    // From 24 ago, kraken's row stays and every other venue's goes.
+    assert_eq!(msgs(&lines, "retention rows deleted"), 1, "{lines:?}");
+    let left: Vec<String> =
+        sqlx::query_scalar("SELECT venue FROM record_raw_exchange WHERE run = 3")
+            .fetch_all(&mut *conn)
+            .await
+            .expect("rows left");
+    assert_eq!(left, ["kraken"]);
+    // A second run finds nothing more to do.
+    let lines = job.run().await;
+    assert!(lines.is_empty(), "{lines:?}");
+}
+
+async fn a_refused_rule_set_deletes_nothing_for_its_venues(
+    opener: &Arc<Opener>,
+    job: &Job,
+    conn: &mut PgConnection,
+) {
+    // A hand edit: kraken keeps all again past the age it let raw go.
+    exec(
+        conn,
+        "INSERT INTO manifest_retention (venue, after_days, keep) VALUES ('kraken', 26, 'all')",
+    )
+    .await;
+    let old = TODAY.plus(-23);
+    sink(opener)
+        .write(&[
+            stamped(4, 1, raw("kraken", noon(old))),
+            stamped(4, 2, raw("coinbase", noon(old))),
+        ])
+        .await
+        .expect("rows");
+    let lines = job.run().await;
+    assert_eq!(
+        lines.first(),
+        Some(&(
+            "retention refused".to_owned(),
+            "Text(\"kraken\")".to_owned()
+        )),
+        "{lines:?}"
+    );
+    // Everyone else's rows still go; no day is dropped while kraken's are held.
+    assert_eq!(msgs(&lines, "retention day dropped"), 0, "{lines:?}");
+    let left: Vec<String> =
+        sqlx::query_scalar("SELECT venue FROM record_raw_exchange WHERE run = 4")
+            .fetch_all(&mut *conn)
+            .await
+            .expect("rows left");
+    assert_eq!(left, ["kraken"]);
+    exec(
+        conn,
+        "DELETE FROM manifest_retention WHERE venue = 'kraken'",
+    )
+    .await;
+}
+
+async fn a_long_read_makes_the_drop_give_up_not_inserts_wait(
+    opener: &Arc<Opener>,
+    job: &Job,
+    conn: &mut PgConnection,
+) {
+    // Every venue now lets raw go at 7 days, and a long read holds the
+    // oldest day open.
+    let oldest = days(conn).await[0];
+    let mut reader = db::connect(opener).await.expect("reader");
+    exec(&mut reader, "BEGIN").await;
+    exec(
+        &mut reader,
+        &format!("SELECT count(*) FROM {}", oldest.table()),
+    )
+    .await;
+
+    let mut sink = sink(opener);
+    let insert = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let started = Instant::now();
+        sink.write(&[stamped(5, 1, raw("coinbase", noon(TODAY)))])
+            .await
+            .expect("an insert beside the drop");
+        started.elapsed()
+    };
+    let started = Instant::now();
+    let (lines, waited) = tokio::join!(job.run(), insert);
+    assert!(
+        waited < Duration::from_millis(1_500),
+        "the insert waited {waited:?}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(
+        lines.contains(&(
+            "retention drop deferred".to_owned(),
+            format!("Text({:?})", oldest.iso())
+        )),
+        "{lines:?}"
+    );
+    assert!(days(conn).await.contains(&oldest), "the held day went");
+
+    // Once the read ends, the next run finishes the drop.
+    exec(&mut reader, "ROLLBACK").await;
+    reader.close().await.expect("close the reader");
+    let lines = job.run().await;
+    assert!(
+        lines.contains(&(
+            "retention day dropped".to_owned(),
+            format!("Text({:?})", oldest.iso())
+        )),
+        "{lines:?}"
+    );
+    assert!(!days(conn).await.contains(&oldest));
+}

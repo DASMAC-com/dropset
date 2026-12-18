@@ -39,14 +39,22 @@ pub use spec::{
 pub use store::{load, LoadError};
 pub use validate::{validate, Violation};
 
-// Named outside this module only by the tests: the binary reads the rows
-// only through the load and the `manifest` commands.
-#[cfg(test)]
+// The binary reads the rows through the load and the `manifest` commands,
+// and the retention job reads them itself at each run.
 pub use rows::ManifestRows;
-#[cfg(test)]
 pub use store::read;
 #[cfg(test)]
 pub use validate::Rule;
+
+/// The first pass's violations of the retention rows alone, sorted: what
+/// the retention job holds a venue's rules to, at each run, without
+/// judging the rest of the manifest.
+pub fn retention_violations(rows: &ManifestRows) -> Vec<Violation> {
+    validate::every_row(rows)
+        .into_iter()
+        .filter(|violation| violation.table == Table::Retention)
+        .collect()
+}
 
 /// The valid rows and the cases that break them, for the database's
 /// agreement test.
