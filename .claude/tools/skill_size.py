@@ -13,13 +13,15 @@ results and reports the first two as its resident-instruction-prose line:
   trigger, ranked by ``session_metrics.py`` like any other tool result.
 
 This tool caps A and B with no exception, and caps the **bounded** files of
-class C — every ``docs/conventions/*.md``, every markdown file under a skill
+class C — every ``.md`` file under ``docs/``, every markdown file under a skill
 directory but its ``SKILL.md``, and every ``.claude/shared/*.md`` — the docs a
 session is told to read by pointer. A **cold** bounded file — one no session
 is told to read, which says so with the ``COLD_MARKER`` comment in its first
 ``COLD_LINES`` lines — is skipped.
 
-Product docs under ``docs/`` outside ``conventions/`` are out of scope.
+Every ``.md`` file under ``docs/`` is bounded too. The seven product docs that
+were over the cap when it reached them sit in ``FROZEN_DOCS``, each capped at
+its then size: a closed list that only shrinks, never admitting another file.
 ``--report`` adds each skill's sibling total, uncapped (a per-skill *total*
 cap would penalize the progressive loading the budget exists to encourage),
 and lists the bounded files.
@@ -32,9 +34,10 @@ calibrates one per session for its token-turn line) is never a reason to move
 a cap. A rendered ``.claude/shared/`` region counts in full: rendering solves
 sync, not size.
 
-**One cap per subject, no exceptions.** ``--check`` fails any
+**One cap per subject, no exceptions for A and B.** ``--check`` fails any
 subject larger than its cap; an over-cap entry file is split into siblings or
-its procedure moved into a tool, never excused.
+its procedure moved into a tool, never excused. The one admission is a bounded
+doc in ``FROZEN_DOCS``.
 
 **A watch below the cap.** ``--check`` also notes, without failing, every
 subject above ``WATCH_PERCENT`` of its cap, so a file nearing the cap is
@@ -79,12 +82,28 @@ SKILLS_DIR = ".claude/skills"
 ENTRY_NAME = "SKILL.md"
 DESCRIPTION_SUFFIX = "#description"
 CONVENTIONS_DIR = "docs/conventions"
+PRODUCT_DOCS_DIR = "docs"
 SHARED_DIR = ".claude/shared"
 
 # A cold file names itself in an HTML comment opening with this token, within
 # its first `COLD_LINES` lines: `<!-- cold-file: why no session reads it -->`.
 COLD_MARKER = re.compile(r"<!--\s*cold-file\b")
 COLD_LINES = 5
+
+# The one-time admission list: the product docs that were over `DOC_CAP` the day
+# the cap reached them, each at the size it had. Closed to additions, and a
+# ceiling only falls: a doc here fails past its ceiling, and an entry whose file
+# is gone, cold or back under the cap fails until it is removed. The split or
+# removal task that retires a doc deletes its entry in the same PR.
+FROZEN_DOCS: dict[str, int] = {
+    "docs/ci.md": 85_405,
+    "docs/dashboards.md": 47_311,
+    "docs/data-feeds.md": 156_609,
+    "docs/interface.md": 62_735,
+    "docs/market-calendar.md": 59_832,
+    "docs/market-making.md": 75_487,
+    "docs/research/svm-heap-emit-cpi.md": 38_458,
+}
 
 # YAML block-scalar header: `>` or `|`, then an optional chomping indicator and
 # an optional indentation digit (1-9) in either order (`>-`, `|+`, `>2`, `>2-`,
@@ -148,6 +167,7 @@ def bounded_files(root: Path) -> list[Path]:
     """Every bounded file under ``root`` that is not cold."""
     found: set[Path] = set()
     found.update((root / CONVENTIONS_DIR).glob("*.md"))
+    found.update((root / PRODUCT_DOCS_DIR).rglob("*.md"))
     found.update((root / SHARED_DIR).glob("*.md"))
     skills = root / SKILLS_DIR
     if skills.is_dir():
@@ -212,13 +232,20 @@ def collect(root: Path) -> list[Subject]:
             )
     for path in bounded_files(root):
         rel = path.relative_to(root).as_posix()
-        subjects.append(Subject(rel, path.stat().st_size, DOC_CAP, bounded=True))
+        cap = FROZEN_DOCS.get(rel, DOC_CAP)
+        subjects.append(Subject(rel, path.stat().st_size, cap, bounded=True))
     return subjects
 
 
 def percent(subject: Subject) -> float:
     """The subject's size as a percent of its cap."""
     return 100 * subject.size / subject.cap
+
+
+def past_watch(subject: Subject) -> bool:
+    """Whether the subject is above the watch. A frozen doc sits at its ceiling
+    by construction and only shrinks, so the watch never applies to it."""
+    return subject.key not in FROZEN_DOCS and percent(subject) > WATCH_PERCENT
 
 
 def check(subjects: list[Subject]) -> tuple[list[str], list[str]]:
@@ -230,12 +257,22 @@ def check(subjects: list[Subject]) -> tuple[list[str], list[str]]:
     """
     failures: list[str] = []
     notices: list[str] = []
+    measured = {subject.key: subject for subject in subjects}
+    for key in sorted(FROZEN_DOCS):
+        found = measured.get(key)
+        if found is None:
+            failures.append(f"{key}: frozen entry has no measured file; remove it")
+        elif found.size <= DOC_CAP:
+            failures.append(
+                f"{key}: {found.size:,} bytes is within the {DOC_CAP:,} cap; "
+                "remove its frozen entry"
+            )
     for subject in subjects:
         if subject.size > subject.cap:
             failures.append(
                 f"{subject.key}: {subject.size:,} bytes > cap {subject.cap:,}"
             )
-        elif percent(subject) > WATCH_PERCENT:
+        elif past_watch(subject):
             notices.append(
                 f"{subject.key}: {subject.size:,} bytes, {percent(subject):.1f}% "
                 f"of its {subject.cap:,} cap (watch {WATCH_PERCENT}%)"
@@ -278,7 +315,10 @@ def report(root: Path, subjects: list[Subject], show_all: bool) -> list[str]:
     if project is not None:
         lines.append(f"  {PROJECT_FILE:<24} {project.size:>14,}  (cap {project.cap:,})")
     bounded = sorted((s for s in subjects if s.bounded), key=lambda s: (-s.size, s.key))
-    lines.append(f"  bounded files (cap {DOC_CAP:,}, cold files skipped):")
+    lines.append(
+        f"  bounded files (cap {DOC_CAP:,}, cold files skipped; "
+        f"{len(FROZEN_DOCS)} frozen docs cap at their own ceiling):"
+    )
     for subject in bounded[:limit]:
         flag = "*" if subject.size > subject.cap else " "
         lines.append(f"{flag}   {subject.size:>9,}  {subject.key}")
@@ -299,7 +339,7 @@ def utilization(subjects: list[Subject]) -> tuple[list[str], list[str]]:
     lines: list[str] = []
     flagged: list[str] = []
     for subject in rows:
-        over = percent(subject) > WATCH_PERCENT
+        over = past_watch(subject)
         if over:
             flagged.append(subject.key)
         mark = "!" if over else " "
@@ -387,7 +427,7 @@ def delta_rows(
         if room < 0:
             over.append(subject.key)
             mark = "!"
-        elif percent(subject) > WATCH_PERCENT:
+        elif past_watch(subject):
             mark = "w"
         else:
             mark = " "
@@ -438,7 +478,7 @@ def headroom_line(root: Path, path: Path) -> str | None:
         warn = ""
         if room < 0:
             warn = f" — {-room:,} bytes over, lint will fail"
-        elif used > WATCH_PERCENT:
+        elif past_watch(subject):
             warn = f" — past {WATCH_PERCENT}%, trim before the next edit"
         return (
             f"skill-size: {rel}: {subject.size:,} / {subject.cap:,} cap "
@@ -541,7 +581,8 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"\nskill-size: {len(failures)} failure(s). An entry file, description "
         "or CLAUDE.md over its cap moves material into a sibling or a tool; a "
-        "bounded file makes room in the same PR. There is no exception to admit.",
+        "bounded file makes room in the same PR. The frozen list admits no "
+        "further file.",
         file=sys.stderr,
     )
     return 1

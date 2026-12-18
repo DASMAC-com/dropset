@@ -96,9 +96,10 @@ rather than re-reading the field.
 
 `**Grows**: <path> +~<bytes>` — written only on a task that adds text
 to a **size-limited file**: `CLAUDE.md`, a skill entry file
-(`SKILL.md`), or a bounded file (`docs/conventions/*.md`, every other
+(`SKILL.md`), or a bounded file (every `.md` under `docs/`, every other
 markdown file under `.claude/skills/*/`, `.claude/shared/*.md`), each
-capped at 32,000 bytes. One entry
+capped at 32,000 bytes (a frozen product doc at its ceiling, so any
+growth there fails). One entry
 per file, comma-separated; a task that only moves or removes text
 omits it. In review the curator runs `skill_size.py --utilization`
 and names, beside the task, any file the stated bytes would leave
