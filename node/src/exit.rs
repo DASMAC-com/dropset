@@ -1,6 +1,7 @@
 //! The binary's exit statuses: the one place an exit number is written.
-//! Every command and the running node name a variant, and the node doc's
-//! exit table lists them in this order.
+//! Every command and the running node name a variant, and the exit table
+//! (`docs/node/writer.md`, "Signals, the stop and the exit codes") lists
+//! them in this order.
 
 use std::process::ExitCode;
 

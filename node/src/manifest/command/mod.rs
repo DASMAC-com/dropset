@@ -1,10 +1,8 @@
-//! `dropset-node manifest <command>`: the operator's commands on the
-//! manifest tables (`docs/node.md`, "The manifest commands"). Each loads
-//! only the database settings, `check` the chain names of the RPC
-//! variables too; each but `help` first compares the database's version
-//! with the binary's, as `db status` does, and stops when they differ. No
-//! command migrates, prints a secret or an RPC URL, or contacts a venue or
-//! a chain.
+//! `dropset-node manifest <command>`: the operator's commands on the manifest tables
+//! (`docs/node/manifest.md`, "The manifest commands"). Each loads only the database settings,
+//! `check` the chain names of the RPC variables too; each but `help` first compares the database's
+//! version with the binary's, as `db status` does, and stops when they differ. No command migrates,
+//! prints a secret or an RPC URL, or contacts a venue or a chain.
 
 mod args;
 mod columns;

@@ -1,6 +1,6 @@
 //! The reading `manifest` commands against a real PostgreSQL: the version
 //! check before any read, and `list`, `check` and `log` printing what the
-//! rows hold (`docs/node.md`, "The manifest commands").
+//! rows hold (`docs/node/manifest.md`, "The manifest commands").
 
 use std::collections::BTreeSet;
 

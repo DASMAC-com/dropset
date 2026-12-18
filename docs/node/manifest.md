@@ -202,6 +202,62 @@ exchange is known, on or off, and the retention rows with no venue. A fee or
 retention row whose venue's exchange is unknown is named in `left_out` instead,
 not refused.
 
+## The manifest commands
+
+`dropset-node manifest <command>` reads the manifest tables from a shell, so
+`psql` is not needed to see them. `node/src/manifest/command/` holds the
+commands; `manifest help` prints every command's usage line on standard output
+and exits 0, and `manifest` alone prints the same lines on standard error.
+
+- **The command line.** A flag is `--name value`, two words: no `=` form, no
+  short flags, no abbreviations. Flags come in any order, each at most once. A
+  whole number is ASCII digits only. Anything else prints the command's one
+  usage line on standard error and exits 3.
+- **Settings.** `list` and `log` read only the database variables, as the `db`
+  commands do ("The database"). `check` also takes the chain names of the
+  `DROPSET_NODE_RPC_<CHAIN>` variables that are set and not empty; their values
+  are not parsed, checked or printed. A bad database variable prints the
+  settings' error lines and exits 2, before any connection.
+- **The version check.** Every command but `help` first compares the database's
+  version with the binary's, as `db status` does. When they differ it prints
+  `dropset-node manifest <command>: database <n>, binary <m>, <verdict>` on
+  standard error and exits 4. No command migrates.
+- **Nothing outside the database.** No command prints a secret or an RPC URL, or
+  contacts a venue or a chain. A database failure is one line on standard error
+  and exit 1.
+
+The commands:
+
+- **`manifest list [--active] [--table <name>] [--json]`** prints
+  `revision <n>`, then for each table, in validation's order,
+  `<table> (<count>)` and one line per row in key order. A row's line is its
+  key, then `column=value` for every column that is set, and a last word `off`
+  on a venue or market that is switched off. `--active` leaves out a venue that
+  is off, and a market that is off or whose venue is off; it does not validate.
+  `--table` takes the table's name without `manifest_`, the name every command
+  prints. A key is spelled as validation spells it: `EURC@base` for a token, a
+  fee row's market or its venue, `kraken/7` or `*/7` for a retention row. A fee
+  row's `created_at` is not printed.
+- **`manifest check [--json]`** reads and validates the database as it stands
+  with this shell's chain names. Good, it prints
+  `ok: revision <n>, <m> markets on <v> venues`, then a
+  `row left out: <table> <key>` line for each fee or retention row whose
+  venue's exchange this binary does not know, exit 0. Refused: every
+  violation, one per line, as validation writes them, then
+  `refused: the node would not load this manifest`, on standard error, exit 6.
+- **`manifest log [--limit <n>] [--json]`** prints one line per change record,
+  newest first: its id, its time in UTC, the command, the table, the key, one of
+  `added`, `changed` or `cleared`, and the note if there is one. The limit is 20
+  by default and 1,000 at most.
+
+With `--json` a command prints one JSON object on standard output in place of
+its text, holding `command`, `revision` and `errors` (the violation lines). For
+`list` it also holds `tables`, each table's rows as objects keyed by column name
+with an unset column as `null`; for `check`, `markets`, `venues` and `left_out`;
+for `log`, `changes`, each record's `id`, `at`, `command`, `table`, `key`,
+`change` and `note`. A refused `check` puts its violations in `errors` and
+still exits 6.
+
 ## The cost board
 
 `node/src/cost/` holds the one `CostBoard`, the node's current fees and

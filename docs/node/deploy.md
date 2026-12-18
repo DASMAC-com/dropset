@@ -92,10 +92,11 @@ node; a leading `dropset-node` may be written or left out.
   character. This is the manifest and reload path, not a general shell.
   The guard is the tool's, not a security boundary: AWS cannot limit
   which command an exec runs.
-- The node binary takes `reload` from the release that adds it; it does
-  not take `manifest` yet, and a command line it does not know prints its
-  usage line and exits 3, starting nothing. Do not run `exec` against a
-  node released before `reload`.
+- The node binary takes `reload` and `manifest` from the releases that add
+  them (`manifest help` lists its commands; `docs/node/manifest.md`, "The
+  manifest commands"). A command line it does not know prints its usage
+  line and exits 3, starting nothing, so do not run `exec` against a node
+  released before the command.
 - It needs AWS's Session Manager plugin installed locally, and says so
   when it is missing.
 - Its exit is the session's, not the node command's: read the output to

@@ -154,7 +154,9 @@ load ("The manifest in memory") and every connect of the writer's sink.
   only the database variables, and `db revert` refuses like migrating does.
   Exit status: 0 on success (for `db status`, a match), 4 when `db status`
   finds the versions differ, 2 for bad settings, 3 for a command line they do
-  not know, 1 for a database failure.
+  not know, 1 for a database failure (`docs/node/writer.md`, "Signals, the stop
+  and the exit codes"). The `manifest` commands load the same settings and read
+  through the same opener ("The manifest commands", in `docs/node/manifest.md`).
 
 Migration 1 creates the eight `manifest_` tables and their checks. Migration 2
 creates the four `record_` tables, which keep records for good; the writer's

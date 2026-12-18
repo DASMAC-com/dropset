@@ -220,13 +220,20 @@ could not be written) and exits 0; a stream already ended writes `fatal` and
 exits 1, and a panic of the signal thread exits 101. A waiting SIGHUP is no
 stop, and the start goes on.
 
-| Exit  | Meaning                                                                                                             |
-| ----- | ------------------------------------------------------------------------------------------------------------------- |
-| `0`   | a stop signal was received and the stages ran, even if one overran                                                  |
-| `1`   | fatal: the signal stream ended (the stages run, if anything had started) or the loop ended                          |
-| `2`   | setup failed: the settings (no `fatal` line), the signal handlers, the runtime, the migration, or the manifest load |
-| `3`   | a command line it does not know: one usage line, before setup, no node started                                      |
-| `101` | a panic outside every task: the panic hook's `fatal` line; on the signal thread, the stages run first               |
+Every exit status the binary writes, the running node's and every command's, is
+a variant of one enum, `Exit` in `node/src/exit.rs`, whose test holds each to
+its number:
+
+| Exit  | Variant   | Meaning                                                                                                                                         |
+| ----- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`   | `Done`    | a command did what it was asked, or a stop signal was received and the stages ran, even if one overran                                          |
+| `1`   | `Failed`  | the database could not be reached or a statement failed; an unhealthy `health` answer; fatal: the signal stream ended or the loop ended         |
+| `2`   | `Setting` | a setting is missing or wrong (no `fatal` line), or setup failed: the signal handlers, the runtime, the migration, or the manifest load         |
+| `3`   | `Usage`   | a command line it does not know: one usage line, before setup, no node started                                                                  |
+| `4`   | `Version` | the database is behind or ahead of the binary: `db status`, and every `manifest` command but `help`; the deploy tool keys on it for `db status` |
+| `5`   | `Signal`  | `reload` could not signal the running node                                                                                                      |
+| `6`   | `Refused` | validation refused the manifest: `manifest check` ("The manifest commands")                                                                     |
+| `101` | `Panic`   | a panic outside every task: the panic hook's `fatal` line; on the signal thread, the stages run first                                           |
 
 Setup is everything before `started`: the panic hook first, then the signal
 handlers, the settings, the `tokio` multi-thread runtime, built with the
