@@ -88,6 +88,9 @@ def toolchain(
         "anchor_cli": version(["anchor", "--version"]),
         "cargo_build_sbf": version(["cargo-build-sbf", "--version"]),
         "platform_tools": tools.parent.name,
+        # The host compiler (build scripts, proc macros), as rust-toolchain.toml
+        # in the working directory resolves it.
+        "rustc": version(["rustc", "--version"]),
         "sbf_rustc": version([str(tools / "rust" / "bin" / "rustc"), "--version"]),
     }
 

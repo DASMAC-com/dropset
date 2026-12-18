@@ -164,6 +164,7 @@ class Toolchain(unittest.TestCase):
                 "anchor_cli": "anchor x",
                 "cargo_build_sbf": "cargo-build-sbf x",
                 "platform_tools": "v1.57",
+                "rustc": "rustc x",
                 "sbf_rustc": "rustc x",
             },
         )

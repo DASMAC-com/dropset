@@ -51,6 +51,9 @@ CONTAINER_ENV = {
     "HOME": "/root",
     "PATH": "/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     "RUSTUP_HOME": "/usr/local/rustup",
+    # The exported commit's rust-toolchain.toml governs in /build; a channel
+    # the image lacks must refuse, never download unchecked mid-build.
+    "RUSTUP_AUTO_INSTALL": "0",
 }
 
 # Run inside the container by `sh -c`: the build, then hand the export back
@@ -138,7 +141,16 @@ def claim(dest: Path) -> None:
 
 # `git archive` applies the host's line-ending conversion; these pin it to the
 # committed bytes, so the export depends on the commit alone.
-GIT_ARCHIVE = ["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive"]
+GIT_ARCHIVE = [
+    "git",
+    "-c",
+    "core.autocrlf=false",
+    "-c",
+    "core.eol=lf",
+    "-c",
+    "core.attributesFile=/dev/null",
+    "archive",
+]
 
 
 def export(repo: Path, sha: str, dest: Path) -> None:

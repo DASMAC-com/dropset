@@ -189,10 +189,14 @@ phony, so every run is a full build. Then
 - **writes `dropset_mainnet.so.provenance.json`**, holding the hash,
   `e_flags`, byte size, the exported commit, the image's local id (Docker's
   `{{.Id}}`, which names the image only on the machine that built it), the
-  anchor-cli, cargo-build-sbf, platform-tools and SBF rustc versions as the
-  image reports them, and the sha256 of `Cargo.lock`. A failed check deletes
-  the previous run's two files, so a stale hash never sits beside a newer
-  artifact.
+  anchor-cli, cargo-build-sbf, platform-tools, host rustc and SBF rustc
+  versions as the image reports them, and the sha256 of `Cargo.lock`. A
+  failed check deletes the previous run's two files, so a stale hash never
+  sits beside a newer artifact.
+
+rustup's auto-install is off inside the build, so a commit whose
+`rust-toolchain.toml` names a channel the image lacks refuses rather than
+downloading one mid-build: build a new image for it.
 
 The target records the hash of what it built and never carries an expected
 one, so a program upgrade changes nothing in it. The deploy ceremony copies
