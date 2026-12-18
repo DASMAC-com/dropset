@@ -26,6 +26,8 @@ const ETH_USDC: &str = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 const NATIVE_ETH: &str = "0x0000000000000000000000000000000000000000";
 /// The wrapped SOL mint.
 const SOL_MINT: &str = "So11111111111111111111111111111111111111112";
+/// The Whirlpool program, Orca's one contract.
+const WHIRLPOOL_PROGRAM: &str = "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc";
 /// When the market's own fee was set, apart from the venue's.
 const MARKET_FEE_SET_AT: u64 = 1_796_133_802_000_000;
 const V3_POOL: &str = "0x3333333333333333333333333333333333333333";
@@ -84,6 +86,9 @@ pub(crate) fn rows() -> ManifestRows {
         &["factory", "quoter", "tick_lens"],
     );
     v3.reconcile_secs = Some(120);
+    let mut orca = venue("orca", Some("solana"));
+    orca.contracts
+        .insert("program".to_owned(), WHIRLPOOL_PROGRAM.to_owned());
     let mut v4 = market("uniswap-v4-ethereum", "ETH", "USDC", Some(V4_POOL));
     v4.key_fee = Some(500);
     v4.key_tick_spacing = Some(10);
@@ -105,7 +110,7 @@ pub(crate) fn rows() -> ManifestRows {
         ],
         venues: vec![
             venue("kraken", None),
-            venue("orca", Some("solana")),
+            orca,
             v3,
             with_contracts(
                 venue("uniswap-v4", Some("ethereum")),
@@ -250,7 +255,7 @@ fn cases() -> Vec<Case> {
             line("error: V11: venue orca-base: orca needs a solana chain"),
             |s| {
                 s.add(
-                    venue("orca", Some("base")),
+                    with_contracts(venue("orca", Some("base")), &["program"]),
                     market("orca-base", "EURC", "USDC", Some(SPARE_POOL)),
                 )
             },
@@ -396,6 +401,26 @@ fn each_case_gives_exactly_its_line() {
 fn every_rule_text_has_a_case() {
     // The texts of V9 to V16, V24 and V25, one each.
     assert_eq!(cases().len(), 26);
+}
+
+#[test]
+fn orca_takes_program_and_nothing_else() {
+    let mut setup = Setup::new();
+    setup.venue("orca-solana").contracts.remove("program");
+    assert_eq!(
+        setup.lines(),
+        ["error: V14: venue orca-solana: contract program is missing"]
+    );
+
+    let mut setup = Setup::new();
+    setup
+        .venue("orca-solana")
+        .contracts
+        .insert("factory".to_owned(), SOLANA_USDC.to_owned());
+    assert_eq!(
+        setup.lines(),
+        ["error: V14: venue orca-solana: contract factory is not one this exchange uses"]
+    );
 }
 
 #[test]
@@ -698,6 +723,8 @@ fn the_manifest_holds_each_field() {
             },
         )],
     );
+    orca.contracts
+        .insert("program".to_owned(), solana(WHIRLPOOL_PROGRAM));
     orca.reconcile_secs = Some(60);
     assert_eq!(venue("orca-solana"), orca);
 
@@ -889,5 +916,6 @@ fn the_contract_table_names_each_exchange() {
         names[&Exchange::UniswapV4],
         ["pool_manager", "state_view", "quoter"]
     );
+    assert_eq!(names[&Exchange::Orca], ["program"]);
     assert!(names[&Exchange::Kraken].is_empty());
 }

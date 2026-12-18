@@ -182,9 +182,11 @@ uses may have an unknown kind.
   judged first, and a key past one gets no pool id line. A key on any other
   exchange is refused. The lower bounds are `V1`'s.
 - **`V14`**: a venue's `contracts` holds exactly the names its exchange needs,
-  one table in the module (`contract_names`): `uniswap-v3` `factory`,
-  `quoter`, `tick_lens`; `uniswap-v4` `pool_manager`, `state_view`, `quoter`;
-  `aerodrome` `factory`, `quoter`; the rest none.
+  one table in the module (`contract_names`): `orca` `program`, the Whirlpool
+  program its pools are owned by (Orca runs two on mainnet, so it is a
+  manifest value); `uniswap-v3` `factory`, `quoter`, `tick_lens`; `uniswap-v4`
+  `pool_manager`, `state_view`, `quoter`; `aerodrome` `factory`, `quoter`; the
+  rest none.
 - **`V15`**: `depth` is set only on `kraken`, at 10, 25, 100, 500 or 1000;
   `reconcile_secs` is unset on `kraken` and `coinbase`.
 - **`V16`**: a chain in use has an RPC variable.
