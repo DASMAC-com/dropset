@@ -170,7 +170,8 @@ BLOB_MESSAGE = (
     "it.\n\n"
     "Read the file at another ref through "
     "`python3 .claude/tools/show_at_ref.py <ref> <path>` (a slice, or "
-    "`--count` for its size). `git show --stat` or `--name-only` is fine. "
+    "`--count` for its size). A commit's file listing (`git show --stat <commit>`) "
+    "is fine. "
     "If you truly need the whole blob, add the marker `" + BLOB_ESCAPE + "` "
     "to the command."
 )
