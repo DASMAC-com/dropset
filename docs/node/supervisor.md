@@ -6,7 +6,9 @@
 publishes a new copy; each reader is woken to read the latest state and never
 receives every update. Setup builds the store over the loaded manifest's
 markets and the supervisor hands each run its handle, but no adapter publishes
-yet, and a reload does not yet change the store's markets.
+yet, and a manifest reload does not yet change the store's markets: the
+store's manifest setter, joined to the reload's hand-on, is built next
+(`docs/node/manifest.md`, "The reload").
 
 - **The store**, `StateStore`, shared as `Arc<StateStore>`, is built once in
   setup, once the manifest is loaded and before any task starts, from the
@@ -203,35 +205,32 @@ its own id as a task-local value. Each task gets a stop handle, a
 child of its kind's, which is a child of the node's. A stop asked
 while a task waits to restart stops the task at once.
 
-A handle reaches the running loop. Its apply call, for the reload to
-make, carries out a plan of tasks to stop, to start and to replace in
-one step of the loop, so a stop of the node lands before it or after it,
-never inside it, and answers once the loop has taken it, without waiting
-for any task to end. A task waiting to restart or parked stops at once;
-a running one is told, and aborted with one `task stop overran` line if
-it has not ended within 2 seconds, stage 2's deadline. Once it has ended
-its markets are excluded and the loop forgets it, so its id can be
-started again. A start adds and starts a task with no failures in a row,
-leaving out an id already held or a spec whose kind is not its id's. A
-replacement starts, with a stop handle of its own, once the old run has
-ended, at once for a task waiting or parked; one of an id not held is a
-start, and a later plan's stop or replace of a task still ending drops
-or swaps the replacement. The plan's stops, starts and replacements
-write no line of their own, but each sends its task-state records. Every
-apply also starts again each parked task the plan does not name, from
-zero failures in a row, and names it in its answer. Once the node's stop
-is asked the call does nothing and answers so, and a replacement whose
-old run ends after it never starts. Its begin-stop call, the node's
-first act on a stop, ends the heartbeat and the health file's timer and
-counts a stop as asked of every task without telling any of them: a task
-waiting to restart or parked is stopped at once, and a running one is
-`Stopped` however it later ends, so nothing restarts from `stopping` on.
-Its stage call stops every task of the named kinds, waits up to a
-deadline, aborts the rest and returns their ids. Its counts of
-`Running`, `Backoff` and `Parked` tasks and of restarts are read without
-a lock. Excluding markets, writing the
-`task …` lines and sending one task-state record per transition go
-through traits; the lines are written to the node's log ("What it
+A handle reaches the running loop. Its apply call, which the reload makes
+(`docs/node/manifest.md`, "The reload"), carries out a plan of tasks to stop, to
+start and to replace in one step of the loop, so a stop of the node lands before
+it or after it, never inside it, and answers once the loop has taken it, without
+waiting for any task to end. A task waiting to restart or parked stops at once;
+a running one is told, and aborted with one `task stop overran` line if it has
+not ended within 2 seconds, stage 2's deadline. Once it has ended its markets
+are excluded and the loop forgets it, so its id can be started again. A start
+adds and starts a task with no failures in a row, leaving out an id already held
+or a spec whose kind is not its id's. A replacement starts, with a stop handle
+of its own, once the old run has ended, at once for a task waiting or parked;
+one of an id not held is a start, and a later plan's stop or replace of a task
+still ending drops or swaps the replacement. The plan's stops, starts and
+replacements write no line of their own, but each sends its task-state records.
+Every apply also starts again each parked task the plan does not name, from zero
+failures in a row, and names it in its answer. Once the node's stop is asked the
+call does nothing and answers so, and a replacement whose old run ends after it
+never starts. Its begin-stop call, the node's first act on a stop, ends the
+heartbeat and the health file's timer and counts a stop as asked of every task
+without telling any of them: a task waiting to restart or parked is stopped at
+once, and a running one is `Stopped` however it later ends, so nothing restarts
+from `stopping` on. Its stage call stops every task of the named kinds, waits up
+to a deadline, aborts the rest and returns their ids. Its counts of `Running`,
+`Backoff` and `Parked` tasks and of restarts are read without a lock. Excluding
+markets, writing the `task …` lines and sending one task-state record per
+transition go through traits; the lines are written to the node's log ("What it
 prints"), and the other two are not yet written.
 
 A panic unwinds: the node crate fails to compile with `panic = "abort"`, since

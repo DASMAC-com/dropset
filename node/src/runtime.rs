@@ -1,6 +1,7 @@
 //! The node once setup is over: the `started` line, the loaded manifest's
-//! lines, the supervisor's loop with its heartbeat, and the stop. See
-//! `docs/node/writer.md`, "Signals, the stop and the exit codes".
+//! lines, the supervisor's loop with its heartbeat, the manifest reloads
+//! and the stop. See `docs/node/writer.md`, "Signals, the stop and the exit
+//! codes".
 
 use std::cell::Cell;
 use std::io;
@@ -25,19 +26,21 @@ use crate::manifest::Manifest;
 use crate::model::VenueId;
 use crate::pid_file::{PidFile, WriteError};
 use crate::settings::{Module, Modules, Settings};
-use crate::supervisor::heartbeat::Heartbeat;
+use crate::supervisor::heartbeat::{Heartbeat, ManifestMarks};
 use crate::supervisor::run_loop::{Handle, Supervisor};
-use crate::supervisor::TaskKind;
+use crate::supervisor::{TaskId, TaskKind};
 use crate::writer::run::WriterStop;
+use reload::{Reloader, Reloading};
 
 pub mod manifest;
+pub mod reload;
 
 /// What the signal thread sends the node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {
     Stop(StopSignal),
-    /// SIGHUP: caught, so it can never kill the node, and in this build
-    /// it does nothing at all. The reload arrives with the manifest.
+    /// SIGHUP: caught, so it can never kill the node; it reloads the
+    /// manifest, and during the stop it is ignored.
     Reload,
     /// The signal thread panicked, outside every task, so the panic hook
     /// has written its `fatal` line. The stream ends just after this.
@@ -107,6 +110,11 @@ pub struct Node<'a> {
     /// Each venue's reading side of the state store's load counters, in
     /// the manifest's order, for the heartbeat's venue lines.
     pub venues: Vec<(VenueId, VenueLoadReader)>,
+    /// How a SIGHUP loads and hands on the manifest.
+    pub reloader: Reloader,
+    /// The ingest tasks setup built none for, whose lines follow the
+    /// manifest's.
+    pub not_built: Vec<TaskId>,
 }
 
 /// What the exit follows: what started the stop, or a panic of the
@@ -137,11 +145,13 @@ impl Cause {
     }
 }
 
-/// Writes `started`, runs the loop until a stop signal or the end of the
-/// signal stream, then stops. A stop already waiting when setup is over
-/// abandons the start: no `started`, and the loop never runs, so there is
-/// nothing to stop. The loop runs on throughout the stop, since the stages
-/// reach the tasks through it; it returning at any point is fatal.
+/// Writes `started`, runs the loop and the reloads until a stop signal or
+/// the end of the signal stream, then stops. A stop already waiting when
+/// setup is over abandons the start: no `started`, and the loop never runs,
+/// so there is nothing to stop. A SIGHUP that came during setup reloads
+/// just after the start, since the start's load may have begun before a
+/// change was committed. The loop runs on throughout the stop, since the
+/// stages reach the tasks through it; it returning at any point is fatal.
 pub async fn run(node: Node<'_>) -> ExitCode {
     let Node {
         log,
@@ -155,8 +165,11 @@ pub async fn run(node: Node<'_>) -> ExitCode {
         writer,
         manifest,
         venues,
+        reloader,
+        not_built,
     } = node;
-    if let Some(cause) = waiting_cause(&mut signals) {
+    let (waiting, hung_up) = waiting_cause(&mut signals);
+    if let Some(cause) = waiting {
         let pid_file = logged_pid_file(log, pid_file);
         if let Cause::Signal(signal) = cause {
             log.log(&Line::Stopping { signal });
@@ -175,19 +188,30 @@ pub async fn run(node: Node<'_>) -> ExitCode {
         log.log(&line);
     }
     manifest::print_loaded(log, settings, &manifest);
+    reload::not_built_lines(log, &not_built);
 
     // Every venue the store holds, and the queue.
     let queue_bound = u64::try_from(settings.queue_bytes()).unwrap_or(u64::MAX);
     let load = Load::new(venues, queue_bound);
-    let heartbeat = Heartbeat::new(settings.heartbeat(), started_at).with_load(load);
+    let marks = Arc::new(ManifestMarks::new(manifest.revision));
+    let heartbeat = Heartbeat::new(settings.heartbeat(), started_at)
+        .with_load(load)
+        .with_manifest(Arc::clone(&marks));
     let supervised = supervisor
         .with_heartbeat(heartbeat)
         .with_health_file(HealthFile::new(settings.run_dir()))
         .run();
     tokio::pin!(supervised);
+    let reloading = Reloading {
+        log,
+        settings,
+        handle: &handle,
+        reloader: &reloader,
+        marks: &marks,
+    };
     let cause = tokio::select! {
         () = &mut supervised => return fatal(log, FatalError::SupervisorEnded),
-        cause = next_cause(&mut signals) => cause,
+        cause = reloading.serve(manifest, &mut signals, hung_up) => cause,
     };
     let cause = tokio::select! {
         () = &mut supervised => return fatal(log, FatalError::SupervisorEnded),
@@ -213,25 +237,19 @@ pub fn logged_pid_file(log: &Logger, pid_file: Result<PidFile, WriteError>) -> O
     }
 }
 
-/// A cause already waiting on the stream, without waiting for one.
-fn waiting_cause(signals: &mut UnboundedReceiver<Signal>) -> Option<Cause> {
+/// A cause already waiting on the stream, without waiting for one, and
+/// whether a SIGHUP was among what was read.
+fn waiting_cause(signals: &mut UnboundedReceiver<Signal>) -> (Option<Cause>, bool) {
+    let mut hung_up = false;
     loop {
         let received = match signals.try_recv() {
             Ok(signal) => Some(signal),
-            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Empty) => return (None, hung_up),
             Err(TryRecvError::Disconnected) => None,
         };
-        if let Some(cause) = Cause::of(received) {
-            return Some(cause);
-        }
-    }
-}
-
-/// The next cause: a stop signal, or the stream's end or panic.
-async fn next_cause(signals: &mut UnboundedReceiver<Signal>) -> Cause {
-    loop {
-        if let Some(cause) = Cause::of(signals.recv().await) {
-            return cause;
+        match Cause::of(received) {
+            Some(cause) => return (Some(cause), hung_up),
+            None => hung_up = true,
         }
     }
 }

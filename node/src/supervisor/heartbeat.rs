@@ -8,6 +8,8 @@
 //! time since start. Gathering the numbers reads counters and nothing
 //! else, so a beat never waits.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -17,6 +19,60 @@ use crate::load::beat::Load;
 use crate::logger::{Beat, Line};
 use crate::records::RecordTotals;
 use crate::writer::{WriterFigures, WriterTotals};
+
+/// The running manifest's revision and the reload refusals standing, as
+/// the reload writes them and each beat reads them, without a lock.
+#[derive(Debug)]
+pub struct ManifestMarks {
+    /// What `refused` counts from.
+    base: Instant,
+    rev: AtomicU64,
+    /// Milliseconds from `base` to the first refusal standing, plus one;
+    /// 0 while none stands.
+    refused: AtomicU64,
+}
+
+impl ManifestMarks {
+    /// Marks for a node running revision `rev`, with no refusal.
+    pub fn new(rev: u64) -> Self {
+        Self {
+            base: Instant::now(),
+            rev: AtomicU64::new(rev),
+            refused: AtomicU64::new(0),
+        }
+    }
+
+    /// A reload loaded revision `rev`, ending any refusal standing.
+    pub fn loaded(&self, rev: u64) {
+        self.rev.store(rev, Ordering::Relaxed);
+        self.refused.store(0, Ordering::Relaxed);
+    }
+
+    /// A reload was refused now; the first of a run of them is kept.
+    pub fn refused(&self) {
+        let millis = u64::try_from(self.base.elapsed().as_millis()).unwrap_or(u64::MAX - 1);
+        let _ = self.refused.compare_exchange(
+            0,
+            millis.saturating_add(1),
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
+    }
+
+    /// The revision, and the whole seconds at `now` since the first
+    /// refusal standing.
+    fn read(&self, now: Instant) -> (u64, Option<u64>) {
+        let rev = self.rev.load(Ordering::Relaxed);
+        let refused = match self.refused.load(Ordering::Relaxed) {
+            0 => None,
+            plus_one => {
+                let since = self.base + Duration::from_millis(plus_one - 1);
+                Some(now.saturating_duration_since(since).as_secs())
+            }
+        };
+        (rev, refused)
+    }
+}
 
 /// What the heartbeat remembers between beats.
 #[derive(Debug)]
@@ -36,6 +92,8 @@ pub struct Heartbeat {
     writer_printed: WriterTotals,
     /// The venues' load and the two falling-behind conditions.
     load: Load,
+    /// The running manifest, as the reload marks it.
+    manifest: Arc<ManifestMarks>,
 }
 
 impl Heartbeat {
@@ -52,6 +110,7 @@ impl Heartbeat {
             dropped_kept_printed: 0,
             writer_printed: WriterTotals::default(),
             load: Load::default(),
+            manifest: Arc::new(ManifestMarks::new(0)),
         }
     }
 
@@ -59,6 +118,13 @@ impl Heartbeat {
     /// without it they report nothing.
     pub fn with_load(mut self, load: Load) -> Self {
         self.load = load;
+        self
+    }
+
+    /// Reads the manifest's two fields from `marks`; without it the
+    /// revision is 0 and no refusal stands.
+    pub fn with_manifest(mut self, marks: Arc<ManifestMarks>) -> Self {
+        self.manifest = marks;
         self
     }
 
@@ -86,6 +152,7 @@ impl Heartbeat {
     ) -> Beat {
         let printed = &self.writer_printed;
         let millis = now.saturating_duration_since(self.last_at).as_millis();
+        let (manifest_rev, manifest_refused_secs) = self.manifest.read(now);
         let beat = Beat {
             n: self.next_n,
             uptime_secs: now.saturating_duration_since(self.started_at).as_secs(),
@@ -106,6 +173,8 @@ impl Heartbeat {
             batches: writer.batches_total.saturating_sub(printed.batches_total),
             records_written: writer.records_total.saturating_sub(printed.records_total),
             write_ms_p99: writer.writes.since(&printed.writes).p99_millis(),
+            manifest_rev,
+            manifest_refused_secs,
         };
         self.next_n += 1;
         self.last_at = now;

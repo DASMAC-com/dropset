@@ -58,7 +58,6 @@ pub enum Value {
     /// Free text, cut to [`TEXT_LIMIT`] characters when written.
     Text(String),
     Number(u64),
-    #[cfg_attr(not(test), expect(dead_code, reason = "written by later lines"))]
     Bool(bool),
     /// Cut to [`LIST_LIMIT`] entries when written.
     List(Vec<String>),

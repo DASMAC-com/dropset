@@ -214,20 +214,23 @@ in hand at an abort is counted though the store may have taken it.
 During the stop the signals are still read. Every further SIGTERM or SIGINT is
 ignored, and the first such repeat writes one `stop already in progress` line
 with the stage running and the milliseconds left of the 25 seconds; SIGHUP is
-caught and can never kill the node, does nothing until the manifest's reload is
-built (`dropset-node reload` sends it), and during the stop is ignored with no
-line. If the signal stream itself ends, the stages still run and the node exits
-1, its last line `fatal` and its pid file left in place. If the thread reading
-the signals panics, the hook writes its `fatal` line, the stages still run, and
-the node exits 101 with no further line and the pid file in place, a stop on a
-signal included.
+caught and can never kill the node, reloads the manifest while it runs
+(`docs/node/manifest.md`, "The reload"; `dropset-node reload` sends it), and
+during the stop is ignored with no line. A stop signal during a reload's load
+drops the reload with no line and the stop begins at once; one after its plan is
+applied waits for nothing. If the signal stream itself ends, the stages still
+run and the node exits 1, its last line `fatal` and its pid file left in place.
+If the thread reading the signals panics, the hook writes its `fatal` line, the
+stages still run, and the node exits 101 with no further line and the pid file
+in place, a stop on a signal included.
 
 A stop already waiting once setup is over abandons the start: no `started`, no
 heartbeat and no task, so the stages have nothing to stop. A stop signal then
 writes `stopping` and `shutting down` (after `pid file failed`, if the file
 could not be written) and exits 0; a stream already ended writes `fatal` and
 exits 1, and a panic of the signal thread exits 101. A waiting SIGHUP is no
-stop, and the start goes on.
+stop: the start goes on, and reloads just after it, since the start's load may
+have begun before a change was committed.
 
 Every exit status the binary writes, the running node's and every command's, is
 a variant of one enum, `Exit` in `node/src/exit.rs`, whose test holds each to

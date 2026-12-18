@@ -68,8 +68,11 @@ read) and `errors` (cut to 50), then `fatal` with
 cost board's `set_manifest`, then a publish on the `manifest` topic ("Topics"),
 whose one owner is the loader and from which the writer reads a venue's kind.
 After `started` and the `setting` lines it prints `setting unused` for each
-RPC variable that names no chain in the manifest, then the lines above. The
-hand-on and the printing are one function each, for the reload to run again.
+RPC variable that names no chain in the manifest, then the lines above, then
+`ingest task not built` for each ingest task no adapter is built for. Two tasks
+that would take one id refuse the start as a failed load does, `errors` naming
+the clash. The hand-on and the printing are one function each, which the reload
+runs again ("The reload").
 
 **The comparison.** A reload restarts only the ingest tasks whose input changed,
 so `manifest::diff` compares two manifests task by task
@@ -84,6 +87,52 @@ order, the tasks to `stop` (only in the old), to `start` (only in the new) and
 to `restart` (in both, input different); a task in both with equal input is
 untouched. `fees` and `retention` say whether those lists differ. The revision
 and `left_out` are part of no input, so a change only to them restarts nothing.
+
+## The reload
+
+SIGHUP reloads the manifest (`node/src/runtime/reload.rs`), beside the
+supervisor's loop where the node waits for its stop signal, one reload at a
+time. A SIGHUP during a reload is one more reload after it, however many
+arrive; one that arrived during setup reloads just after the start, since the
+start's load may have begun before a command's commit.
+
+**A reload that loads**, in order: the load, as at start; `diff` against the
+running manifest; the hand-on (the cost board, then the `manifest` topic), from
+which the new manifest is the running one; the plan's task specifications and
+the supervisor's `apply` ("The supervisor"); the load's lines, as at start; and
+`manifest reloaded`, at info, with `rev`, `from_rev`, then `started`,
+`stopped`, `restarted` and `retried` (the four lists `apply` answered,
+`restarted` its `replaced`, each cut to 50), then `fees` and `retention`, true
+when those rows changed. A reload with nothing to do writes the same line, `rev`
+equal to `from_rev` and the four lists empty; there is no `manifest unchanged`.
+A task to restart that no adapter builds is stopped.
+
+**A reload that does not load**, a `LoadError` or two tasks with one id,
+changes nothing: no task moves, nothing is handed on and no parked task is
+retried. It writes `manifest reload refused`, at error, with `running_rev`;
+`rev`, the database's, left out when it was not read; and `errors`, cut to 50:
+the violation lines, the database error's one line, or
+`two tasks would be named <id>`.
+
+**A stop signal wins.** One received during the load drops the reload where it
+stands, with no line, and the stop begins at once. One received after the plan
+is applied needs nothing more, since `apply` does nothing once the node is
+stopping. SIGHUP during the stop is ignored with no line.
+
+**From an input to a task.** `ingest_spec` in `node/src/ingest.rs` is the one
+place that knows which exchange has an adapter; it returns no task for every
+exchange today, and each adapter's build adds its own. At start and at each
+reload, a task it builds none for is not started and writes
+`ingest task not built`, at warn, with `task`, once per load.
+
+**What a reload does not yet change.** The state store's markets and the
+heartbeat's venue lines stay as setup built them: the store's manifest setter,
+joined to the hand-on, and a new venue's reader handed to the heartbeat are
+built next.
+
+The heartbeat carries `manifest_rev`, the running revision, and
+`manifest_refused_secs` while a refusal stands (`docs/node/running.md`, "The
+heartbeat").
 
 ## The manifest rows
 
@@ -273,19 +322,18 @@ standard-library mutex guards the inputs and the current state together;
 it is never held across an await, and a poisoned lock is recovered.
 
 There are four writers: `set_manifest(manifest)`, which the manifest loader
-calls at the start's load and will at each reload; and, with no caller yet,
-`set_venue_fees(readings)`, for a fee task after a good read;
+calls at the start's load and at each reload that loads; and, with no caller
+yet, `set_venue_fees(readings)`, for a fee task after a good read;
 `set_stored_fees(readings)`, for the stored read; and
 `set_chain_costs(entries)`, for a chain task. A fee writer hands in a
-`FeeReading` (a rate and when it was read) per market. The last three
-replace the entries they name and leave every other market's alone. The
-board holds listed markets only: `set_manifest` drops every entry and kept
-reading of a market no longer listed, and a write naming a market that is
-not listed, or of the wrong kind, is dropped and counted
-(`dropped_writes`), not an error. So the stored read must follow the first
-`set_manifest`, and a market a later reload newly lists has no stored
-reading until the stored read runs again. A chain writer hands in a
-market's `Costs` only once every part that applies is known.
+`FeeReading` (a rate and when it was read) per market. The last three replace
+the entries they name and leave every other market's alone. The board holds
+listed markets only: `set_manifest` drops every entry and kept reading of a
+market no longer listed, and a write naming a market that is not listed, or of
+the wrong kind, is dropped and counted (`dropped_writes`), not an error. So the
+stored read must follow the first `set_manifest`, and a market a later reload
+newly lists has no stored reading until the stored read runs again. A chain
+writer hands in a market's `Costs` only once every part that applies is known.
 
 After each fee write the board works the table out again, in one function with
 no clock and no I/O. An exchange market's fee is the first of: its hand fee (the
