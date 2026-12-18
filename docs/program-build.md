@@ -128,8 +128,60 @@ Two sBPF v3 facts to hold in review:
 
 ## The mainnet artifact
 
-`make program-mainnet` builds `target/deploy/dropset_mainnet.so`, then runs
-`programs/dropset/release/record_artifact.py` on it, which:
+The publication build is the one program build that runs in a container;
+every other one (tests, localnet, the demo) stays native. The host needs git,
+Docker and a `python3` of 3.12 or newer for the driver, however installed (the
+`/usr/bin/python3` of macOS's command-line tools is older, 3.9), and no
+Solana toolchain:
+
+```sh
+make program-image                          # once: build the image locally
+make program-mainnet MAINNET_COMMIT=<sha>   # build that commit in it
+```
+
+**The image** (`programs/dropset/release/Dockerfile`, tagged `MAINNET_IMAGE`,
+`dropset-program-build:local` by default) holds tools and never source: a
+base pinned by digest, the Rust toolchain `rust-toolchain.toml` pins,
+anchor-cli 1.2.2 and cargo-build-sbf 4.6.0 installed `--locked`, and
+platform-tools v1.57 downloaded once and checked against a sha256 written in
+the Dockerfile (cargo-build-sbf's own installer checks none). It is always
+built and run as Linux x86-64, so an Apple silicon machine runs it under
+emulation. Installing cargo-build-sbf 4.6.0 inside it avoids the host
+hazard in [The toolchain](#the-toolchain): on a host the install refuses
+while the Agave bundle's own copy is earlier on `PATH`.
+
+**`make program-mainnet`** (`programs/dropset/release/container_build.py`):
+
+1. refuses a commit not in the local repository or not on `origin/main`'s
+   history, and refuses, never building natively, when Docker or the image is
+   missing;
+1. exports the commit with `git archive` into a fresh directory at one fixed
+   path (`dropset-mainnet-export` under the system temp directory). When that
+   path is occupied it refuses and names it, deleting nothing it did not
+   create. The working tree is never read, so a dirty tree neither enters the
+   build nor blocks it, and the host's line-ending settings are pinned off for
+   the export;
+1. runs the image by its id with the export mounted at `/build`. No
+   environment variable is passed in, and the build runs under `env -i` with
+   a fixed `PATH` and homes, so a shell variable (the cargo pool's
+   `RUSTC_WORKSPACE_WRAPPER`, which changes the bytes when set, among them)
+   cannot reach it. No repo credential enters the container;
+1. copies the artifact and its two records to `target/deploy/`, refusing any
+   that is a symlink, then stops the container if it is still running and
+   deletes the export, warning when it cannot.
+
+Inside, `programs/dropset/release/Makefile` runs the recipe. It fetches with
+the lockfile enforced (`cargo fetch --locked`), then builds offline through
+`sbf_build.py` into a target directory that starts empty:
+
+```sh
+anchor build --no-idl -- --features mainnet
+```
+
+The `mainnet` feature selects the mainnet `declare_id!`
+(`keys/dropset-mainnet.pubkey`); `admin-teardown` stays on. Every target is
+phony, so every run is a full build. Then
+`programs/dropset/release/record_artifact.py`:
 
 - **fails the target** unless the ELF's `e_flags` is `0x3`. It reads the
   field from the header bytes (the `Flags` line above), so no platform-tools
@@ -137,18 +189,21 @@ Two sBPF v3 facts to hold in review:
 - **writes `dropset_mainnet.so.sha256`** beside the artifact in `sha256sum`
   format, so `shasum -a 256 -c` run from `target/deploy/` re-checks it.
 - **writes `dropset_mainnet.so.provenance.json`**, holding the hash,
-  `e_flags`, byte size and the commit the build ran at. Its `dirty` flag is
-  set (with a warning) when the checkout had uncommitted changes or
-  untracked, non-ignored files, since such a hash does not reproduce from
-  the commit alone. A failed check deletes the previous run's two files, so
-  a stale hash never sits beside a newer artifact.
+  `e_flags`, byte size, the exported commit, the image's local id (Docker's
+  `{{.Id}}`, which names the image only on the machine that built it), the
+  anchor-cli, cargo-build-sbf, platform-tools, host rustc and SBF rustc
+  versions as the image reports them, and the sha256 of `Cargo.lock`. A
+  failed check deletes the previous run's two files, so a stale hash never
+  sits beside a newer artifact.
+
+rustup's auto-install is off inside the build, so a commit whose
+`rust-toolchain.toml` names a channel the image lacks refuses rather than
+downloading one mid-build: build a new image for it.
 
 The target records the hash of what it built and never carries an expected
 one, so a program upgrade changes nothing in it. The deploy ceremony copies
 the recorded hash into its release record and compares the on-chain bytes
-against it. The hash reproduces from the commit only under the same
-platform-tools release, which is pinned transitively by anchor-cli 1.2.2
-(see "The toolchain" above), not by a container image.
+against it. The hash reproduces from the commit under the same image.
 
 ## The entrypoint's syscall spelling
 

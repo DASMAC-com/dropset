@@ -1,0 +1,4 @@
+# The build image holds tools, never source: its context is the repo root cut
+# to the one file the Dockerfile copies.
+*
+!rust-toolchain.toml
