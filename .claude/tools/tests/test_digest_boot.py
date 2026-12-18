@@ -1,4 +1,4 @@
-"""Tests for the bootstrap and architect tables (`digest_boot.py`) and the
+"""Tests for the bootstrap and plan session tables (`digest_boot.py`) and the
 three daily questions that read them (`digest_questions.py`)."""
 
 from __future__ import annotations
@@ -75,6 +75,28 @@ class Tables(unittest.TestCase):
         self.assertAlmostEqual(arch["per_task"], 1.5)
         self.assertEqual(arch["rows"][0]["rounds"], 2)
 
+    def test_questions_and_ticks_sum_over_the_rounds_not_the_last(self):
+        # Three rounds with 4, 7 and 20 ticks standing: 31 summed, never 20.
+        multi = {
+            "rounds": [
+                {"turns": 5, "cost": 1.0, "questions": q, "ticks": t, "lines": 100}
+                for q, t in ((3, 4), (2, 7), (1, 20))
+            ],
+            "tasks": 2,
+        }
+        arch = db.architect_rows([session("a", architect=multi)])
+        row = arch["rows"][0]
+        self.assertEqual((row["rounds"], row["questions"], row["ticks"]), (3, 6, 31))
+        self.assertAlmostEqual(arch["per_tick"], 3.0 / 31)
+
+    def test_the_plan_session_table_says_sum_in_its_headers(self):
+        a = session("a", architect=rounds(2.0, 4.0))
+        text = "\n".join(db.lines([twin("2026-12-15", a)]))
+        self.assertIn("Plan sessions, ", text)
+        self.assertNotIn("Architect sessions", text)
+        self.assertIn("Questions (sum)", text)
+        self.assertIn("Ticks (sum)", text)
+
     def test_no_rounds_means_no_rates(self):
         arch = db.architect_rows([session("b", architect=None)])
         self.assertIsNone(arch["per_round"])
@@ -93,6 +115,7 @@ class Questions(unittest.TestCase):
                 date=f"2026-12-{10 + i:02d}",
                 planning_reads_after=n,
                 bootstrap_contents=contents(planning=3000),
+                bootstrap_bytes=contents(planning=12500),
             )
             for i, n in enumerate(reads)
         ]
@@ -103,11 +126,22 @@ class Questions(unittest.TestCase):
     def test_the_suggestion_always_carries_the_caveat(self):
         a = self.planning([1, 1, 1, 1, 1, 1])
         line = a.suggestion_line()
-        self.assertIn(
-            "planning.total_max_bytes: 40000 -> 12000", line
-        )  # the largest read, 3,000 tokens at 4 bytes
+        # The largest read's raw bytes, 12,500, rounded up; no token conversion.
+        self.assertIn("planning.total_max_bytes: 40000 -> 13000", line)
         self.assertIn("what a shorter document costs in later research is not", line)
         self.assertIn("the later-reads count is the only sign of it", line)
+
+    def test_a_record_without_raw_bytes_gives_no_suggestion(self):
+        sessions = [
+            session(f"s{i}", role="schedule", date=f"2026-12-{10 + i:02d}")
+            for i in range(6)
+        ]
+        for s in sessions:
+            s.pop("bootstrap_bytes", None)
+        a = dq.planning_read_size(
+            self.ctx(sessions, {"planning.total_max_bytes": "40000"})
+        )
+        self.assertIsNone(a.suggestion)
 
     def test_no_suggestion_while_later_reads_rise(self):
         a = self.planning([0, 0, 0, 2, 2, 2])
@@ -123,7 +157,7 @@ class Questions(unittest.TestCase):
         a = dq.bootstrap_load(self.ctx(sessions))
         self.assertEqual(a.figure, "Architect instructions 34K of 38K")
 
-    def test_architect_rounds_report_cost_per_round_and_tick(self):
+    def test_plan_session_rounds_report_cost_per_round_and_tick(self):
         sessions = [
             session(f"s{i}", date="2026-12-15", architect=rounds(2.0, 4.0))
             for i in range(5)

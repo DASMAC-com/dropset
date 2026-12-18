@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""The digest's bootstrap and architect tables over the rollup window.
+"""The digest's bootstrap and plan session tables over the rollup window.
 
 Pure functions over the session records the digests' JSON twins store
 (``session_digest.session_record``): the bootstrap by role and model, the
-bootstrap's contents by role, and the architect sessions by model. The tables
+bootstrap's contents by role, and the plan sessions by model (stored under the
+``architect`` key and role, which the open naming tasks rename). The tables
 print figures and suggest nothing; :mod:`digest_questions` reads the same
 figures. A session whose bootstrap never ended (all bootstrap, no edit, board
-write or question) joins the bootstrap table's left-out note, and an architect
+write or question) joins the bootstrap table's left-out note, and a plan
 session with no spec-check output has no rounds and joins no rate. Stdlib
 only; tests live in ``tests/test_digest_boot.py``.
 """
@@ -115,7 +116,7 @@ def later_reads(sessions: list[dict]) -> dict[str, float]:
 
 
 def architect_sessions(sessions: list[dict]) -> list[dict]:
-    """The architect sessions that have rounds."""
+    """The plan sessions that have rounds."""
     return [
         s
         for s in sessions
@@ -128,11 +129,12 @@ def _cost_of(session: dict) -> float:
 
 
 def architect_rows(sessions: list[dict]) -> dict:
-    """The architect table by model and the rates over all of them.
+    """The plan session table by model and the rates over all of them.
 
     Questions and ticks are what each round asked of the operator (the open
     items and unticked boxes standing at its fold), so a session's figure is
-    their sum over its rounds; the spec lines are the last fold's.
+    their sum over its rounds, not a standing count; the cost per tick divides
+    by the same sum. The spec lines are the last fold's.
     """
     found = architect_sessions(sessions)
     groups = defaultdict(list)
@@ -195,7 +197,7 @@ def lines(twins: list[dict], days: int = dt.DEFAULT_ROLLUP_DAYS) -> list[str]:
     heads = ["Role"] + [KIND_HEADS[k] for k in KINDS]
     out += dt.table(heads, rows, 1) if rows else ["  No session recorded contents."]
     arch = architect_rows(sessions)
-    out += ["", f"Architect sessions, {title}, {arch['sessions']} sessions"]
+    out += ["", f"Plan sessions, {title}, {arch['sessions']} sessions"]
     rows = [
         [
             r["model"],
@@ -209,7 +211,8 @@ def lines(twins: list[dict], days: int = dt.DEFAULT_ROLLUP_DAYS) -> list[str]:
         ]
         for r in arch["rows"]
     ]
-    heads = ["Model", "Rounds", "Questions", "Ticks", "Spec lines", "Tasks"]
+    heads = ["Model", "Rounds", "Questions (sum)", "Ticks (sum)", "Spec lines"]
+    heads += ["Tasks"]
     out += dt.table(heads + ["Turns", "Cost"], rows, 1) if rows else ["  None."]
     note = dt._left_out("session(s)", arch["without"], "no spec check, no rounds")
     out += [note] if note else []

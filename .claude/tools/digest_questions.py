@@ -276,27 +276,32 @@ def opening_rebase_pays(ctx: Context) -> Answer:
         "opening_rebase_pays",
         "Does the opening rebase pay (its cost against the dequeues)",
         OPENING_KEY,
-        len(ctx.prs),
+        len([p for p in ctx.prs if not p.get("opening_rebase_unknown")]),
     )
+    # A backgrounded opening rebase has no outcome or cost on record, so its PR
+    # is left out of both per-PR figures rather than diluting them with a zero.
+    known = [p for p in ctx.prs if not p.get("opening_rebase_unknown")]
+    left_out = len(ctx.prs) - len(known)
     opening = [
         e.get("cost") or 0.0
-        for p in ctx.prs
+        for p in known
         for e in p.get("rebase_episodes") or []
         if e.get("phase") == "opening" and e.get("moved")
     ]
-    if len(ctx.prs) < MIN_PRS or not opening:
+    if len(known) < MIN_PRS or not opening:
         return a
     dequeues = [
         e.get("cost") or 0.0
-        for p in ctx.prs
+        for p in known
         for e in p.get("rebase_episodes") or []
         if e.get("kind") == "re-enqueue"
     ]
-    n = len(ctx.prs)
+    n = len(known)
     open_pp, deq_pp = sum(opening) / n, sum(dequeues) / n
     a.figure = (
         f"opening ${open_pp:.2f} per PR over {len(opening)} rebases, "
         f"{len(dequeues)} dequeues cost ${deq_pp:.2f} per PR"
+        + (f" ({left_out} PRs left out, opening rebase unseen)" if left_out else "")
     )
     current = ctx.knobs.get(OPENING_KEY)
     if current is None or current is False or str(current).lower() in ("off", "false"):
@@ -422,15 +427,16 @@ def planning_read_size(ctx: Context) -> Answer:
     if current is None:
         return a
     # The largest single read, so the cap truncates none of the window's reads.
-    biggest = (
-        max(
-            s["bootstrap_contents"].get("planning") or 0
-            for s in ctx.sessions
-            if db.ended(s) and s.get("bootstrap_contents")
-        )
-        * sm.BYTES_PER_TOKEN
-    )
-    suggested = -(-round(biggest) // PLANNING_ROUND) * PLANNING_ROUND
+    # from the raw byte counts, so no tokens-to-bytes ratio is assumed; a record
+    # from before they were kept has none and is left out.
+    reads = [
+        s["bootstrap_bytes"].get("planning") or 0
+        for s in ctx.sessions
+        if db.ended(s) and s.get("bootstrap_bytes")
+    ]
+    if not reads:
+        return a
+    suggested = -(-max(reads) // PLANNING_ROUND) * PLANNING_ROUND
     dated = sorted(
         (
             s
@@ -461,12 +467,14 @@ def _suggest_with(a: Answer, current, suggested, caveat: str) -> Answer:
 
 @question
 def architect_rounds(ctx: Context) -> Answer:
-    """Whether architect rounds are sized well, from the cost per round and per
-    tick. Four knobs bound a round and none is singled out, so it only reports."""
+    """Whether plan session rounds are sized well, from the cost per round and
+    per tick. Four knobs bound a round and none is singled out, so it only
+    reports. The key and function keep the ``architect`` name, which the stored
+    twins carry."""
     arch = db.architect_rows(ctx.sessions)
     a = Answer(
         "architect_rounds",
-        "Whether architect rounds are sized well",
+        "Whether plan session rounds are sized well",
         "spec.max_lines, spec.max_open_items, spec.max_rounds, spec.max_ticks",
         arch["sessions"],
         unit="sessions",

@@ -1129,6 +1129,31 @@ class RecordKindTests(unittest.TestCase):
             self.assertIsNone(sd.record_kind(role, launch))
 
 
+class UnseenOpeningRebaseRecordTests(unittest.TestCase):
+    def record(self, **report) -> dict:
+        digest = mock.Mock(
+            head=mock.Mock(verb="task"),
+            launch={},
+            report={"totals": sm.Totals(), **report},
+        )
+        return sd.session_record(digest)
+
+    def test_the_flag_is_carried_and_defaults_false(self):
+        self.assertTrue(
+            self.record(opening_rebase_unknown=True)["opening_rebase_unknown"]
+        )
+        self.assertIs(self.record()["opening_rebase_unknown"], False)
+        self.assertIn("opening_rebase_unknown", sd.SESSION_RECORD_FIELDS)
+
+    def test_the_raw_planning_bytes_are_carried_once_the_bootstrap_ended(self):
+        figures = {"bytes": {"planning": 9000}}
+        boot = {"totals": sm.Totals(), "prefix_after": 0}
+        ended = {"bootstrap": {**boot, "ended_by": "edit"}, "boot_figures": figures}
+        self.assertEqual(self.record(**ended)["bootstrap_bytes"], {"planning": 9000})
+        open_ = {"bootstrap": {**boot, "ended_by": None}, "boot_figures": figures}
+        self.assertIsNone(self.record(**open_)["bootstrap_bytes"])
+
+
 class SessionRecordTests(DigestFixture):
     def session(self, session: str, command: str, cwd=None, turns=()) -> dict:
         cwd = cwd or str(self.base)
