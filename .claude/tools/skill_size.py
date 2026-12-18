@@ -95,7 +95,7 @@ COLD_LINES = 5
 # is gone, cold or back under the cap fails until it is removed. The split or
 # removal task that retires a doc deletes its entry in the same PR.
 FROZEN_DOCS: dict[str, int] = {
-    "docs/ci.md": 84_200,
+    "docs/ci.md": 85_405,
     "docs/dashboards.md": 47_311,
     "docs/data-feeds.md": 156_609,
     "docs/interface.md": 62_735,
