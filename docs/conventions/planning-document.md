@@ -28,7 +28,7 @@ In this order.
 | Section                             | For                                                                           | Writer             | Readers                               | Limit                |
 | ----------------------------------- | ----------------------------------------------------------------------------- | ------------------ | ------------------------------------- | -------------------- |
 | Current direction and checkpoints   | posture, phase, prose holds, standing facts                                   | curator            | plan agents, scheduler                | 8,000 bytes, refused |
-| Provisional rulings                 | the operator's provisional rulings, one entry each                            | curator            | every session                         | 8,000 bytes, refused |
+| Provisional rulings                 | the operator's provisional rulings, one entry each                            | curator            | every session, by its role's entries  | 8,000 bytes, refused |
 | Fleet state and chains              | in flight, stood down, chains, designs handed off                             | curator            | scheduler                             | section knob, warned |
 | Collision clusters                  | the first cut of overlaps                                                     | curator            | scheduler                             | section knob, warned |
 | Session-metrics state               | the day report                                                                | curator            | curator, auditor                      | section knob, warned |
@@ -82,8 +82,9 @@ blocks a reader.
 **Who reads**: a plan, task or chore session runs `rulings --for <role>` as its
 first step (a reopened one does not, and a failed read is said in the tab, not a
 block); the scheduler and the curator read the section whole with the document,
-the auditor with its start-up read. The scheduler sends a new entry to the live
-sessions it is for, and a resumed session gets the entries since its stand-down.
+the auditor with its start-up read. The scheduler (the curator, with none live)
+sends a new entry to the live sessions it is for, and a resumed session gets the
+entries since its stand-down.
 
 **The curator's rules**:
 
@@ -140,11 +141,9 @@ A launch's context has four homes, set by who needs it and how long.
   launch goes under that heading, as a clarification inside the scope. It
   does not drop a Todo issue to Backlog; an input that grows the scope is a
   fold and does.
-- **The 3-day question**: a line sent to every session of a role for over 3
-  days (the scheduler dates each line in its day notes file and names the
-  old ones in its checkpoint) is put to the operator by the curator at the
-  bootstrap: memorialize, keep sending, or drop. A task is filed only on a
-  yes.
+- **The 3-day question**: a ruling entry past 3 days since its `Since:` date
+  is put to the operator by the curator at the bootstrap: memorialize, keep, or
+  drop. A task is filed only on a yes.
 
 ### The curator's one-time move
 

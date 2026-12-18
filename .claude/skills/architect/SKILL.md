@@ -143,9 +143,10 @@ precedes a dispatched verb.
 ## Bootstrap: minimal, deliberately
 
 **First, fetch the provisional rulings** and obey what prints:
-`python3 .claude/tools/planning_doc.py rulings --for plan`. If it fails
-(Linear unreachable), say so in the tab and go on from the brief. A
-reopened session does not run it again.
+`python3 .claude/tools/planning_doc.py rulings --for plan` (entries that
+print count even on exit 1, a bad line named on stderr). If it prints no
+`shown N of M` line (Linear unreachable), say so in the tab and go on from
+the brief. A reopened session does not run it again.
 
 Read **the Planning document** (`linear.planning_doc_id`) by section. This is
 the non-negotiable read — strategy direction, settled decisions, the vocabulary

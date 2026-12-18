@@ -52,9 +52,10 @@ the analyst's purge ask).
    (`eng-1843`); anything else, stop and ask.
 
 1. **Fetch the provisional rulings first**, before any work, and obey
-   what prints: `python3 .claude/tools/planning_doc.py rulings --for chore`.
-   If it fails (Linear unreachable), say so in the tab and go on from
-   the brief. A reopened session does not run it again.
+   what prints: `python3 .claude/tools/planning_doc.py rulings --for chore`
+   (entries that print count even on exit 1, a bad line named on stderr).
+   If it prints no `shown N of M` line (Linear unreachable), say so in the
+   tab and go on from the brief. A reopened session does not run it again.
 
 1. **Mark the issue In Progress, then read the spec**, both zero-echo
    — never through `save_issue`, which echoes the whole body:
