@@ -2,16 +2,18 @@
 """Fail when the node's Postgres versions drift apart.
 
 The node database runs one Postgres version everywhere, so a migration that
-passes CI is a migration production accepts. Three places name it:
+passes CI is a migration production accepts. Four places name it:
 
 * the template's ``EngineVersion`` parameter default
   (``infra/aws/node-database.yml``);
 * the production parameter file's ``EngineVersion`` value
   (``infra/aws/params/node-database.prod.json``);
 * the node's container tests' image tag, the ``IMAGE`` constant
-  (``node/src/db/tests/container.rs``).
+  (``node/src/db/tests/container.rs``);
+* the shared Postgres the node's process tests run against, the Makefile's
+  ``NODE_TEST_POSTGRES``.
 
-Each is read from its file and the three must be equal, so a later bump moves
+Each is read from its file and all four must be equal, so a later bump moves
 all of them or none. A source that is missing, or that no longer holds the
 shape this tool reads, is itself a failure: a reworded constant must not turn
 the check vacuous.
@@ -39,6 +41,7 @@ from pathlib import Path
 TEMPLATE = "infra/aws/node-database.yml"
 PARAMS = "infra/aws/params/node-database.prod.json"
 TESTS = "node/src/db/tests/container.rs"
+MAKEFILE = "Makefile"
 
 #: The parameter the template and the parameter file both name.
 PARAMETER = "EngineVersion"
@@ -47,6 +50,9 @@ PARAMETER = "EngineVersion"
 IMAGE_RE = re.compile(
     r'const\s+IMAGE\s*:\s*\(&str,\s*&str\)\s*=\s*\(\s*"postgres"\s*,\s*"([^"]+)"\s*\)'
 )
+
+#: The process tests' image, as the Makefile assigns it.
+MAKE_RE = re.compile(r"^NODE_TEST_POSTGRES\s*:=\s*postgres:(\S+)\s*$")
 
 #: A block-style YAML key line: its indent and its name.
 KEY_RE = re.compile(r"^( *)([A-Za-z0-9_]+):(.*)$")
@@ -126,11 +132,21 @@ def image_tag(text: str) -> str | None:
     return None
 
 
+def make_tag(text: str) -> str | None:
+    """The ``postgres`` tag of the Makefile's ``NODE_TEST_POSTGRES``."""
+    for line in text.splitlines():
+        match = MAKE_RE.match(line)
+        if match:
+            return match.group(1)
+    return None
+
+
 #: Each source: its path, what it names, and its reader.
 SOURCES = (
     (TEMPLATE, f"Parameters.{PARAMETER}.Default", template_default),
     (PARAMS, f"{PARAMETER} ParameterValue", params_value),
     (TESTS, "the postgres IMAGE tag", image_tag),
+    (MAKEFILE, "the NODE_TEST_POSTGRES tag", make_tag),
 )
 
 
@@ -159,7 +175,7 @@ def check(root: Path) -> list[str]:
         return problems
     if len(set(versions.values())) > 1:
         named = ", ".join(f"{path} names {v}" for path, v in versions.items())
-        return [f"the Postgres versions differ: {named}; bump all three together"]
+        return [f"the Postgres versions differ: {named}; bump them all together"]
     return []
 
 
@@ -178,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="postgres_version_sync.py",
         description=(
             "Assert the Aurora engine default, the prod parameter and the "
-            "node's test image name one Postgres version."
+            "node's two test images name one Postgres version."
         ),
     )
     parser.add_argument(

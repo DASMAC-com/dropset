@@ -197,8 +197,9 @@ runs:
         - 'pnpm-lock.yaml'
         - 'pnpm-workspace.yaml'
       ref: '${{ github.event.merge_group.head_sha }}'
-  # The node's migrations and the database code their container tests run
-  # (docs/ci.md, "The Postgres tests are gated in the queue too").
+  # The node's migrations, the database code their container tests run and
+  # the process tests on the shared Postgres (docs/ci.md, "The Postgres tests
+  # are gated in the queue too").
   - continue-on-error: true
     id: 'postgres'
     if: |
@@ -218,6 +219,7 @@ runs:
         - 'node/build.rs'
         - 'node/migrations/**'
         - 'node/src/db/**'
+        - 'node/tests/**'
         - 'rust-toolchain.toml'
       ref: '${{ github.event.merge_group.head_sha }}'
   using: 'composite'

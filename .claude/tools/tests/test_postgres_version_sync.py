@@ -1,6 +1,6 @@
 """Stdlib ``unittest`` tests for the Postgres version sync guard.
 
-The load-bearing assertions are the bug class itself — any one of the three
+The load-bearing assertions are the bug class itself — any one of the four
 sources bumped alone fails — and the vacuity guard: a source that is missing,
 or whose shape no longer matches the reader, fails rather than passing
 silently. Run via the repo's ``make tools-tests``.
@@ -44,6 +44,11 @@ TESTS = """/// Pinned by tag.
 const IMAGE: (&str, &str) = ("postgres", "{version}");
 """
 
+#: Another assignment first, whose value must not be read.
+MAKEFILE = """POSTGRES_TEST_CRATES := dropset-node
+NODE_TEST_POSTGRES := postgres:{version}
+"""
+
 
 def params(version: str) -> str:
     return json.dumps(
@@ -58,16 +63,17 @@ class SyncTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
-        self.write("18.6", "18.6", "18.6")
+        self.write("18.6", "18.6", "18.6", "18.6")
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def write(self, template: str, param: str, image: str) -> None:
+    def write(self, template: str, param: str, image: str, make: str) -> None:
         files = {
             pvs.TEMPLATE: TEMPLATE.replace("{version}", template),
             pvs.PARAMS: params(param),
             pvs.TESTS: TESTS.replace("{version}", image),
+            pvs.MAKEFILE: MAKEFILE.replace("{version}", make),
         }
         for rel, text in files.items():
             path = self.root / rel
@@ -81,18 +87,18 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(set(versions.values()), {"18.6"})
 
     def test_any_one_bumped_alone_fails(self) -> None:
-        for bumped in range(3):
+        for bumped in range(4):
             with self.subTest(bumped=bumped):
-                trio = ["18.6", "18.6", "18.6"]
-                trio[bumped] = "18.7"
-                self.write(*trio)
+                versions = ["18.6", "18.6", "18.6", "18.6"]
+                versions[bumped] = "18.7"
+                self.write(*versions)
                 problems = pvs.check(self.root)
                 self.assertEqual(len(problems), 1)
                 self.assertIn("differ", problems[0])
                 self.assertIn("18.7", problems[0])
 
     def test_all_bumped_together_pass(self) -> None:
-        self.write("19.1", "19.1", "19.1")
+        self.write("19.1", "19.1", "19.1", "19.1")
         self.assertEqual(pvs.check(self.root), [])
 
     def test_missing_source_fails(self) -> None:
@@ -109,10 +115,14 @@ class SyncTest(unittest.TestCase):
         (self.root / pvs.PARAMS).write_text(
             params("18.6").replace("EngineVersion", "Engine"), encoding="utf-8"
         )
+        (self.root / pvs.MAKEFILE).write_text(
+            "NODE_TEST_POSTGRES = postgres:18.6\n", encoding="utf-8"
+        )
         problems = pvs.check(self.root)
-        self.assertEqual(len(problems), 2)
+        self.assertEqual(len(problems), 3)
         self.assertTrue(any(pvs.TESTS in p for p in problems))
         self.assertTrue(any(pvs.PARAMS in p for p in problems))
+        self.assertTrue(any(pvs.MAKEFILE in p for p in problems))
 
     def test_template_reads_the_parameter_not_another(self) -> None:
         text = TEMPLATE.replace("{version}", "18.6")
@@ -141,7 +151,7 @@ class SyncTest(unittest.TestCase):
 
     def test_main_exit_codes(self) -> None:
         self.assertEqual(pvs.main(["--root", str(self.root)]), 0)
-        self.write("18.6", "18.6", "18.1")
+        self.write("18.6", "18.6", "18.6", "18.1")
         self.assertEqual(pvs.main(["--root", str(self.root)]), 1)
         self.assertEqual(pvs.main(["--root", str(self.root), "--show"]), 0)
 

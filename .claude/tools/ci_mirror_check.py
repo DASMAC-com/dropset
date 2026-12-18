@@ -110,8 +110,9 @@ QUEUE_CLASSES: dict[str, tuple[str, ...]] = {
         "pnpm-lock.yaml",
         "pnpm-workspace.yaml",
     ),
-    # The node's migrations and the database code its container tests run;
-    # a compile break elsewhere already fails `Tests`, which builds them.
+    # The node's migrations, the database code its container tests run and
+    # the process tests on the shared Postgres; a compile break elsewhere
+    # already fails `Tests`, which builds them.
     "postgres": (
         ".config/nextest.toml",
         ".github/actions/reach/action.yml",
@@ -120,6 +121,7 @@ QUEUE_CLASSES: dict[str, tuple[str, ...]] = {
         "node/build.rs",
         "node/migrations/**",
         "node/src/db/**",
+        "node/tests/**",
         "rust-toolchain.toml",
     ),
 }
