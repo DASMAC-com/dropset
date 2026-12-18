@@ -13,3 +13,15 @@
 node-version-check:
 	python3 .github/scripts/node_version_check.py \
 		--base origin/main --head HEAD --offline
+
+# The node's own tests, filtered: `make node-test F='name_a name_b'`.
+# `dropset-node` is binary-only, so `--lib` fails and `cargo test` takes one
+# filter before `--`; this target runs `--bins` and hands every name in `F` to
+# the test harness, which keeps a test matching any of them. A green run
+# prints one line and a red one its failures, through `run_quiet.py`
+# (`VERBOSE=1` or `CI` prints the runner's own output).
+.PHONY: node-test
+node-test:
+	$(if $(VERBOSE)$(CI),,@python3 .claude/tools/run_quiet.py \
+		--label 'node-test$(if $(F), $(F))' --) \
+		cargo test -p dropset-node --bins -- $(F)
