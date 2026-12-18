@@ -8,7 +8,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::*;
-use crate::model::MarketId;
+use crate::model::{MarketId, Reason, Status};
 use crate::supervisor::effects::fake::{Journal, Seen};
 use crate::supervisor::panic_hook::{self, child};
 use crate::supervisor::task::current_task;
@@ -99,7 +99,18 @@ fn forever(journal: &Journal, id: &TaskId, acts: Vec<Act>) -> TaskSpec {
 
 /// Spawns a loop over `specs` with no random part in any wait.
 fn start(journal: &Journal, specs: Vec<TaskSpec>) -> Handle {
-    let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0);
+    start_over(journal.effects(), specs)
+}
+
+/// `start`, over a store of the specs' markets whose status lines the
+/// journal sees.
+fn start_watched(journal: &Journal, specs: Vec<TaskSpec>) -> Handle {
+    let markets: Vec<MarketId> = specs.iter().flat_map(|s| s.markets.clone()).collect();
+    start_over(journal.effects_over(&markets), specs)
+}
+
+fn start_over(effects: Effects, specs: Vec<TaskSpec>) -> Handle {
+    let (mut supervisor, handle) = Supervisor::with_random(effects, || 0);
     for spec in specs {
         supervisor.register(spec).unwrap();
     }
@@ -115,6 +126,16 @@ fn line(id: &TaskId, line: LogLine, error: Option<&str>, wait: Option<Duration>)
         wait,
         panic: None,
     })
+}
+
+/// The store's exclusion of `id`'s market as the task's run ended.
+fn disconnected(id: &TaskId) -> Seen {
+    let market = market_of(id).unwrap();
+    Seen::Status(market, Status::Excluded(Reason::Disconnected))
+}
+
+fn is_excluded(seen: &Seen) -> bool {
+    matches!(seen, Seen::Status(_, Status::Excluded(_)))
 }
 
 fn is_ran(seen: &Seen) -> bool {
@@ -162,7 +183,7 @@ async fn an_error_excludes_markets_then_logs_then_restarts_after_the_wait() {
     let journal = Journal::new();
     let id = ingest("kraken");
     let acts = vec![failed("socket closed"), Act::UntilStop(Ok(()))];
-    start(&journal, vec![forever(&journal, &id, acts)]);
+    start_watched(&journal, vec![forever(&journal, &id, acts)]);
     journal.until(2, is_ran).await;
 
     let failure = LogLine::Failed {
@@ -172,7 +193,7 @@ async fn an_error_excludes_markets_then_logs_then_restarts_after_the_wait() {
     let restarted = LogLine::Restarted { failures: 1 };
     let expected = [
         Seen::Ran(id.clone()),
-        Seen::Excluded(id.clone(), vec![MarketId::parse("kraken:BTC-USD").unwrap()]),
+        disconnected(&id),
         line(&id, failure, Some("socket closed"), Some(SECOND)),
         line(&id, restarted, None, None),
         Seen::Ran(id.clone()),
@@ -187,7 +208,7 @@ async fn a_panic_is_a_failure_and_the_supervisor_keeps_running() {
     let journal = Journal::new();
     let id = ingest("kraken");
     let acts = vec![Act::Panic, Act::PanicInRun, Act::UntilStop(Ok(()))];
-    start(&journal, vec![forever(&journal, &id, acts)]);
+    start_watched(&journal, vec![forever(&journal, &id, acts)]);
     journal.until(3, is_ran).await;
 
     use LogLine::{Panicked, Restarted};
@@ -198,9 +219,11 @@ async fn a_panic_is_a_failure_and_the_supervisor_keeps_running() {
         Restarted { failures: 2 },
     ];
     assert_eq!(lines(&journal), expected);
+    // No run republished the market, so the second panic finds it still
+    // excluded and leaves it so.
     let excluded = effects(&journal);
-    let excluded = excluded.iter().filter(|s| matches!(s, Seen::Excluded(..)));
-    assert_eq!(excluded.count(), 2);
+    let excluded: Vec<&Seen> = excluded.iter().filter(|s| is_excluded(s)).collect();
+    assert_eq!(excluded, [&disconnected(&id)]);
     let runs = times(&journal, is_ran);
     assert_eq!(runs[2] - runs[1], 2 * SECOND, "the second wait doubles");
 }
@@ -254,7 +277,7 @@ async fn panic_line_child() {
 async fn a_quiet_return_is_a_failure_unless_the_task_runs_once() {
     let journal = Journal::new();
     let forever_id = ingest("kraken");
-    let once_id = ingest("backfill");
+    let once_id = ingest("coinbase");
     let specs = vec![
         forever(
             &journal,
@@ -263,7 +286,7 @@ async fn a_quiet_return_is_a_failure_unless_the_task_runs_once() {
         ),
         fake(&journal, &once_id, Runs::Once, vec![Act::ReturnOk]),
     ];
-    start(&journal, specs);
+    start_watched(&journal, specs);
     journal.until(3, is_ran).await;
 
     let returned = LogLine::Failed {
@@ -277,10 +300,9 @@ async fn a_quiet_return_is_a_failure_unless_the_task_runs_once() {
     let once: Vec<_> = once.map(|r| (r.from, r.to)).collect();
     use TaskState::{Running, Stopped};
     assert_eq!(once, [(None, Running), (Some(Running), Stopped)]);
-    let excluded = |s: &Seen| matches!(s, Seen::Excluded(id, _) if *id == once_id);
     assert!(
-        !seen.iter().any(excluded),
-        "a finished task excludes nothing"
+        seen.contains(&disconnected(&once_id)),
+        "the store excludes on every ending, a finish included"
     );
 }
 
@@ -595,7 +617,7 @@ async fn every_run_sees_its_own_task_id() {
         Some("ingest:kraken ingest:kraken"),
         Some(SECOND),
     );
-    assert_eq!(effects(&journal)[1], line);
+    assert_eq!(effects(&journal), [line]);
     assert_eq!(current_task(), None);
 }
 

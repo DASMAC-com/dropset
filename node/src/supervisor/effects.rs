@@ -1,9 +1,9 @@
-//! The three things the loop does to the world outside it, each behind
-//! a small trait so the loop waits on no other design: excluding a
-//! failed task's markets, writing its lines (the log) and sending its
-//! task-state records (the record queue). Beside them, the state store
-//! itself: each run gets a handle on it, and each ending calls its
-//! `task_ended`.
+//! The two things the loop does to the world outside it, each behind a
+//! small trait so the loop waits on no other design: writing its lines
+//! (the log) and sending its task-state records (the record queue).
+//! Beside them, the state store itself: each run gets a handle on it, and
+//! each ending calls its `task_ended`, the one path that excludes a
+//! task's markets.
 //!
 //! The loop calls each one in line, on the one future `main` blocks on,
 //! so none may block: a slow write stalls every restart and every stop.
@@ -16,18 +16,9 @@ use super::transition::LogLine;
 use super::{ErrorKind, TaskId, TaskKind, TaskState};
 use crate::health::WriteFailed;
 use crate::logger::{Beat, Line};
-use crate::model::MarketId;
 use crate::records::RecordFigures;
 use crate::state::StateStore;
 use crate::writer::{StorageSetup, WriterFigures};
-
-/// Publishes a failed task's markets as excluded.
-pub trait MarketExcluder: Send {
-    /// Publishes each of `markets` as excluded because its task is down.
-    /// A market already excluded is left as it is: the adapter's reason
-    /// is more exact, and the time it was excluded must not move.
-    fn exclude(&mut self, task: &TaskId, markets: &[MarketId]);
-}
 
 /// Writes the supervisor's `task …` lines, its heartbeat, the load lines
 /// after it and its `health file failed` line, and the panic hook's
@@ -92,12 +83,12 @@ pub struct TaskStateRecord {
     pub at: SystemTime,
 }
 
-/// The three effects the loop is given, the state store, and what it
-/// makes the storage signal from.
+/// The two effects the loop is given, the state store, and what it makes
+/// the storage signal from.
 pub struct Effects {
-    pub excluder: Box<dyn MarketExcluder>,
     /// Built once, before any task starts: each run gets a handle on its
-    /// own markets, and each ending calls `task_ended` with them.
+    /// own markets, and each ending calls `task_ended` with them, which
+    /// publishes them excluded.
     pub state: Arc<StateStore>,
     pub log: Box<dyn TaskLog>,
     pub records: Box<dyn TaskStateSender>,
@@ -111,13 +102,15 @@ pub struct Effects {
 
 #[cfg(test)]
 pub(crate) mod fake {
-    //! One journal recording all three effects, and the runs of fake
-    //! tasks, in the order they happened.
+    //! One journal recording both effects, the store's market status
+    //! lines and the runs of fake tasks, in the order they happened.
 
     use tokio::sync::watch;
     use tokio::time::Instant;
 
     use super::*;
+    use crate::model::{MarketId, Status};
+    use crate::records::RecordsLog;
     use crate::writer::signal::fake::{setup, Kept};
 
     /// One thing the journal saw.
@@ -125,8 +118,8 @@ pub(crate) mod fake {
     pub enum Seen {
         /// A fake task's run was called.
         Ran(TaskId),
-        /// The markets the loop asked to exclude.
-        Excluded(TaskId, Vec<MarketId>),
+        /// A `market status` line the store wrote: a market's new status.
+        Status(MarketId, Status),
         Line(TaskLine),
         Beat(Beat),
         Load(Line),
@@ -154,9 +147,14 @@ pub(crate) mod fake {
 
         /// The journal's effects, over a store with no market.
         pub fn effects(&self) -> Effects {
+            self.effects_over(&[])
+        }
+
+        /// The journal's effects, over a store of `markets` whose status
+        /// lines the journal sees.
+        pub fn effects_over(&self, markets: &[MarketId]) -> Effects {
             Effects {
-                excluder: Box::new(self.clone()),
-                state: crate::state::fake::store(&[]).0,
+                state: crate::state::fake::logged(markets, Arc::new(self.clone())).0,
                 log: Box::new(self.clone()),
                 records: Box::new(self.clone()),
                 storage: setup(Instant::now(), &self.storage),
@@ -183,9 +181,13 @@ pub(crate) mod fake {
         }
     }
 
-    impl MarketExcluder for Journal {
-        fn exclude(&mut self, task: &TaskId, markets: &[MarketId]) {
-            self.push(Seen::Excluded(task.clone(), markets.to_vec()));
+    /// The store's lines: only its `market status` lines are kept.
+    impl RecordsLog for Journal {
+        fn write(&self, line: &Line) {
+            if let Line::MarketStatus { market, status, .. } = line {
+                let market = MarketId::parse(market).unwrap();
+                self.push(Seen::Status(market, *status));
+            }
         }
     }
 

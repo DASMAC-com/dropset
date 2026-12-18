@@ -177,16 +177,18 @@ text fits the shape, so it is never refused. It takes text, not a `VenueId` or
 a `ChainName`, which keeps the task id free of the manifest's types. The one
 colon in an id is the one after its kind, which the loop's kind check reads.
 
-A failure is an `AdapterError` returned, a panic, or a return from a
-task meant to run for good. On a failure the task's markets are
-excluded first, then the task spec's own failure call runs if it has
-one (the writer's, "The writer"), then one line is logged, then the
-restart is scheduled. Only an ingest
-task or a refresher returning `Config` or `Auth` parks; a reload, or a
-node restart, tries every parked task again, with its count of failures
-in a row set back to zero. Once a stop is asked, however a task ends is
-`Stopped`, with no failure line and no restart, and no market excluded
-unless a plan stopped the task (below).
+The state store's `task_ended` is the one path that excludes a task's
+markets ("The state store"): the loop calls it once every run has
+ended, however it ended, a finish and a stop included, before the state
+table's actions. A failure is an `AdapterError` returned, a panic, or a
+return from a task meant to run for good. On a failure, after the
+exclusion, the task spec's own failure call runs if it has one (the
+writer's, "The writer"), then one line is logged, then the restart is
+scheduled. Only an ingest task or a refresher returning `Config` or
+`Auth` parks; a reload, or a node restart, tries every parked task
+again, with its count of failures in a row set back to zero. Once a
+stop is asked, however a task ends is `Stopped`, with no failure line
+and no restart.
 
 The wait before a restart is 1 second, doubling with each failure in a
 row up to 60, plus a random 0 to 25 percent; nothing is taken off. A

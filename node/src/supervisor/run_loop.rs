@@ -829,18 +829,15 @@ impl Supervisor {
             let slot = &self.slots[index];
             match *action {
                 Action::ExcludeMarkets => {
-                    let markets = &slot.spec.markets;
-                    self.effects.excluder.exclude(&slot.spec.id, markets);
-                    // The table excludes on a failure or on a plan's stop;
-                    // only a failure marks a failed writer's storage down
-                    // or runs the spec's failure call.
-                    let failed = !slot.task.removed;
-                    if failed && slot.spec.kind == TaskKind::Writer {
+                    // A failure only: the store excluded the markets as the
+                    // run ended, so a failed writer's storage goes down and
+                    // the spec's failure call runs.
+                    if slot.spec.kind == TaskKind::Writer {
                         self.storage.failed(&writer_failure(&event));
                     }
                     // The run has ended, so nothing of it still writes what
                     // this reads.
-                    if let Some(on_failure) = slot.spec.on_failure.as_ref().filter(|_| failed) {
+                    if let Some(on_failure) = slot.spec.on_failure.as_ref() {
                         on_failure();
                     }
                 }

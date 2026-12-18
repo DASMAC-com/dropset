@@ -113,9 +113,9 @@ pub enum LogLine {
 /// is the only harm that grows with each microsecond.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Action {
-    /// Publish each of the task's markets as excluded, leaving any it had
-    /// already excluded as they are. Nothing for the writer and the
-    /// sampler, which own no markets.
+    /// A failure's first action. The state store has already excluded the
+    /// task's markets, as it does on every ending; the loop marks a failed
+    /// writer's storage down and runs the spec's failure call.
     ExcludeMarkets,
     /// Write the line, with the task's id and the error's scrubbed text.
     Log(LogLine),
@@ -236,16 +236,11 @@ fn stopped(task: &Task, from: TaskState, mut actions: Vec<Action>) -> Outcome {
 
 /// A running task's future ended: by an error, a panic or a return.
 fn ended(task: &Task, event: &Event) -> Outcome {
-    // After a stop, however it ends means nothing: no failure line, no
-    // market excluded, no restart. A panic's note goes unread. A task a
-    // plan removed is gone for good, so its markets are excluded.
+    // After a stop or a plan's removal, however it ends means nothing: no
+    // failure line, no failure call, no restart. A panic's note goes
+    // unread. The store has excluded its markets either way.
     if task.stop_asked || task.removed {
-        let actions = if task.removed {
-            vec![Action::ExcludeMarkets]
-        } else {
-            vec![]
-        };
-        return stopped(task, TaskState::Running, actions);
+        return stopped(task, TaskState::Running, vec![]);
     }
     let error_kind = match (event, task.runs) {
         (Event::ReturnedOk, Runs::Once) => {
@@ -416,7 +411,7 @@ mod tests {
                 removed(Running),
                 failed(),
                 Stopped,
-                vec![ExcludeMarkets, rec(Some(Running), Stopped, None, N)],
+                vec![rec(Some(Running), Stopped, None, N)],
             ),
             (
                 "running to stopped, run once",
@@ -502,7 +497,7 @@ mod tests {
                 };
                 let outcome = transition(&task, &event).unwrap();
                 assert_eq!(outcome.state, Stopped, "{event:?}");
-                let actions = [ExcludeMarkets, rec(Some(Running), Stopped, None, N)];
+                let actions = [rec(Some(Running), Stopped, None, N)];
                 assert_eq!(outcome.actions, actions, "{event:?}");
             }
         }
