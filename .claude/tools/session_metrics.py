@@ -1134,7 +1134,7 @@ class Friction:
             if n + 1 < len(self.episodes):
                 nxt = self.episodes[n + 1]
                 if nxt.index < end or (nxt.index == end and ep.end_index is None):
-                    end, stop = nxt.index, nxt.at
+                    end, stop = nxt.index, nxt.at or stop
             span = self.timeline[ep.index : end]
             ep.open = ep.end_index is None
             ep.turns = len(span)
