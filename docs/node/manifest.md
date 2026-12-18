@@ -382,3 +382,21 @@ the heartbeat reads it ("The venue lines and falling behind").
   the old. A market a reload removes is published as excluded, then taken
   off the counts (`record_removed`); a writer outliving the reload records
   no load through the removed entry.
+
+**The load test** (`node/tests/load/`) drives a synthetic load through the
+real parts: a synthetic adapter per venue instance, 8 of them over 40
+markets, run by the real supervisor, publishing through the real store,
+with every copy's raw message going through the real queue and writer
+into the counting sink. It is compiled into the binary's own test build,
+never into the binary, and needs no database. The CI pass, 500 updates a
+second for 2 seconds, asserts counts only: no record dropped, each venue's
+`updates` over its `heartbeat venue` lines equal to the copies it
+published, one status record per change, and the sink's count equal to
+every record sent. The full run, `make node-load-test` on a quiet machine,
+holds 500 a second for 60 seconds and then 5,000 a second for 10, asserts
+the same counts and an update lag under 1 ms at the 99th percentile over
+the sustained minute, read in microseconds from a never-taken copy of the
+histogram that exists in the test build only, and prints the burst's
+percentile and the peak memory, asserted under 1 GB on Linux only. On
+staging there is no synthetic load: the node's own `heartbeat venue` and
+`falling behind` lines are the measure.
