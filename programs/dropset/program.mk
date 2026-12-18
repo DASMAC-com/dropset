@@ -95,8 +95,8 @@ program-parity: check-toolchain program-keypair
 # `admin-teardown` stays on, per its Cargo.toml comment); the driver is
 # container_build.py beside it. No secret is read: the mainnet keypair lives
 # only in 1Password and is used by the publish step. Nothing here holds an
-# expected hash, so an upgrade changes nothing in this target.
-# docs/program-build.md § The mainnet artifact.
+# expected hash, so an upgrade changes nothing in this target
+# (docs/program-build.md § The mainnet artifact).
 MAINNET_COMMIT ?=
 MAINNET_IMAGE ?= dropset-program-build:local
 

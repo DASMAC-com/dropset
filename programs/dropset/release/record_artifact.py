@@ -13,7 +13,7 @@ on the artifact it has just built:
    ``sha256sum -c`` (or ``shasum -a 256 -c``) re-checks it.
 3. Writes ``<artifact>.provenance.json``: the hash, the ``e_flags`` value,
    the byte size, the commit that was exported and built (handed in: the
-   export carries no ``.git``), the build image's digest, the tool versions
+   export carries no ``.git``), the build image's id, the tool versions
    as the image reports them, and the lockfile's sha256.
 
 It never carries an *expected* hash: it records what was built, so an
@@ -136,14 +136,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("artifact", type=Path)
     parser.add_argument("--commit", required=True, help="the exported commit")
-    parser.add_argument("--image", required=True, help="the build image's digest")
+    parser.add_argument(
+        "--image", required=True, help="the build image's local id (sha256:…)"
+    )
     parser.add_argument("--lockfile", required=True, type=Path)
     args = parser.parse_args(argv)
+    clear_records(args.artifact)
     for name in ("commit", "image"):
         if not getattr(args, name):
             print(f"record-artifact: --{name} is empty", file=sys.stderr)
             return 2
-    clear_records(args.artifact)
     try:
         provenance = {
             "commit": args.commit,

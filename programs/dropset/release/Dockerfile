@@ -19,9 +19,9 @@ WORKDIR /toolchain
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install
 
-# Both builders from crates.io at exact versions, each with its own
-# Cargo.lock (`--locked`). The
-# anchor-cli install's LTO override matches `make install-anchor`.
+# Both builders from crates.io at exact versions, each with its own published
+# Cargo.lock (`--locked`). The anchor-cli install's LTO override matches
+# `make install-anchor`.
 RUN CARGO_PROFILE_RELEASE_LTO=off cargo install anchor-cli \
         --version 1.2.2 --locked \
     && cargo install cargo-build-sbf --version 4.6.0 --locked \

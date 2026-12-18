@@ -4,9 +4,9 @@
 #
 #   make -f programs/dropset/release/Makefile mainnet COMMIT=<sha> IMAGE=<id>
 #
-# from there, with an environment it sets itself (container_build.py). The
-# recipe is `program-mainnet`'s from before the container: `anchor build
-# --no-idl -- --features mainnet` through sbf_build.py, then
+# from there, with an environment it sets itself (container_build.py). It
+# fetches with the lockfile enforced, builds `anchor build --no-idl --
+# --features mainnet` offline through sbf_build.py, then runs
 # record_artifact.py. Every target is phony and the export carries no target/,
 # so every run is a full build into an empty target directory.
 

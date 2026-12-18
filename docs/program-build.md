@@ -157,14 +157,16 @@ while the Agave bundle's own copy is earlier on `PATH`.
    path (`dropset-mainnet-export` under the system temp directory). When that
    path is occupied it refuses and names it, deleting nothing it did not
    create. The working tree is never read, so a dirty tree neither enters the
-   build nor blocks it;
+   build nor blocks it, and the host's line-ending settings are pinned off for
+   the export;
 1. runs the image by its id with the export mounted at `/build`. No
    environment variable is passed in, and the build runs under `env -i` with
    a fixed `PATH` and homes, so a shell variable (the cargo pool's
    `RUSTC_WORKSPACE_WRAPPER`, which changes the bytes when set, among them)
    cannot reach it. No repo credential enters the container;
-1. copies the artifact and its two records to `target/deploy/` and deletes
-   the export.
+1. copies the artifact and its two records to `target/deploy/`, refusing any
+   that is a symlink, then stops the container if it is still running and
+   deletes the export, warning when it cannot.
 
 Inside, `programs/dropset/release/Makefile` runs the recipe. It fetches with
 the lockfile enforced (`cargo fetch --locked`), then builds offline through
@@ -185,10 +187,12 @@ phony, so every run is a full build. Then
 - **writes `dropset_mainnet.so.sha256`** beside the artifact in `sha256sum`
   format, so `shasum -a 256 -c` run from `target/deploy/` re-checks it.
 - **writes `dropset_mainnet.so.provenance.json`**, holding the hash,
-  `e_flags`, byte size, the exported commit, the image's id, the anchor-cli,
-  cargo-build-sbf, platform-tools and SBF rustc versions as the image reports
-  them, and the sha256 of `Cargo.lock`. A failed check deletes the previous
-  run's two files, so a stale hash never sits beside a newer artifact.
+  `e_flags`, byte size, the exported commit, the image's local id (Docker's
+  `{{.Id}}`, which names the image only on the machine that built it), the
+  anchor-cli, cargo-build-sbf, platform-tools and SBF rustc versions as the
+  image reports them, and the sha256 of `Cargo.lock`. A failed check deletes
+  the previous run's two files, so a stale hash never sits beside a newer
+  artifact.
 
 The target records the hash of what it built and never carries an expected
 one, so a program upgrade changes nothing in it. The deploy ceremony copies

@@ -74,6 +74,8 @@ def resolve_commit(
     """The full sha of ``commit``; refuse one not local or not on ``main_ref``."""
     if not commit:
         raise BuildError("no commit named: make program-mainnet MAINNET_COMMIT=<sha>")
+    if commit.startswith("-"):
+        raise BuildError(f"{commit!r} is an option, not a commit")
     found = run(
         ["git", "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}"],
         cwd=repo,
@@ -122,32 +124,50 @@ def image_id(image: str, run: Runner = subprocess.run) -> str:
 
 def claim(dest: Path) -> None:
     """Create ``dest`` fresh; refuse, touching nothing, when it is there."""
+    occupied = BuildError(
+        f"{dest} already exists; remove it by hand if no build is running"
+    )
     if dest.exists() or dest.is_symlink():
-        raise BuildError(
-            f"{dest} already exists; remove it by hand if no build is running"
-        )
-    dest.mkdir(parents=False)
+        raise occupied
+    try:
+        dest.mkdir(parents=False)
+    except FileExistsError as e:
+        # Lost a race with another run between the check and the create.
+        raise occupied from e
+
+
+# `git archive` applies the host's line-ending conversion; these pin it to the
+# committed bytes, so the export depends on the commit alone.
+GIT_ARCHIVE = ["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive"]
 
 
 def export(repo: Path, sha: str, dest: Path) -> None:
     """``git archive`` ``sha`` into the empty directory ``dest``."""
     with subprocess.Popen(
-        ["git", "archive", "--format=tar", sha], cwd=repo, stdout=subprocess.PIPE
+        [*GIT_ARCHIVE, "--format=tar", sha], cwd=repo, stdout=subprocess.PIPE
     ) as proc:
         assert proc.stdout is not None
-        with tarfile.open(fileobj=proc.stdout, mode="r|") as tar:
-            tar.extractall(dest, filter="data")
+        try:
+            with tarfile.open(fileobj=proc.stdout, mode="r|") as tar:
+                tar.extractall(dest, filter="data")
+        except tarfile.TarError as e:
+            proc.kill()
+            raise BuildError(f"git archive {sha} gave no usable archive: {e}") from e
     if proc.returncode != 0:
         raise BuildError(f"git archive {sha} failed (exit {proc.returncode})")
 
 
-def docker_argv(image: str, export_dir: Path, sha: str, owner: str) -> list[str]:
+def docker_argv(
+    image: str, export_dir: Path, sha: str, owner: str, name: str
+) -> list[str]:
     """The ``docker run`` command: no env flag, and ``env -i`` inside."""
     env = [f"{key}={value}" for key, value in sorted(CONTAINER_ENV.items())]
     return [
         "docker",
         "run",
         "--rm",
+        "--name",
+        name,
         "--platform",
         PLATFORM,
         "--volume",
@@ -171,35 +191,57 @@ def docker_argv(image: str, export_dir: Path, sha: str, owner: str) -> list[str]
 def copy_out(export_dir: Path, out_dir: Path) -> None:
     """Copy the artifact and its records from the export to ``out_dir``."""
     deploy = export_dir / "target" / "deploy"
+    # A symlink is refused, not followed: code run in the container could
+    # otherwise point an output at a host file and have it copied out.
+    links = [name for name in OUTPUTS if (deploy / name).is_symlink()]
+    if links:
+        raise BuildError(f"the build left {', '.join(links)} as a symlink")
     missing = [name for name in OUTPUTS if not (deploy / name).is_file()]
     if missing:
         raise BuildError(f"the build left no {', '.join(missing)} in {deploy}")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for name in OUTPUTS:
-        shutil.copyfile(deploy / name, out_dir / name)
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for name in OUTPUTS:
+            shutil.copyfile(deploy / name, out_dir / name, follow_symlinks=False)
+    except OSError as e:
+        raise BuildError(f"cannot copy the outputs to {out_dir}: {e}") from e
 
 
 def build(args: argparse.Namespace, run: Runner = subprocess.run) -> None:
     repo = args.repo.resolve()
+    # Absolute (docker reads a relative --volume source as a volume name) but
+    # not resolved, so a symlink at the path is still claim()'s to refuse.
+    export_dir = Path(os.path.abspath(args.export_dir))
     sha = resolve_commit(repo, args.commit, args.main_ref, run)
     image = image_id(args.image, run)
     owner = f"{os.getuid()}:{os.getgid()}"
-    claim(args.export_dir)
+    name = f"dropset-mainnet-build-{os.getpid()}"
+    claim(export_dir)
     # From here the directory is this run's, so it is this run's to delete.
     try:
-        export(repo, sha, args.export_dir)
+        export(repo, sha, export_dir)
         print(f"container-build: {sha} in {image} ({PLATFORM})", file=sys.stderr)
         start = time.monotonic()
-        status = run(docker_argv(image, args.export_dir, sha, owner)).returncode
+        status = run(docker_argv(image, export_dir, sha, owner, name)).returncode
         print(
             f"container-build: build took {time.monotonic() - start:.0f}s",
             file=sys.stderr,
         )
         if status != 0:
             raise BuildError(f"the build in the image failed (exit {status})")
-        copy_out(args.export_dir, args.out)
+        copy_out(export_dir, args.out)
     finally:
-        shutil.rmtree(args.export_dir, ignore_errors=True)
+        # An interrupted docker CLI can leave its container running and
+        # writing into the export; stop it before deleting (a no-op when
+        # `--rm` already removed it).
+        run(["docker", "rm", "--force", name], capture_output=True)
+        shutil.rmtree(export_dir, ignore_errors=True)
+        if export_dir.exists():
+            print(
+                f"container-build: WARNING: could not delete {export_dir}; "
+                "remove it by hand before the next run",
+                file=sys.stderr,
+            )
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:

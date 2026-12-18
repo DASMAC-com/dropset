@@ -179,6 +179,15 @@ class Toolchain(unittest.TestCase):
         with self.assertRaisesRegex(record_artifact.ArtifactError, "none"):
             record_artifact.platform_tools_dir(self.cache)
 
+    def test_run_version_refuses_a_tool_it_cannot_run(self):
+        with self.assertRaisesRegex(record_artifact.ArtifactError, "cannot run"):
+            record_artifact.run_version([str(self.cache / "no-such-tool"), "--version"])
+
+    def test_run_version_refuses_a_silent_tool(self):
+        with mock.patch("subprocess.run", return_value=mock.Mock(stdout="\n")):
+            with self.assertRaisesRegex(record_artifact.ArtifactError, "no version"):
+                record_artifact.run_version(["x"])
+
     def test_run_version_takes_the_first_line(self):
         out = "cargo-build-sbf 4.6.0\nDefault platform-tools: v1.58\n"
         done = mock.Mock(stdout=out)

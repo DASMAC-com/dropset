@@ -786,11 +786,14 @@ class TestThisCheckout(unittest.TestCase):
         # The node image (`node/Dockerfile`) is left out by name: it is built only
         # by the AWS workflow, never by a local daemon beside the others, and
         # it pins its base by digest, so sharing a layer with the floating
-        # localnet tag buys nothing. The per-file rules still hold it to the
-        # same pin-stage shape, and any other new image is compared here.
+        # localnet tag buys nothing. The mainnet publication image
+        # (`programs/dropset/release/Dockerfile`) is left out for the same
+        # reasons: built alone, always as linux/amd64, its base pinned by
+        # digest. The per-file rules still hold both to the same pin-stage
+        # shape, and any other new image is compared here.
         keys: dict[str, tuple[object, ...]] = {}
         for rel in ds.discover(self.root):
-            if rel == "node/Dockerfile":
+            if rel in ("node/Dockerfile", "programs/dropset/release/Dockerfile"):
                 continue
             with open(os.path.join(self.root, rel), encoding="utf-8") as handle:
                 stages = ds.parse(handle.read())
