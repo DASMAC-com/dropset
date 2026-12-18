@@ -343,6 +343,8 @@ class SharedLauncherTest(unittest.TestCase):
 #: `op read` line; a plain read would have been cut off the same way). The
 #: stub logs before it hangs, so the one remaining race is that start, and
 #: a bound well past any loaded start closes it; a hang test pays the bound.
+#: The hand-off read (`timeouts.handoff_read_s`) runs under the same wrapper
+#: and takes the same value.
 OP_READ_BOUND = "3"
 
 #: A stub `op` EXECUTABLE — the reads run through `run_bounded.py`, which execs
