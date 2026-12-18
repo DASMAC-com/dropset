@@ -2088,6 +2088,25 @@ class ExitBrief(unittest.TestCase):
         report["reached_review"] = False
         self.assertNotIn("Opening rebase", sm.to_brief(report, "x", 5))
 
+    def test_a_backgrounded_opening_rebase_reads_unknown_not_no(self):
+        report = self._build_report()
+        report["rebase_episodes"] = []
+        report["opening_rebase_unknown"] = True
+        text = sm.to_brief(report, "x", 5, sm.BriefContext())
+        self.assertIn("Opening rebase  unknown, ran in the background", text)
+        report["rebase_episodes"] = [
+            sm.RebaseEpisode(
+                kind="rebase",
+                phase="opening",
+                conflicted=False,
+                moved=True,
+                at=None,
+                index=0,
+            )
+        ]
+        text = sm.to_brief(report, "x", 5, sm.BriefContext())
+        self.assertIn("Opening rebase  yes", text)
+
     def test_the_opening_rebase_row_carries_the_tools_own_outcome(self):
         report = self._build_report()
         for lead, said in sm.TOOL_OUTCOMES.items():
@@ -3280,6 +3299,7 @@ class FrictionLines(unittest.TestCase):
             ]
         )
         self.assertEqual(report["rebases_unknown_count"], 2)
+        self.assertTrue(report["opening_rebase_unknown"])
         self.assertIn(
             "2 backgrounded rebase tools not counted", sm.to_markdown(report, "x")
         )
