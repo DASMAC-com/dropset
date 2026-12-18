@@ -138,7 +138,8 @@ TOOLS_GATE_SLOT = $(if $(CI),,python3 .claude/tools/gate_slots.py run --)
 tools-tests:
 	$(if $(VERBOSE)$(CI),,@)$(TOOLS_GATE_SLOT) $(MAKE) \
 		--no-print-directory -j1 -k tools-tests-tools tools-tests-scripts \
-		tools-tests-keys tools-tests-release tools-tests-github
+		tools-tests-keys tools-tests-release tools-tests-github \
+		tools-tests-infra
 
 .PHONY: tools-tests-tools
 tools-tests-tools:
@@ -163,6 +164,11 @@ tools-tests-release:
 tools-tests-github:
 	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
 		-s .github/scripts -p 'test_*.py'
+
+.PHONY: tools-tests-infra
+tools-tests-infra:
+	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
+		-s infra/aws/sql -p 'test_*.py'
 
 # Run test modules from one of the tools-tests trees — the inner-loop form
 # after an edit; `make tools-tests` stays the checkpoint run. `T` is the

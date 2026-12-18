@@ -47,6 +47,20 @@ repos:
     language_version: 'python3.14'
     name: 'AWS CloudFormation Linter'
   repo: 'local'
+# A database stack's SQL lives in linted files under infra/aws/sql/<stack>/,
+# rendered into a marked region of its template's inline code by
+# infra/aws/sql/render.py; this hook fails while a template's region (or the
+# CodeDigest that re-runs it) differs from the files. `always_run` with
+# `pass_filenames: false`, as for `dashboard-sql-check` below: a commit that
+# DELETES a SQL file must still fail.
+- hooks:
+  - always_run: true
+    entry: 'python infra/aws/sql/render.py check'
+    id: 'stack-sql-render'
+    language: 'python'
+    name: 'Stack SQL rendered into its template'
+    pass_filenames: false
+  repo: 'local'
 - hooks:
   - args:
     - '--config'
@@ -429,6 +443,12 @@ repos:
 # `depth`, `quote`, `at`, `before` and `after` are legal unquoted in
 # PostgreSQL, and quoting them trips RF06 instead (docs/node/records.md, "The
 # database"). The flag replaces the config's list, so it restates AM04.
+#
+# It covers the database stacks' SQL (infra/aws/sql/) too, with the same
+# settings and no rule dropped. The two statements the postgres grammar cannot
+# parse (a negative CONNECTION LIMIT, DROP EVENT TRIGGER) sit inside a
+# `-- noqa: disable=PRS` / `enable=PRS` pair in their file, which render.py
+# leaves out of the template, rather than PRS going off for the whole path.
 - hooks:
   - alias: 'sqlfluff-node-migrations'
     args:
@@ -436,7 +456,7 @@ repos:
     - 'cfg/sqlfluff.cfg'
     - '--exclude-rules'
     - 'AM04,RF04'
-    files: '^node/migrations/.*\.sql$'
+    files: '^(node/migrations|infra/aws/sql)/.*\.sql$'
     id: 'sqlfluff-lint'
   repo: 'https://github.com/sqlfluff/sqlfluff'
   rev: '4.2.2'
