@@ -192,3 +192,8 @@ argument there, so two sets stand in for two binaries: the newer set migrates,
 the older refuses, the plan writes nothing, the apply reverts, and the older
 set then matches and starts. Those proofs build every set on migration 1
 alone, so a later migration changes none of their versions.
+
+The applied migrations 0001 and 0002 cite this document in their
+comments by its old single-file path, from before the node document was
+split by subject; a shipped migration is never edited, so this section
+is where that text now lives.
