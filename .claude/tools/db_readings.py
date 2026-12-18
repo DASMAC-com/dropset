@@ -14,7 +14,11 @@ config's optional ``aws.profile``; no account or bucket is named. With no
 login, no bucket or no object the tool prints one line and exits zero.
 
 Later tasks import it: ``statement_figures``, ``table_sizes``, ``growth``,
-``report`` and the readers are the surface.
+``report`` and the readers are the surface; importing it has no side
+effects. The statements' estimated dollars share out one reads-and-writes
+charge a day (Aurora bills them as one), which this tool asks of the cost
+tool as ``db_cost.io_charge(day)``: one dollar number, or ``None``. With no
+such tool or no figure, no dollar figure prints.
 
 Usage:
     db_readings.py            # the short summary
@@ -210,36 +214,44 @@ def statement_figures(today: dict, before: dict) -> dict:
     return {"reset": False, "rows": rows, "rest": rest}
 
 
-def io_charges(day: str):
-    """The day's (reads, writes) dollars from ``db_cost.py``, or ``None``
-    when that tool is absent or has no figure."""
+def io_charge(day: str) -> float | None:
+    """The day's one reads-and-writes charge in dollars, from
+    ``db_cost.io_charge(day)`` (one number, or ``None``), or ``None`` when
+    that tool is absent, broken or has no figure."""
     try:
         db_cost = importlib.import_module("db_cost")
     except Exception:  # absent, or broken: either way no figure
         return None
-    fn = getattr(db_cost, "io_charges", None)
+    fn = getattr(db_cost, "io_charge", None)
     try:
-        return fn(day) if fn else None
+        value = fn(day) if fn else None
     except Exception:  # a missing figure is not this tool's failure
         return None
+    return float(value) if isinstance(value, (int, float)) else None
 
 
-def add_dollars(figures: dict, charges) -> None:
-    """W6: share the reads charge by ``blocks_read`` and the writes charge
-    by ``wal_bytes`` over every statement, ``rest`` included. An estimate."""
+def add_dollars(figures: dict, charge: float | None) -> None:
+    """W6: share the day's one charge out by each statement's part of all
+    ``blocks_read`` and of all ``wal_bytes``, ``rest`` included, half by each
+    (all by the one that has a total). An estimate."""
     for row in figures["rows"]:
         row["est_usd"] = None
-    if figures["reset"] or charges is None:
+    if figures["reset"] or charge is None:
         return
-    reads, writes = charges
     blocks = (
         sum(r["blocks_read"] for r in figures["rows"]) + figures["rest"]["blocks_read"]
     )
     wal = sum(r["wal_bytes"] for r in figures["rows"]) + figures["rest"]["wal_bytes"]
+    weight = (0.5 if blocks else 0.0, 0.5 if wal else 0.0)
+    total = sum(weight)
+    if not total:
+        return
     for row in figures["rows"]:
-        row["est_usd"] = (reads * row["blocks_read"] / blocks if blocks else 0.0) + (
-            writes * row["wal_bytes"] / wal if wal else 0.0
-        )
+        share = (
+            (weight[0] * row["blocks_read"] / blocks if blocks else 0.0)
+            + (weight[1] * row["wal_bytes"] / wal if wal else 0.0)
+        ) / total
+        row["est_usd"] = charge * share
 
 
 # --------------------------------------------------------------------------- #
@@ -319,7 +331,7 @@ def human(n: float) -> str:
 
 
 def report(
-    statements: list[dict], sizes: list[dict], notes=(), full=False, charges=None
+    statements: list[dict], sizes: list[dict], notes=(), full=False, charge=None
 ):
     lines = list(notes)
     if sizes:
@@ -350,7 +362,7 @@ def report(
             lines.append(behind)
     if len(statements) >= 2:
         figures = statement_figures(statements[-1], statements[-2])
-        add_dollars(figures, charges)
+        add_dollars(figures, charge)
         day = statements[-1]["_day"]
         gap = (
             datetime.date.fromisoformat(day)
@@ -443,7 +455,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     day = (statements or sizes)[-1]["_day"]  # the dollars are the statements'
     try:
-        lines = report(statements, sizes, notes, args.full, io_charges(day))
+        lines = report(statements, sizes, notes, args.full, io_charge(day))
     except (KeyError, TypeError, AttributeError, ValueError) as exc:
         print(f"no readings: a reading is malformed ({type(exc).__name__}: {exc})")
         return 0

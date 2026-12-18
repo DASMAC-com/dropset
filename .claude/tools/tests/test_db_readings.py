@@ -127,10 +127,22 @@ class StatementFigureTests(unittest.TestCase):
             rest={"blocks_read": 60, "wal_bytes": 100},
         )
         fig = dr.statement_figures(b, a)
-        dr.add_dollars(fig, (10.0, 4.0))
+        dr.add_dollars(fig, 10.0)
         by = {r["text"]: r["est_usd"] for r in fig["rows"]}
-        self.assertAlmostEqual(by["a"], 3.0)
-        self.assertAlmostEqual(by["b"], 1.0 + 2.0)
+        # Half by the share of 100 blocks read, half by the share of 200 WAL
+        # bytes: a is 0.3 and 0, b is 0.1 and 0.5, rest takes the remainder.
+        self.assertAlmostEqual(by["a"], 1.5)
+        self.assertAlmostEqual(by["b"], 3.0)
+
+    def test_io_charge_is_one_number_or_none(self):
+        fake = mock.Mock(io_charge=lambda day: 7)
+        with mock.patch.object(dr.importlib, "import_module", return_value=fake):
+            self.assertEqual(dr.io_charge("2026-12-02"), 7.0)
+        fake = mock.Mock(io_charge=lambda day: None)
+        with mock.patch.object(dr.importlib, "import_module", return_value=fake):
+            self.assertIsNone(dr.io_charge("2026-12-02"))
+        with mock.patch.object(dr.importlib, "import_module", side_effect=ImportError):
+            self.assertIsNone(dr.io_charge("2026-12-02"))
 
     def test_no_charge_gives_no_dollar_figure(self):
         a = statements_reading("2026-12-01", [stmt("a")])
@@ -178,7 +190,7 @@ class StatementEdgeTests(unittest.TestCase):
                 stmt("b", total_ms=3, blocks_read=5),
             ],
         )
-        out = dr.report([a, b], [], charges=(10.0, 0.0))
+        out = dr.report([a, b], [], charge=10.0)
         text = "\n".join(out)
         self.assertIn("by estimated dollars (an estimate)", text)
         self.assertIn("~$5.0000", text)
@@ -282,7 +294,7 @@ class ReaderTests(unittest.TestCase):
         with (
             mock.patch.object(dr, "find_bucket", return_value="b"),
             mock.patch.object(dr, "load_readings", fake_load),
-            mock.patch.object(dr, "io_charges", return_value=None),
+            mock.patch.object(dr, "io_charge", return_value=None),
             contextlib.redirect_stdout(out),
         ):
             self.assertEqual(dr.main([]), 0)
@@ -303,7 +315,7 @@ class ReaderTests(unittest.TestCase):
         with (
             mock.patch.object(dr, "find_bucket", return_value="b"),
             mock.patch.object(dr, "load_readings", fake_load),
-            mock.patch.object(dr, "io_charges", return_value=None),
+            mock.patch.object(dr, "io_charge", return_value=None),
             contextlib.redirect_stdout(out),
         ):
             self.assertEqual(dr.main([]), 0)
