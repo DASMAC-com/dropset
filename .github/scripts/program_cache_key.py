@@ -159,7 +159,7 @@ def lock_closure(lock_text: str, roots: tuple[str, ...]) -> list[str]:
 
 def make_rule(makefile: str, target: str) -> str:
     """The `target:` rule line and its tab-indented recipe, plus every
-    `NAME ?=` default the recipe expands."""
+    assignment (`?=`, `:=`, `::=`, `=`) of a variable the rule expands."""
     match = re.search(rf"^{re.escape(target)}:.*\n(?:\t.*\n?)*", makefile, re.MULTILINE)
     if not match:
         raise CacheKeyError(f"{MAKEFILE}: no {target} rule")
@@ -167,7 +167,7 @@ def make_rule(makefile: str, target: str) -> str:
     defaults = [
         m.group(0)
         for name in sorted(set(re.findall(r"\$\((\w+)\)", rule)))
-        if (m := re.search(rf"^{name} \?=.*$", makefile, re.MULTILINE))
+        if (m := re.search(rf"^{name}\s*(?:\?|::?)?=.*$", makefile, re.MULTILINE))
     ]
     return "\n".join(defaults + [rule])
 

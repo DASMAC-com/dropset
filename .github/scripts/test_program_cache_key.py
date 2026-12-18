@@ -230,6 +230,12 @@ class KeyTest(unittest.TestCase):
                 self.assertEqual(before["no-teardown"], after["no-teardown"])
                 self.assertEqual(before["parity"], after["parity"])
 
+    def test_any_assignment_form_of_an_expanded_variable_keys(self):
+        self.replace("Makefile", "IDL_OUT ?= sdk/idl/dropset.json", "IDL_OUT := a.json")
+        before = self.key("default")
+        self.replace("Makefile", "IDL_OUT := a.json", "IDL_OUT:=b.json")
+        self.assertNotEqual(before, self.key("default"))
+
     def test_other_makefile_rules_leave_every_key(self):
         before = self.keys()
         self.replace("Makefile", "\tcodama\n", "\tcodama --fmt\n")
