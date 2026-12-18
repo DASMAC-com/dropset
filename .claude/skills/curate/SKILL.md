@@ -279,11 +279,10 @@ clarification inside its scope; it drops a Todo issue back to Backlog no more
 than the dispatch's own record does. An input that grows the scope is still
 a fold and still does. The four homes: `planning-document.md` → "The test".
 
-**The 3-day question.** A line the scheduler's day notes file has sent to
-every session of a role for more than 3 days (each is dated; the scheduler
-names them in its checkpoint) is put to the operator as a plain question in
-this tab at the bootstrap: memorialize it, keep sending it, or drop it. File
-a task only on the operator's yes.
+**The 3-day question.** A ruling entry more than 3 days past its `Since:`
+date is put to the operator as a plain question in this tab at the
+bootstrap: memorialize it, keep it, or drop it. File a task only on the
+operator's yes.
 
 The **analyst's hand-off** arrives as one message, not a read,
 when its lever fold finishes — usually during this bootstrap, never
