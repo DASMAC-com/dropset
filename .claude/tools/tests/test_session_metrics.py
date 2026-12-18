@@ -2106,6 +2106,18 @@ class ExitBrief(unittest.TestCase):
         ]
         text = sm.to_brief(report, "x", 5, sm.BriefContext())
         self.assertIn("Opening rebase  yes", text)
+        report["rebase_episodes"] = [
+            sm.RebaseEpisode(
+                kind="rebase",
+                phase="opening",
+                conflicted=False,
+                moved=False,
+                at=None,
+                index=0,
+            )
+        ]
+        text = sm.to_brief(report, "x", 5, sm.BriefContext())
+        self.assertIn("Opening rebase  no, main had not moved", text)
 
     def test_the_opening_rebase_row_carries_the_tools_own_outcome(self):
         report = self._build_report()

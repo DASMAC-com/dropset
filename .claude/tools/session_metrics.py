@@ -3437,8 +3437,12 @@ def to_brief(
             verdict = told if told and told.startswith("yes") else "yes"
         elif told:
             verdict = told
-        elif report.get("opening_rebase_unknown"):
-            # The backgrounded call's output is never read, so "no" would lie.
+        elif report.get("opening_rebase_unknown") and not any(
+            e.kind == "rebase" and e.phase == "opening"
+            for e in report.get("rebase_episodes") or []
+        ):
+            # The backgrounded call's output is never read, so "no" would lie;
+            # a foreground opening rebase that did not move already says it.
             verdict = "unknown, ran in the background"
         else:
             verdict = (
