@@ -218,6 +218,7 @@ runs:
         - 'node/build.rs'
         - 'node/migrations/**'
         - 'node/src/db/**'
+        - 'node/tests/**'
         - 'rust-toolchain.toml'
       ref: '${{ github.event.merge_group.head_sha }}'
   using: 'composite'

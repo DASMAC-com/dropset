@@ -120,6 +120,7 @@ QUEUE_CLASSES: dict[str, tuple[str, ...]] = {
         "node/build.rs",
         "node/migrations/**",
         "node/src/db/**",
+        "node/tests/**",
         "rust-toolchain.toml",
     ),
 }

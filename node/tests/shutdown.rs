@@ -1,12 +1,14 @@
 //! The node, sent the terminate signal (a host's stop) or the interrupt
 //! signal (Ctrl-C), logs `stopping`, then `storage up` as its writer
 //! stores `Node Stopped`, then `shutting down`, and exits with
-//! success, without waiting for the next heartbeat. SIGHUP neither stops
-//! it nor writes a line. Given a bad environment, it prints every error on
-//! standard error and exits with status 2 before any log line. Every line
-//! it writes to standard output, bar the settings' plain-text block after
-//! `started`, is one JSON object, `ts`, `level` and `msg` first, its `msg`
-//! one in the table of lines.
+//! success, without waiting for the next heartbeat; a stop sent during the
+//! start's manifest load is acted on once the load ends. SIGHUP neither
+//! stops it nor writes a line. Given a bad environment, it prints every
+//! error on standard error and exits with status 2 before any log line.
+//! Every line it writes to standard output is one JSON object, `ts`,
+//! `level` and `msg` first, its `msg` one in the table of lines. A test
+//! that starts the node past setup runs on a database of its own on the
+//! shared Postgres.
 
 #![cfg(unix)]
 
@@ -20,24 +22,30 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use common::{kill, log_line, node, node_in, tabled_msgs, Reap, RunDir};
+use common::{kill, log_line, node, node_in, node_on, tabled_msgs, Database, Reap, RunDir};
 
 /// The longest any one expected line may take to arrive.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-/// A running node in a run directory of its own, its standard output read
-/// line by line on a thread so a test can wait for a line with a limit.
+/// A running node in a run directory and a database of its own, its
+/// standard output read line by line on a thread so a test can wait for a
+/// line with a limit.
 struct Running {
     node: Reap,
     lines: Receiver<String>,
     msgs: Vec<String>,
-    _run_dir: RunDir,
+    db: Database,
+    run_dir: RunDir,
 }
 
 impl Running {
     fn start(test: &str, extra: &[(&str, &str)]) -> Running {
+        Running::start_on(Database::new(test), test, extra)
+    }
+
+    fn start_on(db: Database, test: &str, extra: &[(&str, &str)]) -> Running {
         let run_dir = RunDir::new(test);
-        let mut child = node_in(run_dir.path(), extra)
+        let mut child = node_on(&db, run_dir.path(), extra)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -56,7 +64,8 @@ impl Running {
             node: Reap(child),
             lines,
             msgs: tabled_msgs(),
-            _run_dir: run_dir,
+            db,
+            run_dir,
         }
     }
 
@@ -105,9 +114,14 @@ impl Running {
     }
 }
 
-/// Starts the node and reads its start lines: `started`, the settings'
-/// block, the manifest's lines, then beat 0.
+/// Starts the node on an empty database and reads its start lines:
+/// `started`, the settings' block, the manifest's lines, then beat 0.
 fn started(test: &str, extra: &[(&str, &str)]) -> Running {
+    started_with(test, extra).0
+}
+
+/// `started`, with the `manifest loaded` line it read.
+fn started_with(test: &str, extra: &[(&str, &str)]) -> (Running, Value) {
     let node = Running::start(test, extra);
     // The handlers are installed before the start line is written, so once
     // the line is read a signal is caught rather than killing the process.
@@ -141,18 +155,25 @@ fn started(test: &str, extra: &[(&str, &str)]) -> Running {
         "market",
         "manifest loaded",
     ];
-    let mut loaded = false;
+    let mut loaded = None;
     while line["msg"] != "heartbeat" {
         let msg = line["msg"].as_str().unwrap_or_default();
         assert!(load.contains(&msg), "after the settings: {line}");
-        loaded |= msg == "manifest loaded";
+        if msg == "manifest loaded" {
+            loaded = Some(line.clone());
+        }
         line = node.next_log();
     }
-    assert!(loaded, "no `manifest loaded` before beat 0");
+    let loaded = loaded.expect("no `manifest loaded` before beat 0");
     let beat = line;
     assert_eq!(beat["msg"], "heartbeat", "after the start lines: {beat}");
     assert_eq!(beat["n"], 0, "beat 0");
-    node
+    (node, loaded)
+}
+
+/// The count of `Node Stopped` records the node's writer stored.
+fn stopped_records(db: &Database) -> i64 {
+    db.count("SELECT count(*) FROM record_node WHERE event = 'stopped'")
 }
 
 fn assert_signal_shuts_down(signal: &str, name: &str, test: &str) {
@@ -179,22 +200,103 @@ fn assert_signal_shuts_down(signal: &str, name: &str, test: &str) {
         "shutdown after {signal} took {:?}",
         sent.elapsed()
     );
+    // `storage up` was the store taking it: the record is in the database.
+    assert_eq!(stopped_records(&node.db), 1, "Node Stopped stored");
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node opens its database before `started`"]
+#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
 fn terminate_logs_stopping_then_shutting_down_and_exits_zero() {
     assert_signal_shuts_down("-TERM", "SIGTERM", "terminate");
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node opens its database before `started`"]
+#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
 fn interrupt_logs_stopping_then_shutting_down_and_exits_zero() {
     assert_signal_shuts_down("-INT", "SIGINT", "interrupt");
 }
 
+/// On an empty migrated database the load finds no market: `manifest
+/// loaded` at `warn` with every count 0, and the node runs on to its beats
+/// and a clean stop.
 #[test]
-#[ignore = "needs a migrated database: the node opens its database before `started`"]
+#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
+fn an_empty_database_loads_no_market_at_warn_and_the_node_runs() {
+    let (mut node, loaded) = started_with("empty-database", &[]);
+    assert_eq!(loaded["level"], "warn", "{loaded}");
+    for field in ["chains", "venues", "markets"] {
+        assert_eq!(loaded[field], 0, "{field}: {loaded}");
+    }
+    kill("-TERM", node.id());
+    let (msgs, _) = node.rest();
+    assert_eq!(msgs, ["stopping", "storage up", "shutting down"]);
+    assert_eq!(node.node.0.wait().expect("wait").code(), Some(0));
+    assert_eq!(node.stderr(), "", "nothing on standard error");
+}
+
+/// Every table the manifest's load reads, held so the load waits.
+const MANIFEST_TABLES: &str = "manifest_asset, manifest_chain, manifest_change, manifest_fee, \
+     manifest_market, manifest_retention, manifest_token, manifest_venue";
+
+/// A stop sent while the start's load waits on the manifest's tables is
+/// acted on once the load ends well: no `started`, `stopping` and
+/// `shutting down`, exit 0. The pid file shows the migration is over and
+/// the load is next; the tables are held until the signal is sent.
+#[test]
+#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
+fn a_stop_sent_during_the_manifest_load_is_acted_on_after_it() {
+    let db = Database::new("stop-in-load");
+    // Migrated ahead, so the node's own migration finds nothing to do and
+    // never waits on the held tables.
+    let mut warm = started_on(db, "stop-in-load-warm");
+    kill("-TERM", warm.id());
+    let _ = warm.rest();
+    assert_eq!(warm.node.0.wait().expect("wait").code(), Some(0));
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let mut holder = runtime.block_on(warm.db.connect());
+    let hold = format!("BEGIN; LOCK TABLE {MANIFEST_TABLES} IN ACCESS EXCLUSIVE MODE");
+    runtime
+        .block_on(sqlx::raw_sql(&hold).execute(&mut holder))
+        .expect("hold the tables");
+
+    let mut node = Running::start_on(warm.db, "stop-in-load", &[]);
+    let deadline = Instant::now() + PATIENCE;
+    while !node.run_dir.pid_file().exists() {
+        assert!(Instant::now() < deadline, "no pid file within {PATIENCE:?}");
+        thread::sleep(Duration::from_millis(20));
+    }
+    kill("-TERM", node.id());
+    // Long enough for the signal to reach the stream before the load ends.
+    thread::sleep(Duration::from_millis(200));
+    runtime
+        .block_on(sqlx::raw_sql("COMMIT").execute(&mut holder))
+        .expect("release the tables");
+
+    let (msgs, lines) = node.rest();
+    assert_eq!(msgs, ["stopping", "shutting down"], "{lines:?}");
+    assert_eq!(lines[0]["signal"], "SIGTERM");
+    assert_eq!(node.node.0.wait().expect("wait").code(), Some(0));
+    assert_eq!(node.stderr(), "", "nothing on standard error");
+    assert!(!node.run_dir.pid_file().exists(), "removed at the stop");
+}
+
+/// `started` on `db`, a database already made.
+fn started_on(db: Database, test: &str) -> Running {
+    let node = Running::start_on(db, test, &[]);
+    loop {
+        let line = node.next_log();
+        if line["msg"] == "heartbeat" {
+            return node;
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
 fn hang_up_neither_stops_the_node_nor_writes_a_line() {
     let mut node = started("hang-up", &[("DROPSET_NODE_HEARTBEAT_SECS", "1")]);
     kill("-HUP", node.id());
@@ -271,7 +373,7 @@ fn a_database_that_is_down_stops_the_start_with_exit_two() {
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node opens its database before `started`"]
+#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
 fn the_heartbeat_follows_its_setting() {
     let node = started(
         "heartbeat",

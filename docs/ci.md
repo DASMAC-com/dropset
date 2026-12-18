@@ -433,20 +433,22 @@ by a path built at runtime is one example; a crate that starts loading the
 ### Tests (Postgres)
 
 The `Tests (Postgres)` job runs the tests that need a running Postgres. Those
-tests are `#[ignore]`d, because each starts its own database in a Docker
-container, so the default suite skips them. The job runs `make test-postgres`,
-which runs only the crates its `POSTGRES_TEST_CRATES` variable names: today the
-node (`dropset-node`), whose database test runs PostgreSQL 18. On a pull
-request and in the merge queue, the job's steps run only when a change
-reaches the node's migrations, its database module or the few build inputs
-the `postgres` class lists (section 9, "The Postgres tests are gated in the
-queue too"); otherwise the job passes without running them. A push to main
-always runs them.
-`postgres_ci_wiring.py`, the `postgres-ci-wiring` lint hook, fails when a crate
-gains such a test without being named there. `.config/nextest.toml` shows the
-node's seeded migration test's output when it passes, so its line per migration
-(rows compared, or schema only) reaches the job log (`docs/node/records.md`,
-"The database").
+tests are `#[ignore]`d with the Docker gate, so the default suite skips them.
+The job runs `make test-postgres`, which runs only the crates its
+`POSTGRES_TEST_CRATES` variable names: today the node (`dropset-node`), whose
+database tests each start their own PostgreSQL 18 container. The node's process
+tests (`node/tests/`) that run the binary past setup share one: the target
+starts it before the run, hands its port on in `DROPSET_NODE_TEST_DB_PORT` and
+removes it at the end. Each test makes an empty database of its own there, which
+the node migrates at its start. On a pull request and in the merge queue, the
+job's steps run only when a change reaches the node's migrations, its database
+module or the few build inputs the `postgres` class lists (section 9, "The
+Postgres tests are gated in the queue too"); otherwise the job passes without
+running them. A push to main always runs them. `postgres_ci_wiring.py`, the
+`postgres-ci-wiring` lint hook, fails when a crate gains such a test without
+being named there. `.config/nextest.toml` shows the node's seeded migration
+test's output when it passes, so its line per migration (rows compared, or
+schema only) reaches the job log (`docs/node/records.md`, "The database").
 
 The Postgres-backed tests in feeds, market-data and the schema crate were
 deleted; their code stays, so a change that breaks that database code shows up
@@ -1008,28 +1010,28 @@ to main skips it regardless.
 `Tests (Postgres)` was the slowest successful job on 41 of 118 settled
 queue entries (2026-12-08 to 2026-12-10), and its summed marginal saving,
 45.3 minutes, ranked first (`make ci-metrics`, section 4). The only
-Postgres tests left are the node's migration tests, so the job is the
+Postgres tests then were the node's migration tests, so the job is the
 second queue class: its steps run only when the diff touches the
 `postgres` class, on `pull_request` and `merge_group` alike. A `push` to
 main runs them regardless.
 
-- **The filter**: `node/migrations/**`, `node/src/db/**` (the database
-  module and its container tests), `node/build.rs` (it makes cargo rebuild
-  the node when a migration changes), `node/Cargo.toml` (the database
-  client and the container
-  crate), `rust-toolchain.toml`, `.config/nextest.toml` (it shows the
-  seeded test's output), `.github/workflows/test.yml` and the reach
-  action itself.
+- **The filter**: `node/migrations/**`, `node/src/db/**` (the database module
+  and its container tests), `node/build.rs` (it makes cargo rebuild the node
+  when a migration changes), `node/Cargo.toml` (the database client and the
+  container crate), `node/tests/**` (the process tests on the shared Postgres),
+  `rust-toolchain.toml`, `.config/nextest.toml` (it shows the seeded test's
+  output), `.github/workflows/test.yml` and the reach action itself.
 - **Same detector, same check.** The `postgres` step is shaped like the
   `decks` step above, and `ci_mirror_check.py` holds it the same way.
   The job runs on every event and gates only its steps, so the required
   check still reports success when they skip.
 - **The accepted risk.** A compile break in the tests fails `Tests`, which
-  builds the ignored tests too. A behavior change elsewhere, or a `Cargo.lock`
-  bump of the database client, is found at the next push to main or the next
-  change the filter claims: the merge gate's race takes the skipped green for
-  the local `test-postgres` stage too. `Cargo.lock` and the `Makefile` are left
-  out because they change often. Locally, `make test-postgres` runs the tests
+  builds the ignored tests too. A behavior change elsewhere, such as one in the
+  node's own code that breaks a process test, or a `Cargo.lock` bump of the
+  database client, is found at the next push to main or the next change the
+  filter claims: the merge gate's race takes the skipped green for the local
+  `test-postgres` stage too. `Cargo.lock` and the `Makefile` are left out
+  because they change often. Locally, `make test-postgres` runs the tests
   whenever wanted.
 
 ### The queue's Rust legs stay unscoped

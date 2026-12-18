@@ -3,7 +3,8 @@
 //! left, removed on a clean stop only while it still holds this node's id,
 //! and never a reason to refuse to start; and `dropset-node reload`, which
 //! signals the node only while it holds the file's lock. Each test has its
-//! own run directory.
+//! own run directory, and one that starts the node its own database on the
+//! shared Postgres.
 
 #![cfg(unix)]
 
@@ -16,12 +17,12 @@ use std::process::{ChildStdout, Stdio};
 
 use serde_json::Value;
 
-use common::{kill, log_line, node_in, tabled_msgs, Reap, RunDir};
+use common::{kill, log_line, node_on, tabled_msgs, Database, Reap, RunDir};
 
-/// Starts the node with `run_dir` as its run directory and reads its first
-/// line, which must be `started`.
-fn start(run_dir: &Path) -> (Reap, BufReader<ChildStdout>) {
-    let child = node_in(run_dir, &[])
+/// Starts the node with `run_dir` as its run directory, on a database named
+/// for `test`, and reads its first line, which must be `started`.
+fn start(test: &str, run_dir: &Path) -> (Reap, BufReader<ChildStdout>) {
+    let child = node_on(&Database::new(test), run_dir, &[])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -42,7 +43,8 @@ fn next_line(stdout: &mut BufReader<ChildStdout>) -> Value {
 
 /// Stops the node on the terminate signal, asserts a clean exit with
 /// nothing on standard error, and returns the log lines after the
-/// settings' block.
+/// settings' block. The empty manifest's `manifest loaded`, at `warn`, is
+/// left out, so a test's warnings are its own.
 fn stop(mut node: Reap, mut stdout: BufReader<ChildStdout>) -> Vec<Value> {
     kill("-TERM", node.0.id());
     let mut rest = String::new();
@@ -58,14 +60,17 @@ fn stop(mut node: Reap, mut stdout: BufReader<ChildStdout>) -> Vec<Value> {
         .expect("read stderr");
     assert_eq!(stderr, "", "nothing on standard error");
     let msgs = tabled_msgs();
-    rest.lines().map(|line| log_line(line, &msgs)).collect()
+    rest.lines()
+        .map(|line| log_line(line, &msgs))
+        .filter(|line| line["msg"] != "manifest loaded")
+        .collect()
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node opens its database before `started`"]
+#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
 fn the_file_holds_the_id_at_start_and_is_gone_after_a_stop() {
     let run_dir = RunDir::new("lifecycle");
-    let (node, stdout) = start(run_dir.path());
+    let (node, stdout) = start("lifecycle", run_dir.path());
     assert_eq!(
         fs::read_to_string(run_dir.pid_file()).expect("the pid file is there"),
         format!("{}\n", node.0.id())
@@ -83,11 +88,11 @@ fn the_file_holds_the_id_at_start_and_is_gone_after_a_stop() {
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node opens its database before `started`"]
+#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
 fn a_file_left_by_another_process_is_overwritten_at_start() {
     let run_dir = RunDir::new("stale");
     fs::write(run_dir.pid_file(), "1\n").expect("seed a stale file");
-    let (node, stdout) = start(run_dir.path());
+    let (node, stdout) = start("stale", run_dir.path());
     assert_eq!(
         fs::read_to_string(run_dir.pid_file()).expect("read"),
         format!("{}\n", node.0.id())
@@ -96,10 +101,10 @@ fn a_file_left_by_another_process_is_overwritten_at_start() {
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node opens its database before `started`"]
+#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
 fn a_file_another_node_took_over_is_left_in_place_at_stop() {
     let run_dir = RunDir::new("taken-over");
-    let (node, stdout) = start(run_dir.path());
+    let (node, stdout) = start("taken-over", run_dir.path());
     // A second node started in the same directory writes its own id.
     fs::write(run_dir.pid_file(), "999999\n").expect("overwrite");
     let lines = stop(node, stdout);
@@ -134,10 +139,10 @@ fn text(path: &Path) -> &str {
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node loads its manifest before `started`"]
+#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
 fn reload_signals_the_running_node_which_runs_on() {
     let run_dir = RunDir::new("reload-sent");
-    let (node, stdout) = start(run_dir.path());
+    let (node, stdout) = start("reload-sent", run_dir.path());
     let (exit, out, err) = reload(text(run_dir.path()));
     assert_eq!(
         out,
@@ -189,11 +194,11 @@ fn reload_with_a_bad_run_directory_exits_2() {
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node opens its database before `started`"]
+#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
 fn an_unwritable_run_directory_warns_and_the_node_runs_on() {
     let run_dir = RunDir::new("unwritable");
     let missing = run_dir.path().join("absent");
-    let (node, mut stdout) = start(&missing);
+    let (node, mut stdout) = start("unwritable", &missing);
 
     let warning = next_line(&mut stdout);
     assert_eq!(

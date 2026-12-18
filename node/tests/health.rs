@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use common::{kill, log_line, node, node_in, tabled_msgs, Reap, RunDir};
+use common::{kill, log_line, node, node_on, tabled_msgs, Database, Reap, RunDir};
 
 /// `dropset-node <args>` with only `vars` in its environment.
 fn run(args: &[&str], vars: &[(&str, &str)]) -> Output {
@@ -27,11 +27,11 @@ fn text(bytes: &[u8]) -> String {
 }
 
 #[test]
-#[ignore = "needs a migrated database: the node opens its database before `started`"]
+#[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
 fn the_running_node_keeps_the_file_and_health_answers_from_it() {
     let run_dir = RunDir::new("health-running");
     let alive = run_dir.path().join("dropset-node.alive");
-    let child = node_in(run_dir.path(), &[])
+    let child = node_on(&Database::new("health-running"), run_dir.path(), &[])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()

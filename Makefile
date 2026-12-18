@@ -1,5 +1,6 @@
 # cspell:word SIGTTIN
 # cspell:word nocapture
+# cspell:word isready
 
 # Every target in this file is phony. Each `.PHONY:` declaration sits with its
 # own rule rather than in one central sorted block: a single sorted list makes
@@ -261,13 +262,34 @@ test-parity: check-nextest program-parity
 # "Tests (Postgres)").
 POSTGRES_TEST_CRATES := dropset-node
 
+# The node's process tests share one Postgres for the whole run rather than
+# start their own: it is started here, its port handed on in
+# DROPSET_NODE_TEST_DB_PORT, and removed when the run ends, pass or fail. Each
+# test makes an empty database of its own on it (docs/ci.md, "Tests
+# (Postgres)"). The tag is the container tests' IMAGE, which
+# `postgres_version_sync.py` holds equal. `pg_isready` over TCP answers only
+# once the first-run setup, which listens on the socket alone, is over.
+NODE_TEST_POSTGRES := postgres:18.6
+
 .PHONY: test-postgres
 test-postgres: $(if $(strip $(POSTGRES_TEST_CRATES)),check-nextest)
 ifeq ($(strip $(POSTGRES_TEST_CRATES)),)
 	@echo 'test-postgres: POSTGRES_TEST_CRATES is empty; nothing to run'
 else
-	cargo nextest run --run-ignored all \
-		$(addprefix -p ,$(POSTGRES_TEST_CRATES))
+	@id=$$(docker run -d --rm -p 127.0.0.1::5432 -e POSTGRES_USER=node \
+		-e POSTGRES_PASSWORD=local-only $(NODE_TEST_POSTGRES)) || exit 1; \
+	trap 'docker stop $$id >/dev/null' EXIT; \
+	tries=240; \
+	until docker exec $$id pg_isready -q -h 127.0.0.1 -U node; do \
+		tries=$$((tries - 1)); \
+		if [ $$tries -le 0 ]; then \
+			echo 'test-postgres: the shared Postgres never came up'; exit 1; \
+		fi; \
+		sleep 0.25; \
+	done; \
+	port=$$(docker port $$id 5432/tcp | head -n 1); \
+	DROPSET_NODE_TEST_DB_PORT=$${port##*:} cargo nextest run \
+		--run-ignored all $(addprefix -p ,$(POSTGRES_TEST_CRATES))
 endif
 
 # Prove the Rust TLS stack refuses the distrusted eMudhra intermediates: the
