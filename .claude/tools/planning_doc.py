@@ -1388,10 +1388,8 @@ def run_rulings(argv: list[str]) -> int:
     api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=PlanningDocError)
     _, content = fetch(api_key, doc_id)
     entries, problems = parse_rulings(content)
-    if problems:
-        raise PlanningDocError(
-            f"the {RULINGS} section is malformed: " + "; ".join(problems)
-        )
+    for problem in problems:
+        print(f"the {RULINGS} section is malformed, {problem}", file=sys.stderr)
     shown = select_rulings(entries, args.role, args.since)
     if args.numbers:
         nums = sorted({n for e in shown for n in e.until if n != "unfiled"}, key=int)
@@ -1400,7 +1398,7 @@ def run_rulings(argv: list[str]) -> int:
         for e in shown:
             print(e.line)
     print(f"shown {len(shown)} of {len(entries)}")
-    return 0
+    return 1 if problems else 0
 
 
 def limit_check(

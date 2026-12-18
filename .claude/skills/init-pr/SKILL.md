@@ -46,7 +46,13 @@ the analyst's purge ask).
 
 <!-- render:end task-scratch -->
 
-## Step 0: run the bootstrap
+## Step 0: fetch the rulings, then run the bootstrap
+
+**First, fetch the provisional rulings** and obey what prints:
+`python3 .claude/tools/planning_doc.py rulings --for task` (entries that
+print count even on exit 1, a bad line named on stderr). If it prints no
+`shown N of M` line (Linear unreachable), say so in the tab and go on from
+the brief. A reopened session does not run it again.
 
 ```sh
 python3 .claude/tools/init_pr_bootstrap.py --tag <n>

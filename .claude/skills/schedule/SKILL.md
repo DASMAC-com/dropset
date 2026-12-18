@@ -95,7 +95,7 @@ python3 .claude/tools/linear_issue.py create --body-dir <scratch>/<dir> \
   [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <scratch>/ops.json ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<scratch>/<file>] [--notes <scratch>/notes.md] issue <n>
+  [--kickoff <n>=<scratch>/<file>] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the
@@ -426,13 +426,13 @@ in [`filing.md`](filing.md).
   exists gets it as its next message. Pass a held verb's kick-off
   again with its re-dispatch; message only one the dispatcher reports
   `not written`.
-- **A kick-off file holds only its issue's lines.** Every fresh task launch (a
-  reopen skips the standing lines) boots with the standing lines in
-  `.claude/shared/kickoff-standing.md` after them, then the day's notices: keep
-  those in one scratch file passed as `--notes <file>` on every dispatch,
-  edited when a sibling merges, never each kick-off. Date each line added
-  there, and name any older than 3 days in the checkpoint: the curator
-  puts it to the operator.
+- **A kick-off holds only its issue's lines, no ruling**: a fresh task launch
+  adds `.claude/shared/kickoff-standing.md`, and each session fetches its own
+  rulings.
+- **A new ruling**, on the curator's message: send the entry in one turn to the
+  live sessions it is for. **A resumed session**: run
+  `planning_doc.py rulings --for <role> --since <stand-down day>`, pass on what
+  prints.
 - **A line for N sessions is one turn** — a fleet-wide notice, a
   relay to the affected few ("merged, rebase") or a correction to
   either. Compose the text once, name the recipients from one

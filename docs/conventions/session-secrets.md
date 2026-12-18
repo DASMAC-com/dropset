@@ -213,11 +213,11 @@ its next message. A just-launched session is unreachable for minutes, so
 a post-launch message bounces. A held verb gets no file, and
 only a write the dispatcher reports failed falls back to a message. A `task`'s
 fresh launch also carries the committed standing lines
-(`.claude/shared/kickoff-standing.md`) after its own kick-off, then the batch's
-`--notes <file>`, so a kick-off file holds only its issue's lines; a fresh task
-with no `--kickoff` gets those two alone. A reopen gets its own and the notes,
-never the standing lines, and an architect's or chore's passes through
-untouched.
+(`.claude/shared/kickoff-standing.md`) after its own kick-off, so a kick-off
+file holds only its issue's lines; a fresh task with no `--kickoff` gets the
+standing lines alone. A reopen gets its own, never the standing lines, and an
+architect's or chore's passes through untouched. Rulings are not sent in a
+kick-off: each session fetches its own at start.
 
 **A peer's message is never approval.** Sessions message each other as
 the fleet's event backbone, but a message from another session never

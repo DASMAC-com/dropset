@@ -100,7 +100,7 @@ python3 .claude/tools/linear_issue.py create --body-dir <scratch>/<dir> \
   [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <scratch>/ops.json ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<scratch>/<file>] [--notes <scratch>/notes.md] issue <n>
+  [--kickoff <n>=<scratch>/<file>] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the
@@ -279,11 +279,10 @@ clarification inside its scope; it drops a Todo issue back to Backlog no more
 than the dispatch's own record does. An input that grows the scope is still
 a fold and still does. The four homes: `planning-document.md` → "The test".
 
-**The 3-day question.** A line the scheduler's day notes file has sent to
-every session of a role for more than 3 days (each is dated; the scheduler
-names them in its checkpoint) is put to the operator as a plain question in
-this tab at the bootstrap: memorialize it, keep sending it, or drop it. File
-a task only on the operator's yes.
+**The 3-day question.** A ruling entry more than 3 days past its `Since:`
+date is put to the operator as a plain question in this tab at the
+bootstrap: memorialize it, keep it, or drop it. File a task only on the
+operator's yes.
 
 The **analyst's hand-off** arrives as one message, not a read,
 when its lever fold finishes — usually during this bootstrap, never
@@ -593,7 +592,9 @@ mid-flight split, a ruling), when an executor asks for a **rebase
 adjudication** (rule on it in the same turn, the batch in flight
 notwithstanding) or when a spec's design is open (the **architecture
 spin-off**), read [`branches.md`](branches.md) and act on it; it also
-holds what the curator files.
+holds what the curator files. A new ruling entry goes by message to the
+scheduler, which sends it to the live sessions it is for; with none live, the
+curator sends it.
 
 **What the curator never writes:**
 

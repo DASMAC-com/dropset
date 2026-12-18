@@ -1395,10 +1395,15 @@ class RulingsRead(_Stubbed):
         _, out, _ = self._read(RULINGS_DOC, "--numbers")
         self.assertEqual(out.splitlines(), ["3001, 3002, 3117", "shown 3 of 3"])
 
-    def test_a_malformed_section_is_refused_on_read(self):
-        doc = _doc((pd.RULINGS, "* For: nobody. Since: 2026-12-15. x"))
-        with self.assertRaises(pd.PlanningDocError):
-            self._read(doc)
+    def test_a_bad_line_is_reported_and_the_valid_entries_still_print(self):
+        doc = _doc(
+            (pd.RULINGS, f"{E_PLAN}\n* For: nobody. Since: 2026-12-15. x\n{E_ALL}")
+        )
+        code, out, err = self._read(doc, "--for", "plan")
+        self.assertEqual(code, 1)
+        self.assertEqual(out.splitlines(), [E_PLAN, E_ALL, "shown 2 of 2"])
+        self.assertIn("not an entry", err)
+        self.assertEqual(len(err.splitlines()), 1)
 
 
 class RulingsFormat(unittest.TestCase):
