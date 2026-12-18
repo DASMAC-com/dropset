@@ -1,4 +1,3 @@
-// cspell:word newdex
 // cspell:word newkind
 
 #![allow(

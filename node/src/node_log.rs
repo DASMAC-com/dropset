@@ -127,7 +127,7 @@ impl TaskLog for NodeLog {
     }
 
     /// Always a panic outside every task: the code the hook names is
-    /// `PANIC_EXIT_CODE`, the one `FatalError::Panic` exits with.
+    /// `Exit::Panic`'s number, the one `FatalError::Panic` exits with.
     fn fatal(&mut self, line: &FatalLine) {
         let location = line
             .location
@@ -243,7 +243,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::logger::PANIC_EXIT_CODE;
+    use crate::exit::Exit;
     use crate::manifest::{MarketSpec, VenueSpec};
     use crate::model::{AssetId, Exchange, MarketState, Token};
     use crate::records::Record;
@@ -357,13 +357,13 @@ mod tests {
                 line: 12,
                 column: 5,
             }),
-            exit_code: PANIC_EXIT_CODE,
+            exit_code: Exit::Panic.code(),
         });
         let text = String::from_utf8(sink.out.lock().unwrap().clone()).unwrap();
         let line: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(line["msg"], "fatal");
         assert_eq!(line["location"], "node/src/main.rs:12:5");
-        assert_eq!(line["exit_code"], PANIC_EXIT_CODE);
+        assert_eq!(line["exit_code"], Exit::Panic.code());
     }
 
     /// A `task …` line for `ingest:kraken`.

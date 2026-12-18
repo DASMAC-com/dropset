@@ -25,6 +25,7 @@ pub use error::{SettingsError, LINE_PREFIX};
 #[cfg(all(test, unix))]
 pub use error::NameKind;
 pub use load::db_from_env;
+pub use load::rpc_chains_from_env;
 pub use load::run_dir_from_env;
 // Each `expect` below marks scaffolding the spec requires now: once its
 // consumer uses the item, the expectation goes unmet, the build fails, and

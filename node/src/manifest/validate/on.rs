@@ -371,4 +371,4 @@ fn pool_id(base: &TokenRow, quote: &TokenRow, fee: i32, spacing: i32) -> Option<
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

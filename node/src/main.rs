@@ -23,7 +23,9 @@
 //! settings, prints one line and exits 0 or 1. `dropset-node reload` reads
 //! only the run directory too, sends the reload signal to the node whose
 //! pid file is there if that node is alive, prints one line and exits 0, or
-//! 5 when the signal could not be sent.
+//! 5 when the signal could not be sent. `dropset-node manifest …` hands
+//! every word after `manifest` to the manifest commands (`manifest help`
+//! lists them). Every exit status is a variant of `exit::Exit`.
 
 // The supervisor restarts a task that panicked only because the panic
 // unwinds into the task's join; aborting would end the whole node. A test
@@ -48,6 +50,7 @@ compile_error!(
 )]
 mod cost;
 mod db;
+mod exit;
 // Scaffolding: the EVM chain client's values have no caller until the
 // connection that feeds them is built, and its build removes this. An
 // allow, not an expect: the model test uses some of them, so what is
@@ -110,7 +113,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use cost::CostBoard;
-use logger::{FatalError, Line, Logger, SETUP_EXIT_CODE};
+use exit::Exit;
+use logger::{FatalError, Line, Logger};
 use pid_file::PidFile;
 use runtime::manifest::Handoff;
 use runtime::{fatal, Node};
@@ -118,18 +122,8 @@ use settings::Settings;
 use supervisor::panic_hook;
 use supervisor::run_loop::Supervisor;
 
-/// The exit status for a command line the node does not know.
-const BAD_USAGE: u8 = 3;
-
-/// The exit status of `db status` when the two versions differ. The deploy
-/// tool (`node_deploy.py`, `DB_STATUS_EXITS`) keys on it.
-const STATUS_DIFFERS: u8 = 4;
-
-/// The exit status of `reload` when the signal could not be sent.
-const SIGNAL_REFUSED: u8 = 5;
-
-const USAGE: &str =
-    "usage: dropset-node [health | reload | db revert --to <version> [--apply] | db status]";
+const USAGE: &str = "usage: dropset-node [health | reload | db revert --to <version> [--apply] \
+     | db status | manifest <command>]";
 
 const RELOAD: &str = "dropset-node reload";
 
@@ -164,12 +158,15 @@ enum Command {
     Health,
     /// Exactly `reload`: signal the running node to reload its manifest.
     Reload,
+    /// `manifest`, and every word after it, which its module parses.
+    Manifest(Vec<String>),
 }
 
 fn command(args: &[String]) -> Option<Command> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let (to, apply) = match words.as_slice() {
         [] => return Some(Command::Run),
+        ["manifest", ..] => return Some(Command::Manifest(args.iter().skip(1).cloned().collect())),
         ["health"] => return Some(Command::Health),
         ["reload"] => return Some(Command::Reload),
         ["db", "status"] => return Some(Command::Status),
@@ -197,7 +194,7 @@ where
             for error in errors {
                 eprintln!("{}{error}", settings::LINE_PREFIX);
             }
-            return ExitCode::from(SETUP_EXIT_CODE);
+            return Exit::Setting.into();
         }
     };
     match tokio::runtime::Builder::new_current_thread()
@@ -207,7 +204,7 @@ where
         Ok(runtime) => runtime.block_on(async { body(db::Opener::load(db).await).await }),
         Err(err) => {
             eprintln!("dropset-node: cannot start the async runtime: {err}");
-            ExitCode::FAILURE
+            Exit::Failed.into()
         }
     }
 }
@@ -219,7 +216,7 @@ fn health() -> ExitCode {
     // Not `println!`, which panics on a closed standard output and would
     // exit 101: the check only ever exits 0 or 1.
     let _ = writeln!(std::io::stdout(), "{verdict}");
-    ExitCode::from(verdict.exit_code())
+    verdict.exit().into()
 }
 
 /// `reload`: reads `DROPSET_NODE_RUN_DIR` and nothing else, as `health`
@@ -232,47 +229,48 @@ fn reload() -> ExitCode {
             for error in errors {
                 eprintln!("{}{error}", settings::LINE_PREFIX);
             }
-            return ExitCode::from(SETUP_EXIT_CODE);
+            return Exit::Setting.into();
         }
     };
     let (line, exit) = reload_answer(&pid_file::signal_node(&run_dir));
     // Not `println!`, which panics on a closed stream and would exit 101.
     let _ = match exit {
-        0 => writeln!(std::io::stdout(), "{line}"),
+        Exit::Done => writeln!(std::io::stdout(), "{line}"),
         _ => writeln!(std::io::stderr(), "{line}"),
     };
-    ExitCode::from(exit)
+    exit.into()
 }
 
-/// The line `reload` prints and its exit status: 0 goes to standard
+/// The line `reload` prints and its exit status: `Done` goes to standard
 /// output, anything else to standard error.
-fn reload_answer(signalled: &pid_file::Signalled) -> (String, u8) {
+fn reload_answer(signalled: &pid_file::Signalled) -> (String, Exit) {
     match signalled {
-        pid_file::Signalled::Sent { pid } => {
-            (format!("{RELOAD}: signalled the node, pid {pid}"), 0)
-        }
+        pid_file::Signalled::Sent { pid } => (
+            format!("{RELOAD}: signalled the node, pid {pid}"),
+            Exit::Done,
+        ),
         pid_file::Signalled::NoNode => (
             format!("{RELOAD}: no running node; the manifest is read at the next start"),
-            0,
+            Exit::Done,
         ),
         pid_file::Signalled::Refused {
             pid: Some(pid),
             error,
         } => (
             format!("{RELOAD}: could not signal the node, pid {pid}: {error}"),
-            SIGNAL_REFUSED,
+            Exit::Signal,
         ),
         // The file could not be read, so there is no pid to name.
         pid_file::Signalled::Refused { pid: None, error } => (
             format!("{RELOAD}: could not signal the node: {error}"),
-            SIGNAL_REFUSED,
+            Exit::Signal,
         ),
     }
 }
 
 fn db_failed(err: &db::DbError) -> ExitCode {
     eprintln!("dropset-node: db: {err}");
-    ExitCode::FAILURE
+    Exit::Failed.into()
 }
 
 /// `db revert --to <version>`: the plan, changing nothing; with `--apply`,
@@ -293,7 +291,7 @@ fn revert(to: i64, apply: bool) -> ExitCode {
                 for line in lines {
                     println!("{line}");
                 }
-                ExitCode::SUCCESS
+                Exit::Done.into()
             }
             Err(err) => db_failed(&err),
         }
@@ -343,7 +341,7 @@ fn apply_lines(done: &db::RevertDone, to: i64) -> Vec<String> {
 }
 
 /// `db status`: one line, the two versions and the verdict; exit 0 on a
-/// match, [`STATUS_DIFFERS`] otherwise.
+/// match, `Exit::Version` otherwise.
 fn status() -> ExitCode {
     db_command(|opener| async move {
         match db::status(&opener).await {
@@ -367,8 +365,8 @@ fn status_line(status: db::Status) -> String {
 
 fn status_exit(verdict: db::Verdict) -> ExitCode {
     match verdict {
-        db::Verdict::Match => ExitCode::SUCCESS,
-        db::Verdict::DatabaseBehind | db::Verdict::DatabaseAhead => ExitCode::from(STATUS_DIFFERS),
+        db::Verdict::Match => Exit::Done.into(),
+        db::Verdict::DatabaseBehind | db::Verdict::DatabaseAhead => Exit::Version.into(),
     }
 }
 
@@ -384,9 +382,10 @@ fn main() -> ExitCode {
         Some(Command::Status) => status(),
         Some(Command::Health) => health(),
         Some(Command::Reload) => reload(),
+        Some(Command::Manifest(words)) => manifest::command::run(&words),
         None => {
             eprintln!("dropset-node: {USAGE}");
-            ExitCode::from(BAD_USAGE)
+            Exit::Usage.into()
         }
     }
 }
@@ -416,7 +415,7 @@ fn run() -> ExitCode {
             for error in errors {
                 eprintln!("{}{error}", settings::LINE_PREFIX);
             }
-            return ExitCode::from(SETUP_EXIT_CODE);
+            return Exit::Setting.into();
         }
     };
 
@@ -550,7 +549,7 @@ mod tests {
             (FatalError::Panic, 101),
         ];
         for (error, code) in errors {
-            assert_eq!(error.exit_code(), code);
+            assert_eq!(error.exit().code(), code);
             assert_eq!(fatal(&quiet(), error), ExitCode::from(code));
         }
     }
@@ -602,7 +601,8 @@ mod tests {
             ),
         ];
         for (signalled, line, exit) in cases {
-            assert_eq!(reload_answer(&signalled), (line.to_owned(), exit));
+            let (said, ends) = reload_answer(&signalled);
+            assert_eq!((said, ends.code()), (line.to_owned(), exit));
         }
     }
 

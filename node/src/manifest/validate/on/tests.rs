@@ -1,4 +1,3 @@
-// cspell:word newdex
 // cspell:word newkind
 
 #![allow(
@@ -75,8 +74,9 @@ fn token_of(asset: &str, chain: &str, address: &str, decimals: i16) -> TokenRow 
 
 /// The first list's shape: one exchange venue with two markets, a Solana
 /// pool venue, and a `uniswap-v3`, a `uniswap-v4` and an `aerodrome`
-/// venue, every rule of both passes passed.
-fn rows() -> ManifestRows {
+/// venue, every rule of both passes passed: the rows a test that needs a
+/// manifest that loads starts from.
+pub(crate) fn rows() -> ManifestRows {
     let mut ethereum = chain("ethereum", "evm", Some(1), "none", "ETH");
     ethereum.poll_secs = Some(12);
     let mut v3 = with_contracts(

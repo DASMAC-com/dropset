@@ -65,7 +65,7 @@ pub async fn load(
 
 /// The violations' lines; with none, the one line naming the fault in this
 /// binary that `validate` reports by an empty list.
-fn refusal_lines(violations: &[Violation]) -> Vec<String> {
+pub(super) fn refusal_lines(violations: &[Violation]) -> Vec<String> {
     if violations.is_empty() {
         return vec![
             "error: the rows passed validation and did not convert, a fault in \
@@ -98,6 +98,62 @@ pub async fn read(conn: &mut PgConnection) -> Result<ManifestRows, DbError> {
     };
     tx.commit().await.map_err(failed("the manifest"))?;
     Ok(rows)
+}
+
+/// One `manifest_change` row as `manifest log` prints it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChangeEntry {
+    pub id: i64,
+    /// `at`, in UTC to the second: `2026-12-17T09:30:00Z`.
+    pub at: String,
+    pub command: String,
+    pub table: String,
+    pub key: String,
+    /// `added` with no `before`, `cleared` with no `after`, else `changed`.
+    pub kind: &'static str,
+    pub note: Option<String>,
+}
+
+type Change = (
+    i64,
+    String,
+    String,
+    String,
+    String,
+    bool,
+    bool,
+    Option<String>,
+);
+
+/// The newest `limit` change records, newest first.
+pub async fn changes(conn: &mut PgConnection, limit: u16) -> Result<Vec<ChangeEntry>, DbError> {
+    let rows: Vec<Change> = sqlx::query_as(
+        "SELECT id, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), \
+         command, tbl, row_key, before IS NULL, after IS NULL, note \
+         FROM manifest_change ORDER BY id DESC LIMIT $1",
+    )
+    .bind(i64::from(limit))
+    .fetch_all(conn)
+    .await
+    .map_err(failed("manifest_change"))?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, at, command, table, key, no_before, no_after, note)| ChangeEntry {
+                id,
+                at,
+                command,
+                table,
+                key,
+                kind: match (no_before, no_after) {
+                    (true, _) => "added",
+                    (_, true) => "cleared",
+                    _ => "changed",
+                },
+                note,
+            },
+        )
+        .collect())
 }
 
 fn failed(what: &'static str) -> impl FnOnce(sqlx::Error) -> DbError {

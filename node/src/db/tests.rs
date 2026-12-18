@@ -450,6 +450,7 @@ fn every_migration_is_a_pair_and_they_ascend() {
 
 pub(crate) mod container;
 mod manifest_checks;
+mod manifest_commands;
 mod manifest_read;
 mod record_checks;
 mod seeded;

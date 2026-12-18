@@ -216,6 +216,7 @@ mudhra
 multisigs
 mxne
 myrc
+newdex
 newtypes
 nextest
 nohup

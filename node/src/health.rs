@@ -12,6 +12,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::exit::Exit;
 use crate::settings;
 
 /// The health file's name, in the run directory.
@@ -156,11 +157,11 @@ pub enum Verdict {
 }
 
 impl Verdict {
-    /// 0 when healthy, else 1: the check itself never exits otherwise.
-    pub fn exit_code(&self) -> u8 {
+    /// `Done` when healthy, else `Failed`: the check never exits otherwise.
+    pub fn exit(&self) -> Exit {
         match self {
-            Verdict::Healthy { .. } => 0,
-            _ => 1,
+            Verdict::Healthy { .. } => Exit::Done,
+            _ => Exit::Failed,
         }
     }
 }
@@ -294,7 +295,7 @@ mod tests {
         let path = dir.join(FILE_NAME).display().to_string();
         let answer = |now| {
             let verdict = check(&dir, at(now));
-            (verdict.to_string(), verdict.exit_code())
+            (verdict.to_string(), verdict.exit().code())
         };
         assert_eq!(answer(100), (format!("unhealthy: missing: {path}"), 1));
         put(&dir, br#"{"ts":100,"n":42,"max_age_secs":30}"#);
@@ -352,7 +353,7 @@ mod tests {
         let mut padded = line.to_vec();
         padded.resize(READ_LIMIT, b' ');
         put(&dir, &padded);
-        assert_eq!(check(&dir, at(100)).exit_code(), 0, "exactly the limit");
+        assert_eq!(check(&dir, at(100)).exit().code(), 0, "exactly the limit");
         padded.push(b' ');
         put(&dir, &padded);
         assert!(matches!(check(&dir, at(100)), Verdict::Invalid(_)));
@@ -375,7 +376,7 @@ mod tests {
         let empty = [("DROPSET_NODE_RUN_DIR".into(), " ".into())];
         let verdict = answer(empty, at(101));
         assert_eq!(
-            (verdict.to_string(), verdict.exit_code()),
+            (verdict.to_string(), verdict.exit().code()),
             (
                 "unhealthy: setting: DROPSET_NODE_RUN_DIR is set but empty".into(),
                 1

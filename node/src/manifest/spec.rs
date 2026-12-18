@@ -45,6 +45,22 @@ pub enum Table {
 }
 
 impl Table {
+    /// The seven, in validation's order.
+    pub const ALL: [Table; 7] = [
+        Table::Asset,
+        Table::Chain,
+        Table::Token,
+        Table::Venue,
+        Table::Market,
+        Table::Fee,
+        Table::Retention,
+    ];
+
+    /// The table a name without `manifest_` names.
+    pub fn from_name(name: &str) -> Option<Table> {
+        Table::ALL.into_iter().find(|table| table.as_str() == name)
+    }
+
     /// The table's name without `manifest_`.
     pub fn as_str(self) -> &'static str {
         match self {

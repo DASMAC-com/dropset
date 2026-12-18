@@ -20,7 +20,7 @@ The document is one file per subject, in this order:
   and the signals, the stop and the exit codes.
 - [`model.md`](model.md): the model.
 - [`manifest.md`](manifest.md): the manifest in memory and its rows,
-  the cost board and the load counters.
+  the manifest commands, the cost board and the load counters.
 - [`supervisor.md`](supervisor.md): the state store, the EVM chain
   client, the supervisor, and the topics and commands.
 - [`records.md`](records.md): the records and the database.

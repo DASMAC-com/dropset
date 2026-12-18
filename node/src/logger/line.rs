@@ -7,6 +7,7 @@
 use std::time::SystemTime;
 
 use super::{time, Level, Value};
+use crate::exit::Exit;
 use crate::model::Status;
 use crate::supervisor::ErrorKind;
 
@@ -349,12 +350,6 @@ pub enum FatalError {
     Panic,
 }
 
-/// The exit status of a failure of setup, before `started`.
-pub const SETUP_EXIT_CODE: u8 = 2;
-
-/// The exit status Rust gives a process whose `main` panicked.
-pub const PANIC_EXIT_CODE: u8 = 101;
-
 impl FatalError {
     pub fn text(self) -> &'static str {
         match self {
@@ -368,16 +363,16 @@ impl FatalError {
         }
     }
 
-    /// The exit status the node ends with; the line names it too: 2 for
-    /// setup, 1 for a failure while running, 101 for a panic.
-    pub fn exit_code(self) -> u8 {
+    /// How the node ends; the line names the number too: `Setting` for
+    /// setup, `Failed` for a failure while running, `Panic` for a panic.
+    pub fn exit(self) -> Exit {
         match self {
             FatalError::SignalHandler
             | FatalError::Runtime
             | FatalError::ManifestNotLoaded
-            | FatalError::NotMigrated => SETUP_EXIT_CODE,
-            FatalError::SignalThreadEnded | FatalError::SupervisorEnded => 1,
-            FatalError::Panic => PANIC_EXIT_CODE,
+            | FatalError::NotMigrated => Exit::Setting,
+            FatalError::SignalThreadEnded | FatalError::SupervisorEnded => Exit::Failed,
+            FatalError::Panic => Exit::Panic,
         }
     }
 }
@@ -616,7 +611,7 @@ impl Line {
                 if let Some(location) = location {
                     fields.push(("location", text(location)));
                 }
-                fields.push(("exit_code", number(u64::from(error.exit_code()))));
+                fields.push(("exit_code", number(u64::from(error.exit().code()))));
                 fields
             }
             Line::StopAlreadyInProgress {

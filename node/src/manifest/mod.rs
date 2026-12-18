@@ -20,6 +20,7 @@
 )]
 
 mod address;
+pub mod command;
 // Scaffolding: the reload that compares two manifests is not built yet, so
 // only the comparison's own tests call it; that build removes this and
 // re-exports `diff`, `ingest_inputs`, `IngestInput` and `ManifestDiff`.
@@ -39,7 +40,7 @@ pub use store::{load, LoadError};
 pub use validate::{validate, Violation};
 
 // Named outside this module only by the tests: the binary reads the rows
-// only through the load.
+// only through the load and the `manifest` commands.
 #[cfg(test)]
 pub use rows::ManifestRows;
 #[cfg(test)]
@@ -51,3 +52,6 @@ pub use validate::Rule;
 /// agreement test.
 #[cfg(test)]
 pub(crate) use validate::cases;
+/// Rows that load, for the manifest commands' database test.
+#[cfg(test)]
+pub(crate) use validate::loadable;
