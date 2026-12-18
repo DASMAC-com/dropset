@@ -120,8 +120,9 @@ class SyncTest(unittest.TestCase):
         )
         problems = pvs.check(self.root)
         self.assertEqual(len(problems), 3)
-        for source in (pvs.TESTS, pvs.PARAMS, pvs.MAKEFILE):
-            self.assertTrue(any(source in p for p in problems), source)
+        self.assertTrue(any(pvs.TESTS in p for p in problems))
+        self.assertTrue(any(pvs.PARAMS in p for p in problems))
+        self.assertTrue(any(pvs.MAKEFILE in p for p in problems))
 
     def test_template_reads_the_parameter_not_another(self) -> None:
         text = TEMPLATE.replace("{version}", "18.6")

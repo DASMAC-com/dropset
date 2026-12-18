@@ -250,7 +250,8 @@ fn a_stop_sent_during_the_manifest_load_is_acted_on_after_it() {
     // never waits on the held tables.
     let mut warm = started_on(db, "stop-in-load-warm");
     kill("-TERM", warm.id());
-    let _ = warm.rest();
+    let (msgs, _) = warm.rest();
+    assert_eq!(msgs, ["stopping", "storage up", "shutting down"], "warm");
     assert_eq!(warm.node.0.wait().expect("wait").code(), Some(0));
 
     let runtime = tokio::runtime::Builder::new_current_thread()
