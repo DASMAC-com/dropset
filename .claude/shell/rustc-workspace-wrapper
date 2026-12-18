@@ -9,7 +9,7 @@
 # or worse a pass on code that was never compiled. Cargo mixes the workspace
 # wrapper's path into the workspace crates' fingerprints (and only theirs), so
 # a wrapper at a per-checkout path gives each checkout its own slots while the
-# dependencies stay shared. It does nothing else. `_ds_cargo_pool` in init.zsh
+# dependencies stay shared. It does nothing else. `_dropset_cargo_pool` in init.zsh
 # exports it; see docs/conventions/fleet-and-cargo-pool.md →
 # "RUSTC_WORKSPACE_WRAPPER".
 exec "$@"

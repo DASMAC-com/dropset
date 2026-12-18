@@ -31,10 +31,17 @@ sys.path.insert(0, str(_TOOLS))
 import dev_config  # noqa: E402
 
 #: Every inherited name with one of these prefixes is dropped: helper state and
-#: the old config names (`DS_*`, `_DS_*`), the model pins (`ANTHROPIC_*`,
+#: the old config names (`DROPSET_*`, `_DROPSET_*`), the model pins (`ANTHROPIC_*`,
 #: `CLAUDE_CODE_*`), the AWS session and Bedrock token (`AWS_*`), and the
 #: 1Password CLI's session and account (`OP_*`).
-SCRUBBED_PREFIXES = ("DS_", "_DS_", "ANTHROPIC_", "AWS_", "CLAUDE_CODE_", "OP_")
+SCRUBBED_PREFIXES = (
+    "DROPSET_",
+    "_DROPSET_",
+    "ANTHROPIC_",
+    "AWS_",
+    "CLAUDE_CODE_",
+    "OP_",
+)
 
 #: Single names outside those families that change what a launcher does.
 SCRUBBED_NAMES = ("CLAUDE_CONFIG_DIR", "ENABLE_PROMPT_CACHING_1H")
@@ -102,7 +109,7 @@ def hermetic_env(
     to `claude_home/dev.toml`, which `DROPSET_DEV_CONFIG` points the reader at,
     vouched for by this run's held lock (`dev_config.hold_test_run`) so the
     zsh child's reader honours it; `iterm_api.py` reads `iterm.disabled`
-    there, and `DS_ITERM_DISABLED` stays forced on beside it for the suites
+    there, and `DROPSET_ITERM_DISABLED` stays forced on beside it for the suites
     that assert the variable. One thing outranks `env`: `GUARD_BIN` is
     prepended to whatever PATH results, so a `du` of any path outside the
     temp root is refused before it walks.
@@ -123,10 +130,10 @@ def hermetic_env(
     )
     child[dev_config.ENV_OVERRIDE] = str(fixture)
     child[dev_config.RUN_ENV] = str(dev_config.hold_test_run())
-    child["DS_ITERM_DISABLED"] = "1"
+    child["DROPSET_ITERM_DISABLED"] = "1"
     child.update(env or {})
     # After `env`, so a case that rebuilds PATH still reaches the guard first:
     # no case may walk the operator's disk with `du` (`guard_bin/du`).
     child["PATH"] = os.pathsep.join([str(GUARD_BIN), child.get("PATH", "")])
-    child["DS_DU_GUARD_ROOT"] = os.path.realpath(tempfile.gettempdir())
+    child["DROPSET_DU_GUARD_ROOT"] = os.path.realpath(tempfile.gettempdir())
     return child

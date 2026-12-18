@@ -1582,12 +1582,12 @@ class PassTests(unittest.TestCase):
         self.assertFalse(step["ok"])
 
     def test_a_manifest_name_in_the_profile_is_a_failed_config_line(self):
-        line = "config: PROFILE SETS DS_FLEET_TOTAL; 0 required missing"
+        line = "config: PROFILE SETS DROPSET_FLEET_TOTAL; 0 required missing"
         out = {
             "line": line,
             "missing": [],
             "unknown": [],
-            "profile": ["DS_FLEET_TOTAL"],
+            "profile": ["DROPSET_FLEET_TOTAL"],
         }
         step = self._config_step(1, out)
         self.assertFalse(step["ok"])
@@ -2658,7 +2658,7 @@ ITEM_FIXTURE = [
     ),
     (row("deny-rules", kind="attention", missing=["Read(~/.k)"]), "operator", None),
     (row("rate-ceiling", kind="attention", findings=["set X"]), "operator", None),
-    (row("true-up", parts=["DS_RATE_X=1"]), "operator", None),
+    (row("true-up", parts=["DROPSET_RATE_X=1"]), "operator", None),
     (
         row("hook-wiring", inert=["a.py", "b.py"]),
         "fix",
@@ -3468,7 +3468,7 @@ class CliTests(unittest.TestCase):
                 return {"ran_at": "t", "armed": ctx.armed, "steps": []}
 
             upkeep.run_pass = fake_pass
-            env = {"DS_UPKEEP_ARMED": "1", "DS_SKIP_UPKEEP": "1"}
+            env = {"DROPSET_UPKEEP_ARMED": "1", "DROPSET_SKIP_UPKEEP": "1"}
             with mock.patch.dict(os.environ, env):
                 with contextlib.redirect_stdout(io.StringIO()):
                     upkeep.run(["upkeep.py", "run", "--no-doc"])

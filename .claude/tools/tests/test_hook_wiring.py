@@ -322,7 +322,7 @@ class MentionTests(RepoFixture):
         """
         self._write(
             "settings.local.json",
-            _settings(["DS_DEBUG=1 python3 .claude/hooks/no_git_grep.py"]),
+            _settings(["DROPSET_DEBUG=1 python3 .claude/hooks/no_git_grep.py"]),
         )
         result = hw.scan(self.repo, self.no_user)
         self.assertIn("no_git_grep.py", result["wired"])

@@ -190,7 +190,7 @@ include programs/dropset/program.mk
 # compose file passes it as the CHECKOUT build arg; the Dockerfiles say why a
 # target shared across worktrees is unsafe. `:=`, not `?=`, so a value
 # inherited from the shell can never point this checkout at a sibling's.
-export DS_CHECKOUT := $(CURDIR)
+export DROPSET_CHECKOUT := $(CURDIR)
 
 .PHONY: debugger
 debugger: program

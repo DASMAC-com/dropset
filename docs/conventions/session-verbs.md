@@ -2,15 +2,15 @@
 
 ## The family, one line each
 
-(A task worktree arrives on its `eng-<n>` branch, which `_ds_worktree_ensure`
-pre-creates before `claude -w` reuses it; only a failed pre-create leaves the
-CLI's `worktree-<n>`, which `init-pr` renames — see
-`plan-sessions-and-gates.md` → "Session and worktree naming" for the
-naming table.)
+(A task worktree arrives on its `eng-<n>` branch, which
+`_dropset_worktree_ensure` pre-creates before `claude -w` reuses it; only a
+failed pre-create leaves the CLI's `worktree-<n>`, which `init-pr` renames — see
+`plan-sessions-and-gates.md` → "Session and worktree naming" for the naming
+table.)
 
-- **`_ds_pull`** (internal) — fast-forward the **base** checkout's
+- **`_dropset_pull`** (internal) — fast-forward the **base** checkout's
   `main`. Everything below inherits it, via `cdds` or via the internal
-  `_ds_base`, because the standing direction is that entering the repo —
+  `_dropset_base`, because the standing direction is that entering the repo —
   or entering a worktree *from* the repo — means having current code.
   Four properties carry the design:
 
@@ -34,9 +34,9 @@ naming table.)
   throttled skip and a scrolled-past failure warning otherwise look
   identical from outside:
 
-  - **The outcome is recorded**, in `_DS_PULL_LAST_OUTCOME`:
+  - **The outcome is recorded**, in `_DROPSET_PULL_LAST_OUTCOME`:
     `not-a-repo` / `throttled` / `fetched` / `ok` / `failed`, with
-    `_DS_PULL_LAST_ERROR` carrying **git's own last stderr line** rather
+    `_DROPSET_PULL_LAST_ERROR` carrying **git's own last stderr line** rather
     than a generic sentence, so a divergence, a dirty tree, an expired
     credential and a dead network read apart. `[fleet] pull_debug = true`
     in the dev config prints the outcome on every path, the early
@@ -51,7 +51,7 @@ naming table.)
     reads as unchanged. A recursion guard keeps a future top-level
     statement in `init.zsh` from re-entering the pull.
 
-  Both are covered by `.claude/scripts/test_ds_pull.py`, which drives
+  Both are covered by `.claude/scripts/test_dropset_pull.py`, which drives
   the real function against a two-repository git fixture — the throttle,
   the ff-only and non-`main` branches, the failure text, the debug flag
   and the self-refresh. It runs inside `make tools-tests`.
@@ -59,7 +59,7 @@ naming table.)
 - **`cdds`** — `cd` to the base repo checkout. The starting point for
   anything that must not run inside a worktree (a scheduler session).
   **It fast-forwards `main` on the way in**, through
-  the shared `_ds_pull` helper described above. With a tag
+  the shared `_dropset_pull` helper described above. With a tag
   (`cdds 1077`), the pull happens in the base repo *before* the `cd`, so
   the worktree gets fresh `origin` refs through the shared object store
   without its work branch being touched.
@@ -264,43 +264,44 @@ naming table.)
   `state of play written` the analyst dispatches the verb
   `DROPSET_ANALYZE_SCHEDULER` names, which the `analyze` helper reads from the
   marker. The AWS login prints **two lines**: `If no browser opened: <link>`
-  (the filter in `_ds_aws_login` opens that link itself) and the CLI's success
-  line. The terminal printout is **three headed blocks**: Sign-ins, Cost and
-  **Handoffs**, which the shell prints after a blank line: `Opened` with each
-  tab's tty and the client count, one `Secrets handed to <tab>.` line per tab (a
-  failed hand-off names its keys), any hold or driver failure as the tool wrote
-  it, and last the wait (`Waiting on curate-<day>'s state of play; …`). **Cost
-  is three tables.** The day table (`Day`, `Billed`, `Metered`, `Subscription`)
-  has the subscription note and the drift line under it. The Sessions table is
-  the digest renderer's (`digest_tables.day_lines` with a week), over the stored
-  digests: a row per role and model, a Claude task apart from a product task,
-  yesterday's `Sessions`, `Turns`, `Cost` and `Per session` beside the 7 days'
-  `Sessions` and `Cost`, then `Total`. A model on the subscription is its own
-  row marked `*` (the footnote prints only with one) and `unattributed` prints
-  only when it holds a session. Under it the **Claude share** table
-  (`digest_tables.claude_share`): `task`, `architect`, `chore`, `All roles`,
-  each period's `Sessions` and `Cost` beside the share that was `Claude:` work
-  (a session with no recorded flag counts as not, and a note counts them). The
-  items (`fix`, `operator`, `hand` or `failed`) stay off the terminal: they go
-  to the Planning document and the items file, which the analyst reads.
-  `run --all` prints the full grouped report. Either form's cap cuts from the
-  bottom. Lines from other pre-launch checks have one place,
-  `_ds_prelaunch_notes`, and print above the first block. The typed tab's prompt
-  returns with the log in its scrollback. A tab the machine gate **holds** is
-  said out loud and never overridden here. For a tab that neither opened nor was
-  held: an analyst runs in the typed tab instead, and an analyst that finds no
-  `curate-<day>` live dispatches the curator as its first act. A pre-launch that
-  left no curator or analyst session reads as fresh again despite the marker
-  (`plan-sessions-and-gates.md` → "The 1Password sign-in gate"), so a retry is a
-  pre-launch. The report lands under the Planning document's upkeep heading as
-  the same blocks plus the items, Markdown bold and one line per cost day and
-  per Sessions row, which the curator's bootstrap reads; the analyst prunes
-  finished worktrees unasked, and the other destructive items (allowlist cruft,
-  permission-refresh additions, judged memories, the purge apply) wait for its
-  tab's one `AskUserQuestion`. **Every later `dev` that day is warm** and starts
-  or reopens the scheduler in the tab it was typed in, with no pass and no
-  analyst. The marker is what stops a pass that failed to stamp from re-running
-  the pre-launch on each `dev`. A failed pass warns and the pre-launch proceeds.
+  (the filter in `_dropset_aws_login` opens that link itself) and the CLI's
+  success line. The terminal printout is **three headed blocks**: Sign-ins, Cost
+  and **Handoffs**, which the shell prints after a blank line: `Opened` with
+  each tab's tty and the client count, one `Secrets handed to <tab>.` line per
+  tab (a failed hand-off names its keys), any hold or driver failure as the tool
+  wrote it, and last the wait (`Waiting on curate-<day>'s state of play; …`).
+  **Cost is three tables.** The day table (`Day`, `Billed`, `Metered`,
+  `Subscription`) has the subscription note and the drift line under it. The
+  Sessions table is the digest renderer's (`digest_tables.day_lines` with a
+  week), over the stored digests: a row per role and model, a Claude task apart
+  from a product task, yesterday's `Sessions`, `Turns`, `Cost` and `Per session`
+  beside the 7 days' `Sessions` and `Cost`, then `Total`. A model on the
+  subscription is its own row marked `*` (the footnote prints only with one) and
+  `unattributed` prints only when it holds a session. Under it the **Claude
+  share** table (`digest_tables.claude_share`): `task`, `architect`, `chore`,
+  `All roles`, each period's `Sessions` and `Cost` beside the share that was
+  `Claude:` work (a session with no recorded flag counts as not, and a note
+  counts them). The items (`fix`, `operator`, `hand` or `failed`) stay off the
+  terminal: they go to the Planning document and the items file, which the
+  analyst reads. `run --all` prints the full grouped report. Either form's cap
+  cuts from the bottom. Lines from other pre-launch checks have one place,
+  `_dropset_prelaunch_notes`, and print above the first block. The typed tab's
+  prompt returns with the log in its scrollback. A tab the machine gate
+  **holds** is said out loud and never overridden here. For a tab that neither
+  opened nor was held: an analyst runs in the typed tab instead, and an analyst
+  that finds no `curate-<day>` live dispatches the curator as its first act. A
+  pre-launch that left no curator or analyst session reads as fresh again
+  despite the marker (`plan-sessions-and-gates.md` → "The 1Password sign-in
+  gate"), so a retry is a pre-launch. The report lands under the Planning
+  document's upkeep heading as the same blocks plus the items, Markdown bold and
+  one line per cost day and per Sessions row, which the curator's bootstrap
+  reads; the analyst prunes finished worktrees unasked, and the other
+  destructive items (allowlist cruft, permission-refresh additions, judged
+  memories, the purge apply) wait for its tab's one `AskUserQuestion`. **Every
+  later `dev` that day is warm** and starts or reopens the scheduler in the tab
+  it was typed in, with no pass and no analyst. The marker is what stops a pass
+  that failed to stamp from re-running the pre-launch on each `dev`. A failed
+  pass warns and the pre-launch proceeds.
 
   **Disk is a step of the pass, not a launch-tab print**
   (`.claude/tools/disk_report.py --json`, after the prune, so a
@@ -329,10 +330,10 @@ naming table.)
   resume** the **curator**'s daily session: the development session's bootstrap
   that writes the state of play, then review between Backlog and Todo — the
   scheduler's companion, opened by the `dev` pre-launch beside the analyst.
-  Built from the same parts as `schedule` (one shared `_ds_daily_role` body):
-  the advisor tier, Bedrock by default, `anthropic` by word, a reopen keeping
-  the substrate its session recorded; the base repo, no worktree, no PR, no
-  issue; display name `curate-<day>`, initial prompt `/curate`; the same
+  Built from the same parts as `schedule` (one shared `_dropset_daily_role`
+  body): the advisor tier, Bedrock by default, `anthropic` by word, a reopen
+  keeping the substrate its session recorded; the base repo, no worktree, no PR,
+  no issue; display name `curate-<day>`, initial prompt `/curate`; the same
   idempotent create-or-resume and the same in-place cycle loop on its own
   `curate-cycle-<YYYYMMDD>` counter and `curate-cycle-pending` marker, carrying
   `DROPSET_DAILY_KIND=curate`. It is a **free** daily-role verb (class stamped
@@ -341,10 +342,10 @@ naming table.)
   1Password sign-in gate") but **no AWS gate** (it reads no cost data) and **no
   upkeep pass** (that is the `dev` pre-launch's). Its tab carries
   `ds_role=curate` around the loop, cleared on every way out: `iterm-reorder.py`
-  rests it last, just after the scheduler's tab, so `Cmd-9` lands on it,
-  and `session_dispatch.py` opens worker tabs before both. Sourcing the init
-  warns once if a `curate` command on `PATH` is shadowed. `fleet` and
-  `issue <n>` leave it alone — it names no issue.
+  rests it last, just after the scheduler's tab, so `Cmd-9` lands on it, and
+  `session_dispatch.py` opens worker tabs before both. Sourcing the init warns
+  once if a `curate` command on `PATH` is shadowed. `fleet` and `issue <n>`
+  leave it alone — it names no issue.
 
 - **`analyze [anthropic|bedrock] [+<server>|-<server>]...`** — start **or
   resume** the day's **analyst**, the session the `dev` pre-launch opens beside
@@ -425,7 +426,7 @@ naming table.)
 
   It keys on the **issue, not the date**, which is the one substantive
   difference from `schedule`: a design thread outlives a day, so
-  `_ds_topic_sid` omits the date from the seed. Putting the date in
+  `_dropset_topic_sid` omits the date from the seed. Putting the date in
   would silently start a fresh conversation each day and lose the
   thread — the failure the verb exists to prevent. Each issue gets its
   own resumable session, so parallel threads never share context, and a
@@ -439,13 +440,13 @@ naming table.)
   worktree naming"; what these sessions never do is **commit to or push** it,
   which is why the pruner gates them by tier rather than by pushed state.
 
-  These verbs share one core, `_ds_session`, which takes
+  These verbs share one core, `_dropset_session`, which takes
   an already-computed id — `schedule` hands it a daily id,
   an architect a computed one keyed on the issue number. That split is
   deliberate: the operator's stated abstraction is that these launchers
   differ **only in the briefing**.
 
-  `_ds_session` takes the worktree tag as an optional last argument, and
+  `_dropset_session` takes the worktree tag as an optional last argument, and
   **the `-w` flag rides the create branch only.** `-w` *creates* a
   worktree, so passing it on resume would ask for a second one every
   time a long-lived thread is reopened. **The existence check is by

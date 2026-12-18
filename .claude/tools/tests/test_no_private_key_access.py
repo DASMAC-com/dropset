@@ -454,7 +454,7 @@ class ReferenceFileTests(Base):
     def test_the_dev_configs_writer_is_denied(self):
         """`import-env` rewrites the deny-list from decoy env values."""
         self.assertBlocked(
-            "DS_OP_PRIVATE_KEYS_VAULT=zzz python3 .claude/tools/dev_config.py"
+            "DROPSET_OP_PRIVATE_KEYS_VAULT=zzz python3 .claude/tools/dev_config.py"
             " import-env --force",
             "python3 -m dev_config import-env",
             "ls; python3 '.claude/tools/dev_config.py' 'import-env'",

@@ -20,8 +20,8 @@ the pipe. Once the verbs are typed the wait is bounded (`WRITE_TIMEOUT_S`), and
 a pipe nobody opened is removed then. Nothing is ever at rest: a value is in
 the pipe only while a reader is draining it.
 
-**The taker** is `_ds_handoff_take` in `.claude/shell/init.zsh`, which each
-launching verb calls first (and `_ds_secrets` again, a no-op once taken). It
+**The taker** is `_dropset_handoff_take` in `.claude/shell/init.zsh`, which each
+launching verb calls first (and `_dropset_secrets` again, a no-op once taken). It
 reads its launch's pipe, bounded, with tracing off, and exports what the
 payload carries. Anything
 still empty falls back to the bounded 1Password read. A typed verb finds no
@@ -63,17 +63,17 @@ from pathlib import Path
 import dev_config
 
 #: Every name a payload may carry. The taker's list in `.claude/shell/init.zsh`
-#: (`_DS_HANDOFF_NAMES`) must match it.
+#: (`_DROPSET_HANDOFF_NAMES`) must match it.
 NAMES = ("DROPSET_LINEAR_API_KEY", "DROPSET_GITHUB_MCP_PAT", "AWS_BEARER_TOKEN_BEDROCK")
 
 #: Where a subscription session holds the Bedrock token it carries only to pass
-#: on (`_DS_HANDOFF_BEDROCK` in the shell), so it cannot switch the substrate.
-HANDOVER = "_DS_HANDOFF_BEDROCK"
+#: on (`_DROPSET_HANDOFF_BEDROCK` in the shell), so it cannot switch the substrate.
+HANDOVER = "_DROPSET_HANDOFF_BEDROCK"
 
 #: The Bedrock token's payload name, read from ``HANDOVER`` when it is unset.
 BEDROCK = "AWS_BEARER_TOKEN_BEDROCK"
 
-#: The largest payload the taker accepts (`_DS_HANDOFF_MAX` in the shell).
+#: The largest payload the taker accepts (`_DROPSET_HANDOFF_MAX` in the shell).
 MAX_BYTES = 16384
 
 #: How long, once the verbs are typed, a pipe waits for its launcher.
@@ -92,7 +92,7 @@ def handoff_dir(state_dir: Path) -> Path:
 
 
 def fifo_path(state_dir: Path, key: str) -> Path:
-    """Where the launcher's `_ds_handoff_take` looks for launch ``key``'s pipe."""
+    """Where the launcher's `_dropset_handoff_take` looks for launch ``key``'s pipe."""
     return handoff_dir(state_dir) / f"{key}.fifo"
 
 

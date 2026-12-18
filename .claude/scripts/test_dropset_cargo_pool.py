@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # cspell:word getaffinity
-"""`_ds_cargo_pool` — the build-dir lane and job bound the init exports.
+"""`_dropset_cargo_pool` — the build-dir lane and job bound the init exports.
 
 Each case sources the real init in a fresh zsh, changes directory the way a
 shell does, and reads the two variables back, so what is under test is what an
@@ -25,7 +25,7 @@ from zsh_test_env import hermetic_env
 INIT = Path(__file__).resolve().parents[1] / "shell" / "init.zsh"
 
 #: The checkout the init treats as the repo: sourcing this copy makes its own
-#: root `_DS_REPO`, so "inside" is any directory under it.
+#: root `_DROPSET_REPO`, so "inside" is any directory under it.
 REPO = INIT.parents[2]
 
 ZSH = shutil.which("zsh")
@@ -76,7 +76,7 @@ class CargoPoolHarness(unittest.TestCase):
     ):
         """Source `init` in `dirs[0]`, `cd` through the rest, and return the
         `names` variables as the last directory sees them.
-        `resource` sources it a second time first, as `_ds_reload_init` does;
+        `resource` sources it a second time first, as `_dropset_reload_init` does;
         `pin` runs before the hops, the way an operator pins a value by hand."""
         start, *rest = dirs
         source = 'source "%s" 2>/dev/null; ' % init
@@ -166,13 +166,15 @@ class TheDefaultPools(CargoPoolHarness):
     def test_a_hand_pin_of_the_job_bound_survives_the_key(self):
         _, jobs = self._pool(
             REPO,
-            pin="export CARGO_BUILD_JOBS=8; _ds_cargo_pool; ",
+            pin="export CARGO_BUILD_JOBS=8; _dropset_cargo_pool; ",
             config={"cargo_pool.build_jobs": 6},
         )
         self.assertEqual(jobs, "8")
 
     def test_a_hand_pin_of_the_job_bound_survives(self):
-        _, jobs = self._pool(REPO, pin="export CARGO_BUILD_JOBS=8; _ds_cargo_pool; ")
+        _, jobs = self._pool(
+            REPO, pin="export CARGO_BUILD_JOBS=8; _dropset_cargo_pool; "
+        )
         self.assertEqual(jobs, "8")
 
 
@@ -421,8 +423,8 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
 
     def test_a_reload_unsets_the_old_hook_s_owned_target_dir(self):
         old = (
-            "_DS_CARGO_POOL_OWNED[CARGO_TARGET_DIR]=%s; "
-            "export CARGO_TARGET_DIR=%s; _ds_cargo_pool; "
+            "_DROPSET_CARGO_POOL_OWNED[CARGO_TARGET_DIR]=%s; "
+            "export CARGO_TARGET_DIR=%s; _dropset_cargo_pool; "
         ) % (self._lane(1), self._lane(1))
         self.assertEqual(self._dirs(self._wt("2261"), pin=old), (self._lane(1), _UNSET))
 
@@ -439,7 +441,7 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
         """The launcher's form: from the base checkout, for the worktree it
         is about to start."""
         wt = self._wt("2261")
-        pin = '_ds_cargo_pool "%s"; ' % wt
+        pin = '_dropset_cargo_pool "%s"; ' % wt
         self.assertEqual(
             self._pool(
                 self.base,
@@ -453,26 +455,26 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
         )
 
     def test_a_new_session_inherits_its_worktree_s_pool_and_the_tab_reverts(self):
-        """`_ds_session` launches from the base checkout; a stub `claude`
+        """`_dropset_session` launches from the base checkout; a stub `claude`
         prints the pool it inherited and fails, then the session's status and
         the tab's own pool are read back."""
         probe = 'print -r -- "$CARGO_BUILD_BUILD_DIR"; print -r -- "$RUSTC_WORKSPACE_WRAPPER"'
         stubs = "".join(
             "%s() { :; }; " % fn
             for fn in (
-                "_ds_secrets",
-                "_ds_session_mark",
-                "_ds_worktree_ensure",
-                "_ds_exit_estimate",
-                "_ds_op_signout",
+                "_dropset_secrets",
+                "_dropset_session_mark",
+                "_dropset_worktree_ensure",
+                "_dropset_exit_estimate",
+                "_dropset_op_signout",
             )
         )
-        stubs += "_ds_mcp_args() { reply=(); }; "
+        stubs += "_dropset_mcp_args() { reply=(); }; "
         pin = (
             stubs
-            + '_ds_base() { cd "$_DS_REPO"; }; '
+            + '_dropset_base() { cd "$_DROPSET_REPO"; }; '
             + "claude() { %s; return 5; }; " % probe
-            + "_ds_session sid name '' model 2261; print -r -- $?; "
+            + "_dropset_session sid name '' model 2261; print -r -- $?; "
         )
         wt = self._wt("2261")
         self.assertEqual(

@@ -59,7 +59,7 @@ topic:
   → "Plan sessions: temporary worktree, no PR" — plan
   sessions, worktree naming and pruning, chore sessions, and the AWS
   and 1Password launch gates, a section each.
-- [`session-verbs.md`](session-verbs.md) → "`_ds_pull`" — the session
+- [`session-verbs.md`](session-verbs.md) → "`_dropset_pull`" — the session
   verb family from its first entry, one line each (all but the fleet
   verbs), then why `schedule` computes a session id
   (`session-verbs.md` → "Why `schedule` computes a session id").

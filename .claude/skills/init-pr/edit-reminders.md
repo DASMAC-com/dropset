@@ -36,7 +36,7 @@ context grep buys the same lines again ([`history.md`](history.md) →
 it** in `.claude/shell/init.zsh`: every verb writing the same substrate
 marker key, and every path that re-enters its sessions (`issue <n>`,
 `fleet`, `session_dispatch.py`'s grammar). Its tests are
-`.claude/scripts/test_ds_substrate.py`, outside the
+`.claude/scripts/test_dropset_substrate.py`, outside the
 `.claude/tools/tests` tree a scoped search reaches
 (`docs/conventions/session-helpers.md` → "Substrate stickiness";
 [`history.md`](history.md) → "Verb edits").

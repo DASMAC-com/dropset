@@ -501,7 +501,7 @@ class DailySessionIdTests(unittest.TestCase):
     """
 
     #: Pinned against `md5 -qs 'dropset-schedule-20260910'`, run directly. This is the
-    #: parity that matters: `_ds_daily_sid` in `.claude/shell/init.zsh` is what
+    #: parity that matters: `_dropset_daily_sid` in `.claude/shell/init.zsh` is what
     #: actually names the session at launch, so a drift here means the tool
     #: confidently reports an id no session ever had.
     def test_the_seed_matches_the_shell_launcher_byte_for_byte(self):
@@ -569,7 +569,7 @@ class DailySessionIdTests(unittest.TestCase):
             )
 
     def test_DAILY_KINDS_matches_the_launcher(self):
-        # Pinned against the `_ds_daily_sid` callers in
+        # Pinned against the `_dropset_daily_sid` callers in
         # `.claude/shell/init.zsh`. If a second daily verb is added there, this
         # fails and points at the list that needs it.
         self.assertEqual(rs.DAILY_KINDS, ("schedule", "curate", "analyze"))
@@ -613,11 +613,11 @@ class LaunchAndChoreIdTests(unittest.TestCase):
                     ]
                 )
         self.assertEqual(
-            out.getvalue().strip(), _shell("_ds_daily_sid analyze 0 20261029")
+            out.getvalue().strip(), _shell("_dropset_daily_sid analyze 0 20261029")
         )
 
     def test_a_chore_matches_the_shell_by_bare_number_or_eng_tag(self):
-        want = _shell("_ds_topic_sid chore 2348")
+        want = _shell("_dropset_topic_sid chore 2348")
         self.assertRegex(want, r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
         for tag in ("2348", "eng-2348", "ENG-2348"):
             out = io.StringIO()
@@ -645,7 +645,7 @@ class CycleIdTests(unittest.TestCase):
     """A cycled scheduler session gets a fresh id under the same display name."""
 
     #: Pinned against `md5 -qs 'dropset-schedule-20260910-c1'`, the seed
-    #: `_ds_daily_sid schedule 1` builds in `.claude/shell/init.zsh`.
+    #: `_dropset_daily_sid schedule 1` builds in `.claude/shell/init.zsh`.
     def test_cycle_one_matches_the_shell_seed(self):
         self.assertEqual(
             rs.daily_session_id("schedule", "20260910", 1),
@@ -681,7 +681,7 @@ class CycleIdTests(unittest.TestCase):
         self.assertEqual(out.getvalue().strip(), "25c8a9fb-430a-ed63-6f0a-65c4f3e44806")
 
     #: Pinned against `md5 -qs 'dropset-curate-20260910-c1'`, the seed
-    #: `_ds_daily_sid curate 1` builds.
+    #: `_dropset_daily_sid curate 1` builds.
     def test_the_curator_reads_its_own_counter(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
