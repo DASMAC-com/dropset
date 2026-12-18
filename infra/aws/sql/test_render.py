@@ -1,14 +1,13 @@
-"""Tests for infra/aws/sql/render.py."""
+"""Tests for infra/aws/sql/render.py (`make tools-tests-infra`, whose
+`unittest discover -s infra/aws/sql` puts this directory on the path)."""
 
 import contextlib
 import io
 import pathlib
-import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import render  # noqa: E402
+import render
 
 PAD = " " * 10
 TEMPLATE = f"""Resources:
