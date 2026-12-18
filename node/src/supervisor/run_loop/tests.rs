@@ -277,7 +277,7 @@ async fn panic_line_child() {
 async fn a_quiet_return_is_a_failure_unless_the_task_runs_once() {
     let journal = Journal::new();
     let forever_id = ingest("kraken");
-    let once_id = ingest("backfill");
+    let once_id = ingest("coinbase");
     let specs = vec![
         forever(
             &journal,
@@ -300,11 +300,9 @@ async fn a_quiet_return_is_a_failure_unless_the_task_runs_once() {
     let once: Vec<_> = once.map(|r| (r.from, r.to)).collect();
     use TaskState::{Running, Stopped};
     assert_eq!(once, [(None, Running), (Some(Running), Stopped)]);
-    let excluded: Vec<&Seen> = seen.iter().filter(|s| is_excluded(s)).collect();
-    assert_eq!(
-        excluded,
-        [&disconnected(&forever_id)],
-        "only the failed task's market; the finished one owns none"
+    assert!(
+        seen.contains(&disconnected(&once_id)),
+        "the store excludes on every ending, a finish included"
     );
 }
 

@@ -238,8 +238,9 @@ fn stopped(task: &Task, from: TaskState, mut actions: Vec<Action>) -> Outcome {
 /// A running task's future ended: by an error, a panic or a return.
 fn ended(task: &Task, event: &Event) -> Outcome {
     // After a stop, however it ends means nothing: no failure line, no
-    // market excluded, no restart. A panic's note goes unread. A task a
-    // plan removed is gone for good, so its markets are excluded.
+    // failure call, no restart. A panic's note goes unread. The store has
+    // excluded its markets either way; only a task a plan removed takes
+    // `ExcludeMarkets`, which runs no failure call for it.
     if task.stop_asked || task.removed {
         let actions = if task.removed {
             vec![Action::ExcludeMarkets]
