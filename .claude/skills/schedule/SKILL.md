@@ -370,8 +370,13 @@ run `board_batch.py launch [--first <n>] [--live <n,n>]` before picking a launch
 and launch from its output, never from the rows remembered as held (a close
 frees rows with no message). An overlap that would force a live rebase becomes
 step 2's overlap edge; a non-Claude launch while an Urgent `Claude:` row waits
-names its limit in the next checkpoint note. Moving an issue back to Backlog is
-the operator's "not now".
+names its limit in the next checkpoint note. **Dispatching at will keeps both
+bounds full** (operator ruling, 2026-12-21, standing): as many plan sessions as
+`fleet.architect_total` allows (unset, `fleet.total` alone binds), a plan
+session replaced as it closes, since the operator's attention is that bound; as
+many task sessions as CI and local test capacity allow (`fleet.cpu_load_max`,
+`cargo_pool.lanes`); then, within `fleet.total`, the rest filled with chores.
+Moving an issue back to Backlog is the operator's "not now".
 
 ```sh
 python3 .claude/tools/session_dispatch.py issue 1234
