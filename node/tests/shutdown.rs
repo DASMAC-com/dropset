@@ -4,9 +4,10 @@
 //! signal (Ctrl-C), logs `stopping`, then `storage up` as its writer
 //! stores `Node Stopped`, then `shutting down`, and exits with
 //! success, without waiting for the next heartbeat; a stop sent during the
-//! start's manifest load is acted on once the load ends. SIGHUP neither
-//! stops it nor writes a line. Given a bad environment, it prints every
-//! error on standard error and exits with status 2 before any log line.
+//! start's manifest load is acted on once the load ends. SIGHUP does not
+//! stop it but reloads the manifest, writing the reload's lines. Given a
+//! bad environment, it prints every error on standard error and exits with
+//! status 2 before any log line.
 //! Every line it writes to standard output is one JSON object, `ts`,
 //! `level` and `msg` first, its `msg` one in the table of lines. A test
 //! that starts the node past setup runs on a database of its own on the
@@ -316,17 +317,42 @@ fn a_stop_sent_during_the_manifest_load_is_acted_on_after_it() {
     assert!(!node.run_dir.pid_file().exists(), "removed at the stop");
 }
 
+/// SIGHUP reloads the unchanged manifest: the load's lines, then `manifest
+/// reloaded` with nothing moved, beats around them in any order, and the
+/// node runs on. Each step waits for its line, never for a time, and the
+/// stop is sent only once the reload has written its last line.
 #[test]
 #[ignore = "requires a Docker daemon: runs on the shared Postgres of `make test-postgres`"]
-fn hang_up_neither_stops_the_node_nor_writes_a_line() {
+fn hang_up_reloads_the_manifest_and_the_node_runs_on() {
     let mut node = started("hang-up", &[("DROPSET_NODE_HEARTBEAT_SECS", "1")]);
     kill("-HUP", node.id());
-    // Two more beats, one second apart, and nothing between them.
-    for n in [1, 2] {
+    let load = [
+        "setting unused",
+        "manifest row left out",
+        "market",
+        "manifest loaded",
+    ];
+    let mut beat = 0;
+    let mut loaded = false;
+    let reloaded = loop {
         let line = node.next_log();
-        assert_eq!(line["msg"], "heartbeat", "after SIGHUP: {line}");
-        assert_eq!(line["n"], n);
+        let msg = line["msg"].as_str().unwrap_or_default();
+        match msg {
+            "heartbeat" => beat = line["n"].as_u64().expect("a beat number"),
+            "manifest reloaded" => break line,
+            _ => assert!(load.contains(&msg), "after SIGHUP: {line}"),
+        }
+        loaded |= msg == "manifest loaded";
+    };
+    assert!(loaded, "no `manifest loaded` before {reloaded}");
+    assert_eq!(reloaded["rev"], reloaded["from_rev"], "{reloaded}");
+    for list in ["started", "stopped", "restarted", "retried"] {
+        assert_eq!(reloaded[list], serde_json::json!([]), "{list}: {reloaded}");
     }
+    // The beats go on past the reload.
+    let line = node.next_log();
+    assert_eq!(line["msg"], "heartbeat", "after the reload: {line}");
+    assert!(line["n"].as_u64() > Some(beat), "{line} after beat {beat}");
     let alive = node.node.0.try_wait().expect("poll dropset-node");
     assert!(alive.is_none(), "SIGHUP stopped it: {alive:?}");
     kill("-TERM", node.id());
