@@ -41,6 +41,9 @@ aws-sdk-rds = { version = "1", default-features = false }
 # and clock too.
 aws-credential-types = "1"
 aws-smithy-async = "1"
+# Kraken's book checksum. Nothing uses it yet: the Kraken adapter's build is
+# its first caller.
+crc32fast = "1"
 # Decodes the exchange secrets, which arrive as standard base64, and encodes
 # the signatures and the Coinbase token's segments.
 base64 = "0.22"
@@ -84,8 +87,10 @@ rustix = { version = "1", features = ["fs", "process"] }
 secrecy = "0.10"
 # Escapes the log lines' values (docs/node/running.md, "What it prints") and
 # parses the health file (docs/node/running.md, "The health check"); writes the
-# Coinbase token's header and claims.
-serde_json = "1"
+# Coinbase token's header and claims. `raw_value` lets an adapter keep a
+# venue's number as its exact text, for the one number parser
+# (`src/venues/number.rs`).
+serde_json = { version = "1", features = ["raw_value"] }
 # SHA-256 and SHA-512 for Kraken's signature, with `hmac`.
 sha2 = "0.10"
 # Keccak-256, which names a Uniswap v4 pool by the hash of its key
@@ -122,6 +127,13 @@ tokio = { version = "1", features = [
   "rt-multi-thread",
   "sync",
   "time",
+] }
+# The exchange adapters' WebSocket client, over rustls with the bundled web
+# roots, so nothing pulls in openssl. Nothing uses it yet: the Kraken and
+# Coinbase adapters' builds are its first callers.
+tokio-tungstenite = { version = "0.28", default-features = false, features = [
+  "connect",
+  "rustls-tls-webpki-roots",
 ] }
 # For the cancellation token behind the supervisor's stop handle.
 tokio-util = "0.7"

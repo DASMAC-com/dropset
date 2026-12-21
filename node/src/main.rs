@@ -113,6 +113,11 @@ mod state;
 // removes this.
 #[cfg_attr(not(test), expect(dead_code, reason = "called by the task kinds"))]
 mod supervisor;
+// Scaffolding: every venue's ingest task is registered through here, but no
+// exchange's adapter is built yet, so the parts and the number parser are
+// read only by the tests. The first venue adapter's build removes this.
+#[cfg_attr(not(test), expect(dead_code, reason = "read by the venue adapters"))]
+mod venues;
 // Scaffolding: parts of the storage signal are read only by the tasks
 // that watch it, none built yet.
 #[cfg_attr(not(test), expect(dead_code, reason = "read by the task kinds"))]
@@ -517,6 +522,17 @@ fn run() -> ExitCode {
         venues,
     } = node_log::setup(&log, settings.queue_bytes(), &manifest);
     let (mut supervisor, handle) = Supervisor::new(effects);
+    // One ingest task per venue whose adapter is built, each named
+    // `ingest:<venue>`; every other venue gets its `venue not built` line.
+    if let Err(error) = venues::register(
+        &mut supervisor,
+        settings.modules(),
+        &manifest,
+        &records,
+        &log,
+    ) {
+        unreachable!("a new supervisor takes one task per venue: {error}");
+    }
     let handoff = Handoff {
         cost: Arc::new(CostBoard::new()),
         topic: supervisor.manifest_topic(),

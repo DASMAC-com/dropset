@@ -158,8 +158,9 @@ a history is checked only up to its first drop.
 
 `node/src/supervisor/` holds the supervisor's decisions as pure code and the
 loop that carries them out on the `tokio` runtime. `main` runs the loop on its
-own thread, never spawned, with no task kind registered yet, so it supervises
-nothing but writes the heartbeat and the health file. Each task
+own thread, never spawned, with the writer and one ingest task per venue whose
+adapter is built ("The ingest tasks"); beside them it writes the heartbeat and
+the health file. Each task
 (`ingest:<name>`, `refresher:<name>`, `writer`, `sampler`) is in one of four
 states:
 
@@ -228,10 +229,10 @@ without telling any of them: a task waiting to restart or parked is stopped at
 once, and a running one is `Stopped` however it later ends, so nothing restarts
 from `stopping` on. Its stage call stops every task of the named kinds, waits up
 to a deadline, aborts the rest and returns their ids. Its counts of `Running`,
-`Backoff` and `Parked` tasks and of restarts are read without a lock. Excluding
-markets, writing the `task …` lines and sending one task-state record per
-transition go through traits; the lines are written to the node's log ("What it
-prints"), and the other two are not yet written.
+`Backoff` and `Parked` tasks and of restarts are read without a lock. Writing
+the `task …` lines and sending one task-state record per transition go through
+traits; the lines are written to the node's log ("What it prints"), and the
+records are not yet sent. Excluding markets is the store's `task_ended`, above.
 
 A panic unwinds: the node crate fails to compile with `panic = "abort"`, since
 an abort would end the whole node where the supervisor restarts one task. The
@@ -245,6 +246,32 @@ writes one `fatal` line with the location and exit code 101, the code Rust exits
 with when `main` panics. A panic inside the hook aborts the node with Rust's own
 message on standard error; a second panic while one unwinds reaches the hook
 first, then aborts.
+
+## The ingest tasks
+
+`node/src/venues/` holds what every venue's adapter shares; each venue's own
+code is a module beside it (`venues/kraken/`, `venues/coinbase/`). At start,
+with the `ingest` module on, the node registers one ingest task per venue in
+the manifest, `ingest:<venue>`, running for good over that venue's markets.
+One function maps an exchange to its adapter's factory; a venue whose exchange
+has no adapter yet gets no task and one `venue not built` line ("What it
+prints"). No exchange's adapter is built yet, so every venue is in that state.
+
+Every start of the task builds a new adapter from fresh `AdapterParts`, so
+nothing is carried from one run to the next: the venue's manifest entry, the
+run's own state handle (the one the supervisor built for the run and ends with
+it), the record sender for the venue's kind (the exchange sender on an
+exchange, the chain sender on a chain) and whether its raw messages are
+recorded (`Manifest::records_raw`). No credentials are in them. When the run
+ends, for any cause, the store's `task_ended` sets the venue's markets aside
+as `Excluded(Disconnected)` ("The supervisor").
+
+A venue's number text becomes an integer through one parser,
+`venues::number::parse_units`, at a stated count of decimals. It takes digits
+with at most one point (`.5` and `5.` are numbers), and no sign, exponent or
+space. Fewer decimals than stated are padded; more are taken only when every
+extra digit is zero. Anything else, or a value too large for 128 bits, is an
+error, never a panic, and no float is made.
 
 ## Topics and commands
 

@@ -227,8 +227,6 @@ impl Manifest {
     /// Whether the venue's raw messages are recorded. The rules that apply
     /// are the venue's own if it has any, else those with no venue; false
     /// when one of them, at 0 days, keeps less than everything.
-    // Scaffolding: no ingest task asks it yet; the first one removes this.
-    #[cfg_attr(not(test), expect(dead_code, reason = "asked by the ingest tasks"))]
     pub fn records_raw(&self, venue: &VenueId) -> bool {
         let own = |rule: &&RetentionRule| rule.venue.as_ref() == Some(venue);
         let applies: Vec<&RetentionRule> = if self.retention.iter().any(|rule| own(&rule)) {
