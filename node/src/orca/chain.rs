@@ -8,7 +8,7 @@ use spl_token_2022_interface::extension::{
 };
 use spl_token_2022_interface::state::Mint;
 
-use super::{AccountKind, DecodeError, Reason};
+use super::{AccountKind, DecodeError, DecodeReason};
 
 /// The length of the clock sysvar's data: five 8-byte fields.
 const CLOCK_LEN: usize = 40;
@@ -41,7 +41,7 @@ pub fn clock(bytes: &[u8]) -> Result<ChainClock, DecodeError> {
             let message = format!("{} bytes, not {CLOCK_LEN}", bytes.len());
             Err(DecodeError::new(
                 AccountKind::Clock,
-                Reason::Layout(message),
+                DecodeReason::Layout(message),
             ))
         }
     }
@@ -90,7 +90,7 @@ pub struct MintAccount {
 
 /// The interface crate's refusal, as a mint's `Layout` reason.
 fn refused(error: impl std::fmt::Display) -> DecodeError {
-    DecodeError::new(AccountKind::Mint, Reason::Layout(error.to_string()))
+    DecodeError::new(AccountKind::Mint, DecodeReason::Layout(error.to_string()))
 }
 
 fn step(fee: &TransferFee) -> FeeStep {
@@ -112,14 +112,14 @@ pub fn mint(owner: &Pubkey, bytes: &[u8]) -> Result<MintAccount, DecodeError> {
     } else if *owner == spl_token_2022_interface::id() {
         TokenProgram::Token2022
     } else {
-        return Err(DecodeError::new(kind, Reason::Owner));
+        return Err(DecodeError::new(kind, DecodeReason::Owner));
     };
     if bytes.len() < MINT_LEN {
-        return Err(DecodeError::new(kind, Reason::Short));
+        return Err(DecodeError::new(kind, DecodeReason::Short));
     }
     if program == TokenProgram::Token && bytes.len() != MINT_LEN {
         let message = format!("a classic mint of {} bytes, not {MINT_LEN}", bytes.len());
-        return Err(DecodeError::new(kind, Reason::Layout(message)));
+        return Err(DecodeError::new(kind, DecodeReason::Layout(message)));
     }
     let state = StateWithExtensions::<Mint>::unpack(bytes).map_err(refused)?;
     let types = state.get_extension_types().map_err(refused)?;
@@ -162,6 +162,10 @@ mod tests {
         spl_token_2022_interface::id()
     }
 
+    /// Where a Token-2022 mint's account-type byte sits: past the base
+    /// state, padded to a token account's 165 bytes.
+    const ACCOUNT_TYPE_AT: usize = 165;
+
     fn clock_bytes(slot: u64, epoch: u64, time: i64) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend(slot.to_le_bytes());
@@ -191,7 +195,7 @@ mod tests {
     /// each epoch, cap and rate.
     fn fee_mint(decimals: u8, older: FeeStep, newer: FeeStep) -> Vec<u8> {
         let mut out = base_mint(decimals);
-        out.resize(165, 0);
+        out.resize(ACCOUNT_TYPE_AT, 0);
         out.push(1);
         out.extend(1u16.to_le_bytes());
         out.extend(108u16.to_le_bytes());
@@ -264,8 +268,16 @@ mod tests {
         let other = Pubkey::new_from_array([8; 32]);
         assert_eq!(
             mint(&other, &base_mint(6)).unwrap_err().reason,
-            Reason::Owner
+            DecodeReason::Owner
         );
+    }
+
+    #[test]
+    fn a_mint_short_of_its_base_state_is_refused_as_short() {
+        for owner in [token(), token_2022()] {
+            let short = &base_mint(6)[..MINT_LEN - 1];
+            assert_eq!(mint(&owner, short).unwrap_err().reason, DecodeReason::Short);
+        }
     }
 
     #[test]
@@ -286,7 +298,7 @@ mod tests {
         let whole = fee_mint(6, older, newer);
         // The fee entry's value starts after the base state's padding, the
         // account-type byte and the entry's four-byte header.
-        let value_start = 166 + 4;
+        let value_start = ACCOUNT_TYPE_AT + 1 + 4;
         for len in 0..whole.len() {
             let read = mint(&token_2022(), &whole[..len]);
             if len < value_start {
@@ -322,8 +334,10 @@ mod tests {
                 if len >= MINT_LEN {
                     data[..MINT_LEN].copy_from_slice(&base_mint(6));
                     mint_as(&token_2022(), &data);
-                    if len > 165 {
-                        data[165] = 1;
+                    if len > ACCOUNT_TYPE_AT {
+                        // The mint's account type, so the extension reader
+                        // runs on the random entries behind it.
+                        data[ACCOUNT_TYPE_AT] = 1;
                         mint_as(&token_2022(), &data);
                     }
                 }

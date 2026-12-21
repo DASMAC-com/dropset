@@ -1,8 +1,8 @@
 //! Orca's Whirlpool accounts, as plain values: the decoders for the
 //! accounts a pool's copy is built from, the addresses derived under the
 //! venue's `program`, and the clock and mint reads every pool shares. No
-//! value here opens a socket, runs a task or reads a clock; the adapter
-//! that feeds them is built on top.
+//! value here opens a socket, runs a task or reads the system time; the
+//! adapter that feeds them is built on top.
 //!
 //! The account set, per pool: the pool account; its tick arrays; the
 //! oracle, only when the pool has an adaptive fee; the two mints. Per
@@ -49,15 +49,19 @@ pub enum AccountKind {
 
 /// Why an account's bytes were refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Reason {
+pub enum DecodeReason {
     /// Shorter than the account's discriminator or its fixed length.
     Short,
     /// The leading bytes name another kind of account.
     Discriminator,
     /// The decoder refused the bytes; its own message.
     Layout(String),
-    /// A pool with a tick spacing of zero, which no array width divides.
+    /// A pool with a tick spacing of zero, which the core crate's
+    /// tick-array math divides by.
     ZeroTickSpacing,
+    /// A pool whose current tick lies outside the range the program can
+    /// reach, where the core crate's tick-array math would overflow.
+    TickOutOfBounds,
     /// A mint owned by neither token program.
     Owner,
 }
@@ -68,11 +72,11 @@ pub struct DecodeError {
     /// The kind of account the bytes were read as.
     pub kind: AccountKind,
     /// Why they were refused.
-    pub reason: Reason,
+    pub reason: DecodeReason,
 }
 
 impl DecodeError {
-    fn new(kind: AccountKind, reason: Reason) -> DecodeError {
+    fn new(kind: AccountKind, reason: DecodeReason) -> DecodeError {
         DecodeError { kind, reason }
     }
 }
@@ -87,11 +91,16 @@ impl fmt::Display for DecodeError {
             AccountKind::Mint => "mint",
         };
         match &self.reason {
-            Reason::Short => write!(f, "orca {kind}: too short"),
-            Reason::Discriminator => write!(f, "orca {kind}: another account's discriminator"),
-            Reason::Layout(message) => write!(f, "orca {kind}: {message}"),
-            Reason::ZeroTickSpacing => write!(f, "orca {kind}: a tick spacing of zero"),
-            Reason::Owner => write!(f, "orca {kind}: owned by neither token program"),
+            DecodeReason::Short => write!(f, "orca {kind}: too short"),
+            DecodeReason::Discriminator => {
+                write!(f, "orca {kind}: another account's discriminator")
+            }
+            DecodeReason::Layout(message) => write!(f, "orca {kind}: {message}"),
+            DecodeReason::ZeroTickSpacing => write!(f, "orca {kind}: a tick spacing of zero"),
+            DecodeReason::TickOutOfBounds => {
+                write!(f, "orca {kind}: the current tick is out of bounds")
+            }
+            DecodeReason::Owner => write!(f, "orca {kind}: owned by neither token program"),
         }
     }
 }

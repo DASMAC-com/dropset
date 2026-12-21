@@ -10,10 +10,10 @@ use orca_whirlpools_client::{
     get_oracle_address, get_tick_array_address, Oracle, TickArray, Whirlpool, ORACLE_DISCRIMINATOR,
     WHIRLPOOL_DISCRIMINATOR,
 };
-use orca_whirlpools_core::{OracleFacade, TickArrayFacade};
+use orca_whirlpools_core::{OracleFacade, TickArrayFacade, MAX_TICK_INDEX, MIN_TICK_INDEX};
 use solana_pubkey::Pubkey;
 
-use super::{AccountKind, DecodeError, Reason};
+use super::{AccountKind, DecodeError, DecodeReason};
 
 /// A decoded tick array: the pool it names, and its ticks in the core
 /// crate's form, whichever layout it was stored in.
@@ -39,28 +39,38 @@ pub struct OracleAccount {
 /// eight bytes, `Discriminator` when they name another account.
 fn opens_with(kind: AccountKind, bytes: &[u8], discriminator: &[u8; 8]) -> Result<(), DecodeError> {
     match bytes.get(..8) {
-        None => Err(DecodeError::new(kind, Reason::Short)),
+        None => Err(DecodeError::new(kind, DecodeReason::Short)),
         Some(head) if head == discriminator => Ok(()),
-        Some(_) => Err(DecodeError::new(kind, Reason::Discriminator)),
+        Some(_) => Err(DecodeError::new(kind, DecodeReason::Discriminator)),
     }
 }
 
 fn layout(kind: AccountKind, error: &std::io::Error) -> DecodeError {
-    DecodeError::new(kind, Reason::Layout(error.to_string()))
+    DecodeError::new(kind, DecodeReason::Layout(error.to_string()))
 }
+
+/// The lowest current tick a pool can hold: one below the lowest tick
+/// index, where a swap down to the lowest price leaves it, as the core
+/// crate's own quote does.
+const LOWEST_CURRENT_TICK: i32 = MIN_TICK_INDEX.saturating_sub(1);
 
 /// Decodes a pool account, the whole of it.
 ///
 /// The client crate's decoder reads the fields without checking the
-/// discriminator, so it is checked here first. A tick spacing of zero is
-/// refused: the array width is 88 times it, and the core crate divides by
-/// it.
+/// discriminator, so it is checked here first. Two values the core
+/// crate's tick-array math cannot take are refused: a tick spacing of
+/// zero, which it divides by, and a current tick outside
+/// `LOWEST_CURRENT_TICK..=MAX_TICK_INDEX`, which no pool reaches and
+/// whose array start, far enough below, overflows.
 pub fn pool(bytes: &[u8]) -> Result<Whirlpool, DecodeError> {
     let kind = AccountKind::Pool;
     opens_with(kind, bytes, &WHIRLPOOL_DISCRIMINATOR)?;
     let pool = Whirlpool::from_bytes(bytes).map_err(|e| layout(kind, &e))?;
     if pool.tick_spacing == 0 {
-        return Err(DecodeError::new(kind, Reason::ZeroTickSpacing));
+        return Err(DecodeError::new(kind, DecodeReason::ZeroTickSpacing));
+    }
+    if !(LOWEST_CURRENT_TICK..=MAX_TICK_INDEX).contains(&pool.tick_current_index) {
+        return Err(DecodeError::new(kind, DecodeReason::TickOutOfBounds));
     }
     Ok(pool)
 }
@@ -71,7 +81,7 @@ pub fn pool(bytes: &[u8]) -> Result<Whirlpool, DecodeError> {
 pub fn tick_array(bytes: &[u8]) -> Result<TickArrayAccount, DecodeError> {
     let kind = AccountKind::TickArray;
     if bytes.len() < 8 {
-        return Err(DecodeError::new(kind, Reason::Short));
+        return Err(DecodeError::new(kind, DecodeReason::Short));
     }
     let decoded = TickArray::from_bytes(bytes).map_err(|e| layout(kind, &e))?;
     let pool = match &decoded {
@@ -152,8 +162,9 @@ mod tests {
 
     use super::*;
 
-    /// The upgradable Whirlpool program, and a pool under it.
+    /// The mutable Whirlpool program.
     const PROGRAM: &str = "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc";
+    /// A pool under the mutable program.
     const MUTABLE_POOL: &str = "2kJmUjxWBwL2NGPBV2PiA5hWtmLCqcKY6reQgkrPtaeS";
     /// A pool under the immutable program.
     const IMMUTABLE_POOL: &str = "DcMZ4NEbLkh7aAfy7Q4vPcAWVik6tSwfUf3FHDoRBvTG";
@@ -290,17 +301,52 @@ mod tests {
         let mut zero = sample_pool();
         zero.tick_spacing = 0;
         let error = pool(&bytes(&zero)).unwrap_err();
-        assert_eq!(error.reason, Reason::ZeroTickSpacing);
+        assert_eq!(error.reason, DecodeReason::ZeroTickSpacing);
+    }
+
+    #[test]
+    fn the_current_tick_is_held_to_what_a_pool_can_reach() {
+        let at = |tick: i32| {
+            let mut p = sample_pool();
+            p.tick_spacing = 1;
+            p.tick_current_index = tick;
+            pool(&bytes(&p)).map(|_| ()).map_err(|e| e.reason)
+        };
+        // One below the lowest tick index, where a swap to the lowest price
+        // leaves a pool, and the highest tick index are both reachable.
+        assert_eq!(at(MIN_TICK_INDEX - 1), Ok(()));
+        assert_eq!(at(MAX_TICK_INDEX), Ok(()));
+        // Past either bound is refused, down to the ticks whose array start
+        // would overflow the core crate's math.
+        for tick in [MIN_TICK_INDEX - 2, MAX_TICK_INDEX + 1, i32::MIN, i32::MAX] {
+            assert_eq!(at(tick), Err(DecodeReason::TickOutOfBounds), "{tick}");
+        }
+    }
+
+    #[test]
+    fn short_bytes_are_refused_as_short() {
+        for len in [0, 7] {
+            let data = vec![0; len];
+            assert_eq!(pool(&data).unwrap_err().reason, DecodeReason::Short);
+            assert_eq!(tick_array(&data).unwrap_err().reason, DecodeReason::Short);
+            assert_eq!(oracle(&data).unwrap_err().reason, DecodeReason::Short);
+        }
     }
 
     #[test]
     fn another_accounts_bytes_are_refused() {
         // A pool's bytes are no oracle and no tick array, and back.
         let as_pool = bytes(&sample_pool());
-        assert_eq!(oracle(&as_pool).unwrap_err().reason, Reason::Discriminator);
+        assert_eq!(
+            oracle(&as_pool).unwrap_err().reason,
+            DecodeReason::Discriminator
+        );
         assert!(tick_array(&as_pool).is_err());
         let as_oracle = bytes(&sample_oracle());
-        assert_eq!(pool(&as_oracle).unwrap_err().reason, Reason::Discriminator);
+        assert_eq!(
+            pool(&as_oracle).unwrap_err().reason,
+            DecodeReason::Discriminator
+        );
     }
 
     /// Whether a decoder refuses the bytes.
@@ -327,14 +373,17 @@ mod tests {
     fn random_bytes_never_panic() {
         // Random bytes, raw and behind each real discriminator so the
         // decoders past the check are reached too. Each must give a value
-        // or refuse as its own kind, and a pool it gives is never one the
-        // core crate's division would panic on. The lengths: every one up
-        // to 64, a stride through the rest, and each account's own length
-        // and its neighbors.
+        // or refuse as its own kind, and a pool it gives has a spacing and a
+        // current tick the core crate's tick-array math can take. The
+        // lengths: every one up to 64, a stride through the rest, and each
+        // account's own length and its neighbors.
         let check = |data: &[u8]| {
             let read = pool(data);
             assert!(gave_value_or(&read, AccountKind::Pool));
-            assert!(read.map_or(true, |p| p.tick_spacing != 0));
+            assert!(read.map_or(true, |p| {
+                p.tick_spacing != 0
+                    && (LOWEST_CURRENT_TICK..=MAX_TICK_INDEX).contains(&p.tick_current_index)
+            }));
             assert!(gave_value_or(&tick_array(data), AccountKind::TickArray));
             assert!(gave_value_or(&oracle(data), AccountKind::Oracle));
         };
@@ -345,14 +394,23 @@ mod tests {
             FIXED_TICK_ARRAY_DISCRIMINATOR,
             DYNAMIC_TICK_ARRAY_DISCRIMINATOR,
         ];
+        // A dynamic tick is one tag byte, plus 112 bytes of data when it is
+        // initialized. The fixture initializes one of its 88, so the longest
+        // dynamic array is 87 ticks' data past it.
+        let longest_dynamic = bytes(&dynamic_array(0)).len() + 87 * 112;
         let whole = [
             bytes(&sample_pool()).len(),
             bytes(&sample_oracle()).len(),
             bytes(&fixed_array(0)).len(),
             bytes(&dynamic_array(0)).len(),
-            bytes(&dynamic_array(0)).len() + 88 * 112,
+            longest_dynamic,
         ];
-        let mut lengths: Vec<usize> = (0..64).chain((64..whole[4] + 64).step_by(37)).collect();
+        // A stride prime to the lengths, so the sampled lengths do not
+        // fall into step with any account's.
+        let stride = 37;
+        let mut lengths: Vec<usize> = (0..64)
+            .chain((64..longest_dynamic + 64).step_by(stride))
+            .collect();
         lengths.extend(whole.iter().flat_map(|n| [n - 1, *n, n + 1]));
         for _ in 0..4 {
             for &len in &lengths {
@@ -370,9 +428,13 @@ mod tests {
 
     #[test]
     fn the_adaptive_fee_is_a_seed_that_differs_from_the_spacing() {
+        // A seed either side of the spacing is adaptive; only an equal one
+        // is not.
         let mut p = sample_pool();
         assert!(!has_adaptive_fee(&p));
         p.fee_tier_index_seed = 1_088u16.to_le_bytes();
+        assert!(has_adaptive_fee(&p));
+        p.fee_tier_index_seed = 8u16.to_le_bytes();
         assert!(has_adaptive_fee(&p));
     }
 

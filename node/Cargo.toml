@@ -91,7 +91,7 @@ sha3 = "0.10"
 # feature would need.
 signal-hook = "0.3"
 # Solana addresses and derived addresses for `src/orca/`: the 3 line Orca's
-# client crate requires. The workspace's 4.1 pin for the program is apart.
+# client crate requires. The workspace's 4.1 pin for the program is separate.
 solana-pubkey = "3"
 # Reads a mint and its transfer fee (`src/orca/`), at the version the
 # Solana 3 line admits; the program's `anchor-spl` already builds the same
