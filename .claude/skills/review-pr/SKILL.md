@@ -212,17 +212,18 @@ The one `AskUserQuestion` exists only to opt down; reached through
      --lens <lens-a> --lens <lens-b> --facts-file <scratch>/facts.md
    ```
 
-   `facts.md` is the highest-leverage input: what this run
-   verified, one claim a line, negatives included. A formula states
-   width, rounding and saturate-or-wrap; quote expressions whole; hoist
-   both ends of a wire format; a cross-lens risk once; a guard-fires
-   claim needs a run. Each `rendered_regions` entry goes in as a fact
-   that the hunk is a shared copy of its `source`: a fix lands there,
-   then `make render-skills`. Each `integrity` hit (past 20 listed,
-   name the count) goes in the facts; `integrity.asks` go to the
-   operator verbatim, one `AskUserQuestion` each (your read never
-   filters). A `deleted_with_subject` entry may quote its directing
-   issue line in `justifications` (`review_summary.py --issue-body --verdict`).
+   `facts.md` is the highest-leverage input: what this run verified, one claim a
+   line, negatives included. A formula states width, rounding and
+   saturate-or-wrap; quote expressions whole; hoist both ends of a wire format;
+   a cross-lens risk once; a guard-fires claim needs a run. Each
+   `rendered_regions` entry goes in as a fact that the hunk is a shared copy of
+   its `source`: a fix lands there, then `make render-skills`. Each `integrity`
+   hit (past 20 listed, name the count) goes in the facts; `integrity.asks` go
+   to the operator verbatim, one `AskUserQuestion` each (your read never
+   filters). A recurring integrity flag is fixed by restructuring the code
+   first: no accepted-shapes list, no ignore registry. A `deleted_with_subject`
+   entry may quote its directing issue line in `justifications`
+   (`review_summary.py --issue-body --verdict`).
 
    Material is **one file every lens shares**
    (`<scratch>/lens-material.md`, shaped by the lenses' "What you are

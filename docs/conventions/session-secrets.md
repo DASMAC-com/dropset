@@ -410,6 +410,17 @@ every process in the login session against the whole account, agent shells
 included, and the launch's own sign-out could not survive it: the first launch
 to sign out would end it for every tab after.
 
+### An agent's 1Password access is limited
+
+An agent session reaches 1Password only for the three session keys it is
+handed at launch (`secrets.linear_api_key_ref`,
+`secrets.github_mcp_pat_ref` and `secrets.bedrock_api_key_ref`) and for
+commit signing. It runs no other 1Password read, and a prompt for
+anything else is refused. The existing guards already refuse the rest,
+so this rule changes no tool, hook or deny rule. The redesign of agent
+secret access is a separate design, and this section is replaced when it
+lands.
+
 ### The hand-off to a dispatched tab
 
 **A dispatched tab is handed its dispatcher's secrets instead.** Because
