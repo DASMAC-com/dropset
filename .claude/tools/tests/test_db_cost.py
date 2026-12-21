@@ -104,6 +104,10 @@ class ReportTests(unittest.TestCase):
         out = "\n".join(dc.report(self.data(periods), TODAY))
         self.assertNotIn("candidate", out)
 
+    def test_no_finding_without_a_month_before(self):
+        out = "\n".join(dc.report(self.data(month("2026-12-01", 21, 3.0)), TODAY))
+        self.assertNotIn("candidate", out)
+
     def test_empty_result(self):
         periods = [period("2026-12-01", [])]
         self.assertEqual(

@@ -23,7 +23,8 @@ optional ``aws.profile``.
 ``io_charge(day)`` is the importable figure the readings reader shares out
 among statements: that day's reads-and-writes dollars as one number, or
 ``None`` when there is no figure for the day. It is the same sum as the
-reads and writes line.
+reads and writes line. It makes its own one-day request, so a start-up
+report run that includes the readings reader makes one more.
 
 Usage:
     db_cost.py            # the short summary
@@ -242,7 +243,7 @@ def figures(data: dict, today: datetime.date) -> dict:
 def finding(f: dict) -> str | None:
     """U11: a candidate line, never filed here."""
     proj, before = f["projected"], f["before"]
-    if proj is None:
+    if proj is None or not before:  # no month before: no baseline to rise from
         return None
     if proj - before > FINDING_DOLLARS and proj > before * (1 + FINDING_RATIO):
         rise = f"{(proj / before - 1):.0%}" if before else "all"
