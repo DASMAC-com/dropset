@@ -1610,5 +1610,146 @@ class LocalDayTest(unittest.TestCase):
         )
 
 
+ACCOUNT = "123456789012"
+NOW = datetime.datetime(2026, 12, 16, 12, 0, tzinfo=datetime.timezone.utc)
+
+
+def usd(amount: str) -> dict:
+    return {"currencyAmount": amount, "currencyCode": "USD"}
+
+
+def credit(initial, remaining, estimated=None, status="ENABLED", **dates) -> dict:
+    out = {
+        "creditStatus": status,
+        "initialAmount": usd(initial),
+        "remainingAmount": usd(remaining),
+        "startDate": "2025-11-01T00:00:00+00:00",
+        **dates,
+    }
+    if estimated is not None:
+        out["estimatedAmount"] = usd(estimated)
+    return out
+
+
+LIVE = credit("200000.00", "190444.20", "184361.30", endDate="2028-12-31T00:00:00Z")
+EXPIRED = credit("5000.00", "5000.00", "5000.00", endDate="2026-06-30T00:00:00Z")
+
+
+class CreditsTest(unittest.TestCase):
+    def parse(self, *credits):
+        return fc.parse_credits({"credits": list(credits)}, NOW)
+
+    def test_an_expired_enabled_credit_with_a_balance_is_left_out(self):
+        got = self.parse(EXPIRED, LIVE)
+        self.assertEqual(got["live"], 1)
+        self.assertAlmostEqual(got["left"], 184361.30)
+        self.assertAlmostEqual(got["spent"], 200000 - 184361.30)
+        self.assertAlmostEqual(got["closed_left"], 190444.20)
+        self.assertEqual(got["expires"], "2028-12-31")
+        self.assertTrue(got["estimated"])
+
+    def test_an_exhausted_and_a_disabled_credit_are_left_out(self):
+        exhausted = credit("10.00", "0.00", "0.00", exhaustDate="2026-01-01T00:00:00Z")
+        disabled = credit("10.00", "10.00", "10.00", status="DISABLED")
+        self.assertEqual(self.parse(exhausted, disabled), {"live": 0})
+        self.assertEqual(self.parse(), {"live": 0})
+
+    def test_a_credit_with_no_estimate_falls_back_to_its_remaining_amount(self):
+        got = self.parse(credit("100.00", "60.00", endDate="2027-01-01T00:00:00Z"))
+        self.assertEqual(got["left"], 60.0)
+        self.assertFalse(got["estimated"])
+
+    def test_two_live_credits_sum_and_the_earliest_expiry_leads(self):
+        other = credit("1000.00", "900.00", "800.00", endDate=1798675200)
+        got = self.parse(LIVE, other)
+        self.assertEqual(got["live"], 2)
+        self.assertEqual(got["initial"], 201000.0)
+        self.assertAlmostEqual(got["left"], 184361.30 + 800)
+        self.assertEqual(got["expires"], "2026-12-31")
+
+    def test_a_non_usd_credit_names_its_currency(self):
+        eur = credit("1.00", "1.00", "1.00")
+        eur["initialAmount"]["currencyCode"] = "EUR"
+        with self.assertRaisesRegex(fc.AwsError, "EUR"):
+            self.parse(eur)
+
+    def render(self, read, doc=False):
+        return "\n".join(fc.render_credits(read, doc))
+
+    def test_the_block_matches_the_designed_copy(self):
+        read = self.parse(LIVE)
+        self.assertEqual(
+            self.render(read),
+            "CREDITS (estimated by AWS, open month included)\n"
+            "  left     $184,361 of $200,000\n"
+            "  spent     $15,639\n"
+            "  expires  2028-12-31\n"
+            "  at the last closed bill: $190,444 left",
+        )
+        self.assertEqual(
+            self.render(read, doc=True),
+            "CREDITS (estimated by AWS, open month included)\n"
+            "- left $184,361 of $200,000\n"
+            "- spent $15,639\n"
+            "- expires 2028-12-31\n"
+            "- at the last closed bill: $190,444 left",
+        )
+
+    def test_several_grants_and_a_missing_estimate_change_the_block(self):
+        many = self.render(self.parse(LIVE, LIVE))
+        self.assertIn("expires  2028-12-31 (first of 2 grants)", many)
+        bare = self.render(self.parse(credit("100.00", "60.00", endDate=1798675200)))
+        self.assertTrue(bare.startswith("CREDITS (at the last closed bill)"))
+        self.assertNotIn("at the last closed bill:", bare)
+
+    def test_a_failed_read_and_no_live_credit_are_one_row(self):
+        self.assertEqual(
+            self.render({"error": "access denied"}),
+            "CREDITS\n  could not be read: access denied",
+        )
+        self.assertEqual(self.render({"live": 0}), "CREDITS\n  no live credit")
+
+    def fetch(self, credits_response):
+        calls = []
+
+        def fake(args):
+            calls.append(args)
+            if args[0] == "sts":
+                return {"Account": ACCOUNT}
+            if isinstance(credits_response, Exception):
+                raise credits_response
+            return credits_response
+
+        with mock.patch.object(fc, "aws", fake):
+            try:
+                return fc.fetch_credits(NOW), calls
+            except fc.AwsError as exc:
+                return exc, calls
+
+    def test_the_read_asks_for_a_start_date_inside_the_year(self):
+        got, calls = self.fetch({"credits": [LIVE]})
+        self.assertEqual(
+            calls[1][:5],
+            ["billing", "get-credits", "--account-id", ACCOUNT, "--start-date"],
+        )
+        self.assertEqual(calls[1][5], "2025-12-21")
+        self.assertEqual(got["live"], 1)
+
+    def test_the_account_id_is_in_no_output_or_error(self):
+        got, _ = self.fetch({"credits": [LIVE]})
+        self.assertNotIn(ACCOUNT, json.dumps(got))
+        self.assertNotIn(ACCOUNT, self.render(got))
+        denied = fc.AwsError(
+            f"aws billing get-credits exited 254: no access to {ACCOUNT}"
+        )
+        err, _ = self.fetch(denied)
+        self.assertNotIn(ACCOUNT, str(err))
+
+    def test_a_malformed_response_is_a_shape_error(self):
+        err, _ = self.fetch({"nope": []})
+        self.assertIsInstance(err, fc.AwsError)
+        self.assertIn("unexpected credits response", str(err))
+
+
 if __name__ == "__main__":
     unittest.main()

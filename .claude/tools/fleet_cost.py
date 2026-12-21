@@ -1493,6 +1493,165 @@ def guard_main(day: str, provisional: bool, as_json: bool) -> int:
     return 1 if check["flagged"] else 0
 
 
+# --------------------------------------------------------------------------- #
+# The AWS credits left.
+# --------------------------------------------------------------------------- #
+
+# The API refuses a start date more than a year back; the date bounds the query
+# window, and a grant begun before it is still returned while it is live.
+CREDITS_WINDOW_DAYS = 360
+
+
+def _credit_amount(obj: dict) -> float:
+    """One ``{currencyAmount, currencyCode}`` object -> dollars; any currency
+    but USD is an error naming it."""
+    code = obj["currencyCode"]
+    if code != "USD":
+        raise AwsError(f"credit in {code}, not USD")
+    return float(obj["currencyAmount"])
+
+
+def _credit_moment(value) -> datetime.datetime:
+    """A credit's timestamp: epoch seconds (a number or a numeric string) or an
+    ISO 8601 text, as the CLI prints either."""
+    if isinstance(value, bool):
+        raise TypeError("a boolean is no timestamp")
+    if isinstance(value, (int, float)) or (
+        isinstance(value, str) and value.replace(".", "", 1).isdigit()
+    ):
+        return datetime.datetime.fromtimestamp(float(value), datetime.timezone.utc)
+    moment = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=datetime.timezone.utc)
+    return moment
+
+
+def parse_credits(response: dict, now: datetime.datetime) -> dict:
+    """``get-credits`` -> the balance of the live credits. A credit is live
+    when it is ENABLED, not past its end date and has no exhaust date (an
+    expired grant is returned ENABLED with its full balance). ``left`` is the
+    estimate, open month included, a credit with no estimate counting at its
+    remaining amount; ``closed_left`` is the last closed bill's."""
+    live = []
+    for credit in response["credits"]:
+        if credit["creditStatus"] != "ENABLED" or credit.get("exhaustDate"):
+            continue
+        end = credit.get("endDate")
+        if end and _credit_moment(end) < now:
+            continue
+        live.append(credit)
+    if not live:
+        return {"live": 0}
+    initial = sum(_credit_amount(c["initialAmount"]) for c in live)
+    closed = sum(_credit_amount(c["remainingAmount"]) for c in live)
+    left = sum(
+        _credit_amount(
+            c["estimatedAmount"] if c.get("estimatedAmount") else c["remainingAmount"]
+        )
+        for c in live
+    )
+    ends = [_credit_moment(c["endDate"]) for c in live if c.get("endDate")]
+    return {
+        "live": len(live),
+        "left": left,
+        "spent": initial - left,
+        "initial": initial,
+        "closed_left": closed,
+        "expires": min(ends).date().isoformat() if ends else None,
+        "estimated": all(c.get("estimatedAmount") for c in live),
+    }
+
+
+def fetch_credits(now: datetime.datetime | None = None) -> dict:
+    """The live credits' balance. The account id is read at run time and kept
+    out of every value this returns, error text included."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    try:
+        account = str(aws(["sts", "get-caller-identity"])["Account"])
+    except SHAPE_ERRORS as exc:
+        raise _shape_error("caller identity", exc) from exc
+    start = (now - datetime.timedelta(days=CREDITS_WINDOW_DAYS)).date().isoformat()
+    try:
+        response = aws(
+            [
+                "billing",
+                "get-credits",
+                "--account-id",
+                account,
+                "--start-date",
+                start,
+            ]
+        )
+    except AwsError as exc:
+        raise AwsError(str(exc).replace(account, "<account>")) from None
+    try:
+        return parse_credits(response, now)
+    except AwsError:
+        raise
+    except SHAPE_ERRORS as exc:
+        raise _shape_error("credits", exc) from exc
+
+
+def render_credits(read: dict, doc: bool) -> list[str]:
+    """The CREDITS block of the start-up report, from ``fetch_credits``'s
+    result or ``{"error": <why>}``; ``doc`` swaps the aligned rows for bullets,
+    where Linear collapses the alignment."""
+    lead = "- " if doc else "  "
+    if read.get("error"):
+        return ["CREDITS", f"{lead}could not be read: {read['error']}"]
+    if not read.get("live"):
+        return ["CREDITS", f"{lead}no live credit"]
+
+    def whole(dollars: float) -> str:
+        return f"${dollars:,.0f}"
+
+    estimated = read["estimated"]
+    heading = (
+        "CREDITS (estimated by AWS, open month included)"
+        if estimated
+        else "CREDITS (at the last closed bill)"
+    )
+    left = whole(read["left"] if estimated else read["closed_left"])
+    spent = whole(read["spent"])
+    rows = [
+        ("left", f"{left} of {whole(read['initial'])}", left),
+        ("spent", spent, spent),
+    ]
+    if read.get("expires"):
+        expires = read["expires"]
+        if read["live"] > 1:
+            expires += f" (first of {read['live']} grants)"
+        rows.append(("expires", expires, None))
+    width = len(left)
+    lines = [heading]
+    for label, text, amount in rows:
+        if doc:
+            lines.append(f"- {label} {text}")
+        elif amount is None:
+            lines.append(f"  {label:<7}  {text}")
+        else:
+            pad = " " * (width - len(amount))
+            lines.append(f"  {label:<7}  {pad}{text}")
+    if estimated:
+        closed = f"at the last closed bill: {whole(read['closed_left'])} left"
+        lines.append(f"{lead}{closed}")
+    return lines
+
+
+def credits_main(as_json: bool) -> int:
+    try:
+        read = fetch_credits()
+    except AwsError as exc:
+        print(f"fleet_cost: {exc}", file=sys.stderr)
+        return 2
+    print(
+        json.dumps(read, indent=2)
+        if as_json
+        else "\n".join(render_credits(read, False))
+    )
+    return 0
+
+
 def money(dollars: float) -> str:
     return f"${dollars:,.2f}"
 
@@ -1994,9 +2153,13 @@ def main(argv: list[str] | None = None) -> int:
         choices=["verb"],
         help="add one breakdown row per day under its line",
     )
+    cmd = sub.add_parser("credits")
+    cmd.add_argument("--json", action="store_true", help="emit the balance as JSON")
     cmd = sub.add_parser("backfill-claude")
     cmd.add_argument("--dry-run", action="store_true", help="count, write nothing")
     args = parser.parse_args(argv)
+    if args.command == "credits":
+        return credits_main(args.json)
     if args.command == "local":
         return local_main(args.json, by_verb=args.by == "verb")
     if args.command == "backfill-claude":

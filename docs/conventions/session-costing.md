@@ -87,6 +87,20 @@ whose entry missed, as one packed line (model id, then the four figures in the
 order above), which you enter as the entry's four fields. Nothing writes the dev
 config for you.
 
+## The credits block
+
+The start-up report's CREDITS block, after COST, says how much of the AWS
+credits is left. `fleet_cost.py credits` reads it with `aws billing get-credits`
+(the account id comes from `aws sts get-caller-identity` at run time and is
+never written anywhere). The headline is AWS's **estimate, which includes the
+open month**; the last closed bill's balance sits on its own row. The response
+carries **no as-of time**, so the figure is only as fresh as the call. Only
+**live** credits count: `ENABLED`, not past their end date and with no exhaust
+date, since an expired grant still comes back `ENABLED` with its full balance.
+A failed read, a non-USD credit or a response of an unexpected shape leaves the
+block one row saying so; it never fails the pass. A read under a narrowed
+identity needs `billing:GetCredits` on `*`.
+
 ## The two thresholds
 
 - **A close estimate may run 1 to 2 percent under** the next digest's

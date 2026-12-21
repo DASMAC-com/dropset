@@ -3821,5 +3821,81 @@ class CostDayLineTests(unittest.TestCase):
         self.assertEqual(upkeep.digest_calibration(ctx)["friction"], self.FRICTION)
 
 
+CREDITS_READ = {
+    "live": 1,
+    "left": 184361.3,
+    "spent": 15638.7,
+    "initial": 200000.0,
+    "closed_left": 190444.2,
+    "expires": "2028-12-31",
+    "estimated": True,
+}
+
+
+class CreditsBlockTests(unittest.TestCase):
+    def report(self, credits_reply, aws_down=None):
+        base_run = FakeRun()
+        local = (0, PassTests.local_out(), "")
+
+        def run(cmd, timeout, cwd=None):
+            name = Path(cmd[1]).name if len(cmd) > 1 else ""
+            if name == "fleet_cost.py" and cmd[2] == "local":
+                return local
+            if name == "fleet_cost.py" and cmd[2] == "credits":
+                return credits_reply
+            if name == "fleet_cost.py":
+                return 0, json.dumps({"days": {}}), ""
+            return base_run(cmd, timeout, cwd)
+
+        ctx = make_ctx(run)
+        if aws_down:
+            ctx.data["auth"] = {"aws": aws_down}
+        result = run_pass(ctx, ("cost",))
+        steps = {s["step"]: s for s in ctx.steps}
+        return steps["credits"], render(result), render(result, doc=True)
+
+    def test_both_copies_put_the_block_between_cost_and_clean(self):
+        reply = (0, json.dumps(CREDITS_READ), "")
+        step, terminal, doc = self.report(reply)
+        self.assertTrue(step["ok"])
+        for text in (terminal, doc):
+            cost, credits, clean = (
+                text.index("COST ("),
+                text.index("CREDITS ("),
+                text.index("CLEAN ("),
+            )
+            self.assertLess(cost, credits)
+            self.assertLess(credits, clean)
+        self.assertIn("  left     $184,361 of $200,000", terminal)
+        self.assertIn("- left $184,361 of $200,000", doc)
+        # Never in the roll call, never a line to look at.
+        self.assertNotIn("credits", terminal.split("CLEAN (")[1])
+        self.assertNotIn("credits", terminal.split("COST (")[0])
+
+    def test_a_failed_read_is_the_one_row_and_never_a_finding(self):
+        for reply, why in (
+            (
+                (2, "", "fleet_cost: aws billing get-credits exited 254: denied\n"),
+                "denied",
+            ),
+            ((0, json.dumps({"left_over": 1}), ""), "unexpected credits response"),
+            ((0, "not json", ""), "unexpected credits response"),
+        ):
+            step, terminal, _ = self.report(reply)
+            self.assertTrue(step["ok"])
+            self.assertIn("could not be read:", terminal)
+            self.assertIn(why, terminal)
+            self.assertNotIn("credits", terminal.split("COST (")[0])
+
+    def test_no_aws_login_gives_the_gated_row_and_makes_no_read(self):
+        step, terminal, _ = self.report((2, "", "boom"), aws_down="aws sts failed")
+        self.assertIn("CREDITS\n  could not be read: not logged in to AWS", terminal)
+        self.assertNotIn("boom", terminal)
+
+    def test_the_account_id_never_reaches_the_report(self):
+        step, terminal, doc = self.report((0, json.dumps(CREDITS_READ), ""))
+        self.assertNotIn("123456789012", terminal + doc + json.dumps(step))
+
+
 if __name__ == "__main__":
     unittest.main()

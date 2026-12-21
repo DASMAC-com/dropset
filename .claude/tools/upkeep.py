@@ -269,6 +269,9 @@ FINDING_KEYS = (
 # The steps the Cost block draws as its table and drift line; a failed one is
 # also a `failed` item (named under NEEDS A LOOK in the `--all` report).
 COST_STEPS = ("local-cost", "fleet-cost")
+# The credits step is the CREDITS block's alone: never a roll-call name, never
+# a line to look at.
+CREDITS_STEP = "credits"
 # The analyst's item kinds (:func:`analyst_items`): a `fix` tick runs its one
 # command; an `operator` item only the operator can act on, its tick meaning
 # done; a `hand` tick sends the curator one line to file; a `failed` step's
@@ -1240,7 +1243,40 @@ def step_cost(ctx: Ctx) -> None:
             days=[cost_day_line(d, s) for d, s in days],
             drift=drift_line(report, days, flagged),
         )
+    step_credits(ctx, aws_down)
     step_spend_guard(ctx, aws_down)
+
+
+def step_credits(ctx: Ctx, aws_down: str | None) -> None:
+    """The CREDITS block's read: the live AWS credits left. It never fails the
+    pass and is never a finding: a read that fails is the block's one row, and
+    the step is rendered nowhere else."""
+    if aws_down:
+        read = {"error": "not logged in to AWS"}
+    else:
+        rc, out, err = ctx.tool(
+            "fleet_cost.py", "credits", "--json", timeout=TIMEOUT_COST
+        )
+        read = {}
+        if rc == 0:
+            try:
+                parsed = json.loads(out)
+                if isinstance(parsed, dict) and (
+                    parsed.get("live") == 0 or "left" in parsed
+                ):
+                    read = parsed
+            except ValueError:
+                pass
+            if not read:
+                read = {"error": "unexpected credits response"}
+        else:
+            why = first_line(err).removeprefix("fleet_cost: ")
+            read = {"error": why or f"fleet_cost.py exited {rc}"}
+    ctx.record(
+        CREDITS_STEP,
+        read.get("error") or f"{read.get('live', 0)} live credit(s)",
+        credits=read,
+    )
 
 
 def step_spend_guard(ctx: Ctx, aws_down: str | None) -> None:
@@ -2382,7 +2418,7 @@ def render(
     if notes:
         lines += [one_line(n) for n in notes] + [""]
     look = [s for s in steps if step_kind(s) == ATTENTION]
-    rest = [s for s in steps if s["step"] not in COST_STEPS]
+    rest = [s for s in steps if s["step"] not in (*COST_STEPS, CREDITS_STEP)]
     done = [s for s in rest if step_kind(s) == CHANGED]
     clean = [s["step"] for s in rest if step_kind(s) == CLEAN]
     if look:
@@ -2396,6 +2432,9 @@ def render(
     cost = cost_lines(steps, doc)
     if cost:
         lines += cost + [""]
+    credits = next((s for s in steps if s["step"] == CREDITS_STEP), None)
+    if credits:
+        lines += fleet_cost.render_credits(credits.get("credits") or {}, doc) + [""]
     roll = f"CLEAN ({len(clean)}): " + (", ".join(clean) or "none")
     if doc:
         lines.append(roll)
@@ -2431,7 +2470,9 @@ ROW_STEP = {
         ),
         "checks",
     ),
-    **dict.fromkeys(("local-cost", "fleet-cost", "spend-cap", "rate-ceiling"), "cost"),
+    **dict.fromkeys(
+        ("local-cost", "fleet-cost", "credits", "spend-cap", "rate-ceiling"), "cost"
+    ),
     "true-up": "digest",
     # The PR set and the board's verdict feed the prune, which runs them first
     # (`STEP_NEEDS`), so a retry of either sees its effect through.
