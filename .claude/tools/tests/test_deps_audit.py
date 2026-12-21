@@ -197,6 +197,23 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(found["RUSTSEC-2026-0002"]["severity"], "warning")
         self.assertIn("unsound", found["RUSTSEC-2026-0002"]["title"])
         self.assertIn("yanked:spin@0.9.8", found)
+        # A yanked crate is fixed by `cargo update`, never left as no fix.
+        self.assertEqual(found["yanked:spin@0.9.8"]["fixed"], deps_audit.YANK_FIX)
+        # A warning's own patched range still wins.
+        self.assertEqual(found["RUSTSEC-2026-0002"]["fixed"], ">=0.16.3")
+
+    def test_the_default_json_view_is_the_actionable_set(self):
+        reasons, _ = parse_ignores(IGNORES)
+        s = summarize(parse_cargo(CARGO) + parse_pnpm(PNPM), reasons, None, [])
+        view = deps_audit.actionable(s)
+        self.assertNotIn("findings", view)
+        self.assertNotIn("ignored", view)
+        self.assertTrue(all(not a["ignored"] for a in view["advisories"]))
+        self.assertEqual(view["ignored_count"], len(s["ignored"]))
+        live = {a["id"] for a in view["advisories"]}
+        self.assertEqual(set(view["fixed"]) | set(view["unfixed"]), live)
+        self.assertIn("yanked:spin@0.9.8", view["fixed"])
+        self.assertLess(len(json.dumps(view)), len(json.dumps(s)))
 
     def test_pnpm_keys_by_ghsa_and_folds_findings(self):
         found = {f["id"]: f for f in parse_pnpm(PNPM)}

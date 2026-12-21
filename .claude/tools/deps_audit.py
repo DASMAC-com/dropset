@@ -74,11 +74,15 @@ reads a list in the store's format (a second machine's path) and skips,
 counting, ids already present. A list file the store lacks reads as empty, so
 restore all three (``import`` once per ecosystem) before the next audit.
 
-**The advisory list.** ``--json`` always carries ``advisories``: every finding,
-ignored ones included, as ``id``, ``ecosystem`` (``rust`` / ``javascript`` /
+**The advisory list.** ``--json`` prints the actionable set: ``advisories``,
+the live unignored rows, as ``id``, ``ecosystem`` (``rust`` / ``javascript`` /
 ``actions``), ``severity``, ``package``, ``fixed`` (``null`` with no patched
-release) and ``ignored``, plus ``version`` and ``title``.
-``--advisories-out PATH`` writes the same list, stamped, for ``deps_bumps.py``;
+release) and ``ignored``, plus ``version`` and ``title``; ``fixed`` and
+``unfixed``, the live ids split by whether a fix exists; ``ignored_count``;
+and the due and stale ignores, pins and stale images. ``--json --full`` adds
+the ignored rows and the ranked ``findings``. A yanked crate's fix is
+``cargo update``, never an ignore tick.
+``--advisories-out PATH`` writes the full list, stamped, for ``deps_bumps.py``;
 the upkeep pass keeps PATH beside its stamp. A live high or critical advisory
 with no fix is listed under the head as **awaiting a fix**: it is never filed,
 and becomes an ignore only on the operator's word.
@@ -156,6 +160,8 @@ ECOSYSTEMS = {"cargo": "rust", "pnpm": "javascript", "actions": "actions"}
 # ride along for the task body.
 ADVISORY_FIELDS = ("id", "ecosystem", "severity", "package", "fixed", "ignored")
 NO_FIX = "no fix"
+# A yanked crate is fixed by the lockfile moving, never by an ignore tick.
+YANK_FIX = "cargo update"
 NPM_UNPATCHED = "<0.0.0"
 
 # The cargo-audit release `--install` builds; bump it deliberately, by hand.
@@ -541,7 +547,7 @@ def parse_cargo(data: dict) -> list[dict]:
                     "fixed": ", ".join(
                         (warn.get("versions") or {}).get("patched") or []
                     )
-                    or NO_FIX,
+                    or (YANK_FIX if kind == "yanked" else NO_FIX),
                     "title": f"{kind}: {adv.get('title') or 'yanked from crates.io'}",
                     "paths": [],
                 }
@@ -989,6 +995,23 @@ def advisory(f: dict, ignored: bool) -> dict:
     }
 
 
+def actionable(summary: dict) -> dict:
+    """The default ``--json`` view: live advisories split into ``fixed`` and
+    ``unfixed``, the due and stale ignores, the pins and stale images. The
+    ignored rows and the ranked ``findings`` stay behind ``--full``."""
+    live = [a for a in summary.get("advisories", []) if not a["ignored"]]
+    out = {
+        k: v
+        for k, v in summary.items()
+        if k not in ("findings", "advisories", "ignored")
+    }
+    out["advisories"] = live
+    out["fixed"] = [a["id"] for a in live if a["fixed"]]
+    out["unfixed"] = [a["id"] for a in live if not a["fixed"]]
+    out["ignored_count"] = len(summary.get("ignored", []))
+    return out
+
+
 def summarize(
     findings: list[dict],
     ignores: dict[str, dict],
@@ -1301,9 +1324,7 @@ def main(argv: list[str] | None = None) -> int:
         advisories_out=args.advisories_out,
     )
     if args.json:
-        if not args.full:
-            summary.pop("findings")
-        print(json.dumps(summary, indent=2))
+        print(json.dumps(summary if args.full else actionable(summary), indent=2))
     else:
         print(render(summary, args.full))
     if summary["errors"]:
