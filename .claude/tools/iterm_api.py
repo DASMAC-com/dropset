@@ -460,6 +460,44 @@ def raise_need(tty: str | None = None) -> str:
     return f"need: raised for {tty}"
 
 
+def done_ask_path(tty: str) -> Path:
+    """The done-ask sentinel the reorderer reads for the tab on ``tty``."""
+    prefix = os.environ.get(STATE_PREFIX_ENV) or DEFAULT_STATE_PREFIX
+    return Path(f"{prefix}{os.path.basename(tty)}.doneask")
+
+
+def mark_done_ask(tty: str | None = None) -> str:
+    """Mark the caller's tab as asking "mark it Done?"; one report line.
+
+    The sentinel holds the tab's session UUID (the bare tail of
+    ``ITERM_SESSION_ID``), so the reorderer deletes one left on a reused tty.
+    Its mtime is the seniority inside the group. Best effort: no tty is a
+    report, not an error.
+    """
+    tty = tty or caller_tty()
+    if not tty:
+        return "done-ask: no caller tty; the mark is not written"
+    path = done_ask_path(tty)
+    uuid = os.environ.get("ITERM_SESSION_ID", "").rsplit(":", 1)[-1]
+    try:
+        path.write_text(f"{uuid}\n", encoding="utf-8")
+    except OSError as exc:
+        return f"done-ask: could not write {path}: {exc}"
+    return f"done-ask: marked {tty}"
+
+
+def clear_done_ask(tty: str | None = None) -> str:
+    """Remove the caller's done-ask mark once the question is answered."""
+    tty = tty or caller_tty()
+    if not tty:
+        return "done-clear: no caller tty; nothing to clear"
+    try:
+        done_ask_path(tty).unlink(missing_ok=True)
+    except OSError as exc:
+        return f"done-clear: could not remove the mark on {tty}: {exc}"
+    return f"done-clear: cleared {tty}"
+
+
 def first_order(tabs: list, target) -> list | None:
     """``tabs`` with ``target`` moved to the front, or None when it is absent or
     already first (no reorder is owed)."""
@@ -944,10 +982,17 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["need"]:
         print(raise_need())
         sys.exit(0)
+    if sys.argv[1:] == ["done-ask"]:
+        print(mark_done_ask())
+        sys.exit(0)
+    if sys.argv[1:] == ["done-clear"]:
+        print(clear_done_ask())
+        sys.exit(0)
     print(__doc__.strip().splitlines()[0], file=sys.stderr)
     print(
         "This module is a library, save `need` (raise the needs-the-operator "
-        "flag); a session parks its tab through close_session.py, which also "
+        "flag) and `done-ask` / `done-clear` (mark and unmark a tab asking to "
+        "be marked Done); a session parks its tab through close_session.py, which also "
         "ends the client.",
         file=sys.stderr,
     )

@@ -22,6 +22,7 @@ import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 import iterm_api
 from tests import dev_config_fixture
@@ -1291,6 +1292,39 @@ class RaiseNeed(unittest.TestCase):
             check=False,
         )
         self.assertEqual(bare.returncode, 2)
+
+
+class DoneAskMark(unittest.TestCase):
+    """`done-ask` writes the sentinel the reorderer reads; `done-clear`
+    removes it."""
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.prefix = os.path.join(tmp.name, "iterm-color-")
+        patcher = mock.patch.dict(os.environ, {iterm_api.STATE_PREFIX_ENV: self.prefix})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(setattr, iterm_api, "caller_tty", iterm_api.caller_tty)
+        iterm_api.caller_tty = lambda: "/dev/ttys042"
+
+    def test_the_mark_holds_the_session_uuid(self):
+        with mock.patch.dict(os.environ, {"ITERM_SESSION_ID": "w0t1p0:ABC-123"}):
+            line = iterm_api.mark_done_ask()
+        path = Path(f"{self.prefix}ttys042.doneask")
+        self.assertEqual(path.read_text(encoding="utf-8"), "ABC-123\n")
+        self.assertIn("/dev/ttys042", line)
+
+    def test_clearing_removes_it_and_is_harmless_twice(self):
+        iterm_api.mark_done_ask()
+        iterm_api.clear_done_ask()
+        iterm_api.clear_done_ask()
+        self.assertFalse(Path(f"{self.prefix}ttys042.doneask").exists())
+
+    def test_no_tty_writes_nothing(self):
+        iterm_api.caller_tty = lambda: None
+        self.assertIn("not written", iterm_api.mark_done_ask())
+        self.assertEqual(os.listdir(os.path.dirname(self.prefix)), [])
 
 
 if __name__ == "__main__":

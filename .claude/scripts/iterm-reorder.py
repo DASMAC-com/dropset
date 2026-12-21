@@ -4,13 +4,17 @@
 A single app-level daemon that keeps each iTerm2 window's tabs sorted into
 attention groups so you can park at position 1 and sweep toward last:
 
-    [ yellow: any kind ] [ green board ] [ closed ] [ promoted ]
+    [ yellow: any kind ] [ green board ] [ done ask ] [ closed ] [ promoted ]
     [ green chores ] [ green executors ] [ green designs ]
     [ the rest ] [ analyze ] [ plan ] [ curate ]
 
 * Yellow: a tab at a permission prompt, whatever its kind — before every
   green tab. Inside yellow the kinds run board, chores, executors, designs.
 * Green board: a curator or scheduler tab (`BOARD_ROLES`) wanting a reply.
+* Done ask: a green tab whose tty carries a live done-ask sentinel
+  (`.doneask`, written by `iterm_api.py done-ask` when `post-merge` puts its
+  "mark it Done?" question, deleted when it is answered), seniority by when
+  the mark was written.
 * Closed: a tab whose tty carries a live parked sentinel (`.parked`, written
   by the session close), whatever its kind or role.
 * Promoted: a green chore, executor or design tab that has waited past its
@@ -97,6 +101,7 @@ _STATE_ASSIGNMENT = re.compile(r'^(STATE_[A-Z]+)="([0-9a-fA-F]{6})"', re.MULTILI
 GROUPS = (
     "yellow",
     "board",
+    "doneask",
     "closed",
     "promoted",
     "chores",
@@ -235,6 +240,24 @@ def _clear_stale_parked(name: str, session_uuid: str | None) -> None:
             path.unlink(missing_ok=True)
 
 
+def _read_done_ask(tty: str, session_uuid: str | None = None) -> bool:
+    """Whether the tab on ``tty`` carries a live done-ask sentinel.
+
+    The sentinel holds the asking tab's session UUID, as the parked one does,
+    so one left on a reused tty (the client died with the question open) is
+    stale (`parked_is_stale`) and is deleted here, never read as a mark.
+    """
+    sentinel = Path(f"{STATE_PREFIX}{tty.rsplit('/', 1)[-1]}.doneask")
+    try:
+        text = sentinel.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return False
+    if parked_is_stale(text, session_uuid):
+        sentinel.unlink(missing_ok=True)
+        return False
+    return True
+
+
 def _read_state(tty: str, session_uuid: str | None = None) -> tuple[str | None, bool]:
     """``(color, closed)`` for the tab on ``tty`` (``/dev/ttysNNN``): its color
     group from the state file, and whether its parked sentinel is live.
@@ -308,6 +331,7 @@ class TabView:
     kind: str | None = None  # a worker kind
     closed: bool = False  # a live parked sentinel
     cap: float | None = None  # promotion cap, seconds
+    done_ask: bool = False  # a live done-ask sentinel
 
 
 @dataclass
@@ -315,21 +339,25 @@ class _Held:
     """The per-tab state a queue keeps between polls."""
 
     color: str
-    phase: str | None  # "waiting", "closed" or None
+    phase: str | None  # "waiting", "doneask", "closed" or None
     seq: int = 0
     waited: float = 0.0
     closed: bool = False  # the sentinel, whatever the phase
 
 
 def phase_of(view: TabView) -> str | None:
-    """Whether ``view`` is waiting, closed, or neither — what seniority keys on.
+    """Whether ``view`` is waiting, asking to be marked Done, closed, or
+    neither — what seniority keys on.
 
-    Yellow is waiting even on a closed tab: a prompt outranks the close.
+    Yellow is waiting even on a closed tab: a prompt outranks the close. A
+    closed tab is closed even with a done-ask mark: the close answered it.
     """
     if view.color == "yellow":
         return "waiting"
     if view.closed:
         return "closed"
+    if view.done_ask and view.color == "green":
+        return "doneask"
     return "waiting" if view.color == "green" else None
 
 
@@ -402,6 +430,8 @@ class Queue:
         if view.color == "green":
             if kind == "board":
                 return "board", 0
+            if view.done_ask:
+                return "doneask", 0
             if view.cap is not None and held.waited >= view.cap:
                 return "promoted", 0
             return kind, 0
@@ -465,13 +495,14 @@ async def _view(tab) -> TabView:
     session = tab.current_session
     if session is None:
         return TabView(tab.tab_id)
-    color, closed = "neutral", False
+    color, closed, done_ask = "neutral", False, False
     tty = await session.async_get_variable("tty")
     if tty:
-        # `session_id` is the bare UUID, the form the sentinel holds.
+        # `session_id` is the bare UUID, the form the sentinels hold.
         color, closed = _read_state(tty, session.session_id)
+        done_ask = _read_done_ask(tty, session.session_id)
     role, kind, cap = await _tab_markers(tab)
-    return TabView(tab.tab_id, color, role, kind, closed, cap)
+    return TabView(tab.tab_id, color, role, kind, closed, cap, done_ask)
 
 
 async def _reorder_window(window, queue: Queue, now: float) -> list:
