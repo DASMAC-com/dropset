@@ -399,16 +399,29 @@ out on every exit, its starts' early refusals included; a daily verb refusing
 before it (the `dev` pre-launch's AWS gate) or never reaching it (the
 pre-launch, whose tabs open elsewhere) leaves the tab warm until a later launch
 signs out or it idles out; no agent starts there. A failed signout warns and
-does not stop the launch. Agents still use 1Password through the make targets
-that wrap their consumer in `op run`; the first such run in a session prompts
-the operator again — the frontend dev server and the collectors' start included,
-inside the session. Commit signing is untouched: it goes through the 1Password
-SSH agent, not the CLI sign-in.
+does not stop the launch. Today the make targets that wrap their consumer in
+`op run` (the frontend dev server and the collectors' start) are the one other
+1Password path an agent can start, and the first such run in a session prompts
+the operator again; "An agent's 1Password access is limited", below, is the
+rule that path falls outside. Commit signing is untouched: it goes through the
+1Password SSH agent, not the CLI sign-in.
 
 **Never a day-long sign-in.** Signing the CLI in once a day would authorize
 every process in the login session against the whole account, agent shells
 included, and the launch's own sign-out could not survive it: the first launch
 to sign out would end it for every tab after.
+
+### An agent's 1Password access is limited
+
+An agent session holds only the three session keys the launcher resolves for it
+(`secrets.linear_api_key_ref`, `secrets.github_mcp_pat_ref` and
+`secrets.bedrock_api_key_ref`) and uses 1Password for commit signing. It runs no
+other 1Password read, and the operator refuses a prompt for anything else. The
+guards refuse a typed `op` call and the key items by name; they do not see a
+make recipe, so the two `op run` make targets above are a gap the rule does not
+yet enforce, and closing it is a separate task. This rule changes no tool, hook
+or deny rule. The redesign of agent secret access is a separate design, and this
+section is replaced when it lands.
 
 ### The hand-off to a dispatched tab
 
