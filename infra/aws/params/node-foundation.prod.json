@@ -9,7 +9,7 @@
   },
   {
     "ParameterKey": "ProdSyncEnabled",
-    "ParameterValue": "false"
+    "ParameterValue": "true"
   },
   {
     "ParameterKey": "StagingSyncEnabled",

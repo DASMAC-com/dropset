@@ -440,12 +440,20 @@ fn run() -> ExitCode {
     // file, the manifest's load and the writer that stores through it. A
     // failure stops the start. A stop signal sent meanwhile waits on the
     // stream until the migration returns, and the run acts on it first.
+    // With `DROPSET_NODE_DB_MODE` `none` there is no opener: nothing is
+    // migrated, the manifest is the empty one, and the `record` module,
+    // which the settings already leave out, registers nothing.
     let migrated = tokio.block_on(async {
-        let opener = db::Opener::load(settings.db().clone()).await;
-        db::migrate(&opener).await.map(|()| opener)
+        match settings.db() {
+            Some(db) => {
+                let opener = db::Opener::load(db.clone()).await;
+                db::migrate(&opener).await.map(|()| Some(Arc::new(opener)))
+            }
+            None => Ok(None),
+        }
     });
     let opener = match migrated {
-        Ok(opener) => Arc::new(opener),
+        Ok(opener) => opener,
         Err(error) => {
             log.log(&Line::MigrationRefused {
                 error: error.to_string(),
@@ -466,11 +474,14 @@ fn run() -> ExitCode {
     // it first. Before the rest of setup, whose state store is built over
     // its markets.
     // Its ingest tasks are built through the reload's own function, so two
-    // tasks with one id refuse the start as they refuse a reload.
+    // tasks with one id refuse the start as they refuse a reload. With no
+    // database the manifest is the empty one.
     let build_ingest: runtime::reload::BuildFn = Box::new(ingest::ingest_spec);
-    let loaded = tokio
-        .block_on(manifest::load(&opener, &settings.rpc_chains()))
-        .and_then(
+    let loaded = match &opener {
+        Some(opener) => tokio.block_on(manifest::load(opener, &settings.rpc_chains())),
+        None => Ok(Arc::new(manifest::Manifest::empty())),
+    };
+    let loaded = loaded.and_then(
             |manifest| match runtime::reload::build_tasks(&build_ingest, &manifest) {
                 Ok(tasks) => Ok((manifest, tasks)),
                 Err(id) => Err(manifest::LoadError::Refused {
@@ -516,19 +527,23 @@ fn run() -> ExitCode {
         Arc::clone(&parts.queue),
         parts.in_hand.clone(),
     );
-    let sink_opener = Arc::clone(&opener);
-    if let Err(error) =
-        writer::run::register(&mut supervisor, settings.modules(), parts, sink_opener)
-    {
-        unreachable!("a new supervisor takes its one writer: {error}");
-    }
-    let retention_parts = retention::RetentionParts {
-        opener: Arc::clone(&opener),
-        log: Arc::clone(&log) as Arc<dyn records::RecordsLog>,
-        clock: Arc::new(model::UnixMicros::now),
-    };
-    if let Err(error) = retention::register(&mut supervisor, settings.modules(), retention_parts) {
-        unreachable!("a new supervisor takes its one retention job: {error}");
+    if let Some(opener) = &opener {
+        let sink_opener = Arc::clone(opener);
+        if let Err(error) =
+            writer::run::register(&mut supervisor, settings.modules(), parts, sink_opener)
+        {
+            unreachable!("a new supervisor takes its one writer: {error}");
+        }
+        let retention_parts = retention::RetentionParts {
+            opener: Arc::clone(opener),
+            log: Arc::clone(&log) as Arc<dyn records::RecordsLog>,
+            clock: Arc::new(model::UnixMicros::now),
+        };
+        if let Err(error) =
+            retention::register(&mut supervisor, settings.modules(), retention_parts)
+        {
+            unreachable!("a new supervisor takes its one retention job: {error}");
+        }
     }
     for spec in ingest_tasks.into_values() {
         if let Err(error) = supervisor.register(spec) {
@@ -537,11 +552,18 @@ fn run() -> ExitCode {
     }
     handoff.hand_on(&manifest);
     let rpc_chains = settings.rpc_chains();
+    // With no database a reload reads the empty manifest again, so it
+    // changes nothing.
     let reloader = runtime::reload::Reloader {
         load: Box::new(move || {
-            let opener = Arc::clone(&opener);
+            let opener = opener.clone();
             let rpc_chains = rpc_chains.clone();
-            Box::pin(async move { manifest::load(&opener, &rpc_chains).await })
+            Box::pin(async move {
+                match opener {
+                    Some(opener) => manifest::load(&opener, &rpc_chains).await,
+                    None => Ok(Arc::new(manifest::Manifest::empty())),
+                }
+            })
         }),
         build: build_ingest,
         handoff,

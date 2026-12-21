@@ -20,6 +20,9 @@ Conditions:
   KrakenSet: !Equals
   - !Ref 'KrakenSecrets'
   - 'true'
+  NoDatabase: !Equals
+  - !Ref 'DatabaseMode'
+  - 'none'
   ProdDatabase: !Equals
   - !Ref 'DatabaseMode'
   - 'prod'
@@ -75,7 +78,8 @@ Parameters:
     - 'clone'
     Default: 'none'
     Description: >-
-      none: no database variable, no database resource. prod: the prod
+      none: DROPSET_NODE_DB_MODE none, no other database variable, no
+      database resource. prod: the prod
       database's host and name as plain variables (prod only), the host
       imported from the database stack's
       <SharedStackName>-prod-database-endpoint export. clone: the staging
@@ -220,6 +224,13 @@ Resources:
         # H3. /tmp exists in the image and is writable by uid 10001.
         - Name: 'DROPSET_NODE_RUN_DIR'
           Value: '/tmp'
+        # In none mode the node is told so, and then starts with no database
+        # rather than refusing the missing host and name.
+        - !If
+          - 'NoDatabase'
+          - Name: 'DROPSET_NODE_DB_MODE'
+            Value: 'none'
+          - !Ref 'AWS::NoValue'
         # C4. Plain values, not secrets: the node logs in through IAM. The
         # host is imported only in prod mode, so a stack in another mode
         # reads no database export.

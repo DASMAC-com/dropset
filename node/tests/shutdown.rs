@@ -11,7 +11,7 @@
 //! Every line it writes to standard output is one JSON object, `ts`,
 //! `level` and `msg` first, its `msg` one in the table of lines. A test
 //! that starts the node past setup runs on a database of its own on the
-//! shared Postgres.
+//! shared Postgres, save the one that starts it with no database.
 
 #![cfg(unix)]
 
@@ -387,6 +387,58 @@ fn a_bad_environment_prints_every_error_and_exits_two() {
          dropset-node: settings: DROPSET_NODE_QUEUE_MB: expected a whole number, got \"big\"\n",
         "standard error"
     );
+}
+
+/// With `DROPSET_NODE_DB_MODE` `none` and no database variable, as the
+/// service stack's `none` mode runs it, the node starts with no database:
+/// no migration, the empty manifest, no `record` module whatever
+/// `DROPSET_NODE_ENABLE` says, so its stop has no writer to report.
+#[test]
+fn mode_none_starts_with_no_database_and_stops_cleanly() {
+    let run_dir = RunDir::new("no-database");
+    let mut child = node(&[
+        ("DROPSET_NODE_DB_MODE", "none"),
+        ("DROPSET_NODE_ENABLE", "ingest,record"),
+    ])
+    .env("DROPSET_NODE_RUN_DIR", run_dir.path())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .expect("spawn dropset-node");
+    let mut stdout = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
+    let mut stderr = child.stderr.take().expect("piped stderr");
+    let node = Reap(child);
+    let msgs = tabled_msgs();
+    let mut next = || {
+        let line = stdout.next().expect("a line").expect("utf-8 stdout");
+        log_line(&line, &msgs)
+    };
+    assert_eq!(next()["msg"], "started");
+    let mut line = next();
+    while line["msg"] == "setting" {
+        let name = line["name"].as_str().expect("a name");
+        assert!(
+            name == "DROPSET_NODE_DB_MODE" || !name.starts_with("DROPSET_NODE_DB_"),
+            "a database setting logged: {line}"
+        );
+        line = next();
+    }
+    assert_eq!(line["msg"], "manifest loaded", "{line}");
+    assert_eq!(line["markets"], 0, "{line}");
+    let beat = next();
+    assert_eq!((&beat["msg"], &beat["n"]), (&"heartbeat".into(), &0.into()));
+    assert!(run_dir.pid_file().exists(), "the pid file is written");
+
+    kill("-TERM", node.0.id());
+    let rest: Vec<String> = std::iter::from_fn(|| stdout.next())
+        .map(|line| log_line(&line.expect("utf-8 stdout"), &msgs)["msg"].to_string())
+        .collect();
+    assert_eq!(rest, ["\"stopping\"", "\"shutting down\""]);
+    let mut node = node;
+    assert_eq!(node.0.wait().expect("wait").code(), Some(0));
+    let mut errors = String::new();
+    stderr.read_to_string(&mut errors).expect("read stderr");
+    assert_eq!(errors, "", "nothing on standard error");
 }
 
 /// Nothing listens on port 1, so the migration is refused at the connect,

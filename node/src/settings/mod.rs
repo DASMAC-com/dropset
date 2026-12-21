@@ -39,6 +39,7 @@ pub(crate) const HEARTBEAT_SECS: &str = "DROPSET_NODE_HEARTBEAT_SECS";
 pub(crate) const SAMPLE_SECS: &str = "DROPSET_NODE_SAMPLE_SECS";
 pub(crate) const WORKER_THREADS: &str = "DROPSET_NODE_WORKER_THREADS";
 pub(crate) const RUN_DIR: &str = "DROPSET_NODE_RUN_DIR";
+pub(crate) const DB_MODE: &str = "DROPSET_NODE_DB_MODE";
 pub(crate) const DB_HOST: &str = "DROPSET_NODE_DB_HOST";
 pub(crate) const DB_NAME: &str = "DROPSET_NODE_DB_NAME";
 pub(crate) const DB_PORT: &str = "DROPSET_NODE_DB_PORT";
@@ -137,7 +138,10 @@ impl Db {
 /// every secret field prints a host or `[REDACTED]`.
 #[derive(Debug)]
 pub struct Settings {
+    /// The modules that run: those enabled, less `record` with no database.
     modules: Modules,
+    /// The modules `DROPSET_NODE_ENABLE` names, for the start log.
+    enabled: Modules,
     queue_bytes: usize,
     fee_refresh: Duration,
     heartbeat: Duration,
@@ -146,7 +150,8 @@ pub struct Settings {
     worker_threads: usize,
     /// The directory the pid file is written to.
     run_dir: PathBuf,
-    db: Db,
+    /// `None` when `DROPSET_NODE_DB_MODE` is `none`.
+    db: Option<Db>,
     rpc: RpcMap,
     kraken: Option<KrakenCredentials>,
     coinbase: Option<CoinbaseCredentials>,
@@ -185,15 +190,17 @@ impl Settings {
         &self.run_dir
     }
 
-    /// The modules switched on.
+    /// The modules that run: those switched on, less `record` when the node
+    /// has no database, since it stores to one.
     pub fn modules(&self) -> &Modules {
         &self.modules
     }
 
     /// The database the node migrates at start, reads its manifest from
-    /// and stores to.
-    pub fn db(&self) -> &Db {
-        &self.db
+    /// and stores to; `None` when `DROPSET_NODE_DB_MODE` is `none`, and the
+    /// node then starts on the empty manifest with nothing stored.
+    pub fn db(&self) -> Option<&Db> {
+        self.db.as_ref()
     }
 
     /// The chains that have an RPC variable, by the name the variable
@@ -230,19 +237,25 @@ impl Settings {
             let from = if set { Origin::Set } else { Origin::Unset };
             setting(var, None, None, from)
         };
-        let modules: Vec<&str> = self.modules.0.iter().map(|m| m.name()).collect();
+        let modules: Vec<&str> = self.enabled.0.iter().map(|m| m.name()).collect();
         let mut lines = Vec::new();
-        if let DbAuth::Iam { region } = &self.db.auth {
-            lines.push(setting(AWS_REGION, Some(region.clone()), None, Origin::Set));
+        let mode = if self.db.is_some() {
+            "postgres"
+        } else {
+            "none"
+        };
+        lines.push(line(DB_MODE, mode.to_owned()));
+        // With no database, its variables are unset by rule and not logged.
+        if let Some(db) = &self.db {
+            if let DbAuth::Iam { region } = &db.auth {
+                lines.push(setting(AWS_REGION, Some(region.clone()), None, Origin::Set));
+            }
+            lines.push(line(DB_HOST, db.host.clone()));
+            lines.push(line(DB_NAME, db.name.clone()));
+            lines.push(secret(DB_PASSWORD, matches!(db.auth, DbAuth::Password(_))));
+            lines.push(line(DB_PORT, db.port.to_string()));
+            lines.push(line(DB_USER, db.user.clone()));
         }
-        lines.push(line(DB_HOST, self.db.host.clone()));
-        lines.push(line(DB_NAME, self.db.name.clone()));
-        lines.push(secret(
-            DB_PASSWORD,
-            matches!(self.db.auth, DbAuth::Password(_)),
-        ));
-        lines.push(line(DB_PORT, self.db.port.to_string()));
-        lines.push(line(DB_USER, self.db.user.clone()));
         lines.push(line(ENABLE, modules.join(",")));
         lines.push(line(
             FEE_REFRESH_SECS,

@@ -34,7 +34,7 @@ const EXCHANGE: [&str; 4] = [
 ];
 
 /// Every plain and database variable this loader reads.
-const READ: [&str; 12] = [
+const READ: [&str; 13] = [
     ENABLE,
     QUEUE_MB,
     FEE_REFRESH_SECS,
@@ -42,6 +42,7 @@ const READ: [&str; 12] = [
     SAMPLE_SECS,
     WORKER_THREADS,
     RUN_DIR,
+    DB_MODE,
     DB_HOST,
     DB_NAME,
     DB_PORT,
@@ -324,6 +325,31 @@ impl Reader {
         })
     }
 
+    /// The database by `DROPSET_NODE_DB_MODE`: `postgres`, the default,
+    /// requires the database block as [`Reader::db`] reads it; `none` reads
+    /// none of it, reporting each database variable that is set anyway, and
+    /// yields `Some(None)`. `None` once reported.
+    fn db_by_mode(&mut self) -> Option<Option<Db>> {
+        match self.raw(DB_MODE) {
+            Raw::Bad => None,
+            Raw::Unset => self.db().map(Some),
+            Raw::Value(mode) if mode == "postgres" => self.db().map(Some),
+            Raw::Value(mode) if mode == "none" => {
+                let before = self.errors.len();
+                for var in [DB_HOST, DB_NAME, DB_PORT, DB_USER, DB_PASSWORD] {
+                    if self.values.contains_key(var) {
+                        self.errors.push(SettingsError::NoDatabase { var });
+                    }
+                }
+                (self.errors.len() == before).then_some(None)
+            }
+            Raw::Value(value) => {
+                self.errors.push(SettingsError::UnknownDbMode { value });
+                None
+            }
+        }
+    }
+
     /// The names that were set, for the start log's `set` or `default`.
     fn set(&self) -> BTreeSet<&'static str> {
         READ.into_iter()
@@ -386,7 +412,7 @@ where
     // loop cannot stop the heartbeat.
     let worker_threads = r.whole(WORKER_THREADS, 4, 2, 64);
     let run_dir = run_dir(&mut r);
-    let db = r.db();
+    let db = r.db_by_mode();
     let rpc = r.rpc();
     let kraken_key_id = r.secret(KRAKEN_KEY_ID, secrets::kraken_key_id);
     let kraken_secret = r.secret(KRAKEN_SECRET, secrets::kraken_secret);
@@ -404,8 +430,17 @@ where
     );
     let set = r.set();
     let settings = (|| {
+        let enabled = modules?;
+        let db = db?;
+        let mut running = enabled.clone();
+        // The record module stores to the database, so with none it does
+        // not run, whatever the list says.
+        if db.is_none() {
+            running.0.remove(&Module::Record);
+        }
         Some(Settings {
-            modules: modules?,
+            modules: running,
+            enabled,
             // At most 4096 MiB, which fits a 64-bit `usize`.
             queue_bytes: usize::try_from(queue_mb?).ok()? << 20,
             fee_refresh: Duration::from_secs(fee_refresh?),
@@ -413,7 +448,7 @@ where
             sample: Duration::from_secs(sample?),
             worker_threads: usize::try_from(worker_threads?).ok()?,
             run_dir: run_dir?,
-            db: db?,
+            db,
             rpc: rpc?,
             kraken: kraken?,
             coinbase: coinbase?,
@@ -555,10 +590,13 @@ mod tests {
         assert_eq!(s.sample, Duration::from_secs(10));
         assert_eq!(s.worker_threads(), 4);
         assert_eq!(s.run_dir(), Path::new("/tmp"));
-        assert_eq!(s.db.port, 5432);
-        assert_eq!(s.db.user, "node");
+        assert_eq!(s.db().expect("a database").port, 5432);
+        assert_eq!(s.db().expect("a database").user, "node");
         // The password's text is checked where it is unwrapped, not here.
-        assert!(matches!(s.db.auth, DbAuth::Password(_)));
+        assert!(matches!(
+            s.db().expect("a database").auth,
+            DbAuth::Password(_)
+        ));
         assert!(s.rpc.chains().next().is_none());
         assert!(s.kraken.is_none() && s.coinbase.is_none());
     }
@@ -575,7 +613,7 @@ mod tests {
         assert!(s.modules.has(Module::Record));
         assert_eq!(s.queue_bytes, 16 * 1_048_576);
         assert_eq!(s.heartbeat(), Duration::from_secs(5));
-        assert_eq!(s.db.port, 65535);
+        assert_eq!(s.db().expect("a database").port, 65535);
     }
 
     #[test]
@@ -593,7 +631,7 @@ mod tests {
             (AWS_REGION, "us-east-2"),
         ]))
         .expect("valid");
-        match &s.db.auth {
+        match &s.db().expect("a database").auth {
             DbAuth::Iam { region } => assert_eq!(region, "us-east-2"),
             other => panic!("expected IAM, got {other:?}"),
         }
@@ -980,6 +1018,7 @@ mod tests {
                 "DROPSET_NODE_COINBASE_KEY_ID unset",
                 "DROPSET_NODE_COINBASE_SECRET unset",
                 "DROPSET_NODE_DB_HOST db.internal set",
+                "DROPSET_NODE_DB_MODE postgres default",
                 "DROPSET_NODE_DB_NAME dropset set",
                 "DROPSET_NODE_DB_PASSWORD set",
                 "DROPSET_NODE_DB_PORT 5432 default",
@@ -1029,6 +1068,80 @@ mod tests {
         let lines = shown(&s.log_lines());
         assert_eq!(lines[0], "AWS_REGION us-east-2 set");
         assert!(lines.contains(&"DROPSET_NODE_DB_PASSWORD unset".to_owned()));
+    }
+
+    #[test]
+    fn mode_none_starts_with_no_database_and_no_record_module() {
+        let s = Settings::from_env(snap(&[(DB_MODE, " none ")])).expect("valid");
+        assert!(s.db().is_none());
+        assert!(s.modules().has(Module::Ingest));
+        assert!(!s.modules().has(Module::Record));
+        let lines = shown(&s.log_lines());
+        // No database line, and no region: only the mode, and the module
+        // list as set or defaulted.
+        assert!(lines.contains(&"DROPSET_NODE_DB_MODE none set".to_owned()));
+        assert!(lines.contains(&"DROPSET_NODE_ENABLE ingest,record default".to_owned()));
+        for line in &lines {
+            let db = line.starts_with("DROPSET_NODE_DB_") && !line.starts_with(DB_MODE);
+            assert!(!db && !line.starts_with(AWS_REGION), "{line}");
+        }
+    }
+
+    #[test]
+    fn mode_none_refuses_every_database_variable_set() {
+        let lines = errors(snap(&[
+            (DB_MODE, "none"),
+            (DB_HOST, "db"),
+            (DB_NAME, "dropset"),
+            (DB_PORT, "5432"),
+            (DB_USER, "node"),
+            (DB_PASSWORD, "hunter2"),
+            (AWS_REGION, "us-east-2"),
+        ]));
+        assert_eq!(
+            lines,
+            [
+                "DROPSET_NODE_DB_HOST is set, but DROPSET_NODE_DB_MODE is none",
+                "DROPSET_NODE_DB_NAME is set, but DROPSET_NODE_DB_MODE is none",
+                "DROPSET_NODE_DB_PASSWORD is set, but DROPSET_NODE_DB_MODE is none",
+                "DROPSET_NODE_DB_PORT is set, but DROPSET_NODE_DB_MODE is none",
+                "DROPSET_NODE_DB_USER is set, but DROPSET_NODE_DB_MODE is none",
+            ]
+        );
+        assert!(!lines.concat().contains("hunter2"));
+    }
+
+    #[test]
+    fn mode_postgres_requires_the_database_as_unset_does() {
+        for mode in [None, Some("postgres")] {
+            let mut pairs = vec![(DB_PASSWORD, "x")];
+            pairs.extend(mode.map(|m| (DB_MODE, m)));
+            assert_eq!(
+                errors(snap(&pairs)),
+                [
+                    "DROPSET_NODE_DB_HOST is required and not set",
+                    "DROPSET_NODE_DB_NAME is required and not set",
+                ],
+                "{mode:?}"
+            );
+            let mut pairs = MINIMAL.to_vec();
+            pairs.extend(mode.map(|m| (DB_MODE, m)));
+            let s = Settings::from_env(snap(&pairs)).expect("valid");
+            assert_eq!(s.db().map(Db::host), Some("db.internal"));
+            assert!(s.modules().has(Module::Record));
+        }
+    }
+
+    #[test]
+    fn an_unknown_database_mode_is_an_error() {
+        assert_eq!(
+            errors(snap(&[(DB_MODE, "None")])),
+            ["DROPSET_NODE_DB_MODE: expected postgres or none, got \"None\""]
+        );
+        assert_eq!(
+            errors(snap(&[(DB_MODE, " ")])),
+            ["DROPSET_NODE_DB_MODE is set but empty"]
+        );
     }
 
     #[test]
