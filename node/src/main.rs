@@ -474,23 +474,24 @@ fn run() -> ExitCode {
     // it first. Before the rest of setup, whose state store is built over
     // its markets.
     // Its ingest tasks are built through the reload's own function, so two
-    // tasks with one id refuse the start as they refuse a reload. With no
-    // database the manifest is the empty one.
+    // tasks with one id refuse the start as they refuse a reload, and with
+    // the ingest module off none is built, as the writer and retention
+    // registrations check theirs. With no database the manifest is the
+    // empty one.
     let build_ingest: runtime::reload::BuildFn = Box::new(ingest::ingest_spec);
     let read = match &opener {
         Some(opener) => tokio.block_on(manifest::load(opener, &settings.rpc_chains())),
         None => Ok(Arc::new(manifest::Manifest::empty())),
     };
-    let loaded =
-        read.and_then(
-            |manifest| match runtime::reload::build_tasks(&build_ingest, &manifest) {
-                Ok(tasks) => Ok((manifest, tasks)),
-                Err(id) => Err(manifest::LoadError::Refused {
-                    rev: manifest.revision,
-                    errors: vec![runtime::reload::clash(&id)],
-                }),
-            },
-        );
+    let loaded = read.and_then(|manifest| {
+        match runtime::reload::build_tasks(&build_ingest, &manifest, settings.modules()) {
+            Ok(tasks) => Ok((manifest, tasks)),
+            Err(id) => Err(manifest::LoadError::Refused {
+                rev: manifest.revision,
+                errors: vec![runtime::reload::clash(&id)],
+            }),
+        }
+    });
     let (manifest, (ingest_tasks, not_built)) = match loaded {
         Ok(loaded) => loaded,
         Err(error) => {

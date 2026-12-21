@@ -56,6 +56,10 @@ test fails if any other file under `node/src` reads it.
 - `DROPSET_NODE_WORKER_THREADS` is read, checked and logged today, but
   the node has no async runtime yet, so it controls nothing. It is the
   worker count that runtime will be built with, not the CPU count.
+- With `ingest` off in `DROPSET_NODE_ENABLE`, the node builds no
+  ingest task, at its start or at any reload, and writes no
+  `ingest task not built` line; a manifest whose tasks clash on an id
+  is still refused.
 - A `manifest` command loads the same way but requires only the
   database variables.
 

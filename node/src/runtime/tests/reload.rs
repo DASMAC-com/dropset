@@ -351,11 +351,9 @@ async fn a_restart_with_no_adapter_stops_the_old_task_and_says_so_after_the_load
     );
 }
 
-#[tokio::test(start_paused = true)]
-async fn two_tasks_with_one_id_refuse_the_reload() {
-    let told = Arc::default();
-    let running = manifest(4, &["kraken"], None);
-    // An EVM chain named `kraken` takes the exchange venue's task id.
+/// Revision 5, whose EVM chain named `kraken` takes the exchange venue's
+/// task id.
+fn clash_manifest() -> Arc<Manifest> {
     let mut clash = (*manifest(5, &["kraken", "aerodrome-kraken"], None)).clone();
     let kraken = ChainName::parse("kraken").unwrap();
     clash.chains.insert(
@@ -371,7 +369,14 @@ async fn two_tasks_with_one_id_refuse_the_reload() {
             gas_asset: AssetId::parse("ETH").unwrap(),
         },
     );
-    let script = vec![(NOW, Ok(Arc::new(clash)))];
+    Arc::new(clash)
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_tasks_with_one_id_refuse_the_reload() {
+    let told = Arc::default();
+    let running = manifest(4, &["kraken"], None);
+    let script = vec![(NOW, Ok(clash_manifest()))];
     let (fake, _) = node("reload-clash", &running, script, &told);
     let topic = fake.reloader.handoff.topic.reader();
     send_after(&fake.sender, SECOND, Signal::Reload);
@@ -395,9 +400,13 @@ fn a_task_with_no_adapter_is_not_started_and_has_its_line() {
     let capture = Capture::default();
     let log = Logger::new(Box::new(SystemTime::now), Box::new(capture.clone()));
     let build: crate::runtime::reload::BuildFn = Box::new(crate::ingest::ingest_spec);
-    let (built, not_built) =
-        crate::runtime::reload::build_tasks(&build, &manifest(1, &["kraken", "coinbase"], None))
-            .unwrap();
+    let on = settings("ingest", "/tmp");
+    let (built, not_built) = crate::runtime::reload::build_tasks(
+        &build,
+        &manifest(1, &["kraken", "coinbase"], None),
+        on.modules(),
+    )
+    .unwrap();
     assert!(built.is_empty());
     assert_eq!(not_built, [id("coinbase"), id("kraken")]);
     crate::runtime::reload::not_built_lines(&log, &not_built);
@@ -405,4 +414,70 @@ fn a_task_with_no_adapter_is_not_started_and_has_its_line() {
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0]["level"], "warn");
     assert_eq!(lines[1]["task"], "ingest:kraken");
+}
+
+/// A build that would give every task, counting its calls.
+fn counting_build(calls: &Arc<AtomicUsize>) -> crate::runtime::reload::BuildFn {
+    let calls = Arc::clone(calls);
+    let told = Arc::default();
+    Box::new(move |task_id, _| {
+        calls.fetch_add(1, Ordering::Relaxed);
+        Some(task(task_id, OnStop::End, &told))
+    })
+}
+
+#[test]
+fn the_start_builds_ingest_tasks_only_with_the_module_on() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let build = counting_build(&calls);
+    let m = manifest(1, &["kraken", "coinbase"], None);
+    let build_with = |enable| {
+        crate::runtime::reload::build_tasks(&build, &m, settings(enable, "/tmp").modules()).unwrap()
+    };
+
+    let (built, not_built) = build_with("record");
+    assert!(built.is_empty() && not_built.is_empty(), "off: nothing");
+    assert_eq!(calls.load(Ordering::Relaxed), 0, "off: never asked");
+
+    let (built, not_built) = build_with("ingest,record");
+    assert_eq!(
+        built.into_keys().collect::<Vec<_>>(),
+        [id("coinbase"), id("kraken")]
+    );
+    assert!(not_built.is_empty());
+    assert_eq!(calls.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn a_clash_is_refused_with_the_ingest_module_off() {
+    let build: crate::runtime::reload::BuildFn = Box::new(|_, _| None);
+    let off = settings("record", "/tmp");
+    let refused = crate::runtime::reload::build_tasks(&build, &clash_manifest(), off.modules());
+    assert_eq!(refused.unwrap_err(), id("kraken"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reload_with_the_ingest_module_off_starts_no_ingest_task() {
+    let told = Arc::default();
+    let running = manifest(4, &[], None);
+    let new = manifest(5, &["kraken", "orca-solana"], None);
+    let (mut fake, loads) = node("reload-ingest-off", &running, vec![(NOW, Ok(new))], &told);
+    fake.settings = settings("record", fake.run_dir.to_str().unwrap());
+    let calls = Arc::new(AtomicUsize::new(0));
+    fake.reloader.build = counting_build(&calls);
+    let topic = fake.reloader.handoff.topic.reader();
+    send_after(&fake.sender, SECOND, Signal::Reload);
+    send_after(&fake.sender, 2 * SECOND, TERM);
+    let (exit, capture, _) = fake.run().await;
+
+    assert_eq!(exit, ExitCode::SUCCESS);
+    assert_eq!(loads.load(Ordering::Relaxed), 1);
+    let reloaded = &capture.the("manifest reloaded")[0];
+    assert_eq!(reloaded["rev"], 5);
+    assert!(list(reloaded, "started").is_empty());
+    assert!(list(reloaded, "restarted").is_empty());
+    assert!(capture.the("ingest task not built").is_empty());
+    assert_eq!(calls.load(Ordering::Relaxed), 0, "never asked to build");
+    assert_eq!(topic.value().revision, 5, "still handed on");
+    assert!(told.lock().unwrap().is_empty(), "no task ran");
 }
