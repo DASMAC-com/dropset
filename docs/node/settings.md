@@ -260,8 +260,10 @@ probe, it uses no proxy, control characters in anything printed become `?`, and
 each call times out after 30 seconds.
 
 The guard: the probe refuses to sign a Kraken order whose body does not carry
-`validate` as `true`, and a test proves it. Kraken's validate call needs a key
-allowed to place orders, which the node's own key is not, so each venue takes a
-key file of its own, named when, and only when, that venue has a product: two
-lines, the key id and then the secret. The operator makes a key for the probe
-alone and deletes the key and its file after the run.
+`validate` as `true`, and a test proves it. Each venue takes a key file, named
+when, and only when, that venue has a product: two lines, the key id and then
+the secret. Kraken's validate call needs a key allowed to place orders, which
+the node's own key is not, so the operator makes a Kraken key for the probe
+alone and deletes the key and its file after the run. Coinbase's preview needs
+only the view permission, so its file may hold the node's own Coinbase key or a
+key made for the probe, deleted the same way.

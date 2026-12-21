@@ -619,10 +619,18 @@ fn coinbase_verdict(answer: &Answer) -> Verdict {
         return verdict(codes, None);
     }
     if !body.get("errs").is_some_and(Value::is_array) {
-        return verdict(vec!["no errs list".to_owned()], None);
+        codes.push("no errs list".to_owned());
+        codes.extend(body.get("error").map(|e| show(Some(e))));
+        return verdict(codes, None);
     }
-    let fee = body.get("commission_total").map(|f| show(Some(f)));
-    verdict(in_band_codes(&body, "errs"), fee)
+    // A refused preview's fee is not the fee of any order, so it is not
+    // stated.
+    let codes = in_band_codes(&body, "errs");
+    let fee = codes
+        .is_empty()
+        .then(|| body.get("commission_total").map(|f| show(Some(f))))
+        .flatten();
+    verdict(codes, fee)
 }
 
 /// One preview's printed line: what was previewed, then its verdict, or
@@ -771,8 +779,9 @@ A Kraken pair is its id or altname (XBTUSD), a Coinbase product its id
 Each key file holds two lines: the key id, then the secret. Kraken's
 validate call needs a key allowed to place orders, which the node's own key
 is not: make a key for this probe alone, and delete the key and its file
-once the run is done. The probe never prints a key, a signature, a header
-or a raw answer.";
+once the run is done. Coinbase's preview needs only the view permission, so
+its file may hold the node's own key. The probe never prints a key, a
+signature, a header or a raw answer.";
 
 /// A product name: letters, digits and `-`, so it sits in a URL as one
 /// path segment or query value. Kraken's `AddOrder` takes a pair's id or
@@ -1220,13 +1229,23 @@ mod tests {
         let too_small =
             json!({"errs": ["PREVIEW_INVALID_QUOTE_SIZE_TOO_SMALL"], "commission_total": "0"});
         assert_eq!(
-            coinbase_verdict(&answer(200, &too_small)).refusal,
-            Some(vec!["PREVIEW_INVALID_QUOTE_SIZE_TOO_SMALL".to_owned()])
+            coinbase_verdict(&answer(200, &too_small)),
+            Verdict {
+                refusal: Some(vec!["PREVIEW_INVALID_QUOTE_SIZE_TOO_SMALL".to_owned()]),
+                fee: None,
+            },
+            "a refused preview states no fee"
         );
-        for not_preview in [json!({}), json!({"error": "UNKNOWN", "errs": null})] {
+        for (not_preview, codes) in [
+            (json!({}), vec!["no errs list"]),
+            (
+                json!({"error": "UNKNOWN", "errs": null}),
+                vec!["no errs list", "UNKNOWN"],
+            ),
+        ] {
             assert_eq!(
                 coinbase_verdict(&answer(200, &not_preview)).refusal,
-                Some(vec!["no errs list".to_owned()])
+                Some(codes.into_iter().map(String::from).collect())
             );
         }
         let bad = json!({"error": "INVALID_ARGUMENT", "message": "free text, never printed"});
