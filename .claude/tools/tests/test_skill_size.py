@@ -20,6 +20,9 @@ from unittest import mock
 
 import skill_size as ss
 
+# The list as shipped, read before any test patches it.
+SHIPPED_FROZEN = dict(ss.FROZEN_DOCS)
+
 
 def skill(description: str, body_bytes: int) -> str:
     """A ``SKILL.md`` with a one-line description and a padded body."""
@@ -35,6 +38,11 @@ def cold(size: int) -> str:
 
 class Fixture(unittest.TestCase):
     def setUp(self):
+        # The real admission list names the repository's files, never a
+        # fixture's: each test starts with none.
+        patched = mock.patch.object(ss, "FROZEN_DOCS", {})
+        patched.start()
+        self.addCleanup(patched.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         self.put("CLAUDE.md", "p" * 100)
@@ -249,7 +257,9 @@ class Bounded(Fixture):
             "docs/conventions/a.md",
             ".claude/skills/small/lenses/b.md",
             ".claude/shared/c.md",
-            "docs/product.md",  # out of scope: not under conventions/
+            "docs/product.md",
+            "docs/node/deep/d.md",  # product docs are searched recursively
+            "docs/notes.txt",  # not markdown
             ".claude/skills/small/notes.txt",  # not markdown
         ):
             self.put(rel, "x" * 10)
@@ -257,6 +267,8 @@ class Bounded(Fixture):
         self.assertEqual(
             bounded,
             {
+                "docs/product.md",
+                "docs/node/deep/d.md",
                 "docs/conventions/a.md",
                 ".claude/skills/small/lenses/b.md",
                 ".claude/shared/c.md",
@@ -302,6 +314,75 @@ class Bounded(Fixture):
         code, _, err = self.run_tool("--check")
         self.assertEqual(code, 1)
         self.assertIn(f"{DOC}: 40,000 bytes > cap", err)
+
+
+class Frozen(Fixture):
+    """The closed, shrink-only admission list for over-cap product docs."""
+
+    PRODUCT = "docs/old/big.md"
+
+    def setUp(self):
+        super().setUp()
+        self.shrink_big()
+        patched = mock.patch.object(ss, "FROZEN_DOCS", {self.PRODUCT: 40_000})
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def test_a_new_product_doc_over_the_cap_fails(self):
+        self.put("docs/new.md", "x" * (ss.DOC_CAP + 1))
+        self.put(self.PRODUCT, "x" * 40_000)
+        code, _, err = self.run_tool("--check")
+        self.assertEqual(code, 1)
+        self.assertIn(f"docs/new.md: {ss.DOC_CAP + 1:,} bytes > cap", err)
+
+    def test_a_product_doc_under_the_cap_passes(self):
+        self.put("docs/new.md", "x" * ss.DOC_CAP)
+        self.put(self.PRODUCT, "x" * 40_000)
+        self.assertEqual(self.run_tool("--check")[0], 0)
+
+    def test_a_frozen_doc_passes_at_its_ceiling_and_fails_one_byte_past(self):
+        self.put(self.PRODUCT, "x" * 40_000)
+        self.assertEqual(self.run_tool("--check")[0], 0)
+        self.put(self.PRODUCT, "x" * 40_001)
+        code, _, err = self.run_tool("--check")
+        self.assertEqual(code, 1)
+        self.assertIn(f"{self.PRODUCT}: 40,001 bytes > cap 40,000", err)
+
+    def test_a_frozen_doc_at_its_ceiling_draws_no_watch(self):
+        self.put(self.PRODUCT, "x" * 40_000)
+        code, _, err = self.run_tool("--check")
+        self.assertNotIn(self.PRODUCT, err)
+        self.assertEqual(self.run_tool("--utilization")[0], 0)
+
+    def test_a_frozen_doc_reads_its_ceiling_as_room_without_a_watch_warning(self):
+        self.put(self.PRODUCT, "x" * 40_000)
+        line = ss.headroom_line(self.root, self.root / self.PRODUCT)
+        self.assertIn("40,000 / 40,000 cap", line)
+        self.assertNotIn("trim before", line)
+        rows, over = ss.delta_rows(
+            [s for s in ss.collect(self.root) if s.key == self.PRODUCT],
+            {self.PRODUCT: 40_000},
+        )
+        self.assertEqual(over, [])
+        self.assertTrue(rows[0].startswith(" "))
+
+    def test_a_frozen_doc_back_under_the_cap_must_leave_the_list(self):
+        self.put(self.PRODUCT, "x" * ss.DOC_CAP)
+        code, _, err = self.run_tool("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("remove its frozen entry", err)
+
+    def test_a_frozen_entry_with_no_file_must_leave_the_list(self):
+        code, _, err = self.run_tool("--check")
+        self.assertEqual(code, 1)
+        self.assertIn(f"{self.PRODUCT}: frozen entry has no measured file", err)
+
+    def test_the_shipped_list_holds_only_over_cap_ceilings(self):
+        self.assertTrue(SHIPPED_FROZEN)
+        for key, ceiling in SHIPPED_FROZEN.items():
+            self.assertGreater(ceiling, ss.DOC_CAP, key)
+            self.assertTrue(key.startswith("docs/"), key)
+            self.assertFalse(key.startswith(ss.CONVENTIONS_DIR), key)
 
 
 class Changed(Fixture):

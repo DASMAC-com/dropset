@@ -350,6 +350,8 @@ class SkillSizeTests(unittest.TestCase):
             ".claude/skills/Odd_Name/SKILL.md": "skill-size:odd-name",
             "docs/conventions/aws-infra.md": "skill-size:doc-aws-infra",
             ".claude/shared/task-scratch.md": "skill-size:shared-task-scratch",
+            "docs/ci.md": "skill-size:product-ci",
+            "docs/node/Pid_File.md": "skill-size:product-node-pid-file",
             ".claude/skills/review-pr/lenses/completeness.md": (
                 "skill-size:review-pr-lenses-completeness"
             ),

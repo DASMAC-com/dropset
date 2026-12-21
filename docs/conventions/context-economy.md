@@ -396,20 +396,24 @@ admission path exists for them, so the only remedies for an over-cap
 entry file are to split it into siblings read at their trigger or to
 move its procedure into a tool.
 
-**Bounded docs.** Class C splits three ways, and the same hook caps
+**Bounded docs.** Class C splits two ways, and the same hook caps
 the first:
 
-- **Bounded:** every `docs/conventions/*.md`, every markdown file under
+- **Bounded:** every `.md` file under `docs/` (product docs included,
+  searched recursively), every markdown file under
   `.claude/skills/<name>/` except `SKILL.md`, and every
   `.claude/shared/*.md` — the text a session is told to read by
   pointer. Each is capped at **32,000 bytes**, as an entry file is.
 - **Cold:** a file no session is told to read. It says so with a
   `<!-- cold-file: <why> -->` comment in its first five lines, and the
   cap skips it. `review-pr`'s `history.md` is the example.
-- **Out of scope:** product docs under `docs/` outside `conventions/`.
 
-**A bounded file over the cap fails.** No baseline or exception admits
-one.
+**A bounded file over the cap fails.** The one admission is
+`FROZEN_DOCS` in `skill_size.py`: the seven product docs over the cap
+the day it reached them, each at its size. It is closed to additions
+and a ceiling only falls; the split or removal that retires a doc
+deletes its entry, and an entry whose file is gone or back under the
+cap fails.
 
 **At the bound, make room in the same PR.** A bounded file that would
 cross its cap makes room for the addition: move evidence or
@@ -418,6 +422,7 @@ bounded file. A new exception is not an option.
 
 **A pointer is bounded too.** A pointer (a citation in `CLAUDE.md`, a
 skill file, a shared fragment or a convention doc) to a bounded file
+(product docs excepted: their pointers are unbudgeted)
 costs its target extent when followed: a heading's block down to the
 next heading of the same or a shallower level; a bold lead-in's
 paragraph down to the next bold lead-in or heading; for a file named
