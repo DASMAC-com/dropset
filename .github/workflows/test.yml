@@ -495,24 +495,30 @@ jobs:
       run: 'cargo nextest run --no-default-features --test teardown_disabled'
     # The release bump's rebuild (docs/program-build.md, "The release jobs"):
     # only when the pull request changes programs/dropset/release/release.toml,
-    # or on a manual run. It builds the named commit in the named image, pulled
-    # by digest with no credential, and fails when the sha256 is not the
-    # file's. This job, not `Tests`, carries it, since `Tests` sets the merge
-    # queue's path. The build checks the commit is on main's history, which
-    # the one-commit checkout lacks, so main is fetched whole first.
+    # or on a manual run, and only once that file exists. It builds the named
+    # commit in the named image, pulled by digest with no credential, and
+    # fails when the sha256 is not the file's. This job, not `Tests`, carries
+    # it, since `Tests` sets the merge queue's path. The build checks the
+    # commit is on main's history, which the one-commit checkout lacks, so main
+    # is fetched whole first. The suite's target/ goes first: the image and its
+    # build need the disk this job once ran out of.
     - if: |
         needs.changes.outputs.release == 'true'
-      name: 'Fetch main for the release rebuild'
-      run: >-
-        git fetch --no-tags --unshallow origin
+        && hashFiles('programs/dropset/release/release.toml') != ''
+      name: 'Free the disk and fetch main for the release rebuild'
+      run: |
+        rm -rf target
+        git fetch --no-tags --unshallow origin \
         +refs/heads/main:refs/remotes/origin/main
     - if: |
         needs.changes.outputs.release == 'true'
+        && hashFiles('programs/dropset/release/release.toml') != ''
       name: 'Rebuild the release'
       run: 'make program-mainnet'
     # Kept on a mismatch too, for the section-by-section comparison.
     - if: |
         !cancelled() && needs.changes.outputs.release == 'true'
+        && hashFiles('programs/dropset/release/release.toml') != ''
       name: 'Keep the release artifact'
       uses: >- # v7.0.2
         actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -1307,9 +1307,9 @@ runs from a writer's PR. Creating the environment is the stack chore's.
 
 ## 13. The program release jobs
 
-`program-image.yml`'s two jobs and the bump-time rebuild in
-`Tests (no teardown)` serve the release file. None is required and no
-ordinary PR runs one: `docs/program-build.md`, "The release jobs".
+`program-image.yml`'s two jobs (not required) and the bump-time rebuild,
+steps in `Tests (no teardown)`, serve the release file; no ordinary PR runs
+one: `docs/program-build.md`, "The release jobs".
 
 ## 14. Action pins
 

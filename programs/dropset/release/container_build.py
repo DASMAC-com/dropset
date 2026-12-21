@@ -121,7 +121,8 @@ def image_id(image: str, run: Runner = subprocess.run) -> str:
     if found.returncode != 0:
         raise BuildError(
             f"image {image} is not available ({found.stderr.strip()}); "
-            "build it with `make program-image`. There is no native fallback"
+            "pull it (a release's `image`), or build one with `make program-image`. "
+            "There is no native fallback"
         )
     return found.stdout.strip()
 

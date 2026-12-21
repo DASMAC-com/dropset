@@ -27,12 +27,16 @@ import container_build as cb
 
 RELEASE_FILE = Path(__file__).resolve().parent / "release.toml"
 
-# Each key's whole-value pattern. The image is a repository path pinned by
+# The one repository a release's build image comes from: the one the Program
+# build image workflow pushes to.
+IMAGE_REPO = "dasmac/dropset-program-build"
+
+# Each key's whole-value pattern, ASCII only. The image is IMAGE_REPO pinned by
 # digest, with no tag: a tag can move, a digest cannot.
 FIELDS = {
-    "version": re.compile(r"\d+\.\d+\.\d+"),
+    "version": re.compile(r"[0-9]+\.[0-9]+\.[0-9]+"),
     "commit": re.compile(r"[0-9a-f]{40}"),
-    "image": re.compile(r"[a-z0-9]+(?:[._/-][a-z0-9]+)*@sha256:[0-9a-f]{64}"),
+    "image": re.compile(re.escape(IMAGE_REPO) + r"@sha256:[0-9a-f]{64}"),
     "sha256": re.compile(r"[0-9a-f]{64}"),
 }
 
@@ -47,11 +51,11 @@ def read_release(path: Path) -> dict[str, str]:
         raise cb.BuildError(f"{path} is not valid TOML: {e}") from e
     keys = set(raw)
     if keys != set(FIELDS):
-        extra = ", ".join(sorted(keys - set(FIELDS))) or "none"
+        unknown = ", ".join(sorted(keys - set(FIELDS))) or "none"
         missing = ", ".join(sorted(set(FIELDS) - keys)) or "none"
         raise cb.BuildError(
             f"{path} must hold exactly {', '.join(FIELDS)} "
-            f"(missing: {missing}; unknown: {extra})"
+            f"(missing: {missing}; unknown: {unknown})"
         )
     for key, pattern in FIELDS.items():
         value = raw[key]

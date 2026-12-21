@@ -6,6 +6,7 @@ Docker never runs; ``container_build.build`` is stood in for.
 import argparse
 import hashlib
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -61,11 +62,12 @@ class ReadRelease(Tmp):
         with self.assertRaisesRegex(cb.BuildError, "missing: sha256; unknown: tag"):
             rb.read_release(self.write(values))
 
-    def test_refuses_an_image_not_pinned_by_digest(self):
+    def test_refuses_an_image_not_pinned_by_digest_in_the_release_repo(self):
         for image in (
             "dasmac/dropset-program-build:latest",
             "dasmac/dropset-program-build:v1@sha256:" + "a" * 64,
             "dasmac/dropset-program-build@sha256:" + "a" * 63,
+            "ghcr.io/someone/dropset-program-build@sha256:" + "a" * 64,
         ):
             with self.subTest(image=image):
                 with self.assertRaisesRegex(cb.BuildError, "image"):
@@ -76,6 +78,11 @@ class ReadRelease(Tmp):
             with self.subTest(key=key):
                 with self.assertRaisesRegex(cb.BuildError, key):
                     rb.read_release(self.write(GOOD | {key: value}))
+
+    def test_refuses_a_value_that_is_not_a_string(self):
+        self.release.write_text(toml(GOOD).replace('"1.1.0"', "1"))
+        with self.assertRaisesRegex(cb.BuildError, "version = 1 is not"):
+            rb.read_release(self.release)
 
     def test_refuses_invalid_toml(self):
         self.release.write_text("version = \n")
@@ -138,14 +145,34 @@ class Build(Tmp):
                 rb.build(self.args(), run)
         container.assert_not_called()
 
+    def test_refuses_without_docker(self):
+        def run(*_a, **_k):
+            raise FileNotFoundError("docker")
 
-class Field(Tmp):
-    def test_prints_one_checked_value(self):
+        with self.assertRaisesRegex(cb.BuildError, "Docker is not installed"):
+            rb.pull(IMAGE, run)
+
+
+class Main(Tmp):
+    def test_field_prints_one_checked_value(self):
         self.write(GOOD)
         with mock.patch("builtins.print") as out:
             status = rb.main(["--release", str(self.release), "field", "version"])
         self.assertEqual(status, 0)
         out.assert_called_once_with("1.1.0")
+
+    def test_a_refusal_exits_1_and_prints_nothing_to_stdout(self):
+        # The exit status fails `make program-mainnet` and the artifact
+        # target's `field version` substitution, so no tag is built.
+        for command in (["field", "version"], ["build"]):
+            with self.subTest(command=command):
+                with mock.patch("builtins.print") as out:
+                    status = rb.main(["--release", str(self.release), *command])
+                self.assertEqual(status, 1)
+                self.assertNotIn(mock.call("1.1.0"), out.call_args_list)
+                (message,), kwargs = out.call_args
+                self.assertIn("no release file", message)
+                self.assertIs(kwargs["file"], sys.stderr)
 
 
 if __name__ == "__main__":

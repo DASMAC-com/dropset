@@ -31,7 +31,7 @@ Not required, all kept not required (6):
 - `Node image`: runs on a push to main that touches its paths or by hand,
   never on a PR.
 - `Program build image`: starts only for PRs that touch the build image's
-  inputs, building without credentials; it pushes from main or by hand.
+  inputs, building without credentials; it pushes only from main.
 - `Program artifact image`: runs only by hand, never on a PR.
 - `Node staging`: runs on `pull_request` for a PR carrying the `staging`
   label (or the event that removed it) and on a hand `workflow_dispatch`

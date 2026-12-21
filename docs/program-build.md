@@ -139,16 +139,15 @@ make program-mainnet   # build the release the release file names
 ```
 
 **The image** (`programs/dropset/release/Dockerfile`) holds tools and never
-source: a
-base pinned by digest, the Rust toolchain `rust-toolchain.toml` pins,
-anchor-cli 1.2.2 and cargo-build-sbf 4.6.0 installed `--locked`, and
+source: a base pinned by digest, the Rust toolchain `rust-toolchain.toml`
+pins, anchor-cli 1.2.2 and cargo-build-sbf 4.6.0 installed `--locked`, and
 platform-tools v1.57 downloaded once and checked against a sha256 written in
 the Dockerfile (cargo-build-sbf's own installer checks none). It is always
 built and run as Linux x86-64, so an Apple silicon machine runs it under
 emulation. Installing cargo-build-sbf 4.6.0 inside it avoids the host
 hazard in [The toolchain](#the-toolchain): on a host the install refuses
-while the Agave bundle's own copy is earlier on `PATH`. CI builds and pushes it
-(below); `make program-image` builds it locally as
+while the Agave bundle's own copy is earlier on `PATH`. CI builds and pushes
+it (below); `make program-image` builds it locally as
 `dropset-program-build:local` (`PROGRAM_IMAGE_TAG`) to try a Dockerfile
 change, which a release cannot name.
 
@@ -215,7 +214,9 @@ bytes against that hash, which reproduces from the commit under the same image.
 ## The release file
 
 `programs/dropset/release/release.toml` names what is built, with what, and
-what must come out. It holds exactly four keys:
+what must come out. The first release bump adds it; until then
+`make program-mainnet` refuses, naming the missing file. It holds exactly
+four keys:
 
 ```toml
 version = "1.1.0"                       # the artifact image's tag
@@ -224,8 +225,9 @@ image = "dasmac/dropset-program-build@sha256:<digest>"
 sha256 = "<the hash that build must produce>"
 ```
 
-`image` is a repository path pinned by digest with no tag, the digest the
-`Program build image` job printed when it pushed
+`image` is `dasmac/dropset-program-build` pinned by digest with no tag (any
+other repository is refused), the digest the `Program build image` job
+printed when it pushed
 ([The release jobs](#the-release-jobs)). The image is rebuilt and pushed
 when its Dockerfile or the toolchain pin changes on main; a release moves to
 a new image only by a bump.
@@ -249,29 +251,34 @@ ceremony decides when it runs for real.
 
 ### The release jobs
 
-None is a required check, and an ordinary PR, a program PR included, runs
-none of them.
+Neither `program-image.yml` job is a required check. The rebuild is steps
+inside the required `Tests (no teardown)`, adding no context, so a bump whose
+hash disagrees cannot merge. Only a PR touching the build image's inputs or
+the release file runs any of them; an ordinary program PR runs none.
 
 - **`Program build image`** (`program-image.yml`) builds the Dockerfile as
   Linux x86-64. On a push to main that changes the Dockerfile, its
-  `.dockerignore`, `rust-toolchain.toml` or the workflow, and on a manual
-  run, it pushes the image public as `dasmac/dropset-program-build` and
-  prints the pushed digest in its log and summary. A PR touching those paths
-  builds it without pushing or credentials, so a fork's run passes too. Only
-  its login step reads the `DOCKERHUB_USERNAME` variable and the
-  `DOCKERHUB_TOKEN` secret.
+  `.dockerignore`, `rust-toolchain.toml` or the workflow, and on a manual run
+  from main, it pushes the image public as `dasmac/dropset-program-build` and
+  prints the pushed digest in its log and summary. A PR touching those paths,
+  or a manual run from another branch, builds it without pushing or
+  credentials, so a fork's run passes too. Only its login step reads the
+  `DOCKERHUB_USERNAME` variable and the `DOCKERHUB_TOKEN` secret. The
+  main-only push guards against a mistaken run, not a writer: the token is a
+  repository secret.
 - **The bump-time rebuild** is three steps at the end of
   `Tests (no teardown)`, never `Tests`, which sets the merge queue's path, so
   no ruleset was edited. They run only when the PR changes `release.toml`
   (`Detect changes`' `release` output: its own paths filter, which reads a
   failed filter as a change but is never true on `merge_group` or `push`),
-  or on a manual run of the `Tests` workflow. They fetch main whole (the
-  build refuses a commit off main's history), run `make program-mainnet`,
-  which pulls the image with no secret, and upload the artifact and its two
-  records, a mismatch's included.
+  or on a manual run of the `Tests` workflow, and only once the file exists.
+  They delete the suite's `target/` (the job once ran out of disk), fetch
+  main whole (the build refuses a commit off main's history), run
+  `make program-mainnet`, which pulls the image with no secret, and upload
+  the artifact and its two records, a mismatch's included.
 - **`Program artifact image`** (`program-image.yml`, by hand with `artifact`
   set) runs `make program-mainnet`, then `make program-artifact-image`,
-  pushing only with `push` set too.
+  pushing only with `push` set and from main.
 
 ## The entrypoint's syscall spelling
 

@@ -5,27 +5,34 @@
 #
 # `Program build image` builds programs/dropset/release/Dockerfile as Linux
 # x86-64. On a push to main that changes the Dockerfile, its .dockerignore, the
-# toolchain pin it copies or this file, and on a manual run, it pushes the image
-# as dasmac/dropset-program-build, tagged with the commit and `latest`, and
-# prints the pushed digest: the digest a release file's `image` names. On a pull
-# request touching those paths it builds without pushing and with no
-# credential, so a fork's run passes too. It is never a required check.
+# toolchain pin it copies or this file, and on a manual run from main, it pushes
+# the image as dasmac/dropset-program-build, tagged with the commit and
+# `latest`, and prints the pushed digest: the digest a release file's `image`
+# names. On a pull request touching those paths, or a manual run from another
+# branch, it builds without pushing and with no credential, so a fork's run
+# passes too. It is never a required check.
 #
 # `Program artifact image` runs only by hand, with `artifact` set: it builds
 # the release the release file names (`make program-mainnet`, which fails on a
 # sha256 other than the file's), then packs the artifact and its two records
 # into dasmac/dropset-program:<version> (`make program-artifact-image`). It
-# pushes only with `push` set too; otherwise it is the dry run.
+# pushes only with `push` set and from main; otherwise it is the dry run.
 #
 # Requires the repo variable DOCKERHUB_USERNAME and the repo secret
-# DOCKERHUB_TOKEN for a push, read only by the login steps.
+# DOCKERHUB_TOKEN for a push, read only by the login steps. The main-only push
+# guards against a mistaken run; it is not a boundary, since the secret is the
+# repository's, not a main-only environment's.
 concurrency:
-  # Cancel a superseded PR run, never a main or manual push mid-push.
+  # Cancel a superseded PR run, never a main or manual push mid-push. The
+  # event is in the group so a manual run never displaces a pending push run.
   cancel-in-progress: >-
     ${{ github.event_name == 'pull_request' }}
-  group: 'program-image-${{ github.ref }}'
+  group: 'program-image-${{ github.event_name }}-${{ github.ref }}'
 jobs:
   artifact:
+    env:
+      PUSH: >-
+        ${{ inputs.push && github.ref == 'refs/heads/main' && '1' || '' }}
     if: |
       github.event_name == 'workflow_dispatch' && inputs.artifact
     name: 'Program artifact image'
@@ -42,18 +49,19 @@ jobs:
     - name: 'Build the release'
       run: 'make program-mainnet'
     - if: |
-        inputs.push
+        env.PUSH == '1'
       uses: >- # v3.7.0
         docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
       with:
         password: '${{ secrets.DOCKERHUB_TOKEN }}'
         username: '${{ vars.DOCKERHUB_USERNAME }}'
-    - env:
-        PUSH: >-
-          ${{ inputs.push && '1' || '' }}
-      name: 'Pack the artifact image'
+    - name: 'Pack the artifact image'
       run: 'make program-artifact-image'
   image:
+    env:
+      # A pull request's ref is never main, so this is false on every PR run.
+      PUSHED: >-
+        ${{ github.ref == 'refs/heads/main' }}
     if: |
       !(github.event_name == 'workflow_dispatch' && inputs.artifact)
     name: 'Program build image'
@@ -65,9 +73,9 @@ jobs:
         actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
     - uses: >- # v3.12.0
         docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
-    # Credentials only on the push path; a pull request builds without them.
+    # Credentials only on the push path; any other run builds without them.
     - if: |
-        github.event_name != 'pull_request'
+        env.PUSHED == 'true'
       uses: >- # v3.7.0
         docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
       with:
@@ -84,20 +92,19 @@ jobs:
         labels: |
           org.opencontainers.image.revision=${{ github.sha }}
         platforms: 'linux/amd64'
-        push: >-
-          ${{ github.event_name != 'pull_request' }}
+        push: '${{ env.PUSHED }}'
         tags: |
           dasmac/dropset-program-build:${{ github.sha }}
           dasmac/dropset-program-build:latest
     - env:
         DIGEST: '${{ steps.push.outputs.digest }}'
-        PUSHED: >-
-          ${{ github.event_name != 'pull_request' }}
       name: 'Print the digest'
       run: |
+        ref="not pushed"
+        if [ "$PUSHED" = true ]; then
         ref="dasmac/dropset-program-build@${DIGEST}"
+        fi
         echo "image: ${ref}"
-        echo "pushed: ${PUSHED}"
         {
         echo "| Image | Pushed |"
         echo "| --- | --- |"
@@ -130,6 +137,7 @@ name: 'Program image'
       push:
         default: false
         description: >-
-          With `artifact`: push the artifact image (unset, a dry run).
+          With `artifact`, from main: push the artifact image (unset, a dry
+          run).
         type: 'boolean'
 ...
