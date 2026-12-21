@@ -174,13 +174,6 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             }],
             include_str!("fixtures/migration_refused.jsonl"),
         ),
-        Msg::VenueNotBuilt => (
-            vec![Line::VenueNotBuilt {
-                venue: "kraken".to_owned(),
-                exchange: "kraken",
-            }],
-            include_str!("fixtures/venue_not_built.jsonl"),
-        ),
         Msg::StorageUp => (
             vec![Line::StorageUp { down_secs: 30 }],
             include_str!("fixtures/storage_up.jsonl"),

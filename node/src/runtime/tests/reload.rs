@@ -399,7 +399,13 @@ async fn two_tasks_with_one_id_refuse_the_reload() {
 fn a_task_with_no_adapter_is_not_started_and_has_its_line() {
     let capture = Capture::default();
     let log = Logger::new(Box::new(SystemTime::now), Box::new(capture.clone()));
-    let build: crate::runtime::reload::BuildFn = Box::new(crate::ingest::ingest_spec);
+    let (records, _queued) = crate::records::queue(
+        1 << 20,
+        crate::model::UnixMicros(1),
+        Arc::new(crate::records::drops::fake::Kept::default()),
+    );
+    let build: crate::runtime::reload::BuildFn =
+        Box::new(move |id, input| crate::ingest::ingest_spec(id, input, &records));
     let on = settings("ingest", "/tmp");
     let (built, not_built) = crate::runtime::reload::build_tasks(
         &build,

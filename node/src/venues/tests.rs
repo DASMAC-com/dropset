@@ -1,10 +1,10 @@
 //! A scripted adapter, not a venue, started from a manifest row through
-//! the real registration path.
+//! the start's own path of building its ingest tasks.
 
 use std::collections::BTreeMap;
-use std::io::{self, Write};
+use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
@@ -12,41 +12,18 @@ use tokio::sync::Notify;
 use tokio::time::timeout;
 
 use super::*;
-use crate::manifest::MarketSpec;
+use crate::logger::Logger;
+use crate::manifest::{ChainSpec, DataFee, Manifest, MarketSpec};
 use crate::model::{
-    AdapterError, Amount, AssetId, BookParts, BookSnapshot, Mark, OrderRules, Publish, Reason,
-    Snapshot, StateVersion, Status, Token, UnixMicros, VenueId,
+    AdapterError, Amount, AssetId, BookParts, BookSnapshot, ChainName, Mark, OrderRules, Publish,
+    Reason, Snapshot, StateVersion, Status, Token, UnixMicros, VenueId,
 };
 use crate::node_log;
 use crate::records::{QueueReceiver, Record};
+use crate::runtime::reload::{build_tasks, BuildFn};
+use crate::settings::{Module, Modules};
 use crate::state::StateStore;
-
-/// The log's lines, read back by the test.
-#[derive(Clone, Default)]
-struct Sink(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Sink {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().write(buf)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Sink {
-    /// Every line's `msg`, with its `venue` when it has one.
-    fn msgs(&self) -> Vec<(String, Option<String>)> {
-        let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
-        text.lines()
-            .map(|line| {
-                let value: serde_json::Value = serde_json::from_str(line).unwrap();
-                let venue = value["venue"].as_str().map(str::to_owned);
-                (value["msg"].as_str().unwrap().to_owned(), venue)
-            })
-            .collect()
-    }
-}
+use crate::supervisor::run_loop::Supervisor;
 
 fn btc() -> MarketId {
     MarketId::parse("kraken:BTC-USD").unwrap()
@@ -175,11 +152,7 @@ async fn a_scripted_adapter_publishes_records_and_is_set_aside_when_it_ends() {
     ] {
         manifest.venues.insert(spec.id.clone(), spec);
     }
-    let sink = Sink::default();
-    let log = Arc::new(Logger::new(
-        Box::new(SystemTime::now),
-        Box::new(sink.clone()),
-    ));
+    let log = Arc::new(Logger::new(Box::new(SystemTime::now), Box::new(io::sink())));
     let node_log::Setup {
         effects,
         records,
@@ -188,15 +161,24 @@ async fn a_scripted_adapter_publishes_records_and_is_set_aside_when_it_ends() {
     } = node_log::setup(&log, 1 << 20, &manifest);
     let store: Arc<StateStore> = Arc::clone(&effects.state);
     let mut reader = store.subscribe(&btc()).unwrap();
-    let (mut supervisor, _handle) = Supervisor::new(effects);
+    // The start's own path: every task the manifest leads to, built
+    // through a map where only kraken has an adapter.
     let only_kraken = |exchange| (exchange == Exchange::Kraken).then_some(scripted as Factory);
-    let registered = register_with(&mut supervisor, &manifest, &records, &log, only_kraken);
-    assert_eq!(registered.unwrap(), 1);
+    let build: BuildFn = Box::new(move |id, input| spec(id, input, &records, only_kraken));
+    let ingest = Modules::of(&[Module::Ingest, Module::Record]);
+    let (built, not_built) = build_tasks(&build, &manifest, &ingest).unwrap();
+    let kraken = TaskId::ingest_venue(&VenueId::parse("kraken").unwrap());
+    let coinbase = TaskId::ingest_venue(&VenueId::parse("coinbase").unwrap());
+    assert_eq!(built.keys().collect::<Vec<_>>(), [&kraken]);
     assert_eq!(
-        sink.msgs(),
-        [("venue not built".to_owned(), Some("coinbase".to_owned()))],
-        "one line for the venue with no adapter, and no task"
+        not_built,
+        [coinbase],
+        "the venue with no adapter gets no task"
     );
+    let (mut supervisor, _handle) = Supervisor::new(effects);
+    for task in built.into_values() {
+        supervisor.register(task).unwrap();
+    }
     tokio::spawn(supervisor.run());
 
     let live = Queued::Status(Status::Live);
@@ -222,23 +204,35 @@ async fn a_scripted_adapter_publishes_records_and_is_set_aside_when_it_ends() {
     assert_eq!(BUILT.load(Ordering::SeqCst), 3, "one adapter per start");
 }
 
-#[tokio::test]
-async fn with_ingest_off_no_venue_is_registered_or_logged() {
-    let mut manifest = Manifest::for_test();
-    let spec = venue(Exchange::Kraken, &btc());
-    manifest.venues.insert(spec.id.clone(), spec);
-    let sink = Sink::default();
-    let log = Arc::new(Logger::new(
-        Box::new(SystemTime::now),
-        Box::new(sink.clone()),
-    ));
-    let setup = node_log::setup(&log, 1 << 20, &manifest);
-    let records = setup.records.clone();
-    let (mut supervisor, _handle) = Supervisor::new(setup.effects);
-    let off = Modules::of(&[Module::Record]);
-    let registered = register(&mut supervisor, &off, &manifest, &records, &log);
-    assert_eq!(registered.unwrap(), 0);
-    assert_eq!(sink.msgs(), [], "no `venue not built` line either");
+#[test]
+fn an_evm_chain_task_is_no_one_venue_adapter() {
+    let base = ChainSpec {
+        name: ChainName::parse("base").unwrap(),
+        kind: ChainKind::Evm,
+        chain_id: Some(8453),
+        confirmations: 3,
+        undo_depth: 64,
+        poll_secs: None,
+        data_fee: DataFee::OpStack,
+        gas_asset: AssetId::parse("ETH").unwrap(),
+    };
+    let input = IngestInput {
+        chain: Some(base.clone()),
+        venues: vec![venue(Exchange::Kraken, &btc())],
+    };
+    let (records, _queued) = crate::records::queue(
+        1 << 20,
+        UnixMicros(1),
+        Arc::new(crate::records::drops::fake::Kept::default()),
+    );
+    let any = |_| Some(scripted as Factory);
+    let id = TaskId::ingest_chain(&base.name);
+    assert!(spec(&id, &input, &records, any).is_none());
+    let two = IngestInput {
+        chain: None,
+        venues: vec![venue(Exchange::Kraken, &btc()); 2],
+    };
+    assert!(spec(&id, &two, &records, any).is_none(), "nor two venues");
 }
 
 #[test]

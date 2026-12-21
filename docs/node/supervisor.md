@@ -158,9 +158,9 @@ a history is checked only up to its first drop.
 
 `node/src/supervisor/` holds the supervisor's decisions as pure code and the
 loop that carries them out on the `tokio` runtime. `main` runs the loop on its
-own thread, never spawned, with the writer and one ingest task per venue whose
-adapter is built ("The ingest tasks"); beside them it writes the heartbeat and
-the health file. Each task
+own thread, never spawned, with the writer and every ingest task whose adapter
+is built ("The ingest tasks"); beside them it writes the heartbeat and the
+health file. Each task
 (`ingest:<name>`, `refresher:<name>`, `writer`, `sampler`) is in one of four
 states:
 
@@ -250,21 +250,24 @@ first, then aborts.
 ## The ingest tasks
 
 `node/src/venues/` holds what every venue's adapter shares, and each venue's own
-code goes in a module of its own there. At start, with the `ingest` module on,
-the node registers one ingest task per venue in the manifest, `ingest:<venue>`,
-running for good over that venue's markets. One function maps an exchange to its
-adapter's factory; a venue whose exchange has no adapter yet gets no task and
-one `venue not built` line ("What it prints"). No exchange's adapter is built
-yet, so every venue is in that state.
+code goes in a module of its own there. The start and every reload build their
+ingest tasks through one function, `ingest::ingest_spec`
+(`docs/node/manifest.md`, "The reload"), which builds each one here: a venue's
+own task, `ingest:<venue>`, runs for good over that venue's markets. One
+function, `venues::factory`, maps an exchange to its adapter's factory; a task
+whose exchange has no adapter yet, and a task on an EVM chain, which reads every
+venue on the chain, is not built and has one `ingest task not built` line ("What
+it prints"). No exchange's adapter is built yet, so every task is in that state.
 
 Every start of the task builds a new adapter from fresh `AdapterParts`, so
 nothing is carried from one run to the next: the venue's manifest entry, the
 run's own state handle (the one the supervisor built for the run and ends with
 it), the record sender for the venue's kind (the exchange sender on an
 exchange, the chain sender on a chain) and whether its raw messages are
-recorded (`Manifest::records_raw`). No credentials are in them. When the run
-ends, for any cause, the store's `task_ended` sets the venue's markets aside
-as `Excluded(Disconnected)` ("The supervisor").
+recorded (`Manifest::records_raw`, read from the running manifest at that
+start). No credentials are in them. When the run ends, for any cause, the
+store's `task_ended` sets the venue's markets aside as `Excluded(Disconnected)`
+("The supervisor").
 
 A venue's number text becomes an integer through one parser,
 `venues::number::parse_units`, at a stated count of decimals. It takes digits

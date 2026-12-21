@@ -1,8 +1,9 @@
 //! What every venue's adapter shares: the one value it is built from, the
-//! map from an exchange to its adapter, the registration of one ingest
-//! task per venue, and the number parser. Each venue's own code goes in a
-//! module of its own here. See `docs/node/supervisor.md`, "The ingest
-//! tasks".
+//! map from an exchange to its adapter, the ingest task that runs one, and
+//! the number parser. Each venue's own code goes in a module of its own
+//! here. The start and every manifest reload build their ingest tasks
+//! through `ingest::ingest_spec`, which builds them here. See
+//! `docs/node/supervisor.md`, "The ingest tasks".
 
 pub mod number;
 #[cfg(test)]
@@ -10,13 +11,11 @@ mod tests;
 
 use std::sync::Arc;
 
-use crate::logger::{Line, Logger};
-use crate::manifest::{Manifest, VenueSpec};
+use crate::manifest::{ChainKind, IngestInput, VenueSpec};
 use crate::model::{Exchange, MarketId};
+use crate::records::queue::VenueKind;
 use crate::records::RecordSender;
-use crate::settings::{Module, Modules};
 use crate::state::StateWriter;
-use crate::supervisor::run_loop::{RegisterError, Supervisor};
 use crate::supervisor::task::{TaskContext, TaskFuture, TaskSpec};
 use crate::supervisor::{Runs, TaskId, TaskKind};
 
@@ -33,7 +32,8 @@ pub struct AdapterParts {
     /// chain venue.
     pub records: RecordSender,
     /// Whether the venue's raw messages are recorded
-    /// (`Manifest::records_raw`).
+    /// (`Manifest::records_raw`), read from the running manifest at this
+    /// start, so a reload's new retention rules reach the next run.
     pub raw: bool,
 }
 
@@ -54,61 +54,43 @@ pub fn factory(exchange: Exchange) -> Option<Factory> {
     }
 }
 
-/// Registers one ingest task per venue in `manifest`, when the `ingest`
-/// module is on, each built through [`factory`]. A venue whose exchange has
-/// no adapter yet gets no task and one `venue not built` line. Returns the
-/// count registered.
-pub fn register(
-    supervisor: &mut Supervisor,
-    modules: &Modules,
-    manifest: &Manifest,
+/// The ingest task `id` runs for `input`, through the factory `factory`
+/// gives for its venue's exchange, or `None` when that exchange has no
+/// adapter. A task on an EVM chain, which reads every venue on the chain,
+/// is not one venue's adapter, so it is `None` too. The task runs for good
+/// over its venue's markets, and each start builds a fresh adapter from
+/// fresh parts.
+pub fn spec(
+    id: &TaskId,
+    input: &IngestInput,
     records: &RecordSender,
-    log: &Logger,
-) -> Result<usize, RegisterError> {
-    if !modules.has(Module::Ingest) {
-        return Ok(0);
-    }
-    register_with(supervisor, manifest, records, log, factory)
-}
-
-/// [`register`] with the map from an exchange to its factory given, which
-/// a test fills with a scripted adapter.
-pub fn register_with(
-    supervisor: &mut Supervisor,
-    manifest: &Manifest,
-    records: &RecordSender,
-    log: &Logger,
     factory: impl Fn(Exchange) -> Option<Factory>,
-) -> Result<usize, RegisterError> {
-    let mut registered = 0;
-    for venue in manifest.venues.values() {
-        let Some(build) = factory(venue.exchange) else {
-            log.log(&Line::VenueNotBuilt {
-                venue: venue.id.to_string(),
-                exchange: venue.exchange.as_str(),
-            });
-            continue;
-        };
-        let records = records.for_venue(manifest.venue_kind(&venue.id));
-        let raw = manifest.records_raw(&venue.id);
-        supervisor.register(spec(venue.clone(), records, raw, build))?;
-        registered += 1;
+) -> Option<TaskSpec> {
+    let evm = input
+        .chain
+        .as_ref()
+        .is_some_and(|chain| chain.kind == ChainKind::Evm);
+    let [venue] = input.venues.as_slice() else {
+        return None;
+    };
+    if evm {
+        return None;
     }
-    Ok(registered)
-}
-
-/// The venue's task, `ingest:<venue>`, running forever over its markets.
-/// Each start builds a fresh adapter from fresh parts.
-fn spec(venue: VenueSpec, records: RecordSender, raw: bool, build: Factory) -> TaskSpec {
-    let id = TaskId::ingest_venue(&venue.id);
+    let build = factory(venue.exchange)?;
+    let kind = match venue.chain {
+        Some(_) => VenueKind::Chain,
+        None => VenueKind::Exchange,
+    };
+    let records = records.for_venue(Some(kind));
     let markets: Vec<MarketId> = venue.markets.iter().map(|m| m.id.clone()).collect();
-    let venue = Arc::new(venue);
-    TaskSpec::new(
-        id,
+    let venue = Arc::new(venue.clone());
+    Some(TaskSpec::new(
+        id.clone(),
         TaskKind::Ingest,
         markets,
         Runs::Forever,
         move |context: TaskContext| {
+            let raw = context.topics.manifest().latest().records_raw(&venue.id);
             let parts = AdapterParts {
                 venue: VenueSpec::clone(&venue),
                 state: context.state.clone(),
@@ -117,5 +99,5 @@ fn spec(venue: VenueSpec, records: RecordSender, raw: bool, build: Factory) -> T
             };
             build(parts, context)
         },
-    )
+    ))
 }
