@@ -38,19 +38,20 @@ pub use validate::{validate, Violation};
 
 // The binary reads the rows through the load and the `manifest` commands,
 // and the retention job reads them itself at each run.
-/// The rows and the writes, for the store's database test.
+pub use rows::ManifestRows;
+pub use store::read;
+#[cfg(test)]
+pub use validate::Rule;
+
+// The rows, their columns and the writes, for the store's database test.
 #[cfg(test)]
 pub(crate) use command::columns::entry;
-pub use rows::ManifestRows;
 #[cfg(test)]
 pub(crate) use rows::Row;
-pub use store::read;
 #[cfg(test)]
 pub(crate) use store::{
     batch, delete_fee, delete_retention, insert, read_in, record, revision_in, update, ChangeRecord,
 };
-#[cfg(test)]
-pub use validate::Rule;
 
 /// The first pass's violations of the retention rows alone, sorted: what
 /// the retention job holds a venue's rules to, at each run, without

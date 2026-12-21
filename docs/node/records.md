@@ -162,12 +162,15 @@ Migration 1 creates the eight `manifest_` tables and their checks. All of the
 manifest's SQL is in `node/src/manifest/store.rs`: the read, an insert and an
 update for each of the seven tables, a delete for a fee or retention row, and
 the change record, each taking the transaction its caller opened. A row's update
-sets every column but its key; a fee's insert and update set its `created_at` to
-the time it was set. Each change writes one `manifest_change` row:
+sets every column but its key and `created_at`; a fee's insert, and an update
+that changes its `taker_ppb`, set its `created_at` to the time it was set. Each
+change writes one `manifest_change` row:
 
 - **`batch`**: one UUID per run, which the database makes.
-- **`at`**: when the row was written.
-- **`command`**: the subcommand as typed: `add-market`, `set-active`, `import`.
+- **`at`**: when the run's transaction began, the same for every record of a
+  run.
+- **`command`**: the subcommand as typed, such as `add-market`, `set-active` or
+  `import`.
 - **`tbl`** and **`row_key`**: the table's name without `manifest_`, and the
   row's key as validation spells it ("The manifest commands", in
   `docs/node/manifest.md`).

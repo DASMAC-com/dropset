@@ -186,9 +186,9 @@ pub async fn insert(tx: &mut Tx<'_>, row: Row<'_>) -> Result<(), DbError> {
     Ok(())
 }
 
-/// Sets every column of the row with the same key to the row's values; a
-/// key column is never changed. A fee's `created_at` becomes `now()`, when
-/// it was set. No row with the key is an error.
+/// Sets every column of the row with the same key to the row's values but
+/// the key and `created_at`. A fee whose `taker_ppb` changes gets `now()`
+/// as its `created_at`, when it was set. No row with the key is an error.
 #[cfg_attr(not(test), expect(dead_code, reason = "the changing command calls it"))]
 pub async fn update(tx: &mut Tx<'_>, row: Row<'_>) -> Result<(), DbError> {
     let contracts = contracts_json(row)?;
@@ -244,7 +244,9 @@ pub async fn update(tx: &mut Tx<'_>, row: Row<'_>) -> Result<(), DbError> {
         .bind(r.key_tick_spacing)
         .bind(r.active),
         Row::Fee(r) => sqlx::query(
-            "UPDATE manifest_fee SET taker_ppb = $3, created_at = now() \
+            // A fee set to what it was keeps when it was set.
+            "UPDATE manifest_fee SET taker_ppb = $3, created_at = CASE \
+             WHEN taker_ppb = $3 THEN created_at ELSE now() END \
              WHERE venue = $1 AND market IS NOT DISTINCT FROM $2",
         )
         .bind(&r.venue)
@@ -330,7 +332,7 @@ pub struct ChangeRecord<'a> {
 /// Writes the change's `manifest_change` row in `batch` and gives its id.
 /// A change whose `before` and `after` are the same row writes nothing and
 /// gives `None`, so a run that changes nothing leaves the revision as it
-/// was.
+/// was. A `before` and `after` of two different rows is refused.
 #[cfg_attr(not(test), expect(dead_code, reason = "the changing command calls it"))]
 pub async fn record(
     tx: &mut Tx<'_>,
@@ -340,6 +342,21 @@ pub async fn record(
     let Some(row) = change.after.or(change.before) else {
         return Ok(None);
     };
+    if let (Some(before), Some(after)) = (change.before, change.after) {
+        if (before.table(), before.key()) != (after.table(), after.key()) {
+            return Err(DbError::Write {
+                table: "change",
+                key: after.key(),
+                source: sqlx::Error::InvalidArgument(format!(
+                    "before is {} {}, after is {} {}",
+                    before.table(),
+                    before.key(),
+                    after.table(),
+                    after.key()
+                )),
+            });
+        }
+    }
     let before = change.before.map(|r| entry(r).object());
     let after = change.after.map(|r| entry(r).object());
     if before == after {

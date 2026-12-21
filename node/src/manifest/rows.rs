@@ -128,6 +128,7 @@ impl ManifestRows {
 }
 
 impl Row<'_> {
+    /// The table the row is of.
     pub fn table(self) -> Table {
         match self {
             Row::Asset(_) => Table::Asset,
