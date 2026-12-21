@@ -27,8 +27,10 @@ sys.modules[_SPEC.name] = ir
 _SPEC.loader.exec_module(ir)
 
 
-def view(tab_id, color="neutral", role=None, kind=None, closed=False, cap=None):
-    return ir.TabView(tab_id, color, role, kind, closed, cap)
+def view(
+    tab_id, color="neutral", role=None, kind=None, closed=False, cap=None, ask=False
+):
+    return ir.TabView(tab_id, color, role, kind, closed, cap, ask)
 
 
 class LoadPalette(unittest.TestCase):
@@ -202,6 +204,64 @@ class TheOrder(_QueueCase):
             view("prompt", "yellow", kind="task", closed=True),
         ]
         self.assertEqual(self.step(tabs), ["prompt", "board", "closed"])
+
+
+class DoneAsk(_QueueCase):
+    """A green tab asking to be marked Done sits after the green board tabs and
+    before the closed, promoted and kind groups."""
+
+    def test_a_marked_executor_sorts_between_board_and_closed(self):
+        tabs = [
+            view("chore", "green", kind="chore"),
+            view("promoted", "green", kind="task", cap=1),
+            view("closed", "green", kind="task", closed=True),
+            view("ask", "green", kind="task", ask=True),
+            view("board", "green", role=ir.CURATE_ROLE),
+        ]
+        self.step(tabs)
+        self.answer()
+        self.assertEqual(
+            self.step(tabs, advance=5.0),
+            ["board", "ask", "closed", "promoted", "chore"],
+        )
+
+    def test_a_yellow_tab_still_precedes_it(self):
+        tabs = [
+            view("ask", "green", kind="task", ask=True),
+            view("prompt", "yellow", kind="chore"),
+        ]
+        self.assertEqual(self.step(tabs), ["prompt", "ask"])
+
+    def test_seniority_is_by_when_the_mark_was_written(self):
+        tabs = [view("A", "green", kind="task"), view("B", "green", kind="task")]
+        self.step(tabs)
+        tabs[1] = view("B", "green", kind="task", ask=True)
+        self.step(tabs)
+        tabs[0] = view("A", "green", kind="task", ask=True)
+        self.assertEqual(self.step(tabs), ["B", "A"])
+
+    def test_clearing_the_mark_returns_the_tab_to_its_kind(self):
+        tabs = [
+            view("chore", "green", kind="chore"),
+            view("ask", "green", kind="task", ask=True),
+        ]
+        self.assertEqual(self.step(tabs), ["ask", "chore"])
+        tabs[1] = view("ask", "green", kind="task")
+        self.assertEqual(self.step(tabs), ["chore", "ask"])
+
+    def test_a_mark_on_a_non_green_tab_is_inert(self):
+        tabs = [
+            view("chore", "green", kind="chore"),
+            view("ask", "neutral", kind="task", ask=True),
+        ]
+        self.assertEqual(self.step(tabs), ["chore", "ask"])
+
+    def test_a_closed_mark_wins_over_the_ask(self):
+        tabs = [
+            view("ask", "green", kind="task", ask=True),
+            view("both", "green", kind="task", closed=True, ask=True),
+        ]
+        self.assertEqual(self.step(tabs), ["ask", "both"])
 
 
 class Seniority(_QueueCase):
@@ -616,6 +676,38 @@ class ReadStateOnAReusedTty(unittest.TestCase):
     def test_a_missing_state_file_reads_neutral(self):
         self.state.unlink()
         self.assertEqual(ir._read_state("/dev/ttys042", self.UUID), ("neutral", True))
+
+
+class ReadDoneAsk(unittest.TestCase):
+    """The done-ask sentinel: live for its own tab, deleted when stale."""
+
+    UUID = "5A1B2C3D-0000-4000-8000-00000000BBBB"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(setattr, ir, "STATE_PREFIX", ir.STATE_PREFIX)
+        ir.STATE_PREFIX = str(Path(tmp.name) / "iterm-color-")
+        self.mark = Path(f"{ir.STATE_PREFIX}ttys042.doneask")
+        self.mark.write_text(f"{self.UUID}\n", encoding="utf-8")
+
+    def test_the_asking_tab_reads_marked(self):
+        self.assertTrue(ir._read_done_ask("/dev/ttys042", self.UUID))
+        self.assertTrue(self.mark.exists())
+
+    def test_a_stale_mark_is_ignored_and_removed(self):
+        self.assertFalse(ir._read_done_ask("/dev/ttys042", "NEW-UUID"))
+        self.assertFalse(self.mark.exists())
+
+    def test_an_old_mark_expires_and_is_removed(self):
+        old = time.time() - ir.DONE_ASK_MAX_SECONDS - 60
+        os.utime(self.mark, (old, old))
+        self.assertFalse(ir._read_done_ask("/dev/ttys042", self.UUID))
+        self.assertFalse(self.mark.exists())
+
+    def test_an_answered_question_leaves_no_mark(self):
+        self.mark.unlink()
+        self.assertFalse(ir._read_done_ask("/dev/ttys042", self.UUID))
 
 
 if __name__ == "__main__":

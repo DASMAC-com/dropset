@@ -312,7 +312,7 @@ Beyond coloring, `iterm-reorder.py` keeps each window's tabs sorted into
 attention groups so you can park at position 1 and sweep toward last:
 
 ```txt
-[ yellow: any kind ] [ green board ] [ closed ] [ promoted ]
+[ yellow: any kind ] [ green board ] [ done ask ] [ closed ] [ promoted ]
 [ green chores ] [ green executors ] [ green designs ]
 [ the rest ] [ analyze ] [ plan ] [ curate ]
 ```
@@ -322,6 +322,13 @@ attention groups so you can park at position 1 and sweep toward last:
   closed tab included. Inside yellow the kinds run board, chores,
   executors, designs.
 - **Green board**: a curator or scheduler tab wanting a reply.
+- **Done ask**: a green tab at its last question, whether to mark the task
+  Done. `post-merge` writes a per-tty sentinel before the question
+  (`python3 .claude/tools/iterm_api.py done-ask`, holding the tab's session
+  UUID, `/tmp/iterm-color-<tty>.doneask`) and removes it once answered
+  (`done-clear`); the reorderer only reads it, never the title or the question.
+  A yes frees a worktree, so the group precedes the promoted one. A closed tab
+  is closed even with the mark, and a chore's own Done question is not marked.
 - **Closed**: a tab whose tty carries a live parked sentinel
   (`/tmp/iterm-color-<tty>.parked`, written by the session close),
   whatever its kind or role. The reorderer only reads the sentinel; the
@@ -341,7 +348,8 @@ attention groups so you can park at position 1 and sweep toward last:
 **Seniority** is FIFO: a tab takes its number when it starts waiting and
 keeps it until it stops, across a yellow-to-green change, so a new
 waiting tab goes to the back of its group. A closed tab is numbered by
-when it closed. Clear position 1 and the next slides in.
+when it closed, a done-ask tab by when its mark was written. Clear position 1
+and the next slides in.
 
 **The curator tab is always locatable, by position alone** (no color of its
 own). Resting, it sorts last, so `Cmd-9`, which selects the last tab even with
@@ -375,13 +383,13 @@ fire arrives unwrapped and is recognized by its transcript row
 time survives a yellow-to-green change, so prompt time counts; a restart
 resets it.
 
-Failure paths, none breaking the order: a tab with no kind, an
-`issue resume` session included, sorts as an executor; a stale sentinel
-on a reused tty is deleted by the reorderer, while an empty one reads as
-closed until the next session start on that tty; an empty or torn read
-holds the color last shown, never reading as an answer; a reorderer
-older than the launcher keeps the old order, and the reverse reads every
-worker as an executor.
+Failure paths, none breaking the order: a tab with no kind, an `issue resume`
+session included, sorts as an executor; a stale sentinel on a reused tty, a
+done-ask one included, is deleted by the reorderer, as is a done-ask mark over
+an hour old, while an empty parked one reads as closed until the next session
+start on that tty; an empty or torn read holds the color last shown, never
+reading as an answer; a reorderer older than the launcher keeps the old order,
+and the reverse reads every worker as an executor.
 
 The reorderer never steals focus: every reorder goes through
 `async_set_tabs`, which preserves the selected tab, and no code path
