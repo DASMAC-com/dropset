@@ -416,8 +416,8 @@ to sign out would end it for every tab after.
 An agent session holds only the three session keys the launcher resolves
 for it (`secrets.linear_api_key_ref`, `secrets.github_mcp_pat_ref` and
 `secrets.bedrock_api_key_ref`) and uses 1Password for commit signing. It
-runs no other 1Password read, and a prompt for anything else is refused.
-The guards refuse a typed `op` call and the key items by name; they do
+runs no other 1Password read, and the operator refuses a prompt for
+anything else. The guards refuse a typed `op` call and the key items by name; they do
 not see a make recipe, so the two `op run` make targets above are a gap
 the rule does not yet enforce, and closing it is a separate task. This
 rule changes no tool, hook or deny rule. The redesign of agent secret
