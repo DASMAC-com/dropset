@@ -210,7 +210,10 @@ posture, so a misread is corrected before any work.
    writes its full findings to an appendix file and ends on at most
    ~300 words, one line per finding (slug, severity, one-line
    claim, appendix heading), deduped against the sibling lenses its
-   brief names; slice an appendix only by that heading.
+   brief names. The main loop reads an appendix only by
+   `read_result.py <file> --section '<heading>'`, never whole.
+   Before the fan-out, one probe: does the design this survey
+   depends on exist?
    Every limit below — no scheduling writes, nothing on another
    issue, never self-marking Done — binds the survey shape too.
 
@@ -387,7 +390,8 @@ survey's empty list skips stage 2).
    edits. After folding, one call strips the answered markers (by
    inline or index line), checks, snapshots and replaces the spec
    section (below). A changed-on-disk notice after it is `fold`'s own
-   strip, already snapshotted: the next `diff` covers it.
+   strip, snapshotted once the check is clear; a failed check says
+   `snapshot NOT taken`, so fix it and fold again.
 
    ```sh
    python3 .claude/tools/spec_markers.py diff <spec>

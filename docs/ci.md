@@ -332,8 +332,9 @@ by an edit to this page or to the tool. The `ci-mirror-check` lint hook
 when a queue workflow (one with a `merge_group` trigger) runs a target no
 row lists or a `make` argument it cannot read, when a row lists a target
 its workflow no longer runs, when the ruleset mirror
-(`docs/conventions/github-actions.md`) and the rows disagree on a context, when
-a row names a workflow that does not gate the queue, when a row names a
+(`docs/conventions/github-actions.md` → "Required status checks") and the rows
+disagree on a context, when a row names a workflow that does not gate the
+queue, when a row names a
 target the Makefile lacks, when a row's local target carries no reach
 class or an unknown one (section 7, "The merge gate's reach classes"), or
 when the step-level change gates drift from their tables (section 9).

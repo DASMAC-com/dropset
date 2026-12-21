@@ -144,8 +144,9 @@ session paid that over eight rounds). ``fold`` is all of it::
 
 Each ``--answered`` line names a marker, by its inline line or its index
 entry's; both lose the marker token, and the entry's line is deleted once it
-carries none. Then the check runs as above, the spec is snapshotted (always,
-so the next ``diff`` is only the operator's), and with ``--issue`` the issue's
+carries none. Then the check runs as above, the spec is snapshotted (only
+after a clear check, so the next ``diff`` is only the operator's and a failed
+fold keeps an unanswered note in it), and with ``--issue`` the issue's
 ``# Design spec`` section is replaced through ``linear_issue.py spec``'s
 zero-echo write — **only from a clear check**, so a broken index never becomes
 the durable copy. With no ``--answered`` it is check, snapshot and replace.
@@ -1080,9 +1081,10 @@ def write_issue_spec(identifier: str, spec: str) -> str:
 
 def run_fold(argv: list[str], spec_writer=write_issue_spec) -> int:
     """Strip, check, snapshot, replace — in that order. The snapshot follows
-    every strip, so the next ``diff`` is only the operator's edits; the issue
-    copy is replaced only from a clear check, so a broken index never becomes
-    the durable copy."""
+    a clear check, so the next ``diff`` is only the operator's edits and a
+    failed fold leaves an unanswered note in it; the issue copy is replaced
+    only from the same clear check, so a broken index never becomes the
+    durable copy."""
     args = build_fold_parser().parse_args(argv)
     text = read(args.file)
     if text is None:
@@ -1101,8 +1103,6 @@ def run_fold(argv: list[str], spec_writer=write_issue_spec) -> int:
             with open(partial, "w", encoding="utf-8") as handle:
                 handle.write(folded)
             os.replace(partial, args.file)
-        os.makedirs(store, exist_ok=True)
-        shutil.copyfile(args.file, snapshot_path(args.file, store))
     except OSError as exc:
         # Never leave the half-written copy beside the operator's spec.
         with contextlib.suppress(OSError):
@@ -1111,18 +1111,30 @@ def run_fold(argv: list[str], spec_writer=write_issue_spec) -> int:
         return 2
     print(
         f"spec-markers | fold {args.file}: {stripped} marker(s) stripped, "
-        f"{dropped} index {'entry' if dropped == 1 else 'entries'} dropped; "
-        f"snapshot {snapshot_path(args.file, store)}"
+        f"{dropped} index {'entry' if dropped == 1 else 'entries'} dropped"
     )
     failed = report(args.file, folded, store, quiet=False)
-    if args.issue is None:
-        return 1 if failed else 0
     if failed:
         print(
-            f"spec-markers | {args.issue} NOT replaced: fix the failures above, "
-            f"then `spec_markers.py fold {args.file} --issue {args.issue}`"
+            "spec-markers | snapshot NOT taken: fix the failures above and fold "
+            "again, without the --answered lines already stripped"
         )
+        if args.issue is not None:
+            print(
+                f"spec-markers | {args.issue} NOT replaced: fix the failures "
+                f"above, then `spec_markers.py fold {args.file} --issue "
+                f"{args.issue}`"
+            )
         return 1
+    try:
+        os.makedirs(store, exist_ok=True)
+        shutil.copyfile(args.file, snapshot_path(args.file, store))
+    except OSError as exc:
+        print(f"error: cannot snapshot {args.file}: {exc}", file=sys.stderr)
+        return 2
+    print(f"spec-markers | snapshot {snapshot_path(args.file, store)}")
+    if args.issue is None:
+        return 0
     try:
         print(spec_writer(args.issue, folded))
     except Exception as exc:  # the snapshot stands; only the copy is late
@@ -1286,7 +1298,18 @@ def run_resolve(argv: list[str]) -> int:
     for ident in sorted(replacements, key=lambda i: hunks[i][1], reverse=True):
         _, first, last, _, _ = hunks[ident]
         body = replacements[ident]
-        lines[first - 1 : last] = body.splitlines() if body else []
+        replaced = lines[first - 1 : last]
+        if not body:
+            lines[first - 1 : last] = []
+            continue
+        # The run can carry the blank line that separates it from a following
+        # heading (or the paragraph above); a replacement keeps those
+        # separators rather than gluing its text to the neighbor.
+        lead = next((n for n, line in enumerate(replaced) if line.strip()), 0)
+        tail = next((n for n, line in enumerate(reversed(replaced)) if line.strip()), 0)
+        lines[first - 1 : last] = (
+            replaced[:lead] + body.splitlines() + replaced[len(replaced) - tail :]
+        )
     out = "\n".join(lines) + ("\n" if new.endswith("\n") and lines else "")
     partial = args.file + ".fold-tmp"
     try:
