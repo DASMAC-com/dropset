@@ -148,6 +148,67 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(v["union_added"], 1)
 
 
+class RewordedLineTests(unittest.TestCase):
+    """The three shapes a deliberate edit takes that a verbatim compare misread
+    as a loss: a line joined into a longer one, a paragraph rewrapped, and a
+    line reworded in the resolution."""
+
+    BASE = "head\n"
+
+    def test_a_line_joined_into_a_longer_match_arm_survives(self):
+        theirs = self.BASE + "Kind::A =>\n"
+        resolution = self.BASE + "Kind::A => handle(a),\n"
+        v = audit(self.BASE, self.BASE, theirs, resolution)
+        self.assertTrue(v["complete"])
+        self.assertEqual(v["theirs"]["survived"], 1)
+
+    def test_a_rewrapped_paragraph_survives(self):
+        theirs = self.BASE + "the quick brown fox jumps over\nthe lazy dog today\n"
+        resolution = self.BASE + "the quick brown fox jumps\nover the lazy dog\ntoday\n"
+        v = audit(self.BASE, self.BASE, theirs, resolution)
+        self.assertTrue(v["complete"])
+        self.assertEqual(v["theirs"]["missing"], [])
+
+    def test_the_other_parents_wording_taken_is_the_residue_not_a_loss(self):
+        # The resolution kept the base's phrasing of the same sentence, so the
+        # branch's own line reads as missing while its meaning was taken.
+        ours = self.BASE + "this keeps all four kinds of fee\n"
+        theirs = self.BASE + "this keeps every one of the four kinds\n"
+        resolution = self.BASE + "this keeps every one of the four kinds\n"
+        v = audit(self.BASE, ours, theirs, resolution)
+        self.assertTrue(v["complete"])
+        self.assertEqual(v["ours"]["reworded"], ["this keeps all four kinds of fee"])
+        self.assertTrue(any("reworded?" in line for line in report(v, "a", "b")))
+
+    def test_a_third_wording_neither_parent_wrote_is_still_lost(self):
+        ours = self.BASE + "this keeps all four kinds of fee\n"
+        theirs = self.BASE + "this keeps every one of the four kinds\n"
+        resolution = self.BASE + "this keeps all five kinds of fee\n"
+        v = audit(self.BASE, ours, theirs, resolution)
+        self.assertFalse(v["complete"])
+        self.assertEqual(v["ours"]["reworded"], [])
+
+    def test_an_absent_line_is_still_lost(self):
+        theirs = self.BASE + "use crate::alpha::beta::gamma;\n"
+        resolution = self.BASE + "fn unrelated() {}\n"
+        v = audit(self.BASE, self.BASE, theirs, resolution)
+        self.assertFalse(v["complete"])
+        self.assertEqual(v["theirs"]["reworded"], [])
+
+    def test_a_one_token_line_matches_only_verbatim(self):
+        theirs = self.BASE + "}\n"
+        resolution = self.BASE + "fn f() { x }\n"
+        v = audit(self.BASE, self.BASE, theirs, resolution)
+        self.assertFalse(v["complete"])
+
+    def test_tokens_in_order_inside_one_line_survive(self):
+        theirs = self.BASE + "let x = foo(a);\n"
+        resolution = self.BASE + "let mut x = foo(a);\n"
+        v = audit(self.BASE, self.BASE, theirs, resolution)
+        self.assertTrue(v["complete"])
+        self.assertEqual(v["theirs"]["survived"], 1)
+
+
 class ReportTests(unittest.TestCase):
     def test_the_headline_names_both_sides_and_the_union(self):
         v = audit(BASE, BASE + "a\n", BASE + "b\n", BASE + "a\nb\n")

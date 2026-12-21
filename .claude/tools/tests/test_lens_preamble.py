@@ -96,6 +96,23 @@ class ComposeTests(unittest.TestCase):
         with self.assertRaises(lp.LensPreambleError):
             lp.compose(self.root, [Path("nope.md")], ["A fact."])
 
+    def test_the_root_is_the_only_allowed_path_prefix(self):
+        out = lp.compose(self.root, [], ["A fact."])
+        self.assertIn("## Paths", out)
+        self.assertIn(f"`{self.root.resolve()}`", out)
+        self.assertNotIn("off-limits", out)
+
+    def test_a_worktree_root_names_the_base_checkout_as_off_limits(self):
+        worktree = self.root / "base" / ".claude" / "worktrees" / "123"
+        worktree.mkdir(parents=True)
+        doc = worktree / lp.BRIEF_DOC
+        doc.parent.mkdir(parents=True, exist_ok=True)
+        doc.write_text(DOC, encoding="utf-8")
+        out = lp.compose(worktree, [], ["A fact."])
+        base = (self.root / "base").resolve()
+        self.assertIn(f"The base checkout `{base}` is off-limits", out)
+        self.assertIn(f"`{worktree.resolve()}`", out)
+
     def test_a_missing_brief_doc_errors(self):
         empty = Path(self._tmp.name) / "empty"
         empty.mkdir()

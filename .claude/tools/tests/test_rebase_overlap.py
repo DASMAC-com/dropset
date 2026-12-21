@@ -1182,7 +1182,7 @@ class FetchModeTests(unittest.TestCase):
         # The overlap file's merge was audited in the same call.
         self.assertEqual(
             block["completeness"],
-            {"checked": 1, "skipped": [], "incomplete": []},
+            {"checked": 1, "skipped": [], "incomplete": [], "reworded": []},
         )
         self.assertIn("1 overlap file(s) merged complete", err)
 

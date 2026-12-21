@@ -134,6 +134,68 @@ def normalized_set(text: str) -> dict[str, str]:
     return out
 
 
+# A line of fewer tokens than this matches only verbatim: a one-token line such
+# as `}` sits inside any run, so a reflow match on it would prove nothing.
+_REFLOW_MIN_TOKENS = 2
+
+# The share of a missing line's tokens a freshly authored run must carry for the
+# line to read as "reworded?" rather than lost, and the longest such run (a
+# rewrap of one line seldom spans more than a few).
+_REWORD_OVERLAP = 0.6
+_REWORD_WINDOW = 3
+
+
+def reflowed_in(key: str, resolution: str) -> bool:
+    """Whether a missing line survives in the resolution joined or rewrapped.
+
+    ``key`` is a normalized line. It counts as present when its tokens run
+    contiguously through the resolution's token stream (a line joined into a
+    longer one, or a paragraph rewrapped across lines), or appear in order
+    inside one resolution line (a longer match arm that took it in). A line of
+    fewer than ``_REFLOW_MIN_TOKENS`` tokens never matches this way.
+    """
+    tokens = key.split()
+    if len(tokens) < _REFLOW_MIN_TOKENS:
+        return False
+    lines = [line.split() for line in resolution.splitlines()]
+    stream = " ".join(" ".join(line) for line in lines if line)
+    if f" {key} " in f" {stream} ":
+        return True
+    for line in lines:
+        want = iter(line)
+        if all(token in want for token in tokens):
+            return True
+    return False
+
+
+def reworded_in(key: str, resolution: str, other_added: dict[str, str]) -> bool:
+    """Whether the resolution took the other parent's wording for ``key``.
+
+    A run of up to ``_REWORD_WINDOW`` consecutive resolution lines, each one the
+    *other* parent added, that shares at least ``_REWORD_OVERLAP`` of the
+    missing line's tokens: the resolution deliberately took that side's phrasing
+    of the same text. That is the residue to report as ``reworded?`` instead of
+    a loss. A line neither parent wrote never qualifies, so the "all five kinds"
+    shape (a resolution that merged two parents into a third wording) stays
+    INCOMPLETE and forces its adjudication. Unlike a reflow, this does not prove
+    the line survived. A line of fewer than ``_REFLOW_MIN_TOKENS`` tokens never
+    matches.
+    """
+    wanted = set(key.split())
+    if len(wanted) < _REFLOW_MIN_TOKENS:
+        return False
+    lines = [(raw, normalize(raw) in other_added) for raw in resolution.splitlines()]
+    for start in range(len(lines)):
+        pooled: set[str] = set()
+        for raw, from_other in lines[start : start + _REWORD_WINDOW]:
+            if not from_other:
+                break
+            pooled.update(raw.split())
+            if len(wanted & pooled) >= _REWORD_OVERLAP * len(wanted):
+                return True
+    return False
+
+
 def git_show(rev: str, path: str, repo: Path) -> str:
     """The blob at ``rev:path``. A missing path is empty, not an error.
 
@@ -286,19 +348,27 @@ def audit(
     resolved = normalized_set(resolution)
     ack = {normalize(a) for a in acknowledged if normalize(a)}
 
-    def split(added: dict[str, str]) -> tuple[list[str], list[str], list[str]]:
-        survived, superseded, missing = [], [], []
+    def split(
+        added: dict[str, str], other: dict[str, str]
+    ) -> tuple[list[str], list[str], list[str], list[str]]:
+        survived, superseded, reworded, missing = [], [], [], []
         for key, raw in added.items():
-            if key in resolved:
+            if key in resolved or reflowed_in(key, resolution):
                 survived.append(raw)
             elif key in ack:
                 superseded.append(raw)
+            elif reworded_in(key, resolution, other):
+                reworded.append(raw)
             else:
                 missing.append(raw)
-        return survived, superseded, missing
+        return survived, superseded, reworded, missing
 
-    ours_survived, ours_superseded, ours_missing = split(ours_added)
-    theirs_survived, theirs_superseded, theirs_missing = split(theirs_added)
+    ours_survived, ours_superseded, ours_reworded, ours_missing = split(
+        ours_added, theirs_added
+    )
+    theirs_survived, theirs_superseded, theirs_reworded, theirs_missing = split(
+        theirs_added, ours_added
+    )
 
     union = set(ours_added) | set(theirs_added)
     return {
@@ -306,12 +376,14 @@ def audit(
             "added": len(ours_added),
             "survived": len(ours_survived),
             "acknowledged": ours_superseded,
+            "reworded": ours_reworded,
             "missing": ours_missing,
         },
         "theirs": {
             "added": len(theirs_added),
             "survived": len(theirs_survived),
             "acknowledged": theirs_superseded,
+            "reworded": theirs_reworded,
             "missing": theirs_missing,
         },
         "union_added": len(union),
@@ -342,6 +414,13 @@ def report(verdict: dict, ours_label: str, theirs_label: str) -> list[str]:
             )
             for raw in data["acknowledged"]:
                 out.append(f"    ~ {raw}")
+        if data["reworded"]:
+            out.append(
+                f"  {label}: {len(data['reworded'])} reworded? (a fresh line "
+                f"in the resolution resembles each; confirm by reading)"
+            )
+            for raw in data["reworded"]:
+                out.append(f"    ? {raw}")
         if data["missing"]:
             out.append(f"  {label}: {len(data['missing'])} MISSING from the resolution")
             for raw in data["missing"]:
