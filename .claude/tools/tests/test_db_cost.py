@@ -138,6 +138,22 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(data["covers_all"])
         self.assertIn("month to date: $84.00", "\n".join(dc.report(data, TODAY)))
 
+    def test_tag_activated_mid_window_keeps_earlier_days(self):
+        periods = month("2026-11-01", 30, 0.0, tag="project$") + month(
+            "2026-12-01", 21, 3.0
+        )
+        data = self.data(periods)
+        self.assertTrue(data["covers_all"])
+        self.assertTrue(data["mixed"])
+        out = "\n".join(dc.report(data, TODAY))
+        self.assertNotIn("candidate", out)
+        self.assertEqual(dc.figures(data, TODAY)["before"], 30.0)
+
+    def test_a_paged_reply_is_refused(self):
+        paged = json.dumps({"ResultsByTime": [], "NextPageToken": "abc"})
+        with self.assertRaises(dc.ReadError):
+            dc.fetch(*dc.window(TODAY), run=lambda args: paged)
+
     def test_series_is_behind_the_flag(self):
         data = self.data(month("2026-12-01", 21, 3.0))
         self.assertNotIn("daily series", "\n".join(dc.report(data, TODAY)))

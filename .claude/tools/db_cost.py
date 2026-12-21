@@ -134,20 +134,29 @@ def fetch(start: datetime.date, end: datetime.date, run=aws) -> dict:
         ]
     )
     try:
-        return parse(json.loads(out))
+        reply = json.loads(out)
+        if reply.get("NextPageToken"):
+            raise ReadError(
+                "no database cost: the reply is paged, figures would be partial"
+            )
+        return parse(reply)
+    except ReadError:
+        raise
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise ReadError(f"no database cost: unexpected response ({exc})") from None
 
 
 def parse(reply: dict) -> dict:
     periods = reply["ResultsByTime"]
-    tagged = any(
-        len(g["Keys"]) > 1 and g["Keys"][1] == TAG_GROUP
-        for p in periods
-        for g in p.get("Groups", [])
-    )
     days: dict[str, dict] = {}
+    tagged_days = untagged_days = 0
     for p in periods:
+        # Decided per day: a tag activated mid-window is not backfilled, so
+        # the earlier days keep every row rather than dropping to nothing.
+        tagged = any(
+            len(g["Keys"]) > 1 and g["Keys"][1] == TAG_GROUP
+            for g in p.get("Groups", [])
+        )
         types: dict[str, list[float]] = {}
         for g in p.get("Groups", []):
             if tagged and (len(g["Keys"]) < 2 or g["Keys"][1] != TAG_GROUP):
@@ -156,11 +165,18 @@ def parse(reply: dict) -> dict:
             slot[0] += float(g["Metrics"]["UnblendedCost"]["Amount"])
             slot[1] += float(g["Metrics"]["UsageQuantity"]["Amount"])
         if types:
+            tagged_days += tagged
+            untagged_days += not tagged
             days[p["TimePeriod"]["Start"]] = {
                 "estimated": bool(p.get("Estimated")),
                 "types": types,
             }
-    return {"days": days, "covers_all": bool(days) and not tagged}
+    return {
+        "days": days,
+        "covers_all": untagged_days > 0,
+        # Days on two bases make a month-on-month comparison meaningless.
+        "mixed": tagged_days > 0 and untagged_days > 0,
+    }
 
 
 def lines_of(day: dict) -> dict[str, float]:
@@ -267,7 +283,7 @@ def report(data: dict, today: datetime.date, series: bool = False) -> list[str]:
     unknown = sorted(k for k in f["mtd_lines"] if k not in LINES)
     for key in (*known, *unknown):
         lines.append(f"  {key}: {money(f['mtd_lines'][key])}")
-    note = finding(f)
+    note = None if data.get("mixed") else finding(f)
     if note:
         lines.append(note)
     if series:
