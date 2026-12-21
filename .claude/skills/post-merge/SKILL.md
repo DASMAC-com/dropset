@@ -156,8 +156,8 @@ the analyst's purge ask).
    that turn and the close call after it, which the close's cost line
    and the exit print count. Ask via
    `AskUserQuestion`, **marking the tab first** with the bare
-   `python3 .claude/tools/iterm_api.py done-ask` (a no-PR session's
-   chore skips it) and clearing it once answered, either way, with
+   `python3 .claude/tools/iterm_api.py done-ask` (a chore's Done
+   question skips it) and clearing it once answered, either way, with
    `python3 .claude/tools/iterm_api.py done-clear` before the close
    call — *"N leftovers disposed, metrics captured —
    move it and mark it Done? Either yes ends this session; removing

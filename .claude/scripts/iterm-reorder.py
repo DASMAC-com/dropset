@@ -142,6 +142,9 @@ PROMOTE_VARIABLE = "user.ds_promote_min"
 #: only time a waiting tab's promotion clock runs.
 PRESENT_SECONDS = 120.0
 
+#: A done-ask mark older than this is dropped as left behind.
+DONE_ASK_MAX_SECONDS = 3600.0
+
 #: The global stamp whose mtime is the operator's last prompt or selector
 #: answer, written by `iterm-paint.sh` (`OPERATOR_PROMPT_STAMP` in
 #: `iterm-colors.sh`, whose default this must match).
@@ -250,9 +253,12 @@ def _read_done_ask(tty: str, session_uuid: str | None = None) -> bool:
     sentinel = Path(f"{STATE_PREFIX}{tty.rsplit('/', 1)[-1]}.doneask")
     try:
         text = sentinel.read_text(encoding="utf-8")
+        age = time.time() - sentinel.stat().st_mtime
     except (OSError, ValueError):
         return False
-    if parked_is_stale(text, session_uuid):
+    # A client that ended with the question open never cleared its mark, and
+    # its own UUID is never stale, so an old mark expires.
+    if age > DONE_ASK_MAX_SECONDS or parked_is_stale(text, session_uuid):
         sentinel.unlink(missing_ok=True)
         return False
     return True

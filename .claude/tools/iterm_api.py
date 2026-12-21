@@ -471,7 +471,8 @@ def mark_done_ask(tty: str | None = None) -> str:
 
     The sentinel holds the tab's session UUID (the bare tail of
     ``ITERM_SESSION_ID``), so the reorderer deletes one left on a reused tty.
-    Its mtime is the seniority inside the group. Best effort: no tty is a
+    The reorderer drops a mark an hour old (a client that ended with the
+    question open). Best effort: no tty is a
     report, not an error.
     """
     tty = tty or caller_tty()

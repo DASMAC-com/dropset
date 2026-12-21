@@ -385,11 +385,11 @@ resets it.
 
 Failure paths, none breaking the order: a tab with no kind, an `issue resume`
 session included, sorts as an executor; a stale sentinel on a reused tty, a
-done-ask one included, is deleted by the reorderer, while an empty parked one
-reads as closed until the next session start on that tty; an empty or torn read
-holds the color last shown, never reading as an answer; a reorderer older than
-the launcher keeps the old order, and the reverse reads every worker as an
-executor.
+done-ask one included, is deleted by the reorderer, as is a done-ask mark over
+an hour old, while an empty parked one reads as closed until the next session
+start on that tty; an empty or torn read holds the color last shown, never
+reading as an answer; a reorderer older than the launcher keeps the old order,
+and the reverse reads every worker as an executor.
 
 The reorderer never steals focus: every reorder goes through
 `async_set_tabs`, which preserves the selected tab, and no code path

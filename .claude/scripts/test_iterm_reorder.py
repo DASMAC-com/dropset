@@ -241,10 +241,19 @@ class DoneAsk(_QueueCase):
         self.assertEqual(self.step(tabs), ["B", "A"])
 
     def test_clearing_the_mark_returns_the_tab_to_its_kind(self):
-        tabs = [view("chore", "green", kind="chore"), view("ask", ask=True)]
-        tabs[1] = view("ask", "green", kind="task", ask=True)
+        tabs = [
+            view("chore", "green", kind="chore"),
+            view("ask", "green", kind="task", ask=True),
+        ]
         self.assertEqual(self.step(tabs), ["ask", "chore"])
         tabs[1] = view("ask", "green", kind="task")
+        self.assertEqual(self.step(tabs), ["chore", "ask"])
+
+    def test_a_mark_on_a_non_green_tab_is_inert(self):
+        tabs = [
+            view("chore", "green", kind="chore"),
+            view("ask", "neutral", kind="task", ask=True),
+        ]
         self.assertEqual(self.step(tabs), ["chore", "ask"])
 
     def test_a_closed_mark_wins_over_the_ask(self):
@@ -688,6 +697,12 @@ class ReadDoneAsk(unittest.TestCase):
 
     def test_a_stale_mark_is_ignored_and_removed(self):
         self.assertFalse(ir._read_done_ask("/dev/ttys042", "NEW-UUID"))
+        self.assertFalse(self.mark.exists())
+
+    def test_an_old_mark_expires_and_is_removed(self):
+        old = time.time() - ir.DONE_ASK_MAX_SECONDS - 60
+        os.utime(self.mark, (old, old))
+        self.assertFalse(ir._read_done_ask("/dev/ttys042", self.UUID))
         self.assertFalse(self.mark.exists())
 
     def test_an_answered_question_leaves_no_mark(self):
