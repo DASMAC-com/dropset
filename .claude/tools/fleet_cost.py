@@ -128,7 +128,9 @@ Stdout is a ranked summary (about ten lines a day); ``--json`` emits the full
 breakdown. Exit codes: 0 reported with no settled day flagged; 1 at least one
 settled day flagged (for ``rates``: a row that misses its bill, or cannot be
 judged because an unrecognized usage type billed, on any day); 2 a usage error,
-or an AWS call that failed or returned a shape this tool does not recognize.
+or an AWS call that failed or returned a shape this tool does not recognize
+(``guard`` alone survives a failed estimate or billing read: it reports
+``spend_error`` and still checks the ceiling).
 
 Usage::
 
@@ -1472,7 +1474,7 @@ def guard_main(day: str, provisional: bool, as_json: bool) -> int:
         estimate = fetch_estimate([day], params)[day]
         gross = sum(fetch_billed([day])[day].values())
     except AwsError as exc:
-        spend_error = str(exc)
+        spend_error = str(exc) or "the estimate or billing read failed"
     deployed = {p: params[p] for p in RATE_FIELD_OF}
     try:
         models = configured_models()
