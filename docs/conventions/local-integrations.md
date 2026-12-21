@@ -62,7 +62,7 @@ topic:
 - [`session-verbs.md`](session-verbs.md) → "`_ds_pull`" — the session
   verb family from its first entry, one line each (all but the fleet
   verbs), then why `schedule` computes a session id
-  (`session-verbs.md` → "Why `schedule` computes a session id").
+  (`session-verbs-ids.md` → "Why `schedule` computes a session id").
 - [`headless-browser.md`](headless-browser.md) — driving a headless
   browser.
 
