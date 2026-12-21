@@ -1247,6 +1247,19 @@ def step_cost(ctx: Ctx) -> None:
     step_spend_guard(ctx, aws_down)
 
 
+def credits_reply(out: str) -> dict:
+    """The credits read's JSON when it has the balance's shape (or says no
+    credit is live), else the block's one-row error."""
+    unexpected = {"error": "unexpected credits response"}
+    try:
+        parsed = json.loads(out)
+    except ValueError as exc:
+        return {**unexpected, "detail": str(exc)}
+    if isinstance(parsed, dict) and (parsed.get("live") == 0 or "left" in parsed):
+        return parsed
+    return unexpected
+
+
 def step_credits(ctx: Ctx, aws_down: str | None) -> None:
     """The CREDITS block's read: the live AWS credits left. It never fails the
     pass and is never a finding: a read that fails is the block's one row, and
@@ -1257,18 +1270,8 @@ def step_credits(ctx: Ctx, aws_down: str | None) -> None:
         rc, out, err = ctx.tool(
             "fleet_cost.py", "credits", "--json", timeout=TIMEOUT_COST
         )
-        read = {}
         if rc == 0:
-            try:
-                parsed = json.loads(out)
-                if isinstance(parsed, dict) and (
-                    parsed.get("live") == 0 or "left" in parsed
-                ):
-                    read = parsed
-            except ValueError:
-                pass
-            if not read:
-                read = {"error": "unexpected credits response"}
+            read = credits_reply(out)
         else:
             why = first_line(err).removeprefix("fleet_cost: ")
             read = {"error": why or f"fleet_cost.py exited {rc}"}
