@@ -200,6 +200,13 @@ DROPSET_NODE_DB_HOST=localhost DROPSET_NODE_DB_NAME=dropset \
   DROPSET_NODE_DB_PASSWORD=x cargo run -p dropset-node
 ```
 
+Or with no database, which runs no migration, the empty manifest and no
+`record` module (`settings.md`, "Settings"):
+
+```sh
+DROPSET_NODE_DB_MODE=none cargo run -p dropset-node
+```
+
 ## The health check
 
 A container host cannot read the heartbeat line; it can only run a

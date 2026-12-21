@@ -79,9 +79,8 @@ Parameters:
     Default: 'none'
     Description: >-
       none: DROPSET_NODE_DB_MODE none, no other database variable, no
-      database resource. prod: the prod
-      database's host and name as plain variables (prod only), the host
-      imported from the database stack's
+      database resource. prod: the prod database's host and name as plain
+      variables (prod only), the host imported from the database stack's
       <SharedStackName>-prod-database-endpoint export. clone: the staging
       clone, whose resources a later change adds (staging only).
     Type: 'String'

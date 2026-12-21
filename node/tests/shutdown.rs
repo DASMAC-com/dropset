@@ -431,9 +431,12 @@ fn mode_none_starts_with_no_database_and_stops_cleanly() {
 
     kill("-TERM", node.0.id());
     let rest: Vec<String> = std::iter::from_fn(|| stdout.next())
-        .map(|line| log_line(&line.expect("utf-8 stdout"), &msgs)["msg"].to_string())
+        .map(|line| {
+            let line = log_line(&line.expect("utf-8 stdout"), &msgs);
+            line["msg"].as_str().unwrap_or_default().to_owned()
+        })
         .collect();
-    assert_eq!(rest, ["\"stopping\"", "\"shutting down\""]);
+    assert_eq!(rest, ["stopping", "shutting down"]);
     let mut node = node;
     assert_eq!(node.0.wait().expect("wait").code(), Some(0));
     let mut errors = String::new();

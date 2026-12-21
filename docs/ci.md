@@ -441,16 +441,17 @@ database tests each start their own PostgreSQL 18 container. The node's process
 tests (`node/tests/`) that run the binary past setup share one: the target
 starts it before the run, hands its port on in `DROPSET_NODE_TEST_DB_PORT` and
 removes it at the end. Each test makes an empty database of its own there, which
-the node migrates at its start. On a pull request and in the merge queue, the
-job's steps run only when a change reaches the node's migrations, its database
-module, its process tests or the few build inputs the `postgres` class lists
-(section 9, "The Postgres tests are gated in the queue too"); otherwise the job
-passes without running them. A push to main always runs them.
-`postgres_ci_wiring.py`, the `postgres-ci-wiring` lint hook, fails when a crate
-gains such a test without being named there. `.config/nextest.toml` shows the
-node's seeded migration test's output when it passes, so its line per migration
-(rows compared, or schema only) reaches the job log (`docs/node/records.md`,
-"The database").
+the node migrates at its start; the one that starts the node with
+`DROPSET_NODE_DB_MODE` `none` needs none and runs in the default suite. On a
+pull request and in the merge queue, the job's steps run only when a change
+reaches the node's migrations, its database module, its process tests or the few
+build inputs the `postgres` class lists (section 9, "The Postgres tests are
+gated in the queue too"); otherwise the job passes without running them. A push
+to main always runs them. `postgres_ci_wiring.py`, the `postgres-ci-wiring` lint
+hook, fails when a crate gains such a test without being named there.
+`.config/nextest.toml` shows the node's seeded migration test's output when it
+passes, so its line per migration (rows compared, or schema only) reaches the
+job log (`docs/node/records.md`, "The database").
 
 The job installs the Rust toolchain and nextest and restores the `rust-test`
 cache entry; it needs no Solana toolchain and no sccache. An empty variable

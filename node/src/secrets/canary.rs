@@ -211,8 +211,8 @@ fn settings_kinds() -> BTreeSet<String> {
         | E::EmptyModuleEntry { .. }
         | E::BadName { .. }
         | E::UnknownDbMode { .. } => None,
-        // Reached by the password's presence, never its value, and carries
-        // the variable's name alone.
+        // Reached by any database variable's presence, the password's
+        // included, never by a value, and carries the variable's name alone.
         E::NoDatabase { .. } => None,
     };
     let empty = String::new;

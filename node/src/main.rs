@@ -477,11 +477,12 @@ fn run() -> ExitCode {
     // tasks with one id refuse the start as they refuse a reload. With no
     // database the manifest is the empty one.
     let build_ingest: runtime::reload::BuildFn = Box::new(ingest::ingest_spec);
-    let loaded = match &opener {
+    let read = match &opener {
         Some(opener) => tokio.block_on(manifest::load(opener, &settings.rpc_chains())),
         None => Ok(Arc::new(manifest::Manifest::empty())),
     };
-    let loaded = loaded.and_then(
+    let loaded =
+        read.and_then(
             |manifest| match runtime::reload::build_tasks(&build_ingest, &manifest) {
                 Ok(tasks) => Ok((manifest, tasks)),
                 Err(id) => Err(manifest::LoadError::Refused {
