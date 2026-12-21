@@ -84,8 +84,16 @@ base (``REBASE_HEAD^`` mid-rebase, the merge base mid-merge), which is only
 what that side changed — the lines to carry forward. Hunks with two non-empty
 sides are only sized; read those by slice.
 
-Exit status is 0 only when every added line from both sides survives or is
-acknowledged (``--inspect``: 0 once it has reported). Standard library only; shells out to ``git show`` for the three
+**A deliberate edit is not a loss.** A line counts as surviving when its tokens
+run contiguously through the resolution (joined into a longer line, or the
+paragraph rewrapped) or appear in order inside one resolution line; a line of
+fewer than two tokens matches only verbatim. A line the resolution replaced
+with the *other* parent's wording of it is reported ``reworded?`` and does not
+fail the check. A wording neither parent wrote stays a loss, which is what keeps
+the "all four kinds" case forced.
+
+Exit status is 0 only when every added line from both sides survives, is
+reworded as above, or is acknowledged (``--inspect``: 0 once it has reported). Standard library only; shells out to ``git show`` for the three
 blobs. A Python skill-tool under ``.claude/tools/`` — deliberately **not** a
 Cargo workspace member (see ``CLAUDE.md`` → "Skill tooling"). Tests live in
 ``tests/test_merge_completeness.py``, run via ``make tools-tests``.
@@ -138,11 +146,19 @@ def normalized_set(text: str) -> dict[str, str]:
 # as `}` sits inside any run, so a reflow match on it would prove nothing.
 _REFLOW_MIN_TOKENS = 2
 
-# The share of a missing line's tokens a freshly authored run must carry for the
-# line to read as "reworded?" rather than lost, and the longest such run (a
-# rewrap of one line seldom spans more than a few).
+# A key this long may also match across a line break or in order with gaps.
+_REFLOW_LOOSE_TOKENS = 3
+
+# The share of tokens, both ways, that the other parent's line must carry for a
+# missing line to read as "reworded?" rather than lost, and the shortest line
+# that can.
 _REWORD_OVERLAP = 0.6
-_REWORD_WINDOW = 3
+_REWORD_MIN_TOKENS = 4
+
+
+def _commented_out(line: list[str], tokens: list[str]) -> bool:
+    """Whether ``line`` opens with a comment marker the key itself lacks."""
+    return line[:1] in (["//"], ["#"]) and tokens[0] not in ("//", "#")
 
 
 def reflowed_in(key: str, resolution: str) -> bool:
@@ -158,10 +174,23 @@ def reflowed_in(key: str, resolution: str) -> bool:
     if len(tokens) < _REFLOW_MIN_TOKENS:
         return False
     lines = [line.split() for line in resolution.splitlines()]
-    stream = " ".join(" ".join(line) for line in lines if line)
+    # Contiguous inside one line: a line joined into a longer one. A line
+    # commented out is never the survivor of one that is not.
+    live = [line for line in lines if not _commented_out(line, tokens)]
+    if any(f" {key} " in f" {' '.join(line)} " for line in live):
+        return True
+    if len(tokens) < _REFLOW_LOOSE_TOKENS:
+        return False
+    # Contiguous across lines: a rewrapped paragraph. Only for a key long
+    # enough that a run spanning a line break is no coincidence.
+    stream = " ".join(" ".join(line) for line in live if line)
     if f" {key} " in f" {stream} ":
         return True
-    for line in lines:
+    # In order with gaps inside one line, at most half as many extra tokens as
+    # the key has, and never inside a line commented out.
+    for line in live:
+        if len(line) - len(tokens) > len(tokens) // 2:
+            continue
         want = iter(line)
         if all(token in want for token in tokens):
             return True
@@ -171,28 +200,28 @@ def reflowed_in(key: str, resolution: str) -> bool:
 def reworded_in(key: str, resolution: str, other_added: dict[str, str]) -> bool:
     """Whether the resolution took the other parent's wording for ``key``.
 
-    A run of up to ``_REWORD_WINDOW`` consecutive resolution lines, each one the
-    *other* parent added, that shares at least ``_REWORD_OVERLAP`` of the
-    missing line's tokens: the resolution deliberately took that side's phrasing
-    of the same text. That is the residue to report as ``reworded?`` instead of
-    a loss. A line neither parent wrote never qualifies, so the "all five kinds"
-    shape (a resolution that merged two parents into a third wording) stays
-    INCOMPLETE and forces its adjudication. Unlike a reflow, this does not prove
-    the line survived. A line of fewer than ``_REFLOW_MIN_TOKENS`` tokens never
-    matches.
+    One resolution line the *other* parent added shares at least
+    ``_REWORD_OVERLAP`` of the missing line's tokens **and** of its own: the
+    resolution deliberately took that side's phrasing of the same text. That is
+    the residue to report as ``reworded?`` instead of a loss. A line neither
+    parent wrote never qualifies, so the "all five kinds" shape (a resolution
+    that merged two parents into a third wording) stays INCOMPLETE and forces
+    its adjudication, and a line of fewer than ``_REWORD_MIN_TOKENS`` tokens
+    never matches (generic tokens like ``pub fn`` would carry it). Unlike a
+    reflow, this does not prove the line survived.
     """
     wanted = set(key.split())
-    if len(wanted) < _REFLOW_MIN_TOKENS:
+    if len(key.split()) < _REWORD_MIN_TOKENS:
         return False
-    lines = [(raw, normalize(raw) in other_added) for raw in resolution.splitlines()]
-    for start in range(len(lines)):
-        pooled: set[str] = set()
-        for raw, from_other in lines[start : start + _REWORD_WINDOW]:
-            if not from_other:
-                break
-            pooled.update(raw.split())
-            if len(wanted & pooled) >= _REWORD_OVERLAP * len(wanted):
-                return True
+    for raw in resolution.splitlines():
+        candidate = set(raw.split())
+        if normalize(raw) not in other_added or not candidate:
+            continue
+        shared = len(wanted & candidate)
+        if shared >= _REWORD_OVERLAP * len(wanted) and shared >= _REWORD_OVERLAP * len(
+            candidate
+        ):
+            return True
     return False
 
 

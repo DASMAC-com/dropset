@@ -201,6 +201,32 @@ class RewordedLineTests(unittest.TestCase):
         v = audit(self.BASE, self.BASE, theirs, resolution)
         self.assertFalse(v["complete"])
 
+    def test_a_short_line_does_not_embed_in_a_different_line(self):
+        theirs = self.BASE + "} else {\n"
+        resolution = self.BASE + "} else if ready {\n"
+        v = audit(self.BASE, self.BASE, theirs, resolution)
+        self.assertFalse(v["complete"])
+
+    def test_a_commented_out_copy_is_not_a_survivor(self):
+        theirs = self.BASE + "let x = foo(a);\n"
+        resolution = self.BASE + "// let x = foo(a);\n"
+        v = audit(self.BASE, self.BASE, theirs, resolution)
+        self.assertFalse(v["complete"])
+
+    def test_a_short_line_does_not_match_across_a_line_break(self):
+        theirs = self.BASE + "alpha beta\n"
+        resolution = self.BASE + "x alpha\nbeta y\n"
+        v = audit(self.BASE, self.BASE, theirs, resolution)
+        self.assertFalse(v["complete"])
+
+    def test_generic_tokens_shared_with_the_other_parent_are_not_a_reword(self):
+        ours = self.BASE + "pub fn foo_x(a: u8, c: u8)\n"
+        theirs = self.BASE + "pub fn foo_y(b: u8)\nlet z = 1;\n"
+        resolution = self.BASE + "pub fn foo_y(b: u8)\nlet z = 1;\n"
+        v = audit(self.BASE, ours, theirs, resolution)
+        self.assertFalse(v["complete"])
+        self.assertEqual(v["ours"]["reworded"], [])
+
     def test_tokens_in_order_inside_one_line_survive(self):
         theirs = self.BASE + "let x = foo(a);\n"
         resolution = self.BASE + "let mut x = foo(a);\n"
