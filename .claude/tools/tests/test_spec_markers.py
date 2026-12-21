@@ -531,6 +531,25 @@ class SnapshotTests(unittest.TestCase):
         with open(self.path, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "# Spec\n\nline one\nline two\nfolded B\n")
 
+    def test_resolve_pairs_keeps_the_blank_line_before_a_heading(self):
+        base = "# Spec\n\nline one\n\n## Next\n\nline two\n"
+        self.write(base)
+        self.invoke("snapshot", self.path, "--store", self.store)
+        self.write("# Spec\n\nline one\n\nNOTE\n\n## Next\n\nline two\n")
+        _, out, _ = self.invoke("comments", self.path, "--store", self.store)
+        pairs = os.path.join(self.tmp.name, "pairs.json")
+        with open(pairs, "w", encoding="utf-8") as handle:
+            json.dump({out.split()[0]: "folded"}, handle)
+        code, _, _ = self.invoke(
+            "resolve", self.path, "--store", self.store, "--pairs", pairs
+        )
+        self.assertEqual(code, 0)
+        with open(self.path, encoding="utf-8") as handle:
+            self.assertEqual(
+                handle.read(),
+                "# Spec\n\nline one\n\nfolded\n\n## Next\n\nline two\n",
+            )
+
     def test_comments_preview_skips_blank_lines_and_ids_stay_unique(self):
         self.invoke("snapshot", self.path, "--store", self.store)
         self.write("# Spec\n\nSAME\n\nline one\nline two\nSAME\n")
@@ -1110,16 +1129,28 @@ class FoldTests(unittest.TestCase):
         self.assertIn("2 open item(s); index and inline agree", out)
         self.assertIn("SPEC replaced in ENG-1", out)
 
-    def test_a_failed_check_snapshots_but_never_replaces(self):
+    def test_a_failed_check_neither_snapshots_nor_replaces(self):
         with open(self.path, "w", encoding="utf-8") as handle:
             handle.write(UNLISTED)
         code, out = self.fold("--issue", "ENG-1")
         self.assertEqual(code, 1)
         self.assertEqual(self.writes, [])
         self.assertIn("ENG-1 NOT replaced", out)
-        self.assertTrue(
+        self.assertIn("snapshot NOT taken", out)
+        self.assertFalse(
             os.path.exists(os.path.join(self.store, "2748-spec.md.snapshot"))
         )
+
+    def test_a_failed_check_with_no_issue_keeps_the_old_snapshot(self):
+        snapshot = os.path.join(self.store, "2748-spec.md.snapshot")
+        os.makedirs(self.store)
+        with open(snapshot, "w", encoding="utf-8") as handle:
+            handle.write("old\n")
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(UNLISTED)
+        code, _ = self.fold()
+        self.assertEqual(code, 1)
+        self.assertEqual(self.read(snapshot), "old\n")
 
     def test_a_bad_line_writes_nothing(self):
         code, out = self.fold("--answered", "11", "--issue", "ENG-1")

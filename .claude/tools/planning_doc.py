@@ -43,7 +43,7 @@ marking ``OVER <limit>`` past the section's own limit in :data:`SECTIONS`, else
 ``planning.section_max_bytes`` (default :data:`SECTION_BOUND_DEFAULT`). The
 sections, their limits and the one refusal (a ``replace-sections`` write
 leaving the direction or the rulings over 8,000 bytes) are in
-``docs/conventions/planning-document.md``. The
+``docs/conventions/planning-document.md`` → "The sections" and "Limits". The
 summary line marks the whole document ``OVER <bound>`` the same way, past
 ``planning.total_max_bytes`` (default :data:`TOTAL_BOUND_DEFAULT`).
 

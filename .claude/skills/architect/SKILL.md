@@ -210,7 +210,10 @@ posture, so a misread is corrected before any work.
    writes its full findings to an appendix file and ends on at most
    ~300 words, one line per finding (slug, severity, one-line
    claim, appendix heading), deduped against the sibling lenses its
-   brief names; slice an appendix only by that heading.
+   brief names. The main loop reads an appendix only by
+   `read_result.py <file> --section '<heading>'`, never whole.
+   Before the fan-out, one probe: does the design this survey
+   depends on exist?
    Every limit below — no scheduling writes, nothing on another
    issue, never self-marking Done — binds the survey shape too.
 

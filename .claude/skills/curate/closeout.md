@@ -79,7 +79,8 @@ whose tasks have all landed by the git log (the `--numbers` read of
 (SKILL → "Write the state of play"). A decision the scheduler did not checkpoint
 is not in the notes and is lost; write only what the notes and the board show.
 Carry no operator-actions list: an open operator action is an `[Operator]`
-issue, never document text.
+issue, never document text. Read the scratch rewrite back by section
+(`read_result.py <scratch>/<file> --section '<heading>'`), never whole.
 
 **Answer every over-target size line.** The upkeep report's `planning`
 step sizes each top-level section and the whole document in bytes against the
