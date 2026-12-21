@@ -1,6 +1,5 @@
 -- cspell:word evtenabled
 -- cspell:word evtname
--- cspell:word rolconnlimit
 -- cspell:word setconfig
 -- The node_read acceptance check, run after a deploy of the database stack
 -- through the Data API (see infra/aws/README.md, "The node's database"). It

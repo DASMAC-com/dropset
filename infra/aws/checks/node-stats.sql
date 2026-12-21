@@ -1,9 +1,16 @@
 -- cspell:word extname
+-- cspell:word rolbypassrls
+-- cspell:word rolinherit
+-- cspell:word rolreplication
+-- cspell:word rolsuper
+-- cspell:word rolvaliduntil
 -- The statement statistics acceptance check, run after a deploy of the
 -- database stack through the Data API, in the stack's DatabaseName, as
 -- node-read.sql is (see infra/aws/README.md, "The node's database"). It reads
 -- only settings and the catalog and returns one row per departure from the
--- declaration, so an empty result is a pass.
+-- declaration, so an empty result is a pass. Run it as the master user: the
+-- master's own grant of node_stats (made when it created the role) is the one
+-- membership in node_stats it expects.
 SELECT
     'shared_preload_libraries' AS object,
     'does not name pg_stat_statements and pg_cron: restart pending?'
@@ -37,12 +44,14 @@ WHERE NOT EXISTS (SELECT FROM pg_extension WHERE extname = e.name)
 UNION ALL
 SELECT
     'node_stats',
-    'missing, able to log in, or holding a role attribute'
+    'missing, able to log in, or not holding exactly its declared attributes'
 WHERE NOT EXISTS (
     SELECT FROM pg_roles
     WHERE
         rolname = 'node_stats' AND NOT rolcanlogin AND NOT rolcreatedb
-        AND NOT rolcreaterole
+        AND NOT rolcreaterole AND NOT rolsuper AND NOT rolreplication
+        AND NOT rolbypassrls AND rolinherit AND rolconnlimit = -1
+        AND (rolvaliduntil IS NULL OR rolvaliduntil = 'infinity')
 )
 UNION ALL
 SELECT
@@ -67,6 +76,14 @@ FROM pg_auth_members
 WHERE
     member = to_regrole('node_stats')
     AND (roleid <> 'pg_read_all_stats'::regrole OR admin_option)
+UNION ALL
+SELECT
+    member::regrole::text,
+    'is granted node_stats, so it reads the statistics'
+FROM pg_auth_members
+WHERE
+    roleid = to_regrole('node_stats')
+    AND member <> to_regrole(current_user)
 UNION ALL
 SELECT
     c.oid::regclass::text,

@@ -24,8 +24,9 @@ infra/aws/
                       its task roles (prod and staging)
   node-network.yml    the node's VPC, subnets, routing, security groups
   node-database.yml   the node's prod Aurora PostgreSQL Serverless v2
-                      cluster, its subnet group and instance, and the
-                      read-only database role node_read
+                      cluster, its parameter group, subnet group and
+                      instance, the read-only database role node_read,
+                      the statistics role node_stats and the extensions
   node-service.yml    the node's service stack (prod or staging): log group,
                       and with an image tag the cluster, task definition
                       and service
@@ -373,7 +374,8 @@ service stacks back at them.
 `dropset-node-database` (`EnvironmentName` `dropset-node`), deployed after
 the network, whose private subnets and `database` group it imports, from
 the same admin login, which it needs since it creates IAM (the role of the
-function declaring `node_read`, and the policy a reader logs in with):
+function declaring `node_read`, `node_stats` and the extensions, and the policy
+a reader logs in with):
 
 ```sh
 aws cloudformation deploy \
@@ -431,9 +433,12 @@ node writes to it. If `SHOW shared_preload_libraries` does not name both
 libraries after the deploy that attaches or changes the group (the parameter
 group's status reads `pending-reboot`), reboot the writer
 (`aws rds reboot-db-instance --db-instance-identifier dropset-node-prod-1`),
-then deploy again with `RoleRevision` raised by one: `pg_cron` cannot be made
-before its library is loaded, so until then the statements skip it with a notice
-and make the other two extensions.
+then deploy again with `RoleRevision` raised by one: `pg_cron` can be made only
+once its library is loaded and only in the database the running
+`cron.database_name` names, so until the restart the statements skip it with a
+notice and make the other two extensions. A changed `DatabaseName` takes the
+same restart and redeploy, and leaves `pg_cron` and its metadata in the old
+database, where its jobs no longer run: drop it there by hand.
 
 **The node has no database password.** It logs in as the database user `node`
 with its task role: the foundation's `database` policy, present once
@@ -474,11 +479,16 @@ runs as, and the extensions `pg_stat_statements`, `pg_cron` and `aws_s3` (with
 `aws_commons`), each made when missing. `node_stats` cannot log in (no `LOGIN`,
 no password, no `rds_iam`), has no setting in any database, is a member of
 `pg_read_all_stats` alone, so it reads every role's statement text in
-`pg_stat_statements`, and holds no grant on any object: nothing on a `record_*`
-or `manifest_*` table. `node_read` gains nothing from either.
+`pg_stat_statements`, and is granted to no role but the master (which holds it
+with admin option from creating it). Every grant an object's owner made to it on
+a schema, table, column, sequence, routine or this database, and every default
+privilege naming it, is revoked: nothing on a `record_*` or `manifest_*` table.
+`node_read` gains no grant of its own; as `PUBLIC`, it can read the
+`pg_stat_statements` view's counts and timings for every role, though the text
+only of its own statements.
 
 The set-up function connects as the master user, since only the master may
-create the role and grant on others' tables, but it runs only the statements it
+create the roles and grant on others' tables, but it runs only the statements it
 holds in its own code. Of the event it reads only the request type and the
 reply fields; the database and schema come from its environment, which only the
 stack sets. So an invoke, the stack's or any other, can do one of two things:
@@ -535,7 +545,8 @@ empty result is a pass. It assumes the default `ReaderSchema`, `public`.
 `infra/aws/checks/node-stats.sql`, run the same way, checks the statement
 statistics: the preload list, the two tracking settings, `cron.database_name`,
 the four extensions, and `node_stats` (unable to log in, a member of
-`pg_read_all_stats` alone, no setting and no grant).
+`pg_read_all_stats` alone, granted to no other role, no setting and none of the
+grants above).
 
 The `node` user is still created by hand, by the database-creation chore,
 which also makes it owner of its schema and picks the database it lives in.

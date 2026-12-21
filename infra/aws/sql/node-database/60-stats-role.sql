@@ -52,10 +52,30 @@ $$;
 
 GRANT pg_read_all_stats TO node_stats;
 
+-- node_stats granted to another role would hand it the statistics, so each
+-- such grant is revoked as its grantor. The master's own is kept: a role made
+-- by a non-superuser is granted to its maker with admin option, which the
+-- statements above need to alter it.
+DO $$
+DECLARE
+  m record;
+BEGIN
+  FOR m IN
+    SELECT pg_get_userbyid(member) AS member,
+    pg_get_userbyid(grantor) AS grantor
+    FROM pg_auth_members
+    WHERE roleid = 'node_stats'::regrole
+    AND member <> to_regrole(current_user)
+  LOOP
+    PERFORM pg_temp.node_read_as(m.grantor,
+    format('REVOKE node_stats FROM %I CASCADE', m.member));
+  END LOOP;
+END
+$$;
+
 -- Every grant node_stats holds on a schema, the database, a routine, a table
 -- or a column, and every default privilege naming it, is revoked, each as the
--- object's owner: it holds nothing on a record_ or manifest_ table, or on
--- anything else.
+-- object's owner, so it holds nothing on a record_ or manifest_ table.
 DO $$
 DECLARE
   o record;
