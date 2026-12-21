@@ -1720,6 +1720,40 @@ def discussion_line(issue: dict, entry: dict) -> str:
     )
 
 
+def pending_token(comments: list[dict]) -> str:
+    """A short digest of the waiting threads and their replies' ids: it moves
+    when a thread gains a comment, and stays put while nothing changed. A
+    waiting thread is an open one: a new comment is open until resolved."""
+    waiting = {c["id"] for c in open_threads(comments)}
+    ids = sorted(
+        c["id"] for c in comments if c["id"] in waiting or c.get("parentId") in waiting
+    )
+    return hashlib.sha256(" ".join(ids).encode()).hexdigest()[:12]
+
+
+def pending_discussions(api_key: str, project: str) -> list[dict]:
+    """The read discussions holding an open thread, one ``{id, count, token}``
+    each, by number; no comment text. An unread discussion is the move's
+    business, never listed here."""
+    store = read_json_store(DISCUSSION_STORE)
+    inbox = board_batch.fetch_issues(api_key, project, states=[INBOX_STATE])
+    found = []
+    for issue in sorted((i for i in inbox if open_discussion(i)), key=_number):
+        ident = issue["identifier"]
+        if not (store.get(ident) or {}).get("moved_at"):
+            continue
+        try:
+            comments = fetch_discussion(api_key, ident)["comments"]
+        except RatifyError:
+            continue  # One unreadable discussion never mutes the others.
+        count = len(open_threads(comments))
+        if count:
+            found.append(
+                {"id": ident, "count": count, "token": pending_token(comments)}
+            )
+    return found
+
+
 def now_iso() -> str:
     now = datetime.datetime.now(datetime.timezone.utc)
     return now.replace(microsecond=0).isoformat()
@@ -1996,6 +2030,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "discussions", help="each open discussion's state; --begin moves one"
     )
     talk.add_argument("--begin", help="the readiness yes: post the body, then clear it")
+    talk.add_argument(
+        "--pending",
+        action="store_true",
+        help="one `<id> | <n>` line per read discussion with an open thread",
+    )
     talk.add_argument("--dry-run", action="store_true")
     ledger = sub.add_parser("ledger", help="append ledger lines to a read discussion")
     ledger.add_argument("--id", required=True)
@@ -2051,6 +2090,10 @@ def run_discussion(args: argparse.Namespace, key: str, project: str) -> int:
         (ident,) = parse_ids([args.begin])
         for line in begin_move(key, project, ident, dry_run=args.dry_run):
             print(line)
+        return 0
+    if args.pending:
+        for item in pending_discussions(key, project):
+            print(f"{item['id']} | {item['count']}")
         return 0
     store = read_json_store(DISCUSSION_STORE)
     issues = board_batch.fetch_issues(key, project, states=[INBOX_STATE])

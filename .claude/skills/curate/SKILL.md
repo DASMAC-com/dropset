@@ -265,13 +265,13 @@ that stopped mid-day: clear it before the first batch with one
 sweep, `python3 .claude/tools/ratify_staged.py unmark --all`. A
 discussion's mark is no leftover: it stays to the close.
 
-**The day's first question is the discussion's**, before anything
-about the inbox: `ratify_staged.py discussions` lists each open one,
-`READ` or `UNREAD`. Close a read one left from an earlier day first;
-then ask, per unread one, "Are you ready for me to read the
-discussion `<n>`?" — or, with none open, whether one is coming. The
-move, the read, the replies, the ledger and the close:
-`linear-curator.md` → "The day's discussion".
+**The day's first question is the discussion's**, before the inbox:
+`ratify_staged.py discussions` lists each open one, `READ` or
+`UNREAD`. Close a read one left from an earlier day first; then ask,
+per unread one, "Are you ready for me to read the discussion `<n>`?"
+— or, with none open, whether one is coming. The move, the hook's
+read, the replies, the ledger and the close: `linear-curator.md` →
+"The day's discussion".
 
 **A per-issue input learned ahead of a launch** (a design's handoff) is
 appended to that issue under the `## Kick-off inputs` heading, dated, as a
