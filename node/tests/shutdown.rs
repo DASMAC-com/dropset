@@ -349,10 +349,10 @@ fn hang_up_reloads_the_manifest_and_the_node_runs_on() {
     for list in ["started", "stopped", "restarted", "retried"] {
         assert_eq!(reloaded[list], serde_json::json!([]), "{list}: {reloaded}");
     }
-    // The beats go on past the reload.
+    // The beats go on past the reload, numbered on from the last one seen.
     let line = node.next_log();
     assert_eq!(line["msg"], "heartbeat", "after the reload: {line}");
-    assert!(line["n"].as_u64() > Some(beat), "{line} after beat {beat}");
+    assert_eq!(line["n"], beat + 1, "{line} after beat {beat}");
     let alive = node.node.0.try_wait().expect("poll dropset-node");
     assert!(alive.is_none(), "SIGHUP stopped it: {alive:?}");
     kill("-TERM", node.id());
