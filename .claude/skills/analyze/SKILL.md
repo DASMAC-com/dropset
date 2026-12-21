@@ -168,6 +168,21 @@ line per fingerprint, the critical one suffixed
 that task, since a priority on the board is the curator's write. A
 refused stale list is one line, never a re-run of the upkeep pass.
 
+**Then the database levers**, after the trim levers (a missing AWS login
+or bucket is one printed line; go on):
+
+```sh
+python3 .claude/tools/db_levers.py --probe --out-dir <scratch>/db-levers
+```
+
+Judge its ranked candidates: file a `FILE` line worth a task with
+`linear_issue.py create` (`--title`, `--body-file` the printed path,
+`--state Backlog`, `--priority 3`; no `Claude:`, no milestone), at most
+three a day. `OPEN`, `CANCELED`, `WAIT` and report-only lines are never
+filed, and an `operator` line goes to the curator in the hand-off. Name a
+rule that filed noise or a figure not measured as a lever on the
+telemetry itself.
+
 ## 2. The hand-off and the scheduler
 
 Two events, each acted on once per day, in whichever order they

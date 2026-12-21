@@ -216,6 +216,7 @@ query LeverProbe($filter: IssueFilter, $first: Int!, $after: String) {
       state { name type }
       projectMilestone { name }
       canceledAt
+      completedAt
     }
   }
 }
