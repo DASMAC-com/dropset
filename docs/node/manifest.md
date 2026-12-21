@@ -397,5 +397,7 @@ asserts the same counts and an update lag under 1 ms at the 99th percentile over
 the sustained minute, read in microseconds from a never-taken copy of the
 histogram that exists in the test build only. It prints the burst's percentile;
 the peak memory is read, printed and asserted under 1 GB on Linux only, from
-`/proc/self/status`. On staging there is no synthetic load: the node's own
-`heartbeat venue` and `falling behind` lines are the measure.
+`/proc/self/status`. No CI job runs it: `make test-postgres`, which runs every
+ignored node test, leaves it out through `POSTGRES_TEST_FILTER`. On staging
+there is no synthetic load: the node's own `heartbeat venue` and
+`falling behind` lines are the measure.
