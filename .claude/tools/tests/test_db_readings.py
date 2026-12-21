@@ -233,6 +233,13 @@ class SizeTests(unittest.TestCase):
         out = dr.report([], readings)
         self.assertIn("measured figures for the storage design", out)
 
+    def test_growth_divides_by_the_day_span(self):
+        days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]
+        days += ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-11"]
+        readings = [sizes_reading(d, 100 * i) for i, d in enumerate(days, 1)]
+        g = dr.growth(readings)  # 700 bytes over ten days
+        self.assertAlmostEqual(g["record_raw_exchange"]["bytes_a_day"], 70.0)
+
     def test_projection(self):
         self.assertAlmostEqual(
             dr.projected_month_cost(dr.GIB, 0), dr.AURORA_USD_PER_GB_MONTH
