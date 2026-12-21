@@ -6,17 +6,15 @@ Docker never runs; ``container_build.build`` is stood in for.
 import argparse
 import hashlib
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-
-import container_build as cb  # noqa: E402
-import release_build as rb  # noqa: E402
+# Bare imports: `make tools-tests` discovers from this directory, which
+# puts it on sys.path, as running a script from it does.
+import container_build as cb
+import release_build as rb
 
 ELF = b"\x7fELF built bytes"
 IMAGE = "dasmac/dropset-program-build@sha256:" + "a" * 64
