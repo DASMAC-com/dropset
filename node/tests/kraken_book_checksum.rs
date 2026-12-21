@@ -1,5 +1,5 @@
 //! Replays the captured Kraken WebSocket v2 `book` frames
-//! (`tests/fixtures/ws/`, see the README there) and reproduces every
+//! (`node/tests/fixtures/ws/`, see the README there) and reproduces every
 //! `checksum` they carry, by the documented book-maintenance rules: apply a
 //! message's levels in order, remove a level on zero quantity, truncate each
 //! side to the subscribed depth, then CRC32 the top 10 levels per side.

@@ -18,4 +18,8 @@ ignorePaths:
 # checks against upstream. (Naming the offending words here would only move
 # the same failure into this file.)
 - '**/brand-assets/token-icons/**'
+# Captured venue frames, stored byte for byte as received: every asset ticker
+# and field name a venue sends, none of it this repo's vocabulary, and no
+# directive can go in without editing the bytes.
+- '**/node/tests/fixtures/ws/*.tsv'
 ...

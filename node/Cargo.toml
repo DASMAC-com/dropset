@@ -127,6 +127,14 @@ url = "2"
 # Writes Orca accounts the decoders' tests read back, through the same
 # derives the client crate decodes with.
 borsh = "1"
+# The Kraken checksum replay over the captured venue frames
+# (tests/kraken_book_checksum.rs). All three were already in the lock; the
+# `serde_json` entry only adds `raw_value`, which keeps a Kraken `price` /
+# `qty` JSON number's exact text, trailing zeros included, which a parse into
+# an integer or float would drop.
+crc32fast = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
 # The fee probe's HTTPS client (`examples/fee_probe.rs`). A dev-dependency,
 # so the TLS feature reaches the examples and tests, never the node binary.
 reqwest = { version = "0.12", default-features = false, features = [
