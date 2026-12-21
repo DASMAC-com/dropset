@@ -78,7 +78,8 @@ refuses the whole pass, since every later step assumes it.
     stamping the marker whatever the yield, writing no allow-rule;
 12. the fleet cost: ``fleet_cost local`` first, the last seven local days and
     today so far, billed beside metered, and the Sessions table the stored
-    digests give for yesterday and the days before it; then ``fleet_cost reconcile``, one line per
+    digests give for the last dev day and the seven complete days; then
+    ``fleet_cost reconcile``, one line per
     UTC day (billed and drift, with its flag), the friction left to the
     digest; then the DATABASE block, ``db_cost.py`` (the node database's
     dollars) with ``db_readings.py`` beneath it, one line with no AWS login;

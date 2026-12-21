@@ -374,6 +374,8 @@ class ReportTests(unittest.TestCase):
             lines = upkeep.cost_lines([step], False)
             title = next(line for line in lines if line.startswith("Sessions"))
             self.assertIn("11-27", title)
+            share = next((ln for ln in lines if ln.startswith("Claude share")), "")
+            self.assertIn("11-27", share)
             rows = [line.split() for line in lines]
             # The day with sessions is its own labelled row, though it spent
             # nothing, and its dated row is not printed a second time.
@@ -3776,6 +3778,23 @@ class CliTests(unittest.TestCase):
             self.assertEqual((verdict["id"], verdict["status"]), (1, "cleared"))
             self.assertEqual(upkeep.items_path(base).read_text("utf-8"), body)
             self.assertFalse(upkeep.stamp_path(base).exists())
+
+    def test_tick_labels_subcommand_prints_each_stored_item_label(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            (base / ".claude").mkdir()
+            upkeep.check_base = lambda run, cwd: (base, [], "")
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(upkeep.run(["upkeep.py", "tick-labels"]), 2)
+            self.assertIn("no item list", err.getvalue())
+            items = upkeep.analyst_items([row("board", flags=["one"])])
+            body = json.dumps({"ran_at": "t", "items": items})
+            upkeep.items_path(base).write_text(body, encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(upkeep.run(["upkeep.py", "tick-labels"]), 0)
+            got = json.loads(out.getvalue())
+            self.assertEqual([g["id"] for g in got], [i["id"] for i in items])
+            self.assertEqual(got[0]["label"], items[0]["row"])
 
     def test_if_stale_skips_a_pass_already_stamped_today(self):
         with tempfile.TemporaryDirectory() as d:
