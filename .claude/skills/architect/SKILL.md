@@ -390,7 +390,8 @@ survey's empty list skips stage 2).
    edits. After folding, one call strips the answered markers (by
    inline or index line), checks, snapshots and replaces the spec
    section (below). A changed-on-disk notice after it is `fold`'s own
-   strip, already snapshotted: the next `diff` covers it.
+   strip, snapshotted once the check is clear; a failed check says
+   `snapshot NOT taken`, so fix it and fold again.
 
    ```sh
    python3 .claude/tools/spec_markers.py diff <spec>

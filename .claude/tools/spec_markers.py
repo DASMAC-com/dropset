@@ -1116,7 +1116,8 @@ def run_fold(argv: list[str], spec_writer=write_issue_spec) -> int:
     failed = report(args.file, folded, store, quiet=False)
     if failed:
         print(
-            "spec-markers | snapshot NOT taken: fix the failures above and fold again"
+            "spec-markers | snapshot NOT taken: fix the failures above and fold "
+            "again, without the --answered lines already stripped"
         )
         if args.issue is not None:
             print(
