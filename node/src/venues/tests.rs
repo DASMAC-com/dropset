@@ -5,16 +5,17 @@ use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
 use tokio::sync::Notify;
+use tokio::time::timeout;
 
 use super::*;
 use crate::manifest::MarketSpec;
 use crate::model::{
     AdapterError, Amount, AssetId, BookParts, BookSnapshot, Mark, OrderRules, Publish, Reason,
-    Snapshot, Status, Token, VenueId,
+    Snapshot, StateVersion, Status, Token, UnixMicros, VenueId,
 };
 use crate::node_log;
 use crate::records::{QueueReceiver, Record};
@@ -74,12 +75,12 @@ fn venue(exchange: Exchange, market: &MarketId) -> VenueSpec {
 }
 
 /// A live copy of `market`, empty, at `version`.
-fn copy(market: &MarketId, version: crate::model::StateVersion) -> Publish {
+fn copy(market: &MarketId, version: StateVersion) -> Publish {
     let parts = BookParts {
         market: market.clone(),
         version,
         venue_time: None,
-        received: crate::model::UnixMicros(1),
+        received: UnixMicros(1),
         price_decimals: 1,
         rules: OrderRules {
             size_step: Amount(1),
@@ -103,7 +104,7 @@ static END: Notify = Notify::const_new();
 /// The scripted adapter: every run publishes a live copy of its one market
 /// and sends one raw record; the first then ends in an error once told to
 /// end, the second in a panic, and every later one waits for its stop.
-fn scripted(parts: AdapterParts, ctx: TaskContext) -> TaskFuture {
+fn scripted(parts: AdapterParts, context: TaskContext) -> TaskFuture {
     let run = BUILT.fetch_add(1, Ordering::SeqCst);
     Box::pin(async move {
         let market = parts.venue.markets[0].id.clone();
@@ -128,7 +129,7 @@ fn scripted(parts: AdapterParts, ctx: TaskContext) -> TaskFuture {
                 panic!("scripted");
             }
             _ => {
-                ctx.stop.wait().await;
+                context.stop.wait().await;
                 Ok(())
             }
         }
@@ -142,11 +143,16 @@ enum Queued {
     Raw,
 }
 
+/// Far past the longest restart wait (60 seconds plus a quarter), so a run
+/// that never comes fails the test instead of hanging it.
+const WAIT: Duration = Duration::from_secs(600);
+
 /// The next `n` of the market's status and raw records.
 async fn next(queue: &mut QueueReceiver, n: usize) -> Vec<Queued> {
     let mut seen = vec![];
     while seen.len() < n {
-        match queue.recv().await.unwrap().stamped.record {
+        let queued = timeout(WAIT, queue.recv()).await.expect("a record in time");
+        match queued.unwrap().stamped.record {
             Record::Status { market, status, .. } if market == btc() => {
                 seen.push(Queued::Status(status));
             }
@@ -214,6 +220,25 @@ async fn a_scripted_adapter_publishes_records_and_is_set_aside_when_it_ends() {
     ];
     assert_eq!(next(&mut queue, 3).await, third);
     assert_eq!(BUILT.load(Ordering::SeqCst), 3, "one adapter per start");
+}
+
+#[tokio::test]
+async fn with_ingest_off_no_venue_is_registered_or_logged() {
+    let mut manifest = Manifest::for_test();
+    let spec = venue(Exchange::Kraken, &btc());
+    manifest.venues.insert(spec.id.clone(), spec);
+    let sink = Sink::default();
+    let log = Arc::new(Logger::new(
+        Box::new(SystemTime::now),
+        Box::new(sink.clone()),
+    ));
+    let setup = node_log::setup(&log, 1 << 20, &manifest);
+    let records = setup.records.clone();
+    let (mut supervisor, _handle) = Supervisor::new(setup.effects);
+    let off = Modules::of(&[Module::Record]);
+    let registered = register(&mut supervisor, &off, &manifest, &records, &log);
+    assert_eq!(registered.unwrap(), 0);
+    assert_eq!(sink.msgs(), [], "no `venue not built` line either");
 }
 
 #[test]

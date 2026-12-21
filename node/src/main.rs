@@ -519,7 +519,7 @@ fn run() -> ExitCode {
         records,
         queue,
         writer_figures,
-        venues,
+        venues: venue_loads,
     } = node_log::setup(&log, settings.queue_bytes(), &manifest);
     let (mut supervisor, handle) = Supervisor::new(effects);
     // One ingest task per venue whose adapter is built, each named
@@ -605,7 +605,7 @@ fn run() -> ExitCode {
         pid_file,
         writer: writer_stop,
         manifest,
-        venues,
+        venues: venue_loads,
         reloader,
         not_built,
     }));

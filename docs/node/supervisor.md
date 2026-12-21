@@ -249,13 +249,13 @@ first, then aborts.
 
 ## The ingest tasks
 
-`node/src/venues/` holds what every venue's adapter shares; each venue's own
-code is a module beside it (`venues/kraken/`, `venues/coinbase/`). At start,
-with the `ingest` module on, the node registers one ingest task per venue in
-the manifest, `ingest:<venue>`, running for good over that venue's markets.
-One function maps an exchange to its adapter's factory; a venue whose exchange
-has no adapter yet gets no task and one `venue not built` line ("What it
-prints"). No exchange's adapter is built yet, so every venue is in that state.
+`node/src/venues/` holds what every venue's adapter shares, and each venue's own
+code goes in a module of its own there. At start, with the `ingest` module on,
+the node registers one ingest task per venue in the manifest, `ingest:<venue>`,
+running for good over that venue's markets. One function maps an exchange to its
+adapter's factory; a venue whose exchange has no adapter yet gets no task and
+one `venue not built` line ("What it prints"). No exchange's adapter is built
+yet, so every venue is in that state.
 
 Every start of the task builds a new adapter from fresh `AdapterParts`, so
 nothing is carried from one run to the next: the venue's manifest entry, the

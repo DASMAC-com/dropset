@@ -41,9 +41,6 @@ aws-sdk-rds = { version = "1", default-features = false }
 # and clock too.
 aws-credential-types = "1"
 aws-smithy-async = "1"
-# Kraken's book checksum. Nothing uses it yet: the Kraken adapter's build is
-# its first caller.
-crc32fast = "1"
 # Decodes the exchange secrets, which arrive as standard base64, and encodes
 # the signatures and the Coinbase token's segments.
 base64 = "0.22"
@@ -51,6 +48,9 @@ base64 = "0.22"
 bs58 = "0.5"
 # Holds a raw venue message exactly as it arrived, shareable without a copy.
 bytes = "1"
+# Kraken's book checksum. Nothing uses it yet: the Kraken adapter's build is
+# its first caller.
+crc32fast = "1"
 # Signs the Coinbase token (docs/node/settings.md, "Signing").
 ed25519-dalek = "2"
 # Kraken's HMAC-SHA512 request signature, with `sha2`.

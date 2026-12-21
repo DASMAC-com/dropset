@@ -1,8 +1,8 @@
 //! What every venue's adapter shares: the one value it is built from, the
 //! map from an exchange to its adapter, the registration of one ingest
 //! task per venue, and the number parser. Each venue's own code goes in a
-//! module of its own here (`venues/kraken/`, `venues/coinbase/`). See
-//! `docs/node/supervisor.md`, "The ingest tasks".
+//! module of its own here. See `docs/node/supervisor.md`, "The ingest
+//! tasks".
 
 pub mod number;
 #[cfg(test)]
