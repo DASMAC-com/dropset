@@ -150,6 +150,8 @@ pub fn mint(owner: &Pubkey, bytes: &[u8]) -> Result<MintAccount, DecodeError> {
 mod tests {
     use rand::prelude::{Rng, SeedableRng, StdRng};
 
+    use super::super::gave_value_or;
+
     use super::*;
 
     fn token() -> Pubkey {
@@ -304,20 +306,25 @@ mod tests {
     fn random_bytes_never_panic() {
         // Random bytes of every length up to past a fee mint, as each owner
         // and behind a valid base state, so the extension reader is reached.
+        // Each must give a value or refuse as its own kind.
+        let mint_as = |owner: &Pubkey, data: &[u8]| {
+            assert!(gave_value_or(&mint(owner, data), AccountKind::Mint));
+        };
         let mut rng = StdRng::seed_from_u64(3194);
         let (older, newer) = fees();
         let longest = fee_mint(6, older, newer).len() + 64;
         for _ in 0..8 {
             for len in 0..longest {
                 let mut data: Vec<u8> = (0..len).map(|_| rng.gen()).collect();
-                let _ = clock(&data);
-                let _ = (mint(&token(), &data), mint(&token_2022(), &data));
+                assert!(gave_value_or(&clock(&data), AccountKind::Clock));
+                mint_as(&token(), &data);
+                mint_as(&token_2022(), &data);
                 if len >= MINT_LEN {
                     data[..MINT_LEN].copy_from_slice(&base_mint(6));
-                    let _ = mint(&token_2022(), &data);
+                    mint_as(&token_2022(), &data);
                     if len > 165 {
                         data[165] = 1;
-                        let _ = mint(&token_2022(), &data);
+                        mint_as(&token_2022(), &data);
                     }
                 }
             }

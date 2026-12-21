@@ -146,6 +146,8 @@ mod tests {
         FIXED_TICK_ARRAY_DISCRIMINATOR,
     };
     use rand::prelude::{Rng, SeedableRng, StdRng};
+
+    use super::super::gave_value_or;
     use std::str::FromStr;
 
     use super::*;
@@ -325,8 +327,17 @@ mod tests {
     fn random_bytes_never_panic() {
         // Random bytes, raw and behind each real discriminator so the
         // decoders past the check are reached too. Each must give a value
-        // or an error. The lengths: every one up to 64, a stride through the
-        // rest, and each account's own length and its neighbors.
+        // or refuse as its own kind, and a pool it gives is never one the
+        // core crate's division would panic on. The lengths: every one up
+        // to 64, a stride through the rest, and each account's own length
+        // and its neighbors.
+        let check = |data: &[u8]| {
+            let read = pool(data);
+            assert!(gave_value_or(&read, AccountKind::Pool));
+            assert!(read.map_or(true, |p| p.tick_spacing != 0));
+            assert!(gave_value_or(&tick_array(data), AccountKind::TickArray));
+            assert!(gave_value_or(&oracle(data), AccountKind::Oracle));
+        };
         let mut rng = StdRng::seed_from_u64(3194);
         let heads = [
             WHIRLPOOL_DISCRIMINATOR,
@@ -346,11 +357,11 @@ mod tests {
         for _ in 0..4 {
             for &len in &lengths {
                 let mut data: Vec<u8> = (0..len).map(|_| rng.gen()).collect();
-                let _ = (pool(&data), tick_array(&data), oracle(&data));
+                check(&data);
                 for head in &heads {
                     if len >= 8 {
                         data[..8].copy_from_slice(head);
-                        let _ = (pool(&data), tick_array(&data), oracle(&data));
+                        check(&data);
                     }
                 }
             }

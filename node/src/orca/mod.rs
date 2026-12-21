@@ -97,3 +97,10 @@ impl fmt::Display for DecodeError {
 }
 
 impl std::error::Error for DecodeError {}
+
+/// In a test: whether a decode gave a value or refused as `kind`, so a
+/// random-input test checks every result rather than dropping it.
+#[cfg(test)]
+fn gave_value_or<T>(result: &Result<T, DecodeError>, kind: AccountKind) -> bool {
+    result.as_ref().err().is_none_or(|error| error.kind == kind)
+}
