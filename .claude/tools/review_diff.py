@@ -221,11 +221,11 @@ DIFF_EXCLUDES = (
     "sdk/idl/dropset.json",
     # The Grafana dashboard SQL mirror, emitted by
     # `market-data/grafana/tools/dashboard_sql.py` from the dashboard JSON.
-    # Machine-authored and gated by its own regeneration check
-    # (`make dashboard-sql-check`), so reviewing it by eye adds nothing — and it
-    # is one file per panel, so it would otherwise swamp the diff the lenses
-    # read. The JSON it is generated FROM stays in the diff, which is where a
-    # query change should be reviewed.
+    # Machine-authored, and gated by `make dashboard-sql-check` (its own
+    # regeneration check), so reviewing it by eye adds nothing — and it is
+    # one file per panel, so it would otherwise swamp the diff the lenses read.
+    # The JSON it is generated FROM stays in the diff, which is where a query
+    # change should be reviewed.
     "market-data/grafana/sql",
     # The conformance vectors, emitted by the committed generators and gated by
     # `make check-conformance-vectors` — generated output in exactly the sense the

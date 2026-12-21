@@ -96,15 +96,17 @@ TOOLS_PY_UV := uv run --quiet --no-project --with pyyaml \
 	--python $(shell command -v python3) python
 TOOLS_PY := $(if $(shell command -v uv),$(TOOLS_PY_UV),python3)
 
-# Run every Python skill-tool's unit tests (stdlib `unittest`; PyYAML for one
+# Run every Python tool's unit tests (stdlib `unittest`; PyYAML for one
 # cross-check, above). Covers the `.claude/tools/` skill helpers (tests under
 # `.claude/tools/tests/`), the Python under `.claude/scripts/` (the iTerm
 # tab-ordering logic), the `keys/` vanity-key grinder, the
-# `programs/dropset/release/` artifact recorder and the workflow scripts under
-# `.github/scripts/` (the `prod` move and target, the node version check). The
-# tools tests import their modules bare (`import firm_core`), so discovery
-# runs with the tests dir as start and the tool home as top-level (`-t`) to
-# keep those imports resolving. Run in CI's lint job.
+# `programs/dropset/release/` artifact recorder, the workflow scripts under
+# `.github/scripts/` (the `prod` move and target, the node version check), the
+# database render script under `infra/aws/sql/` and the Grafana dashboard SQL
+# check under `market-data/grafana/tools/`, both product checks. The tools
+# tests import their modules bare (`import firm_core`), so discovery runs with
+# the tests dir as start and the tool home as top-level (`-t`) to keep those
+# imports resolving. Run in CI's lint job.
 #
 # `.claude/hooks` is deliberately NOT a discovery root — the guards are hook
 # entry points, not unittest modules. Their in-file case tables (150+ cases
