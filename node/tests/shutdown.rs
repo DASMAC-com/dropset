@@ -338,7 +338,12 @@ fn hang_up_reloads_the_manifest_and_the_node_runs_on() {
         let line = node.next_log();
         let msg = line["msg"].as_str().unwrap_or_default();
         match msg {
-            "heartbeat" => beat = line["n"].as_u64().expect("a beat number"),
+            // The 1 s beats keep `next_log` from timing out, so a reload
+            // that never ends is bounded by beats: PATIENCE of them.
+            "heartbeat" => {
+                beat = line["n"].as_u64().expect("a beat number");
+                assert!(beat <= PATIENCE.as_secs(), "no reload by beat {beat}");
+            }
             "manifest reloaded" => break line,
             _ => assert!(load.contains(&msg), "after SIGHUP: {line}"),
         }
