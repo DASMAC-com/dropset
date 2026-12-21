@@ -358,6 +358,34 @@ def fill_cap(text: str, cap: str | None, name: str) -> str:
     return body.replace(CAP_PLACEHOLDER, chosen)
 
 
+def path_scope(root: Path) -> list[str]:
+    """The brief's path rule: this checkout's root is the only prefix to use.
+
+    A worktree session's sub-agents keep reading (or writing) the base
+    checkout's copy of a file, which can differ from the one being edited. The
+    base checkout is named when the root sits under ``<base>/.claude/worktrees/``;
+    from the base checkout itself the rule is just the root.
+    """
+    here = root.resolve()
+    lines = [
+        "",
+        "## Paths",
+        "",
+        f"The only path prefix you may read or write is `{here}`. Spell every "
+        "file by that prefix, or relative to it.",
+    ]
+    parts = here.parts
+    for i in range(len(parts) - 2):
+        if parts[i : i + 2] == (".claude", "worktrees"):
+            base = Path(*parts[:i])
+            lines.append(
+                f"The base checkout `{base}` is off-limits: its copy of a file "
+                "may differ from this worktree's, so never read or write it."
+            )
+            break
+    return lines
+
+
 def compose(
     root: Path,
     appends: list[Path],
@@ -417,6 +445,7 @@ def compose(
         "## Shell and tool conventions",
         "",
         no_grep_brief(text) if no_grep_tool else extract_brief(text),
+        *path_scope(root),
     ]
 
     # Before the skill's own appended scaffolding: the facts change what a lens

@@ -84,8 +84,20 @@ base (``REBASE_HEAD^`` mid-rebase, the merge base mid-merge), which is only
 what that side changed — the lines to carry forward. Hunks with two non-empty
 sides are only sized; read those by slice.
 
-Exit status is 0 only when every added line from both sides survives or is
-acknowledged (``--inspect``: 0 once it has reported). Standard library only; shells out to ``git show`` for the three
+**A deliberate edit is not a loss.** A line counts as surviving when its tokens
+run contiguously through the resolution (joined into a longer line, or the
+paragraph rewrapped) or appear in order inside one resolution line; a line of
+fewer than two tokens matches only verbatim. Two limits stay, named so a COMPLETE
+is read with them: a resolution holding both parents' tokens plus one more (a
+stale "four kinds" count listing five) reads as surviving, and a lost line that
+is near-identical to a kept sibling (two match arms differing in one token of
+six) reads ``reworded?``. A line the resolution replaced
+with the *other* parent's wording of it is reported ``reworded?`` and does not
+fail the check. A wording neither parent wrote stays a loss, which is what keeps
+the "all four kinds" case forced.
+
+Exit status is 0 only when every added line from both sides survives, is
+reworded as above, or is acknowledged (``--inspect``: 0 once it has reported). Standard library only; shells out to ``git show`` for the three
 blobs. A Python skill-tool under ``.claude/tools/`` — deliberately **not** a
 Cargo workspace member (see ``CLAUDE.md`` → "Skill tooling"). Tests live in
 ``tests/test_merge_completeness.py``, run via ``make tools-tests``.
@@ -132,6 +144,89 @@ def normalized_set(text: str) -> dict[str, str]:
         if key and key not in out:
             out[key] = raw
     return out
+
+
+# A line of fewer tokens than this matches only verbatim: a one-token line such
+# as `}` sits inside any run, so a reflow match on it would prove nothing.
+_REFLOW_MIN_TOKENS = 2
+
+# A key this long may also match across a line break or in order with gaps.
+_REFLOW_LOOSE_TOKENS = 3
+
+# The share of tokens, both ways, that the other parent's line must carry for a
+# missing line to read as "reworded?" rather than lost, and the shortest line
+# that can.
+_REWORD_OVERLAP = 0.75
+_REWORD_MIN_TOKENS = 4
+
+
+def _commented_out(line: list[str], tokens: list[str]) -> bool:
+    """Whether ``line`` opens with a comment marker the key itself lacks."""
+    return line[:1] in (["//"], ["#"]) and tokens[0] not in ("//", "#")
+
+
+def reflowed_in(key: str, resolution: str) -> bool:
+    """Whether a missing line survives in the resolution joined or rewrapped.
+
+    ``key`` is a normalized line. It counts as present when its tokens run
+    contiguously through the resolution's token stream (a line joined into a
+    longer one, or a paragraph rewrapped across lines), or appear in order
+    inside one resolution line (a longer match arm that took it in). A line of
+    fewer than ``_REFLOW_MIN_TOKENS`` tokens never matches this way.
+    """
+    tokens = key.split()
+    if len(tokens) < _REFLOW_MIN_TOKENS:
+        return False
+    lines = [line.split() for line in resolution.splitlines()]
+    # Contiguous inside one line: a line joined into a longer one. A line
+    # commented out is never the survivor of one that is not.
+    live = [line for line in lines if not _commented_out(line, tokens)]
+    if any(f" {key} " in f" {' '.join(line)} " for line in live):
+        return True
+    if len(tokens) < _REFLOW_LOOSE_TOKENS:
+        return False
+    # Contiguous across lines: a rewrapped paragraph. Only for a key long
+    # enough that a run spanning a line break is no coincidence.
+    stream = " ".join(" ".join(line) for line in live if line)
+    if f" {key} " in f" {stream} ":
+        return True
+    # In order with gaps inside one line, at most half as many extra tokens as
+    # the key has, and never inside a line commented out.
+    for line in live:
+        if len(line) - len(tokens) > len(tokens) // 2:
+            continue
+        want = iter(line)
+        if all(token in want for token in tokens):
+            return True
+    return False
+
+
+def reworded_in(key: str, resolution: str, other_added: dict[str, str]) -> bool:
+    """Whether the resolution took the other parent's wording for ``key``.
+
+    One resolution line the *other* parent added shares at least
+    ``_REWORD_OVERLAP`` of the missing line's tokens **and** of its own: the
+    resolution deliberately took that side's phrasing of the same text. That is
+    the residue to report as ``reworded?`` instead of a loss. A line neither
+    parent wrote never qualifies, so the "all five kinds" shape (a resolution
+    that merged two parents into a third wording) stays INCOMPLETE and forces
+    its adjudication, and a line of fewer than ``_REWORD_MIN_TOKENS`` tokens
+    never matches (generic tokens like ``pub fn`` would carry it). Unlike a
+    reflow, this does not prove the line survived.
+    """
+    wanted = set(key.split())
+    if len(wanted) < _REWORD_MIN_TOKENS:
+        return False
+    for raw in resolution.splitlines():
+        candidate = set(raw.split())
+        if normalize(raw) not in other_added or not candidate:
+            continue
+        shared = len(wanted & candidate)
+        if shared >= _REWORD_OVERLAP * len(wanted) and shared >= _REWORD_OVERLAP * len(
+            candidate
+        ):
+            return True
+    return False
 
 
 def git_show(rev: str, path: str, repo: Path) -> str:
@@ -286,19 +381,27 @@ def audit(
     resolved = normalized_set(resolution)
     ack = {normalize(a) for a in acknowledged if normalize(a)}
 
-    def split(added: dict[str, str]) -> tuple[list[str], list[str], list[str]]:
-        survived, superseded, missing = [], [], []
+    def split(
+        added: dict[str, str], other: dict[str, str]
+    ) -> tuple[list[str], list[str], list[str], list[str]]:
+        survived, superseded, reworded, missing = [], [], [], []
         for key, raw in added.items():
-            if key in resolved:
+            if key in resolved or reflowed_in(key, resolution):
                 survived.append(raw)
             elif key in ack:
                 superseded.append(raw)
+            elif reworded_in(key, resolution, other):
+                reworded.append(raw)
             else:
                 missing.append(raw)
-        return survived, superseded, missing
+        return survived, superseded, reworded, missing
 
-    ours_survived, ours_superseded, ours_missing = split(ours_added)
-    theirs_survived, theirs_superseded, theirs_missing = split(theirs_added)
+    ours_survived, ours_superseded, ours_reworded, ours_missing = split(
+        ours_added, theirs_added
+    )
+    theirs_survived, theirs_superseded, theirs_reworded, theirs_missing = split(
+        theirs_added, ours_added
+    )
 
     union = set(ours_added) | set(theirs_added)
     return {
@@ -306,12 +409,14 @@ def audit(
             "added": len(ours_added),
             "survived": len(ours_survived),
             "acknowledged": ours_superseded,
+            "reworded": ours_reworded,
             "missing": ours_missing,
         },
         "theirs": {
             "added": len(theirs_added),
             "survived": len(theirs_survived),
             "acknowledged": theirs_superseded,
+            "reworded": theirs_reworded,
             "missing": theirs_missing,
         },
         "union_added": len(union),
@@ -342,6 +447,13 @@ def report(verdict: dict, ours_label: str, theirs_label: str) -> list[str]:
             )
             for raw in data["acknowledged"]:
                 out.append(f"    ~ {raw}")
+        if data["reworded"]:
+            out.append(
+                f"  {label}: {len(data['reworded'])} reworded? (a fresh line "
+                f"in the resolution resembles each; confirm by reading)"
+            )
+            for raw in data["reworded"]:
+                out.append(f"    ? {raw}")
         if data["missing"]:
             out.append(f"  {label}: {len(data['missing'])} MISSING from the resolution")
             for raw in data["missing"]:

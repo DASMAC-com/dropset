@@ -959,7 +959,7 @@ def completeness(
             landing = functools.cache(functools.partial(landed_text, base, ours))
     ours_renames, theirs_renames = ours_renames or {}, theirs_renames or {}
 
-    checked, skipped, incomplete = 0, [], []
+    checked, skipped, incomplete, residue = 0, [], [], []
     for path in paths:
         if path == WASM_BINARY:
             skipped.append(path)
@@ -988,7 +988,15 @@ def completeness(
         if not verdict["complete"]:
             missing = verdict["ours"]["missing"] + verdict["theirs"]["missing"]
             incomplete.append({"path": path, "missing": missing[:COMPLETENESS_SHOWN]})
-    return {"checked": checked, "skipped": skipped, "incomplete": incomplete}
+        reworded = verdict["ours"]["reworded"] + verdict["theirs"]["reworded"]
+        if reworded:
+            residue.append({"path": path, "reworded": reworded[:COMPLETENESS_SHOWN]})
+    return {
+        "checked": checked,
+        "skipped": skipped,
+        "incomplete": incomplete,
+        "reworded": residue,
+    }
 
 
 def rebase_in_progress() -> bool:
@@ -1039,6 +1047,11 @@ def rebase_summary(block: dict, base: str) -> str:
         line += f"; INCOMPLETE merge, a side's line is missing in {files}"
     elif audit and audit["checked"]:
         line += f"; {audit['checked']} overlap file(s) merged complete"
+    if audit and audit.get("reworded"):
+        files = ", ".join(f["path"] for f in audit["reworded"])
+        line += (
+            f"; reworded? a side's line looks reworded in {files}, confirm by reading"
+        )
     return line
 
 
