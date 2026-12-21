@@ -1,7 +1,7 @@
 //! Pins the Coinbase Advanced Trade `level2` stretch (`node/tests/fixtures/ws/`,
 //! see the README there) as the gap test's input: the whole file, every frame
 //! from connect, carries an unbroken `sequence_num` run, and its gap copy, one
-//! frame removed by hand, breaks that run exactly once.
+//! frame removed after capture, breaks that run exactly once.
 
 /// Every frame's `sequence_num`, in file order.
 fn sequence(fixture: &str) -> Vec<u64> {

@@ -1,10 +1,12 @@
 # Captured venue frames
 
 Raw frames and REST replies from the public, unauthenticated feeds of Kraken
-and Coinbase Advanced Trade, written by
+and Coinbase Advanced Trade. No API key was used. The 2026-12-21 files were
+written by
 `cargo run -p dropset-feeds --features http --example capture_venue_frames`
-(see that file's header). No API key was used. Each run opened at most one
-socket per venue.
+(see that file's header), each run opening at most one socket per venue. The
+2026-11-25 books came from its predecessor, which opened all its sockets in
+one run; the tool takes each book feed in a run of its own.
 
 Each line is `<receive unix micros>\t<text>`, the frame or reply text byte
 for byte as received. A REST reply is one line.
@@ -45,30 +47,30 @@ every `checksum` in them.
 Captured from 21:54 UTC, untrimmed: every file holds every frame from
 connect to its stop.
 
-| File                                 | What it holds                                                                                                                   |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `kraken_trade.tsv`                   | Kraken `trade` with `snapshot`, `EURC/USD`, `EURC/EUR`, `TGBP/USD`: the ack, the snapshot, 10 minutes of prints                 |
-| `coinbase_market_trades.tsv`         | Coinbase `market_trades` with `heartbeats`, `EURC-USDC`, `TGBP-USDC`: both acknowledgements, the snapshot, 10 minutes of prints |
-| `kraken_trade_refused.tsv`           | Kraken `trade` subscribe for `NOSUCH/USD`: the status frame and the failed ack                                                  |
-| `coinbase_market_trades_refused.tsv` | Coinbase `market_trades` subscribe for `NOSUCH-USDC`: its one answer in a minute                                                |
-| `kraken_instrument.tsv`              | Kraken `instrument` with `snapshot`: the status frame, the ack and the snapshot of every asset and pair                         |
-| `kraken_asset_pairs.tsv`             | Kraken REST `AssetPairs?pair=EURCUSD,EURCEUR,TGBPUSD`                                                                           |
-| `coinbase_product_eurc_usdc.tsv`     | Coinbase REST `/api/v3/brokerage/market/products/EURC-USDC`                                                                     |
-| `coinbase_product_tgbp_usdc.tsv`     | Coinbase REST `/api/v3/brokerage/market/products/TGBP-USDC`                                                                     |
-| `coinbase_level2.tsv`                | Coinbase `level2` with `heartbeats`, `EURC-USDC`, `TGBP-USDC`, from connect until each had 40 updates                           |
-| `coinbase_level2_gap.tsv`            | `coinbase_level2.tsv` with line 91, one `l2_data` update, removed by hand                                                       |
+| File                                 | What it holds                                                                                                                     |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `kraken_trade.tsv`                   | Kraken `trade` with `snapshot`, `EURC/USD`, `EURC/EUR`, `TGBP/USD`: the status frame, the ack, the snapshot, 10 minutes of prints |
+| `coinbase_market_trades.tsv`         | Coinbase `market_trades` with `heartbeats`, `EURC-USDC`, `TGBP-USDC`: both acknowledgements, the snapshot, 10 minutes of prints   |
+| `kraken_trade_refused.tsv`           | Kraken `trade` subscribe for `NOSUCH/USD`: the status frame and the failed ack                                                    |
+| `coinbase_market_trades_refused.tsv` | Coinbase `market_trades` subscribe for `NOSUCH-USDC`: its one answer in a minute                                                  |
+| `kraken_instrument.tsv`              | Kraken `instrument` with `snapshot`: the status frame, the ack and the snapshot of every asset and pair                           |
+| `kraken_asset_pairs.tsv`             | Kraken REST `AssetPairs?pair=EURCUSD,EURCEUR,TGBPUSD`                                                                             |
+| `coinbase_product_eurc_usdc.tsv`     | Coinbase REST `/api/v3/brokerage/market/products/EURC-USDC`                                                                       |
+| `coinbase_product_tgbp_usdc.tsv`     | Coinbase REST `/api/v3/brokerage/market/products/TGBP-USDC`                                                                       |
+| `coinbase_level2.tsv`                | Coinbase `level2` with `heartbeats`, `EURC-USDC`, `TGBP-USDC`, from connect until each had 40 updates                             |
+| `coinbase_level2_gap.tsv`            | `coinbase_level2.tsv` with line 91, one `l2_data` update, removed after capture                                                   |
 
 What they show, and what they lack:
 
 - In the 10 minutes, `TGBP/USD` printed nothing live on Kraken and `TGBP-USDC`
-  printed twice on Coinbase; the Kraken snapshot carries `TGBP/USD`'s recent
-  prints. Both venues printed live on their `EURC` products, so a print's
-  shape is on file and no busier product was added.
+  printed in two update events on Coinbase; the Kraken snapshot carries
+  `TGBP/USD`'s recent prints. Both venues printed live on their `EURC`
+  products, so a print's shape is on file and no busier product was added.
 - Coinbase does not refuse an unknown product: the subscribe is answered with a
   `subscriptions` frame listing nothing, and no `error` frame follows.
 - The Kraken `instrument` snapshot lists every pair on the venue, about
-  570 KB; it is kept whole, as received. No `instrument` update came before
-  the socket stopped.
+  570 KB; it is kept whole, as received. The capture stops at the snapshot,
+  so the file holds no `instrument` update.
 
 `node/tests/coinbase_sequence.rs` asserts the whole stretch's `sequence_num`
 runs from 0 with no gap and that the gap copy has exactly one.

@@ -85,7 +85,7 @@ rustls-webpki = { version = "0.103.16", default-features = false }
 # listener serves hand-written responses to the client under test. It is the
 # only way to observe a refused redirect, and the only route into a poll
 # source's `next` at all — that path is HTTP or nothing. Nothing in the crate's
-# own build needs either. `fs` is the venue-frame capture example's file
+# own build needs either. `fs` is for the venue-frame capture example's file
 # writes.
 tokio = { version = "1", features = [
   "fs",
@@ -100,7 +100,7 @@ tokio = { version = "1", features = [
 name = "capture_orca_swaps"
 required-features = ["orca"]
 
-# Its `--listings` calls go through the REST transport's client.
+# Its `--listings` calls use `reqwest`, which is optional behind `http`.
 [[example]]
 name = "capture_venue_frames"
 required-features = ["http"]

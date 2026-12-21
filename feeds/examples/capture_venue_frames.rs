@@ -32,10 +32,12 @@
 //! Every frame or reply is written as one line,
 //! `<receive unix micros>\t<text>`, the text byte for byte as received. A
 //! counting socket stops once each of its products has seen `--updates`
-//! updates, a one-shot socket at its first answer, and every socket once
-//! `--minutes` have passed. No API key, no authenticated channel, no
-//! reconnect: a socket that closes or errors ends that feed's capture, and the
-//! error is reported. The handshake sends only the headers the WebSocket
+//! update messages, a one-shot socket at the first frame its stop accepts, and
+//! every socket once `--minutes` have passed (Coinbase answers an unknown
+//! product with no `error` frame, so its refusal feed always runs the window).
+//! No API key, no authenticated channel, no reconnect: a socket that closes or
+//! errors ends that feed's capture, and the error is reported, the run then
+//! exiting non-zero. The handshake sends only the headers the WebSocket
 //! upgrade requires.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -185,8 +187,9 @@ fn feeds() -> Vec<Feed> {
     ]
 }
 
-/// The products a frame carries updates for, one entry per update message or
-/// event (not per level or print), so the count is "updates per product".
+/// The products a frame carries updates for, one entry per product per update
+/// message or event (not per level or print), so the count is "updates per
+/// product".
 fn updated_products(stop: Stop, frame: &Value) -> Vec<String> {
     let text = |v: &Value| v.as_str().map(str::to_owned);
     let items = |v: &Value| v.as_array().cloned().unwrap_or_default();
@@ -195,10 +198,12 @@ fn updated_products(stop: Stop, frame: &Value) -> Vec<String> {
             if frame["channel"] != channel || frame["type"] != "update" {
                 return Vec::new();
             }
-            items(&frame["data"])
+            // A `trade` update carries one `data` entry per print.
+            let symbols: BTreeSet<String> = items(&frame["data"])
                 .iter()
                 .filter_map(|d| text(&d["symbol"]))
-                .collect()
+                .collect();
+            symbols.into_iter().collect()
         }
         Stop::CoinbaseUpdates(channel) => {
             if frame["channel"] != channel {
@@ -248,13 +253,14 @@ struct Outcome {
 }
 
 async fn capture(feed: Feed, dir: PathBuf, target: usize, window: Duration) -> Result<Outcome> {
+    let (mut socket, _) = tokio_tungstenite::connect_async(feed.url)
+        .await
+        .with_context(|| format!("{}: connect {}", feed.name, feed.url))?;
+    // Created after the connect, so a refused connect leaves no empty file.
     let path = dir.join(format!("{}.raw.tsv", feed.name));
     let mut out = tokio::fs::File::create(&path)
         .await
         .with_context(|| format!("create {}", path.display()))?;
-    let (mut socket, _) = tokio_tungstenite::connect_async(feed.url)
-        .await
-        .with_context(|| format!("{}: connect {}", feed.name, feed.url))?;
     for message in &feed.subscribe {
         socket.send(Message::text(message.to_string())).await?;
     }
@@ -286,7 +292,7 @@ async fn capture(feed: Feed, dir: PathBuf, target: usize, window: Duration) -> R
         };
         if let Stop::First(accept) = feed.stop {
             if accept(&frame) {
-                break "first answer received".to_owned();
+                break "stop frame received".to_owned();
             }
             continue;
         }
@@ -331,6 +337,9 @@ async fn listings(dir: &Path) -> Result<()> {
     for (name, url) in calls {
         let reply = client.get(&url).send().await?;
         let status = reply.status();
+        if !status.is_success() {
+            bail!("{name}: HTTP {status} from {url}; a failed reply is no listing");
+        }
         let body = reply.text().await?;
         let path = dir.join(format!("{name}.raw.tsv"));
         tokio::fs::write(&path, row(&name, &body)?).await?;
@@ -382,11 +391,15 @@ fn parse_args() -> Result<Args> {
     Ok(args)
 }
 
-/// The named feeds, refusing an unknown name and a second socket on a venue.
+/// The named feeds, refusing an unknown name, a name given twice and a second
+/// socket on a venue.
 fn chosen(names: &[String]) -> Result<Vec<Feed>> {
     let mut all = feeds();
     let mut picked: Vec<Feed> = Vec::new();
     for name in names {
+        if picked.iter().any(|f| f.name == name) {
+            bail!("{name} is named twice");
+        }
         let at = all
             .iter()
             .position(|f| f.name == name)
@@ -403,7 +416,8 @@ fn chosen(names: &[String]) -> Result<Vec<Feed>> {
     Ok(picked)
 }
 
-fn report(dir: &Path, name: &str, result: Result<Outcome>) {
+/// Prints one feed's outcome; false when it failed.
+fn report(dir: &Path, name: &str, result: Result<Outcome>) -> bool {
     match result {
         Ok(o) => println!(
             "{name}: {} frames, {:?}, ended: {} -> {}",
@@ -412,8 +426,12 @@ fn report(dir: &Path, name: &str, result: Result<Outcome>) {
             o.ended_by,
             dir.join(format!("{name}.raw.tsv")).display()
         ),
-        Err(e) => println!("{name}: FAILED {e:#}"),
+        Err(e) => {
+            println!("{name}: FAILED {e:#}");
+            return false;
+        }
     }
+    true
 }
 
 #[tokio::main]
@@ -434,9 +452,15 @@ async fn main() -> Result<()> {
         let task = capture(feed, args.out.clone(), args.updates, window);
         tasks.push((name, tokio::spawn(task)));
     }
+    let mut failed = 0;
     for (name, task) in tasks {
         let result = task.await.map_err(anyhow::Error::from).and_then(|r| r);
-        report(&args.out, name, result);
+        if !report(&args.out, name, result) {
+            failed += 1;
+        }
+    }
+    if failed > 0 {
+        bail!("{failed} feed(s) failed");
     }
     Ok(())
 }
