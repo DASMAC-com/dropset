@@ -372,11 +372,11 @@ frees rows with no message). An overlap that would force a live rebase becomes
 step 2's overlap edge; a non-Claude launch while an Urgent `Claude:` row waits
 names its limit in the next checkpoint note. **Dispatching at will keeps both
 bounds full** (operator ruling, 2026-12-21, standing): as many plan sessions as
-`fleet.architect_total` allows, a plan session replaced as it closes, since the
-operator's attention is that bound; as many task sessions as CI and local test
-capacity allow (`fleet.cpu_load_max`, the pool's lanes); then, within
-`fleet.total`, the rest filled with chores. Moving an issue back to Backlog is
-the operator's "not now".
+`fleet.architect_total` allows (unset, `fleet.total` alone binds), a plan
+session replaced as it closes, since the operator's attention is that bound; as
+many task sessions as CI and local test capacity allow (`fleet.cpu_load_max`,
+`cargo_pool.lanes`); then, within `fleet.total`, the rest filled with chores.
+Moving an issue back to Backlog is the operator's "not now".
 
 ```sh
 python3 .claude/tools/session_dispatch.py issue 1234
