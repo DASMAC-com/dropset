@@ -158,9 +158,9 @@ a history is checked only up to its first drop.
 
 `node/src/supervisor/` holds the supervisor's decisions as pure code and the
 loop that carries them out on the `tokio` runtime. `main` runs the loop on its
-own thread, never spawned, with the writer and every ingest task whose adapter
-is built ("The ingest tasks"); beside them it writes the heartbeat and the
-health file. Each task
+own thread, never spawned, with the writer and the retention job when the
+`record` module is on, and every ingest task whose adapter is built ("The ingest
+tasks"); beside them it writes the heartbeat and the health file. Each task
 (`ingest:<name>`, `refresher:<name>`, `writer`, `sampler`) is in one of four
 states:
 
@@ -256,8 +256,9 @@ ingest tasks through one function, `ingest::ingest_spec`
 own task, `ingest:<venue>`, runs for good over that venue's markets. One
 function, `venues::factory`, maps an exchange to its adapter's factory; a task
 whose exchange has no adapter yet, and a task on an EVM chain, which reads every
-venue on the chain, is not built and has one `ingest task not built` line ("What
-it prints"). No exchange's adapter is built yet, so every task is in that state.
+venue on the chain, is not built and has one `ingest task not built` line per
+load ("What it prints"). No exchange's adapter is built yet, so every task is in
+that state.
 
 Every start of the task builds a new adapter from fresh `AdapterParts`, so
 nothing is carried from one run to the next: the venue's manifest entry, the

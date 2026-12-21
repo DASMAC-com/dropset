@@ -121,10 +121,11 @@ is applied needs nothing more, since `apply` does nothing once the node is
 stopping. SIGHUP during the stop is ignored with no line.
 
 **From an input to a task.** `ingest_spec` in `node/src/ingest.rs` builds every
-ingest task, through `venues::factory`, the one place that knows which exchange
-has an adapter (`docs/node/supervisor.md`, "The ingest tasks"); it returns no
-task for every exchange today, and each adapter's build adds its own. At start
-and at each reload, a task it builds none for is not started and writes
+ingest task: a venue's own task through `venues::factory`, the one place that
+knows which exchange has an adapter, and an EVM chain's task never yet
+(`docs/node/supervisor.md`, "The ingest tasks"). It returns no task for every
+exchange today, and each adapter's build adds its own. At start and at each
+reload, a task it builds none for is not started and writes
 `ingest task not built`, at warn, with `task`, once per load. With the `ingest`
 module off, `build_tasks` asks it for no task, and no such line is written
 (`settings.md`, "Settings").
