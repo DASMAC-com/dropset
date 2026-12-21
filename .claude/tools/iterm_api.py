@@ -116,7 +116,7 @@ CALLER_TTY_MAX_HOPS = 32
 #: In reading order: a tab whose panes carry two reads as the first. The `issue`
 #: launcher sets the same variable to a worker kind (`task`, `chore`,
 #: `architect`), which is no daily role here.
-ROLE_VARIABLE = "user.ds_role"
+ROLE_VARIABLE = "user.dropset_role"
 PLAN_ROLE = "plan"
 CURATE_ROLE = "curate"
 ANALYZE_ROLE = "analyze"

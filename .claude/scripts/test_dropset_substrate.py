@@ -1461,11 +1461,11 @@ class IssueKindMarker(SubstrateHarness):
         self.assertEqual(
             lines,
             [
-                "VAR ds_role=chore",
-                "VAR ds_promote_min=7",
+                "VAR dropset_role=chore",
+                "VAR dropset_promote_min=7",
                 "START",
-                "VAR ds_role=",
-                "VAR ds_promote_min=",
+                "VAR dropset_role=",
+                "VAR dropset_promote_min=",
                 "rc=3",
             ],
         )
@@ -1482,7 +1482,7 @@ class IssueKindMarker(SubstrateHarness):
         )
         self.assertEqual(
             self._marks(result)[:3],
-            ["VAR ds_role=chore", "VAR ds_promote_min=", "START"],
+            ["VAR dropset_role=chore", "VAR dropset_promote_min=", "START"],
         )
 
     # A recorded launch: the marker exists and its session is found, so the
@@ -1507,18 +1507,18 @@ class IssueKindMarker(SubstrateHarness):
         self.assertEqual(
             self._marks(self._reopen("helper")),
             [
-                "VAR ds_role=chore",
-                "VAR ds_promote_min=7",
+                "VAR dropset_role=chore",
+                "VAR dropset_promote_min=7",
                 "RESUME",
-                "VAR ds_role=",
-                "VAR ds_promote_min=",
+                "VAR dropset_role=",
+                "VAR dropset_promote_min=",
             ],
         )
 
     def test_a_reopened_architect_is_marked_an_architect(self):
         self.assertEqual(
             self._marks(self._reopen("advisor"))[:3],
-            ["VAR ds_role=architect", "VAR ds_promote_min=7", "ARCHITECT"],
+            ["VAR dropset_role=architect", "VAR dropset_promote_min=7", "ARCHITECT"],
         )
 
     def test_the_picker_carries_the_cap_but_no_kind(self):
@@ -1528,7 +1528,12 @@ class IssueKindMarker(SubstrateHarness):
         )
         self.assertEqual(
             result.stdout.splitlines(),
-            ["VAR ds_promote_min=7", "PICKER", "VAR ds_role=", "VAR ds_promote_min="],
+            [
+                "VAR dropset_promote_min=7",
+                "PICKER",
+                "VAR dropset_role=",
+                "VAR dropset_promote_min=",
+            ],
         )
 
 

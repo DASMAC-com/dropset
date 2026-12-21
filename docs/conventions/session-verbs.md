@@ -25,7 +25,7 @@ naming table.)
   - **Quiet on success, loud on trouble, fatal never.** A dead network,
     an expired credential or a diverged `main` warns and returns 0. A
     navigation command must not be able to brick session startup.
-  - **Throttled** (60s, stamped in `.git/.ds-last-pull`, claimed
+  - **Throttled** (60s, stamped in `.git/.dropset-last-pull`, claimed
     *before* the pull). Not an optimization: `fleet go` opens many tabs
     at once and a pull takes `index.lock`, so without the throttle they
     race and print git errors over each other.
@@ -344,7 +344,7 @@ naming table.)
   It runs the 1Password sign-in gate (`plan-sessions-and-gates.md` → "The
   1Password sign-in gate") but **no AWS gate** (it reads no cost data) and **no
   upkeep pass** (that is the `dev` pre-launch's). Its tab carries
-  `ds_role=curate` around the loop, cleared on every way out: `iterm-reorder.py`
+  `dropset_role=curate` around the loop, cleared on every way out: `iterm-reorder.py`
   rests it last, just after the scheduler's tab, so `Cmd-9` lands on it,
   and `session_dispatch.py` opens worker tabs before both. Sourcing the init
   warns once if a `curate` command on `PATH` is shadowed. `fleet` and
@@ -362,7 +362,7 @@ naming table.)
   `fleet_cost.py` keys it `analyze`, in `board`. A **free** daily-role verb,
   whose reopen refuses while a live client holds it, as `schedule`'s does. It
   runs the 1Password sign-in gate but no AWS gate and no upkeep pass (the
-  pre-launch ran both). Its tab carries `ds_role=analyze`: `iterm-reorder.py`
+  pre-launch ran both). Its tab carries `dropset_role=analyze`: `iterm-reorder.py`
   rests it before the scheduler's, and `session_dispatch.py` opens worker tabs
   before it. What the session does is the `analyze` skill's: the day's lever
   fold in this visible tab (its stamp, `.claude/.fold-last-run.json`, written by

@@ -368,7 +368,7 @@ _dropset_pull_impl() {
   # Claim the throttle slot BEFORE pulling, not after. Two tabs launched in the
   # same instant would otherwise both read a stale stamp and both pull, which is
   # the lock contention this exists to prevent.
-  local stamp="$_DROPSET_REPO/.git/.ds-last-pull"
+  local stamp="$_DROPSET_REPO/.git/.dropset-last-pull"
   local now last
   now="$(date +%s)"
   # `== <->` (all-digits), not `-n`. zsh math context RE-EVALUATES a non-numeric
@@ -1781,21 +1781,21 @@ _dropset_iterm_var() {
   printf '\e]1337;SetUserVar=%s=%s\a' "$1" "$(print -rn -- "$2" | base64)"
 }
 
-# Internal: set this tab's `user.ds_role` to $1 ('' clears) — a daily role, or
+# Internal: set this tab's `user.dropset_role` to $1 ('' clears) — a daily role, or
 # the worker kind `issue` launched — which `iterm-reorder.py` sorts by.
 _dropset_iterm_role() {
-  _dropset_iterm_var ds_role "$1"
+  _dropset_iterm_var dropset_role "$1"
 }
 
 # Internal: hand this tab its promotion cap, `iterm.tab_promote_minutes`, as
-# `user.ds_promote_min` ('' clears it). iTerm starts the reorderer with no
+# `user.dropset_promote_min` ('' clears it). iTerm starts the reorderer with no
 # shell environment, so the knob rides on the tab; a changed value reaches a
 # tab at its next launch or reopen. The reorderer reads unset, `0` or a
 # non-number as no promotion, which is what an unreadable config hands it.
 _dropset_iterm_promote() {
   local iterm_tab_promote_minutes=''
   (( $# )) || _dropset_cfg iterm.tab_promote_minutes 2>/dev/null
-  _dropset_iterm_var ds_promote_min "${1-$iterm_tab_promote_minutes}"
+  _dropset_iterm_var dropset_promote_min "${1-$iterm_tab_promote_minutes}"
 }
 
 # Internal: whether `[iterm] disabled = true` opts this shell out of every
@@ -2715,7 +2715,7 @@ unfunction task chore architect 2>/dev/null
 # `.claude/tools/tests/issue_grammar.py`: a new form gets a row there.
 #
 # THE KIND MARKER. At its one launch point, fresh or reopen, the verb marks
-# the tab with the role it resolved (`_dropset_issue_mark`: `ds_role` set to
+# the tab with the role it resolved (`_dropset_issue_mark`: `dropset_role` set to
 # `task`, `chore` or `architect`, with the promotion cap beside it), which
 # `iterm-reorder.py` sorts a waiting tab by; the `always` block clears both on
 # every way out. Independent of `iterm.board_tabs_last`, which governs
@@ -3315,7 +3315,7 @@ _dropset_daily_cycle() {
 # DROPSET_PLAN_DATE carries the launch day into the client.
 #
 # THE ROLE MARKER. Around the loop the tab carries the iTerm user variable
-# `ds_role=plan`, which `iterm-reorder.py` reads to rest a planning tab just
+# `dropset_role=plan`, which `iterm-reorder.py` reads to rest a planning tab just
 # before the curator's, which is last (Command-9), and
 # `session_dispatch.py` reads to open new tabs before both. Set once
 # outside the loop, so a cycle relaunch inherits it, and cleared by the
@@ -3698,7 +3698,7 @@ _dropset_relaunch_knobs() {
 # resolver and it builds on lane 0, as the base checkout always does.
 #
 # NO AWS GATE (it reads no cost data) and NO UPKEEP PASS (that is the `dev`
-# pre-launch's). Its tab carries `ds_role=curate`, which rests it
+# pre-launch's). Its tab carries `dropset_role=curate`, which rests it
 # last, after the scheduler's (`iterm-reorder.py`), so Command-9
 # lands on it, and `session_dispatch.py` opens worker tabs before both.
 curate() {
@@ -3756,7 +3756,7 @@ fi
 # `/analyze`, a daily id seeded `analyze` (`_dropset_daily_sid`, no cycling). Its
 # per-session substrate record is written on create (`_dropset_session_mark`), the
 # marker the pricing tools read, and a reopen keeps the substrate it recorded. A
-# free daily-role verb, stamped `free`. Its tab carries `ds_role=analyze`, which
+# free daily-role verb, stamped `free`. Its tab carries `dropset_role=analyze`, which
 # rests it before the scheduler's (`iterm-reorder.py`) and keeps worker tabs
 # before it (`session_dispatch.py`). NO AWS GATE and NO UPKEEP PASS — the
 # pre-launch ran both, or none ran (a hand start, after its notice).

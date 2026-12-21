@@ -127,7 +127,7 @@ class PullHarness(unittest.TestCase):
         return outcome, error, result
 
     def _stamp(self):
-        return self.base / ".git" / ".ds-last-pull"
+        return self.base / ".git" / ".dropset-last-pull"
 
     def _head(self, repo):
         return git("rev-parse", "HEAD", cwd=repo).stdout.strip()
@@ -148,7 +148,7 @@ class Outcomes(PullHarness):
         missing = Path(self._tmp.name) / "nope"
         outcome, _, _ = self._run(str(missing))
         self.assertEqual(outcome, "not-a-repo")
-        self.assertFalse((missing / ".git" / ".ds-last-pull").exists())
+        self.assertFalse((missing / ".git" / ".dropset-last-pull").exists())
 
     def test_a_fast_forward_reports_ok_and_moves_main(self):
         self._make_origin()
