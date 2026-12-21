@@ -250,6 +250,26 @@ class RankTests(unittest.TestCase):
         order = [c["what"] for c in dl.rank([rep, fil, op])]
         self.assertEqual(order, ["o", "f", "r"])
 
+    def test_one_text_under_two_roles_is_one_candidate(self):
+        s = stmt_readings(
+            [
+                ("select 1", "node", lambda d: (200, 10.0 if d < 28 else 50.0)),
+                ("select 1", "node_read", lambda d: (200, 10.0 if d < 28 else 50.0)),
+            ],
+            31,
+        )
+        found, _ = run(s, FLAT)
+        self.assertIn("slower", found)
+        ranked, _, _ = dl.find_candidates(
+            s, FLAT, datetime.date.fromisoformat(s[-1]["_day"]), None, lambda d: None
+        )
+        self.assertEqual(sum(c["rule"] == "slower" for c in ranked), 1)
+
+    def test_title_is_one_line(self):
+        c = dl.candidate("slower", "x", "select 1\n  from   t\nwhere a = 1")
+        self.assertNotIn("\n", dl.title(c))
+        self.assertIn("select 1 from t", dl.title(c))
+
     def test_fingerprint_shape(self):
         c = dl.candidate("slower", "x", "x")
         self.assertRegex(c["fingerprint"], r"^node-db:slower-[0-9a-f]{8}$")

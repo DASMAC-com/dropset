@@ -441,12 +441,20 @@ def new_statements(series: dict, names: list[str]) -> list[str]:
 
 
 def rank(cands: list[dict]) -> list[dict]:
-    """Operator candidates first, then the fileable, each by improvement."""
-    return sorted(
+    """Operator candidates first, then the fileable, each by improvement.
+    One text run by two roles shares a fingerprint: the better one stays."""
+    ordered = sorted(
         cands,
         key=lambda c: (c["operator"], c["fileable"], c["usd"], c["seconds"]),
         reverse=True,
     )
+    seen: set[str] = set()
+    out = []
+    for c in ordered:
+        if c["fingerprint"] not in seen:
+            seen.add(c["fingerprint"])
+            out.append(c)
+    return out
 
 
 def verdict(matches: list[dict], now: datetime.datetime) -> str:
@@ -513,7 +521,8 @@ def body(c: dict) -> str:
 
 
 def title(c: dict) -> str:
-    return f"[Task/Bedrock] {RULES[c['rule']][0]}: {c['what'][:60].strip()}"
+    what = " ".join(c["what"].split())[:60]
+    return f"[Task/Bedrock] {RULES[c['rule']][0]}: {what}"
 
 
 # --------------------------------------------------------------------------- #
@@ -560,7 +569,7 @@ def render(cands, new, shown, verdicts, projection) -> list[str]:
         )
         lines.append(
             f"[{tag}] {c['fingerprint']} {c['seconds']:.1f} s/day ${c['usd']:.2f}/mo "
-            f"| {c['what'][:80]}"
+            f"| {' '.join(c['what'].split())[:80]}"
         )
     if len(cands) > shown:
         lines.append(f"... and {len(cands) - shown} more (--all)")
