@@ -11,6 +11,6 @@ parameters:
   DatabaseMode: 'none'
   DesiredCount: '1'
   EnvironmentName: 'dropset-node-staging'
-  ImageTag: ''
+  ImageTag: '0.3.0-rc.1'
 template-file-path: 'infra/aws/node-service.yml'
 ...
