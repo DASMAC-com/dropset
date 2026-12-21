@@ -85,7 +85,8 @@ def check_parts(body: str) -> str | None:
     want = sum(size for size, _ in sizes)
     if total != want:
         return (
-            f"the Estimate line is {total} but its parts sum to {want}: "
+            f"the Estimate line is {'missing' if total is None else total} but "
+            f"its parts sum to {want}: "
             f"write `{render(want)}`"
         )
     return None
