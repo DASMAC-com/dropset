@@ -416,10 +416,14 @@ fn a_task_with_no_adapter_is_not_started_and_has_its_line() {
     assert_eq!(lines[1]["task"], "ingest:kraken");
 }
 
-/// A build that would give every task, counting its calls.
-fn counting_build(calls: &Arc<AtomicUsize>) -> crate::runtime::reload::BuildFn {
+/// A build that would give every task, its stand-ins noting their stop in
+/// `told`, counting its calls.
+fn counting_build(
+    calls: &Arc<AtomicUsize>,
+    told: &Arc<Mutex<Vec<String>>>,
+) -> crate::runtime::reload::BuildFn {
     let calls = Arc::clone(calls);
-    let told = Arc::default();
+    let told = Arc::clone(told);
     Box::new(move |task_id, _| {
         calls.fetch_add(1, Ordering::Relaxed);
         Some(task(task_id, OnStop::End, &told))
@@ -429,7 +433,7 @@ fn counting_build(calls: &Arc<AtomicUsize>) -> crate::runtime::reload::BuildFn {
 #[test]
 fn the_start_builds_ingest_tasks_only_with_the_module_on() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let build = counting_build(&calls);
+    let build = counting_build(&calls, &Arc::default());
     let m = manifest(1, &["kraken", "coinbase"], None);
     let build_with = |enable| {
         crate::runtime::reload::build_tasks(&build, &m, settings(enable, "/tmp").modules()).unwrap()
@@ -464,7 +468,7 @@ async fn a_reload_with_the_ingest_module_off_starts_no_ingest_task() {
     let (mut fake, loads) = node("reload-ingest-off", &running, vec![(NOW, Ok(new))], &told);
     fake.settings = settings("record", fake.run_dir.to_str().unwrap());
     let calls = Arc::new(AtomicUsize::new(0));
-    fake.reloader.build = counting_build(&calls);
+    fake.reloader.build = counting_build(&calls, &told);
     let topic = fake.reloader.handoff.topic.reader();
     send_after(&fake.sender, SECOND, Signal::Reload);
     send_after(&fake.sender, 2 * SECOND, TERM);
