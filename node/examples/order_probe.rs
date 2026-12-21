@@ -563,48 +563,60 @@ struct Verdict {
     token: Option<String>,
 }
 
-/// Kraken: accepted on a success with an empty `error` list and a
-/// `result`. A validate answer states no fee.
-fn kraken_verdict(answer: &Answer) -> Verdict {
-    let body: Option<Value> = serde_json::from_str(&answer.body).ok();
-    let mut codes = body
-        .as_ref()
-        .map(|b| in_band_codes(b, "error"))
-        .unwrap_or_default();
-    let has_result = body.as_ref().is_some_and(|b| b.get("result").is_some());
-    if !answer.status.is_success() || (codes.is_empty() && !has_result) {
-        codes.insert(0, format!("HTTP {}", answer.status.as_u16()));
-    }
+/// Refused when `codes` holds any; no venue's answer names a fee token.
+fn verdict(codes: Vec<String>, fee: Option<String>) -> Verdict {
     Verdict {
         refusal: (!codes.is_empty()).then_some(codes),
-        fee: None,
+        fee,
         token: None,
     }
 }
 
-/// Coinbase: accepted on a success with an empty `errs` list; a failure's
-/// code is its `error` field. The fee is `commission_total`, whose token
-/// the answer does not name.
-fn coinbase_verdict(answer: &Answer) -> Verdict {
-    let body: Option<Value> = serde_json::from_str(&answer.body).ok();
-    let Some(body) = body.filter(|_| answer.status.is_success()) else {
-        let code = serde_json::from_str::<Value>(&answer.body)
-            .ok()
-            .and_then(|b| b.get("error").map(|e| show(Some(e))));
-        let mut codes = vec![format!("HTTP {}", answer.status.as_u16())];
-        codes.extend(code);
-        return Verdict {
-            refusal: Some(codes),
-            fee: None,
-            token: None,
-        };
-    };
-    let codes = in_band_codes(&body, "errs");
-    Verdict {
-        fee: body.get("commission_total").map(|f| show(Some(f))),
-        refusal: (!codes.is_empty()).then_some(codes),
-        token: None,
+/// The codes a failed HTTP status leads with; none on a success.
+fn status_codes(answer: &Answer) -> Vec<String> {
+    if answer.status.is_success() {
+        Vec::new()
+    } else {
+        vec![format!("HTTP {}", answer.status.as_u16())]
     }
+}
+
+const NOT_JSON: &str = "the body is not JSON";
+
+/// Kraken: accepted on a success with an empty `error` list and a
+/// `result`. A validate answer states no fee.
+fn kraken_verdict(answer: &Answer) -> Verdict {
+    let mut codes = status_codes(answer);
+    match serde_json::from_str::<Value>(&answer.body) {
+        Err(_) => codes.push(NOT_JSON.to_owned()),
+        Ok(body) => {
+            let errors = in_band_codes(&body, "error");
+            if errors.is_empty() && body.get("result").is_none() {
+                codes.push("no result".to_owned());
+            }
+            codes.extend(errors);
+        }
+    }
+    verdict(codes, None)
+}
+
+/// Coinbase: accepted on a success with an empty `errs` list; a failed
+/// status's code is its `error` field. The fee is `commission_total`.
+fn coinbase_verdict(answer: &Answer) -> Verdict {
+    let mut codes = status_codes(answer);
+    let body = match serde_json::from_str::<Value>(&answer.body) {
+        Ok(body) => body,
+        Err(_) => {
+            codes.push(NOT_JSON.to_owned());
+            return verdict(codes, None);
+        }
+    };
+    if !codes.is_empty() {
+        codes.extend(body.get("error").map(|e| show(Some(e))));
+        return verdict(codes, None);
+    }
+    let fee = body.get("commission_total").map(|f| show(Some(f)));
+    verdict(in_band_codes(&body, "errs"), fee)
 }
 
 /// One preview's printed line.
@@ -1137,8 +1149,15 @@ mod tests {
         );
         assert_eq!(
             kraken_verdict(&answer(502, &json!("gateway"))).refusal,
-            Some(vec!["HTTP 502".to_owned()])
+            Some(vec!["HTTP 502".to_owned(), "no result".to_owned()])
         );
+        let not_json = Answer {
+            status: StatusCode::OK,
+            body: "<html>".to_owned(),
+        };
+        for verdict in [kraken_verdict(&not_json), coinbase_verdict(&not_json)] {
+            assert_eq!(verdict.refusal, Some(vec![NOT_JSON.to_owned()]));
+        }
 
         let previewed = json!({
             "order_total": "2.89", "commission_total": "0.0173\u{1b}", "errs": [],
