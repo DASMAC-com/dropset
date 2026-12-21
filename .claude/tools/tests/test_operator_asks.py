@@ -93,6 +93,17 @@ class FixturePinTest(unittest.TestCase):
         self.assertEqual(review_tier.INTEGRITY_HEADER, "Integrity")
         self.assertEqual(review_tier.INTEGRITY_TAG.format(kind="x"), "[integrity:x]")
 
+    def test_every_kinds_tool_made_ask_matches_its_own_kind(self):
+        # The emitter and the matcher share one tag format, so a kind added to
+        # the tagger (gate-bypass, assertion-removed, ...) is matched at once.
+        self.assertIs(oa._TAG_RE, review_tier.INTEGRITY_TAG_RE)
+        for kind in review_tier.INTEGRITY_KINDS:
+            with self.subTest(kind=kind):
+                ask = review_tier.integrity_ask(kind, 3)
+                self.assertEqual(oa.ask_kind(ask), kind)
+                tag = review_tier.INTEGRITY_TAG_RE.match(ask["question"])
+                self.assertEqual(tag.group(1), kind)
+
     def test_tool_made_ask_carries_both(self):
         ask = review_tier.integrity_ask("suppression", 2)
         self.assertEqual(ask["header"], "Integrity")

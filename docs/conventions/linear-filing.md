@@ -124,8 +124,21 @@ sums the bodies' lines into the survivor's. A later advisory appended to a
 dependency-bump task is the exception, since that append is text only and leaves
 the line as filed. An estimate past the target is said to the curator, who
 decides whether the task splits before it starts; the target is its kind's value
-and does not change per task. Filing refuses only a malformed line
-(`linear_issue.py` `check_estimate`), never a large one.
+and does not change per task. Filing refuses a malformed line
+(`linear_issue.py` `check_estimate`) and a multi-part body's missing per-part
+sizes (below), never a large one.
+
+**Size each part, then sum.** A task of two or more parts (one
+`**Fingerprint**:` each) sizes **every part** before the total: each carries
+`**Part estimate**: ~<n> changed lines, ~<t> in tests`, `n` counting the tests
+and `t` their share, and the `**Estimate**` line is the sum of the `n`. A
+whole-task guess drifts (the 12-21 digest measured +102% over 21 PRs, the
+split ruled after the code). Estimate each part from its own edit list, new
+Rust at formatted size. The `linear_issue.py create` command, on a
+`--body-file` or each `--body-dir` file (a ratify-staged filing step too),
+refuses a multi-part body with a missing part line, a `t` over its `n`, or a
+total that is not the sum (`estimate_field.check_parts`); `append`, and the
+bump and trim writers, which size their own parts, are not held to it.
 
 ## The Servers field
 

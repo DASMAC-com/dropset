@@ -1120,6 +1120,11 @@ class BodyDir(_Stubbed):
     def test_a_body_with_no_estimate_line_is_not_refused(self):
         li.check_estimate("body only")
 
+    def test_a_two_part_body_file_needs_a_size_per_part(self):
+        body = "title: T\n\n**Fingerprint**: a:x\n\n**Fingerprint**: a:y\n"
+        with self.assertRaisesRegex(li.LinearIssueError, "f.md: 2 parts but 0"):
+            li.parse_body_file(body, "f.md")
+
     def test_one_bad_file_refuses_before_any_filing(self):
         tmp = self.write_dir({"a.md": "title: A\n\nbody", "b.md": "no header"})
         rec = self.install([])

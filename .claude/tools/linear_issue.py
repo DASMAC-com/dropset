@@ -108,6 +108,7 @@ import re
 import sys
 import textwrap
 
+import estimate_field
 import grows_field
 import issue_title
 import linear_api
@@ -1097,6 +1098,19 @@ def check_estimate(body: str) -> None:
             )
 
 
+def check_part_estimates(body: str) -> None:
+    """Refuse a multi-part body filed by hand without one size per part.
+
+    Only the ``create`` command runs it, on a ``--body-file`` and on each
+    ``--body-dir`` file (the ratify-staged filing step's forms); ``create_issue``
+    and ``append`` do not, so the bump and trim writers size their own parts
+    (``estimate_field.check_parts`` holds the rule).
+    """
+    problem = estimate_field.check_parts(body)
+    if problem:
+        raise LinearIssueError(problem)
+
+
 def create_issue(
     api_key: str,
     *,
@@ -1308,6 +1322,7 @@ def parse_body_file(text: str, path: str) -> tuple[dict, str]:
     try:
         check_grows(body)
         check_estimate(body)
+        check_part_estimates(body)
     except LinearIssueError as err:
         raise LinearIssueError(f"{path}: {err}") from None
     return fields, body
@@ -1700,13 +1715,15 @@ def run(argv: list[str]) -> int:
             verb = "would file" if args.dry_run else "filed"
             print(f"linear-issue | {verb} {filed} issue(s)", file=sys.stderr)
             return 0
+        body = _read_file(args.body_file)
+        check_part_estimates(body)
         print(
             create_issue(
                 api_key,
                 team_id=team,
                 project_id=project,
                 title=args.title,
-                body=_read_file(args.body_file),
+                body=body,
                 state=args.state,
                 milestone=args.milestone,
                 priority=args.priority,
