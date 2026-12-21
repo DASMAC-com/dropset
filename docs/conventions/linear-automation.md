@@ -83,6 +83,12 @@ dedup), `compose` (batch bodies from a parts file) and `skill-size`
 (the cap-flagged files, as lever candidates). Filing goes through
 `linear_issue.py`.
 
+The auditor's fold also runs `db_levers.py`, the database-lever rules over the
+daily readings. It dedups its `node-db:` fingerprints through
+`trim_levers.probe_many`, and files `[Task/Bedrock]` product tasks (no
+`Claude:`) into Backlog with no milestone at priority 3, at most three a day.
+Its operator lines go to the curator in the hand-off.
+
 The `session-metrics` skill drives its measurement tool via
 `make session-metrics`, which reduces to a
 `Bash(make session-metrics:*)` allow-rule. That tool needs **no**
