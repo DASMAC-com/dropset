@@ -232,6 +232,7 @@ myrc
 newdex
 newtypes
 nextest
+nocapture
 nocreatedb
 nocreaterole
 nohup
