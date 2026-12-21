@@ -687,7 +687,8 @@ def skill_size_fingerprint(key: str) -> str:
     ``skill-size:claude-md``. A bounded file is a prefix naming its tree, then
     its path below it: ``docs/conventions/aws-infra.md`` is
     ``skill-size:doc-aws-infra``, ``.claude/shared/x.md``
-    ``skill-size:shared-x``, and a skill side file
+    ``skill-size:shared-x``, a product doc ``docs/node/x.md``
+    ``skill-size:product-node-x``, and a skill side file
     ``.claude/skills/<name>/lenses/x.md`` ``skill-size:<name>-lenses-x``."""
     path, _, part = key.partition("#")  # `skill_size.DESCRIPTION_SUFFIX`
     if path == skill_size.PROJECT_FILE:
@@ -696,6 +697,9 @@ def skill_size_fingerprint(key: str) -> str:
         slug = "doc-" + path.rsplit("/", 1)[-1].removesuffix(".md")
     elif path.startswith(f"{skill_size.SHARED_DIR}/"):
         slug = "shared-" + path.rsplit("/", 1)[-1].removesuffix(".md")
+    elif path.startswith(f"{skill_size.PRODUCT_DOCS_DIR}/"):
+        below = path.removeprefix(f"{skill_size.PRODUCT_DOCS_DIR}/")
+        slug = "product-" + below.removesuffix(".md").replace("/", "-")
     else:
         rel = path.removeprefix(f"{skill_size.SKILLS_DIR}/")
         name, _, side = rel.partition("/")
