@@ -1,7 +1,6 @@
 ---
 # cspell:word buildx
 # cspell:word imagetools
-# cspell:word opencontainers
 # Build the node image (node/Dockerfile) at a ref and push it to Docker Hub as
 # `dasmac/dropset-node:<tag>`, the image AWS's pull-through cache serves
 # (docs/node/release.md, "The image"). Reusable only: node-image.yml calls it on

@@ -3,7 +3,8 @@
 # cspell:word getuid
 """Build the mainnet program from one named commit inside the build image.
 
-``make program-mainnet`` runs this on the host:
+``make program-mainnet`` runs this on the host, through ``release_build.py``,
+which takes the commit and the image from the release file:
 
 1. **Refuses a commit** that is not in the local repository or not on main's
    history (``--main-ref``, ``origin/main`` by default).
@@ -76,7 +77,7 @@ def resolve_commit(
 ) -> str:
     """The full sha of ``commit``; refuse one not local or not on ``main_ref``."""
     if not commit:
-        raise BuildError("no commit named: make program-mainnet MAINNET_COMMIT=<sha>")
+        raise BuildError("no commit named (the release file's `commit`)")
     if commit.startswith("-"):
         raise BuildError(f"{commit!r} is an option, not a commit")
     found = run(

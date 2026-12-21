@@ -80,7 +80,8 @@
     {
       "ci": [
         "program-keypair",
-        "program-no-teardown"
+        "program-no-teardown",
+        "program-mainnet"
       ],
       "context": "Tests (no teardown)",
       "local": [
