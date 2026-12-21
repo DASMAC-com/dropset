@@ -1041,6 +1041,16 @@ class GuardTest(unittest.TestCase):
             self.assertEqual(steps, [])
         self.assertIn("unpriced: claude-new-2 (helper)", fc.render_ceiling(only)[0])
 
+    def test_a_failed_spend_read_still_reports_the_ceiling(self) -> None:
+        deployed = {**_DEPLOYED, "TokenRateOutput": 25.0}
+        rc, report = self._guard(
+            self._MODELS, deployed, estimate=fc.AwsError("metrics denied")
+        )
+        self.assertEqual(rc, 1)
+        self.assertEqual(report["spend_error"], "metrics denied")
+        self.assertIn("spend not read", report["spend_line"])
+        self.assertEqual(report["ceiling"]["short"], ["TokenRateOutput"])
+
     def test_guard_defaults_to_yesterday_marked_provisional(self) -> None:
         real = datetime.datetime
 
@@ -1055,7 +1065,7 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(report["day"], "2026-10-14")
         self.assertTrue(report["spend_line"].startswith("10-14 provisional (UTC)"))
 
-    def _guard(self, env: dict, deployed: dict | None = None, argv=None):
+    def _guard(self, env: dict, deployed: dict | None = None, argv=None, estimate=None):
         stack = _STACK
         if deployed is not None:
             stack = {
@@ -1086,7 +1096,13 @@ class GuardTest(unittest.TestCase):
                 mock.patch.object(fc.dev_config, "get", get),
                 mock.patch.object(fc, "aws", side_effect=fake_aws),
                 mock.patch.object(
-                    fc, "fetch_estimate", return_value={"2026-10-14": 410.0}
+                    fc,
+                    "fetch_estimate",
+                    **(
+                        {"side_effect": estimate}
+                        if estimate
+                        else {"return_value": {"2026-10-14": 410.0}}
+                    ),
                 ),
                 mock.patch.object(
                     fc,

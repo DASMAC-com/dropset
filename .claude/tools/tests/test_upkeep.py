@@ -1416,6 +1416,18 @@ class PassTests(unittest.TestCase):
         self.assertEqual(ceiling["kind"], upkeep.CLEAN)
         self.assertEqual(ceiling["findings"], [])
 
+    def test_a_failed_spend_read_fails_only_its_own_line(self):
+        guard = {
+            **self.GUARD,
+            "spend_error": "metrics denied",
+            "spend_line": "spend not read: metrics denied",
+        }
+        spend, ceiling = self._guard_steps(1, guard)
+        self.assertFalse(spend["ok"])
+        self.assertIn("spend not read", spend["line"])
+        self.assertTrue(ceiling["ok"])
+        self.assertEqual(ceiling["kind"], upkeep.ATTENTION)
+
     def test_a_failed_guard_read_fails_both_lines(self):
         spend, ceiling = self._guard_steps(2, None)
         self.assertFalse(spend["ok"])

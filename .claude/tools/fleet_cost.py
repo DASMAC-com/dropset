@@ -1462,11 +1462,17 @@ def guard_main(day: str, provisional: bool, as_json: bool) -> int:
     """The upkeep pass's spend line and rate-ceiling check, for one UTC day."""
     try:
         params = fetch_stack_params([*SPEND_CAP_METRICS.values(), SPEND_CAP_PARAM])
-        estimate = fetch_estimate([day], params)[day]
-        gross = sum(fetch_billed([day])[day].values())
     except AwsError as exc:
         print(f"fleet_cost: {exc}", file=sys.stderr)
         return 2
+    # The ceiling needs only the stack's parameters, so a failed estimate or
+    # billing read costs the spend line, never the ceiling check.
+    spend_error = None
+    try:
+        estimate = fetch_estimate([day], params)[day]
+        gross = sum(fetch_billed([day])[day].values())
+    except AwsError as exc:
+        spend_error = str(exc)
     deployed = {p: params[p] for p in RATE_FIELD_OF}
     try:
         models = configured_models()
@@ -1474,18 +1480,22 @@ def guard_main(day: str, provisional: bool, as_json: bool) -> int:
         print(f"fleet_cost: {exc}", file=sys.stderr)
         return 2
     check = ceiling_check(deployed, models)
-    spend = (
-        f"{day[5:]}{' provisional' if provisional else ''} (UTC): "
-        f"{money(gross)} Bedrock before credits, estimate {money(estimate)}, "
-        f"cap {money(params[SPEND_CAP_PARAM])}"
-    )
+    if spend_error:
+        spend = f"spend not read: {spend_error}"
+    else:
+        spend = (
+            f"{day[5:]}{' provisional' if provisional else ''} (UTC): "
+            f"{money(gross)} Bedrock before credits, estimate {money(estimate)}, "
+            f"cap {money(params[SPEND_CAP_PARAM])}"
+        )
     line, steps = render_ceiling(check)
     report = {
         "day": day,
         "provisional": provisional,
-        "billed": gross,
-        "estimate": estimate,
+        "billed": None if spend_error else gross,
+        "estimate": None if spend_error else estimate,
         "cap": params[SPEND_CAP_PARAM],
+        "spend_error": spend_error,
         "spend_line": spend,
         "ceiling": {**check, "line": line, "steps": steps},
     }
