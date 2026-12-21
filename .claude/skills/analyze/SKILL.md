@@ -176,7 +176,7 @@ python3 .claude/tools/db_levers.py --probe --out-dir <scratch>/db-levers
 ```
 
 Judge its ranked candidates: file a `FILE` line worth a task with
-`linear_issue.py create` (`--title`, `--body-file` the printed path,
+`linear_issue.py create` (`--title` and `--body-file` the printed ones,
 `--state Backlog`, `--priority 3`; no `Claude:`, no milestone), at most
 three a day. `OPEN`, `CANCELED`, `WAIT` and report-only lines are never
 filed, and an `operator` line goes to the curator in the hand-off. Name a

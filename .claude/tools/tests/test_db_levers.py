@@ -243,6 +243,13 @@ class RankTests(unittest.TestCase):
         b = dl.candidate("slower", "b", "b", usd=5.0, seconds=1)
         self.assertEqual(dl.rank([a, b])[0]["what"], "b")
 
+    def test_operator_then_fileable_then_report_only(self):
+        rep = dl.candidate("slower", "r", "r", usd=0.9)
+        fil = dl.candidate("slower", "f", "f", seconds=500)
+        op = dl.candidate("missing", "o", "o", operator=True)
+        order = [c["what"] for c in dl.rank([rep, fil, op])]
+        self.assertEqual(order, ["o", "f", "r"])
+
     def test_fingerprint_shape(self):
         c = dl.candidate("slower", "x", "x")
         self.assertRegex(c["fingerprint"], r"^node-db:slower-[0-9a-f]{8}$")

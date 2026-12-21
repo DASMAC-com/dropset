@@ -167,7 +167,7 @@ def rule_slower(series: dict, names: list[str]) -> list[dict]:
         if role not in JUDGED_ROLES:
             continue
         ok, base_avg = True, 0.0
-        for back in (1, 2, 3):
+        for back in (3, 2, 1):  # the latest last: its figures price the fix
             idx = len(names) - back
             row = rows.get(names[idx]) if idx >= 7 else None
             base = [rows.get(d) for d in names[idx - 7 : idx]] if row else []
@@ -248,7 +248,7 @@ def rule_growth(sizes: list[dict]) -> list[dict]:
             return tables[i].get(name, {"bytes": 0})["bytes"]
 
         ok = True
-        for back in (1, 2, 3):
+        for back in (3, 2, 1):  # the latest last: its figures price the fix
             i = n - back
             rate, prior = (
                 (b(i) - b(i - span)) / span,
@@ -300,7 +300,7 @@ def rule_dollars(projection) -> list[dict]:
         return []
     now, before = projection["projected"], projection["previous"]
     rise = now - before
-    if rise > DOLLAR_RISE_MIN and before > 0 and rise / before > DOLLAR_RISE:
+    if rise > DOLLAR_RISE_MIN and (before <= 0 or rise / before > DOLLAR_RISE):
         return [
             candidate(
                 "dollars",
@@ -441,10 +441,15 @@ def new_statements(series: dict, names: list[str]) -> list[str]:
 
 
 def rank(cands: list[dict]) -> list[dict]:
-    return sorted(cands, key=lambda c: (c["usd"], c["seconds"]), reverse=True)
+    """Operator candidates first, then the fileable, each by improvement."""
+    return sorted(
+        cands,
+        key=lambda c: (c["operator"], c["fileable"], c["usd"], c["seconds"]),
+        reverse=True,
+    )
 
 
-def verdict(matches: list[dict], now: datetime.datetime, stands: bool = True) -> str:
+def verdict(matches: list[dict], now: datetime.datetime) -> str:
     """G4: the probe's issues for one fingerprint -> ``FILE``, ``OPEN``,
     ``CANCELED`` or ``WAIT``. A Done issue lets the candidate be filed
     again only when it still stands ``DONE_WAIT_DAYS`` after Done."""
@@ -460,7 +465,7 @@ def verdict(matches: list[dict], now: datetime.datetime, stands: bool = True) ->
         latest = max(
             datetime.datetime.fromisoformat(d.replace("Z", "+00:00")) for d in done
         )
-        if not stands or now - latest < datetime.timedelta(days=DONE_WAIT_DAYS):
+        if now - latest < datetime.timedelta(days=DONE_WAIT_DAYS):
             return "WAIT"
     return "FILE"
 
@@ -472,7 +477,8 @@ def probe_verdicts(cands: list[dict], now=None) -> dict[str, str]:
     import trim_levers
 
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    keys = [c["fingerprint"] for c in cands if c["fileable"]]
+    # An operator candidate (R6) goes to the curator, never to a filing slot.
+    keys = [c["fingerprint"] for c in cands if c["fileable"] and not c["operator"]]
     if not keys:
         return {}
     found = trim_levers.probe_many(
@@ -502,7 +508,7 @@ def body(c: dict) -> str:
         f"Expected improvement: {c['seconds']:.1f} s of database time a day and "
         f"about ${c['usd']:.2f} a month.\n\n"
         f"## What was read\n\n```\n{c['what']}\n```\n\n"
-        f"The last seven readings:\n\n{figures}\n"
+        f"The figures read:\n\n{figures}\n"
     )
 
 
