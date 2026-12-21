@@ -46,11 +46,11 @@ KNOWN_VERSIONS = (1,)
 BUCKET_EXPORT_SUFFIX = "-prod-database-readings-bucket"
 # How many readings growth needs: the latest and the one seven before it.
 GROWTH_SPAN = 7
-# Aurora standard storage, dollars per GiB-month (us-east-1). A placeholder
-# not yet checked against the AWS price list: set the constant below to the
-# date it is read from the list, and correct this figure then.
+# Aurora PostgreSQL standard storage (the cluster's `aurora` storage type),
+# dollars per GB-month in us-east-1, read from the AWS price list (the price
+# list's own unit is GB-month; the tool applies it per GiB).
 AURORA_USD_PER_GB_MONTH = 0.10
-AURORA_PRICE_READ_ON = "not yet verified against the price list"
+AURORA_PRICE_READ_ON = "2026-12-21"
 GIB = 1024**3
 RAW_TABLE = "record_raw_exchange"
 COUNTERS = (
