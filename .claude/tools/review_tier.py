@@ -1145,6 +1145,11 @@ def matched_tail(kind: str, text: str) -> str:
 #: matches on them, so the wording lives here only.
 INTEGRITY_HEADER = "Integrity"
 INTEGRITY_TAG = "[integrity:{kind}]"
+# The matcher's pattern for that tag, built from it so the two cannot drift.
+_TAG_OPEN, _TAG_CLOSE = INTEGRITY_TAG.split("{kind}")
+INTEGRITY_TAG_RE = re.compile(
+    rf"^{re.escape(_TAG_OPEN)}([a-z-]+){re.escape(_TAG_CLOSE)}"
+)
 INTEGRITY_OPTIONS = (
     ("Restore", "Put back what the diff removed or bypassed."),
     ("Keep as justified", "Keep it; the reason is stated in the answer's note."),

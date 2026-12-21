@@ -48,7 +48,7 @@ MAX_NOTE = 160
 MAX_SLUG_WORDS = 2
 MAX_FILES = 6
 
-_TAG_RE = re.compile(r"^\[integrity:([a-z-]+)\]")
+_TAG_RE = review_tier.INTEGRITY_TAG_RE  # the tag's own format, never retyped here
 _STRING_RE = re.compile(r'"[^"]*"|\'[^\']*\'|`[^`]*`')
 _NUMBER_RE = re.compile(r"\b\d+(?:\.\d+)?\b")
 _CHAIN_RE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
