@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
@@ -66,6 +68,27 @@ class PendingReadTests(unittest.TestCase):
             {"ENG-1": [comment("a", resolved=True)]},
         )
         self.assertEqual(got, [])
+
+    def test_an_unreadable_discussion_does_not_mute_the_others(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = {"ENG-1": {"moved_at": "d"}, "ENG-2": {"moved_at": "d"}}
+            (Path(tmp) / rs.DISCUSSION_STORE).write_text(json.dumps(store))
+
+            def fetch(key, ident):
+                if ident == "ENG-1":
+                    raise rs.RatifyError("more than 250 comments")
+                return {"comments": [comment("a")]}
+
+            with (
+                mock.patch.object(rs, "ask_record_dir", lambda: Path(tmp)),
+                mock.patch(
+                    "board_batch.fetch_issues",
+                    lambda *a, **k: [issue("ENG-1"), issue("ENG-2")],
+                ),
+                mock.patch.object(rs, "fetch_discussion", fetch),
+            ):
+                got = rs.pending_discussions("key", "project")
+        self.assertEqual([p["id"] for p in got], ["ENG-2"])
 
     def test_an_unread_discussion_is_not_listed(self):
         self.assertEqual(self.read({}, {"ENG-1": [comment("a")]}), [])
@@ -131,10 +154,23 @@ class HookTests(unittest.TestCase):
         self.assertIsNone(self.run_hook(payload, {}, self.thread())[0])
 
     def test_the_floor_skips_the_read(self):
-        state = {"checked_at": 990.0}
+        state = {"checked_UserPromptSubmit": 990.0}
         got, saves = self.run_hook(self.PROMPT, state, self.thread(), now=1000.0)
         self.assertIsNone(got)
         self.assertEqual(saves, [])
+
+    def test_a_stop_just_after_a_prompt_read_is_still_held(self):
+        state: dict = {}
+        self.run_hook(self.PROMPT, state, self.thread(), now=1000.0)
+        got, _ = self.run_hook(self.STOP, state, self.thread(), now=1005.0)
+        self.assertEqual(got[0], "Stop")
+
+    def test_the_ledger_forgets_a_resolved_thread(self):
+        state: dict = {}
+        self.run_hook(self.PROMPT, state, self.thread(), now=1000.0)
+        self.run_hook(self.PROMPT, state, [], now=2000.0)
+        again = self.run_hook(self.PROMPT, state, self.thread(), now=3000.0)[0]
+        self.assertIsNotNone(again)
 
     def test_the_floor_counts_a_failed_read(self):
         state: dict = {}
@@ -145,7 +181,7 @@ class HookTests(unittest.TestCase):
 
         with self.assertRaises(OSError):
             hook.evaluate(self.PROMPT, self.ENV, state, 1000.0, broken, saves.append)
-        self.assertEqual(state["checked_at"], 1000.0)
+        self.assertEqual(state["checked_UserPromptSubmit"], 1000.0)
         self.assertEqual(len(saves), 1)
 
     def test_a_non_curator_session_pays_nothing(self):
@@ -166,6 +202,43 @@ class HookTests(unittest.TestCase):
         added = json.loads(hook.render(("UserPromptSubmit", "line")))
         out = added["hookSpecificOutput"]
         self.assertEqual(out["additionalContext"], "line")
+
+    def test_main_fails_open_when_the_read_raises(self):
+        def broken():
+            raise OSError("down")
+
+        payload = json.dumps(self.PROMPT)
+        out = io.StringIO()
+        with (
+            mock.patch.dict("os.environ", self.ENV),
+            mock.patch("sys.stdin", io.StringIO(payload)),
+            mock.patch("sys.stdout", out),
+            mock.patch.object(hook, "_real", lambda: ({}, broken, lambda data: None)),
+        ):
+            self.assertEqual(hook.main([]), 0)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_main_skips_the_import_for_a_non_curator(self):
+        def never():
+            raise AssertionError("imported")
+
+        with (
+            mock.patch.dict("os.environ", {hook.KIND_ENV: "schedule"}),
+            mock.patch("sys.stdin", io.StringIO(json.dumps(self.PROMPT))),
+            mock.patch.object(hook, "_real", never),
+        ):
+            self.assertEqual(hook.main([]), 0)
+
+    def test_pending_flag_prints_one_line_per_discussion(self):
+        out = io.StringIO()
+        found = [{"id": "ENG-1", "count": 2, "token": "t"}]
+        args = rs._parse_args(["discussions", "--pending"])
+        with (
+            mock.patch.object(rs, "pending_discussions", lambda k, p: found),
+            contextlib.redirect_stdout(out),
+        ):
+            self.assertEqual(rs.run_discussion(args, "key", "project"), 0)
+        self.assertEqual(out.getvalue(), "ENG-1 | 2\n")
 
     def test_main_fails_open_on_garbage_input(self):
         with mock.patch("sys.stdin") as stdin:

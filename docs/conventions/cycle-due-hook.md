@@ -1,5 +1,7 @@
 # The cycle-due hook
 
+(Also the home of the curator's discussion hook, below.)
+
 The scheduler and the curator cycle when `daily_cycle.py check` reads
 `due` (the `schedule` skill's "Cycling"). The skills once ran that
 check only at an idle point, and a curator that went batch to batch

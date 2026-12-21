@@ -58,9 +58,11 @@ def evaluate(payload, env, state, now, fetch, save) -> tuple[str, str] | None:
         return None
     if event == "Stop" and payload.get("stop_hook_active"):
         return None
-    if now - float(state.get("checked_at") or 0) < FLOOR_SECONDS:
+    # One floor per event, so a prompt's read never skips the stop that follows.
+    stamp = f"checked_{event}"
+    if now - float(state.get(stamp) or 0) < FLOOR_SECONDS:
         return None
-    state["checked_at"] = now
+    state[stamp] = now
     save(state)
     pending = fetch()
     ledger = state.setdefault(LEDGERS[event], {})
@@ -84,7 +86,7 @@ def render(result: tuple[str, str] | None) -> str:
     return json.dumps({"hookSpecificOutput": spec}) + "\n"
 
 
-def _real(payload, env):
+def _real():
     import board_batch
     import ratify_staged as rs
 
@@ -119,7 +121,8 @@ def _self_test() -> int:
     cases = [
         (run(curate, prompt, {}, 100, thread) or ("",))[0] == "UserPromptSubmit",
         run(curate, prompt, {"announced": {"ENG-1": "a"}}, 100, thread) is None,
-        run(curate, prompt, {"checked_at": 90}, 100, thread) is None,
+        run(curate, prompt, {"checked_UserPromptSubmit": 90}, 100, thread) is None,
+        run(curate, stop, {"checked_UserPromptSubmit": 90}, 100, thread) is not None,
         run(curate, prompt, {}, 100, []) is None,
         run(curate, dict(prompt, agent_id="x"), {}, 100, thread) is None,
         run(curate, dict(stop, stop_hook_active=True), {}, 100, thread) is None,
@@ -139,7 +142,7 @@ def main(argv) -> int:
     try:
         payload = json.loads(sys.stdin.read())
         if os.environ.get(KIND_ENV) == KIND and not payload.get("agent_id"):
-            state, fetch, save = _real(payload, os.environ)
+            state, fetch, save = _real()
             result = evaluate(payload, os.environ, state, time.time(), fetch, save)
             sys.stdout.write(render(result))
     except Exception:

@@ -1742,7 +1742,10 @@ def pending_discussions(api_key: str, project: str) -> list[dict]:
         ident = issue["identifier"]
         if not (store.get(ident) or {}).get("moved_at"):
             continue
-        comments = fetch_discussion(api_key, ident)["comments"]
+        try:
+            comments = fetch_discussion(api_key, ident)["comments"]
+        except RatifyError:
+            continue  # One unreadable discussion never mutes the others.
         count = len(open_threads(comments))
         if count:
             found.append(
