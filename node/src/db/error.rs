@@ -70,9 +70,11 @@ pub enum DbError {
         key: String,
         what: String,
     },
-    /// A manifest write failed, or a write by key found no row (SQLx's
-    /// `RowNotFound`): `table` is the name without `manifest_`, `key` the
-    /// row's as validation spells it.
+    /// A manifest write failed, or did not run: a write by key found no row
+    /// (SQLx's `RowNotFound`), a venue's contracts would not encode
+    /// (`Encode`), or a change record's before and after name two rows
+    /// (`InvalidArgument`, `table` "change"). `table` is the name without
+    /// `manifest_`, `key` the row's as validation spells it.
     Write {
         table: &'static str,
         key: String,
