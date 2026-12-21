@@ -127,5 +127,3 @@ BEGIN
   END LOOP;
 END
 $$;
-
-DROP FUNCTION pg_temp.node_read_as(name, text);

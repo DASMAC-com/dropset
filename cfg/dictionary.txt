@@ -340,9 +340,14 @@ rimraf
 rlib
 rlibs
 rnaps
+rolcanlogin
+rolconnlimit
+rolcreatedb
+rolcreaterole
 roleid
 rollup
 rollups
+rolname
 rostered
 rpaps
 rposition
