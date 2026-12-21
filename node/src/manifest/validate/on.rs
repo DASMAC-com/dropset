@@ -20,7 +20,9 @@ use crate::model::Exchange;
 /// design changes its own line.
 fn contract_names(exchange: Exchange) -> &'static [&'static str] {
     match exchange {
-        Exchange::Kraken | Exchange::Coinbase | Exchange::Orca => &[],
+        Exchange::Kraken | Exchange::Coinbase => &[],
+        // The Whirlpool program every pool of the venue must be owned by.
+        Exchange::Orca => &["program"],
         Exchange::UniswapV3 => &["factory", "quoter", "tick_lens"],
         Exchange::UniswapV4 => &["pool_manager", "state_view", "quoter"],
         Exchange::Aerodrome => &["factory", "quoter"],
