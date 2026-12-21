@@ -40,6 +40,7 @@ HOOKS = Path(__file__).resolve().parents[2] / "hooks"
 # self-test and is not listed here.
 EXPECTED = (
     "cycle_due.py",
+    "discussion_pending.py",
     "no_ai_attribution.py",
     "no_compound_bash.py",
     "no_destructive_bash.py",

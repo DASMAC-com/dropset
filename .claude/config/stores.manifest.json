@@ -178,7 +178,7 @@
       ],
       "entries": [
         "^ratify-ask-ENG-\\d+\\.json$",
-        "^ratify-(discussions|pending-resolves)\\.json$"
+        "^ratify-(discussion-hook|discussions|pending-resolves)\\.json$"
       ],
       "name": "ratification records",
       "purge": "none yet; one file per ratified parent",

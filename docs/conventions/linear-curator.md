@@ -389,11 +389,15 @@ curator is its only writer and files none but the carry. Every verb is
    body is the curator's ledger. Operator text found there is flagged
    (`discussions`, `ledger`), kept, asked for as a comment and never
    acted on.
-1. **The read is the shared fetch.** After each batch answer, the
-   `review --pool inbox` of the ticked tasks takes the open discussions'
-   ids in the same call and prints each one's open threads under a
-   `DISCUSSION` line: no second call, and no read between asks. Typing
-   `discussion` in the tab forces one.
+1. **The read is the hook's, and the shared fetch.** The discussion hook
+   (`cycle-due-hook.md` → "The discussion hook") announces a read
+   discussion's new comment on every arriving message and holds the stop once
+   before a return, so the operator never says a comment was written; the
+   curator answers it in that turn, with `discussions --pending` the hook's
+   own read. After each batch answer, the `review --pool inbox` of the ticked
+   tasks takes the open discussions' ids in the same call and prints each
+   one's open threads under a `DISCUSSION` line. Typing `discussion` in the
+   tab is the manual force.
 1. **Answering, at once.** Each open thread gets one reply and is resolved
    (`resolve --pairs`); a thread it cannot finish gets a reply saying what is
    pending and stays open (`reply --pairs`). A reply reads as a short document:

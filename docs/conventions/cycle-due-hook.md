@@ -81,6 +81,23 @@ drops it. Senders: for the scheduler, the curator and every live
 worker; for the curator, the scheduler, the analyst and any session
 that handed it a filing today.
 
+## The discussion hook
+
+`.claude/hooks/discussion_pending.py` reads the day's discussion for the
+curator (`$DROPSET_DAILY_KIND` reading `curate`; a sub-agent's call skipped;
+fail open; any other kind imports nothing):
+
+- **`UserPromptSubmit`** hands the model one line per read discussion holding an
+  open thread (`ratify_staged.py discussions --pending` is the same read).
+- **`Stop`** holds the stop with that line as its reason, once.
+- **Once per change**: each event keeps the thread token it announced in
+  `ratify-discussion-hook.json`, so a comment is announced again only when its
+  thread changes.
+- **A floor of 60 seconds** between Linear reads, a failed one counted.
+
+The reply, resolve and ledger steps are the curator's:
+`linear-curator.md` → "The day's discussion".
+
 ## Wiring
 
 The script carries a self-test
@@ -159,3 +176,8 @@ block below to the fail-open spelling. Wire it in
 
 Until it is wired, `make hook-wiring` names it, and the skill's
 fallback is the check by hand before every ask, filing and dispatch.
+
+The discussion hook adds one entry (timeout 20) under each of `UserPromptSubmit`
+and `Stop`, the block's fail-open command with `discussion_pending.py` for
+`cycle_due.py`; `make hook-wiring` names it until wired. Unwired, the fallback
+is `ratify_staged.py discussions` before each return.
