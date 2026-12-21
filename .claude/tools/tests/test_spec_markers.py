@@ -550,6 +550,21 @@ class SnapshotTests(unittest.TestCase):
                 "# Spec\n\nline one\n\nfolded\n\n## Next\n\nline two\n",
             )
 
+    def test_resolve_pairs_keeps_the_blank_line_above_the_comment(self):
+        self.write("# Spec\n\nline one\n")
+        self.invoke("snapshot", self.path, "--store", self.store)
+        self.write("# Spec\n\nline one\n\nNOTE\n")
+        _, out, _ = self.invoke("comments", self.path, "--store", self.store)
+        pairs = os.path.join(self.tmp.name, "pairs.json")
+        with open(pairs, "w", encoding="utf-8") as handle:
+            json.dump({out.split()[0]: "folded"}, handle)
+        code, _, _ = self.invoke(
+            "resolve", self.path, "--store", self.store, "--pairs", pairs
+        )
+        self.assertEqual(code, 0)
+        with open(self.path, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "# Spec\n\nline one\n\nfolded\n")
+
     def test_comments_preview_skips_blank_lines_and_ids_stay_unique(self):
         self.invoke("snapshot", self.path, "--store", self.store)
         self.write("# Spec\n\nSAME\n\nline one\nline two\nSAME\n")
