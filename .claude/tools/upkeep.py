@@ -80,7 +80,8 @@ refuses the whole pass, since every later step assumes it.
     today so far, billed beside metered, and the Sessions table the stored
     digests give for yesterday and the days before it; then ``fleet_cost reconcile``, one line per
     UTC day (billed and drift, with its flag), the friction left to the
-    digest;
+    digest; then the DATABASE block, ``db_cost.py`` (the node database's
+    dollars) with ``db_readings.py`` beneath it, one line with no AWS login;
 13. the session digest (``session_metrics digest``) over every transcript since
     the last digest's window closed, its rate-calibration line fed by step 12's
     reconcile figure and the settled day's ``fleet_cost rates`` read, and its
@@ -272,6 +273,10 @@ COST_STEPS = ("local-cost", "fleet-cost")
 # The credits step is the CREDITS block's alone: never a roll-call name, never
 # a line to look at.
 CREDITS_STEP = "credits"
+# The database step is the DATABASE block's alone, on the same terms: the
+# database's dollars (``db_cost.py``) and, beneath them, the readings
+# (``db_readings.py``). Never a roll-call name, never a line to look at.
+DATABASE_STEP = "database"
 # What a live read's JSON must carry for the block to draw it.
 CREDITS_KEYS = ("live", "left", "spent", "initial", "closed_left", "estimated")
 # The analyst's item kinds (:func:`analyst_items`): a `fix` tick runs its one
@@ -1246,6 +1251,7 @@ def step_cost(ctx: Ctx) -> None:
             drift=drift_line(report, days, flagged),
         )
     step_credits(ctx, aws_down)
+    step_database(ctx, aws_down)
     step_spend_guard(ctx, aws_down)
 
 
@@ -1283,6 +1289,28 @@ def step_credits(ctx: Ctx, aws_down: str | None) -> None:
         CREDITS_STEP,
         read.get("error") or f"{read.get('live', 0)} live credit(s)",
         credits=read,
+    )
+
+
+def step_database(ctx: Ctx, aws_down: str | None) -> None:
+    """The DATABASE block's reads: the node database's dollars
+    (``db_cost.py``), then the readings reader's report directly beneath them
+    (``db_readings.py``). With no AWS login it is one line; it never fails the
+    pass and is never a finding, and is rendered nowhere else."""
+    lines: list[str] = []
+    if aws_down:
+        lines.append("not logged in to AWS")
+    else:
+        for tool in ("db_cost.py", "db_readings.py"):
+            rc, out, err = ctx.tool(tool, timeout=TIMEOUT_COST)
+            if rc == 0:
+                lines += [ln.rstrip() for ln in out.splitlines() if ln.strip()]
+            else:
+                lines.append(first_line(err) or f"{tool} exited {rc}")
+    ctx.record(
+        DATABASE_STEP,
+        lines[0] if lines else "no database lines",
+        database=lines,
     )
 
 
@@ -2408,6 +2436,14 @@ def stored_sessions(base: Path, table: dict) -> dict | None:
     return {"date": yesterday[5:], "day": day, "week": week, "week_label": label}
 
 
+def database_lines(rows: list[str], doc: bool) -> list[str]:
+    """The DATABASE block; ``doc`` swaps the indent for bullets, where Linear
+    collapses the alignment."""
+    if doc:
+        return ["DATABASE"] + [f"- {r.strip()}" for r in rows]
+    return ["DATABASE"] + [f"  {r}" for r in rows]
+
+
 def render(
     result: dict,
     cap: int = REPORT_CHAR_CAP,
@@ -2425,7 +2461,9 @@ def render(
     if notes:
         lines += [one_line(n) for n in notes] + [""]
     look = [s for s in steps if step_kind(s) == ATTENTION]
-    rest = [s for s in steps if s["step"] not in (*COST_STEPS, CREDITS_STEP)]
+    rest = [
+        s for s in steps if s["step"] not in (*COST_STEPS, CREDITS_STEP, DATABASE_STEP)
+    ]
     done = [s for s in rest if step_kind(s) == CHANGED]
     clean = [s["step"] for s in rest if step_kind(s) == CLEAN]
     if look:
@@ -2442,6 +2480,9 @@ def render(
     credits = next((s for s in steps if s["step"] == CREDITS_STEP), None)
     if credits:
         lines += fleet_cost.render_credits(credits.get("credits") or {}, doc) + [""]
+    database = next((s for s in steps if s["step"] == DATABASE_STEP), None)
+    if database and database.get("database"):
+        lines += database_lines(database["database"], doc) + [""]
     roll = f"CLEAN ({len(clean)}): " + (", ".join(clean) or "none")
     if doc:
         lines.append(roll)
@@ -2478,7 +2519,15 @@ ROW_STEP = {
         "checks",
     ),
     **dict.fromkeys(
-        ("local-cost", "fleet-cost", "credits", "spend-cap", "rate-ceiling"), "cost"
+        (
+            "local-cost",
+            "fleet-cost",
+            "credits",
+            "database",
+            "spend-cap",
+            "rate-ceiling",
+        ),
+        "cost",
     ),
     "true-up": "digest",
     # The PR set and the board's verdict feed the prune, which runs them first

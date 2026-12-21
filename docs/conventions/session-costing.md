@@ -101,6 +101,18 @@ A failed read, a non-USD credit or a response of an unexpected shape leaves the
 block one row saying so; it never fails the pass. A read under a narrowed
 identity needs `billing:GetCredits` on `*`.
 
+## The database block
+
+The DATABASE block, after CREDITS, says what the node's database costs.
+`db_cost.py` makes one Cost Explorer request, grouped by usage type and the
+`project` tag: when any row carries the node's tag the figures are those rows,
+else they cover every database in the account and the output says so. It prints
+the latest complete day, the month to date and the month projected at the
+average of its complete days, with the usage types summed into four lines (an
+unknown type under its own name) and a candidate line when the projection is
+over 25% and ten dollars above the month before. `db_readings.py` prints
+beneath it. With no AWS login the block is one line, and it is never a finding.
+
 ## The two thresholds
 
 - **A close estimate may run 1 to 2 percent under** the next digest's

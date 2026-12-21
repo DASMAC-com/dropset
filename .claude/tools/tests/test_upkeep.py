@@ -3901,5 +3901,53 @@ class CreditsBlockTests(unittest.TestCase):
         self.assertNotIn("123456789012", terminal + doc + json.dumps(step))
 
 
+class DatabaseBlockTests(unittest.TestCase):
+    def report(self, aws_down=None, cost=None, readings=None):
+        base_run = FakeRun()
+        local = (0, PassTests.local_out(), "")
+        replies = {
+            "db_cost.py": cost or (0, "database 2026-12-20: $4.00\n", ""),
+            "db_readings.py": readings or (0, "database 1.0 GiB (2026-12-20)\n", ""),
+        }
+
+        def run(cmd, timeout, cwd=None):
+            name = Path(cmd[1]).name if len(cmd) > 1 else ""
+            if name == "fleet_cost.py" and cmd[2] == "local":
+                return local
+            if name == "fleet_cost.py":
+                return 0, json.dumps({"days": {}}), ""
+            if name in replies:
+                return replies[name]
+            return base_run(cmd, timeout, cwd)
+
+        ctx = make_ctx(run)
+        if aws_down:
+            ctx.data["auth"] = {"aws": aws_down}
+        result = run_pass(ctx, ("cost",))
+        steps = {s["step"]: s for s in ctx.steps}
+        return steps["database"], render(result), render(result, doc=True)
+
+    def test_dollars_then_readings_beneath_credits(self):
+        step, terminal, doc = self.report()
+        self.assertTrue(step["ok"])
+        self.assertIn(
+            "DATABASE\n  database 2026-12-20: $4.00\n  database 1.0 GiB", terminal
+        )
+        self.assertIn("DATABASE\n- database 2026-12-20: $4.00\n- database 1.0", doc)
+        self.assertLess(terminal.index("DATABASE"), terminal.index("CLEAN ("))
+        self.assertNotIn("database", terminal.split("CLEAN (")[1])
+
+    def test_no_aws_login_is_one_line_and_the_report_goes_on(self):
+        step, terminal, _ = self.report(aws_down="aws sts failed")
+        self.assertTrue(step["ok"])
+        self.assertIn("DATABASE\n  not logged in to AWS", terminal)
+        self.assertIn("CLEAN (", terminal)
+
+    def test_a_failed_tool_never_fails_the_pass(self):
+        step, terminal, _ = self.report(cost=(1, "", "boom\n"))
+        self.assertTrue(step["ok"])
+        self.assertIn("  boom\n  database 1.0 GiB", terminal)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -274,16 +274,22 @@ def table_sizes(reading: dict) -> dict[str, dict]:
 
 def growth(readings: list[dict]) -> dict[str, dict] | None:
     """Z5: per table, the latest bytes less the bytes seven readings before,
-    over seven. ``None`` with fewer than eight readings."""
+    over the days the two readings span (seven when contiguous). ``None``
+    with fewer than eight readings."""
     if len(readings) < GROWTH_SPAN + 1:
         return None
-    last, first = table_sizes(readings[-1]), table_sizes(readings[-GROWTH_SPAN - 1])
+    older = readings[-GROWTH_SPAN - 1]
+    last, first = table_sizes(readings[-1]), table_sizes(older)
+    span = (
+        datetime.date.fromisoformat(readings[-1]["_day"])
+        - datetime.date.fromisoformat(older["_day"])
+    ).days
+    span = span if span > 0 else GROWTH_SPAN
     return {
         name: {
             "bytes_a_day": (cur["bytes"] - first.get(name, {"bytes": 0})["bytes"])
-            / GROWTH_SPAN,
-            "rows_a_day": (cur["rows"] - first.get(name, {"rows": 0})["rows"])
-            / GROWTH_SPAN,
+            / span,
+            "rows_a_day": (cur["rows"] - first.get(name, {"rows": 0})["rows"]) / span,
         }
         for name, cur in last.items()
     }
