@@ -188,8 +188,9 @@ built for querying:
   key; a batch written twice carries the same `received`, so it still stores
   once. A block-range index on `received` is the one index beyond the key.
   There is no default partition, so a row for a day with no partition is
-  refused; the sink answers it as not yet available for a day from today on,
-  and as rejected for an earlier one, which the job never makes ("The sinks").
+  refused; the sink answers it as not yet available for a day from today on.
+  An earlier day the job never makes again, so the sink stores the rest of the
+  batch without that day's raw rows and notes them as raw drops ("The sinks").
 - **`record_raw_chain`**: a chain venue's events, kept for good, keyed by
   `(run, seq)` and indexed on market and time received.
 
@@ -218,8 +219,14 @@ run on a connection of its own, closed after:
   another is pending, so a run finishes a pending detach first, and once a
   detach gives up, it starts no other.
 - **A day only some venues have let go of** keeps its partition, and those
-  venues' rows are deleted from it. Every run deletes again from each such
-  day, reading it whole. Days from today on are only made.
+  venues' rows are deleted from it, once per set of venues: with no index on
+  `venue` a delete reads the whole day, so a finished delete marks the day's
+  table with its set, in the table's comment, and a run whose set matches the
+  mark leaves the day unread. Any attached day not marked with its current set
+  is owed a delete, so a run missed, a node down or a delete that gave up is
+  caught up by the next run, and a rule change that grows the set deletes
+  again once. Yesterday is deleted every run and never marked, since a late
+  row may still reach it. Days from today on are only made.
 - **A step that gives up**, on its lock wait or on the statement limit of five
   minutes (past the node's ordinary 10 seconds, since a delete reads a whole
   day), leaves its day as it stands, and `retention deferred` says so. The next

@@ -133,7 +133,9 @@ const ATTACHED_DAYS: &str = "\
 /// as the drop count counts it kept. A `Sample` record has no table yet. It
 /// is not stored and does not fail its batch: once the rest of the batch is
 /// committed, each one is noted as a drop, so it shows in `records dropped`
-/// and in the next gap record.
+/// and in the next gap record. An exchange raw message whose UTC day the
+/// retention job has already dropped is noted the same way, a raw drop,
+/// and the rest of its batch stored.
 pub struct PostgresSink {
     opener: Arc<Opener>,
     kind_of: KindOf,
@@ -169,6 +171,7 @@ impl PostgresSink {
 impl Sink for PostgresSink {
     async fn write(&mut self, batch: &[Stamped]) -> Result<(), SinkError> {
         let rows = Rows::of(batch, &self.kind_of)?;
+        let mut late = Vec::new();
         if !rows.is_empty() {
             // Taken out, so a write that does not finish drops it.
             let mut conn = match self.conn.take() {
@@ -177,18 +180,44 @@ impl Sink for PostgresSink {
                     .await
                     .map_err(|error| SinkError::Unavailable(error.to_string()))?,
             };
-            let days = rows.exchange_days(Day::of((self.clock)()));
+            let today = Day::of((self.clock)());
+            let days = rows.exchange_days();
             if let Err(error) = rows.store(&mut conn).await {
-                return Err(answer_raw(&mut conn, error, days).await);
+                let gone = answer_raw(&mut conn, error, days, today).await?;
+                // Stored again without the raw rows whose day is gone.
+                let (lost, kept): (Vec<&Stamped>, Vec<&Stamped>) = batch
+                    .iter()
+                    .partition(|stamped| self.falls_in(stamped, &gone));
+                let rows = Rows::of(kept, &self.kind_of)?;
+                if let Err(error) = rows.store(&mut conn).await {
+                    return Err(answer(error));
+                }
+                late = lost;
             }
             self.conn = Some(conn);
         }
         let no_table = batch
             .iter()
-            .filter(|stamped| matches!(stamped.record, Record::Sample { .. }));
+            .filter(|stamped| matches!(stamped.record, Record::Sample { .. }))
+            .chain(late);
         self.records
             .not_stored(no_table, |venue| (self.kind_of)(venue));
         Ok(())
+    }
+}
+
+impl PostgresSink {
+    /// Whether the record is an exchange raw message for one of `days`.
+    fn falls_in(&self, stamped: &Stamped, days: &[String]) -> bool {
+        match &stamped.record {
+            Record::Raw {
+                venue, received, ..
+            } => {
+                (self.kind_of)(venue) == Some(VenueKind::Exchange)
+                    && days.contains(&Day::of(*received).table())
+            }
+            _ => false,
+        }
     }
 }
 
@@ -206,30 +235,48 @@ fn answer(error: sqlx::Error) -> SinkError {
     }
 }
 
-/// The one exception to `Rejected`: when a batch refused as `Rejected`
-/// holds an exchange raw message for today or a later UTC day, the
-/// database is asked whether each such day has a partition, since a row
-/// whose day has none is refused the same way. A missing day is
-/// `Unavailable`, so the writer tries again until the retention job has
-/// made it. An earlier day is never made again, so a refusal on one stays
-/// `Rejected`. The connection is asked after the failed transaction's
-/// rollback, and then thrown away like every failed write's.
-async fn answer_raw(conn: &mut PgConnection, error: sqlx::Error, days: Vec<String>) -> SinkError {
+/// The exceptions to `Rejected`: when a batch refused as `Rejected` holds
+/// exchange raw messages, the database is asked whether each of their UTC
+/// days has a partition, since a row whose day has none is refused the same
+/// way. A missing day from `today` on is `Unavailable`, so the writer tries
+/// again until the retention job has made it. An earlier missing day is
+/// never made again: those days come back `Ok`, for the caller to store the
+/// batch without their raw rows and note those as drops, so one late row
+/// costs neither the batch's kept records nor a retry for ever. With no
+/// day missing, the refusal stays `Rejected`. The connection is asked after
+/// the failed transaction's rollback.
+async fn answer_raw(
+    conn: &mut PgConnection,
+    error: sqlx::Error,
+    days: Vec<String>,
+    today: Day,
+) -> Result<Vec<String>, SinkError> {
     let answered = answer(error);
     if days.is_empty() || !matches!(answered, SinkError::Rejected(_)) {
-        return answered;
+        return Err(answered);
     }
-    let attached: Result<Vec<String>, _> = sqlx::query_scalar(ATTACHED_DAYS)
+    let attached: Vec<String> = sqlx::query_scalar(ATTACHED_DAYS)
         .bind(&days)
         .fetch_all(&mut *conn)
-        .await;
-    match attached {
-        Ok(attached) => match days.iter().find(|day| !attached.contains(day)) {
-            Some(day) => SinkError::Unavailable(format!("{day} is not made yet: {answered}")),
-            None => answered,
-        },
-        Err(asked) => SinkError::Unavailable(format!("{answered}; asking for its days: {asked}")),
+        .await
+        .map_err(|asked| {
+            SinkError::Unavailable(format!("{answered}; asking for its days: {asked}"))
+        })?;
+    let missing: Vec<String> = days
+        .into_iter()
+        .filter(|day| !attached.contains(day))
+        .collect();
+    // Table names sort as their days do.
+    let today = today.table();
+    if let Some(day) = missing.iter().find(|day| **day >= today) {
+        return Err(SinkError::Unavailable(format!(
+            "{day} is not made yet: {answered}"
+        )));
     }
+    if missing.is_empty() {
+        return Err(answered);
+    }
+    Ok(missing)
 }
 
 /// A whole number as `BIGINT`. One past its range can never be stored, so
@@ -366,7 +413,10 @@ struct PrintRows {
 }
 
 impl Rows {
-    fn of(batch: &[Stamped], kind_of: &KindOf) -> Result<Rows, SinkError> {
+    fn of<'a>(
+        batch: impl IntoIterator<Item = &'a Stamped>,
+        kind_of: &KindOf,
+    ) -> Result<Rows, SinkError> {
         let mut rows = Rows::default();
         for stamped in batch {
             rows.push(stamped, kind_of)?;
@@ -383,16 +433,13 @@ impl Rows {
             && self.raw_chain.run.is_empty()
     }
 
-    /// The partitions the batch's exchange raw messages fall in, each once,
-    /// of `today` or a later day.
-    fn exchange_days(&self, today: Day) -> Vec<String> {
+    /// The partitions the batch's exchange raw messages fall in, each once.
+    fn exchange_days(&self) -> Vec<String> {
         let mut days: Vec<String> = self
             .raw_exchange
             .received
             .iter()
-            .map(|micros| Day::of_micros(*micros))
-            .filter(|day| *day >= today)
-            .map(Day::table)
+            .map(|micros| Day::of_micros(*micros).table())
             .collect();
         days.sort();
         days.dedup();

@@ -73,12 +73,14 @@ records in the four `record_` tables and the two raw tables ("The database").
 - **`Rejected`** only when PostgreSQL refuses the data itself, SQLSTATE class
   22 or 23, or for a whole number past `BIGINT`, which no store could take.
   Everything else is `Unavailable`: no connection, a timeout, a refused login,
-  a missing table or column. The one exception: when a batch refused as
-  `Rejected` holds an exchange raw message for today or a later UTC day, the
-  database is asked whether each such day has a partition, since a row for a
-  day not made is refused the same way. A missing day is `Unavailable`, so the
-  writer tries again until the retention job makes it ("The database"). An
-  earlier day is never made again, so a refusal on one stays `Rejected`.
+  a missing table or column. The exceptions: when a batch refused as
+  `Rejected` holds exchange raw messages, the database is asked whether each
+  of their UTC days has a partition, since a row for a day not made is refused
+  the same way. A missing day from today on is `Unavailable`, so the writer
+  tries again until the retention job makes it ("The database"). An earlier
+  day is never made again, so the batch is stored again without that day's
+  raw rows, which are noted as raw drops; the rest of the batch is kept and
+  not retried. With no day missing, the refusal stays `Rejected`.
 - **A raw message** goes to `record_raw_exchange` when the manifest gives its
   venue as an exchange, and to `record_raw_chain` otherwise: a chain venue's,
   and one from a venue the manifest does not list, kept for good, as the drop
