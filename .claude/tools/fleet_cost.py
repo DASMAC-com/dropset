@@ -1519,7 +1519,10 @@ def _credit_moment(value) -> datetime.datetime:
     if isinstance(value, (int, float)) or (
         isinstance(value, str) and value.replace(".", "", 1).isdigit()
     ):
-        return datetime.datetime.fromtimestamp(float(value), datetime.timezone.utc)
+        try:
+            return datetime.datetime.fromtimestamp(float(value), datetime.timezone.utc)
+        except (OverflowError, OSError) as exc:
+            raise ValueError(f"timestamp out of range: {value}") from exc
     moment = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=datetime.timezone.utc)
@@ -1551,14 +1554,18 @@ def parse_credits(response: dict, now: datetime.datetime) -> dict:
         for c in live
     )
     ends = [_credit_moment(c["endDate"]) for c in live if c.get("endDate")]
+    estimated = all(c.get("estimatedAmount") for c in live)
     return {
         "live": len(live),
         "left": left,
-        "spent": initial - left,
+        # Spent pairs with the figure the block heads: with any estimate
+        # missing that is the closed bill's balance, so left and spent
+        # still add up to the initial amount.
+        "spent": initial - (left if estimated else closed),
         "initial": initial,
         "closed_left": closed,
         "expires": min(ends).date().isoformat() if ends else None,
-        "estimated": all(c.get("estimatedAmount") for c in live),
+        "estimated": estimated,
     }
 
 

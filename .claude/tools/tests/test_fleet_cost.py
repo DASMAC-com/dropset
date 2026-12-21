@@ -1658,6 +1658,17 @@ class CreditsTest(unittest.TestCase):
         got = self.parse(credit("100.00", "60.00", endDate="2027-01-01T00:00:00Z"))
         self.assertEqual(got["left"], 60.0)
         self.assertFalse(got["estimated"])
+        # Mixed: left and spent still add up to the initial amount.
+        mixed = self.parse(
+            credit("100.00", "60.00", endDate="2027-01-01T00:00:00Z"),
+            credit("100.00", "90.00", "50.00", endDate="2027-01-01T00:00:00Z"),
+        )
+        self.assertFalse(mixed["estimated"])
+        self.assertEqual(mixed["spent"], 200.0 - mixed["closed_left"])
+
+    def test_an_absurd_epoch_is_a_shape_error(self):
+        err, _ = self.fetch({"credits": [credit("1.00", "1.00", endDate=10**15)]})
+        self.assertIsInstance(err, fc.AwsError)
 
     def test_two_live_credits_sum_and_the_earliest_expiry_leads(self):
         other = credit("1000.00", "900.00", "800.00", endDate=1798675200)
