@@ -38,7 +38,7 @@ pub struct Reloader {
 /// The ingest tasks `manifest` leads to that `build` gives, by id, and
 /// those it gives none for. Two tasks with one id are the `Err`, with
 /// the ingest module on or off. Off, there are neither: nothing is
-/// built, so the start registers and a reload starts no ingest task.
+/// built, so the start registers no ingest task and a reload starts none.
 pub fn build_tasks(
     build: &BuildFn,
     manifest: &Manifest,

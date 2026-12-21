@@ -67,12 +67,13 @@ read) and `errors` (cut to 50), then `fatal` with
 `the manifest could not be loaded`, and exits 2. A good load is handed on: the
 cost board's `set_manifest`, then a publish on the `manifest` topic ("Topics"),
 whose one owner is the loader and from which the writer reads a venue's kind.
-After `started` and the `setting` lines it prints `setting unused` for each
-RPC variable that names no chain in the manifest, then the lines above, then
-`ingest task not built` for each ingest task no adapter is built for. Two tasks
-that would take one id refuse the start as a failed load does, `errors` naming
-the clash. The hand-on and the printing are one function each, which the reload
-runs again ("The reload").
+After `started` and the `setting` lines it prints `setting unused` for each RPC
+variable that names no chain in the manifest, then the lines above, then
+`ingest task not built` for each ingest task no adapter is built for, with the
+`ingest` module on (none is built with it off). Two tasks that would take one id
+refuse the start as a failed load does, `errors` naming the clash. The hand-on
+and the printing are one function each, which the reload runs again ("The
+reload").
 
 **The comparison.** A reload restarts only the ingest tasks whose input changed,
 so `manifest::diff` compares two manifests task by task
@@ -123,7 +124,9 @@ stopping. SIGHUP during the stop is ignored with no line.
 place that knows which exchange has an adapter; it returns no task for every
 exchange today, and each adapter's build adds its own. At start and at each
 reload, a task it builds none for is not started and writes
-`ingest task not built`, at warn, with `task`, once per load.
+`ingest task not built`, at warn, with `task`, once per load. With the `ingest`
+module off, `build_tasks` asks it for no task, and no such line is written
+(`settings.md`, "Settings").
 
 **What a reload does not yet change.** The state store's markets and the
 heartbeat's venue lines stay as setup built them: the store's manifest setter,
