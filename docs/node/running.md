@@ -282,26 +282,26 @@ behind"). The
 worker threads are what make the loop's timer fire, so with all of them
 blocked no beat is written.
 
-| Field                        | Meaning                                                         |
-| ---------------------------- | --------------------------------------------------------------- |
-| `n`                          | the beat's number, from 0                                       |
-| `uptime_secs`                | whole seconds since `started`, rounded down                     |
-| `interval_ms`                | milliseconds since the previous beat, or `started`              |
-| `tasks`                      | `running`, `backoff` and `parked`, always all three             |
-| `restarts`                   | restarts made since the previous beat                           |
-| `restarts_total`             | restarts made since start                                       |
-| `storage`                    | `up` or `down`, the storage signal now                          |
-| `storage_down_secs`          | whole seconds since storage went down; left out when up         |
-| `queue_bytes`                | the record queue's byte count now: everything not yet stored    |
-| `records_dropped`            | records dropped since the previous beat, every kind and source  |
-| `records_dropped_total`      | records dropped since start                                     |
-| `records_dropped_kept`       | of those, the kept-for-good kinds, since the previous beat      |
-| `records_dropped_kept_total` | the kept-for-good kinds dropped since start                     |
-| `batches`                    | batches the sink accepted since the previous beat               |
-| `records_written`            | records in those batches                                        |
-| `write_ms_p99`               | the p99 time of writes since the previous beat; none: left out  |
-| `manifest_rev`               | the running manifest's revision                                 |
-| `manifest_refused_secs`      | whole seconds since the first reload refusal standing; else out |
+| Field                        | Meaning                                                        |
+| ---------------------------- | -------------------------------------------------------------- |
+| `n`                          | the beat's number, from 0                                      |
+| `uptime_secs`                | whole seconds since `started`, rounded down                    |
+| `interval_ms`                | milliseconds since the previous beat, or `started`             |
+| `tasks`                      | `running`, `backoff` and `parked`, always all three            |
+| `restarts`                   | restarts made since the previous beat                          |
+| `restarts_total`             | restarts made since start                                      |
+| `storage`                    | `up` or `down`, the storage signal now                         |
+| `storage_down_secs`          | whole seconds since storage went down; left out when up        |
+| `queue_bytes`                | the record queue's byte count now: everything not yet stored   |
+| `records_dropped`            | records dropped since the previous beat, every kind and source |
+| `records_dropped_total`      | records dropped since start                                    |
+| `records_dropped_kept`       | of those, the kept-for-good kinds, since the previous beat     |
+| `records_dropped_kept_total` | the kept-for-good kinds dropped since start                    |
+| `batches`                    | batches the sink accepted since the previous beat              |
+| `records_written`            | records in those batches                                       |
+| `write_ms_p99`               | the p99 time of writes since the previous beat; none: left out |
+| `manifest_rev`               | the running manifest's revision                                |
+| `manifest_refused_secs`      | whole seconds a reload refusal has stood; left out with none   |
 
 The record figures are read off the queue with no lock: its byte count
 and the two drop totals, which are never reset ("The records"). A

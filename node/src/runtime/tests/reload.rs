@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
-use crate::manifest::{LoadError, Manifest, VenueSpec};
-use crate::model::{ChainName, Exchange};
+use crate::manifest::{ChainKind, ChainSpec, DataFee, HandFee, LoadError, Manifest, VenueSpec};
+use crate::model::{AssetId, ChainName, Exchange, FeeRate, UnixMicros};
 
 /// One answer of the scripted load, after `after`.
 type Step = (Duration, Result<Arc<Manifest>, LoadError>);
@@ -188,7 +188,7 @@ async fn a_refusal_changes_nothing_and_stands_on_the_heartbeat_until_a_load() {
     assert_eq!(refused[1]["rev"], 6);
     assert_eq!(capture.the("manifest reloaded")[0]["from_rev"], 4);
     assert_eq!(topic.value().revision, 7);
-    // The beats at 1 s to 8 s: none standing, then counted from the first
+    // The beats at 0 s to 8 s: none standing, then counted from the first
     // refusal at 1.5 s, then gone once revision 7 loaded at 6.5 s.
     let standing: Vec<Option<u64>> = capture
         .the("heartbeat")
@@ -297,6 +297,97 @@ async fn a_stop_just_after_the_plan_stops_what_the_plan_started() {
         ["ingest:kraken"],
         "started, then stopped"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restart_with_no_adapter_stops_the_old_task_and_says_so_after_the_load() {
+    let told = Arc::default();
+    let running = manifest(4, &["kraken", "coinbase"], None);
+    // Kraken changed, and no adapter builds it now; a fee row changed too.
+    let mut new = (*manifest(5, &["kraken", "coinbase"], Some(25))).clone();
+    new.fees.push(HandFee {
+        venue: VenueId::parse("coinbase").unwrap(),
+        market: None,
+        taker: FeeRate::from_ppb(2_600_000).unwrap(),
+        created_at: UnixMicros(1),
+    });
+    let script = vec![(NOW, Ok(Arc::new(new)))];
+    let (mut fake, _) = node("reload-no-adapter", &running, script, &told);
+    let stand_in = Arc::clone(&told);
+    fake.reloader.build = Box::new(move |task_id, _| {
+        (task_id != &id("kraken")).then(|| task(task_id, OnStop::End, &stand_in))
+    });
+    send_after(&fake.sender, SECOND, Signal::Reload);
+    send_after(&fake.sender, 2 * SECOND, TERM);
+    let (_, capture, _) = fake.run().await;
+
+    let reloaded = &capture.the("manifest reloaded")[0];
+    assert_eq!(list(reloaded, "stopped"), ["ingest:kraken"]);
+    assert!(list(reloaded, "restarted").is_empty());
+    assert_eq!(reloaded["fees"], true);
+    assert_eq!(reloaded["retention"], false);
+    let msgs = capture.msgs();
+    let at = msgs
+        .iter()
+        .position(|m| m == "ingest task not built")
+        .unwrap();
+    assert_eq!(
+        msgs[at - 1..=at + 1],
+        [
+            "manifest loaded",
+            "ingest task not built",
+            "manifest reloaded"
+        ],
+        "after the load's lines, as at start"
+    );
+    assert_eq!(
+        capture.the("ingest task not built")[0]["task"],
+        "ingest:kraken"
+    );
+    assert_eq!(
+        *told.lock().unwrap(),
+        ["ingest:kraken", "ingest:coinbase"],
+        "kraken at the reload, coinbase at the stop"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_tasks_with_one_id_refuse_the_reload() {
+    let told = Arc::default();
+    let running = manifest(4, &["kraken"], None);
+    // An EVM chain named `kraken` takes the exchange venue's task id.
+    let mut clash = (*manifest(5, &["kraken", "aerodrome-kraken"], None)).clone();
+    let kraken = ChainName::parse("kraken").unwrap();
+    clash.chains.insert(
+        kraken.clone(),
+        ChainSpec {
+            name: kraken,
+            kind: ChainKind::Evm,
+            chain_id: Some(8453),
+            confirmations: 0,
+            undo_depth: 0,
+            poll_secs: None,
+            data_fee: DataFee::None,
+            gas_asset: AssetId::parse("ETH").unwrap(),
+        },
+    );
+    let script = vec![(NOW, Ok(Arc::new(clash)))];
+    let (fake, _) = node("reload-clash", &running, script, &told);
+    let topic = fake.reloader.handoff.topic.reader();
+    send_after(&fake.sender, SECOND, Signal::Reload);
+    send_after(&fake.sender, 2 * SECOND, TERM);
+    let (_, capture, _) = fake.run().await;
+
+    let refused = &capture.the("manifest reload refused")[0];
+    assert_eq!(refused["running_rev"], 4);
+    assert_eq!(refused["rev"], 5);
+    assert_eq!(
+        list(refused, "errors"),
+        ["two tasks would be named ingest:kraken"]
+    );
+    assert!(capture.the("manifest reloaded").is_empty());
+    assert_eq!(topic.value().revision, 0, "nothing was handed on");
+    assert_eq!(*told.lock().unwrap(), ["ingest:kraken"], "only the stop's");
 }
 
 #[test]

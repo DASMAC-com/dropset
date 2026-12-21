@@ -1,7 +1,8 @@
 //! The loaded manifest's way into the running node: where it is handed on,
 //! what is printed of it, and the refusal that stops the start
 //! (`docs/node/manifest.md`, "The manifest in memory"). The start runs each once;
-//! the reload runs them again.
+//! the reload runs the hand-on and the printing again, and writes its own
+//! refusal.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -54,15 +55,16 @@ pub fn refused(log: &Logger, error: &LoadError) -> ExitCode {
 }
 
 fn refused_line(error: &LoadError) -> Line {
+    let (rev, errors) = refusal_parts(error.clone());
+    Line::ManifestRefused { rev, errors }
+}
+
+/// A failed load's revision, `None` when the database was not read, and
+/// its error lines, as the start's and the reload's refusals carry them.
+pub(super) fn refusal_parts(error: LoadError) -> (Option<u64>, Vec<String>) {
     match error {
-        LoadError::Database(text) => Line::ManifestRefused {
-            rev: None,
-            errors: vec![text.clone()],
-        },
-        LoadError::Refused { rev, errors } => Line::ManifestRefused {
-            rev: Some(*rev),
-            errors: errors.clone(),
-        },
+        LoadError::Database(text) => (None, vec![text]),
+        LoadError::Refused { rev, errors } => (Some(rev), errors),
     }
 }
 

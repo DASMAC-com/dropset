@@ -1,7 +1,7 @@
 //! The manifest reload SIGHUP starts: load, compare with the running
 //! manifest, hand the new one on and apply the plan, so only the ingest
 //! tasks whose input changed move (`docs/node/manifest.md`, "The reload").
-//! The start builds its ingest tasks through the same function.
+//! The start builds its ingest tasks through the same `build_tasks`.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use super::manifest::{print_loaded, Handoff};
+use super::manifest::{print_loaded, refusal_parts, Handoff};
 use super::{Cause, Signal};
 use crate::logger::{Line, Logger};
 use crate::manifest::{diff, ingest_inputs, IngestInput, LoadError, Manifest};
@@ -99,12 +99,14 @@ impl Reloading<'_> {
             let load = (self.reloader.load)();
             tokio::pin!(load);
             let loaded = loop {
+                // The signals first, so a stop ready with the load wins.
                 tokio::select! {
-                    loaded = &mut load => break loaded,
+                    biased;
                     received = signals.recv() => match Cause::of(received) {
                         Some(cause) => return cause,
                         None => pending = true,
                     },
+                    loaded = &mut load => break loaded,
                 }
             };
             if let Some(next) = self.apply(&running, loaded).await {
@@ -123,10 +125,7 @@ impl Reloading<'_> {
         let new = match loaded {
             Ok(new) => new,
             Err(error) => {
-                let (rev, errors) = match error {
-                    LoadError::Database(text) => (None, vec![text]),
-                    LoadError::Refused { rev, errors } => (Some(rev), errors),
-                };
+                let (rev, errors) = refusal_parts(error);
                 return self.refuse(running, rev, errors);
             }
         };
@@ -139,7 +138,6 @@ impl Reloading<'_> {
         // From here the new manifest is the running one.
         self.reloader.handoff.hand_on(&new);
         self.marks.loaded(new.revision);
-        not_built_lines(self.log, &not_built);
         let mut plan = Plan {
             stop: changes.stop,
             ..Plan::default()
@@ -156,9 +154,11 @@ impl Reloading<'_> {
                 None => plan.stop.push(id),
             }
         }
-        // `None`: the node is stopping, and the stop writes what follows.
+        // `None`: the loop has returned, which the run ends as fatal; the
+        // node's stop begins only once this returns.
         let applied = self.handle.apply(plan).await?;
         print_loaded(self.log, self.settings, &new);
+        not_built_lines(self.log, &not_built);
         let names = |ids: Vec<TaskId>| ids.iter().map(ToString::to_string).collect();
         self.log.log(&Line::ManifestReloaded {
             rev: new.revision,

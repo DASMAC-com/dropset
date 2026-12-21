@@ -137,17 +137,17 @@ heartbeat").
 ## The manifest rows
 
 One function, `validate`, decides whether a manifest is valid; the start's load
-calls it, and a reload, every command and the import will. It is
-handed **`ManifestRows`** (`node/src/manifest/rows.rs`): the revision, passed
-through and judged by no rule, and one list per table, whose order means
-nothing. A row holds every column of its table under the column's name, as
-stored: text is a `String`, a column that may be unset an `Option`, the numbers
-stay signed (`i16`, `i32`, `i64`) and a yes-or-no is a `bool`, so a negative
-value is reported by its rule rather than refused by a type. No row holds an id
-type. A venue's `contracts` is a map of name to address text; the read turns an
-entry whose value is not text into its JSON type, a space and its JSON
-(`number 7`), which no address spelling has, so `V2` refuses it. Of the
-`created_at` columns only the fee row's is kept, for the hand fee's time.
+and each reload call it, and every command and the import will. It is handed
+**`ManifestRows`** (`node/src/manifest/rows.rs`): the revision, passed through
+and judged by no rule, and one list per table, whose order means nothing. A row
+holds every column of its table under the column's name, as stored: text is a
+`String`, a column that may be unset an `Option`, the numbers stay signed
+(`i16`, `i32`, `i64`) and a yes-or-no is a `bool`, so a negative value is
+reported by its rule rather than refused by a type. No row holds an id type. A
+venue's `contracts` is a map of name to address text; the read turns an entry
+whose value is not text into its JSON type, a space and its JSON (`number 7`),
+which no address spelling has, so `V2` refuses it. Of the `created_at` columns
+only the fee row's is kept, for the hand fee's time.
 
 **The violation.** What is wrong is a list of `Violation`s, each a `Rule`
 (the design's ids: `V1`, `V2`, `V5`, `V7` to `V16`, `V24`, `V25`), a table,
