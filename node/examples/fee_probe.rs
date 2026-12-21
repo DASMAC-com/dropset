@@ -2,7 +2,6 @@
 // cspell:word minfee
 // cspell:word nextvolume
 // cspell:word tiervolume
-// cspell:word XXBTZUSD
 // cspell:word ZUSD
 
 //! The fee probe: a temporary program for the attended check, which

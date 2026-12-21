@@ -15,6 +15,11 @@ path = "src/main.rs"
 name = "fee_probe"
 test = true
 
+# The order probe (docs/node/settings.md, "The order probe"), likewise.
+[[example]]
+name = "order_probe"
+test = true
+
 [dependencies]
 # The EVM chain client's address, hash and byte types (`src/evm/`). No
 # features: a log's fields parse from their hex text through `FromStr`, and
