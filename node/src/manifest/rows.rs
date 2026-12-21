@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use super::Table;
 use crate::model::UnixMicros;
 
 /// Every row of one revision. The order of rows in each list means
@@ -96,6 +97,63 @@ pub struct RetentionRow {
     pub after_days: i32,
     pub keep: String,
     pub cuts_every_secs: Option<i32>,
+}
+
+/// One row of any of the seven tables, borrowed: what the store writes and
+/// a change record's `before` and `after` are made from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row<'a> {
+    Asset(&'a AssetRow),
+    Chain(&'a ChainRow),
+    Token(&'a TokenRow),
+    Venue(&'a VenueRow),
+    Market(&'a MarketRow),
+    Fee(&'a FeeRow),
+    Retention(&'a RetentionRow),
+}
+
+impl ManifestRows {
+    /// The table's rows, in the order held.
+    pub fn of(&self, table: Table) -> Vec<Row<'_>> {
+        match table {
+            Table::Asset => self.assets.iter().map(Row::Asset).collect(),
+            Table::Chain => self.chains.iter().map(Row::Chain).collect(),
+            Table::Token => self.tokens.iter().map(Row::Token).collect(),
+            Table::Venue => self.venues.iter().map(Row::Venue).collect(),
+            Table::Market => self.markets.iter().map(Row::Market).collect(),
+            Table::Fee => self.fees.iter().map(Row::Fee).collect(),
+            Table::Retention => self.retention.iter().map(Row::Retention).collect(),
+        }
+    }
+}
+
+impl Row<'_> {
+    pub fn table(self) -> Table {
+        match self {
+            Row::Asset(_) => Table::Asset,
+            Row::Chain(_) => Table::Chain,
+            Row::Token(_) => Table::Token,
+            Row::Venue(_) => Table::Venue,
+            Row::Market(_) => Table::Market,
+            Row::Fee(_) => Table::Fee,
+            Row::Retention(_) => Table::Retention,
+        }
+    }
+
+    /// The key validation spells the row by: an asset's symbol, a chain's
+    /// or a venue's name, a market's id, and the token, fee and retention
+    /// rows' own `key`.
+    pub fn key(self) -> String {
+        match self {
+            Row::Asset(r) => r.symbol.clone(),
+            Row::Chain(r) => r.name.clone(),
+            Row::Token(r) => r.key(),
+            Row::Venue(r) => r.name.clone(),
+            Row::Market(r) => r.id.clone(),
+            Row::Fee(r) => r.key(),
+            Row::Retention(r) => r.key(),
+        }
+    }
 }
 
 impl TokenRow {

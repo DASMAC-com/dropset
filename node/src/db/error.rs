@@ -70,6 +70,14 @@ pub enum DbError {
         key: String,
         what: String,
     },
+    /// A manifest write failed, or a write by key found no row (SQLx's
+    /// `RowNotFound`): `table` is the name without `manifest_`, `key` the
+    /// row's as validation spells it.
+    Write {
+        table: &'static str,
+        key: String,
+        source: sqlx::Error,
+    },
 }
 
 impl fmt::Display for DbError {
@@ -117,6 +125,9 @@ impl fmt::Display for DbError {
             }
             DbError::Read { what, source } => write!(f, "cannot read {what}: {source}"),
             DbError::Unreadable { table, key, what } => write!(f, "{table} {key}: {what}"),
+            DbError::Write { table, key, source } => {
+                write!(f, "cannot write {table} {key}: {source}")
+            }
         }
     }
 }
@@ -128,7 +139,7 @@ impl std::error::Error for DbError {
             DbError::Connect { source, .. } => Some(source),
             DbError::Migrate { source, .. } => Some(source),
             DbError::Revert { source, .. } => Some(source.as_ref()),
-            DbError::Read { source, .. } => Some(source),
+            DbError::Read { source, .. } | DbError::Write { source, .. } => Some(source),
             DbError::ConnectTimeout { .. }
             | DbError::Changed { .. }
             | DbError::Ahead { .. }
