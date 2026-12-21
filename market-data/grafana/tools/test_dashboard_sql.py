@@ -379,7 +379,7 @@ class RealDashboards(unittest.TestCase):
     count has a floor.
     """
 
-    #: `.claude/tools/tests/` -> repo root.
+    #: `market-data/grafana/tools/` -> repo root.
     REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 
     def test_the_committed_dashboards_extract_cleanly(self):
@@ -822,7 +822,7 @@ class RealAlerting(unittest.TestCase):
     fails rather than the mirror going quietly wrong.
     """
 
-    #: `.claude/tools/tests/` -> repo root.
+    #: `market-data/grafana/tools/` -> repo root.
     REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 
     def files(self):

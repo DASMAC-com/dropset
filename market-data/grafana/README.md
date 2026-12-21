@@ -138,8 +138,8 @@ access is `Editor` for exactly this reason, so:
 
 Every query in this tree — panel, annotation, template variable, **and
 alert rule** — is mirrored into its own `.sql` file under `sql/` by
-`.claude/tools/dashboard_sql.py`. The JSON and the YAML stay the source
-of truth; nothing writes back to them.
+`tools/dashboard_sql.py`, whose tests sit beside it. The JSON and the
+YAML stay the source of truth; nothing writes back to them.
 
 Regenerate with `make dashboard-sql` and **commit the result in the same
 commit as the change**. A pre-commit hook refuses a stale mirror, so this

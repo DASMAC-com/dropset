@@ -139,7 +139,7 @@ tools-tests:
 	$(if $(VERBOSE)$(CI),,@)$(TOOLS_GATE_SLOT) $(MAKE) \
 		--no-print-directory -j1 -k tools-tests-tools tools-tests-scripts \
 		tools-tests-keys tools-tests-release tools-tests-github \
-		tools-tests-infra
+		tools-tests-infra tools-tests-grafana
 
 .PHONY: tools-tests-tools
 tools-tests-tools:
@@ -170,6 +170,11 @@ tools-tests-infra:
 	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
 		-s infra/aws/sql -p 'test_*.py'
 
+.PHONY: tools-tests-grafana
+tools-tests-grafana:
+	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
+		-s market-data/grafana/tools -p 'test_*.py'
+
 # Run test modules from one of the tools-tests trees — the inner-loop form
 # after an edit; `make tools-tests` stays the checkpoint run. `T` is the
 # module (`T=test_session_metrics`, `.py` optional) or a space- or
@@ -183,7 +188,7 @@ tools-tests-infra:
 # `python3 -m unittest <path>` gets wrong ("Empty module name", "No module
 # named tests").
 TOOLS_TEST_DIRS := .claude/tools/tests .claude/scripts keys \
-	programs/dropset/release .github/scripts
+	programs/dropset/release .github/scripts market-data/grafana/tools
 TOOLS_TEST_COMMA := ,
 TOOLS_TEST_LIST = $(subst $(TOOLS_TEST_COMMA), ,$(T))
 tools_test_name = $(basename $(notdir $(1))).py
