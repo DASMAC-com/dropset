@@ -121,8 +121,8 @@ fn reload_signals_the_running_node_which_runs_on() {
         )
     );
     assert_eq!((exit, err.as_str()), (Some(0), ""));
-    // The signal does nothing yet: the node stops cleanly, its pid file
-    // removed as after any stop.
+    // The signal reloads the manifest, whose lines the shutdown tests read;
+    // the node stops cleanly, its pid file removed as after any stop.
     let lines = stop(node, stdout);
     assert_eq!(
         lines.last().map(|line| line["msg"].clone()),
