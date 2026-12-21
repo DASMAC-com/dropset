@@ -16,6 +16,7 @@ affordance
 affordances
 airdrop
 alphavantage
+altname
 anza
 apikey
 applescript

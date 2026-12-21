@@ -1,13 +1,13 @@
-// cspell:word altname
 // cspell:word descr
 // cspell:word oflags
 // cspell:word ordertype
 
 //! The order probe: an attended tool that asks each exchange to preview an
-//! order and places none, to prove which token a fee is charged in and how
-//! a smallest size or smallest value is judged on the order as sent. It is
-//! not a command of the node and nothing in the node calls it
-//! (`docs/node/settings.md`, "The order probe").
+//! order and places none. It shows whether Kraken accepts each fee-token
+//! flag, what fee Coinbase states, and how a smallest size or smallest
+//! value is judged on the order as sent. It is not a command of the node
+//! and nothing in the node calls it (`docs/node/settings.md`, "The order
+//! probe").
 //!
 //! It signs with the node's own signer, `src/secrets/sign.rs`, compiled in by
 //! path, as the fee probe does; the credential types below copy the node's.
@@ -297,7 +297,8 @@ enum Side {
 }
 
 impl Side {
-    fn kraken(self) -> &'static str {
+    /// The side in lower case, as Kraken takes it and every line prints it.
+    fn name(self) -> &'static str {
         match self {
             Side::Buy => "buy",
             Side::Sell => "sell",
@@ -349,11 +350,13 @@ fn value_size(listing: &Listing, price: Dec) -> Option<Dec> {
 /// The four sizes a side previews, each named; `None` where a size is not
 /// above zero or cannot be worked out.
 fn sizes(listing: &Listing, price: Dec) -> [(&'static str, Option<Dec>); 4] {
+    let positive = |size: Option<Dec>| size.filter(|s| s.units > 0);
     let under = |size: Option<Dec>| size?.minus(listing.size_step);
-    let by_value = value_size(listing, price);
+    let by_size = positive(Some(listing.min_size));
+    let by_value = positive(value_size(listing, price));
     [
-        ("smallest size", Some(listing.min_size)),
-        ("under smallest size", under(Some(listing.min_size))),
+        ("smallest size", by_size),
+        ("under smallest size", under(by_size)),
         ("smallest value", by_value),
         ("under smallest value", under(by_value)),
     ]
@@ -433,19 +436,19 @@ fn now() -> UnixSecs {
 /// The fields of a Kraken `AddOrder` that only validates: `fee_flag` is
 /// `fcib` or `fciq`.
 fn kraken_order_fields(order: &Order, fee_flag: &str) -> Map<String, Value> {
-    let fields = json!({
-        "ordertype": "limit",
-        "type": order.side.kraken(),
-        "volume": order.size.to_string(),
-        "pair": order.product,
-        "price": order.price.to_string(),
-        "oflags": format!("post,{fee_flag}"),
-        "validate": true,
-    });
-    match fields {
-        Value::Object(fields) => fields,
-        _ => Map::new(),
+    let mut fields = Map::new();
+    for (key, value) in [
+        ("ordertype", "limit".into()),
+        ("type", order.side.name().into()),
+        ("volume", order.size.to_string().into()),
+        ("pair", order.product.into()),
+        ("price", order.price.to_string().into()),
+        ("oflags", format!("post,{fee_flag}").into()),
+        ("validate", true.into()),
+    ] {
+        fields.insert(key.to_owned(), value);
     }
+    fields
 }
 
 /// A signed Kraken `AddOrder`. The guard: it is refused unless the body
@@ -520,7 +523,7 @@ async fn send(client: &Client, request: Request) -> Result<Answer, ProbeError> {
     Ok(Answer { status, body })
 }
 
-/// A public, unsigned read; the error names the HTTP status at most.
+/// A public, unsigned read; the error carries no URL and no body.
 async fn public_read(client: &Client, url: String) -> Result<Value, String> {
     let request = client
         .request(Method::GET, url)
@@ -531,7 +534,7 @@ async fn public_read(client: &Client, url: String) -> Result<Value, String> {
     if !answer.status.is_success() {
         return Err(format!("HTTP {}", answer.status.as_u16()));
     }
-    serde_json::from_str(&answer.body).map_err(|_| "the body is not JSON".to_owned())
+    serde_json::from_str(&answer.body).map_err(|_| NOT_JSON.to_owned())
 }
 
 /// A string as its raw text, each control character replaced by `?` so an
@@ -555,20 +558,19 @@ fn in_band_codes(body: &Value, key: &str) -> Vec<String> {
 }
 
 /// What a preview's answer says: accepted, or refused with its codes; and
-/// the fee's amount and token when the answer states them.
+/// the fee's amount when the answer states it. Neither venue's answer
+/// names the fee's token, so no line can.
 #[derive(Debug, PartialEq, Eq)]
 struct Verdict {
     refusal: Option<Vec<String>>,
     fee: Option<String>,
-    token: Option<String>,
 }
 
-/// Refused when `codes` holds any; no venue's answer names a fee token.
+/// Refused when `codes` holds any.
 fn verdict(codes: Vec<String>, fee: Option<String>) -> Verdict {
     Verdict {
         refusal: (!codes.is_empty()).then_some(codes),
         fee,
-        token: None,
     }
 }
 
@@ -583,15 +585,15 @@ fn status_codes(answer: &Answer) -> Vec<String> {
 
 const NOT_JSON: &str = "the body is not JSON";
 
-/// Kraken: accepted on a success with an empty `error` list and a
-/// `result`. A validate answer states no fee.
+/// Kraken: accepted on a success with an empty or absent `error` list and
+/// a `result` that is not null. A validate answer states no fee.
 fn kraken_verdict(answer: &Answer) -> Verdict {
     let mut codes = status_codes(answer);
     match serde_json::from_str::<Value>(&answer.body) {
         Err(_) => codes.push(NOT_JSON.to_owned()),
         Ok(body) => {
             let errors = in_band_codes(&body, "error");
-            if errors.is_empty() && body.get("result").is_none() {
+            if errors.is_empty() && body.get("result").is_none_or(Value::is_null) {
                 codes.push("no result".to_owned());
             }
             codes.extend(errors);
@@ -600,8 +602,9 @@ fn kraken_verdict(answer: &Answer) -> Verdict {
     verdict(codes, None)
 }
 
-/// Coinbase: accepted on a success with an empty `errs` list; a failed
-/// status's code is its `error` field. The fee is `commission_total`.
+/// Coinbase: accepted on a success whose `errs` is an empty list, so a
+/// body that is not a preview is refused; a failed status's code is its
+/// `error` field. The fee is `commission_total`.
 fn coinbase_verdict(answer: &Answer) -> Verdict {
     let mut codes = status_codes(answer);
     let body = match serde_json::from_str::<Value>(&answer.body) {
@@ -615,27 +618,41 @@ fn coinbase_verdict(answer: &Answer) -> Verdict {
         codes.extend(body.get("error").map(|e| show(Some(e))));
         return verdict(codes, None);
     }
+    if !body.get("errs").is_some_and(Value::is_array) {
+        return verdict(vec!["no errs list".to_owned()], None);
+    }
     let fee = body.get("commission_total").map(|f| show(Some(f)));
     verdict(in_band_codes(&body, "errs"), fee)
 }
 
-/// One preview's printed line.
-fn line(venue: &str, order: &Order, label: &str, flag: &str, verdict: &Verdict) -> String {
+/// One preview's printed line: what was previewed, then its verdict, or
+/// the error of a call that has no answer.
+fn line(
+    venue: &str,
+    order: &Order,
+    label: &str,
+    flag: &str,
+    verdict: Result<Verdict, &ProbeError>,
+) -> String {
+    let subject = format!(
+        "{venue} {} {} {} ({label}) flag {flag}",
+        order.product,
+        order.side.name(),
+        order.size,
+    );
+    let verdict = match verdict {
+        Ok(verdict) => verdict,
+        Err(error) => return format!("{subject}: {error}"),
+    };
     let outcome = match &verdict.refusal {
         None => "accepted".to_owned(),
         Some(codes) => format!("refused: {}", codes.join("; ")),
     };
-    let fee = match (&verdict.fee, &verdict.token) {
-        (Some(fee), Some(token)) => format!("{fee} {token}"),
-        (Some(fee), None) => format!("{fee}, token not stated"),
-        (None, _) => "not stated".to_owned(),
+    let fee = match &verdict.fee {
+        Some(fee) => format!("{fee}, token not stated"),
+        None => "not stated".to_owned(),
     };
-    format!(
-        "{venue} {} {} {} ({label}) flag {flag}: {outcome}; fee {fee}",
-        order.product,
-        order.side.kraken(),
-        order.size,
-    )
+    format!("{subject}: {outcome}; fee {fee}")
 }
 
 /// Each side's four sizes, with the side's price; a line for each size
@@ -649,7 +666,7 @@ fn plan<'a>(
     let mut orders = Vec::new();
     for side in [Side::Buy, Side::Sell] {
         let Some(price) = side.price(listing) else {
-            skipped.push(format!("{venue} {product} {}: no price", side.kraken()));
+            skipped.push(format!("{venue} {product} {}: no price", side.name()));
             continue;
         };
         for (label, size) in sizes(listing, price) {
@@ -664,8 +681,8 @@ fn plan<'a>(
                     label,
                 )),
                 None => skipped.push(format!(
-                    "{venue} {product} {} ({label}): no size above zero",
-                    side.kraken()
+                    "{venue} {product} {} ({label}): no size above zero within range",
+                    side.name()
                 )),
             }
         }
@@ -697,13 +714,8 @@ async fn probe_kraken(client: &Client, credentials: &KrakenCredentials, pair: &s
                 Ok(request) => send(client, request).await,
                 Err(error) => Err(error),
             };
-            match outcome {
-                Ok(answer) => println!(
-                    "{}",
-                    line("kraken", &order, label, flag, &kraken_verdict(&answer))
-                ),
-                Err(error) => println!("kraken {pair} ({label}) flag {flag}: {error}"),
-            }
+            let verdict = outcome.as_ref().map(kraken_verdict);
+            println!("{}", line("kraken", &order, label, flag, verdict));
         }
     }
 }
@@ -725,19 +737,8 @@ async fn probe_coinbase(client: &Client, credentials: &CoinbaseCredentials, prod
             Ok(request) => send(client, request).await,
             Err(error) => Err(error),
         };
-        match outcome {
-            Ok(answer) => println!(
-                "{}",
-                line(
-                    "coinbase",
-                    &order,
-                    label,
-                    "none",
-                    &coinbase_verdict(&answer)
-                )
-            ),
-            Err(error) => println!("coinbase {product} ({label}): {error}"),
-        }
+        let verdict = outcome.as_ref().map(coinbase_verdict);
+        println!("{}", line("coinbase", &order, label, "none", verdict));
     }
 }
 
@@ -764,6 +765,8 @@ Previews a buy and a sell of each product at its smallest size, just under
 it, at its smallest value and just under it, and places no order: Kraken's
 AddOrder with validate set (each twice, flag fcib then fciq), Coinbase's
 order preview. Limit orders, post-only, priced 5% away from the last trade.
+A Kraken pair is its id or altname (XBTUSD), a Coinbase product its id
+(BTC-USD). A venue's key is named when, and only when, it has a product.
 
 Each key file holds two lines: the key id, then the secret. Kraken's
 validate call needs a key allowed to place orders, which the node's own key
@@ -771,12 +774,11 @@ is not: make a key for this probe alone, and delete the key and its file
 once the run is done. The probe never prints a key, a signature, a header
 or a raw answer.";
 
-/// A product name: letters, digits, `-` and `/`, so it can sit in a URL.
+/// A product name: letters, digits and `-`, so it sits in a URL as one
+/// path segment or query value. Kraken's `AddOrder` takes a pair's id or
+/// altname, neither of which holds a `/`.
 fn product_name(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'/')
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 /// Each key is named exactly when its venue has a product to preview.
@@ -934,7 +936,7 @@ mod tests {
         json!({
             "product_id": "BTC-USD", "price": "140.21",
             "base_increment": "0.00000001", "quote_increment": "0.01",
-            "price_increment": "0.01", "base_min_size": "0.00000001",
+            "price_increment": "0.01", "base_min_size": "0.00000002",
             "quote_min_size": "1", "limit_only": false,
         })
     }
@@ -987,9 +989,16 @@ mod tests {
             kraken_listing(&refused, &ticker),
             Err("EQuery:Unknown asset pair".to_owned())
         );
-        let listing = coinbase_listing(&coinbase_reference()).expect("reads");
-        assert_eq!(listing.min_value, dec("1"));
-        assert_eq!(listing.price_step, dec("0.01"));
+        assert_eq!(
+            coinbase_listing(&coinbase_reference()),
+            Ok(Listing {
+                min_size: dec("0.00000002"),
+                min_value: dec("1"),
+                size_step: dec("0.00000001"),
+                price_step: dec("0.01"),
+                last: dec("140.21"),
+            })
+        );
         let mut missing = coinbase_reference();
         missing["quote_min_size"] = json!(1);
         assert_eq!(
@@ -1020,7 +1029,24 @@ mod tests {
             ]
         );
         // 0.5 / 31815.2 = 0.0000157157...
-        assert_eq!(shown(sell)[2].1.as_deref(), Some("0.00001572"));
+        assert_eq!(
+            shown(sell),
+            [
+                ("smallest size", Some("0.0001".to_owned())),
+                ("under smallest size", Some("0.00009999".to_owned())),
+                ("smallest value", Some("0.00001572".to_owned())),
+                ("under smallest value", Some("0.00001571".to_owned())),
+            ]
+        );
+        let free = Listing {
+            min_value: dec("0"),
+            ..kraken_listing(&pairs, &ticker).expect("reads")
+        };
+        assert_eq!(
+            sizes(&free, buy)[2].1,
+            None,
+            "a zero smallest value is skipped"
+        );
         let tight = Listing {
             min_size: dec("0.00000001"),
             ..kraken_listing(&pairs, &ticker).expect("reads")
@@ -1081,6 +1107,7 @@ mod tests {
     #[test]
     fn coinbase_previews_a_post_only_limit_sized_in_base() {
         let client = Client::new();
+        assert_eq!(coinbase_preview_body(&order(Side::Buy))["side"], "BUY");
         let request = coinbase_preview_request(
             &client,
             &coinbase(),
@@ -1128,24 +1155,35 @@ mod tests {
             Verdict {
                 refusal: None,
                 fee: None,
-                token: None
             }
         );
+        let buy = order(Side::Buy);
         assert_eq!(
-            line(
-                "kraken",
-                &order(Side::Buy),
-                "smallest size",
-                "fcib",
-                &verdict
-            ),
+            line("kraken", &buy, "smallest size", "fcib", Ok(verdict)),
             "kraken XBTUSD buy 0.0001 (smallest size) flag fcib: accepted; fee not stated"
         );
         let refused = json!({"error": ["EOrder:Order minimum not met"]});
         let verdict = kraken_verdict(&answer(200, &refused));
         assert_eq!(
-            verdict.refusal,
-            Some(vec!["EOrder:Order minimum not met".to_owned()])
+            line("kraken", &buy, "under smallest size", "fciq", Ok(verdict)),
+            "kraken XBTUSD buy 0.0001 (under smallest size) flag fciq: \
+             refused: EOrder:Order minimum not met; fee not stated"
+        );
+        assert_eq!(
+            line(
+                "kraken",
+                &buy,
+                "smallest size",
+                "fcib",
+                Err(&ProbeError::NotValidate)
+            ),
+            "kraken XBTUSD buy 0.0001 (smallest size) flag fcib: \
+             refused by the probe: no validate flag"
+        );
+        let null = json!({"error": [], "result": null});
+        assert_eq!(
+            kraken_verdict(&answer(200, &null)).refusal,
+            Some(vec!["no result".to_owned()])
         );
         assert_eq!(
             kraken_verdict(&answer(502, &json!("gateway"))).refusal,
@@ -1169,7 +1207,7 @@ mod tests {
             &order(Side::Sell),
             "smallest value",
             "none",
-            &verdict,
+            Ok(verdict),
         );
         assert_eq!(
             printed,
@@ -1185,6 +1223,12 @@ mod tests {
             coinbase_verdict(&answer(200, &too_small)).refusal,
             Some(vec!["PREVIEW_INVALID_QUOTE_SIZE_TOO_SMALL".to_owned()])
         );
+        for not_preview in [json!({}), json!({"error": "UNKNOWN", "errs": null})] {
+            assert_eq!(
+                coinbase_verdict(&answer(200, &not_preview)).refusal,
+                Some(vec!["no errs list".to_owned()])
+            );
+        }
         let bad = json!({"error": "INVALID_ARGUMENT", "message": "free text, never printed"});
         let verdict = coinbase_verdict(&answer(400, &bad));
         assert_eq!(
@@ -1222,18 +1266,20 @@ mod tests {
         let parse = |line: &str| command(&line.split(' ').map(String::from).collect::<Vec<_>>());
         assert_eq!(parse("--help"), Some(Command::Help));
         assert_eq!(
-            parse("--kraken-key k --kraken-pair XBTUSD --kraken-pair XBT/USD"),
+            parse("--kraken-key k --kraken-pair XBTUSD --kraken-pair XXBTZUSD"),
             Some(Command::Probe(Args {
                 kraken_key: Some("k".into()),
-                pairs: vec!["XBTUSD".into(), "XBT/USD".into()],
+                pairs: vec!["XBTUSD".into(), "XXBTZUSD".into()],
                 ..Args::default()
             }))
         );
         assert!(parse(
-            "--coinbase-key c --coinbase-product BTC-USD --kraken-key k --kraken-pair XBT/USD"
+            "--coinbase-key c --coinbase-product BTC-USD --kraken-key k --kraken-pair XBTUSD"
         )
         .is_some());
         for bad in [
+            "--kraken-key k --kraken-pair XBT/USD",
+            "--coinbase-key c --coinbase-product BTC-USD/candles",
             "--kraken-key k",
             "--kraken-pair XBTUSD",
             "--kraken-key k --kraken-pair XBTUSD --coinbase-key c",

@@ -223,10 +223,11 @@ call times out after 30 seconds.
 
 ### The order probe
 
-`node/examples/order_probe.rs` is an attended tool, built like the fee
-probe, that asks each exchange to preview an order and places none. It
-proves which token a fee is charged in, and whether a smallest size or
-a smallest value is judged on the order as sent.
+`node/examples/order_probe.rs` is an attended tool, built like the fee probe,
+that asks each exchange to preview an order and places none. It shows whether
+Kraken accepts each fee-token flag, the fee Coinbase states, and whether a
+smallest size or a smallest value is judged on the order as sent. Neither
+venue's preview answer names the fee's token, so no line names one.
 
 ```sh
 cargo run -p dropset-node --example order_probe -- --help
@@ -237,27 +238,30 @@ cargo run -p dropset-node --example order_probe -- \
 
 At start it reads each product's public listing: Kraken's `AssetPairs`
 (`ordermin`, `costmin`, `lot_decimals`, `tick_size`) and `Ticker`, and
-Coinbase's public product (`base_min_size`, `quote_min_size`,
-`base_increment`, `price_increment`, `price`). For each product it
-previews a buy 5% under the last trade and a sell 5% over it, both
-post-only limit orders, each at the smallest size, one size step under
-it, the smallest size whose value at that price reaches the smallest
-value, and one step under that. On Kraken every preview is an
-`AddOrder` with `validate` set, made twice, with the flag `fcib` (fee
-in base) and then `fciq` (fee in quote), a second apart. On Coinbase it
-is an order preview sized in base. The arithmetic is decimal, with no
-floating point.
+Coinbase's public product (`base_min_size`, `quote_min_size`, `base_increment`,
+`price_increment`, `price`). For each product it previews a buy 5% under the
+last trade and a sell 5% over it, both post-only limit orders, each at the
+smallest size, one size step under it, the smallest size whose value at that
+price reaches the smallest value, and one step under that. On Kraken every
+preview is an `AddOrder` with `validate` set, made twice, with the flag `fcib`
+(fee in base) and then `fciq` (fee in quote), a second apart. On Coinbase it is
+an order preview (`/api/v3/brokerage/orders/preview`) sized in base. The
+arithmetic is decimal, with no floating point. A Kraken pair is named by its id
+or altname (`XBTUSD`), a Coinbase product by its id (`BTC-USD`); a name holds
+only letters, digits and `-`.
 
-Each preview prints one line: the venue, product, side, size and its
-name, the flag, accepted or the refusal's codes, and the fee's amount
-and token where the answer states them (Kraken's validate answer states
-no fee; Coinbase's `commission_total` names no token). No key,
-signature, header or raw answer is printed.
+Each preview prints one line: the venue, product, side, size and its name, the
+flag, then accepted or the refusal's codes and the fee's amount where the answer
+states it (Kraken's validate answer states no fee; Coinbase's `commission_total`
+names no token), or the error of a call that had no answer. A size not above
+zero, or past the arithmetic's range, prints a line saying so and is not
+previewed. No key, signature, header or raw answer is printed. As in the fee
+probe, it uses no proxy, control characters in anything printed become `?`, and
+each call times out after 30 seconds.
 
-The guard: the probe refuses to sign a Kraken order whose body does
-not carry `validate` as `true`, and a test proves it. Kraken's validate
-call needs a key allowed to place orders, which the node's own key is
-not, so each venue takes a key file of its own, named only when that
-venue has a product: two lines, the key id and then the secret. The
-operator makes a key for the probe alone and deletes the key and its
-file after the run.
+The guard: the probe refuses to sign a Kraken order whose body does not carry
+`validate` as `true`, and a test proves it. Kraken's validate call needs a key
+allowed to place orders, which the node's own key is not, so each venue takes a
+key file of its own, named when, and only when, that venue has a product: two
+lines, the key id and then the secret. The operator makes a key for the probe
+alone and deletes the key and its file after the run.
