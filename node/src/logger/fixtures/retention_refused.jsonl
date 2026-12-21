@@ -1,0 +1,1 @@
+{"ts":"2026-11-30T14:03:22.123456Z","level":"warn","msg":"retention refused","rules":"kraken","error":"error: V8: retention kraken/90: keeps more than the rule at 7 days"}

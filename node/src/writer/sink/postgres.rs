@@ -1,5 +1,6 @@
 //! The sink that stores records in the node's PostgreSQL database, in the
-//! four `record_` tables of migration 2. See `docs/node/writer.md`, "The sinks".
+//! four `record_` tables of migration 2 and the two raw tables of migration
+//! 3. See `docs/node/writer.md`, "The sinks".
 //!
 //! One connection at most, opened inside `write` and kept from one write to
 //! the next; a write that does not finish throws it away. Each batch is one
@@ -17,7 +18,10 @@ use sqlx::{Connection, PgConnection};
 use super::{Sink, SinkError};
 use crate::db::{self, Opener};
 use crate::model::{Mark, Side, StateVersion, Status, UnixMicros};
+use crate::records::queue::VenueKind;
 use crate::records::{amount_digits, NodeEvent, Record, RecordSender, Stamped};
+use crate::retention::days::Day;
+use crate::state::Clock;
 use crate::writer::run::KindOf;
 
 /// A time sent as whole microseconds, made a `TIMESTAMPTZ` exactly: each
@@ -91,17 +95,51 @@ const INSERT_PRINT: &str = concat!(
     "ON CONFLICT (run, seq) DO NOTHING"
 );
 
+/// The raw insert, the same for both raw tables but the table's name and
+/// its key.
+macro_rules! insert_raw {
+    ($table:literal, $key:literal) => {
+        concat!(
+            "INSERT INTO ",
+            $table,
+            " (run, seq, venue, market, received, bytes) ",
+            "SELECT r.run, r.seq, r.venue, r.market, ",
+            micros!("r.received"),
+            ", r.bytes ",
+            "FROM UNNEST($1::BIGINT[], $2::BIGINT[], $3::TEXT[], $4::TEXT[], ",
+            "$5::BIGINT[], $6::BYTEA[]) AS r (run, seq, venue, market, received, bytes) ",
+            "ON CONFLICT ",
+            $key,
+            " DO NOTHING"
+        )
+    };
+}
+
+const INSERT_RAW_EXCHANGE: &str = insert_raw!("record_raw_exchange", "(received, run, seq)");
+const INSERT_RAW_CHAIN: &str = insert_raw!("record_raw_chain", "(run, seq)");
+
+/// The days' partitions attached to the exchange raw table, by name.
+const ATTACHED_DAYS: &str = "\
+    SELECT c.relname::text FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid \
+    WHERE i.inhparent = 'record_raw_exchange'::regclass AND NOT i.inhdetachpending \
+    AND c.relname = ANY($1)";
+
 /// Stores each batch in PostgreSQL. Building it reaches for nothing; the
 /// connection is opened at the first `write`.
 ///
-/// A `Raw` or `Sample` record has no table yet. It is not stored and does
-/// not fail its batch: once the rest of the batch is committed, each one is
-/// noted as a drop by its kind (a raw message by its venue's), so it shows
-/// in `records dropped` and in the next gap record.
+/// A raw message goes to `record_raw_exchange` when the manifest gives its
+/// venue as an exchange, and to `record_raw_chain` otherwise: a chain
+/// venue's, and one whose venue the manifest does not list, kept for good,
+/// as the drop count counts it kept. A `Sample` record has no table yet. It
+/// is not stored and does not fail its batch: once the rest of the batch is
+/// committed, each one is noted as a drop, so it shows in `records dropped`
+/// and in the next gap record.
 pub struct PostgresSink {
     opener: Arc<Opener>,
     kind_of: KindOf,
     records: RecordSender,
+    /// Read for today's UTC day when a refusal may be a day not yet made.
+    clock: Clock,
     /// The connection kept from the last write that finished.
     conn: Option<PgConnection>,
 }
@@ -115,14 +153,22 @@ impl PostgresSink {
             opener,
             kind_of,
             records,
+            clock: Arc::new(UnixMicros::now),
             conn: None,
         }
+    }
+
+    /// The sink reading `clock` for today.
+    #[cfg(test)]
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
     }
 }
 
 impl Sink for PostgresSink {
     async fn write(&mut self, batch: &[Stamped]) -> Result<(), SinkError> {
-        let rows = Rows::of(batch)?;
+        let rows = Rows::of(batch, &self.kind_of)?;
         if !rows.is_empty() {
             // Taken out, so a write that does not finish drops it.
             let mut conn = match self.conn.take() {
@@ -131,12 +177,15 @@ impl Sink for PostgresSink {
                     .await
                     .map_err(|error| SinkError::Unavailable(error.to_string()))?,
             };
-            rows.store(&mut conn).await.map_err(answer)?;
+            let days = rows.exchange_days(Day::of((self.clock)()));
+            if let Err(error) = rows.store(&mut conn).await {
+                return Err(answer_raw(&mut conn, error, days).await);
+            }
             self.conn = Some(conn);
         }
         let no_table = batch
             .iter()
-            .filter(|stamped| matches!(stamped.record, Record::Raw { .. } | Record::Sample { .. }));
+            .filter(|stamped| matches!(stamped.record, Record::Sample { .. }));
         self.records
             .not_stored(no_table, |venue| (self.kind_of)(venue));
         Ok(())
@@ -154,6 +203,32 @@ fn answer(error: sqlx::Error) -> SinkError {
     match class.as_deref() {
         Some("22" | "23") => SinkError::Rejected(error.to_string()),
         _ => SinkError::Unavailable(error.to_string()),
+    }
+}
+
+/// The one exception to `Rejected`: when a batch refused as `Rejected`
+/// holds an exchange raw message for today or a later UTC day, the
+/// database is asked whether each such day has a partition, since a row
+/// whose day has none is refused the same way. A missing day is
+/// `Unavailable`, so the writer tries again until the retention job has
+/// made it. An earlier day is never made again, so a refusal on one stays
+/// `Rejected`. The connection is asked after the failed transaction's
+/// rollback, and then thrown away like every failed write's.
+async fn answer_raw(conn: &mut PgConnection, error: sqlx::Error, days: Vec<String>) -> SinkError {
+    let answered = answer(error);
+    if days.is_empty() || !matches!(answered, SinkError::Rejected(_)) {
+        return answered;
+    }
+    let attached: Result<Vec<String>, _> = sqlx::query_scalar(ATTACHED_DAYS)
+        .bind(&days)
+        .fetch_all(&mut *conn)
+        .await;
+    match attached {
+        Ok(attached) => match days.iter().find(|day| !attached.contains(day)) {
+            Some(day) => SinkError::Unavailable(format!("{day} is not made yet: {answered}")),
+            None => answered,
+        },
+        Err(asked) => SinkError::Unavailable(format!("{answered}; asking for its days: {asked}")),
     }
 }
 
@@ -223,6 +298,18 @@ struct Rows {
     gap: GapRows,
     status: StatusRows,
     print: PrintRows,
+    raw_exchange: RawRows,
+    raw_chain: RawRows,
+}
+
+#[derive(Default)]
+struct RawRows {
+    run: Vec<i64>,
+    seq: Vec<i64>,
+    venue: Vec<String>,
+    market: Vec<Option<String>>,
+    received: Vec<i64>,
+    bytes: Vec<Vec<u8>>,
 }
 
 #[derive(Default)]
@@ -279,10 +366,10 @@ struct PrintRows {
 }
 
 impl Rows {
-    fn of(batch: &[Stamped]) -> Result<Rows, SinkError> {
+    fn of(batch: &[Stamped], kind_of: &KindOf) -> Result<Rows, SinkError> {
         let mut rows = Rows::default();
         for stamped in batch {
-            rows.push(stamped)?;
+            rows.push(stamped, kind_of)?;
         }
         Ok(rows)
     }
@@ -292,9 +379,27 @@ impl Rows {
             && self.gap.run.is_empty()
             && self.status.run.is_empty()
             && self.print.run.is_empty()
+            && self.raw_exchange.run.is_empty()
+            && self.raw_chain.run.is_empty()
     }
 
-    fn push(&mut self, stamped: &Stamped) -> Result<(), SinkError> {
+    /// The partitions the batch's exchange raw messages fall in, each once,
+    /// of `today` or a later day.
+    fn exchange_days(&self, today: Day) -> Vec<String> {
+        let mut days: Vec<String> = self
+            .raw_exchange
+            .received
+            .iter()
+            .map(|micros| Day::of_micros(*micros))
+            .filter(|day| *day >= today)
+            .map(Day::table)
+            .collect();
+        days.sort();
+        days.dedup();
+        days
+    }
+
+    fn push(&mut self, stamped: &Stamped, kind_of: &KindOf) -> Result<(), SinkError> {
         let run = time(stamped.run, "run")?;
         let seq = big(stamped.seq, "seq")?;
         // No wildcard arm: a new kind must not compile without a table.
@@ -396,9 +501,27 @@ impl Rows {
                 rows.quote_decimals.push(i16::from(*quote_decimals));
                 rows.trade_id.push(trade_id.clone());
             }
-            // Not stored until their tables exist; noted as drops once the
+            Record::Raw {
+                venue,
+                market,
+                received,
+                bytes,
+            } => {
+                let rows = match kind_of(venue) {
+                    Some(VenueKind::Exchange) => &mut self.raw_exchange,
+                    Some(VenueKind::Chain) | None => &mut self.raw_chain,
+                };
+                rows.received.push(time(*received, "received")?);
+                rows.run.push(run);
+                rows.seq.push(seq);
+                rows.venue.push(venue.as_str().to_owned());
+                rows.market
+                    .push(market.as_ref().map(|m| m.as_str().to_owned()));
+                rows.bytes.push(bytes.to_vec());
+            }
+            // Not stored until its table exists; noted as a drop once the
             // batch is committed.
-            Record::Raw { .. } | Record::Sample { .. } => {}
+            Record::Sample { .. } => {}
         }
         Ok(())
     }
@@ -412,7 +535,25 @@ impl Rows {
             gap,
             status,
             print,
+            raw_exchange,
+            raw_chain,
         } = self;
+        for (sql, raw) in [
+            (INSERT_RAW_EXCHANGE, raw_exchange),
+            (INSERT_RAW_CHAIN, raw_chain),
+        ] {
+            if !raw.run.is_empty() {
+                sqlx::query(sql)
+                    .bind(raw.run)
+                    .bind(raw.seq)
+                    .bind(raw.venue)
+                    .bind(raw.market)
+                    .bind(raw.received)
+                    .bind(raw.bytes)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
         if !node.run.is_empty() {
             sqlx::query(INSERT_NODE)
                 .bind(node.run)

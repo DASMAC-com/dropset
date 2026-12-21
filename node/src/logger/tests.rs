@@ -400,6 +400,41 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             ];
             (lines, include_str!("fixtures/caught_up.jsonl"))
         }
+        Msg::RetentionDayMade => (
+            vec![Line::RetentionDayMade {
+                day: "2026-12-24".to_owned(),
+            }],
+            include_str!("fixtures/retention_day_made.jsonl"),
+        ),
+        Msg::RetentionDayDropped => (
+            vec![Line::RetentionDayDropped {
+                day: "2026-11-23".to_owned(),
+            }],
+            include_str!("fixtures/retention_day_dropped.jsonl"),
+        ),
+        Msg::RetentionRowsDeleted => (
+            vec![Line::RetentionRowsDeleted {
+                day: "2026-11-23".to_owned(),
+                rows: 182_044,
+            }],
+            include_str!("fixtures/retention_rows_deleted.jsonl"),
+        ),
+        Msg::RetentionDeferred => (
+            vec![Line::RetentionDeferred {
+                day: "2026-11-23".to_owned(),
+                error: "error returned from database: canceling statement due to lock timeout"
+                    .to_owned(),
+            }],
+            include_str!("fixtures/retention_deferred.jsonl"),
+        ),
+        Msg::RetentionRefused => (
+            vec![Line::RetentionRefused {
+                rules: "kraken".to_owned(),
+                error: "error: V8: retention kraken/90: keeps more than the rule at 7 days"
+                    .to_owned(),
+            }],
+            include_str!("fixtures/retention_refused.jsonl"),
+        ),
     }
 }
 

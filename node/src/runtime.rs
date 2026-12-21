@@ -275,18 +275,19 @@ const STOP_LIMIT: Duration = Duration::from_secs(25);
 
 /// The kinds each stage stops, in order. Execute and quote are not task
 /// kinds yet, so stage 1 has none; with the `record` module off there is
-/// no writer, and stage 3 has none.
+/// no writer and no retention job, and stage 3 has none.
 fn stage_kinds(modules: &Modules) -> [Vec<TaskKind>; 3] {
-    let writer = if modules.has(Module::Record) {
+    let record = modules.has(Module::Record);
+    let mut two = vec![TaskKind::Ingest, TaskKind::Refresher, TaskKind::Sampler];
+    if record {
+        two.push(TaskKind::Retention);
+    }
+    let writer = if record {
         vec![TaskKind::Writer]
     } else {
         vec![]
     };
-    [
-        vec![],
-        vec![TaskKind::Ingest, TaskKind::Refresher, TaskKind::Sampler],
-        writer,
-    ]
+    [vec![], two, writer]
 }
 
 /// The stop, its clock started now, as `cause` is received: puts the loop

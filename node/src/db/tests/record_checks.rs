@@ -1,7 +1,10 @@
-//! Migration 2's record tables against PostgreSQL 18: every named check
-//! refuses its bad row and takes its widest good one, a `(run, seq)` written
-//! twice with `ON CONFLICT DO NOTHING` stores once, and the whole tree
-//! reverts to empty (`docs/node/records.md`, "The database").
+// cspell:word attcompression
+
+//! Migration 2's record tables and migration 3's raw tables against
+//! PostgreSQL 18: every named check refuses its bad row and takes its widest
+//! good one, a key written twice with `ON CONFLICT DO NOTHING` stores once,
+//! and the whole tree reverts to empty (`docs/node/records.md`, "The
+//! database"). The exchange raw rows go into one day the test makes.
 
 use sqlx::{Connection, PgConnection};
 
@@ -58,6 +61,29 @@ const PRINT: Row = &[
     ("base_decimals", "18"),
     ("quote_decimals", "6"),
     ("trade_id", "'t-1'"),
+];
+
+/// The day the raw rows are received on, and its partition.
+const DAY: &str = "2026-12-17";
+const DAY_TABLE: &str = "CREATE TABLE record_raw_exchange_20261217 PARTITION OF \
+     record_raw_exchange FOR VALUES FROM ('2026-12-17 00:00:00+00') TO ('2026-12-18 00:00:00+00')";
+
+const RAW_EXCHANGE: Row = &[
+    ("run", "1"),
+    ("seq", "5"),
+    ("venue", "'kraken'"),
+    ("market", "'kraken:ETH-USDC'"),
+    ("received", "'2026-12-17T12:00:00Z'"),
+    ("bytes", "'\\x7b7d'::bytea"),
+];
+
+const RAW_CHAIN: Row = &[
+    ("run", "1"),
+    ("seq", "6"),
+    ("venue", "'aerodrome-base'"),
+    ("market", "NULL"),
+    ("received", "now()"),
+    ("bytes", "'\\x00'::bytea"),
 ];
 
 /// `row` into `table`, each `(column, expression)` in `over` replacing its
@@ -257,10 +283,58 @@ const CASES: &[(&str, Row, Row, &str)] = &[
         &[("trade_id", "repeat('t', 201)")],
         "trade_id_length",
     ),
+    (
+        "record_raw_exchange",
+        RAW_EXCHANGE,
+        &[("venue", "''")],
+        "venue_length",
+    ),
+    (
+        "record_raw_exchange",
+        RAW_EXCHANGE,
+        &[("venue", "repeat('v', 101)")],
+        "venue_length",
+    ),
+    (
+        "record_raw_exchange",
+        RAW_EXCHANGE,
+        &[("market", "''")],
+        "market_length",
+    ),
+    (
+        "record_raw_exchange",
+        RAW_EXCHANGE,
+        &[("market", "repeat('m', 201)")],
+        "market_length",
+    ),
+    (
+        "record_raw_chain",
+        RAW_CHAIN,
+        &[("venue", "''")],
+        "venue_length",
+    ),
+    (
+        "record_raw_chain",
+        RAW_CHAIN,
+        &[("venue", "repeat('v', 101)")],
+        "venue_length",
+    ),
+    (
+        "record_raw_chain",
+        RAW_CHAIN,
+        &[("market", "''")],
+        "market_length",
+    ),
+    (
+        "record_raw_chain",
+        RAW_CHAIN,
+        &[("market", "repeat('m', 201)")],
+        "market_length",
+    ),
 ];
 
 /// The widest value each length or shape check takes, per table.
-const WIDEST: [(&str, Row, Row); 3] = [
+const WIDEST: [(&str, Row, Row); 5] = [
     (
         "record_node",
         NODE,
@@ -292,12 +366,30 @@ const WIDEST: [(&str, Row, Row); 3] = [
             ("trade_id", "repeat('t', 200)"),
         ],
     ),
+    (
+        "record_raw_exchange",
+        RAW_EXCHANGE,
+        &[
+            ("venue", "repeat('v', 100)"),
+            ("market", "repeat('m', 200)"),
+        ],
+    ),
+    (
+        "record_raw_chain",
+        RAW_CHAIN,
+        &[
+            ("venue", "repeat('v', 100)"),
+            ("market", "repeat('m', 200)"),
+        ],
+    ),
 ];
 
-const GOOD_ROWS: [(&str, Row); 4] = [
+const GOOD_ROWS: [(&str, Row); 6] = [
     ("record_gap", GAP),
     ("record_node", NODE),
     ("record_print", PRINT),
+    ("record_raw_chain", RAW_CHAIN),
+    ("record_raw_exchange", RAW_EXCHANGE),
     ("record_status", STATUS),
 ];
 
@@ -320,6 +412,32 @@ async fn every_record_check_refuses_its_row_in_postgres() {
     let mut conn = db::connect(&opener).await.expect("connect");
     let names: Vec<&str> = GOOD_ROWS.iter().map(|(t, _)| *t).collect();
     assert_eq!(record_tables(&mut conn).await, names);
+    // The migration makes no day; the exchange rows need one.
+    exec(&mut conn, DAY_TABLE).await;
+    assert!(RAW_EXCHANGE.iter().any(|(_, value)| value.contains(DAY)));
+    // A day takes the parent's compression.
+    let compression: String = sqlx::query_scalar(
+        "SELECT attcompression::text FROM pg_attribute \
+         WHERE attrelid = 'record_raw_exchange_20261217'::regclass AND attname = 'bytes'",
+    )
+    .fetch_one(&mut conn)
+    .await
+    .expect("compression");
+    assert_eq!(compression, "l");
+    // The two raw indexes beyond the keys.
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE indexname IN \
+         ('record_raw_exchange_received', 'record_raw_chain_market_received') ORDER BY indexname",
+    )
+    .fetch_all(&mut conn)
+    .await
+    .expect("indexes");
+    assert_eq!(indexes.len(), 2, "{indexes:?}");
+    assert!(
+        indexes[0].contains("USING btree (market, received)"),
+        "{indexes:?}"
+    );
+    assert!(indexes[1].contains("USING brin (received)"), "{indexes:?}");
 
     // Each case runs in a transaction rolled back after it. The good rows
     // go in, with no manifest row behind their market: no foreign key.
@@ -370,6 +488,14 @@ async fn every_record_check_refuses_its_row_in_postgres() {
         assert_eq!(stored, 1, "{table}");
     }
 
+    // A day the retention job detached and had not yet dropped is no
+    // partition, so the down file drops it by name.
+    exec(
+        &mut conn,
+        "CREATE TABLE record_raw_exchange_20261218 (LIKE record_raw_exchange)",
+    )
+    .await;
+
     // The whole tree reverts, rows and all, newest first, to no table.
     let done = db::revert(&opener, 0).await.expect("revert");
     let reverted = |version, description: &str| Reverted {
@@ -379,7 +505,11 @@ async fn every_record_check_refuses_its_row_in_postgres() {
     assert_eq!(
         done,
         RevertDone {
-            reverted: vec![reverted(2, "records"), reverted(1, "manifest")],
+            reverted: vec![
+                reverted(3, "raw"),
+                reverted(2, "records"),
+                reverted(1, "manifest")
+            ],
             rests_at: 0,
         }
     );

@@ -175,15 +175,72 @@ creates the four `record_` tables, which keep records for good; the writer's
   id. Indexed on market and time received, newest first. A trade id is not
   unique, since a venue can resend a trade.
 
-Every record table is keyed by `(run, seq)`: `run` is the run's start in
-microseconds, a name for the run rather than a time to read, and `seq` the
-record's place in it. A row written twice meets its own key, so an insert with
-`ON CONFLICT DO NOTHING` stores it once; a plain insert is refused. Each carries
-`stored_at`, the time of the insert.
-An amount is digits only, `0` or up to 39 digits with no leading zero, with
-its decimals beside it, 0 to 36. No record table refers to the manifest: a
-market is stored as its id. A word list that grows with the code (event and
-status words) is checked in code; the SQL checks only each word's shape.
+Migration 3 creates the two raw tables, each holding one message per row
+exactly as its venue sent it, with its venue, its market when it has one, the
+time received and the bytes, compressed with `lz4`. They exist for looking
+back and for replay; analysis reads the tables above, so these carry little
+built for querying:
+
+- **`record_raw_exchange`**: an exchange's messages, kept as long as the
+  retention rules say. Partitioned by `received`, one partition per UTC day,
+  `record_raw_exchange_YYYYMMDD`. Keyed by
+  `(received, run, seq)`, since PostgreSQL needs the partition column in the
+  key; a batch written twice carries the same `received`, so it still stores
+  once. A block-range index on `received` is the one index beyond the key.
+  There is no default partition, so a row for a day with no partition is
+  refused; the sink answers it as not yet available for a day from today on,
+  and as rejected for an earlier one, which the job never makes ("The sinks").
+- **`record_raw_chain`**: a chain venue's events, kept for good, keyed by
+  `(run, seq)` and indexed on market and time received.
+
+The migration makes no day. The **retention job**, a supervised task
+registered with the `record` module, runs at start and then once an hour, each
+run on a connection of its own, closed after:
+
+- **Days ahead.** It makes the partitions for today and the next seven UTC
+  days where no table of the day's name exists.
+- **The rules.** It reads `manifest_retention` itself each run and, for each
+  exchange venue the manifest lists, works out the age at which its raw
+  messages go, by the manifest's rules: a venue's own rows if it has any,
+  otherwise the rows with no venue, never a mix. The rows with no venue also
+  govern any venue the manifest does not list. Data of an age is governed by
+  the row with the largest `after_days` not above it, age counted in UTC days
+  from `received`; under `all` nothing goes, under `cuts` or `none` raw goes.
+  With no row, nothing is deleted. A set of rules with a row the manifest's
+  checks refuse (a hand edit) deletes nothing, and the job logs
+  `retention refused`. A rule naming a chain venue, or a venue the manifest
+  does not list, is always refused and holds no day back, since that venue has
+  no exchange rows.
+- **A day every venue has let go of** is dropped whole. It is first detached
+  without blocking inserts (`DETACH PARTITION … CONCURRENTLY`), then dropped,
+  each step waiting at most two seconds for a lock. A long read holds a drop
+  back, but inserts never queue behind it. PostgreSQL starts no detach while
+  another is pending, so a run finishes a pending detach first, and once a
+  detach gives up, it starts no other.
+- **A day only some venues have let go of** keeps its partition, and those
+  venues' rows are deleted from it. Every run deletes again from each such
+  day, reading it whole. Days from today on are only made.
+- **A step that gives up**, on its lock wait or on the statement limit of five
+  minutes (past the node's ordinary 10 seconds, since a delete reads a whole
+  day), leaves its day as it stands, and `retention deferred` says so. The next
+  run finishes a detach left pending and drops a day left detached. A pending
+  detach the rules no longer ask for is finished, and the day left detached
+  with its rows, never dropped and never attached again.
+- **A run that fails** otherwise is the task's failure: the supervisor's
+  ordinary backoff restarts it, and the node runs on.
+- **Samples** are not thinned: `cuts_every_secs` is read and not acted on
+  until the sample table exists.
+
+Every record table is keyed by `(run, seq)`, the exchange raw table with
+`received` before them: `run` is the run's start in microseconds, a name for the
+run rather than a time to read, and `seq` the record's place in it. A row
+written twice meets its own key, so an insert with `ON CONFLICT DO NOTHING`
+stores it once; a plain insert is refused. Each carries `stored_at`, the time of
+the insert. An amount is digits only, `0` or up to 39 digits with no leading
+zero, with its decimals beside it, 0 to 36. No record table refers to the
+manifest: a market is stored as its id. A word list that grows with the code
+(event and status words) is checked in code; the SQL checks only each word's
+shape.
 
 The SQL lint covers `node/migrations/` with one rule off there only: a
 keyword used as a column name (`name`, `quote`, `at` and the like),

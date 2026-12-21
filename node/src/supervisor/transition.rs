@@ -644,6 +644,7 @@ mod tests {
         for kind in [
             TaskKind::Writer,
             TaskKind::Sampler,
+            TaskKind::Retention,
             TaskKind::Refresher,
             TaskKind::Ingest,
         ] {

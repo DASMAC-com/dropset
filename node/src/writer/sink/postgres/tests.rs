@@ -16,7 +16,7 @@ use crate::model::{Amount, MarketId, Reason, VenueId};
 use crate::records::drops::fake::Kept;
 use crate::records::drops::Drops;
 use crate::records::fixtures;
-use crate::records::queue::{queue, VenueKind};
+use crate::records::queue::queue;
 
 /// A time with whole seconds and microseconds both, in this century.
 const T: u64 = 1_765_000_000_123_456;
@@ -113,10 +113,10 @@ async fn a_store_down_when_built_is_unavailable_at_the_first_write() {
 
 #[tokio::test]
 async fn a_batch_with_nothing_to_store_is_ok_without_connecting() {
-    // The store is down, and a raw message from a venue the manifest does
-    // not call an exchange counts as a kept record, like the sample.
+    // The store is down, and a sample has no table: it is noted as a kept
+    // record's drop.
     let (mut sink, records) = new_sink_for(down().await, None);
-    let batch = [stamped(1, 2, raw()), stamped(1, 3, fixtures::sample())];
+    let batch = [stamped(1, 3, fixtures::sample())];
     sink.write(&batch).await.expect("nothing to store");
     let drops = records.drops();
     assert_eq!(
@@ -126,7 +126,7 @@ async fn a_batch_with_nothing_to_store_is_ok_without_connecting() {
             drops.first_seq,
             drops.last_seq
         ),
-        (0, 2, 2, 3)
+        (0, 1, 3, 3)
     );
     assert!(sink.conn.is_none(), "connected for nothing");
 }
@@ -215,6 +215,18 @@ async fn the_sink_against_postgres_18() {
     db::migrate(&opener).await.expect("migrate");
     let opener = Arc::new(opener);
     let mut conn = db::connect(&opener).await.expect("connect");
+    // The day the raw messages are received on, as the retention job makes it.
+    let day = Day::of(UnixMicros(T));
+    exec(
+        &mut conn,
+        &format!(
+            "CREATE TABLE {} PARTITION OF record_raw_exchange FOR VALUES FROM ('{}') TO ('{}')",
+            day.table(),
+            day.iso(),
+            day.plus(1).iso()
+        ),
+    )
+    .await;
 
     every_kind_is_stored_field_for_field(&opener, &mut conn).await;
     a_repeated_batch_stores_once(&opener, &mut conn).await;
@@ -381,8 +393,26 @@ async fn every_kind_is_stored_field_for_field(opener: &Arc<Opener>, conn: &mut P
         (7, 3, 1, 4_096, 10, 13, (T + 4) as i64, (T + 5) as i64)
     );
 
-    // The raw message and the sample have no table: the one is noted as
-    // an exchange's drop, the other as a kept record's.
+    // The raw message goes to its day, byte for byte.
+    let stored: (String, Option<String>, i64, Vec<u8>) = sqlx::query_as(concat!(
+        "SELECT venue, market, ",
+        back!("received"),
+        ", bytes FROM record_raw_exchange WHERE run = 1"
+    ))
+    .fetch_one(&mut *conn)
+    .await
+    .expect("raw row");
+    assert_eq!(
+        stored,
+        (
+            "coinbase".into(),
+            Some(market.clone()),
+            T as i64,
+            b"{}".to_vec()
+        )
+    );
+
+    // The sample has no table: it is noted as a kept record's drop.
     let drops: Drops = records.drops();
     assert_eq!(
         (
@@ -391,10 +421,9 @@ async fn every_kind_is_stored_field_for_field(opener: &Arc<Opener>, conn: &mut P
             drops.first_seq,
             drops.last_seq
         ),
-        (1, 1, 3, 8)
+        (0, 1, 8, 8)
     );
-    let bytes = raw().size() + fixtures::sample().size();
-    assert_eq!(drops.dropped_bytes, bytes as u64);
+    assert_eq!(drops.dropped_bytes, fixtures::sample().size() as u64);
 }
 
 async fn a_repeated_batch_stores_once(opener: &Arc<Opener>, conn: &mut PgConnection) {
