@@ -1629,7 +1629,7 @@ def render_credits(read: dict, doc: bool) -> list[str]:
         if read["live"] > 1:
             expires += f" (first of {read['live']} grants)"
         rows.append(("expires", expires, None))
-    width = len(left)
+    width = max(len(left), len(spent))
     lines = [heading]
     for label, text, amount in rows:
         if doc:

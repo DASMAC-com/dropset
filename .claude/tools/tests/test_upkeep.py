@@ -3880,6 +3880,10 @@ class CreditsBlockTests(unittest.TestCase):
             ),
             ((0, json.dumps({"left_over": 1}), ""), "unexpected credits response"),
             ((0, "not json", ""), "unexpected credits response"),
+            (
+                (0, json.dumps({"left": 1, "live": 1}), ""),
+                "unexpected credits response",
+            ),
         ):
             step, terminal, _ = self.report(reply)
             self.assertTrue(step["ok"])

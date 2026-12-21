@@ -272,6 +272,8 @@ COST_STEPS = ("local-cost", "fleet-cost")
 # The credits step is the CREDITS block's alone: never a roll-call name, never
 # a line to look at.
 CREDITS_STEP = "credits"
+# What a live read's JSON must carry for the block to draw it.
+CREDITS_KEYS = ("live", "left", "spent", "initial", "closed_left", "estimated")
 # The analyst's item kinds (:func:`analyst_items`): a `fix` tick runs its one
 # command; an `operator` item only the operator can act on, its tick meaning
 # done; a `hand` tick sends the curator one line to file; a `failed` step's
@@ -1255,7 +1257,9 @@ def credits_reply(out: str) -> dict:
         parsed = json.loads(out)
     except ValueError as exc:
         return {**unexpected, "detail": str(exc)}
-    if isinstance(parsed, dict) and (parsed.get("live") == 0 or "left" in parsed):
+    if isinstance(parsed, dict) and (
+        parsed.get("live") == 0 or set(CREDITS_KEYS) <= parsed.keys()
+    ):
         return parsed
     return unexpected
 
