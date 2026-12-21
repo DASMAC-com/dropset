@@ -46,7 +46,7 @@ def extract(body: str) -> tuple[str, int | None, list[str]]:
 
 
 _PART_RE = re.compile(
-    r"^\*\*Part estimate\*\*: \\?~([\d,]+) changed lines, \\?~([\d,]+) in tests\s*$"
+    r"^\*\*Part estimate\*\*: \\?~(\d[\d,]*) changed lines, \\?~(\d[\d,]*) in tests\s*$"
 )
 _FINGERPRINT_RE = re.compile(r"^\*\*Fingerprint\*\*:")
 

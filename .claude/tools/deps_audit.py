@@ -77,8 +77,8 @@ restore all three (``import`` once per ecosystem) before the next audit.
 **The advisory list.** ``--json`` prints the actionable set: ``advisories``,
 the live unignored rows, as ``id``, ``ecosystem`` (``rust`` / ``javascript`` /
 ``actions``), ``severity``, ``package``, ``fixed`` (``null`` with no patched
-release) and ``ignored``, plus ``version`` and ``title``; ``fixed`` and
-``unfixed``, the live ids split by whether a fix exists; ``ignored_count``;
+release) and ``ignored``, plus ``version`` and ``title``; ``fixed_ids`` and
+``unfixed_ids``, the live ids split by whether a fix exists; ``ignored_count``;
 and the due and stale ignores, pins and stale images. ``--json --full`` adds
 the ignored rows and the ranked ``findings``. A yanked crate's fix is
 ``cargo update``, never an ignore tick.
@@ -1006,8 +1006,8 @@ def actionable(summary: dict) -> dict:
         if k not in ("findings", "advisories", "ignored")
     }
     out["advisories"] = live
-    out["fixed"] = [a["id"] for a in live if a["fixed"]]
-    out["unfixed"] = [a["id"] for a in live if not a["fixed"]]
+    out["fixed_ids"] = [a["id"] for a in live if a["fixed"]]
+    out["unfixed_ids"] = [a["id"] for a in live if not a["fixed"]]
     out["ignored_count"] = len(summary.get("ignored", []))
     return out
 

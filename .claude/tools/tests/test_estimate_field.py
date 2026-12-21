@@ -71,6 +71,15 @@ class CheckPartsTests(unittest.TestCase):
             "sum to 300", ef.check_parts(part(200, 80, "a") + part(100, 30, "b"))
         )
 
+    def test_a_fenced_fingerprint_is_not_a_part(self):
+        body = "```\n**Fingerprint**: a:x\n**Fingerprint**: a:y\n```\n"
+        self.assertIsNone(ef.check_parts(body))
+
+    def test_a_malformed_size_is_not_a_part_line(self):
+        body = part(10, 5, "a") + "**Fingerprint**: dom:b\n"
+        body += "**Part estimate**: ~, changed lines, ~1 in tests\n"
+        self.assertIn("2 parts but 1", ef.check_parts(body))
+
     def test_tests_cannot_exceed_the_part(self):
         body = (
             part(50, 80, "a")

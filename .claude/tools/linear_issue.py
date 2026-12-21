@@ -1101,8 +1101,9 @@ def check_estimate(body: str) -> None:
 def check_part_estimates(body: str) -> None:
     """Refuse a multi-part body filed by hand without one size per part.
 
-    Only the ``create`` body-file path (the ratify-staged filing step's too)
-    runs it: the bump and trim writers size their own parts
+    Only the ``create`` command runs it, on a ``--body-file`` and on each
+    ``--body-dir`` file (the ratify-staged filing step's forms); ``create_issue``
+    and ``append`` do not, so the bump and trim writers size their own parts
     (``estimate_field.check_parts`` holds the rule).
     """
     problem = estimate_field.check_parts(body)
@@ -1714,13 +1715,15 @@ def run(argv: list[str]) -> int:
             verb = "would file" if args.dry_run else "filed"
             print(f"linear-issue | {verb} {filed} issue(s)", file=sys.stderr)
             return 0
+        body = _read_file(args.body_file)
+        check_part_estimates(body)
         print(
             create_issue(
                 api_key,
                 team_id=team,
                 project_id=project,
                 title=args.title,
-                body=_read_file(args.body_file),
+                body=body,
                 state=args.state,
                 milestone=args.milestone,
                 priority=args.priority,

@@ -211,8 +211,8 @@ class ParseTests(unittest.TestCase):
         self.assertTrue(all(not a["ignored"] for a in view["advisories"]))
         self.assertEqual(view["ignored_count"], len(s["ignored"]))
         live = {a["id"] for a in view["advisories"]}
-        self.assertEqual(set(view["fixed"]) | set(view["unfixed"]), live)
-        self.assertIn("yanked:spin@0.9.8", view["fixed"])
+        self.assertEqual(set(view["fixed_ids"]) | set(view["unfixed_ids"]), live)
+        self.assertIn("yanked:spin@0.9.8", view["fixed_ids"])
         self.assertLess(len(json.dumps(view)), len(json.dumps(s)))
 
     def test_pnpm_keys_by_ghsa_and_folds_findings(self):
