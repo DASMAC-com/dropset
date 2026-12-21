@@ -405,14 +405,35 @@ is `true` it imports the cluster's resource id, so the stack delete
 also needs that switch `false` first, which removes the prod node's
 database login. A major version upgrade (18 to 19) is a
 template change too: the cluster does not set `AllowMajorVersionUpgrade`,
-so a major `EngineVersion` alone fails the update. Before that upgrade, drop
-the event trigger `node_read_select` (below) through the Data API: AWS asks
-for event triggers to be deleted before a major version upgrade of RDS for
-PostgreSQL. After it, deploy once more with `RoleRevision` raised by one,
+so a major `EngineVersion` alone fails the update, and it replaces the cluster
+parameter group (below), whose family follows the major version. Before that
+upgrade, drop the event trigger `node_read_select` (below) through the Data API:
+AWS asks for event triggers to be deleted before a major version upgrade of RDS
+for PostgreSQL. After it, deploy once more with `RoleRevision` raised by one,
 which re-runs the role's statements and so declares the trigger again; a
-prefixed table created in between gets its grant at that deploy. RDS
-applies minor upgrades itself, so the running version can be ahead of
-`EngineVersion`.
+prefixed table created in between gets its grant at that deploy. The extensions
+`pg_stat_statements`, `pg_cron`, `aws_s3` and `aws_commons` stay in place
+through the upgrade but keep their old versions, since the statements only make
+a missing one: after it, run `ALTER EXTENSION <name> UPDATE` on each through the
+Data API. RDS applies minor upgrades itself, so the running version can be ahead
+of `EngineVersion`.
+
+**The statement statistics need a restart.** The cluster parameter group
+`ProdClusterParameterGroup` preloads `pg_stat_statements` and `pg_cron` (the
+list replaces Aurora's default, `pg_stat_statements` alone), turns
+`track_io_timing` on and `pg_stat_statements.track_utility` off, so a day
+partition's drop is not recorded as a new statement each day, and sets
+`cron.database_name` to `DatabaseName`, so `pg_cron` keeps its metadata, and
+runs its jobs, in the node's database. The preload list and `cron.database_name`
+take effect only when the instance restarts, a short outage; the prod database
+is not relied on yet, so the restart costs nothing today, but it will once the
+node writes to it. If `SHOW shared_preload_libraries` does not name both
+libraries after the deploy that attaches or changes the group (the parameter
+group's status reads `pending-reboot`), reboot the writer
+(`aws rds reboot-db-instance --db-instance-identifier dropset-node-prod-1`),
+then deploy again with `RoleRevision` raised by one: `pg_cron` cannot be made
+before its library is loaded, so until then the statements skip it with a notice
+and make the other two extensions.
 
 **The node has no database password.** It logs in as the database user `node`
 with its task role: the foundation's `database` policy, present once
@@ -447,6 +468,14 @@ database (a `CONNECT` aside), and every default privilege naming it, is revoked,
 as is every membership, by its grantor; what `PUBLIC` holds (`CONNECT` and
 `TEMPORARY` on the database, `USAGE` on the schema, types and languages,
 `EXECUTE` on a routine granted to `PUBLIC`) it keeps.
+
+The same statements declare the role `node_stats`, which the statistics job
+runs as, and the extensions `pg_stat_statements`, `pg_cron` and `aws_s3` (with
+`aws_commons`), each made when missing. `node_stats` cannot log in (no `LOGIN`,
+no password, no `rds_iam`), has no setting in any database, is a member of
+`pg_read_all_stats` alone, so it reads every role's statement text in
+`pg_stat_statements`, and holds no grant on any object: nothing on a `record_*`
+or `manifest_*` table. `node_read` gains nothing from either.
 
 The set-up function connects as the master user, since only the master may
 create the role and grant on others' tables, but it runs only the statements it
@@ -503,6 +532,10 @@ the catalog and returns one row per departure from the declaration above
 (table or column privileges, role attributes, settings, memberships, `CREATE`
 on the schema or the database, default privileges, the event trigger), so an
 empty result is a pass. It assumes the default `ReaderSchema`, `public`.
+`infra/aws/checks/node-stats.sql`, run the same way, checks the statement
+statistics: the preload list, the two tracking settings, `cron.database_name`,
+the four extensions, and `node_stats` (unable to log in, a member of
+`pg_read_all_stats` alone, no setting and no grant).
 
 The `node` user is still created by hand, by the database-creation chore,
 which also makes it owner of its schema and picks the database it lives in.
