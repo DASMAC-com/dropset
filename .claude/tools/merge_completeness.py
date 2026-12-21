@@ -87,7 +87,11 @@ sides are only sized; read those by slice.
 **A deliberate edit is not a loss.** A line counts as surviving when its tokens
 run contiguously through the resolution (joined into a longer line, or the
 paragraph rewrapped) or appear in order inside one resolution line; a line of
-fewer than two tokens matches only verbatim. A line the resolution replaced
+fewer than two tokens matches only verbatim. Two limits stay, named so a COMPLETE
+is read with them: a resolution holding both parents' tokens plus one more (a
+stale "four kinds" count listing five) reads as surviving, and a lost line that
+is near-identical to a kept sibling (two match arms differing in one token of
+six) reads ``reworded?``. A line the resolution replaced
 with the *other* parent's wording of it is reported ``reworded?`` and does not
 fail the check. A wording neither parent wrote stays a loss, which is what keeps
 the "all four kinds" case forced.
@@ -152,7 +156,7 @@ _REFLOW_LOOSE_TOKENS = 3
 # The share of tokens, both ways, that the other parent's line must carry for a
 # missing line to read as "reworded?" rather than lost, and the shortest line
 # that can.
-_REWORD_OVERLAP = 0.6
+_REWORD_OVERLAP = 0.75
 _REWORD_MIN_TOKENS = 4
 
 
@@ -211,7 +215,7 @@ def reworded_in(key: str, resolution: str, other_added: dict[str, str]) -> bool:
     reflow, this does not prove the line survived.
     """
     wanted = set(key.split())
-    if len(key.split()) < _REWORD_MIN_TOKENS:
+    if len(wanted) < _REWORD_MIN_TOKENS:
         return False
     for raw in resolution.splitlines():
         candidate = set(raw.split())

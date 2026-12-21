@@ -172,18 +172,28 @@ class RewordedLineTests(unittest.TestCase):
     def test_the_other_parents_wording_taken_is_the_residue_not_a_loss(self):
         # The resolution kept the base's phrasing of the same sentence, so the
         # branch's own line reads as missing while its meaning was taken.
-        ours = self.BASE + "this keeps all four kinds of fee\n"
-        theirs = self.BASE + "this keeps every one of the four kinds\n"
-        resolution = self.BASE + "this keeps every one of the four kinds\n"
+        ours = self.BASE + "the cache keeps all four kinds of fee\n"
+        theirs = self.BASE + "the cache holds all four kinds of fee\n"
+        resolution = self.BASE + "the cache holds all four kinds of fee\n"
         v = audit(self.BASE, ours, theirs, resolution)
         self.assertTrue(v["complete"])
-        self.assertEqual(v["ours"]["reworded"], ["this keeps all four kinds of fee"])
+        self.assertEqual(
+            v["ours"]["reworded"], ["the cache keeps all four kinds of fee"]
+        )
         self.assertTrue(any("reworded?" in line for line in report(v, "a", "b")))
 
+    def test_two_sibling_arms_differing_in_two_tokens_are_not_a_reword(self):
+        ours = self.BASE + "Kind::A => self.handle(a, b, c),\n"
+        theirs = self.BASE + "Kind::B => self.handle(a, b, d),\n"
+        resolution = self.BASE + "Kind::B => self.handle(a, b, d),\n"
+        v = audit(self.BASE, ours, theirs, resolution)
+        self.assertFalse(v["complete"])
+        self.assertEqual(v["ours"]["reworded"], [])
+
     def test_a_third_wording_neither_parent_wrote_is_still_lost(self):
-        ours = self.BASE + "this keeps all four kinds of fee\n"
-        theirs = self.BASE + "this keeps every one of the four kinds\n"
-        resolution = self.BASE + "this keeps all five kinds of fee\n"
+        ours = self.BASE + "the cache keeps all four kinds of fee\n"
+        theirs = self.BASE + "the cache holds all four kinds of fee\n"
+        resolution = self.BASE + "the cache keeps all five kinds of fee\n"
         v = audit(self.BASE, ours, theirs, resolution)
         self.assertFalse(v["complete"])
         self.assertEqual(v["ours"]["reworded"], [])
