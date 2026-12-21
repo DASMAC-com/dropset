@@ -224,7 +224,7 @@ run on a connection of its own, closed after:
   table with its set, in the table's comment, and a run whose set matches the
   mark leaves the day unread. Any attached day not marked with its current set
   is owed a delete, so a run missed, a node down or a delete that gave up is
-  caught up by the next run, and a rule change that grows the set deletes
+  caught up by the next run, and a rule change that changes the set deletes
   again once. Yesterday is deleted every run and never marked, since a late
   row may still reach it. Days from today on are only made.
 - **A step that gives up**, on its lock wait or on the statement limit of five

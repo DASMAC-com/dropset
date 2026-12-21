@@ -166,6 +166,19 @@ impl PostgresSink {
         self.clock = clock;
         self
     }
+
+    /// Whether the record is an exchange raw message for one of `days`.
+    fn falls_in(&self, stamped: &Stamped, days: &[String]) -> bool {
+        match &stamped.record {
+            Record::Raw {
+                venue, received, ..
+            } => {
+                (self.kind_of)(venue) == Some(VenueKind::Exchange)
+                    && days.contains(&Day::of(*received).table())
+            }
+            _ => false,
+        }
+    }
 }
 
 impl Sink for PostgresSink {
@@ -203,21 +216,6 @@ impl Sink for PostgresSink {
         self.records
             .not_stored(no_table, |venue| (self.kind_of)(venue));
         Ok(())
-    }
-}
-
-impl PostgresSink {
-    /// Whether the record is an exchange raw message for one of `days`.
-    fn falls_in(&self, stamped: &Stamped, days: &[String]) -> bool {
-        match &stamped.record {
-            Record::Raw {
-                venue, received, ..
-            } => {
-                (self.kind_of)(venue) == Some(VenueKind::Exchange)
-                    && days.contains(&Day::of(*received).table())
-            }
-            _ => false,
-        }
     }
 }
 

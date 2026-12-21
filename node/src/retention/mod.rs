@@ -4,8 +4,9 @@
 //! days, reads the retention rules from the manifest's rows itself, and
 //! lets go of each day the rules let go of: a day every venue has let go of
 //! is dropped whole, and from a day only some have, those venues' rows are
-//! deleted, once per venue set. It does not thin samples: `cuts_every_secs` is read and not acted
-//! on until the sample table exists. See `docs/node/records.md`, "The database".
+//! deleted, once per venue set. It does not thin samples: `cuts_every_secs`
+//! is read and not acted on until the sample table exists. See
+//! `docs/node/records.md`, "The database".
 //!
 //! Each run opens its own connection through the opener and closes it after.
 //! A failed run is the task's failure, so the supervisor's ordinary backoff
@@ -224,10 +225,10 @@ impl RetentionParts {
     /// `venue`, a delete reads the whole day, so a day whose delete is done
     /// is marked with the plan, in its table's comment, and a later run whose
     /// plan matches the mark leaves it unread. What is still owed is every
-    /// attached day whose plan's mark it does not carry: a delete that gave
-    /// up, a run missed or a node down when the day came due, and a rule
-    /// change that grows the set, each done at the next run. Yesterday is
-    /// deleted and left unmarked, since a late row may still reach it.
+    /// attached day not marked with its plan: a delete that gave up, a run
+    /// missed or a node down when the day came due, and a rule change that
+    /// changes the set, each done at the next run. Yesterday is deleted and
+    /// left unmarked, since a late row may still reach it.
     async fn delete_once(
         &self,
         conn: &mut PgConnection,
@@ -243,8 +244,9 @@ impl RetentionParts {
             Plan::Keep | Plan::Drop => return Ok(()),
         };
         let sql = format!("DELETE FROM {table} WHERE {sql}");
-        // The venues come sorted from the schedule, so a set has one mark.
-        let mark = format!("retention {what}: {}", venues.join(","));
+        // The venues come sorted from the schedule, so a set has one mark;
+        // each is quoted, so no two sets share one.
+        let mark = format!("retention {what}: {venues:?}");
         if marked == Some(mark.as_str()) {
             return Ok(());
         }

@@ -3,10 +3,10 @@
 //! `Unavailable` until it is, an empty rule table drops nothing, a day is
 //! dropped and a day's released venues deleted, a late row for a dropped day
 //! left out of its batch, a released day read once and an owed one caught
-//! up, a refused rule set holds
-//! back only its own venues, and a long read makes a drop give up without
-//! holding up inserts. `#[ignore]`d like every container test; `make
-//! test-postgres` runs it. The cases share one container, in order.
+//! up, a refused rule set holds back only its own venues, a long read makes
+//! a drop give up without holding up inserts, and yesterday is deleted from
+//! every run. `#[ignore]`d like every container test; `make test-postgres`
+//! runs it. The cases share one container, in order.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -170,6 +170,7 @@ async fn the_retention_job_against_postgres_18() {
     a_refused_rule_set_deletes_nothing_for_its_venues(&opener, &job, &mut conn).await;
     a_released_venue_is_deleted_and_a_loose_day_left_alone(&opener, &job, &mut conn).await;
     a_long_read_makes_the_drop_give_up_not_inserts_wait(&opener, &job, &mut conn).await;
+    yesterday_is_deleted_from_every_run_and_never_marked(&opener, &job, &mut conn).await;
     conn.close().await.expect("close");
 }
 
@@ -348,7 +349,7 @@ async fn a_released_day_is_read_once_and_an_owed_one_caught_up(
     let marks = day_marks(conn).await.expect("marks");
     assert_eq!(
         marks.get(&day).map(String::as_str),
-        Some("retention deleted all but: kraken")
+        Some("retention deleted all but: [\"kraken\"]")
     );
 }
 
@@ -534,4 +535,38 @@ async fn a_long_read_makes_the_drop_give_up_not_inserts_wait(
         "{lines:?}"
     );
     assert!(!days(conn).await.contains(&oldest));
+}
+
+async fn yesterday_is_deleted_from_every_run_and_never_marked(
+    opener: &Arc<Opener>,
+    job: &Job,
+    conn: &mut PgConnection,
+) {
+    // Yesterday made, as the job saw it then, and kraken's raw going at 1 day.
+    job.on(TODAY.plus(-1)).run().await;
+    job.on(TODAY);
+    exec(
+        conn,
+        "INSERT INTO manifest_retention (venue, after_days, keep) VALUES \
+         ('kraken', 0, 'all'), ('kraken', 1, 'none')",
+    )
+    .await;
+    let yesterday = TODAY.plus(-1);
+    let row = "SELECT count(*) FROM record_raw_exchange WHERE run = 8";
+    let deleted = (
+        "retention rows deleted".to_owned(),
+        format!("Text({:?})", yesterday.iso()),
+    );
+    // A late row may still reach yesterday, so each run deletes again.
+    for seq in 1..=2 {
+        sink(opener)
+            .write(&[stamped(8, seq, raw("kraken", noon(yesterday)))])
+            .await
+            .expect("a row");
+        let lines = job.run().await;
+        assert!(lines.contains(&deleted), "{lines:?}");
+        assert_eq!(count(conn, row).await, 0);
+        let marks = day_marks(conn).await.expect("marks");
+        assert!(!marks.contains_key(&yesterday), "{marks:?}");
+    }
 }
