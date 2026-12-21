@@ -1195,6 +1195,7 @@ def step_cost(ctx: Ctx) -> None:
         ok_rcs=(0,),
         timeout=TIMEOUT_COST,
     )
+    sessions = None
     if local is not None:
         rows = local_cost_rows(local)
         sessions = stored_sessions(ctx.base, local)
@@ -1248,7 +1249,7 @@ def step_cost(ctx: Ctx) -> None:
             ok=bool(days) and not unreadable,
             kind=ATTENTION if flagged else CLEAN,
             days=[cost_day_line(d, s) for d, s in days],
-            drift=drift_line(report, days, flagged),
+            drift=drift_line(report, days, flagged, (sessions or {}).get("dev_day")),
         )
     step_credits(ctx, aws_down)
     step_database(ctx, aws_down)
@@ -1348,17 +1349,20 @@ def step_spend_guard(ctx: Ctx, aws_down: str | None) -> None:
     )
 
 
-def drift_line(report: dict, days: list, flagged: list[str]) -> str:
+def drift_line(
+    report: dict, days: list, flagged: list[str], dev_day: str | None = None
+) -> str:
     """The COST block's one drift line: the flagged settled days, or the
-    newest day's figure when none is, ``drift: no settled day past 15% (11-29
-    at -12.0%, provisional)``."""
+    figure of ``dev_day`` (the table's last dev session; the newest day when
+    the reconcile holds none such) when none is flagged, ``drift: no settled
+    day past 15% (11-29 at -12.0%, provisional)``."""
     tolerance = f"{report.get('tolerance', 0):.0%}"
     drift = {d: (s.get("reconcile") or {}).get("drift") for d, s in days}
     if flagged:
         named = ", ".join(f"{d[5:]} at {fleet_cost.pct(drift[d])}" for d in flagged)
         text = f"drift: {len(flagged)} settled day(s) past {tolerance} ({named})"
     elif days:
-        day, summary = days[-1]
+        day, summary = next((d for d in days if d[0] == dev_day), days[-1])
         mark = ", provisional" if summary.get("provisional") else ""
         text = (
             f"drift: no settled day past {tolerance} "
@@ -2263,21 +2267,27 @@ def entry_lines(steps: list[dict], doc: bool) -> list[str]:
 
 
 # Named days keep their own row whatever they spent: the operator reads them by
-# name, and a zero today early in the morning is the usual case.
-NAMED_DAYS = ("yesterday", "today so far")
+# name, and a zero today early in the morning is the usual case. The last dev
+# day (the newest complete day with a recorded session) is the other.
+NAMED_DAYS = ("today so far",)
+DEV_DAY_LABEL = "last dev session"
 
 
-def _is_zero(row: dict) -> bool:
+def _is_zero(row: dict, dev_day: str | None = None) -> bool:
     """A day that folds into a range row: no spend on any column (an unread
-    billed figure counts as none), and not one of the named days."""
-    if row.get("label") in NAMED_DAYS:
+    billed figure counts as none), and not a named day or the last dev day."""
+    if row.get("label") in NAMED_DAYS or row.get("day") == dev_day:
         return False
     return not (row.get("billed") or row.get("metered") or row.get("subscription"))
 
 
-def cost_rows(table: dict) -> list[tuple[str, list[str], dict]]:
+def cost_rows(
+    table: dict, dev_day: str | None = None
+) -> list[tuple[str, list[str], dict]]:
     """``(label, cells, row)`` per local day, a run of zero-spend days one
-    range row of dashes; the last row is the seven-day total."""
+    range row of dashes; the last row is the seven-day total. The row of
+    ``dev_day`` is labelled ``last dev session`` beside its date, never a
+    second copy of it."""
     money = fleet_cost.money
     out: list[tuple[str, list[str], dict]] = []
     run: list[dict] = []
@@ -2294,12 +2304,14 @@ def cost_rows(table: dict) -> list[tuple[str, list[str], dict]]:
             run.clear()
 
     for row in table.get("days", []):
-        if _is_zero(row):
+        if _is_zero(row, dev_day):
             run.append(row)
             continue
         flush()
         label = row["label"]
-        if label not in NAMED_DAYS:
+        if row["day"] == dev_day:
+            label = f"{DEV_DAY_LABEL} {row['day'][5:]}"
+        elif label not in NAMED_DAYS:
             label = f"{label} {row['day'][5:]}"
         billed = money(row["billed"]) if row["billed"] is not None else "n/a"
         cells = [billed, money(row["metered"]), money(row["subscription"])]
@@ -2340,7 +2352,8 @@ def cost_lines(steps: list[dict], doc: bool, title: str = "COST") -> list[str]:
     lines = [cost_caption(table, title)]
     lead = "- " if doc else "  "
     if table:
-        rows = cost_rows(table)
+        dev_day = (local.get("sessions") or {}).get("dev_day")
+        rows = cost_rows(table, dev_day)
         heads = ["Day", "Billed", "Metered", "Subscription"]
         if doc:
             for label, cells, _ in rows:
@@ -2360,6 +2373,8 @@ def cost_lines(steps: list[dict], doc: bool, title: str = "COST") -> list[str]:
     sessions = local.get("sessions")
     if sessions:
         lines += [""] + session_lines(sessions, doc)
+    elif table:
+        lines += ["", lead + "Sessions: none recorded in the last 7 days"]
     return lines
 
 
@@ -2404,19 +2419,17 @@ SESSION_FIELDS = (
 
 
 def stored_sessions(base: Path, table: dict) -> dict | None:
-    """The sessions of the table's yesterday and of its seven complete days,
-    read from the stored digests; ``None`` when no digest holds any. A digest
-    from before the role-and-model record leaves no fields, which read as a
-    plain task."""
+    """The sessions of the last dev day (the newest complete day whose digest
+    holds a session, named ``dev_day``) and of the seven complete days, read
+    from the stored digests; ``None`` when no digest holds any. A digest from
+    before the role-and-model record leaves no fields, which read as a plain
+    task."""
     days = [r["day"] for r in table.get("days", []) if r.get("label") != "today so far"]
-    yesterday = next(
-        (r["day"] for r in table.get("days", []) if r.get("label") == "yesterday"),
-        None,
-    )
-    if not days or yesterday is None:
+    if not days:
         return None
     directory = base / session_digest.DIGEST_DIR
-    day, week, loaded = [], [], 0
+    by_day: dict[str, list[dict]] = {}
+    week, loaded = [], 0
     for date in days:
         try:
             twin = session_digest.load_twin(directory / f"digest-{date}.json")
@@ -2433,12 +2446,18 @@ def stored_sessions(base: Path, table: dict) -> dict | None:
             if record["role"] is None and verb in session_digest.ROLES:
                 record["role"] = verb
             week.append(record)
-            if date == yesterday:
-                day.append(record)
+            by_day.setdefault(date, []).append(record)
     if not week:
         return None
+    dev_day = max(by_day)
     label = "7 days" if loaded == len(days) else f"7 days ({loaded} of {len(days)})"
-    return {"date": yesterday[5:], "day": day, "week": week, "week_label": label}
+    return {
+        "date": dev_day[5:],
+        "dev_day": dev_day,
+        "day": by_day[dev_day],
+        "week": week,
+        "week_label": label,
+    }
 
 
 def database_lines(rows: list[str], doc: bool) -> list[str]:
@@ -2822,6 +2841,23 @@ def item_lines(items: list[dict], doc: bool) -> list[str]:
         out += [f"   - {d}" for d in detail[:LIST_CAP]]
         if len(detail) > LIST_CAP:
             out.append(f"   - and {len(detail) - LIST_CAP} more")
+    return out
+
+
+def tick_labels(items: list[dict]) -> list[dict]:
+    """``{"id", "label"}`` per item, for the analyst's one ask: the label is
+    the item's row name alone, never the report's item number (which the
+    dialog's own numbering would contradict); ``id`` stays beside it so a tick
+    maps back to its item. Items sharing a row name read ``name (1 of 3)``."""
+    names = [i["row"] for i in items]
+    seen: dict[str, int] = {}
+    out = []
+    for it, name in zip(items, names):
+        seen[name] = seen.get(name, 0) + 1
+        label = name
+        if names.count(name) > 1:
+            label = f"{name} ({seen[name]} of {names.count(name)})"
+        out.append({"id": it["id"], "label": label})
     return out
 
 
@@ -3301,6 +3337,11 @@ def run(argv: list[str]) -> int:
         "--folds", type=int, default=0, help="parts folded into open issues"
     )
     sub.add_parser("fold-today", help="the scheduler's fold line (no network read)")
+    sub.add_parser(
+        "tick-labels",
+        help="each stored item's id and its ask label, the row name alone "
+        "(no network read)",
+    )
     p_prune = sub.add_parser(
         "prune",
         help="only the cleanup steps (PR set, board, prune, notifications); "
@@ -3337,6 +3378,16 @@ def run(argv: list[str]) -> int:
         return 0
     if args.cmd == "fold-today":
         print(fold_today(fold_stamp_path(base), now))
+        return 0
+    if args.cmd == "tick-labels":
+        try:
+            listed = json.loads(items_path(base).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            print(
+                f"upkeep: refused — no item list: {first_line(str(e))}", file=sys.stderr
+            )
+            return 2
+        print(json.dumps(tick_labels(listed.get("items", [])), indent=2))
         return 0
     if args.cmd == "run" and args.if_stale:
         seen = ran_today(stamp_path(base), now)

@@ -354,6 +354,78 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(sorted(s["session_id"] for s in again["week"]), ["w", "y"])
             self.assertIsNone(upkeep.stored_sessions(base / "none", self.TABLE))
 
+    def _digests(self, base, dates):
+        directory = base / upkeep.session_digest.DIGEST_DIR
+        directory.mkdir(parents=True)
+        for date in dates:
+            twin = {"sessions": [{"session_id": date, "role": "task", "turns": 5}]}
+            (directory / f"digest-{date}.json").write_text(json.dumps(twin))
+
+    def test_a_gap_after_the_last_dev_day_leaves_no_blank_column(self):
+        # TABLE's yesterday is 11-29; sessions only on 11-23 and 11-27.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            self._digests(base, ("2026-11-23", "2026-11-27"))
+            found = upkeep.stored_sessions(base, self.TABLE)
+            self.assertEqual(found["dev_day"], "2026-11-27")
+            self.assertEqual(found["date"], "11-27")
+            self.assertEqual([s["session_id"] for s in found["day"]], ["2026-11-27"])
+            step = {"step": "local-cost", "table": self.TABLE, "sessions": found}
+            lines = upkeep.cost_lines([step], False)
+            title = next(line for line in lines if line.startswith("Sessions"))
+            self.assertIn("11-27", title)
+            rows = [line.split() for line in lines]
+            # The day with sessions is its own labelled row, though it spent
+            # nothing, and its dated row is not printed a second time.
+            self.assertIn(["last", "dev", "session", "11-27"], [r[:4] for r in rows])
+            self.assertNotIn(["Fri", "11-27"], [r[:2] for r in rows])
+
+    def test_yesterday_with_sessions_is_the_last_dev_session_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            self._digests(base, ("2026-11-27", "2026-11-29"))
+            found = upkeep.stored_sessions(base, self.TABLE)
+            self.assertEqual(found["dev_day"], "2026-11-29")
+            rows = upkeep.cost_rows(self.TABLE, found["dev_day"])
+            labels = [r[0] for r in rows]
+            self.assertIn("last dev session 11-29", labels)
+            self.assertNotIn("yesterday", " ".join(labels))
+            # The row carries that day's own figures, once.
+            row = next(r for r in rows if r[0].startswith("last dev"))
+            self.assertEqual(row[1][0], "$163.25")
+            self.assertEqual(sum(label.endswith("11-29") for label in labels), 1)
+
+    def test_the_drift_line_names_the_last_dev_day(self):
+        days = [
+            ("2026-11-27", {"reconcile": {"drift": 0.01}}),
+            ("2026-11-29", {"reconcile": {"drift": 0.02}}),
+        ]
+        line = upkeep.drift_line({"tolerance": 0.15}, days, [], "2026-11-27")
+        self.assertIn("(11-27 at", line)
+        # A last dev day the reconcile does not hold falls back to the newest.
+        line = upkeep.drift_line({"tolerance": 0.15}, days, [], "2026-11-20")
+        self.assertIn("(11-29 at", line)
+
+    def test_tick_labels_are_the_row_name_without_the_item_number(self):
+        items = [
+            {"id": 6, "row": "purge"},
+            {"id": 8, "row": "disk"},
+            {"id": 10, "row": "disk"},
+            {"id": 9, "row": "disk"},
+        ]
+        got = upkeep.tick_labels(items)
+        self.assertEqual([g["id"] for g in got], [6, 8, 10, 9])
+        self.assertEqual(
+            [g["label"] for g in got],
+            ["purge", "disk (1 of 3)", "disk (2 of 3)", "disk (3 of 3)"],
+        )
+        self.assertFalse(any(ch.isdigit() for ch in got[0]["label"]))
+
+    def test_no_session_in_the_window_says_so_in_one_line(self):
+        step = {"step": "local-cost", "table": self.TABLE, "sessions": None}
+        lines = upkeep.cost_lines([step], False)
+        self.assertIn("  Sessions: none recorded in the last 7 days", lines)
+
     def test_no_rendered_line_passes_the_column_cap(self):
         """Long values in every block — a step line, its parts, a list item, a
         by-verb list, a pre-launch note — fit 100 columns in both copies."""
