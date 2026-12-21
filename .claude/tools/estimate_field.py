@@ -45,6 +45,52 @@ def extract(body: str) -> tuple[str, int | None, list[str]]:
     return "\n".join(kept).rstrip(), total, raw
 
 
+_PART_RE = re.compile(
+    r"^\*\*Part estimate\*\*: \\?~([\d,]+) changed lines, \\?~([\d,]+) in tests\s*$"
+)
+_FINGERPRINT_RE = re.compile(r"^\*\*Fingerprint\*\*:")
+
+
+def check_parts(body: str) -> str | None:
+    """The refusal text for a multi-part body whose sizes are not per part, or
+    ``None``. One ``**Fingerprint**:`` is one part; with two or more, each
+    carries ``**Part estimate**: ~<n> changed lines, ~<t> in tests`` (``t`` the
+    tests' share of ``n``), and the ``**Estimate**`` line is the sum of the ``n``.
+    """
+    parts, sizes, fence = 0, [], None
+    for line in body.splitlines():
+        match = _FENCE_RE.match(line)
+        if match:
+            marker = match.group(1)[0]
+            if fence is None:
+                fence = marker
+            elif marker == fence:
+                fence = None
+        elif fence is None:
+            parts += bool(_FINGERPRINT_RE.match(line))
+            hit = _PART_RE.match(line)
+            if hit:
+                size, tests = (int(g.replace(",", "")) for g in hit.groups())
+                sizes.append((size, tests))
+    if parts < 2:
+        return None
+    if len(sizes) != parts:
+        return (
+            f"{parts} parts but {len(sizes)} Part estimate line(s): give each part "
+            "`**Part estimate**: ~<n> changed lines, ~<t> in tests`"
+        )
+    if any(tests > size for size, tests in sizes):
+        return "a Part estimate's tests share exceeds its own size"
+    total = extract(body)[1]
+    want = sum(size for size, _ in sizes)
+    if total != want:
+        return (
+            f"the Estimate line is {total} but its parts sum to {want}: "
+            f"write `{render(want)}`"
+        )
+    return None
+
+
 def render(total: int | None) -> str:
     """The one line for ``total``; empty for ``None``."""
     if total is None:

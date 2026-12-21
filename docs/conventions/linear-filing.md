@@ -127,6 +127,17 @@ decides whether the task splits before it starts; the target is its kind's value
 and does not change per task. Filing refuses only a malformed line
 (`linear_issue.py` `check_estimate`), never a large one.
 
+**Size each part, then sum.** A task of two or more parts (one
+`**Fingerprint**:` each) sizes **every part** before the total: each carries
+`**Part estimate**: ~<n> changed lines, ~<t> in tests`, `n` counting the tests
+and `t` their share, and the `**Estimate**` line is the sum of the `n`. A
+whole-task guess drifts (the 12-21 digest measured +102% over 21 PRs, the
+split ruled after the code). Estimate each part from its own edit list, new
+Rust at formatted size. `linear_issue.py create` (a ratify-staged filing step
+too) refuses a multi-part body with a missing part line, a `t` over its `n`,
+or a total that is not the sum (`estimate_field.check_parts`); the bump and
+trim writers size their own parts and are not held to it.
+
 ## The Servers field
 
 `**Servers**: <name>, <name>` — optional, written when a task plainly needs
