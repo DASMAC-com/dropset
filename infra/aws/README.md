@@ -1031,15 +1031,15 @@ launch that misbehaves:
 ```sh
 export CLAUDE_CODE_USE_BEDROCK=1
 export AWS_REGION=us-west-2
-export ANTHROPIC_DEFAULT_HAIKU_MODEL="$DS_MODEL_BACKGROUND"  # if set
+export ANTHROPIC_DEFAULT_HAIKU_MODEL="$DROPSET_MODEL_BACKGROUND"  # if set
 export ENABLE_PROMPT_CACHING_1H=1
 export AWS_BEARER_TOKEN_BEDROCK="$(op read \
-  --account "$DS_OP_ACCOUNT" "$DS_OP_BEDROCK_REF")"
-ANTHROPIC_MODEL="$DS_MODEL_EXECUTOR" claude
+  --account "$DROPSET_OP_ACCOUNT" "$DROPSET_OP_BEDROCK_REF")"
+ANTHROPIC_MODEL="$DROPSET_MODEL_EXECUTOR" claude
 ```
 
-`DS_OP_BEDROCK_REF` is the `op://` coordinate, defined alongside the
-other `DS_OP_*` coordinates in the untracked runtime config — the same
+`DROPSET_OP_BEDROCK_REF` is the `op://` coordinate, defined alongside the
+other `DROPSET_OP_*` coordinates in the untracked runtime config — the same
 split the committed shell helpers already use, where anything tracked
 carries placeholder shapes only. Resolving it at launch rather than
 exporting the key into a long-lived shell keeps the value out of every
@@ -1047,7 +1047,7 @@ process that does not need it.
 
 **The model string is runtime config, not code, and not a stack
 value.** The launcher reads a role-named tier from that same untracked
-file (`DS_MODEL_EXECUTOR` for a task; the full table is in the
+file (`DROPSET_MODEL_EXECUTOR` for a task; the full table is in the
 session-helpers convention) and uses it verbatim, window suffix
 included; **no model id is pinned anywhere in the repo**, so a new
 model is a runtime-config edit only. A first-party id
@@ -1060,7 +1060,7 @@ default model id as an export; nothing read it, so it was retired —
 the identity here is model-agnostic.
 
 `ANTHROPIC_DEFAULT_HAIKU_MODEL` pins the background tier
-(`DS_MODEL_BACKGROUND`) so background sub-turns bill to credits
+(`DROPSET_MODEL_BACKGROUND`) so background sub-turns bill to credits
 alongside the primary model, rather than falling back to the
 subscription. Claude Code maps a first-party id in this slot to its
 `us.anthropic.` profile, as it does the primary model's (measured from

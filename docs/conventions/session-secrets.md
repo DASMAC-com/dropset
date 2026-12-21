@@ -116,22 +116,22 @@ rows (the model tiers, the Bedrock region, the `[secrets]` coordinates) are read
 once, by the launcher, so they reach the next launch.
 
 **The config's shape is committed; its values are not.**
-`.claude/config/dev.manifest.json` has one row per key: kind, default,
-required or not, pinned or not, the verbs that need it, the anchor
-documenting it, and a one-line `desc` (at most 72 characters).
-`dev_config.py template --write` generates `dev.template.toml` from it,
-and `dev_config.py check` (a lint hook, so CI enforces it) fails on a
-read of an unknown key, a stale row, a pinned key read outside the
-launcher, a row with no `desc`, or a template that is not byte for byte
-the generated one or that the reader would refuse once its commented key
-lines are filled in. `dev_config.py compare` reads the file: one line per
-row with its `desc` and a status (`MISSING`, `unset`, `default`,
+`.claude/config/dev.manifest.json` has one row per key: kind, default, required
+or not, pinned or not, the verbs that need it, the anchor documenting it, and a
+one-line `desc` (at most 72 characters). `dev_config.py template --write`
+generates `dev.template.toml` from it, and `dev_config.py check` (a lint hook,
+so CI enforces it) fails on a read of an unknown key, a stale row, a pinned key
+read outside the launcher, a row with no `desc`, a name in the shell init, the
+tools or the skills still carrying the retired short prefix, or a template that
+is not byte for byte the generated one or that the reader would refuse once its
+commented key lines are filled in. `dev_config.py compare` reads the file: one
+line per row with its `desc` and a status (`MISSING`, `unset`, `default`,
 `differs from default`, `set`, `retired`), then each key no row names as
-`UNTRACKED`; only a knob or toggle value is printed, beside its default,
-never a model id, coordinate or Linear id. It exits 1 on a `MISSING` row,
-an `UNTRACKED` key or an unreadable file. The upkeep pass runs it
-(`--json`) as its `config` step. The check exists so a knob set in the
-file always has a record in the repo.
+`UNTRACKED`; only a knob or toggle value is printed, beside its default, never a
+model id, coordinate or Linear id. It exits 1 on a `MISSING` row, an `UNTRACKED`
+key or an unreadable file. The upkeep pass runs it (`--json`) as its `config`
+step. The check exists so a knob set in the file always has a record in the
+repo.
 
 **Retiring a key takes two PRs.** The one removing the last read marks the
 row `retired: true` (`check` then requires that nothing reads it, and the

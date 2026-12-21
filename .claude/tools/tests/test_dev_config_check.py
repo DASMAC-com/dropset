@@ -185,11 +185,13 @@ class StaticTest(unittest.TestCase):
         code, out = self.static(
             tool=TOOL + f"# {func} reads {var}\n",
             skill=f"run `{func}`\n",
+            shell=SHELL + f"{func}() {{ :; }}\n",
         )
         self.assertEqual(code, 1)
         self.assertIn("retired prefix: the old short prefix is named", out)
         self.assertIn(".claude/tools/reader.py:3)", out)
         self.assertIn(".claude/skills/team/SKILL.md:1)", out)
+        self.assertIn(".claude/shell/init.zsh:", out)
 
     def test_finder_litter_and_the_new_prefix_pass(self) -> None:
         code, out = self.static(
