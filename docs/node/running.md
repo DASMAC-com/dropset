@@ -68,6 +68,9 @@ health check").
 | `retention rows deleted`   | info  | `day`, `rows`                                                | a retention run deleted the rows of a day's released venues     |
 | `retention deferred`       | warn  | `day`, `error`                                               | a day's drop or delete gave up; the next run tries again        |
 | `retention refused`        | warn  | `rules`, `error`                                             | a retention run found a refused rule, deleting nothing under it |
+| `manifest reloaded`        | info  | `rev`, `from_rev`, four task lists, `fees`, `retention`      | a reload loaded ("The reload")                                  |
+| `manifest reload refused`  | error | `running_rev`, `rev` when the database was read, `errors`    | a reload gave no manifest ("The reload")                        |
+| `ingest task not built`    | warn  | `task`                                                       | at a manifest load, one per task with no adapter                |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -297,6 +300,8 @@ blocked no beat is written.
 | `batches`                    | batches the sink accepted since the previous beat              |
 | `records_written`            | records in those batches                                       |
 | `write_ms_p99`               | the p99 time of writes since the previous beat; none: left out |
+| `manifest_rev`               | the running manifest's revision                                |
+| `manifest_refused_secs`      | whole seconds a reload refusal has stood; left out with none   |
 
 The record figures are read off the queue with no lock: its byte count
 and the two drop totals, which are never reset ("The records"). A
@@ -317,7 +322,11 @@ whole numbers, one flat object of them, or a string from a short fixed
 set; the line never carries a list, free text or anything that grows
 with venues, markets or tasks. `uptime_secs` and `interval_ms` come from
 a clock that never steps; `storage_down_secs` comes from the wall clock,
-a step back reading as 0. A task told to stop counts as running.
+a step back reading as 0. A task told to stop counts as running. The
+reload writes `manifest_rev` and the start of `manifest_refused_secs`
+("The reload") to atomics the beat reads with no lock; a refusal
+standing is left out once a reload has loaded, and the seconds come from
+the clock that never steps.
 
 ### The venue lines and falling behind
 
