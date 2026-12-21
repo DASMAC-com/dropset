@@ -15,8 +15,8 @@ invisible from the checkout:
 | `NODE_RELEASE_APP_KEY` | `node-image.yml` | the release-tag App |
 | `PLATFORM_FEE_WALLET`  | `frontend.yml`   | the fee-vault gate  |
 
-The image builds are `explorer-image.yml` and `node-image-build.yml`
-(handed the token by its callers, `node-image.yml` and
+The image builds are `explorer-image.yml`, `program-image.yml` and
+`node-image-build.yml` (token from `node-image.yml` and
 `node-staging.yml`); the login username is the variable
 `DOCKERHUB_USERNAME`. The App key is a secret of the `node-release-tag`
 environment (set main-only), read by `tag`'s mint step; its client ID

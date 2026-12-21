@@ -6,7 +6,7 @@ what each check is for and how a new one is judged.
 
 ## The inventory
 
-Seventeen checks. Each line is the check, its verdict and one reason.
+Nineteen checks. Each line is the check, its verdict and one reason.
 
 Required, all kept as they are (13):
 
@@ -22,7 +22,7 @@ Required, all kept as they are (13):
 - `Frontend`: kept, with its two network steps (the wallet-icon URLs and the
   fee-vault check) known and accepted.
 
-Not required, all kept not required (4):
+Not required, all kept not required (6):
 
 - `Token icon upstream audit`: advisory by three layers (not in the ruleset,
   no `merge_group` trigger, and its audit path exits 0).
@@ -30,6 +30,9 @@ Not required, all kept not required (4):
   locally, so it stays.
 - `Node image`: runs on a push to main that touches its paths or by hand,
   never on a PR.
+- `Program build image`: starts only for PRs that touch the build image's
+  inputs, building without credentials; it pushes from main or by hand.
+- `Program artifact image`: runs only by hand, never on a PR.
 - `Node staging`: runs on `pull_request` for a PR carrying the `staging`
   label (or the event that removed it) and on a hand `workflow_dispatch`
   (`docs/ci.md` section 12). A PR head carrying the `skip-checks: true`
