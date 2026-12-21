@@ -1333,7 +1333,12 @@ def step_spend_guard(ctx: Ctx, aws_down: str | None) -> None:
             gated=True,
         )
         return
-    ctx.record("spend-cap", guard.get("spend_line", "no spend line"))
+    # A failed spend read fails its own row; the ceiling row below still reports.
+    ctx.record(
+        "spend-cap",
+        guard.get("spend_line", "no spend line"),
+        not guard.get("spend_error"),
+    )
     ceiling = guard.get("ceiling") or {}
     ctx.record(
         "rate-ceiling",
