@@ -32,14 +32,15 @@ digest table), or "no figure" when none does.
 - `cargo_pool.build_jobs`: compiler processes per cargo build; build wall
   time against machine load; no figure.
 - `cargo_pool.enabled`: whether sessions share the lane pool; no figure.
-- `cargo_pool.lanes`: build lanes in the pool; the wait for a lane; no figure.
+- `cargo_pool.lanes`: build lanes in the pool; the wait for a lane; the
+  machine-load reading.
 - `cycle.curator_prefix_tokens`: prefix size at which the curator's cycle
   check is due; the lowest-cost cycle point; the daily question on the
   curator's cycle point.
 - `cycle.scheduler_prefix_tokens`: the same for the scheduler; the daily
   question on the scheduler's cycle point.
-- `fleet.build_wait_s`: seconds a builder waits for a lane; refused builds;
-  no figure.
+- `fleet.build_wait_s`: seconds a builder waits for a lane; the longest wait
+  against it; the machine-load reading.
 - `fleet.cpu_load_max`: load above which no builder starts; the one-minute
   load average; the machine-load reading.
 - `fleet.n_agents.plan`: plan agents kept live; ready designs waiting; no
