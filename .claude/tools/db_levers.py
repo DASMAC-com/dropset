@@ -20,8 +20,11 @@ The reading shapes this tool needs beyond ``db_readings``: the ``sizes``
 reading's ``indexes`` list, each ``{name, table, bytes, scans}``, which the
 telemetry job writes with no key flag. An index backing a key or a
 uniqueness rule, which ``R4`` exempts, is therefore read from its name:
-Postgres names a primary key ``<table>_pkey`` and a unique constraint
-``<table>_<columns>_key``. A truthy ``backs_key`` (or ``unique`` /
+Postgres names a primary key ``<table>_pkey`` and an unnamed unique
+constraint ``<table>_<columns>_key``. A named constraint or a standalone
+unique index keeps its own name and is not recognized, so ``R4`` may
+report one; the manifest tables that hold them fall under ``FLOOR_USD``,
+and a bigger one would want the writer to flag it. A truthy ``backs_key`` (or ``unique`` /
 ``primary``) on a reading is honored too. The month's projection (``U11``)
 is asked of the cost tool as ``db_cost.month_projection()`` ->
 ``{"projected": usd, "previous": usd}`` or ``None`` (no complete day yet, or
