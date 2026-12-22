@@ -336,6 +336,9 @@ def main(argv: list[str] | None = None) -> int:
     cmd = opts.cmd[1:] if opts.cmd[:1] == ["--"] else opts.cmd
     if not cmd:
         parser.error("run needs a command after --")
+    # Nested means inside a holder's slot: with `gate.slots` off no holder
+    # exports the marker, so a gate's own tools' tests read as bare and the
+    # table counts them in both local checks and the tools' tests row.
     held = os.environ.get(HELD_ENV, "")
     nested = bool(held) and _held_by_ancestor(held)
     with hold(state_dir=opts.state_dir):
