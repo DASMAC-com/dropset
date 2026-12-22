@@ -285,12 +285,12 @@
       ],
       "entries": [
         "^dev\\.toml$",
-        "^dev\\.toml\\.tmp$"
+        "^\\.dev\\.toml\\.[A-Za-z0-9_]+$"
       ],
       "name": "dev config",
       "purge": "never; the runtime config",
       "reader": "dev_config.py",
-      "writer": "dev_config.py, by hand"
+      "writer": "dev_config.py drop and set, by hand"
     },
     {
       "dirs": [
