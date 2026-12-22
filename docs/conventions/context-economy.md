@@ -326,6 +326,7 @@ Session 461a5a52
   Cost            $6.93
   Main loop       $5.19
   Sub-agents      $1.74
+  Wall time       1h05m
   Turns           101
   Cold reloads    0
   Cache hit       99%

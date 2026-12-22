@@ -3492,5 +3492,17 @@ class SubstrateLiteralsPinned(unittest.TestCase):
         self.assertIn(".claude/worktrees", self._init_zsh())
 
 
+class WallSeconds(unittest.TestCase):
+    def test_first_to_last_stamp(self):
+        span = sm.DaySpan(first="2026-12-21T10:00:00", last="2026-12-21T11:05:00")
+        self.assertEqual(sm.wall_seconds({"day_span": span}), 3900)
+
+    def test_missing_or_reversed_span_is_none(self):
+        self.assertIsNone(sm.wall_seconds({"day_span": sm.DaySpan()}))
+        self.assertIsNone(sm.wall_seconds({}))
+        span = sm.DaySpan(first="2026-12-21T11:00:00", last="2026-12-21T10:00:00")
+        self.assertIsNone(sm.wall_seconds({"day_span": span}))
+
+
 if __name__ == "__main__":
     unittest.main()
