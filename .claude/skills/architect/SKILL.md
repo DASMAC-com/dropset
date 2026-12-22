@@ -512,7 +512,8 @@ at the cap is clear.
   heading is still read) is asked only once every other box is ticked and
   every comment folded, since the tasks memorialize the rest of the spec.
   A fold that changes the spec after the task round re-opens the task
-  round. The check refuses a mixed round.
+  round. The check refuses a mixed round; task boxes count toward
+  `spec.max_ticks` like any other.
 - **A ticked box the session later changes** is unticked again and named
   in the announcement.
 - **A design with any box uses a spec file**, never the issue body

@@ -222,10 +222,10 @@ INDEX_EXAMPLE = (
 
 SUBCOMMANDS = ("snapshot", "diff", "reset-rounds")
 
-#: A task-list checkbox on a list item, in a blockquote or not: its mark is
-#: a space when unticked, ``x`` or ``X`` when ticked.
 #: The task section's heading; the old "spec will file" wording is still read.
 TASK_SECTION = re.compile(r"^tasks this (?:session|spec) will file\b", re.IGNORECASE)
+#: A task-list checkbox on a list item, in a blockquote or not: its mark is
+#: a space when unticked, ``x`` or ``X`` when ticked.
 TASK_BOX = re.compile(r"^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[([ xX])\](?=\s|$)")
 
 #: Each count's label and the dev config knob holding its limit. The limits
@@ -774,14 +774,32 @@ def mixed_round(text: str) -> list[str]:
     memorialize the rest of the spec, so their round is the last."""
     lines = text.splitlines()
     headings, _, _ = scan(lines)
-    tasks = {h.line for h in headings if TASK_SECTION.match(h.title)}
+    tasks = [h for h in headings if TASK_SECTION.match(h.title)]
     if not tasks:
         return []
+
+    def in_task_section(n: int) -> bool:
+        """Whether ``n`` sits under a task heading, sub-headings included: the
+        section runs to the next heading of the same or a higher level."""
+        for head in tasks:
+            if head.line > n:
+                continue
+            end = min(
+                (
+                    h.line
+                    for h in headings
+                    if h.line > head.line and h.level <= head.level
+                ),
+                default=len(lines) + 1,
+            )
+            if n < end:
+                return True
+        return False
+
     in_tasks: list[int] = []
     elsewhere: list[int] = []
     for n in unticked_boxes(text):
-        above = max((h.line for h in headings if h.line <= n), default=0)
-        (in_tasks if above in tasks else elsewhere).append(n)
+        (in_tasks if in_task_section(n) else elsewhere).append(n)
     if not (in_tasks and elsewhere):
         return []
     return [

@@ -967,6 +967,15 @@ class TickTests(unittest.TestCase):
             self.assertEqual(len(failures), 1, heading)
             self.assertIn("line(s) 5 share a round", failures[0])
 
+    def test_boxes_under_a_task_sub_heading_count_as_task_boxes(self):
+        text = (
+            "## Queries\n- [ ] one\n\n## Tasks this session will file\n"
+            "### Task A\n- [ ] file it\n"
+        )
+        self.assertEqual(len(sm.mixed_round(text)), 1)
+        done = text.replace("- [ ] one", "- [x] one")
+        self.assertEqual(sm.mixed_round(done), [])
+
     def test_the_task_round_alone_is_clear(self):
         text = "## Queries\n- [x] one\n\n## Tasks this session will file\n- [ ] a\n"
         self.assertEqual(sm.mixed_round(text), [])
