@@ -83,6 +83,17 @@ telemetry check-in" introduces: what each part of
   one round per `spec_markers.py fold` that printed its counts, with turns,
   cost, questions, ticks and spec lines, and the tasks filed
   (`boot_figures.py`). A fold without the check is no round and joins no rate.
+  A **task-agent time-by-cause** table follows (`time_by_cause.py`): per kind
+  and launch tier, each task session's wall time split into local checks, the
+  tools' tests, remote checks, the merge queue, the lane lock, rebasing and
+  the rest, in minutes with a share column; a session whose record has no
+  `causes_s` is left out and counted, and `--cause-series` lists each session.
+  The tools' tests' wall time is recorded per run by
+  `gate_slots.py run --label tools-tests`. Under it, "Against last week"
+  prints the last 7 days against the 7 before, a median per run, for the
+  remote run, the local gate, the tools' tests and the merge queue wait, a
+  line only when the median moved by a minute and a tenth and each side has 5
+  runs.
 - **A `## Daily questions` section follows it**: ten standing cost questions
   (best planned PR size, whether a batch start pays, whether fewer executors cut
   rebases, whether the opening rebase pays, estimate drift, each daily role's

@@ -150,6 +150,18 @@
         ".claude/session-substrate"
       ],
       "entries": [
+        "^cause-times\\.jsonl$"
+      ],
+      "name": "timed-run log (the tools' tests' wall time per run)",
+      "purge": "the purge's log bucket: rows older than 30 days trimmed in place",
+      "reader": "the digest's time-by-cause table (time_by_cause.py)",
+      "writer": "gate_slots.py run --label, through time_by_cause.py"
+    },
+    {
+      "dirs": [
+        ".claude/session-substrate"
+      ],
+      "entries": [
         "^cycle-due-hook\\.log$"
       ],
       "name": "cycle-due hook call log",

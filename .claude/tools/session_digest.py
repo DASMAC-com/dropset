@@ -111,6 +111,7 @@ import machine_load
 import operator_asks
 import permission_denials
 import session_metrics as sm
+import time_by_cause
 import true_up
 import wait_ledger
 
@@ -1355,7 +1356,17 @@ def record_kind(role: str | None, launch: dict) -> str | None:
     return launch.get("kind") if role in ISSUE_ROLES else None
 
 
-def session_record(s: SessionDigest) -> dict:
+def causes_record(s: SessionDigest, tests_s: tuple[float, float]) -> dict | None:
+    """The session's time by cause (``time_by_cause.session_causes``)."""
+    return time_by_cause.session_causes(
+        sm.wall_seconds(s.report),
+        [wait_ledger.to_dict(line) for line in s.report.get("wait") or []],
+        [{"seconds": e.seconds} for e in s.report.get("rebase_episodes") or []],
+        tests_s,
+    )
+
+
+def session_record(s: SessionDigest, tests_s: tuple[float, float] = (0.0, 0.0)) -> dict:
     """What a session was doing and the model it ran on, the two keys every
     cost figure splits on: its role (a task also a Claude or product kind),
     the main loop's heaviest model with each model's tokens, the launch tier
@@ -1387,6 +1398,7 @@ def session_record(s: SessionDigest) -> dict:
         "turn_rows": turn_records(s.report) if role in digest_cycling.ROLES else None,
         "compactions": s.report.get("compactions", 0),
         "snoozes": s.report.get("snoozes", 0),
+        "causes_s": causes_record(s, tests_s),
     }
 
 
@@ -1415,6 +1427,7 @@ SESSION_RECORD_FIELDS = (
     "turn_rows",
     "compactions",
     "snoozes",
+    "causes_s",
 )
 
 
@@ -1442,6 +1455,7 @@ def to_twin(
     knobs: dict | None = None,
     rollup: dict | None = None,
     questions: list[dict] | None = None,
+    tests: dict[str, tuple[float, float]] | None = None,
 ) -> dict:
     """The JSON twin: what the allowlist-refresh mining and any later
     consumer read instead of re-aggregating transcripts. ``ci`` is the CI
@@ -1461,7 +1475,7 @@ def to_twin(
         "questions": questions,
         "sessions": [
             {
-                **session_record(s),
+                **session_record(s, (tests or {}).get(s.session_id, (0.0, 0.0))),
                 "rebase_episodes": episodes[i],
                 "session_id": s.session_id,
                 "verb": s.head.verb,
@@ -1526,6 +1540,11 @@ def main(argv: list[str] | None = None) -> int:
         "--ci",
         action="store_true",
         help="add the CI section (reads GitHub through `gh`)",
+    )
+    parser.add_argument(
+        "--cause-series",
+        action="store_true",
+        help="list each task session's time by cause under the table",
     )
     parser.add_argument(
         "--wait-full",
@@ -1618,7 +1637,11 @@ def main(argv: list[str] | None = None) -> int:
             directory / CI_CACHE_NAME,
         )
     knobs = knob_values()
-    day_twin = to_twin(date, since_text, sessions, figures, [], knobs=knobs)
+    timed = time_by_cause.read(base / sm.SUBSTRATE_DIR / time_by_cause.LOG)
+    tests = time_by_cause.tests_by_session(timed, since_text, until_text)
+    day_twin = to_twin(
+        date, since_text, sessions, figures, [], knobs=knobs, tests=tests
+    )
     stored = digest_tables.read_digests(directory, date, args.rollup_days)
     # The rollup starts at the first digest holding episodes, today's included.
     if stored or digest_tables.has_episodes(day_twin):
@@ -1626,6 +1649,22 @@ def main(argv: list[str] | None = None) -> int:
     rollup = digest_tables.rollup_record(stored, args.rollup_days)
     table_lines = digest_tables.day_lines(date, day_twin["sessions"], args.tokens)
     table_lines += ["", *digest_tables.rollup_lines(rollup, args.tokens)]
+    verdicts = ci_verdicts.read(base / sm.SUBSTRATE_DIR / ci_verdicts.LOG, until_text)
+    trend = time_by_cause.trend_lines(
+        now,
+        [r for r in verdicts if r.get("tool") == ci_verdicts.GATE],
+        timed,
+        [
+            *digest_tables.read_digests(directory, date, 2 * time_by_cause.WINDOW_DAYS),
+            {"ci": ci},
+        ],
+    )
+    table_lines += [
+        "",
+        *time_by_cause.table_lines(day_twin["sessions"], args.cause_series),
+    ]
+    if trend:
+        table_lines += ["**Against last week** (median per run):", "", *trend, ""]
     table_lines += ["", *digest_boot.lines(stored, args.rollup_days)]
     rollup["boot"] = digest_boot.record(stored)
     verdict_records = ci_verdicts.read(
@@ -1682,6 +1721,7 @@ def main(argv: list[str] | None = None) -> int:
         knobs,
         rollup,
         digest_questions.record(found),
+        tests,
     )
     (directory / f"digest-{date}.json").write_text(
         json.dumps(twin, indent=2), encoding="utf-8"

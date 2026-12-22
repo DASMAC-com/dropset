@@ -3325,6 +3325,16 @@ def _table(
     return "\n".join(lines) + "\n"
 
 
+def wall_seconds(report: dict) -> int | None:
+    """The session's first record to its last, in seconds; ``None`` when the
+    transcript carried fewer than two stamps."""
+    span = report.get("day_span")
+    first, last = getattr(span, "first", None), getattr(span, "last", None)
+    if not first or not last or last < first:
+        return None
+    return int((_parse_stamp(last) - _parse_stamp(first)).total_seconds())
+
+
 def to_brief(
     report: dict,
     session_label: str,
@@ -3344,6 +3354,7 @@ def to_brief(
       Cost            $6.93
       Main loop       $5.19
       Sub-agents      $1.74
+      Wall time       1h05m
       Turns           101
       Cold reloads    0
       Cache hit       99%
@@ -3404,6 +3415,9 @@ def to_brief(
         sub: Cost = report["subagent_cost"]
         if sub.total() > 0.0:
             rows.append(("Sub-agents", money(sub.total())))
+    wall = wall_seconds(report)
+    if wall is not None:
+        rows.append(("Wall time", duration(wall)))
     rows += [
         ("Turns", str(totals.turns)),
         ("Cold reloads", str(cold.count)),

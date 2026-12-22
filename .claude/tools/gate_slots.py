@@ -65,6 +65,7 @@ from typing import Callable, Iterator, MutableMapping, TextIO
 
 import dev_config
 import machine_load
+import time_by_cause
 
 SLOTS_KEY = "gate.slots"
 #: Its committed default; the manifest row's ``default`` must equal it.
@@ -362,6 +363,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print the command's mean and peak cores when it ends",
     )
+    run.add_argument(
+        "--label",
+        default=None,
+        help="record the command's wall time under this label (time_by_cause)",
+    )
     run.add_argument("cmd", nargs=argparse.REMAINDER)
     sub.add_parser("status", help="print the slot count and the holders")
     opts = parser.parse_args(argv)
@@ -383,11 +389,27 @@ def main(argv: list[str] | None = None) -> int:
     cmd = opts.cmd[1:] if opts.cmd[:1] == ["--"] else opts.cmd
     if not cmd:
         parser.error("run needs a command after --")
+    # Nested means inside a holder's slot: with `gate.slots` off no holder
+    # exports the marker, so a gate's own tools' tests read as bare and the
+    # table counts them in both local checks and the tools' tests row.
+    held = os.environ.get(HELD_ENV, "")
+    nested = bool(held) and _held_by_ancestor(held)
     with hold(state_dir=opts.state_dir):
+        began = time.monotonic()
         if not opts.measure:
-            return subprocess.run(cmd, check=False).returncode
-        status, line = measured(cmd)
-        print(line, flush=True)
+            status = subprocess.run(cmd, check=False).returncode
+        else:
+            status, line = measured(cmd)
+            print(line, flush=True)
+        if opts.label:
+            # The slot wait is outside this: only the command's own wall.
+            time_by_cause.record(
+                opts.label,
+                time.monotonic() - began,
+                status,
+                opts.state_dir,
+                nested=nested,
+            )
         return status
 
 

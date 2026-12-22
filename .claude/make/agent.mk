@@ -135,7 +135,8 @@ TOOLS_QUIET = $(if $(VERBOSE)$(CI),,@python3 .claude/tools/run_quiet.py \
 # A bare run takes one of the machine-wide gate slots (`gate_slots.py`), so it
 # waits asleep while `gate.slots` heavy runs are in progress; one nested
 # in the merge gate inherits the gate's slot, and CI takes none.
-TOOLS_GATE_SLOT = $(if $(CI),,python3 .claude/tools/gate_slots.py run --)
+TOOLS_GATE_SLOT = $(if $(CI),,python3 .claude/tools/gate_slots.py run \
+	--label tools-tests --)
 .PHONY: tools-tests
 tools-tests:
 	$(if $(VERBOSE)$(CI),,@)$(TOOLS_GATE_SLOT) $(MAKE) \

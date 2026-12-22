@@ -652,9 +652,9 @@ lanes bound compilation only; `.claude/tools/gate_slots.py` bounds the rest
 (rustdoc, the test binaries, the frontend checks, the file hooks, the tools
 tests). At most N heavy runs are in progress on the machine at once:
 
-- **What takes a slot.** `verify_head.py --full`, for its whole run, and a
-  bare `make tools-tests` (`gate_slots.py run --`, CI excepted). The
-  abridged forms and `make tools-test T=…` take none.
+- **What takes a slot.** `verify_head.py --full` and bare
+  `make tools-tests` (`gate_slots.py run --label tools-tests --`, CI
+  excepted). The abridged forms and `make tools-test T=…` take none.
 - **The mechanism.** A slot is `slot-<i>.lock` under `gate-slots/` in the
   base checkout's `.claude/session-substrate/`, held with `flock` for the
   life of the holding process, so a killed session frees its slot with no
