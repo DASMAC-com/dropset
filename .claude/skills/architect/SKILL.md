@@ -472,6 +472,11 @@ one entry per marker, never a bare item number:
 - §5 Pricing — NEEDS-FEEDBACK which basis source?
 ```
 
+A spec or outline file's section heading is two pound signs, a
+space, the **bare number**, a full stop and the title (`## 3. Rollout order`), never a section sign, so the operator can jump to a
+section in the editor by typing the pounds and the number; in the tab
+and in messages point at one as `§3`, as the index above does.
+
 A spec or outline file is **wrapped at 80 columns**, a code
 span never split (`rewrap.py <spec> --line N`). **Before
 announcing any draft** — in this tab or by message — run the
