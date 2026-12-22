@@ -1245,6 +1245,7 @@ class BodyDir(_Stubbed):
         out = io.StringIO()
         with (
             mock.patch.dict(os.environ, env),
+            mock.patch.object(li, "filing_role", return_value="architect"),
             redirect_stdout(out),
             redirect_stderr(io.StringIO()),
         ):
@@ -1808,6 +1809,66 @@ class InputShapeExamples(unittest.TestCase):
             with self.assertRaises(li.LinearIssueError) as caught:
                 li.run(["prog", "find"])
         self.assertIn(li.FIND_EXAMPLE, str(caught.exception))
+
+
+class ParkingRole(unittest.TestCase):
+    """`Session pending` is a plan session's alone: the refusal names the fix."""
+
+    def test_a_task_role_is_refused(self):
+        with self.assertRaisesRegex(li.LinearIssueError, "message the curator"):
+            li.check_parking_role(["Session pending"], "task")
+
+    def test_a_chore_role_is_refused(self):
+        with self.assertRaisesRegex(li.LinearIssueError, "a chore session"):
+            li.check_parking_role(["Session pending"], "chore")
+
+    def test_a_plan_role_is_unchanged(self):
+        li.check_parking_role(["Session pending", None], "architect")
+
+    def test_an_unset_role_is_refused(self):
+        with self.assertRaisesRegex(li.LinearIssueError, "no recorded role"):
+            li.check_parking_role(["session pending"], None)
+
+    def test_no_milestone_files_from_any_role(self):
+        for role in ("task", "chore", "architect", None):
+            li.check_parking_role([None, "", "Other"], role)
+
+    def test_a_body_dir_header_milestone_is_checked_too(self):
+        with self.assertRaises(li.LinearIssueError):
+            li.check_parking_role([None, "Session pending"], "task")
+
+
+class FilingRole(unittest.TestCase):
+    """The role is the launch's recorded one, read from the base checkout."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.base, True)
+        self.markers = os.path.join(self.base, ".claude", "session-substrate")
+        os.makedirs(self.markers)
+        self.cwd = os.path.join(self.base, ".claude", "worktrees", "3246")
+
+    def marker(self, tier=None):
+        open(os.path.join(self.markers, "3246"), "w").close()
+        if tier:
+            with open(os.path.join(self.markers, "3246.tier"), "w") as f:
+                f.write(tier)
+
+    def test_a_task_marker_reads_task(self):
+        self.marker()
+        self.assertEqual(li.filing_role(self.cwd), "task")
+
+    def test_a_helper_tier_reads_chore(self):
+        self.marker("helper")
+        self.assertEqual(li.filing_role(self.cwd), "chore")
+
+    def test_an_advisor_tier_reads_plan(self):
+        self.marker("advisor")
+        self.assertEqual(li.filing_role(self.cwd), "architect")
+
+    def test_no_marker_and_a_base_session_read_unset(self):
+        self.assertIsNone(li.filing_role(self.cwd))
+        self.assertIsNone(li.filing_role(self.base))
 
 
 if __name__ == "__main__":

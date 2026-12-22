@@ -1058,6 +1058,44 @@ class PassTests(unittest.TestCase):
         step, _ = self._parked_step()
         self.assertIn("Session pending 2 (no previous count)", step["line"])
 
+    def test_orphan_lines_name_each_row_without_a_live_plan_session(self):
+        def row(number, parent=None, milestone="Session pending"):
+            return {
+                "number": number,
+                "projectMilestone": {"name": milestone},
+                "parent": parent,
+            }
+
+        live = {"number": 10, "state": {"name": "In Progress"}}
+        done = {"number": 11, "state": {"name": "In Review"}}
+        lines = upkeep.orphan_lines(
+            [
+                row(5, live),
+                row(7, done),
+                row(6),
+                row(8, live, milestone="Curator pending"),
+            ]
+        )
+        self.assertEqual(
+            lines,
+            [
+                "ENG-6: orphaned in Session pending, no governing issue",
+                "ENG-7: orphaned in Session pending, its plan session's issue "
+                "ENG-11 is In Review",
+            ],
+        )
+
+    def test_the_parked_step_carries_the_orphan_lines_and_promotes_nothing(self):
+        ctx = make_ctx(FakeRun())
+        ctx.orphans = lambda: ["ENG-6: orphaned in Session pending, no governing issue"]
+        run_pass(ctx)
+        step = next(s for s in ctx.steps if s["step"] == "parked")
+        self.assertEqual(
+            step["flags"],
+            ["ENG-6: orphaned in Session pending, no governing issue"],
+        )
+        self.assertEqual(step["kind"], upkeep.CHANGED)
+
     def test_the_retired_lanes_are_not_counted(self):
         step, _ = self._parked_step()
         for retired in ("Trim levers", "Follow-ups", "Claude meta"):

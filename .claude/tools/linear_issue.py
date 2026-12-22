@@ -1064,6 +1064,60 @@ CURATOR_REMINDER = (
 )
 
 
+#: The parking milestone only a plan session's ratify review may file under
+#: (``linear-backlog.md`` → "Which milestones park").
+PARKING_MILESTONE = "Session pending"
+
+#: The role a plan session's launch records (`session_dispatch.recorded_role`).
+PLAN_ROLE = "architect"
+
+
+def filing_role(cwd: str | None = None) -> str | None:
+    """The role this session's launch recorded, or ``None`` when it has none.
+
+    Read from the substrate marker beside the base checkout, keyed by the
+    worktree tag; a base-repo session (every daily verb) has no tag and so no
+    role. ``session_dispatch`` is imported here because it imports this
+    module.
+    """
+    import session_dispatch
+    import session_metrics
+
+    here = cwd if cwd is not None else os.getcwd()
+    tag = session_metrics.tag_from_cwd(here)
+    base = session_metrics.base_repo_from_cwd(here)
+    if not tag or base is None:
+        return None
+    try:
+        number = session_dispatch.issue_number(tag)
+    except ValueError:
+        return None
+    return session_dispatch.recorded_role(base / session_metrics.SUBSTRATE_DIR, number)
+
+
+def check_parking_role(milestones, role: str | None) -> None:
+    """Refuse ``Session pending`` from any session that is not a plan session.
+
+    A task or chore session holds no ratify review, and nobody promotes a
+    parked row it files, so the row is orphaned; its follow-up goes to Backlog
+    with no milestone and a message to the curator. An unset role (a daily verb,
+    a launch before markers) is refused too. ``milestones`` is every milestone a
+    call would file under, checked before the first write.
+    """
+    parks = {
+        m.strip().lower()
+        for m in milestones
+        if m and m.strip().lower() == PARKING_MILESTONE.lower()
+    }
+    if not parks or role == PLAN_ROLE:
+        return
+    who = f"a {role} session" if role else "a session with no recorded role"
+    raise LinearIssueError(
+        f"{PARKING_MILESTONE!r} is a plan session's alone, and this is {who}: "
+        "file with no milestone (--state Backlog) and message the curator"
+    )
+
+
 def check_grows(body: str) -> None:
     """Refuse a malformed ``**Grows**:`` line before anything is filed.
 
@@ -1692,6 +1746,10 @@ def run(argv: list[str]) -> int:
             )
         # Parsed before the first write, so a malformed file files nothing.
         entries = load_body_dir(args.body_dir) if args.body_dir else None
+        check_parking_role(
+            [args.milestone] + [f.get("milestone") for _, f, _ in (entries or [])],
+            filing_role(),
+        )
         # Resolved from the dev config by default, per the standing rule that
         # team / project / assignee are never hard-coded.
         team = args.team or linear_api.team_id(error=LinearIssueError)

@@ -122,6 +122,11 @@ python3 .claude/tools/session_dispatch.py [--wait <min>] \
   [--kickoff <n>=<scratch>/<file>] issue <n>
 ```
 
+**`--milestone 'Session pending'` is a plan session's ratify review
+alone**: `create` refuses it from a task, chore or unset role. A task
+or chore session's follow-up, hand-over or meta filing goes to Backlog
+with no milestone, then one message to the curator.
+
 `--compact` lists id, priority and title, no blocked-by lists: the
 read for building an edge file. `--pairs`: a JSON list of
 `{"blocker": "ENG-<a>", "blocked": …}`.

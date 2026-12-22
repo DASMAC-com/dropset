@@ -108,7 +108,8 @@ the analyst's purge ask).
    or **dropped** with a reason — by this session, never listed for
    the operator to decide; the PR body is a record, not a disposition
    (`docs/conventions/linear-automation.md` → "Every leftover has a
-   disposition before the close"). Message each filing to the curator
+   disposition before the close"). A filing is Backlog with **no milestone**
+   (`Session pending` is a plan session's). Message each filing to the curator
    (`curate-<day>`, via `ListAgents`; else the scheduler). Write the
    ledger the close takes, `[]` when empty:
    `<scratch>/leftovers.json`, one `{"item", "disposition", "ref"}`

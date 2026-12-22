@@ -174,10 +174,11 @@ with no milestone is reviewed and dispatchable, body frozen. The operator's
 Backlog → Todo move **is** the approval — the scheduler never makes it — and a
 fold into a Todo body drops it back. The dispatch gate is **state Todo plus
 unblocked**. A **parking milestone** — `Session pending` — parks an
-issue in either state, so a filing skill sets
-**`Backlog` plus the milestone, in the creating call**, and promotion is **one
-write, the milestone clear**. `Follow-ups` is struck: filers land in Backlog and
-message the curator, or hand it the leftover to file.
+issue in either state, and only a **plan session's ratify review** sets it
+(**`Backlog` plus the milestone, in the creating call**; `create` refuses
+any other role); promotion is **one write, the milestone clear**. A task or
+chore session's follow-up, hand-over or meta filing lands in Backlog with **no
+milestone**, messaged to the curator, or the leftover handed over to file.
 
 **The curator** (`curate`, a daily advisor-tier base-repo session) owns review:
 it moves each ticked, uncommented Backlog task to Todo and changes an issue

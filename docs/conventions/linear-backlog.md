@@ -68,7 +68,10 @@ resolves a filing splits by the filer's tier:
 - **An advisor-tier session** (architect) resolves its
   own proposals before it closes: they
   stage under `Session pending` and are ratified in that session's tab,
-  its close gate leaving none behind.
+  its close gate leaving none behind. It messages the curator the numbers
+  when it files and again when the final yes moves the set to Todo (or a
+  task is rejected). **Only a plan session parks**: `linear_issue.py create`
+  refuses the milestone from a task, a chore or an unset role.
 - **An executor session** (`task`, `chore`) never holds a review: its
   follow-ups and meta filings land in the inbox (its trims it files
   not at all — see the trim-lever pipeline in `linear-automation.md`),

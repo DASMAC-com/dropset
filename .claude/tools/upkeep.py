@@ -397,6 +397,9 @@ class Ctx:
     lookup: Callable[[list[int]], dict[int, str]] | None = None
     # () -> {milestone: open count}; raises when Linear is unreachable.
     parked: Callable[[], dict[str, int]] | None = None
+    # () -> one line per orphaned Session pending row; raises when Linear is
+    # unreachable. None reports no orphans.
+    orphans: Callable[[], list[str]] | None = None
     # () -> the Planning document's body; raises when Linear is unreachable.
     planning: Callable[[], str] | None = None
     steps: list[dict] = field(default_factory=list)
@@ -516,6 +519,41 @@ def linear_parked() -> dict[str, int]:
         if name in counts:
             counts[name] += 1
     return counts
+
+
+#: The state a live plan session keeps its governing issue in; it moves the
+#: issue to In Review only after its close gate found none of its rows parked.
+LIVE_PLAN_STATE = "In Progress"
+
+
+def orphan_lines(issues: list[dict]) -> list[str]:
+    """One line per open ``Session pending`` row whose filing session is not a
+    live plan session — no governing issue, or one not In Progress — for the
+    curator's bootstrap to offer. Names the rows; promotes nothing."""
+    lines = []
+    for issue in sorted(issues, key=lambda i: int(i.get("number") or 0)):
+        if (issue.get("projectMilestone") or {}).get("name") != "Session pending":
+            continue
+        parent = issue.get("parent") or {}
+        state = (parent.get("state") or {}).get("name")
+        if parent and state == LIVE_PLAN_STATE:
+            continue
+        why = (
+            "no governing issue"
+            if not parent
+            else f"its plan session's issue ENG-{parent.get('number')} is {state}"
+        )
+        lines.append(f"ENG-{issue.get('number')}: orphaned in Session pending, {why}")
+    return lines
+
+
+def linear_orphans() -> list[str]:
+    """The orphaned ``Session pending`` rows, in one read."""
+    key = linear_api.env_var("DROPSET_LINEAR_API_KEY")
+    project = linear_api.project_id()
+    return orphan_lines(
+        board_batch.fetch_open_in_milestones(key, project, ["Session pending"])
+    )
 
 
 def linear_planning() -> str:
@@ -871,6 +909,12 @@ def step_parked(ctx: Ctx) -> None:
         return
     previous = ctx.data.get("previous_parked") or {}
     ctx.data["parked"] = counts
+    orphans: list[str] = []
+    if ctx.orphans is not None:
+        try:
+            orphans = ctx.orphans()
+        except Exception as e:  # noqa: BLE001 — the counts still stand
+            orphans = [f"orphan read failed ({first_line(str(e))})"]
     ctx.record(
         "parked",
         "; ".join(
@@ -882,6 +926,7 @@ def step_parked(ctx: Ctx) -> None:
         # parked counts aloud (`linear-backlog.md` → "Backlog reviews, Todo
         # pulls"), so they are never one roll-call name.
         kind=CHANGED,
+        flags=orphans,
     )
 
 
@@ -3405,6 +3450,7 @@ def run(argv: list[str]) -> int:
         dismiss=not checking,
         lookup=linear_lookup,
         parked=linear_parked,
+        orphans=linear_orphans,
         planning=linear_planning,
         progress=to_stderr,
     )

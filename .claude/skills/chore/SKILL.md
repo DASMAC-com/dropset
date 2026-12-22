@@ -42,7 +42,9 @@ the analyst's purge ask).
   `<scratch>` (above), never a scratch worktree (`EnterWorktree`
   included), which names no issue the pruner can resolve.
 - **Anything repo-bound is a follow-up task**, filed with
-  `linear-task`, never a local edit.
+  `linear-task`, never a local edit: Backlog, **no milestone**, one message to
+  the curator, which takes it over (`Session pending` is a plan session's
+  alone, and `create` refuses it here).
 - **In Progress to the end, Done only on the operator's word** — asked
   for once, in this tab, at the close. A chore has no In Review.
 

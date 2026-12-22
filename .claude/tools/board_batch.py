@@ -349,6 +349,7 @@ _ISSUE_NODE = """
       createdAt
       state { name type }
       projectMilestone { name }
+      parent { number state { name } }
       team { id }
       # Blocking edges, in the SAME query as the listing.
       #
