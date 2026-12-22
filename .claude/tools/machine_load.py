@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# cspell:word getloadavg
 # cspell:word loadavg
 # cspell:word ncpu
 # cspell:word swapusage
@@ -735,6 +736,18 @@ def record_line(
         }
     )
     return json.dumps(rec, separators=(",", ":"))
+
+
+def load_sample() -> dict:
+    """The one-minute load and the core count now, for a gate record's start:
+    ``{"load1", "cores"}``, or ``{}`` where the platform reads neither. One
+    syscall each, so taking it is no probe."""
+    try:
+        load1 = round(os.getloadavg()[0], 2)
+    except (OSError, AttributeError):
+        return {}
+    cores = os.cpu_count()
+    return {"load1": load1, **({"cores": cores} if cores else {})}
 
 
 def append_record(path: Path, line: str) -> None:

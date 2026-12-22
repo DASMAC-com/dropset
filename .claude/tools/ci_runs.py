@@ -141,6 +141,7 @@ from typing import Callable
 
 import ci_verdicts
 import dev_config
+import machine_load
 
 PREFIX = "ci-runs |"
 DEFAULT_REPO = "DASMAC-com/dropset"
@@ -679,6 +680,8 @@ def record_gate(facts: dict, since: str, state_dir: Path | None = None) -> None:
     if race:
         record["sides"] = race.get("sides") or {}
         record["slot_abandoned"] = bool(race.get("slot_abandoned"))
+        # The local run's wait and cores; a race with none leaves them out.
+        record.update({k: race[k] for k in ci_verdicts.MEASURE_KEYS if k in race})
     ci_verdicts.append(record, tree, state_dir)
 
 
@@ -882,6 +885,7 @@ def _gate(
     facts.update(
         flag=int(together), threshold=threshold, queued=queued, fallback=fallback
     )
+    facts.update(machine_load.load_sample())
     together = together and not fallback
     facts["order"] = "together" if together else "local-first"
     ran: list[str] = []  # the local verdict, once the local gate has run

@@ -204,6 +204,7 @@ KNOB_KEYS = (
     "planning.section_max_bytes",
     "planning.total_max_bytes",
     "fleet.total",
+    "gate.max_queued_remote_runs",
     "spec.max_lines",
     "spec.max_open_items",
     "spec.max_rounds",
@@ -1222,6 +1223,11 @@ def wait_section(
         ci,
         ci_verdicts.pair(verdicts, since),
         full,
+        [
+            g
+            for g in verdicts
+            if g.get("tool") == ci_verdicts.GATE and since <= str(g.get("at", ""))
+        ],
     )
 
 
@@ -1622,7 +1628,12 @@ def main(argv: list[str] | None = None) -> int:
     table_lines += ["", *digest_tables.rollup_lines(rollup, args.tokens)]
     table_lines += ["", *digest_boot.lines(stored, args.rollup_days)]
     rollup["boot"] = digest_boot.record(stored)
-    ctx = digest_questions.context_of(stored, knobs)
+    verdict_records = ci_verdicts.read(
+        base / sm.SUBSTRATE_DIR / ci_verdicts.LOG, until_text
+    )
+    ctx = digest_questions.context_of(
+        stored, knobs, gate_tuning.window_gates(verdict_records, now)
+    )
     for role, key in digest_cycling.KEYS.items():
         table_lines += [
             "",
@@ -1654,10 +1665,7 @@ def main(argv: list[str] | None = None) -> int:
         args.denials_full,
         true_up.read(true_up.record_path(base)),
         args.digest_full,
-        gate=gate_tuning.block(
-            ci_verdicts.read(base / sm.SUBSTRATE_DIR / ci_verdicts.LOG, until_text),
-            now,
-        ),
+        gate=gate_tuning.block(verdict_records, now),
         tables=table_lines,
         questions=digest_questions.lines(found),
     )

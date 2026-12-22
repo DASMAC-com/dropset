@@ -604,6 +604,7 @@ def digest_section(
     ci: dict | None = None,
     pairs: list[tuple[str, list[str]]] | None = None,
     full: bool = False,
+    gates: list[dict] | None = None,
 ) -> tuple[list[str], dict]:
     """The digest's ``## Wait`` section and its JSON twin: the daily line,
     then the ranked causes the analyst reads, one fingerprint each.
@@ -644,9 +645,22 @@ def digest_section(
     longest = [float(r.get("longest_wait_s") or 0) for r in loads]
     building = [float(r.get("building") or 0) for r in loads]
     free = [float(r.get("free") or 0) for r in loads]
-    refusals = sum(
-        1 for r in loads if "memory" in ((r.get("verdict") or {}).get("reasons") or [])
-    )
+
+    def held_on(reason: str) -> int:
+        return sum(
+            1
+            for r in loads
+            if reason in ((r.get("verdict") or {}).get("reasons") or [])
+        )
+
+    refusals, load_holds = held_on("memory"), held_on("load")
+    # One-minute load at each launch and each gate start; a record without it
+    # (an older one, a no-reading launch) is no sample.
+    samples = [
+        float(r["load1"])
+        for r in [*loads, *(gates or [])]
+        if isinstance(r.get("load1"), (int, float))
+    ]
     in_use = [float(r.get("in_use") or 0) / 1024**3 for r in loads] + [
         h["in_use_gib"] for h in profile.values()
     ]
@@ -679,6 +693,9 @@ def digest_section(
         f" {fmt(_median(longest), 's')}; median builders {fmt(_median(building))},"
         f" free {fmt(_median(free))}; memory refusals {refusals};"
         f" peak in_use {(max(in_use) if in_use else 0):.1f} GiB",
+        f"- Load at launches and gate starts: {len(samples)} sample(s); median"
+        f" {fmt(_median(samples))}, peak {fmt(max(samples) if samples else None)};"
+        f" launches held on load {load_holds}, on memory {refusals}",
         "",
         "**For the analyst** — ranked causes; file a wait lever only for a"
         " recurring named cause, never a one-day spike:",
@@ -734,6 +751,10 @@ def digest_section(
         "launches": len(loads),
         "median_longest_wait_s": _median(longest),
         "memory_refusals": refusals,
+        "load_holds": load_holds,
+        "load_samples": len(samples),
+        "median_load1": _median(samples),
+        "peak_load1": max(samples) if samples else None,
         "peak_in_use_gib": round(max(in_use), 1) if in_use else None,
         "queue_profile": profile,
         "local_vs_remote": paired,

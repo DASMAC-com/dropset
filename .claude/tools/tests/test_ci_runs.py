@@ -1188,7 +1188,8 @@ class RecordGateTest(unittest.TestCase):
         new = datetime(2026, 12, 8, 1, tzinfo=timezone.utc)
         stale = {"tool": "race", "local": "red", "sides": {"lint": "local"}}
         own = {"tool": "race", "local": None, "sides": {"lint": "ci"},
-               "slot_abandoned": True}  # fmt: skip
+               "slot_abandoned": True, "slot_wait_s": 90, "mean_cores": 3.5,
+               "peak_cores": 8.0}  # fmt: skip
         ci_verdicts.append(stale, "t1", state, old)
         ci_verdicts.append(own, "t1", state, new)
         with mock.patch.object(ci_verdicts, "head_tree", return_value="t1"):
@@ -1197,6 +1198,9 @@ class RecordGateTest(unittest.TestCase):
         self.assertEqual(rec["tool"], ci_verdicts.GATE)
         self.assertEqual(rec["sides"], {"lint": "ci"})
         self.assertTrue(rec["slot_abandoned"])
+        self.assertEqual(
+            (rec["slot_wait_s"], rec["mean_cores"], rec["peak_cores"]), (90, 3.5, 8.0)
+        )
         # A race from before the gate started lends nothing.
         with mock.patch.object(ci_verdicts, "head_tree", return_value="t1"):
             ci_runs.record_gate({"outcome": "red"}, "2026-12-09T00:00:00", state)
