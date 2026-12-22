@@ -65,12 +65,17 @@ python3 .claude/tools/linear_issue.py comments ENG-<n> \
 python3 .claude/tools/linear_issue.py append --id ENG-<n> \
   --file <scratch>/<file>
 python3 .claude/tools/linear_issue.py create --body-dir <scratch>/<dir> \
-  --state Backlog [--milestone 'Session pending'] \
-  [--parent ENG-<n>] [--claude-urgent]
+  --state Backlog [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <scratch>/ops.json ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
   [--kickoff <n>=<scratch>/<file>] issue <n>
 ```
+
+**The `--milestone 'Session pending'` flag is a plan session's ratify
+review alone** (`ratify-staged` has its call): `create` refuses it from
+a task, chore or unset role. A task
+or chore session's follow-up, hand-over or meta filing goes to Backlog
+with no milestone, then one message to the curator.
 
 `--compact` lists id, priority and title, no blocked-by lists: the
 read for building an edge file. `--pairs`: a JSON list of
@@ -314,17 +319,22 @@ python3 .claude/tools/ratify_staged.py approve --ids <approved …> \
   --cancel <rejects …> --reply-file <scratch>/reject.md
 ```
 
-Every approved task loses the milestone and moves to Todo; every
-reject's open thread gets the reply file's reason (one shared file,
-or one per reject in order), is resolved by it, and the reject is
-canceled; with no rejects, drop both flags. The tool refuses the
-whole batch, writing nothing, while
-an approved task still holds an open thread or a reject holds one
-with no `--reply-file`. A write
-that fails partway is re-run with the same ids: tasks it already
-moved report `ALREADY` and are skipped, and a reply that landed
-before its resolve failed is resolved by the kept reply, never
-posted twice.
+Every approved task loses the milestone and moves to Todo; every reject's open
+thread gets the reply file's reason (one shared file, or one per reject in
+order), is resolved by it, and the reject is canceled; with no rejects, drop
+both flags. The tool refuses the whole batch, writing nothing, while an approved
+task still holds an open thread or a reject holds one with no `--reply-file`. A
+write that fails partway is re-run with the same ids: tasks it already moved
+report `ALREADY` and are skipped, and a reply that landed before its resolve
+failed is resolved by the kept reply, never posted twice. Then message the live
+curator (else the scheduler) the outcome in one line
+(`moved ENG-1, ENG-2 to Todo; ENG-3 rejected, canceled`), so its picture of the
+board never holds a parked row it was not told left.
+
+**Only a plan session runs this review**, and only for the tasks its own design
+files; a task or chore session files to the curator instead (Backlog, no
+milestone, one message), and `linear_issue.py create` refuses the milestone from
+any other role.
 
 ## 5. The close gate
 

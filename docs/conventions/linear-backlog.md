@@ -47,19 +47,17 @@ curator's write (see `linear-filing.md` → "Blocking relations").
 
 ## Parking an issue
 
-An issue stamped with a parking milestone — `Session pending` for an
-advisor session's tasks under review — is **parked**: filed so it is
-not lost,
-deliberately *not* in the inbox or the queue. A filing skill sets
-**state `Backlog` plus the milestone, in the creating call** (per
-`linear-echo.md` → "State and parent belong in the CREATING call").
-**Promotion is one
-write, the milestone clear**, which lands the issue in the inbox for the
-operator's review. Nothing about parking places or implies a blocking
-edge — see `linear-filing.md` → "Blocking relations". A Backlog filing
-is already out of the queue by state; the milestone is what keeps a
-filer's own output out of the operator's **inbox** until it has been
-reviewed.
+An issue stamped with a parking milestone — `Session pending` for an advisor
+session's tasks under review — is **parked**: filed so it is not lost,
+deliberately *not* in the inbox or the queue. A plan session's ratify review
+sets **state `Backlog` plus the milestone, in the creating call** (per
+`linear-echo.md` → "State and parent belong in the CREATING call"); any other
+filing skill files Backlog with no milestone. **Promotion is one write, the
+milestone clear**, which lands the issue in the inbox for the operator's review.
+Nothing about parking places or implies a blocking edge — see `linear-filing.md`
+→ "Blocking relations". A Backlog filing is already out of the queue by state;
+the milestone is what keeps a filer's own output out of the operator's **inbox**
+until it has been reviewed.
 
 **A parking milestone means "not yet reviewed", never "not now"**
 (operator ruling, 2026-10-23: nothing sits in a giant backlog). Who
@@ -68,9 +66,13 @@ resolves a filing splits by the filer's tier:
 - **An advisor-tier session** (architect) resolves its
   own proposals before it closes: they
   stage under `Session pending` and are ratified in that session's tab,
-  its close gate leaving none behind.
+  its close gate leaving none behind. It messages the curator the numbers
+  when it files and again when the final yes moves the set to Todo (or a
+  task is rejected). **Only a plan session parks**: `linear_issue.py create`
+  refuses the milestone from a task, a chore or an unset role.
 - **An executor session** (`task`, `chore`) never holds a review: its
-  follow-ups and meta filings land in the inbox (its trims it files
+  follow-ups and meta filings land in the inbox (Backlog, no milestone, one
+  message to the curator; its trims it files
   not at all — see the trim-lever pipeline in `linear-automation.md`),
   where the curator reviews
   them with the rest of the pool.
