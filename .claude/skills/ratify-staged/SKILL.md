@@ -319,17 +319,15 @@ python3 .claude/tools/ratify_staged.py approve --ids <approved …> \
   --cancel <rejects …> --reply-file <scratch>/reject.md
 ```
 
-Every approved task loses the milestone and moves to Todo; every
-reject's open thread gets the reply file's reason (one shared file,
-or one per reject in order), is resolved by it, and the reject is
-canceled; with no rejects, drop both flags. The tool refuses the
-whole batch, writing nothing, while
-an approved task still holds an open thread or a reject holds one
-with no `--reply-file`. A write
-that fails partway is re-run with the same ids: tasks it already
-moved report `ALREADY` and are skipped, and a reply that landed
-before its resolve failed is resolved by the kept reply, never
-posted twice. Then message the live curator alone the outcome in one line
+Every approved task loses the milestone and moves to Todo; every reject's open
+thread gets the reply file's reason (one shared file, or one per reject in
+order), is resolved by it, and the reject is canceled; with no rejects, drop
+both flags. The tool refuses the whole batch, writing nothing, while an approved
+task still holds an open thread or a reject holds one with no `--reply-file`. A
+write that fails partway is re-run with the same ids: tasks it already moved
+report `ALREADY` and are skipped, and a reply that landed before its resolve
+failed is resolved by the kept reply, never posted twice. Then message the live
+curator (else the scheduler) the outcome in one line
 (`moved ENG-1, ENG-2 to Todo; ENG-3 rejected, canceled`), so its picture of the
 board never holds a parked row it was not told left.
 

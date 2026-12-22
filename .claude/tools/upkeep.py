@@ -913,7 +913,14 @@ def step_parked(ctx: Ctx) -> None:
     if ctx.orphans is not None:
         try:
             orphans = ctx.orphans()
-        except (linear_api.LinearApiError, board_batch.BoardBatchError, OSError) as e:
+        except (
+            linear_api.LinearApiError,
+            board_batch.BoardBatchError,
+            OSError,
+            LookupError,
+            TypeError,
+            ValueError,
+        ) as e:
             orphans = [f"orphan read failed ({first_line(str(e))})"]
     ctx.record(
         "parked",

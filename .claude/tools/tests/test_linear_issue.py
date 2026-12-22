@@ -1291,6 +1291,30 @@ class BodyDir(_Stubbed):
             )
         self.assertEqual(rec.calls, [], "nothing may be filed before the refusal")
 
+    def test_a_header_milestone_is_refused_under_a_task_role(self):
+        tmp = self.write_dir({"a.md": "title: A\nmilestone: Session pending\n\nb"})
+        rec = self.install([])
+        with (
+            mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}),
+            mock.patch.object(li, "filing_role", return_value="task"),
+            self.assertRaisesRegex(li.LinearIssueError, "message the curator"),
+        ):
+            li.run(["prog", "create", "--body-dir", tmp, "--state", "Backlog"])
+        self.assertEqual(rec.calls, [])
+
+    def test_no_parking_milestone_never_reads_the_role(self):
+        tmp = self.write_dir({"a.md": "title: A\n\nb"})
+        self.install([])
+        boom = mock.Mock(side_effect=AssertionError("role read"))
+        with (
+            mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}),
+            mock.patch.object(li, "filing_role", boom),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            li.run(["prog", "create", "--body-dir", tmp, "--dry-run"])
+        boom.assert_not_called()
+
     def test_the_cli_refuses_a_mixed_title_and_body_form(self):
         tmp = self.write_dir({"a.md": "title: A\n\nb"})
         with self.assertRaisesRegex(li.LinearIssueError, "header"):

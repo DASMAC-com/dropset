@@ -1095,6 +1095,12 @@ def filing_role(cwd: str | None = None) -> str | None:
     return session_dispatch.recorded_role(base / session_metrics.SUBSTRATE_DIR, number)
 
 
+def names_parking(milestones) -> bool:
+    """Does any milestone in ``milestones`` name the parking milestone? The
+    caller reads the role only then, so a filing with none never touches it."""
+    return any(m and m.strip().lower() == PARKING_MILESTONE.lower() for m in milestones)
+
+
 def check_parking_role(milestones, role: str | None) -> None:
     """Refuse ``Session pending`` from any session that is not a plan session.
 
@@ -1104,12 +1110,7 @@ def check_parking_role(milestones, role: str | None) -> None:
     a launch before markers) is refused too. ``milestones`` is every milestone a
     call would file under, checked before the first write.
     """
-    parks = {
-        m.strip().lower()
-        for m in milestones
-        if m and m.strip().lower() == PARKING_MILESTONE.lower()
-    }
-    if not parks or role == PLAN_ROLE:
+    if not names_parking(milestones) or role == PLAN_ROLE:
         return
     who = f"a {role} session" if role else "a session with no recorded role"
     raise LinearIssueError(
@@ -1746,10 +1747,11 @@ def run(argv: list[str]) -> int:
             )
         # Parsed before the first write, so a malformed file files nothing.
         entries = load_body_dir(args.body_dir) if args.body_dir else None
-        check_parking_role(
-            [args.milestone] + [f.get("milestone") for _, f, _ in (entries or [])],
-            filing_role(),
-        )
+        milestones = [args.milestone] + [
+            f.get("milestone") for _, f, _ in entries or []
+        ]
+        if names_parking(milestones):
+            check_parking_role(milestones, filing_role())
         # Resolved from the dev config by default, per the standing rule that
         # team / project / assignee are never hard-coded.
         team = args.team or linear_api.team_id(error=LinearIssueError)
