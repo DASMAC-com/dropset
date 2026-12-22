@@ -89,8 +89,6 @@ def _parse(text: str, what: str) -> dict:
         line = getattr(err, "lineno", None)
         where = f"line {line}" if line else "an unknown line"
         raise SetError(f"{what} is malformed TOML at {where}") from None
-    except dd.DropError as err:
-        raise SetError(str(err)) from None
 
 
 def _current(row: dc.Row, data: dict) -> tuple[bool, Any]:
