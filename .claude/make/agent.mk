@@ -96,15 +96,17 @@ TOOLS_PY_UV := uv run --quiet --no-project --with pyyaml \
 	--python $(shell command -v python3) python
 TOOLS_PY := $(if $(shell command -v uv),$(TOOLS_PY_UV),python3)
 
-# Run every Python skill-tool's unit tests (stdlib `unittest`; PyYAML for one
+# Run every Python tool's unit tests (stdlib `unittest`; PyYAML for one
 # cross-check, above). Covers the `.claude/tools/` skill helpers (tests under
 # `.claude/tools/tests/`), the Python under `.claude/scripts/` (the iTerm
 # tab-ordering logic), the `keys/` vanity-key grinder, the
-# `programs/dropset/release/` artifact recorder and the workflow scripts under
-# `.github/scripts/` (the `prod` move and target, the node version check). The
-# tools tests import their modules bare (`import firm_core`), so discovery
-# runs with the tests dir as start and the tool home as top-level (`-t`) to
-# keep those imports resolving. Run in CI's lint job.
+# `programs/dropset/release/` artifact recorder, the workflow scripts under
+# `.github/scripts/` (the `prod` move and target, the node version check), the
+# database render script under `infra/aws/sql/` and the Grafana dashboard SQL
+# check under `market-data/grafana/tools/`, both product checks. The tools
+# tests import their modules bare (`import firm_core`), so discovery runs with
+# the tests dir as start and the tool home as top-level (`-t`) to keep those
+# imports resolving. Run in CI's lint job.
 #
 # `.claude/hooks` is deliberately NOT a discovery root — the guards are hook
 # entry points, not unittest modules. Their in-file case tables (150+ cases
@@ -139,7 +141,7 @@ tools-tests:
 	$(if $(VERBOSE)$(CI),,@)$(TOOLS_GATE_SLOT) $(MAKE) \
 		--no-print-directory -j1 -k tools-tests-tools tools-tests-scripts \
 		tools-tests-keys tools-tests-release tools-tests-github \
-		tools-tests-infra
+		tools-tests-infra tools-tests-grafana
 
 .PHONY: tools-tests-tools
 tools-tests-tools:
@@ -170,6 +172,11 @@ tools-tests-infra:
 	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
 		-s infra/aws/sql -p 'test_*.py'
 
+.PHONY: tools-tests-grafana
+tools-tests-grafana:
+	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
+		-s market-data/grafana/tools -p 'test_*.py'
+
 # Run test modules from one of the tools-tests trees — the inner-loop form
 # after an edit; `make tools-tests` stays the checkpoint run. `T` is the
 # module (`T=test_session_metrics`, `.py` optional) or a space- or
@@ -183,7 +190,7 @@ tools-tests-infra:
 # `python3 -m unittest <path>` gets wrong ("Empty module name", "No module
 # named tests").
 TOOLS_TEST_DIRS := .claude/tools/tests .claude/scripts keys \
-	programs/dropset/release .github/scripts
+	programs/dropset/release .github/scripts market-data/grafana/tools
 TOOLS_TEST_COMMA := ,
 TOOLS_TEST_LIST = $(subst $(TOOLS_TEST_COMMA), ,$(T))
 tools_test_name = $(basename $(notdir $(1))).py

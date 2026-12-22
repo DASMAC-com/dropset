@@ -1327,7 +1327,7 @@ dockerfile-stages:
 # alongside any dashboard change.
 .PHONY: dashboard-sql
 dashboard-sql:
-	python3 .claude/tools/dashboard_sql.py extract
+	python3 market-data/grafana/tools/dashboard_sql.py extract
 
 # Fail if the mirror has drifted from the dashboards. Reads only committed
 # files, so it runs in CI (like `render-check`, and unlike `hook-wiring`).
@@ -1338,7 +1338,7 @@ dashboard-sql:
 # escape quotes).
 .PHONY: dashboard-sql-check
 dashboard-sql-check:
-	python3 .claude/tools/dashboard_sql.py check
+	python3 market-data/grafana/tools/dashboard_sql.py check
 
 # Lint the extracted SQL as Postgres, after substituting the Grafana macros and
 # template variables for typed stand-ins. Deliberately narrow — see
@@ -1350,7 +1350,7 @@ dashboard-sql-check:
 # into its own env, so prefer `make lint` locally.
 .PHONY: dashboard-sql-lint
 dashboard-sql-lint:
-	python3 .claude/tools/dashboard_sql.py lint
+	python3 market-data/grafana/tools/dashboard_sql.py lint
 
 # Dependency advisories: `cargo audit` (built at a pinned version on first use;
 # the unattended upkeep pass never installs), `pnpm audit --prod` and GitHub's

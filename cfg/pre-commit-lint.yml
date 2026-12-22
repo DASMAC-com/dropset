@@ -474,7 +474,7 @@ repos:
 # a dashboard and orphans its mirror.
 - hooks:
   - always_run: true
-    entry: 'python3 .claude/tools/dashboard_sql.py check'
+    entry: 'python3 market-data/grafana/tools/dashboard_sql.py check'
     id: 'dashboard-sql-check'
     language: 'system'
     name: 'Grafana dashboard SQL mirror is current'
@@ -495,7 +495,7 @@ repos:
   - additional_dependencies:
     - 'sqlfluff==4.1.0'
     always_run: true
-    entry: 'python .claude/tools/dashboard_sql.py lint'
+    entry: 'python market-data/grafana/tools/dashboard_sql.py lint'
     id: 'dashboard-sql-lint'
     language: 'python'
     name: 'Grafana dashboard SQL lints as Postgres'
