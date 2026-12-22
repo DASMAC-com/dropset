@@ -251,10 +251,7 @@ def set_key(
 
 
 def _unlink(tmp: str) -> None:
-    try:
-        os.unlink(tmp)
-    except OSError:
-        pass
+    Path(tmp).unlink(missing_ok=True)
 
 
 def run(args: argparse.Namespace, root: Path | None = None) -> int:
