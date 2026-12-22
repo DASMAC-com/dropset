@@ -847,8 +847,10 @@ start order and whether it was a fallback, the queued count read, the
 gate's wall time (from its call, where the queue is read, to its
 verdict), the local side's time, which side settled each check and
 whether the local side never ran because the remote settled while it
-waited for a slot (both from the race record), and, read from the head's
-jobs, the median runner wait (a job's start minus its creation, over the
+waited for a slot (both from the race record), the seconds it waited
+for one and the mean and peak cores its local run used (also from the
+race record), the one-minute load and the core count at its start, and,
+read from the head's jobs, the median runner wait (a job's start minus its creation, over the
 jobs a runner picked up: a queued job already carries a start stamp), the
 remote run's duration over the jobs completed with the count still
 pending, the runner-minutes a run cancelled on a local red had spent, and
@@ -873,9 +875,10 @@ no line over 80 columns, that the analyst prints whole each development session:
   one**: the fallback cost more than it spared, the cost being the
   shorter side of each green fallback gate, and the spared amount the
   fallback gates that went red locally times the median runner-minutes
-  of a cancelled run (silent with no cancelled run to price by). A
-  suggestion line names the variable, the value in force, the value
-  suggested and the row it rests on, with the reason in one sentence.
+  of a cancelled run (silent with no cancelled run to price by). The
+  block prints the table and no suggestion: the digest's question
+  registry applies the two rules (`gate_queued_threshold`) and prints
+  the one `suggest KEY: CURRENT -> SUGGESTED (FIGURE; SAMPLE UNIT)` line.
 - **Two more lines.** The count of cold remote runs, and the flake count:
   a local red then a local green on the same tree, so with no change.
 
