@@ -17,12 +17,16 @@ is reported, never filed. ``R6`` (a missing reading) is for the operator and
 exempt. Only statements run by the roles in ``JUDGED_ROLES`` are judged.
 
 The reading shapes this tool needs beyond ``db_readings``: the ``sizes``
-reading's ``indexes`` list, each ``{name, table, bytes, scans}``, with a
-truthy ``backs_key`` (or ``unique`` / ``primary``) marking an index that
-backs a key or a uniqueness rule, which ``R4`` exempts. The month's
-projection (``U11``) is asked of the cost tool as
-``db_cost.month_projection()`` -> ``{"projected": usd, "previous": usd}`` or
-``None``; with no such tool the rule is not measured and says so.
+reading's ``indexes`` list, each ``{name, table, bytes, scans}``, which the
+telemetry job writes with no key flag. An index backing a key or a
+uniqueness rule, which ``R4`` exempts, is therefore read from its name:
+Postgres names a primary key ``<table>_pkey`` and a unique constraint
+``<table>_<columns>_key``. A truthy ``backs_key`` (or ``unique`` /
+``primary``) on a reading is honored too. The month's projection (``U11``)
+is asked of the cost tool as ``db_cost.month_projection()`` ->
+``{"projected": usd, "previous": usd}`` or ``None`` (no complete day yet, or
+no cost figure); a cost tool that fails leaves the rule unmeasured, and says
+so.
 
 A candidate's fingerprint is ``node-db:<rule>-<8 hex of a hash of its
 subject>``. ``--probe`` checks each fileable fingerprint against the board
@@ -204,6 +208,16 @@ def rule_slower(series: dict, names: list[str]) -> list[dict]:
     return out
 
 
+KEY_SUFFIXES = ("_pkey", "_key")
+
+
+def backs_key(idx: dict) -> bool:
+    """Whether an index backs a key or a uniqueness rule: a flag on the
+    reading, else Postgres's own naming of the index a constraint creates."""
+    flagged = any(idx.get(f) for f in ("backs_key", "unique", "primary", "is_unique"))
+    return flagged or str(idx.get("name", "")).endswith(KEY_SUFFIXES)
+
+
 def rule_unused_index(sizes: list[dict]) -> list[dict]:
     """R4 (and H3: the task drops the index in a node migration)."""
     if len(sizes) < WINDOW:
@@ -213,8 +227,7 @@ def rule_unused_index(sizes: list[dict]) -> list[dict]:
     out = []
     for idx in window[-1].get("indexes", []):
         old = first.get(idx["name"])
-        keyed = any(idx.get(f) for f in ("backs_key", "unique", "primary", "is_unique"))
-        if keyed or old is None or idx.get("scans", 0) != old.get("scans", -1):
+        if backs_key(idx) or old is None or idx.get("scans", 0) != old.get("scans", -1):
             continue
         usd = (
             idx.get("bytes", 0) / db_readings.GIB * db_readings.AURORA_USD_PER_GB_MONTH

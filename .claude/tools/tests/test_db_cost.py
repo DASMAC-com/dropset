@@ -182,6 +182,33 @@ class IoChargeTests(unittest.TestCase):
         self.assertIsNone(dc.io_charge("2026-12-20", run))
 
 
+class MonthProjectionTests(unittest.TestCase):
+    def test_the_projected_month_and_the_month_before(self):
+        got = dc.month_projection(TODAY, runner(normal()))
+        self.assertEqual(set(got), {"projected", "previous"})
+        self.assertAlmostEqual(got["projected"], 4.0 * 31)
+        self.assertAlmostEqual(got["previous"], 30.0)
+
+    def test_none_without_a_month_before(self):
+        run = runner(month("2026-12-01", 21, 3.0))
+        self.assertIsNone(dc.month_projection(TODAY, run))
+
+    def test_none_without_a_complete_day(self):
+        run = runner(month("2026-11-01", 30, 0.0) + month("2026-12-21", 1, 3.0))
+        self.assertIsNone(dc.month_projection(TODAY, run))
+
+    def test_none_on_two_bases(self):
+        november = month("2026-11-01", 30, 0.0, tag="project$other")
+        run = runner(november + month("2026-12-01", 21, 3.0))
+        self.assertIsNone(dc.month_projection(TODAY, run))
+
+    def test_none_with_no_login(self):
+        def run(args):
+            raise dc.ReadError("no database cost: not logged in")
+
+        self.assertIsNone(dc.month_projection(TODAY, run))
+
+
 class MainTests(unittest.TestCase):
     def call(self, run, argv=()):
         buf = io.StringIO()
