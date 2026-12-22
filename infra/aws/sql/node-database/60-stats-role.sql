@@ -53,9 +53,10 @@ $$;
 GRANT pg_read_all_stats TO node_stats;
 
 -- node_stats granted to another role would hand it the statistics, so each
--- such grant is revoked as its grantor. The master's own is kept: a role made
+-- such grant is revoked as its grantor. The master's own are kept: a role made
 -- by a non-superuser is granted to its maker with admin option, which the
--- statements above need to alter it.
+-- statements above need to alter it, and 70-telemetry.sql grants it SET
+-- (without inherit) for the collect job.
 DO $$
 DECLARE
   m record;
@@ -75,7 +76,9 @@ $$;
 
 -- Every grant node_stats holds on a schema, the database, a routine, a table
 -- or a column, and every default privilege naming it, is revoked, each as the
--- object's owner, so it holds nothing on a record_ or manifest_ table.
+-- object's owner, so it holds nothing on a record_ or manifest_ table. What it
+-- owns (the telemetry schema and its functions, 70-telemetry.sql) keeps its
+-- owner's rights; 70-telemetry.sql grants what the export needs again.
 DO $$
 DECLARE
   o record;
@@ -83,7 +86,8 @@ BEGIN
   FOR o IN
     SELECT pg_get_userbyid(n.nspowner) AS owner, n.nspname
     FROM pg_namespace n
-    WHERE EXISTS (SELECT FROM aclexplode(n.nspacl) a
+    WHERE n.nspowner <> 'node_stats'::regrole
+    AND EXISTS (SELECT FROM aclexplode(n.nspacl) a
     WHERE a.grantee = 'node_stats'::regrole)
   LOOP
     PERFORM pg_temp.node_read_as(o.owner, format(
@@ -103,6 +107,7 @@ BEGIN
     p.oid::regprocedure AS fn
     FROM pg_proc p, aclexplode(p.proacl) a
     WHERE a.grantee = 'node_stats'::regrole
+    AND p.proowner <> 'node_stats'::regrole
   LOOP
     PERFORM pg_temp.node_read_as(o.owner, format(
     'REVOKE ALL ON ROUTINE %s FROM node_stats CASCADE', o.fn));

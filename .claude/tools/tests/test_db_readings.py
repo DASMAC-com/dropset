@@ -205,7 +205,9 @@ class SqlBehindTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / dr.RENDER_SCRIPT
             script.parent.mkdir(parents=True)
-            script.write_text("print('repo-hash')\n")
+            script.write_text(
+                "import sys\nprint('repo-hash' if sys.argv[1:] == ['hash'] else '')\n"
+            )
             line = dr.sql_behind({"sql_hash": "old"}, Path(tmp))
             self.assertIn("behind main", line)
             self.assertIsNone(dr.sql_behind({"sql_hash": "repo-hash"}, Path(tmp)))

@@ -331,11 +331,14 @@ What each holds:
 - **Network.** VPC `10.20.0.0/16`; public subnet A and private subnet A
   in `HostZoneId` (`use1-az4`), private subnet B in `SecondZoneId`. The
   private route table has no default route, so the database subnets
-  cannot reach the internet. Security groups: `prod` and `staging`, the
-  node groups (no inbound rule, all outbound; exports
+  cannot reach the internet; its one route is the S3 gateway endpoint
+  (no charge), for the telemetry job's export, whose policy admits only
+  an upload to a bucket in this account. Security groups: `prod` and
+  `staging`, the node groups (no inbound rule, all outbound; exports
   `dropset-node-prod-sg-id` and `dropset-node-staging-sg-id`), and
   `database` and `database-staging` (5432 from the matching node group
-  only, no outbound).
+  only; `database` sends HTTPS out, which only the S3 endpoint can carry,
+  and `database-staging` nothing).
 
 **Every secret is created empty.** After the foundation's first deploy,
 fill them by hand: the credential secret takes the JSON object
@@ -374,8 +377,9 @@ service stacks back at them.
 `dropset-node-database` (`EnvironmentName` `dropset-node`), deployed after
 the network, whose private subnets and `database` group it imports, from
 the same admin login, which it needs since it creates IAM (the role of the
-function declaring `node_read`, `node_stats` and the extensions, and the policy
-a reader logs in with):
+function declaring `node_read`, `node_stats` and the extensions, the policy a
+reader logs in with, and the telemetry job's export role and read policy). The
+network deploys first: the telemetry export reaches S3 through its endpoint.
 
 ```sh
 aws cloudformation deploy \
@@ -480,9 +484,11 @@ runs as, and the extensions `pg_stat_statements`, `pg_cron` and `aws_s3` (with
 no password, no `rds_iam`), has no setting in any database, is a member of
 `pg_read_all_stats` alone, so it reads every role's statement text in
 `pg_stat_statements`, and is granted to no role but the master (which holds it
-with admin option from creating it). Every grant an object's owner made to it on
-a schema, table, column, sequence, routine or this database, and every default
-privilege naming it, is revoked: nothing on a `record_*` or `manifest_*` table.
+with admin option from creating it, and with `SET` but not inherit for the
+telemetry job, below). Every grant an object's owner made to it on a schema,
+table, column, sequence, routine or this database, and every default privilege
+naming it, is revoked, save on what it owns and the export's grants (below):
+nothing on a `record_*` or `manifest_*` table.
 `node_read` gains no grant of its own; as `PUBLIC`, it can read the
 `pg_stat_statements` view's counts and timings for every role, though the text
 only of its own statements.
@@ -544,9 +550,50 @@ on the schema or the database, default privileges, the event trigger), so an
 empty result is a pass. It assumes the default `ReaderSchema`, `public`.
 `infra/aws/checks/node-stats.sql`, run the same way, checks the statement
 statistics: the preload list, the two tracking settings, `cron.database_name`,
-the four extensions, and `node_stats` (unable to log in, a member of
+the four extensions, `node_stats` (unable to log in, a member of
 `pg_read_all_stats` alone, granted to no other role, no setting and none of the
-grants above).
+grants above) and the telemetry schema and functions (below).
+
+**The database measures itself once a day.**
+`sql/node-database/70-telemetry.sql` declares the schema `telemetry`, owned by
+`node_stats` and holding functions only; no other role, `node` and `node_read`
+included, holds a right in it. Two functions build the day's readings as JSON
+from Postgres's running counters, `telemetry.statements_reading()` (the 200
+statements of this database with the greatest total time, then one sum of the
+rest) and `telemetry.sizes_reading()` (the database, each table and day
+partition of `ReaderSchema`, and each index with its use count). They need
+nothing from AWS. `telemetry.collect()` writes each with
+`aws_s3.query_export_to_s3` to `<kind>/<YYYY-MM-DD>.json` (the day in UTC) in
+the readings bucket, with its caller's rights. A kind that fails is a warning
+and leaves no object for its day; where `aws_s3` is absent it writes nothing and
+says so. Every reading carries `version`, `taken_at` and `sql_hash`, the SHA-256
+of the SQL files, which `render.py` writes into the SQL and prints as
+`python3 infra/aws/sql/render.py hash`. Nothing here resets the statement
+counters. A sample of each reading, from a local run, is in
+`sql/node-database/samples/`.
+
+Two `pg_cron` jobs, owned by the master, run in `DatabaseName`:
+`telemetry-collect` at 00:10 UTC, which switches to `node_stats` and calls
+`telemetry.collect()` (a `pg_cron` job runs as a background worker, which a
+role that cannot log in may not open), and `telemetry-trim-cron-history` at
+00:20, which keeps 30 days of `cron.job_run_details`. Each deploy that runs the
+statements sets both to their declared schedule and command, and puts back a
+hand change to the schema or its grants; until `pg_cron` is made, it skips them
+with a notice. After a deploy, `cron.job` lists both with their schedules and
+commands, and after 00:10 UTC, `cron.job_run_details` shows the collect's
+outcome.
+
+The readings bucket is private, generated in name and exported as
+`dropset-node-prod-database-readings-bucket`. Its objects expire after 400 days,
+by its lifecycle rule; it refuses a request not over TLS; and it is kept on a
+stack delete. The export refuses a bucket under S3's own keys (SSE-S3), so it is
+encrypted with the AWS managed key `aws/s3` (SSE-KMS). The cluster's `s3Export`
+role, `ReadingsExportRole`, which only this cluster may assume, may upload to
+that bucket and do nothing else. The managed policy exported as
+`dropset-node-prod-database-readings-read-policy-arn` lists and reads the
+bucket: attaching it to the login the auditor's tools run under is the
+operator's step (`aws iam attach-user-policy` or `attach-role-policy` with its
+ARN).
 
 The `node` user is still created by hand, by the database-creation chore,
 which also makes it owner of its schema and picks the database it lives in.

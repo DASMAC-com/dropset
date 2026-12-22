@@ -95,6 +95,8 @@ def load_function(data: FakeData, schema: str = "public"):
         "CLUSTER_ARN": "cluster-arn",
         "DATABASE": "postgres",
         "READER_SCHEMA": schema,
+        "READINGS_BUCKET": "readings-bucket-name",
+        "AWS_REGION": "us-east-1",
         "SECRET_ARN": "secret-arn",
     }
     modules = {
@@ -171,6 +173,14 @@ class TestNodeReadFunction(unittest.TestCase):
         joined = "\n".join(index.STATEMENTS)
         self.assertNotIn("__SCHEMA__", joined)
         self.assertIn("n.nspname = 'reader'", joined)
+
+    def test_bucket_region_and_hash_are_filled(self):
+        index, _ = load_function(FakeData())
+        joined = "\n".join(index.STATEMENTS)
+        for mark in ("__BUCKET__", "__REGION__", "__SQL_HASH__"):
+            self.assertNotIn(mark, joined)
+        self.assertIn("'readings-bucket-name'", joined)
+        self.assertIn("'us-east-1'", joined)
 
     def test_delete_and_unknown_types_run_nothing(self):
         for request_type in ("Delete", "Foo"):
