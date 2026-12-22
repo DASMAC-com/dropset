@@ -222,6 +222,8 @@ INDEX_EXAMPLE = (
 
 SUBCOMMANDS = ("snapshot", "diff", "reset-rounds")
 
+#: The task section's heading; the old "spec will file" wording is still read.
+TASK_SECTION = re.compile(r"^tasks this (?:session|spec) will file\b", re.IGNORECASE)
 #: A task-list checkbox on a list item, in a blockquote or not: its mark is
 #: a space when unticked, ``x`` or ``X`` when ticked.
 TASK_BOX = re.compile(r"^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[([ xX])\](?=\s|$)")
@@ -533,7 +535,10 @@ def check(text: str) -> tuple[int, list[str]]:
             "is unchecked for width"
         )
     width = width_failure(lines, live)
-    return count, failures + ([width] if width else []) + boxed_markers(text)
+    return (
+        count,
+        failures + ([width] if width else []) + boxed_markers(text) + mixed_round(text),
+    )
 
 
 @dataclass
@@ -761,6 +766,47 @@ def boxed_markers(text: str) -> list[str]:
             "its questions are answered"
         )
     return failures
+
+
+def mixed_round(text: str) -> list[str]:
+    """A failure when one round carries unticked task-list boxes (those under
+    the task section's heading) beside unticked spec boxes: the tasks
+    memorialize the rest of the spec, so their round is the last."""
+    lines = text.splitlines()
+    headings, _, _ = scan(lines)
+    tasks = [h for h in headings if TASK_SECTION.match(SECTION_NUMBER.sub("", h.title))]
+    if not tasks:
+        return []
+
+    def in_task_section(n: int) -> bool:
+        """Whether ``n`` sits under a task heading, sub-headings included: the
+        section runs to the next heading of the same or a higher level."""
+        for head in tasks:
+            if head.line > n:
+                continue
+            end = min(
+                (
+                    h.line
+                    for h in headings
+                    if h.line > head.line and h.level <= head.level
+                ),
+                default=len(lines) + 1,
+            )
+            if n < end:
+                return True
+        return False
+
+    in_tasks: list[int] = []
+    elsewhere: list[int] = []
+    for n in unticked_boxes(text):
+        (in_tasks if in_task_section(n) else elsewhere).append(n)
+    if not (in_tasks and elsewhere):
+        return []
+    return [
+        f"task box(es) at line(s) {', '.join(map(str, in_tasks))} share a round "
+        f"with spec box(es) at line(s) {', '.join(map(str, elsewhere))} — hold "
+        "the task boxes back until every other box is ticked"
+    ]
 
 
 def cap_failures(counts: dict[str, int], limits: dict[str, int | None]) -> list[str]:

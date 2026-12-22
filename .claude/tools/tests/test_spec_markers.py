@@ -960,6 +960,38 @@ class TickTests(unittest.TestCase):
         self.assertEqual(len(sm.boxed_markers(text)), 1)
         self.assertIn("the preamble", sm.boxed_markers(text)[0])
 
+    def test_task_boxes_never_share_a_round_with_spec_boxes(self):
+        for heading in ("Tasks this session will file", "Tasks this spec will file"):
+            text = f"## Queries\n- [ ] one\n\n## {heading}\n- [ ] file it\n"
+            failures = sm.mixed_round(text)
+            self.assertEqual(len(failures), 1, heading)
+            self.assertIn("line(s) 5 share a round", failures[0])
+
+    def test_boxes_under_a_task_sub_heading_count_as_task_boxes(self):
+        text = (
+            "## Queries\n- [ ] one\n\n## Tasks this session will file\n"
+            "### Task A\n- [ ] file it\n"
+        )
+        self.assertEqual(len(sm.mixed_round(text)), 1)
+        done = text.replace("- [ ] one", "- [x] one")
+        self.assertEqual(sm.mixed_round(done), [])
+
+    def test_a_numbered_task_heading_is_still_found(self):
+        for heading in (
+            "7. Tasks this session will file",
+            "§7 Tasks this session will file",
+        ):
+            text = f"## Queries\n- [ ] one\n\n## {heading}\n- [ ] file it\n"
+            self.assertEqual(len(sm.mixed_round(text)), 1, heading)
+
+    def test_the_task_round_alone_is_clear(self):
+        text = "## Queries\n- [x] one\n\n## Tasks this session will file\n- [ ] a\n"
+        self.assertEqual(sm.mixed_round(text), [])
+
+    def test_a_spec_round_without_task_boxes_is_clear(self):
+        text = "## Queries\n- [ ] one\n\n## Tasks this session will file\n- [x] a\n"
+        self.assertEqual(sm.mixed_round(text), [])
+
     def test_fold_never_writes_an_over_cap_spec(self):
         with open(self.path, "w", encoding="utf-8") as handle:
             handle.write(boxes(0, 21))
