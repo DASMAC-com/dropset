@@ -16,8 +16,10 @@ The day report's two blocks, both read from stored records:
 
 The tools' tests' wall time is recorded per run by ``gate_slots.py run
 --label tools-tests`` (:func:`record`) into :data:`LOG` in the machine state
-directory. The default output of the CLI is the ranked table; the
-per-session series is behind ``--series``. Standard library only; tests in
+directory. The digest prints the ranked table and, behind its
+``--cause-series`` flag, each session's series; this module's own CLI
+summarizes the recorded tools' tests runs, one row per run behind
+``--series``. Standard library only; tests in
 ``tests/test_time_by_cause.py``.
 """
 
@@ -59,14 +61,18 @@ def record(
     status: int,
     state_dir: Path | None = None,
     now: datetime | None = None,
+    nested: bool = False,
 ) -> None:
-    """Append one timed run; a failed write is reported, never raised."""
+    """Append one timed run; a failed write is reported, never raised.
+    ``nested`` marks a run inside another slot holder (the merge gate's own
+    stage), whose time is already inside the verify race's."""
     at = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%S")
     rec = {
         "at": at,
         "label": label,
         "wall_s": round(wall_s, 1),
         "exit": status,
+        "nested": nested,
         "session": os.environ.get(SESSION_ENV, ""),
     }
     path = LOG
@@ -95,13 +101,18 @@ def read(path: Path, label: str | None = None) -> list[dict]:
     return out
 
 
-def tests_by_session(records: list[dict], since: str, until: str) -> dict[str, float]:
-    """Each session's tools' tests wall seconds in ``[since, until)``."""
-    out: dict[str, float] = {}
+def tests_by_session(
+    records: list[dict], since: str, until: str
+) -> dict[str, tuple[float, float]]:
+    """Each session's tools' tests wall seconds in ``[since, until)`` as
+    ``(all runs, the runs nested in the merge gate)``."""
+    out: dict[str, tuple[float, float]] = {}
     for rec in records:
         at, sid = str(rec.get("at", ""))[:19], rec.get("session")
         if rec.get("label") == TOOLS_TESTS and sid and since <= at < until:
-            out[sid] = out.get(sid, 0.0) + float(rec.get("wall_s") or 0)
+            wall = float(rec.get("wall_s") or 0)
+            total, nested = out.get(sid, (0.0, 0.0))
+            out[sid] = (total + wall, nested + (wall if rec.get("nested") else 0.0))
     return out
 
 
@@ -109,18 +120,21 @@ def session_causes(
     wall_s: int | None,
     wait: list[dict],
     episodes: list[dict],
-    tests_s: float,
+    tests: tuple[float, float] = (0.0, 0.0),
 ) -> dict | None:
     """A session's ``causes_s`` record: seconds per :data:`CAUSES` key, or
     ``None`` when it has no wall time. ``wait`` is the ledger's
-    ``to_dict`` lines, ``episodes`` the rebase episodes; the verify race is
-    the local checks, net of the tools' tests recorded inside it."""
+    ``to_dict`` lines, ``episodes`` the rebase episodes, ``tests`` the
+    session's ``(all, gate-nested)`` tools' tests seconds; the verify race
+    is the local checks, net of the tests nested inside it only (a bare run
+    was never in the race)."""
     if wall_s is None:
         return None
+    tests_s, nested_s = tests
     by = {w.get("dimension"): float(w.get("seconds") or 0) for w in wait}
     rebasing = sum(float(e.get("seconds") or 0) for e in episodes)
     out = {
-        "local_checks": max(0.0, by.get("verify-race", 0.0) - tests_s),
+        "local_checks": max(0.0, by.get("verify-race", 0.0) - nested_s),
         "tools_tests": tests_s,
         "remote_checks": by.get("ci-checks", 0.0),
         "merge_queue": by.get("ci-queue", 0.0),

@@ -1350,7 +1350,7 @@ def record_kind(role: str | None, launch: dict) -> str | None:
     return launch.get("kind") if role in ISSUE_ROLES else None
 
 
-def causes_record(s: SessionDigest, tests_s: float) -> dict | None:
+def causes_record(s: SessionDigest, tests_s: tuple[float, float]) -> dict | None:
     """The session's time by cause (``time_by_cause.session_causes``)."""
     return time_by_cause.session_causes(
         sm.wall_seconds(s.report),
@@ -1360,7 +1360,7 @@ def causes_record(s: SessionDigest, tests_s: float) -> dict | None:
     )
 
 
-def session_record(s: SessionDigest, tests_s: float = 0.0) -> dict:
+def session_record(s: SessionDigest, tests_s: tuple[float, float] = (0.0, 0.0)) -> dict:
     """What a session was doing and the model it ran on, the two keys every
     cost figure splits on: its role (a task also a Claude or product kind),
     the main loop's heaviest model with each model's tokens, the launch tier
@@ -1449,7 +1449,7 @@ def to_twin(
     knobs: dict | None = None,
     rollup: dict | None = None,
     questions: list[dict] | None = None,
-    tests: dict[str, float] | None = None,
+    tests: dict[str, tuple[float, float]] | None = None,
 ) -> dict:
     """The JSON twin: what the allowlist-refresh mining and any later
     consumer read instead of re-aggregating transcripts. ``ci`` is the CI
@@ -1469,7 +1469,7 @@ def to_twin(
         "questions": questions,
         "sessions": [
             {
-                **session_record(s, (tests or {}).get(s.session_id, 0.0)),
+                **session_record(s, (tests or {}).get(s.session_id, (0.0, 0.0))),
                 "rebase_episodes": episodes[i],
                 "session_id": s.session_id,
                 "verb": s.head.verb,

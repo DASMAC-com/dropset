@@ -31,12 +31,19 @@ class SessionCausesTest(unittest.TestCase):
                 {"dimension": "lock", "seconds": 60},
             ],
             [{"seconds": 120}, {"seconds": None}],
-            400,
+            (400, 400),
         )
         self.assertEqual(out["local_checks"], 500)
         self.assertEqual(out["tools_tests"], 400)
         self.assertEqual(out["rebasing"], 120)
         self.assertEqual(out["rest"], 3600 - 500 - 400 - 600 - 300 - 60 - 120)
+
+    def test_a_bare_run_is_not_netted_out_of_the_race(self):
+        out = tbc.session_causes(
+            3600, [{"dimension": "verify-race", "seconds": 900}], [], (400, 0)
+        )
+        self.assertEqual(out["local_checks"], 900)
+        self.assertEqual(out["tools_tests"], 400)
 
     def test_no_wall_time_is_no_record(self):
         self.assertIsNone(tbc.session_causes(None, [], [], 0))
@@ -91,18 +98,52 @@ class TrendTest(unittest.TestCase):
         self.assertEqual(out, ["- tools' tests: up 5 min per run against last week"])
 
 
+class TrendSourcesTest(unittest.TestCase):
+    def entries(self, days, **fields):
+        return {
+            "ci": {"entries": [{"started": stamp(d) + "Z", **fields} for d in days]}
+        }
+
+    def test_queue_wait_and_down_direction_from_stored_entries(self):
+        twins = [
+            self.entries((1, 2, 3, 4, 5), queue_wait_min=2.0),
+            self.entries((8, 9, 10, 11, 12), queue_wait_min=10.0),
+        ]
+        out = tbc.trend_lines(NOW, [], [], twins)
+        self.assertEqual(
+            out, ["- merge queue wait: down 8 min per run against last week"]
+        )
+
+    def test_remote_falls_back_to_entry_wall_and_gate_wins_when_present(self):
+        twins = [
+            self.entries((1, 2, 3, 4, 5), wall_min=20.0),
+            self.entries((8, 9, 10, 11, 12), wall_min=10.0),
+        ]
+        out = tbc.trend_lines(NOW, [], [], twins)
+        self.assertEqual(out, ["- remote CI: up 10 min per run against last week"])
+        gates = [{"at": stamp(d), "remote_s": 600.0} for d in range(1, 13)]
+        self.assertEqual(tbc.trend_lines(NOW, gates, [], twins), [])
+
+    def test_local_gate_reads_local_s(self):
+        gates = [{"at": stamp(d), "local_s": 900.0} for d in (1, 2, 3, 4, 5)] + [
+            {"at": stamp(d), "local_s": 300.0} for d in (8, 9, 10, 11, 12)
+        ]
+        out = tbc.trend_lines(NOW, gates, [], [])
+        self.assertEqual(out, ["- local gate: up 10 min per run against last week"])
+
+
 class LogTest(unittest.TestCase):
     def test_record_round_trips_and_sums_by_session(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp)
             tbc.record(tbc.TOOLS_TESTS, 90.0, 0, state, NOW)
-            tbc.record(tbc.TOOLS_TESTS, 30.0, 1, state, NOW)
+            tbc.record(tbc.TOOLS_TESTS, 30.0, 1, state, NOW, nested=True)
             rows = tbc.read(state / tbc.LOG, tbc.TOOLS_TESTS)
             self.assertEqual([r["wall_s"] for r in rows], [90.0, 30.0])
             for r in rows:
                 r["session"] = "abc"
             got = tbc.tests_by_session(rows, stamp(1), stamp(-1))
-            self.assertEqual(got, {"abc": 120.0})
+            self.assertEqual(got, {"abc": (120.0, 30.0)})
 
     def test_a_missing_log_reads_empty(self):
         self.assertEqual(tbc.read(Path("/nonexistent/cause-times.jsonl")), [])

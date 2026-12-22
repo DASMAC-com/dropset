@@ -1877,6 +1877,10 @@ class ColdReloadTests(unittest.TestCase):
         )
         self.assertEqual(report["cold_reloads"].count, 0)
         self.assertRegex(sm.to_brief(report, "x"), r"Cold reloads +0\n")
+        # First to last record is the wall time, printed before the turns.
+        self.assertRegex(sm.to_brief(report, "x"), r"Wall time +2h00m\n +Turns")
+        report["day_span"] = sm.DaySpan()
+        self.assertNotIn("Wall time", sm.to_brief(report, "x"))
 
     def test_the_subscription_cost_block_prices_its_cold_reloads(self):
         agg = sm.SessionAggregator()

@@ -159,6 +159,36 @@ class InProcess(unittest.TestCase):
         )
 
 
+class Label(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state = Path(tmp.name)
+        dev_config_fixture.use(self, {gs.SLOTS_KEY: 1})
+        saved = os.environ.pop(gs.HELD_ENV, None)
+        if saved is not None:
+            self.addCleanup(os.environ.__setitem__, gs.HELD_ENV, saved)
+
+    def run_tool(self, *args):
+        return gs.main(["--state-dir", str(self.state), "run", *args])
+
+    def rows(self):
+        import time_by_cause
+
+        return time_by_cause.read(self.state / time_by_cause.LOG)
+
+    def test_a_label_records_the_wall_and_keeps_the_status(self):
+        status = self.run_tool("--label", "tools-tests", "--", "sh", "-c", "exit 3")
+        self.assertEqual(status, 3)
+        rows = self.rows()
+        self.assertEqual([(r["label"], r["exit"]) for r in rows], [("tools-tests", 3)])
+        self.assertFalse(rows[0]["nested"])
+
+    def test_no_label_records_nothing(self):
+        self.assertEqual(self.run_tool("--", "true"), 0)
+        self.assertEqual(self.rows(), [])
+
+
 class Measure(unittest.TestCase):
     def test_tree_cores_sums_the_root_and_its_descendants(self):
         table = "\n".join(

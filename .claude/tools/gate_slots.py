@@ -336,6 +336,8 @@ def main(argv: list[str] | None = None) -> int:
     cmd = opts.cmd[1:] if opts.cmd[:1] == ["--"] else opts.cmd
     if not cmd:
         parser.error("run needs a command after --")
+    held = os.environ.get(HELD_ENV, "")
+    nested = bool(held) and _held_by_ancestor(held)
     with hold(state_dir=opts.state_dir):
         began = time.monotonic()
         if not opts.measure:
@@ -346,7 +348,11 @@ def main(argv: list[str] | None = None) -> int:
         if opts.label:
             # The slot wait is outside this: only the command's own wall.
             time_by_cause.record(
-                opts.label, time.monotonic() - began, status, opts.state_dir
+                opts.label,
+                time.monotonic() - began,
+                status,
+                opts.state_dir,
+                nested=nested,
             )
         return status
 

@@ -89,8 +89,9 @@ carry a credential into the digest.
 
 **A Claude build on the helper tier states its figures** (ruling of
 2026-12-17, for the tier review chore): when the session is a Claude
-task whose launch tier is the helper tier (the block's `Model` row
-names it), the account's first line is
+task whose launch tier is the helper tier (the launch's
+`<n>.task-tier` marker, the tier its verb pinned), the account's first
+line is
 `Helper-tier close: wall <Wall time>, cost <Cost>, <Turns> turns`,
 each read off the block above, never recomputed. Any other session
 writes no such line.
