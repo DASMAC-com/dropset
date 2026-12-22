@@ -11,9 +11,9 @@ fixes at launch.
 
 `dev_config.py check` fails when a live knob or toggle row has no line in the
 section, and when a line names a key the manifest no longer lists, so a key
-cannot be added without one. A line reads: the key, what it moves, the figure
-that decides it, and where that figure prints (a daily question, a digest
-table, or "no figure").
+cannot be added without one. A line reads: the key, what it moves, then the
+figure that decides it and where that figure prints (a daily question or a
+digest table), or "no figure" when none does.
 
 ## What can be tuned
 
