@@ -65,12 +65,18 @@ def head_tree(ref: str = "HEAD") -> str | None:
     return tree or None
 
 
+#: The local run's measures a race record carries and the gate record copies:
+#: the seconds waited for a slot, and the mean and peak cores the run used.
+MEASURE_KEYS = ("slot_wait_s", "mean_cores", "peak_cores")
+
+
 def race_record(
     outcome: str,
     sha: str,
     local: dict[str, bool],
     sides: dict[str, str] | None = None,
     slot_abandoned: bool = False,
+    measures: dict | None = None,
 ) -> dict | None:
     """The race verdict's record. ``local`` maps each locally settled check
     to green. Local green is a GREEN with every local check green; local
@@ -89,6 +95,9 @@ def race_record(
         record["sides"] = dict(sorted(sides.items()))
     if slot_abandoned:
         record["slot_abandoned"] = True
+    for key in MEASURE_KEYS:
+        if isinstance(measures, dict) and isinstance(measures.get(key), (int, float)):
+            record[key] = measures[key]
     return record
 
 

@@ -852,7 +852,8 @@ class FullModeTest(unittest.TestCase):
             mock.patch.object(vh.GateMemory, "open", return_value=INERT), \
             redirect_stdout(out):  # fmt: skip
             self.assertEqual(vh.main(["--full"]), 0)
-        hold.assert_called_once_with(abandon=None)
+        self.assertIsNone(hold.call_args.kwargs["abandon"])
+        hold.assert_called_once()
         self.assertEqual(raced["order"], ["lint", "tools-tests"])
         lines = out.getvalue().splitlines()
         self.assertEqual(
@@ -906,7 +907,7 @@ class FullModeTest(unittest.TestCase):
         self.assertIsInstance(hold.call_args.kwargs["abandon"], vh.RemoteWatch)
 
     def test_a_remote_settled_during_the_slot_wait_runs_nothing_locally(self):
-        def hold(abandon):
+        def hold(abandon, report):
             # The wait misses, asks the watch, and the remote is all green.
             self.assertTrue(abandon())
             raise vh.gate_slots.SlotAbandoned()
@@ -920,7 +921,7 @@ class FullModeTest(unittest.TestCase):
         self.assertIn("killed=-", line)
 
     def test_a_remote_red_during_the_slot_wait_is_red_with_nothing_run(self):
-        def hold(abandon):
+        def hold(abandon, report):
             self.assertTrue(abandon())
             raise vh.gate_slots.SlotAbandoned()
 

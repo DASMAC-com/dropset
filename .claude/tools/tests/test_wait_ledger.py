@@ -586,5 +586,32 @@ class Digest(unittest.TestCase):
         self.assertIn("- nothing to rank", lines)
 
 
+class LoadLine(unittest.TestCase):
+    def test_sums_launch_and_gate_load_and_the_holds(self):
+        loads = [
+            {"load1": 4.0, "verdict": {"reasons": ["load"]}},
+            {"load1": 10.0, "verdict": {"reasons": ["load", "memory"]}},
+            {"verdict": {"reasons": []}},  # a no-reading launch: no sample
+        ]
+        gates = [{"load1": 6.0}, {"outcome": "green"}]  # an older gate: none
+        lines, twin = wl.digest_section([], loads, {}, gates=gates)
+        self.assertIn(
+            "- Load at launches and gate starts: 3 sample(s); median 6, peak 10;"
+            " launches held on load 2, on memory 1",
+            lines,
+        )
+        self.assertEqual(twin["peak_load1"], 10.0)
+        self.assertEqual(twin["load_holds"], 2)
+
+    def test_no_samples_reads_n_a(self):
+        lines, twin = wl.digest_section([], [], {})
+        self.assertIn(
+            "- Load at launches and gate starts: 0 sample(s); median n/a, peak n/a;"
+            " launches held on load 0, on memory 0",
+            lines,
+        )
+        self.assertIsNone(twin["median_load1"])
+
+
 if __name__ == "__main__":
     unittest.main()

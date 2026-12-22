@@ -23,12 +23,13 @@ size); each prints as its own tick and the operator picks.
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 import digest_boot as db
 import digest_cycling as dc
 import digest_tables as dt
+import gate_tuning as gt
 import session_metrics as sm
 
 MIN_PRS = dt.MIN_PRS
@@ -48,6 +49,8 @@ class Context:
 
     sessions: list[dict]
     knobs: dict
+    #: The ``gate`` records over the gate block's window (``gate_tuning``).
+    gates: list[dict] = field(default_factory=list)
 
     @property
     def prs(self) -> list[dict]:
@@ -489,16 +492,54 @@ def architect_rounds(ctx: Context) -> Answer:
     return a
 
 
-def context_of(twins: list[dict], knobs: dict | None = None) -> Context:
+@question
+def gate_queued_threshold(ctx: Context) -> Answer:
+    """Whether the queued-runs limit is set right, by the gate rules
+    (``gate_tuning``: runner wait by queue depth, on
+    :data:`gate_tuning.MIN_GATES` or more gates). The gate block keeps the
+    facts; the suggestion is this question's alone."""
+    a = Answer(
+        "gate_queued_threshold",
+        "Whether the queued-runs limit is set right",
+        gt.QUEUED_KEY,
+        len(ctx.gates),
+        unit="gates",
+    )
+    current = _int(ctx.knobs.get(gt.QUEUED_KEY))
+    if not current or len(ctx.gates) < gt.MIN_GATES:
+        return a
+    table = gt.rows(ctx.gates, current)
+    lower = gt.lower_rule(table, current)
+    if lower:
+        value, (label, _, n, wait) = lower
+        a.sample = n
+        a.figure = f"gates that saw {value} queued waited {wait:.0f}s for a runner"
+        return _suggest(a, current, value)
+    raised = gt.raise_rule(ctx.gates)
+    if raised:
+        cost, spared, n, red = raised
+        a.sample = n
+        a.figure = (
+            f"the fallback added {cost:.0f} min to green gates and spared"
+            f" {spared:.0f} runner-min on {red} local red(s)"
+        )
+        return _suggest(a, current, current + 1)
+    a.figure = "neither rule held"
+    return a
+
+
+def context_of(
+    twins: list[dict], knobs: dict | None = None, gates: list[dict] | None = None
+) -> Context:
     """The newest record of every session across ``twins`` (oldest first), the
-    knobs of the newest twin unless given."""
+    knobs of the newest twin unless given, and the window's ``gates``."""
     every = {}
     for t in twins:
         for s in t.get("sessions", []):
             every[s["session_id"]] = {**s, "date": s.get("date") or t.get("date")}
     if knobs is None:
         knobs = (twins[-1].get("knobs") if twins else None) or {}
-    return Context(list(every.values()), knobs)
+    return Context(list(every.values()), knobs, gates or [])
 
 
 def answers(ctx: Context) -> list[Answer]:

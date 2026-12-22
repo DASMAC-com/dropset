@@ -46,8 +46,8 @@ class Block(unittest.TestCase):
             self.assertTrue(line.startswith(("- ", "  ")), line)
         self.assertIn("  - 2 queued: 5 gate(s), 75s", lines)
         self.assertIn("  - fallback: 3 gate(s), 90s", lines)
-        # A suggestion wraps under its item rather than running past 80.
-        self.assertTrue(any(line.startswith("- Suggest") for line in lines))
+        # The block keeps its facts; the suggestion is the registry's.
+        self.assertFalse(any("suggest" in line.lower() for line in lines))
 
     def test_the_values_in_force_are_the_dev_configs(self):
         body = text(self, [], {gt.START_KEY: False, gt.QUEUED_KEY: 4})
@@ -90,27 +90,33 @@ class Block(unittest.TestCase):
         self.assertNotIn("Queued at the trigger", body)
 
 
+def suggestion(records, threshold=12) -> str | None:
+    """The registry question's suggestion line over ``records``."""
+    import digest_questions as dq
+
+    ctx = dq.Context([], {gt.QUEUED_KEY: threshold}, records)
+    return dq.gate_queued_threshold(ctx).suggestion_line()
+
+
 class LowerRule(unittest.TestCase):
     def test_fires_on_the_smallest_slow_count_with_five_gates(self):
         records = [*(gate(1, 20) for _ in range(5)),
                    *(gate(2, 75) for _ in range(5)),
                    *(gate(3, 90) for _ in range(5))]  # fmt: skip
-        body = text(self, records)
-        self.assertIn(f"Suggest {gt.QUEUED_KEY} 12 -> 2, row 2", body)
-        self.assertIn(
-            "gates that saw 2 queued then waited 75 seconds", " ".join(body.split())
+        self.assertEqual(
+            suggestion(records),
+            f"suggest {gt.QUEUED_KEY}: 12 -> 2 (gates that saw 2 queued waited"
+            " 75s for a runner; 5 gates)",
         )
 
     def test_silent_under_five_gates(self):
-        body = text(self, [gate(2, 75) for _ in range(4)])
-        self.assertNotIn("Suggest", body)
-        self.assertIn("- Threshold: no suggestion", body)
+        self.assertIsNone(suggestion([gate(2, 75) for _ in range(4)]))
 
     def test_silent_when_the_wait_is_under_a_minute(self):
-        self.assertNotIn("Suggest", text(self, [gate(2, 59) for _ in range(9)]))
+        self.assertIsNone(suggestion([gate(2, 59) for _ in range(9)]))
 
     def test_never_suggests_0(self):
-        self.assertNotIn("Suggest", text(self, [gate(0, 300) for _ in range(9)]))
+        self.assertIsNone(suggestion([gate(0, 300) for _ in range(9)]))
 
     def test_a_gate_is_bucketed_by_its_own_fallback_flag(self):
         # The threshold was 2 when this gate fell back, 12 today: it is
@@ -119,11 +125,6 @@ class LowerRule(unittest.TestCase):
         records = [gate(2, 75, fallback=True), gate(15, 40), gate(3, 20)]
         self.assertEqual(
             gt.rows(records, 12), [("3 queued", 3, 1, 20), ("fallback", 12, 1, 75)]
-        )
-
-    def test_the_no_suggestion_line_names_both_reasons(self):
-        self.assertIn(
-            "neither rule held with 5 or more gates", text(self, [gate(2, 59)] * 9)
         )
 
 
@@ -137,17 +138,15 @@ class RaiseRule(unittest.TestCase):
 
     def test_fires_when_the_fallback_cost_more_than_it_spared(self):
         # Cost: 4 green gates x 5 min (the 300 s remote side). Spared: 1 x 4.
-        body = text(self, self.fallback(4, 1))
-        self.assertIn(f"Suggest {gt.QUEUED_KEY} 12 -> 13", body)
-        self.assertIn(
-            "added 20 min to green gates and spared 4", " ".join(body.split())
-        )
+        line = suggestion(self.fallback(4, 1))
+        self.assertIn(f"suggest {gt.QUEUED_KEY}: 12 -> 13", line)
+        self.assertIn("added 20 min to green gates and spared 4", line)
 
     def test_silent_when_it_spared_as_much(self):
-        self.assertNotIn("Suggest", text(self, self.fallback(1, 4)))
+        self.assertIsNone(suggestion(self.fallback(1, 4)))
 
     def test_silent_under_five_fallback_gates(self):
-        self.assertNotIn("Suggest", text(self, self.fallback(4, 0)))
+        self.assertIsNone(suggestion(self.fallback(4, 0)))
 
     def test_silent_with_no_cancelled_run_to_price_by(self):
         self.assertIsNone(gt.raise_rule(self.fallback(5, 0, cancelled=())))

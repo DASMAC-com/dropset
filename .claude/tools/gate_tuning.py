@@ -16,10 +16,10 @@ and prints a list, one fact a line, no line over :data:`WIDTH` columns:
 - the threshold's table, one row per queued count read below the threshold
   (gates that started together) and one row for the fallback gates: the
   gates and their median runner wait;
-- the threshold's two rules, each needing :data:`MIN_GATES` gates behind it
-  (:func:`lower_rule`, :func:`raise_rule`), as a suggestion line naming the
-  variable, the value in force, the value suggested and the rows it rests
-  on, or a line saying why there is none;
+- no suggestion: the threshold's two rules (:func:`lower_rule`,
+  :func:`raise_rule`, each needing :data:`MIN_GATES` gates behind it) are
+  applied by the question registry's ``gate_queued_threshold``, which owns
+  the one suggestion format;
 - the count of cold remote runs and the flake count (:func:`flake_count`).
 
 Nothing here writes the shell profile, and nothing tunes itself. Standard
@@ -150,11 +150,21 @@ def _minutes(seconds: float) -> str:
     return f"{seconds / 60:.0f} min" if seconds >= 60 else f"{seconds:.0f}s"
 
 
+def window_gates(records: list[dict], now: datetime) -> list[dict]:
+    """The ``gate`` records over the :data:`WINDOW_DAYS` before ``now``."""
+    since = (now - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+    return [
+        r
+        for r in records
+        if r.get("tool") == ci_verdicts.GATE and str(r.get("at", "")) >= since
+    ]
+
+
 def block(records: list[dict], now: datetime) -> list[str]:
     """The block's lines over the :data:`WINDOW_DAYS` before ``now``."""
     since = (now - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
     recent = [r for r in records if str(r.get("at", "")) >= since]
-    gates = [r for r in recent if r.get("tool") == ci_verdicts.GATE]
+    gates = window_gates(records, now)
     races = [r for r in recent if r.get("tool") == ci_verdicts.RACE]
     flag, threshold = in_force()
     together = sum(1 for g in gates if g.get("order") == "together")
@@ -192,7 +202,6 @@ def block(records: list[dict], now: datetime) -> list[str]:
         table = rows(gates, threshold)
         out.append("Queued as the gate started: gates, median runner wait")
         out += [f"  - {label}: {n} gate(s), {wait:.0f}s" for label, _, n, wait in table]
-        out += _suggestions(table, threshold, gates)
     out += [
         "Cold remote runs: "
         f"{sum(1 for g in gates if g.get('cold'))} of"
@@ -200,30 +209,6 @@ def block(records: list[dict], now: datetime) -> list[str]:
         f"Flakes (same tree, local red then local green): {flake_count(races)}",
     ]
     return _fit(out)
-
-
-def _suggestions(table: list, threshold: int, gates: list[dict]) -> list[str]:
-    lower = lower_rule(table, threshold)
-    if lower:
-        value, (label, _, n, wait) = lower
-        return [
-            f"Suggest {QUEUED_KEY} {threshold} -> {value}, row {label}"
-            f" ({n} gates): gates that saw {value} queued then waited"
-            f" {wait:.0f} seconds for a runner"
-        ]
-    raised = raise_rule(gates)
-    if raised:
-        cost, spared, n, red = raised
-        return [
-            f"Suggest {QUEUED_KEY} {threshold} -> {threshold + 1}, row"
-            f" fallback ({n} gates): the fallback added"
-            f" {cost:.0f} min to green gates and spared {spared:.0f}"
-            f" runner-min on {red} local red(s)"
-        ]
-    return [
-        f"Threshold: no suggestion (neither rule held with {MIN_GATES} or more"
-        " gates behind it)"
-    ]
 
 
 def _fit(lines: list[str]) -> list[str]:

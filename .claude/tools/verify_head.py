@@ -1059,8 +1059,11 @@ def main(argv: list[str] | None = None) -> int:
             lambda: read_ci(sha, opts.pr, opts.repo, buckets), opts.interval
         )
     bound = NO_CHECKS_READS if opts.remote_started else 0
+    # The wait and the cores the run used, which the race record carries to
+    # the gate record (taken at the slot and the run only, never in between).
+    measures: dict = {}
     try:
-        with gate_slots.hold(abandon=watch):
+        with gate_slots.hold(abandon=watch, report=measures):
             # Fingerprinted inside the slot, so an edit made during the wait
             # for one cannot leave a stale skip.
             memory = GateMemory.open(rows, stages, root, opts.force)
@@ -1068,14 +1071,34 @@ def main(argv: list[str] | None = None) -> int:
                 print(line, flush=True)
             stages = tuple(s for s in stages if s[0] not in memory.hits)
             buckets = {t: b for t, b in buckets.items() if t not in memory.hits}
-            return _verify(
-                opts, sha, stages, buckets, "full", plan.verdict, memory, bound
-            )
+            meter = gate_slots.CoreMeter()
+            meter.start()
+            try:
+                return _verify(
+                    opts,
+                    sha,
+                    stages,
+                    buckets,
+                    "full",
+                    plan.verdict,
+                    memory,
+                    bound,
+                    measures,
+                    meter,
+                )
+            finally:
+                meter.stop()
+                measures.update(meter.figures)
     except gate_slots.SlotAbandoned:
         result = remote_ended(sha, [n for n, _ in stages], watch.states)
         result.skipped = plan.verdict
         print(render(result, watch.waited), flush=True)
-        record_race(result, sha, slot_abandoned=True)
+        record_race(
+            result,
+            sha,
+            slot_abandoned=True,
+            measures={"slot_wait_s": round(watch.waited)},
+        )
         return 0 if result.outcome == "GREEN" else 1
 
 
@@ -1222,6 +1245,8 @@ def _verify(
     skipped: list[str],
     memory: GateMemory | None = None,
     bound: int = 0,
+    measures: dict | None = None,
+    meter: gate_slots.CoreMeter | None = None,
 ) -> int:
     started: list[Stage] = []
     deferred: list[int] = []
@@ -1287,21 +1312,32 @@ def _verify(
     print(render(result, time.monotonic() - began), flush=True)
     if memory is not None:
         memory.record(result)
-    record_race(result, sha)
+    if meter is not None and measures is not None:
+        meter.stop()
+        measures.update(meter.figures)
+    record_race(result, sha, measures=measures)
     sample_fleet()
     return 0 if result.outcome == "GREEN" else 1
 
 
-def record_race(result: Race, sha: str, slot_abandoned: bool = False) -> None:
+def record_race(
+    result: Race,
+    sha: str,
+    slot_abandoned: bool = False,
+    measures: dict | None = None,
+) -> None:
     """Append the race's record, keyed by the raced commit's tree, which the
     gate's re-sign and trigger commit both keep, so the checks verdict that
     follows can pair with it. A dirty tree raced content no commit holds, so
-    it records nothing."""
+    it records nothing. ``measures`` (``slot_wait_s``, ``mean_cores``,
+    ``peak_cores``) ride on the record for the gate's to copy."""
     local = {n: s.green for n, s in result.settled.items() if s.side == "local"}
     sides = {n: s.side for n, s in result.settled.items()}
     if not _git(["status", "--porcelain"]):
         ci_verdicts.append(
-            ci_verdicts.race_record(result.outcome, sha, local, sides, slot_abandoned),
+            ci_verdicts.race_record(
+                result.outcome, sha, local, sides, slot_abandoned, measures
+            ),
             ci_verdicts.head_tree(sha),
         )
 

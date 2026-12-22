@@ -144,6 +144,25 @@ class InProcess(unittest.TestCase):
         self.assertEqual(sleeps, [gs.POLL_S])
         self.assertNotIn(gs.HELD_ENV, env)
 
+    def test_the_report_gets_the_seconds_waited(self):
+        directory = self.state / gs.SUBDIR
+        directory.mkdir(parents=True)
+        blocker = [gs._try(gs.slot_path(directory, 0))]
+        self.addCleanup(lambda: blocker[0] is not None and os.close(blocker[0]))
+        now = [0.0]
+
+        def sleep(seconds):
+            now[0] += 40.0
+            if now[0] >= 80:
+                os.close(blocker[0])
+                blocker[0] = None
+
+        report: dict = {}
+        with gs.hold({}, self.state, out=io.StringIO(), clock=lambda: now[0],
+                     sleep=sleep, report=report):  # fmt: skip
+            pass
+        self.assertEqual(report, {"slot_wait_s": 80})
+
     def test_off_takes_no_slot(self):
         dev_config_fixture.use(self, {gs.SLOTS_KEY: "off"})
         with gs.hold({}, self.state) as path:
@@ -171,6 +190,15 @@ class Measure(unittest.TestCase):
             ]
         )
         self.assertEqual(gs.tree_cores(table, 10), 3.0)
+
+    def test_the_core_meter_reports_mean_and_peak_once(self):
+        meter = gs.CoreMeter(interval=0.01)
+        meter.start()
+        subprocess.run(["sh", "-c", "exit 0"], check=False)
+        meter.stop()
+        meter.stop()  # a second stop changes nothing
+        self.assertEqual(set(meter.figures), {"mean_cores", "peak_cores"})
+        self.assertGreaterEqual(meter.figures["mean_cores"], 0.0)
 
     def test_measured_reports_the_status_and_the_cores(self):
         status, line = gs.measured(["sh", "-c", "exit 3"], interval=0.01)

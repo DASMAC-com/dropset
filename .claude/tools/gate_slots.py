@@ -58,6 +58,7 @@ import os
 import resource
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Callable, Iterator, MutableMapping, TextIO
@@ -187,8 +188,11 @@ def hold(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
     abandon: Callable[[], bool] | None = None,
+    report: dict | None = None,
 ) -> Iterator[Path | None]:
-    """Hold one slot for the ``with`` body, exporting it in ``env``.
+    """Hold one slot for the ``with`` body, exporting it in ``env``. A
+    ``report`` dict gets ``slot_wait_s``, the whole seconds waited, once a
+    slot is taken.
 
     Yields the slot's path, or ``None`` when no slot was taken (slots off, or
     an ancestor really holds the slot ``DROPSET_GATE_SLOT_HELD`` names; a
@@ -217,6 +221,8 @@ def hold(
             fd = _try(path)
             if fd is None:
                 continue
+            if report is not None:
+                report["slot_wait_s"] = round(clock() - began)
             try:
                 os.ftruncate(fd, 0)
                 os.write(fd, (label + "\n").encode())
@@ -267,6 +273,53 @@ def tree_cores(table: str, root: int) -> float:
         total += pcpu.get(pid, 0.0)
         stack.extend(children.get(pid, []))
     return total / 100
+
+
+class CoreMeter:
+    """The cores this process's tree uses between :meth:`start` and
+    :meth:`stop`, for a ``with`` body that is not a command to wrap (the
+    local gate). Samples from a thread that lives only for the body, never
+    beyond it. ``figures`` is ``{"mean_cores", "peak_cores"}`` once stopped;
+    the mean is the reaped children's CPU time over the wall, the peak the
+    highest sampled tree reading (the sampler's own ``ps`` is in the tree)."""
+
+    def __init__(self, interval: float = 1.0) -> None:
+        self.interval = interval
+        self.figures: dict[str, float] = {}
+        self._peak = 0.0
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._sample, daemon=True)
+
+    def _sample(self) -> None:
+        while not self._stop.is_set():
+            table = subprocess.run(
+                ["ps", "-A", "-o", "pid=,ppid=,pcpu="],
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout
+            self._peak = max(self._peak, tree_cores(table, os.getpid()))
+            self._stop.wait(self.interval)
+
+    def start(self) -> None:
+        self._before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        self._began = time.monotonic()
+        self._thread.start()
+
+    def stop(self) -> None:
+        if self.figures or self._stop.is_set():
+            return
+        self._stop.set()
+        self._thread.join()
+        wall = time.monotonic() - self._began
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        cpu = (after.ru_utime - self._before.ru_utime) + (
+            after.ru_stime - self._before.ru_stime
+        )
+        self.figures = {
+            "mean_cores": round(cpu / max(wall, 1e-9), 1),
+            "peak_cores": round(self._peak, 1),
+        }
 
 
 def measured(cmd: list[str], interval: float = 1.0) -> tuple[int, str]:
