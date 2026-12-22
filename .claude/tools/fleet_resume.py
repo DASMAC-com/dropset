@@ -50,7 +50,8 @@ session spends one of that total like a new one, and a resumed building
 session counts as a builder, since it builds again within minutes. The resume
 list is in Linear priority order (none last), so where a cap binds the urgent
 session resumes first; a resumed architect (its ``.tier`` reads ``advisor``)
-meets the architects' cap, ``fleet.architect_total``, and the rest are
+meets the architects' cap, ``fleet.n_agents.plan``, a resumed task the tasks'
+cap, ``fleet.n_agents.task``, and the rest are
 listed as held. Both are read from the dev config at call time. Under
 ``--apply`` the reading runs under the dispatcher's machine-wide admission lock
 and reserves what it admits, so a dispatch racing the resume cannot spend the
@@ -440,9 +441,9 @@ def admit(
         cls = session_dispatch.recorded_class(directory, entry["tag"])
         entry["class"] = cls
         # A resumed architect counts toward the architects' cap like a new one.
-        architect = (
-            session_dispatch.recorded_role(directory, entry["tag"]) == "architect"
-        )
+        # A resumed task counts toward the tasks' cap the same way.
+        role = session_dispatch.recorded_role(directory, entry["tag"])
+        architect = role == "architect"
         label = "(free)" if cls == session_dispatch.FREE else ""
         if architect:
             label = f"(architect, {cls})"
@@ -453,6 +454,7 @@ def admit(
                 label,
                 issue=entry["tag"],
                 architect=architect,
+                role=role,
             )
         )
     gated = session_dispatch.gate(

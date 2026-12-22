@@ -43,8 +43,6 @@ curator_prefix_tokens = 250000
 scheduler_prefix_tokens = 250000
 
 [fleet]
-# The most architect sessions live at once, within the total. No default.
-# architect_total = <number>
 # Seconds a builder waits for a pool lane before it is refused
 build_wait_s = 120
 # One-minute load average above which no new builder starts. Required, no
@@ -63,6 +61,12 @@ secrets_handoff = "on"
 # secrets_verify = <true or false>
 # The most top-level sessions the fleet runs at once. Required, no default.
 # total = <number>
+
+[fleet.n_agents]
+# Plan agents the scheduler keeps live while designs are ready
+plan = 4
+# Task agents kept live; no task launches at or above this count
+task = 16
 
 [gate]
 # Queued CI runs at which the merge gate runs local checks first

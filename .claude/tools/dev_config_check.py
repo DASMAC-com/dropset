@@ -427,10 +427,15 @@ def _body(key: str, row: dc.Row) -> list[str]:
 
 
 def generate(manifest: Manifest) -> str:
-    """The template: sections and keys sorted by key, one block per row."""
+    """The template: sections sorted, keys sorted within one, one block per row.
+
+    Sorted by section first so a section's keys stay contiguous: a key three
+    parts deep (`fleet.n_agents.task`) opens `[fleet.n_agents]` after every
+    key of `[fleet]`, never splitting it into a second `[fleet]` header."""
     blocks: list[list[str]] = []
     section = None
-    for key in sorted(manifest.rows.keys() - manifest.retired_rows):
+    live = manifest.rows.keys() - manifest.retired_rows
+    for key in sorted(live, key=lambda k: (manifest.rows[k].section, k)):
         row, raw = manifest.rows[key], manifest.raw[key]
         if row.section != section:
             section = row.section

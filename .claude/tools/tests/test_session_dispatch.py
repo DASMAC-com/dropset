@@ -1090,7 +1090,10 @@ class Admission(unittest.TestCase):
                 "would free a slot: any session closing",
             ],
         )
-        self.assertEqual(result.clients, "clients 4 of 4 (builders 3, free 1)")
+        self.assertEqual(
+            result.clients,
+            "clients 4 of 4 (builders 3, free 1, architects 1 of 4, tasks 1 of 16)",
+        )
 
     def test_machine_checks_hold_free_verbs_too(self):
         red = reading(
@@ -1343,7 +1346,10 @@ class GatedRun(unittest.TestCase):
     def test_the_roll_call_prints_the_clients_line(self):
         rc, _, out, _, _ = self._run("issue", "1", readings=(reading(building=3),))
         self.assertEqual(rc, 0)
-        self.assertIn("clients 4 of 20 (builders 4, free 0)", out)
+        self.assertIn(
+            "clients 4 of 20 (builders 4, free 0, architects 0 of 4, tasks 1 of 16)",
+            out,
+        )
 
     def test_the_class_flag_reaches_the_chore(self):
         rc, seen, out, _, directory = self._run(
@@ -1832,7 +1838,7 @@ class Reservations(unittest.TestCase):
 
     def test_a_garbled_architects_column_drops_only_its_line(self):
         (self.directory / session_dispatch.LEDGER).write_text(
-            "10 4 1 9,x\n10 4 2 5 6\n10 4 0 007\n"
+            "10 4 1 9,x\n10 4 2 5 6 7\n10 4 0 007\n10 4 0 - y\n"
         )
         recent = session_dispatch.recent_architects(self.directory, now=11)
         self.assertEqual(recent, {"7"})
@@ -2007,6 +2013,100 @@ class LiveBlockers(unittest.TestCase):
 
 
 #: Architect issue numbers in `ROLES`, beyond the ones the batch fixture uses.
+class TaskAgents(unittest.TestCase):
+    """The task agents' cap (`fleet.n_agents.task`)."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.dir = Path(scratch.name)
+        self.pids: set[int] = set()
+
+    def record(self, key, pid, tier=None, live=True):
+        (self.dir / f"{key}.class").write_text(f"building {pid}\n")
+        if tier is not None:
+            (self.dir / f"{key}.tier").write_text(f"{tier}\n")
+        if live:
+            self.pids.add(pid)
+
+    def gate(self, slots, cap=2, **kw):
+        config = (
+            dict(FLEET) if cap is None else {**FLEET, session_dispatch.TASK_KNOB: cap}
+        )
+        with dev_config_fixture.applied(config):
+            return session_dispatch.gate(
+                slots,
+                self.dir,
+                reader=Readings(reading()),
+                **{"processes": lambda: self.pids, **kw},
+            )
+
+    def test_only_live_issue_keyed_records_with_no_tier_count(self):
+        self.record("2163", 101)
+        self.record("eng-2160", 102)
+        self.record("56", 103, live=False)
+        self.record("9", 104, tier="advisor")
+        self.record("34", 105, tier="helper")
+        self.record("schedule-6", 106, tier="advisor")
+        self.assertEqual(
+            session_dispatch.live_sessions(self.dir, self.pids, "task"),
+            {"2163", "2160"},
+        )
+
+    def test_the_cap_holds_a_task_and_names_its_remedy(self):
+        self.record("1", 101)
+        self.record("2", 102)
+        result = self.gate([slot(["issue", "2163"]), slot(["issue", "2230"])])
+        self.assertEqual(names(result.admitted), ["issue 2230"])
+        self.assertEqual(
+            session_dispatch.held_lines(result),
+            [
+                "held  issue 2163 (task): tasks (2 of 2)",
+                "would free a slot: a task session closing; any builder closing",
+            ],
+        )
+
+    def test_a_cap_below_the_live_count_holds_only_new_launches(self):
+        for n in range(1, 4):
+            self.record(str(n), 100 + n)
+        result = self.gate([slot(["issue", "2163"])], cap=1)
+        self.assertEqual(result.held[0][1], "tasks (3 of 1)")
+
+    def test_tasks_admitted_earlier_in_the_batch_count(self):
+        result = self.gate([slot(["issue", "2163"]), slot(["issue", "2160"])], cap=1)
+        self.assertEqual(names(result.admitted), ["issue 2163"])
+        self.assertEqual(result.held[0][1], "tasks (1 of 1)")
+
+    def test_a_second_process_counts_a_task_another_reserved(self):
+        first = self.gate([slot(["issue", "2163"])], reserve=True, clock=lambda: 1000)
+        self.assertEqual(names(first.admitted), ["issue 2163"])
+        second = self.gate([slot(["issue", "2160"])], cap=1, clock=lambda: 1001)
+        self.assertEqual(second.admitted, [])
+        expired = 1000 + session_dispatch.RESERVATION_TTL_S
+        late = self.gate([slot(["issue", "2160"])], cap=1, clock=lambda: expired + 2)
+        self.assertEqual(names(late.admitted), ["issue 2160"])
+
+    def test_the_default_is_sixteen_and_a_missing_key_refuses_nothing(self):
+        result = self.gate([slot(["issue", "2163"])], cap=None)
+        self.assertEqual(names(result.admitted), ["issue 2163"])
+        self.assertIn("tasks 1 of 16", result.clients)
+
+    def test_chores_and_architects_are_never_held_by_the_task_cap(self):
+        self.record("1", 101)
+        result = self.gate([slot(["issue", "2230"]), slot(["issue", "2240"])], cap=0)
+        self.assertEqual(names(result.admitted), ["issue 2230", "issue 2240"])
+
+    def test_the_ledger_columns_round_trip(self):
+        d = self.dir
+        session_dispatch.reserve(d, 3, 1, 10, architects=(), tasks={"5"})
+        session_dispatch.reserve(d, 4, 0, 11, architects={"9"}, tasks=())
+        session_dispatch.reserve(d, 5, 1, 12, architects={"9"}, tasks={"6", "7"})
+        text = (d / session_dispatch.LEDGER).read_text()
+        self.assertEqual(text, "10 3 1 - 5\n11 4 0 9\n12 5 1 9 6,7\n")
+        self.assertEqual(session_dispatch.recent_tasks(d, now=13), {"5", "6", "7"})
+        self.assertEqual(session_dispatch.recent_architects(d, now=13), {"9"})
+
+
 ARCHITECTS = ("9", "11", "56", "1572")
 
 #: The architects' cap's dev config key.
@@ -2114,12 +2214,19 @@ class Architects(unittest.TestCase):
         self.assertEqual(result.admitted, [])
         self.assertEqual(result.held[0][1], "architects (4 of 2)")
 
-    def test_unset_means_the_total_alone_and_the_clients_line_as_today(self):
+    def test_unset_reads_the_manifest_default_of_four(self):
         for n, key in enumerate(ARCHITECTS):
             self.record(key, 200 + n)
         result = self.gate(self.architects("2230"), reading(free=4), cap=None)
-        self.assertEqual(names(result.admitted), ["issue 2230"])
-        self.assertEqual(result.clients, "clients 5 of 20 (builders 0, free 5)")
+        self.assertEqual(result.admitted, [])
+        self.assertEqual(result.held[0][1], "architects (4 of 4)")
+
+    def test_the_retired_alias_is_still_read(self):
+        self.record("9", 101)
+        config = {**FLEET, "fleet.architect_total": 1}
+        with dev_config_fixture.applied(config):
+            cap = session_dispatch.architect_cap(self.dir, processes=lambda: self.pids)
+        self.assertEqual(cap.limit, 1)
 
     def test_the_clients_line_gains_the_count(self):
         self.record("9", 101)
@@ -2130,7 +2237,7 @@ class Architects(unittest.TestCase):
         )
         self.assertEqual(
             result.clients,
-            "clients 10 of 20 (builders 7, free 3, architects 2 of 4)",
+            "clients 10 of 20 (builders 7, free 3, architects 2 of 4, tasks 1 of 16)",
         )
 
     def test_an_architect_still_spends_the_total(self):
@@ -2147,7 +2254,7 @@ class Architects(unittest.TestCase):
         self.assertEqual(names(result.admitted), ["issue 2163"])
         self.assertEqual(
             result.held[0][1],
-            "fleet.architect_total='four' is not a non-negative whole number",
+            "fleet.n_agents.plan='four' is not a non-negative whole number",
         )
         self.assertEqual(result.remedies, [session_dispatch.KNOB_REMEDY])
         # A non-ASCII digit passes `str.isdigit` but not `int`: still refused.

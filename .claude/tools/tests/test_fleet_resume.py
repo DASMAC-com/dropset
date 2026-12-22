@@ -736,7 +736,7 @@ class Cli(unittest.TestCase):
         )
         self.assertIn(f"held  issue 890: {wait}", err)
         self.assertIn("1 held by the machine gate", err)
-        self.assertIn("clients 4 of 20 (builders 3, free 1)", err)
+        self.assertIn("clients 4 of 20 (builders 3, free 1, architects 0 of 4", err)
 
     def test_the_total_holds_a_free_resume_too(self):
         full = reading(slots=0, reasons=["total"], free_reasons=["total"], building=20)
@@ -816,7 +816,7 @@ class Cli(unittest.TestCase):
         )
         self.assertIn("held  issue 103 (architect, free): architects (2 of 2)", err)
         self.assertIn("would free a slot: an architect session closing", err)
-        self.assertIn("architects 2 of 2)", err)
+        self.assertIn("architects 2 of 2, tasks 0 of 16)", err)
 
     def test_unset_resumes_every_architect(self):
         code, parsed, _, opened = self._architects_in_flight("--apply", cap=None)

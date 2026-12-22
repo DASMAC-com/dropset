@@ -236,15 +236,16 @@ a knob still missing refuses the relaunch by name. `CARGO_BUILD_JOBS`,
 exported by the cargo pool's hook, keeps the value the tab's shell was
 opened with.
 
-| Knob                    | Default      | Bounds                                                                                |
-| ----------------------- | ------------ | ------------------------------------------------------------------------------------- |
-| `fleet.total`           | required     | live top-level clients of every class at once                                         |
-| `fleet.cpu_load_max`    | required     | the one-minute load average (cores in use) past which no builder starts               |
-| `fleet.build_wait_s`    | 120          | a pool-lock wait at or past this refuses another builder                              |
-| `fleet.reserve_gb`      | physical ÷ 8 | memory headroom kept free; below it every class is refused                            |
-| `fleet.architect_total` | unset        | live plan sessions at once, each still one of the total; unset, the total alone binds |
-| `cargo_pool.lanes`      | required     | the pool's build lanes (`fleet-and-cargo-pool.md` → "Lanes"), in each launch record   |
-| `cargo_pool.build_jobs` | required     | compiler processes one build runs (`CARGO_BUILD_JOBS`); lanes × jobs is the ceiling   |
+| Knob                    | Default      | Bounds                                                                              |
+| ----------------------- | ------------ | ----------------------------------------------------------------------------------- |
+| `fleet.total`           | required     | live top-level clients of every class at once                                       |
+| `fleet.cpu_load_max`    | required     | the one-minute load average (cores in use) past which no builder starts             |
+| `fleet.build_wait_s`    | 120          | a pool-lock wait at or past this refuses another builder                            |
+| `fleet.reserve_gb`      | physical ÷ 8 | memory headroom kept free; below it every class is refused                          |
+| `fleet.n_agents.plan`   | 4            | live plan sessions at once, one of the total each; alias `fleet.architect_total`    |
+| `fleet.n_agents.task`   | 16           | live task sessions at once, one of the total each                                   |
+| `cargo_pool.lanes`      | required     | the pool's build lanes (`fleet-and-cargo-pool.md` → "Lanes"), in each launch record |
+| `cargo_pool.build_jobs` | required     | compiler processes one build runs (`CARGO_BUILD_JOBS`); lanes × jobs is the ceiling |
 
 ### The boundary
 

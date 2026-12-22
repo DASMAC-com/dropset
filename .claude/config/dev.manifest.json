@@ -322,19 +322,6 @@
     },
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
-      "default": null,
-      "desc": "The most architect sessions live at once, within the total",
-      "key": "fleet.architect_total",
-      "kind": "knob",
-      "pinned": false,
-      "required": false,
-      "verbs": [
-        "every launch",
-        "session dispatch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": 120,
       "desc": "Seconds a builder waits for a pool lane before it is refused",
       "key": "fleet.build_wait_s",
@@ -354,6 +341,35 @@
       "kind": "knob",
       "pinned": false,
       "required": true,
+      "verbs": [
+        "every launch",
+        "session dispatch"
+      ]
+    },
+    {
+      "aliases": [
+        "fleet.architect_total"
+      ],
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 The fleet verbs",
+      "default": 4,
+      "desc": "Plan agents the scheduler keeps live while designs are ready",
+      "key": "fleet.n_agents.plan",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "every launch",
+        "session dispatch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 The fleet verbs",
+      "default": 16,
+      "desc": "Task agents kept live; no task launches at or above this count",
+      "key": "fleet.n_agents.task",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
       "verbs": [
         "every launch",
         "session dispatch"
