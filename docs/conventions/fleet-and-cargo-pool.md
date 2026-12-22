@@ -401,18 +401,19 @@ is held; a run nested in a holder inherits its slot through
   the pool-lock wait is re-probed once first (the probe is one
   snapshot). The load limit holds builders only; kernel pressure and the
   memory reserve hold every class. Every slot, free or building, spends
-  the same `fleet.total`. An architect also spends one of the
-  optional `fleet.architect_total`, counted from live,
-  issue-keyed `.class` records whose `.tier` reads `advisor`, plus those
+  the same `fleet.total`. An architect also spends one of
+  `fleet.n_agents.plan` and a task one of `fleet.n_agents.task`, counted
+  from live, issue-keyed `.class` records (an architect's `.tier` reads
+  `advisor`, a task's is absent), plus those
   the batch already admitted and any gate reserved inside the reservation
   TTL (the ledger names them);
   the `issue resume` picker, whose role is unknown at dispatch, is exempt.
-  A held one prints `architects (N of C)`
-  and names the idle architects whose issue is handed off. The roll-call
-  ends with `clients N of T (builders B, free F)`, and with that cap set
-  `, architects A of C` before the closing parenthesis.
-  `--over-budget` admits past the machine checks and the architects'
-  cap; the total has no
+  A held one prints `architects (N of C)` or `tasks (N of C)`
+  and a held architect names the idle architects whose issue is handed
+  off. The roll-call ends with `clients N of T (builders B, free F)`,
+  then `, architects A of C, tasks A of C` before the closing parenthesis.
+  `--over-budget` admits past the machine checks and the two caps;
+  the total has no
   override but the config, and a probe with no reading (exit 3) leaves
   the total alone binding, said aloud — unless the total is itself
   unset, which holds the batch and names the variable. The class
@@ -420,6 +421,25 @@ is held; a run nested in a holder inherits its slot through
   dispatcher writes a chore's, and the launcher stamps
   `<class> <claude pid>` from a subshell that then `exec`s `claude`, so
   the probe counts sessions by class and a resume reads the class back.
+
+  **Three bounds, one total.** Every Claude session carries its own
+  overhead, so `fleet.total` bounds all of them together. Plan agents
+  draw on the operator's attention, so `fleet.n_agents.plan` (default 4,
+  alias `fleet.architect_total`) is a target the operator keeps: while
+  fewer are live and an unblocked design is in Todo, the scheduler
+  launches one ahead of a task, and its dispatch line says how many are
+  live against it. Task agents draw on build and test resources, so
+  `fleet.n_agents.task` (default 16) is the count the scheduler keeps
+  live while unblocked Todo tasks exist, and the one at which the launch
+  gate and the dispatch probe refuse another task; a launch is still held
+  on load and memory. Chores draw on neither: they are dispatched from
+  what is left under the total once both targets are met or have nothing
+  to launch, and are never held to make room. A target set below the live
+  count stops nothing; no session of that kind launches until the count
+  falls under it. A process table that cannot be read holds every architect
+  but never a task, which counts only what the batch and the ledger placed.
+  Both have defaults, so no launch refuses a missing key,
+  and a changed value reaches a session at its next launch.
 
   **A blocked issue is held before the machine gate.** Just before the
   tabs open, the dispatcher re-reads each issue-keyed verb's blocking

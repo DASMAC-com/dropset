@@ -100,18 +100,22 @@ which holds the whole batch and names the cause. `fleet_resume.py` runs the
 same gate over its resume list, which is why the gate is public here rather
 than inlined in `run`.
 
-**Architects have a cap of their own**, `fleet.architect_total`
-(optional; unset, the total alone binds), since an architect needs the
-operator's attention more than a task does. An architect still spends one of
-the total. The live ones are counted from the launch records, not the probe,
-so the cap holds with no machine reading: a `<n>.class` whose pid is a live
-`claude`, keyed on an issue number, beside a `<n>.tier` reading `advisor` —
-a day-keyed scheduler or curator never counts — plus the architects this
-batch already admitted and those any gate reserved inside the TTL (the
-ledger's architects column, below), deduped by issue. A held one prints
-`architects (N of C)`, and its remedy names the idle architects whose issue
-is handed off. A malformed value, an unreadable dev config or a process table
-that cannot be read holds every architect and says why; `--over-budget` lifts the cap like the
+**Architects and tasks have a cap of their own**, `fleet.n_agents.plan`
+(default 4; `fleet.architect_total` is its retired alias) and
+`fleet.n_agents.task` (default 16), since an architect needs the operator's
+attention more than a task does and a task draws on the build and test
+resources. Each still spends one of the total. The live ones are counted from
+the launch records, not the probe, so the cap holds with no machine reading: a
+`<n>.class` whose pid is a live `claude`, keyed on an issue number, beside a
+`<n>.tier` reading `advisor` for an architect, and no `<n>.tier` for a task —
+a day-keyed scheduler or curator never counts — plus the sessions of the role
+this batch already admitted and those any gate reserved inside the TTL (the
+ledger's architects and tasks columns, below), deduped by issue. A held one
+prints `architects (N of C)` or `tasks (N of C)`, and an architect's remedy
+names the idle architects whose issue is handed off. A cap set below the live
+count stops nothing live; it holds only the launches past it. A malformed
+value, an unreadable dev config or a process table that cannot be read holds
+every session of the role and says why; `--over-budget` lifts the caps like the
 machine checks. **The `issue resume` picker is exempt**: its role is chosen in
 its tab after dispatch, so the gate cannot know it, and holding every picker
 would hold task reopens too. The operator picking in that tab is the
@@ -123,8 +127,8 @@ just made; three `--wait` forms once each spent the same free slots and
 started fifteen sessions in one burst. So a gate that launches what it admits
 (`reserve`) reads, admits and appends to a reservation ledger under one
 machine-wide flock, and every reading spends the ledger's unexpired pending
-launches (`RESERVATION_TTL_S`). Each ledger line also names the architects it
-admitted, so a second process counts them against the architects' cap before
+launches (`RESERVATION_TTL_S`). Each ledger line also names the architects and
+tasks it admitted, so a second process counts them against their caps before
 their clients are live. Admission is staggered: one slot per fresh
 reading, its tab opened and printed at once, `STAGGER_S` before the next —
 never a whole batch on one reading. And a second `--wait` form is refused
@@ -798,23 +802,36 @@ def recorded_class(directory: Path, number: str) -> str:
     return BUILDING
 
 
-#: The architects' own cap, optional with no default: unset, the total alone
-#: binds. Read from the dev config at call time, as every fleet knob is.
-ARCHITECT_KNOB = "fleet.architect_total"
+#: The plan agents' own cap and the task agents' own, each a dev config knob
+#: with a default (`fleet.architect_total` is the plan knob's retired alias,
+#: which the reader resolves). Read at call time, as every fleet knob is.
+ARCHITECT_KNOB = "fleet.n_agents.plan"
+TASK_KNOB = "fleet.n_agents.task"
 
 #: What a hold on a knob asks for.
 KNOB_REMEDY = "the knob set in the dev config"
 
 
-def architect_limit() -> tuple[str, str]:
-    """``(raw, error)``: the architects' cap as text (empty when unset), or
-    the reason no cap can be read — an unreadable dev config holds every
-    architect, as a malformed cap does."""
+def role_limit(read) -> tuple[str, str]:
+    """``(raw, error)``: one role's cap as text (empty when unset), or the
+    reason no cap can be read — an unreadable dev config holds every session
+    of the role, as a malformed cap does. `read` is the knob's own
+    `dev_config.get` call, so each key is a literal the config check sees."""
     try:
-        value = dev_config.get("fleet.architect_total")
+        value = read()
     except dev_config.DevConfigError as exc:
         return "", f"the dev config is unreadable ({exc})"
     return dev_config.scalar_text(value).strip(), ""
+
+
+def architect_limit() -> tuple[str, str]:
+    """`role_limit` for the plan agents' knob."""
+    return role_limit(lambda: dev_config.get("fleet.n_agents.plan"))
+
+
+def task_limit() -> tuple[str, str]:
+    """`role_limit` for the task agents' knob."""
+    return role_limit(lambda: dev_config.get("fleet.n_agents.task"))
 
 
 def live_claude_pids(runner=None) -> set[int]:
@@ -824,11 +841,12 @@ def live_claude_pids(runner=None) -> set[int]:
     return {proc.pid for proc in table if proc.comm == "claude"}
 
 
-def live_architects(directory: Path, pids: set[int]) -> set[str]:
-    """The issue numbers of the live architect sessions: a `<key>.class`
-    record whose pid is in `pids`, keyed on an issue number, beside a
-    `<key>.tier` reading `advisor`. A day-keyed scheduler or curator (also
-    advisor tier) is not issue-keyed, and a dead record names no live pid."""
+def live_sessions(directory: Path, pids: set[int], role: str) -> set[str]:
+    """The issue numbers of the live sessions of one role: a `<key>.class`
+    record whose pid is in `pids`, keyed on an issue number, beside the
+    `<key>.tier` that names the role (`_TIER_ROLE`; no `.tier` is a task's).
+    A day-keyed scheduler or curator (also advisor tier) is not issue-keyed,
+    and a dead record names no live pid."""
     live: set[str] = set()
     if not directory.is_dir():
         return live
@@ -838,31 +856,50 @@ def live_architects(directory: Path, pids: set[int]) -> set[str]:
             continue
         try:
             _, pid = path.read_text().split()
-            tier = (directory / f"{key}.tier").read_text().strip()
         except (OSError, ValueError):
             continue
-        if tier == "advisor" and pid.isdigit() and int(pid) in pids:
+        try:
+            tier = (directory / f"{key}.tier").read_text().strip()
+        except OSError:
+            tier = ""
+        if _TIER_ROLE.get(tier, "task") == role and pid.isdigit() and int(pid) in pids:
             live.add(issue_number(key))
     return live
 
 
+def live_architects(directory: Path, pids: set[int]) -> set[str]:
+    """`live_sessions` of the architects (`.tier` reading `advisor`)."""
+    return live_sessions(directory, pids, "architect")
+
+
 @dataclass
 class ArchitectCap:
-    """The architects' cap as one gate sees it."""
+    """The plan agents' cap as one gate sees it; `TaskCap` is the task agents'."""
 
     #: `None` when the knob is unset: the total alone binds.
     limit: int | None = None
-    #: The issue numbers of the live architects, and those admitted since.
+    #: The issue numbers of the live sessions, and those admitted since.
     live: set[str] = field(default_factory=set)
-    #: Why every architect is held instead (a malformed knob, no count).
+    #: Why every session of the role is held instead (a malformed knob, no
+    #: count).
     error: str = ""
     remedy: str = "an architect session closing"
+    #: The role this cap counts, and its plural in a hold's reason.
+    role = "architect"
+    plural = "architects"
+    #: Whether an unreadable process table holds the role (an architect is,
+    #: as before) or leaves the total alone binding with the placed and
+    #: reserved sessions counted (a task, whose cap is always set).
+    blind_counts = False
+
+    def mine(self, slot: Slot) -> bool:
+        return slot.role == self.role or (self.role == "architect" and slot.architect)
 
     def count(self, admitted: list[Slot]) -> int:
-        return len(self.live | {s.issue for s in admitted if s.architect})
+        return len(self.live | {s.issue for s in admitted if self.mine(s)})
 
     def holds(self, slot: Slot, admitted: list[Slot]) -> bool:
-        if not slot.architect:
+        if not self.mine(slot):
             return False
         if self.error:
             return True
@@ -871,44 +908,90 @@ class ArchitectCap:
         return self.count(admitted) >= self.limit
 
     def reason(self, admitted: list[Slot]) -> str:
-        return self.error or f"architects ({self.count(admitted)} of {self.limit})"
+        return self.error or f"{self.plural} ({self.count(admitted)} of {self.limit})"
 
 
-def architect_cap(
-    directory: Path, placed=(), processes=None, recent=()
+@dataclass
+class TaskCap(ArchitectCap):
+    """The task agents' cap: no task launches at or above `limit` live."""
+
+    remedy: str = "a task session closing"
+    role = "task"
+    plural = "tasks"
+    blind_counts = True
+
+
+def role_cap(
+    cls: type[ArchitectCap],
+    knob: str,
+    limit,
+    directory: Path,
+    placed=(),
+    processes=None,
+    recent=(),
 ) -> ArchitectCap:
-    """The architects' cap from the dev config, its live count from the
-    launch records.
+    """One role's cap from the dev config, its live count from the launch
+    records.
 
     `placed` are slots this batch already launched, and `recent` the issue
-    numbers any gate reserved inside the TTL (`recent_architects`), both
-    counted though their client may not be live yet, deduped by issue.
-    `processes` returns the live `claude` pids (`live_claude_pids` when
-    `None`)."""
-    raw, error = architect_limit()
+    numbers any gate reserved inside the TTL (`recent_architects`,
+    `recent_tasks`), both counted though their client may not be live yet,
+    deduped by issue. `processes` returns the live `claude` pids
+    (`live_claude_pids` when `None`). A cap set below the live count stops
+    nothing live: it holds only the launches past it."""
+    raw, error = limit()
     if error:
-        return ArchitectCap(limit=0, error=error, remedy=KNOB_REMEDY)
+        return cls(limit=0, error=error, remedy=KNOB_REMEDY)
     if not raw:
-        return ArchitectCap()
+        return cls()
     # ASCII digits only: `isdigit` alone passes `²`, which `int` refuses.
     if not (raw.isascii() and raw.isdigit()):
-        return ArchitectCap(
+        return cls(
             limit=0,
-            error=f"{ARCHITECT_KNOB}={raw!r} is not a non-negative whole number",
+            error=f"{knob}={raw!r} is not a non-negative whole number",
             remedy=KNOB_REMEDY,
         )
     try:
         pids = (processes or live_claude_pids)()
     except machine_load.NoReading as exc:
-        return ArchitectCap(
+        if cls.blind_counts:
+            # Never held on a blind table, as the doc says: the batch's own
+            # placements and the ledger's reservations are all it can count.
+            probe_cap = cls()
+            live = {s.issue for s in placed if probe_cap.mine(s) and s.issue}
+            return cls(limit=int(raw), live=live | set(recent))
+        return cls(
             limit=int(raw),
-            error=f"the live architects could not be counted ({exc})",
+            error=f"the live {cls.plural} could not be counted ({exc})",
             remedy="the process table readable",
         )
-    live = live_architects(directory, pids)
-    live |= {s.issue for s in placed if s.architect and s.issue}
+    live = live_sessions(directory, pids, cls.role)
+    probe_cap = cls()
+    live |= {s.issue for s in placed if probe_cap.mine(s) and s.issue}
     live |= set(recent)
-    return ArchitectCap(limit=int(raw), live=live)
+    return cls(limit=int(raw), live=live)
+
+
+def architect_cap(
+    directory: Path, placed=(), processes=None, recent=()
+) -> ArchitectCap:
+    """`role_cap` for the plan agents."""
+    return role_cap(
+        ArchitectCap,
+        ARCHITECT_KNOB,
+        architect_limit,
+        directory,
+        placed,
+        processes,
+        recent,
+    )
+
+
+def task_cap(directory: Path, placed=(), processes=None, recent=()) -> TaskCap:
+    """`role_cap` for the task agents."""
+    return role_cap(
+        TaskCap, TASK_KNOB, task_limit, directory, placed, processes, recent
+    )
 
 
 def probe(slots: list[Slot], directory: Path) -> dict:
@@ -950,10 +1033,13 @@ def _reason(
     total: int,
     arch: ArchitectCap | None = None,
     admitted: list[Slot] = (),
+    tasks: TaskCap | None = None,
 ) -> str:
     """The binding number behind one refusal key."""
     if key == "architects" and arch is not None:
         return arch.reason(list(admitted))
+    if key == "tasks" and tasks is not None:
+        return tasks.reason(list(admitted))
     knobs = reading.get("knobs") or {}
     sessions = reading.get("sessions") or {}
     duration = machine_load.duration
@@ -990,9 +1076,16 @@ def _reason(
     return key
 
 
-def _remedy(key: str, reading: dict, arch: ArchitectCap | None = None) -> str:
+def _remedy(
+    key: str,
+    reading: dict,
+    arch: ArchitectCap | None = None,
+    tasks: TaskCap | None = None,
+) -> str:
     if key == "architects" and arch is not None:
         return arch.remedy
+    if key == "tasks" and tasks is not None:
+        return tasks.remedy
     knobs = reading.get("knobs") or {}
     return {
         "wait": "the longest wait falling under "
@@ -1053,12 +1146,21 @@ def admission_lock(directory: Path):
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def _numbers(field: str) -> list[str] | None:
+    """One column's issue numbers (`-` is none), or `None` when malformed."""
+    numbers = [] if field == "-" else field.split(",")
+    ok = all(n.isascii() and n.isdigit() for n in numbers)
+    return numbers if ok else None
+
+
 def _ledger(
     directory: Path, now: float
-) -> list[tuple[float, int, int, frozenset[str]]]:
+) -> list[tuple[float, int, int, frozenset[str], frozenset[str]]]:
     """The unexpired reservations, each `(at, expected live clients,
-    builders admitted, architect issue numbers admitted)`. A line with no
-    fourth field admitted no architect (the shape before the column)."""
+    builders admitted, architect issue numbers admitted, task issue numbers
+    admitted)`. A line with no fourth field admitted no architect (the shape
+    before the column) and one with no fifth no task; `-` holds an empty
+    column open when a later one is set."""
     try:
         text = (directory / LEDGER).read_text()
     except OSError:
@@ -1066,20 +1168,21 @@ def _ledger(
     entries = []
     for line in text.splitlines():
         fields = line.split()
-        if len(fields) not in (3, 4):
+        if len(fields) not in (3, 4, 5):
             continue
         try:
             at, expected, builders = float(fields[0]), int(fields[1]), int(fields[2])
         except ValueError:
             continue
-        numbers = fields[3].split(",") if len(fields) == 4 else []
-        if not all(n.isascii() and n.isdigit() for n in numbers):
+        columns = [_numbers(f) for f in fields[3:]]
+        columns += [[]] * (2 - len(columns))
+        if any(c is None for c in columns):
             continue
         if now - at < RESERVATION_TTL_S:
             # Normalized as `issue_number` does, so a hand-edited `007` still
             # dedups against the live `7`.
-            architects = frozenset(str(int(n)) for n in numbers)
-            entries.append((at, expected, builders, architects))
+            architects, tasks = (frozenset(str(int(n)) for n in c) for c in columns)
+            entries.append((at, expected, builders, architects, tasks))
     return entries
 
 
@@ -1098,6 +1201,11 @@ def recent_architects(directory: Path, now: float) -> set[str]:
     return {n for entry in _ledger(directory, now) for n in entry[3]}
 
 
+def recent_tasks(directory: Path, now: float) -> set[str]:
+    """`recent_architects` for the tasks admitted inside the TTL."""
+    return {n for entry in _ledger(directory, now) for n in entry[4]}
+
+
 def pending(directory: Path, live: int, now: float) -> int:
     """Launches reserved but not yet visible as live clients. A reservation
     records the client count its launches should reach, so once they are live
@@ -1108,23 +1216,31 @@ def pending(directory: Path, live: int, now: float) -> int:
     return max([0] + [entry[1] - live for entry in _ledger(directory, now)])
 
 
-def _ledger_line(at: float, expected: int, builders: int, architects) -> str:
-    # The architects column only when there are some, so a line admitting
-    # none keeps the three-field shape.
+def _ledger_line(at: float, expected: int, builders: int, architects, tasks=()) -> str:
+    # A column only when it or a later one has numbers, so a line admitting
+    # no architect and no task keeps the three-field shape.
     line = f"{at:.0f} {expected} {builders}"
-    return f"{line} {','.join(sorted(architects, key=int))}" if architects else line
+    if not architects and not tasks:
+        return line
+    line += f" {','.join(sorted(architects, key=int)) or '-'}"
+    return f"{line} {','.join(sorted(tasks, key=int))}" if tasks else line
 
 
 def reserve(
-    directory: Path, expected: int, builders: int, now: float, architects=()
+    directory: Path,
+    expected: int,
+    builders: int,
+    now: float,
+    architects=(),
+    tasks=(),
 ) -> None:
     """Record that the machine should reach `expected` live clients, `builders`
-    of the admitted building and `architects` (issue numbers) the admitted
-    architects, dropping expired lines. Call under `admission_lock`. Written
-    to a sibling and renamed over the ledger, so a reader outside the lock
-    never sees half a file."""
+    of the admitted building, `architects` (issue numbers) the admitted
+    architects and `tasks` the admitted tasks, dropping expired lines. Call
+    under `admission_lock`. Written to a sibling and renamed over the ledger,
+    so a reader outside the lock never sees half a file."""
     lines = [_ledger_line(*entry) for entry in _ledger(directory, now)]
-    lines.append(_ledger_line(now, expected, builders, set(architects)))
+    lines.append(_ledger_line(now, expected, builders, set(architects), set(tasks)))
     scratch = directory / f"{LEDGER}.{os.getpid()}"
     scratch.write_text("\n".join(lines) + "\n")
     os.replace(scratch, directory / LEDGER)
@@ -1163,10 +1279,12 @@ def _admit(
     limit: int | None = None,
     floor: int = 0,
     arch: ArchitectCap | None = None,
+    tasks: TaskCap | None = None,
 ) -> tuple[list[Slot], list[tuple[Slot, list[str]]]]:
     """Admit in order, every slot spending one of the total: free verbs on the
     machine checks, building ones also up to the reading's building slots,
-    architects also up to `arch`'s cap, those admitted here counted. Under
+    architects also up to `arch`'s cap and tasks up to `tasks`', those
+    admitted here counted. Under
     `over_budget` only the total binds. Past `limit` admitted, the rest
     are neither admitted nor held: they wait for the next reading. `floor` is
     the live count assumed when the reading counted none."""
@@ -1196,6 +1314,8 @@ def _admit(
             held.append((slot, why or ["total"]))
         elif not over_budget and arch is not None and arch.holds(slot, admitted):
             held.append((slot, ["architects"]))
+        elif not over_budget and tasks is not None and tasks.holds(slot, admitted):
+            held.append((slot, ["tasks"]))
         elif slot.cls == BUILDING and built >= b_slots:
             held.append((slot, b_reasons or [spent]))
         else:
@@ -1206,17 +1326,21 @@ def _admit(
 
 
 def _clients(
-    reading: dict, total: int, admitted: list[Slot], arch: ArchitectCap | None = None
+    reading: dict,
+    total: int,
+    admitted: list[Slot],
+    arch: ArchitectCap | None = None,
+    tasks: TaskCap | None = None,
 ) -> str:
     sessions = reading.get("sessions")
     if not sessions:
         return ""
     building = sessions["building"] + sum(s.cls == BUILDING for s in admitted)
     free = sessions["free"] + sum(s.cls == FREE for s in admitted)
-    tail = (
-        f", architects {arch.count(admitted)} of {arch.limit}"
-        if arch is not None and arch.limit is not None and not arch.error
-        else ""
+    tail = "".join(
+        f", {cap.plural} {cap.count(admitted)} of {cap.limit}"
+        for cap in (arch, tasks)
+        if cap is not None and cap.limit is not None and not cap.error
     )
     return (
         f"clients {building + free} of {total} (builders {building}, free {free}{tail})"
@@ -1282,6 +1406,7 @@ def _gate(
     # admissions, never a race with one.
     recent = recent_architects(directory, clock())
     arch = architect_cap(directory, placed, processes, recent)
+    tasks_cap = task_cap(directory, placed, processes, recent_tasks(directory, clock()))
 
     def read() -> dict:
         got = reader(slots, directory)
@@ -1322,7 +1447,9 @@ def _gate(
     # With no reading nothing counted the live clients: the ledger's reserved
     # count stands in for them, so a staggered batch still stops at the total.
     floor = 0 if has_reading else pending(directory, 0, clock())
-    admitted, held = _admit(slots, reading, total, over_budget, limit, floor, arch)
+    admitted, held = _admit(
+        slots, reading, total, over_budget, limit, floor, arch, tasks_cap
+    )
     if has_reading and not over_budget and any("wait" in why for _, why in held):
         # The first reading stands unless the second is one: its holds are
         # rendered from whichever reading produced them.
@@ -1330,7 +1457,7 @@ def _gate(
         if "verdict" in second:
             reading = second
             admitted, held = _admit(
-                slots, reading, total, over_budget, limit, arch=arch
+                slots, reading, total, over_budget, limit, arch=arch, tasks=tasks_cap
             )
     if reserving and admitted:
         # The live count this reading saw, its pending included, plus what it
@@ -1338,18 +1465,23 @@ def _gate(
         seen = reading["sessions"]["live"] if has_reading else floor
         builders = sum(slot.cls == BUILDING for slot in admitted)
         architects = {s.issue for s in admitted if s.architect and s.issue}
-        reserve(directory, seen + len(admitted), builders, clock(), architects)
+        tasks = {s.issue for s in admitted if tasks_cap.mine(s) and s.issue}
+        reserve(directory, seen + len(admitted), builders, clock(), architects, tasks)
     overridden: list[tuple[Slot, str]] = []
     if over_budget:
         # Only what this reading admitted was overridden: a slot past `limit`
         # was never weighed, and one the total holds never launched. With no
         # reading only the architects' cap was there to lift.
-        would_take, would = _admit(slots, reading, total, False, None, floor, arch)
+        would_take, would = _admit(
+            slots, reading, total, False, None, floor, arch, tasks_cap
+        )
         took = {id(slot) for slot in admitted}
         overridden = [
             (
                 slot,
-                "; ".join(_reason(k, reading, total, arch, would_take) for k in why),
+                "; ".join(
+                    _reason(k, reading, total, arch, would_take, tasks_cap) for k in why
+                ),
             )
             for slot, why in would
             if id(slot) in took
@@ -1357,7 +1489,7 @@ def _gate(
     remedies: list[str] = []
     for _, why in held:
         for key in why:
-            text = _remedy(key, reading, arch)
+            text = _remedy(key, reading, arch, tasks_cap)
             if text and text not in remedies:
                 remedies.append(text)
     held_building = any(slot.cls == BUILDING for slot, _ in held)
@@ -1368,14 +1500,16 @@ def _gate(
         held=[
             (
                 slot,
-                "; ".join(_reason(k, reading, total, arch, admitted) for k in why),
+                "; ".join(
+                    _reason(k, reading, total, arch, admitted, tasks_cap) for k in why
+                ),
             )
             for slot, why in held
         ],
         remedies=remedies,
         notes=notes,
         overridden=overridden,
-        clients=_clients(reading, total, admitted, arch),
+        clients=_clients(reading, total, admitted, arch, tasks_cap),
         blind=not has_reading,
         architects=set(arch.live),
     )

@@ -179,10 +179,10 @@ the file itself, and only `CARGO_BUILD_JOBS`, which cargo reads from its
 environment, is exported (by the pool's hook, else the gate on success).
 
 The dispatcher (`session_dispatch.py`, and `fleet_resume.py` through its gate)
-reads the `[fleet]` knobs and the architects' cap from the file at each call,
-as the probe does, so a value raised there reaches a long-lived scheduler or
-curator tab's next dispatch with no reopen. An unreadable file holds the batch
-when the probe has no reading, naming the cause.
+reads the `[fleet]` knobs and the architects' and tasks' caps from the file at
+each call, as the probe does, so a value raised there reaches a long-lived
+scheduler or curator tab's next dispatch with no reopen. An unreadable file
+holds the batch when the probe has no reading, naming the cause.
 
 A held verb is waited for in the tool, never retried by hand:
 `session_dispatch.py --wait <minutes>` re-reads the gate every 30 seconds
@@ -199,8 +199,8 @@ for its first seconds, and gates reading the same lagging count would
 admit a burst. So a launching gate — the dispatcher, and `fleet go`
 under `--apply` — reads, admits and appends to a reservation ledger under
 one machine-wide flock in the state directory, and every reading spends the
-ledger's unexpired pending launches. Each line also names the architects it
-admitted, which a second gate counts against the architects' cap. The
+ledger's unexpired pending launches. Each line also names the architects and
+tasks it admitted, which a second gate counts against their caps. The
 dispatcher admits one verb per fresh reading, printing each placement as its
 tab opens, and refuses a second `--wait` form while one is open, never
 merging it into the open form's queue.
@@ -238,15 +238,16 @@ a knob still missing refuses the relaunch by name. `CARGO_BUILD_JOBS`,
 exported by the cargo pool's hook, keeps the value the tab's shell was
 opened with.
 
-| Knob                    | Default      | Bounds                                                                                |
-| ----------------------- | ------------ | ------------------------------------------------------------------------------------- |
-| `fleet.total`           | required     | live top-level clients of every class at once                                         |
-| `fleet.cpu_load_max`    | required     | the one-minute load average (cores in use) past which no builder starts               |
-| `fleet.build_wait_s`    | 120          | a pool-lock wait at or past this refuses another builder                              |
-| `fleet.reserve_gb`      | physical ÷ 8 | memory headroom kept free; below it every class is refused                            |
-| `fleet.architect_total` | unset        | live plan sessions at once, each still one of the total; unset, the total alone binds |
-| `cargo_pool.lanes`      | required     | the pool's build lanes (`fleet-and-cargo-pool.md` → "Lanes"), in each launch record   |
-| `cargo_pool.build_jobs` | required     | compiler processes one build runs (`CARGO_BUILD_JOBS`); lanes × jobs is the ceiling   |
+| Knob                    | Default      | Bounds                                                                              |
+| ----------------------- | ------------ | ----------------------------------------------------------------------------------- |
+| `fleet.total`           | required     | live top-level clients of every class at once                                       |
+| `fleet.cpu_load_max`    | required     | the one-minute load average (cores in use) past which no builder starts             |
+| `fleet.build_wait_s`    | 120          | a pool-lock wait at or past this refuses another builder                            |
+| `fleet.reserve_gb`      | physical ÷ 8 | memory headroom kept free; below it every class is refused                          |
+| `fleet.n_agents.plan`   | 4            | live plan sessions at once, one of the total each; alias `fleet.architect_total`    |
+| `fleet.n_agents.task`   | 16           | live task sessions at once, one of the total each                                   |
+| `cargo_pool.lanes`      | required     | the pool's build lanes (`fleet-and-cargo-pool.md` → "Lanes"), in each launch record |
+| `cargo_pool.build_jobs` | required     | compiler processes one build runs (`CARGO_BUILD_JOBS`); lanes × jobs is the ceiling |
 
 ### The boundary
 

@@ -736,7 +736,7 @@ class Cli(unittest.TestCase):
         )
         self.assertIn(f"held  issue 890: {wait}", err)
         self.assertIn("1 held by the machine gate", err)
-        self.assertIn("clients 4 of 20 (builders 3, free 1)", err)
+        self.assertIn("clients 4 of 20 (builders 3, free 1, architects 0 of 4", err)
 
     def test_the_total_holds_a_free_resume_too(self):
         full = reading(slots=0, reasons=["total"], free_reasons=["total"], building=20)
@@ -776,12 +776,19 @@ class Cli(unittest.TestCase):
         self.assertEqual(parsed["opened"], 2)
         self.assertIn("no machine reading", err)
 
-    def _architects_in_flight(self, *argv, cap="2", live=("9",)):
+    def _architects_in_flight(
+        self, *argv, cap="2", live=("9",), tier="advisor", knob_key=None
+    ):
         """Three architects to resume (priorities 3, 1, 2) and the live ones
-        `live` names, each with its `.class` and `.tier` records."""
+        `live` names, each with its `.class` and `.tier` records. With
+        `tier=None` they are tasks (no `.tier`, building) and `cap` is the
+        task knob's."""
+        knob_key = knob_key or fr.session_dispatch.ARCHITECT_KNOB
         for n, tag in enumerate(("101", "102", "103", *live)):
-            (self.state / f"{tag}.class").write_text(f"free {5000 + n}\n")
-            (self.state / f"{tag}.tier").write_text("advisor\n")
+            cls = "free" if tier else "building"
+            (self.state / f"{tag}.class").write_text(f"{cls} {5000 + n}\n")
+            if tier:
+                (self.state / f"{tag}.tier").write_text(f"{tier}\n")
             (self.state / tag).write_text("bedrock\n")  # the substrate marker
         pids = {5003 + n for n in range(len(live))}
         issues = [
@@ -789,7 +796,7 @@ class Cli(unittest.TestCase):
             _issue("ENG-102", priority=1),
             _issue("ENG-103", priority=2),
         ]
-        knob = {fr.session_dispatch.ARCHITECT_KNOB: cap} if cap is not None else {}
+        knob = {knob_key: cap} if cap is not None else {}
         with (
             dev_config_fixture.applied({**CONFIG, **knob}),
             mock.patch.object(fr, "_post", return_value=_page(issues)),
@@ -816,9 +823,22 @@ class Cli(unittest.TestCase):
         )
         self.assertIn("held  issue 103 (architect, free): architects (2 of 2)", err)
         self.assertIn("would free a slot: an architect session closing", err)
-        self.assertIn("architects 2 of 2)", err)
+        self.assertIn("architects 2 of 2, tasks 0 of 16)", err)
 
-    def test_unset_resumes_every_architect(self):
+    def test_resumed_tasks_meet_the_task_cap_in_priority_order(self):
+        code, parsed, err, opened = self._architects_in_flight(
+            "--apply", cap="2", tier=None, knob_key=fr.session_dispatch.TASK_KNOB
+        )
+        self.assertEqual(code, 0)
+        # One live task (9) leaves one slot: the urgent resume takes it.
+        opened.assert_called_once_with(["issue 102"])
+        self.assertEqual(
+            [(e["tag"], e["reason"]) for e in parsed["held"]],
+            [("103", "tasks (2 of 2)"), ("101", "tasks (2 of 2)")],
+        )
+        self.assertIn("would free a slot: a task session closing", err)
+
+    def test_unset_reads_the_default_of_four(self):
         code, parsed, _, opened = self._architects_in_flight("--apply", cap=None)
         opened.assert_called_once_with(["issue 102", "issue 103", "issue 101"])
         self.assertEqual(parsed["held"], [])
