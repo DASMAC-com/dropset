@@ -772,6 +772,15 @@ def build_parser() -> argparse.ArgumentParser:
     drop.add_argument(
         "--force", action="store_true", help="drop a key a worktree still reads"
     )
+    setter = sub.add_parser("set", help="write one value into the file")
+    setter.add_argument("key")
+    setter.add_argument("value", help='a TOML value: 5, true, "word", [..], {..}')
+    setter.add_argument(
+        "--file", type=Path, help="the dev config (default: the reader's)"
+    )
+    setter.add_argument(
+        "--dry-run", action="store_true", help="print the change, write nothing"
+    )
     return parser
 
 
@@ -786,6 +795,10 @@ def main(argv: list[str] | None = None) -> int:
         import dev_config_drop
 
         return dev_config_drop.run(args)
+    if args.command == "set":
+        import dev_config_set
+
+        return dev_config_set.run(args)
     config = DevConfig(manifest=args.manifest)
     try:
         if args.command == "shell":

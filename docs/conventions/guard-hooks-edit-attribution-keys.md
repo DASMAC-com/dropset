@@ -224,7 +224,10 @@ balance is scanned word by word rather than skipped.
 
 **What neither layer can stop**: a script whose contents a prefix rule
 and the hook's tokenizer never see (a make recipe, `python3 x.py`),
-variable indirection (`P=op; $P read`), a symlinked spelling of a
+variable indirection (`P=op; $P read`), a committed Python tool that opens
+the dev config itself (`dev_config.py drop` and `dev_config.py set`, the two
+committed writers of that file, each proving its edit by re-parse before a
+rename), a symlinked spelling of a
 reference file, a recursive delete of a parent directory, an MCP tool
 that shells out, and a session or sub-agent without the wiring. The
 hook's shell parse is also a best-effort model of bash, not bash itself,
