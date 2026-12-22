@@ -363,7 +363,10 @@ role-typed `task`, `chore` and `architect` are removed with no alias.
   curator messaged), **handed** to a live session by message, or
   **dropped** with a reason, and the session does it itself: a close
   never ends by handing the operator a list to decide or file.
-  "Noted in the PR body" is a record, not a disposition. The ledger
+  A leftover too small for a PR of its own is **folded into an open
+  task**, provided that task stays within the planned PR size, and is
+  never filed alone. "Noted in the PR body" is a record, not a
+  disposition. The ledger
   is mechanical: `close_session.py --leftovers-file` takes it as a
   JSON array of `{"item", "disposition", "ref"}` (`ref` the
   `ENG-###`, the session — never the operator — or the reason; `[]`

@@ -297,7 +297,8 @@ with no refactor-later burden a later issue will undo.
   session, place the edge yourself, no tick, from that session's issue onto the
   row (`board_batch.py edges --blocker ENG-<live> --blocked ENG-<n>`), record it
   in the next checkpoint's notes and tell the curator in your next message.
-  Remove none by hand. Every other row's hold stays a proposal.
+  Remove none by hand; the edge releases on the blocker's Done alone, never on
+  its PR merging. Every other row's hold stays a proposal.
 - **A hold message to a reviewed, green PR says park.** Tell the
   worker to append its resume brief and end the session with
   `close_session.py --park` (`review-pr` step 20), not to wait

@@ -198,6 +198,11 @@ the **fold analyst** the analyst (`analyze`) runs each development session.
 Detail:
 `linear-automation.md`, `trim-context` and `analyze`.
 
+### What slows merging goes first
+
+CI, testing, cargo build and trim work is filed at Urgent and lands before
+product work: `linear-filing.md` → "What slows merging goes first".
+
 ### Blocking relations
 
 **No automated writer files a blocking edge**, semantic ones included; a human

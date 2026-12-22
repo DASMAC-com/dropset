@@ -14,6 +14,15 @@ a **follow-up worker task**. The filing and ratification procedure is the
 it are the canonical statement of the mechanism; the `architect` and `schedule`
 skills point here rather than redescribing it.
 
+## The fleet stays up
+
+Dev stack work does not take the fleet down where that can be avoided: one or
+two more PRs or chores with temporary holdover behavior are an acceptable
+price. No task is specified to run only after the whole fleet is down or before
+it is up for the day, since that leads to low utilization. A plan session
+sequences its tasks to this and names any task that changes a file under every
+live session, with how it avoids an interruption.
+
 ## Session and worktree naming
 
 **What names the worktree — the bare issue number.** Every issue-keyed session,
