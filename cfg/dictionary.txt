@@ -20,6 +20,7 @@ affordance
 affordances
 airdrop
 alphavantage
+altname
 anza
 apikey
 applescript
@@ -83,6 +84,7 @@ cooldown
 coproc
 coprocess
 coreutils
+costmin
 cowork
 cpis
 creat
@@ -140,6 +142,8 @@ eurøp
 exfiltration
 faps
 fchmod
+fcib
+fciq
 fieldless
 fintech
 firmable
@@ -266,6 +270,7 @@ onramps
 opencontainers
 openpgp
 openxmlformats
+ordermin
 osacompile
 osascript
 outputsize
@@ -492,6 +497,7 @@ worktrees
 worldlibertyfi
 wronly
 xbtusd
+xxbtzusd
 ysign
 zarp
 zaru
