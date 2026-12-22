@@ -609,21 +609,21 @@ process, and logs through `awslogs` in non-blocking mode.
 | `SharedStackName` | `dropset-node`         | the shared stacks' `EnvironmentName`, whose exports are imported        |
 | five switches     | `false`                | one per secret group, below                                             |
 
-**Where each variable comes from.** `DROPSET_NODE_RUN_DIR` is `/tmp`,
-and in `prod` mode the database host and name are plain values. The five
-plain settings (`DROPSET_NODE_ENABLE`, `_QUEUE_MB`, `_FEE_REFRESH_SECS`,
-`_HEARTBEAT_SECS`, `_SAMPLE_SECS`) are read from Parameter Store at
-`/<env>/enable`, `/<env>/queue-mb`, `/<env>/fee-refresh-secs`,
-`/<env>/heartbeat-secs` and `/<env>/sample-secs`, which the foundation
-creates for each environment (above); this template only names them,
-and ECS does not start a container that names a missing one. The
-secrets come from Secrets Manager, each behind a switch that stays
-`false` until the secret is filled, since an empty listed secret also
-stops the container: `SolanaRpcSecret`, `EthereumRpcSecret` and
-`BaseRpcSecret` (`<env>/rpc/<chain>`, as `DROPSET_NODE_RPC_<CHAIN>`),
-`KrakenSecrets` and `CoinbaseSecrets` (`<env>/<exchange>/key-id` and
-`<env>/<exchange>/secret`, as the pair's two variables). `AWS_REGION` is
-provided by ECS.
+**Where each variable comes from.** `DROPSET_NODE_RUN_DIR` is `/tmp`. In `none`
+mode `DROPSET_NODE_DB_MODE` is `none`, so the node starts with no database
+(`docs/node/settings.md`, "Settings"); in `prod` mode the database host and name
+are plain values. The five plain settings (`DROPSET_NODE_ENABLE`, `_QUEUE_MB`,
+`_FEE_REFRESH_SECS`, `_HEARTBEAT_SECS`, `_SAMPLE_SECS`) are read from Parameter
+Store at `/<env>/enable`, `/<env>/queue-mb`, `/<env>/fee-refresh-secs`,
+`/<env>/heartbeat-secs` and `/<env>/sample-secs`, which the foundation creates
+for each environment (above); this template only names them, and ECS does not
+start a container that names a missing one. The secrets come from Secrets
+Manager, each behind a switch that stays `false` until the secret is filled,
+since an empty listed secret also stops the container: `SolanaRpcSecret`,
+`EthereumRpcSecret` and `BaseRpcSecret` (`<env>/rpc/<chain>`, as
+`DROPSET_NODE_RPC_<CHAIN>`), `KrakenSecrets` and `CoinbaseSecrets`
+(`<env>/<exchange>/key-id` and `<env>/<exchange>/secret`, as the pair's two
+variables). `AWS_REGION` is provided by ECS.
 
 ## Tearing down
 

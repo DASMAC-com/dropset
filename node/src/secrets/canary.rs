@@ -209,7 +209,11 @@ fn settings_kinds() -> BTreeSet<String> {
         | E::UnknownModule { .. }
         | E::RepeatedModule { .. }
         | E::EmptyModuleEntry { .. }
-        | E::BadName { .. } => None,
+        | E::BadName { .. }
+        | E::UnknownDbMode { .. } => None,
+        // Reached by any database variable's presence, the password's
+        // included, never by a value, and carries the variable's name alone.
+        E::NoDatabase { .. } => None,
     };
     let empty = String::new;
     let (entry, of) = (1, 1);
@@ -237,6 +241,8 @@ fn settings_kinds() -> BTreeSet<String> {
             value: empty(),
         },
         E::MissingRegion,
+        E::UnknownDbMode { value: empty() },
+        E::NoDatabase { var: "" },
         E::RpcEmpty {
             var: empty(),
             entry,

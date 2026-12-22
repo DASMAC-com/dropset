@@ -6,7 +6,9 @@
 
 use std::fmt;
 
-use super::{Module, COINBASE_KEY_ID, COINBASE_SECRET, ENABLE, KRAKEN_KEY_ID, KRAKEN_SECRET};
+use super::{
+    Module, COINBASE_KEY_ID, COINBASE_SECRET, DB_MODE, ENABLE, KRAKEN_KEY_ID, KRAKEN_SECRET,
+};
 
 /// The prefix of every line the node prints for a settings error.
 pub const LINE_PREFIX: &str = "dropset-node: settings: ";
@@ -54,6 +56,11 @@ pub enum SettingsError {
     },
     /// The IAM login is chosen and the host gave no region.
     MissingRegion,
+    /// `DROPSET_NODE_DB_MODE` is neither `postgres` nor `none`.
+    UnknownDbMode { value: String },
+    /// A database variable is set while `DROPSET_NODE_DB_MODE` is `none`.
+    /// Names the variable alone, so a set password's text is never near it.
+    NoDatabase { var: &'static str },
     // The RPC list errors. `entry` counts from 1 and `of` is the number of
     // entries; neither says anything about a URL's text.
     /// An RPC entry with nothing in it.
@@ -121,6 +128,7 @@ impl SettingsError {
             | Self::NotWholeNumber { var, .. }
             | Self::OutOfRange { var, .. }
             | Self::BadName { var, .. }
+            | Self::NoDatabase { var }
             | Self::HalfPair { var, .. } => var,
             Self::Unknown { var }
             | Self::Empty { var }
@@ -136,6 +144,7 @@ impl SettingsError {
             | Self::RepeatedModule { .. }
             | Self::EmptyModuleEntry { .. } => ENABLE,
             Self::MissingRegion => "AWS_REGION",
+            Self::UnknownDbMode { .. } => DB_MODE,
             Self::KrakenKeyId => KRAKEN_KEY_ID,
             Self::KrakenSecret => KRAKEN_SECRET,
             Self::CoinbaseKeyId => COINBASE_KEY_ID,
@@ -184,6 +193,12 @@ impl fmt::Display for SettingsError {
                 f,
                 "AWS_REGION is required when DROPSET_NODE_DB_PASSWORD is not set"
             ),
+            Self::UnknownDbMode { value } => {
+                write!(f, "{DB_MODE}: expected postgres or none, got \"{value}\"")
+            }
+            Self::NoDatabase { var } => {
+                write!(f, "{var} is set, but {DB_MODE} is none")
+            }
             Self::RpcEmpty { var, entry, of } => write!(f, "{var}: entry {entry} of {of} is empty"),
             Self::RpcNotUrl { var, entry, of } => {
                 write!(f, "{var}: entry {entry} of {of} is not a URL")
@@ -310,6 +325,18 @@ mod tests {
             (
                 SettingsError::MissingRegion,
                 "AWS_REGION is required when DROPSET_NODE_DB_PASSWORD is not set",
+            ),
+            (
+                SettingsError::UnknownDbMode {
+                    value: "sqlite".into(),
+                },
+                "DROPSET_NODE_DB_MODE: expected postgres or none, got \"sqlite\"",
+            ),
+            (
+                SettingsError::NoDatabase {
+                    var: "DROPSET_NODE_DB_PASSWORD",
+                },
+                "DROPSET_NODE_DB_PASSWORD is set, but DROPSET_NODE_DB_MODE is none",
             ),
         ];
         for (error, line) in cases {

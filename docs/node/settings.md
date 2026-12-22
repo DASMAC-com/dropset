@@ -17,12 +17,24 @@ test fails if any other file under `node/src` reads it.
 | `DROPSET_NODE_SAMPLE_SECS`      | `10`            | 1 to 3600                               |
 | `DROPSET_NODE_WORKER_THREADS`   | `4`             | 2 to 64                                 |
 | `DROPSET_NODE_RUN_DIR`          | `/tmp`          | any path, not empty                     |
+| `DROPSET_NODE_DB_MODE`          | `postgres`      | `postgres` or `none`                    |
 | `DROPSET_NODE_DB_HOST`          | required        | a host name or address, no port or path |
 | `DROPSET_NODE_DB_NAME`          | required        | letters, digits and underscores         |
 | `DROPSET_NODE_DB_PORT`          | `5432`          | 1 to 65535                              |
 | `DROPSET_NODE_DB_USER`          | `node`          | letters, digits and underscores         |
 | `DROPSET_NODE_DB_PASSWORD`      | unset           | any; a secret, for local runs only      |
 
+- With `DROPSET_NODE_DB_MODE` `none`, the node starts with no database, as the
+  service stack's `none` mode runs it: the host and name are not required, and
+  every `DROPSET_NODE_DB_` variable but the mode is an error if set
+  (`<name> is set, but DROPSET_NODE_DB_MODE is none`); with no database login,
+  `AWS_REGION` is not needed either. Nothing that needs a database runs: no
+  migration, the empty manifest at revision 0 in place of the load
+  (`manifest loaded` at `warn`, every count 0), and no `record` module, whatever
+  `DROPSET_NODE_ENABLE` names, so no writer, retention job or sampler, and the
+  stop logs no `storage` line. A reload reads the empty manifest again, so it
+  changes nothing. The start log names the mode and no other database setting.
+  The `db` and `manifest` commands need a database and ignore the mode.
 - With `DROPSET_NODE_DB_PASSWORD` set, the node selects the password
   login. Unset, it selects the IAM login for the region in
   `AWS_REGION`, which is then required. The password is wrapped on
