@@ -887,6 +887,10 @@ class ArchitectCap:
     #: The role this cap counts, and its plural in a hold's reason.
     role = "architect"
     plural = "architects"
+    #: Whether an unreadable process table holds the role (an architect is,
+    #: as before) or leaves the total alone binding with the placed and
+    #: reserved sessions counted (a task, whose cap is always set).
+    blind_counts = False
 
     def mine(self, slot: Slot) -> bool:
         return slot.role == self.role or (self.role == "architect" and slot.architect)
@@ -914,6 +918,7 @@ class TaskCap(ArchitectCap):
     remedy: str = "a task session closing"
     role = "task"
     plural = "tasks"
+    blind_counts = True
 
 
 def role_cap(
@@ -949,6 +954,12 @@ def role_cap(
     try:
         pids = (processes or live_claude_pids)()
     except machine_load.NoReading as exc:
+        if cls.blind_counts:
+            # Never held on a blind table, as the doc says: the batch's own
+            # placements and the ledger's reservations are all it can count.
+            probe_cap = cls()
+            live = {s.issue for s in placed if probe_cap.mine(s) and s.issue}
+            return cls(limit=int(raw), live=live | set(recent))
         return cls(
             limit=int(raw),
             error=f"the live {cls.plural} could not be counted ({exc})",

@@ -177,10 +177,10 @@ the file itself, and only `CARGO_BUILD_JOBS`, which cargo reads from its
 environment, is exported (by the pool's hook, else the gate on success).
 
 The dispatcher (`session_dispatch.py`, and `fleet_resume.py` through its gate)
-reads the `[fleet]` knobs and the architects' cap from the file at each call,
-as the probe does, so a value raised there reaches a long-lived scheduler or
-curator tab's next dispatch with no reopen. An unreadable file holds the batch
-when the probe has no reading, naming the cause.
+reads the `[fleet]` knobs and the architects' and tasks' caps from the file at
+each call, as the probe does, so a value raised there reaches a long-lived
+scheduler or curator tab's next dispatch with no reopen. An unreadable file
+holds the batch when the probe has no reading, naming the cause.
 
 A held verb is waited for in the tool, never retried by hand:
 `session_dispatch.py --wait <minutes>` re-reads the gate every 30 seconds
@@ -197,8 +197,8 @@ for its first seconds, and gates reading the same lagging count would
 admit a burst. So a launching gate — the dispatcher, and `fleet go`
 under `--apply` — reads, admits and appends to a reservation ledger under
 one machine-wide flock in the state directory, and every reading spends the
-ledger's unexpired pending launches. Each line also names the architects it
-admitted, which a second gate counts against the architects' cap. The
+ledger's unexpired pending launches. Each line also names the architects and
+tasks it admitted, which a second gate counts against their caps. The
 dispatcher admits one verb per fresh reading, printing each placement as its
 tab opens, and refuses a second `--wait` form while one is open, never
 merging it into the open form's queue.

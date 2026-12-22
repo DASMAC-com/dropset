@@ -818,7 +818,7 @@ class Cli(unittest.TestCase):
         self.assertIn("would free a slot: an architect session closing", err)
         self.assertIn("architects 2 of 2, tasks 0 of 16)", err)
 
-    def test_unset_resumes_every_architect(self):
+    def test_unset_reads_the_default_of_four(self):
         code, parsed, _, opened = self._architects_in_flight("--apply", cap=None)
         opened.assert_called_once_with(["issue 102", "issue 103", "issue 101"])
         self.assertEqual(parsed["held"], [])

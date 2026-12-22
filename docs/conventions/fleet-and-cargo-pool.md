@@ -436,7 +436,9 @@ is held; a run nested in a holder inherits its slot through
   what is left under the total once both targets are met or have nothing
   to launch, and are never held to make room. A target set below the live
   count stops nothing; no session of that kind launches until the count
-  falls under it. Both have defaults, so no launch refuses a missing key,
+  falls under it. A process table that cannot be read holds every architect
+  but never a task, which counts only what the batch and the ledger placed.
+  Both have defaults, so no launch refuses a missing key,
   and a changed value reaches a session at its next launch.
 
   **A blocked issue is held before the machine gate.** Just before the

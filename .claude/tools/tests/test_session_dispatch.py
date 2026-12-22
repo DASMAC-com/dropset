@@ -2012,7 +2012,6 @@ class LiveBlockers(unittest.TestCase):
         self.assertEqual(held, ["held  issue 6: blocked by ENG-1"])
 
 
-#: Architect issue numbers in `ROLES`, beyond the ones the batch fixture uses.
 class TaskAgents(unittest.TestCase):
     """The task agents' cap (`fleet.n_agents.task`)."""
 
@@ -2096,6 +2095,30 @@ class TaskAgents(unittest.TestCase):
         result = self.gate([slot(["issue", "2230"]), slot(["issue", "2240"])], cap=0)
         self.assertEqual(names(result.admitted), ["issue 2230", "issue 2240"])
 
+    def test_a_malformed_value_holds_every_task_naming_it(self):
+        result = self.gate([slot(["issue", "2163"]), slot(["issue", "2230"])], cap="x")
+        self.assertEqual(names(result.admitted), ["issue 2230"])
+        self.assertEqual(
+            result.held[0][1],
+            "fleet.n_agents.task='x' is not a non-negative whole number",
+        )
+
+    def test_an_unreadable_process_table_leaves_the_total_alone_binding(self):
+        def broken():
+            raise machine_load.NoReading("ps exited 1")
+
+        result = self.gate(
+            [slot(["issue", "2163"]), slot(["issue", "2160"])], cap=1, processes=broken
+        )
+        # Only the batch's own placements count: the second is held by them.
+        self.assertEqual(names(result.admitted), ["issue 2163"])
+        self.assertEqual(result.held[0][1], "tasks (1 of 1)")
+
+    def test_over_budget_lifts_the_task_cap(self):
+        self.record("1", 101)
+        result = self.gate([slot(["issue", "2163"])], cap=1, over_budget=True)
+        self.assertEqual(names(result.admitted), ["issue 2163"])
+
     def test_the_ledger_columns_round_trip(self):
         d = self.dir
         session_dispatch.reserve(d, 3, 1, 10, architects=(), tasks={"5"})
@@ -2107,6 +2130,7 @@ class TaskAgents(unittest.TestCase):
         self.assertEqual(session_dispatch.recent_architects(d, now=13), {"9"})
 
 
+#: Architect issue numbers in `ROLES`, beyond the ones the batch fixture uses.
 ARCHITECTS = ("9", "11", "56", "1572")
 
 #: The architects' cap's dev config key.
@@ -2114,7 +2138,7 @@ ARCHITECT_CAP = session_dispatch.ARCHITECT_KNOB
 
 
 class Architects(unittest.TestCase):
-    """The architects' cap (`fleet.architect_total`)."""
+    """The architects' cap (`fleet.n_agents.plan`)."""
 
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
