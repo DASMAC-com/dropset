@@ -1,10 +1,12 @@
 //! The retention job and the sink's raw inserts against a real PostgreSQL
 //! 18 in a Docker container: a day is made, a row for a day not made is
 //! `Unavailable` until it is, an empty rule table drops nothing, a day is
-//! dropped and a day's released venues deleted, a refused rule set holds
-//! back only its own venues, and a long read makes a drop give up without
-//! holding up inserts. `#[ignore]`d like every container test; `make
-//! test-postgres` runs it. The cases share one container, in order.
+//! dropped and a day's released venues deleted, a late row for a dropped day
+//! left out of its batch, a released day read once and an owed one caught
+//! up, a refused rule set holds back only its own venues, a long read makes
+//! a drop give up without holding up inserts, and yesterday is deleted from
+//! every run. `#[ignore]`d like every container test; `make test-postgres`
+//! runs it. The cases share one container, in order.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -15,8 +17,8 @@ use super::*;
 use crate::db::tests::container::{exec, start};
 use crate::model::{MarketId, UnixMicros, VenueId};
 use crate::records::drops::fake::Kept;
-use crate::records::queue::{queue, VenueKind};
-use crate::records::{Record, Stamped};
+use crate::records::queue::{queue, RecordSender, VenueKind};
+use crate::records::{NodeEvent, Record, Stamped};
 use crate::writer::run::KindOf;
 use crate::writer::sink::postgres::PostgresSink;
 use crate::writer::sink::{Sink, SinkError};
@@ -113,18 +115,28 @@ fn stamped(run: u64, seq: u64, record: Record) -> Stamped {
     }
 }
 
-/// The sink, `aerodrome-base` a chain venue and every other an exchange.
+/// `aerodrome-base` a chain venue and every other an exchange.
+fn kinds() -> KindOf {
+    Arc::new(|venue: &VenueId| {
+        Some(if venue.as_str() == "aerodrome-base" {
+            VenueKind::Chain
+        } else {
+            VenueKind::Exchange
+        })
+    })
+}
+
+/// The sink, with `kinds`.
 fn sink(opener: &Arc<Opener>) -> PostgresSink {
-    sink_with(
-        opener,
-        Arc::new(|venue: &VenueId| {
-            Some(if venue.as_str() == "aerodrome-base" {
-                VenueKind::Chain
-            } else {
-                VenueKind::Exchange
-            })
-        }),
-    )
+    sink_with(opener, kinds())
+}
+
+/// The sink with `kinds`, and the sender it notes its drops on.
+fn counted(opener: &Arc<Opener>) -> (PostgresSink, RecordSender) {
+    let (records, _receiver) = queue(usize::MAX, UnixMicros(1), Arc::new(Kept::default()));
+    let sink = PostgresSink::new(Arc::clone(opener), kinds(), records.clone())
+        .with_clock(Arc::new(|| noon(TODAY)));
+    (sink, records)
 }
 
 /// The sink with `kind_of`, its today the test's.
@@ -154,9 +166,11 @@ async fn the_retention_job_against_postgres_18() {
     a_chain_venue_lands_in_the_chain_table(&opener, &mut conn).await;
     an_empty_rule_table_drops_nothing(&job, &mut conn).await;
     a_day_is_dropped_and_released_venues_deleted(&opener, &job, &mut conn).await;
+    a_released_day_is_read_once_and_an_owed_one_caught_up(&opener, &job, &mut conn).await;
     a_refused_rule_set_deletes_nothing_for_its_venues(&opener, &job, &mut conn).await;
     a_released_venue_is_deleted_and_a_loose_day_left_alone(&opener, &job, &mut conn).await;
     a_long_read_makes_the_drop_give_up_not_inserts_wait(&opener, &job, &mut conn).await;
+    yesterday_is_deleted_from_every_run_and_never_marked(&opener, &job, &mut conn).await;
     conn.close().await.expect("close");
 }
 
@@ -280,12 +294,68 @@ async fn a_day_is_dropped_and_released_venues_deleted(
     // A second run finds nothing more to do.
     let lines = job.run().await;
     assert!(lines.is_empty(), "{lines:?}");
-    // A row for a dropped day is never made a home again: rejected, not
-    // retried for ever.
-    let answer = sink
-        .write(&[stamped(3, 3, raw("coinbase", noon(TODAY.plus(-30))))])
-        .await;
-    assert!(matches!(answer, Err(SinkError::Rejected(_))), "{answer:?}");
+    // A row for a dropped day is never made a home again: it is left out and
+    // counted a raw drop, and the rest of its batch is stored, not rejected
+    // and so not retried.
+    let (mut counted, records) = counted(opener);
+    let node = Record::Node {
+        event: NodeEvent::Started,
+        at: noon(TODAY),
+        version: "0.0.0".into(),
+        build: "test".into(),
+    };
+    counted
+        .write(&[
+            stamped(3, 3, raw("coinbase", noon(TODAY.plus(-30)))),
+            stamped(3, 4, node),
+            stamped(3, 5, raw("coinbase", noon(TODAY))),
+        ])
+        .await
+        .expect("the batch less its late row");
+    assert_eq!(records.drops().dropped_raw, 1);
+    assert_eq!(records.drops().dropped_kept, 0);
+    let node = "SELECT count(*) FROM record_node WHERE run = 3 AND seq = 4";
+    assert_eq!(count(conn, node).await, 1);
+    let today = "SELECT count(*) FROM record_raw_exchange WHERE run = 3 AND seq = 5";
+    assert_eq!(count(conn, today).await, 1);
+}
+
+async fn a_released_day_is_read_once_and_an_owed_one_caught_up(
+    opener: &Arc<Opener>,
+    job: &Job,
+    conn: &mut PgConnection,
+) {
+    // A row written to a day already deleted from stays: no run reads the
+    // day again while its venue set holds.
+    let day = TODAY.plus(-24);
+    sink(opener)
+        .write(&[stamped(7, 1, raw("coinbase", noon(day)))])
+        .await
+        .expect("a row");
+    let lines = job.run().await;
+    assert!(lines.is_empty(), "{lines:?}");
+    let row = "SELECT count(*) FROM record_raw_exchange WHERE run = 7";
+    assert_eq!(count(conn, row).await, 1);
+    // A day without its mark, as one no run reached since it came due, is
+    // owed its delete: the next run catches it up, and marks it.
+    forget(conn, day).await;
+    let lines = job.run().await;
+    let deleted = (
+        "retention rows deleted".to_owned(),
+        format!("Text({:?})", day.iso()),
+    );
+    assert_eq!(lines, [deleted], "{lines:?}");
+    assert_eq!(count(conn, row).await, 0);
+    let marks = day_marks(conn).await.expect("marks");
+    assert_eq!(
+        marks.get(&day).map(String::as_str),
+        Some("retention deleted all but: [\"kraken\"]")
+    );
+}
+
+/// Takes the day's delete mark off, so the next run deletes from it again.
+async fn forget(conn: &mut PgConnection, day: Day) {
+    exec(conn, &format!("COMMENT ON TABLE {} IS NULL", day.table())).await;
 }
 
 async fn a_refused_rule_set_deletes_nothing_for_its_venues(
@@ -300,6 +370,9 @@ async fn a_refused_rule_set_deletes_nothing_for_its_venues(
     )
     .await;
     let old = TODAY.plus(-23);
+    // The day's set is unchanged by the refusal, so its mark would leave it
+    // unread; taken off, the run reads the new rows.
+    forget(conn, old).await;
     sink(opener)
         .write(&[
             stamped(4, 1, raw("kraken", noon(old))),
@@ -462,4 +535,38 @@ async fn a_long_read_makes_the_drop_give_up_not_inserts_wait(
         "{lines:?}"
     );
     assert!(!days(conn).await.contains(&oldest));
+}
+
+async fn yesterday_is_deleted_from_every_run_and_never_marked(
+    opener: &Arc<Opener>,
+    job: &Job,
+    conn: &mut PgConnection,
+) {
+    // Yesterday made, as the job saw it then, and kraken's raw going at 1 day.
+    job.on(TODAY.plus(-1)).run().await;
+    job.on(TODAY);
+    exec(
+        conn,
+        "INSERT INTO manifest_retention (venue, after_days, keep) VALUES \
+         ('kraken', 0, 'all'), ('kraken', 1, 'none')",
+    )
+    .await;
+    let yesterday = TODAY.plus(-1);
+    let row = "SELECT count(*) FROM record_raw_exchange WHERE run = 8";
+    let deleted = (
+        "retention rows deleted".to_owned(),
+        format!("Text({:?})", yesterday.iso()),
+    );
+    // A late row may still reach yesterday, so each run deletes again.
+    for seq in 1..=2 {
+        sink(opener)
+            .write(&[stamped(8, seq, raw("kraken", noon(yesterday)))])
+            .await
+            .expect("a row");
+        let lines = job.run().await;
+        assert!(lines.contains(&deleted), "{lines:?}");
+        assert_eq!(count(conn, row).await, 0);
+        let marks = day_marks(conn).await.expect("marks");
+        assert!(!marks.contains_key(&yesterday), "{marks:?}");
+    }
 }

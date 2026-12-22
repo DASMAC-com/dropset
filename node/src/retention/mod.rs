@@ -4,8 +4,9 @@
 //! days, reads the retention rules from the manifest's rows itself, and
 //! lets go of each day the rules let go of: a day every venue has let go of
 //! is dropped whole, and from a day only some have, those venues' rows are
-//! deleted. It does not thin samples: `cuts_every_secs` is read and not acted
-//! on until the sample table exists. See `docs/node/records.md`, "The database".
+//! deleted, once per venue set. It does not thin samples: `cuts_every_secs`
+//! is read and not acted on until the sample table exists. See
+//! `docs/node/records.md`, "The database".
 //!
 //! Each run opens its own connection through the opener and closes it after.
 //! A failed run is the task's failure, so the supervisor's ordinary backoff
@@ -18,6 +19,7 @@ mod tests;
 pub mod days;
 mod rules;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -67,6 +69,14 @@ const DAY_TABLES: &str = "\
         ON i.inhrelid = c.oid AND i.inhparent = 'record_raw_exchange'::regclass \
     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' \
         AND c.relname ~ '^record_raw_exchange_[0-9]{8}$'";
+
+/// The comment on every table named as a day that has one: the mark of the
+/// delete done on it.
+const DAY_MARKS: &str = "\
+    SELECT c.relname::text, obj_description(c.oid, 'pg_class') FROM pg_class c \
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' \
+        AND c.relname ~ '^record_raw_exchange_[0-9]{8}$' \
+        AND obj_description(c.oid, 'pg_class') IS NOT NULL";
 
 /// Why a run failed: the database's error, or the manifest read's.
 type Failed = Box<dyn std::error::Error + Send + Sync>;
@@ -160,6 +170,7 @@ impl RetentionParts {
         )
         .await?;
         let mut held = day_tables(conn).await?;
+        let marks = day_marks(conn).await?;
         for day in (0..=DAYS_AHEAD).map(|n| today.plus(n)) {
             // A table of the name, partition or not, is left as it is.
             if held.iter().any(|(d, _)| *d == day) {
@@ -197,14 +208,9 @@ impl RetentionParts {
                 // never attached again, which could refuse or scan.
                 (_, Held::DetachPending) => self.drop_day(conn, day, state, false).await?,
                 (_, Held::Loose) | (Plan::Keep, Held::Attached) => true,
-                (Plan::Delete(venues), Held::Attached) => {
-                    let sql = format!("DELETE FROM {} WHERE venue = ANY($1)", day.table());
-                    self.delete(conn, day, &sql, venues).await?;
-                    true
-                }
-                (Plan::DeleteAllBut(venues), Held::Attached) => {
-                    let sql = format!("DELETE FROM {} WHERE venue <> ALL($1)", day.table());
-                    self.delete(conn, day, &sql, venues).await?;
+                (Plan::Delete(_) | Plan::DeleteAllBut(_), Held::Attached) => {
+                    let marked = marks.get(&day).map(String::as_str);
+                    self.delete_once(conn, day, today, &plan, marked).await?;
                     true
                 }
             };
@@ -215,31 +221,72 @@ impl RetentionParts {
         Ok(())
     }
 
-    /// Deletes the venues' rows from the day. One that gives up, on a lock
-    /// wait or the statement limit, is left to the next run, and the run
-    /// goes on to the next day.
+    /// Runs a plan's delete on a day once per venue set. With no index on
+    /// `venue`, a delete reads the whole day, so a day whose delete is done
+    /// is marked with the plan, in its table's comment, and a later run whose
+    /// plan matches the mark leaves it unread. What is still owed is every
+    /// attached day not marked with its plan: a delete that gave up, a run
+    /// missed or a node down when the day came due, and a rule change that
+    /// changes the set, each done at the next run. Yesterday is deleted and
+    /// left unmarked, since a late row may still reach it.
+    async fn delete_once(
+        &self,
+        conn: &mut PgConnection,
+        day: Day,
+        today: Day,
+        plan: &Plan,
+        marked: Option<&str>,
+    ) -> Result<(), sqlx::Error> {
+        let table = day.table();
+        let (sql, what, venues) = match plan {
+            Plan::Delete(venues) => ("venue = ANY($1)", "deleted", venues),
+            Plan::DeleteAllBut(venues) => ("venue <> ALL($1)", "deleted all but", venues),
+            Plan::Keep | Plan::Drop => return Ok(()),
+        };
+        let sql = format!("DELETE FROM {table} WHERE {sql}");
+        // The venues come sorted from the schedule, so a set has one mark;
+        // each is quoted, so no two sets share one.
+        let mark = format!("retention {what}: {venues:?}");
+        if marked == Some(mark.as_str()) {
+            return Ok(());
+        }
+        if !self.delete(conn, day, &sql, venues).await? || day.plus(1) >= today {
+            return Ok(());
+        }
+        let comment = format!("COMMENT ON TABLE {table} IS '{}'", mark.replace('\'', "''"));
+        match statement(conn, &comment).await {
+            // An unwritten mark only costs the next run a second delete.
+            Err(error) if !gave_up(&error) => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// Deletes the venues' rows from the day; true if it ran. One that gives
+    /// up, on a lock wait or the statement limit, is left to the next run,
+    /// and the run goes on to the next day.
     async fn delete(
         &self,
         conn: &mut PgConnection,
         day: Day,
         sql: &str,
         venues: &[String],
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<bool, sqlx::Error> {
         match sqlx::query(sql).bind(venues).execute(&mut *conn).await {
-            Ok(done) if done.rows_affected() > 0 => {
-                self.log.write(&Line::RetentionRowsDeleted {
-                    day: day.iso(),
-                    rows: done.rows_affected(),
-                });
-                Ok(())
+            Ok(done) => {
+                if done.rows_affected() > 0 {
+                    self.log.write(&Line::RetentionRowsDeleted {
+                        day: day.iso(),
+                        rows: done.rows_affected(),
+                    });
+                }
+                Ok(true)
             }
-            Ok(_) => Ok(()),
             Err(error) if gave_up(&error) => {
                 self.log.write(&Line::RetentionDeferred {
                     day: day.iso(),
                     error: error.to_string(),
                 });
-                Ok(())
+                Ok(false)
             }
             Err(error) => Err(error),
         }
@@ -307,6 +354,15 @@ async fn day_tables(conn: &mut PgConnection) -> Result<Vec<(Day, Held)>, sqlx::E
             };
             Day::from_table(&name).map(|day| (day, held))
         })
+        .collect())
+}
+
+/// The mark on each day whose table carries one, by day.
+async fn day_marks(conn: &mut PgConnection) -> Result<BTreeMap<Day, String>, sqlx::Error> {
+    let marks: Vec<(String, String)> = sqlx::query_as(DAY_MARKS).fetch_all(&mut *conn).await?;
+    Ok(marks
+        .into_iter()
+        .filter_map(|(name, mark)| Day::from_table(&name).map(|day| (day, mark)))
         .collect())
 }
 
