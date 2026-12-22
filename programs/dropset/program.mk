@@ -85,30 +85,50 @@ program-parity: check-toolchain program-keypair
 	$(SBF_BUILD) anchor build $(ANCHOR_OUT)
 
 # The mainnet publication build, the one program build that runs in a
-# container: `make program-mainnet MAINNET_COMMIT=<sha>` exports that commit
-# (on main's history) with `git archive`, builds it in the image
-# MAINNET_IMAGE as Linux x86-64 with none of this shell's environment, and
-# copies dropset_mainnet.so, its .sha256 and its .provenance.json to
-# target/deploy/. The working tree is never read. It never falls back to a
-# native build. The build itself is programs/dropset/release/Makefile (the
-# `mainnet` feature selects keys/dropset-mainnet.pubkey's declare_id!;
-# `admin-teardown` stays on, per its Cargo.toml comment); the driver is
-# container_build.py beside it. No secret is read: the mainnet keypair lives
-# only in 1Password and is used by the publish step. Nothing here holds an
-# expected hash, so an upgrade changes nothing in this target
-# (docs/program-build.md § The mainnet artifact).
-MAINNET_COMMIT ?=
-MAINNET_IMAGE ?= dropset-program-build:local
+# container: `make program-mainnet` reads MAINNET_RELEASE (the release file:
+# version, commit, image, sha256), pulls the image by its digest, exports the
+# commit (on main's history) with `git archive`, builds it in that image as
+# Linux x86-64 with none of this shell's environment, and copies
+# dropset_mainnet.so, its .sha256 and its .provenance.json to target/deploy/.
+# It fails when the built sha256 is not the file's. The working tree is never
+# built. It never falls back to a native build. The build itself is
+# programs/dropset/release/Makefile (the `mainnet` feature selects
+# keys/dropset-mainnet.pubkey's declare_id!; `admin-teardown` stays on, per its
+# Cargo.toml comment); the drivers are release_build.py and container_build.py
+# beside it. No secret is read: the mainnet keypair lives only in 1Password and
+# is used by the publish step (docs/program-build.md § The release file).
+MAINNET_RELEASE ?= programs/dropset/release/release.toml
 
 .PHONY: program-mainnet
 program-mainnet:
-	python3 programs/dropset/release/container_build.py \
-		--commit '$(MAINNET_COMMIT)' --image '$(MAINNET_IMAGE)'
+	python3 programs/dropset/release/release_build.py \
+		--release '$(MAINNET_RELEASE)' build
 
 # Build the publication image from programs/dropset/release/Dockerfile, tagged
-# MAINNET_IMAGE. Its context is the repo root, cut to rust-toolchain.toml by
-# the Dockerfile's own .dockerignore.
+# PROGRAM_IMAGE_TAG, to try a Dockerfile change locally; a release names only
+# the image CI pushed (the Program image workflow). Its context is the repo
+# root, cut to rust-toolchain.toml by the Dockerfile's own .dockerignore.
+PROGRAM_IMAGE_TAG ?= dropset-program-build:local
+
 .PHONY: program-image
 program-image:
-	docker build --platform linux/amd64 -t '$(MAINNET_IMAGE)' \
+	docker build --platform linux/amd64 -t '$(PROGRAM_IMAGE_TAG)' \
 		-f programs/dropset/release/Dockerfile .
+
+# Pack the artifact `program-mainnet` left in ARTIFACT_DIR and its two records
+# into a tiny image (artifact.Dockerfile), tagged with the release file's
+# version under ARTIFACT_REPO; it pushes only with PUSH=1, so a bare run is the
+# dry run. The Program image workflow's manual artifact job runs it.
+ARTIFACT_REPO ?= dasmac/dropset-program
+ARTIFACT_DIR ?= target/deploy
+PUSH ?=
+
+.PHONY: program-artifact-image
+program-artifact-image:
+	tag='$(ARTIFACT_REPO)':"$$(python3 programs/dropset/release/release_build.py \
+		--release '$(MAINNET_RELEASE)' field version)" \
+	&& docker build --platform linux/amd64 -t "$$tag" \
+		-f programs/dropset/release/artifact.Dockerfile '$(ARTIFACT_DIR)' \
+	&& docker image inspect --format '{{.Id}}' "$$tag" \
+	&& if [ '$(PUSH)' = 1 ]; then docker push "$$tag"; \
+		else echo "dry run: $$tag built, not pushed (PUSH=1 pushes)"; fi

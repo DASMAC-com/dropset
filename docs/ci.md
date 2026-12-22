@@ -1305,7 +1305,13 @@ deployment branches to `main`**: a PR's run deploys from its merge ref
 release included. It would guard nothing either, since an edited `point` already
 runs from a writer's PR. Creating the environment is the stack chore's.
 
-## 13. Action pins
+## 13. The program release jobs
+
+`program-image.yml`'s two jobs (not required) and the bump-time rebuild,
+steps in `Tests (no teardown)`, serve the release file; no ordinary PR runs
+one: `docs/program-build.md`, "The release jobs".
+
+## 14. Action pins
 
 Every `uses:` naming an action outside this repo is fixed to a full 40-character
 commit, GitHub-owned actions included, with no exception. A tag can be moved,

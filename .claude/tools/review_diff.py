@@ -335,6 +335,7 @@ CODE_FILTER_EXCLUDES = (
     ".github/workflows/node-image.yml",
     ".github/workflows/node-staging.yml",
     ".github/workflows/node-version.yml",
+    ".github/workflows/program-image.yml",
     ".github/workflows/sdk.yml",
     ".github/workflows/semantic-pr.yml",
     ".github/workflows/token-icon-audit.yml",

@@ -53,6 +53,14 @@ jobs:
     name: 'Detect changes'
     outputs:
       code: '${{ steps.filter.outputs.code != ''false'' }}'
+      # The release bump's rebuild (`Tests (no teardown)`): only a pull request
+      # changing the release file, or a manual run. Unlike `code` it never
+      # defaults to true on merge_group or push, so no other run waits on it;
+      # a failed filter on a pull request reads as a change.
+      release: >-
+        ${{ github.event_name == 'workflow_dispatch'
+        || steps.release.outputs.release == 'true'
+        || steps.release.outcome == 'failure' }}
     permissions:
       contents: 'read'
       pull-requests: 'read'
@@ -104,6 +112,7 @@ jobs:
           - '!.github/workflows/node-image.yml'
           - '!.github/workflows/node-staging.yml'
           - '!.github/workflows/node-version.yml'
+          - '!.github/workflows/program-image.yml'
           - '!.github/workflows/sdk.yml'
           - '!.github/workflows/semantic-pr.yml'
           - '!.github/workflows/token-icon-audit.yml'
@@ -129,6 +138,16 @@ jobs:
           # to prove.
           - '!market-data/grafana/**'
         predicate-quantifier: 'every'
+    - continue-on-error: true
+      id: 'release'
+      if: |
+        github.event_name == 'pull_request'
+      uses: >- # v3.0.4
+        dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad
+      with:
+        filters: |
+          release:
+          - 'programs/dropset/release/release.toml'
   # The Python skill-tools under .claude/tools/ are pure-Python scripts (no
   # third-party deps, no Solana/Rust toolchain), so their unit tests run in the
   # lint workflow's `make tools-tests` step rather than this gated Rust suite —
@@ -474,6 +493,42 @@ jobs:
         needs.changes.outputs.code == 'true'
       name: 'Run feature-off teardown-disabled tests'
       run: 'cargo nextest run --no-default-features --test teardown_disabled'
+    # The release bump's rebuild (docs/program-build.md, "The release jobs"):
+    # only when the pull request changes programs/dropset/release/release.toml,
+    # or on a manual run, and only once that file exists. It builds the named
+    # commit in the named image, pulled by digest with no credential, and
+    # fails when the sha256 is not the file's. This job, not `Tests`, carries
+    # it, since `Tests` sets the merge queue's path. The build checks the
+    # commit is on main's history, which the one-commit checkout lacks, so main
+    # is fetched whole first. The suite's target/ goes first: the image and its
+    # build need the disk this job once ran out of.
+    - if: |
+        needs.changes.outputs.release == 'true'
+        && hashFiles('programs/dropset/release/release.toml') != ''
+      name: 'Free the disk and fetch main for the release rebuild'
+      run: |
+        rm -rf target
+        git fetch --no-tags --unshallow origin \
+        +refs/heads/main:refs/remotes/origin/main
+    - if: |
+        needs.changes.outputs.release == 'true'
+        && hashFiles('programs/dropset/release/release.toml') != ''
+      name: 'Rebuild the release'
+      run: 'make program-mainnet'
+    # Kept on a mismatch too, for the section-by-section comparison.
+    - if: |
+        !cancelled() && needs.changes.outputs.release == 'true'
+        && hashFiles('programs/dropset/release/release.toml') != ''
+      name: 'Keep the release artifact'
+      uses: >- # v7.0.2
+        actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        if-no-files-found: 'ignore'
+        name: 'dropset-mainnet-${{ github.run_id }}'
+        path: |
+          target/deploy/dropset_mainnet.so
+          target/deploy/dropset_mainnet.so.sha256
+          target/deploy/dropset_mainnet.so.provenance.json
     # See the `test` job's summary step.
     # `continue-on-error` because a visibility guard must never be the thing
     # that reds a green job: this is the last command in the block, so under
@@ -704,4 +759,6 @@ name: 'Tests'
   push:
     branches:
     - 'main'
+  # A manual run is the full suite plus the release rebuild.
+  workflow_dispatch: null
 ...

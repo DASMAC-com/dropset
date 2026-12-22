@@ -65,7 +65,7 @@ class ResolveCommit(Repo):
             cb.resolve_commit(self.repo, "0" * 40, "main")
 
     def test_refuses_no_commit(self):
-        with self.assertRaisesRegex(cb.BuildError, "MAINNET_COMMIT"):
+        with self.assertRaisesRegex(cb.BuildError, "no commit named"):
             cb.resolve_commit(self.repo, "", "main")
 
     def test_refuses_an_option_for_a_commit(self):
