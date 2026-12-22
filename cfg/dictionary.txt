@@ -10,6 +10,7 @@ USDTZUSD
 WEXITED
 WNOHANG
 WNOWAIT
+acldefault
 aclexplode
 addrs
 affordance
@@ -41,6 +42,7 @@ bareverb
 bavail
 bindgen
 birdeye
+blks
 blockhash
 blox
 borsh
@@ -88,6 +90,7 @@ dasmac
 datacl
 datdba
 datname
+dbid
 dbuser
 dedup
 dedups
@@ -169,6 +172,8 @@ idrx
 ifeq
 impls
 indexdef
+indexrelid
+indexrelname
 inhdetachpending
 inhparent
 inhrelid
@@ -279,6 +284,7 @@ pgid
 pgrep
 pids
 pipefail
+pkey
 pkill
 plpgsql
 poppler
@@ -292,7 +298,10 @@ prefunded
 presentationml
 proacl
 programdata
+proname
+pronamespace
 proowner
+prosecdef
 psql
 pubkeys
 pullable
@@ -323,6 +332,7 @@ relname
 relnamespace
 relowner
 rels
+reltuples
 reorderer
 repeg
 repr
@@ -365,6 +375,7 @@ rustup
 samp
 sbpf
 sccache
+schemaname
 seedable
 serde
 setdatabase

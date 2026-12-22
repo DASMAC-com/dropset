@@ -189,6 +189,22 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("reads as a marker", err)
 
+    def test_hash_is_printed_and_written_in_place_of_its_mark(self):
+        (self.root / "sql" / "20-b.sql").write_text("SELECT\n'__SQL_HASH__'\nAS h;\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(render.main(["hash"], self.root, self.stacks), 0)
+        digest = out.getvalue().strip()
+        self.assertEqual(digest, render.sql_hash(self.stacks[0], self.root))
+        self.assertRegex(digest, r"^[0-9a-f]{64}$")
+        self.assertEqual(self.run_main("render"), (0, ""))
+        text = (self.root / "t.yml").read_text()
+        self.assertIn(f"{PAD}'{digest}'\n", text)
+        self.assertNotIn(render.HASH_MARK, text)
+        # Any edit to a file moves the hash.
+        (self.root / "sql" / "10-a.sql").write_text(SQL + "\n")
+        self.assertNotEqual(render.sql_hash(self.stacks[0], self.root), digest)
+
     def test_render_on_a_current_template_writes_nothing(self):
         self.run_main("render")
         path = self.root / "t.yml"

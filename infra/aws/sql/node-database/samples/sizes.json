@@ -1,0 +1,58 @@
+{
+  "database_bytes": 10106559,
+  "indexes": [
+    {
+      "bytes": 16384,
+      "name": "manifest_venue_name_key",
+      "scans": 0,
+      "table": "manifest_venue"
+    },
+    {
+      "bytes": 16384,
+      "name": "manifest_venue_pkey",
+      "scans": 0,
+      "table": "manifest_venue"
+    },
+    {
+      "bytes": 90112,
+      "name": "record_raw_exchange_20261220_venue_idx",
+      "scans": 1,
+      "table": "record_raw_exchange_20261220"
+    },
+    {
+      "bytes": 90112,
+      "name": "record_raw_exchange_20261221_venue_idx",
+      "scans": 1,
+      "table": "record_raw_exchange_20261221"
+    }
+  ],
+  "sql_hash": "be4a35faeff86612200cf98bf9247aed5f73e10cd2f47c2f0e70ab0353276f8f",
+  "tables": [
+    {
+      "index_bytes": 32768,
+      "name": "manifest_venue",
+      "rows_estimate": 50,
+      "table_bytes": 16384
+    },
+    {
+      "index_bytes": 0,
+      "name": "record_raw_exchange",
+      "rows_estimate": -1,
+      "table_bytes": 0
+    },
+    {
+      "index_bytes": 90112,
+      "name": "record_raw_exchange_20261220",
+      "rows_estimate": 10000,
+      "table_bytes": 884736
+    },
+    {
+      "index_bytes": 90112,
+      "name": "record_raw_exchange_20261221",
+      "rows_estimate": -1,
+      "table_bytes": 884736
+    }
+  ],
+  "taken_at": "2026-12-22T00:14:08Z",
+  "version": 1
+}

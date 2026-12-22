@@ -311,7 +311,10 @@ def sql_behind(reading: dict, root: Path = REPO_ROOT) -> str | None:
         return None
     try:
         proc = subprocess.run(
-            [sys.executable, str(script)], capture_output=True, text=True, timeout=60
+            [sys.executable, str(script), "hash"],
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None

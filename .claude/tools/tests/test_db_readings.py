@@ -196,6 +196,34 @@ class StatementEdgeTests(unittest.TestCase):
         self.assertIn("~$5.0000", text)
 
 
+class CommittedSampleTests(unittest.TestCase):
+    """The telemetry job's committed samples, the shape it writes, read whole."""
+
+    SAMPLES = dr.REPO_ROOT / "infra/aws/sql/node-database/samples"
+
+    def load(self, kind: str) -> dict:
+        return json.loads((self.SAMPLES / f"{kind}.json").read_text())
+
+    def test_sizes_sample_reads(self):
+        sizes = self.load("sizes")
+        tables = dr.table_sizes(sizes)
+        parts = [t for t in sizes["tables"] if t["name"].startswith(dr.RAW_TABLE)]
+        self.assertGreater(len(parts), 1, "the sample has a day partition")
+        raw = tables[dr.RAW_TABLE]
+        self.assertEqual(raw["rows"], sum(max(0, t["rows_estimate"]) for t in parts))
+        self.assertEqual(
+            raw["bytes"], sum(t["table_bytes"] + t["index_bytes"] for t in parts)
+        )
+
+    def test_statements_sample_reads(self):
+        statements = self.load("statements")
+        figures = dr.statement_figures(statements, statements)
+        self.assertFalse(figures["reset"])
+        self.assertEqual(len(figures["rows"]), len(statements["statements"]))
+        self.assertTrue(all(row["calls"] == 0 for row in figures["rows"]))
+        self.assertEqual(set(figures["rest"]), set(dr.COUNTERS))
+
+
 class SqlBehindTests(unittest.TestCase):
     def test_absent_script_skips_silently(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -205,7 +233,9 @@ class SqlBehindTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / dr.RENDER_SCRIPT
             script.parent.mkdir(parents=True)
-            script.write_text("print('repo-hash')\n")
+            script.write_text(
+                "import sys\nprint('repo-hash' if sys.argv[1:] == ['hash'] else '')\n"
+            )
             line = dr.sql_behind({"sql_hash": "old"}, Path(tmp))
             self.assertIn("behind main", line)
             self.assertIsNone(dr.sql_behind({"sql_hash": "repo-hash"}, Path(tmp)))

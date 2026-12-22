@@ -6,10 +6,10 @@ Conditions:
   - 'private'
 Description: >-
   Dropset node network: one VPC with a public subnet for the node, two private
-  subnets for the database (no route to the internet), and the node and
-  database security groups. NodeSubnetMode public (the default) creates no NAT
-  gateway; private adds a node subnet behind one NAT gateway with a fixed
-  address.
+  subnets for the database (no route to the internet; S3 only, through a
+  gateway endpoint), and the node and database security groups.
+  NodeSubnetMode public (the default) creates no NAT gateway; private adds a
+  node subnet behind one NAT gateway with a fixed address.
 Outputs:
   DatabaseSecurityGroupId:
     Description: 'Prod database group: 5432 from the prod node group only.'
@@ -124,12 +124,15 @@ Resources:
   DatabaseSecurityGroup:
     Properties:
       GroupDescription: 'Prod database: 5432 from the prod node group only.'
-      # A placeholder egress rule to loopback, because a group declared with
-      # no egress rule gets AWS's default allow-all one.
+      # HTTPS out, for the telemetry job's S3 export. Past the VPC's own range,
+      # the private route table's one route is the S3 endpoint, so outside
+      # the VPC S3 is all this can reach.
       SecurityGroupEgress:
-      - CidrIp: '127.0.0.1/32'
-        Description: 'No outbound traffic.'
-        IpProtocol: '-1'
+      - CidrIp: '0.0.0.0/0'
+        Description: 'HTTPS to S3, through the gateway endpoint only.'
+        FromPort: 443
+        IpProtocol: 'tcp'
+        ToPort: 443
       SecurityGroupIngress:
       - Description: 'PostgreSQL from the prod node.'
         FromPort: 5432
@@ -146,6 +149,8 @@ Resources:
   DatabaseStagingSecurityGroup:
     Properties:
       GroupDescription: 'Staging clone: 5432 from the staging node group only.'
+      # A placeholder egress rule to loopback, because a group declared with
+      # no egress rule gets AWS's default allow-all one.
       SecurityGroupEgress:
       - CidrIp: '127.0.0.1/32'
         Description: 'No outbound traffic.'
@@ -257,6 +262,7 @@ Resources:
       SubnetId: !Ref 'PrivateNodeSubnetC'
     Type: 'AWS::EC2::SubnetRouteTableAssociation'
   # No default route: the database cannot reach the internet and needs no NAT.
+  # Its one route, the S3 endpoint's, is added by PrivateS3Endpoint.
   PrivateRouteTable:
     Properties:
       Tags:
@@ -266,6 +272,30 @@ Resources:
         Value: 'dropset-node'
       VpcId: !Ref 'Vpc'
     Type: 'AWS::EC2::RouteTable'
+  # The database's one way out: a gateway endpoint (no charge) routing the
+  # private subnets to S3 in this region, for the telemetry job's export. Its
+  # policy admits only an upload to a bucket in this account, so the export
+  # cannot reach another account's bucket even with a broader role.
+  PrivateS3Endpoint:
+    Properties:
+      PolicyDocument:
+        Statement:
+        - Action:
+          - 's3:AbortMultipartUpload'
+          - 's3:PutObject'
+          Condition:
+            StringEquals:
+              'aws:ResourceAccount': !Ref 'AWS::AccountId'
+          Effect: 'Allow'
+          Principal: '*'
+          Resource: '*'
+        Version: '2012-10-17'
+      RouteTableIds:
+      - !Ref 'PrivateRouteTable'
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.s3'
+      VpcEndpointType: 'Gateway'
+      VpcId: !Ref 'Vpc'
+    Type: 'AWS::EC2::VPCEndpoint'
   PrivateSubnetA:
     Properties:
       AvailabilityZoneId: !Ref 'HostZoneId'
