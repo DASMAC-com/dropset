@@ -224,6 +224,8 @@ SUBCOMMANDS = ("snapshot", "diff", "reset-rounds")
 
 #: A task-list checkbox on a list item, in a blockquote or not: its mark is
 #: a space when unticked, ``x`` or ``X`` when ticked.
+#: The task section's heading; the old "spec will file" wording is still read.
+TASK_SECTION = re.compile(r"^tasks this (?:session|spec) will file\b", re.IGNORECASE)
 TASK_BOX = re.compile(r"^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[([ xX])\](?=\s|$)")
 
 #: Each count's label and the dev config knob holding its limit. The limits
@@ -533,7 +535,10 @@ def check(text: str) -> tuple[int, list[str]]:
             "is unchecked for width"
         )
     width = width_failure(lines, live)
-    return count, failures + ([width] if width else []) + boxed_markers(text)
+    return (
+        count,
+        failures + ([width] if width else []) + boxed_markers(text) + mixed_round(text),
+    )
 
 
 @dataclass
@@ -761,6 +766,29 @@ def boxed_markers(text: str) -> list[str]:
             "its questions are answered"
         )
     return failures
+
+
+def mixed_round(text: str) -> list[str]:
+    """A failure when one round carries unticked task-list boxes (those under
+    the task section's heading) beside unticked spec boxes: the tasks
+    memorialize the rest of the spec, so their round is the last."""
+    lines = text.splitlines()
+    headings, _, _ = scan(lines)
+    tasks = {h.line for h in headings if TASK_SECTION.match(h.title)}
+    if not tasks:
+        return []
+    in_tasks: list[int] = []
+    elsewhere: list[int] = []
+    for n in unticked_boxes(text):
+        above = max((h.line for h in headings if h.line <= n), default=0)
+        (in_tasks if above in tasks else elsewhere).append(n)
+    if not (in_tasks and elsewhere):
+        return []
+    return [
+        f"task box(es) at line(s) {', '.join(map(str, in_tasks))} share a round "
+        f"with spec box(es) at line(s) {', '.join(map(str, elsewhere))} — hold "
+        "the task boxes back until every other box is ticked"
+    ]
 
 
 def cap_failures(counts: dict[str, int], limits: dict[str, int | None]) -> list[str]:

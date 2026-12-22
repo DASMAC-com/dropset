@@ -367,7 +367,8 @@ survey's empty list skips stage 2).
 1. **Write the design** — for a design, round zero's outline first
    (see "Spec trees"), then, once its altitude is answered, the spec file or
    the governing issue's spec section (below) — **ending with the
-   task list it will file**. **Every write to a spec or outline file,
+   task list it will file**, under the heading **Tasks this session will
+   file**. **Every write to a spec or outline file,
    the first outline's too, ends in
    `spec_markers.py fold <spec> --issue ENG-<n>`** (no `--answered`),
    so the first read-back is a diff, not a whole read; a design with
@@ -505,6 +506,13 @@ at the cap is clear.
   many sections as fit, in dependency order. Each held section keeps its
   decision paragraph and the line `Ticks: a later round`; a section
   larger than the cap splits at a sub-heading. Nothing is cut.
+- **The task boxes get a round of their own, the last.** A round carries
+  spec boxes or task boxes, never both: the section headed **Tasks this
+  session will file** (a spec under the old "Tasks this spec will file"
+  heading is still read) is asked only once every other box is ticked and
+  every comment folded, since the tasks memorialize the rest of the spec.
+  A fold that changes the spec after the task round re-opens the task
+  round. The check refuses a mixed round.
 - **A ticked box the session later changes** is unticked again and named
   in the announcement.
 - **A design with any box uses a spec file**, never the issue body
