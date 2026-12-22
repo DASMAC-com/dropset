@@ -25,3 +25,14 @@ node-test:
 	$(if $(VERBOSE)$(CI),,@python3 .claude/tools/run_quiet.py \
 		--label 'node-test$(if $(F), $(F))' --) \
 		cargo test -p dropset-node --bins -- $(F)
+
+# The node's full load run: 8 venues over 40 markets at 500 updates a second
+# for a minute, then 5,000 a second for 10 seconds, through the real
+# supervisor, store, queue and writer into a counting sink (docs/node/
+# manifest.md, "The load counters"). Ignored by plain `cargo test`, which
+# runs only its 2-second pass, and left out of `make test-postgres`'s
+# `--run-ignored all`; built in release, for a quiet machine.
+.PHONY: node-load-test
+node-load-test:
+	cargo test -p dropset-node --release --bin dropset-node load_test:: \
+		-- --ignored --nocapture
