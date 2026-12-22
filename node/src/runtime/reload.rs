@@ -14,7 +14,7 @@ use super::manifest::{print_loaded, refusal_parts, Handoff};
 use super::{Cause, Signal};
 use crate::logger::{Line, Logger};
 use crate::manifest::{diff, ingest_inputs, IngestInput, LoadError, Manifest};
-use crate::settings::Settings;
+use crate::settings::{Module, Modules, Settings};
 use crate::supervisor::heartbeat::ManifestMarks;
 use crate::supervisor::run_loop::{Handle, Plan};
 use crate::supervisor::task::TaskSpec;
@@ -36,14 +36,21 @@ pub struct Reloader {
 }
 
 /// The ingest tasks `manifest` leads to that `build` gives, by id, and
-/// those it gives none for. Two tasks with one id are the `Err`.
+/// those it gives none for. Two tasks with one id are the `Err`, with
+/// the ingest module on or off. Off, there are neither: nothing is
+/// built, so the start registers no ingest task and a reload starts none.
 pub fn build_tasks(
     build: &BuildFn,
     manifest: &Manifest,
+    modules: &Modules,
 ) -> Result<(BTreeMap<TaskId, TaskSpec>, Vec<TaskId>), TaskId> {
+    let inputs = ingest_inputs(manifest)?;
     let mut built = BTreeMap::new();
     let mut not_built = Vec::new();
-    for (id, input) in ingest_inputs(manifest)? {
+    if !modules.has(Module::Ingest) {
+        return Ok((built, not_built));
+    }
+    for (id, input) in inputs {
         match build(&id, &input) {
             Some(spec) => {
                 built.insert(id, spec);
@@ -129,8 +136,9 @@ impl Reloading<'_> {
                 return self.refuse(running, rev, errors);
             }
         };
+        let modules = self.settings.modules();
         let checked = diff(running, &new)
-            .and_then(|d| build_tasks(&self.reloader.build, &new).map(|built| (d, built)));
+            .and_then(|d| build_tasks(&self.reloader.build, &new, modules).map(|built| (d, built)));
         let (changes, (mut built, not_built)) = match checked {
             Ok(checked) => checked,
             Err(id) => return self.refuse(running, Some(new.revision), vec![clash(&id)]),

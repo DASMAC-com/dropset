@@ -70,7 +70,7 @@ health check").
 | `retention refused`        | warn  | `rules`, `error`                                             | a retention run found a refused rule, deleting nothing under it |
 | `manifest reloaded`        | info  | `rev`, `from_rev`, four task lists, `fees`, `retention`      | a reload loaded ("The reload")                                  |
 | `manifest reload refused`  | error | `running_rev`, `rev` when the database was read, `errors`    | a reload gave no manifest ("The reload")                        |
-| `ingest task not built`    | warn  | `task`                                                       | at a manifest load, one per task with no adapter                |
+| `ingest task not built`    | warn  | `task`                                                       | at a manifest load, one per task with no adapter, `ingest` on   |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
