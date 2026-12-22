@@ -96,15 +96,15 @@ python3 .claude/tools/linear_issue.py comments ENG-<n> \
 python3 .claude/tools/linear_issue.py append --id ENG-<n> \
   --file <scratch>/<file>
 python3 .claude/tools/linear_issue.py create --body-dir <scratch>/<dir> \
-  --state Backlog [--milestone 'Session pending'] \
-  [--parent ENG-<n>] [--claude-urgent]
+  --state Backlog [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <scratch>/ops.json ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
   [--kickoff <n>=<scratch>/<file>] issue <n>
 ```
 
-**`--milestone 'Session pending'` is a plan session's ratify review
-alone**: `create` refuses it from a task, chore or unset role. A task
+**The `--milestone 'Session pending'` flag is a plan session's ratify
+review alone** (`ratify-staged` has its call): `create` refuses it from
+a task, chore or unset role. A task
 or chore session's follow-up, hand-over or meta filing goes to Backlog
 with no milestone, then one message to the curator.
 

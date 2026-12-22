@@ -1833,6 +1833,29 @@ class ParkingRole(unittest.TestCase):
         for role in ("task", "chore", "architect", None):
             li.check_parking_role([None, "", "Other"], role)
 
+    def test_the_create_command_refuses_before_any_write(self):
+        posted = mock.Mock()
+        argv = [
+            "prog",
+            "create",
+            "--title",
+            "t",
+            "--body-file",
+            "b.md",
+            "--state",
+            "Backlog",
+            "--milestone",
+            "Session pending",
+        ]
+        with (
+            mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}),
+            mock.patch.object(li, "filing_role", return_value="task"),
+            mock.patch.object(li, "_post", posted),
+            self.assertRaisesRegex(li.LinearIssueError, "message the curator"),
+        ):
+            li.run(argv)
+        posted.assert_not_called()
+
     def test_a_body_dir_header_milestone_is_checked_too(self):
         with self.assertRaises(li.LinearIssueError):
             li.check_parking_role([None, "Session pending"], "task")
