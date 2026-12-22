@@ -976,6 +976,14 @@ class TickTests(unittest.TestCase):
         done = text.replace("- [ ] one", "- [x] one")
         self.assertEqual(sm.mixed_round(done), [])
 
+    def test_a_numbered_task_heading_is_still_found(self):
+        for heading in (
+            "7. Tasks this session will file",
+            "§7 Tasks this session will file",
+        ):
+            text = f"## Queries\n- [ ] one\n\n## {heading}\n- [ ] file it\n"
+            self.assertEqual(len(sm.mixed_round(text)), 1, heading)
+
     def test_the_task_round_alone_is_clear(self):
         text = "## Queries\n- [x] one\n\n## Tasks this session will file\n- [ ] a\n"
         self.assertEqual(sm.mixed_round(text), [])

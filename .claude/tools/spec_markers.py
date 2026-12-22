@@ -774,7 +774,7 @@ def mixed_round(text: str) -> list[str]:
     memorialize the rest of the spec, so their round is the last."""
     lines = text.splitlines()
     headings, _, _ = scan(lines)
-    tasks = [h for h in headings if TASK_SECTION.match(h.title)]
+    tasks = [h for h in headings if TASK_SECTION.match(SECTION_NUMBER.sub("", h.title))]
     if not tasks:
         return []
 
