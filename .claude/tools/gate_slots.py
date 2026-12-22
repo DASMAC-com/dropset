@@ -64,6 +64,7 @@ from typing import Callable, Iterator, MutableMapping, TextIO
 
 import dev_config
 import machine_load
+import time_by_cause
 
 SLOTS_KEY = "gate.slots"
 #: Its committed default; the manifest row's ``default`` must equal it.
@@ -309,6 +310,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print the command's mean and peak cores when it ends",
     )
+    run.add_argument(
+        "--label",
+        default=None,
+        help="record the command's wall time under this label (time_by_cause)",
+    )
     run.add_argument("cmd", nargs=argparse.REMAINDER)
     sub.add_parser("status", help="print the slot count and the holders")
     opts = parser.parse_args(argv)
@@ -331,10 +337,17 @@ def main(argv: list[str] | None = None) -> int:
     if not cmd:
         parser.error("run needs a command after --")
     with hold(state_dir=opts.state_dir):
+        began = time.monotonic()
         if not opts.measure:
-            return subprocess.run(cmd, check=False).returncode
-        status, line = measured(cmd)
-        print(line, flush=True)
+            status = subprocess.run(cmd, check=False).returncode
+        else:
+            status, line = measured(cmd)
+            print(line, flush=True)
+        if opts.label:
+            # The slot wait is outside this: only the command's own wall.
+            time_by_cause.record(
+                opts.label, time.monotonic() - began, status, opts.state_dir
+            )
         return status
 
 

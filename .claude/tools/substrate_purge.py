@@ -125,6 +125,7 @@ LOG_CAPS = (
     LogCap(SUBSTRATE_DIR / "fleet-load.log", days=30),
     LogCap(SUBSTRATE_DIR / "ci-verdicts.jsonl", days=30),
     LogCap(SUBSTRATE_DIR / "cycle-due-hook.log", days=30),
+    LogCap(SUBSTRATE_DIR / "cause-times.jsonl", days=30),
     LogCap(Path(".claude") / "session-metrics" / "true-up.jsonl", rows=365),
 )
 

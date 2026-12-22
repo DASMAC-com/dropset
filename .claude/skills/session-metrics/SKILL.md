@@ -87,6 +87,14 @@ heading through the next one, at most 40 lines. Name a payload
 by tool and target, never a raw command or URL, since a label can
 carry a credential into the digest.
 
+**A Claude build on the helper tier states its figures** (ruling of
+2026-12-17, for the tier review chore): when the session is a Claude
+task whose launch tier is the helper tier (the block's `Model` row
+names it), the account's first line is
+`Helper-tier close: wall <Wall time>, cost <Cost>, <Turns> turns`,
+each read off the block above, never recomputed. Any other session
+writes no such line.
+
 That is the whole skill.
 
 ## Where the cost block goes
