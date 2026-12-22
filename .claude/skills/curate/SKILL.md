@@ -163,7 +163,7 @@ Otherwise, the full bootstrap:
    document's `Upkeep report` heading, so the spill holds it; never
    re-run the pass. Say a failed sign-in as the one
    re-authentication it names (the steps it gates skipped, not
-   broken), the `Cost` block's yesterday row and drift line, and
+   broken), the `Cost` block's last dev session row and drift line, and
    the count of `For the analyst` items, which are the analyst's,
    never acted on here. A run stamp older than today means the pass
    did not reach the document — say so.

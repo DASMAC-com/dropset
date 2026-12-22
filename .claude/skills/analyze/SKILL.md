@@ -361,7 +361,10 @@ ask:
 
 Then **one `AskUserQuestion` call**: one `multiSelect` question per kind with
 an item in it (none for an empty kind), one option per item, its label the
-item's `id` and row, its description the `text` and what a tick does (the rule,
+one `python3 .claude/tools/upkeep.py tick-labels` prints for the item's `id`
+(the row name alone: the report's item number never shows in a label or
+description; keep that output and map each ticked label back to its `id`),
+its description the `text` and what a tick does (the rule,
 the guard, a disk bucket's size, the fresh purge total and its named tags), the
 recommended tick first. A kind past four items takes a further question; past
 the call's four questions, a second ask. **Memories** keep their own question:
