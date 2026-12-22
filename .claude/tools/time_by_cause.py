@@ -73,7 +73,8 @@ def record(
     try:
         path = (state_dir or machine_load.default_state_dir()) / LOG
         machine_load.append_record(path, json.dumps(rec, sort_keys=True))
-    except Exception as exc:  # noqa: BLE001 — a record never changes a verdict
+    except OSError as exc:
+        # A record never changes a verdict: report the failed write only.
         print(f"time-by-cause: could not append to {path}: {exc}", file=sys.stderr)
 
 
