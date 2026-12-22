@@ -331,14 +331,15 @@ What each holds:
 - **Network.** VPC `10.20.0.0/16`; public subnet A and private subnet A
   in `HostZoneId` (`use1-az4`), private subnet B in `SecondZoneId`. The
   private route table has no default route, so the database subnets
-  cannot reach the internet; its one route is the S3 gateway endpoint
-  (no charge), for the telemetry job's export, whose policy admits only
-  an upload to a bucket in this account. Security groups: `prod` and
-  `staging`, the node groups (no inbound rule, all outbound; exports
-  `dropset-node-prod-sg-id` and `dropset-node-staging-sg-id`), and
-  `database` and `database-staging` (5432 from the matching node group
-  only; `database` sends HTTPS out, which only the S3 endpoint can carry,
-  and `database-staging` nothing).
+  cannot reach the internet; past the VPC's own range, its one route is
+  the S3 gateway endpoint (no charge), for the telemetry job's export,
+  whose policy admits only an upload to a bucket in this account.
+  Security groups: `prod` and `staging`, the node groups (no inbound
+  rule, all outbound; exports `dropset-node-prod-sg-id` and
+  `dropset-node-staging-sg-id`), and `database` and `database-staging`
+  (5432 from the matching node group only; `database` sends HTTPS out,
+  which outside the VPC only the S3 endpoint can carry, and
+  `database-staging` nothing).
 
 **Every secret is created empty.** After the foundation's first deploy,
 fill them by hand: the credential secret takes the JSON object
@@ -564,9 +565,11 @@ rest) and `telemetry.sizes_reading()` (the database, each table and day
 partition of `ReaderSchema`, and each index with its use count). They need
 nothing from AWS. `telemetry.collect()` writes each with
 `aws_s3.query_export_to_s3` to `<kind>/<YYYY-MM-DD>.json` (the day in UTC) in
-the readings bucket, with its caller's rights. A kind that fails is a warning
-and leaves no object for its day; where `aws_s3` is absent it writes nothing and
-says so. Every reading carries `version`, `taken_at` and `sql_hash`, the SHA-256
+the readings bucket, with its caller's rights. A kind that fails leaves no
+object for its day and does not stop the other; once both are tried, the call
+fails naming each failed kind's error, so the job's run reads failed. Where
+`aws_s3` is absent it writes nothing and says so, without an error. Every
+reading carries `version`, `taken_at` and `sql_hash`, the SHA-256
 of the SQL files, which `render.py` writes into the SQL and prints as
 `python3 infra/aws/sql/render.py hash`. Nothing here resets the statement
 counters. A sample of each reading, from a local run, is in
@@ -576,12 +579,14 @@ Two `pg_cron` jobs, owned by the master, run in `DatabaseName`:
 `telemetry-collect` at 00:10 UTC, which switches to `node_stats` and calls
 `telemetry.collect()` (a `pg_cron` job runs as a background worker, which a
 role that cannot log in may not open), and `telemetry-trim-cron-history` at
-00:20, which keeps 30 days of `cron.job_run_details`. Each deploy that runs the
-statements sets both to their declared schedule and command, and puts back a
-hand change to the schema or its grants; until `pg_cron` is made, it skips them
-with a notice. After a deploy, `cron.job` lists both with their schedules and
-commands, and after 00:10 UTC, `cron.job_run_details` shows the collect's
-outcome.
+00:20, which keeps 30 days of the master's jobs' runs in
+`cron.job_run_details` (pg_cron's row security shows it no other role's). Each
+deploy that runs the statements sets both to their declared schedule and
+command, and puts back a hand change to the schema or its grants; until
+`pg_cron` is made, it skips them with a notice. After a deploy, `cron.job` lists
+both with their schedules and commands, and after 00:10 UTC,
+`cron.job_run_details` shows whether the collect succeeded, and if not, each
+failed kind's error.
 
 The readings bucket is private, generated in name and exported as
 `dropset-node-prod-database-readings-bucket`. Its objects expire after 400 days,

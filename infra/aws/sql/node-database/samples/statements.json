@@ -11,49 +11,35 @@
     "total_ms": 0.0,
     "wal_bytes": 0
   },
-  "sql_hash": "d91f4156c761c82a3be4c24fd5a368d8320dcc5f4664248ca6801230b18d17da",
+  "sql_hash": "be4a35faeff86612200cf98bf9247aed5f73e10cd2f47c2f0e70ab0353276f8f",
   "statements": [
     {
       "blocks_dirtied": 230,
       "blocks_hit": 58018,
       "blocks_read": 2,
       "calls": 1,
-      "io_read_ms": 0.048,
-      "io_write_ms": 0.81,
-      "mean_ms": 31.382,
+      "io_read_ms": 0.017,
+      "io_write_ms": 0.682,
+      "mean_ms": 27.045,
       "role": "master",
       "rows": 20000,
       "text": "INSERT INTO public.record_raw_exchange\nSELECT $1::date + (g % $2), $3 || (g % $4), jsonb_build_object($5, g, $6, $7)\nFROM generate_series($8, $9) g",
-      "total_ms": 31.382,
+      "total_ms": 27.045,
       "wal_bytes": 3699310
     },
     {
       "blocks_dirtied": 0,
-      "blocks_hit": 1987,
+      "blocks_hit": 1629,
       "blocks_read": 0,
-      "calls": 3,
+      "calls": 1,
       "io_read_ms": 0.0,
       "io_write_ms": 0.0,
-      "mean_ms": 2.45,
+      "mean_ms": 7.413,
       "role": "node_stats",
-      "rows": 3,
+      "rows": 1,
       "text": "SELECT telemetry.collect()",
-      "total_ms": 7.349,
-      "wal_bytes": 130
-    },
-    {
-      "blocks_dirtied": 5,
-      "blocks_hit": 175,
-      "blocks_read": 2,
-      "calls": 1,
-      "io_read_ms": 0.018,
-      "io_write_ms": 0.018,
-      "mean_ms": 0.396,
-      "role": "master",
-      "rows": 50,
-      "text": "INSERT INTO public.manifest_venue SELECT g, $1 || g FROM generate_series($2, $3) g",
-      "total_ms": 0.396,
-      "wal_bytes": 10499
+      "total_ms": 7.413,
+      "wal_bytes": 138
     },
     {
       "blocks_dirtied": 0,
@@ -62,12 +48,26 @@
       "calls": 1,
       "io_read_ms": 0.0,
       "io_write_ms": 0.0,
-      "mean_ms": 0.155,
+      "mean_ms": 0.201,
       "role": "master",
       "rows": 1,
       "text": "SELECT count(*) FROM public.record_raw_exchange WHERE venue = $1",
-      "total_ms": 0.155,
+      "total_ms": 0.201,
       "wal_bytes": 0
+    },
+    {
+      "blocks_dirtied": 5,
+      "blocks_hit": 175,
+      "blocks_read": 2,
+      "calls": 1,
+      "io_read_ms": 0.014,
+      "io_write_ms": 0.016,
+      "mean_ms": 0.183,
+      "role": "master",
+      "rows": 50,
+      "text": "INSERT INTO public.manifest_venue SELECT g, $1 || g FROM generate_series($2, $3) g",
+      "total_ms": 0.183,
+      "wal_bytes": 10499
     },
     {
       "blocks_dirtied": 0,
@@ -76,14 +76,14 @@
       "calls": 1,
       "io_read_ms": 0.0,
       "io_write_ms": 0.0,
-      "mean_ms": 0.009,
+      "mean_ms": 0.012,
       "role": "master",
       "rows": 1,
       "text": "SELECT name FROM public.manifest_venue WHERE id = $1",
-      "total_ms": 0.009,
+      "total_ms": 0.012,
       "wal_bytes": 0
     }
   ],
-  "taken_at": "2026-12-21T23:56:34Z",
+  "taken_at": "2026-12-22T00:14:08Z",
   "version": 1
 }

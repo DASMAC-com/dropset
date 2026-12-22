@@ -14,7 +14,8 @@ $$;
 
 -- The master may act as node_stats, to make its schema and functions and for
 -- the collect job to switch to it, but inherits none of its rights.
--- 60-stats-role.sql keeps this grant, the one it does not revoke.
+-- 60-stats-role.sql keeps it, as it keeps every grant of node_stats to the
+-- master.
 -- The linter's grammar has no grant options.
 -- noqa: disable=PRS
 GRANT node_stats TO current_user WITH INHERIT FALSE, SET TRUE;
@@ -128,7 +129,8 @@ $$;
 
 -- The sizes reading (Z1 to Z4): the database, every table of the reader
 -- schema (each day partition under its own name) and every index there with
--- its use count. A table never analyzed has no row estimate.
+-- its use count. A table never analyzed (a partitioned parent among them)
+-- has the row estimate -1, as Postgres keeps it.
 CREATE OR REPLACE FUNCTION telemetry.sizes_reading()
 RETURNS jsonb
 LANGUAGE sql
@@ -146,8 +148,7 @@ AS $$
     'tables', coalesce((
       SELECT jsonb_agg(jsonb_build_object(
         'name', c.relname,
-        'rows_estimate', CASE WHEN c.reltuples >= 0
-          THEN c.reltuples::bigint END,
+        'rows_estimate', c.reltuples::bigint,
         'table_bytes', pg_table_size(c.oid),
         'index_bytes', pg_indexes_size(c.oid)
       ) ORDER BY c.relname)
@@ -170,10 +171,12 @@ $$;
 
 -- T6, T7: writes each reading to <kind>/<YYYY-MM-DD>.json, the day in UTC,
 -- with the caller's own rights (no SECURITY DEFINER). Each kind is its own
--- block, so a failure is a warning, leaves no object for that kind's day and
--- stops neither the other nor the job. Where aws_s3 is absent (a database
--- off AWS) it writes nothing and says so; the readings still come from the
--- two functions above. The CSV options use two control characters as quote
+-- block, so a failure leaves no object for that kind's day and does not stop
+-- the other; once both are tried, any failure is raised, each kind's error
+-- named, so the job's run reads failed with the reason (an object written
+-- stays). Where aws_s3 is absent (a database off AWS) it writes nothing and
+-- says so, without an error; the readings still come from the two functions
+-- above. The CSV options use two control characters as quote
 -- and delimiter, so the one JSON column is written as it stands.
 CREATE OR REPLACE FUNCTION telemetry.collect()
 RETURNS text
@@ -184,6 +187,7 @@ DECLARE
   day text := to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD');
   kind text;
   wrote text[] := '{}';
+  failed text[] := '{}';
 BEGIN
   IF to_regnamespace('aws_s3') IS NULL THEN
     RETURN 'aws_s3 absent: no reading written';
@@ -197,11 +201,14 @@ BEGIN
       format('format csv, delimiter %L, quote %L', chr(2), chr(1));
       wrote := wrote || kind;
     EXCEPTION WHEN OTHERS THEN
-      RAISE WARNING 'telemetry %: %', kind, SQLERRM;
+      failed := failed || format('%s: %s', kind, SQLERRM);
     END;
   END LOOP;
-  RETURN format('%s: wrote %s', day, coalesce(
-  nullif(array_to_string(wrote, ', '), ''), 'nothing'));
+  IF cardinality(failed) > 0 THEN
+    RAISE EXCEPTION 'telemetry %: failed %', day,
+    array_to_string(failed, '; ');
+  END IF;
+  RETURN format('%s: wrote %s', day, array_to_string(wrote, ', '));
 END
 $$;
 
@@ -240,8 +247,9 @@ RESET ROLE;
 -- schedule and command and made active, so a hand edit or drop is put back.
 -- The master owns them: pg_cron runs a job as a background worker, which a
 -- role that cannot log in may not open, so the collect job switches to
--- node_stats itself. Until pg_cron is made (50-extensions.sql) this only notes
--- the skip.
+-- node_stats itself. The trim sees only the master's own jobs' runs (pg_cron's
+-- row security), which are these two; a run that never ended goes by its
+-- start. Until pg_cron is made (50-extensions.sql) this only notes the skip.
 DO $$
 DECLARE
   j record;
@@ -256,8 +264,8 @@ BEGIN
     ('telemetry-collect', '10 0 * * *',
     'SET ROLE node_stats; SELECT telemetry.collect()'),
     ('telemetry-trim-cron-history', '20 0 * * *',
-    'DELETE FROM cron.job_run_details '
-    || 'WHERE end_time < now() - interval ''30 days''')
+    'DELETE FROM cron.job_run_details WHERE coalesce(end_time, '
+    || 'start_time) < now() - interval ''30 days''')
     ) AS v (name, schedule, command)
   LOOP
     id := cron.schedule_in_database(j.name, j.schedule, j.command,

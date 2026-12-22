@@ -124,8 +124,9 @@ Resources:
   DatabaseSecurityGroup:
     Properties:
       GroupDescription: 'Prod database: 5432 from the prod node group only.'
-      # HTTPS out, for the telemetry job's S3 export. The private route table's
-      # one route is the S3 endpoint, so S3 is all this can reach.
+      # HTTPS out, for the telemetry job's S3 export. Past the VPC's own range,
+      # the private route table's one route is the S3 endpoint, so outside
+      # the VPC S3 is all this can reach.
       SecurityGroupEgress:
       - CidrIp: '0.0.0.0/0'
         Description: 'HTTPS to S3, through the gateway endpoint only.'
@@ -148,6 +149,8 @@ Resources:
   DatabaseStagingSecurityGroup:
     Properties:
       GroupDescription: 'Staging clone: 5432 from the staging node group only.'
+      # A placeholder egress rule to loopback, because a group declared with
+      # no egress rule gets AWS's default allow-all one.
       SecurityGroupEgress:
       - CidrIp: '127.0.0.1/32'
         Description: 'No outbound traffic.'

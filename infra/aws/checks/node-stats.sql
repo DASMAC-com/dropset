@@ -10,7 +10,7 @@
 -- only settings and the catalog and returns one row per departure from the
 -- declaration, so an empty result is a pass. Run it as the master user: the
 -- master's own grants of node_stats (made when it created the role, and SET
--- for the collect job) are the one membership in node_stats it expects. The
+-- for the collect job) are the only memberships in node_stats it expects. The
 -- telemetry jobs, in cron.job, are checked by hand (the README), since this
 -- check cannot name a pg_cron table that may not exist yet.
 SELECT
@@ -179,4 +179,17 @@ WHERE
         WHERE
             p.pronamespace = n.oid AND n.nspname = 'telemetry'
             AND a.grantee <> p.proowner
-    );
+    )
+UNION ALL
+-- The export writes to the readings bucket as the cluster's role, so a role
+-- that could call it could forge a reading: node and node_read reach neither
+-- of its schemas.
+SELECT
+    r.name || ' on ' || s.name,
+    'USAGE on an export schema'
+FROM unnest(array['node', 'node_read']) AS r (name)
+CROSS JOIN unnest(array['aws_s3', 'aws_commons']) AS s (name)
+WHERE
+    to_regrole(r.name) IS NOT NULL
+    AND to_regnamespace(s.name) IS NOT NULL
+    AND has_schema_privilege(r.name, s.name, 'USAGE');
