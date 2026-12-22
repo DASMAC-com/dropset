@@ -154,6 +154,23 @@ class SetTest(unittest.TestCase):
         self.assertEqual(list(data["models"]["rates"]), ["b-model"])
         self.assertEqual(data["models"]["advisor"], "a-model")
 
+    def test_a_table_value_replaces_an_explicit_header_and_keeps_what_follows(
+        self,
+    ) -> None:
+        self.file.write_text(
+            FILE.replace(
+                '[models.rates."a-model"]', '[models.rates]\n[models.rates."a-model"]'
+            )
+            + "\n# Tail note.\n[tail]\nkeep = 1\n",
+            encoding="utf-8",
+        )
+        self.set("models.rates", RATE)
+        data = self.data()
+        self.assertEqual(list(data["models"]["rates"]), ["b-model"])
+        self.assertEqual(data["tail"], {"keep": 1})
+        self.assertIn("# Tail note.\n[tail]", self.text())
+        self.assertNotIn('a-model"]', self.text())
+
     def test_a_table_value_is_added_as_its_own_table(self) -> None:
         self.file.write_text(FILE[: FILE.index("[models.rates")], encoding="utf-8")
         self.set("models.rates", RATE)
