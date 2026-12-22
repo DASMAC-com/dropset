@@ -1096,6 +1096,18 @@ class PassTests(unittest.TestCase):
         )
         self.assertEqual(step["kind"], upkeep.CHANGED)
 
+    def test_an_unreadable_orphan_lookup_keeps_the_counts_and_says_so(self):
+        def down():
+            raise upkeep.linear_api.LinearApiError("connection refused")
+
+        ctx = make_ctx(FakeRun())
+        ctx.orphans = down
+        run_pass(ctx)
+        step = next(s for s in ctx.steps if s["step"] == "parked")
+        self.assertTrue(step["ok"])
+        self.assertIn("Session pending 2", step["line"])
+        self.assertIn("orphan read failed", step["flags"][0])
+
     def test_the_retired_lanes_are_not_counted(self):
         step, _ = self._parked_step()
         for retired in ("Trim levers", "Follow-ups", "Claude meta"):
