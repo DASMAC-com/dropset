@@ -158,9 +158,33 @@ load ("The manifest in memory") and every connect of the writer's sink.
   and the exit codes"). The `manifest` commands load the same settings and read
   through the same opener ("The manifest commands", in `docs/node/manifest.md`).
 
-Migration 1 creates the eight `manifest_` tables and their checks. Migration 2
-creates the four `record_` tables, which keep records for good; the writer's
-`PostgresSink` fills them ("The sinks"):
+Migration 1 creates the eight `manifest_` tables and their checks. All of the
+manifest's SQL is in `node/src/manifest/store.rs`: the read, an insert and an
+update for each of the seven tables, a delete for a fee or retention row, and
+the change record, each taking the transaction its caller opened. A row's update
+sets every column but its key and `created_at`; a fee's insert, and an update
+that changes its `taker_ppb`, set its `created_at` to the time it was set. Each
+change writes one `manifest_change` row:
+
+- **`batch`**: one UUID per run, which the database makes.
+- **`at`**: when the run's transaction began, the same for every record of a
+  run.
+- **`command`**: the subcommand as typed, such as `add-market`, `set-active` or
+  `import`.
+- **`tbl`** and **`row_key`**: the table's name without `manifest_`, and the
+  row's key as validation spells it ("The manifest commands", in
+  `docs/node/manifest.md`).
+- **`before`** and **`after`**: the whole row as a JSON object keyed by column
+  name, `created_at` left out, as `manifest list --json` prints it. An add has
+  no `before`, a clear no `after`, a change both.
+- **`build`**: the binary's build string, as the `started` line prints it.
+- **`note`**: the caller's note, or unset.
+
+A change that leaves a row as it was writes no record, so a run that changes
+nothing leaves the revision, the highest `manifest_change.id`, where it was.
+
+Migration 2 creates the four `record_` tables, which keep records for good; the
+writer's `PostgresSink` fills them ("The sinks"):
 
 - **`record_node`**: one row per start and stop of the node, with its event
   word, time, version and build.

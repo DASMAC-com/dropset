@@ -43,6 +43,16 @@ pub use store::read;
 #[cfg(test)]
 pub use validate::Rule;
 
+// The rows, their columns and the writes, for the store's database test.
+#[cfg(test)]
+pub(crate) use command::columns::entry;
+#[cfg(test)]
+pub(crate) use rows::Row;
+#[cfg(test)]
+pub(crate) use store::{
+    batch, delete_fee, delete_retention, insert, read_in, record, revision_in, update, ChangeRecord,
+};
+
 /// The first pass's violations of the retention rows alone, sorted: what
 /// the retention job holds a venue's rules to, at each run, without
 /// judging the rest of the manifest.

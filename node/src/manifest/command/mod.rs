@@ -7,7 +7,7 @@
 //! or an RPC URL, or contacts a venue or a chain.
 
 mod args;
-mod columns;
+pub(super) mod columns;
 mod output;
 
 use std::collections::BTreeSet;

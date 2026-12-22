@@ -136,7 +136,8 @@ fn covered(error: &DbError) {
         | DbError::Migrate { .. }
         | DbError::Revert { .. }
         | DbError::Read { .. }
-        | DbError::Unreadable { .. } => {}
+        | DbError::Unreadable { .. }
+        | DbError::Write { .. } => {}
     }
 }
 
@@ -209,6 +210,11 @@ async fn no_error_prints_a_password_or_a_token() {
             key: "kraken".to_owned(),
             what: "created_at is before 1970".to_owned(),
         },
+        DbError::Write {
+            table: "fee",
+            key: "kraken".to_owned(),
+            source: sqlx::Error::RowNotFound,
+        },
     ];
     assert!(
         matches!(errors[0], DbError::Connect { .. }),
@@ -221,7 +227,7 @@ async fn no_error_prints_a_password_or_a_token() {
         errors[1]
     );
     let kinds: HashSet<_> = errors.iter().map(std::mem::discriminant).collect();
-    assert_eq!(kinds.len(), 9, "every variant once");
+    assert_eq!(kinds.len(), 10, "every variant once");
     for error in &errors {
         covered(error);
         for text in [error.to_string(), format!("{error:?}")] {
@@ -452,5 +458,6 @@ pub(crate) mod container;
 mod manifest_checks;
 mod manifest_commands;
 mod manifest_read;
+mod manifest_store;
 mod record_checks;
 mod seeded;
