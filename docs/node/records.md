@@ -242,6 +242,15 @@ built for querying:
 - **`record_raw_chain`**: a chain venue's events, kept for good, keyed by
   `(run, seq)` and indexed on market and time received.
 
+Migration 4 creates **`record_task_state`**, kept for good: one row per
+task-state record ("The records"), so a failing or parked task can be seen and
+charted outside the log. A row holds the task's id and kind, the state before
+(unset for a task just added) and after, the failure, error text and location
+(each unset when the record has none), the failures in a row and `at`. An
+error text is never empty. It is indexed on task and time, newest first, which
+serves one task's history newest first and a task's state at a given time (its
+latest row at or before it). The writer does not fill it yet.
+
 The migration makes no day. The **retention job**, a supervised task
 registered with the `record` module, runs at start and then once an hour, each
 run on a connection of its own, closed after:
@@ -294,8 +303,8 @@ stores it once; a plain insert is refused. Each carries `stored_at`, the time of
 the insert. An amount is digits only, `0` or up to 39 digits with no leading
 zero, with its decimals beside it, 0 to 36. No record table refers to the
 manifest: a market is stored as its id. A word list that grows with the code
-(event and status words) is checked in code; the SQL checks only each word's
-shape.
+(event, status and task-state words) is checked in code; the SQL checks only
+each word's shape.
 
 The SQL lint covers `node/migrations/` with one rule off there only: a
 keyword used as a column name (`name`, `quote`, `at` and the like),
