@@ -26,6 +26,8 @@ Usage (run from inside the worktree being closed):
     python3 .claude/tools/close_session.py --state 'In Review' --keep-worktree
     python3 .claude/tools/close_session.py --state Done --leftovers-file L.json \
         --dry-run
+    python3 .claude/tools/close_session.py --state Done --leftovers-file L.json \
+        --dry-run --mark-done-ask
     python3 .claude/tools/close_session.py --park
     python3 .claude/tools/close_session.py --end --state Done --issue ENG-1571
     python3 .claude/tools/close_session.py --end

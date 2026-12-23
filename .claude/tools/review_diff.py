@@ -2835,10 +2835,12 @@ def _output_gist(lines: list[str]) -> str:
     """What a background run's output says: its last line, except where that
     line is no verdict. A ``review_diff.py --rebase --verify`` run ends on the
     JSON's closing brace, so the gist is its rebase outcome and ``verify_head``
-    line; a ``rebase_overlap.py`` run opens on its triage line, which leads."""
-    if lines[-1] == "}":
+    line, parsed from the first line that opens the object (a run can print
+    text before it); a ``rebase_overlap.py`` run opens on its triage line,
+    which leads. A JSON tail with no verdict in it never stands for the run."""
+    if lines[-1] == "}" and "{" in lines:
         try:
-            doc = json.loads("\n".join(lines))
+            doc = json.loads("\n".join(lines[lines.index("{") :]))
         except ValueError:
             doc = None
         if isinstance(doc, dict):
@@ -2856,11 +2858,15 @@ def _output_gist(lines: list[str]) -> str:
             gist = "; ".join(p for p in parts if p)
             if gist:
                 return gist
+    tail = lines[-1]
     if lines[0].startswith("rebase-overlap") and len(lines) > 1:
         # Its JSON tail is no verdict; only a closing line of prose is kept.
-        tail = lines[-1]
-        return lines[0] if tail in ("}", "]") else f"{lines[0]} … {tail}"
-    return lines[-1]
+        return (
+            lines[0]
+            if tail.endswith(("}", "]", "},", "],"))
+            else f"{lines[0]} … {tail}"
+        )
+    return lines[0] if tail == "}" and len(lines) > 1 else tail
 
 
 def run(argv: list[str]) -> int:

@@ -734,8 +734,17 @@ class GateTests(unittest.TestCase):
                 rd.after_output_line(path),
                 "Gate: rebase rebased; verify-head: GREEN sha=abc (exit code 0)",
             )
+            # Text before the object is skipped, not fatal to the parse.
+            path.write_text("noise line\n" + text, encoding="utf-8")
+            self.assertEqual(
+                rd.after_output_line(path),
+                "Gate: rebase rebased; verify-head: GREEN sha=abc (exit code 0)",
+            )
+            # An object with no verdict leads with its first line, never `}`.
+            path.write_text('{\n  "other": 1\n}\n', encoding="utf-8")
+            self.assertEqual(rd.after_output_line(path), "Gate: {")
             path.write_text("{\n  }\n}\n", encoding="utf-8")
-            self.assertEqual(rd.after_output_line(path), "Gate: }")
+            self.assertEqual(rd.after_output_line(path), "Gate: {")
             path.write_text(
                 "rebase-overlap | base gained 3 commit(s)\nmid\nverify-head: GREEN\n",
                 encoding="utf-8",
