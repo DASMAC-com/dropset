@@ -27,7 +27,7 @@ task sends a record yet.
   (`node_log.rs`) from the supervisor's loop's hand-off, once for every row of
   its state table, the first `running` included, and kept for good. Setup does
   not use it yet: it keeps a sender that sends nothing until the task-state
-  table and the sink's insert exist, as the sampler is not registered before its
+  table and the sink's insert exist, as the sampler was registered only with its
   table, so until then no task-state record is sent. It carries the task's id
   and kind, the state before (`None` for a task just added) and after, the
   failures in a row after the change, and `at`, one read of the wall clock at
@@ -45,7 +45,8 @@ task sends a record yet.
   stop record, which nothing could store, would otherwise write
   `records dropped` on every stop, after a `fatal` line too. That rule is
   provisional, until the records design settles the case. The Postgres sink has
-  no table for it yet and would note each as a drop, as it does a sample.
+  no insert for it yet and would note each as a drop, as it does a sample of a
+  shape it has no insert for.
 - **The size** (`Record::size`) is the size of `Stamped` plus the length of
   everything the record holds on the heap: the raw bytes, each level list (its
   length times the size of `Level`), each string and each id's text. It counts
@@ -251,12 +252,42 @@ error text is never empty. It is indexed on task and time, newest first, which
 serves one task's history newest first and a task's state at a given time (its
 latest row at or before it). The writer does not fill it yet.
 
-The migration makes no day. The **retention job**, a supervised task
+Migration 5 creates **`record_sample`**, kept for good: one row per sample, the
+whole book the node held for one market at one instant ("The records"). Once
+the exchange raw rows are let go, the samples are the only stored picture of
+each book. A row holds the market, the version's three columns (always set),
+`at`, `venue_time` (unset when the venue gives none), `received`, the base and
+quote decimals, and:
+
+- **`shape`**, a word naming the sample's shape: only `book` is admitted.
+- **`kind`**, a word, unset on a book; no kind is admitted yet. One check holds
+  the two together: a book has no kind, and every other shape has one.
+- **`body`**, one `JSONB` value under a check per shape. A book's is `format`
+  (the number 1), `price_decimals` and the lists `bids` and `asks`, best first,
+  each level a pair of price and size, both strings of digits: a price is 64
+  bits unsigned, more than `BIGINT` holds, and a JSON number past 2^53 is
+  misread by many readers. The check holds that both lists are arrays and the
+  other two numbers.
+
+The table refuses a shape or a kind it has no check for. Admitting one is a
+later migration that adds its body check and replaces the named `shape_known`
+and `kind_known` checks, rewriting no row. It is partitioned by `at`, one
+partition per UTC day, `record_sample_YYYYMMDD`, keyed by `(at, run, seq)` and
+with no default partition, as the exchange raw table is: a sample whose day has
+no partition is answered as not yet available from today on and dropped before
+it ("The sinks"). Two indexes go beyond the key: a block-range index on `at`
+and an ordinary one on `(market, at)`, for a market's samples between two
+times. Nothing more is built for readers: the read-only role reads it as it
+reads every table.
+
+The migrations make no day. The **retention job**, a supervised task
 registered with the `record` module, runs at start and then once an hour, each
 run on a connection of its own, closed after:
 
-- **Days ahead.** It makes the partitions for today and the next seven UTC
-  days where no table of the day's name exists.
+- **Days ahead.** It makes the exchange raw table's and the sample table's
+  partitions for today and the next seven UTC days where no table of the day's
+  name exists. Only the exchange raw table's day is logged, as
+  `retention day made`.
 - **The rules.** It reads `manifest_retention` itself each run and, for each
   exchange venue the manifest lists, works out the age at which its raw
   messages go, by the manifest's rules: a venue's own rows if it has any,
@@ -292,19 +323,19 @@ run on a connection of its own, closed after:
   with its rows, never dropped and never attached again.
 - **A run that fails** otherwise is the task's failure: the supervisor's
   ordinary backoff restarts it, and the node runs on.
-- **Samples** are not thinned: `cuts_every_secs` is read and not acted on
-  until the sample table exists.
+- **Samples** are kept for good: no sample day is dropped, and `cuts_every_secs`
+  is read and not acted on, so samples are not thinned.
 
 Every record table is keyed by `(run, seq)`, the exchange raw table with
-`received` before them: `run` is the run's start in microseconds, a name for the
-run rather than a time to read, and `seq` the record's place in it. A row
-written twice meets its own key, so an insert with `ON CONFLICT DO NOTHING`
-stores it once; a plain insert is refused. Each carries `stored_at`, the time of
-the insert. An amount is digits only, `0` or up to 39 digits with no leading
-zero, with its decimals beside it, 0 to 36. No record table refers to the
-manifest: a market is stored as its id. A word list that grows with the code
-(event, status and task-state words) is checked in code; the SQL checks only
-each word's shape.
+`received` before them and the sample table with `at`: `run` is the run's start
+in microseconds, a name for the run rather than a time to read, and `seq` the
+record's place in it. A row written twice meets its own key, so an insert with
+`ON CONFLICT DO NOTHING` stores it once; a plain insert is refused. Each carries
+`stored_at`, the time of the insert. An amount is digits only, `0` or up to 39
+digits with no leading zero, with its decimals beside it, 0 to 36. No record
+table refers to the manifest: a market is stored as its id. A word list that
+grows with the code (event, status and task-state words) is checked in code; the
+SQL checks only each word's shape.
 
 The SQL lint covers `node/migrations/` with one rule off there only: a
 keyword used as a column name (`name`, `quote`, `at` and the like),

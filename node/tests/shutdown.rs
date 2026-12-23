@@ -531,11 +531,11 @@ fn the_heartbeat_follows_its_setting() {
     assert_eq!(beat["n"], 1, "the next beat's n");
     let interval = beat["interval_ms"].as_u64().expect("interval_ms");
     assert!((900..5_000).contains(&interval), "interval_ms {interval}");
-    // The writer and the retention job, on with the default `record`
-    // module, are the two tasks.
+    // The writer, the retention job and the sampler, on with the default
+    // `ingest` and `record` modules and the database, are the three tasks.
     assert_eq!(
         beat["tasks"],
-        serde_json::json!({"running": 2, "backoff": 0, "parked": 0})
+        serde_json::json!({"running": 3, "backoff": 0, "parked": 0})
     );
     assert!(
         since.elapsed() < PATIENCE,

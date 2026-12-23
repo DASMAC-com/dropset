@@ -1,4 +1,5 @@
 // cspell:word attcompression
+// cspell:word tablename
 
 //! Migration 2's record tables and migration 3's raw tables against
 //! PostgreSQL 18: every named check refuses its bad row and takes its widest
@@ -7,6 +8,8 @@
 //! database"). The exchange raw rows go into one day the test makes.
 //! Migration 4's task-state table takes its good and widest rows and stores a
 //! key once; its rows are written and read back, with no refusal case.
+//! Migration 5's sample table is held to the same cases, its rows going into
+//! one day the test makes.
 
 use sqlx::{Connection, PgConnection};
 
@@ -112,6 +115,32 @@ const TASK_STATE: Row = &[
     ("location", "NULL"),
     ("failures", "0"),
     ("at", "'2026-12-17T12:00:00Z'"),
+];
+
+/// The sample table's day for `SAMPLE`.
+const SAMPLE_DAY_TABLE: &str = "CREATE TABLE record_sample_20261217 PARTITION OF \
+     record_sample FOR VALUES FROM ('2026-12-17 00:00:00+00') TO ('2026-12-18 00:00:00+00')";
+
+/// A book sample, its price past `BIGINT` as a string of digits.
+const SAMPLE: Row = &[
+    ("run", "1"),
+    ("seq", "12"),
+    ("market", "'kraken:ETH-USDC'"),
+    ("version_generation", "0"),
+    ("version_count", "6"),
+    ("version_mark", "'sequence:41'"),
+    ("at", "'2026-12-17T12:00:00Z'"),
+    ("venue_time", "NULL"),
+    ("received", "'2026-12-17T11:59:59Z'"),
+    ("base_decimals", "18"),
+    ("quote_decimals", "6"),
+    ("shape", "'book'"),
+    ("kind", "NULL"),
+    (
+        "body",
+        "'{\"format\": 1, \"price_decimals\": 2, \
+         \"bids\": [[\"18446744073709551615\", \"5\"]], \"asks\": []}'",
+    ),
 ];
 
 /// The other changes a task's state goes through, each over `TASK_STATE`:
@@ -399,10 +428,107 @@ const CASES: &[(&str, Row, Row, &str)] = &[
         &[("market", "repeat('m', 201)")],
         "market_length",
     ),
+    // PostgreSQL tests checks by name, so each case names the first it
+    // breaks. While no kind is admitted, a shape `shape_known` refuses is
+    // refused first by `kind_with_shape` or `kind_known`.
+    (
+        "record_sample",
+        SAMPLE,
+        &[("market", "''")],
+        "market_length",
+    ),
+    (
+        "record_sample",
+        SAMPLE,
+        &[("version_generation", "-1")],
+        "version_generation_not_negative",
+    ),
+    (
+        "record_sample",
+        SAMPLE,
+        &[("version_count", "-1")],
+        "version_count_not_negative",
+    ),
+    (
+        "record_sample",
+        SAMPLE,
+        &[("version_mark", "''")],
+        "version_mark_length",
+    ),
+    (
+        "record_sample",
+        SAMPLE,
+        &[("base_decimals", "37")],
+        "base_decimals_range",
+    ),
+    (
+        "record_sample",
+        SAMPLE,
+        &[("quote_decimals", "-1")],
+        "quote_decimals_range",
+    ),
+    (
+        "record_sample",
+        SAMPLE,
+        &[("kind", "'constant_product'")],
+        "kind_known",
+    ),
+    (
+        "record_sample",
+        SAMPLE,
+        &[("shape", "'pool'")],
+        "kind_with_shape",
+    ),
+    ("record_sample", SAMPLE, &[("body", "'[]'")], "book_body"),
+    (
+        "record_sample",
+        SAMPLE,
+        &[(
+            "body",
+            "'{\"price_decimals\": 2, \"bids\": [], \"asks\": []}'",
+        )],
+        "book_body",
+    ),
+    (
+        "record_sample",
+        SAMPLE,
+        &[(
+            "body",
+            "'{\"format\": 1, \"price_decimals\": \"2\", \"bids\": [], \"asks\": []}'",
+        )],
+        "book_body",
+    ),
+    (
+        "record_sample",
+        SAMPLE,
+        &[(
+            "body",
+            "'{\"format\": 1, \"price_decimals\": 2, \"bids\": {}, \"asks\": []}'",
+        )],
+        "book_body",
+    ),
+    (
+        "record_sample",
+        SAMPLE,
+        &[(
+            "body",
+            "'{\"format\": 1, \"price_decimals\": 2, \"bids\": []}'",
+        )],
+        "book_body",
+    ),
 ];
 
 /// The widest value each length or shape check takes, per table.
-const WIDEST: [(&str, Row, Row); 6] = [
+const WIDEST: [(&str, Row, Row); 7] = [
+    (
+        "record_sample",
+        SAMPLE,
+        &[
+            ("market", "repeat('m', 200)"),
+            ("version_mark", "repeat('k', 200)"),
+            ("venue_time", "'2026-12-17T11:59:58Z'"),
+        ],
+    ),
     (
         "record_node",
         NODE,
@@ -465,12 +591,13 @@ const WIDEST: [(&str, Row, Row); 6] = [
     ),
 ];
 
-const GOOD_ROWS: [(&str, Row); 7] = [
+const GOOD_ROWS: [(&str, Row); 8] = [
     ("record_gap", GAP),
     ("record_node", NODE),
     ("record_print", PRINT),
     ("record_raw_chain", RAW_CHAIN),
     ("record_raw_exchange", RAW_EXCHANGE),
+    ("record_sample", SAMPLE),
     ("record_status", STATUS),
     ("record_task_state", TASK_STATE),
 ];
@@ -494,8 +621,9 @@ async fn every_record_check_refuses_its_row_in_postgres() {
     let mut conn = db::connect(&opener).await.expect("connect");
     let names: Vec<&str> = GOOD_ROWS.iter().map(|(t, _)| *t).collect();
     assert_eq!(record_tables(&mut conn).await, names);
-    // The migration makes no day; the exchange rows need one.
+    // The migrations make no day; the exchange rows and the samples need one.
     exec(&mut conn, DAY_TABLE).await;
+    exec(&mut conn, SAMPLE_DAY_TABLE).await;
     assert!(RAW_EXCHANGE.iter().any(|(_, value)| value.contains(DAY)));
     // A day takes the parent's compression.
     let compression: String = sqlx::query_scalar(
@@ -520,6 +648,20 @@ async fn every_record_check_refuses_its_row_in_postgres() {
         "{indexes:?}"
     );
     assert!(indexes[1].contains("USING brin (received)"), "{indexes:?}");
+    // The sample table's two, which its day takes on.
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE tablename = 'record_sample_20261217' \
+         AND indexdef NOT LIKE '%UNIQUE%' ORDER BY indexdef",
+    )
+    .fetch_all(&mut conn)
+    .await
+    .expect("sample indexes");
+    assert_eq!(indexes.len(), 2, "{indexes:?}");
+    assert!(indexes[0].contains("USING brin (at)"), "{indexes:?}");
+    assert!(
+        indexes[1].contains("USING btree (market, at)"),
+        "{indexes:?}"
+    );
 
     // Each case runs in a transaction rolled back after it. The good rows
     // go in, with no manifest row behind their market: no foreign key.
@@ -633,6 +775,7 @@ async fn every_record_check_refuses_its_row_in_postgres() {
         done,
         RevertDone {
             reverted: vec![
+                reverted(5, "sample"),
                 reverted(4, "task state"),
                 reverted(3, "raw"),
                 reverted(2, "records"),

@@ -548,7 +548,20 @@ fn run() -> ExitCode {
         Arc::clone(&parts.queue),
         parts.in_hand.clone(),
     );
+    // The sampler only beside the Postgres sink, so no sample is sent where
+    // no table can store it; its own check adds the ingest module.
     if let Some(opener) = &opener {
+        let sampler_parts = state::sampler::SamplerParts {
+            store: Arc::clone(&handoff.state),
+            records: parts.records.clone(),
+            every: settings.sample(),
+            clock: Arc::new(model::UnixMicros::now),
+        };
+        if let Err(error) =
+            state::sampler::register(&mut supervisor, settings.modules(), sampler_parts)
+        {
+            unreachable!("a new supervisor takes its one sampler: {error}");
+        }
         let sink_opener = Arc::clone(opener);
         if let Err(error) =
             writer::run::register(&mut supervisor, settings.modules(), parts, sink_opener)

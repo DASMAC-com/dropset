@@ -32,11 +32,8 @@ pub struct SamplerParts {
 }
 
 /// Registers the sampler when both the `ingest` and the `record` modules
-/// are on; true if it did.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the supervisor's start registers it")
-)]
+/// are on; true if it did. The start calls it only with the Postgres sink,
+/// whose sample table stores what it sends.
 pub fn register(
     supervisor: &mut Supervisor,
     modules: &Modules,

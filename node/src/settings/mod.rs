@@ -182,6 +182,11 @@ impl Settings {
         self.heartbeat
     }
 
+    /// How long the sampler waits between samples of each live book.
+    pub fn sample(&self) -> Duration {
+        self.sample
+    }
+
     /// How many worker threads the async runtime is to be built with: the
     /// setting, never the CPU count.
     pub fn worker_threads(&self) -> usize {

@@ -1,6 +1,7 @@
 //! The sink that stores records in the node's PostgreSQL database, in the
-//! four `record_` tables of migration 2 and the two raw tables of migration
-//! 3. See `docs/node/writer.md`, "The sinks".
+//! four `record_` tables of migration 2, the two raw tables of migration 3
+//! and the sample table of migration 5. See `docs/node/writer.md`, "The
+//! sinks".
 //!
 //! One connection at most, opened inside `write` and kept from one write to
 //! the next; a write that does not finish throws it away. Each batch is one
@@ -17,7 +18,7 @@ use sqlx::{Connection, PgConnection};
 
 use super::{Sink, SinkError};
 use crate::db::{self, Opener};
-use crate::model::{Mark, Side, StateVersion, Status, UnixMicros};
+use crate::model::{Level, Mark, Side, StateVersion, Status, UnixMicros};
 use crate::records::queue::VenueKind;
 use crate::records::{amount_digits, NodeEvent, Record, RecordSender, Stamped};
 use crate::retention::days::Day;
@@ -118,11 +119,33 @@ macro_rules! insert_raw {
 const INSERT_RAW_EXCHANGE: &str = insert_raw!("record_raw_exchange", "(received, run, seq)");
 const INSERT_RAW_CHAIN: &str = insert_raw!("record_raw_chain", "(run, seq)");
 
-/// The days' partitions attached to the exchange raw table, by name.
+/// The body is sent as text and cast, so its digits reach `JSONB` as sent.
+const INSERT_SAMPLE: &str = concat!(
+    "INSERT INTO record_sample (run, seq, market, version_generation, ",
+    "version_count, version_mark, at, venue_time, received, base_decimals, ",
+    "quote_decimals, shape, kind, body) ",
+    "SELECT r.run, r.seq, r.market, r.version_generation, r.version_count, ",
+    "r.version_mark, ",
+    micros!("r.at"),
+    ", ",
+    micros!("r.venue_time"),
+    ", ",
+    micros!("r.received"),
+    ", r.base_decimals, r.quote_decimals, r.shape, r.kind, r.body::JSONB ",
+    "FROM UNNEST($1::BIGINT[], $2::BIGINT[], $3::TEXT[], $4::BIGINT[], ",
+    "$5::BIGINT[], $6::TEXT[], $7::BIGINT[], $8::BIGINT[], $9::BIGINT[], ",
+    "$10::SMALLINT[], $11::SMALLINT[], $12::TEXT[], $13::TEXT[], $14::TEXT[]) ",
+    "AS r (run, seq, market, version_generation, version_count, version_mark, ",
+    "at, venue_time, received, base_decimals, quote_decimals, shape, kind, body) ",
+    "ON CONFLICT (at, run, seq) DO NOTHING"
+);
+
+/// The days' partitions attached to the exchange raw table or the sample
+/// table, by name.
 const ATTACHED_DAYS: &str = "\
     SELECT c.relname::text FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid \
-    WHERE i.inhparent = 'record_raw_exchange'::regclass AND NOT i.inhdetachpending \
-    AND c.relname = ANY($1)";
+    WHERE i.inhparent IN ('record_raw_exchange'::regclass, 'record_sample'::regclass) \
+    AND NOT i.inhdetachpending AND c.relname = ANY($1)";
 
 /// Stores each batch in PostgreSQL. Building it reaches for nothing; the
 /// connection is opened at the first `write`.
@@ -130,12 +153,13 @@ const ATTACHED_DAYS: &str = "\
 /// A raw message goes to `record_raw_exchange` when the manifest gives its
 /// venue as an exchange, and to `record_raw_chain` otherwise: a chain
 /// venue's, and one whose venue the manifest does not list, kept for good,
-/// as the drop count counts it kept. A `Sample` record has no table yet. It
-/// is not stored and does not fail its batch: once the rest of the batch is
-/// committed, each one is noted as a drop, so it shows in `records dropped`
-/// and in the next gap record. An exchange raw message whose UTC day the
-/// retention job has already dropped is noted the same way, a raw drop,
-/// and the rest of its batch stored.
+/// as the drop count counts it kept. A book sample goes to `record_sample`.
+/// A record with no table, the task state's, and a sample of a shape with
+/// no insert are not stored and do not fail their batch: once the rest of
+/// the batch is committed, each one is noted as a drop, so it shows in
+/// `records dropped` and in the next gap record. An exchange raw message or
+/// a sample whose UTC day has no partition and is before today is noted the
+/// same way, and the rest of its batch stored.
 pub struct PostgresSink {
     opener: Arc<Opener>,
     kind_of: KindOf,
@@ -167,7 +191,8 @@ impl PostgresSink {
         self
     }
 
-    /// Whether the record is an exchange raw message for one of `days`.
+    /// Whether the record is an exchange raw message or a sample for one of
+    /// `days`, named as their tables' partitions.
     fn falls_in(&self, stamped: &Stamped, days: &[String]) -> bool {
         match &stamped.record {
             Record::Raw {
@@ -176,6 +201,7 @@ impl PostgresSink {
                 (self.kind_of)(venue) == Some(VenueKind::Exchange)
                     && days.contains(&Day::of(*received).table())
             }
+            Record::Sample { at, .. } => days.contains(&Day::of(*at).sample_table()),
             _ => false,
         }
     }
@@ -194,7 +220,7 @@ impl Sink for PostgresSink {
                     .map_err(|error| SinkError::Unavailable(error.to_string()))?,
             };
             let today = Day::of((self.clock)());
-            let days = rows.exchange_days();
+            let days = rows.partition_days();
             if let Err(error) = rows.store(&mut conn).await {
                 let gone = answer_raw(&mut conn, error, days, today).await?;
                 // Stored again without the raw rows whose day is gone.
@@ -211,16 +237,27 @@ impl Sink for PostgresSink {
         }
         let no_table = batch
             .iter()
-            .filter(|stamped| {
-                matches!(
-                    stamped.record,
-                    Record::Sample { .. } | Record::TaskState { .. }
-                )
-            })
+            .filter(|stamped| !has_insert(&stamped.record))
             .chain(late);
         self.records
             .not_stored(no_table, |venue| (self.kind_of)(venue));
         Ok(())
+    }
+}
+
+/// Whether the sink has an insert for the record; one it has none for is
+/// noted as a drop. The guard for a sample of a shape whose insert is still
+/// to come: every sample is a book today, and a new shape names its arm
+/// here. No wildcard arm, so a new kind must not compile without a choice.
+fn has_insert(record: &Record) -> bool {
+    match record {
+        Record::Node { .. }
+        | Record::Status { .. }
+        | Record::Raw { .. }
+        | Record::Sample { .. }
+        | Record::Print { .. }
+        | Record::Gap { .. } => true,
+        Record::TaskState { .. } => false,
     }
 }
 
@@ -239,9 +276,10 @@ fn answer(error: sqlx::Error) -> SinkError {
 }
 
 /// The exceptions to `Rejected`: when a batch refused as `Rejected` holds
-/// exchange raw messages, the database is asked whether each of their UTC
-/// days has a partition, since a row whose day has none is refused the same
-/// way. A missing day from `today` on is `Unavailable`, so the writer tries
+/// exchange raw messages or samples, the database is asked whether each of
+/// their UTC days has a partition in its table, since a row whose day has
+/// none is refused the same way. A missing day from `today` on is
+/// `Unavailable`, so the writer tries
 /// again until the retention job has made it. An earlier missing day is
 /// never made again: those days come back `Ok`, for the caller to store the
 /// batch without their raw rows and note those as drops, so one late row
@@ -251,35 +289,34 @@ fn answer(error: sqlx::Error) -> SinkError {
 async fn answer_raw(
     conn: &mut PgConnection,
     error: sqlx::Error,
-    days: Vec<String>,
+    days: Vec<(Day, String)>,
     today: Day,
 ) -> Result<Vec<String>, SinkError> {
     let answered = answer(error);
     if days.is_empty() || !matches!(answered, SinkError::Rejected(_)) {
         return Err(answered);
     }
+    let names: Vec<&str> = days.iter().map(|(_, name)| name.as_str()).collect();
     let attached: Vec<String> = sqlx::query_scalar(ATTACHED_DAYS)
-        .bind(&days)
+        .bind(&names)
         .fetch_all(&mut *conn)
         .await
         .map_err(|asked| {
             SinkError::Unavailable(format!("{answered}; asking for its days: {asked}"))
         })?;
-    let missing: Vec<String> = days
+    let missing: Vec<(Day, String)> = days
         .into_iter()
-        .filter(|day| !attached.contains(day))
+        .filter(|(_, name)| !attached.contains(name))
         .collect();
-    // Table names sort as their days do.
-    let today = today.table();
-    if let Some(day) = missing.iter().find(|day| **day >= today) {
+    if let Some((_, name)) = missing.iter().find(|(day, _)| *day >= today) {
         return Err(SinkError::Unavailable(format!(
-            "{day} is not made yet: {answered}"
+            "{name} is not made yet: {answered}"
         )));
     }
     if missing.is_empty() {
         return Err(answered);
     }
-    Ok(missing)
+    Ok(missing.into_iter().map(|(_, name)| name).collect())
 }
 
 /// A whole number as `BIGINT`. One past its range can never be stored, so
@@ -316,6 +353,9 @@ pub mod words {
         }
     }
 
+    /// A sample's shape word for a book. A book has no kind.
+    pub const BOOK: &str = "book";
+
     pub fn side(side: Side) -> &'static str {
         match side {
             Side::SellBase => "sell_base",
@@ -341,6 +381,29 @@ pub mod words {
     }
 }
 
+/// The book body's format, raised when its fields change.
+const BOOK_FORMAT: u8 = 1;
+
+/// A book sample's body as JSON text: its format, the price decimals and
+/// both level lists, best first as held, each level a price and a size as
+/// strings of digits, since a JSON number past 2^53 is misread by many
+/// readers.
+fn book_body(price_decimals: u8, bids: &[Level], asks: &[Level]) -> String {
+    let levels = |levels: &[Level]| -> Vec<[String; 2]> {
+        levels
+            .iter()
+            .map(|level| [level.price.to_string(), amount_digits(level.size)])
+            .collect()
+    };
+    serde_json::json!({
+        "format": BOOK_FORMAT,
+        "price_decimals": price_decimals,
+        "bids": levels(bids),
+        "asks": levels(asks),
+    })
+    .to_string()
+}
+
 /// One batch as arrays, one per column of each table.
 #[derive(Default)]
 struct Rows {
@@ -350,6 +413,25 @@ struct Rows {
     print: PrintRows,
     raw_exchange: RawRows,
     raw_chain: RawRows,
+    sample: SampleRows,
+}
+
+#[derive(Default)]
+struct SampleRows {
+    run: Vec<i64>,
+    seq: Vec<i64>,
+    market: Vec<String>,
+    version_generation: Vec<i64>,
+    version_count: Vec<i64>,
+    version_mark: Vec<String>,
+    at: Vec<i64>,
+    venue_time: Vec<Option<i64>>,
+    received: Vec<i64>,
+    base_decimals: Vec<i16>,
+    quote_decimals: Vec<i16>,
+    shape: Vec<&'static str>,
+    kind: Vec<Option<&'static str>>,
+    body: Vec<String>,
 }
 
 #[derive(Default)]
@@ -434,16 +516,21 @@ impl Rows {
             && self.print.run.is_empty()
             && self.raw_exchange.run.is_empty()
             && self.raw_chain.run.is_empty()
+            && self.sample.run.is_empty()
     }
 
-    /// The partitions the batch's exchange raw messages fall in, each once.
-    fn exchange_days(&self) -> Vec<String> {
-        let mut days: Vec<String> = self
-            .raw_exchange
-            .received
-            .iter()
-            .map(|micros| Day::of_micros(*micros).table())
-            .collect();
+    /// The partitions the batch's exchange raw messages and samples fall
+    /// in, each once, with its day.
+    fn partition_days(&self) -> Vec<(Day, String)> {
+        let exchange = self.raw_exchange.received.iter().map(|micros| {
+            let day = Day::of_micros(*micros);
+            (day, day.table())
+        });
+        let sample = self.sample.at.iter().map(|micros| {
+            let day = Day::of_micros(*micros);
+            (day, day.sample_table())
+        });
+        let mut days: Vec<(Day, String)> = exchange.chain(sample).collect();
         days.sort();
         days.dedup();
         days
@@ -569,9 +656,39 @@ impl Rows {
                     .push(market.as_ref().map(|m| m.as_str().to_owned()));
                 rows.bytes.push(bytes.to_vec());
             }
+            Record::Sample {
+                market,
+                version,
+                at,
+                venue_time,
+                received,
+                price_decimals,
+                base_decimals,
+                quote_decimals,
+                bids,
+                asks,
+            } => {
+                let rows = &mut self.sample;
+                rows.at.push(time(*at, "at")?);
+                let venue_time = venue_time.map(|t| time(t, "venue_time")).transpose()?;
+                rows.venue_time.push(venue_time);
+                rows.received.push(time(*received, "received")?);
+                rows.version_count
+                    .push(big(version.count, "version_count")?);
+                rows.version_generation.push(i64::from(version.generation));
+                rows.version_mark.push(words::mark(version.mark));
+                rows.run.push(run);
+                rows.seq.push(seq);
+                rows.market.push(market.as_str().to_owned());
+                rows.base_decimals.push(i16::from(*base_decimals));
+                rows.quote_decimals.push(i16::from(*quote_decimals));
+                rows.shape.push(words::BOOK);
+                rows.kind.push(None);
+                rows.body.push(book_body(*price_decimals, bids, asks));
+            }
             // Not stored until its table exists; noted as a drop once the
             // batch is committed.
-            Record::Sample { .. } | Record::TaskState { .. } => {}
+            Record::TaskState { .. } => {}
         }
         Ok(())
     }
@@ -587,6 +704,7 @@ impl Rows {
             print,
             raw_exchange,
             raw_chain,
+            sample,
         } = self;
         for (sql, raw) in [
             (INSERT_RAW_EXCHANGE, raw_exchange),
@@ -658,6 +776,25 @@ impl Rows {
                 .bind(print.base_decimals)
                 .bind(print.quote_decimals)
                 .bind(print.trade_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        if !sample.run.is_empty() {
+            sqlx::query(INSERT_SAMPLE)
+                .bind(sample.run)
+                .bind(sample.seq)
+                .bind(sample.market)
+                .bind(sample.version_generation)
+                .bind(sample.version_count)
+                .bind(sample.version_mark)
+                .bind(sample.at)
+                .bind(sample.venue_time)
+                .bind(sample.received)
+                .bind(sample.base_decimals)
+                .bind(sample.quote_decimals)
+                .bind(sample.shape)
+                .bind(sample.kind)
+                .bind(sample.body)
                 .execute(&mut *tx)
                 .await?;
         }
