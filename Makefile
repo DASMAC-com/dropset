@@ -1084,7 +1084,7 @@ DEV_OP_ACCOUNT = $(strip $(subst ',,$(patsubst \
 	.claude/tools/dev_config.py shell secrets.onepassword_account_ref \
 	2>/dev/null))))
 DROPSET_OP_ACCOUNT ?= \
-	$(eval DROPSET_OP_ACCOUNT := $(DEV_OP_ACCOUNT))$(DROPSET_OP_ACCOUNT)
+	$(eval DROPSET_OP_ACCOUNT := $$(DEV_OP_ACCOUNT))$(DROPSET_OP_ACCOUNT)
 OP_ACCT = $(if $(DROPSET_OP_ACCOUNT),--account '$(DROPSET_OP_ACCOUNT)',)
 # The three keyed services, named once. `FX_UP` starts exactly these and
 # `KEYED_PROBE` inspects exactly these: a probe that checked a service the
