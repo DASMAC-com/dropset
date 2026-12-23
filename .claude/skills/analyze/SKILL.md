@@ -339,7 +339,11 @@ ask:
   `python3 .claude/tools/dev_config.py compare --json`. Each `dead` key joins
   the `fix` question as `config: delete KEY (no backup)`, its command
   `python3 .claude/tools/dev_config.py drop KEY`; a `held` key is said with its
-  worktrees and not offered.
+  worktrees and not offered. Each `aliased` entry (a key the file sets only
+  under a retired name) joins it as `config: rename OLD to NEW`, its commands
+  `dev_config.py set NEW '<value>'` (single-quoted) then
+  `dev_config.py drop OLD`; a null `value` is said, not offered; no `aliased`
+  key (an unreadable file) offers none.
 - **Audit ignores**, no item yet: one
   `python3 .claude/tools/deps_audit.py --json` (never `--install`). Each joins
   the `fix` question as its own tick, its command a `deps_audit.py` write,

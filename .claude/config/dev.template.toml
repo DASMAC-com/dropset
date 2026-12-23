@@ -150,7 +150,7 @@ opening_rebase = true
 # Where the Linear API key lives in 1Password. Required, no default.
 # linear_api_key_ref = "op://<vault>/<item>/<field>"
 # The 1Password account launch-time secret reads use. Required, no default.
-# onepassword_account_ref = "op://<vault>/<item>/<field>"
+# onepassword_account_ref = "<account>.1password.com"
 
 [session]
 # The auto-compaction window in tokens that every launch sets
