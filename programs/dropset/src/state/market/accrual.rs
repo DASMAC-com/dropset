@@ -48,10 +48,11 @@ pub struct RealizeOutcome {
 ///   no perf fee may accrue to a leader who has already exited);
 /// - `VPS <= HWM` (no excess to fee).
 ///
-/// At `vault.perf_fee_rate == 0` (or a sub-quantum gain) with
-/// `VPS > HWM` no shares are minted, but HWM still advances to VPS so a
-/// later fee-rate change can't claw back past historical highs — this
-/// is **not** a no-op: the higher HWM is written through to the vault.
+/// At `vault.perf_fee_rate == 0` (or a sub-quantum gain, or a VPS past
+/// what the stored HWM can hold) with `VPS > HWM` no shares are minted,
+/// but HWM still advances to VPS, saturating at `u64::MAX`, so a later
+/// fee-rate change can't claw back past historical highs — this is
+/// **not** a no-op: the higher HWM is written through to the vault.
 ///
 /// The arithmetic — the wide numerator, the shared-headroom cap on the
 /// mint, and the saturating, monotone HWM — is documented once, on the

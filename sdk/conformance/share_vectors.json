@@ -346,6 +346,42 @@
       "total_shares_after": "1"
     },
     {
+      "base_atoms": "100000000000",
+      "hwm": "18446744073709551615",
+      "hwm_after": "18446744073709551615",
+      "leader_shares": "10",
+      "leader_shares_after": "10",
+      "perf_fee_rate": 100000,
+      "quote_atoms": "100000000000",
+      "shares_minted": "0",
+      "total_shares": "10",
+      "total_shares_after": "10"
+    },
+    {
+      "base_atoms": "18446744073709551615",
+      "hwm": "4294967296",
+      "hwm_after": "18446744073709551615",
+      "leader_shares": "4294967295",
+      "leader_shares_after": "4294967295",
+      "perf_fee_rate": 100000,
+      "quote_atoms": "18446744073709551615",
+      "shares_minted": "0",
+      "total_shares": "4294967295",
+      "total_shares_after": "4294967295"
+    },
+    {
+      "base_atoms": "18446744073709551615",
+      "hwm": "4294967296",
+      "hwm_after": "16602069667884784680",
+      "leader_shares": "0",
+      "leader_shares_after": "477218588",
+      "perf_fee_rate": 100000,
+      "quote_atoms": "18446744073709551615",
+      "shares_minted": "477218588",
+      "total_shares": "4294967296",
+      "total_shares_after": "4772185884"
+    },
+    {
       "base_atoms": "18446744073709551615",
       "hwm": "0",
       "hwm_after": "4294967296",

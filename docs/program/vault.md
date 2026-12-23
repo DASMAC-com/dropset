@@ -297,6 +297,15 @@ by `m`, and `hwm := L / (s + m)`.
 Applies the formula above: mints `m` new shares into
 `Vault.leader_shares` (and `Vault.total_shares`) and updates `hwm`.
 
+**The mark's ceiling ends the fee.** `hwm` is stored as a Q32.32
+`u64`, so it holds a VPS up to just under 2^32 atoms per share. A
+realize whose VPS exceeds that ceiling mints nothing, at any fee
+rate, and stores `hwm` at `u64::MAX`. That holds on the crossing
+realize too: a mark below the ceiling earns no fee on the band up to
+it, so no realize charges against a value the mark cannot hold. A
+vault whose mark reaches the ceiling never earns a performance fee
+again.
+
 **Not a standalone instruction — an internal step.** There is no
 `realize` discriminant; the program exposes no permissionless
 `Realize` entrypoint. Instead `realize_in_place`

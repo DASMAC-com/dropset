@@ -171,7 +171,10 @@ export type RealizeResult = {
  * Mirrors the Rust guards exactly: a rate above `PPM` is clamped to `PPM`;
  * a zero denominator keeps the HWM advance; `m` is capped at the headroom
  * both share counts share below `u64::MAX`, so they move by the same delta;
- * and the stored HWM saturates into `u64` and never drops below `hwm`.
+ * and the stored HWM never drops below `hwm`. A VPS above `u64::MAX` in
+ * Q32.32 is past what the stored mark can hold, so such a realize mints
+ * nothing at any rate and stores the mark at `u64::MAX`, the crossing realize
+ * included: a mark at the ceiling never earns a performance fee again.
  */
 export function realizePerfFee(
   baseAtoms: bigint,
@@ -196,7 +199,8 @@ export function realizePerfFee(
   const vps = (l << Q32) / s;
   if (vps <= hwm) return noop;
   const advanced: RealizeResult = { ...noop, hwmAfter: ratchetHwm(vps, hwm) };
-  if (fPpm === 0n) return advanced;
+  // No fee, or a VPS the stored mark cannot hold: advance without minting.
+  if (fPpm === 0n || vps > U64_MAX) return advanced;
   // m = f · s · (L − hwm·s) / ((1 − f) · L + f · hwm·s); the `hwm·s` term is
   // shifted back from Q32.32 to atom scale before the division.
   const hwmS = (hwm * s) >> Q32;
@@ -217,7 +221,10 @@ export function realizePerfFee(
   };
 }
 
-/** Saturate a Q32.32 VPS into `u64` and floor it at `hwm` (Rust `ratchet_hwm`). */
+/**
+ * Saturate a Q32.32 VPS into `u64` and floor it at `hwm` (Rust `ratchet_hwm`).
+ * It saturates only on a branch that mints nothing.
+ */
 function ratchetHwm(vps: bigint, hwm: bigint): bigint {
   return max(min(vps, U64_MAX), hwm);
 }
