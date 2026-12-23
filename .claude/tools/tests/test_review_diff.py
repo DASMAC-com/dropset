@@ -196,7 +196,7 @@ class SliceForTests(unittest.TestCase):
     """Which per-lens slice a changed path lands in."""
 
     def test_docs(self):
-        self.assertEqual(rd.slice_for("docs/interface.md"), "docs")
+        self.assertEqual(rd.slice_for("docs/interface/sdk.md"), "docs")
         self.assertEqual(rd.slice_for("README.md"), "docs")
         self.assertEqual(rd.slice_for("decks/demo-v1-spec.md"), "docs")
 
@@ -244,7 +244,7 @@ class CrateRollupTests(unittest.TestCase):
 
     def test_a_docs_only_second_crate_does_not_count_as_code(self):
         rollup = rd.crate_rollup(
-            self._files(("sdk/rs/src/lib.rs", 40), ("docs/interface.md", 7))
+            self._files(("sdk/rs/src/lib.rs", 40), ("docs/interface/sdk.md", 7))
         )
         self.assertTrue(rollup["sdk"]["has_source"])
         self.assertFalse(rollup["docs"]["has_source"])

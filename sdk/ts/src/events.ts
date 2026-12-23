@@ -117,7 +117,7 @@ export function stripEventTag(
  *
  * Trailing bytes past the fixed-size body are tolerated here, so only the
  * leading `fixedSize` bytes are handed to the codec; the Rust decoder is
- * strict, see `interface.md` §2, "Decode strictness". The allowance is
+ * strict, see `interface/events.md` §2, "Decode strictness". The allowance is
  * bytemuck-`FillEvent`-only — that body grows by carving its reserve, never
  * past its fixed size — and a short body still decodes to `null` rather than
  * defaulting its missing tail.

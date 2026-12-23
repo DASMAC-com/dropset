@@ -6,7 +6,8 @@
 //! router-agnostic core lives in [`amm`] ([`amm::DropsetAmm`]) and each
 //! router module is a thin trait-mapping over it (book state via
 //! [`crate::layout`], quotes via [`crate::matching`], swap ix via the
-//! generated [`crate::instructions`] builder). See interface.md § 4 / § 6.
+//! generated [`crate::instructions`] builder). See
+//! interface/venues-and-integrators.md § 4 / interface/sdk.md § 6.
 //!
 //! - [`jupiter`] / [`dflow`] — the `Amm` trait. Drop-in upstream impls are
 //!   gated on solana-crate version skew + each router's closed `Swap` enum.
@@ -23,7 +24,7 @@
 //! No beethoven handler exists: beethoven is a library a calling program
 //! links and brings no aggregator flow. `dropset-interface` is an off-chain
 //! layout and simulator crate, and no on-chain CPI crate is built
-//! (interface.md § 6).
+//! (interface/sdk.md § 6).
 
 pub mod amm;
 pub mod dflow;

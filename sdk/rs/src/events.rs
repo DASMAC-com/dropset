@@ -15,7 +15,7 @@
 //! field-for-field (the bytemuck `FillEvent` is padding-free, its one
 //! `reserved` block included), so a single borsh decode reads either form — this is
 //! the "Codama supplies only the post-extraction codec" split from
-//! `interface.md` §2. This module supplies the extraction (walk inner
+//! `interface/events.md` §2. This module supplies the extraction (walk inner
 //! instructions, strip the `[tag][discriminator]` envelope) and the
 //! dispatch.
 //!
@@ -123,7 +123,7 @@ pub const WITHDRAW_EVENT_DISCRIMINATOR: [u8; 8] = [22, 9, 133, 26, 160, 44, 71, 
 /// Every event the program emits via `emit_cpi!`, decoded into its
 /// generated struct: the ones an indexer rolls up (fills, the
 /// liquidity-flow events), the admin retuning events the teardown path
-/// reconstructs from history (see `interface.md` §1), and the
+/// reconstructs from history (see `interface/events.md` §1), and the
 /// custody-and-payout records — `PlatformFee` is an integrator's only
 /// on-chain receipt, and the two `Close*` events are the only on-chain
 /// statement of where a closed treasury's atoms went.

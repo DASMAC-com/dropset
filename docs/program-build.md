@@ -9,9 +9,9 @@
 # Program build: toolchain facts
 
 How the program is built, and which pins move together, is stated once in
-[interface.md § SDK](interface.md#6-sdk) ("How the program is built"). This
-page records the measured toolchain facts behind that statement and the probe
-recipe that produced them, so nobody has to re-measure them.
+[interface/sdk.md § SDK](interface/sdk.md#6-sdk) ("How the program is built").
+This page records the measured toolchain facts behind that statement and the
+probe recipe that produced them, so nobody has to re-measure them.
 
 ## The toolchain
 

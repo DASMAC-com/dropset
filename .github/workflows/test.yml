@@ -16,7 +16,7 @@ concurrency:
 env:
   # The stable crates.io anchor-cli, mirroring the Makefile's
   # ANCHOR_CLI_VERSION (check-anchor fails on a drift). How the program is
-  # built: interface.md § SDK, CI discipline.
+  # built: interface/sdk.md § SDK, CI discipline.
   ANCHOR_VERSION: '1.2.2'
   # Incremental compilation output isn't sccache-cacheable; disable it on CI so
   # every rustc unit is a content-addressable sccache object instead.
@@ -338,7 +338,7 @@ jobs:
         needs.changes.outputs.code == 'true'
       name: 'Run tests'
       run: 'cargo nextest run'
-    # IDL-diff gate (interface.md § SDK): the checked-in IDL must match
+    # IDL-diff gate (interface/sdk.md § SDK): the checked-in IDL must match
     # what the pinned anchor-cli regenerates from the program. The regenerated
     # copy is the one a miss generated above or a hit restored with the .so;
     # an entry saved before the copy was cached has none, so it is generated

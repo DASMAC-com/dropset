@@ -1,7 +1,8 @@
 # Dropset SDK
 
 Off-chain clients for the Dropset eCLOB program, plus the shared book math.
-Implements the SDK section of [`docs/interface.md`](../docs/interface.md).
+Implements the SDK section of
+[`docs/interface/sdk.md`](../docs/interface/sdk.md).
 
 ## Layout
 
@@ -111,7 +112,7 @@ direct callers. Both token programs are accepted through the token interface.
 There is no beethoven handler: beethoven is a library a calling program
 links and brings no aggregator flow. `dropset-interface` is an off-chain
 layout and simulator crate, and no on-chain CPI crate is built
-(interface.md §6).
+(interface/sdk.md §6).
 
 ## Verification
 

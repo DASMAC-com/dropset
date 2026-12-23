@@ -1,5 +1,6 @@
-//! Token-2022 extension policy, against the deployed `.so` (interface.md
-//! § 3, **Mint qualification — the listing checklist**).
+//! Token-2022 extension policy, against the deployed `.so`
+//! (interface/venues-and-integrators.md § 3, **Mint qualification — the listing
+//! checklist**).
 //!
 //! * `create_market` admits **any** extension set — the frontend curates
 //!   which currencies are listed, so the program gates nothing. One

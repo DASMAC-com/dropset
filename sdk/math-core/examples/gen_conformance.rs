@@ -6,7 +6,7 @@
 //! `sdk/conformance/price_vectors.json` and verified in both Rust
 //! (`tests/conformance.rs`) and TS (`sdk/ts/src/conformance.test.ts`).
 //!
-//! Scope (interface.md § SDK): the `Price` math. `simulate_swap`
+//! Scope (interface/sdk.md § SDK): the `Price` math. `simulate_swap`
 //! conformance (which needs serialized market fixtures) is a follow-up.
 
 use dropset_math_core::matching_math::flip_level_price;

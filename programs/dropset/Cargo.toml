@@ -11,7 +11,7 @@
 # now that SIMD-0437 has lowered the rate.
 anchor-lang.workspace = true
 # Canonical consensus arithmetic — `Price` codec, pure matcher math, and
-# the share/NAV/PnL kernels (interface.md § SDK). Pulled with
+# the share/NAV/PnL kernels (interface/sdk.md § SDK). Pulled with
 # `default-features = false` to keep the build solana-free; `idl` turns on
 # Anchor's `IdlType` derive for `Price` so the generated IDL still emits it.
 dropset-math-core = { path = "../../sdk/math-core", default-features = false, features = [
