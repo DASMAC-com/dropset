@@ -258,10 +258,10 @@ design:
 The source-grounded version of these constraints — SVM heap mechanics, the
 allocator, the matching recipe, and the runtime limits that govern emit fidelity
 (see **Events and emission**), each with a file:line permalink — lives in
-[`docs/research/svm-heap.md`](../research/svm-heap.md) (the runtime limits in
-[`docs/research/anchor-emit-cpi.md`](../research/anchor-emit-cpi.md)), which
-also keeps the rejected `BinaryHeap`/`pop_min` matcher as a considered
-alternative.
+[`docs/research/svm-heap.md`](../research/svm-heap.md), which also keeps the
+rejected `BinaryHeap`/`pop_min` matcher as a considered alternative; the
+runtime limits are in
+[`docs/research/anchor-emit-cpi.md`](../research/anchor-emit-cpi.md).
 
 ## Crossed leader quotes
 
