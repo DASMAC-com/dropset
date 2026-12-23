@@ -667,18 +667,29 @@ def retoken_title(title: str, change: dict) -> str:
     kept half outside the token vocabulary is refused, never guessed."""
     launch, mark, others, claude, rest = _token_parts(title)
     if "verb" in change or "substrate" in change:
-        halves = launch[1:-1].lower().split("/", 1) if launch else ["task", "bedrock"]
-        verb = change.get("verb", halves[0])
-        substrate = change.get("substrate", halves[1])
+        # No launch bracket reads as task on Bedrock; one the parser cannot
+        # split keeps no half, so it is refused below.
+        kept = issue_title.lead(launch) if launch else None
+        kept_verb, kept_sub = (
+            (kept.verb, kept.substrate)
+            if kept
+            else ("", "")
+            if launch
+            else ("task", "bedrock")
+        )
+        verb = change.get("verb", kept_verb)
+        substrate = change.get("substrate", kept_sub)
         if verb not in RETOKEN_VERBS or substrate not in TOKEN_SUBSTRATES:
             raise RatifyError(
                 f"the launch token {launch} is not one to keep half of — name "
                 "both the verb and the substrate"
             )
-        launch = f"[{TOKEN_VERBS[verb]}/{TOKEN_SUBSTRATES[substrate]}]"
-    mark = (mark or "[Operator]") if change.get("operator", mark is not None) else None
+        launch = issue_title.build_token(verb, substrate)
+    operator = change.get("operator", mark is not None)
+    mark = (mark or issue_title.OPERATOR_MARK) if operator else None
     claude = change.get("claude", claude)
-    head = [t for t in (launch, mark) if t] + others + (["Claude:"] if claude else [])
+    head = [t for t in (launch, mark) if t] + others
+    head += [issue_title.CLAUDE_MARK] if claude else []
     return " ".join(head + [rest]) if head else rest
 
 

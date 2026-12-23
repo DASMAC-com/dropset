@@ -209,8 +209,8 @@ def fetch_issues(api_key: str, project_id: str, start: datetime) -> list[dict]:
             "project": {"id": {"eq": project_id}},
             "updatedAt": {"gte": start.isoformat()},
             "or": [
-                {"title": {"startsWithIgnoreCase": "[Architect"}},
-                {"title": {"startsWithIgnoreCase": "[Chore"}},
+                {"title": {"startsWithIgnoreCase": f"[{issue_title.TOKEN_VERBS[v]}"}}
+                for v in TARGETS
             ],
         },
         "historyFirst": HISTORY_FIRST,

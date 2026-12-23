@@ -88,6 +88,7 @@ class LeadTest(unittest.TestCase):
         self.assertTrue(it.leads_with_token("[Discussion] x"))
         self.assertFalse(it.leads_with_token("[Task] x"))
         self.assertFalse(it.leads_with_token("[Operator/Bedrock] x"))
+        self.assertFalse(it.leads_with_token("[Discussion/Bedrock] x"))
 
     def test_design_is_canonical_at_column_zero(self) -> None:
         self.assertTrue(it.is_design("[Architect/Bedrock] x"))
@@ -108,6 +109,9 @@ class LeadTest(unittest.TestCase):
             "[x] [Chore/Bedrock] ",
         )
 
+    def test_swap_operator_without_one_keeps_the_run(self) -> None:
+        self.assertEqual(it.swap_operator("[SDK] ", "[Chore/Bedrock]"), "[SDK] ")
+
     def test_discussion(self) -> None:
         self.assertTrue(it.is_discussion(" Discussion "))
         self.assertTrue(it.is_discussion("[Task/Bedrock] [Discussion] x"))
@@ -121,9 +125,52 @@ class OneParserTest(unittest.TestCase):
     #: A regex literal for a bracket (``\\[``) that names a token word.
     _BRACKET = re.compile(r"\\\[")
     _WORDS = re.compile(
-        r"task|chore|architect|operator|discussion|bedrock|anthropic|\[A-Za-z\]\+\)",
+        r"task|chore|architect|operator|discussion|bedrock|anthropic|claude:"
+        r"|\[A-Za-z\]\+\)",
         re.IGNORECASE,
     )
+
+    def token_patterns(self, source: str) -> list[int]:
+        """The lines of ``source``'s string constants (not its doc blocks) that
+        spell a token pattern: a regex bracket beside a token word."""
+        tree = ast.parse(source)
+        doc_nodes = {
+            id(node.body[0].value)
+            for node in ast.walk(tree)
+            if isinstance(
+                node,
+                (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+            )
+            and node.body
+            and isinstance(node.body[0], ast.Expr)
+        }
+        return [
+            node.lineno
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in doc_nodes
+            and self._BRACKET.search(node.value)
+            and self._WORDS.search(node.value)
+        ]
+
+    def test_scanner_fires_on_the_old_shapes(self) -> None:
+        for pattern in (
+            r"\A\s*\[([A-Za-z]+)(?:/([A-Za-z]+))?\]",
+            r"\[Architect/(?:Bedrock|Anthropic)\]",
+            r"^\s*\[Chore/",
+            r"\[operator\]",
+            r"(?:\[[^\]]*\])*?\s*\[discussion\]",
+            r"^(\[[^\]]*\]\s*)*(Claude:)?",
+        ):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(
+                    self.token_patterns(f"import re\nX = re.compile({pattern!r})\n"),
+                    [2],
+                )
+        # A docstring and an unrelated regex stay quiet.
+        self.assertEqual(self.token_patterns('"""\\[Task/Bedrock]"""\n'), [])
+        self.assertEqual(self.token_patterns("X = r'#\\[ignore\\b'\n"), [])
 
     def test_no_token_pattern_elsewhere(self) -> None:
         tools = pathlib.Path(__file__).resolve().parent.parent
@@ -131,26 +178,8 @@ class OneParserTest(unittest.TestCase):
         for path in sorted(tools.glob("*.py")):
             if path.name == "issue_title.py":
                 continue
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            doc_nodes = {
-                id(node.body[0].value)
-                for node in ast.walk(tree)
-                if isinstance(
-                    node,
-                    (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
-                )
-                and node.body
-                and isinstance(node.body[0], ast.Expr)
-            }
-            for node in ast.walk(tree):
-                if (
-                    isinstance(node, ast.Constant)
-                    and isinstance(node.value, str)
-                    and id(node) not in doc_nodes
-                    and self._BRACKET.search(node.value)
-                    and self._WORDS.search(node.value)
-                ):
-                    found.append(f"{path.name}:{node.lineno}")
+            for line in self.token_patterns(path.read_text(encoding="utf-8")):
+                found.append(f"{path.name}:{line}")
         self.assertEqual(found, [], "token patterns belong in issue_title.py")
 
 
