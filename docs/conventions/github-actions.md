@@ -62,7 +62,9 @@ read them with `gh api repos/{owner}/{repo}/rulesets/{id}`):
 `lint-rust` matrix job, split out of `Lint` so the cargo-backed hooks
 run beside the rest instead of after them. `Lint (tools-tests)` is its
 `lint-tools` job, `make tools-tests` split out of `Lint` for the same
-reason.
+reason. Its suite runs as parallel shards inside that one job
+(`TOOLS_JOBS` in `.claude/make/agent.mk`), not as a matrix, whose legs
+would each report a check of their own name.
 
 These are **job** names, not step names: a step added to or removed from
 a required job needs no ruleset change, and a new **job** stays

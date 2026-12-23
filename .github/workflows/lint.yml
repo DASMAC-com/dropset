@@ -269,8 +269,9 @@ jobs:
   # `lint` for the same reason as `lint-rust`: run serially there, it was the
   # longest step of the job that set the queue's critical path. Its own
   # required check, `Lint (tools-tests)` (docs/conventions/github-actions.md →
-  # "Required status checks"). A `push` run skips it, having no hook cache to
-  # warm.
+  # "Required status checks"), so the suite's shards run in parallel inside
+  # this one job rather than as a matrix, which would rename the check. A
+  # `push` run skips it, having no hook cache to warm.
   #
   # The setup keeps what the suite had in `lint`, less the `pnpm install`:
   # the Rust toolchain, Node and the pnpm binary stay because tools branch on
@@ -339,7 +340,13 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends zsh
-    - if: |
+    # The shards of the two slow trees run four at a time, one per vCPU of
+    # the runner, each one's output printed whole when it ends
+    # (.claude/make/agent.mk → `TOOLS_JOBS`).
+    - env:
+        MAKEFLAGS: '--output-sync=target'
+        TOOLS_JOBS: '4'
+      if: |
         steps.reach.outputs.hit == 'true'
       run: 'make tools-tests'
 name: 'Lint'
