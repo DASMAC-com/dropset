@@ -5,10 +5,10 @@
 //! in tick indexes is 88 times the spacing; the current array is the one
 //! holding the current tick, its start computed by the core crate's own
 //! function. The held set is six arrays: the current one, two below and
-//! three above, less any start the program would refuse. Selling A walks
-//! the current array and two below; buying A walks the current and two
-//! above, or the three above the current one when the current tick sits
-//! within one tick spacing of the current array's end (the shift).
+//! three above, less any start the program would refuse. A swap A to B
+//! walks the current array and two below; B to A walks the current and
+//! two above, or the three above the current one when the current tick
+//! sits within one tick spacing of the current array's end (the shift).
 //!
 //! Everything here is plain values: the adapter asks for the arrays a
 //! move leaves `Pending` and lands each read with `HeldSet::land`.
@@ -57,7 +57,7 @@ pub struct HeldArray {
 
 /// The width of one array in tick indexes: 88 times the tick spacing.
 /// `None` for a spacing of zero, which holds no array.
-pub fn width(tick_spacing: u16) -> Option<i32> {
+fn width(tick_spacing: u16) -> Option<i32> {
     if tick_spacing == 0 {
         return None;
     }
@@ -67,7 +67,7 @@ pub fn width(tick_spacing: u16) -> Option<i32> {
 /// The start of the array holding `tick`, by the core crate's own
 /// function. `None` for a spacing of zero, or a tick outside the range a
 /// pool's current tick can hold, where the crate's math could overflow.
-pub fn start_of(tick: i32, tick_spacing: u16) -> Option<i32> {
+fn start_of(tick: i32, tick_spacing: u16) -> Option<i32> {
     if tick_spacing == 0 || !(LOWEST_CURRENT_TICK..=MAX_TICK_INDEX).contains(&tick) {
         return None;
     }
@@ -93,7 +93,7 @@ fn step(start: i32, width: i32, offset: i32) -> Option<i32> {
 /// The starts held for a pool whose current tick is `tick`, ascending: the
 /// current array, two below and three above, less any start the program
 /// would refuse. `None` where `start_of` is.
-pub fn held_starts(tick: i32, tick_spacing: u16) -> Option<Vec<i32>> {
+fn held_starts(tick: i32, tick_spacing: u16) -> Option<Vec<i32>> {
     let width = width(tick_spacing)?;
     let current = start_of(tick, tick_spacing)?;
     Some(
@@ -110,7 +110,7 @@ pub fn held_starts(tick: i32, tick_spacing: u16) -> Option<Vec<i32>> {
 /// above, since the program then walks the three above the current one and
 /// the current array has no usable tick left above the price. The walk
 /// ends at the first start the program would refuse.
-pub fn walk_starts(tick: i32, tick_spacing: u16, a_to_b: bool) -> Option<Vec<i32>> {
+fn walk_starts(tick: i32, tick_spacing: u16, a_to_b: bool) -> Option<Vec<i32>> {
     let width = width(tick_spacing)?;
     let current = start_of(tick, tick_spacing)?;
     let next = current.checked_add(width)?;
@@ -278,7 +278,7 @@ impl HeldSet {
 }
 
 #[cfg(test)]
-#[allow(
+#[expect(
     clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
     clippy::panic,
@@ -390,6 +390,18 @@ mod tests {
     }
 
     #[test]
+    fn the_shift_is_cut_short_by_the_high_bound() {
+        // In the array below the top one, 439,232 + 64 reaches 439,296:
+        // the shift walks up, and stops before 444,928, past the bound.
+        let set = read_set(439_232);
+        assert_eq!(set.current(), 433_664);
+        assert_eq!(
+            handed_starts(set.handed(439_232, false)),
+            vec![433_664, 439_296]
+        );
+    }
+
+    #[test]
     fn the_walk_low_stops_at_the_bound() {
         let set = read_set(MIN_TICK_INDEX);
         assert_eq!(
@@ -405,7 +417,7 @@ mod tests {
             handed_starts(set.handed(100, true)),
             vec![0, -5_632, -11_264]
         );
-        // No shift selling A, however near the top of the array.
+        // No shift A to B, however near the top of the array.
         assert_eq!(
             handed_starts(set.handed(WIDTH - 1, true)),
             vec![0, -5_632, -11_264]
