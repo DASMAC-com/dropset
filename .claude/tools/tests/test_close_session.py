@@ -715,13 +715,15 @@ class LeftoverTests(unittest.TestCase):
 
     def test_main_marks_the_tab_only_after_a_clean_dry_run(self):
         argv = ["close_session.py", "--state", "Done", "--dry-run", "--mark-done-ask"]
-        for rc, result, marked in (
-            (0, {"dry_run": True, "client_pid": None}, True),
-            (1, {"dry_run": True, "client_pid": None}, False),
-            (0, {"dry_run": True, "client_pid": None, "end": True}, False),
+        # A real worktree Done close's dry run reports ``end: true`` too.
+        worktree = {"dry_run": True, "client_pid": None, "end": True}
+        for rc, result, marked, flags in (
+            (0, worktree, True, []),
+            (1, dict(worktree), False, []),
+            (0, dict(worktree), False, ["--end", "--issue", "ENG-1"]),
         ):
             with (
-                mock.patch("sys.argv", argv),
+                mock.patch("sys.argv", [*argv, *flags]),
                 mock.patch.object(close_session, "close", return_value=(rc, result)),
                 mock.patch.object(
                     close_session.iterm_api, "mark_done_ask", return_value="marked"
