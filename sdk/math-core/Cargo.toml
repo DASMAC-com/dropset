@@ -1,6 +1,6 @@
 # Solana-free, consensus-critical eCLOB arithmetic.
 #
-# interface.md § SDK (spine B): the on-chain crates can't target wasm32 and
+# interface/sdk.md § SDK (spine B): the on-chain crates can't target wasm32 and
 # a hand-mirrored TS port is rejected, so the consensus math — the `Price`
 # codec, the pure matcher arithmetic, and the share/NAV/PnL kernels — lives
 # here once, consumed directly by the on-chain program AND the Rust SDK and

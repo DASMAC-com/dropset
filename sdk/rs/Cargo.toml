@@ -1,6 +1,6 @@
 # Dropset Rust SDK — off-chain client for MM bots, routers, and indexers.
 #
-# Spine A (interface.md § SDK): the Codama-generated client under
+# Spine A (interface/sdk.md § SDK): the Codama-generated client under
 # `src/generated` (instruction builders, account codecs, PDA helpers).
 # Spine B: the solana-free shared math — the `Price` codec + consensus
 # arithmetic in `dropset-math-core`, and the off-chain account-layout mirror

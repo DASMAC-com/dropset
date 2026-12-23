@@ -1,6 +1,6 @@
 // Codama codegen for the Dropset clients.
 //
-// Pipeline (interface.md § SDK, spine A): the checked-in `anchor-next`
+// Pipeline (interface/sdk.md § SDK, spine A): the checked-in `anchor-next`
 // IDL -> a Codama tree -> TypeScript (`@solana/kit`) and Rust clients
 // (instruction builders, account / event codecs, PDA helpers).
 //
@@ -68,7 +68,7 @@ const PROFILE_BYTES = 2 * N_LEVELS * LEVEL_BYTES;
 
 // The renderers emit codecs for `definedTypes` but not for `program.events`,
 // so every `#[event]` in the IDL would otherwise go without a codec.
-// interface.md §1/§2 puts event decoding in the SDK's remit (a consumer
+// interface/events.md §1/§2 puts event decoding in the SDK's remit (a consumer
 // strips the `[tag][discriminator]` envelope, then the Codama struct codec
 // decodes the borsh body). Inject each event's struct
 // as a defined type — dropping the discriminator prefix, since the codec

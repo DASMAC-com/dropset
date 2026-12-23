@@ -48,7 +48,7 @@ pub const USAGE: &str = "usage: dropset-admin --config <path> <command> [args]
 
 Every command reads once, prints its plan, and sends only on a typed `yes`.
 The config is a TOML file of addresses and one 1Password reference; see
-docs/interface.md, \"The admin tool\".
+docs/interface/admin-tool.md, \"The admin tool\".
 
 commands:
   ";

@@ -17,7 +17,7 @@ use instructions::*;
 pub use state::*;
 
 // The `Price` codec lives in the solana-free `dropset-math-core` crate
-// (interface.md § SDK) so the on-chain engine, the Rust SDK, and the WASM
+// (interface/sdk.md § SDK) so the on-chain engine, the Rust SDK, and the WASM
 // client all share one implementation. Re-exported at the crate root so
 // existing `crate::Price` paths keep resolving.
 pub use dropset_math_core::Price;

@@ -7,7 +7,7 @@
 //! (`sdk/math-core/tests/share_conformance.rs`) and TS
 //! (`sdk/ts/src/share.conformance.test.ts`).
 //!
-//! Scope (interface.md §6B): the consensus-critical share kernels — the
+//! Scope (interface/sdk.md §6B): the consensus-critical share kernels — the
 //! seeding `isqrt`, single-leg deposit sizing, the pro-rata withdrawal
 //! slice, the perf-fee mint, realized-PnL crystallization, and the
 //! shares-weighted cost-basis merge. These run on-chain; the off-chain

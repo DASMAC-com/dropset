@@ -27,7 +27,7 @@
 //!   spot rate. Titan also checks that the price brackets each chord of
 //!   the output curve within two output atoms; a chord crossing a level
 //!   boundary can exceed that where one input atom buys many output atoms
-//!   (`docs/interface.md`, "The Titan module").
+//!   (`docs/interface/venues-and-integrators.md`, "The Titan module").
 //!
 //! | `TradingVenue` method        | Here                                       |
 //! | ---------------------------- | ------------------------------------------ |

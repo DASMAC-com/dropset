@@ -99,7 +99,6 @@ FROZEN_DOCS: dict[str, int] = {
     "docs/ci.md": 85_405,
     "docs/dashboards.md": 47_311,
     "docs/data-feeds.md": 156_609,
-    "docs/interface.md": 62_735,
     "docs/market-calendar.md": 59_832,
     "docs/market-making.md": 75_487,
 }

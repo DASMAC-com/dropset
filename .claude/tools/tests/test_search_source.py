@@ -472,7 +472,7 @@ class GlobFilterTests(unittest.TestCase):
 
     def test_an_exact_path_selects_only_that_file(self):
         self.write("docs/fx-survey.md", "# Wanted\n")
-        self.write("docs/interface.md", "# Unwanted\n")
+        self.write("docs/interface/sdk.md", "# Unwanted\n")
         out = ss.search("^# ", self.root, globs=("docs/fx-survey.md",))
         self.assertEqual(out["files"], ["docs/fx-survey.md"])
 

@@ -51,9 +51,9 @@ clean:
 # === Toolchain & prerequisite checks ===
 
 # The exact anchor-cli the program is built and its IDL generated with —
-# interface.md § SDK, CI discipline, which is the canonical statement of how
-# the program is built. The Tests workflow's ANCHOR_VERSION mirrors it, and a
-# drift fails check-anchor there. Bump that workflow's PLATFORM_TOOLS_VERSION
+# interface/sdk.md § SDK, CI discipline, which is the canonical statement of
+# how the program is built. The Tests workflow's ANCHOR_VERSION mirrors it, and
+# a drift fails check-anchor there. Bump that workflow's PLATFORM_TOOLS_VERSION
 # with it, to the new CLI's default platform-tools release.
 ANCHOR_CLI_VERSION := 1.2.2
 
@@ -308,7 +308,7 @@ tls-distrust-check:
 
 # Regenerate the checked-in IDL from the program, with the exactly pinned
 # anchor-cli (ANCHOR_CLI_VERSION) that is part of the IDL-diff baseline —
-# interface.md § SDK, CI discipline.
+# interface/sdk.md § SDK, CI discipline.
 # Depend on program-keypair (like program: does) so the canonical
 # keys/AAAA.json is staged before the build — otherwise anchor syncs
 # declare_id! and the IDL `address` to a throwaway build keypair.
@@ -1386,7 +1386,7 @@ deps-audit:
 	python3 .claude/tools/deps_audit.py --install $(ARGS)
 
 # The stable crates.io anchor-cli, at the exact ANCHOR_CLI_VERSION. How it
-# relates to the program crate's anchor-lang pin: interface.md § SDK, CI
+# relates to the program crate's anchor-lang pin: interface/sdk.md § SDK, CI
 # discipline.
 .PHONY: install-anchor
 install-anchor:

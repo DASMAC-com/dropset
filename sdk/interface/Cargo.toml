@@ -1,6 +1,6 @@
 # Solana-free, off-chain account-layout mirror + eCLOB book simulator.
 #
-# interface.md § SDK: the off-chain half of the shared math. `layout`
+# interface/sdk.md § SDK: the off-chain half of the shared math. `layout`
 # mirrors the on-chain market account so a client can zero-copy decode the
 # `Vault` slab the IDL can't describe, and `matching::simulate_swap`
 # reconstructs the book and simulates a fill for routers / depth endpoints.

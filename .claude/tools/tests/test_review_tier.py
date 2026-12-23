@@ -234,7 +234,7 @@ class GateTests(unittest.TestCase):
             ".claude/skills/a/SKILL.md",
         ):
             self.assertTrue(self.gates(path)["freshness"]["fires"], path)
-        self.assertFalse(self.gates("docs/interface.md")["freshness"]["fires"])
+        self.assertFalse(self.gates("docs/interface/sdk.md")["freshness"]["fires"])
 
     def test_a_new_top_level_tree(self):
         g = self.gates("tui/a.rs", "vault/src/lib.rs", "Makefile", base={"tui"})

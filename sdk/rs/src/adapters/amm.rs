@@ -61,7 +61,7 @@ pub const LABEL: &str = "Dropset";
 ///
 /// Constant **per fill**: the whole book is one market account, so a take
 /// never grows its account list with the number of levels or vaults it
-/// crosses (interface.md § 4, "not account-hungry"). That is the property
+/// crosses (interface/venues-and-integrators.md § 4, "not account-hungry"). That is the property
 /// routers depend on. It is *not* a promise the number never changes: it
 /// counts whichever take the router path builds and has changed with it, so
 /// a router pinning a literal rather than reading this constant would break.
@@ -256,7 +256,7 @@ impl DropsetAmm {
 
     /// Accounts to refresh before quoting (`get_accounts_to_update` /
     /// `update_state`). The whole book lives in the single market account,
-    /// so quoting only needs that one refreshed (interface.md § 4: the
+    /// so quoting only needs that one refreshed (interface/venues-and-integrators.md § 4: the
     /// take is "not account-hungry").
     pub fn accounts_to_update(&self) -> Vec<Pubkey> {
         vec![self.market_key]

@@ -636,7 +636,7 @@ mod tests {
     /// arithmetic, which the quote must match, so no reported price can
     /// absorb it. Titan's suite allows the two atoms only; where one input
     /// atom buys many output atoms, an interval crossing a level boundary
-    /// can exceed it. `docs/interface.md` records the limit.
+    /// can exceed it. `docs/interface/venues-and-integrators.md` records the limit.
     #[test]
     fn marginal_rate_brackets_every_chord() {
         let mut rng = Rng(0x006d_7674);

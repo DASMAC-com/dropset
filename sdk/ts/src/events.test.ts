@@ -276,7 +276,7 @@ test('a generated Borsh codec ignores a wider body, unlike the Rust decoder', ()
   // than leave it implied: the Rust
   // `a_wider_body_than_this_build_reads_is_rejected` returns `TrailingBytes`
   // for this body, while the fixed-size generated codec reads its prefix. See
-  // `interface.md` §2, "Decode strictness".
+  // `interface/events.md` §2, "Decode strictness".
   const body = getSetTakerFeeEventEncoder().encode({
     market: SOME_ADDRESS,
     takerFee: 7,
@@ -392,7 +392,7 @@ test('events are collected across sets and around unrelated instructions', () =>
 test('trailing bytes past the fixed-size fill body are tolerated', () => {
   // The decoder documents this bytemuck-`FillEvent`-only allowance, so pin it
   // rather than leaving the branch unexercised. The Rust decoder is strict
-  // here and returns `TrailingBytes`; see `interface.md` §2, "Decode
+  // here and returns `TrailingBytes`; see `interface/events.md` §2, "Decode
   // strictness".
   const exact = envelope(sampleEvent());
   const padded = new Uint8Array(exact.length + 16);

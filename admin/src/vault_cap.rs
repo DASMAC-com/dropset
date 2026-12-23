@@ -15,7 +15,8 @@ use solana_pubkey::Pubkey;
 /// The highest cap the program accepts: its `MAX_VAULTS_PER_MARKET_BOUND`,
 /// copied here because the tool does not depend on the program crate. A
 /// higher one is rejected with `InvalidMaxVaultsPerMarket`. [`HELP`] and
-/// docs/interface.md spell the range out, so a change here changes both.
+/// docs/interface/admin-tool.md spell the range out, so a change here
+/// changes both.
 pub const MAX_VAULT_CAP: u8 = 10;
 
 /// The help text the command prints.

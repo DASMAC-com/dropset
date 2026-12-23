@@ -142,7 +142,7 @@ fn native_simulate_swap_matches_vectors() {
 ///
 /// The count is pinned **exactly**, and the domain predicates are applied
 /// to the expiry cases *only*. Both matter: a `>=` bound tolerates losing
-/// cases without anyone noticing the prose in `docs/interface.md` has gone
+/// cases without anyone noticing the prose in `docs/interface/sdk.md` has gone
 /// stale, and a domain search over *all* names would be satisfied by an
 /// unrelated case that merely happens to contain "slot".
 #[test]

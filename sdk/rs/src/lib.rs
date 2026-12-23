@@ -1,6 +1,6 @@
 //! `dropset-sdk` — off-chain Rust client for the Dropset eCLOB program.
 //!
-//! Two spines (interface.md § SDK):
+//! Two spines (interface/sdk.md § SDK):
 //!
 //! - **Generated client** ([`generated`]): the Codama output — instruction
 //!   builders, account codecs, PDA helpers, program constants. Regenerate
