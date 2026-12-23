@@ -504,8 +504,8 @@ endef
 # provider's key. The binary reads it itself with `op read`, then `op
 # signout`, and refuses a literal URL without echoing it (excepted: a loopback
 # one for the rehearsal, and the public endpoint for a watch-only session —
-# see `mainnet-demo`); DROPSET_OP_ACCOUNT, from the environment, the
-# collectors' enclave file or else the dev config (see `OP_ACCT` below), is
+# see `mainnet-demo`); DROPSET_OP_ACCOUNT, from the collectors' enclave file,
+# the environment or else the dev config (see `OP_ACCT` below), is
 # passed through when set so `op` knows which account to read.
 # See docs/conventions/frontend-and-cockpit-keys.md, "The cockpit's mainnet
 # RPC URL".
@@ -1077,8 +1077,8 @@ FX_ENV = infra/localnet/secrets.local.env
 # rewrites the variable on first expansion, so only a target that uses the
 # account pays for it, and it is not exported, so no other recipe does. A failed
 # or empty read (a fresh clone with no dev config, CI) leaves it empty, and make
-# passes no account, as before. `dev_config.py shell` prints one zsh-quoted
-# `name=value` line; the name and any quotes are stripped here.
+# passes no account. `dev_config.py shell` prints one zsh-quoted `name=value`
+# line; the name and its single quotes are stripped here.
 DEV_OP_ACCOUNT = $(strip $(subst ',,$(patsubst \
 	secrets_onepassword_account_ref=%,%,$(shell python3 \
 	.claude/tools/dev_config.py shell secrets.onepassword_account_ref \

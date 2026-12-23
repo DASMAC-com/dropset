@@ -57,7 +57,8 @@ a 1Password prompt). It runs `op read <reference>` as a direct
 subprocess, with fixed arguments, no shell and a timeout, adding
 `--account` from `DROPSET_OP_ACCOUNT` when that is set;
 `make tui-mainnet` passes the make variable of that name into the
-cockpit's environment. The result
+cockpit's environment (its sources: "Where the 1Password account comes
+from" below). The result
 is held in memory and handed to the RPC client, never placed in the
 process environment, written to a file or printed. Then it runs
 `op signout` for the same account, before the typed confirmation and
@@ -102,22 +103,23 @@ already runs as the operator.
 ## Where the 1Password account comes from
 
 `op` refuses to read on a machine signed in to more than one account
-unless it is told which, so every make target that runs `op` (the
-cockpit, the frontend's `op run`, the collectors' bring-up) passes
-`DROPSET_OP_ACCOUNT` when it has one. Make takes the first of:
+unless it is told which, so every make target that reaches `op` passes
+`DROPSET_OP_ACCOUNT` when it has one: as `--account` to the frontend's
+and the collectors' `op run`, and in the cockpit's environment, whose
+binary runs `op` itself. Make takes the first of:
 
+1. the **collectors' enclave file**, `infra/localnet/secrets.local.env`,
+   which make includes, so a line there overrides an export;
 1. the **environment**, when the variable is exported (CI, a
    container);
-1. the **collectors' enclave file**, `infra/localnet/secrets.local.env`,
-   which make includes, so a line there overrides an export, as it
-   always has;
 1. the **dev config's** `secrets.onepassword_account_ref`, the account
    the launcher's own secret reads use, read through `dev_config.py`
    only when a target expands the variable.
 
-When none of them names one (a fresh clone with no dev config, CI),
-make passes no account and no target fails for it. The profile need
-not export the variable.
+A source that sets the variable empty still counts, and stops the
+lookup there. When none of them sets it and the dev config yields
+nothing (a fresh clone with no dev config, CI), make passes no account
+and no target fails for it. The profile need not export the variable.
 
 A **bare run** (`cargo run`, a built binary) bypasses make, and no
 product binary reads the dev config, so with the variable unset it

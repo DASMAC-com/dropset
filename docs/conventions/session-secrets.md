@@ -113,7 +113,11 @@ through the reader's `shell` subcommand, into function locals (`_dropset_cfg`),
 so no child inherits config, and a tool or hook reads the file itself
 (`dev_config.get`). An edit to the file reaches the next read; a launch's pinned
 rows (the model tiers, the Bedrock region, the `[secrets]` coordinates) are read
-once, by the launcher, so they reach the next launch.
+once, by the launcher, so they reach the next launch. The one other reader of a
+`[secrets]` coordinate is the Makefile, which reads
+`secrets.onepassword_account_ref` itself as its unexported `DROPSET_OP_ACCOUNT`
+default, at each make run that expands it
+(`frontend-and-cockpit-keys.md` → "Where the 1Password account comes from").
 
 **The config's shape is committed; its values are not.**
 `.claude/config/dev.manifest.json` has one row per key: kind, default, required
