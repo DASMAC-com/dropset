@@ -87,11 +87,12 @@ OPERATOR_PROMPT_STAMP="${ITERM_OPERATOR_PROMPT_STAMP:-/tmp/iterm-operator-prompt
 # with no boot prompt under-counts the operator's first prompt, the safe side.
 boot_prompt_path() { printf '%s%s.boot' "$STATE_PREFIX" "$1"; } # $1 = tty base
 
-# Whether this session is a board tab, the scheduler's, curator's or analyst's:
+# Whether this session is a board tab, the scheduler's, curator's or auditor's:
 # `$DROPSET_DAILY_KIND`, which each board-role launcher exports into the client.
 daily_tab() {
   case "${DROPSET_DAILY_KIND:-}" in
-    schedule | curate | analyze) return 0 ;;
+    # `analyze`: REMOVE-ALIAS(ENG-2989), the pre-rename kind of an older tab.
+    schedule | curate | audit | analyze) return 0 ;;
   esac
   return 1
 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """What still connects an MCP server to a session beyond its launch set.
 
-The upkeep pass's ``mcp-servers`` row (its checks step) runs this with
-``--json`` and hands the findings to the analyst as one item, shown only when
+The startup pass's ``mcp-servers`` row (its checks step) runs this with
+``--json`` and hands the findings to the auditor as one item, shown only when
 there is at least one. It READS; it never changes a setting. Two kinds, each a
 server that connected OUTSIDE the role's knob:
 
@@ -44,7 +44,7 @@ from verb_check import VerbCheckError
 REPO = Path(__file__).resolve().parents[2]
 SUBSTRATE = Path(".claude/session-substrate")
 RECORD_SUFFIX = ".servers"
-#: Seconds the body reads may take in all, inside the upkeep pass's bound.
+#: Seconds the body reads may take in all, inside the startup pass's bound.
 BODY_READ_BUDGET = 60.0
 SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
 PROJECT_FLAGS = ("enableAllProjectMcpServers", "enabledMcpjsonServers")
@@ -71,7 +71,7 @@ def record_findings(repo: Path, body_names=body_servers) -> list[str]:
     body's are the launch set, so only the rest are surplus."""
     base = repo / SUBSTRATE
     out = []
-    # The reads are serial and the upkeep pass bounds this whole tool, so past
+    # The reads are serial and the startup pass bounds this whole tool, so past
     # the budget the remaining records stay listed, as an unreadable body does.
     deadline = time.monotonic() + BODY_READ_BUDGET
     for directory in (base, base / "sessions"):

@@ -1410,13 +1410,13 @@ dashboard-sql-lint:
 	python3 market-data/grafana/tools/dashboard_sql.py lint
 
 # Dependency advisories: `cargo audit` (built at a pinned version on first use;
-# the unattended upkeep pass never installs), `pnpm audit --prod` and GitHub's
+# the unattended startup pass never installs), `pnpm audit --prod` and GitHub's
 # advisory database over the pinned actions, ranked by severity with the top
 # five shown; `ARGS=--full` lists every one. Standing exceptions are local
 # state in the ignore store (.claude/.deps-audit-ignores/ in the base checkout),
 # one reason and expiry per id. Deliberately no CI gate:
 # the Solana crate graph carries standing unfixable RustSec warnings. The daily
-# upkeep pass prints its one-line summary with the delta since the last run.
+# startup pass prints its one-line summary with the delta since the last run.
 .PHONY: deps-audit
 deps-audit:
 	python3 .claude/tools/deps_audit.py --install $(ARGS)

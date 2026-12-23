@@ -22,8 +22,8 @@ its own token names `Helper` as a third part (`[Task/Bedrock/Helper]`), the
 **tier part**, which is for a task with very little in it and carries a
 `**Tier**:` rationale line in the brief. The token
 `Plan` is the name the issue token will carry; until the code changes, the
-token and skill still read `[Architect/…]` and `architect`, and the auditor
-is the session the `analyze` skill runs today, still called the analyst there.
+token and skill still read `[Architect/…]` and `architect`; the auditor is
+the session the `audit` skill runs.
 
 ## Role
 

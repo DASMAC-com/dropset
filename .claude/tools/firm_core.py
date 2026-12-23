@@ -1,7 +1,7 @@
 # cspell:word RDWR
 """Permission-rule generalization and coverage — the source of truth.
 
-Pure-stdlib helpers behind ``allowlist.py`` (the firming and upkeep reader)
+Pure-stdlib helpers behind ``allowlist.py`` (the firming and startup reader)
 and ``hook_wiring.py``. Turns a just-approved tool call into the
 reusable allow-rule it should have been (``generalize``), decides whether an
 allowlist already covers a rule (``is_covered``), and flags the two dangerous

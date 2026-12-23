@@ -43,7 +43,7 @@ doc in ``FROZEN_DOCS``.
 subject above ``WATCH_PERCENT`` of its cap, so a file nearing the cap is
 flagged on every lint run before it blocks a commit. ``--utilization`` prints
 size, cap and percent for every subject and exits nonzero listing each one
-above the watch; the upkeep pass parses its rows, and ``trim_levers.py`` calls
+above the watch; the startup pass parses its rows, and ``trim_levers.py`` calls
 ``utilization()`` directly.
 
 **The branch's delta.** ``--changed [--base main]`` measures only the subjects

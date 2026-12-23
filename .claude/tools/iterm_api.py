@@ -110,7 +110,7 @@ PER_TAB_TIMEOUT_SECONDS = 10
 #: a malformed `ps` answer cannot loop forever.
 CALLER_TTY_MAX_HOPS = 32
 
-#: The iTerm user variable the `schedule`, `curate` and `analyze` launchers set, and
+#: The iTerm user variable the `schedule`, `curate` and `audit` launchers set, and
 #: their values. Read here to place new tabs before the daily-role tabs resting
 #: last; `iterm-reorder.py` reads the same pairs to keep them there.
 #: In reading order: a tab whose panes carry two reads as the first. The `issue`
@@ -119,8 +119,11 @@ CALLER_TTY_MAX_HOPS = 32
 ROLE_VARIABLE = "user.dropset_role"
 PLAN_ROLE = "plan"
 CURATE_ROLE = "curate"
-ANALYZE_ROLE = "analyze"
-DAILY_ROLES = (CURATE_ROLE, PLAN_ROLE, ANALYZE_ROLE)
+AUDIT_ROLE = "audit"
+#: REMOVE-ALIAS(ENG-2989): the auditor's pre-rename role, which a tab opened before
+#: the rename still carries, read as the new one.
+LEGACY_ROLES = {"analyze": AUDIT_ROLE}
+DAILY_ROLES = (CURATE_ROLE, PLAN_ROLE, AUDIT_ROLE)
 
 #: The attend-mark script, shared by both launchers.
 ATTEND_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "iterm-attend.sh"
@@ -732,7 +735,8 @@ async def _tab_role(tab) -> str | None:
     found = set()
     for session in getattr(tab, "sessions", None) or []:
         try:
-            found.add(await session.async_get_variable(ROLE_VARIABLE))
+            role = await session.async_get_variable(ROLE_VARIABLE)
+            found.add(LEGACY_ROLES.get(role, role))
         except Exception:  # noqa: BLE001 - an unreadable role is no daily-role tab
             continue
     return next((role for role in DAILY_ROLES if role in found), None)
@@ -749,8 +753,8 @@ def insert_index(tab_roles: list[str | None], role: str | None) -> int | None:
 
     * The curator's (``curate``) goes LAST, where Command-9 reaches it.
     * Any other daily role goes just before the last curator tab, so a
-      later one lands nearest the curator: the pre-launch's `curate + analyze`
-      batch, then a dispatched `schedule`, rests as curate, plan, analyze from
+      later one lands nearest the curator: the pre-launch's `curate + audit`
+      batch, then a dispatched `schedule`, rests as curate, plan, audit from
       the end, and any other order is the reorderer's to repair. With no
       curator tab a daily role takes a worker's place.
     * Everything else goes just before the run of daily-role tabs resting
@@ -781,8 +785,8 @@ async def _open_and_type(
     ``tab_roles`` is the window's from :func:`_tab_roles`, or None to append
     every tab; ``roles`` the daily role each command's tab will carry. Each new
     tab's role is booked into ``tab_roles`` as it is created, since its shell
-    has not set the variable yet — so a ``plan + analyze`` batch puts the
-    analyst before the scheduler tab it just opened.
+    has not set the variable yet — so a ``plan + audit`` batch puts the
+    auditor before the scheduler tab it just opened.
     """
     roles = list(roles or [])
     for index, command in enumerate(commands):

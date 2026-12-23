@@ -565,7 +565,7 @@ class WaitSectionTests(DigestFixture):
         wait = text.split("## Wait")[1].split("## Flows")[0]
         self.assertIn("Queue profile by hour (depth / longest wait): 03h 2/300s", wait)
         self.assertIn("memory refusals 1; peak in_use 33.0 GiB", wait)
-        self.assertIn("**For the analyst**", wait)
+        self.assertIn("**For the auditor**", wait)
         self.assertEqual(self.twin()["wait"]["launches"], 1)
 
 
@@ -1125,7 +1125,7 @@ class RecordKindTests(unittest.TestCase):
         launch = {"kind": "claude"}
         for role in ("task", "architect", "chore"):
             self.assertEqual(sd.record_kind(role, launch), "claude")
-        for role in ("curate", "schedule", "analyze", None):
+        for role in ("curate", "schedule", "audit", None):
             self.assertIsNone(sd.record_kind(role, launch))
 
 
@@ -1189,7 +1189,7 @@ class SessionRecordTests(DigestFixture):
             ("schedule", "schedule", None, None),
             ("architect", "architect", None, None),
             ("curate", "curate", None, None),
-            ("analyze", "analyze", None, None),
+            ("audit", "audit", None, None),
         )
         for i, (command, role, cwd, tier) in enumerate(cases):
             with self.subTest(role=role):

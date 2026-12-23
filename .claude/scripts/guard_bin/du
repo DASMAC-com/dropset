@@ -8,12 +8,12 @@
 """The `du` every zsh-driven suite reaches first on PATH (`hermetic_env`).
 
 A launcher a case forgets to stub can reach the real disk report (the
-upkeep pass's disk step), whose dozen concurrent `du` probes walk the
+startup pass's disk step), whose dozen concurrent `du` probes walk the
 operator's home: a load of 44 from two concurrent `make tools-tests` runs.
 This refuses any path outside `DROPSET_DU_GUARD_ROOT`, the temp root, before it
 is walked, and names it on stderr; a path inside the root runs the real
 `du`. A backstop for `du` alone: the report also walks directories in
-Python, so the protection is each suite's `_dropset_upkeep` stub, and this only
+Python, so the protection is each suite's `_dropset_startup` stub, and this only
 catches a missed one's `du` probes.
 """
 

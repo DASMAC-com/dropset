@@ -38,7 +38,7 @@ is read from an ``eng-###`` or ``worktree-###`` branch; any other branch (a
 pre-rename ``worktree-ceo-…``) must pass ``--issue``. ``--keep-worktree`` is the report-only ending — the same gates
 and state write, with the removal left to the operator. It is **required** for
 any state other than Done / Canceled: removing a worktree whose issue still
-reads as live is the stranding this tool exists to prevent, and ``upkeep``
+reads as live is the stranding this tool exists to prevent, and ``startup``
 would never collect it.
 
 ``--park`` ends a session whose reviewed PR is **held** — behind another PR or
@@ -123,7 +123,7 @@ clean, pushed, ledger and PR gates it would skip. It takes an optional
 ``claude`` ancestor running in this checkout, refusing before any write), writes
 the state, appends the cost line to the issue (with no issue, it is only
 printed), then runs the last step — the chore's close (and, with no
-``--state``, its pause), and the analyst's, scheduler's and curator's end with
+``--state``, its pause), and the auditor's, scheduler's and curator's end with
 no issue. A failed write exits 1, so the client stays to show why; a failed
 append (the state landed) keeps the client too, with the tab still signalled
 and the close logged. A park, and a chore's stateless ``--end`` at a pause, are
@@ -160,12 +160,12 @@ a confirmed write are the branch's PR notification threads dismissed
 (``pr_notifications``, best-effort — a failure is a note; every thread goes,
 those the queue watcher held for a reply included, since the ``post-merge``
 skill answered them before its close) and, when removing, ``make clean`` run in
-the tree so its build trees free their disk now rather than at the next upkeep
+the tree so its build trees free their disk now rather than at the next startup
 pass (best-effort too; ``reclaimed`` says whether it ran clean), then the
 worktree unlocked, removed **without** ``--force``, and its branch deleted. A
 removal that fails after the write re-locks the tree and exits 2. The issue
 is resolved by then (a removal follows only a Done or
-Canceled write), so ``upkeep`` passes the tree to the pruner as a closed name:
+Canceled write), so ``startup`` passes the tree to the pruner as a closed name:
 no upstream and unpushed work no longer hold it, and the restored lock goes
 stale once this session exits, so the next pass collects it. The exit-2 note
 says so, and how to remove it by hand sooner.
@@ -266,7 +266,7 @@ REPO = "DASMAC-com/dropset"
 TIMEOUT = 60
 # `eng-<n>` (the launch helper's branch, or `init-pr`'s rename), or the
 # CLI's `worktree-<n>` where the helper could not pre-create it — the same
-# set `upkeep.BRANCH_RE` ties to an issue.
+# set `startup.BRANCH_RE` ties to an issue.
 ISSUE_BRANCH_RE = re.compile(
     r"^(?:worktree-)?(?:eng-)?(\d+)$", re.IGNORECASE | re.ASCII
 )
@@ -794,7 +794,7 @@ def dismiss_threads(run: Runner, prs: list[dict], result: dict) -> None:
 
 def reclaim(run: Runner, worktree: str, result: dict) -> None:
     """``make clean`` in the tree being removed, so its multi-GB ``target/``
-    and ``node_modules`` go now rather than at the next upkeep pass — a
+    and ``node_modules`` go now rather than at the next startup pass — a
     removal that then fails (exit 2) still leaves the disk reclaimed. The
     target deletes only ignored build trees (never ``cargo clean``, which would
     wipe the shared pool). Best-effort: a failure is a note, never a lost
@@ -1333,7 +1333,7 @@ def close(
     why = remove(run, base, worktree, branch, lock, result["notes"], admitted)
     if why is not None:
         result["notes"].append(
-            f"{why}; upkeep's next pass collects it once this session exits "
+            f"{why}; startup's next pass collects it once this session exits "
             "(the issue is closed, so only a live lock holds it), or remove it "
             f"by hand from the base checkout (git worktree remove {worktree})"
         )

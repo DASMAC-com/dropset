@@ -41,8 +41,8 @@ git-ignored and survives an overnight resume. Never write a working
 file to a temp root, the client's scratchpad, the top level of the
 checkout's `.claude/` or a fixed shared name. A worktree's scratch
 goes with the worktree; a base session's is due for the purge 7 days
-after its last write (the upkeep purge's `scratch` bucket, removed at
-the analyst's purge ask).
+after its last write (the startup purge's `scratch` bucket, removed at
+the auditor's purge ask).
 
 <!-- render:end task-scratch -->
 
@@ -113,8 +113,8 @@ read, which tests verification, not signing.
 
 A `failed` step is best-effort and never stops the run: `mute` fails without the
 `notifications` scope (the note names the refresh for every missing scope, which
-an attended upkeep pass runs; its notification sweep catches the rest once the
-issue closes — the analyst's `upkeep.py prune --apply`, or by hand);
+an attended startup pass runs; its notification sweep catches the rest once the
+issue closes — the auditor's `startup.py prune --apply`, or by hand);
 `linear_state` — say so; `install` — re-run
 `python3 .claude/tools/run_quiet.py -- pnpm --dir frontend install` by hand,
 since the `biome` and `tsc` hooks fail the first full `make lint` without it;

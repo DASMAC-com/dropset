@@ -50,7 +50,7 @@ python3 .claude/tools/iterm_deploy.py --apply  # link, then restart monitors
 
 **The deploy is a pointer, the same shape as `init.zsh`.** The local config
 holds only a link and the code is whatever the base checkout's `main` has, so a
-fast-forward (which the upkeep pass does) *is* the deploy. A copy drifts: it
+fast-forward (which the startup pass does) *is* the deploy. A copy drifts: it
 keeps running behind `main`, so a merged fix never reaches it. `--apply` moves
 each copy into a timestamped `.pre-symlink-<stamp>/` backup beside it rather
 than deleting it. It links `iterm-reorder.py` into iTerm2's `AutoLaunch/` folder

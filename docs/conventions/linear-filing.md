@@ -153,8 +153,8 @@ time. Like the other fields it never starts with a bare `name.ext`.
 
 ## Dependency bump tasks
 
-The analyst files them daily with `deps_bumps.py`, from the advisory list the
-upkeep pass writes; it bumps nothing itself. Only a live **high** or
+The auditor files them daily with `deps_bumps.py`, from the advisory list the
+startup pass writes; it bumps nothing itself. Only a live **high** or
 **critical** advisory with a patched release files: one with no fix is listed as
 awaiting a fix, and lower bands stay a count. **One task per ecosystem** (Rust,
 JavaScript and the pinned GitHub Actions, the three scanned; Python takes its

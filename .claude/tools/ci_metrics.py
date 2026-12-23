@@ -81,7 +81,7 @@ REPO = "DASMAC-com/dropset"
 QUEUE_PREFIX = "gh-readonly-queue/main/pr-"
 # One build's workflows are created within a second of each other.
 BUILD_GAP = timedelta(minutes=1)
-# One read hung on the network must not hold the daily digest past upkeep's
+# One read hung on the network must not hold the daily digest past startup's
 # step timeout; a timed-out read is the digest's "unavailable" line.
 GH_TIMEOUT = 60
 

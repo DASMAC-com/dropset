@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 import models_check as mc
-import upkeep
+import startup
 
 PROFILES = [
     "us.anthropic.claude-opus-5-5",
@@ -185,7 +185,7 @@ class StepTests(unittest.TestCase):
 
     def test_aws_down_is_gated(self):
         ctx = self.ctx({"aws": "no login"})
-        upkeep.step_models(ctx)
+        startup.step_models(ctx)
         self.assertTrue(ctx.record.call_args.kwargs["gated"])
 
     def test_findings_make_the_row_attention(self):
@@ -196,12 +196,12 @@ class StepTests(unittest.TestCase):
             "global": [],
             "not_enabled": [],
         }
-        with mock.patch.object(upkeep, "_json_tool", return_value=data):
+        with mock.patch.object(startup, "_json_tool", return_value=data):
             ctx = self.ctx()
-            upkeep.step_models(ctx)
-        self.assertEqual(ctx.record.call_args.kwargs["kind"], upkeep.ATTENTION)
+            startup.step_models(ctx)
+        self.assertEqual(ctx.record.call_args.kwargs["kind"], startup.ATTENTION)
         self.assertEqual(ctx.record.call_args.kwargs["cheaper"], [])
-        self.assertIn(("models", upkeep.step_models), upkeep.STEPS)
+        self.assertIn(("models", startup.step_models), startup.STEPS)
 
 
 class EnableTests(unittest.TestCase):
@@ -260,7 +260,7 @@ class EnableTests(unittest.TestCase):
         self.assertIn("no agreement offer", out[0])
 
 
-class UpkeepItemTests(unittest.TestCase):
+class StartupItemTests(unittest.TestCase):
     def test_items_write_only_through_set_and_enable(self):
         row = {
             "failures": [{"tier": "helper", "id": "claude-sonnet-9-9"}],
@@ -268,7 +268,7 @@ class UpkeepItemTests(unittest.TestCase):
             "not_enabled": [{"tier": "executor", "model": "us.anthropic.b"}],
             "cheaper": [{"tier": "advisor", "from": "c", "to": "global.d"}],
         }
-        items = upkeep._models(row)
+        items = startup._models(row)
         self.assertEqual([i["kind"] for i in items], ["operator", "fix", "fix"])
         self.assertEqual(items[1]["command"][-2:], ["enable", "us.anthropic.b"])
         # No update item for a tier whose model is not yet enabled.
@@ -276,7 +276,7 @@ class UpkeepItemTests(unittest.TestCase):
 
     def test_an_enabled_tier_gets_its_update(self):
         row = {"proposals": [{"tier": "executor", "from": "a", "to": "b[1m]"}]}
-        items = upkeep._models(row)
+        items = startup._models(row)
         self.assertEqual(
             items[0]["command"][-3:], ["set", "models.executor", '"b[1m]"']
         )

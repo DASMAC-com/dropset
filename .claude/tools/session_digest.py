@@ -2,7 +2,7 @@
 """``session_metrics.py digest`` — the daily telemetry check-in.
 
 One deterministic digest over every transcript the fleet produced since the
-last one, every verb and substrate, written by the upkeep pass in its own
+last one, every verb and substrate, written by the startup pass in its own
 process; no model reads a transcript to make it. It enumerates every
 transcript under the base checkout's and its worktrees' project slugs modified
 since the window opened (see :func:`window_start`), runs the per-session
@@ -12,7 +12,7 @@ a JSON twin beside it that the allowlist-refresh mining reads.
 
 **The day header leads with rate calibration** — how the configured rates
 (``models.rates``) matched the bill on the last settled day, from the
-reconcile and ``rates`` reads upkeep already makes and hands in as
+reconcile and ``rates`` reads startup already makes and hands in as
 ``--calibration``, one line per configured rate, a rate past
 :data:`RATE_TOLERANCE` flagged. The true-up record (``true_up.py``) adds the
 drift range over its last seven settled days (a flag held on consecutive days
@@ -47,7 +47,7 @@ re-writes the whole cached prefix, and that cache-write cost is its own line.
 Bedrock rates, not billed" (``session_metrics.NOT_BILLED``); the subscription
 is those rates subsidized, so the figure says what the work would have cost.
 
-**The CI section** (``--ci``, which upkeep passes) is the merge queue over
+**The CI section** (``--ci``, which startup passes) is the merge queue over
 the same window, from ``ci_metrics.py``'s day mode: critical paths against the
 prior week's median, per-job growth, the entries not all-green, and waiting
 apart from running. When GitHub cannot be read the section says so and the
@@ -56,14 +56,14 @@ digest still writes; a flagged CI line joins the header's flagged list.
 **The wait section** follows it (``wait_ledger.py``): the day's ranked wait
 dimensions in hours, fleet build wait by target, CI wait, the fleet log's
 queue profile by hour, and the launch records' figures (``sessions/<id>.load``)
-— then the ranked causes written for the fold analyst, each with its hours,
+— then the ranked causes written for the fold auditor, each with its hours,
 its median per session and a ``wait:<dimension>:<cause>`` fingerprint.
 
 **The flows section** follows (``flow_shapes.py``): the day's sessions ranked
 together for repeated runs of judgment-free turns, by the prefix replay one
 tool run would save, each with a ``flow:<first>-to-<last>-<n>-<hash>``
 fingerprint —
-the fold analyst's answer to which turns could have been eliminated. The top
+the fold auditor's answer to which turns could have been eliminated. The top
 few by default, every shape with ``--flows-full``.
 
 **The permission-denials section** follows (``permission_denials.py``): one
@@ -77,7 +77,7 @@ digests (the asks ride ``history.jsonl``), a lever marked past the dev
 config's ``asks.*`` knobs; a hit run with no matched ask is a flagged line.
 
 Stdout is one JSON line — sessions, dollars, flagged lines, digest path — the
-line upkeep's ``digest`` step reports. Stdlib only; a Python skill-tool under
+line startup's ``digest`` step reports. Stdlib only; a Python skill-tool under
 ``.claude/tools/``, deliberately not a Cargo workspace member. Tests live in
 ``tests/test_session_digest.py``.
 """
@@ -124,7 +124,7 @@ DIGEST_GLOB = "digest-*.json"
 # The CI section's per-run job cache (`ci_metrics.py --cache-dir`), so each
 # digest's baseline re-reads only the runs since the last digest.
 CI_CACHE_NAME = "ci-cache"
-# How long the CI job reads may run, inside upkeep's TIMEOUT_DIGEST (600s)
+# How long the CI job reads may run, inside startup's TIMEOUT_DIGEST (600s)
 # with the transcript walk's minute to spare. A cold cache past it is one
 # "unavailable" digest; the reads it made stay cached for the next.
 CI_BUDGET_SECONDS = 300
@@ -185,7 +185,10 @@ VERB_OF_COMMAND = {
     "plan": "schedule",
     "architect": "architect",
     "curate": "curate",
-    "analyze": "analyze",
+    "audit": "audit",
+    # REMOVE-ALIAS(ENG-2989): the auditor's verb before its rename, so a session
+    # opened before it groups with the newer ones.
+    "analyze": "audit",
 }
 # The roles a session record names (the verbs above, bootstrap skill aside).
 ROLES = frozenset(VERB_OF_COMMAND.values())
@@ -642,7 +645,7 @@ def read_history(directory: Path, date: str) -> list[dict]:
 def window_start(directory: Path, date: str, given: datetime.datetime):
     """Where this digest's window opens.
 
-    The history, not upkeep's stamp, is the record of what was already
+    The history, not startup's stamp, is the record of what was already
     counted: the stamp stays put when a pass fails to reach the Planning
     document, and a window opened from it would re-slice the last digest's
     records. So the window opens where the last earlier digest's closed, and
@@ -775,7 +778,7 @@ def _reading_lines(calibration: dict | None, flags: list[str]) -> list[str]:
         line += " FLAGGED"
         flags.append(f"{day} Bedrock drift {_pct(rec.get('drift'))}")
     lines = [line]
-    # The day's friction moved here from the upkeep reconcile line: the fold
+    # The day's friction moved here from the startup reconcile line: the fold
     # is what acts on it.
     if calibration.get("friction"):
         lines.append(

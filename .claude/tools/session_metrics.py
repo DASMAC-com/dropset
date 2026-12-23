@@ -2,7 +2,7 @@
 """``session-metrics`` (`.claude/tools/session_metrics.py`) — account for where
 a Claude Code session spent its tokens. The ``session-metrics`` skill, every
 session's closing tail, prints only ``--brief``; the full report is for mining
-a session by hand, and the daily digest carries it to the fold analyst.
+a session by hand, and the daily digest carries it to the fold auditor.
 
 Given a ``--session-id`` (default ``$CLAUDE_SESSION_ID``, else the one
 transcript the cwd's project wrote in the last few minutes, refused when that
@@ -49,7 +49,7 @@ sessions only (``fleet_cost.py``), so a misread substrate can only drop a
 figure out of that total, never add a charge the bill never made.
 
 The ``digest`` subcommand (``session_digest.py``) runs this aggregation over
-every session since the last upkeep pass and writes the daily telemetry
+every session since the last startup pass and writes the daily telemetry
 digest; see that module.
 
 Per-session cost comes from the transcript rather than from AWS on purpose: Cost
@@ -2365,7 +2365,7 @@ def _resident_headline(resident: ResidentProse, substrate: str) -> str:
     if resident.is_lever():
         line += (
             f"**Lever**: resident prose clears the {RESIDENT_LEVER_SHARE:.0%} "
-            "share bar — the fold analyst weighs it from the digest.\n"
+            "share bar — the fold auditor weighs it from the digest.\n"
         )
     return line
 
@@ -3195,9 +3195,10 @@ ROLE_NAMES = {
     "architect": "Architect",
     "schedule": "Scheduler",
     "curate": "Curator",
-    "analyze": "Analyst",
+    "audit": "Auditor",
+    "analyze": "Auditor",  # REMOVE-ALIAS(ENG-2989): the pre-rename verb
 }
-DAILY_VERBS = frozenset({"schedule", "curate", "analyze"})
+DAILY_VERBS = frozenset({"schedule", "curate", "audit", "analyze"})
 ARCHITECT_ROWS = (
     ("rounds", "Rounds"),
     ("questions", "Questions"),

@@ -1,4 +1,4 @@
-"""Tests for upkeep_fixes.py: the analyst's plan, deny, wire and disk paths."""
+"""Tests for startup_fixes.py: the auditor's plan, deny, wire and disk paths."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from unittest import mock
 
 import disk_report
 import hook_wiring
-import upkeep_fixes
+import startup_fixes
 
 GUARDS = ("no_compound_bash.py", "worktree_edit_guard.py", "mystery_guard.py")
 
@@ -30,7 +30,7 @@ class Fixture(unittest.TestCase):
             (hooks / guard).write_text("", encoding="utf-8")
         self.user = root / "home" / "settings.json"
         self.user.parent.mkdir()
-        self.shared = self.repo / upkeep_fixes.SHARED_FILE
+        self.shared = self.repo / startup_fixes.SHARED_FILE
         # The iTerm drift check reads the real deploy dirs unless pointed away.
         for name in ("ITERM_SCRIPTS_DIR", "ITERM_AUTOLAUNCH_DIR"):
             self.addCleanup(setattr, hook_wiring, name, getattr(hook_wiring, name))
@@ -46,7 +46,7 @@ class Fixture(unittest.TestCase):
 class PlanTests(Fixture):
     def test_inline_deny_and_inert_guards_are_items_with_their_files(self):
         self.write(self.user, {"permissions": {"deny": ["Bash(python3 -c:*)"]}})
-        result = upkeep_fixes.plan(self.repo, self.user, [])
+        result = startup_fixes.plan(self.repo, self.user, [])
         rules = [i["rule"] for i in result["inline_deny"]]
         self.assertNotIn("Bash(python3 -c:*)", rules)
         self.assertIn("Bash(node -e:*)", rules)
@@ -57,20 +57,20 @@ class PlanTests(Fixture):
         self.assertEqual(guards["mystery_guard.py"]["fix"], "wire by hand")
 
     def test_an_unwired_guard_goes_where_the_others_are_wired(self):
-        entry = upkeep_fixes.guard_entry("no_compound_bash.py")
+        entry = startup_fixes.guard_entry("no_compound_bash.py")
         self.write(self.user, {"hooks": {"PreToolUse": [entry]}})
-        result = upkeep_fixes.plan(self.repo, self.user, [])
+        result = startup_fixes.plan(self.repo, self.user, [])
         guards = {i["script"]: i for i in result["guards"]}
         self.assertNotIn("no_compound_bash.py", guards)
         self.assertEqual(guards["worktree_edit_guard.py"]["file"], str(self.user))
 
     def test_a_mismatched_guard_is_fixed_in_the_file_that_names_it(self):
-        entry = upkeep_fixes.guard_entry("worktree_edit_guard.py")
+        entry = startup_fixes.guard_entry("worktree_edit_guard.py")
         entry["matcher"] = "Bash"
         self.write(self.user, {"hooks": {"PreToolUse": [entry]}})
         guards = {
             i["script"]: i
-            for i in upkeep_fixes.plan(self.repo, self.user, [])["guards"]
+            for i in startup_fixes.plan(self.repo, self.user, [])["guards"]
         }
         item = guards["worktree_edit_guard.py"]
         self.assertEqual((item["state"], item["file"]), ("mismatched", str(self.user)))
@@ -81,7 +81,7 @@ class OrderGuardTests(Fixture):
 
     def items(self, allow, commands):
         self.write(self.shared, {"permissions": {"allow": allow}})
-        result = upkeep_fixes.plan(self.repo, self.user, commands)
+        result = startup_fixes.plan(self.repo, self.user, commands)
         return {i["rule"]: i for i in result["over_broad"]}
 
     def test_the_only_cover_is_not_offered_for_removal(self):
@@ -120,7 +120,7 @@ class ApplyTests(Fixture):
         self.write(
             self.user, {"model": "kept", "permissions": {"deny": ["Bash(op:*)"]}}
         )
-        result = upkeep_fixes.add_deny(
+        result = startup_fixes.add_deny(
             self.repo, self.user, ["Bash(node -e:*)", "Bash(sh -c:*)"]
         )
         self.assertEqual((result["parse_ok"], result["still_missing"]), (True, []))
@@ -133,7 +133,7 @@ class ApplyTests(Fixture):
 
     def test_wire_writes_the_fail_open_entry_and_the_guard_fires(self):
         self.write(self.shared, {"permissions": {"allow": ["Bash(make lint:*)"]}})
-        result = upkeep_fixes.wire(
+        result = startup_fixes.wire(
             self.repo, self.user, ["worktree_edit_guard.py", "mystery_guard.py"]
         )
         self.assertEqual(result["refused"], ["mystery_guard.py"])
@@ -154,20 +154,20 @@ class ApplyTests(Fixture):
         self.assertNotIn("worktree_edit_guard.py", after["fail_closed"])
 
     def test_an_unknown_deny_rule_is_refused_and_not_written(self):
-        result = upkeep_fixes.add_deny(self.repo, self.user, ["Bash(rm -rf:*)"])
+        result = startup_fixes.add_deny(self.repo, self.user, ["Bash(rm -rf:*)"])
         self.assertEqual(result["refused"], ["Bash(rm -rf:*)"])
         self.assertFalse(self.user.exists())
 
     def test_a_guard_already_wired_is_a_success_not_a_refusal(self):
-        upkeep_fixes.wire(self.repo, self.user, ["no_compound_bash.py"])
-        result = upkeep_fixes.wire(self.repo, self.user, ["no_compound_bash.py"])
+        startup_fixes.wire(self.repo, self.user, ["no_compound_bash.py"])
+        result = startup_fixes.wire(self.repo, self.user, ["no_compound_bash.py"])
         self.assertEqual(
             (result["already_wired"], result["refused"]), (["no_compound_bash.py"], [])
         )
         self.assertEqual(len(self.read(self.shared)["hooks"]["PreToolUse"]), 1)
 
     def test_a_guard_asked_twice_is_wired_once(self):
-        upkeep_fixes.wire(
+        startup_fixes.wire(
             self.repo, self.user, ["no_compound_bash.py", "no_compound_bash.py"]
         )
         self.assertEqual(len(self.read(self.shared)["hooks"]["PreToolUse"]), 1)
@@ -180,8 +180,10 @@ class RunTests(Fixture):
         )
         hook_wiring.USER_SETTINGS = self.user
         out = io.StringIO()
-        with mock.patch.object(upkeep_fixes.sys, "stdout", out):
-            rc = upkeep_fixes.run(["upkeep_fixes.py", "--repo", str(self.repo), *argv])
+        with mock.patch.object(startup_fixes.sys, "stdout", out):
+            rc = startup_fixes.run(
+                ["startup_fixes.py", "--repo", str(self.repo), *argv]
+            )
         return rc, json.loads(out.getvalue())
 
     def test_a_fixed_deny_exits_0_and_a_refused_guard_exits_1(self):
@@ -192,16 +194,16 @@ class RunTests(Fixture):
 
     def test_an_unreadable_settings_file_exits_2(self):
         self.user.write_text("{not json", encoding="utf-8")
-        argv = ["upkeep_fixes.py", "--repo", str(self.repo), "deny", "Bash(sh -c:*)"]
+        argv = ["startup_fixes.py", "--repo", str(self.repo), "deny", "Bash(sh -c:*)"]
         self.addCleanup(
             setattr, hook_wiring, "USER_SETTINGS", hook_wiring.USER_SETTINGS
         )
         hook_wiring.USER_SETTINGS = self.user
         with (
-            mock.patch.object(upkeep_fixes.sys, "argv", argv),
-            mock.patch.object(upkeep_fixes.sys, "stderr", io.StringIO()),
+            mock.patch.object(startup_fixes.sys, "argv", argv),
+            mock.patch.object(startup_fixes.sys, "stderr", io.StringIO()),
         ):
-            self.assertEqual(upkeep_fixes.main(), 2)
+            self.assertEqual(startup_fixes.main(), 2)
 
 
 # An embedded item list, as a pass writes it beside the stamp.
@@ -215,7 +217,7 @@ ITEMS = {
             "kind": "fix",
             "text": "disk: Homebrew: 8.0 GB",
             "fixes": [["brew-cleanup", None]],
-            "command": ["python3", ".claude/tools/upkeep_fixes.py", "disk", "2"],
+            "command": ["python3", ".claude/tools/startup_fixes.py", "disk", "2"],
         },
         {"id": 3, "row": "disk", "kind": "operator", "text": "disk: TM"},
         {
@@ -235,7 +237,7 @@ class DiskItemTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.repo = Path(tmp.name)
         (self.repo / ".claude").mkdir()
-        (self.repo / ".claude" / ".upkeep-items.json").write_text(json.dumps(ITEMS))
+        (self.repo / ".claude" / ".startup-items.json").write_text(json.dumps(ITEMS))
         self.ran: list[list[str]] = []
         self.frees = iter([10 * 1024**3, 18 * 1024**3])
 
@@ -248,7 +250,7 @@ class DiskItemTests(unittest.TestCase):
         return run
 
     def item(self, item_id, run=None, now=None):
-        return upkeep_fixes.disk_item(
+        return startup_fixes.disk_item(
             self.repo,
             item_id,
             run=run or self.runner(),
@@ -267,11 +269,13 @@ class DiskItemTests(unittest.TestCase):
         out = io.StringIO()
         # The real clock, so the list's age must not be what refuses it.
         with (
-            mock.patch.object(upkeep_fixes.sys, "stdout", out),
-            mock.patch.object(upkeep_fixes, "DISK_LIST_MAX_AGE", timedelta(days=36500)),
+            mock.patch.object(startup_fixes.sys, "stdout", out),
+            mock.patch.object(
+                startup_fixes, "DISK_LIST_MAX_AGE", timedelta(days=36500)
+            ),
         ):
-            rc = upkeep_fixes.run(
-                ["upkeep_fixes.py", "--repo", str(self.repo), "disk", "3"]
+            rc = startup_fixes.run(
+                ["startup_fixes.py", "--repo", str(self.repo), "disk", "3"]
             )
         self.assertEqual(rc, 1)
         self.assertTrue(out.getvalue().startswith("disk 3: refused — the pass of"))
@@ -322,7 +326,7 @@ class DiskItemTests(unittest.TestCase):
         self.assertEqual(self.ran, [])
 
     def test_no_item_list_is_a_refusal(self):
-        (self.repo / ".claude" / ".upkeep-items.json").unlink()
+        (self.repo / ".claude" / ".startup-items.json").unlink()
         line, rc = self.item(2)
         self.assertEqual(rc, 1)
         self.assertIn("no pass item list", line)

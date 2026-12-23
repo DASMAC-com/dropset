@@ -397,7 +397,7 @@ class ReplaceSections(unittest.TestCase):
         self.assertEqual(count, 1)
 
     def test_a_stored_subsection_left_out_is_refused_unless_dropped(self):
-        # The live case: the notes section's machine-written `## Upkeep report`
+        # The live case: the notes section's machine-written `## Startup report`
         # child would vanish with a replacement that did not re-supply it.
         new = "# Standing decisions\n\nonly this now\n"
         with self.assertRaises(pd.PlanningDocError) as ctx:
@@ -412,16 +412,16 @@ class ReplaceSections(unittest.TestCase):
         self.assertEqual(count, 1)  # the acknowledged child is inside the splice
 
     def test_keep_carries_the_live_subsection_not_a_stale_copy(self):
-        # The race a pasted copy loses: the upkeep pass rewrote its report
+        # The race a pasted copy loses: the startup pass rewrote its report
         # after the caller read it. --keep takes the text from the fetch.
-        live = DOC.replace("no-level-price-bound rule", "UPDATED by upkeep")
+        live = DOC.replace("no-level-price-bound rule", "UPDATED by startup")
         new = "# Standing decisions\n\nnew\n"
         got, count = pd.replace_sections(
             live, pd._file_blocks(new), [], ["## Program and timing"]
         )
         self.assertTrue(
             got.endswith(
-                "new\n\n## Program and timing\n\nthe UPDATED by upkeep is ratified"
+                "new\n\n## Program and timing\n\nthe UPDATED by startup is ratified"
             )
         )
         self.assertEqual(count, 1)

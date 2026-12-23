@@ -10,7 +10,7 @@ removes a key from it, and it removes nothing else:
   key the manifest does not hold, or a retired row's key, is deleted. A key
   that names a table drops the whole table;
 * a key some on-disk worktree's manifest still reads is refused unless
-  ``--force`` (the analyst never passes it);
+  ``--force`` (the auditor never passes it);
 * the key's lines go with the unbroken run of comment lines directly above it
   (no blank line between) and a comment on its own line; every other comment
   and the order of the file stay. A table header left with no key goes the

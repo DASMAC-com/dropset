@@ -14,7 +14,7 @@ Usage::
     python3 .claude/tools/daily_cycle.py snooze
     python3 .claude/tools/daily_cycle.py cycle
     python3 .claude/tools/daily_cycle.py live-name schedule-8
-    python3 .claude/tools/daily_cycle.py hold curate-2 analyze-2
+    python3 .claude/tools/daily_cycle.py hold curate-2 audit-2
     python3 .claude/tools/daily_cycle.py release
     python3 .claude/tools/daily_cycle.py --kind curate check
 
@@ -301,7 +301,7 @@ def snooze(repo: Path, date: str, kind: str = "schedule") -> dict:
     return saved
 
 
-#: The daily kinds with a cycle loop; `analyze` has none, so the hook skips it.
+#: The daily kinds with a cycle loop; `audit` has none, so the hook skips it.
 CYCLING_KINDS = rs.CYCLING_KINDS
 
 #: The words a due session sends each live sender. They carry the sender's

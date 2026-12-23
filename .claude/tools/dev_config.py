@@ -758,7 +758,7 @@ def build_parser() -> argparse.ArgumentParser:
         " base checkout's .claude/worktrees)",
     )
     compare.add_argument(
-        "--json", action="store_true", help="one object, the upkeep step's"
+        "--json", action="store_true", help="one object, the startup step's"
     )
     drop = sub.add_parser("drop", help="delete dead keys from the file")
     drop.add_argument("keys", nargs="+")

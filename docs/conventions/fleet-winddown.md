@@ -293,7 +293,7 @@ refuses the base checkout; only `--end` runs there):
   `closeout.md`). The rewrite deletes history rather than archiving it: a
   passage whose issues are all Done or canceled, or that a later state of play
   supersedes, goes, and what a design decided stays on its issue. Each section
-  or total the upkeep report marks over its advisory size target gets a delete
+  or total the startup report marks over its advisory size target gets a delete
   or a one-line reason. The curator carries no resume brief; tomorrow's curator
   is a fresh session.
 
@@ -301,7 +301,7 @@ refuses the base checkout; only `--end` runs there):
 
 **Every session kind ends itself through one last step**, the close tool's
 (`close_session.py`): a task or architect `--state Done`, a chore
-`--end --state Done --issue ENG-<n>`, a park `--park`, and the analyst,
+`--end --state Done --issue ENG-<n>`, a park `--park`, and the auditor,
 scheduler and curator a bare `--end` (no issue, no state, the cost line only
 printed). The step signals the tab (the green parked mark, then the move
 to first), records the outcome, then ends the client. **The tab stays; the
@@ -348,11 +348,11 @@ python3 .claude/tools/cargo_lanes.py --apply
 It runs **after the roll-call is complete** (every paused session
 has stood down or is counted unreachable) and **before the day
 report**, which carries the tool's one-line summary. It is a cache
-clean, applied unasked, as the upkeep wipe is. A lane with a cargo
+clean, applied unasked, as the startup wipe is. A lane with a cargo
 process on it is **held and named, never forced**: the tool's own
 build probe decides, not the scheduler.
 
-The upkeep pass's wipe stays as the **backstop**. It
+The startup pass's wipe stays as the **backstop**. It
 covers a day with no close-out, a lane the wind-down held, and
 anything built by hand overnight (`fleet-and-cargo-pool.md` → "There
 are two wipes").
@@ -412,10 +412,10 @@ progress"). It summarizes; the block above lists.
 - A build the process table missed fails and reruns. The lane is a
   cache.
 - A build probe that fails holds every lane; the day report's wipe
-  line says so, and the upkeep wipe clears them.
+  line says so, and the startup wipe clears them.
 - No close-out that day, or a scheduler that dies before the wipe:
-  the upkeep wipe runs as before.
-- A hand build after the wind-down is cleared by the upkeep wipe, at
+  the startup wipe runs as before.
+- A hand build after the wind-down is cleared by the startup wipe, at
   one extra cold build.
 
 ## Rejected
@@ -428,7 +428,7 @@ progress"). It summarizes; the block above lists.
   a fleet slot is worse than a client that exits. The mark is added
   after the exit, not offered instead of it.
 - Skipping a merged In Review issue on the fleet resume.
-- Dropping the upkeep wipe once the wind-down wipes: a day without a
+- Dropping the startup wipe once the wind-down wipes: a day without a
   close-out would never be bounded.
 - Letting the last session to park trigger the wipe: no session can
   know it is the last.

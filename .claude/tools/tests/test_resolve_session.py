@@ -568,11 +568,19 @@ class DailySessionIdTests(unittest.TestCase):
                 r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
             )
 
+    def test_the_pre_rename_kind_still_resolves_to_its_own_id(self):
+        # REMOVE-ALIAS(ENG-2989): a tab opened before the rename seeded its id
+        # with the old word, so that id must stay computable and distinct.
+        for kind in rs.LEGACY_DAILY_KINDS:
+            old = rs.daily_session_id(kind, "20260910")
+            self.assertRegex(old, r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+            self.assertNotEqual(old, rs.daily_session_id("audit", "20260910"))
+
     def test_DAILY_KINDS_matches_the_launcher(self):
         # Pinned against the `_dropset_daily_sid` callers in
         # `.claude/shell/init.zsh`. If a second daily verb is added there, this
         # fails and points at the list that needs it.
-        self.assertEqual(rs.DAILY_KINDS, ("schedule", "curate", "analyze"))
+        self.assertEqual(rs.DAILY_KINDS, ("schedule", "curate", "audit"))
 
 
 def _shell(fn_call: str) -> str:
@@ -589,23 +597,23 @@ def _shell(fn_call: str) -> str:
 
 
 class LaunchAndChoreIdTests(unittest.TestCase):
-    """The analyst and a chore printed no estimate at close (measured
+    """The auditor and a chore printed no estimate at close (measured
     2026-10-29) because neither id had a computed path. Both are pinned to the
     shell's own functions, run live, so the two can never drift."""
 
-    def test_analyze_matches_the_shell_and_ignores_any_counter(self):
+    def test_audit_matches_the_shell_and_ignores_any_counter(self):
         with tempfile.TemporaryDirectory() as d:
             state = Path(d) / rs.STATE_DIR
             state.mkdir(parents=True)
-            # `analyze` seeds cycle 0 always, so a stray counter must not move it.
-            (state / "analyze-cycle-20261029").write_text("3\n")
+            # `audit` seeds cycle 0 always, so a stray counter must not move it.
+            (state / "audit-cycle-20261029").write_text("3\n")
             out = io.StringIO()
             with redirect_stdout(out):
                 rs.run(
                     [
                         "resolve_session.py",
                         "--daily-id",
-                        "analyze",
+                        "audit",
                         "--date",
                         "20261029",
                         "--repo",
@@ -613,7 +621,7 @@ class LaunchAndChoreIdTests(unittest.TestCase):
                     ]
                 )
         self.assertEqual(
-            out.getvalue().strip(), _shell("_dropset_daily_sid analyze 0 20261029")
+            out.getvalue().strip(), _shell("_dropset_daily_sid audit 0 20261029")
         )
 
     def test_a_chore_matches_the_shell_by_bare_number_or_eng_tag(self):
@@ -635,7 +643,7 @@ class LaunchAndChoreIdTests(unittest.TestCase):
         for argv in (
             ["--daily-id", "chore", "--tag", "2348", "--date", "20261029"],
             ["--daily-id", "chore", "--tag", "2348", "--cycle", "0"],
-            ["--daily-id", "analyze", "--cycle", "2"],
+            ["--daily-id", "audit", "--cycle", "2"],
         ):
             with self.assertRaises(rs.ResolveSessionError, msg=argv):
                 rs.run(["resolve_session.py", *argv])

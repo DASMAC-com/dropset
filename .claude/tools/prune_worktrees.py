@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # cspell:word followlinks
-"""Worktree-prune helper — the deterministic git side of ``upkeep.py``'s prune
+"""Worktree-prune helper — the deterministic git side of ``startup.py``'s prune
 step: given the set of branches confirmed finished (the caller reads that from
 the board and ``gh pr list``), remove each one's worktree
 and local branch, skip anything dirty or locked, tidy stale admin entries, and
@@ -313,7 +313,7 @@ def prune(
     """Remove each merged branch's worktree + local branch, skipping unsafe ones.
 
     Two gates, and both matter: ``merged`` restricts the candidates to branches
-    the caller has confirmed finished — for ``upkeep``, a completed or canceled
+    the caller has confirmed finished — for ``startup``, a completed or canceled
     issue with no open PR — and
     :func:`unsafe_reason` then refuses any of
     those still holding uncommitted or unpushed work — or, for an advisor

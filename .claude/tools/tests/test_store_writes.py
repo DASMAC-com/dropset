@@ -11,7 +11,7 @@ from pathlib import Path
 import store_check
 from store_writes import ESCAPE, covered, paths, run
 
-TRACKED = {".claude", ".claude/tools", ".claude/tools/upkeep.py", ".claude/config"}
+TRACKED = {".claude", ".claude/tools", ".claude/tools/startup.py", ".claude/config"}
 
 
 def found(source: str) -> list[str]:
@@ -58,11 +58,11 @@ class CoveredTests(unittest.TestCase):
         return covered(path.split("/"), self.stores, TRACKED)
 
     def test_a_manifest_store_or_a_tracked_path_is_covered(self):
-        self.assertTrue(self.cover(".claude/.upkeep-last-run.json"))
+        self.assertTrue(self.cover(".claude/.startup-last-run.json"))
         self.assertTrue(self.cover(".claude/scratch/close-log.jsonl"))
         self.assertTrue(self.cover(".claude/session-substrate"))
         self.assertTrue(self.cover(".claude/session-substrate/sessions/abc"))
-        self.assertTrue(self.cover(".claude/tools/upkeep.py"))
+        self.assertTrue(self.cover(".claude/tools/startup.py"))
         self.assertTrue(self.cover(".claude/config/dev.toml"))
 
     def test_an_unlisted_untracked_path_is_not(self):
@@ -96,7 +96,7 @@ class RunTests(unittest.TestCase):
         rc, _ = self._run(
             f"""
             def stamp(base):
-                (base / ".claude" / ".upkeep-last-run.json").write_text("{{}}")
+                (base / ".claude" / ".startup-last-run.json").write_text("{{}}")
                 (base / ".claude" / "fixture.json").read_text()  # {ESCAPE}
             """
         )

@@ -19,7 +19,7 @@ IGNORE = "\n".join(
         ".claude/session-metrics/",
         ".claude/scratch/",
         ".claude/worktrees/",
-        ".claude/.upkeep-last-run.json",
+        ".claude/.startup-last-run.json",
         ".claude/settings.local.json",
         ".claude/config/dev.toml",
         "__pycache__/",
@@ -65,7 +65,7 @@ class Checkout:
             write(c / "session-substrate" / name)
         write(c / "session-substrate" / "sessions" / UUID)
         write(c / "session-metrics" / "digest-2026-12-11.json")
-        write(c / ".upkeep-last-run.json", "{}")
+        write(c / ".startup-last-run.json", "{}")
         write(c / "settings.local.json", "{}")
         write(c / "config" / "dev.toml")
         write(c / "worktrees" / "2967" / "deep" / "tree.txt")
@@ -245,7 +245,7 @@ class RunTests(unittest.TestCase):
             rc, text = self._run("--repo", str(repo.root), "--no-home")
             self.assertEqual(rc, 1)
             self.assertIn("unknown: .claude/leak.json", text)
-            # The upkeep step reads the JSON on exit 1, so it must still print.
+            # The startup step reads the JSON on exit 1, so it must still print.
             rc, text = self._run("--repo", str(repo.root), "--no-home", "--json")
             self.assertEqual(rc, 1)
             paths = [r["path"] for r in json.loads(text)["unknown"]]

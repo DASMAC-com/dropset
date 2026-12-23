@@ -439,12 +439,17 @@ def adopt_session(
 
 
 #: The kinds `.claude/shell/init.zsh` actually seeds a daily id with — the
-#: scheduler's `schedule`, the curator's `curate` and the analyst's `analyze`
+#: scheduler's `schedule`, the curator's `curate` and the auditor's `audit`
 #: (the `housekeeping` verb retired). Anything else has no session to name.
-DAILY_KINDS = ("schedule", "curate", "analyze")
+DAILY_KINDS = ("schedule", "curate", "audit")
 
-#: The daily kinds that cycle; `analyze` always seeds cycle 0
-#: (`_dropset_daily_sid analyze 0`), so no counter file can move it.
+#: REMOVE-ALIAS(ENG-2989): the auditor's pre-rename kind. A tab opened before the
+#: rename seeded its id with this word, so the id (and the `analyze-<day>`
+#: display name) still resolves under it.
+LEGACY_DAILY_KINDS = ("analyze",)
+
+#: The daily kinds that cycle; `audit` always seeds cycle 0
+#: (`_dropset_daily_sid audit 0`), so no counter file can move it.
 CYCLING_KINDS = ("schedule", "curate")
 
 #: The kinds seeded by issue number instead of by day (`_dropset_topic_sid chore
@@ -533,7 +538,7 @@ def daily_session_id(kind: str, date: str, cycle: int = 0) -> str:
     which would at least have come back visibly empty. Refusing is the only
     signal available.
     """
-    if kind not in DAILY_KINDS:
+    if kind not in DAILY_KINDS and kind not in LEGACY_DAILY_KINDS:
         raise ResolveSessionError(
             f"unknown daily kind {kind!r} — the launcher seeds only "
             f"{', '.join(DAILY_KINDS)} by day and {', '.join(TOPIC_KINDS)} by "
@@ -589,7 +594,7 @@ def run(argv: list[str]) -> int:
         default=None,
         metavar="KIND",
         help="print the deterministic session id for a daily verb (schedule, "
-        "curate, analyze), or a chore with --tag <n>, and "
+        "curate, audit), or a chore with --tag <n>, and "
         "exit — compute your own id rather than listing the "
         "projects directory to find it",
     )

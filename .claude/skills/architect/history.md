@@ -19,4 +19,4 @@ backs.
   the Planning document, about 24k tokens replayed every later turn;
   the handoff notes alone were 54.8KB, swept text still in them. On
   2026-12-03 the operator ruled that `In-session notes` need be read
-  by no one but the analyst.
+  by no one but the auditor.

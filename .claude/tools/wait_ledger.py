@@ -40,7 +40,7 @@ before it builds, so its lock wait is not seen at all.
 The digest half (:func:`digest_section`) sums the ledgers over a day and adds
 the launch records (``sessions/<id>.load``, one JSON line per launch from
 ``machine_load.py --record``) and the fleet log's queue profile. Its wait
-section is written for the fold analyst: each ranked cause carries its hours,
+section is written for the fold auditor: each ranked cause carries its hours,
 its median per session and a stable ``wait:<dimension>:<cause>``
 fingerprint. Beside the CI wait it writes the day's local-versus-remote
 pairs (``ci_verdicts.py``): a local green the remote run failed, fingerprinted
@@ -472,7 +472,7 @@ class WaitLedger:
 
 
 # A cause seen in one session and shorter than this is folded into the
-# analyst list's count line: trim-context files only a recurring cause.
+# auditor list's count line: trim-context files only a recurring cause.
 SINGLETON_MAX_S = 600
 
 
@@ -607,12 +607,12 @@ def digest_section(
     gates: list[dict] | None = None,
 ) -> tuple[list[str], dict]:
     """The digest's ``## Wait`` section and its JSON twin: the daily line,
-    then the ranked causes the analyst reads, one fingerprint each.
+    then the ranked causes the auditor reads, one fingerprint each.
     ``pairs`` is the day's ``ci_verdicts.pair`` result: local race verdicts
     paired with the remote checks on the same tree.
 
     A cause seen in one session only and under :data:`SINGLETON_MAX_S` is
-    folded into one count line, since the analyst never files one; ``full``
+    folded into one count line, since the auditor never files one; ``full``
     lists each. The twin always carries every cause."""
     ci_cause = _ci_cause(ci)
     # pairing -> its count and, per failing job, the events naming it.
@@ -697,7 +697,7 @@ def digest_section(
         f" {fmt(_median(samples))}, peak {fmt(max(samples) if samples else None)};"
         f" launches held on load {load_holds}, on memory {refusals}",
         "",
-        "**For the analyst** — ranked causes; file a wait lever only for a"
+        "**For the auditor** — ranked causes; file a wait lever only for a"
         " recurring named cause, never a one-day spike:",
         "",
     ]

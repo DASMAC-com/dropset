@@ -195,13 +195,15 @@ _SUBSTRATES = ("anthropic", "bedrock")
 #: which places the tab (`iterm_api.insert_index`): the curator's last,
 #: the others just before it. Every other verb's tab is a worker's. `dev`,
 #: which starts the development session, opens no role of its own: it runs
-#: the upkeep pass and dispatches the others, or on a started day reopens the
+#: the startup pass and dispatches the others, or on a started day reopens the
 #: scheduler, so its tab rests where the scheduler's does.
 DAILY_VERBS = {
     "dev": iterm_api.PLAN_ROLE,
     "schedule": iterm_api.PLAN_ROLE,
     "curate": iterm_api.CURATE_ROLE,
-    "analyze": iterm_api.ANALYZE_ROLE,
+    "audit": iterm_api.AUDIT_ROLE,
+    # REMOVE-ALIAS(ENG-2989): the pre-rename verb, typed by a tab opened before it.
+    "analyze": iterm_api.AUDIT_ROLE,
 }
 
 
@@ -368,7 +370,8 @@ VERB_CLASS = {
     "curate": FREE,
     "dev": FREE,
     "fleet": FREE,
-    "analyze": FREE,
+    "audit": FREE,
+    "analyze": FREE,  # REMOVE-ALIAS(ENG-2989): the pre-rename verb
     "schedule": FREE,
 }
 
@@ -2012,7 +2015,7 @@ def skip_live_curator(
 ) -> tuple[list[list[str]], list[str]]:
     """``groups`` without a `curate` verb whose day's curator is already open,
     and one line per verb dropped. Two paths open the curator (the pre-launch
-    and the analyst's fallback dispatch), so the later one must find the
+    and the auditor's fallback dispatch), so the later one must find the
     earlier one by name. Best effort: when the open sessions cannot be listed,
     nothing is dropped."""
     if not any(words[0] == "curate" for words in groups):

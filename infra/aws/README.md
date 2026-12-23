@@ -1243,7 +1243,7 @@ an attached managed policy.
 
 **Re-seeding the rates.** When the fleet takes up a model dearer than
 the ceiling, enter the new ceiling in the four `TokenRate*` parameters
-in the console, as the upkeep report's walk-through prints them
+in the console, as the startup report's walk-through prints them
 (`python3 .claude/tools/fleet_cost.py rates <day>` for a day that billed
 the model).
 
@@ -1260,7 +1260,7 @@ stack:
 1. Deploy the stack from the admin login (the command in "Deploy order
    and identities"). A routine deploy keeps the live stack's parameter
    values, so in the console then enter the four ceiling rates the
-   upkeep report's walk-through prints and set `SpendCapUsd` to 2500.
+   startup report's walk-through prints and set `SpendCapUsd` to 2500.
 1. Set `AllowedSourceCidr` to the real address. Launch one short
    session; it must work. If it does not, set the open value and stop.
 1. Read the cut-off alarm's current estimate in the CloudWatch console.

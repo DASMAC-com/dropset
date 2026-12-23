@@ -168,7 +168,7 @@ because the two behave oppositely. The distinction is by **name**, not
 by any field Linear exposes, so it lives here rather than being
 derivable — and the parking names are the closed set.
 `Trim levers` retired with the per-session lever filing and is in
-neither kind: upkeep no longer counts it, so its residue of open
+neither kind: startup no longer counts it, so its residue of open
 levers is disposed of by hand in the curator's session (folded into one
 inbox batch or closed with reasons), which then closes the milestone.
 

@@ -110,7 +110,7 @@ What `fleet_cost.py` encodes (the rule and its cadence:
   the record still classifies the old way. An issue-less `schedule`
   session in the base checkout is keyed `schedule`, so each Bedrock
   planning cycle is a priced line of the per-issue table.
-- **The daily run.** The `upkeep` pass the `schedule` launcher runs
+- **The daily run.** The `startup` pass the `schedule` launcher runs
   leads its cost section with `fleet_cost.py local`, the last
   seven days and today by the machine's local midnight: billed from
   Cost Explorer's hourly buckets (it needs the payer account's hourly

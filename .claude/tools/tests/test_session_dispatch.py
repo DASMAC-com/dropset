@@ -181,14 +181,14 @@ class Grammar(unittest.TestCase):
             ["schedule", "+linear"],
             ["schedule", "bedrock", "+linear", "-aws-docs"],
             ["curate", "anthropic", "+aws-docs"],
-            ["analyze", "+aws-docs"],
+            ["audit", "+aws-docs"],
         ):
             with self.subTest(argv=argv):
                 self.assertEqual(session_dispatch.validate(argv, servers), argv)
         for argv in (
             ["schedule", "+nope"],
             ["curate", "+aws.docs"],
-            ["analyze", "+linear", "bedrock"],
+            ["audit", "+linear", "bedrock"],
             ["fleet", "+linear"],
             ["fleet", "go", "+linear"],
         ):
@@ -287,16 +287,16 @@ class Grammar(unittest.TestCase):
             session_dispatch.classify(["curate"]).cls, session_dispatch.FREE
         )
 
-    def test_analyze_validates_as_a_free_daily_role(self):
-        self.assertEqual(session_dispatch.validate(["analyze"]), ["analyze"])
+    def test_audit_validates_as_a_free_daily_role(self):
+        self.assertEqual(session_dispatch.validate(["audit"]), ["audit"])
         self.assertEqual(
-            session_dispatch.validate(["analyze", "anthropic"]),
-            ["analyze", "anthropic"],
+            session_dispatch.validate(["audit", "anthropic"]),
+            ["audit", "anthropic"],
         )
         with self.assertRaises(ValueError):
-            session_dispatch.validate(["analyze", "1234"])
+            session_dispatch.validate(["audit", "1234"])
         self.assertEqual(
-            session_dispatch.classify(["analyze"]).cls, session_dispatch.FREE
+            session_dispatch.classify(["audit"]).cls, session_dispatch.FREE
         )
 
     def test_the_retired_housekeeping_verb_is_unknown(self):
@@ -518,9 +518,9 @@ class Dispatch(unittest.TestCase):
         self._stub_tabs(["/dev/a", "/dev/b"])
         self._stub_names([])
         with redirect_stdout(io.StringIO()):
-            rc = session_dispatch.run(["curate", "+", "analyze"])
+            rc = session_dispatch.run(["curate", "+", "audit"])
         self.assertEqual(rc, 0)
-        self.assertEqual(self.roles, [["curate"], ["analyze"]])
+        self.assertEqual(self.roles, [["curate"], ["audit"]])
 
     def test_one_bad_verb_in_a_batch_dispatches_nothing(self):
         # A partial batch is the bad outcome: the caller cannot tell which tabs
@@ -846,15 +846,15 @@ class LiveCurator(unittest.TestCase):
         return session_dispatch.skip_live_curator(groups, "23", lambda: names)
 
     def test_a_live_curator_drops_the_curate_verb_alone(self):
-        groups = [["curate"], ["analyze"]]
-        kept, notes = self.skip(groups, ["analyze-23", "curate-23"])
-        self.assertEqual(kept, [["analyze"]])
+        groups = [["curate"], ["audit"]]
+        kept, notes = self.skip(groups, ["audit-23", "curate-23"])
+        self.assertEqual(kept, [["audit"]])
         self.assertEqual(len(notes), 1)
         self.assertIn("curate-23 is already open", notes[0])
 
     def test_no_curator_keeps_every_verb(self):
-        groups = [["curate"], ["analyze"]]
-        self.assertEqual(self.skip(groups, ["analyze-23"]), (groups, []))
+        groups = [["curate"], ["audit"]]
+        self.assertEqual(self.skip(groups, ["audit-23"]), (groups, []))
 
     def test_another_days_curator_is_not_this_ones(self):
         groups = [["curate"]]
@@ -902,7 +902,7 @@ class LiveCurator(unittest.TestCase):
         def boom():
             raise AssertionError("listed sessions")
 
-        groups = [["analyze"]]
+        groups = [["audit"]]
         self.assertEqual(
             session_dispatch.skip_live_curator(groups, "23", boom), (groups, [])
         )

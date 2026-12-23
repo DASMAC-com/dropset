@@ -160,7 +160,7 @@ class ScanTests(RepoFixture):
 
     def test_a_malformed_hooks_entry_is_skipped_not_raised_on(self):
         """The file is user-authored and schema-less; one odd entry should cost
-        a missed match, not a crashed upkeep run."""
+        a missed match, not a crashed startup run."""
         self._write(
             "settings.local.json",
             {"hooks": {"PreToolUse": ["not-a-dict", {"hooks": [{"command": 7}]}]}},
@@ -675,7 +675,7 @@ class DenyRuleTests(RepoFixture):
 
     def test_the_convention_paste_block_lists_exactly_these_rules(self):
         """The doc's block and this tool's table must not drift apart: an
-        operator pastes the one, and the upkeep checks the other."""
+        operator pastes the one, and the startup checks the other."""
         text = CONVENTION.read_text(encoding="utf-8")
         section = text.split("## Wiring the private-key guard", 1)[1]
         section = section.split("\n## ", 1)[0]

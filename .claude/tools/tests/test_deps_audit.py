@@ -496,7 +496,7 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("no previous run", s["line"])
         self.assertIn("1 ignored", s["line"])
         self.assertIn("stale ignores: RUSTSEC-2099-0001", s["line"])
-        # The upkeep report lists the parts under the head, one per line.
+        # The startup report lists the parts under the head, one per line.
         self.assertEqual(s["head"], "5 advisories (1 critical, 2 high, 2 warning)")
         self.assertEqual(
             s["parts"],

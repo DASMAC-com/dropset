@@ -17,7 +17,7 @@ gate's re-read) and points here.
   (`_dropset_handoff_bedrock_read`), scoped to the dispatch call. The
   destructive guard refuses a named read of the hand-over variable too.
 - **A refusal drops the parked token.** Every verb that takes the hand-off
-  (`issue`, `schedule` and `dev`, `curate`, `analyze`) unsets
+  (`issue`, `schedule` and `dev`, `curate`, `audit`) unsets
   `_DROPSET_HANDOFF_BEDROCK` in an `always` block (`_dropset_handoff_drop`), so
   a launch refused before the client leaves no Bedrock token parked in the tab,
   and nothing is printed. The handed Linear and GitHub values stay exported, as

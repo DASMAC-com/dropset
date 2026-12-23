@@ -63,7 +63,7 @@ Three write modes. The curator's bootstrap and close-out rewrites::
 
     python3 .claude/tools/planning_doc.py replace-sections \
         --file <scratch>/changed.md [--drop '## Old addendum'] \
-        [--keep '## Upkeep report …'] [--close-out-stamp] [--dry-run]
+        [--keep '## Startup report …'] [--close-out-stamp] [--dry-run]
 
 Each top-depth section in the file replaces the stored section with the same
 heading text and depth (exactly one match, else nothing is written); every
@@ -361,11 +361,11 @@ def replace_sections(
     refuses the whole set.
 
     A section owns its subsections, so a stored subsection the replacement
-    does not re-supply would vanish — the machine-written ``## Upkeep report``
+    does not re-supply would vanish — the machine-written ``## Startup report``
     under the notes heading is the live case. That is refused unless the
     subsection is named in ``drops`` (the loss made deliberate) or ``keeps``.
     A kept subsection is carried forward from ``content`` itself — the live
-    fetch, not a copy the caller read earlier, which a later upkeep run may
+    fetch, not a copy the caller read earlier, which a later startup run may
     have superseded — and lands after the block's own text, in stored order.
     """
     plain = content.splitlines()

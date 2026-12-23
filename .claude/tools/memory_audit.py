@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Staleness candidates for the upkeep pass's auto-memory review.
+"""Staleness candidates for the startup pass's auto-memory review.
 
 The *cadence gate* is already a tool (``memory_scan_gate.py``); the scan
 that gate authorizes was the last step in the pass still prescribed as prose, so
@@ -12,7 +12,7 @@ over-long index lines when the decision needed only the count.
 
 So this prints **slug + one-line reason** candidates and a summary, and **never a
 memory body** — the report is what enters the main loop, and a body would defeat
-the point. `upkeep.py` drives it between the gate's ``check`` and ``record``.
+the point. `startup.py` drives it between the gate's ``check`` and ``record``.
 
 WHAT IT CHECKS, and each one's confidence, because they are not equal:
 
@@ -36,9 +36,9 @@ existence lives in Linear, this is a stdlib-only offline tool, and a check that
 cannot run is worse than an absent one because its silence reads as a pass. Verify
 an ``ENG-###`` with ``linear_issue.py state`` if a candidate's reason turns on one.
 
-The tool decides nothing and deletes nothing: the analyst's daily memory judge
+The tool decides nothing and deletes nothing: the auditor's daily memory judge
 gives every memory a verdict (memorialize or drop), and the deletes are the
-operator's tick at the analyst's one destructive ask.
+operator's tick at the auditor's one destructive ask.
 
 Stdlib only; a Python skill-tool under ``.claude/tools/`` — deliberately **not** a
 Cargo workspace member (see ``CLAUDE.md`` → "Skill tooling").
@@ -64,7 +64,7 @@ DEFAULT_MAX_INDEX_LINE = 160
 #: skills before their cap, it only grows: appending is free and folding costs
 #: work. Bytes as `wc -c` reports them, matching `skill_size.py`. CI has no home
 #: directory, so unlike that cap this one runs in the local tier, from
-#: `upkeep.py`.
+#: `startup.py`.
 DEFAULT_MAX_INDEX_BYTES = 12_000
 
 #: How many over-long lines to name. The count is the decision input; the worst
@@ -285,7 +285,7 @@ def audit(
                     # `exc.strerror`, never `str(exc)`. The latter is
                     # `[Errno N] msg: '<full path>'`, and this store lives under
                     # the operator's home — so it would put an absolute
-                    # `/Users/<name>/…` path into a report that `upkeep.py`
+                    # `/Users/<name>/…` path into a report that `startup.py`
                     # splices into the Planning document. The slug already
                     # names which memory it was.
                     "reason": f"cannot read the memory file: "
@@ -440,7 +440,7 @@ Usage:
                              [--max-index-line N] [--max-index-bytes N]
                              [--json]
 
-Print staleness CANDIDATES for the upkeep memory review — slug + one-line reason,
+Print staleness CANDIDATES for the startup memory review — slug + one-line reason,
 never a memory body. Exit 0 whether or not anything was found: candidates are
 input to a human decision, not a failure.
 

@@ -42,7 +42,7 @@ bucketed by the machine's own day:
     far above billed is by design, since the rates are a ceiling.
 
 ``guard``
-    The upkeep pass's two spend-guard lines. Yesterday's (UTC) Bedrock gross,
+    The startup pass's two spend-guard lines. Yesterday's (UTC) Bedrock gross,
     before credits, beside the estimate and the stack's ``SpendCapUsd``; and
     the **rate ceiling** check: the deployed ``TokenRate*`` values against the
     dearest rate, per counter, among the models the dev config names for its
@@ -76,7 +76,7 @@ bucketed by the machine's own day:
     ``reconcile`` stays UTC; this view is never reconciled. ``--by verb``
     adds a row under each day and one under the seven-day line: spend in
     four groups — build (Task), design (Architect; the retired ``explore``),
-    board (``schedule``, ``curate``, ``analyze``; the retired
+    board (``schedule``, ``curate``, ``audit``; the retired
     ``housekeeping``) and chore — each a subtotal, its members on a second
     line when it has two or more, Bedrock and subscription together at
     Bedrock rates. A session is keyed on the issue token its launch recorded
@@ -84,7 +84,7 @@ bucketed by the machine's own day:
     in another group — its bootstrap prompt's verb second (a daily role, or a
     session from before the record), ``unattributed`` last; an unknown token
     or ``unattributed`` prints under its own name in an ``other`` group. The
-    upkeep pass does not call it: its Cost block is the day table and the
+    startup pass does not call it: its Cost block is the day table and the
     stored digests' Sessions table.
 
 ``backfill-claude [--dry-run]``
@@ -303,17 +303,17 @@ def issue_of_prompt(text: str) -> str | None:
 
 # The bootstrap prompt of a launch with no issue at all: the scheduler's
 # `schedule` types `/schedule` in the base checkout, the curator's `curate`
-# types `/curate` and the analyst's `analyze` types `/analyze`, as the
+# types `/curate` and the auditor's `audit` types `/audit`, as the
 # retired `housekeeping` typed `/housekeeping`, the scheduler's old `plan` verb
-# typed `/plan` and the analyst's old `launch` verb typed `/launch`.
+# typed `/plan` and the auditor's old `launch` verb typed `/launch`.
 PROMPT_VERB_RE = re.compile(
-    r"<command-name>/(schedule|plan|curate|analyze|launch|housekeeping)</command-name>"
-    r"|^/(schedule|plan|curate|analyze|launch|housekeeping)(?:\s|$)",
+    r"<command-name>/(schedule|plan|curate|audit|launch|housekeeping)</command-name>"
+    r"|^/(schedule|plan|curate|audit|launch|housekeeping)(?:\s|$)",
     re.IGNORECASE,
 )
 
 # A renamed verb's old prompt, grouped under the verb it became.
-RENAMED_VERBS = {"launch": "analyze", "plan": "schedule"}
+RENAMED_VERBS = {"launch": "audit", "analyze": "audit", "plan": "schedule"}
 
 
 def verb_of_prompt(text: str) -> str | None:
@@ -329,11 +329,11 @@ def verb_of_prompt(text: str) -> str | None:
 
 # The bootstrap prompt each session verb types (`.claude/shell/init.zsh`):
 # `task` passes `/init-pr` and every other verb types its own slash command;
-# the analyst's old `/launch` groups under `analyze` and the scheduler's old
+# the auditor's old `/launch` groups under `audit` and the scheduler's old
 # `/plan` under `schedule` (`RENAMED_VERBS`). The retired `explore` verb wrote
 # its prompt out, still matched so its past sessions keep their attribution.
 _SESSION_COMMANDS = (
-    "init-pr|chore|architect|explore|schedule|plan|curate|analyze|launch|housekeeping"
+    "init-pr|chore|architect|explore|schedule|plan|curate|audit|launch|housekeeping"
 )
 PROMPT_SESSION_VERB_RE = re.compile(
     rf"<command-name>/({_SESSION_COMMANDS})</command-name>"
@@ -462,7 +462,7 @@ VERB_GROUPS = {
     "explore": "design",
     "schedule": "board",
     "curate": "board",
-    "analyze": "board",
+    "audit": "board",
     "housekeeping": "board",
     "chore": "chore",
 }
@@ -1373,7 +1373,7 @@ def configured_models(
     """``{tier: model}`` for every tier the dev config names a model for.
 
     The four ``models.*`` rows are pinned (the launcher reads them once); this
-    check runs in the upkeep pass, outside any launcher, so it reads them
+    check runs in the startup pass, outside any launcher, so it reads them
     itself, under the named exception in ``dev_config_check``
     (``PINNED_READ_EXCEPTIONS``): read-only, and no other tool gains it. Each
     key is a literal so that check sees the read. ``get`` stands in for the
@@ -1461,7 +1461,7 @@ def render_ceiling(check: dict) -> tuple[str, list[str]]:
 
 
 def guard_main(day: str, provisional: bool, as_json: bool) -> int:
-    """The upkeep pass's spend line and rate-ceiling check, for one UTC day."""
+    """The startup pass's spend line and rate-ceiling check, for one UTC day."""
     try:
         params = fetch_stack_params([*SPEND_CAP_METRICS.values(), SPEND_CAP_PARAM])
     except AwsError as exc:
@@ -2076,7 +2076,7 @@ def local_report(
 
 
 def local_heading(report: dict) -> str:
-    """The legend the rows lean on. Shared with upkeep."""
+    """The legend the rows lean on. Shared with startup."""
     state = report["billed"]
     if state == "ok":
         through = report["billed_through"]
@@ -2088,7 +2088,7 @@ def local_heading(report: dict) -> str:
 
 
 def local_row(row: dict, state: str) -> str:
-    """One day: billed beside metered, the subscription apart. Shared with upkeep."""
+    """One day: billed beside metered, the subscription apart. Shared with startup."""
     billed = money(row["billed"]) if row["billed"] is not None else state
     return (
         f"{row['day']} {row['label']}: billed {billed} | metered "

@@ -34,11 +34,11 @@ new Linear-filing skill follows the same pattern: reference the key
 **names**, and keep the resolved UUIDs out of every committed file.
 
 **The trim-lever pipeline runs on the daily digest.** Sessions **report**; the
-analyst **judges**. A session ends by writing what it kept running into in its
-own `Session account` block (the `session-metrics` tail) and the daily upkeep
+auditor **judges**. A session ends by writing what it kept running into in its
+own `Session account` block (the `session-metrics` tail) and the daily startup
 pass's digest lifts each block verbatim beside that session's numbers
 (`docs/conventions/context-economy.md` → "The daily digest"). `trim-context` is
-the **fold analyst**: it reads the day's digest once, as its compact view
+the **fold auditor**: it reads the day's digest once, as its compact view
 (`digest_view.py`: unflagged CI lines, unmarked ask shapes and no-account
 session blocks rolled into counts) — each flagged session's sinks, hardening
 candidates and account, plus its flagged lines, `## Wait` causes, `## Flows`
@@ -55,12 +55,12 @@ part** through the zero-echo append, never filed as a sibling, so the Backlog
 does not accumulate similar trim tasks. The rest file as **small themed**
 propose-only `Claude:` batches — roughly 4–5 parts each, one `**Fingerprint**:`
 per part, composed by `trim_levers.py compose` — **straight into Backlog with no
-milestone**: the fold runs in the **analyst**'s own tab each development session
-(`.claude/skills/analyze/SKILL.md`, or a by-hand run of it) and its output is
+milestone**: the fold runs in the **auditor**'s own tab each development session
+(`.claude/skills/audit/SKILL.md`, or a by-hand run of it) and its output is
 already folded, so the park-then-promote hop executor filings take does not
-apply. The analyst hands the new batches, with the kill and merge candidates it
+apply. The auditor hands the new batches, with the kill and merge candidates it
 gathered, to the curator as its first message, and writes a fold stamp the
-scheduler's bootstrap says (`upkeep.py fold-today`); the batches are reviewed
+scheduler's bootstrap says (`startup.py fold-today`); the batches are reviewed
 from the curator's pool like any other un-parked Backlog task. A candidate
 rejected on judgment is filed `Canceled` with its reason, which suppresses it
 permanently. The coherence floor still governs product filings, and the
@@ -68,14 +68,14 @@ meta-work fold is **size-bound too**, because session cost is roughly quadratic
 in session length — see `docs/conventions/context-economy.md` → "Session length
 is itself a cost lever".
 
-**Trims are the analyst's, not a session's.** A session files deferred
+**Trims are the auditor's, not a session's.** A session files deferred
 *implementation* work into the curator's pool and files nothing that
 is only a trim — those are what the digest surfaces. This is what keeps
 a session from spending context on levers other sessions already
 reported.
 
 Every full `schedule` bootstrap spawns `trim-context` as a background sub-agent
-— the way `review-pr` spawns its reviewers — gated on upkeep having written a
+— the way `review-pr` spawns its reviewers — gated on startup having written a
 digest (no `failed` digest item), its brief a pointer to that file; its capped
 report is the completion notification, and its reads never enter the planning
 prefix. It also runs standalone.
@@ -187,7 +187,7 @@ through the merge and after it. `review-pr`'s outcome-watch step runs
 its follow-up tail and moves to Done only on an explicit
 `AskUserQuestion` approval. Two consequences elsewhere:
 
-- **The upkeep pass prunes on the issue's status TYPE, not on
+- **The startup pass prunes on the issue's status TYPE, not on
   PR-merged** — only `completed` or `canceled`. A merged PR whose issue
   reads In Review is a live session, and pruning its worktree is how
   work has been lost before.

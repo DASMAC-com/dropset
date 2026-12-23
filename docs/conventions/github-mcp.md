@@ -139,7 +139,7 @@ from the list, never from a number here):
   is selected; the list is paged to 500 threads, a larger backlog draining over
   successive runs; an unreadable list is a note, never a failed gate.
 
-  **The callers.** The two repo-wide sweeps are the scheduler's: the upkeep
+  **The callers.** The two repo-wide sweeps are the scheduler's: the startup
   pass's `notifications` step runs `--all` armed at startup, and the planning
   close-out runs it at shutdown, so a missed shutdown is cleared by the next
   startup. A session clears its own PR's threads three ways, each `--pr`
@@ -178,10 +178,10 @@ from the list, never from a number here):
   (`gh pr create` prints only the URL). A success reads back
   `viewerSubscription: "IGNORED"` (formerly `"UNSUBSCRIBED"`; either passes).
   The mutation needs the `gh` token's **`notifications`** OAuth scope, one of
-  the needed set in `gh_scopes.py`; the upkeep auth preflight runs the refresh
+  the needed set in `gh_scopes.py`; the startup auth preflight runs the refresh
   on a terminal when one is missing, else names it as an operator item. Without
   it the call fails with `INSUFFICIENT_SCOPES`. It's **best-effort**: `init-pr`
-  continues if it errors, and the upkeep pass's notification sweep is the
+  continues if it errors, and the startup pass's notification sweep is the
   catch-all. Both commands run inside `init_pr_bootstrap.py`'s own process,
   under the tools-directory rule, so no new permission is needed.
 
@@ -205,7 +205,7 @@ from the list, never from a number here):
   with a `--json` field selection, a few rows: only the fields the
   decision needs, in-process.
 
-- **The field-selected `gh pr list --json` read** (`upkeep.py`) — it
+- **The field-selected `gh pr list --json` read** (`startup.py`) — it
   replaces a list-every-closed-PR call of full bodies *plus* the per-PR
   body fetches it would otherwise need. The worktree-prune reads
   `gh pr list --state closed` and `--state open`, each selecting only
@@ -356,7 +356,7 @@ asking** unless already allowed:
   inside `wait_for_checks.py`, which filters in Python. Reads only — the
   `gh api` **writes** are the bootstrap's `updateSubscription`
   mutation and the notification-thread `DELETE`s of
-  `wait_for_checks.py --queue` and `upkeep.py`, each made in its own
+  `wait_for_checks.py --queue` and `startup.py`, each made in its own
   tool's process.
 
   The ruleset call site passes a `--jq` filter containing a `|`, a command

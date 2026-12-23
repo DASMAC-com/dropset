@@ -21,7 +21,7 @@ The curator drives the same tool over the **inbox pool** with
 curator's own `Curator pending` mark, `[Operator]` items included and
 marked) rather than over `Session pending`. There
 `ask` takes the session's per-task `--notes` and its `--proposals`
-(edges, priority changes, and the analyst's kill and merge
+(edges, priority changes, and the auditor's kill and merge
 candidates, asked as a further question), `approve` takes one id at a
 time plus
 any rejects, and `gate` is refused, since nothing is staged. The steps
@@ -41,8 +41,8 @@ git-ignored and survives an overnight resume. Never write a working
 file to a temp root, the client's scratchpad, the top level of the
 checkout's `.claude/` or a fixed shared name. A worktree's scratch
 goes with the worktree; a base session's is due for the purge 7 days
-after its last write (the upkeep purge's `scratch` bucket, removed at
-the analyst's purge ask).
+after its last write (the startup purge's `scratch` bucket, removed at
+the auditor's purge ask).
 
 <!-- render:end task-scratch -->
 
@@ -347,6 +347,6 @@ python3 .claude/tools/ratify_staged.py gate --ids <every filed id>
 Exit 1 names a task still under `Session pending`: the review is
 unfinished, so ask once more rather than closing. **There is no
 operator-absent approval path**. A session that dies mid-review leaves
-its tasks parked, where upkeep's `Session pending` count and `schedule`'s
+its tasks parked, where startup's `Session pending` count and `schedule`'s
 count-and-offer line catch them (`ratify_staged.py list` shows the
 pool; `list --parent <ENG-###>` narrows it to one session's set).

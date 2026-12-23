@@ -740,7 +740,7 @@ class FullModeTest(unittest.TestCase):
         self.assertNotIn("tools-tests", plan.verdict)
 
     def test_a_python_tool_branch_adds_the_tools_tests(self):
-        stages, plan = self.plan([".claude/tools/upkeep.py", "docs/ci/README.md"])
+        stages, plan = self.plan([".claude/tools/startup.py", "docs/ci/README.md"])
         self.assertEqual(list(stages), ["lint", "tools-tests", "node-version-check"])
         self.assertIn("clippy", plan.hooks)
 

@@ -221,7 +221,7 @@ repos:
     name: 'No temp-root or scratchpad write instructions in skills and docs'
   repo: 'local'
 # Every store of local agent state is a row in the store manifest, which the
-# upkeep pass's accounting walk reads. This fails a tool whose path constants
+# startup pass's accounting walk reads. This fails a tool whose path constants
 # name agent-directory state no row covers (store_writes.py says what it
 # cannot see); the manifest's own edit re-checks every tool.
 - hooks:
@@ -382,7 +382,7 @@ repos:
 # and
 # none may cite a cold file by path and anchor. Pointers already over it are
 # frozen per target in the closed cfg/pointer-budget-baseline.json and
-# ratcheted down. `--budget` gates only this; citation drift stays the upkeep
+# ratcheted down. `--budget` gates only this; citation drift stays the startup
 # pass's report. Whole-set, like skill-size above.
 - hooks:
   - always_run: true

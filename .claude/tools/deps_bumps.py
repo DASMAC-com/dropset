@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""File dependency bump tasks from the upkeep pass's advisory list — the
-analyst's development-session step. It files tasks; it bumps nothing.
+"""File dependency bump tasks from the startup pass's advisory list — the
+auditor's development-session step. It files tasks; it bumps nothing.
 
 Usage (from the base repo):
 
@@ -8,7 +8,7 @@ Usage (from the base repo):
                                         [--max-age-hours N]
 
 **Input.** The advisory list ``deps_audit.py --advisories-out`` writes, which
-the upkeep pass keeps at ``.claude/.deps-advisories.json`` beside its stamp.
+the startup pass keeps at ``.claude/.deps-advisories.json`` beside its stamp.
 One older than ``--max-age-hours`` (24) is refused, filing nothing: a stale
 list would re-file what a bump already fixed.
 
@@ -138,7 +138,7 @@ def body_for(ecosystem: str, parts: list[dict]) -> str:
     )
     return "\n\n".join(
         [
-            f"Filed by the analyst from the upkeep pass's dependency advisories"
+            f"Filed by the auditor from the startup pass's dependency advisories"
             f" (`deps_bumps.py`). Bump each {name} package below to its fixed"
             f" version, then confirm `make deps-audit` no longer lists it.{how}"
             " A later development session appends a new advisory in this"
@@ -276,7 +276,7 @@ class LinearBoard:
 def apply(actions: list[dict], board, dry_run: bool) -> Iterator[str]:
     """Each action's lines, yielded as its write lands: a later write that
     raises must not swallow the lines of the ones already made, which the
-    analyst's hand-off reports."""
+    auditor's hand-off reports."""
     for act in actions:
         eco = act["ecosystem"]
         if act["action"] == "held":
@@ -314,7 +314,7 @@ def load_advisories(path: Path, now: datetime, max_age: float) -> list[dict]:
     try:
         data = json.loads(path.read_text("utf-8"))
     except FileNotFoundError:
-        raise DepsBumpsError(f"no advisory list at {path}; the upkeep pass writes it")
+        raise DepsBumpsError(f"no advisory list at {path}; the startup pass writes it")
     except ValueError as e:
         raise DepsBumpsError(f"{path} is not JSON: {e}")
     try:
@@ -326,7 +326,7 @@ def load_advisories(path: Path, now: datetime, max_age: float) -> list[dict]:
     if now - ran_at > timedelta(hours=max_age):
         raise DepsBumpsError(
             f"{path} is from {ran_at.isoformat()}, older than {max_age:g}h;"
-            " filing nothing (rerun the upkeep pass)"
+            " filing nothing (rerun the startup pass)"
         )
     if data.get("store_absent"):
         # Without the ignore store every known-unfixable advisory reads live.

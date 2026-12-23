@@ -86,7 +86,7 @@ its sub-agent directory, file-history and substrate record, is purged when it
 is at least ``BASE_TRANSCRIPT_AGE_DAYS`` (7) old by its last write, is not the
 current session or one whose substrate record or sidecar was written inside
 that window (a live session), **and the daily digest has read it** (written
-before the latest digest window's close, read as ``upkeep.undigested`` reads
+before the latest digest window's close, read as ``startup.undigested`` reads
 it). An unknown digest state keeps it. The digested condition also holds the
 ``completed`` and ``dropset-old`` slugs of other worktrees: no dropset
 transcript is purged undigested (a foreign slug is never digested, so it keeps
@@ -592,7 +592,7 @@ DIGESTED_CATEGORIES = ("completed", "dropset-old")
 def digest_close_ts(base: Path) -> float | None:
     """The latest digest window's close as a timestamp, or ``None`` when no
     digest has run or its history cannot be read. Read the way the worktree
-    prune's ``upkeep.undigested`` reads it."""
+    prune's ``startup.undigested`` reads it."""
     try:
         close = session_digest.last_close(base / session_digest.DIGEST_DIR)
     except (OSError, ValueError):
@@ -1459,7 +1459,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="N[,N...]",
         help="issue numbers whose Linear status type is completed or canceled "
-        "(comma-separated, repeatable; the upkeep pass supplies them). Only "
+        "(comma-separated, repeatable; the startup pass supplies them). Only "
         "these issues' launch markers are eligible: with none passed, every "
         "launch marker is kept.",
     )

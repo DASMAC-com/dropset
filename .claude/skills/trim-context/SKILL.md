@@ -1,23 +1,23 @@
 ---
 name: trim-context
-description: The fold analyst — the method the `analyze` session runs in its own tab daily, or run by hand. Reads the day's session digest (every session's numbers beside its own Session account, plus flagged CI lines), judges across all of them at once which trim levers clear the bar, dedups each candidate by fingerprint and by Backlog title, folds a near-match into the existing issue as a new part, and files the rest as small themed `Claude:` batches of about 4–5 parts, one `**Fingerprint**:` per part, straight into Backlog with no milestone. Never edits a skill or convention doc — filing a batch is the proposal.
+description: The fold auditor — the method the `audit` session runs in its own tab daily, or run by hand. Reads the day's session digest (every session's numbers beside its own Session account, plus flagged CI lines), judges across all of them at once which trim levers clear the bar, dedups each candidate by fingerprint and by Backlog title, folds a near-match into the existing issue as a new part, and files the rest as small themed `Claude:` batches of about 4–5 parts, one `**Fingerprint**:` per part, straight into Backlog with no milestone. Never edits a skill or convention doc — filing a batch is the proposal.
 disable-model-invocation: false
 user-invocable: true
 ---
 
 # `trim-context`
 
-The **analyst** half of the context-economy loop. Sessions report;
-the analyst judges. Every session's numbers and its own account of
+The **auditor** half of the context-economy loop. Sessions report;
+the auditor judges. Every session's numbers and its own account of
 where it could have gone better land in one deterministic **digest**
-the daily upkeep pass writes
+the daily startup pass writes
 (`docs/conventions/context-economy.md` → "The daily digest"); this
 skill reads that digest, decides what is worth filing, and files it.
 A session files nothing that is only a trim, so no session spends
-context checking what other sessions filed — the analyst sees the
+context checking what other sessions filed — the auditor sees the
 whole day at once, which is where a shared sink is visible.
 
-It runs identically by hand or as the analyst's fold (`analyze`
+It runs identically by hand or as the auditor's fold (`audit`
 step 1), and **asks nothing**. Filing a batch *is* the proposal: it
 never edits a skill, a convention doc or `CLAUDE.md`.
 
@@ -35,8 +35,8 @@ git-ignored and survives an overnight resume. Never write a working
 file to a temp root, the client's scratchpad, the top level of the
 checkout's `.claude/` or a fixed shared name. A worktree's scratch
 goes with the worktree; a base session's is due for the purge 7 days
-after its last write (the upkeep purge's `scratch` bucket, removed at
-the analyst's purge ask).
+after its last write (the startup purge's `scratch` bucket, removed at
+the auditor's purge ask).
 
 <!-- render:end task-scratch -->
 
@@ -61,7 +61,7 @@ the curator, who decides whether it splits before it starts.
 <!-- render:end pr-target -->
 
 The digest is the newest
-`<base>/.claude/session-metrics/digest-<YYYY-MM-DD>.md`; the upkeep
+`<base>/.claude/session-metrics/digest-<YYYY-MM-DD>.md`; the startup
 report names it only as a `failed` item when the pass wrote none. No
 digest, or one with no session blocks: report that and stop.
 
@@ -81,7 +81,7 @@ a rolled-up line a candidate needs. This is the planned multi-region read the
 context-economy convention licenses. Read the day header (its flagged list), the
 `## CI` section (the merge queue's runs and jobs; a flagged CI line also joins
 the header's list), the `## Wait` section (the day's ranked wait and its causes
-"for the analyst"), the `## Flows` section (the day's repeated judgment-free
+"for the auditor"), the `## Flows` section (the day's repeated judgment-free
 turn runs, ranked by the prefix replay one tool run would save), the
 `## Permission denials` section (a day's denials by tool; an owed attended probe
 goes to the curator), the `## Operator asks` section (integrity-ask shapes; a
@@ -275,7 +275,7 @@ python3 .claude/tools/linear_issue.py create --title 'Claude: <lever>' \
 **8. Report**, at most thirty lines: the batches filed with their
 ENG-###s and part counts, the parts folded into existing issues, the
 rejections recorded and why, and the sessions and dollars the digest
-covered. The analyst carries the same lists to the curator in its
+covered. The auditor carries the same lists to the curator in its
 hand-off, and the batches are reviewed from the curator's pool like
 any other un-parked Backlog task.
 

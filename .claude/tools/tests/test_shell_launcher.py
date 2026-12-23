@@ -174,7 +174,7 @@ class SharedLauncherTest(unittest.TestCase):
                 )
 
     def test_a_non_task_launch_keeps_the_executor_for_sub_agents(self) -> None:
-        for role in ("chore", "architect", "schedule", "curate", "analyze"):
+        for role in ("chore", "architect", "schedule", "curate", "audit"):
             with self.subTest(role=role):
                 got = run(
                     f'_dropset_mcp_role={role}; _dropset_claude "claude-help-1[1m]"',
@@ -232,8 +232,8 @@ class SharedLauncherTest(unittest.TestCase):
             self.assertEqual(got.returncode, 0, got.stderr)
             self.assertIn("SID=\n", got.stdout)
 
-    def _upkeep(self, **env: str) -> Path | None:
-        """Run `_dropset_upkeep` with the pass, the secrets and the repo stubbed;
+    def _startup(self, **env: str) -> Path | None:
+        """Run `_dropset_startup` with the pass, the secrets and the repo stubbed;
         return the attend script's argument log, or None when never called."""
         with tempfile.TemporaryDirectory() as d:
             scripts = Path(d) / ".claude" / "scripts"
@@ -246,7 +246,7 @@ class SharedLauncherTest(unittest.TestCase):
                 # `TTY` is zsh's own parameter (empty with no terminal), so it
                 # is set in the shell, not passed in the environment.
                 f"_dropset_secrets() {{ :; }}; python3() {{ :; }}; _DROPSET_REPO='{d}'; "
-                "TTY=/dev/ttys999; _dropset_upkeep",
+                "TTY=/dev/ttys999; _dropset_startup",
                 TERM_PROGRAM="iTerm.app",
                 # The attend mark is a stub here; a case turns iTerm off.
                 **{"iterm.disabled": "0", **env},
@@ -254,11 +254,11 @@ class SharedLauncherTest(unittest.TestCase):
             self.assertEqual(got.returncode, 0, got.stderr)
             return log.read_text().strip() if log.exists() else None
 
-    def test_the_upkeep_tab_is_marked_green_when_the_pass_ends(self) -> None:
-        self.assertEqual(self._upkeep(), "--tty /dev/ttys999 --mark")
+    def test_the_startup_tab_is_marked_green_when_the_pass_ends(self) -> None:
+        self.assertEqual(self._startup(), "--tty /dev/ttys999 --mark")
 
-    def test_iterm_disabled_skips_the_upkeep_mark(self) -> None:
-        self.assertIsNone(self._upkeep(**{"iterm.disabled": "1"}))
+    def test_iterm_disabled_skips_the_startup_mark(self) -> None:
+        self.assertIsNone(self._startup(**{"iterm.disabled": "1"}))
 
     def test_an_unresolved_helper_refuses_a_bedrock_launch(self) -> None:
         tiers = {k: v for k, v in TIERS.items() if k != "models.helper"}
@@ -453,11 +453,11 @@ class OpSignoutTest(unittest.TestCase):
 
     def test_a_best_effort_caller_skips_rather_than_refusing(self) -> None:
         got, _ = self.launch(
-            "_dropset_op_skipping='the upkeep pass' _dropset_secrets",
+            "_dropset_op_skipping='the startup pass' _dropset_secrets",
             OP_HANG_ON="github",
         )
         self.assertNotEqual(got.returncode, 0)
-        self.assertIn("dropset: skipping the upkeep pass.", got.stderr)
+        self.assertIn("dropset: skipping the startup pass.", got.stderr)
         self.assertNotIn("NOT launching", got.stderr)
 
     def test_a_bedrock_launch_signs_out_once_after_every_read(self) -> None:
@@ -1015,7 +1015,7 @@ class HandoffTakeTest(unittest.TestCase):
                 "_dropset_plan_fresh_day() { :; }; _dropset_op_gate() { return 1; }; dev",
             ),
             ("curate", "_dropset_daily_role() { return 1; }; curate"),
-            ("analyze", "_dropset_op_gate() { return 1; }; analyze"),
+            ("audit", "_dropset_op_gate() { return 1; }; audit"),
         ):
             with self.subTest(command):
                 got, _, _ = self.launch(
@@ -1281,9 +1281,9 @@ class StaleSchedulerRetireTest(unittest.TestCase):
             got = run(
                 f"_DROPSET_SUBSTRATE_DIR={shlex.quote(tmp)}; "
                 "_dropset_substrate_unset() { :; }; _dropset_op_gate() { :; }; "
-                "_dropset_aws_login() { :; }; _dropset_upkeep() { :; }; "
+                "_dropset_aws_login() { :; }; _dropset_startup() { :; }; "
                 "_dropset_handoff_bedrock_read() { :; }; python3() { return 1; }; "
-                "analyze() { :; }; "
+                "audit() { :; }; "
                 f"_dropset_plan_retire_stale_scheduler() {{ "
                 f'print -r -- "retire=$1 marker=$(test -f {shlex.quote(tmp)}/'
                 'plan-prelaunch-20261216 && print yes)"; }; '
@@ -1520,13 +1520,13 @@ class IssueVerbTest(unittest.TestCase):
         self.assertNotIn("resume:", got.stderr)
 
     def test_the_daily_verbs_split_the_words_off_the_substrate_word(self) -> None:
-        for verb in ("schedule", "curate", "analyze"):
+        for verb in ("schedule", "curate", "audit"):
             with self.subTest(verb=verb):
                 got = self.issue(
                     "_dropset_handoff_take() { :; }; _dropset_dev_notice() { :; }; "
                     '_dropset_dev_role_run() { shift; "$@"; }; '
                     '_dropset_daily_role() { print -r -- "role: $* [$_dropset_mcp_edits]"; }; '
-                    '_dropset_analyze() { print -r -- "role: analyze $* [$_dropset_mcp_edits]"; }; '
+                    '_dropset_audit() { print -r -- "role: audit $* [$_dropset_mcp_edits]"; }; '
                     f"{verb} bedrock +aws-docs -linear"
                 )
                 self.assertEqual(got.returncode, 0, got.stderr)
@@ -2144,7 +2144,7 @@ class McpServerSetTest(unittest.TestCase):
             ("_dropset_task_resume", "task"),
             ("_dropset_chore_start", "chore"),
             ("_dropset_architect_start", "architect"),
-            ("_dropset_analyze", "analyze"),
+            ("_dropset_audit", "audit"),
             ("_dropset_daily_role", '"$verb"'),
         ):
             body = text.split(f"\n{fn}() {{\n", 1)[1].split("\n}\n", 1)[0]

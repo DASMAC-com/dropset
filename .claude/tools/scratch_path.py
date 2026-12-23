@@ -23,7 +23,7 @@ owner-only:
 * in a linked worktree, ``.claude/scratch/`` under its top level, which lives
   as long as the worktree does;
 * in the base checkout, ``.claude/scratch/<session>/``. Several sessions run
-  there at once (the scheduler, the curator, the analyst, a chore), so one
+  there at once (the scheduler, the curator, the auditor, a chore), so one
   shared directory would be each other's to overwrite. The key is the
   session's own id, ``$CLAUDE_SESSION_ID``: every launch verb exports it, and a
   base-checkout verb derives it from its topic (``_dropset_topic_sid`` in
@@ -31,9 +31,9 @@ owner-only:
   resumes under the same id and gets the same directory back. ``--session``
   overrides it; with neither, the tool refuses rather than guess.
 
-The upkeep purge's dry run (``prune_conversations.py``, its ``scratch``
+The startup purge's dry run (``prune_conversations.py``, its ``scratch``
 bucket) lists a base-checkout session's directory once nothing under it was
-written for 7 days, and the analyst's purge ask removes it; a worktree's goes
+written for 7 days, and the auditor's purge ask removes it; a worktree's goes
 with the worktree. ``review_diff.py``,
 ``lens_preamble.py`` and ``init_pr_bootstrap.py`` write to the same
 directory when their out path is not given (``default_out``).

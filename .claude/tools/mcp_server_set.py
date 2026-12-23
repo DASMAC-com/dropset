@@ -51,7 +51,11 @@ from typing import Any
 #: Every launch role. Each has an empty default set: the last knob (`linear`
 #: for task, schedule and curate) is gone, so a set is the issue body's and the
 #: record's additions alone.
-ROLES = ("task", "analyze", "schedule", "curate", "architect", "chore")
+ROLES = ("task", "audit", "schedule", "curate", "architect", "chore")
+
+#: REMOVE-ALIAS(ENG-2989): the auditor's pre-rename role, accepted so a tab opened
+#: before the rename still resolves its set.
+LEGACY_ROLES = ("analyze",)
 
 #: Each knobbed role's dev config key, for a reader that audits the knobs
 #: (`mcp_audit.py`); empty while no role has one.
@@ -105,7 +109,7 @@ def role_default(role: str, config: Any = None) -> list[str]:
     """The role's default set: empty for every role (no knob remains).
     `config` is kept for the caller's signature and read by no role."""
     del config
-    if role not in ROLES:
+    if role not in ROLES and role not in LEGACY_ROLES:
         raise Refusal(f"unknown role {role!r} — one of: {' '.join(sorted(ROLES))}")
     return []
 

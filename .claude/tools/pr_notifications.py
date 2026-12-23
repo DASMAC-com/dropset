@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """PR notification dismissal — the one rule every caller applies, instead of
-the two that drifted (upkeep dismissed only behind a Linear-closed gate, the
+the two that drifted (startup dismissed only behind a Linear-closed gate, the
 queue watcher on merged only, and the close paths never).
 
 Usage:
@@ -14,7 +14,7 @@ Usage:
 
 **No PR notification is left showing**, for an open PR as much as a merged one.
 ``--all`` selects every PR thread on the repo, whatever its PR's state — the
-scheduler's two repo-wide sweeps, upkeep's ``notifications`` step at startup
+scheduler's two repo-wide sweeps, startup's ``notifications`` step at startup
 and the planning close-out at shutdown. A thread on a merged PR is ignored,
 then marked done; any other (open, closed, or a PR whose state is unresolved)
 is marked done with its subscription kept, so new activity re-creates it.
@@ -58,7 +58,7 @@ process on every exit but ``probe_failed``, holding attention threads and
 keeping the subscription unless the verdict is ``merged``; the close path
 dismisses every thread, held ones included, and keeps the subscription for any
 PR not merged; a park (``close_session.py --park``) dismisses its open PR's
-threads with the subscription kept; upkeep's ``notifications`` step and the
+threads with the subscription kept; startup's ``notifications`` step and the
 scheduler's close-out run ``dismiss --all --apply``. A thread that arrives
 mid-day on an open PR shows until its session stands down, its PR leaves the
 queue, or the shutdown sweep runs; with no shutdown, the next startup sweep

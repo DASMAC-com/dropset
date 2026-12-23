@@ -41,7 +41,7 @@ Rules beside the table:
   keeps findings, owed writes and practice notes.
 - There is no Kick-off inputs section: per-issue inputs live on the issue
   (the test, below).
-- The notes section is the only one other sessions write under. The upkeep
+- The notes section is the only one other sessions write under. The startup
   tool's machine-written report is its level-2 subsection, carried verbatim.
 - The last section's title is being renamed Notes for the next scheduler
   session; the tool matches either.
@@ -118,7 +118,7 @@ shows each section against its own limit).
   section is never wedged by one already over.
 - Any other section over its limit is marked `OVER <limit>` in the heading
   map and never refused. `append-under` is never refused on size.
-- The upkeep report's planning step prints the same figures against the same
+- The startup report's planning step prints the same figures against the same
   limits, with no size constant of its own. An `OVER` line is answered at the
   close-out by a deletion or a one-line reason in the curator's tab.
 

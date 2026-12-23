@@ -15,7 +15,7 @@ import disk_report
 import line_width
 from disk_report import GB, MB, Row
 
-RESOLVED = ("completed", "canceled")  # upkeep.RESOLVED_TYPES, held fixed here
+RESOLVED = ("completed", "canceled")  # startup.RESOLVED_TYPES, held fixed here
 
 # Embedded fixtures: the probes' own output, as captured on the operator's
 # machine (2026-12-02), trimmed.
@@ -634,7 +634,7 @@ class FixTableTest(unittest.TestCase):
     def test_every_printed_command_is_a_table_fix_or_a_known_operator_step(self):
         """The lookup is by exact string, so a printed command edited on one
         side alone would quietly turn its bucket from a fix to an operator."""
-        # Deliberately no fix: the shared target's lanes are the upkeep lanes
+        # Deliberately no fix: the shared target's lanes are the startup lanes
         # step's, and the CLI cache is the purge's.
         operator = {
             disk_report.LANES_STEP,
@@ -813,12 +813,12 @@ class PassItemsTest(unittest.TestCase):
                 (
                     Path("/h/r/wt/2"),
                     "done",
-                    "python3 .claude/tools/upkeep.py prune --apply",
+                    "python3 .claude/tools/startup.py prune --apply",
                 ),
                 (
                     Path("/h/r/wt/3"),
                     "done",
-                    "python3 .claude/tools/upkeep.py prune --apply",
+                    "python3 .claude/tools/startup.py prune --apply",
                 ),
                 (Path("/h/r/wt/4"), "entry orphan", "git worktree prune"),
             ]
@@ -827,7 +827,7 @@ class PassItemsTest(unittest.TestCase):
             got,
             (
                 ("remove", "/h/r/wt/1"),
-                ("upkeep-prune", None),
+                ("startup-prune", None),
                 ("worktree-prune", None),
             ),
         )

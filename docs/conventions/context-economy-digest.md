@@ -20,7 +20,7 @@ telemetry check-in" introduces: what each part of
   step (the make target or cargo verb), CI checks and the merge queue,
   the verify race, the operator, and idle. Beside that it shows the
   fleet log's build-queue profile by hour and the launch records'
-  figures. Then come the ranked causes for the analyst, each with a
+  figures. Then come the ranked causes for the auditor, each with a
   `wait:<dimension>:<cause>` fingerprint. Wall clock is the same
   currency as tokens once translated: time per PR is session length.
 - **A `## Flows` section follows the wait section.** It ranks the
@@ -114,7 +114,7 @@ telemetry check-in" introduces: what each part of
   wait by build command under the lanes question. An
   answer that differs from the knob's value in force adds a suggestion line
   (knob, current, suggested, figure, sample); the digest writes nothing, and the
-  analyst shows each line as a tick (`analyze` step 4). Two questions may
+  auditor shows each line as a tick (`audit` step 4). Two questions may
   suggest different values for one knob. The twin's `questions` key holds them.
   A question is one function registered in `digest_questions.py`.
 - **The allowlist-refresh mining reads the digests** instead of
@@ -163,7 +163,7 @@ day's row with its figure so far.
 
 **Who acts.** The digest flags a verb whose median is more than 20%
 over its trailing median, and every session with a nonzero side count;
-a day with no change flags nothing. The analyst's daily fold
+a day with no change flags nothing. The auditor's daily fold
 (`trim-context`) reads each flag as a candidate under its existing
 rules. The meter is reported and trended, **never a gate**: no session
 files a trim from it, and it adds no ask.

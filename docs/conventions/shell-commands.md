@@ -338,14 +338,14 @@ Concrete rules:
   - **On demand, in bulk** — the `fewer-permission-prompts` skill, when
     a session has visibly been prompting and you want the backlog
     mined in one go.
-  - **On a slow clock** — the upkeep pass's refresh gate, roughly
+  - **On a slow clock** — the startup pass's refresh gate, roughly
     monthly by `allowlist.py refresh-due`; it mines and proposes, and
-    the candidates ride the analyst's one ask. This is the *only*
+    the candidates ride the auditor's one ask. This is the *only*
     periodic adder: under the auto-mode classifier nobody sees the
     prompts, so nothing else prompts a human to firm them. Most passes
     pay one cheap call and skip.
-  - **Pruning** — the upkeep pass's `allowlist.py cruft` report, the
-    removals approved in the analyst's one ask;
+  - **Pruning** — the startup pass's `allowlist.py cruft` report, the
+    removals approved in the auditor's one ask;
     `allowlist.py prune-dead` (dead globs, ungated) is by hand, on no
     schedule.
 
