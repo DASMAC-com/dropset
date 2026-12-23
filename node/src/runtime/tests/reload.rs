@@ -121,6 +121,16 @@ async fn a_good_reload_starts_stops_and_restarts_only_what_changed() {
     let beats = capture.the("heartbeat");
     assert_eq!(beats.first().unwrap()["manifest_rev"], 4);
     assert_eq!(beats.last().unwrap()["manifest_rev"], 5);
+    // The node started on no venue the store held; from the first beat
+    // after the reload, each of the new manifest's venues has its line.
+    let last = beats.last().unwrap()["n"].clone();
+    let venues: Vec<Value> = capture
+        .the("heartbeat venue")
+        .iter()
+        .filter(|line| line["n"] == last)
+        .map(|line| line["venue"].clone())
+        .collect();
+    assert_eq!(venues, ["kraken", "orca-solana"]);
     let mut told = told.lock().unwrap().clone();
     // The two old runs at the reload, then the new two at the stop.
     told.sort();

@@ -61,14 +61,10 @@ mod health;
 mod ingest;
 // The load test, kept under `node/tests/` and compiled into the test build
 // only: a binary crate's own tests are the one place that reaches its parts.
+mod load;
 #[cfg(test)]
 #[path = "../tests/load/mod.rs"]
 mod load_test;
-// Scaffolding: setup builds each venue's counters for the state store and
-// the heartbeat reads them, but no adapter publishes into them yet, so only
-// tests reach the rest.
-#[cfg_attr(not(test), expect(dead_code, reason = "recorded by the store"))]
-mod load;
 mod logger;
 mod manifest;
 // Scaffolding: the writer, the one task kind registered, reads no topic
@@ -130,6 +126,7 @@ use std::time::SystemTime;
 
 use cost::CostBoard;
 use exit::Exit;
+use load::beat::VenueInbox;
 use logger::{FatalError, Line, Logger};
 use pid_file::PidFile;
 use runtime::manifest::Handoff;
@@ -530,9 +527,12 @@ fn run() -> ExitCode {
             return exit;
         }
     };
+    let state = Arc::clone(&effects.state);
     let (mut supervisor, handle) = Supervisor::new(effects);
     let handoff = Handoff {
         cost: Arc::new(CostBoard::new()),
+        state,
+        venues: VenueInbox::default(),
         topic: supervisor.manifest_topic(),
     };
     let parts = writer::WriterParts {

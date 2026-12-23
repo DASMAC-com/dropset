@@ -344,9 +344,13 @@ Its fields follow the counting rule above: a venue with no update still gets its
 line, with zero counts. Beat 0's lines carry zero counts and no percentile
 whatever was recorded before them, though beat 0 still takes the histograms and
 keeps the totals, so beat 1 covers only the time since beat 0. The node watches
-every venue the loaded manifest turns on, whose counters setup builds with the
-state store. No adapter publishes yet, so every market stays `syncing`, as the
-store first records it, and each line has no updates, resyncs or percentiles.
+every venue the running manifest holds, whose counters the state store keeps.
+After a reload that loads, the next beat follows its venues
+(`docs/node/manifest.md`, "The reload"): a new venue has its line from that
+beat, its counts since the reload; a removed one has none, and when added back
+carries on from what it last printed. No adapter publishes yet, so every market
+stays `syncing`, as the store first records it, and each line has no updates,
+resyncs or percentiles.
 
 | Field              | Meaning                                                        |
 | ------------------ | -------------------------------------------------------------- |

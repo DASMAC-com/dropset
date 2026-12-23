@@ -23,8 +23,9 @@ use set_reader::Watcher;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use crate::load::venue::VenueLoad;
+use crate::load::venue::{venue_load, VenueLoad, VenueLoadReader};
 use crate::logger::Line;
+use crate::manifest::Manifest;
 use crate::messaging::{topic, Publisher};
 use crate::model::{MarketId, MarketState, Publish, Reason, Status, UnixMicros, VenueId};
 use crate::records::{Record, RecordSender, RecordsLog};
@@ -52,6 +53,10 @@ struct Markets {
     /// The writer's side of each market removed in this run of the node,
     /// so one added back continues its generation.
     removed: BTreeMap<MarketId, WriterSide>,
+    /// Each venue's load counters, kept for the run once the store has
+    /// them, so a venue's markets added later, or the venue added back,
+    /// count into the set the heartbeat already reads.
+    venues: BTreeMap<VenueId, VenueLoad>,
 }
 
 /// What every market's publish shares: the record sender and where the
@@ -167,6 +172,9 @@ impl StateStore {
             if map.current.contains_key(&market) {
                 continue;
             }
+            map.venues
+                .entry(market.venue())
+                .or_insert_with(|| load.clone());
             let side = map.removed.remove(&market);
             // A market removed earlier in this run was last excluded,
             // removed; its generation carries on.
@@ -192,18 +200,51 @@ impl StateStore {
         any
     }
 
-    /// The supervisor's one call during a manifest reload, after the
-    /// removed markets' tasks have ended and before any new task starts.
-    /// Each market in `removed` is published as excluded, removed, record
-    /// and line included, and its entry goes: `subscribe` and `get` return
-    /// nothing for it, and a reader still held gets that last state, then
-    /// `MarketGone` once its task's writer is dropped. Each market in
-    /// `added` starts as at start. A reader sees the whole change at once;
-    /// a market the reload does not name is not touched.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the supervisor's reload calls it")
-    )]
+    /// The manifest setter, the hand-on's write at start and at each
+    /// reload that loads: the store's markets become those `manifest`
+    /// turns on, through `reload`. Each of its venues the store has no
+    /// load counters for gets a set, whose reading side is returned, in
+    /// the manifest's order, for the heartbeat; a venue's markets share
+    /// one set, kept for the run.
+    pub fn set_manifest(&self, manifest: &Manifest) -> Vec<(VenueId, VenueLoadReader)> {
+        let mut readers = vec![];
+        let mut wanted = BTreeMap::new();
+        let removed: Vec<MarketId> = {
+            let mut map = self.write();
+            for (id, venue) in &manifest.venues {
+                let load = match map.venues.get(id) {
+                    Some(load) => load.clone(),
+                    None => {
+                        let (load, reader) = venue_load();
+                        map.venues.insert(id.clone(), load.clone());
+                        readers.push((id.clone(), reader));
+                        load
+                    }
+                };
+                for market in &venue.markets {
+                    wanted.insert(market.id.clone(), load.clone());
+                }
+            }
+            map.current
+                .keys()
+                .filter(|market| !wanted.contains_key(*market))
+                .cloned()
+                .collect()
+        };
+        // A market the store already has is skipped by the add.
+        self.reload(wanted, &removed);
+        readers
+    }
+
+    /// A manifest change, from `set_manifest`: at start, and at a reload
+    /// before its plan is applied, so a task the plan starts finds its
+    /// markets. Each market in `removed` is published as excluded,
+    /// removed, record and line included, and its entry goes: `subscribe`
+    /// and `get` return nothing for it, and a reader still held gets that
+    /// last state, then `MarketGone` once its task's writer is dropped; a
+    /// writer outliving the change counts no load. Each market in `added`
+    /// starts as at start. A reader sees the whole change at once; a
+    /// market the reload does not name is not touched.
     pub fn reload(
         &self,
         added: impl IntoIterator<Item = (MarketId, VenueLoad)>,
@@ -334,7 +375,6 @@ fn status_line(entry: &Entry, previous: &MarketState, state: &MarketState) -> Li
 #[cfg(test)]
 pub(crate) mod fake {
     use super::*;
-    use crate::load::venue::venue_load;
     use crate::records::drops::fake::Kept;
     use crate::records::{queue, QueueReceiver, RecordsLog};
 

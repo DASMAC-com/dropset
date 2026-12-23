@@ -261,3 +261,36 @@ fn no_venues_and_no_bound_write_nothing() {
     let mut load = Load::default();
     assert_eq!(load.beat(1, u64::MAX, &WriterFigures::default()), []);
 }
+
+#[test]
+fn a_handed_venue_has_its_line_from_the_next_beat_and_a_removed_one_parks() {
+    let (load, [coinbase, _]) = rig();
+    let inbox = VenueInbox::default();
+    let mut load = load.with_inbox(inbox.clone());
+    let figures = WriterFigures::default();
+    let id = |name: &str| VenueId::parse(name).unwrap();
+    let names = |lines: &[Line]| -> Vec<String> {
+        venue_lines(lines)
+            .into_iter()
+            .map(|beat| beat.venue)
+            .collect()
+    };
+    let (orca, reader) = venue_load();
+    publish(&orca, 1_000);
+    // Two hand-ons before a beat: the later order, both sets of readers.
+    inbox.hand(vec![id("coinbase")], vec![]);
+    inbox.hand(vec![id("coinbase"), id("orca")], vec![(id("orca"), reader)]);
+    let lines = load.beat(1, 0, &figures);
+    assert_eq!(names(&lines), ["coinbase", "orca"], "kraken is removed");
+    assert_eq!(venue_lines(&lines)[1].updates, 1, "counted since its start");
+
+    publish(&coinbase, 1_000);
+    inbox.hand(vec![id("orca")], vec![]);
+    assert_eq!(names(&load.beat(2, 0, &figures)), ["orca"]);
+    // Coinbase back: its parked line carries on from what it last printed.
+    inbox.hand(vec![id("coinbase"), id("orca")], vec![]);
+    let lines = load.beat(3, 0, &figures);
+    assert_eq!(names(&lines), ["coinbase", "orca"]);
+    assert_eq!(venue_lines(&lines)[0].updates, 1);
+    assert_eq!(names(&load.beat(4, 0, &figures)), ["coinbase", "orca"]);
+}
