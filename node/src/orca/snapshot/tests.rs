@@ -3,7 +3,7 @@ use orca_whirlpools_core::{TickArrayFacade, TickFacade};
 
 use super::super::chain::{FeeStep, TokenProgram};
 use super::*;
-use crate::model::{Mark, PoolSnapshot, Snapshot};
+use crate::model::{Amount, Mark, PoolSnapshot, Side, Snapshot, Specified};
 
 /// The pool's address.
 const POOL: Pubkey = Pubkey::new_from_array([9; 32]);
@@ -251,6 +251,24 @@ fn each_transfer_fee_is_chosen_for_the_clocks_epoch() {
 }
 
 #[test]
+fn a_base_that_is_token_a_keeps_its_fee_on_a() {
+    let snapshot = build(|parts| {
+        parts.base = with_fee(MINT_A);
+        parts.quote = plain(MINT_B, 9);
+    })
+    .unwrap();
+    assert!(snapshot.base_is_a());
+    let fee = TransferFee {
+        fee_bps: 250,
+        max_fee: 9_000,
+    };
+    assert_eq!(snapshot.transfer_fee_a(), Some(fee));
+    assert_eq!(snapshot.transfer_fee_b(), None);
+    assert_eq!(snapshot.base_decimals(), 6);
+    assert_eq!(snapshot.quote_decimals(), 9);
+}
+
+#[test]
 fn a_built_snapshot_does_not_change_and_shares_its_arrays() {
     let first = build(|_| {}).unwrap();
     let before = first.clone();
@@ -293,4 +311,24 @@ fn venue_time_is_the_chains_time() {
     );
     let before = build(|parts| parts.clock.unix_timestamp = -1).unwrap();
     assert_eq!(WhirlpoolSnapshot::venue_time(&before), None);
+    let past = build(|parts| parts.clock.unix_timestamp = i64::MAX).unwrap();
+    assert_eq!(WhirlpoolSnapshot::venue_time(&past), None);
+}
+
+#[test]
+fn a_pool_through_the_snapshot_answers_unsupported() {
+    let held = Snapshot::Pool(PoolSnapshot::Whirlpool(build(|_| {}).unwrap()));
+    let req = QuoteRequest {
+        side: Side::SellBase,
+        amount: Specified::ExactIn(Amount(1_000)),
+        now: UnixMicros(2_000_000),
+    };
+    let costs = CostState::new(Arc::default(), Arc::default());
+    assert!(matches!(
+        held.quote(&req, &costs),
+        Err(QuoteError::Unsupported(_))
+    ));
+    assert_eq!(Quote::market(&held), &parts().market);
+    assert_eq!(*Quote::version(&held), parts().version);
+    assert_eq!(Quote::received(&held), parts().received);
 }

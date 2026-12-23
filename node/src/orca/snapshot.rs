@@ -241,12 +241,14 @@ impl WhirlpoolSnapshot {
         self.oracle.as_ref()
     }
 
-    /// Token A's transfer fee in force in `epoch`, when its mint has one.
+    /// Token A's transfer fee in force in the copy's `epoch()`, when its
+    /// mint has one.
     pub fn transfer_fee_a(&self) -> Option<TransferFee> {
         self.transfer_fee_a
     }
 
-    /// Token B's transfer fee in force in `epoch`, when its mint has one.
+    /// Token B's transfer fee in force in the copy's `epoch()`, when its
+    /// mint has one.
     pub fn transfer_fee_b(&self) -> Option<TransferFee> {
         self.transfer_fee_b
     }
@@ -293,8 +295,8 @@ impl WhirlpoolSnapshot {
 }
 
 /// A pool answers the copy's own market, version, received time and
-/// chain time. The quote is not built yet: every request is `Unsupported`
-/// until the quote task gives it its body.
+/// chain time. The quote is not built yet: every request is
+/// `Unsupported`.
 impl Quote for WhirlpoolSnapshot {
     fn market(&self) -> &MarketId {
         &self.market
