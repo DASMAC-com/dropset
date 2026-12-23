@@ -2856,7 +2856,9 @@ def _output_gist(lines: list[str]) -> str:
             if gist:
                 return gist
     if lines[0].startswith("rebase-overlap") and len(lines) > 1:
-        return f"{lines[0]} … {lines[-1]}"
+        # Its JSON tail is no verdict; only a closing line of prose is kept.
+        tail = lines[-1]
+        return lines[0] if tail in ("}", "]") else f"{lines[0]} … {tail}"
     return lines[-1]
 
 

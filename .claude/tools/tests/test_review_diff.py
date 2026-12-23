@@ -744,6 +744,10 @@ class GateTests(unittest.TestCase):
                 rd.after_output_line(path),
                 "Gate: rebase-overlap | base gained 3 commit(s) … verify-head: GREEN",
             )
+            path.write_text("rebase-overlap | base gained 3\n{\n}\n", encoding="utf-8")
+            self.assertEqual(
+                rd.after_output_line(path), "Gate: rebase-overlap | base gained 3"
+            )
 
     def test_no_push_needs_rebase(self):
         with mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
