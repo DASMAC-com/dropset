@@ -423,8 +423,11 @@ no comment, no second copy. **Never append a draft** to the body
 left three copies on one issue and grew another body to 74k, each
 paid again on every later read or echo.
 
-**Stage 2, the tasks: run `ratify-staged`** — the filing ask with
-the proposed edges, the filing into `Session pending`, the
+**Stage 2, the tasks: run `ratify-staged`** — first cross-check the
+proposed edges with the curator (`linear-filing.md` → "Proposals and
+human-placed edges"); a task that adds a Postgres test is written to
+`ci-checks.md` → "What each place proves about Postgres". Then the filing
+ask with the proposed edges, the filing into `Session pending`, the
 checkbox review rounds, the one batch to Todo and the close gate.
 A no to the filing ask returns to stage 1. (A survey's empty list
 skips this stage; see "Work shapes".)
