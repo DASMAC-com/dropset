@@ -226,6 +226,14 @@ class EnableTests(unittest.TestCase):
         self.assertIn("already enabled", out[0])
         self.assertNotIn("create-foundation-model-agreement", seen)
 
+    def test_a_failed_availability_read_still_reaches_the_offer(self):
+        def run(argv):
+            if argv[2] == "get-foundation-model-availability":
+                raise RuntimeError("not authorized")
+            return runner(authorized=False)(argv)
+
+        self.assertIn("accepted", mc.enable("anthropic.claude-opus-5-6", run)[0])
+
     def test_bare_first_party_id_gets_the_provider_prefix(self):
         seen = []
 

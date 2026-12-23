@@ -359,9 +359,9 @@ table.)
 
 - **`analyze [anthropic|bedrock] [+<server>|-<server>]...`** — start **or
   resume** the day's **analyst**, the session the `dev` pre-launch opens beside
-  the curator's tab to run the start-up work: the **executor** tier, Bedrock by
-  default, `anthropic` by word, a reopen keeping the substrate its session
-  recorded; the base repo, no worktree, no PR, no issue; display name
+  the curator's tab to run the start-up work: the **executor** tier, the
+  subscription by default, `bedrock` by word, a reopen keeping the substrate its
+  session recorded; the base repo, no worktree, no PR, no issue; display name
   `analyze-<day>`, initial prompt `/analyze`, a daily id seeded `analyze` with
   no cycle loop, carrying `DROPSET_DAILY_KIND=analyze` (a daily tab to the
   painter; the cycle hook skips it). Its per-session substrate record is written

@@ -3786,7 +3786,7 @@ analyze() {
 _dropset_analyze() {
   local day model substrate name sid rc word="$1" _dropset_mcp_role=analyze
   (( ${+_dropset_mcp_edits} )) || local -a _dropset_mcp_edits=()
-  _dropset_op_gate analyze "$word" || return 1
+  _dropset_op_gate analyze "${word:-anthropic}" || return 1
   day="$(date +%Y%m%d)" name="analyze-$(date +%-d)"
   sid="$(_dropset_daily_sid analyze 0 "$day")"
   if _dropset_session_exists "$sid"; then

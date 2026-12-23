@@ -51,8 +51,8 @@ the analyst's purge ask).
 ## Where it runs
 
 The **base repo**, never a worktree; no branch, no commits, no PR.
-Executor tier, **Bedrock** by default (`analyze anthropic` is the
-escape). The `analyze` helper pins the model and refuses an
+Executor tier, the **subscription** by default, for web search
+(`analyze bedrock` is the override). The `analyze` helper pins the model and refuses an
 unresolved tier, so there is no in-session model check. There is
 **no governing issue**: no state write, no close tool. It does not
 cycle — one session a day, `analyze-<day>`.
@@ -371,11 +371,13 @@ ask:
 - **Model updates**: the `models` row's items (`upkeep.py` runs
   `models_check.py`), one `fix` tick each: "update this tier from A to B", an
   enable step for a model the account may not yet call (it runs under the
-  admin login held in this tab; a refusal is a `hand` to the curator for an
-  attended chore, and the tier's update waits for it), and a global-profile
-  move. Never batched, never written unticked. On the subscription substrate
-  (`analyze anthropic`) also read the release notes for the proposed model and
-  say in the item what it changes; on Bedrock say the notes were not read.
+  shell's own AWS login and replaces that tier's update, which the next run
+  offers; a refusal is a `hand` to the curator for an attended chore), and a
+  global-profile move. Never batched, never written unticked. Read the release
+  notes only once the check has found a newly released model the dev stack can
+  take up, and say in the item what it changes; where that needs the AWS docs
+  or another MCP server outside the set, tell the operator to restart the
+  session with it.
   Details: `docs/conventions/session-helpers.md` → "Model updates".
 - **The planning brief**: a finding that wants a new config key, or two keys
   moved together, is never a tick. It is one proposal line with its evidence in

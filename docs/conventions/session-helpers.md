@@ -299,10 +299,11 @@ anthropic. **Retention:** a Fable-class model on Bedrock falls under the
 account's standing AWS human-review opt-in, which is a condition of Fable access
 and cannot be narrowed per model (see `infra/aws/README.md`); a model whose
 allowed modes include `none` is not retained under it. The operator accepts that
-as standing for `schedule`. An executor onto anthropic is rare and exists for
-one capability reason — web search is unavailable on Bedrock (see "What Bedrock
-actually lacks") — so reach for it when a task needs live web research, not by
-habit. An `[Architect/Anthropic]` token is the same escape for a plan session.
+as standing for `schedule`. An executor other than `analyze` onto anthropic is
+rare and exists for one capability reason — web search is unavailable on Bedrock
+(see "What Bedrock actually lacks") — so reach for it when a task needs live web
+research, not by habit. An `[Architect/Anthropic]` token is the same escape for
+a plan session.
 
 **The Bedrock identity is model-agnostic.** `dropset-bedrock-agent` is
 the shared IAM user, invoke policy and API key every role's Bedrock

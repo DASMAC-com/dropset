@@ -177,7 +177,11 @@ def enable(model_id: str, run: Runner = aws_run) -> list[str]:
         model_id = f"anthropic.{model_id}"
     # A live account returns an offer even for a callable model, so the offer
     # list cannot say "already enabled": the availability read does.
-    if authorized(run, model_id):
+    try:
+        callable_now = authorized(run, model_id)
+    except (RuntimeError, ValueError):
+        callable_now = False  # unknown reads as not enabled, as in `check`
+    if callable_now:
         return [f"{model_id} is already enabled; nothing accepted"]
     offers = _aws(
         run, "list-foundation-model-agreement-offers", "--model-id", model_id
