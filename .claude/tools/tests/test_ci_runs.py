@@ -602,6 +602,7 @@ class GateTest(unittest.TestCase):
         with mock.patch.object(ci_runs, "tool_json", return_value=stale):
             seg = ci_runs.freshness("main", "ff", terminal=True)
         self.assertIn("NOT ready: no files changed", seg)
+        self.assertNotIn("terminal: enqueue", seg)
 
     def test_the_filtered_blocker_text_is_the_one_review_diff_emits(self):
         self.assertIn(

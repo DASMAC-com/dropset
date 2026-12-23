@@ -1092,8 +1092,11 @@ def freshness(base: str, reviewed: str | None, terminal: bool = False) -> str:
         if runs:
             parts.append("re-run: " + " ".join(runs))
         if terminal:
-            parts.append("terminal: enqueue, the merge queue is the freshness check")
             blockers = [b for b in blockers if INTERACTING_BASE_BLOCKER not in b]
+            if not blockers:
+                parts.append(
+                    "terminal: enqueue, the merge queue is the freshness check"
+                )
     fingerprint = v.get("fingerprint")
     if reviewed and fingerprint == reviewed:
         parts.append("fingerprint unchanged")

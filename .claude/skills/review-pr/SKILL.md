@@ -522,8 +522,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
      dev DB applied keeps it; a wrong renumber wedges that database.
    - **Freshness is the gate line's `fresh:`**, never a re-diff. A wind-down
      terminal session runs the gate with `--terminal`: a stale base that
-     interacts but leaves the PR conflict-free reads `terminal: enqueue`,
-     and the merge queue is the check (`fleet-winddown.md` → "Linear-path
+     interacts but leaves the PR conflict-free reads `terminal: enqueue`
+     (once the mergeability re-read above is green), and the merge queue is
+     the check (`fleet-winddown.md` → "Linear-path
      rule"). A live session keeps the stricter reading.
    - **A rebase-only re-run may enqueue unverified** when `--verify`
      printed `verify-head: skipped` (it checks the verdict and the
