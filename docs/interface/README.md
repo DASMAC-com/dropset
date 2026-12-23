@@ -5,18 +5,18 @@ consumes, their wire representation, the order-book venue mapping, the
 integrator surfaces, and the SDK. It is the home for everything an outside
 consumer or client touches.
 
-**Doc boundary.** Dependency flows one way: **`interface/` → `program/` →
-IDL**. This document references *down* into the protocol spec (`program/`) and
-the generated IDL; `program/` is self-contained and cites this file only for
+**Doc boundary.** Dependency flows one way: **`interface/` → `program/` → IDL**.
+This document references *down* into the protocol spec (`program/`) and the
+generated IDL; `program/` is self-contained and cites this document only for
 decode strictness (§2). The canonical event schema is the program's Anchor
-`#[event]` structs as surfaced in the IDL — the field lists below **mirror**
-that schema for human readers.
+`#[event]` structs as surfaced in the IDL — the field lists in `events.md`
+**mirror** that schema for human readers.
 
 **Status.** The core flows — `create_vault` / `deposit` / `withdraw` / `swap` —
-are implemented and emit the events below; this spec is the consumer contract
-for those events plus the not-yet-built integrator and SDK surfaces (§4,
-§6). Items marked **(open: x)** depend on a decision tracked in
-**§7, Open decisions affecting this contract**.
+are implemented and emit the events in `events.md`; this spec is the consumer
+contract for those events plus the not-yet-built integrator and SDK surfaces
+(§4, §6). Items marked **(open: x)** depend on a decision tracked in **§7, Open
+decisions affecting this contract**.
 
 The document is one file per subject, in this order:
 

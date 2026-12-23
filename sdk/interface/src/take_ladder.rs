@@ -628,15 +628,15 @@ mod tests {
     /// and each chord between two quotes sits between the rates at its
     /// ends: the pricing contract a router such as Titan checks.
     ///
-    /// The slack is two output atoms (two floors), plus, for each full leg
-    /// the interval crosses, one input atom's worth of output and one fee
-    /// atom. A full leg's input is floored (`quote_for_base` on a Buy,
-    /// `base_for_quote` on a Sell), so its realized rate beats the level
-    /// price by up to one input atom. That is the engine's exact
-    /// arithmetic, which the quote must match, so no reported price can
-    /// absorb it. Titan's suite allows the two atoms only; where one input
-    /// atom buys many output atoms, an interval crossing a level boundary
-    /// can exceed it. `docs/interface/venues-and-integrators.md` records the limit.
+    /// The slack is two output atoms (two floors), plus, for each full leg the
+    /// interval crosses, one input atom's worth of output and one fee atom. A
+    /// full leg's input is floored (`quote_for_base` on a Buy, `base_for_quote`
+    /// on a Sell), so its realized rate beats the level price by up to one
+    /// input atom. That is the engine's exact arithmetic, which the quote must
+    /// match, so no reported price can absorb it. Titan's suite allows the two
+    /// atoms only; where one input atom buys many output atoms, an interval
+    /// crossing a level boundary can exceed it.
+    /// `docs/interface/venues-and-integrators.md` records the limit.
     #[test]
     fn marginal_rate_brackets_every_chord() {
         let mut rng = Rng(0x006d_7674);
