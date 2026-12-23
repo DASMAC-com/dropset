@@ -12,8 +12,9 @@ attention groups so you can park at position 1 and sweep toward last:
   green tab. Inside yellow the kinds run board, chores, executors, designs.
 * Green board: a curator or scheduler tab (`BOARD_ROLES`) wanting a reply.
 * Done ask: a green tab whose tty carries a live done-ask sentinel
-  (`.doneask`, written by `iterm_api.py done-ask` when `post-merge` puts its
-  "mark it Done?" question, deleted when it is answered), seniority by when
+  (`.doneask`, written by `iterm_api.py done-ask`, which `post-merge`'s
+  `close_session.py --dry-run --mark-done-ask` calls before its "mark it
+  Done?" question, deleted when it is answered), seniority by when
   the mark was written.
 * Closed: a tab whose tty carries a live parked sentinel (`.parked`, written
   by the session close), whatever its kind or role.

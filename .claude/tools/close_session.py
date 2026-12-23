@@ -26,6 +26,8 @@ Usage (run from inside the worktree being closed):
     python3 .claude/tools/close_session.py --state 'In Review' --keep-worktree
     python3 .claude/tools/close_session.py --state Done --leftovers-file L.json \
         --dry-run
+    python3 .claude/tools/close_session.py --state Done --leftovers-file L.json \
+        --dry-run --mark-done-ask
     python3 .claude/tools/close_session.py --park
     python3 .claude/tools/close_session.py --end --state Done --issue ENG-1571
     python3 .claude/tools/close_session.py --end
@@ -1500,6 +1502,12 @@ def parse_args(
         "--dry-run", action="store_true", help="run every gate, write nothing"
     )
     parser.add_argument(
+        "--mark-done-ask",
+        action="store_true",
+        help="with --dry-run: after a clean dry run, mark the tab as asking "
+        "the Done question (iterm_api.py done-ask); an --end close skips it",
+    )
+    parser.add_argument(
         "--session-id",
         default=None,
         help=(
@@ -1508,6 +1516,8 @@ def parse_args(
         ),
     )
     args = parser.parse_args(argv[1:])
+    if args.mark_done_ask and not args.dry_run:
+        parser.error("--mark-done-ask needs --dry-run: it marks after the gates pass")
     args.session_id, _ = session_metrics.resolve_session_id(args.session_id, environ)
     return args
 
@@ -1515,6 +1525,13 @@ def parse_args(
 def main() -> int:
     args = parse_args(sys.argv)
     rc, result = close(args)
+    if (
+        args.mark_done_ask
+        and args.state == "Done"
+        and rc == 0
+        and not result.get("end")
+    ):
+        result["done_ask"] = iterm_api.mark_done_ask()
     live = rc == 0 and not result["dry_run"]
     step = None
     if live and (result.get("park") or result.get("end")):

@@ -2800,9 +2800,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--after-output",
         metavar="FILE",
         default=None,
-        help="a backgrounded run's output file: its last line and exit code "
-        "print to stderr (the form review_summary.py --gate-output heads the "
-        "summary with) before the capture, so no read_result.py turn precedes it",
+        help="a backgrounded run's output file: its verdict (the last line; a "
+        "JSON run's rebase outcome and verify_head; a rebase_overlap.py run's "
+        "triage line) and exit code print to stderr before the capture, so no "
+        "read_result.py turn precedes it",
     )
     return parser
 
@@ -2827,7 +2828,50 @@ def after_output_line(path: Path) -> str:
     suffix = f" (exit code {marker.group(1)})" if marker else ""
     if not lines:
         return f"Gate: (no output){suffix}"
-    return f"Gate: {lines[-1]}{suffix}"
+    return f"Gate: {_output_gist(lines)}{suffix}"
+
+
+def _output_gist(lines: list[str]) -> str:
+    """What a background run's output says: its last line, except where that
+    line is no verdict. A ``review_diff.py --rebase --verify`` run ends on the
+    JSON's closing brace, so the gist is its rebase outcome and ``verify_head``
+    line, parsed from the first line that opens the object (a run can print
+    text before it); a ``rebase_overlap.py`` run opens on its triage line,
+    which leads. A JSON tail with no verdict in it never stands for the run."""
+    if lines[-1] == "}" and "{" in lines:
+        try:
+            doc = json.loads("\n".join(lines[lines.index("{") :]))
+        except ValueError:
+            doc = None
+        if isinstance(doc, dict):
+            rebase = doc.get("rebase")
+            verify = doc.get("verify")
+            parts = [
+                f"rebase {rebase['outcome']}"
+                if isinstance(rebase, dict) and "outcome" in rebase
+                else "",
+                verify["verify_head"]
+                if isinstance(verify, dict)
+                and isinstance(verify.get("verify_head"), str)
+                else "",
+            ]
+            blockers = doc.get("blockers")
+            if doc.get("ready") is False and parts[0]:
+                # A landed rebase can still leave the tree not ready.
+                first = blockers[0] if isinstance(blockers, list) and blockers else "?"
+                parts.append(f"NOT READY ({first})")
+            gist = "; ".join(p for p in parts if p)
+            if gist:
+                return gist
+    tail = lines[-1]
+    if lines[0].startswith("rebase-overlap") and len(lines) > 1:
+        # Its JSON tail is no verdict; only a closing line of prose is kept.
+        return (
+            lines[0]
+            if tail.endswith(("}", "]", "},", "],"))
+            else f"{lines[0]} … {tail}"
+        )
+    return lines[0] if tail == "}" and len(lines) > 1 else tail
 
 
 def run(argv: list[str]) -> int:

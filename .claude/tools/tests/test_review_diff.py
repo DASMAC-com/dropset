@@ -721,6 +721,51 @@ class GateTests(unittest.TestCase):
             with self.assertRaises(rd.ReviewDiffError):
                 rd.after_output_line(Path(tmp) / "absent")
 
+    def test_after_output_line_gists_a_json_run_and_a_triage_run(self):
+        doc = {
+            "rebase": {"outcome": "rebased"},
+            "verify": {"verify_head": "verify-head: GREEN sha=abc"},
+        }
+        text = json.dumps(doc, indent=2) + "\n\n[exited with code 0]\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bg.out"
+            path.write_text(text, encoding="utf-8")
+            self.assertEqual(
+                rd.after_output_line(path),
+                "Gate: rebase rebased; verify-head: GREEN sha=abc (exit code 0)",
+            )
+            # Text before the object is skipped, not fatal to the parse.
+            path.write_text("noise line\n" + text, encoding="utf-8")
+            self.assertEqual(
+                rd.after_output_line(path),
+                "Gate: rebase rebased; verify-head: GREEN sha=abc (exit code 0)",
+            )
+            # A landed rebase that left the tree not ready says so.
+            held = {**doc, "ready": False, "blockers": ["a side's line is missing"]}
+            path.write_text(json.dumps(held, indent=2) + "\n", encoding="utf-8")
+            self.assertEqual(
+                rd.after_output_line(path),
+                "Gate: rebase rebased; verify-head: GREEN sha=abc; "
+                "NOT READY (a side's line is missing)",
+            )
+            # An object with no verdict leads with its first line, never `}`.
+            path.write_text('{\n  "other": 1\n}\n', encoding="utf-8")
+            self.assertEqual(rd.after_output_line(path), "Gate: {")
+            path.write_text("{\n  }\n}\n", encoding="utf-8")
+            self.assertEqual(rd.after_output_line(path), "Gate: {")
+            path.write_text(
+                "rebase-overlap | base gained 3 commit(s)\nmid\nverify-head: GREEN\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                rd.after_output_line(path),
+                "Gate: rebase-overlap | base gained 3 commit(s) … verify-head: GREEN",
+            )
+            path.write_text("rebase-overlap | base gained 3\n{\n}\n", encoding="utf-8")
+            self.assertEqual(
+                rd.after_output_line(path), "Gate: rebase-overlap | base gained 3"
+            )
+
     def test_no_push_needs_rebase(self):
         with mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
             rd.run(["review_diff.py", "--gate-only", "--no-push"])

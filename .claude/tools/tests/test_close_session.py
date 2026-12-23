@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -705,6 +706,31 @@ class LeftoverTests(unittest.TestCase):
             ["close_session.py", "--state", "Done", "--leftovers-file", "l.json"]
         )
         self.assertEqual(args.leftovers_file, "l.json")
+
+    def test_mark_done_ask_needs_a_dry_run(self):
+        with mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+            close_session.parse_args(
+                ["close_session.py", "--state", "Done", "--mark-done-ask"]
+            )
+
+    def test_main_marks_the_tab_only_after_a_clean_dry_run(self):
+        argv = ["close_session.py", "--state", "Done", "--dry-run", "--mark-done-ask"]
+        for rc, result, marked in (
+            (0, {"dry_run": True, "client_pid": None}, True),
+            (1, {"dry_run": True, "client_pid": None}, False),
+            (0, {"dry_run": True, "client_pid": None, "end": True}, False),
+        ):
+            with (
+                mock.patch("sys.argv", argv),
+                mock.patch.object(close_session, "close", return_value=(rc, result)),
+                mock.patch.object(
+                    close_session.iterm_api, "mark_done_ask", return_value="marked"
+                ) as mark,
+                redirect_stdout(io.StringIO()),
+            ):  # fmt: skip
+                close_session.main()
+            self.assertEqual(mark.called, marked, (rc, result))
+            self.assertEqual("done_ask" in result, marked)
 
     def test_parse_args_defaults_the_session_id_to_the_env(self):
         argv = ["close_session.py", "--state", "Done"]

@@ -83,12 +83,16 @@ The one `AskUserQuestion` exists only to opt down; reached through
    `--verify` through: on the base it re-captures the fingerprint and runs
    `verify_head.py` (skipped, saying so, when `may_enqueue_unverified` holds and
    the fingerprint equals the gate file's), pushing only on green, so none is a
-   turn of its own. A `LOCKED` signer never stops it: it rebases `--no-gpg-sign`
-   and step 17 signs once (`docs/conventions/commits-and-prs.md` → "Signing
-   defers to the merge gate"). A non-zero exit: `rebase.md` → "Exit codes".
-   "Commit signed" below is `commit_push.py`. State the unsigned count at every
-   gate (here, step 12, CI wait, handoff):
-   `resign_branch.py count --base <base>`.
+   turn of its own. Exit 0 needs no read (`read_result.py` on its output is a
+   wasted turn before step 4's capture or step 17's gate, both of which refuse
+   an unready or unpushed head); only a non-zero exit is read. A `LOCKED` signer
+   never stops it: it rebases `--no-gpg-sign` and step 17 signs once
+   (`docs/conventions/commits-and-prs.md` → "Signing defers to the merge gate").
+   A non-zero exit: `rebase.md` → "Exit codes". "Commit signed" below is
+   `commit_push.py --fresh --recapture` (step 12's form: no `review_diff.py`
+   capture follows; a `STALE` line there is the judgment-bearing re-rebase,
+   never a plain re-diff). State the unsigned count at every gate (here, step
+   12, CI wait, handoff): `resign_branch.py count --base <base>`.
 
    **While a scheduler-named stand-still stands** (a build freeze, a release's
    staging turn, a red main; not the gate's `hold` verdict or a `LOCKED` hold),
@@ -152,7 +156,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
      a backgrounded run is in flight.
    - It absorbs rewrites, absent `node_modules` and broken hook
      environments; never gate on `UNVERIFIABLE locally`. SDK types are
-     `tsc-sdk`. Commit any rewrite `git status --short` shows.
+     `tsc-sdk`. Commit any rewrite `git status --short` shows
+     (`--fresh --recapture`).
    - **Spelling pre-flight first** when the diff *adds* comments, doc
      comments or markdown, any extension (`lint_paths.py --prose`); fix
      the list in one pass — the US form of a variant, a coined word
@@ -180,8 +185,14 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    ```sh
    python3 .claude/tools/review_diff.py --base <base> \
-     --out <scratch>/review-diff.txt --overlap
+     --out <scratch>/review-diff.txt --overlap --after-output <step 2's output>
    ```
+
+   `--after-output` heads the capture with step 2's verdict (the triage line,
+   or the rebase outcome and `verify_head`), never a `read_result.py` turn
+   first; a non-zero exit is still read per `rebase.md` → "Exit codes", and
+   a `NOT READY` gist is a blocker whatever the exit. Omit the flag when
+   step 2 left no output file (a foreground run).
 
    - **`ready` is the gate**: a stale base → re-run with `--rebase --verify`,
      read by `rebase.outcome` (step 2's exits); a disjoint drift needs none. The
@@ -419,7 +430,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    The line carries the verdict's fields and, on green, step 20's `fresh:`; no
    `read_result.py` or re-diff follows (the gate leaves its line beside
-   `ci.json`, which step 19's summary heads itself with). Exit 0: the summary.
+   `ci.json`, which step 19's summary heads itself with; the completion notice's
+   exit code is all the branch needs). Print `review_summary.py --schema` in the
+   turn that backgrounds the gate, since it needs nothing from the run, so the
+   summary's facts write follows the notice directly. Exit 0: the summary.
    1: step 18 from the line (`ci.json` for links; `no verdict written` → its
    wait). 2: a refusal, blocking (`capture not ready` or `mergeable … blocking`
    → step 2's rebase, re-run from there; `local HEAD … is not the PR head` →
