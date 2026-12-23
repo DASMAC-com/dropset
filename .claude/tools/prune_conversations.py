@@ -162,7 +162,7 @@ def file_history_root() -> Path:
 
 def substrate_sessions_root(base_repo: Path) -> Path:
     """``<base>/.claude/session-substrate/sessions`` — one file per session id,
-    naming the substrate its launch ran on (written by `_ds_session_mark` in
+    naming the substrate its launch ran on (written by `_dropset_session_mark` in
     ``.claude/shell/init.zsh``, read by ``session_metrics`` and
     ``fleet_cost``). A record describes a transcript, so it is purged with it."""
     return base_repo / ".claude" / "session-substrate" / "sessions"
@@ -722,12 +722,12 @@ def scan_base_transcripts(
 
 
 #: Where the launcher's exit epilogue writes each session's estimate sidecar,
-#: relative to the base checkout — `_ds_exit_estimate` in `.claude/shell/init.zsh`.
+#: relative to the base checkout — `_dropset_exit_estimate` in `.claude/shell/init.zsh`.
 ESTIMATE_DIR = Path(".claude") / "session-substrate" / "sessions"
 ESTIMATE_SUFFIX = ".estimate"
 #: Every per-session sidecar in that directory: the estimate, the changed
 #: lines `session_metrics.py` records while the worktree stands, the launch
-#: record `_ds_load_record` appends (`.load`) and the session's class record.
+#: record `_dropset_load_record` appends (`.load`) and the session's class record.
 SIDECAR_SUFFIXES = (ESTIMATE_SUFFIX, ".changed", ".load", ".class")
 
 

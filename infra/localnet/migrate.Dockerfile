@@ -48,7 +48,7 @@ RUN cargo chef prepare --recipe-path recipe.json
 # as a host build, short of host/VM clock skew (prune the `*-tgt-*` cache to
 # force a rebuild); writes to the source tree are discarded. The target id is
 # per image and per checkout (the CHECKOUT build arg, which compose fills
-# from DS_CHECKOUT, else the caller's directory): cargo judges a workspace
+# from DROPSET_CHECKOUT, else the caller's directory): cargo judges a workspace
 # crate fresh by mtime, so a target shared across worktrees could silently
 # ship a sibling's build. A bare `docker build` without the arg falls back
 # to one `shared` target. Every cache is `sharing=locked`, serializing

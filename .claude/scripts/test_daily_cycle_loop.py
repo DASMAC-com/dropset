@@ -3,7 +3,7 @@
 A cycled planning session leaves `schedule-cycle-pending` and ends its client; the
 loop must relaunch in place under a fresh id and the same name, bump the day's
 counter, and refuse when a live session already holds the name. Each case runs
-the real `schedule` with `_ds_session` replaced by a recorder.
+the real `schedule` with `_dropset_session` replaced by a recorder.
 
 Run with: ``python3 -m unittest discover -s .claude/scripts``
 """
@@ -37,7 +37,7 @@ from zsh_test_env import (  # noqa: E402
 
 # No case may reach a real iTerm tab, whatever it forgets to stub: inherited by
 # every zsh this spawns (`iterm_api.DISABLED_ENV`).
-os.environ["DS_ITERM_DISABLED"] = "1"
+os.environ["DROPSET_ITERM_DISABLED"] = "1"
 
 ZSH = shutil.which("zsh")
 _NEEDS_ZSH = "the session helpers are zsh; no zsh on this machine"
@@ -47,16 +47,16 @@ _NEEDS_ZSH = "the session helpers are zsh; no zsh on this machine"
 #: way a cycling session's `daily_cycle.py cycle` would before its client exits.
 _SCRIPT = """
 source "$INIT" 2>/dev/null
-_DS_REPO="$REPO" _DS_SUBSTRATE_DIR="$STATE"
-_ds_tier() { print -r -- model; print -r -- anthropic }
-_ds_substrate_enter() { : }
-_ds_aws_login() { : }
-_ds_upkeep() { print -r -- upkeep >> "$STATE/upkeep-calls" }
+_DROPSET_REPO="$REPO" _DROPSET_SUBSTRATE_DIR="$STATE"
+_dropset_tier() { print -r -- model; print -r -- anthropic }
+_dropset_substrate_enter() { : }
+_dropset_aws_login() { : }
+_dropset_upkeep() { print -r -- upkeep >> "$STATE/upkeep-calls" }
 # A tripwire: the launch tab prints no disk digest (the pass's disk step
 # replaced it), so a revived call shows up here.
-_ds_disk_report() { print -r -- disk >> "$STATE/disk-calls" }
+_dropset_disk_report() { print -r -- disk >> "$STATE/disk-calls" }
 # Every case here is a warm day; the pre-launch has its own class below.
-_ds_plan_fresh_day() { return 1 }
+_dropset_plan_fresh_day() { return 1 }
 if [[ -n "$MIDNIGHT" ]]; then
   # The clock rolls from the 10th to the 11th once the first client exits.
   date() {
@@ -69,8 +69,8 @@ if [[ -n "$MIDNIGHT" ]]; then
     esac
   }
 fi
-_ds_iterm_role() { print -r -- "role:$1" >> "$STATE/role-calls" }
-_ds_session() {
+_dropset_iterm_role() { print -r -- "role:$1" >> "$STATE/role-calls" }
+_dropset_session() {
   print -r -- "$1|$2|$3|$DROPSET_PLAN_DATE|$DROPSET_DAILY_KIND" >> "$CALLS"
   # What a child of the launch sees: exported values only.
   zsh -fc 'print -r -- "${CARGO_BUILD_JOBS-}"' >> "$STATE/knobs"
@@ -122,7 +122,7 @@ _COORDS = {
     "secrets.linear_api_key_ref": "op://v/i/c",
 }
 
-#: The fleet and cargo knobs a launch requires (`_ds_fleet_knobs`), from the
+#: The fleet and cargo knobs a launch requires (`_dropset_fleet_knobs`), from the
 #: dev config; the job bound is cargo's own, from the environment.
 _KNOBS = {
     "fleet.total": "16",
@@ -373,12 +373,12 @@ class CycleLoop(unittest.TestCase):
 #: `$DISPATCH_RC`.
 _PRELAUNCH_SCRIPT = """
 source "$INIT" 2>/dev/null
-_DS_REPO="$REPO" _DS_SUBSTRATE_DIR="$STATE"
+_DROPSET_REPO="$REPO" _DROPSET_SUBSTRATE_DIR="$STATE"
 rec() { print -r -- "$*" >> "$STATE/calls" }
-_ds_substrate_unset() { : }
-_ds_aws_login() { rec aws; return ${AWS_RC:-0} }
-_ds_upkeep() { rec upkeep }
-_ds_daily_role() { rec "role $*" }
+_dropset_substrate_unset() { : }
+_dropset_aws_login() { rec aws; return ${AWS_RC:-0} }
+_dropset_upkeep() { rec upkeep }
+_dropset_daily_role() { rec "role $*" }
 analyze() { rec "analyze $* [${DROPSET_ANALYZE_SCHEDULER}]"; return ${ANALYZE_RC:-0} }
 # `op` is the `_OP_BIN` executable on PATH; the gate's bounded probe reaches
 # the real `python3` through `command`, past this stub.
@@ -667,7 +667,7 @@ class PreLaunch(unittest.TestCase):
 
     def test_curate_and_analyze_say_the_same_on_a_fresh_day(self):
         script = _PRELAUNCH_SCRIPT.replace(
-            "analyze() {", "_ds_dev_role_run() { rec run $1 }\nanalyze_stub() {"
+            "analyze() {", "_dropset_dev_role_run() { rec run $1 }\nanalyze_stub() {"
         )
         for verb, role in (("curate", "curator"), ("analyze", "analyst")):
             with self.subTest(verb=verb):
@@ -707,11 +707,11 @@ class PreLaunch(unittest.TestCase):
 #: session would dispatch on the curator's `state of play written`.
 _ANALYZE_SCRIPT = """
 source "$INIT" 2>/dev/null
-_DS_REPO="$REPO" _DS_SUBSTRATE_DIR="$STATE"
-_ds_tier() { print -r -- model; print -r -- anthropic }
-_ds_substrate_enter() { : }
-_ds_iterm_role() { : }
-_ds_session() { print -r -- "$2|$DROPSET_ANALYZE_SCHEDULER" >> "$STATE/calls" }
+_DROPSET_REPO="$REPO" _DROPSET_SUBSTRATE_DIR="$STATE"
+_dropset_tier() { print -r -- model; print -r -- anthropic }
+_dropset_substrate_enter() { : }
+_dropset_iterm_role() { : }
+_dropset_session() { print -r -- "$2|$DROPSET_ANALYZE_SCHEDULER" >> "$STATE/calls" }
 analyze
 """
 
@@ -776,20 +776,20 @@ class AnalyzeHelper(unittest.TestCase):
 #: session's transcript) must leave it set aside.
 _GATE_SCRIPT = """
 source "$INIT" 2>/dev/null
-_DS_REPO="$REPO" _DS_SUBSTRATE_DIR="$STATE"
+_DROPSET_REPO="$REPO" _DROPSET_SUBSTRATE_DIR="$STATE"
 rec() { print -r -- "$*" >> "$STATE/calls" }
-_ds_tier() { print -r -- model; print -r -- anthropic }
-_ds_substrate_enter() { rec enter }
-_ds_iterm_role() { : }
-_ds_live_guard() { : }
+_dropset_tier() { print -r -- model; print -r -- anthropic }
+_dropset_substrate_enter() { rec enter }
+_dropset_iterm_role() { : }
+_dropset_live_guard() { : }
 # The real AWS gate reads this machine's credentials, so `schedule` would pass here
 # and refuse on a runner with an `aws` but no login.
-_ds_aws_login() { : }
+_dropset_aws_login() { : }
 # A tripwire in the call log: the pre-launch prints no disk digest any more.
-_ds_disk_report() { print -r -- disk >> "$STATE/calls" }
+_dropset_disk_report() { print -r -- disk >> "$STATE/calls" }
 # A warm day, so `schedule` reaches its daily role; the pre-launch has its own class.
-_ds_plan_fresh_day() { return 1 }
-_ds_session() {
+_dropset_plan_fresh_day() { return 1 }
+_dropset_session() {
   rec "session $2"
   local -a marks=("$STATE"/*-starting-*(N:t))
   rec "starting ${marks[*]%%-starting-*}"
@@ -931,24 +931,24 @@ class SignInGate(unittest.TestCase):
         self.assertEqual(list(self.home.glob("projects/*/*.stray")), [])
 
 
-#: The real `_ds_upkeep`, with `python3` and the secrets fetch stubbed: the
+#: The real `_dropset_upkeep`, with `python3` and the secrets fetch stubbed: the
 #: helper must return 0 whatever the pass does, and skip it on the off switch.
 #: A plain assignment in the tab's shell must never reach the pass.
 _UPKEEP_SCRIPT = """
 source "$INIT" 2>/dev/null
-_DS_REPO="$REPO"
-_ds_secrets() { : }
-[[ -n "$NOTES" ]] && _ds_prelaunch_notes() { print -r -- "$NOTES" }
+_DROPSET_REPO="$REPO"
+_dropset_secrets() { : }
+[[ -n "$NOTES" ]] && _dropset_prelaunch_notes() { print -r -- "$NOTES" }
 python3() {
   print -r -- "$*" >> "$CALLS"
-  print -r -- "SEEN=$(printenv DS_PROBE_KNOB)" >> "$CALLS"
+  print -r -- "SEEN=$(printenv DROPSET_PROBE_KNOB)" >> "$CALLS"
   # A Ctrl-C reaches the whole foreground group; signal the shell as a tty would.
   [[ -n "$INTERRUPT" ]] && { kill -INT $$; return 130 }
   return ${PASS_RC:-0}
 }
-DS_PROBE_KNOB=plain
-_ds_upkeep
-print -r -- "AFTER=$(printenv DS_PROBE_KNOB)" >> "$CALLS"
+DROPSET_PROBE_KNOB=plain
+_dropset_upkeep
+print -r -- "AFTER=$(printenv DROPSET_PROBE_KNOB)" >> "$CALLS"
 """
 
 

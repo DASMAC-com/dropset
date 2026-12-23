@@ -88,19 +88,19 @@ class PullHarness(unittest.TestCase):
         git("commit", "-qm", "second", cwd=self.origin)
 
     def _run(self, repo, *, extra="", env=None, config=None):
-        """Source the real init, repoint `_DS_REPO` at the fixture, pull, and
+        """Source the real init, repoint `_DROPSET_REPO` at the fixture, pull, and
         print the recorded outcome."""
         script = (
             f'source "{INIT}" 2>/dev/null; '
-            f'_DS_REPO="{repo}"; '
+            f'_DROPSET_REPO="{repo}"; '
             f"{extra}"
-            "_ds_pull; "
-            'print -r -- "OUTCOME=$_DS_PULL_LAST_OUTCOME"; '
-            'print -r -- "ERROR=$_DS_PULL_LAST_ERROR"; '
+            "_dropset_pull; "
+            'print -r -- "OUTCOME=$_DROPSET_PULL_LAST_OUTCOME"; '
+            'print -r -- "ERROR=$_DROPSET_PULL_LAST_ERROR"; '
             # A probe the arithmetic-evaluation tests can observe: if a garbage
             # stamp is ever evaluated in math context, an assignment inside it
             # lands here. Empty is the passing value.
-            'print -r -- "PROBE=$_DS_PROBE"'
+            'print -r -- "PROBE=$_DROPSET_PROBE"'
         )
         # Start from the operator's environment, then CLEAR the variables this
         # suite is about before applying the case's own. Merging `os.environ`
@@ -127,7 +127,7 @@ class PullHarness(unittest.TestCase):
         return outcome, error, result
 
     def _stamp(self):
-        return self.base / ".git" / ".ds-last-pull"
+        return self.base / ".git" / ".dropset-last-pull"
 
     def _head(self, repo):
         return git("rev-parse", "HEAD", cwd=repo).stdout.strip()
@@ -142,13 +142,13 @@ class Outcomes(PullHarness):
     def test_a_non_repository_is_reported_and_writes_no_stamp(self):
         """The name promises two facts and the body used to assert one. The
         second matters: the early return happens before the stamp is claimed,
-        so a mis-pointed `_DS_REPO` must not leave a throttle file behind that
+        so a mis-pointed `_DROPSET_REPO` must not leave a throttle file behind that
         then suppresses a later, correct run.
         """
         missing = Path(self._tmp.name) / "nope"
         outcome, _, _ = self._run(str(missing))
         self.assertEqual(outcome, "not-a-repo")
-        self.assertFalse((missing / ".git" / ".ds-last-pull").exists())
+        self.assertFalse((missing / ".git" / ".dropset-last-pull").exists())
 
     def test_a_fast_forward_reports_ok_and_moves_main(self):
         self._make_origin()
@@ -252,7 +252,7 @@ class Outcomes(PullHarness):
 
     def test_an_assigning_stamp_does_not_execute_in_math_context(self):
         """The assignment half of the same hazard, stated directly and made
-        OBSERVABLE: `_DS_PROBE=9999999999` in math context both sets the
+        OBSERVABLE: `_DROPSET_PROBE=9999999999` in math context both sets the
         parameter and evaluates to a future timestamp. So the unguarded
         implementation throttles *and* leaves the probe set, while the guarded
         one does neither — two independent signals, rather than an outcome that
@@ -261,7 +261,7 @@ class Outcomes(PullHarness):
         self._make_origin()
         self._clone()
         self._advance_origin()
-        self._stamp().write_text("_DS_PROBE=9999999999\n", encoding="utf-8")
+        self._stamp().write_text("_DROPSET_PROBE=9999999999\n", encoding="utf-8")
 
         outcome, _, result = self._run(self.base)
         self.assertEqual(outcome, "ok", result.stderr)
@@ -369,19 +369,19 @@ class SelfRefresh(PullHarness):
         self._make_origin()
         # The fixture's own init.zsh: sourcing it must be observable.
         self._advance_origin(
-            path=".claude/shell/init.zsh", body="_DS_FIXTURE_RELOADED=1\n"
+            path=".claude/shell/init.zsh", body="_DROPSET_FIXTURE_RELOADED=1\n"
         )
         self._clone()
         self._advance_origin(
             path=".claude/shell/init.zsh",
-            body="_DS_FIXTURE_RELOADED=2\n",
+            body="_DROPSET_FIXTURE_RELOADED=2\n",
         )
 
         script = (
             f'source "{INIT}" 2>/dev/null; '
-            f'_DS_REPO="{self.base}"; '
-            "_ds_pull; "
-            'print -r -- "RELOADED=$_DS_FIXTURE_RELOADED"'
+            f'_DROPSET_REPO="{self.base}"; '
+            "_dropset_pull; "
+            'print -r -- "RELOADED=$_DROPSET_FIXTURE_RELOADED"'
         )
         result = subprocess.run(
             ["zsh", "-c", script], capture_output=True, text=True, check=False
@@ -392,7 +392,7 @@ class SelfRefresh(PullHarness):
     def test_a_pull_that_does_not_change_the_init_does_not_reload(self):
         self._make_origin()
         self._advance_origin(
-            path=".claude/shell/init.zsh", body="_DS_FIXTURE_RELOADED=1\n"
+            path=".claude/shell/init.zsh", body="_DROPSET_FIXTURE_RELOADED=1\n"
         )
         self._clone()
         self._advance_origin(path="README.md", body="unrelated\n")
@@ -411,7 +411,7 @@ class Throttle(unittest.TestCase):
                 "zsh",
                 "-c",
                 f'source "{INIT}" 2>/dev/null; '
-                'print -r -- "$_DS_PULL_THROTTLE_SECONDS"',
+                'print -r -- "$_DROPSET_PULL_THROTTLE_SECONDS"',
             ],
             capture_output=True,
             text=True,

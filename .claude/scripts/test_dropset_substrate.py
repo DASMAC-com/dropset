@@ -19,7 +19,7 @@ than reviewed:
     inherits), so a tab that ran `task` stays a Bedrock tab afterwards, and the
     subscription pin is expressed as the ABSENCE of `CLAUDE_CODE_USE_BEDROCK`.
 
-Landing as Python driving real `zsh`, for the same reason `test_ds_pull.py`
+Landing as Python driving real `zsh`, for the same reason `test_dropset_pull.py`
 does: `make tools-tests` already discovers `test_*.py` under `.claude/scripts`
 and the repo has no shell test runner. The shell-side branches ARE the
 substance, so porting the logic to Python and testing that instead would test
@@ -42,7 +42,7 @@ INIT = Path(__file__).resolve().parents[1] / "shell" / "init.zsh"
 
 # No case may reach a real iTerm tab, whatever it forgets to stub: inherited by
 # every zsh this spawns (`iterm_api.DISABLED_ENV`).
-os.environ["DS_ITERM_DISABLED"] = "1"
+os.environ["DROPSET_ITERM_DISABLED"] = "1"
 
 # The helpers are zsh and deliberately so (`<->` all-digit tests, `>|` clobber),
 # and the Linux CI runner ships no zsh: without this guard every case fails with
@@ -60,18 +60,18 @@ class SubstrateHarness(unittest.TestCase):
         self.claude_home = Path(self._tmp.name) / "claude-home"
 
     def _zsh(self, body, *, env=None):
-        """Source the real init against a scratch `_DS_REPO`, then run `body`."""
+        """Source the real init against a scratch `_DROPSET_REPO`, then run `body`."""
         script = (
             f'source "{INIT}" 2>/dev/null; '
-            f'_DS_REPO="{self.repo}"; '
-            f'_DS_SUBSTRATE_DIR="{self.repo}/.claude/session-substrate"; '
+            f'_DROPSET_REPO="{self.repo}"; '
+            f'_DROPSET_SUBSTRATE_DIR="{self.repo}/.claude/session-substrate"; '
             # The MCP server set is test_shell_launcher's `McpServerSetTest`.
-            "_ds_mcp_args() { reply=(); }; "
+            "_dropset_mcp_args() { reply=(); }; "
             f"{body}"
         )
-        # `_ds_session` globs the projects tree for a session id, so a case must
+        # `_dropset_session` globs the projects tree for a session id, so a case must
         # never see the operator's real transcripts. The fleet knobs every
-        # launch requires (`_ds_fleet_knobs`) go under the case's own `env`.
+        # launch requires (`_dropset_fleet_knobs`) go under the case's own `env`.
         merged = {**_FLEET, **(env or {})}
         child_env = hermetic_env(
             self.claude_home,
@@ -109,11 +109,11 @@ _FLEET = {
 
 
 class TierResolution(SubstrateHarness):
-    """`_ds_tier` — the role → model + substrate table, and its refusals."""
+    """`_dropset_tier` — the role → model + substrate table, and its refusals."""
 
     def _tier(self, tier, override="", env=None):
         result = self._zsh(
-            f"_ds_tier {tier} '{override}'", env={**_CONFIG, **(env or {})}
+            f"_dropset_tier {tier} '{override}'", env={**_CONFIG, **(env or {})}
         )
         return result, result.stdout.splitlines()
 
@@ -212,14 +212,14 @@ class VerbLaunch(SubstrateHarness):
         " SONNET=$(printenv ANTHROPIC_DEFAULT_SONNET_MODEL || print unset)"
         " WINDOW=$(printenv CLAUDE_CODE_AUTO_COMPACT_WINDOW || print unset)"
         ' ARGS=$*"; }; '
-        "_ds_base() { :; }; _ds_secrets() { :; }; _ds_aws_login() { :; }; "
-        "_ds_pull() { :; }; "
+        "_dropset_base() { :; }; _dropset_secrets() { :; }; _dropset_aws_login() { :; }; "
+        "_dropset_pull() { :; }; "
         # A warm day: these cases test the scheduler's own launch, not the
         # fresh-day pre-launch (`test_daily_cycle_loop.PreLaunch`).
-        "_ds_plan_fresh_day() { return 1; }; "
+        "_dropset_plan_fresh_day() { return 1; }; "
         # The model probe's transport: argv and stdin logged apart, so a case
         # can tell where the token went; the reply is the env's to choose.
-        'curl() { print -r -- "ARGV=$* STDIN=$(cat)" >> "$_DS_REPO/curl.log"; '
+        'curl() { print -r -- "ARGV=$* STDIN=$(cat)" >> "$_DROPSET_REPO/curl.log"; '
         'printf \'%s\\n%s\' "${PROBE_BODY:-ok}" "${PROBE_CODE:-200}"; }; '
     )
     _AFTER = '; print -r -- "RC=$?"; print -r -- "AFTER=${ANTHROPIC_MODEL-unset}"'
@@ -257,7 +257,7 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("SHELL=unset", out)
 
     def test_the_bare_picker_hands_the_client_the_auto_compact_window(self):
-        # `issue resume` skips `_ds_claude`, so it sets the window itself.
+        # `issue resume` skips `_dropset_claude`, so it sets the window itself.
         result, out = self._launch("issue resume")
         self.assertIn("WINDOW=1000000 ", out, result.stderr)
         result, out = self._launch(
@@ -291,7 +291,7 @@ class VerbLaunch(SubstrateHarness):
     def _plan_transcript(self):
         """Write a transcript for today's first `schedule` id, so the launch reopens."""
         return (
-            "sid=$(_ds_daily_sid schedule 0 $(date +%Y%m%d)); "
+            "sid=$(_dropset_daily_sid schedule 0 $(date +%Y%m%d)); "
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
             ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
         )
@@ -326,30 +326,31 @@ class VerbLaunch(SubstrateHarness):
     # A launch's `<id>.class` sidecar (the machine-load class record) sits
     # beside the substrate record and is not one.
     _SESSIONS = (
-        "files=($_DS_SUBSTRATE_DIR/sessions/*(N)); files=(${files:#*.class}); "
+        "files=($_DROPSET_SUBSTRATE_DIR/sessions/*(N)); files=(${files:#*.class}); "
         'print -r -- "SESSIONS=${#files} $(cat $files)"'
     )
 
     def test_every_launch_path_records_its_session_once(self):
-        # `_ds_session` (schedule, architect, chore) and `_ds_task_start`.
+        # `_dropset_session` (schedule, architect, chore) and `_dropset_task_start`.
         for verb, word in (
             ("schedule", "bedrock"),
             ("schedule anthropic", "anthropic"),
-            ("_ds_architect_start 12 anthropic", "anthropic"),
-            ("_ds_chore_start 12 bedrock", "bedrock"),
-            ("_ds_task_start 7 bedrock", "bedrock"),
-            ("_ds_task_start 7 anthropic", "anthropic"),
+            ("_dropset_architect_start 12 anthropic", "anthropic"),
+            ("_dropset_chore_start 12 bedrock", "bedrock"),
+            ("_dropset_task_start 7 bedrock", "bedrock"),
+            ("_dropset_task_start 7 anthropic", "anthropic"),
         ):
             with self.subTest(verb=verb):
                 result, out = self._launch(
-                    f"rm -rf $_DS_SUBSTRATE_DIR; {verb}; {self._SESSIONS}",
+                    f"rm -rf $_DROPSET_SUBSTRATE_DIR; {verb}; {self._SESSIONS}",
                     env=self._TOKEN,
                 )
                 self.assertIn(f"SESSIONS=1 {word}\n", out, result.stderr)
 
     def test_a_task_session_id_is_passed_and_recorded(self):
         result, out = self._launch(
-            "_ds_task_start 7 bedrock; ls $_DS_SUBSTRATE_DIR/sessions", env=self._TOKEN
+            "_dropset_task_start 7 bedrock; ls $_DROPSET_SUBSTRATE_DIR/sessions",
+            env=self._TOKEN,
         )
         sid = out.splitlines()[-3]
         self.assertRegex(sid, r"^[0-9a-f-]{36}$")
@@ -357,10 +358,10 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_task_with_no_id_source_launches_nothing(self):
         result, out = self._launch(
-            "_ds_new_sid() { :; }; _ds_task_start 7 bedrock; "
+            "_dropset_new_sid() { :; }; _dropset_task_start 7 bedrock; "
             'print -r -- "TASK_RC=$? USE=${CLAUDE_CODE_USE_BEDROCK-unset}"; '
             # A refusal must not flip an earlier session's tag marker.
-            "[[ -e $_DS_SUBSTRATE_DIR/7 ]] && print -r -- MARKED",
+            "[[ -e $_DROPSET_SUBSTRATE_DIR/7 ]] && print -r -- MARKED",
             env=self._TOKEN,
         )
         self.assertNotIn("MODEL=", out)
@@ -373,8 +374,8 @@ class VerbLaunch(SubstrateHarness):
         # A value no launch writes: a rewrite of any kind would replace it.
         result, out = self._launch(
             self._plan_transcript()
-            + 'mkdir -p "$_DS_SUBSTRATE_DIR/sessions"; '
-            + 'print -r -- odd >| "$_DS_SUBSTRATE_DIR/sessions/$sid"; '
+            + 'mkdir -p "$_DROPSET_SUBSTRATE_DIR/sessions"; '
+            + 'print -r -- odd >| "$_DROPSET_SUBSTRATE_DIR/sessions/$sid"; '
             + f"schedule; {self._SESSIONS}",
             env=self._TOKEN,
         )
@@ -393,10 +394,10 @@ class VerbLaunch(SubstrateHarness):
     def test_a_reopen_reads_the_current_cycles_record(self):
         # After a cycle the day's live session is cycle 1, not cycle 0.
         result, out = self._launch(
-            "day=$(date +%Y%m%d); mkdir -p $_DS_SUBSTRATE_DIR/sessions; "
-            "print -r -- 1 >| $_DS_SUBSTRATE_DIR/schedule-cycle-$day; "
-            "sid=$(_ds_daily_sid schedule 1 $day); "
-            "print -r -- anthropic >| $_DS_SUBSTRATE_DIR/sessions/$sid; "
+            "day=$(date +%Y%m%d); mkdir -p $_DROPSET_SUBSTRATE_DIR/sessions; "
+            "print -r -- 1 >| $_DROPSET_SUBSTRATE_DIR/schedule-cycle-$day; "
+            "sid=$(_dropset_daily_sid schedule 1 $day); "
+            "print -r -- anthropic >| $_DROPSET_SUBSTRATE_DIR/sessions/$sid; "
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
             ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
             'schedule; print -r -- "SID=$sid"',
@@ -408,15 +409,15 @@ class VerbLaunch(SubstrateHarness):
 
     def test_the_daily_cycle_reads_padded_and_garbage_counters(self):
         result = self._zsh(
-            "f=$_DS_REPO/c; _ds_daily_cycle $f; print -r -- 01 >| $f; "
-            "_ds_daily_cycle $f; print -r -- x >| $f; _ds_daily_cycle $f"
+            "f=$_DROPSET_REPO/c; _dropset_daily_cycle $f; print -r -- 01 >| $f; "
+            "_dropset_daily_cycle $f; print -r -- x >| $f; _dropset_daily_cycle $f"
         )
         self.assertEqual(result.stdout.split(), ["0", "1", "0"], result.stderr)
 
     def test_a_plan_after_a_task_in_the_same_tab_is_not_on_bedrock(self):
         # The inherited Bedrock pin must lose to the verb's own tier.
         result, out = self._launch(
-            "_ds_task_start 7 bedrock; schedule anthropic", env=self._TOKEN
+            "_dropset_task_start 7 bedrock; schedule anthropic", env=self._TOKEN
         )
         lines = [ln for ln in out.splitlines() if ln.startswith("MODEL=")]
         self.assertEqual(len(lines), 2, out)
@@ -424,22 +425,22 @@ class VerbLaunch(SubstrateHarness):
         self.assertTrue(lines[1].startswith("MODEL=judge-model[1m] USE=unset"))
 
     def test_task_launches_the_executor_tier_on_bedrock(self):
-        result, out = self._launch("_ds_task_start 7 bedrock", env=self._TOKEN)
+        result, out = self._launch("_dropset_task_start 7 bedrock", env=self._TOKEN)
         self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
         # The bare number names the worktree and the session alike.
         self.assertIn("-w 7 -n 7", out)
 
     def test_an_anthropic_task_records_its_substrate(self):
-        # The marker the launch writes is read raw: `_ds_substrate_read` would
+        # The marker the launch writes is read raw: `_dropset_substrate_read` would
         # map a stale `seat` to anthropic too, so it cannot tell them apart.
-        marker = 'print -r -- "MARK=$(<$_DS_SUBSTRATE_DIR/7)"'
-        result, out = self._launch(f"_ds_task_start 7 anthropic; {marker}")
+        marker = 'print -r -- "MARK=$(<$_DROPSET_SUBSTRATE_DIR/7)"'
+        result, out = self._launch(f"_dropset_task_start 7 anthropic; {marker}")
         self.assertIn("MODEL=work-model[1m] USE=unset", out, result.stderr)
         self.assertIn("MARK=anthropic", out)
 
     def test_a_bad_substrate_launches_nothing(self):
         # With a token, so a missing-token refusal cannot satisfy it instead.
-        result, out = self._launch("_ds_task_start 7 seat", env=self._TOKEN)
+        result, out = self._launch("_dropset_task_start 7 seat", env=self._TOKEN)
         self.assertIn("RC=1", out)
         self.assertNotIn("MODEL=", out)
 
@@ -448,9 +449,9 @@ class VerbLaunch(SubstrateHarness):
         # by tag, on the advisor model, with the sub-agent tiers pinned as on
         # every Bedrock launch.
         result, out = self._launch(
-            'mkdir -p "$_DS_REPO/.claude/worktrees/13"; '
-            "_ds_substrate_write 13 bedrock advisor; "
-            "python3() { :; }; _ds_task_resume 13",
+            'mkdir -p "$_DROPSET_REPO/.claude/worktrees/13"; '
+            "_dropset_substrate_write 13 bedrock advisor; "
+            "python3() { :; }; _dropset_task_resume 13",
             env=self._TOKEN,
         )
         self.assertIn(
@@ -461,7 +462,9 @@ class VerbLaunch(SubstrateHarness):
         )
 
     def test_chore_launches_the_helper_tier_on_bedrock_with_no_worktree(self):
-        result, out = self._launch("_ds_chore_start eng-7 bedrock", env=self._TOKEN)
+        result, out = self._launch(
+            "_dropset_chore_start eng-7 bedrock", env=self._TOKEN
+        )
         self.assertIn("MODEL=help-model[1m] USE=1", out, result.stderr)
         # The skill is the whole prompt, and nothing creates a worktree.
         self.assertIn("-n 7 --permission-mode auto /chore 7", out)
@@ -470,8 +473,8 @@ class VerbLaunch(SubstrateHarness):
 
     #: Writes the kick-off `session_dispatch.py --kickoff` leaves for issue 7.
     _KICKOFF = (
-        'mkdir -p "$_DS_SUBSTRATE_DIR"; '
-        "print -r -- 'rebase first' >| \"$_DS_SUBSTRATE_DIR/7.kickoff.md\"; "
+        'mkdir -p "$_DROPSET_SUBSTRATE_DIR"; '
+        "print -r -- 'rebase first' >| \"$_DROPSET_SUBSTRATE_DIR/7.kickoff.md\"; "
     )
 
     def _kickoff_left(self):
@@ -479,8 +482,8 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_kickoff_rides_the_boot_prompt_once(self):
         for verb, prompt in (
-            ("_ds_task_start 7 bedrock", "/init-pr"),
-            ("_ds_chore_start 7 bedrock", "/chore 7"),
+            ("_dropset_task_start 7 bedrock", "/init-pr"),
+            ("_dropset_chore_start 7 bedrock", "/chore 7"),
         ):
             with self.subTest(verb=verb):
                 result, out = self._launch(self._KICKOFF + verb, env=self._TOKEN)
@@ -498,12 +501,12 @@ class VerbLaunch(SubstrateHarness):
         # `issue <n>` is idempotent and a chore relaunch common, so a
         # kick-off to an existing session must not be dropped or left behind.
         reopen = (
-            "sid=$(_ds_topic_sid chore 7); "
+            "sid=$(_dropset_topic_sid chore 7); "
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
             ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
         )
         result, out = self._launch(
-            self._KICKOFF + reopen + "_ds_chore_start 7 bedrock", env=self._TOKEN
+            self._KICKOFF + reopen + "_dropset_chore_start 7 bedrock", env=self._TOKEN
         )
         self.assertIn("ARGS=--resume", out, result.stderr)
         self.assertIn(
@@ -514,7 +517,7 @@ class VerbLaunch(SubstrateHarness):
         self.assertFalse(self._kickoff_left())
         # And a reopen with no kick-off passes no prompt at all.
         result, out = self._launch(
-            reopen + "_ds_chore_start 7 bedrock", env=self._TOKEN
+            reopen + "_dropset_chore_start 7 bedrock", env=self._TOKEN
         )
         self.assertNotIn("Kick-off", out, result.stderr)
 
@@ -528,7 +531,7 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_bedrock_chore_probes_the_model_before_launching(self):
         result, out = self._launch(
-            "_ds_chore_start 7 bedrock", env={**self._TOKEN, **self._PROBED}
+            "_dropset_chore_start 7 bedrock", env={**self._TOKEN, **self._PROBED}
         )
         self.assertIn("MODEL=claude-help-model[1m] USE=1", out, result.stderr)
         log = self._curl_log()
@@ -544,7 +547,7 @@ class VerbLaunch(SubstrateHarness):
         # The 1843 failure: a tab that 403s on every turn.
         denied = "Model access is denied due to aws-marketplace:Subscribe"
         result, out = self._launch(
-            "_ds_chore_start 7 bedrock || print -r -- REFUSED; "
+            "_dropset_chore_start 7 bedrock || print -r -- REFUSED; "
             'print -r -- "USE_AFTER=${CLAUDE_CODE_USE_BEDROCK-unset}"',
             env={
                 **self._TOKEN,
@@ -563,9 +566,9 @@ class VerbLaunch(SubstrateHarness):
             self.assertFalse((self.repo / ".claude/session-substrate" / name).exists())
 
     def test_an_anthropic_chore_and_an_alias_are_not_probed(self):
-        result, out = self._launch("_ds_chore_start 7 anthropic", env=self._PROBED)
+        result, out = self._launch("_dropset_chore_start 7 anthropic", env=self._PROBED)
         self.assertIn("MODEL=claude-help-model[1m] USE=unset", out, result.stderr)
-        result, out = self._launch("_ds_chore_start 8 bedrock", env=self._TOKEN)
+        result, out = self._launch("_dropset_chore_start 8 bedrock", env=self._TOKEN)
         self.assertIn("MODEL=help-model[1m] USE=1", out, result.stderr)
         self.assertIn("is an alias, so it cannot be probed", result.stderr)
         self.assertEqual(self._curl_log(), "")
@@ -573,8 +576,8 @@ class VerbLaunch(SubstrateHarness):
     def test_a_task_resume_hands_a_chore_back_to_its_own_start(self):
         # `fleet` types `issue <n>`; a chore has no worktree to resolve,
         # so it must reopen by the chore's own id, not the picker.
-        self._launch("_ds_chore_start 7 anthropic")
-        result, out = self._launch("_ds_task_resume 7")
+        self._launch("_dropset_chore_start 7 anthropic")
+        result, out = self._launch("_dropset_task_resume 7")
         self.assertIn("/chore 7", out, result.stderr)
         self.assertNotIn("--resume 7", out)
         # On the substrate it recorded, not the helper tier's Bedrock default.
@@ -582,7 +585,7 @@ class VerbLaunch(SubstrateHarness):
 
     #: A live transcript for issue 7's chore, so `issue 7` reopens it.
     _CHORE_LIVE = (
-        "sid=$(_ds_topic_sid chore 7); "
+        "sid=$(_dropset_topic_sid chore 7); "
         'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
         ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
     )
@@ -590,15 +593,15 @@ class VerbLaunch(SubstrateHarness):
     def test_chore_anthropic_survives_every_resume_path(self):
         # `issue <n>` (what `fleet go` types) reopens on the recorded
         # substrate, never the helper tier's Bedrock default.
-        self._launch("_ds_chore_start 7 anthropic")
-        for verb in (self._CHORE_LIVE + "issue 7", "_ds_task_resume 7"):
+        self._launch("_dropset_chore_start 7 anthropic")
+        for verb in (self._CHORE_LIVE + "issue 7", "_dropset_task_resume 7"):
             with self.subTest(verb=verb):
                 result, out = self._launch(verb, env=self._TOKEN)
                 self.assertIn("MODEL=help-model[1m] USE=unset", out, result.stderr)
 
     def test_a_refused_plan_bedrock_login_leaves_no_bedrock_env(self):
         result, out = self._launch(
-            "_ds_aws_login() { return 1; }; schedule bedrock; "
+            "_dropset_aws_login() { return 1; }; schedule bedrock; "
             'print -r -- "USE=${CLAUDE_CODE_USE_BEDROCK-unset}"',
             env=self._TOKEN,
         )
@@ -606,38 +609,40 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("USE=unset", out)
 
     def test_architect_launches_on_the_substrate_it_is_handed(self):
-        result, out = self._launch("_ds_architect_start 12 anthropic")
+        result, out = self._launch("_dropset_architect_start 12 anthropic")
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
         # Session, worktree and governing issue all come from the one number.
         self.assertIn("-n 12 --permission-mode auto -w 12 /architect ENG-12", out)
-        result, out = self._launch("_ds_architect_start 12 bedrock", env=self._TOKEN)
+        result, out = self._launch(
+            "_dropset_architect_start 12 bedrock", env=self._TOKEN
+        )
         self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
 
     def test_architect_bedrock_survives_every_resume_path(self):
         # The third defect: the launch wrote no marker, so a resume came back
         # on the anthropic advisor tier.
         live = (
-            "sid=$(_ds_topic_sid architect 12); "
+            "sid=$(_dropset_topic_sid architect 12); "
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
             ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
         )
-        self._launch("_ds_architect_start 12 bedrock", env=self._TOKEN)
-        for verb in (live + "issue 12", "_ds_task_resume 12"):
+        self._launch("_dropset_architect_start 12 bedrock", env=self._TOKEN)
+        for verb in (live + "issue 12", "_dropset_task_resume 12"):
             with self.subTest(verb=verb):
                 result, out = self._launch(verb, env=self._TOKEN)
                 self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
 
     def test_a_task_launch_takes_the_tier_back(self):
-        self._launch("_ds_architect_start 12 anthropic")
+        self._launch("_dropset_architect_start 12 anthropic")
         result, out = self._launch(
-            "_ds_task_start 12 bedrock; _ds_task_resume 12", env=self._TOKEN
+            "_dropset_task_start 12 bedrock; _dropset_task_resume 12", env=self._TOKEN
         )
         self.assertEqual(out.count("MODEL=work-model[1m] USE=1"), 2, out)
 
     def _transcript(self, slug_of):
         """Write a transcript for the architect on 12's id under `slug_of`'s slug."""
         return (
-            "sid=$(_ds_topic_sid architect 12); "
+            "sid=$(_dropset_topic_sid architect 12); "
             f'slug="${{{slug_of}//[\\/.]/-}}"; '
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/$slug"; '
             ': >| "$CLAUDE_CONFIG_DIR/projects/$slug/$sid.jsonl"; '
@@ -646,7 +651,7 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_reopen_under_the_base_slug_resumes_with_no_prompt(self):
         result, out = self._launch(
-            f'cd "$_DS_REPO"; {self._transcript("PWD")}_ds_architect_start 12 anthropic'
+            f'cd "$_DROPSET_REPO"; {self._transcript("PWD")}_dropset_architect_start 12 anthropic'
         )
         sid = next(ln[4:] for ln in out.splitlines() if ln.startswith("SID="))
         self.assertIn(f"ARGS=--resume {sid} --permission-mode auto", out)
@@ -660,15 +665,15 @@ class VerbLaunch(SubstrateHarness):
         wt = self.repo / ".claude" / "worktrees" / "ceo-12"
         wt.mkdir(parents=True)
         result, out = self._launch(
-            'claude() { print -r -- "CWD=$PWD ARGS=$*"; }; cd "$_DS_REPO"; '
+            'claude() { print -r -- "CWD=$PWD ARGS=$*"; }; cd "$_DROPSET_REPO"; '
             'wt="$PWD/.claude/worktrees/ceo-12"; '
-            f"{self._transcript('wt')}_ds_architect_start 12 anthropic"
+            f"{self._transcript('wt')}_dropset_architect_start 12 anthropic"
         )
         sid = next(ln[4:] for ln in out.splitlines() if ln.startswith("SID="))
         self.assertIn(f"/worktrees/ceo-12 ARGS=--resume {sid}", out, result.stderr)
         self.assertNotIn("/architect", out)
 
-    _CWD_STUB = 'claude() { print -r -- "CWD=$PWD ARGS=$*"; }; cd "$_DS_REPO"; '
+    _CWD_STUB = 'claude() { print -r -- "CWD=$PWD ARGS=$*"; }; cd "$_DROPSET_REPO"; '
 
     def test_a_copy_under_both_slugs_still_resumes_from_the_worktree(self):
         # Glob order is not a contract (here the worktree copy sorts first, as
@@ -677,7 +682,7 @@ class VerbLaunch(SubstrateHarness):
         (self.repo / ".claude" / "worktrees" / "ceo-12").mkdir(parents=True)
         result, out = self._launch(
             self._CWD_STUB + 'wt="$PWD/.claude/worktrees/ceo-12"; '
-            f"{self._transcript('PWD')}{self._transcript('wt')}_ds_architect_start 12 anthropic"
+            f"{self._transcript('PWD')}{self._transcript('wt')}_dropset_architect_start 12 anthropic"
         )
         self.assertIn("/worktrees/ceo-12 ARGS=--resume", out, result.stderr)
 
@@ -698,7 +703,7 @@ class VerbLaunch(SubstrateHarness):
         wt.mkdir(parents=True)
         result, out = self._launch(
             self._CWD_STUB
-            + f"{self._transcript('PWD')}_ds_architect_start 12 anthropic"
+            + f"{self._transcript('PWD')}_dropset_architect_start 12 anthropic"
         )
         sid = next(ln[4:] for ln in out.splitlines() if ln.startswith("SID="))
         self.assertIn(f"/worktrees/ceo-12 ARGS=--resume {sid}", out, result.stderr)
@@ -717,7 +722,7 @@ class VerbLaunch(SubstrateHarness):
         result, out = self._launch(
             self._CWD_STUB
             + refuse
-            + f"{self._transcript('PWD')}_ds_architect_start 12 anthropic"
+            + f"{self._transcript('PWD')}_dropset_architect_start 12 anthropic"
         )
         self.assertNotIn("ARGS=", out, result.stderr)
         self.assertIn("RC=1", out)
@@ -727,7 +732,7 @@ class VerbLaunch(SubstrateHarness):
         # No worktree directory: nothing to adopt into, so the old fallback.
         result, out = self._launch(
             self._CWD_STUB
-            + f"{self._transcript('PWD')}_ds_architect_start 12 anthropic"
+            + f"{self._transcript('PWD')}_dropset_architect_start 12 anthropic"
         )
         line = next(ln for ln in out.splitlines() if ln.startswith("CWD="))
         self.assertNotIn("/worktrees/", line, result.stderr)
@@ -740,8 +745,8 @@ class VerbLaunch(SubstrateHarness):
         # still reaches the operator rather than `/dev/null`.
         result, out = self._launch(
             'python3() { print -u2 -r -- "RESOLVER $*"; print refuse; '
-            "print sid-9; print -r -- $_DS_REPO; }; "
-            "_ds_task_resume 9"
+            "print sid-9; print -r -- $_DROPSET_REPO; }; "
+            "_dropset_task_resume 9"
         )
         self.assertNotIn("ARGS=", out, result.stderr)
         self.assertIn("RC=1", out)
@@ -757,7 +762,7 @@ class VerbLaunch(SubstrateHarness):
         result, out = self._launch(
             'claude() { print -r -- "CWD=$PWD ARGS=$*"; }; '
             f"python3() {{ print resume; print sid-9; print -r -- {wt}; }}; "
-            "_ds_task_resume 9"
+            "_dropset_task_resume 9"
         )
         self.assertIn(f"CWD={wt} ARGS=--resume sid-9", out, result.stderr)
 
@@ -766,14 +771,15 @@ class VerbLaunch(SubstrateHarness):
         # every later resume and orphan the old thread.
         for name in ("eng-7", "ceo-12"):
             (self.repo / ".claude" / "worktrees" / name).mkdir(parents=True)
-        result, out = self._launch("_ds_task_start 7 bedrock", env=self._TOKEN)
+        result, out = self._launch("_dropset_task_start 7 bedrock", env=self._TOKEN)
         self.assertIn("-w eng-7 -n 7", out, result.stderr)
-        result, out = self._launch("_ds_architect_start 12 anthropic")
+        result, out = self._launch("_dropset_architect_start 12 anthropic")
         self.assertIn("-n 12 --permission-mode auto -w ceo-12", out, result.stderr)
 
     def test_resume_re_pins_a_task_session_on_its_recorded_substrate(self):
         result, out = self._launch(
-            "_ds_substrate_write 8 bedrock; _ds_task_resume 8", env=self._TOKEN
+            "_dropset_substrate_write 8 bedrock; _dropset_task_resume 8",
+            env=self._TOKEN,
         )
         self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
 
@@ -781,24 +787,25 @@ class VerbLaunch(SubstrateHarness):
         # A Bedrock session launched before the rename recorded under `eng-8`;
         # losing it would silently resume that session on the subscription.
         result, out = self._launch(
-            "_ds_substrate_write eng-8 bedrock; _ds_task_resume eng-8", env=self._TOKEN
+            "_dropset_substrate_write eng-8 bedrock; _dropset_task_resume eng-8",
+            env=self._TOKEN,
         )
         self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
 
     def test_resume_of_an_unmarked_tag_re_pins_the_advisor_tier(self):
         # An advisor tree that wrote no marker: advisor on anthropic,
         # rather than the saved default the old resume path fell back to.
-        result, out = self._launch("_ds_task_resume 9")
+        result, out = self._launch("_dropset_task_resume 9")
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
 
-    _CLAUDE = "_ds_launch_claude=yes; "
+    _CLAUDE = "_dropset_launch_claude=yes; "
     _HELPER = {"models.claude_task_tier": "helper"}
 
     def test_a_claude_bedrock_task_takes_its_tier_from_the_knob(self):
         for knob, model in (({}, "work-model"), (self._HELPER, "help-model")):
             with self.subTest(knob=knob):
                 result, out = self._launch(
-                    self._CLAUDE + "_ds_task_start 7 bedrock",
+                    self._CLAUDE + "_dropset_task_start 7 bedrock",
                     env={**self._TOKEN, **knob},
                 )
                 self.assertIn(f"MODEL={model}[1m] USE=1", out, result.stderr)
@@ -807,7 +814,7 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_bad_task_tier_refuses_the_launch(self):
         result, out = self._launch(
-            self._CLAUDE + "_ds_task_start 7 bedrock",
+            self._CLAUDE + "_dropset_task_start 7 bedrock",
             env={**self._TOKEN, "models.claude_task_tier": "advisor"},
         )
         self.assertIn("RC=1", out)
@@ -818,8 +825,8 @@ class VerbLaunch(SubstrateHarness):
         # A non-Claude title, and a `[Task/Anthropic]` one (its review agents
         # run the session's own tier there), stay on the executor.
         for verb, use in (
-            ("_ds_launch_claude=no; _ds_task_start 7 bedrock", "1"),
-            (self._CLAUDE + "_ds_task_start 7 anthropic", "unset"),
+            ("_dropset_launch_claude=no; _dropset_task_start 7 bedrock", "1"),
+            (self._CLAUDE + "_dropset_task_start 7 anthropic", "unset"),
         ):
             with self.subTest(verb=verb):
                 result, out = self._launch(verb, env={**self._TOKEN, **self._HELPER})
@@ -827,7 +834,7 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_helper_task_reopens_as_a_task_on_its_tier_after_a_flip(self):
         self._launch(
-            self._CLAUDE + "_ds_task_start 7 bedrock",
+            self._CLAUDE + "_dropset_task_start 7 bedrock",
             env={**self._TOKEN, **self._HELPER},
         )
         substrate = self.repo / ".claude" / "session-substrate"
@@ -837,11 +844,11 @@ class VerbLaunch(SubstrateHarness):
         )
         # Never `.tier`: `helper` there reopens a chore.
         self.assertFalse((substrate / "7.tier").exists())
-        result = self._zsh("_ds_resume_tier 7")
+        result = self._zsh("_dropset_resume_tier 7")
         self.assertEqual(result.stdout, "executor\n", result.stderr)
         # The knob flipped back: the reopen keeps the tier it launched on.
         result, out = self._launch(
-            "_ds_task_resume 7",
+            "_dropset_task_resume 7",
             env={**self._TOKEN, "models.claude_task_tier": "executor"},
         )
         self.assertIn("MODEL=help-model[1m] USE=1", out, result.stderr)
@@ -849,10 +856,10 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_helper_task_reopens_with_helper_sub_agents(self):
         self._launch(
-            self._CLAUDE + "_ds_task_start 7 bedrock",
+            self._CLAUDE + "_dropset_task_start 7 bedrock",
             env={**self._TOKEN, **self._HELPER},
         )
-        result, out = self._launch("_ds_task_resume 7", env=self._TOKEN)
+        result, out = self._launch("_dropset_task_resume 7", env=self._TOKEN)
         self.assertIn("MODEL=help-model[1m]", out, result.stderr)
         self.assertIn("SUB=help-model[1m]", out)
 
@@ -865,15 +872,15 @@ class VerbLaunch(SubstrateHarness):
         cases = (
             ("issue resume", "ARGS=--resume --permission-mode auto"),
             (
-                resolved % "continue" + "_ds_task_resume 9",
+                resolved % "continue" + "_dropset_task_resume 9",
                 "ARGS=--continue --permission-mode auto",
             ),
             (
-                resolved % "resume" + "_ds_task_resume 9",
+                resolved % "resume" + "_dropset_task_resume 9",
                 "ARGS=--resume sid-9 --permission-mode auto",
             ),
             (
-                resolved % "none" + "_ds_task_resume 9",
+                resolved % "none" + "_dropset_task_resume 9",
                 "ARGS=--resume 9 --permission-mode auto",
             ),
         )
@@ -900,9 +907,9 @@ class ExitEstimate(SubstrateHarness):
 
     _PY = (
         "python3() { case $1 in "
-        '*/resolve_session.py) print -r -- x >> "$_DS_REPO/resolve.log"; '
+        '*/resolve_session.py) print -r -- x >> "$_DROPSET_REPO/resolve.log"; '
         "if (( ${argv[(Ie)--last-session]} )); then "
-        'print -r -- "LAST $*" >> "$_DS_REPO/last.log"; '
+        'print -r -- "LAST $*" >> "$_DROPSET_REPO/last.log"; '
         '[[ -n "${LAST_SID-sid-9}" ]] && print -r -- "${LAST_SID-sid-9}"; '
         "return 0; fi; "
         'print -r -- "${RESOLVED_MODE:-continue}"; '
@@ -919,14 +926,14 @@ class ExitEstimate(SubstrateHarness):
     def test_every_launch_path_prices_the_session_it_recorded(self):
         for verb in (
             "schedule",
-            "_ds_architect_start 12 anthropic",
-            "_ds_chore_start 12 bedrock",
-            "_ds_task_start 7 bedrock",
+            "_dropset_architect_start 12 anthropic",
+            "_dropset_chore_start 12 bedrock",
+            "_dropset_task_start 7 bedrock",
         ):
             with self.subTest(verb=verb):
                 result, out = self._launch(
-                    f"rm -rf $_DS_SUBSTRATE_DIR; {self._PY}{verb}; "
-                    "print -r -- MARKED $_DS_SUBSTRATE_DIR/sessions/*(N:t)",
+                    f"rm -rf $_DROPSET_SUBSTRATE_DIR; {self._PY}{verb}; "
+                    "print -r -- MARKED $_DROPSET_SUBSTRATE_DIR/sessions/*(N:t)",
                     env=self._TOKEN,
                 )
                 metrics = self._metrics_lines(out)
@@ -940,7 +947,7 @@ class ExitEstimate(SubstrateHarness):
 
     def test_a_failed_estimate_warns_once_and_keeps_the_exit_status(self):
         result, out = self._launch(
-            "claude() { return 3; }; " + self._PY + "_ds_task_start 7 bedrock",
+            "claude() { return 3; }; " + self._PY + "_dropset_task_start 7 bedrock",
             env={**self._TOKEN, "METRICS_RC": "1"},
         )
         self.assertIn("RC=3", out)
@@ -955,7 +962,7 @@ class ExitEstimate(SubstrateHarness):
             "session_metrics.py: error: unrecognized arguments: --lines"
         )
         result, out = self._launch(
-            self._PY + "_ds_task_start 7 bedrock",
+            self._PY + "_dropset_task_start 7 bedrock",
             env={**self._TOKEN, "METRICS_RC": "2", "METRICS_ERR": err},
         )
         self.assertIn("RC=0", out, result.stderr)
@@ -973,7 +980,7 @@ class ExitEstimate(SubstrateHarness):
         # Python's own exit 2 for a script it cannot open has no usage line.
         err = "python3: can't open file 'session_metrics.py': [Errno 2]"
         result, _ = self._launch(
-            self._PY + "_ds_task_start 7 bedrock",
+            self._PY + "_dropset_task_start 7 bedrock",
             env={**self._TOKEN, "METRICS_RC": "2", "METRICS_ERR": err},
         )
         self.assertIn(f"session_metrics.py exited 2: {err}", result.stderr)
@@ -986,7 +993,7 @@ class ExitEstimate(SubstrateHarness):
         result = self._zsh(
             f'mkdir "{gone}"; cd "{gone}"; rmdir "{gone}"; '
             'python3() { [[ -d $PWD ]] && print -r -- "RAN $PWD"; }; '
-            '_ds_exit_estimate sid-1; print -r -- "RC=$?"',
+            '_dropset_exit_estimate sid-1; print -r -- "RC=$?"',
         )
         self.assertIn(f"RAN {self.repo}", result.stdout, result.stderr)
         self.assertIn("RC=0", result.stdout)
@@ -996,9 +1003,9 @@ class ExitEstimate(SubstrateHarness):
         gone = Path(self._tmp.name) / "gone"
         result = self._zsh(
             f'mkdir "{gone}"; cd "{gone}"; rmdir "{gone}"; '
-            f'_DS_REPO="{self._tmp.name}/no-such-base"; '
+            f'_DROPSET_REPO="{self._tmp.name}/no-such-base"; '
             "python3() { print -r -- RAN; }; "
-            '_ds_exit_estimate sid-1; print -r -- "RC=$?"',
+            '_dropset_exit_estimate sid-1; print -r -- "RC=$?"',
         )
         self.assertNotIn("RAN", result.stdout)
         self.assertIn("RC=0", result.stdout)
@@ -1012,7 +1019,7 @@ class ExitEstimate(SubstrateHarness):
         self.assertNotIn("no session estimate", result.stderr)
 
     def test_a_continue_resume_resolves_the_session_by_tag_after_exit(self):
-        result, out = self._launch(self._PY + "_ds_task_resume 9")
+        result, out = self._launch(self._PY + "_dropset_task_resume 9")
         self.assertIn("ARGS=--continue", out, result.stderr)
         metrics = self._metrics_lines(out)
         self.assertEqual(len(metrics), 1, result.stderr)
@@ -1036,7 +1043,7 @@ class ExitEstimate(SubstrateHarness):
         # The launch resolved `continue`; the session then closed its own
         # worktree, and `--last-session` still finds its transcript.
         result, out = self._launch(
-            self._PY + "_ds_task_resume 9", env={"LAST_SID": "sid-gone"}
+            self._PY + "_dropset_task_resume 9", env={"LAST_SID": "sid-gone"}
         )
         self.assertIn("--brief --session-id sid-gone ", out, result.stderr)
         self.assertNotIn("no session estimate", result.stderr)
@@ -1045,13 +1052,15 @@ class ExitEstimate(SubstrateHarness):
         # An adopted transcript: its worktree-slug link went with the
         # worktree, its original sits under the base's slug, and `--continue`
         # kept the id it resumed.
-        result, out = self._launch(self._PY + "_ds_task_resume 9", env={"LAST_SID": ""})
+        result, out = self._launch(
+            self._PY + "_dropset_task_resume 9", env={"LAST_SID": ""}
+        )
         self.assertIn("--brief --session-id sid-9 ", out, result.stderr)
         self.assertNotIn("no session estimate", result.stderr)
 
     def test_a_resume_by_id_prices_the_id_it_launched_without_resolving_again(self):
         result, out = self._launch(
-            self._PY + "_ds_task_resume 9", env={"RESOLVED_MODE": "resume"}
+            self._PY + "_dropset_task_resume 9", env={"RESOLVED_MODE": "resume"}
         )
         self.assertIn("ARGS=--resume sid-9", out, result.stderr)
         self.assertIn("--brief --session-id sid-9 ", self._metrics_lines(out)[0])
@@ -1061,7 +1070,7 @@ class ExitEstimate(SubstrateHarness):
         # Priced only when the picked session wrote under the worktree's slug
         # (the stub answers as if it did); one under the base's warns.
         result, out = self._launch(
-            self._PY + "_ds_task_resume 9",
+            self._PY + "_dropset_task_resume 9",
             env={"RESOLVED_MODE": "picker", "RESOLVED_SID": ""},
         )
         self.assertIn("ARGS=--resume 9", out, result.stderr)
@@ -1069,7 +1078,7 @@ class ExitEstimate(SubstrateHarness):
 
     def test_an_unresolved_session_warns_and_prices_nothing(self):
         result, out = self._launch(
-            self._PY + "_ds_task_resume 9",
+            self._PY + "_dropset_task_resume 9",
             env={"RESOLVED_MODE": "picker", "RESOLVED_SID": "", "LAST_SID": ""},
         )
         self.assertIn("ARGS=--resume 9", out, result.stderr)
@@ -1085,7 +1094,7 @@ class ModelsVerb(SubstrateHarness):
     #: and answers ACTIVE only for `known-*` profiles. `env -u VAR` is stubbed
     #: to drop its two arguments and run the rest.
     _AWS = (
-        'aws() { print -r -- "AWS $*" >> "$_DS_REPO/aws.log"; '
+        'aws() { print -r -- "AWS $*" >> "$_DROPSET_REPO/aws.log"; '
         '[[ "$*" == *known-* ]]; }; '
         # Refuses unless the call really strips the bearer token, so dropping
         # `env -u AWS_BEARER_TOKEN_BEDROCK` from `models` fails the suite.
@@ -1096,7 +1105,7 @@ class ModelsVerb(SubstrateHarness):
     def _models(self, args, env=None):
         result = self._zsh(
             self._AWS + f'models {args}; print -r -- "RC=$?"; '
-            '[[ -f "$_DS_REPO/aws.log" ]] && print -r -- "$(<$_DS_REPO/aws.log)"',
+            '[[ -f "$_DROPSET_REPO/aws.log" ]] && print -r -- "$(<$_DROPSET_REPO/aws.log)"',
             env={**_CONFIG, **(env or {})},
         )
         return result, result.stdout
@@ -1173,13 +1182,13 @@ class ModelsVerb(SubstrateHarness):
 
 
 class TagAndWorktree(SubstrateHarness):
-    """`_ds_tag_of` / `_ds_worktree_of` — the bare-number name, and the seam
+    """`_dropset_tag_of` / `_dropset_worktree_of` — the bare-number name, and the seam
     that still reaches a worktree created under a retired prefix."""
 
     def test_every_issue_spelling_is_the_bare_number(self):
         result = self._zsh(
             "for t in 882 eng-882 ENG-882 ceo-882 exp-882 0882 exp-pricing; "
-            "do _ds_tag_of $t; done"
+            "do _dropset_tag_of $t; done"
         )
         self.assertEqual(
             result.stdout.split(), ["882"] * 6 + ["exp-pricing"], result.stderr
@@ -1191,37 +1200,39 @@ class TagAndWorktree(SubstrateHarness):
 
     def test_the_bare_directory_wins(self):
         self._trees("5", "eng-5")
-        result = self._zsh("_ds_worktree_of 5")
+        result = self._zsh("_dropset_worktree_of 5")
         self.assertEqual(result.stdout.strip(), "5")
 
     def test_a_pre_rename_directory_is_reached(self):
         # The fleet-resume miss: an architect thread lives in `ceo-<n>`.
         self._trees("ceo-6", "eng-7")
-        result = self._zsh("_ds_worktree_of 6; _ds_worktree_of 7")
+        result = self._zsh("_dropset_worktree_of 6; _dropset_worktree_of 7")
         self.assertEqual(result.stdout.split(), ["ceo-6", "eng-7"])
 
     def test_no_directory_is_non_zero(self):
-        result = self._zsh('_ds_worktree_of 9; print -r -- "rc=$?"')
+        result = self._zsh('_dropset_worktree_of 9; print -r -- "rc=$?"')
         self.assertEqual(result.stdout.strip(), "rc=1")
 
 
 class MarkerRoundTrip(SubstrateHarness):
-    """`_ds_substrate_write` / `_ds_substrate_read`."""
+    """`_dropset_substrate_write` / `_dropset_substrate_read`."""
 
     def test_absent_marker_reads_as_anthropic(self):
         # The conservative default, and the one every pre-marker session gets.
-        result = self._zsh("_ds_substrate_read eng-999")
+        result = self._zsh("_dropset_substrate_read eng-999")
         self.assertEqual(result.stdout.strip(), "anthropic")
 
     def test_the_retired_seat_spelling_reads_as_anthropic(self):
         # Markers written before the vocabulary change must resume unchanged.
-        result = self._zsh("_ds_substrate_write eng-5 seat; _ds_substrate_read eng-5")
+        result = self._zsh(
+            "_dropset_substrate_write eng-5 seat; _dropset_substrate_read eng-5"
+        )
         self.assertEqual(result.stdout.strip(), "anthropic")
 
     def test_marker_presence_is_the_resume_tier(self):
         result = self._zsh(
-            "_ds_substrate_write eng-6 anthropic; _ds_resume_tier eng-6; "
-            "_ds_resume_tier eng-998"
+            "_dropset_substrate_write eng-6 anthropic; _dropset_resume_tier eng-6; "
+            "_dropset_resume_tier eng-998"
         )
         self.assertEqual(result.stdout.split(), ["executor", "advisor"])
 
@@ -1229,30 +1240,32 @@ class MarkerRoundTrip(SubstrateHarness):
         # The marker stays one bare word for session_metrics.py; the tier rides
         # beside it, and a tier-less rewrite (a `task` launch) drops it again.
         result = self._zsh(
-            "_ds_substrate_write 6 bedrock advisor; _ds_resume_tier 6; "
-            '_ds_substrate_read 6; print -r -- "$(<$_DS_SUBSTRATE_DIR/6)"; '
-            "_ds_substrate_write 6 bedrock; _ds_resume_tier 6"
+            "_dropset_substrate_write 6 bedrock advisor; _dropset_resume_tier 6; "
+            '_dropset_substrate_read 6; print -r -- "$(<$_DROPSET_SUBSTRATE_DIR/6)"; '
+            "_dropset_substrate_write 6 bedrock; _dropset_resume_tier 6"
         )
         self.assertEqual(
             result.stdout.split(), ["advisor", "bedrock", "bedrock", "executor"]
         )
 
     def test_a_helper_tier_file_is_read_back(self):
-        result = self._zsh("_ds_substrate_write 6 bedrock helper; _ds_resume_tier 6")
+        result = self._zsh(
+            "_dropset_substrate_write 6 bedrock helper; _dropset_resume_tier 6"
+        )
         self.assertEqual(result.stdout.strip(), "helper")
 
     def test_a_launch_records_its_filed_estimate_and_a_later_one_clears_it(self):
         substrate = self.repo / ".claude" / "session-substrate"
         self._zsh(
-            "_ds_launch_claude=yes _ds_launch_estimate=450 "
-            "_ds_substrate_write 6 bedrock"
+            "_dropset_launch_claude=yes _dropset_launch_estimate=450 "
+            "_dropset_substrate_write 6 bedrock"
         )
         self.assertEqual((substrate / "6.estimate").read_text(), "450\n")
-        self._zsh("_ds_launch_claude=no _ds_substrate_write 6 bedrock")
+        self._zsh("_dropset_launch_claude=no _dropset_substrate_write 6 bedrock")
         self.assertFalse((substrate / "6.estimate").exists())
         # A write that is no new launch (no flag) leaves the record alone.
         (substrate / "6.estimate").write_text("9\n")
-        self._zsh("_ds_substrate_write 6 bedrock")
+        self._zsh("_dropset_substrate_write 6 bedrock")
         self.assertEqual((substrate / "6.estimate").read_text(), "9\n")
 
     def test_the_guards_est_word_is_found_wherever_it_sits(self):
@@ -1272,20 +1285,22 @@ class MarkerRoundTrip(SubstrateHarness):
 
     def test_bedrock_round_trips(self):
         result = self._zsh(
-            "_ds_substrate_write eng-1 bedrock; _ds_substrate_read eng-1"
+            "_dropset_substrate_write eng-1 bedrock; _dropset_substrate_read eng-1"
         )
         self.assertEqual(result.stdout.strip(), "bedrock")
 
     def test_anthropic_round_trips(self):
         result = self._zsh(
-            "_ds_substrate_write eng-2 anthropic; _ds_substrate_read eng-2"
+            "_dropset_substrate_write eng-2 anthropic; _dropset_substrate_read eng-2"
         )
         self.assertEqual(result.stdout.strip(), "anthropic")
 
     def test_a_garbage_marker_reads_as_anthropic(self):
         # Same reasoning as the absent case: an unparseable value must not be
         # taken as license to spend credits.
-        result = self._zsh("_ds_substrate_write eng-3 wat; _ds_substrate_read eng-3")
+        result = self._zsh(
+            "_dropset_substrate_write eng-3 wat; _dropset_substrate_read eng-3"
+        )
         self.assertEqual(result.stdout.strip(), "anthropic")
 
     def test_write_survives_an_unwritable_state_directory(self):
@@ -1293,14 +1308,14 @@ class MarkerRoundTrip(SubstrateHarness):
         # default, so failing to write one must never fail a launch.
         blocked = self.repo / ".claude" / "session-substrate"
         blocked.write_text("not a directory\n", encoding="utf-8")
-        result = self._zsh("_ds_substrate_write eng-4 bedrock; print -r -- rc=$?")
+        result = self._zsh("_dropset_substrate_write eng-4 bedrock; print -r -- rc=$?")
         self.assertIn("rc=0", result.stdout)
 
 
 class SubscriptionGuard(SubstrateHarness):
-    """`_ds_subscription_guard` — the subscription pin is an absence, so it must be made true."""
+    """`_dropset_subscription_guard` — the subscription pin is an absence, so it must be made true."""
 
-    #: Probes EVERY variable `_ds_substrate_unset` touches. Reviewing an
+    #: Probes EVERY variable `_dropset_substrate_unset` touches. Reviewing an
     #: earlier version found it asserted four of five — `FAST` was missing, so
     #: deleting that name from the unset list kept this suite green while a
     #: subscription session's background sub-turns went on billing to Bedrock credits.
@@ -1326,7 +1341,7 @@ class SubscriptionGuard(SubstrateHarness):
         # exports like these — there is no recorded launch to undo. Their real
         # behavior is covered end-to-end by `SharedVariableRoundTrip` below.
         result = self._zsh(
-            f"_ds_subscription_guard schedule; {self._PROBE}",
+            f"_dropset_subscription_guard schedule; {self._PROBE}",
             env={
                 "CLAUDE_CODE_USE_BEDROCK": "1",
                 "ANTHROPIC_MODEL": "us.anthropic.claude-opus-5[1m]",
@@ -1345,7 +1360,7 @@ class SubscriptionGuard(SubstrateHarness):
         # ours, so a plain `schedule` in a fresh tab must not destroy an
         # `AWS_REGION` the shell profile exported.
         result = self._zsh(
-            f"_ds_subscription_guard schedule; {self._PROBE}",
+            f"_dropset_subscription_guard schedule; {self._PROBE}",
             env={
                 "AWS_REGION": "eu-central-1",
                 "AWS_BEARER_TOKEN_BEDROCK": "operator-supplied",
@@ -1357,7 +1372,7 @@ class SubscriptionGuard(SubstrateHarness):
 
 @unittest.skipUnless(shutil.which("zsh"), _NEEDS_ZSH)
 class SharedVariableRoundTrip(SubstrateHarness):
-    """End-to-end: drive `_ds_bedrock_env` for real, then run the subscription guard.
+    """End-to-end: drive `_dropset_bedrock_env` for real, then run the subscription guard.
 
     These exist because the first attempt at provenance tracking was tested by
     hand-setting its marker, which is exactly where its two bugs lived: the
@@ -1368,12 +1383,12 @@ class SharedVariableRoundTrip(SubstrateHarness):
 
     _PROBE = SubscriptionGuard._PROBE
 
-    #: Enough for `_ds_bedrock_env` to succeed without touching 1Password.
+    #: Enough for `_dropset_bedrock_env` to succeed without touching 1Password.
     _TOKEN_ENV = {"AWS_BEARER_TOKEN_BEDROCK": "operator-supplied"}
 
     def test_an_operator_token_and_region_survive_a_real_launch_and_guard(self):
         result = self._zsh(
-            f"_ds_bedrock_env; _ds_subscription_guard schedule; {self._PROBE}",
+            f"_dropset_bedrock_env; _dropset_subscription_guard schedule; {self._PROBE}",
             env={**self._TOKEN_ENV, "AWS_REGION": "eu-central-1"},
         )
         self.assertIn("USE=unset", result.stdout)
@@ -1383,17 +1398,17 @@ class SharedVariableRoundTrip(SubstrateHarness):
     def test_a_region_the_launcher_installed_is_undone(self):
         # No operator region beforehand, so the restore is to "absent".
         result = self._zsh(
-            f"_ds_bedrock_env; _ds_subscription_guard schedule; {self._PROBE}",
+            f"_dropset_bedrock_env; _dropset_subscription_guard schedule; {self._PROBE}",
             env=dict(self._TOKEN_ENV),
         )
         self.assertIn("REGION=unset", result.stdout)
 
     def test_a_FAILED_launch_does_not_destroy_the_operators_region(self):
-        # `_ds_bedrock_env` exports AWS_REGION before it can discover it has no
+        # `_dropset_bedrock_env` exports AWS_REGION before it can discover it has no
         # token, and its failure path rolls back through the same function the
         # subscription guard uses. The rollback must undo the launch, not clear.
         result = self._zsh(
-            f"_ds_bedrock_env; {self._PROBE}",
+            f"_dropset_bedrock_env; {self._PROBE}",
             env={"AWS_REGION": "eu-central-1"},
         )
         self.assertIn("no Bedrock bearer token", result.stderr)
@@ -1404,7 +1419,7 @@ class SharedVariableRoundTrip(SubstrateHarness):
         # the FIRST launch's values as "prior", so the restore would put
         # Bedrock's region back instead of the operator's.
         result = self._zsh(
-            f"_ds_bedrock_env; _ds_bedrock_env; _ds_subscription_guard schedule; {self._PROBE}",
+            f"_dropset_bedrock_env; _dropset_bedrock_env; _dropset_subscription_guard schedule; {self._PROBE}",
             env={**self._TOKEN_ENV, "AWS_REGION": "eu-central-1"},
         )
         self.assertIn("REGION=eu-central-1", result.stdout)
@@ -1414,8 +1429,8 @@ class SharedVariableRoundTrip(SubstrateHarness):
         # It no longer matches what the launch installed, so it is the
         # operator's and stays — the vice-versa of the case above.
         result = self._zsh(
-            "_ds_bedrock_env; export AWS_BEARER_TOKEN_BEDROCK=swapped-by-hand; "
-            f"_ds_subscription_guard schedule; {self._PROBE}",
+            "_dropset_bedrock_env; export AWS_BEARER_TOKEN_BEDROCK=swapped-by-hand; "
+            f"_dropset_subscription_guard schedule; {self._PROBE}",
             env=dict(self._TOKEN_ENV),
         )
         self.assertIn("TOKEN=swapped-by-hand", result.stdout)
@@ -1429,14 +1444,14 @@ class IssueKindMarker(SubstrateHarness):
     # Stub the title read, the start and the iTerm write: only the marker's
     # order around the launch is under test.
     _STUBS = (
-        '_ds_iterm_var() { print -r -- "VAR $1=$2" }; '
-        "_ds_handoff_take() { :; }; _ds_op_signout() { :; }; "
-        "_ds_issue_line() { REPLY='chore bedrock' }; "
+        '_dropset_iterm_var() { print -r -- "VAR $1=$2" }; '
+        "_dropset_handoff_take() { :; }; _dropset_op_signout() { :; }; "
+        "_dropset_issue_line() { REPLY='chore bedrock' }; "
     )
 
     def test_a_fresh_launch_sets_then_clears_the_kind_and_cap(self):
         result = self._zsh(
-            self._STUBS + "_ds_chore_start() { print -r -- START; return 3 }; "
+            self._STUBS + "_dropset_chore_start() { print -r -- START; return 3 }; "
             'issue 12; print -r -- "rc=$?"',
             env={"iterm.tab_promote_minutes": "7"},
         )
@@ -1446,11 +1461,11 @@ class IssueKindMarker(SubstrateHarness):
         self.assertEqual(
             lines,
             [
-                "VAR ds_role=chore",
-                "VAR ds_promote_min=7",
+                "VAR dropset_role=chore",
+                "VAR dropset_promote_min=7",
                 "START",
-                "VAR ds_role=",
-                "VAR ds_promote_min=",
+                "VAR dropset_role=",
+                "VAR dropset_promote_min=",
                 "rc=3",
             ],
         )
@@ -1462,29 +1477,29 @@ class IssueKindMarker(SubstrateHarness):
 
     def test_an_empty_knob_passes_an_empty_cap(self):
         result = self._zsh(
-            self._STUBS + "_ds_chore_start() { print -r -- START }; issue 12",
+            self._STUBS + "_dropset_chore_start() { print -r -- START }; issue 12",
             env={"iterm.tab_promote_minutes": ""},
         )
         self.assertEqual(
             self._marks(result)[:3],
-            ["VAR ds_role=chore", "VAR ds_promote_min=", "START"],
+            ["VAR dropset_role=chore", "VAR dropset_promote_min=", "START"],
         )
 
     # A recorded launch: the marker exists and its session is found, so the
     # verb reopens by the recorded tier with no title read.
     _REOPEN = (
-        "_ds_marker_key() { print -r -- marker-12 }; "
-        'mkdir -p "$_DS_SUBSTRATE_DIR"; : >| "$_DS_SUBSTRATE_DIR/marker-12"; '
-        "_ds_issue_recorded() { return 0 }; _ds_substrate_read() { print bedrock }; "
-        "_ds_task_resume() { print -r -- RESUME }; "
-        "_ds_architect_start() { print -r -- ARCHITECT }; "
+        "_dropset_marker_key() { print -r -- marker-12 }; "
+        'mkdir -p "$_DROPSET_SUBSTRATE_DIR"; : >| "$_DROPSET_SUBSTRATE_DIR/marker-12"; '
+        "_dropset_issue_recorded() { return 0 }; _dropset_substrate_read() { print bedrock }; "
+        "_dropset_task_resume() { print -r -- RESUME }; "
+        "_dropset_architect_start() { print -r -- ARCHITECT }; "
     )
 
     def _reopen(self, tier):
         return self._zsh(
             self._STUBS
             + self._REOPEN
-            + f"_ds_resume_tier() {{ print {tier} }}; issue 12",
+            + f"_dropset_resume_tier() {{ print {tier} }}; issue 12",
             env={"iterm.tab_promote_minutes": "7"},
         )
 
@@ -1492,28 +1507,33 @@ class IssueKindMarker(SubstrateHarness):
         self.assertEqual(
             self._marks(self._reopen("helper")),
             [
-                "VAR ds_role=chore",
-                "VAR ds_promote_min=7",
+                "VAR dropset_role=chore",
+                "VAR dropset_promote_min=7",
                 "RESUME",
-                "VAR ds_role=",
-                "VAR ds_promote_min=",
+                "VAR dropset_role=",
+                "VAR dropset_promote_min=",
             ],
         )
 
     def test_a_reopened_architect_is_marked_an_architect(self):
         self.assertEqual(
             self._marks(self._reopen("advisor"))[:3],
-            ["VAR ds_role=architect", "VAR ds_promote_min=7", "ARCHITECT"],
+            ["VAR dropset_role=architect", "VAR dropset_promote_min=7", "ARCHITECT"],
         )
 
     def test_the_picker_carries_the_cap_but_no_kind(self):
         result = self._zsh(
-            self._STUBS + "_ds_task_resume() { print -r -- PICKER }; issue resume",
+            self._STUBS + "_dropset_task_resume() { print -r -- PICKER }; issue resume",
             env={"iterm.tab_promote_minutes": "7"},
         )
         self.assertEqual(
             result.stdout.splitlines(),
-            ["VAR ds_promote_min=7", "PICKER", "VAR ds_role=", "VAR ds_promote_min="],
+            [
+                "VAR dropset_promote_min=7",
+                "PICKER",
+                "VAR dropset_role=",
+                "VAR dropset_promote_min=",
+            ],
         )
 
 
@@ -1544,7 +1564,7 @@ class LauncherResolvedToken(SubstrateHarness):
 
     def test_the_token_is_resolved_from_the_configured_reference(self):
         result = self._zsh(
-            f'_ds_bedrock_env; print -r -- "rc=$?"; {self._PROBE}',
+            f'_dropset_bedrock_env; print -r -- "rc=$?"; {self._PROBE}',
             env=self._op_env(),
         )
         self.assertIn("rc=0", result.stdout)
@@ -1552,7 +1572,7 @@ class LauncherResolvedToken(SubstrateHarness):
 
     def test_a_launcher_resolved_token_does_NOT_outlive_a_subscription_verb(self):
         result = self._zsh(
-            f"_ds_bedrock_env; _ds_subscription_guard schedule; {self._PROBE}",
+            f"_dropset_bedrock_env; _dropset_subscription_guard schedule; {self._PROBE}",
             env=self._op_env(),
         )
         self.assertIn("USE=unset", result.stdout)
@@ -1564,7 +1584,7 @@ class LauncherResolvedToken(SubstrateHarness):
         # subscription guard then preserved a launcher-resolved credential in a
         # subscription tab. Two launches, one guard, token must still be gone.
         result = self._zsh(
-            f"_ds_bedrock_env; _ds_bedrock_env; _ds_subscription_guard schedule; {self._PROBE}",
+            f"_dropset_bedrock_env; _dropset_bedrock_env; _dropset_subscription_guard schedule; {self._PROBE}",
             env=self._op_env(),
         )
         self.assertIn("TOKEN=unset", result.stdout)
@@ -1573,19 +1593,19 @@ class LauncherResolvedToken(SubstrateHarness):
         # The warning is kept alongside the correction: a silent fix hides that
         # the tab was in an unexpected state to begin with.
         result = self._zsh(
-            "_ds_subscription_guard schedule", env={"CLAUDE_CODE_USE_BEDROCK": "1"}
+            "_dropset_subscription_guard schedule", env={"CLAUDE_CODE_USE_BEDROCK": "1"}
         )
         self.assertIn("schedule:", result.stderr)
         self.assertIn("subscription verb", result.stderr)
 
     def test_a_clean_shell_is_silent(self):
-        result = self._zsh(f"_ds_subscription_guard schedule; {self._PROBE}")
+        result = self._zsh(f"_dropset_subscription_guard schedule; {self._PROBE}")
         self.assertEqual(result.stderr.strip(), "")
         self.assertIn("USE=unset", result.stdout)
 
 
 class RateWarning(SubstrateHarness):
-    """`_ds_rate_warn` — one warning for an unrated model, never a refusal."""
+    """`_dropset_rate_warn` — one warning for an unrated model, never a refusal."""
 
     #: Placeholder entries, as packed lines `_dev_config` types into the
     #: `[models.rates]` table: the repo states no real price.
@@ -1593,7 +1613,7 @@ class RateWarning(SubstrateHarness):
 
     def _warn(self, model, rates=_RATES):
         return self._zsh(
-            f"_ds_rate_warn '{model}'; print rc=$?",
+            f"_dropset_rate_warn '{model}'; print rc=$?",
             env={"models.rates": rates},
         )
 
@@ -1634,7 +1654,7 @@ class RateWarning(SubstrateHarness):
     def test_the_shell_is_handed_no_rate(self):
         # The reader's shell form of the table is its ids alone.
         result = self._zsh(
-            'local models_rates; _ds_cfg models.rates; print -r -- "$models_rates"',
+            'local models_rates; _dropset_cfg models.rates; print -r -- "$models_rates"',
             env={"models.rates": self._RATES},
         )
         self.assertEqual(
@@ -1643,12 +1663,12 @@ class RateWarning(SubstrateHarness):
 
 
 class BedrockEnvGate(SubstrateHarness):
-    """`_ds_bedrock_env` — non-zero means do not launch."""
+    """`_dropset_bedrock_env` — non-zero means do not launch."""
 
     def test_no_token_is_a_hard_failure(self):
         # The gate exists because launching without a token produces an opaque
         # provider error several turns in, long after work has started.
-        result = self._zsh("_ds_bedrock_env")
+        result = self._zsh("_dropset_bedrock_env")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("no Bedrock bearer token", result.stderr)
 
@@ -1656,7 +1676,7 @@ class BedrockEnvGate(SubstrateHarness):
         # A launch that is refused must not leave the tab pinned to Bedrock —
         # that would make the NEXT subscription verb in the same tab wrong too.
         result = self._zsh(
-            '_ds_bedrock_env; print -r -- "USE=${CLAUDE_CODE_USE_BEDROCK-unset}"'
+            '_dropset_bedrock_env; print -r -- "USE=${CLAUDE_CODE_USE_BEDROCK-unset}"'
         )
         self.assertIn("USE=unset", result.stdout)
 
@@ -1664,7 +1684,7 @@ class BedrockEnvGate(SubstrateHarness):
         # The `${VAR:-…}` override path: a key pinned by hand wins, which is
         # also the escape hatch when no 1Password coordinates are configured.
         result = self._zsh(
-            '_ds_bedrock_env; print -r -- "rc=$?"; '
+            '_dropset_bedrock_env; print -r -- "rc=$?"; '
             'print -r -- "MODEL=$ANTHROPIC_MODEL"; '
             'print -r -- "REGION=$AWS_REGION"; '
             'print -r -- "FAST=$ANTHROPIC_DEFAULT_HAIKU_MODEL"; '
@@ -1677,7 +1697,7 @@ class BedrockEnvGate(SubstrateHarness):
         self.assertIn("MODEL=\n", result.stdout)
         self.assertIn("REGION=us-west-2", result.stdout)
         self.assertIn("CACHE=1", result.stdout)
-        # No sub-agent slot is exported into the tab either: `_ds_claude` binds
+        # No sub-agent slot is exported into the tab either: `_dropset_claude` binds
         # them per command (asserted in `test_shell_launcher.py`).
         self.assertIn("FAST=\n", result.stdout)
 
@@ -1685,7 +1705,7 @@ class BedrockEnvGate(SubstrateHarness):
         # Background failures degrade niceties only, so this warns rather than
         # refusing — and must not leave a stale pin from an earlier launch.
         result = self._zsh(
-            '_ds_bedrock_env; print -r -- "rc=$?"; '
+            '_dropset_bedrock_env; print -r -- "rc=$?"; '
             'print -r -- "FAST=${ANTHROPIC_DEFAULT_HAIKU_MODEL-unset}"',
             env={
                 "AWS_BEARER_TOKEN_BEDROCK": "placeholder-key",
@@ -1705,14 +1725,14 @@ class BedrockEnvGate(SubstrateHarness):
             'claude() { print -r -- "IN=$(printenv ANTHROPIC_DEFAULT_OPUS_MODEL)"; }; '
         )
         result = self._zsh(
-            f"{stub}_ds_bedrock_env; _ds_claude m; {probe}; _ds_subscription_guard schedule; "
+            f"{stub}_dropset_bedrock_env; _dropset_claude m; {probe}; _dropset_subscription_guard schedule; "
             f"{probe}",
             env={**_CONFIG, "AWS_BEARER_TOKEN_BEDROCK": "placeholder-key"},
         )
         self.assertIn("IN=work-model[1m]\nOPUS=unset\nOPUS=unset\n", result.stdout)
         # Unset, no stale pin from an earlier launch survives.
         result = self._zsh(
-            f"_ds_bedrock_env; {probe}",
+            f"_dropset_bedrock_env; {probe}",
             env={
                 "AWS_BEARER_TOKEN_BEDROCK": "placeholder-key",
                 "ANTHROPIC_DEFAULT_OPUS_MODEL": "stale-id",
@@ -1723,7 +1743,7 @@ class BedrockEnvGate(SubstrateHarness):
     def test_the_region_is_the_stacks_unless_the_config_moves_it(self):
         # The key works only in the agent stack's region, the row's default; an
         # environment name never moves it, the pinned row does.
-        probe = '_ds_bedrock_env; print -r -- "REGION=$AWS_REGION"'
+        probe = '_dropset_bedrock_env; print -r -- "REGION=$AWS_REGION"'
         token = {"AWS_BEARER_TOKEN_BEDROCK": "placeholder-key"}
         result = self._zsh(probe, env={**token, "DROPSET_BEDROCK_REGION": "x-1"})
         self.assertIn("REGION=us-west-2", result.stdout)
@@ -1744,7 +1764,8 @@ class BedrockGateHint(SubstrateHarness):
 
     def _probe(self, env=None):
         return self._zsh(
-            self._CURL + "_ds_bedrock_env; _ds_model_probe 'claude-work-model[1m]'; "
+            self._CURL
+            + "_dropset_bedrock_env; _dropset_model_probe 'claude-work-model[1m]'; "
             'print -r -- "RC=$?"',
             env={**self._ENV, **(env or {})},
         )
@@ -1767,7 +1788,7 @@ class BedrockGateHint(SubstrateHarness):
     def test_a_marketplace_refusal_names_the_agreement_not_the_gate(self):
         curl = self._CURL.replace("User is not authorized", "aws-marketplace:Subscribe")
         result = self._zsh(
-            curl + "_ds_bedrock_env; _ds_model_probe 'claude-work-model[1m]'",
+            curl + "_dropset_bedrock_env; _dropset_model_probe 'claude-work-model[1m]'",
             env=self._ENV,
         )
         self.assertIn("model agreement is missing", result.stderr)
@@ -1780,8 +1801,8 @@ class BedrockGateHint(SubstrateHarness):
             "print('bedrock: FAIL — unreachable (403)')\nraise SystemExit(1)\n"
         )
         result = self._zsh(
-            self._CURL + "_ds_handed=(AWS_BEARER_TOKEN_BEDROCK); "
-            "export CLAUDE_CODE_USE_BEDROCK=1; _ds_secrets_gate; "
+            self._CURL + "_dropset_handed=(AWS_BEARER_TOKEN_BEDROCK); "
+            "export CLAUDE_CODE_USE_BEDROCK=1; _dropset_secrets_gate; "
             'print -r -- "RC=$?"',
             env={**self._ENV, "fleet.secrets_verify": "1"},
         )

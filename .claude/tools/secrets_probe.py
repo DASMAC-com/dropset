@@ -6,7 +6,7 @@ A session launch reads ``DROPSET_LINEAR_API_KEY`` and ``DROPSET_GITHUB_MCP_PAT``
 that returns nothing (an approval prompt nobody was at the machine to answer)
 or a value that no longer authenticates (a token rotated since the tab read
 it) used to start a keyless session whose first symptom was a 401 mid-task.
-The launcher's secrets gate (``_ds_secrets_gate`` in ``.claude/shell/init.zsh``)
+The launcher's secrets gate (``_dropset_secrets_gate`` in ``.claude/shell/init.zsh``)
 runs this before every launch and refuses on a non-zero exit.
 
 Each service gets **one cheap authenticated call**: Linear's GraphQL

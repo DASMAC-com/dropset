@@ -3,14 +3,14 @@
 The cold rationale behind the session-id scheme the session-verb table
 relies on, kept here so that table stays under its size cap.
 
-## The `_ds_session` core
+## The `_dropset_session` core
 
-These verbs share one core, `_ds_session`, which takes an already-computed
+These verbs share one core, `_dropset_session`, which takes an already-computed
 id — `schedule` hands it a daily id, an architect a computed one keyed on the
 issue number. That split is deliberate: the operator's stated abstraction is
 that these launchers differ **only in the briefing**.
 
-`_ds_session` takes the worktree tag as an optional last argument, and
+`_dropset_session` takes the worktree tag as an optional last argument, and
 **the `-w` flag rides the create branch only.** `-w` *creates* a
 worktree, so passing it on resume would ask for a second one every
 time a long-lived thread is reopened. **The existence check is by

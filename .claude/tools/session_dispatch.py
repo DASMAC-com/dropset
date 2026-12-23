@@ -54,7 +54,7 @@ which is why every failure path below prints the verb it *would* have typed, so
 the operator can paste it by hand and lose nothing but the convenience.
 
 **A kick-off travels with the launch.** `--kickoff <n>=<file>` writes the file's
-text beside issue n's class record, where the launcher (`_ds_kickoff`) folds it
+text beside issue n's class record, where the launcher (`_dropset_kickoff`) folds it
 into the boot prompt — or, for a session that already exists, the resume's
 first message — and removes it. A message sent after the launch bounces while
 the new session is still starting, and was re-sent whole on a later wake.
@@ -455,7 +455,7 @@ _TIER_ROLE = {"helper": "chore", "advisor": "architect"}
 def recorded_role(directory: Path, number: str) -> str | None:
     """The role a launch already recorded for ``number``, else ``None``.
 
-    The launcher's own reading (`_ds_marker_key`, `_ds_resume_tier`): the
+    The launcher's own reading (`_dropset_marker_key`, `_dropset_resume_tier`): the
     substrate marker under the bare number, or a legacy ``eng-`` one, and its
     ``.tier`` beside it. A recorded launch is a reopen, which reads no title,
     so neither does this: an unreachable Linear never blocks one. A stale
@@ -539,7 +539,7 @@ def classify(
     return Slot(command, override, label, record=issue, issue=issue, role=role)
 
 
-#: The verbs whose launcher reads a kick-off at boot (`_ds_kickoff` in
+#: The verbs whose launcher reads a kick-off at boot (`_dropset_kickoff` in
 #: `.claude/shell/init.zsh`): each starts or reopens a session keyed on its
 #: issue number, whose boot skill takes the kick-off text as its arguments.
 KICKOFF_VERBS = ("issue",)
@@ -642,7 +642,7 @@ def handoff_key(words: list[str]) -> str | None:
     """The key a validated verb's secrets hand-off is keyed on, else ``None``.
 
     An issue's number, as its kick-off is keyed, or a daily verb's own name, as
-    its launcher sets `_ds_launch_key` (`.claude/shell/init.zsh`). ``issue
+    its launcher sets `_dropset_launch_key` (`.claude/shell/init.zsh`). ``issue
     resume`` (the picker) names no launch, so it reads 1Password itself.
     """
     if words[0] in DAILY_VERBS:
@@ -651,7 +651,7 @@ def handoff_key(words: list[str]) -> str | None:
 
 
 def kickoff_path(directory: Path, number: str) -> Path:
-    """Where the launcher's `_ds_kickoff` looks for issue ``number``'s kick-off."""
+    """Where the launcher's `_dropset_kickoff` looks for issue ``number``'s kick-off."""
     return directory / f"{number}.kickoff.md"
 
 

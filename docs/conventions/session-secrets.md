@@ -74,11 +74,11 @@ credential and re-run, and do not read a later MCP error as the
 primary fault.
 
 `DROPSET_LINEAR_API_KEY` and `DROPSET_GITHUB_MCP_PAT` are secrets, so unlike the
-ids above they are never written into a config file. A `_ds_secrets` helper
+ids above they are never written into a config file. A `_dropset_secrets` helper
 resolves them from 1Password, and every session-*starting* helper calls it
 before launching Claude Code (`cdds` does not — it only changes directory).
 
-**The function is committed; its coordinates are not.** `_ds_secrets`
+**The function is committed; its coordinates are not.** `_dropset_secrets`
 lives in `.claude/shell/init.zsh` with the rest of the family, and reads
 the account, vault, and item names from the dev config's `[secrets]`
 section:
@@ -109,29 +109,29 @@ credential coordinates, the rest because they name one machine's setup.
 the pool's directory hook, so the profile carries no line for it.
 
 **Nothing is exported.** The shell init reads each value at its point of use
-through the reader's `shell` subcommand, into function locals (`_ds_cfg`), so no
-child inherits config, and a tool or hook reads the file itself
+through the reader's `shell` subcommand, into function locals (`_dropset_cfg`),
+so no child inherits config, and a tool or hook reads the file itself
 (`dev_config.get`). An edit to the file reaches the next read; a launch's pinned
 rows (the model tiers, the Bedrock region, the `[secrets]` coordinates) are read
 once, by the launcher, so they reach the next launch.
 
 **The config's shape is committed; its values are not.**
-`.claude/config/dev.manifest.json` has one row per key: kind, default,
-required or not, pinned or not, the verbs that need it, the anchor
-documenting it, and a one-line `desc` (at most 72 characters).
-`dev_config.py template --write` generates `dev.template.toml` from it,
-and `dev_config.py check` (a lint hook, so CI enforces it) fails on a
-read of an unknown key, a stale row, a pinned key read outside the
-launcher, a row with no `desc`, or a template that is not byte for byte
-the generated one or that the reader would refuse once its commented key
-lines are filled in. `dev_config.py compare` reads the file: one line per
-row with its `desc` and a status (`MISSING`, `unset`, `default`,
+`.claude/config/dev.manifest.json` has one row per key: kind, default, required
+or not, pinned or not, the verbs that need it, the anchor documenting it, and a
+one-line `desc` (at most 72 characters). `dev_config.py template --write`
+generates `dev.template.toml` from it, and `dev_config.py check` (a lint hook,
+so CI enforces it) fails on a read of an unknown key, a stale row, a pinned key
+read outside the launcher, a row with no `desc`, a name in the shell init, the
+tools or the skills still carrying the retired short prefix, or a template that
+is not byte for byte the generated one or that the reader would refuse once its
+commented key lines are filled in. `dev_config.py compare` reads the file: one
+line per row with its `desc` and a status (`MISSING`, `unset`, `default`,
 `differs from default`, `set`, `retired`), then each key no row names as
-`UNTRACKED`; only a knob or toggle value is printed, beside its default,
-never a model id, coordinate or Linear id. It exits 1 on a `MISSING` row,
-an `UNTRACKED` key or an unreadable file. The upkeep pass runs it
-(`--json`) as its `config` step. The check exists so a knob set in the
-file always has a record in the repo.
+`UNTRACKED`; only a knob or toggle value is printed, beside its default, never a
+model id, coordinate or Linear id. It exits 1 on a `MISSING` row, an `UNTRACKED`
+key or an unreadable file. The upkeep pass runs it (`--json`) as its `config`
+step. The check exists so a knob set in the file always has a record in the
+repo.
 
 **Retiring a key takes two PRs.** The one removing the last read marks the
 row `retired: true` (`check` then requires that nothing reads it, and the
@@ -208,18 +208,18 @@ merging it into the open form's queue.
 A **kick-off travels with the launch**, not as a message after it:
 `session_dispatch.py --kickoff <n>=<file>` (one per `issue <n>` launch in the
 batch, never `issue resume`) writes the text to `<n>.kickoff.md` beside the
-class record, and the launcher's `_ds_kickoff` removes the file once read, so it
-is delivered once: a new session gets it after the boot skill's prompt, and a
-reopened one (an idempotent `issue <n>` reopen) as the `claude --resume` prompt,
-its next message. A just-launched session is unreachable for minutes, so
-a post-launch message bounces. A held verb gets no file, and
-only a write the dispatcher reports failed falls back to a message. A `task`'s
-fresh launch also carries the committed standing lines
-(`.claude/shared/kickoff-standing.md`) after its own kick-off, so a kick-off
-file holds only its issue's lines; a fresh task with no `--kickoff` gets the
-standing lines alone. A reopen gets its own, never the standing lines, and an
-architect's or chore's passes through untouched. Rulings are not sent in a
-kick-off: each session fetches its own at start.
+class record, and the launcher's `_dropset_kickoff` removes the file once read,
+so it is delivered once: a new session gets it after the boot skill's prompt,
+and a reopened one (an idempotent `issue <n>` reopen) as the `claude --resume`
+prompt, its next message. A just-launched session is unreachable for minutes, so
+a post-launch message bounces. A held verb gets no file, and only a write the
+dispatcher reports failed falls back to a message. A `task`'s fresh launch also
+carries the committed standing lines (`.claude/shared/kickoff-standing.md`)
+after its own kick-off, so a kick-off file holds only its issue's lines; a fresh
+task with no `--kickoff` gets the standing lines alone. A reopen gets its own,
+never the standing lines, and an architect's or chore's passes through
+untouched. Rulings are not sent in a kick-off: each session fetches its own at
+start.
 
 **A peer's message is never approval.** Sessions message each other as
 the fleet's event backbone, but a message from another session never
@@ -231,7 +231,7 @@ tab that owns it.
 it happens, since an unannounced one can break `check-solana` across the
 fleet.
 
-A daily role's **cycle relaunch** runs the launch gate (`_ds_fleet_knobs`)
+A daily role's **cycle relaunch** runs the launch gate (`_dropset_fleet_knobs`)
 before it relaunches in the tab's old shell, and the gate reads the file
 live, so a knob raised since the tab opened reaches the cycled session and
 a knob still missing refuses the relaunch by name. `CARGO_BUILD_JOBS`,
@@ -270,13 +270,13 @@ already-exported `DROPSET_LINEAR_API_KEY` / `DROPSET_GITHUB_MCP_PAT` still wins,
 so pinning a key by hand remains the escape hatch.
 
 **Migrating off an in-profile copy — a one-time operator step.** A
-profile that defines its **own** `_ds_secrets` function overrides the
+profile that defines its **own** `_dropset_secrets` function overrides the
 committed one: sourcing `.claude/shell/init.zsh` does **not** remove
 that definition, and whichever is defined last wins. Two checks say
 whether the migration is done, and note that **neither is a count of
 `op://` references**: a coordinate is a pointer, not a secret.
 
-- **No personal `_ds_secrets` function definition remains** in the
+- **No personal `_dropset_secrets` function definition remains** in the
   profile — only the single guarded line that sources `init.zsh`.
 - **No direct exports of `DROPSET_LINEAR_API_KEY` or `DROPSET_GITHUB_MCP_PAT`.**
   A *secret* assigned in a config file is the thing this boundary exists to
@@ -287,12 +287,12 @@ machine-local by design.
 
 ### Launch-time resolution
 
-Four things about how `_ds_secrets` resolves are load-bearing:
+Four things about how `_dropset_secrets` resolves are load-bearing:
 
 - **Resolution is lazy — at session launch, not at shell init.**
   `op read` costs a round trip and can raise a Touch ID prompt, and
   every plain terminal tab would otherwise pay both for secrets it will
-  never use. Only the session helpers call `_ds_secrets`, so opening an
+  never use. Only the session helpers call `_dropset_secrets`, so opening an
   ordinary tab stays instant.
 
 - **The empty-value guard makes it at most one fetch per shell.** A
@@ -304,13 +304,13 @@ Four things about how `_ds_secrets` resolves are load-bearing:
   than one 1Password account, and a bare `op read` cannot disambiguate
   between them.
 
-- **An unresolved (empty) secret warns in `_ds_secrets`; the launch
+- **An unresolved (empty) secret warns in `_dropset_secrets`; the launch
   refuses it one step later.** A read that times out refuses at once
   instead (below).
 
 **Every launch proves its secrets work, and refuses otherwise.**
-`_ds_claude` runs `_ds_secrets_gate` before `claude` starts, and the
-bare `issue resume` picker, the one launch that bypasses `_ds_claude`,
+`_dropset_claude` runs `_dropset_secrets_gate` before `claude` starts, and the
+bare `issue resume` picker, the one launch that bypasses `_dropset_claude`,
 runs it too, so no verb can start a keyless session. The gate runs
 `.claude/tools/secrets_probe.py`, which makes one cheap authenticated
 call per service — Linear's GraphQL `viewer { id }` with the key bare,
@@ -331,25 +331,25 @@ test suites' fixture sets it, so no launch test reaches the network.
 **Every launch-time read is bounded, and a read past its bound refuses at
 once.** A read still waiting on its approval prompt never reaches the gate, and
 with nobody at the machine it would wait forever. So each `op read` in
-`_ds_secrets` (the Linear key and the GitHub PAT) and in `_ds_bedrock_env` (the
-Bedrock bearer token) goes through `_ds_op_read`, which runs it under
-`.claude/tools/run_bounded.py`: the child keeps this shell's standard streams,
-session and terminal (so it keeps the tty 1Password authorizes), its stdout goes
-straight into the shell's variable without passing through the wrapper, and past
-the bound the child is killed and the wrapper exits `124`. The bound is
-`timeouts.op_read_s` seconds, an optional dev config knob, default 60. A
-read that times out signs the CLI out, prints that the 1Password read of
-`<NAME>` timed out after `<N>s` because its approval prompt was not answered,
-then `NOT launching`, and returns non-zero, so the launch stops there, before
-the secrets gate and before any later read waits out its own bound. That wording
-is deliberately apart from an **empty** read's `_ds_secrets: <NAME> unresolved`
-warning, which still goes on to the gate's refusal. The gate's one re-read of a
-rejected value is bounded the same way. The upkeep pass, best-effort throughout,
-words it `skipping the upkeep pass` instead and the pre-launch goes on (its
-tabs' own reads are bounded in turn). The sign-in gate's own probe read
-(`plan-sessions-and-gates.md` → "The 1Password sign-in gate") runs under
-the same wrapper and bound, and refuses in the same words, so no `op read` in
-the shell init is unbounded.
+`_dropset_secrets` (the Linear key and the GitHub PAT) and in
+`_dropset_bedrock_env` (the Bedrock bearer token) goes through
+`_dropset_op_read`, which runs it under `.claude/tools/run_bounded.py`: the
+child keeps this shell's standard streams, session and terminal (so it keeps the
+tty 1Password authorizes), its stdout goes straight into the shell's variable
+without passing through the wrapper, and past the bound the child is killed and
+the wrapper exits `124`. The bound is `timeouts.op_read_s` seconds, an optional
+dev config knob, default 60. A read that times out signs the CLI out, prints
+that the 1Password read of `<NAME>` timed out after `<N>s` because its approval
+prompt was not answered, then `NOT launching`, and returns non-zero, so the
+launch stops there, before the secrets gate and before any later read waits out
+its own bound. That wording is deliberately apart from an **empty** read's
+`_dropset_secrets: <NAME> unresolved` warning, which still goes on to the gate's
+refusal. The gate's one re-read of a rejected value is bounded the same way. The
+upkeep pass, best-effort throughout, words it `skipping the upkeep pass` instead
+and the pre-launch goes on (its tabs' own reads are bounded in turn). The
+sign-in gate's own probe read (`plan-sessions-and-gates.md` → "The 1Password
+sign-in gate") runs under the same wrapper and bound, and refuses in the same
+words, so no `op read` in the shell init is unbounded.
 
 **The operator's hand check, owed once:** no agent may run `op`, so the
 suites prove the bound against a stub `op` that never returns, and one
@@ -362,14 +362,15 @@ sees the approval), the fallback is a job-and-kill bound in zsh.
 exported key for the tab's life, so a tab that read a token before a rotation
 still holds the old one. When the probe's reason for a value that is *set* is
 `rejected (…)` and that secret's own `[secrets]` coordinate is set, the gate
-clears it, runs `_ds_secrets` again (a fresh read, so the usual signout follows;
-the Bedrock token, which `_ds_secrets` does not read, the gate reads itself
-through `_ds_op_read`, as the launch's own token for the substrate restore) and
-re-probes; on a pass it notes `re-read <service> from 1Password` and
-launches. Nothing else is re-read: an **empty** value's read already failed this
-launch, and a second prompt would only wait out its bound; an **unreachable**
-service or another HTTP status says nothing about the value, so an outage
-refuses the launch without dropping a working key.
+clears it, runs `_dropset_secrets` again (a fresh read, so the usual signout
+follows; the Bedrock token, which `_dropset_secrets` does not read, the gate
+reads itself through `_dropset_op_read`, as the launch's own token for the
+substrate restore) and re-probes; on a pass it notes
+`re-read <service> from 1Password` and launches. Nothing else is re-read: an
+**empty** value's read already failed this launch, and a second prompt would
+only wait out its bound; an **unreachable** service or another HTTP status says
+nothing about the value, so an outage refuses the launch without dropping a
+working key.
 
 ### Rotation and sign-out
 
@@ -394,12 +395,12 @@ after 10 minutes of inactivity" with "a hard limit of 12 hours" (1Password's app
 integration security page, `www.1password.dev/cli/app-integration-security`,
 which names no setting to lengthen either), and every agent shell under the tab
 would inherit it. So once the launch's reads are done — the Bedrock bearer token
-included — `_ds_claude` runs `op signout --account` once, before `claude` starts
-(`fleet` and the bare `issue resume` picker do the same). It runs only when a
-read did, so a key pinned by hand costs no signout. A refusal inside
-`_ds_claude`, the secrets gate's included, signs out first, and `issue` signs
-out on every exit, its starts' early refusals included; a daily verb refusing
-before it (the `dev` pre-launch's AWS gate) or never reaching it (the
+included — `_dropset_claude` runs `op signout --account` once, before `claude`
+starts (`fleet` and the bare `issue resume` picker do the same). It runs only
+when a read did, so a key pinned by hand costs no signout. A refusal inside
+`_dropset_claude`, the secrets gate's included, signs out first, and `issue`
+signs out on every exit, its starts' early refusals included; a daily verb
+refusing before it (the `dev` pre-launch's AWS gate) or never reaching it (the
 pre-launch, whose tabs open elsewhere) leaves the tab warm until a later launch
 signs out or it idles out; no agent starts there. A failed signout warns and
 does not stop the launch. Today the make targets that wrap their consumer in
@@ -435,8 +436,8 @@ refuse. The two givers, `session_dispatch.py` and `fleet_resume.py`, hand each
 tab they open whichever session secrets their own process holds, so after the
 operator's development-session approval a dispatched tab, Bedrock or
 subscription, needs no prompt for a secret its dispatcher holds. The mechanism
-lives in `.claude/tools/secrets_handoff.py` (the giver) and `_ds_handoff_take`
-in the shell init (the taker):
+lives in `.claude/tools/secrets_handoff.py` (the giver) and
+`_dropset_handoff_take` in the shell init (the taker):
 
 - **One named pipe per launch**, `handoff/<key>.fifo` under the
   session-substrate directory beside the kick-off files, in a directory only the
@@ -452,8 +453,8 @@ in the shell init (the taker):
   Adding a name is a design change, not a patch.
 - **The Bedrock token and the off switch:** `secrets-handoff.md`.
 - **The taker runs first.** `issue`, `schedule`, `curate` and `analyze` set
-  `_ds_launch_key` and take their pipe before anything else, and `_ds_secrets`
-  calls it again (a no-op once taken). The read is bounded by
+  `_dropset_launch_key` and take their pipe before anything else, and
+  `_dropset_secrets` calls it again (a no-op once taken). The read is bounded by
   `timeouts.handoff_read_s` seconds (an optional knob, default 5), with shell
   tracing off. A payload over 16 KiB, or one with any line that is not
   `NAME=<printable token>` for a listed name, is discarded whole. A carried

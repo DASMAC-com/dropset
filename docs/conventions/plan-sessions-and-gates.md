@@ -44,7 +44,7 @@ table is the canonical statement; the `architect` skill points here.
 **A worktree is named for its issue, never a word**: `issue` refuses a worded
 tag at launch, as every role's start internal does, and the dispatcher's
 grammar refuses one too. A worded worktree would only come into existence
-inside the CLI, after `_ds_claude_pooled` had keyed the cargo pool, so its
+inside the CLI, after `_dropset_claude_pooled` had keyed the cargo pool, so its
 session would build on the base checkout's slots.
 
 The session name is the worktree column (`1843` for a chore).
@@ -54,13 +54,13 @@ have no issue).
 **Git branches keep the `eng-` prefix**, because
 Linear's GitHub integration links branches and PRs on that form;
 `claude -w` cannot choose a branch name (it would say
-`worktree-<n>`), so `_ds_worktree_ensure` pre-creates the worktree
+`worktree-<n>`), so `_dropset_worktree_ensure` pre-creates the worktree
 on `eng-<n>` (from `origin/main`, untracked) and `-w` reuses it.
 Should that fail, the CLI's `worktree-<n>` arrives, `init-pr`
 renames it for a task, and the pruner resolves it either way. A
 chore runs in the base checkout and must never create a worktree,
 `EnterWorktree` included. Two
-mirrored normalizers agree on the rule: `_ds_tag_of` in the shell
+mirrored normalizers agree on the rule: `_dropset_tag_of` in the shell
 and `normalize_tag` in `resolve_session.py` both map `1196`,
 `eng-1196`, `ceo-1196` and `exp-1196` to `1196`.
 
@@ -241,7 +241,7 @@ so a session that discovers an expired token mid-conversation cannot
 self-heal. Launch time is the one moment interactivity is free, because
 the operator is at the keyboard typing the verb anyway.
 
-The gate is `_ds_aws_login` in the committed
+The gate is `_dropset_aws_login` in the committed
 `.claude/shell/init.zsh`, and its shape is three steps:
 
 1. **Probe** with `aws sts get-caller-identity`. A live session stops
@@ -252,7 +252,7 @@ The gate is `_ds_aws_login` in the committed
 
 **The login is the device-code flow, its output filtered.** The gate
 runs it with `--no-browser` and pipes the output through
-`_ds_aws_login_filter`, which opens the link that fills the code in in
+`_dropset_aws_login_filter`, which opens the link that fills the code in in
 the default browser and prints `If no browser opened: <link>` and the
 CLI's success line. An admin sign-in is done by hand in a private
 window, and the default browser's identity is the right one for
@@ -339,10 +339,10 @@ wrong for a verb typed into a tab by automation, so note that
 are deliberately **not** gated. Keep it that way: gating a dispatched
 verb would hang a tab nobody is watching, waiting on a device code.
 
-It runs **after** `_ds_subscription_guard`, which matters: the guard clears an
-`AWS_REGION` inherited from a previous `task` in the same tab, and the
-AWS CLI reads that variable, so probing first would probe under the
-Bedrock launcher's environment rather than the operator's own.
+It runs **after** `_dropset_subscription_guard`, which matters: the guard clears
+an `AWS_REGION` inherited from a previous `task` in the same tab, and the AWS
+CLI reads that variable, so probing first would probe under the Bedrock
+launcher's environment rather than the operator's own.
 
 ## The 1Password sign-in gate
 
@@ -353,7 +353,7 @@ exists: a read failing part-way through a launch
 desktop-app integration) would leave behind what makes every later `dev` read
 the day as warm, skipping the pre-launch.
 
-The gate is `_ds_op_gate` in `.claude/shell/init.zsh`: one `op read`
+The gate is `_dropset_op_gate` in `.claude/shell/init.zsh`: one `op read`
 of a configured `[secrets]` reference with the value discarded, so it
 prints no secret. `op account list` would not do, since it lists
 configured accounts whether or not they are signed in. On a failed
@@ -387,7 +387,7 @@ with the timed-out wording.
   is a pre-launch again. "Still starting" is the
   `<kind>-starting-<day>` mark a `curate` or `analyze` launch holds,
   with its shell's pid, from the verb typed until it returns
-  (`_ds_dev_role_run`): without it, a `dev` typed while those tabs wait
+  (`_dropset_dev_role_run`): without it, a `dev` typed while those tabs wait
   on their 1Password prompts would start a second pre-launch. A mark
   whose pid no longer runs (a tab closed outright) is ignored. Of
   `.claude/session-substrate`, only those files and the

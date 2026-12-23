@@ -57,7 +57,7 @@ from pathlib import Path
 
 SECONDS_PER_DAY = 86_400
 
-#: Relative to the base checkout; mirrors `_DS_SUBSTRATE_DIR` in init.zsh.
+#: Relative to the base checkout; mirrors `_DROPSET_SUBSTRATE_DIR` in init.zsh.
 SUBSTRATE_DIR = Path(".claude") / "session-substrate"
 WORKTREES_DIR = Path(".claude") / "worktrees"
 

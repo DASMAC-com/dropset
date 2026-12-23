@@ -32,7 +32,7 @@
 # nothing about it — `make hook-wiring` remains the answer there.
 #
 # SECRETS BOUNDARY. This file is committed, so it carries no real 1Password
-# coordinates — only the placeholder shapes. `_ds_secrets` resolves the real
+# coordinates — only the placeholder shapes. `_dropset_secrets` resolves the real
 # vault and item names from an untracked file outside the repo (see below).
 # op:// references are pointers rather than values, so naming them here would
 # not leak a credential, but it would publish the layout of a personal secret
@@ -61,14 +61,14 @@ DISABLE_AUTO_TITLE=true
 # so a checkout at a different path needs no edit. `%x` is the sourced file;
 # `:A` resolves it absolutely through symlinks; three `:h` climb
 # .claude/shell/init.zsh back to the repo root.
-_DS_REPO="${${(%):-%x}:A:h:h:h}"
-# The bounded-read wrapper (`_ds_op_read`) beside THIS file, fixed at source
-# time, so the reads never depend on `_DS_REPO` naming a checkout that has it.
-_DS_RUN_BOUNDED="$_DS_REPO/.claude/tools/run_bounded.py"
+_DROPSET_REPO="${${(%):-%x}:A:h:h:h}"
+# The bounded-read wrapper (`_dropset_op_read`) beside THIS file, fixed at source
+# time, so the reads never depend on `_DROPSET_REPO` naming a checkout that has it.
+_DROPSET_RUN_BOUNDED="$_DROPSET_REPO/.claude/tools/run_bounded.py"
 # The dev config reader beside THIS file, fixed the same way. The config itself
 # is `.claude/config/dev.toml` in the base checkout (untracked; its keys are the
 # rows of `.claude/config/dev.manifest.json`), never the environment.
-_DS_DEV_CONFIG="$_DS_REPO/.claude/tools/dev_config.py"
+_DROPSET_DEV_CONFIG="$_DROPSET_REPO/.claude/tools/dev_config.py"
 
 # Internal: READ DEV CONFIG KEYS $@ into the caller's variables, at the point
 # of use, each named as the reader names it (`fleet.total` -> `fleet_total`).
@@ -78,10 +78,10 @@ _DS_DEV_CONFIG="$_DS_REPO/.claude/tools/dev_config.py"
 # since a quoted value may span lines. A failed read (no file, a malformed one,
 # a key the manifest does not know) prints the reader's one-line error, which
 # names the key and never a value, and returns 1 with nothing assigned.
-_ds_cfg() {
-  local _ds_cfg_out
-  _ds_cfg_out="$(command python3 "$_DS_DEV_CONFIG" shell "$@")" || return 1
-  eval "$_ds_cfg_out"
+_dropset_cfg() {
+  local _dropset_cfg_out
+  _dropset_cfg_out="$(command python3 "$_DROPSET_DEV_CONFIG" shell "$@")" || return 1
+  eval "$_dropset_cfg_out"
 }
 
 # Sourcing a WORKTREE's copy would make every helper below treat that worktree
@@ -89,16 +89,16 @@ _ds_cfg() {
 # inside it. It fails quietly and plausibly, which is the worst way to fail, so
 # say it out loud. (The file is identical in every checkout; only which copy
 # gets sourced matters.)
-if [[ "$_DS_REPO" == */.claude/worktrees/* ]]; then
+if [[ "$_DROPSET_REPO" == */.claude/worktrees/* ]]; then
   print -u2 "dropset shell helpers: sourced from a worktree copy" \
-    "($_DS_REPO) — source the base checkout's copy instead"
+    "($_DROPSET_REPO) — source the base checkout's copy instead"
 fi
 
 # THE CARGO POOL: every cargo in a dropset checkout — the base repo or any
 # worktree under it — shares one of a few build directories (the lanes, below)
 # and runs at most `CARGO_BUILD_JOBS` compilers, a bound the hook exports from
 # `cargo_pool.build_jobs`. A `chpwd` hook, not a lazy call
-# like `_ds_secrets`, because the point is that every shell in a checkout has
+# like `_dropset_secrets`, because the point is that every shell in a checkout has
 # it — a plain tab, a session, and every Bash command a session's agent runs
 # (the launcher evaluates it for the session's worktree, so the client inherits
 # it) — with no Makefile in the loop.
@@ -116,7 +116,7 @@ fi
 # directory change into a checkout. An already-exported value of any variable it
 # sets wins (for the lane and the per-checkout keys, one not shaped like the
 # hook's own), the same
-# override shape as `_ds_secrets`. The directory sits under Cargo
+# override shape as `_dropset_secrets`. The directory sits under Cargo
 # home, beside the registry, so it is cleaned with the rest of Cargo's state,
 # and the upkeep pass wipes every idle lane daily (`cargo_lanes.py`).
 # See docs/conventions/fleet-and-cargo-pool.md → "Where a lane lives, why it
@@ -124,15 +124,15 @@ fi
 # Each variable the hook exported, mapped to the value it exported. Leaving a
 # checkout unsets a variable only while it still holds that value, so a pin
 # made by hand after the export survives too. Declared, never reset:
-# `_ds_reload_init` re-sources this file after a pull, and emptying the map
+# `_dropset_reload_init` re-sources this file after a pull, and emptying the map
 # then would orphan the exports it owns.
-typeset -gA _DS_CARGO_POOL_OWNED
+typeset -gA _DROPSET_CARGO_POOL_OWNED
 # Whether value $2 of per-checkout variable $1 has a shape the hook itself
 # exports: a lane directory for the target dir; otherwise the base repo or one
 # worktree, plus the wrapper's path for the wrapper key. A child shell inherits
 # the variables but not the map (zsh cannot export one), so the shape is how it
 # tells an inherited value from a hand pin.
-_ds_cargo_pool_keyed() {
+_dropset_cargo_pool_keyed() {
   local root="$2" rest
   # The lane is the build dir; a lane-shaped target dir is the pre-split
   # hook's export, still inherited by a shell that predates the split.
@@ -145,39 +145,39 @@ _ds_cargo_pool_keyed() {
     [[ "$root" == */.claude/shell/rustc-workspace-wrapper ]] || return 1
     root="${root%/.claude/shell/rustc-workspace-wrapper}"
   fi
-  [[ "$root" == "$_DS_REPO" ]] && return 0
-  rest="${root#"$_DS_REPO/.claude/worktrees/"}"
+  [[ "$root" == "$_DROPSET_REPO" ]] && return 0
+  rest="${root#"$_DROPSET_REPO/.claude/worktrees/"}"
   [[ "$rest" != "$root" && -n "$rest" && "$rest" != */* ]]
 }
 # $1, when given, is the directory to evaluate for instead of $PWD: the session
 # launcher passes the worktree it is about to start in, since it launches from
 # the base checkout and the session's shells inherit what it exported.
-_ds_cargo_pool() {
+_dropset_cargo_pool() {
   local var here="${1:-${PWD:A}}" cargo_pool_enabled=1 cargo_pool_lanes=''
   local cargo_pool_build_jobs='' jobs=''
   # Read only inside a checkout, so a `cd` elsewhere runs no reader. An
   # unreadable config keeps the pool on at the single lane, as an unset count
   # does, and says nothing here: a launch's own gate names the problem.
-  [[ "$here/" == "$_DS_REPO/"* ]] &&
-    _ds_cfg cargo_pool.enabled cargo_pool.lanes cargo_pool.build_jobs \
+  [[ "$here/" == "$_DROPSET_REPO/"* ]] &&
+    _dropset_cfg cargo_pool.enabled cargo_pool.lanes cargo_pool.build_jobs \
       2>/dev/null
-  if [[ "$cargo_pool_enabled" == 0 || "$here/" != "$_DS_REPO/"* ]]; then
-    for var in "${(k)_DS_CARGO_POOL_OWNED[@]}"; do
-      [[ "${(P)var-}" == "${_DS_CARGO_POOL_OWNED[$var]}" ]] && unset "$var"
+  if [[ "$cargo_pool_enabled" == 0 || "$here/" != "$_DROPSET_REPO/"* ]]; then
+    for var in "${(k)_DROPSET_CARGO_POOL_OWNED[@]}"; do
+      [[ "${(P)var-}" == "${_DROPSET_CARGO_POOL_OWNED[$var]}" ]] && unset "$var"
     done
-    _DS_CARGO_POOL_OWNED=()
+    _DROPSET_CARGO_POOL_OWNED=()
     for var in CARGO_BUILD_BUILD_DIR CARGO_TARGET_DIR RUSTC_WORKSPACE_WRAPPER \
       CLIPPY_CONF_DIR
     do
-      [[ -n "${(P)var-}" ]] && _ds_cargo_pool_keyed "$var" "${(P)var}" &&
+      [[ -n "${(P)var-}" ]] && _dropset_cargo_pool_keyed "$var" "${(P)var}" &&
         unset "$var"
     done
     return 0
   fi
-  local checkout="$_DS_REPO" rest="$here/" wrapper value target lanes lane=0
-  if [[ "$rest" == "$_DS_REPO/.claude/worktrees/"?* ]]; then
-    rest="${rest#"$_DS_REPO/.claude/worktrees/"}"
-    checkout="$_DS_REPO/.claude/worktrees/${rest%%/*}"
+  local checkout="$_DROPSET_REPO" rest="$here/" wrapper value target lanes lane=0
+  if [[ "$rest" == "$_DROPSET_REPO/.claude/worktrees/"?* ]]; then
+    rest="${rest#"$_DROPSET_REPO/.claude/worktrees/"}"
+    checkout="$_DROPSET_REPO/.claude/worktrees/${rest%%/*}"
   fi
   # LANES. Cargo locks a target directory for a build's length, so one pool
   # runs one build at a time — and one build cannot fill the machine (a serial
@@ -190,12 +190,12 @@ _ds_cargo_pool() {
   # bound, exported below as `CARGO_BUILD_JOBS`): the fleet's compiler ceiling
   # is their product, so both name one machine's budget and the repo pins
   # neither.
-  # A launch refuses while either is unset (`_ds_fleet_knobs`); a bare shell
+  # A launch refuses while either is unset (`_dropset_fleet_knobs`); a bare shell
   # here falls back to the single pool, the same as a malformed count.
   lanes="$cargo_pool_lanes"
   [[ "$lanes" == <-> ]] && (( lanes >= 1 )) || lanes=1
   rest="${checkout:t}"
-  [[ "$checkout" != "$_DS_REPO" && "$rest" == (|*-)<-> ]] &&
+  [[ "$checkout" != "$_DROPSET_REPO" && "$rest" == (|*-)<-> ]] &&
     lane=$(( ${rest##*-} % lanes ))
   target="${CARGO_HOME:-$HOME/.cargo}/target/dropset"
   (( lane )) && target+="-$lane"
@@ -219,7 +219,7 @@ _ds_cargo_pool() {
   # rebuild rather than reuse. A private build dir per checkout would also
   # isolate, at the 20–30 GB per worktree the pool exists to save, so the lanes
   # stay shared and the key is what must be right: a launch keys it through
-  # `_ds_claude_pooled`. Like the lane, these follow a `cd` into another
+  # `_dropset_claude_pooled`. Like the lane, these follow a `cd` into another
   # checkout. A branch that predates the wrapper gets neither, which is the old
   # behavior, never another checkout's path. CLIPPY_CONF_DIR also moves
   # clippy's config lookup to the checkout root: harmless while no clippy.toml
@@ -254,20 +254,20 @@ _ds_cargo_pool() {
     RUSTC_WORKSPACE_WRAPPER "$wrapper" CLIPPY_CONF_DIR "$checkout" \
     CARGO_BUILD_JOBS "$jobs"
   do
-    [[ -n "${(P)var-}" && "${(P)var}" != "${_DS_CARGO_POOL_OWNED[$var]-}" ]] &&
-      ! _ds_cargo_pool_keyed "$var" "${(P)var}" && continue
+    [[ -n "${(P)var-}" && "${(P)var}" != "${_DROPSET_CARGO_POOL_OWNED[$var]-}" ]] &&
+      ! _dropset_cargo_pool_keyed "$var" "${(P)var}" && continue
     if [[ -n "$value" ]]; then
       export "$var=$value"
-      _DS_CARGO_POOL_OWNED[$var]="$value"
+      _DROPSET_CARGO_POOL_OWNED[$var]="$value"
     else
       unset "$var"
-      unset "_DS_CARGO_POOL_OWNED[$var]"
+      unset "_DROPSET_CARGO_POOL_OWNED[$var]"
     fi
   done
 }
 autoload -Uz add-zsh-hook
-add-zsh-hook chpwd _ds_cargo_pool
-_ds_cargo_pool
+add-zsh-hook chpwd _dropset_cargo_pool
+_dropset_cargo_pool
 
 # How recently a fast-forward must have happened for the next one to be skipped.
 #
@@ -276,10 +276,10 @@ _ds_cargo_pool
 # `index.lock` and print git errors over one another — a pull is a checkout, not
 # just a fetch, so it takes the lock. A minute is far shorter than a working
 # session and long enough to collapse a whole fleet launch into one pull.
-_DS_PULL_THROTTLE_SECONDS=60
+_DROPSET_PULL_THROTTLE_SECONDS=60
 
 # Fast-forward the BASE checkout's `main` so anything starting from it starts on
-# current code. Called by `cdds` and by `_ds_base`, so every verb in the family
+# current code. Called by `cdds` and by `_dropset_base`, so every verb in the family
 # inherits it: entering the repo — or entering a worktree *from* the repo —
 # means having the latest code. Standing operator direction.
 #
@@ -316,8 +316,8 @@ _DS_PULL_THROTTLE_SECONDS=60
 # design), and a silent failure whose one-line warning scrolls past above a
 # screen of session output. Recording the outcome makes the second and third
 # distinguishable, and the self-refresh below removes the first.
-_DS_PULL_LAST_OUTCOME=""
-_DS_PULL_LAST_ERROR=""
+_DROPSET_PULL_LAST_OUTCOME=""
+_DROPSET_PULL_LAST_ERROR=""
 
 # Re-source the helpers when a pull moved them, so an operator's already-open
 # terminals pick up verb changes without a new tab. Nothing else refreshed
@@ -329,46 +329,46 @@ _DS_PULL_LAST_ERROR=""
 # it is wrong, because `stat` reports whole seconds and a fast-forward
 # completing in the same second as the check reads as unchanged. A commit range
 # is exact and costs one more git call on the only path that can need it.
-_ds_reload_init() {
-  local head_before="$1" init="$_DS_REPO/.claude/shell/init.zsh" changed
+_dropset_reload_init() {
+  local head_before="$1" init="$_DROPSET_REPO/.claude/shell/init.zsh" changed
   [[ -n "$head_before" && -f "$init" ]] || return 0
-  changed="$(git -C "$_DS_REPO" diff --name-only "$head_before" HEAD \
+  changed="$(git -C "$_DROPSET_REPO" diff --name-only "$head_before" HEAD \
     -- .claude/shell/init.zsh 2>/dev/null)"
   [[ -n "$changed" ]] || return 0
   # Recursion guard. Sourcing the file redefines these functions while one of
   # them is executing, which is legal in zsh, but a future top-level statement
   # in init.zsh that called a verb would re-enter the pull. Cheap insurance
   # against a change made far from here.
-  [[ -n "$_DS_RELOADING" ]] && return 0
-  _DS_RELOADING=1
+  [[ -n "$_DROPSET_RELOADING" ]] && return 0
+  _DROPSET_RELOADING=1
   # shellcheck disable=SC1090
   source "$init"
-  unset _DS_RELOADING
+  unset _DROPSET_RELOADING
   print -u2 "dropset: session helpers reloaded (init.zsh changed)"
 }
 
 # The wrapper exists so the debug line runs on EVERY path, including the early
 # returns. `[fleet] pull_debug = true` in the dev config is how a "it didn't
 # pull" report gets answered without guessing which of the three causes it was.
-_ds_pull() {
+_dropset_pull() {
   local fleet_pull_debug=0
-  _ds_pull_impl
-  _ds_cfg fleet.pull_debug 2>/dev/null
+  _dropset_pull_impl
+  _dropset_cfg fleet.pull_debug 2>/dev/null
   if [[ "$fleet_pull_debug" == 1 ]]; then
-    print -u2 "dropset: pull ${_DS_PULL_LAST_OUTCOME}${_DS_PULL_LAST_ERROR:+ — $_DS_PULL_LAST_ERROR}"
+    print -u2 "dropset: pull ${_DROPSET_PULL_LAST_OUTCOME}${_DROPSET_PULL_LAST_ERROR:+ — $_DROPSET_PULL_LAST_ERROR}"
   fi
   return 0
 }
 
-_ds_pull_impl() {
-  _DS_PULL_LAST_OUTCOME="not-a-repo"
-  _DS_PULL_LAST_ERROR=""
-  [[ -d "$_DS_REPO/.git" ]] || return 0
+_dropset_pull_impl() {
+  _DROPSET_PULL_LAST_OUTCOME="not-a-repo"
+  _DROPSET_PULL_LAST_ERROR=""
+  [[ -d "$_DROPSET_REPO/.git" ]] || return 0
 
   # Claim the throttle slot BEFORE pulling, not after. Two tabs launched in the
   # same instant would otherwise both read a stale stamp and both pull, which is
   # the lock contention this exists to prevent.
-  local stamp="$_DS_REPO/.git/.ds-last-pull"
+  local stamp="$_DROPSET_REPO/.git/.dropset-last-pull"
   local now last
   now="$(date +%s)"
   # `== <->` (all-digits), not `-n`. zsh math context RE-EVALUATES a non-numeric
@@ -378,22 +378,22 @@ _ds_pull_impl() {
   # costs one token and removes the class.
   if [[ -f "$stamp" ]]; then
     last="$(cat "$stamp" 2>/dev/null)"
-    if [[ "$last" == <-> ]] && (( now - last < _DS_PULL_THROTTLE_SECONDS )); then
+    if [[ "$last" == <-> ]] && (( now - last < _DROPSET_PULL_THROTTLE_SECONDS )); then
       # Silent by design — but RECORDED, because a throttled skip and a
       # successful quiet pull were previously byte-identical from outside, and
       # that ambiguity is what made the operator's report unfalsifiable.
-      _DS_PULL_LAST_OUTCOME="throttled"
+      _DROPSET_PULL_LAST_OUTCOME="throttled"
       return 0
     fi
   fi
   print -r -- "$now" >| "$stamp" 2>/dev/null
 
-  # Captured before the pull so `_ds_reload_init` can ask git what moved.
+  # Captured before the pull so `_dropset_reload_init` can ask git what moved.
   local head_before
-  head_before="$(git -C "$_DS_REPO" rev-parse HEAD 2>/dev/null)"
+  head_before="$(git -C "$_DROPSET_REPO" rev-parse HEAD 2>/dev/null)"
 
   local branch err
-  branch="$(git -C "$_DS_REPO" symbolic-ref --quiet --short HEAD 2>/dev/null)"
+  branch="$(git -C "$_DROPSET_REPO" symbolic-ref --quiet --short HEAD 2>/dev/null)"
 
   # GIT_TERMINAL_PROMPT=0 is what makes "fatal never" true. The low-speed knobs
   # bound a stalled TRANSFER, but not an interactive credential prompt: an
@@ -409,24 +409,24 @@ _ds_pull_impl() {
   # the part they could already see.
   if [[ "$branch" != "main" ]]; then
     if err="$(GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 \
-      -c http.lowSpeedTime=10 -C "$_DS_REPO" fetch --quiet origin main 2>&1)"; then
-      _DS_PULL_LAST_OUTCOME="fetched"
+      -c http.lowSpeedTime=10 -C "$_DROPSET_REPO" fetch --quiet origin main 2>&1)"; then
+      _DROPSET_PULL_LAST_OUTCOME="fetched"
     else
-      _DS_PULL_LAST_OUTCOME="failed"
-      _DS_PULL_LAST_ERROR="${${err##*$'\n'}:-no detail from git}"
-      print -u2 "dropset: could not fetch origin/main — $_DS_PULL_LAST_ERROR"
+      _DROPSET_PULL_LAST_OUTCOME="failed"
+      _DROPSET_PULL_LAST_ERROR="${${err##*$'\n'}:-no detail from git}"
+      print -u2 "dropset: could not fetch origin/main — $_DROPSET_PULL_LAST_ERROR"
     fi
     return 0
   fi
 
   if err="$(GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 \
-    -c http.lowSpeedTime=10 -C "$_DS_REPO" pull --ff-only --quiet 2>&1)"; then
-    _DS_PULL_LAST_OUTCOME="ok"
-    _ds_reload_init "$head_before"
+    -c http.lowSpeedTime=10 -C "$_DROPSET_REPO" pull --ff-only --quiet 2>&1)"; then
+    _DROPSET_PULL_LAST_OUTCOME="ok"
+    _dropset_reload_init "$head_before"
   else
-    _DS_PULL_LAST_OUTCOME="failed"
-    _DS_PULL_LAST_ERROR="${${err##*$'\n'}:-diverged, dirty or offline}"
-    print -u2 "dropset: could not fast-forward main — $_DS_PULL_LAST_ERROR" \
+    _DROPSET_PULL_LAST_OUTCOME="failed"
+    _DROPSET_PULL_LAST_ERROR="${${err##*$'\n'}:-diverged, dirty or offline}"
+    print -u2 "dropset: could not fast-forward main — $_DROPSET_PULL_LAST_ERROR" \
       "Continuing on the current checkout."
   fi
 }
@@ -434,7 +434,7 @@ _ds_pull_impl() {
 # `cd` to the base repo checkout. The starting point for anything that must not
 # run inside a worktree (a scheduler session).
 #
-# It fast-forwards `main` on the way in, via `_ds_pull` — see there for why that
+# It fast-forwards `main` on the way in, via `_dropset_pull` — see there for why that
 # is safe on a navigation command, and why it never touches a worktree's own
 # branch. With a tag, the pull happens in the base repo BEFORE the `cd`, so the
 # worktree gets fresh `origin` refs through the shared object store without its
@@ -446,19 +446,19 @@ _ds_pull_impl() {
 # base copy the worktree build never sees, the exact slip the worktree
 # edit-path guard exists to catch downstream. Accepts `1077` or `eng-1077`,
 # matching `issue`, and reaches a pre-rename `eng-` / `ceo-` / `exp-`
-# directory through `_ds_worktree_of`.
+# directory through `_dropset_worktree_of`.
 cdds() {
-  cd "$_DS_REPO" || return 1
-  _ds_pull
+  cd "$_DROPSET_REPO" || return 1
+  _dropset_pull
   [[ -z "$1" ]] && return 0
 
   local tag dir
-  tag="$(_ds_tag_of "$1")"
-  if ! dir="$(_ds_worktree_of "$tag")"; then
-    print -u2 "cdds: no worktree for $tag under $_DS_REPO/.claude/worktrees"
+  tag="$(_dropset_tag_of "$1")"
+  if ! dir="$(_dropset_worktree_of "$tag")"; then
+    print -u2 "cdds: no worktree for $tag under $_DROPSET_REPO/.claude/worktrees"
     return 1
   fi
-  cd "$_DS_REPO/.claude/worktrees/$dir"
+  cd "$_DROPSET_REPO/.claude/worktrees/$dir"
 }
 
 # Internal: the same move, for helpers that must launch from the base repo
@@ -469,15 +469,15 @@ cdds() {
 # effect and worth knowing — quit a session started from a worktree and the
 # next command runs in the base checkout, which is the slip the worktree
 # edit-path guard exists to catch. Left as-is deliberately: a subshell would
-# discard the `_ds_secrets` exports these helpers exist to set.
+# discard the `_dropset_secrets` exports these helpers exist to set.
 #
 # It fast-forwards `main` too, so every session verb that launches from the base
 # repo — including the worktree ones, which start here before `claude -w` — gets
-# current code. `_ds_pull`'s throttle is what keeps a fleet launch from turning
+# current code. `_dropset_pull`'s throttle is what keeps a fleet launch from turning
 # that into N racing pulls.
-_ds_base() {
-  cd "$_DS_REPO" || return 1
-  _ds_pull
+_dropset_base() {
+  cd "$_DROPSET_REPO" || return 1
+  _dropset_pull
 }
 
 # Resolve DROPSET_LINEAR_API_KEY and DROPSET_GITHUB_MCP_PAT from 1Password.
@@ -505,63 +505,63 @@ _ds_base() {
 #     hand, and the escape hatch when no coordinates are set at all.
 #   * `--account` is explicit because the laptop is signed into more than one
 #     1Password account, and a bare `op read` cannot disambiguate.
-#   * An unresolved secret WARNS here; the REFUSAL is `_ds_secrets_gate`'s, at
+#   * An unresolved secret WARNS here; the REFUSAL is `_dropset_secrets_gate`'s, at
 #     the shared launcher, which proves each secret works before any session
 #     starts. A warning alone launched keyless sessions on 2026-11-30: a
 #     dispatched tab's read met an approval prompt nobody was there to answer,
 #     printed its warning into a tab nobody watched, and the session's first
 #     symptom was a Linear 401 mid-task.
-#   * Each read is BOUNDED (`_ds_op_read`), and a read that times out refuses
+#   * Each read is BOUNDED (`_dropset_op_read`), and a read that times out refuses
 #     HERE, at once: non-zero, so every caller stops before the gate. An
 #     unanswered approval prompt otherwise held a dispatched tab forever.
 #
-# A read that actually runs sets `_DS_OP_READ`, so `_ds_op_signout` can end
+# A read that actually runs sets `_DROPSET_OP_READ`, so `_dropset_op_signout` can end
 # the authorization it opened before any agent command starts.
 #
-# The dispatcher's hand-off comes first (`_ds_handoff_take`): a value it
+# The dispatcher's hand-off comes first (`_dropset_handoff_take`): a value it
 # carried fills its variable, so the empty-value guard skips that read, and a
 # launch handed every secret makes no 1Password read and no sign-out. Tracing
 # is off throughout, since a traced test of a variable prints its value.
-_ds_secrets() {
+_dropset_secrets() {
   setopt localoptions noxtrace noverbose
   local secrets_onepassword_account_ref secrets_linear_api_key_ref
   local secrets_github_mcp_pat_ref
-  _ds_handoff_take
+  _dropset_handoff_take
   # An unreadable config refuses, naming the problem: no coordinate is known.
-  _ds_cfg secrets.onepassword_account_ref secrets.linear_api_key_ref \
+  _dropset_cfg secrets.onepassword_account_ref secrets.linear_api_key_ref \
     secrets.github_mcp_pat_ref || return 1
   # With coordinates set, exported whether read or already set, so a value
   # set without `export` still reaches the session.
   if [[ -n "$secrets_onepassword_account_ref" &&
     -n "$secrets_linear_api_key_ref" ]]; then
     if [[ -z "$DROPSET_LINEAR_API_KEY" ]]; then
-      _ds_op_read DROPSET_LINEAR_API_KEY secrets_linear_api_key_ref || return 1
+      _dropset_op_read DROPSET_LINEAR_API_KEY secrets_linear_api_key_ref || return 1
     fi
     export DROPSET_LINEAR_API_KEY
   fi
   if [[ -n "$secrets_onepassword_account_ref" &&
     -n "$secrets_github_mcp_pat_ref" ]]; then
     if [[ -z "$DROPSET_GITHUB_MCP_PAT" ]]; then
-      _ds_op_read DROPSET_GITHUB_MCP_PAT secrets_github_mcp_pat_ref || return 1
+      _dropset_op_read DROPSET_GITHUB_MCP_PAT secrets_github_mcp_pat_ref || return 1
     fi
     export DROPSET_GITHUB_MCP_PAT
   fi
 
   [[ -z "$DROPSET_LINEAR_API_KEY" ]] &&
-    print -u2 '_ds_secrets: DROPSET_LINEAR_API_KEY unresolved'
+    print -u2 '_dropset_secrets: DROPSET_LINEAR_API_KEY unresolved'
   [[ -z "$DROPSET_GITHUB_MCP_PAT" ]] &&
-    print -u2 '_ds_secrets: DROPSET_GITHUB_MCP_PAT unresolved'
+    print -u2 '_dropset_secrets: DROPSET_GITHUB_MCP_PAT unresolved'
   return 0
 }
 
 # The secrets hand-off's fixed list and size cap — `secrets_handoff.py`'s
 # `NAMES` and `MAX_BYTES`, which these must match. Adding a name is a design
 # change, not a patch.
-typeset -ga _DS_HANDOFF_NAMES=(DROPSET_LINEAR_API_KEY DROPSET_GITHUB_MCP_PAT AWS_BEARER_TOKEN_BEDROCK)
-typeset -g _DS_HANDOFF_MAX=16384
+typeset -ga _DROPSET_HANDOFF_NAMES=(DROPSET_LINEAR_API_KEY DROPSET_GITHUB_MCP_PAT AWS_BEARER_TOKEN_BEDROCK)
+typeset -g _DROPSET_HANDOFF_MAX=16384
 # The names this shell took from a hand-off, so the gate's re-read of a
 # rejected one can say the dispatcher holds a stale value.
-typeset -ga _ds_handed=()
+typeset -ga _dropset_handed=()
 
 # Internal: TAKE THE DISPATCHER'S SECRETS HAND-OFF for this launch, when there
 # is one. A dispatcher (`session_dispatch.py`, `fleet_resume.py`) makes one
@@ -570,7 +570,7 @@ typeset -ga _ds_handed=()
 # holds into it once this side opens it. That way a dispatched tab raises no
 # 1Password prompt of its own, and the operator approves once per development session.
 #
-# The key is `_ds_launch_key` (dynamic scope): the issue number `issue` sets,
+# The key is `_dropset_launch_key` (dynamic scope): the issue number `issue` sets,
 # or the daily verb's name. It is cleared once read, so the take happens once
 # per launch however many helpers chain. A typed verb finds no pipe, and its
 # launch reads 1Password exactly as before. The hand-off is keyed on the
@@ -578,16 +578,16 @@ typeset -ga _ds_handed=()
 #
 # The read is bounded (`timeouts.handoff_read_s` seconds, default 5) and runs
 # with shell tracing off. A pipe with no writer (its giver died) times out, is
-# removed, and the launch falls back. A payload over `_DS_HANDOFF_MAX` bytes,
+# removed, and the launch falls back. A payload over `_DROPSET_HANDOFF_MAX` bytes,
 # or one with any line that is not `NAME=<printable token>` for a listed
 # name, is discarded whole. What it carries fills only an EMPTY variable, so
 # a value pinned by hand still wins. Anything left empty is read from
-# 1Password by `_ds_secrets`, bounded, as before.
+# 1Password by `_dropset_secrets`, bounded, as before.
 #
 # The Bedrock token travels whatever the substrate, but this side never
 # exports it as `AWS_BEARER_TOKEN_BEDROCK`: the substrate is not decided yet,
 # and that variable is what a Bedrock launch reads. It is parked in the
-# hand-over variable `_DS_HANDOFF_BEDROCK`, which `_ds_bedrock_env` promotes on
+# hand-over variable `_DROPSET_HANDOFF_BEDROCK`, which `_dropset_bedrock_env` promotes on
 # a Bedrock launch. On the subscription it stays parked, carried only so this
 # session's own dispatches can pass it on (`secrets_handoff.py`).
 #
@@ -596,24 +596,24 @@ typeset -ga _ds_handed=()
 # read, and every launch reads 1Password itself.
 #
 # Nothing it read is ever printed: every message names the key or the case.
-_ds_handoff_take() {
+_dropset_handoff_take() {
   setopt localoptions noxtrace noverbose
-  local key="$_ds_launch_key" fifo payload rc line name value bound bad=''
+  local key="$_dropset_launch_key" fifo payload rc line name value bound bad=''
   local fleet_secrets_handoff timeouts_handoff_read_s
   local -A got
   [[ -n "$key" ]] || return 0
-  _ds_launch_key=''
-  fifo="$_DS_SUBSTRATE_DIR/handoff/$key.fifo"
+  _dropset_launch_key=''
+  fifo="$_DROPSET_SUBSTRATE_DIR/handoff/$key.fifo"
   [[ -p "$fifo" ]] || return 0
-  # Unreadable, the pipe is left for its giver's own bound: `_ds_secrets`,
+  # Unreadable, the pipe is left for its giver's own bound: `_dropset_secrets`,
   # next, refuses the launch on the same read.
-  _ds_cfg fleet.secrets_handoff timeouts.handoff_read_s || return 0
+  _dropset_cfg fleet.secrets_handoff timeouts.handoff_read_s || return 0
   [[ "$fleet_secrets_handoff" == 0 ]] && return 0
   bound="$timeouts_handoff_read_s"
   # The status rides after a `.` sentinel, so `$(…)` strips no trailing
   # newline from the payload and the size test below sees every byte read.
-  payload="$(command python3 "$_DS_RUN_BOUNDED" --timeout "$bound" -- \
-    head -c "$(( _DS_HANDOFF_MAX + 1 ))" -- "$fifo" 2>/dev/null
+  payload="$(command python3 "$_DROPSET_RUN_BOUNDED" --timeout "$bound" -- \
+    head -c "$(( _DROPSET_HANDOFF_MAX + 1 ))" -- "$fifo" 2>/dev/null
     print -rn -- ".$?")"
   rc="${payload##*.}" payload="${payload%.*}"
   if (( rc != 0 )); then
@@ -624,11 +624,11 @@ _ds_handoff_take() {
     return 0
   fi
   # An empty read: a stranger opened the pipe beside this launcher and took
-  # the one write. Nothing to take, so `_ds_secrets` reads 1Password.
+  # the one write. Nothing to take, so `_dropset_secrets` reads 1Password.
   [[ -n "$payload" ]] || return 0
   # A payload not ending in a newline was cut short (a writer that died
   # mid-write, or a read shared with a stranger), so its last line is suspect.
-  if (( ${#payload} > _DS_HANDOFF_MAX )) || [[ "$payload" != *$'\n' ]]; then
+  if (( ${#payload} > _DROPSET_HANDOFF_MAX )) || [[ "$payload" != *$'\n' ]]; then
     bad=1
   else
     # Every line ends in a newline; the last one's is dropped here, so the
@@ -636,7 +636,7 @@ _ds_handoff_take() {
     for line in "${(@f)${payload%$'\n'}}"; do
       name="${line%%=*}" value="${line#*=}"
       if [[ "$line" != *=* || -z "$value" || "${value//[^!-~]/}" != "$value" ]] ||
-        (( ! ${_DS_HANDOFF_NAMES[(Ie)$name]} || ${+got[$name]} )); then
+        (( ! ${_DROPSET_HANDOFF_NAMES[(Ie)$name]} || ${+got[$name]} )); then
         bad=1
         break
       fi
@@ -651,11 +651,11 @@ _ds_handoff_take() {
   for name in DROPSET_LINEAR_API_KEY DROPSET_GITHUB_MCP_PAT; do
     [[ -n "${got[$name]}" && -z "${(P)name}" ]] || continue
     typeset -gx "$name=${got[$name]}"
-    _ds_handed+=("$name")
+    _dropset_handed+=("$name")
   done
   # A fresh hand-off replaces a parked token; one pinned by hand still wins.
   if [[ -n "${got[AWS_BEARER_TOKEN_BEDROCK]}" && -z "$AWS_BEARER_TOKEN_BEDROCK" ]]; then
-    typeset -gx _DS_HANDOFF_BEDROCK="${got[AWS_BEARER_TOKEN_BEDROCK]}"
+    typeset -gx _DROPSET_HANDOFF_BEDROCK="${got[AWS_BEARER_TOKEN_BEDROCK]}"
   fi
   return 0
 }
@@ -663,15 +663,15 @@ _ds_handoff_take() {
 # Internal: DROP THE PARKED BEDROCK TOKEN on a verb's way out. Every verb that
 # takes the hand-off (`issue`, `schedule`, `curate`, `analyze`) runs this in an
 # `always` block: a launch has already moved the token into the client's own
-# scope (`_ds_claude`), and a refusal before it would otherwise leave the token
+# scope (`_dropset_claude`), and a refusal before it would otherwise leave the token
 # exported in the tab. A retyped verb then reads 1Password again. It names the
 # variable only and prints nothing.
-_ds_handoff_drop() {
-  unset _DS_HANDOFF_BEDROCK
+_dropset_handoff_drop() {
+  unset _DROPSET_HANDOFF_BEDROCK
 }
 
 # Internal: READ THE BEDROCK TOKEN FOR ONE DISPATCH CALL in the operator's own
-# shell — the pre-launch's and `fleet go`'s — into `_DS_HANDOFF_BEDROCK`, which
+# shell — the pre-launch's and `fleet go`'s — into `_DROPSET_HANDOFF_BEDROCK`, which
 # the CALLER declares `local -x`. The token then reaches that dispatch's
 # hand-off and leaves with the caller's scope, never exported in the
 # operator's shell. A token this shell already holds needs no read.
@@ -680,18 +680,18 @@ _ds_handoff_drop() {
 # goes on, its Bedrock tabs reading 1Password themselves. The off switch
 # (`[fleet] secrets_handoff = 0`) reads nothing, and so does an unreadable
 # config.
-_ds_handoff_bedrock_read() {
+_dropset_handoff_bedrock_read() {
   setopt localoptions noxtrace noverbose
   local fleet_secrets_handoff secrets_onepassword_account_ref
   local secrets_bedrock_api_key_ref
-  [[ -z "$AWS_BEARER_TOKEN_BEDROCK" && -z "$_DS_HANDOFF_BEDROCK" ]] || return 0
-  _ds_cfg fleet.secrets_handoff secrets.onepassword_account_ref \
+  [[ -z "$AWS_BEARER_TOKEN_BEDROCK" && -z "$_DROPSET_HANDOFF_BEDROCK" ]] || return 0
+  _dropset_cfg fleet.secrets_handoff secrets.onepassword_account_ref \
     secrets.bedrock_api_key_ref || return 0
   [[ "$fleet_secrets_handoff" == 0 ]] && return 0
   [[ -n "$secrets_onepassword_account_ref" &&
     -n "$secrets_bedrock_api_key_ref" ]] || return 0
-  local _ds_op_skipping="the Bedrock token's hand-off"
-  _ds_op_read _DS_HANDOFF_BEDROCK secrets_bedrock_api_key_ref
+  local _dropset_op_skipping="the Bedrock token's hand-off"
+  _dropset_op_read _DROPSET_HANDOFF_BEDROCK secrets_bedrock_api_key_ref
   return 0
 }
 
@@ -707,19 +707,19 @@ _ds_handoff_bedrock_read() {
 #
 # A read that runs out of time signs the CLI out and refuses, naming the
 # secret and saying the approval was not answered — worded apart from an empty
-# read, which leaves the variable empty and returns 0 so `_ds_secrets` warns
+# read, which leaves the variable empty and returns 0 so `_dropset_secrets` warns
 # and the gate refuses as before. Non-zero means DO NOT LAUNCH. The value goes
 # from `op`'s stdout to this shell's variable; the wrapper never sees it.
-_ds_op_read() {
+_dropset_op_read() {
   local value rc bound secrets_onepassword_account_ref timeouts_op_read_s
-  _ds_cfg secrets.onepassword_account_ref timeouts.op_read_s || return 1
+  _dropset_cfg secrets.onepassword_account_ref timeouts.op_read_s || return 1
   bound="$timeouts_op_read_s"
-  value="$(command python3 "$_DS_RUN_BOUNDED" --timeout "$bound" -- \
+  value="$(command python3 "$_DROPSET_RUN_BOUNDED" --timeout "$bound" -- \
     op read --account "$secrets_onepassword_account_ref" "${(P)2}")"
   rc=$?
-  _DS_OP_READ=1
+  _DROPSET_OP_READ=1
   if (( rc == 124 )); then
-    _ds_op_timed_out "$1" "$bound"
+    _dropset_op_timed_out "$1" "$bound"
     return 1
   fi
   typeset -g "$1=$value"
@@ -727,17 +727,17 @@ _ds_op_read() {
 }
 
 # Internal: the refusal of a bounded 1Password read of secret $1 that ran out
-# of its $2-second bound — shared by `_ds_op_read` and the sign-in gate's probe
+# of its $2-second bound — shared by `_dropset_op_read` and the sign-in gate's probe
 # so the two word it alike. Signs the CLI out (the caller has set
-# `_DS_OP_READ`), then names the unanswered approval prompt.
-_ds_op_timed_out() {
-  _ds_op_signout
+# `_DROPSET_OP_READ`), then names the unanswered approval prompt.
+_dropset_op_timed_out() {
+  _dropset_op_signout
   print -u2 "dropset: the 1Password read of $1 timed out after ${2}s —" \
     'its approval prompt was not answered.'
-  # A best-effort caller names what it skips in `_ds_op_skipping` (dynamic
+  # A best-effort caller names what it skips in `_dropset_op_skipping` (dynamic
   # scope); every other caller is a launch, and refuses.
-  if [[ -n "$_ds_op_skipping" ]]; then
-    print -u2 "dropset: skipping $_ds_op_skipping."
+  if [[ -n "$_dropset_op_skipping" ]]; then
+    print -u2 "dropset: skipping $_dropset_op_skipping."
   else
     print -u2 'dropset: NOT launching; approve it at the machine by' \
       're-running the same command.'
@@ -750,14 +750,14 @@ _ds_op_timed_out() {
 # value, so nothing reaches the session's history.
 #
 # Bedrock is probed (a one-result `ListInferenceProfiles`) only when its token
-# came from the dispatcher's hand-off (`_ds_handed`, set by `_ds_bedrock_env`):
+# came from the dispatcher's hand-off (`_dropset_handed`, set by `_dropset_bedrock_env`):
 # a token this launch just read from 1Password is as fresh as a re-read would
 # be, so only a handed one, held since the dispatcher launched, can be stale.
 #
 # A secret that is SET but REJECTED (the probe's `rejected (…)` reason) is
 # re-read from 1Password once, when its own `[secrets]` coordinate is set,
 # then re-probed: the shell is holding a value rotated since it read it,
-# because `_ds_secrets`'s empty-value guard keeps an exported value for the
+# because `_dropset_secrets`'s empty-value guard keeps an exported value for the
 # tab's life. This is how a rotation reaches a long-lived tab without a hand
 # edit. Nothing else is re-read: an EMPTY secret's read already failed this
 # launch (most often an unanswered approval prompt, and a second prompt would
@@ -767,22 +767,22 @@ _ds_op_timed_out() {
 # `[fleet] secrets_verify = false` skips the probe: the suites' fixture sets
 # it, since a launch test must not reach the network, and so can an offline
 # launch.
-_ds_secrets_gate() {
+_dropset_secrets_gate() {
   setopt localoptions noxtrace noverbose
   local out svc var ref fleet_secrets_verify secrets_onepassword_account_ref
   local secrets_linear_api_key_ref secrets_github_mcp_pat_ref
   local secrets_bedrock_api_key_ref
   local -a reread probed=()
-  _ds_cfg fleet.secrets_verify secrets.onepassword_account_ref \
+  _dropset_cfg fleet.secrets_verify secrets.onepassword_account_ref \
     secrets.linear_api_key_ref secrets.github_mcp_pat_ref \
     secrets.bedrock_api_key_ref || return 1
   [[ "$fleet_secrets_verify" == 0 ]] && return 0
   # Only on a Bedrock launch still holding the token: a later subscription
   # launch in the same tab must not probe a token it no longer carries.
-  (( ${_ds_handed[(Ie)AWS_BEARER_TOKEN_BEDROCK]} )) &&
+  (( ${_dropset_handed[(Ie)AWS_BEARER_TOKEN_BEDROCK]} )) &&
     [[ -n "$CLAUDE_CODE_USE_BEDROCK" && -n "$AWS_BEARER_TOKEN_BEDROCK" ]] &&
     probed=(linear github bedrock)
-  out="$(python3 "$_DS_REPO/.claude/tools/secrets_probe.py" "${probed[@]}")" &&
+  out="$(python3 "$_DROPSET_REPO/.claude/tools/secrets_probe.py" "${probed[@]}")" &&
     return 0
   for svc in ${${(M)${(f)out}:#*: FAIL — rejected*}%%:*}; do
     case $svc in
@@ -797,8 +797,8 @@ _ds_secrets_gate() {
     reread+=("$svc")
     # A handed-over value rotated since the dispatcher read it: every tab it
     # opens would meet the same rejection until it is relaunched.
-    if (( ${_ds_handed[(Ie)$var]} )); then
-      _ds_handed=("${(@)_ds_handed:#$var}")
+    if (( ${_dropset_handed[(Ie)$var]} )); then
+      _dropset_handed=("${(@)_dropset_handed:#$var}")
       print -u2 "dropset: $var from the dispatcher's hand-off was rejected —" \
         'the dispatcher holds a stale value. Re-reading it from 1Password;' \
         "close and relaunch the dispatcher's session to refresh it."
@@ -806,17 +806,17 @@ _ds_secrets_gate() {
   done
   if (( ${#reread} )); then
     # A re-read that times out has refused already, naming the secret.
-    _ds_secrets || return 1
-    # `_ds_secrets` reads only the two keys; the Bedrock token is read here,
+    _dropset_secrets || return 1
+    # `_dropset_secrets` reads only the two keys; the Bedrock token is read here,
     # and recorded as this launch's own so the substrate restore still
-    # recognizes it (`_ds_substrate_unset`).
+    # recognizes it (`_dropset_substrate_unset`).
     if (( ${reread[(Ie)bedrock]} )); then
-      _ds_op_read AWS_BEARER_TOKEN_BEDROCK secrets_bedrock_api_key_ref ||
+      _dropset_op_read AWS_BEARER_TOKEN_BEDROCK secrets_bedrock_api_key_ref ||
         return 1
       export AWS_BEARER_TOKEN_BEDROCK
-      _DS_LAUNCHER_TOKEN="$AWS_BEARER_TOKEN_BEDROCK"
+      _DROPSET_LAUNCHER_TOKEN="$AWS_BEARER_TOKEN_BEDROCK"
     fi
-    if out="$(python3 "$_DS_REPO/.claude/tools/secrets_probe.py" "${probed[@]}")"; then
+    if out="$(python3 "$_DROPSET_REPO/.claude/tools/secrets_probe.py" "${probed[@]}")"; then
       print -u2 "dropset: re-read ${reread[*]} from 1Password — this shell" \
         'held a rejected value (a rotated token).'
       return 0
@@ -824,7 +824,7 @@ _ds_secrets_gate() {
   fi
   if [[ -n "$out" ]]; then
     print -rlu2 -- "${(@)${(f)out}/#/dropset: }"
-    [[ "$out" == *bedrock:\ FAIL* ]] && _ds_bedrock_gate_hint
+    [[ "$out" == *bedrock:\ FAIL* ]] && _dropset_bedrock_gate_hint
   else
     print -u2 'dropset: the secrets probe printed no verdict (see its error above).'
   fi
@@ -842,15 +842,15 @@ _ds_secrets_gate() {
 # makes prompts the operator again. Commit signing is untouched: it goes
 # through the 1Password SSH agent, not the CLI sign-in.
 #
-# Only when a read ran (`_DS_OP_READ`), and the flag is cleared, so it is once
+# Only when a read ran (`_DROPSET_OP_READ`), and the flag is cleared, so it is once
 # per launch however many helpers chain. A failure WARNS and never stops the
 # launch, as an unresolved secret does.
-_ds_op_signout() {
+_dropset_op_signout() {
   local secrets_onepassword_account_ref
-  [[ -n "$_DS_OP_READ" ]] || return 0
-  _DS_OP_READ=''
+  [[ -n "$_DROPSET_OP_READ" ]] || return 0
+  _DROPSET_OP_READ=''
   # Unreadable, the sign-out has no account to name: it warns, as a failed one.
-  _ds_cfg secrets.onepassword_account_ref &&
+  _dropset_cfg secrets.onepassword_account_ref &&
     op signout --account "$secrets_onepassword_account_ref" >/dev/null 2>&1 ||
     print -u2 'dropset: op signout failed — the 1Password CLI authorization' \
       'stays warm in this tab until it idles out.'
@@ -868,10 +868,10 @@ _ds_op_signout() {
 # The probe is one `op read` of a configured reference with its value sent to
 # /dev/null — the cheapest call that proves a read works, printing no secret.
 # `op account list` lists configured accounts, signed in or not, so it cannot
-# tell. A read that passes sets `_DS_OP_READ`, so the next `_ds_claude` sign-out
+# tell. A read that passes sets `_DROPSET_OP_READ`, so the next `_dropset_claude` sign-out
 # in this tab ends the authorization it opened (the pre-launch, which starts
 # no client here, leaves it to idle out), and the launch's own reads ride it.
-# The probe is bounded like every other read (`_ds_op_read`): past
+# The probe is bounded like every other read (`_dropset_op_read`): past
 # `timeouts.op_read_s` it refuses with the same unanswered-prompt wording.
 #
 # It probes only when a read is pending: coordinates set and a value they
@@ -883,14 +883,14 @@ _ds_op_signout() {
 # shells, read the keys this shell does not hold. It runs in
 # the operator's own terminal, never in an agent session (the private-key guard
 # blocks `op` there).
-_ds_op_gate() {
+_dropset_op_gate() {
   local always='' verb word ref name rc bound timeouts_op_read_s
   local secrets_onepassword_account_ref secrets_linear_api_key_ref
   local secrets_github_mcp_pat_ref secrets_bedrock_api_key_ref
   [[ "$1" == --always ]] && { always=1; shift; }
   verb="$1" word="$2"
   # An unreadable config refuses here, before anything of the launch exists.
-  if ! _ds_cfg timeouts.op_read_s secrets.onepassword_account_ref \
+  if ! _dropset_cfg timeouts.op_read_s secrets.onepassword_account_ref \
     secrets.linear_api_key_ref secrets.github_mcp_pat_ref \
     secrets.bedrock_api_key_ref; then
     print -u2 "$verb: the dev config did not read (above) — NOT launching."
@@ -913,16 +913,16 @@ _ds_op_gate() {
     ref="$secrets_bedrock_api_key_ref" name=AWS_BEARER_TOKEN_BEDROCK
   fi
   [[ -n "$ref" ]] || return 0
-  command python3 "$_DS_RUN_BOUNDED" --timeout "$bound" -- \
+  command python3 "$_DROPSET_RUN_BOUNDED" --timeout "$bound" -- \
     op read --account "$secrets_onepassword_account_ref" "$ref" >/dev/null
   rc=$?
   if (( rc == 0 )); then
-    _DS_OP_READ=1
+    _DROPSET_OP_READ=1
     return 0
   fi
   if (( rc == 124 )); then
-    _DS_OP_READ=1
-    _ds_op_timed_out "$name" "$bound"
+    _DROPSET_OP_READ=1
+    _dropset_op_timed_out "$name" "$bound"
     return 1
   fi
   # `<verb> anthropic` is offered only where it is a way round: this shell
@@ -982,7 +982,7 @@ _ds_op_gate() {
 #     would hard-code one machine's SSO config — and this account's profile
 #     names carry the account id.
 #   * **The login is `aws sso login --use-device-code --no-browser`, its output
-#     piped through `_ds_aws_login_filter`, which opens the browser.** The
+#     piped through `_dropset_aws_login_filter`, which opens the browser.** The
 #     filter opens the link that fills the code in (the line carrying
 #     `user_code=`) in the default browser itself, so which link opens does not
 #     depend on the CLI's version, and prints two lines: `If no browser opened:
@@ -1008,7 +1008,7 @@ _ds_op_gate() {
 # make the committed verb unusable on any checkout without AWS. A failed or
 # dismissed login is a different condition and does stop the launch — that is a
 # live credential problem the operator can act on.
-_ds_aws_login() {
+_dropset_aws_login() {
   local verb="$1" aws_profile
   local -a profile=()
 
@@ -1017,7 +1017,7 @@ _ds_aws_login() {
       "access. Install AWS CLI v2 to restore the login gate."
     return 0
   fi
-  _ds_cfg aws.profile || return 1
+  _dropset_cfg aws.profile || return 1
   [[ -n "$aws_profile" ]] && profile=(--profile "$aws_profile")
 
   if aws sts get-caller-identity "${profile[@]}" >/dev/null 2>&1; then
@@ -1039,7 +1039,7 @@ _ds_aws_login() {
   # The login's own status is unread: the re-probe below decides. Unbuffered,
   # so the link shows while the CLI waits rather than after it exits.
   PYTHONUNBUFFERED=1 aws sso login --use-device-code --no-browser \
-    "${profile[@]}" 2>&1 | _ds_aws_login_filter
+    "${profile[@]}" 2>&1 | _dropset_aws_login_filter
 
   if aws sts get-caller-identity "${profile[@]}" >/dev/null 2>&1; then
     return 0
@@ -1094,13 +1094,13 @@ _ds_aws_login() {
   return 1
 }
 
-# Internal: the filter `_ds_aws_login` pipes the CLI's login output through.
+# Internal: the filter `_dropset_aws_login` pipes the CLI's login output through.
 # The line with `user_code=` carries the link that fills the code in: it is
 # opened in the default browser (`open`, else `xdg-open`) and printed as
 # `If no browser opened: <link>`. The CLI's own bare link, code and sentences
 # are dropped once that link shows, and printed after a quiet second when it
 # does not; any other line, the success line included, prints as it is.
-_ds_aws_login_filter() {
+_dropset_aws_login_filter() {
   setopt localoptions extendedglob noxtrace noverbose
   local line url opener
   local -a held
@@ -1175,7 +1175,7 @@ _ds_aws_login_filter() {
 # so `schedule` hashes the launch day it fixed rather than sampling `date` again.
 # resolve_session.py's `daily_session_id` mirrors this seed, and
 # .claude/scripts/test_daily_cycle_loop.py pins the two against each other.
-_ds_daily_sid() {
+_dropset_daily_sid() {
   local raw seed="dropset-$1-${3:-$(date +%Y%m%d)}"
   (( ${2:-0} > 0 )) && seed+="-c$2"
   if (( $+commands[md5] )); then
@@ -1196,7 +1196,7 @@ _ds_daily_sid() {
 # the launch id and on each entry's id — and an alias (`opus`), which names no
 # id an entry could carry, is not warned about. The reader hands the shell the
 # table's model ids alone, never a rate.
-_ds_rate_id() {
+_dropset_rate_id() {
   local id="${1%\[*\]}"
   if [[ "$id" == (*.|)anthropic.claude-* ]]; then
     id="${id#*anthropic.}"
@@ -1205,13 +1205,13 @@ _ds_rate_id() {
   print -r -- "$id"
 }
 
-_ds_rate_warn() {
+_dropset_rate_warn() {
   local bare id models_rates
-  bare="$(_ds_rate_id "$1")"
+  bare="$(_dropset_rate_id "$1")"
   [[ "$bare" == claude-* ]] || return 0
-  _ds_cfg models.rates 2>/dev/null || return 0
+  _dropset_cfg models.rates 2>/dev/null || return 0
   for id in "${(@f)models_rates}"; do
-    [[ -n "$id" && "$(_ds_rate_id "$id")" == "$bare" ]] && return 0
+    [[ -n "$id" && "$(_dropset_rate_id "$id")" == "$bare" ]] && return 0
   done
   print -ru2 -- "dropset: $bare has no [models.rates] entry — its cost" \
     'will read as excluded at the close. Launching anyway.'
@@ -1237,7 +1237,7 @@ _ds_rate_warn() {
 # every reopen after it — the "still works, so nobody notices" slip.
 #
 # The caller computes the id, so one core serves every key: `schedule` keys on the
-# day (`_ds_daily_sid`, inside its cycle loop); `architect` keys
+# day (`_dropset_daily_sid`, inside its cycle loop); `architect` keys
 # on its ISSUE, because a design thread outlives a day and resuming it tomorrow is
 # the whole point. Everything below the id — the idempotency, the model pin
 # riding both branches, the permission mode — is identical for both, and the
@@ -1245,7 +1245,7 @@ _ds_rate_warn() {
 # briefing.
 #
 #   $1 session id   $2 display name   $3 initial prompt
-#   $4 model to pin, resolved by `_ds_tier` — required
+#   $4 model to pin, resolved by `_dropset_tier` — required
 #   $5 worktree tag, or "" to run in the base checkout
 #
 # THE MODEL TRAVELS AS `ANTHROPIC_MODEL`, SCOPED TO THE ONE `claude` COMMAND —
@@ -1253,7 +1253,7 @@ _ds_rate_warn() {
 # the Bedrock path already used, so both substrates now pin the same way; and a
 # command-scoped assignment cannot outlive the session into the tab, so a bare
 # `claude` typed there afterwards is unmanaged rather than silently pinned.
-# The caller has already put the shell on its substrate (`_ds_substrate_enter`).
+# The caller has already put the shell on its substrate (`_dropset_substrate_enter`).
 #
 # THE WORKTREE FLAG RIDES THE CREATE BRANCH ONLY. `-w` *creates* a worktree, so
 # passing it on the resume branch would ask for a second one every time a
@@ -1283,30 +1283,30 @@ _ds_rate_warn() {
 # the tier is set reads both back, so the orphan costs nothing.
 #
 # Every 1Password read a launch makes is done by now, the Bedrock bearer token
-# included, so the CLI is signed out here (`_ds_op_signout`), right after the
+# included, so the CLI is signed out here (`_dropset_op_signout`), right after the
 # secrets gate, whose re-read of a rejected value is a read too. A secret that
 # does not verify refuses here; the `issue resume` picker, the one launch
 # that bypasses this function, runs the same gate itself.
-_ds_claude() {
+_dropset_claude() {
   setopt localoptions noxtrace noverbose
   local secrets_ok=1
-  # A parked Bedrock token (`_ds_handoff_take`) lives only as long as this
+  # A parked Bedrock token (`_dropset_handoff_take`) lives only as long as this
   # client: moved from the tab's shell into this command's scope, so it is gone
   # once the session exits.
-  local parked="${_DS_HANDOFF_BEDROCK-}"
-  unset _DS_HANDOFF_BEDROCK
-  [[ -n "$parked" ]] && local -x _DS_HANDOFF_BEDROCK="$parked"
+  local parked="${_DROPSET_HANDOFF_BEDROCK-}"
+  unset _DROPSET_HANDOFF_BEDROCK
+  [[ -n "$parked" ]] && local -x _DROPSET_HANDOFF_BEDROCK="$parked"
   parked=''
-  _ds_secrets_gate || secrets_ok=0
-  _ds_op_signout
-  (( secrets_ok )) || { _ds_substrate_unset; return 1; }
-  _ds_fleet_knobs || { _ds_substrate_unset; return 1; }
+  _dropset_secrets_gate || secrets_ok=0
+  _dropset_op_signout
+  (( secrets_ok )) || { _dropset_substrate_unset; return 1; }
+  _dropset_fleet_knobs || { _dropset_substrate_unset; return 1; }
   local -a mcp
-  _ds_mcp_args "${_ds_mcp_role-}" "${_ds_class_key:-${_ds_mcp_role-}}" ||
-    { _ds_substrate_unset; return 1; }
+  _dropset_mcp_args "${_dropset_mcp_role-}" "${_dropset_class_key:-${_dropset_mcp_role-}}" ||
+    { _dropset_substrate_unset; return 1; }
   mcp=("${reply[@]}")
   local -x ANTHROPIC_MODEL="$1"
-  _ds_rate_warn "$1"
+  _dropset_rate_warn "$1"
   shift
   # The iTerm permission debounce, under the name the painter's hooks and the
   # per-tty monitor they start read (see iterm-colors.sh). The monitor reads it
@@ -1315,9 +1315,9 @@ _ds_claude() {
   # config: the hooks' own name, scoped to this one command.
   local iterm_perm_debounce_seconds=5 models_background
   local session_autocompact_window=1000000
-  _ds_cfg iterm.perm_debounce_seconds models.background \
+  _dropset_cfg iterm.perm_debounce_seconds models.background \
     session.autocompact_window || {
-    _ds_substrate_unset
+    _dropset_substrate_unset
     return 1
   }
   local -x ITERM_PERM_DEBOUNCE_SECONDS="$iterm_perm_debounce_seconds"
@@ -1340,34 +1340,34 @@ _ds_claude() {
     local executor helper
     # Not silenced: a sub-agent tier missing its window suffix warns here,
     # since only the session's own tier was resolved before.
-    { read -r executor; } <<< "$(_ds_tier executor bedrock)"
-    { read -r helper; } <<< "$(_ds_tier helper bedrock)"
+    { read -r executor; } <<< "$(_dropset_tier executor bedrock)"
+    { read -r helper; } <<< "$(_dropset_tier helper bedrock)"
     if [[ -z "$executor" || -z "$helper" ]]; then
       print -u2 'dropset: a Bedrock launch binds sub-agents to the executor and' \
         'helper tiers — set models.executor and models.helper. Refusing.'
-      _ds_substrate_unset
+      _dropset_substrate_unset
       return 1
     fi
     # A task launch's sub-agents inherit the session's own tier; every other
     # role keeps the executor. The `opus` slot is a per-call choice, not the
     # no-model default, so it stays on the executor.
     local subagent="$executor"
-    [[ "${_ds_subagent_inherit-}" == yes ]] && subagent="$ANTHROPIC_MODEL"
+    [[ "${_dropset_subagent_inherit-}" == yes ]] && subagent="$ANTHROPIC_MODEL"
     local -x CLAUDE_CODE_SUBAGENT_MODEL="$subagent"
     local -x ANTHROPIC_DEFAULT_OPUS_MODEL="$executor"
     local -x ANTHROPIC_DEFAULT_SONNET_MODEL="$helper"
-    # Background only notes an unset value (`_ds_bedrock_env`); unbound, the
+    # Background only notes an unset value (`_dropset_bedrock_env`); unbound, the
     # slot is Claude Code's own.
     [[ -n "$models_background" ]] &&
       local -x ANTHROPIC_DEFAULT_HAIKU_MODEL="$models_background"
   fi
-  # A caller that names a class record (`_ds_class_key`, see `_ds_class_stamp`)
+  # A caller that names a class record (`_dropset_class_key`, see `_dropset_class_stamp`)
   # launches from a subshell that stamps its own pid and then `exec`s, so the
   # record names the `claude` process itself. A function `claude` (the test
   # stub) cannot be exec'd, so it is called instead.
-  if [[ -n "$_ds_class_key" ]]; then
+  if [[ -n "$_dropset_class_key" ]]; then
     (
-      _ds_class_stamp "$_ds_class_key" "$_ds_class"
+      _dropset_class_stamp "$_dropset_class_key" "$_dropset_class"
       (( $+functions[claude] )) && { claude "${mcp[@]}" "$@"; exit; }
       exec claude "${mcp[@]}" "$@"
     )
@@ -1378,7 +1378,7 @@ _ds_claude() {
 
 # Internal: THE MCP SERVER SET a launch passes, left in `reply` as the strict
 # pair (`--strict-mcp-config --mcp-config <set file>`). $1 the launch role —
-# `_ds_mcp_role`, which every launch entry sets in dynamic scope (`task`,
+# `_dropset_mcp_role`, which every launch entry sets in dynamic scope (`task`,
 # `chore`, `architect`, `schedule`, `curate`, `analyze`) — and $2 the session
 # key the set file is named for. `mcp_server_set.py write` resolves the set
 # (the role's empty default, joined with the issue body's and the session
@@ -1388,23 +1388,23 @@ _ds_claude() {
 # role refuses rather than loading every MCP server. The set is fixed for the
 # life of the client: changing it is a quit and a reopen, never `/mcp`, whose
 # toggle is written per project path and outlives the session.
-_ds_mcp_args() {
+_dropset_mcp_args() {
   local role="$1" key="$2" line file
-  local tool="$_DS_REPO/.claude/tools/mcp_server_set.py"
+  local tool="$_DROPSET_REPO/.claude/tools/mcp_server_set.py"
   reply=()
   if [[ -z "$role" ]]; then
-    print -u2 'dropset: this launch names no MCP role (`_ds_mcp_role`) —' \
+    print -u2 'dropset: this launch names no MCP role (`_dropset_mcp_role`) —' \
       'refusing rather than loading every MCP server.'
     return 1
   fi
   line="$(python3 "$tool" write --role "$role" --key "$key" \
-    --dir "$_DS_SUBSTRATE_DIR")" || return 1
+    --dir "$_DROPSET_SUBSTRATE_DIR")" || return 1
   file="${line%%$'\t'*}"
   [[ "$line" == *$'\t'* && -f "$file" ]] || {
     print -ru2 -- "dropset: mcp_server_set.py wrote no set file ('$line')."
     return 1
   }
-  python3 "$tool" check --role "$role" --key "$key" --dir "$_DS_SUBSTRATE_DIR" \
+  python3 "$tool" check --role "$role" --key "$key" --dir "$_DROPSET_SUBSTRATE_DIR" \
     --file "$file" || return 1
   print -ru2 -- "dropset: MCP servers: ${line#*$'\t'}"
   reply=(--strict-mcp-config --mcp-config "$file")
@@ -1414,13 +1414,13 @@ _ds_mcp_args() {
 # configured MCP server to the session's record, `-<name>` removes one — the
 # words every launch verb takes after its own arguments (`issue 1234
 # +aws-docs`, `schedule bedrock +linear`). The rest is left in `reply`, the
-# words in `_ds_mcp_edits`, which the caller declares local (dynamic scope).
+# words in `_dropset_mcp_edits`, which the caller declares local (dynamic scope).
 # The grammar is `session_dispatch.validate`'s, which types the same words.
-_ds_mcp_split() {
+_dropset_mcp_split() {
   local -a args=("$@")
-  _ds_mcp_edits=()
+  _dropset_mcp_edits=()
   while (( $#args )) && [[ "$args[-1]" =~ '^[+-][A-Za-z0-9][A-Za-z0-9_-]*$' ]]; do
-    _ds_mcp_edits=("$args[-1]" "${_ds_mcp_edits[@]}")
+    _dropset_mcp_edits=("$args[-1]" "${_dropset_mcp_edits[@]}")
     args[-1]=()
   done
   reply=("${args[@]}")
@@ -1428,20 +1428,20 @@ _ds_mcp_split() {
 
 # Internal: write the session RECORD of MCP servers, `<key>.servers` beside the
 # substrate marker (a name per line; a daily role's key is `sessions/<id>`),
-# which every launch and reopen reads through `_ds_mcp_args`. $1 the record key,
+# which every launch and reopen reads through `_dropset_mcp_args`. $1 the record key,
 # $2 the launch role, the rest `+<name>` / `-<name>` words applied in order
 # (`mcp_server_set.py record` refuses an unknown name, listing the configured
-# ones, and a `-` of a role default). `_ds_mcp_from`, when the caller sets it,
+# ones, and a `-` of a role default). `_dropset_mcp_from`, when the caller sets it,
 # is a key whose record seeds an empty one (a daily role's cycle relaunch).
 # A launch with no words and no seed leaves the record as it is.
-_ds_mcp_record() {
+_dropset_mcp_record() {
   local key="$1" role="$2"
   shift 2
-  (( $# )) || [[ -n "${_ds_mcp_from-}" ]] || return 0
+  (( $# )) || [[ -n "${_dropset_mcp_from-}" ]] || return 0
   local -a from=()
-  [[ -n "${_ds_mcp_from-}" ]] && from=(--from "$_ds_mcp_from")
-  python3 "$_DS_REPO/.claude/tools/mcp_server_set.py" record --key "$key" \
-    --role "$role" --dir "$_DS_SUBSTRATE_DIR" "${from[@]}" -- "$@" >/dev/null
+  [[ -n "${_dropset_mcp_from-}" ]] && from=(--from "$_dropset_mcp_from")
+  python3 "$_DROPSET_REPO/.claude/tools/mcp_server_set.py" record --key "$key" \
+    --role "$role" --dir "$_DROPSET_SUBSTRATE_DIR" "${from[@]}" -- "$@" >/dev/null
 }
 
 # Internal: refuse a launch while either fleet knob the machine-load probe
@@ -1464,12 +1464,12 @@ _ds_mcp_record() {
 # read the file themselves, as the gate here does. `CARGO_BUILD_JOBS` is cargo's
 # own name, exported on success (when the pool's hook has not already), since
 # cargo reads its job bound from its environment.
-_ds_fleet_knobs() {
+_dropset_fleet_knobs() {
   local name value rc=0 fleet_total fleet_cpu_load_max cargo_pool_enabled
   local cargo_pool_lanes cargo_pool_build_jobs
   # Name, value pairs, in the order the refusals print.
   local -a knobs
-  _ds_cfg fleet.total fleet.cpu_load_max cargo_pool.enabled \
+  _dropset_cfg fleet.total fleet.cpu_load_max cargo_pool.enabled \
     cargo_pool.lanes cargo_pool.build_jobs || return 1
   knobs=(fleet.total "$fleet_total" fleet.cpu_load_max "$fleet_cpu_load_max")
   # An inherited bound (the hook's export, a hand pin or a profile that still
@@ -1503,26 +1503,26 @@ _ds_fleet_knobs() {
   return $rc
 }
 
-# Internal: `_ds_claude` ($2…) with the cargo pool keyed for worktree $1 (a
+# Internal: `_dropset_claude` ($2…) with the cargo pool keyed for worktree $1 (a
 # directory name under .claude/worktrees, or "" for none). EVERY LAUNCH INTO A
 # WORKTREE GOES THROUGH HERE: the launcher runs in the base checkout and `-w`
 # enters the worktree inside the CLI, where no `chpwd` fires, so a launch that
 # skipped it handed its session the BASE checkout's lane and per-checkout keys
 # — one artifact slot shared by every such session, the leak in which one
 # sibling's in-flight rename failed builds in four others. The pool is keyed
-# only for an existing directory: `_ds_worktree_ensure` creates it on every
+# only for an existing directory: `_dropset_worktree_ensure` creates it on every
 # create path, and a resume whose worktree is gone keeps the base keys. A
 # worded tag, whose worktree only the CLI would have created, is refused at
 # launch for exactly that reason. The `always` hands the tab back its own
 # values however the launch ends.
-_ds_claude_pooled() {
-  local wt_dir="$_DS_REPO/.claude/worktrees/$1"
+_dropset_claude_pooled() {
+  local wt_dir="$_DROPSET_REPO/.claude/worktrees/$1"
   shift
-  [[ "$wt_dir" != */ && -d "$wt_dir" ]] && _ds_cargo_pool "$wt_dir"
+  [[ "$wt_dir" != */ && -d "$wt_dir" ]] && _dropset_cargo_pool "$wt_dir"
   {
-    _ds_claude "$@"
+    _dropset_claude "$@"
   } always {
-    _ds_cargo_pool
+    _dropset_cargo_pool
   }
 }
 
@@ -1532,10 +1532,10 @@ _ds_claude_pooled() {
 # writes a chore's from its issue body), else `building`. Called from the
 # launch subshell just before `exec`, so the pid is `claude`'s; a record
 # counts only while that pid is a live `claude`, so it needs no cleanup.
-# Best-effort, like `_ds_substrate_write`: a lost record counts as building.
-_ds_class_stamp() {
-  local file="$_DS_SUBSTRATE_DIR/$1.class" cls
-  cls="$(_ds_class_resolve "$1" "$2")"
+# Best-effort, like `_dropset_substrate_write`: a lost record counts as building.
+_dropset_class_stamp() {
+  local file="$_DROPSET_SUBSTRATE_DIR/$1.class" cls
+  cls="$(_dropset_class_resolve "$1" "$2")"
   zmodload -F zsh/system p:sysparams 2>/dev/null || return 0
   mkdir -p "${file:h}" 2>/dev/null || return 0
   print -r -- "$cls $sysparams[pid]" >| "$file" 2>/dev/null
@@ -1545,8 +1545,8 @@ _ds_class_stamp() {
 # Internal: the class a launch runs as — $2 when given, else the one recorded
 # in `<$1>.class`, else `building` (an unrecorded session counts as building).
 # Shared by the class record and the launch record, so the two never disagree.
-_ds_class_resolve() {
-  local file="$_DS_SUBSTRATE_DIR/$1.class" recorded
+_dropset_class_resolve() {
+  local file="$_DROPSET_SUBSTRATE_DIR/$1.class" recorded
   if [[ -n "$2" ]]; then
     print -r -- "$2"
     return 0
@@ -1563,8 +1563,8 @@ _ds_class_resolve() {
 # skill's arguments, a reopened one (`claude --resume <id> <prompt>`) as its
 # next message. With no file, REPLY is $2 unchanged. Set in REPLY rather than
 # printed, so a substitution never strips the text's newlines.
-_ds_kickoff() {
-  local file="$_DS_SUBSTRATE_DIR/$1.kickoff.md" text
+_dropset_kickoff() {
+  local file="$_DROPSET_SUBSTRATE_DIR/$1.kickoff.md" text
   REPLY="$2"
   [[ -n "$1" && -r "$file" ]] || return 0
   text="$(<"$file")" 2>/dev/null || return 0
@@ -1577,7 +1577,7 @@ _ds_kickoff() {
   return 0
 }
 
-_ds_session() {
+_dropset_session() {
   local sid="$1" name="$2" prompt="$3" model="$4" worktree="$5"
 
   if [[ -z "$model" ]]; then
@@ -1593,8 +1593,8 @@ _ds_session() {
   # the CLI as an empty argument, which is a different thing from omitting it.
   [[ -n "$prompt" ]] && prompt_arg=("$prompt")
 
-  _ds_base || return 1
-  _ds_secrets || return 1
+  _dropset_base || return 1
+  _dropset_secrets || return 1
 
   # `(N)` makes a miss an empty array rather than a glob error. The config dir
   # follows `CLAUDE_CONFIG_DIR` the way resolve_session.py's `claude_home` does.
@@ -1603,7 +1603,7 @@ _ds_session() {
   if (( ${#found} )); then
     # The project slug replaces every `/` and `.` in the cwd with `-` — the
     # rule resolve_session.py's `slugify` encodes. `$PWD` is the base checkout
-    # here (`_ds_base`), so this is the worktree path Claude Code slugged.
+    # here (`_dropset_base`), so this is the worktree path Claude Code slugged.
     # Every hit is tested, not the first: a session once resumed from inside
     # its worktree can have a copy under BOTH slugs, and glob order is not a
     # contract. `(I)` matches per element; a quoted `(M)…:#` would match the
@@ -1619,14 +1619,14 @@ _ds_session() {
     # and the worktree edit-path guard point at the wrong tree.
     if [[ -n "$wt_dir" && -d "$wt_dir" ]]; then
       if (( ! ${found[(I)*/$wt_slug/$sid.jsonl]} )); then
-        python3 "$_DS_REPO/.claude/tools/resolve_session.py" \
+        python3 "$_DROPSET_REPO/.claude/tools/resolve_session.py" \
           --adopt-session "$sid" --worktree "$wt_dir" >/dev/null || return 1
       fi
       cd "$wt_dir" || return 1
       # The analyst's purge drops an idle worktree's node_modules, so a resume
       # reinstalls them before the session runs its first pnpm command. A
       # no-op when they are present; a failure is said, never a stop.
-      python3 "$_DS_REPO/.claude/tools/ensure_node_modules.py" \
+      python3 "$_DROPSET_REPO/.claude/tools/ensure_node_modules.py" \
         --worktree-root "$wt_dir" >&2 ||
         print -u2 "dropset: node_modules reinstall failed in $wt_dir —" \
           "run \`pnpm --dir frontend install\` before a pnpm command."
@@ -1638,41 +1638,41 @@ _ds_session() {
     # state only this change makes reachable — before it, neither verb had a
     # worktree, so resuming in the base repo was always right. Say it out loud
     # rather than letting it read as a normal reopen.
-    if [[ -n "$worktree" ]] && ! _ds_worktree_of "$worktree" >/dev/null; then
+    if [[ -n "$worktree" ]] && ! _dropset_worktree_of "$worktree" >/dev/null; then
       print -u2 "dropset: worktree $worktree is gone — resuming in the base" \
         "checkout. Re-creating it restores TRACKED files only; an untracked" \
         "spec file written there is not recoverable, so work from Linear."
     fi
-    # The caller's class (`_ds_class_key` / `_ds_class`, in scope here), the
+    # The caller's class (`_dropset_class_key` / `_dropset_class`, in scope here), the
     # same one its class record stamps.
-    _ds_load_record "$sid" "$(_ds_class_resolve "$_ds_class_key" "$_ds_class")"
+    _dropset_load_record "$sid" "$(_dropset_class_resolve "$_dropset_class_key" "$_dropset_class")"
     # A kick-off dispatched to an issue whose session already exists is its
     # next message, so `issue <n>`'s idempotent relaunch loses nothing.
-    _ds_kickoff "$_ds_class_key" ''
+    _dropset_kickoff "$_dropset_class_key" ''
     [[ -n "$REPLY" ]] && prompt_arg=("$REPLY") || prompt_arg=()
     # Keyed for the worktree even without the `cd` (a pruned worktree resumes
     # from base), so the session still builds in the worktree's pool slot.
-    _ds_claude_pooled "$worktree" "$model" --resume "$sid" \
+    _dropset_claude_pooled "$worktree" "$model" --resume "$sid" \
       --permission-mode auto "${prompt_arg[@]}"
   else
-    [[ -n "$worktree" ]] && _ds_worktree_ensure "$worktree"
-    _ds_session_mark "$sid"
-    _ds_load_record "$sid" "$(_ds_class_resolve "$_ds_class_key" "$_ds_class")"
+    [[ -n "$worktree" ]] && _dropset_worktree_ensure "$worktree"
+    _dropset_session_mark "$sid"
+    _dropset_load_record "$sid" "$(_dropset_class_resolve "$_dropset_class_key" "$_dropset_class")"
     if [[ -n "$prompt" ]]; then
-      _ds_kickoff "$_ds_class_key" "$prompt"
+      _dropset_kickoff "$_dropset_class_key" "$prompt"
       prompt_arg=("$REPLY")
     fi
-    _ds_claude_pooled "$worktree" "$model" --session-id "$sid" -n "$name" \
+    _dropset_claude_pooled "$worktree" "$model" --session-id "$sid" -n "$name" \
       --permission-mode auto "${worktree_flag[@]}" "${prompt_arg[@]}"
   fi
   local rc=$?
-  _ds_exit_estimate "$sid"
+  _dropset_exit_estimate "$sid"
   return $rc
 }
 
 # Internal: does a transcript for session id $1 exist? The same glob
-# `_ds_session` tests, for a verb that must pick a substrate before it launches.
-_ds_session_exists() {
+# `_dropset_session` tests, for a verb that must pick a substrate before it launches.
+_dropset_session_exists() {
   local -a found
   found=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$1".jsonl(N))
   (( ${#found} ))
@@ -1681,14 +1681,14 @@ _ds_session_exists() {
 # Internal: once a daily-role client has exited, set aside session $1's
 # transcript when it records NO successful assistant turn — a launch that
 # failed (every reply an API error, or none at all) rather than a session.
-# Left in place it makes the day read warm to `_ds_plan_fresh_day` and the next
+# Left in place it makes the day read warm to `_dropset_plan_fresh_day` and the next
 # launch resume a session that never ran, which on 2026-11-29 the operator had
 # to find and move by hand. Renamed to `<sid>.jsonl.stray` beside itself, never
 # deleted: the `*.jsonl` globs stop matching it, the next launch creates the
 # session afresh under the same id, and a misjudged one is one `mv` back. Says
 # so in one line. A transcript with any successful reply is never touched, so a
 # real session whose first reply happened to fail is kept.
-_ds_stray_transcript() {
+_dropset_stray_transcript() {
   local f
   for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$1".jsonl(N); do
     awk '/"type": *"assistant"/ && !/"isApiErrorMessage": *true/ { found = 1; exit }
@@ -1732,17 +1732,17 @@ _ds_stray_transcript() {
 # directory, where every Python call fails with "No such file or directory",
 # so the epilogue first moves the shell to the base checkout; a directory that
 # is gone holds nothing to return to.
-_ds_exit_estimate() {
+_dropset_exit_estimate() {
   local sid="$1" since=()
   [[ -n "$3" ]] && since=(--since "$3")
-  if [[ ! -d "$PWD" ]] && ! cd "$_DS_REPO" 2>/dev/null; then
+  if [[ ! -d "$PWD" ]] && ! cd "$_DROPSET_REPO" 2>/dev/null; then
     print -u2 'dropset: no session estimate — the working directory is gone' \
       'and the base checkout is unreachable.'
     return 0
   fi
   if [[ -z "$sid" && -n "$2" ]]; then
-    sid="$(python3 "$_DS_REPO/.claude/tools/resolve_session.py" \
-      --tag "$2" --repo "$_DS_REPO" --last-session "${since[@]}" 2>/dev/null)"
+    sid="$(python3 "$_DROPSET_REPO/.claude/tools/resolve_session.py" \
+      --tag "$2" --repo "$_DROPSET_REPO" --last-session "${since[@]}" 2>/dev/null)"
     [[ -n "$sid" ]] || sid="$4"
   fi
   if [[ -z "$sid" ]]; then
@@ -1751,9 +1751,9 @@ _ds_exit_estimate() {
   fi
   # stderr is captured, stdout still reaches the terminal through fd 3.
   local err rc why
-  { err="$(python3 "$_DS_REPO/.claude/tools/session_metrics.py" --brief \
+  { err="$(python3 "$_DROPSET_REPO/.claude/tools/session_metrics.py" --brief \
     --session-id "$sid" \
-    --estimate-out "$_DS_SUBSTRATE_DIR/sessions/$sid.estimate" \
+    --estimate-out "$_DROPSET_SUBSTRATE_DIR/sessions/$sid.estimate" \
     2>&1 1>&3 3>&-)"; rc=$?; } 3>&1
   (( rc )) || return 0
   # An array, so a one-line stderr indexes its line, not its last character.
@@ -1776,34 +1776,34 @@ _ds_exit_estimate() {
 # rather than a /tmp file keyed by tty, so a reused tty never inherits a stale
 # value. iTerm takes the value base64-encoded. A no-op outside iTerm or with no
 # terminal on stdout.
-_ds_iterm_var() {
+_dropset_iterm_var() {
   [[ "$TERM_PROGRAM" == iTerm.app && -t 1 ]] || return 0
   printf '\e]1337;SetUserVar=%s=%s\a' "$1" "$(print -rn -- "$2" | base64)"
 }
 
-# Internal: set this tab's `user.ds_role` to $1 ('' clears) — a daily role, or
+# Internal: set this tab's `user.dropset_role` to $1 ('' clears) — a daily role, or
 # the worker kind `issue` launched — which `iterm-reorder.py` sorts by.
-_ds_iterm_role() {
-  _ds_iterm_var ds_role "$1"
+_dropset_iterm_role() {
+  _dropset_iterm_var dropset_role "$1"
 }
 
 # Internal: hand this tab its promotion cap, `iterm.tab_promote_minutes`, as
-# `user.ds_promote_min` ('' clears it). iTerm starts the reorderer with no
+# `user.dropset_promote_min` ('' clears it). iTerm starts the reorderer with no
 # shell environment, so the knob rides on the tab; a changed value reaches a
 # tab at its next launch or reopen. The reorderer reads unset, `0` or a
 # non-number as no promotion, which is what an unreadable config hands it.
-_ds_iterm_promote() {
+_dropset_iterm_promote() {
   local iterm_tab_promote_minutes=''
-  (( $# )) || _ds_cfg iterm.tab_promote_minutes 2>/dev/null
-  _ds_iterm_var ds_promote_min "${1-$iterm_tab_promote_minutes}"
+  (( $# )) || _dropset_cfg iterm.tab_promote_minutes 2>/dev/null
+  _dropset_iterm_var dropset_promote_min "${1-$iterm_tab_promote_minutes}"
 }
 
 # Internal: whether `[iterm] disabled = true` opts this shell out of every
 # escape. Read only once the cheap tests passed, so a non-iTerm shell runs no
 # reader; an unreadable config reads as enabled, as an unset toggle does.
-_ds_iterm_disabled() {
+_dropset_iterm_disabled() {
   local iterm_disabled=0
-  _ds_cfg iterm.disabled 2>/dev/null
+  _dropset_cfg iterm.disabled 2>/dev/null
   [[ "$iterm_disabled" == 1 ]]
 }
 
@@ -1817,7 +1817,7 @@ _ds_iterm_disabled() {
 # file with the same content, harmlessly. Only a shell whose standard input is
 # a tty writes it: a non-tty shell that inherits the session id would put the
 # text "not a tty" over the real map.
-if [[ -n "${ITERM_SESSION_ID-}" && -t 0 ]] && ! _ds_iterm_disabled; then
+if [[ -n "${ITERM_SESSION_ID-}" && -t 0 ]] && ! _dropset_iterm_disabled; then
   { tty > "/tmp/iterm-session-tty-${ITERM_SESSION_ID##*:}" } 2>/dev/null
 fi
 
@@ -1825,8 +1825,8 @@ fi
 # prompt returns until something retitles the tab — a Claude session started
 # in it, or a prompt theme's own title hook. Same guard as the role, plus
 # `iterm.disabled`, which opts out of every escape.
-_ds_iterm_title() {
-  [[ "$TERM_PROGRAM" == iTerm.app && -t 1 ]] && ! _ds_iterm_disabled ||
+_dropset_iterm_title() {
+  [[ "$TERM_PROGRAM" == iTerm.app && -t 1 ]] && ! _dropset_iterm_disabled ||
     return 0
   printf '\e]1;%s\a' "$1"
 }
@@ -1834,10 +1834,10 @@ _ds_iterm_title() {
 # Internal: give this tab the green attend mark a dispatched tab gets, through
 # the committed `iterm-attend.sh --tty <tty> --mark` (sets, never toggles).
 # Best-effort: a missing script or a refused mark is silent.
-_ds_iterm_attend() {
-  local script="$_DS_REPO/.claude/scripts/iterm-attend.sh"
+_dropset_iterm_attend() {
+  local script="$_DROPSET_REPO/.claude/scripts/iterm-attend.sh"
   [[ "$TERM_PROGRAM" == iTerm.app && -n "$TTY" && -x "$script" ]] &&
-    ! _ds_iterm_disabled || return 0
+    ! _dropset_iterm_disabled || return 0
   "$script" --tty "$TTY" --mark >/dev/null 2>&1
   return 0
 }
@@ -1845,11 +1845,11 @@ _ds_iterm_attend() {
 # Internal: a deterministic per-TOPIC session UUID, seeded by kind + topic.
 #
 # Deliberately no date in the seed, which is the one substantive difference from
-# `_ds_daily_sid`: an architect session is a long-horizon thread that is meant to
+# `_dropset_daily_sid`: an architect session is a long-horizon thread that is meant to
 # be resumed days later. Putting the date in would silently start a fresh
 # conversation each day and lose the thread — the exact failure the verb
 # exists to prevent.
-_ds_topic_sid() {
+_dropset_topic_sid() {
   local raw
   if (( $+commands[md5] )); then
     raw="$(printf 'dropset-%s-%s' "$1" "$2" | md5 -q)"
@@ -1929,7 +1929,7 @@ _ds_topic_sid() {
 # profile, as it does the primary model's (measured from its request log), so a
 # first-party id is portable; a Bedrock-form id must be the exact profile id.
 #
-# EVERY SUB-AGENT LANE IS BOUND TO A TIER on every Bedrock launch (`_ds_claude`,
+# EVERY SUB-AGENT LANE IS BOUND TO A TIER on every Bedrock launch (`_dropset_claude`,
 # scoped to the one `claude` command as `ANTHROPIC_MODEL` is):
 #
 #   Agent `model:`  slot                              tier
@@ -1954,8 +1954,8 @@ _ds_topic_sid() {
 # its model itself and exposes no configuration for it, so it has no tier.
 # ---------------------------------------------------------------------------
 
-# Where a session's substrate choice is recorded. See `_ds_substrate_write`.
-_DS_SUBSTRATE_DIR="$_DS_REPO/.claude/session-substrate"
+# Where a session's substrate choice is recorded. See `_dropset_substrate_write`.
+_DROPSET_SUBSTRATE_DIR="$_DROPSET_REPO/.claude/session-substrate"
 
 # Internal: normalize a worktree tag. An issue reference becomes its BARE
 # NUMBER — `882`, `eng-882`, and the retired role spellings `ceo-882` and
@@ -1965,7 +1965,7 @@ _DS_SUBSTRATE_DIR="$_DS_REPO/.claude/session-substrate"
 # passes through lowercased: the launch verbs refuse it, and `cdds` and
 # `issue` use it to reach an existing worktree. Git
 # BRANCHES are the one place the `eng-` prefix survives, for every verb that
-# takes a worktree (`_ds_worktree_ensure`), because Linear's GitHub integration
+# takes a worktree (`_dropset_worktree_ensure`), because Linear's GitHub integration
 # links on that form.
 #
 # `10#` forces base ten, so a padded `0123` names issue 123, not octal 83.
@@ -1977,7 +1977,7 @@ _DS_SUBSTRATE_DIR="$_DS_REPO/.claude/session-substrate"
 # `eng-my-thing`, missed, and silently resumed on the subscription — a miss in exactly
 # the direction the design calls silent. Deriving both from here makes the
 # agreement structural rather than something two call sites have to remember.
-_ds_tag_of() {
+_dropset_tag_of() {
   local tag="${1:l}"
   [[ "$tag" == (eng|ceo|exp)-<-> ]] && tag="${tag#*-}"
   [[ "$tag" == <-> ]] && tag=$(( 10#$tag ))
@@ -1994,12 +1994,12 @@ _ds_tag_of() {
 # the directory would orphan the conversation. This lookup is the compatibility
 # seam, and it retires itself as the old worktrees are pruned. A worded
 # `ceo-<topic>` names no issue, so no number reaches it.
-_ds_worktree_of() {
+_dropset_worktree_of() {
   local tag="$1" dir
   local -a candidates=("$tag")
   [[ "$tag" == <-> ]] && candidates+=("eng-$tag" "ceo-$tag" "exp-$tag")
   for dir in "${candidates[@]}"; do
-    if [[ -d "$_DS_REPO/.claude/worktrees/$dir" ]]; then
+    if [[ -d "$_DROPSET_REPO/.claude/worktrees/$dir" ]]; then
       print -r -- "$dir"
       return 0
     fi
@@ -2013,9 +2013,9 @@ _ds_worktree_of() {
 # thread: every resume prefers the bare directory, so the old conversation
 # would go unreachable by number. It does not know which session kind is
 # launching: with two pre-rename kinds on one number it takes the first in
-# `_ds_worktree_of`'s order, the same cross-kind sharing the bare `<n>` accepts.
-_ds_launch_dir() {
-  _ds_worktree_of "$1" || print -r -- "$1"
+# `_dropset_worktree_of`'s order, the same cross-kind sharing the bare `<n>` accepts.
+_dropset_launch_dir() {
+  _dropset_worktree_of "$1" || print -r -- "$1"
 }
 
 # Internal: pre-create an issue-keyed worktree on its `eng-<n>` branch, before
@@ -2028,7 +2028,7 @@ _ds_launch_dir() {
 # creating it here first is how the branch gets the scheme's name.
 #
 # A no-op for an existing directory (pre-rename spellings included, which
-# `_ds_launch_dir` has already resolved) and for a worded tag, which no launch
+# `_dropset_launch_dir` has already resolved) and for a worded tag, which no launch
 # verb lets through. An `eng-<n>`
 # branch that outlived its worktree is checked out where it stands, not reset
 # to `origin/main` — it may hold the earlier session's work. `--no-track`:
@@ -2036,13 +2036,13 @@ _ds_launch_dir() {
 # `git status` and the pruner's unpushed count would read against the wrong
 # branch. Best-effort: on any failure it warns and the CLI creates the worktree
 # itself, under the old branch name, which the pruner still resolves.
-_ds_worktree_ensure() {
-  local dir="$1" branch="eng-$1" wt="$_DS_REPO/.claude/worktrees/$1"
+_dropset_worktree_ensure() {
+  local dir="$1" branch="eng-$1" wt="$_DROPSET_REPO/.claude/worktrees/$1"
   [[ "$dir" == <-> && ! -d "$wt" ]] || return 0
-  if git -C "$_DS_REPO" show-ref --verify --quiet "refs/heads/$branch"; then
-    git -C "$_DS_REPO" worktree add --quiet "$wt" "$branch"
+  if git -C "$_DROPSET_REPO" show-ref --verify --quiet "refs/heads/$branch"; then
+    git -C "$_DROPSET_REPO" worktree add --quiet "$wt" "$branch"
   else
-    git -C "$_DS_REPO" worktree add --quiet --no-track -b "$branch" "$wt" \
+    git -C "$_DROPSET_REPO" worktree add --quiet --no-track -b "$branch" "$wt" \
       origin/main
   fi || print -u2 "dropset: could not pre-create worktree $dir on $branch —" \
     "the CLI will create it as worktree-$dir"
@@ -2052,10 +2052,10 @@ _ds_worktree_ensure() {
 # Internal: the substrate-marker key for a tag. A marker written before the
 # rename sits under `eng-<n>`; reading it there keeps a pre-rename Bedrock
 # session resuming on Bedrock instead of silently moving to the subscription.
-_ds_marker_key() {
+_dropset_marker_key() {
   local tag="$1"
-  if [[ "$tag" == <-> && ! -f "$_DS_SUBSTRATE_DIR/$tag" \
-    && -f "$_DS_SUBSTRATE_DIR/eng-$tag" ]]; then
+  if [[ "$tag" == <-> && ! -f "$_DROPSET_SUBSTRATE_DIR/$tag" \
+    && -f "$_DROPSET_SUBSTRATE_DIR/eng-$tag" ]]; then
     tag="eng-$tag"
   fi
   print -r -- "$tag"
@@ -2066,9 +2066,9 @@ _ds_marker_key() {
 # creates it). The advisor `.tier` LIFTS the pruner's executor refusal, so it
 # must never land on an unmarked tree another launch made — a hand-run
 # `claude -w <n>` may hold uncommitted work there.
-_ds_advisor_may_mark() {
-  [[ "$(cat "$_DS_SUBSTRATE_DIR/$1.tier" 2>/dev/null)" == advisor ]] \
-    || ! _ds_worktree_of "$1" >/dev/null
+_dropset_advisor_may_mark() {
+  [[ "$(cat "$_DROPSET_SUBSTRATE_DIR/$1.tier" 2>/dev/null)" == advisor ]] \
+    || ! _dropset_worktree_of "$1" >/dev/null
 }
 
 # Resolve a tier to the model and substrate a launch uses. Prints two lines,
@@ -2087,7 +2087,7 @@ _ds_advisor_may_mark() {
 # A configured model on Bedrock carrying no window suffix WARNS and is still
 # used: the override is the operator's to make, and Bedrock defaults an
 # unsuffixed id to 200k without saying so.
-_ds_tier() {
+_dropset_tier() {
   local tier="$1" override="$2" model substrate var="models.$1"
   local src="the $tier substrate" models_advisor models_executor models_helper
   case "$tier" in
@@ -2095,19 +2095,19 @@ _ds_tier() {
     # architect's its issue token's, handed in as the override on every launch
     # and reopen; only `models` passes none.
     advisor)
-      _ds_cfg models.advisor || return 1
+      _dropset_cfg models.advisor || return 1
       model="$models_advisor"
       substrate="${override:-bedrock}"
       ;;
     # A task's or chore's substrate is its issue token's, handed in as the
     # override on every launch and reopen; only `models` passes none.
     executor)
-      _ds_cfg models.executor || return 1
+      _dropset_cfg models.executor || return 1
       model="$models_executor"
       substrate="${override:-bedrock}"
       ;;
     helper)
-      _ds_cfg models.helper || return 1
+      _dropset_cfg models.helper || return 1
       model="$models_helper"
       substrate="${override:-bedrock}"
       ;;
@@ -2148,18 +2148,18 @@ _ds_tier() {
 # THE ORDER IS THE SUBSCRIPTION PIN. An anthropic launch clears whatever an earlier
 # Bedrock launch in this tab left behind FIRST, and only then does the verb hand
 # its own model to `claude` — so an inherited pin can never win.
-_ds_substrate_enter() {
+_dropset_substrate_enter() {
   if [[ "$1" == bedrock ]]; then
-    _ds_bedrock_env
+    _dropset_bedrock_env
   else
-    _ds_subscription_guard "$2"
+    _dropset_subscription_guard "$2"
   fi
 }
 
 # Record the substrate a session launched on, keyed by worktree tag.
 #
 # Every call site (the task, architect and chore starts) passes a worktree
-# tag. The per-SESSION record beside it is `_ds_session_mark`'s: one tag can
+# tag. The per-SESSION record beside it is `_dropset_session_mark`'s: one tag can
 # hold several sessions on different substrates, and a base-repo session
 # (`schedule`) has no tag at all.
 #
@@ -2171,7 +2171,7 @@ _ds_substrate_enter() {
 #
 # Best-effort by design — an unwritable state directory must not fail a launch,
 # so every path returns 0. The cost of a missing marker is the conservative
-# default — anthropic substrate, and (see `_ds_resume_tier`) the advisor tier's
+# default — anthropic substrate, and (see `_dropset_resume_tier`) the advisor tier's
 # model rather than the executor's — which is the next function.
 #
 # An optional $3 tier (`advisor` | `helper`) is written to `<key>.tier`;
@@ -2179,34 +2179,34 @@ _ds_substrate_enter() {
 # its resume tier.
 #
 # The issue token a NEW launch ran under (`Task/Bedrock`) is written to
-# `<key>.token` when the caller's `_ds_launch_token` is set — `issue`'s
+# `<key>.token` when the caller's `_dropset_launch_token` is set — `issue`'s
 # new-launch path sets it, a reopen does not, so a resume never rewrites it and
 # a retitled issue keeps the token its money was spent as. `fleet_cost.py`'s
 # by-verb row keys a session on it before its bootstrap prompt. Beside it,
-# `<key>.claude` holds `yes` or `no` from `_ds_launch_claude` (the title was
+# `<key>.claude` holds `yes` or `no` from `_dropset_launch_claude` (the title was
 # `Claude:` work), the same way: so a retitled issue keeps its launch flag,
 # which splits the by-verb row's Claude column.
-_ds_substrate_write() {
+_dropset_substrate_write() {
   local key="$1" substrate="$2" tier="$3"
-  mkdir -p "$_DS_SUBSTRATE_DIR" 2>/dev/null || return 0
-  print -r -- "$substrate" >| "$_DS_SUBSTRATE_DIR/$key" 2>/dev/null
+  mkdir -p "$_DROPSET_SUBSTRATE_DIR" 2>/dev/null || return 0
+  print -r -- "$substrate" >| "$_DROPSET_SUBSTRATE_DIR/$key" 2>/dev/null
   if [[ -n "$tier" ]]; then
-    print -r -- "$tier" >| "$_DS_SUBSTRATE_DIR/$key.tier" 2>/dev/null
+    print -r -- "$tier" >| "$_DROPSET_SUBSTRATE_DIR/$key.tier" 2>/dev/null
   else
-    rm -f "$_DS_SUBSTRATE_DIR/$key.tier" 2>/dev/null
+    rm -f "$_DROPSET_SUBSTRATE_DIR/$key.tier" 2>/dev/null
   fi
-  if [[ -n "$_ds_launch_token" ]]; then
-    print -r -- "$_ds_launch_token" >| "$_DS_SUBSTRATE_DIR/$key.token" 2>/dev/null
+  if [[ -n "$_dropset_launch_token" ]]; then
+    print -r -- "$_dropset_launch_token" >| "$_DROPSET_SUBSTRATE_DIR/$key.token" 2>/dev/null
   fi
-  if [[ -n "$_ds_launch_claude" ]]; then
-    print -r -- "$_ds_launch_claude" >| "$_DS_SUBSTRATE_DIR/$key.claude" 2>/dev/null
+  if [[ -n "$_dropset_launch_claude" ]]; then
+    print -r -- "$_dropset_launch_claude" >| "$_DROPSET_SUBSTRATE_DIR/$key.claude" 2>/dev/null
     # The filed estimate (`<key>.estimate`, changed lines): written when the
     # launch's body stated one, cleared when it did not, so a retitled or
     # re-estimated issue never keeps an earlier launch's figure.
-    if [[ -n "$_ds_launch_estimate" ]]; then
-      print -r -- "$_ds_launch_estimate" >| "$_DS_SUBSTRATE_DIR/$key.estimate" 2>/dev/null
+    if [[ -n "$_dropset_launch_estimate" ]]; then
+      print -r -- "$_dropset_launch_estimate" >| "$_DROPSET_SUBSTRATE_DIR/$key.estimate" 2>/dev/null
     else
-      rm -f "$_DS_SUBSTRATE_DIR/$key.estimate" 2>/dev/null
+      rm -f "$_DROPSET_SUBSTRATE_DIR/$key.estimate" 2>/dev/null
     fi
   fi
   return 0
@@ -2225,9 +2225,9 @@ _ds_substrate_write() {
 # that never started a session (a refused model, a tab closed at startup);
 # keeping it would pin that attempt's substrate onto the session that did run,
 # and every later reopen would resume it on the wrong provider.
-# Best-effort, like `_ds_substrate_write`.
-_ds_session_mark() {
-  local dir="$_DS_SUBSTRATE_DIR/sessions" substrate=anthropic
+# Best-effort, like `_dropset_substrate_write`.
+_dropset_session_mark() {
+  local dir="$_DROPSET_SUBSTRATE_DIR/sessions" substrate=anthropic
   [[ -n "$1" ]] || return 0
   [[ -n "$CLAUDE_CODE_USE_BEDROCK" ]] && substrate=bedrock
   mkdir -p "$dir" 2>/dev/null || return 0
@@ -2238,27 +2238,27 @@ _ds_session_mark() {
 # Internal: THE LAUNCH RECORD — run the machine-load probe and append its
 # reading to `sessions/<id>.load` beside the session's substrate record, with
 # the probe's `--sample` line to the fleet log at the same moment. $1 the
-# session id, $2 its class, resolved by `_ds_class_resolve` exactly as the
+# session id, $2 its class, resolved by `_dropset_class_resolve` exactly as the
 # class record is, so a chore the dispatcher classed as building records as
-# building. Unlike `_ds_session_mark` it runs on EVERY
+# building. Unlike `_dropset_session_mark` it runs on EVERY
 # launch, create and resume alike, and appends, so a resumed session's record
 # accumulates one line per reopen — the digest's wait section reads them.
 # Best-effort and silent: a failed probe still appends a `no-reading` line,
 # and nothing here can refuse a launch. Disowned in the background (`&!`), so
 # a wedged system command (each probe read has a 10-second timeout) never
 # delays the launch; the reading is taken the instant the launch starts.
-_ds_load_record() {
+_dropset_load_record() {
   [[ -n "$1" ]] || return 0
-  mkdir -p "$_DS_SUBSTRATE_DIR/sessions" 2>/dev/null || return 0
-  python3 "$_DS_REPO/.claude/tools/machine_load.py" --json --sample \
-    --class "$2" --record "$_DS_SUBSTRATE_DIR/sessions/$1.load" \
+  mkdir -p "$_DROPSET_SUBSTRATE_DIR/sessions" 2>/dev/null || return 0
+  python3 "$_DROPSET_REPO/.claude/tools/machine_load.py" --json --sample \
+    --class "$2" --record "$_DROPSET_SUBSTRATE_DIR/sessions/$1.load" \
     >/dev/null 2>&1 &!
   return 0
 }
 
 # Internal: a fresh random session id, lowercased the way Claude Code writes
-# one, for a launch with no computed id to key its `_ds_session_mark` on.
-_ds_new_sid() {
+# one, for a launch with no computed id to key its `_dropset_session_mark` on.
+_dropset_new_sid() {
   local raw
   if (( $+commands[uuidgen] )); then
     raw="$(uuidgen)"
@@ -2275,8 +2275,8 @@ _ds_new_sid() {
 # subscription window rather than spending credits on something unintended. A
 # garbage value — and the retired `seat` spelling — reads as anthropic for the
 # same reason.
-_ds_substrate_read() {
-  local marker="$_DS_SUBSTRATE_DIR/$1" recorded=''
+_dropset_substrate_read() {
+  local marker="$_DROPSET_SUBSTRATE_DIR/$1" recorded=''
   [[ -f "$marker" ]] && recorded="$(cat "$marker" 2>/dev/null)"
   if [[ "$recorded" == 'bedrock' ]]; then
     print -r -- 'bedrock'
@@ -2298,13 +2298,13 @@ _ds_substrate_read() {
 # unknown: it is the destructive side.
 # The tier lives in its own file because session_metrics.py reads the marker
 # as one bare word, so a second field in it would break that reader.
-_ds_resume_tier() {
+_dropset_resume_tier() {
   local tier=''
-  [[ -f "$_DS_SUBSTRATE_DIR/$1.tier" ]] \
-    && tier="$(cat "$_DS_SUBSTRATE_DIR/$1.tier" 2>/dev/null)"
+  [[ -f "$_DROPSET_SUBSTRATE_DIR/$1.tier" ]] \
+    && tier="$(cat "$_DROPSET_SUBSTRATE_DIR/$1.tier" 2>/dev/null)"
   if [[ "$tier" == (advisor|helper) ]]; then
     print -r -- "$tier"
-  elif [[ -f "$_DS_SUBSTRATE_DIR/$1" ]]; then
+  elif [[ -f "$_DROPSET_SUBSTRATE_DIR/$1" ]]; then
     print -r -- 'executor'
   else
     print -r -- 'advisor'
@@ -2313,17 +2313,17 @@ _ds_resume_tier() {
 
 # Internal: the model tier a NEW task launch of substrate $1 takes. Prints
 # `executor` or `helper`; non-zero refuses the launch. Only a `[Task/Bedrock]`
-# title carrying `Claude:` (`_ds_launch_claude`, set by `issue`) reads
+# title carrying `Claude:` (`_dropset_launch_claude`, set by `issue`) reads
 # `models.claude_task_tier` (unset is executor); any other task is executor.
 # A `[Task/Anthropic]` title stays on the executor: on the subscription a
 # review agent naming no model runs the session's own tier.
-_ds_task_tier_pick() {
-  if [[ "$_ds_launch_claude" != yes || "$1" != bedrock ]]; then
+_dropset_task_tier_pick() {
+  if [[ "$_dropset_launch_claude" != yes || "$1" != bedrock ]]; then
     print -r -- executor
     return 0
   fi
   local models_claude_task_tier
-  _ds_cfg models.claude_task_tier || return 1
+  _dropset_cfg models.claude_task_tier || return 1
   case "${models_claude_task_tier:-executor}" in
     executor | helper) print -r -- "${models_claude_task_tier:-executor}" ;;
     *)
@@ -2339,22 +2339,22 @@ _ds_task_tier_pick() {
 # NEVER the `.tier` file: `helper` there means a chore to the reopen path, the
 # cost tool (`fleet_cost._chore_marker`) and the pruner
 # (`prune_worktrees.tier_of`), so a task recorded that way would reopen as a
-# chore. Best-effort, like `_ds_substrate_write`.
-_ds_task_tier_write() {
-  mkdir -p "$_DS_SUBSTRATE_DIR" 2>/dev/null || return 0
+# chore. Best-effort, like `_dropset_substrate_write`.
+_dropset_task_tier_write() {
+  mkdir -p "$_DROPSET_SUBSTRATE_DIR" 2>/dev/null || return 0
   # Line two records the sub-agent tier, which a task binds to its own.
   printf '%s\nsubagent-tier=%s\n' "$2" "$2" \
-    >| "$_DS_SUBSTRATE_DIR/$1.task-tier" 2>/dev/null
+    >| "$_DROPSET_SUBSTRATE_DIR/$1.task-tier" 2>/dev/null
   return 0
 }
 
 # Internal: the tier a task reopen re-pins for marker key $1. `helper` only
 # when its `.task-tier` says so; absent (a launch before the knob) or anything
 # else is executor.
-_ds_task_tier_read() {
+_dropset_task_tier_read() {
   local recorded=''
-  [[ -f "$_DS_SUBSTRATE_DIR/$1.task-tier" ]] \
-    && read -r recorded < "$_DS_SUBSTRATE_DIR/$1.task-tier" 2>/dev/null
+  [[ -f "$_DROPSET_SUBSTRATE_DIR/$1.task-tier" ]] \
+    && read -r recorded < "$_DROPSET_SUBSTRATE_DIR/$1.task-tier" 2>/dev/null
   if [[ "$recorded" == helper ]]; then
     print -r -- helper
   else
@@ -2374,19 +2374,19 @@ _ds_task_tier_read() {
 # answers for free, so the ratified "provider answering" half is served by
 # making that first failure legible rather than by pre-flighting it. A handed
 # token is the secrets gate's to probe; `chore` and `analyze` probe the model
-# itself (`_ds_model_probe`), and `models check` diagnoses by hand.
+# itself (`_dropset_model_probe`), and `models check` diagnoses by hand.
 #
-# No MODEL is exported here, nor any sub-agent slot: `_ds_claude` hands them to
+# No MODEL is exported here, nor any sub-agent slot: `_dropset_claude` hands them to
 # `claude` for that one command, the same way on both substrates.
 #
 # The region is `bedrock.region` (default us-west-2, the agent stack's: the
 # key works only there), pinned like the model tiers, read here at launch.
-_ds_bedrock_env() {
+_dropset_bedrock_env() {
   # Tracing off: a traced copy of the token prints its value.
   setopt localoptions noxtrace noverbose
   local bedrock_region models_background fleet_secrets_handoff
   local secrets_onepassword_account_ref secrets_bedrock_api_key_ref
-  _ds_cfg bedrock.region models.background \
+  _dropset_cfg bedrock.region models.background \
     fleet.secrets_handoff secrets.onepassword_account_ref \
     secrets.bedrock_api_key_ref || return 1
   # Background is the one tier that only NOTES an unset value: its failures
@@ -2400,47 +2400,47 @@ _ds_bedrock_env() {
   # Two of the variables below — `AWS_REGION` and the bearer token — are SHARED
   # with the operator's own environment rather than owned by this launcher, so
   # what they held before this launch is recorded and later restored. See
-  # `_ds_substrate_unset`, which undoes a launch rather than blanket-clearing.
+  # `_dropset_substrate_unset`, which undoes a launch rather than blanket-clearing.
   #
   # FIRST launch in a shell wins. Recording again on a second `task` in the
   # same tab would capture the FIRST launch's own values as the "prior" ones,
   # so the restore would put Bedrock's region and token back instead of the
   # operator's — the staleness this guard exists to avoid, one level up.
-  if [[ -z "$_DS_SUBSTRATE_TOUCHED" ]]; then
-    _DS_PRIOR_REGION="${AWS_REGION-}"
-    _DS_PRIOR_TOKEN="${AWS_BEARER_TOKEN_BEDROCK-}"
-    _DS_SUBSTRATE_TOUCHED=1
+  if [[ -z "$_DROPSET_SUBSTRATE_TOUCHED" ]]; then
+    _DROPSET_PRIOR_REGION="${AWS_REGION-}"
+    _DROPSET_PRIOR_TOKEN="${AWS_BEARER_TOKEN_BEDROCK-}"
+    _DROPSET_SUBSTRATE_TOUCHED=1
   fi
 
   export CLAUDE_CODE_USE_BEDROCK=1
   export AWS_REGION="$bedrock_region"
   export ENABLE_PROMPT_CACHING_1H=1
-  # The slots are `_ds_claude`'s, per command; one an older copy of this file
+  # The slots are `_dropset_claude`'s, per command; one an older copy of this file
   # exported into the tab must not reach a launch whose tier left it unbound.
   unset ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL
   unset ANTHROPIC_DEFAULT_SONNET_MODEL CLAUDE_CODE_SUBAGENT_MODEL
 
   # Resolved at launch, or handed over by the dispatcher (below), never held in
   # a long-lived shell of its own — the same lazy shape,
-  # the same bound and the same empty-value override as `_ds_secrets`, for the
-  # same reasons, read before `_ds_claude` signs the CLI out.
+  # the same bound and the same empty-value override as `_dropset_secrets`, for the
+  # same reasons, read before `_dropset_claude` signs the CLI out.
   #
-  # A token the dispatcher handed over (`_ds_handoff_take`) is promoted first,
+  # A token the dispatcher handed over (`_dropset_handoff_take`) is promoted first,
   # after the prior value is recorded, so the restore treats it like a read
   # one. It is the dispatcher's copy, held since that session launched, so it
   # is no fresher than the dispatcher. The hand-over variable is cleared on
   # every Bedrock launch, promoted or not, so one place holds the token.
   local timed_out=''
-  if [[ -z "$AWS_BEARER_TOKEN_BEDROCK" && -n "$_DS_HANDOFF_BEDROCK" &&
+  if [[ -z "$AWS_BEARER_TOKEN_BEDROCK" && -n "$_DROPSET_HANDOFF_BEDROCK" &&
     "$fleet_secrets_handoff" != 0 ]]; then
-    export AWS_BEARER_TOKEN_BEDROCK="$_DS_HANDOFF_BEDROCK"
-    _ds_handed+=(AWS_BEARER_TOKEN_BEDROCK)
+    export AWS_BEARER_TOKEN_BEDROCK="$_DROPSET_HANDOFF_BEDROCK"
+    _dropset_handed+=(AWS_BEARER_TOKEN_BEDROCK)
   fi
-  unset _DS_HANDOFF_BEDROCK
+  unset _DROPSET_HANDOFF_BEDROCK
   if [[ -n "$secrets_onepassword_account_ref" &&
     -n "$secrets_bedrock_api_key_ref" ]]; then
     if [[ -z "$AWS_BEARER_TOKEN_BEDROCK" ]]; then
-      _ds_op_read AWS_BEARER_TOKEN_BEDROCK secrets_bedrock_api_key_ref ||
+      _dropset_op_read AWS_BEARER_TOKEN_BEDROCK secrets_bedrock_api_key_ref ||
         timed_out=1
     fi
     export AWS_BEARER_TOKEN_BEDROCK
@@ -2449,18 +2449,18 @@ _ds_bedrock_env() {
   # What this launch actually installed. The restore compares against these, so
   # a value the operator swapped by hand afterwards is recognized as theirs and
   # left alone.
-  _DS_LAUNCHER_REGION="${AWS_REGION-}"
-  _DS_LAUNCHER_TOKEN="${AWS_BEARER_TOKEN_BEDROCK-}"
+  _DROPSET_LAUNCHER_REGION="${AWS_REGION-}"
+  _DROPSET_LAUNCHER_TOKEN="${AWS_BEARER_TOKEN_BEDROCK-}"
 
   # The timed-out read has refused already, naming the token.
-  [[ -n "$timed_out" ]] && { _ds_substrate_unset; return 1; }
+  [[ -n "$timed_out" ]] && { _dropset_substrate_unset; return 1; }
 
   if [[ -z "$AWS_BEARER_TOKEN_BEDROCK" ]]; then
     print -u2 'dropset: no Bedrock bearer token — cannot start a Bedrock session.'
     print -u2 '         Set onepassword_account_ref and bedrock_api_key_ref under'
     print -u2 '         [secrets] in the dev config, or launch on the anthropic'
     print -u2 '         substrate instead.'
-    _ds_substrate_unset
+    _dropset_substrate_unset
     return 1
   fi
 
@@ -2471,7 +2471,7 @@ _ds_bedrock_env() {
 # `claude-*` becomes `us.anthropic.<id>` and any window suffix is dropped.
 # Prints nothing for an alias (`fable`, `opus`), which Claude Code resolves and
 # Bedrock cannot.
-_ds_bedrock_profile() {
+_dropset_bedrock_profile() {
   local profile="${1%%\[*}"
   [[ "$profile" == claude-* ]] && profile="us.anthropic.$profile"
   [[ "$profile" == *anthropic.* ]] && print -r -- "$profile"
@@ -2479,9 +2479,9 @@ _ds_bedrock_profile() {
 
 # Internal: ask Bedrock whether `$1` actually ANSWERS for this shell's agent
 # key, by sending it a one-token request. Non-zero means DO NOT LAUNCH, with
-# the error printed. Run after `_ds_bedrock_env`.
+# the error printed. Run after `_dropset_bedrock_env`.
 #
-# This is the live half `_ds_bedrock_env` deliberately leaves out, paid for
+# This is the live half `_dropset_bedrock_env` deliberately leaves out, paid for
 # where it earns its keep: the first chore (1843) opened a tab whose every turn
 # failed with a 403 — the agent identity lacked the Marketplace actions that
 # enable the helper model — so the session never read its issue and only looked
@@ -2491,9 +2491,9 @@ _ds_bedrock_profile() {
 #
 # The header rides stdin (`-H @-`), not argv, so `ps` never shows the token;
 # `print` is a builtin, so no child's argv carries it either.
-_ds_model_probe() {
+_dropset_model_probe() {
   local profile out code
-  profile="$(_ds_bedrock_profile "$1")"
+  profile="$(_dropset_bedrock_profile "$1")"
   if [[ -z "$profile" ]]; then
     print -ru2 -- "dropset: '$1' is an alias, so it cannot be probed — skipping."
     return 0
@@ -2517,7 +2517,7 @@ _ds_model_probe() {
         'it once from the admin SSO login. This is not a credential failure,' \
         "and widening the agent's policy is not the fix."
     else
-      _ds_bedrock_gate_hint
+      _dropset_bedrock_gate_hint
     fi
     return 1
   fi
@@ -2530,7 +2530,7 @@ _ds_model_probe() {
 # so the hint says "may" and follows the error rather than replacing it.
 # The lookup is bounded (5 s) and best-effort: one that fails still names the
 # parameter.
-_ds_bedrock_gate_hint() {
+_dropset_bedrock_gate_hint() {
   local addr
   addr="$(curl -sS --max-time 5 https://checkip.amazonaws.com 2>/dev/null)"
   addr="${${addr%%$'\n'*}//[[:space:]]/}"
@@ -2563,12 +2563,12 @@ _ds_bedrock_gate_hint() {
 # `AWS_REGION` and `AWS_BEARER_TOKEN_BEDROCK` are **shared** with the operator's
 # own environment. Clearing those outright destroys values the launcher never
 # owned — an `AWS_REGION` from the shell profile, or a bearer token exported by
-# hand (which `_ds_bedrock_env`'s empty-value guard exists to honor, so running
+# hand (which `_dropset_bedrock_env`'s empty-value guard exists to honor, so running
 # with no 1Password coordinates at all is supported). Destroying the token in
 # particular makes the NEXT `task` in the tab fail, pointing at config the
 # operator deliberately did not set.
 #
-# So this UNDOES a launch instead of clearing: `_ds_bedrock_env` records what
+# So this UNDOES a launch instead of clearing: `_dropset_bedrock_env` records what
 # each shared variable held beforehand and what it then installed, and this
 # restores the former — but only where the current value is still the latter.
 # Three cases fall out, all of them wrong under a blanket clear:
@@ -2578,10 +2578,10 @@ _ds_bedrock_gate_hint() {
 #     restore reaches the operator's values rather than Bedrock's.
 #   * the operator swapped one by hand after a launch — it no longer matches
 #     what we installed, so it is recognized as theirs and kept.
-_ds_substrate_unset() {
+_dropset_substrate_unset() {
   # Owned outright by this launcher: nothing else in the operator's shell sets
   # them, so they are cleared unconditionally. The alias slots are now scoped
-  # to the `claude` command (`_ds_claude`); clearing them still heals a tab an
+  # to the `claude` command (`_dropset_claude`); clearing them still heals a tab an
   # older copy of this file exported them into.
   unset CLAUDE_CODE_USE_BEDROCK ANTHROPIC_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL
   unset ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL
@@ -2591,13 +2591,13 @@ _ds_substrate_unset() {
   # UNDOES a launch rather than clearing them. Absent a recorded launch they
   # were never ours — a `schedule` in a fresh tab must not destroy an `AWS_REGION`
   # the profile exported.
-  [[ -n "$_DS_SUBSTRATE_TOUCHED" ]] || return 0
+  [[ -n "$_DROPSET_SUBSTRATE_TOUCHED" ]] || return 0
 
   # Restore only what is still what the launch installed. If the operator has
   # since swapped either by hand, that value is theirs and stays.
-  if [[ "${AWS_REGION-}" == "$_DS_LAUNCHER_REGION" ]]; then
-    if [[ -n "$_DS_PRIOR_REGION" ]]; then
-      export AWS_REGION="$_DS_PRIOR_REGION"
+  if [[ "${AWS_REGION-}" == "$_DROPSET_LAUNCHER_REGION" ]]; then
+    if [[ -n "$_DROPSET_PRIOR_REGION" ]]; then
+      export AWS_REGION="$_DROPSET_PRIOR_REGION"
     else
       unset AWS_REGION
     fi
@@ -2605,17 +2605,17 @@ _ds_substrate_unset() {
   # The handed mark leaves with the launch, restored or kept: a token left in
   # the tab is the operator's, so the secrets gate never takes a later one
   # for the dispatcher's.
-  _ds_handed=("${(@)_ds_handed:#AWS_BEARER_TOKEN_BEDROCK}")
-  if [[ "${AWS_BEARER_TOKEN_BEDROCK-}" == "$_DS_LAUNCHER_TOKEN" ]]; then
-    if [[ -n "$_DS_PRIOR_TOKEN" ]]; then
-      export AWS_BEARER_TOKEN_BEDROCK="$_DS_PRIOR_TOKEN"
+  _dropset_handed=("${(@)_dropset_handed:#AWS_BEARER_TOKEN_BEDROCK}")
+  if [[ "${AWS_BEARER_TOKEN_BEDROCK-}" == "$_DROPSET_LAUNCHER_TOKEN" ]]; then
+    if [[ -n "$_DROPSET_PRIOR_TOKEN" ]]; then
+      export AWS_BEARER_TOKEN_BEDROCK="$_DROPSET_PRIOR_TOKEN"
     else
       unset AWS_BEARER_TOKEN_BEDROCK
     fi
   fi
 
-  unset _DS_PRIOR_REGION _DS_PRIOR_TOKEN _DS_SUBSTRATE_TOUCHED
-  unset _DS_LAUNCHER_REGION _DS_LAUNCHER_TOKEN
+  unset _DROPSET_PRIOR_REGION _DROPSET_PRIOR_TOKEN _DROPSET_SUBSTRATE_TOUCHED
+  unset _DROPSET_LAUNCHER_REGION _DROPSET_LAUNCHER_TOKEN
 }
 
 # Anthropic-substrate launches call this: warn if the shell arrived carrying
@@ -2625,12 +2625,12 @@ _ds_substrate_unset() {
 # Warning alone was the ratified behavior and is not sufficient on its own — it
 # tells the operator about a slip it then allows to happen. The warning is kept
 # because a silent correction hides that the tab was in an unexpected state.
-_ds_subscription_guard() {
+_dropset_subscription_guard() {
   if [[ -n "$CLAUDE_CODE_USE_BEDROCK" ]]; then
     print -u2 "$1: this shell carried Bedrock exports (a previous \`task\` in" \
       "the same tab); clearing them — $1 is a subscription verb."
   fi
-  _ds_substrate_unset
+  _dropset_substrate_unset
 }
 
 # THE TASK LAUNCH: a WORKTREE session on one Linear task, the implementation
@@ -2642,7 +2642,7 @@ _ds_subscription_guard() {
 #
 # Creates the bare-number worktree directory (`issue 882` → `882`) on branch
 # `eng-882`, the form Linear's GitHub integration links — pre-created by
-# `_ds_worktree_ensure`, since the CLI cannot choose the branch. Should that
+# `_dropset_worktree_ensure`, since the CLI cannot choose the branch. Should that
 # fail, the CLI's `worktree-882` arrives and `init-pr` renames it.
 #
 # Three things ride the launch, and each was a parity gap when this helper was
@@ -2679,7 +2679,7 @@ _ds_subscription_guard() {
 #     asked for — the same trick `schedule` uses for its own skill.
 
 # The removed typed verbs, dropped from a shell that sourced an older copy and
-# re-sources this one (`_ds_reload_init`): left defined, a stale `chore bedrock
+# re-sources this one (`_dropset_reload_init`): left defined, a stale `chore bedrock
 # <n>` would reach the internal start with no title read.
 unfunction task chore architect 2>/dev/null
 
@@ -2687,7 +2687,7 @@ unfunction task chore architect 2>/dev/null
 # <n>, its role and substrate read from the title's issue token
 # (`[<Verb>/<Substrate>]`, docs/conventions/linear-automation.md → "The issue
 # token"). It is the only typed verb for an issue-keyed session: the task,
-# chore and architect launches are the internal `_ds_<role>_start` functions it
+# chore and architect launches are the internal `_dropset_<role>_start` functions it
 # calls, and `fleet go` and the dispatcher type `issue <n>` too.
 #
 # Idempotent. A launch already recorded for the number — its substrate marker
@@ -2706,55 +2706,55 @@ unfunction task chore architect 2>/dev/null
 # `issue resume` with no number is the resume picker, which still reaches a
 # session whose worktree was pruned.
 #
-# EVERY EXIT SIGNS THE 1PASSWORD CLI OUT. A launch signs out in `_ds_claude`,
+# EVERY EXIT SIGNS THE 1PASSWORD CLI OUT. A launch signs out in `_dropset_claude`,
 # but any refusal before it, in any start or reopen, has no launch to do it,
-# and the reads made so far would stay warm in the tab. So `_ds_op_signout`
+# and the reads made so far would stay warm in the tab. So `_dropset_op_signout`
 # runs in an `always` block around the whole verb, the one exit path every
 # start shares; after a launch it is a no-op, its read flag already cleared.
 # The forms this verb takes are pinned against `session_dispatch.validate` by
 # `.claude/tools/tests/issue_grammar.py`: a new form gets a row there.
 #
 # THE KIND MARKER. At its one launch point, fresh or reopen, the verb marks
-# the tab with the role it resolved (`_ds_issue_mark`: `ds_role` set to
+# the tab with the role it resolved (`_dropset_issue_mark`: `dropset_role` set to
 # `task`, `chore` or `architect`, with the promotion cap beside it), which
 # `iterm-reorder.py` sorts a waiting tab by; the `always` block clears both on
 # every way out. Independent of `iterm.board_tabs_last`, which governs
 # only the board roles' marker.
 issue() {
-  { _ds_issue_launch "$@" } always {
-    _ds_op_signout
-    _ds_handoff_drop
-    _ds_iterm_role ''
-    _ds_iterm_promote ''
+  { _dropset_issue_launch "$@" } always {
+    _dropset_op_signout
+    _dropset_handoff_drop
+    _dropset_iterm_role ''
+    _dropset_iterm_promote ''
   }
 }
 
 # Internal: mark this tab as an `issue` launch of role $1 (see `issue`).
-_ds_issue_mark() {
-  _ds_iterm_role "$1"
-  _ds_iterm_promote
+_dropset_issue_mark() {
+  _dropset_iterm_role "$1"
+  _dropset_iterm_promote
 }
 
 # Internal: the body of `issue`, which signs out however this returns.
-_ds_issue_launch() {
+_dropset_issue_launch() {
   # Trailing `+<name>` / `-<name>` words edit the session's MCP server record.
-  local -a _ds_mcp_edits
-  _ds_mcp_split "$@"
+  local -a _dropset_mcp_edits
+  _dropset_mcp_split "$@"
   set -- "${reply[@]}"
   if [[ "$1" == resume ]]; then
     if [[ -n "$2" ]]; then
       print -u2 'issue: `issue resume` takes no number — `issue <n>` reopens one'
       return 1
     fi
-    if (( $#_ds_mcp_edits )); then
+    if (( $#_dropset_mcp_edits )); then
       print -u2 'issue: `issue resume` takes no server words —' \
         'reopen the session with `issue <n> +<name>`'
       return 1
     fi
     # The picker resolves no role before it chooses, so its tab carries no
     # kind (it queues as an executor) but does carry the promotion cap.
-    _ds_iterm_promote
-    _ds_task_resume
+    _dropset_iterm_promote
+    _dropset_task_resume
     return
   fi
   if [[ -z "$1" || -n "$2" ]]; then
@@ -2762,7 +2762,7 @@ _ds_issue_launch() {
     return 1
   fi
   local tag key role substrate
-  tag="$(_ds_tag_of "$1")"
+  tag="$(_dropset_tag_of "$1")"
   if [[ "$tag" != <-> || "$tag" == 0 ]]; then
     print -u2 'issue: takes a Linear issue number — file the issue first'
     return 1
@@ -2770,19 +2770,19 @@ _ds_issue_launch() {
   # A dispatched tab's secrets hand-off, taken first: the dispatcher waits
   # only a few seconds once it has typed, and a reopen runs the resolver and
   # a pull before its own secrets read.
-  local _ds_launch_key="$tag"
-  _ds_handoff_take
-  key="$(_ds_marker_key "$tag")"
-  if [[ -f "$_DS_SUBSTRATE_DIR/$key" ]]; then
+  local _dropset_launch_key="$tag"
+  _dropset_handoff_take
+  key="$(_dropset_marker_key "$tag")"
+  if [[ -f "$_DROPSET_SUBSTRATE_DIR/$key" ]]; then
     local recorded=0
-    _ds_issue_recorded "$tag" "$key" || recorded=$?
+    _dropset_issue_recorded "$tag" "$key" || recorded=$?
     if (( recorded == 2 )); then
       print -u2 "issue: could not tell whether $tag's recorded session still" \
         'exists (the session resolver gave no answer) — not starting another.'
       return 1
     fi
     if (( recorded == 0 )); then
-      case "$(_ds_resume_tier "$key")" in
+      case "$(_dropset_resume_tier "$key")" in
         helper) role=chore ;;
         advisor) role=architect ;;
         *) role=task ;;
@@ -2791,24 +2791,24 @@ _ds_issue_launch() {
       # included, which its resume reads); the others' under the tag.
       local record_key="$tag"
       [[ "$role" == task ]] && record_key="$key"
-      _ds_mcp_record "$record_key" "$role" "${_ds_mcp_edits[@]}" || return 1
-      print -r -- "$tag: $role on $(_ds_substrate_read "$key") (reopen)"
+      _dropset_mcp_record "$record_key" "$role" "${_dropset_mcp_edits[@]}" || return 1
+      print -r -- "$tag: $role on $(_dropset_substrate_read "$key") (reopen)"
       # An architect reopens by its computed id, the way a chore does inside
-      # `_ds_task_resume`: its worktree is temporary, and a pruned one would
+      # `_dropset_task_resume`: its worktree is temporary, and a pruned one would
       # send the resolver's route to a picker. The recorded substrate is
       # passed explicitly, read through `key` (a legacy `eng-` marker
       # included), so the line printed is the one entered; the session
       # existing, the start reads no title and runs no check.
-      _ds_issue_mark "$role"
+      _dropset_issue_mark "$role"
       if [[ "$role" == architect ]]; then
-        _ds_architect_start "$tag" "$(_ds_substrate_read "$key")"
+        _dropset_architect_start "$tag" "$(_dropset_substrate_read "$key")"
       else
-        _ds_task_resume "$tag"
+        _dropset_task_resume "$tag"
       fi
       return
     fi
   fi
-  _ds_issue_line "$tag" || return 1
+  _dropset_issue_line "$tag" || return 1
   local -a words=(${=REPLY})
   role="$words[1]" substrate="$words[2]"
   case "$role" in
@@ -2822,47 +2822,47 @@ _ds_issue_launch() {
   # `est=<n>` (recorded beside the flag) and `servers=<a>,<b>` (the body's
   # `**Servers**:` line). A NEW launch's record is the body's names then the
   # typed words; any record left by a launch that never started goes.
-  local _ds_launch_claude=no _ds_launch_estimate='' w
+  local _dropset_launch_claude=no _dropset_launch_estimate='' w
   local -a body_words=()
   for w in "${(@)words[3,-1]}"; do
     case "$w" in
-      claude) _ds_launch_claude=yes ;;
-      est=<->) _ds_launch_estimate="${w#est=}" ;;
+      claude) _dropset_launch_claude=yes ;;
+      est=<->) _dropset_launch_estimate="${w#est=}" ;;
       servers=*) body_words=(${(s:,:)${w#servers=}}) ;;
     esac
   done
-  rm -f "$_DS_SUBSTRATE_DIR/$tag.servers" 2>/dev/null
-  _ds_mcp_record "$tag" "$role" "${(@)body_words/#/+}" "${_ds_mcp_edits[@]}" ||
+  rm -f "$_DROPSET_SUBSTRATE_DIR/$tag.servers" 2>/dev/null
+  _dropset_mcp_record "$tag" "$role" "${(@)body_words/#/+}" "${_dropset_mcp_edits[@]}" ||
     return 1
   print -r -- "$tag: $role on $substrate"
-  # Read by `_ds_substrate_write` (dynamic scope): the token this launch ran
+  # Read by `_dropset_substrate_write` (dynamic scope): the token this launch ran
   # under, recorded beside the marker, and whether its title was Claude work.
   # The reopen branch above never sets them.
-  local _ds_launch_token="${(C)role}/${(C)substrate}"
-  _ds_issue_mark "$role"
-  "_ds_${role}_start" "$tag" "$substrate"
+  local _dropset_launch_token="${(C)role}/${(C)substrate}"
+  _dropset_issue_mark "$role"
+  "_dropset_${role}_start" "$tag" "$substrate"
 }
 
 # Internal: does the session marker $2 records for tag $1 still exist? A
-# chore's or an architect's session id is computed (`_ds_topic_sid`), so its
+# chore's or an architect's session id is computed (`_dropset_topic_sid`), so its
 # transcript is looked for directly, worktree or none; a task asks the
-# resolver `_ds_task_resume` uses, whose `picker` verdict means nothing
+# resolver `_dropset_task_resume` uses, whose `picker` verdict means nothing
 # resolved.
 # 0 reopen, 1 stale (start anew), 2 no answer from the resolver (refuse).
-_ds_issue_recorded() {
-  case "$(_ds_resume_tier "$2")" in
+_dropset_issue_recorded() {
+  case "$(_dropset_resume_tier "$2")" in
     helper)
-      _ds_session_exists "$(_ds_topic_sid chore "$1")"
+      _dropset_session_exists "$(_dropset_topic_sid chore "$1")"
       return
       ;;
     advisor)
-      _ds_session_exists "$(_ds_topic_sid architect "$1")"
+      _dropset_session_exists "$(_dropset_topic_sid architect "$1")"
       return
       ;;
   esac
   local mode
-  { read -r mode; } <<< "$(python3 "$_DS_REPO/.claude/tools/resolve_session.py" \
-    --tag "$1" --repo "$_DS_REPO" --format lines)"
+  { read -r mode; } <<< "$(python3 "$_DROPSET_REPO/.claude/tools/resolve_session.py" \
+    --tag "$1" --repo "$_DROPSET_REPO" --format lines)"
   [[ -n "$mode" ]] || return 2
   [[ "$mode" != picker ]]
 }
@@ -2873,25 +2873,25 @@ _ds_issue_recorded() {
 # set in REPLY (read in the caller's shell, so the secrets it
 # reads are not lost in a subshell). Non-zero refuses, the guard's reason on
 # stderr; `issue`'s exit path signs the 1Password CLI out.
-_ds_issue_line() {
+_dropset_issue_line() {
   local line
   REPLY=''
   # A timed-out read has already said NOT launching and signed out.
-  _ds_secrets || return 1
-  line="$(python3 "$_DS_REPO/.claude/tools/verb_check.py" "$1")"
+  _dropset_secrets || return 1
+  line="$(python3 "$_DROPSET_REPO/.claude/tools/verb_check.py" "$1")"
   [[ $? -eq 0 && -n "$line" ]] || return 1
   REPLY="$line"
 }
 
 # Internal: the worktree launch itself. $1 the issue number, $2 the substrate
 # the title's token named — `issue` has already read the title, the guard.
-_ds_task_start() {
-  local tag model substrate _ds_mcp_role=task _ds_subagent_inherit=yes
-  # Shared with the resume side, which is the whole point — see `_ds_tag_of`.
-  tag="$(_ds_tag_of "$1")"
+_dropset_task_start() {
+  local tag model substrate _dropset_mcp_role=task _dropset_subagent_inherit=yes
+  # Shared with the resume side, which is the whole point — see `_dropset_tag_of`.
+  tag="$(_dropset_tag_of "$1")"
   # A WORKTREE IS NAMED FOR ITS ISSUE, NEVER A WORD (operator ruling,
   # 2026-10-30). A worded tag's worktree did not exist until the CLI made it,
-  # after `_ds_claude_pooled` had keyed the cargo pool, so its session built on
+  # after `_dropset_claude_pooled` had keyed the cargo pool, so its session built on
   # the base checkout's slots; and nothing legitimate launched one.
   if [[ "$tag" != <-> || "$tag" == 0 || -z "$2" ]]; then
     print -u2 'issue: a task launch takes an issue number and the substrate' \
@@ -2899,43 +2899,43 @@ _ds_task_start() {
     return 1
   fi
   local tier
-  tier="$(_ds_task_tier_pick "$2")" || return 1
-  { read -r model; read -r substrate; } <<< "$(_ds_tier "$tier" "$2")"
+  tier="$(_dropset_task_tier_pick "$2")" || return 1
+  { read -r model; read -r substrate; } <<< "$(_dropset_tier "$tier" "$2")"
   [[ -n "$substrate" ]] || return 1
 
-  _ds_base || return 1
-  _ds_secrets || return 1
-  _ds_substrate_enter "$substrate" 'issue' || return 1
+  _dropset_base || return 1
+  _dropset_secrets || return 1
+  _dropset_substrate_enter "$substrate" 'issue' || return 1
 
   # A task always starts a NEW session, so it gets a fresh id to key the
   # per-session record on; the tag marker below is what its resume reads.
   # Generated before either is written, so a refusal leaves both untouched.
   local sid
-  sid="$(_ds_new_sid)"
+  sid="$(_dropset_new_sid)"
   if [[ -z "$sid" ]]; then
     print -u2 'issue: could not generate a session id (no uuidgen or' \
       '/proc uuid) — refusing to launch.'
-    _ds_substrate_unset
+    _dropset_substrate_unset
     return 1
   fi
 
   # Recorded BEFORE the launch, not after: `claude` blocks for the life of the
   # session, so an after-the-fact write would land whenever the operator
   # happened to quit — and never at all if the terminal were closed instead.
-  _ds_substrate_write "$tag" "$substrate"
-  _ds_task_tier_write "$tag" "$tier"
-  _ds_session_mark "$sid"
-  _ds_load_record "$sid" building
+  _dropset_substrate_write "$tag" "$substrate"
+  _dropset_task_tier_write "$tag" "$tier"
+  _dropset_session_mark "$sid"
+  _dropset_load_record "$sid" building
 
-  local dir="$(_ds_launch_dir "$tag")"
-  local _ds_class_key="$tag" _ds_class=building
-  _ds_worktree_ensure "$dir"
-  _ds_kickoff "$tag" /init-pr
-  _ds_claude_pooled "$dir" "$model" -w "$dir" -n "$tag" --session-id "$sid" \
+  local dir="$(_dropset_launch_dir "$tag")"
+  local _dropset_class_key="$tag" _dropset_class=building
+  _dropset_worktree_ensure "$dir"
+  _dropset_kickoff "$tag" /init-pr
+  _dropset_claude_pooled "$dir" "$model" -w "$dir" -n "$tag" --session-id "$sid" \
     --permission-mode auto \
     "$REPLY"
   local rc=$?
-  _ds_exit_estimate "$sid"
+  _dropset_exit_estimate "$sid"
   return $rc
 }
 
@@ -2943,7 +2943,7 @@ _ds_task_start() {
 # recorded resolves to the `814` worktree, or a pre-rename `eng-814` /
 # `ceo-814` / `exp-814` one, and continues its most recent conversation there,
 # on the substrate that session launched with; a chore's helper tier hands
-# back to `_ds_chore_start`, which reopens by its computed id. With no number
+# back to `_dropset_chore_start`, which reopens by its computed id. With no number
 # it is `issue resume`, the picker. The number-to-worktree resolution is the
 # whole point — you resume a number, not a UUID.
 #
@@ -2959,8 +2959,8 @@ _ds_task_start() {
 # `resolve_session.py` decides which of the three addressing forms reaches the
 # session; this function only launches. `fleet` types `issue <n>`, so fleet
 # resume inherits the fix.
-_ds_task_resume() {
-  local _ds_mcp_role=task
+_dropset_task_resume() {
+  local _dropset_mcp_role=task
   # No number: the picker, from wherever the shell already is. The operator's
   # form, and worth keeping for a reason the tag form cannot cover — a session
   # whose worktree has already been pruned is still reachable this way.
@@ -2973,62 +2973,62 @@ _ds_task_resume() {
   # default: the worst case becomes a Bedrock session resumed on the
   # subscription, which is loud (the model banner changes) rather than silent.
   if [[ -z "$1" ]]; then
-    _ds_subscription_guard 'issue resume'
-    _ds_secrets || return 1
-    # The picker skips `_ds_claude`, so it runs the secrets gate itself, and
+    _dropset_subscription_guard 'issue resume'
+    _dropset_secrets || return 1
+    # The picker skips `_dropset_claude`, so it runs the secrets gate itself, and
     # passes the MCP server set too. Knowing no role before the pick, it takes
     # the task set: a task is what the picker reopens.
     local secrets_ok=1
-    _ds_secrets_gate || secrets_ok=0
-    _ds_op_signout
+    _dropset_secrets_gate || secrets_ok=0
+    _dropset_op_signout
     (( secrets_ok )) || return 1
-    _ds_mcp_args task picker || return 1
+    _dropset_mcp_args task picker || return 1
     local session_autocompact_window=1000000
-    _ds_cfg session.autocompact_window || return 1
+    _dropset_cfg session.autocompact_window || return 1
     local -x CLAUDE_CODE_AUTO_COMPACT_WINDOW="$session_autocompact_window"
     claude "${reply[@]}" --resume --permission-mode auto
     return
   fi
 
   local tag model substrate
-  tag="$(_ds_tag_of "$1")"
+  tag="$(_dropset_tag_of "$1")"
 
   # Re-pin the MODEL from the tier table as well as re-exporting the substrate,
   # BEFORE moving the shell. The tier comes from the `.tier` file, or else the
-  # marker's presence (see `_ds_resume_tier`), so an architect session comes
+  # marker's presence (see `_dropset_resume_tier`), so an architect session comes
   # back on the advisor model rather than the saved default; the substrate is the one the
   # session recorded, not today's config, so a resume never switches provider
   # mid-conversation. Order matters: either step can refuse, and resolving
   # after the `cd` below would leave the operator relocated into the worktree
   # with no session and no explanation of the move.
   local key
-  key="$(_ds_marker_key "$tag")"
+  key="$(_dropset_marker_key "$tag")"
   # A chore has no worktree to resolve, so its own start reopens it — by the
   # id it computed, on the recorded substrate, model probe included.
-  if [[ "$(_ds_resume_tier "$key")" == helper ]]; then
-    _ds_chore_start "$tag" "$(_ds_substrate_read "$key")"
+  if [[ "$(_dropset_resume_tier "$key")" == helper ]]; then
+    _dropset_chore_start "$tag" "$(_dropset_substrate_read "$key")"
     return
   fi
-  substrate="$(_ds_substrate_read "$key")"
-  # A task keeps the tier it launched on (`_ds_task_tier_read`), never today's
+  substrate="$(_dropset_substrate_read "$key")"
+  # A task keeps the tier it launched on (`_dropset_task_tier_read`), never today's
   # `models.claude_task_tier`, so a flip reaches new launches only.
-  local tier="$(_ds_resume_tier "$key")"
-  [[ "$tier" == executor ]] && tier="$(_ds_task_tier_read "$key")"
+  local tier="$(_dropset_resume_tier "$key")"
+  [[ "$tier" == executor ]] && tier="$(_dropset_task_tier_read "$key")"
   # An architect tree resumed here (advisor) keeps the executor for sub-agents.
-  local _ds_subagent_inherit=''
-  [[ "$tier" != advisor ]] && _ds_subagent_inherit=yes
+  local _dropset_subagent_inherit=''
+  [[ "$tier" != advisor ]] && _dropset_subagent_inherit=yes
   { read -r model; read -r substrate; } <<< \
-    "$(_ds_tier "$tier" "$substrate")"
+    "$(_dropset_tier "$tier" "$substrate")"
   [[ -n "$substrate" ]] || return 1
-  _ds_substrate_enter "$substrate" 'issue' || return 1
+  _dropset_substrate_enter "$substrate" 'issue' || return 1
 
   local mode sid run_from
   {
     read -r mode
     read -r sid
     read -r run_from
-  } <<< "$(python3 "$_DS_REPO/.claude/tools/resolve_session.py" \
-    --tag "$tag" --repo "$_DS_REPO" --format lines --adopt)"
+  } <<< "$(python3 "$_DROPSET_REPO/.claude/tools/resolve_session.py" \
+    --tag "$tag" --repo "$_DROPSET_REPO" --format lines --adopt)"
 
   # `--adopt` linked a base-filed transcript under the live worktree's slug,
   # so `resume` runs from the worktree. A link that failed is `refuse`, its
@@ -3046,19 +3046,19 @@ _ds_task_resume() {
   # they name, so a pruned worktree yields a path that no longer exists — and a
   # bare `|| return 1` would make this exit silently with no session and no
   # picker, which is worse than every pre-change failure path.
-  cd "${run_from:-$_DS_REPO}" || cd "$_DS_REPO" || return 1
-  _ds_pull
-  _ds_secrets || return 1
+  cd "${run_from:-$_DROPSET_REPO}" || cd "$_DROPSET_REPO" || return 1
+  _dropset_pull
+  _dropset_secrets || return 1
   # The class the session launched with, read back rather than re-inspected.
-  local _ds_class_key="$key" _ds_class=''
+  local _dropset_class_key="$key" _dropset_class=''
 
   # The tag picker resolves no id, so it leaves no record.
-  _ds_load_record "$sid" "$(_ds_class_resolve "$_ds_class_key" "$_ds_class")"
+  _dropset_load_record "$sid" "$(_dropset_class_resolve "$_dropset_class_key" "$_dropset_class")"
 
   # Keyed for the worktree whichever form runs: the picker form launches from
   # the base repo, where the `cd` above keyed the base's slots.
   local wt since
-  wt="$(_ds_worktree_of "$tag")"
+  wt="$(_dropset_worktree_of "$tag")"
   # The launch time in epoch seconds (a prompt escape, so no module), so the
   # exit estimate prices only a transcript this launch wrote.
   since="$(print -P '%D{%s}')"
@@ -3066,19 +3066,19 @@ _ds_task_resume() {
     continue)
       # The worktree has its own transcript, so per-directory addressing works
       # and this is the original fast path.
-      _ds_claude_pooled "$wt" "$model" --continue --permission-mode auto
+      _dropset_claude_pooled "$wt" "$model" --continue --permission-mode auto
       ;;
     resume)
       # A transcript filed under another slug, now linked under the
       # worktree's: resume it by id from inside the worktree.
-      _ds_claude_pooled "$wt" "$model" --resume "$sid" --permission-mode auto
+      _dropset_claude_pooled "$wt" "$model" --resume "$sid" --permission-mode auto
       ;;
     *)
       # Nothing resolved — the worktree was pruned, or the session never
       # started. `--resume <tag>` filters the picker rather than resuming, which
       # is a pick rather than a resume, but it is the last form that can reach
       # anything.
-      _ds_claude_pooled "$wt" "$model" --resume "$tag" --permission-mode auto
+      _dropset_claude_pooled "$wt" "$model" --resume "$tag" --permission-mode auto
       ;;
   esac
   # Only the `resume` form knows its id before the launch. `continue` and the
@@ -3091,7 +3091,7 @@ _ds_task_resume() {
   # nothing.
   local rc=$? launch_sid="$sid"
   [[ "$mode" == resume ]] || sid=''
-  _ds_exit_estimate "$sid" "$tag" "$since" "$launch_sid"
+  _dropset_exit_estimate "$sid" "$tag" "$since" "$launch_sid"
   return $rc
 }
 
@@ -3116,35 +3116,35 @@ _ds_task_resume() {
 # The pass's `config` step checks the dev config file against its committed
 # manifest (`dev_config.py compare`), reading the file itself, so
 # nothing is handed to it here.
-_ds_upkeep() {
+_dropset_upkeep() {
   setopt localoptions localtraps
   local rc note interrupted=''
   local -a notes
-  if ! cd "$_DS_REPO"; then
-    _ds_prelaunch_notes
+  if ! cd "$_DROPSET_REPO"; then
+    _dropset_prelaunch_notes
     print -u2 'dropset: no base checkout to run the upkeep pass in — skipping.'
     return 0
   fi
   # Named the daily-role way (`upkeep-<unpadded day>`) with its role set, so the tab says
   # which wait it is on; the title outlives the pass, and the green mark at the
   # end says it is done whatever the exit.
-  if ! _ds_iterm_disabled; then
-    _ds_iterm_title "upkeep-$(date +%-d)"
-    _ds_iterm_role upkeep
+  if ! _dropset_iterm_disabled; then
+    _dropset_iterm_title "upkeep-$(date +%-d)"
+    _dropset_iterm_role upkeep
   fi
   # Before the secrets fetch, so Ctrl-C during an `op read` is covered too.
   trap 'interrupted=1' INT
   # Best-effort here as everywhere in the pass: a read past its bound skips
-  # the pass (`_ds_op_read` words it so) and the pre-launch goes on.
-  local _ds_op_skipping='the upkeep pass'
-  _ds_secrets || { _ds_iterm_attend; return 0; }
-  for note in ${(f)"$(_ds_prelaunch_notes)"}; do
+  # the pass (`_dropset_op_read` words it so) and the pre-launch goes on.
+  local _dropset_op_skipping='the upkeep pass'
+  _dropset_secrets || { _dropset_iterm_attend; return 0; }
+  for note in ${(f)"$(_dropset_prelaunch_notes)"}; do
     # One token with `=`, so a line that starts with `-` is never read as a flag.
     notes+=("--note=$note")
   done
-  python3 "$_DS_REPO/.claude/tools/upkeep.py" run --if-stale "${notes[@]}"
+  python3 "$_DROPSET_REPO/.claude/tools/upkeep.py" run --if-stale "${notes[@]}"
   rc=$?
-  _ds_iterm_attend
+  _dropset_iterm_attend
   if [[ -n "$interrupted" ]]; then
     print -u2 'dropset: upkeep interrupted — launching anyway.'
   elif (( rc != 0 )); then
@@ -3158,7 +3158,7 @@ _ds_upkeep() {
 # place a pre-launch check — a disk-usage report, a sign-in probe — adds its
 # line: print it here, one line each, so the development session's tab reads top to bottom
 # as header, these lines, then Sign-ins. None yet.
-_ds_prelaunch_notes() {
+_dropset_prelaunch_notes() {
   :
 }
 
@@ -3179,7 +3179,7 @@ _ds_prelaunch_notes() {
 # issue is the whole brief, so this verb carries no prose of its own.
 #
 # A Bedrock launch — a resume included — PROBES THE MODEL first
-# (`_ds_model_probe`) and refuses on anything but an answer (an alias, which
+# (`_dropset_model_probe`) and refuses on anything but an answer (an alias, which
 # Bedrock cannot resolve, is skipped with a note): a tab that fails every turn
 # is worse than no tab.
 #
@@ -3190,30 +3190,30 @@ _ds_prelaunch_notes() {
 #
 # Internal: $1 the issue number, $2 the substrate — the title's on a new
 # launch, the recorded one on a reopen.
-_ds_chore_start() {
-  local tag model substrate _ds_mcp_role=chore
-  tag="$(_ds_tag_of "$1")"
+_dropset_chore_start() {
+  local tag model substrate _dropset_mcp_role=chore
+  tag="$(_dropset_tag_of "$1")"
   if [[ "$tag" != <-> || "$tag" == 0 || -z "$2" ]]; then
     print -u2 'issue: a chore launch takes an issue number and its substrate' \
       "— launch it with \`issue <n>\`"
     return 1
   fi
-  { read -r model; read -r substrate; } <<< "$(_ds_tier helper "$2")"
+  { read -r model; read -r substrate; } <<< "$(_dropset_tier helper "$2")"
   [[ -n "$substrate" ]] || return 1
-  _ds_substrate_enter "$substrate" 'issue' || return 1
-  if [[ "$substrate" == bedrock ]] && ! _ds_model_probe "$model"; then
-    _ds_substrate_unset
+  _dropset_substrate_enter "$substrate" 'issue' || return 1
+  if [[ "$substrate" == bedrock ]] && ! _dropset_model_probe "$model"; then
+    _dropset_substrate_unset
     return 1
   fi
-  _ds_substrate_write "$tag" "$substrate" helper
+  _dropset_substrate_write "$tag" "$substrate" helper
   # A chore's class is the one the dispatcher recorded from its body.
-  local _ds_class_key="$tag" _ds_class=''
-  _ds_session "$(_ds_topic_sid chore "$tag")" "$tag" "/chore $tag" "$model" ''
+  local _dropset_class_key="$tag" _dropset_class=''
+  _dropset_session "$(_dropset_topic_sid chore "$tag")" "$tag" "/chore $tag" "$model" ''
 }
 
 # Internal: the current daily-role cycle recorded in counter file $1, or 0.
 # `10#` so a hand-edited `01` reads as 1, matching resolve_session's int().
-_ds_daily_cycle() {
+_dropset_daily_cycle() {
   local cycle=0
   [[ -r "$1" ]] && cycle="$(<"$1")"
   [[ "$cycle" == <-> ]] && print -r -- $(( 10#$cycle )) || print -r -- 0
@@ -3228,9 +3228,9 @@ _ds_daily_cycle() {
 #
 # BEDROCK BY DEFAULT, so a scheduler session is priced like a worker rather
 # than vanishing into the subscription's opaque allowance. Its lever fold's
-# `model: opus` spawn lands on the executor model there (`_ds_claude`).
+# `model: opus` spawn lands on the executor model there (`_dropset_claude`).
 #
-# A REOPEN KEEPS THE SUBSTRATE ITS SESSION RECORDED (`_ds_session_mark`), read
+# A REOPEN KEEPS THE SUBSTRATE ITS SESSION RECORDED (`_dropset_session_mark`), read
 # from today's current cycle before anything is entered. A word that disagrees
 # warns and is ignored, as `issue <n>` keeps a thread on its own provider;
 # a session with no record (one opened before the record existed) reads as
@@ -3255,7 +3255,7 @@ _ds_daily_cycle() {
 #     runs in the base repo.
 #   * The bootstrap. Passing `/schedule` as the initial prompt means the skill's
 #     bootstrap read happens without being asked for.
-#   * The AWS session. `_ds_aws_login` refuses the launch when credentials do
+#   * The AWS session. `_dropset_aws_login` refuses the launch when credentials do
 #     not resolve — a scheduler session reads cost and account data, the login is
 #     interactive, and a session cannot fix an expired token from the inside.
 #     Deliberately not called a "hard" gate: it has two documented
@@ -3273,11 +3273,11 @@ _ds_daily_cycle() {
 #     reading cost data, and an interactive login is a poor thing to stand
 #     between the operator and a design thought. Add it only if an architect
 #     session is actually found wanting one.
-#   * The 1Password sign-in. `_ds_op_gate` refuses `dev`, `schedule`, `curate`
+#   * The 1Password sign-in. `_dropset_op_gate` refuses `dev`, `schedule`, `curate`
 #     and `analyze` with a one-line recovery when the CLI cannot read, before any
 #     marker or transcript exists; and a launch that fails after that leaves
-#     the day fresh (`_ds_stray_transcript` sets aside a transcript with no
-#     reply, and `_ds_plan_fresh_day` reads a pre-launch that left no curator
+#     the day fresh (`_dropset_stray_transcript` sets aside a transcript with no
+#     reply, and `_dropset_plan_fresh_day` reads a pre-launch that left no curator
 #     or analyst session as fresh).
 #   * The 5-hour window. A scheduler session opens it only as
 #     `schedule anthropic`; on its Bedrock default it spends no subscription
@@ -3288,15 +3288,15 @@ _ds_daily_cycle() {
 #
 # THE PRE-LAUNCH is `dev`'s (below), never `schedule`'s: `schedule` starts or
 # reopens the scheduler alone and runs no pass. On a FRESH day
-# (`_ds_plan_fresh_day`) `dev` starts no session in the typed tab: it runs the
+# (`_dropset_plan_fresh_day`) `dev` starts no session in the typed tab: it runs the
 # AWS gate and the upkeep pass (its disk step's buckets are the analyst's items;
 # no digest prints in the tab) there, in the foreground with the pass's progress
 # lines, then opens the curator's and the analyst's tabs; the analyst opens the
 # scheduler's once the curator has written the state of play
-# (`_ds_plan_prelaunch`). The typed tab's prompt returns with the log in its
+# (`_dropset_plan_prelaunch`). The typed tab's prompt returns with the log in its
 # scrollback. A `dev` typed later that day is WARM and starts or reopens the
 # scheduler in its tab, with no pass. A role verb typed before any pass today
-# still starts its role, after the one-line notice (`_ds_dev_notice`).
+# still starts its role, after the one-line notice (`_dropset_dev_notice`).
 #
 # THE CYCLE LOOP. A scheduler session that cycles (the `schedule` skill's "Cycling")
 # closes out, writes `schedule-cycle-pending` beside the substrate markers and ends
@@ -3308,14 +3308,14 @@ _ds_daily_cycle() {
 # into tomorrow's session under a new name. It refuses to relaunch while a live
 # session already holds the name, since a duplicate name would break that
 # addressing. Before each relaunch it runs the launch gate on the fleet and
-# cargo knobs, read live from the dev config (`_ds_relaunch_knobs`), so a
+# cargo knobs, read live from the dev config (`_dropset_relaunch_knobs`), so a
 # value raised since the tab opened reaches the cycled session's gate. The
 # counter is per day, so a later bare `schedule` the same day resumes the latest
 # cycle; daily_cycle.py and resolve_session.py read the same counter, and
 # DROPSET_PLAN_DATE carries the launch day into the client.
 #
 # THE ROLE MARKER. Around the loop the tab carries the iTerm user variable
-# `ds_role=plan`, which `iterm-reorder.py` reads to rest a planning tab just
+# `dropset_role=plan`, which `iterm-reorder.py` reads to rest a planning tab just
 # before the curator's, which is last (Command-9), and
 # `session_dispatch.py` reads to open new tabs before both. Set once
 # outside the loop, so a cycle relaunch inherits it, and cleared by the
@@ -3328,22 +3328,22 @@ _ds_daily_cycle() {
 # skill followed the name, and so did the daily id seed, the cycle counter and
 # the markers (`schedule`). The iTerm role stays `plan`.
 schedule() {
-  local -a _ds_mcp_edits
-  _ds_mcp_split "$@"
+  local -a _dropset_mcp_edits
+  _dropset_mcp_split "$@"
   set -- "${reply[@]}"
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
     print -u2 'Usage: schedule [anthropic|bedrock] [+<server>|-<server>]...' \
       '  (the name is derived from the date)'
     return 1
   fi
-  # A dispatched tab's secrets hand-off (`_ds_handoff_take`), keyed by name.
-  local _ds_launch_key=schedule
+  # A dispatched tab's secrets hand-off (`_dropset_handoff_take`), keyed by name.
+  local _dropset_launch_key=schedule
   {
-    _ds_handoff_take
-    _ds_dev_notice scheduler
-    _ds_daily_role schedule schedule "$1"
+    _dropset_handoff_take
+    _dropset_dev_notice scheduler
+    _dropset_daily_role schedule schedule "$1"
   } always {
-    _ds_handoff_drop
+    _dropset_handoff_drop
   }
 }
 
@@ -3357,36 +3357,36 @@ dev() {
     print -u2 'Usage: dev [anthropic|bedrock]   (the name is derived from the date)'
     return 1
   fi
-  local _ds_launch_key=dev
+  local _dropset_launch_key=dev
   {
-    _ds_handoff_take
+    _dropset_handoff_take
     local day="$(date +%Y%m%d)"
-    if _ds_plan_fresh_day "$day"; then
-      _ds_plan_prelaunch "$day" "$1"
+    if _dropset_plan_fresh_day "$day"; then
+      _dropset_plan_prelaunch "$day" "$1"
       return
     fi
-    _ds_daily_role schedule schedule "$1"
+    _dropset_daily_role schedule schedule "$1"
   } always {
-    _ds_handoff_drop
+    _dropset_handoff_drop
   }
 }
 
 # Internal: has today's upkeep pass run? The pre-launch's marker
 # (`plan-prelaunch-<day>`, $1 the day) or the pass's own stamp. `upkeep.py`
 # refuses anywhere but the base checkout, hence the subshell.
-_ds_upkeep_ran_today() {
+_dropset_upkeep_ran_today() {
   local seen
-  [[ -f "$_DS_SUBSTRATE_DIR/plan-prelaunch-$1" ]] && return 0
-  seen="$(cd "$_DS_REPO" 2>/dev/null &&
-    python3 "$_DS_REPO/.claude/tools/upkeep.py" ran-today 2>/dev/null)"
+  [[ -f "$_DROPSET_SUBSTRATE_DIR/plan-prelaunch-$1" ]] && return 0
+  seen="$(cd "$_DROPSET_REPO" 2>/dev/null &&
+    python3 "$_DROPSET_REPO/.claude/tools/upkeep.py" ran-today 2>/dev/null)"
   [[ "$seen" == *'"ran_today": true'* ]]
 }
 
 # Internal: THE HAND-START NOTICE — $1 the role's name. A role verb typed before
 # any pass today never refuses for that: it says so in one line and starts its
 # role, which is how the tabs come up when the `dev` flow is broken.
-_ds_dev_notice() {
-  _ds_upkeep_ran_today "$(date +%Y%m%d)" && return 0
+_dropset_dev_notice() {
+  _dropset_upkeep_ran_today "$(date +%Y%m%d)" && return 0
   print -u2 -r -- "Starting the $1 by hand; no development session was" \
     'started today. Run `dev` for the upkeep pass and the other tabs.'
 }
@@ -3395,49 +3395,49 @@ _ds_dev_notice() {
 # (`plan-prelaunch-<day>`) is warm once that pre-launch LEFT a session — a
 # scheduler, curator or analyst transcript of today's — and fresh again if it
 # left none (every tab refused, or a launch that recorded no reply, which
-# `_ds_stray_transcript` sets aside), whatever the pass stamped: that is the
+# `_dropset_stray_transcript` sets aside), whatever the pass stamped: that is the
 # development session of 2026-11-29, where a failed launch left the day reading
 # warm with no curator or analyst behind it. A curator or analyst still STARTING
 # — its shell alive but its client not yet up, most often waiting on a 1Password
-# prompt — counts as a session (`_ds_dev_role_run`), so a `dev` typed then never
+# prompt — counts as a session (`_dropset_dev_role_run`), so a `dev` typed then never
 # starts a second pre-launch. With no marker, the day is fresh while the upkeep
 # pass has not stamped it — a scheduler started by hand that day included, so
 # the `dev` its notice names still runs the pass and opens the tabs. The marker
 # still makes a pass that failed to stamp cost one pre-launch, not one per
 # `dev`.
-_ds_plan_fresh_day() {
-  local kind pid counter="$_DS_SUBSTRATE_DIR/schedule-cycle-$1"
-  if [[ -f "$_DS_SUBSTRATE_DIR/plan-prelaunch-$1" ]]; then
-    _ds_session_exists "$(_ds_daily_sid schedule "$(_ds_daily_cycle "$counter")" "$1")" &&
+_dropset_plan_fresh_day() {
+  local kind pid counter="$_DROPSET_SUBSTRATE_DIR/schedule-cycle-$1"
+  if [[ -f "$_DROPSET_SUBSTRATE_DIR/plan-prelaunch-$1" ]]; then
+    _dropset_session_exists "$(_dropset_daily_sid schedule "$(_dropset_daily_cycle "$counter")" "$1")" &&
       return 1
     for kind in curate analyze; do
-      _ds_session_exists "$(_ds_daily_sid "$kind" 0 "$1")" && return 1
+      _dropset_session_exists "$(_dropset_daily_sid "$kind" 0 "$1")" && return 1
       pid=''
-      [[ -r "$_DS_SUBSTRATE_DIR/$kind-starting-$1" ]] &&
-        pid="$(<"$_DS_SUBSTRATE_DIR/$kind-starting-$1")"
+      [[ -r "$_DROPSET_SUBSTRATE_DIR/$kind-starting-$1" ]] &&
+        pid="$(<"$_DROPSET_SUBSTRATE_DIR/$kind-starting-$1")"
       [[ "$pid" == <-> ]] && kill -0 "$pid" 2>/dev/null && return 1
     done
     return 0
   fi
-  ! _ds_upkeep_ran_today "$1"
+  ! _dropset_upkeep_ran_today "$1"
 }
 
 # Internal: retire a scheduler started by hand before today's pre-launch — $1
-# the day. A resume sends no `/schedule` prompt (`_ds_session` passes only a
+# the day. A resume sends no `/schedule` prompt (`_dropset_session` passes only a
 # kick-off), so a dead hand-started session the analyst's dispatch reopened
 # would sit on context older than the state of play the curator writes. Its
 # transcript is left in place and the day's cycle counter moves past it, so the
 # dispatch creates a fresh session under the same name. A LIVE one is left
-# alone: a bumped id would dodge `_ds_live_guard` and run two clients under one
+# alone: a bumped id would dodge `_dropset_live_guard` and run two clients under one
 # name, and the guard refuses the new tab instead. An unanswered probe retires
 # nothing, for the same reason. Only the pre-launch calls it, so a scheduler
 # started by hand after it is not covered, and a retired session is reached
 # only by its id.
-_ds_plan_retire_stale_scheduler() {
-  local counter="$_DS_SUBSTRATE_DIR/schedule-cycle-$1" cycle rc
-  cycle="$(_ds_daily_cycle "$counter")"
-  _ds_session_exists "$(_ds_daily_sid schedule "$cycle" "$1")" || return 0
-  python3 "$_DS_REPO/.claude/tools/daily_cycle.py" live-name \
+_dropset_plan_retire_stale_scheduler() {
+  local counter="$_DROPSET_SUBSTRATE_DIR/schedule-cycle-$1" cycle rc
+  cycle="$(_dropset_daily_cycle "$counter")"
+  _dropset_session_exists "$(_dropset_daily_sid schedule "$cycle" "$1")" || return 0
+  python3 "$_DROPSET_REPO/.claude/tools/daily_cycle.py" live-name \
     "schedule-${${1[7,8]}#0}" >/dev/null 2>&1
   rc=$?
   (( rc == 1 )) || return 0
@@ -3471,28 +3471,28 @@ _ds_plan_retire_stale_scheduler() {
 # FALLBACKS, for a tab that neither opened nor was held: an analyst that did
 # not open runs in this tab instead; a curator that did not open is dispatched
 # by the analyst as its first act, which finds no `curate-<day>` live.
-_ds_plan_prelaunch() {
+_dropset_plan_prelaunch() {
   setopt localoptions extendedglob noxtrace noverbose
   local day="$1" word="$2" out rc line clients='' curate_tab='' analyze_tab=''
   local curator="curate-${${day[7,8]}#0}"
   local -a opened
   local wait="Waiting on $curator's state of play; the analyst opens the scheduler on it."
   print -u2 'dev: pre-launch'
-  _ds_substrate_unset
-  _ds_op_gate --always dev "$word" || return 1
-  _ds_aws_login 'dev' || return 1
-  _ds_upkeep
-  mkdir -p "$_DS_SUBSTRATE_DIR" &&
-    print -r -- "schedule${word:+ $word}" >| "$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
-  _ds_plan_retire_stale_scheduler "$day"
+  _dropset_substrate_unset
+  _dropset_op_gate --always dev "$word" || return 1
+  _dropset_aws_login 'dev' || return 1
+  _dropset_upkeep
+  mkdir -p "$_DROPSET_SUBSTRATE_DIR" &&
+    print -r -- "schedule${word:+ $word}" >| "$_DROPSET_SUBSTRATE_DIR/plan-prelaunch-$day"
+  _dropset_plan_retire_stale_scheduler "$day"
   # The Bedrock token for the tabs' hand-off, scoped to this function
-  # (`_ds_handoff_bedrock_read`): the curator and analyst carry it on to the
+  # (`_dropset_handoff_bedrock_read`): the curator and analyst carry it on to the
   # scheduler and the workers whatever their own substrate.
-  local -x _DS_HANDOFF_BEDROCK="${_DS_HANDOFF_BEDROCK-}"
-  _ds_handoff_bedrock_read
+  local -x _DROPSET_HANDOFF_BEDROCK="${_DROPSET_HANDOFF_BEDROCK-}"
+  _dropset_handoff_bedrock_read
   # Both streams: a driver that fails part-way lists the tabs it DID open on
   # stderr, and those must not be launched a second time here.
-  out="$(python3 "$_DS_REPO/.claude/tools/session_dispatch.py" \
+  out="$(python3 "$_DROPSET_REPO/.claude/tools/session_dispatch.py" \
     curate + analyze 2>&1)"
   rc=$?
   # The per-tab, roll-call and client-count lines fold into the one `Opened`
@@ -3560,9 +3560,9 @@ _ds_plan_prelaunch() {
 # to the live scheduler, twice. Refuses only on a positive answer from
 # `daily_cycle.py live-name` (0 held, 1 free); an unanswered check warns and
 # proceeds, so a broken probe never locks the operator out of their own session.
-_ds_live_guard() {
+_dropset_live_guard() {
   local rc
-  python3 "$_DS_REPO/.claude/tools/daily_cycle.py" live-name "$2" 2>/dev/null
+  python3 "$_DROPSET_REPO/.claude/tools/daily_cycle.py" live-name "$2" 2>/dev/null
   rc=$?
   if (( rc == 0 )); then
     print -u2 "$1: $2 already has a live client — switch to its tab; a second" \
@@ -3581,26 +3581,26 @@ _ds_live_guard() {
 # or "". The scheduler's kind and verb are both `schedule`, the curator's both
 # `curate`. Everything `schedule`'s
 # header describes holds for both; the AWS gate is the scheduler's alone, and
-# the upkeep pass is the pre-launch's (`_ds_plan_prelaunch`), never a daily
+# the upkeep pass is the pre-launch's (`_dropset_plan_prelaunch`), never a daily
 # role's.
 #
 # DROPSET_PLAN_DATE tells the session its LAUNCH day and DROPSET_DAILY_KIND its
 # kind, so daily_cycle.py and resolve_session.py name it after midnight, and a bare
 # `daily_cycle.py check` serves whichever daily role ran it.
-_ds_daily_role() {
+_dropset_daily_role() {
   local kind="$1" verb="$2" model substrate day counter cycle name rc
-  local relaunch='' word="$3" sid marker="$_DS_SUBSTRATE_DIR/$1-cycle-pending"
-  local iterm_board_tabs_last=1 _ds_mcp_role="$verb" prev_key=''
+  local relaunch='' word="$3" sid marker="$_DROPSET_SUBSTRATE_DIR/$1-cycle-pending"
+  local iterm_board_tabs_last=1 _dropset_mcp_role="$verb" prev_key=''
   # The verb's server words; `dev`, which takes none, reaches here with none.
-  (( ${+_ds_mcp_edits} )) || local -a _ds_mcp_edits=()
-  _ds_op_gate "$verb" "$word" || return 1
+  (( ${+_dropset_mcp_edits} )) || local -a _dropset_mcp_edits=()
+  _dropset_op_gate "$verb" "$word" || return 1
   day="$(date +%Y%m%d)" name="$verb-$(date +%-d)"
-  counter="$_DS_SUBSTRATE_DIR/$kind-cycle-$day"
-  sid="$(_ds_daily_sid "$kind" "$(_ds_daily_cycle "$counter")" "$day")"
-  if _ds_session_exists "$sid"; then
-    _ds_live_guard "$verb" "$name" || return 1
-    local recorded="$(_ds_substrate_read "sessions/$sid")"
-    if [[ ! -f "$_DS_SUBSTRATE_DIR/sessions/$sid" ]]; then
+  counter="$_DROPSET_SUBSTRATE_DIR/$kind-cycle-$day"
+  sid="$(_dropset_daily_sid "$kind" "$(_dropset_daily_cycle "$counter")" "$day")"
+  if _dropset_session_exists "$sid"; then
+    _dropset_live_guard "$verb" "$name" || return 1
+    local recorded="$(_dropset_substrate_read "sessions/$sid")"
+    if [[ ! -f "$_DROPSET_SUBSTRATE_DIR/sessions/$sid" ]]; then
       print -u2 "$verb: $name has no substrate record — reopening on anthropic," \
         'where an unmarked reopen reads.'
     elif [[ -n "$word" && "$word" != "$recorded" ]]; then
@@ -3610,75 +3610,75 @@ _ds_daily_role() {
     word="$recorded"
   fi
   { read -r model; read -r substrate; } <<< \
-    "$(_ds_tier advisor "${word:-bedrock}")"
+    "$(_dropset_tier advisor "${word:-bedrock}")"
   [[ -n "$substrate" ]] || return 1
-  _ds_substrate_enter "$substrate" "$verb" || return 1
+  _dropset_substrate_enter "$substrate" "$verb" || return 1
   if [[ "$kind" == schedule ]]; then
     # A refused login must not leave a Bedrock launch's exports — the bearer
     # token included — behind in the tab with no session to show for them.
-    if ! _ds_aws_login 'schedule'; then
-      _ds_substrate_unset
+    if ! _dropset_aws_login 'schedule'; then
+      _dropset_substrate_unset
       return 1
     fi
   fi
-  _ds_cfg iterm.board_tabs_last
-  [[ "$iterm_board_tabs_last" == 1 ]] && _ds_iterm_role "${kind/schedule/plan}"
+  _dropset_cfg iterm.board_tabs_last
+  [[ "$iterm_board_tabs_last" == 1 ]] && _dropset_iterm_role "${kind/schedule/plan}"
   {
   while true; do
-    cycle="$(_ds_daily_cycle "$counter")"
+    cycle="$(_dropset_daily_cycle "$counter")"
     if [[ -n "$relaunch" ]]; then
       # Fail CLOSED: 0 is "held", 1 is "free", anything else is unanswered.
-      python3 "$_DS_REPO/.claude/tools/daily_cycle.py" live-name "$name"
+      python3 "$_DROPSET_REPO/.claude/tools/daily_cycle.py" live-name "$name"
       rc=$?
       if (( rc != 1 )); then
         print -u2 "dropset: not cycling — a live $name session exists, or" \
           "the check failed (exit $rc); relaunching would break the name."
         return 1
       fi
-      _ds_relaunch_knobs || return 1
+      _dropset_relaunch_knobs || return 1
     fi
     rm -f "$marker"
-    sid="$(_ds_daily_sid "$kind" "$cycle" "$day")"
-    local _ds_class_key="sessions/$sid" _ds_class=free
+    sid="$(_dropset_daily_sid "$kind" "$cycle" "$day")"
+    local _dropset_class_key="sessions/$sid" _dropset_class=free
     # The session's server record: the typed words, and on a cycle relaunch
     # the previous cycle's record (a new id, so a new key) carried forward.
-    local _ds_mcp_from="$prev_key"
+    local _dropset_mcp_from="$prev_key"
     # The typed words apply once, to the first cycle; a relaunch carries the
     # record they made (re-applying a `-name` for a since-dropped server
     # would refuse and end the loop).
     # A refused word leaves no Bedrock exports behind in the tab.
     if [[ -z "$prev_key" ]]; then
-      _ds_mcp_record "$_ds_class_key" "$verb" "${_ds_mcp_edits[@]}" ||
-        { _ds_substrate_unset; return 1; }
+      _dropset_mcp_record "$_dropset_class_key" "$verb" "${_dropset_mcp_edits[@]}" ||
+        { _dropset_substrate_unset; return 1; }
     else
-      _ds_mcp_record "$_ds_class_key" "$verb" ||
-        { _ds_substrate_unset; return 1; }
+      _dropset_mcp_record "$_dropset_class_key" "$verb" ||
+        { _dropset_substrate_unset; return 1; }
     fi
-    prev_key="$_ds_class_key"
+    prev_key="$_dropset_class_key"
     DROPSET_PLAN_DATE="$day" DROPSET_DAILY_KIND="$kind" \
-      _ds_session "$sid" "$name" "/$verb" "$model"
+      _dropset_session "$sid" "$name" "/$verb" "$model"
     rc=$?
-    _ds_stray_transcript "$sid"
+    _dropset_stray_transcript "$sid"
     [[ -f "$marker" ]] || return $rc
-    mkdir -p "$_DS_SUBSTRATE_DIR"
+    mkdir -p "$_DROPSET_SUBSTRATE_DIR"
     print -r -- $(( cycle + 1 )) >| "$counter"
     relaunch=1
   done
   } always {
-    _ds_iterm_role ''
+    _dropset_iterm_role ''
   }
 }
 
 # Internal: THE KNOB GATE before a cycle relaunch. The fleet and cargo knobs
-# are read live from the dev config (`_ds_fleet_knobs`), so a value the
+# are read live from the dev config (`_dropset_fleet_knobs`), so a value the
 # operator raised there since the tab opened (the load limit on a quiet
 # evening) reaches the cycled session's gate with no re-read of its own (the
 # probe it runs reads the file too), and a knob
 # still missing refuses the relaunch by name rather than starting a session
 # that cannot dispatch. `CARGO_BUILD_JOBS`, cargo's own name, keeps the value
 # the tab's shell was opened with.
-_ds_relaunch_knobs() {
-  _ds_fleet_knobs && return 0
+_dropset_relaunch_knobs() {
+  _dropset_fleet_knobs && return 0
   print -u2 'dropset: not cycling — set the knob(s) above in the dev' \
     'config, then type the verb again.'
   return 1
@@ -3698,25 +3698,25 @@ _ds_relaunch_knobs() {
 # resolver and it builds on lane 0, as the base checkout always does.
 #
 # NO AWS GATE (it reads no cost data) and NO UPKEEP PASS (that is the `dev`
-# pre-launch's). Its tab carries `ds_role=curate`, which rests it
+# pre-launch's). Its tab carries `dropset_role=curate`, which rests it
 # last, after the scheduler's (`iterm-reorder.py`), so Command-9
 # lands on it, and `session_dispatch.py` opens worker tabs before both.
 curate() {
-  local -a _ds_mcp_edits
-  _ds_mcp_split "$@"
+  local -a _dropset_mcp_edits
+  _dropset_mcp_split "$@"
   set -- "${reply[@]}"
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
     print -u2 'Usage: curate [anthropic|bedrock] [+<server>|-<server>]...' \
       '  (the name is derived from the date)'
     return 1
   fi
-  local _ds_launch_key=curate
+  local _dropset_launch_key=curate
   {
-    _ds_handoff_take
-    _ds_dev_notice curator
-    _ds_dev_role_run curate _ds_daily_role curate curate "$1"
+    _dropset_handoff_take
+    _dropset_dev_notice curator
+    _dropset_dev_role_run curate _dropset_daily_role curate curate "$1"
   } always {
-    _ds_handoff_drop
+    _dropset_handoff_drop
   }
 }
 
@@ -3724,14 +3724,14 @@ curate() {
 # day's STARTING mark, `<kind>-starting-<YYYYMMDD>` beside the substrate
 # markers, which holds this shell's pid and is removed on every way out. From
 # the verb typed until the client's transcript exists there is nothing else
-# for `_ds_plan_fresh_day` to see — longest while the sign-in gate or a key
+# for `_dropset_plan_fresh_day` to see — longest while the sign-in gate or a key
 # read waits on a 1Password prompt — and a `dev` typed then would start a
 # second pre-launch. A tab closed outright leaves the file behind, which is why
 # the check also asks whether the pid still runs.
-_ds_dev_role_run() {
-  local mark="$_DS_SUBSTRATE_DIR/$1-starting-$(date +%Y%m%d)"
+_dropset_dev_role_run() {
+  local mark="$_DROPSET_SUBSTRATE_DIR/$1-starting-$(date +%Y%m%d)"
   shift
-  mkdir -p "$_DS_SUBSTRATE_DIR" && print -r -- $$ >| "$mark"
+  mkdir -p "$_DROPSET_SUBSTRATE_DIR" && print -r -- $$ >| "$mark"
   {
     "$@"
   } always {
@@ -3753,10 +3753,10 @@ fi
 #   analyze bedrock    the default, spelled out; a no-op
 #
 # The base checkout, no worktree, no PR; display name `analyze-<day>`, prompt
-# `/analyze`, a daily id seeded `analyze` (`_ds_daily_sid`, no cycling). Its
-# per-session substrate record is written on create (`_ds_session_mark`), the
+# `/analyze`, a daily id seeded `analyze` (`_dropset_daily_sid`, no cycling). Its
+# per-session substrate record is written on create (`_dropset_session_mark`), the
 # marker the pricing tools read, and a reopen keeps the substrate it recorded. A
-# free daily-role verb, stamped `free`. Its tab carries `ds_role=analyze`, which
+# free daily-role verb, stamped `free`. Its tab carries `dropset_role=analyze`, which
 # rests it before the scheduler's (`iterm-reorder.py`) and keeps worker tabs
 # before it (`session_dispatch.py`). NO AWS GATE and NO UPKEEP PASS — the
 # pre-launch ran both, or none ran (a hand start, after its notice).
@@ -3764,35 +3764,35 @@ fi
 # the curator's `state of play written`: the caller's value when non-empty, else
 # the one the day's pre-launch marker records, else `schedule`.
 analyze() {
-  local -a _ds_mcp_edits
-  _ds_mcp_split "$@"
+  local -a _dropset_mcp_edits
+  _dropset_mcp_split "$@"
   set -- "${reply[@]}"
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
     print -u2 'Usage: analyze [anthropic|bedrock] [+<server>|-<server>]...' \
       '  (the name is derived from the date)'
     return 1
   fi
-  local _ds_launch_key=analyze
+  local _dropset_launch_key=analyze
   {
-    _ds_handoff_take
-    _ds_dev_notice analyst
-    _ds_dev_role_run analyze _ds_analyze "$1"
+    _dropset_handoff_take
+    _dropset_dev_notice analyst
+    _dropset_dev_role_run analyze _dropset_analyze "$1"
   } always {
-    _ds_handoff_drop
+    _dropset_handoff_drop
   }
 }
 
 # Internal: the `analyze` launch proper, $1 the substrate word or "".
-_ds_analyze() {
-  local day model substrate name sid rc word="$1" _ds_mcp_role=analyze
-  (( ${+_ds_mcp_edits} )) || local -a _ds_mcp_edits=()
-  _ds_op_gate analyze "$word" || return 1
+_dropset_analyze() {
+  local day model substrate name sid rc word="$1" _dropset_mcp_role=analyze
+  (( ${+_dropset_mcp_edits} )) || local -a _dropset_mcp_edits=()
+  _dropset_op_gate analyze "$word" || return 1
   day="$(date +%Y%m%d)" name="analyze-$(date +%-d)"
-  sid="$(_ds_daily_sid analyze 0 "$day")"
-  if _ds_session_exists "$sid"; then
-    _ds_live_guard analyze "$name" || return 1
-    local recorded="$(_ds_substrate_read "sessions/$sid")"
-    if [[ ! -f "$_DS_SUBSTRATE_DIR/sessions/$sid" ]]; then
+  sid="$(_dropset_daily_sid analyze 0 "$day")"
+  if _dropset_session_exists "$sid"; then
+    _dropset_live_guard analyze "$name" || return 1
+    local recorded="$(_dropset_substrate_read "sessions/$sid")"
+    if [[ ! -f "$_DROPSET_SUBSTRATE_DIR/sessions/$sid" ]]; then
       print -u2 "analyze: $name has no substrate record — reopening on" \
         'anthropic, where an unmarked reopen reads.'
     elif [[ -n "$word" && "$word" != "$recorded" ]]; then
@@ -3802,38 +3802,38 @@ _ds_analyze() {
     word="$recorded"
   fi
   { read -r model; read -r substrate; } <<< \
-    "$(_ds_tier executor "${word:-bedrock}")"
+    "$(_dropset_tier executor "${word:-bedrock}")"
   [[ -n "$substrate" ]] || return 1
-  _ds_substrate_enter "$substrate" 'analyze' || return 1
-  if [[ "$substrate" == bedrock ]] && ! _ds_model_probe "$model"; then
-    _ds_substrate_unset
+  _dropset_substrate_enter "$substrate" 'analyze' || return 1
+  if [[ "$substrate" == bedrock ]] && ! _dropset_model_probe "$model"; then
+    _dropset_substrate_unset
     return 1
   fi
-  local scheduler="${DROPSET_ANALYZE_SCHEDULER-}" mark="$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
+  local scheduler="${DROPSET_ANALYZE_SCHEDULER-}" mark="$_DROPSET_SUBSTRATE_DIR/plan-prelaunch-$day"
   local iterm_board_tabs_last=1
   [[ -z "$scheduler" && -s "$mark" ]] && scheduler="$(<"$mark")"
   # A marker written before the verb's rename records `plan`, which no
   # longer launches anything; read it as the verb it named.
   [[ "$scheduler" == plan(| *) ]] && scheduler="schedule${scheduler#plan}"
-  _ds_cfg iterm.board_tabs_last
-  [[ "$iterm_board_tabs_last" == 1 ]] && _ds_iterm_role analyze
+  _dropset_cfg iterm.board_tabs_last
+  [[ "$iterm_board_tabs_last" == 1 ]] && _dropset_iterm_role analyze
   # The promotion cap rides on the tab whatever the switch: a waiting analyst
   # queues with the chores, and is promoted like one.
-  _ds_iterm_promote
+  _dropset_iterm_promote
   {
-    local _ds_class_key="sessions/$sid" _ds_class=free
-    _ds_mcp_record "$_ds_class_key" analyze "${_ds_mcp_edits[@]}" ||
-      { _ds_substrate_unset; return 1; }
+    local _dropset_class_key="sessions/$sid" _dropset_class=free
+    _dropset_mcp_record "$_dropset_class_key" analyze "${_dropset_mcp_edits[@]}" ||
+      { _dropset_substrate_unset; return 1; }
     # DROPSET_DAILY_KIND tells the tab painter this is a daily tab; the cycle
     # hook skips `analyze`, which has no cycle loop.
     DROPSET_ANALYZE_SCHEDULER="${scheduler:-schedule}" \
       DROPSET_PLAN_DATE="$day" DROPSET_DAILY_KIND=analyze \
-      _ds_session "$sid" "$name" '/analyze' "$model"
+      _dropset_session "$sid" "$name" '/analyze' "$model"
     rc=$?
-    _ds_stray_transcript "$sid"
+    _dropset_stray_transcript "$sid"
   } always {
-    _ds_iterm_role ''
-    _ds_iterm_promote ''
+    _dropset_iterm_role ''
+    _dropset_iterm_promote ''
   }
   return $rc
 }
@@ -3857,7 +3857,7 @@ fi
 # day, so the thread stays resumable by construction — and a pre-rename thread
 # launched as `architect 1572` (name `ceo-1572`) keeps its id, since the old
 # topic seed was that same string. Its resume passes no `-w`; should the create
-# branch be taken anyway, `_ds_launch_dir` reuses `ceo-1572` rather than
+# branch be taken anyway, `_dropset_launch_dir` reuses `ceo-1572` rather than
 # creating a bare `1572` beside it.
 #
 # The advisor tier like `schedule`, for the same reason: this session argues
@@ -3895,30 +3895,30 @@ fi
 # Internal: $1 the issue number, $2 the substrate — the title's on a new
 # launch, the recorded one on a reopen (`issue` reopens an architect here, by
 # its computed id, so a pruned worktree never sends it to a picker).
-_ds_architect_start() {
-  local tag model substrate _ds_mcp_role=architect
-  tag="$(_ds_tag_of "$1")"
+_dropset_architect_start() {
+  local tag model substrate _dropset_mcp_role=architect
+  tag="$(_dropset_tag_of "$1")"
   if [[ "$tag" != <-> || "$tag" == 0 || -z "$2" ]]; then
     print -u2 'issue: an architect launch takes the governing issue number' \
       "and its substrate — launch it with \`issue <n>\`"
     return 1
   fi
-  { read -r model; read -r substrate; } <<< "$(_ds_tier advisor "$2")"
+  { read -r model; read -r substrate; } <<< "$(_dropset_tier advisor "$2")"
   [[ -n "$substrate" ]] || return 1
-  _ds_substrate_enter "$substrate" 'issue' || return 1
+  _dropset_substrate_enter "$substrate" 'issue' || return 1
   # Recorded so `issue <n>` and `fleet go` bring the thread back on its own
   # substrate and the advisor tier — unless a worktree another launch made
   # holds the number with no advisor marker, whose executor gate the advisor
   # `.tier` would lift.
-  if _ds_advisor_may_mark "$tag"; then
-    _ds_substrate_write "$tag" "$substrate" advisor
+  if _dropset_advisor_may_mark "$tag"; then
+    _dropset_substrate_write "$tag" "$substrate" advisor
   else
     print -u2 "issue: worktree $tag was made by another launch with no" \
       'marker — leaving it unmarked, so the pruner keeps its executor gate.'
   fi
-  local _ds_class_key="$tag" _ds_class=free
-  _ds_session "$(_ds_topic_sid architect "$tag")" \
-    "$tag" "/architect ENG-$tag" "$model" "$(_ds_launch_dir "$tag")"
+  local _dropset_class_key="$tag" _dropset_class=free
+  _dropset_session "$(_dropset_topic_sid architect "$tag")" \
+    "$tag" "/architect ENG-$tag" "$model" "$(_dropset_launch_dir "$tag")"
 }
 
 # Resume the whole FLEET: one iTerm tab per in-flight Linear issue, each with
@@ -3946,23 +3946,23 @@ _ds_architect_start() {
 # Read-only; see docs/conventions/fleet-winddown.md.
 fleet() {
   setopt localoptions noxtrace noverbose
-  _ds_base || return 1
-  _ds_secrets || return 1
+  _dropset_base || return 1
+  _dropset_secrets || return 1
   # The Bedrock token too, for `go`'s hand-off, scoped to this call
-  # (`_ds_handoff_bedrock_read`); the listing and `down` open no tab.
-  local -x _DS_HANDOFF_BEDROCK="${_DS_HANDOFF_BEDROCK-}"
-  [[ "$1" == go ]] && _ds_handoff_bedrock_read
+  # (`_dropset_handoff_bedrock_read`); the listing and `down` open no tab.
+  local -x _DROPSET_HANDOFF_BEDROCK="${_DROPSET_HANDOFF_BEDROCK-}"
+  [[ "$1" == go ]] && _dropset_handoff_bedrock_read
   # The tool needs only the exported key, and each tab it opens is a launch
   # that signs out on its own.
-  _ds_op_signout
+  _dropset_op_signout
   if [[ "$1" == "go" && -z "$2" ]]; then
-    python3 "$_DS_REPO/.claude/tools/fleet_resume.py" --apply
+    python3 "$_DROPSET_REPO/.claude/tools/fleet_resume.py" --apply
   elif [[ "$1" == "go" && "$2" == "--over-budget" && -z "$3" ]]; then
-    python3 "$_DS_REPO/.claude/tools/fleet_resume.py" --apply --over-budget
+    python3 "$_DROPSET_REPO/.claude/tools/fleet_resume.py" --apply --over-budget
   elif [[ "$1" == "down" && -z "$2" ]]; then
-    python3 "$_DS_REPO/.claude/tools/fleet_winddown.py"
+    python3 "$_DROPSET_REPO/.claude/tools/fleet_winddown.py"
   elif [[ -z "$1" ]]; then
-    python3 "$_DS_REPO/.claude/tools/fleet_resume.py"
+    python3 "$_DROPSET_REPO/.claude/tools/fleet_resume.py"
   else
     print -u2 'Usage: fleet [go [--over-budget] | down]   (no argument = show' \
       'the plan; `go` = open the tabs; `--over-budget` = past the machine' \
@@ -4002,13 +4002,13 @@ models() {
   local tier model substrate profile entry rc=0 models_advisor models_executor
   local models_helper models_background aws_profile bedrock_region
   local -a profile_flag
-  _ds_cfg models.advisor models.executor models.helper models.background \
+  _dropset_cfg models.advisor models.executor models.helper models.background \
     aws.profile bedrock.region || return 1
   for tier in advisor executor helper; do
-    # Reset first: a failed `_ds_tier` prints nothing, and the previous tier's
+    # Reset first: a failed `_dropset_tier` prints nothing, and the previous tier's
     # values must not survive into this row.
     model='' substrate=''
-    { read -r model; read -r substrate; } <<< "$(_ds_tier "$tier" '')"
+    { read -r model; read -r substrate; } <<< "$(_dropset_tier "$tier" '')"
     if [[ -n "$substrate" ]]; then
       # A launch's substrate is its verb's word or issue token's, not a setting.
       substrate="the launch's substrate"
@@ -4021,14 +4021,14 @@ models() {
   print -r -- "background  ${models_background:-<unset>}  (Bedrock launches only)"
   [[ "$1" == check ]] || return $rc
 
-  # The same admin profile `_ds_aws_login` probes, or the check would report a
+  # The same admin profile `_dropset_aws_login` probes, or the check would report a
   # false FAIL for an operator whose admin login lives under a named profile.
   [[ -n "$aws_profile" ]] && profile_flag=(--profile "$aws_profile")
   for entry in "advisor:$models_advisor" "executor:$models_executor" \
     "helper:$models_helper" "background:$models_background"; do
     tier="${entry%%:*}" model="${entry#*:}"
     [[ -n "$model" ]] || continue
-    profile="$(_ds_bedrock_profile "$model")"
+    profile="$(_dropset_bedrock_profile "$model")"
     if [[ -z "$profile" ]]; then
       if [[ "$tier" == background ]]; then
         print -r -- "FAIL   $tier $model — an alias; this slot needs a model id"

@@ -18,13 +18,13 @@ attention groups so you can park at position 1 and sweep toward last:
 * Closed: a tab whose tty carries a live parked sentinel (`.parked`, written
   by the session close), whatever its kind or role.
 * Promoted: a green chore, executor or design tab that has waited past its
-  cap (`user.ds_promote_min`), oldest first.
+  cap (`user.dropset_promote_min`), oldest first.
 * Green chores (chore tabs and a waiting analyst), executors (task tabs and
   any tab of unknown kind), designs (architect tabs).
 * The rest, then the resting daily roles: the analyst's, the scheduler's
   (`plan`), and the curator's, last so Command-9 lands on it.
 
-A tab's kind is the `user.ds_role` variable its launcher sets
+A tab's kind is the `user.dropset_role` variable its launcher sets
 (`.claude/shell/init.zsh`): a daily role (`plan` / `curate` / `analyze`), or
 the worker kind `issue <n>` launched (`task` / `chore` / `architect`). Never
 its title. A split tab takes its panes' first daily role, else their
@@ -121,7 +121,7 @@ _KIND_RANK = {kind: rank for rank, kind in enumerate(KINDS)}
 # The iTerm user variable the launchers set on their session, and the values
 # that mark them. A daily-role verb launched with the switch off carries no
 # marker, so it sorts as an ordinary tab: an executor while it waits.
-ROLE_VARIABLE = "user.ds_role"
+ROLE_VARIABLE = "user.dropset_role"
 PLAN_ROLE = "plan"
 CURATE_ROLE = "curate"
 ANALYZE_ROLE = "analyze"
@@ -136,7 +136,7 @@ _KIND_OF_WORKER = {"chore": "chores", "task": "executors", "architect": "designs
 
 #: The iTerm user variable carrying a tab's promotion cap in minutes, passed by
 #: the launchers from the dev config's `iterm.tab_promote_minutes`.
-PROMOTE_VARIABLE = "user.ds_promote_min"
+PROMOTE_VARIABLE = "user.dropset_promote_min"
 
 #: How long after the operator's last answer they still count as present, the
 #: only time a waiting tab's promotion clock runs.
@@ -304,7 +304,7 @@ def operator_prompt_age(path: str = OPERATOR_PROMPT_STAMP) -> float | None:
 
 
 def promote_cap(raw) -> float | None:
-    """The promotion cap in seconds from a `user.ds_promote_min` value, or None
+    """The promotion cap in seconds from a `user.dropset_promote_min` value, or None
     for no promotion: unset, empty, zero, negative or not a number."""
     try:
         minutes = float(str(raw).strip())

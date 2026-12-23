@@ -2,8 +2,8 @@
 """Unit tests for `secrets_handoff.py` and its two givers (stdlib unittest).
 
 The pipes are real FIFOs under a temporary state directory, and a thread
-stands in for the launcher, reading the pipe as `_ds_handoff_take` does: a
-blocking open, then the payload to EOF. The shell side, `_ds_handoff_take`, is
+stands in for the launcher, reading the pipe as `_dropset_handoff_take` does: a
+blocking open, then the payload to EOF. The shell side, `_dropset_handoff_take`, is
 covered in `test_shell_launcher.py`.
 
 **No value is ever shown.** Every path here — success, timeout, dry run and a

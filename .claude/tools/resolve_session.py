@@ -132,7 +132,7 @@ def slugify(path: Path) -> str:
 
 #: The prefixes an issue-keyed worktree was created under before the bare-number
 #: rename — `eng-` for `task` and the retired issue-keyed `explore`, `ceo-`
-#: for `architect`, `exp-` for an older explore. Mirrors `_ds_worktree_of` in
+#: for `architect`, `exp-` for an older explore. Mirrors `_dropset_worktree_of` in
 #: `.claude/shell/init.zsh`.
 LEGACY_PREFIXES = ("eng-", "ceo-", "exp-")
 
@@ -145,7 +145,7 @@ def normalize_tag(raw: str) -> str:
     and worktree now carries. Anything else (a worded tag, which the launch
     verbs now refuse) passes through lowercased.
 
-    Matches ``_ds_tag_of`` in the shell, so the tool and the verbs agree on what
+    Matches ``_dropset_tag_of`` in the shell, so the tool and the verbs agree on what
     a tag is.
     """
     tag = raw.strip().lower()
@@ -444,10 +444,10 @@ def adopt_session(
 DAILY_KINDS = ("schedule", "curate", "analyze")
 
 #: The daily kinds that cycle; `analyze` always seeds cycle 0
-#: (`_ds_daily_sid analyze 0`), so no counter file can move it.
+#: (`_dropset_daily_sid analyze 0`), so no counter file can move it.
 CYCLING_KINDS = ("schedule", "curate")
 
-#: The kinds seeded by issue number instead of by day (`_ds_topic_sid chore
+#: The kinds seeded by issue number instead of by day (`_dropset_topic_sid chore
 #: <n>`), reached through ``--daily-id chore --tag <n>`` so a chore's tail has
 #: the same one computed path a daily role's does.
 TOPIC_KINDS = ("chore",)
@@ -455,7 +455,7 @@ TOPIC_KINDS = ("chore",)
 _DAILY_DATE_RE = re.compile(r"^\d{8}$")
 
 #: Where the launcher keeps per-launch state — the substrate markers, and the
-#: planning hub's cycle counter beside them. Mirrors `_DS_SUBSTRATE_DIR` in
+#: planning hub's cycle counter beside them. Mirrors `_DROPSET_SUBSTRATE_DIR` in
 #: `.claude/shell/init.zsh`, relative to the base checkout.
 STATE_DIR = Path(".claude") / "session-substrate"
 
@@ -513,7 +513,7 @@ def daily_session_id(kind: str, date: str, cycle: int = 0) -> str:
     result size. The next bootstrap reproduced the same id by computation at
     near-zero cost.
 
-    **The seed must match `_ds_daily_sid` in `.claude/shell/init.zsh` exactly**,
+    **The seed must match `_dropset_daily_sid` in `.claude/shell/init.zsh` exactly**,
     since that is what actually names the session at launch. The full date is in
     it so `schedule-18` in August and `schedule-18` in September cannot collide — the
     display name is day-only by operator choice, and this id is what
@@ -561,7 +561,7 @@ def _seed_uuid(seed: str) -> str:
 
 def topic_session_id(kind: str, tag: str) -> str:
     """The id a number-seeded verb (``chore <n>``) launched under — the seed
-    ``dropset-<kind>-<n>`` of `_ds_topic_sid`, which must match it exactly.
+    ``dropset-<kind>-<n>`` of `_dropset_topic_sid`, which must match it exactly.
 
     ``tag`` is the bare number or ``eng-<n>``; anything else refuses, for the
     reason ``daily_session_id`` gives: a wrong input still hashes to an id.

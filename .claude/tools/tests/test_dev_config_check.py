@@ -72,12 +72,12 @@ for _row in ROWS:
     _row["desc"] = f"The {_row['key']} test row"
 
 ENVIRONMENT = [{"kind": "launcher-set", "name": "DROPSET_PLAN_DATE"}]
-RETIRED = ["DS_FLEET_TOTAL", "LINEAR_API_KEY"]
+RETIRED = ["DROPSET_FLEET_TOTAL", "LINEAR_API_KEY"]
 
 SHELL = """\
-# _ds_cfg fleet.missing in a comment is not a read.
-_ds_launch() {
-  _ds_cfg gate.slots cargo_pool.enabled cargo_pool.lanes
+# _dropset_cfg fleet.missing in a comment is not a read.
+_dropset_launch() {
+  _dropset_cfg gate.slots cargo_pool.enabled cargo_pool.lanes
   eval "$(python3 .claude/tools/dev_config.py shell models.advisor secrets.linear_api_key_ref)"
   op read "$secrets_linear_api_key_ref" "$models_advisor"
 }
@@ -190,6 +190,28 @@ class StaticTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("0 problem(s) over 7 rows", out)
 
+    def test_retired_prefix_fails_wherever_it_is_scanned(self) -> None:
+        # The old spelling is assembled so this file does not hold it.
+        old = "D" + "S"
+        func = "_" + old.lower() + "_claude"
+        var = old + "_FLEET_TOTAL"
+        code, out = self.static(
+            tool=TOOL + f"# {func} reads {var}\n",
+            skill=f"run `{func}`\n",
+            shell=SHELL + f"{func}() {{ :; }}\n",
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("retired prefix: the old short prefix is named", out)
+        self.assertIn(".claude/tools/reader.py:3)", out)
+        self.assertIn(".claude/skills/team/SKILL.md:1)", out)
+        self.assertIn(".claude/shell/init.zsh:", out)
+
+    def test_finder_litter_and_the_new_prefix_pass(self) -> None:
+        code, out = self.static(
+            tool=TOOL + "# _dropset_claude, DROPSET_X and .DS_Store are fine\n"
+        )
+        self.assertEqual(code, 0, out)
+
     def test_unknown_getter_key(self) -> None:
         tool = TOOL + 'x = dev_config.get("fleet.nonexistent")\n'
         code, out = self.static(tool=tool)
@@ -271,7 +293,7 @@ class StaticTest(unittest.TestCase):
 
     def test_the_shell_helper_reads_across_a_continuation(self) -> None:
         shell = (
-            "_ds_go() {\n  local x\n  _ds_cfg models.advisor \\\n"
+            "_dropset_go() {\n  local x\n  _dropset_cfg models.advisor \\\n"
             "    secrets.linear_api_key_ref fleet.nonexistent || return 1\n}\n"
         )
         code, out = self.static(shell=shell)
@@ -567,12 +589,12 @@ class ManifestTest(unittest.TestCase):
             ROWS, "retired: 'ds_old' is not an environment name", retired=["ds_old"]
         )
         self.assert_manifest_error(
-            ROWS, "retired: a list of environment names", retired="DS_OLD"
+            ROWS, "retired: a list of environment names", retired="DROPSET_OLD"
         )
 
     def test_retired_name_listed_twice(self) -> None:
         self.assert_manifest_error(
-            ROWS, "retired: a name is listed twice", retired=["DS_A", "DS_A"]
+            ROWS, "retired: a name is listed twice", retired=["DROPSET_A", "DROPSET_A"]
         )
 
     def test_retired_name_collides_with_a_launcher_set_name(self) -> None:
@@ -790,15 +812,15 @@ class CompareTest(unittest.TestCase):
 
     def test_a_profile_setting_a_manifest_name_fails_naming_it(self) -> None:
         body = (
-            "# export DS_FLEET_TOTAL=4 in a comment is no line\n"
-            "export DS_FLEET_TOTAL=6\n"
+            "# export DROPSET_FLEET_TOTAL=4 in a comment is no line\n"
+            "export DROPSET_FLEET_TOTAL=6\n"
             "DROPSET_PLAN_DATE='secret-plan-value'\n"
             "export LINEAR_API_KEY\n"
             "export CARGO_BUILD_JOBS=8\n"
         )
         code, out = self.profile(body)
         self.assertEqual(code, 1, out)
-        self.assertIn("profile sets: DS_FLEET_TOTAL\n", out)
+        self.assertIn("profile sets: DROPSET_FLEET_TOTAL\n", out)
         self.assertIn("profile sets: DROPSET_PLAN_DATE\n", out)
         self.assertIn("profile sets: LINEAR_API_KEY\n", out)
         self.assertIn("3 set in the profile", out)
@@ -810,9 +832,9 @@ class CompareTest(unittest.TestCase):
             "# dropset: begin\n"
             '[[ -r ~/repos/dropset/.claude/shell/init.zsh ]] && source "$_"\n'
             "# dropset: end\n"
-            'echo "$DS_FLEET_TOTAL"\n'
+            'echo "$DROPSET_FLEET_TOTAL"\n'
             "OTHER=${LINEAR_API_KEY:-x}\n"
-            "MY_DS_FLEET_TOTAL=1\n"
+            "MY_DROPSET_FLEET_TOTAL=1\n"
         )
         code, out = self.profile(body)
         self.assertEqual(code, 0, out)
@@ -822,35 +844,35 @@ class CompareTest(unittest.TestCase):
         config_dir = self.root / "config-dir"
         config_dir.mkdir()
         profile = config_dir / ".zshrc"
-        profile.write_text("export DS_FLEET_TOTAL=6\n", encoding="utf-8")
+        profile.write_text("export DROPSET_FLEET_TOTAL=6\n", encoding="utf-8")
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
         env = {"HOME": str(self.root / "no-home"), "ZDOTDIR": str(config_dir)}
         code, out = self.live(text, env=env)
-        self.assertIn("profile sets: DS_FLEET_TOTAL", out)
+        self.assertIn("profile sets: DROPSET_FLEET_TOTAL", out)
         code, out = self.live(text, env={"HOME": str(self.root / "no-home")})
         self.assertEqual(code, 0, out)
 
     def test_json_leads_with_the_profile_names(self) -> None:
-        code, out = self.profile("export DS_FLEET_TOTAL=6\n", "--json")
+        code, out = self.profile("export DROPSET_FLEET_TOTAL=6\n", "--json")
         data = json.loads(out)
         self.assertEqual(code, 1)
-        self.assertEqual(data["profile"], ["DS_FLEET_TOTAL"])
+        self.assertEqual(data["profile"], ["DROPSET_FLEET_TOTAL"])
         self.assertTrue(
-            data["line"].startswith("config: PROFILE SETS DS_FLEET_TOTAL; ")
+            data["line"].startswith("config: PROFILE SETS DROPSET_FLEET_TOTAL; ")
         )
 
     def test_every_assignment_and_export_form_is_caught(self) -> None:
         for line in (
-            "DS_FLEET_TOTAL+=1",
-            "DS_FLEET_TOTAL[1]=x",
-            "typeset -gx DS_FLEET_TOTAL=6",
-            "declare -x DS_FLEET_TOTAL",
-            "export OTHER DS_FLEET_TOTAL",
-            "true; export DS_FLEET_TOTAL=6  # set for the fleet",
+            "DROPSET_FLEET_TOTAL+=1",
+            "DROPSET_FLEET_TOTAL[1]=x",
+            "typeset -gx DROPSET_FLEET_TOTAL=6",
+            "declare -x DROPSET_FLEET_TOTAL",
+            "export OTHER DROPSET_FLEET_TOTAL",
+            "true; export DROPSET_FLEET_TOTAL=6  # set for the fleet",
         ):
             with self.subTest(line=line):
                 code, out = self.profile(line + "\n")
-                self.assertIn("profile sets: DS_FLEET_TOTAL\n", out)
+                self.assertIn("profile sets: DROPSET_FLEET_TOTAL\n", out)
 
     def test_a_trailing_comment_naming_a_name_is_no_assignment(self) -> None:
         code, out = self.profile("source ~/x.zsh  # was: export LINEAR_API_KEY=1\n")
@@ -859,23 +881,25 @@ class CompareTest(unittest.TestCase):
     def test_zshenv_and_zprofile_are_read_too(self) -> None:
         home = self.root / "home"
         home.mkdir()
-        (home / ".zshenv").write_text("export DS_FLEET_TOTAL=6\n", encoding="utf-8")
+        (home / ".zshenv").write_text(
+            "export DROPSET_FLEET_TOTAL=6\n", encoding="utf-8"
+        )
         (home / ".zprofile").write_text("LINEAR_API_KEY=x\n", encoding="utf-8")
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
         code, out = self.live(text, env={"HOME": str(home)})
-        self.assertIn("profile sets: DS_FLEET_TOTAL\n", out)
+        self.assertIn("profile sets: DROPSET_FLEET_TOTAL\n", out)
         self.assertIn("profile sets: LINEAR_API_KEY\n", out)
 
     def test_an_explicit_profile_is_the_one_file_read(self) -> None:
         home = self.root / "home"
         home.mkdir()
-        (home / ".zshrc").write_text("export DS_FLEET_TOTAL=6\n", encoding="utf-8")
+        (home / ".zshrc").write_text("export DROPSET_FLEET_TOTAL=6\n", encoding="utf-8")
         other = self.root / "profile.zsh"
         other.write_text("export LINEAR_API_KEY=x\n", encoding="utf-8")
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
         code, out = self.live(text, "--profile", str(other), env={"HOME": str(home)})
         self.assertIn("profile sets: LINEAR_API_KEY\n", out)
-        self.assertNotIn("DS_FLEET_TOTAL", out)
+        self.assertNotIn("DROPSET_FLEET_TOTAL", out)
 
     def test_an_unreadable_profile_is_an_unreadable_config_in_json(self) -> None:
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
@@ -898,11 +922,13 @@ class CompareTest(unittest.TestCase):
         home, config_dir = self.root / "home", self.root / "config-dir"
         home.mkdir()
         config_dir.mkdir()
-        (home / ".zshenv").write_text("export DS_FLEET_TOTAL=6\n", encoding="utf-8")
+        (home / ".zshenv").write_text(
+            "export DROPSET_FLEET_TOTAL=6\n", encoding="utf-8"
+        )
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
         env = {"HOME": str(home), "ZDOTDIR": str(config_dir)}
         code, out = self.live(text, env=env)
-        self.assertIn("profile sets: DS_FLEET_TOTAL\n", out)
+        self.assertIn("profile sets: DROPSET_FLEET_TOTAL\n", out)
 
     def test_unreadable_file_fails_without_a_value(self) -> None:
         code, out = self.live('[models]\nadvisor = "secret-model-name"\n[gate\n')

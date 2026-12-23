@@ -1,7 +1,7 @@
 # cspell:word setopt
 # cspell:word unsetopt
 # cspell:word xtrace
-"""Tests for the shared launcher ``_ds_claude`` and the issue verb in
+"""Tests for the shared launcher ``_dropset_claude`` and the issue verb in
 ``.claude/shell/init.zsh``.
 
 ``claude`` is replaced by a shell function that prints the environment it was
@@ -36,11 +36,11 @@ SLOTS = (
 #: in the calling shell after the launch returns.
 _PROBE = "; ".join(f'print -r -- "{s}=${{{s}-}}"' for s in SLOTS)
 #: The MCP server set is `McpServerSetTest`'s; every other case stubs it out.
-MCP_STUB = "_ds_mcp_args() { reply=(); }"
-#: `_ds_worktree_ensure` runs `git worktree add -b eng-<n>` in the real
+MCP_STUB = "_dropset_mcp_args() { reply=(); }"
+#: `_dropset_worktree_ensure` runs `git worktree add -b eng-<n>` in the real
 #: checkout, so a start internal reaching it left a stray `eng-999995` branch
 #: there; no case here wants a real worktree.
-WORKTREE_STUB = "_ds_worktree_ensure() { :; }"
+WORKTREE_STUB = "_dropset_worktree_ensure() { :; }"
 SCRIPT = f"""
 source "$1" || exit 9
 {MCP_STUB}
@@ -139,7 +139,9 @@ def sections(stdout: str) -> dict[str, dict[str, str]]:
 
 class SharedLauncherTest(unittest.TestCase):
     def test_a_bedrock_launch_binds_every_slot_to_a_tier(self) -> None:
-        got = run('_ds_claude "claude-adv-1[1m]"', CLAUDE_CODE_USE_BEDROCK="1", **TIERS)
+        got = run(
+            '_dropset_claude "claude-adv-1[1m]"', CLAUDE_CODE_USE_BEDROCK="1", **TIERS
+        )
         self.assertEqual(got.returncode, 0, got.stderr)
         seen = sections(got.stdout)["in"]
         self.assertEqual(
@@ -157,7 +159,7 @@ class SharedLauncherTest(unittest.TestCase):
         for model in ("claude-help-1[1m]", "claude-exec-1[1m]"):
             with self.subTest(model=model):
                 got = run(
-                    f'_ds_subagent_inherit=yes; _ds_claude "{model}"',
+                    f'_dropset_subagent_inherit=yes; _dropset_claude "{model}"',
                     CLAUDE_CODE_USE_BEDROCK="1",
                     **TIERS,
                 )
@@ -173,7 +175,7 @@ class SharedLauncherTest(unittest.TestCase):
         for role in ("chore", "architect", "schedule", "curate", "analyze"):
             with self.subTest(role=role):
                 got = run(
-                    f'_ds_mcp_role={role}; _ds_claude "claude-help-1[1m]"',
+                    f'_dropset_mcp_role={role}; _dropset_claude "claude-help-1[1m]"',
                     CLAUDE_CODE_USE_BEDROCK="1",
                     **TIERS,
                 )
@@ -185,7 +187,7 @@ class SharedLauncherTest(unittest.TestCase):
     def test_an_unresolved_tier_still_refuses_a_task_launch(self) -> None:
         tiers = {k: v for k, v in TIERS.items() if k != "models.executor"}
         got = run(
-            '_ds_subagent_inherit=yes; _ds_claude "claude-help-1[1m]"',
+            '_dropset_subagent_inherit=yes; _dropset_claude "claude-help-1[1m]"',
             CLAUDE_CODE_USE_BEDROCK="1",
             **tiers,
         )
@@ -193,11 +195,13 @@ class SharedLauncherTest(unittest.TestCase):
         self.assertNotIn("in", sections(got.stdout))
 
     def test_no_slot_outlives_the_command(self) -> None:
-        got = run('_ds_claude "claude-adv-1[1m]"', CLAUDE_CODE_USE_BEDROCK="1", **TIERS)
+        got = run(
+            '_dropset_claude "claude-adv-1[1m]"', CLAUDE_CODE_USE_BEDROCK="1", **TIERS
+        )
         self.assertEqual(set(sections(got.stdout)["after"].values()), {""})
 
     def test_a_subscription_launch_binds_only_the_session_model(self) -> None:
-        got = run('_ds_claude "claude-adv-1[1m]"', **TIERS)
+        got = run('_dropset_claude "claude-adv-1[1m]"', **TIERS)
         seen = sections(got.stdout)["in"]
         self.assertEqual(seen.pop("ANTHROPIC_MODEL"), "claude-adv-1[1m]")
         self.assertEqual(set(seen.values()), {""})
@@ -209,7 +213,7 @@ class SharedLauncherTest(unittest.TestCase):
         for flag in ("--session-id", "--resume"):
             got = run(
                 self._SID_PROBE
-                + f'_ds_claude "claude-adv-1[1m]" {flag} {self.SID} -n x; '
+                + f'_dropset_claude "claude-adv-1[1m]" {flag} {self.SID} -n x; '
                 + 'print -r -- "AFTER=${CLAUDE_SESSION_ID-unset}"',
             )
             self.assertEqual(got.returncode, 0, got.stderr)
@@ -220,14 +224,14 @@ class SharedLauncherTest(unittest.TestCase):
     def test_a_launch_naming_no_id_blanks_an_inherited_one(self) -> None:
         for args in ("--continue", "--resume eng-12"):
             got = run(
-                self._SID_PROBE + f'_ds_claude "claude-adv-1[1m]" {args}',
+                self._SID_PROBE + f'_dropset_claude "claude-adv-1[1m]" {args}',
                 CLAUDE_SESSION_ID=self.SID,
             )
             self.assertEqual(got.returncode, 0, got.stderr)
             self.assertIn("SID=\n", got.stdout)
 
     def _upkeep(self, **env: str) -> Path | None:
-        """Run `_ds_upkeep` with the pass, the secrets and the repo stubbed;
+        """Run `_dropset_upkeep` with the pass, the secrets and the repo stubbed;
         return the attend script's argument log, or None when never called."""
         with tempfile.TemporaryDirectory() as d:
             scripts = Path(d) / ".claude" / "scripts"
@@ -239,8 +243,8 @@ class SharedLauncherTest(unittest.TestCase):
             got = run(
                 # `TTY` is zsh's own parameter (empty with no terminal), so it
                 # is set in the shell, not passed in the environment.
-                f"_ds_secrets() {{ :; }}; python3() {{ :; }}; _DS_REPO='{d}'; "
-                "TTY=/dev/ttys999; _ds_upkeep",
+                f"_dropset_secrets() {{ :; }}; python3() {{ :; }}; _DROPSET_REPO='{d}'; "
+                "TTY=/dev/ttys999; _dropset_upkeep",
                 TERM_PROGRAM="iTerm.app",
                 # The attend mark is a stub here; a case turns iTerm off.
                 **{"iterm.disabled": "0", **env},
@@ -256,7 +260,9 @@ class SharedLauncherTest(unittest.TestCase):
 
     def test_an_unresolved_helper_refuses_a_bedrock_launch(self) -> None:
         tiers = {k: v for k, v in TIERS.items() if k != "models.helper"}
-        got = run('_ds_claude "claude-adv-1[1m]"', CLAUDE_CODE_USE_BEDROCK="1", **tiers)
+        got = run(
+            '_dropset_claude "claude-adv-1[1m]"', CLAUDE_CODE_USE_BEDROCK="1", **tiers
+        )
         self.assertEqual(got.returncode, 1)
         self.assertNotIn("in", sections(got.stdout))
         self.assertIn("models.helper", got.stderr)
@@ -264,7 +270,7 @@ class SharedLauncherTest(unittest.TestCase):
     def test_an_unset_fleet_knob_refuses_every_launch_and_names_it(self) -> None:
         for var in FLEET:
             with self.subTest(var=var):
-                got = run('_ds_claude "claude-adv-1[1m]"', **TIERS, **{var: ""})
+                got = run('_dropset_claude "claude-adv-1[1m]"', **TIERS, **{var: ""})
                 self.assertEqual(got.returncode, 1)
                 self.assertNotIn("in", sections(got.stdout))
                 self.assertIn(f"{var} is unset", got.stderr)
@@ -277,7 +283,7 @@ class SharedLauncherTest(unittest.TestCase):
             ("cargo_pool.build_jobs", "8.5"),
         ):
             with self.subTest(var=var, raw=raw):
-                got = run('_ds_claude "claude-adv-1[1m]"', **TIERS, **{var: raw})
+                got = run('_dropset_claude "claude-adv-1[1m]"', **TIERS, **{var: raw})
                 self.assertEqual(got.returncode, 1)
                 self.assertNotIn("in", sections(got.stdout))
                 self.assertIn(f"{var} ('{raw}') is not", got.stderr)
@@ -287,7 +293,7 @@ class SharedLauncherTest(unittest.TestCase):
         # environment; cargo reads its job bound from it, so a bare shell's
         # launch exports the key's value as `CARGO_BUILD_JOBS`.
         got = run(
-            '_ds_claude m; print -r -- "TOTAL=$(printenv fleet_total)"; '
+            '_dropset_claude m; print -r -- "TOTAL=$(printenv fleet_total)"; '
             'print -r -- "JOBS=$(printenv CARGO_BUILD_JOBS)"',
             **{"fleet.total": "12", "cargo_pool.build_jobs": "6"},
         )
@@ -299,7 +305,7 @@ class SharedLauncherTest(unittest.TestCase):
         # Both profiles work at once: a profile that still sets the variable
         # satisfies the gate, and its value is the one exported.
         got = run(
-            "CARGO_BUILD_JOBS=6; _ds_claude m; "
+            "CARGO_BUILD_JOBS=6; _dropset_claude m; "
             'print -r -- "JOBS=$(printenv CARGO_BUILD_JOBS)"',
             **{"cargo_pool.build_jobs": ""},
         )
@@ -308,7 +314,7 @@ class SharedLauncherTest(unittest.TestCase):
 
     def test_a_duplicated_job_bound_runs_twice_without_error(self) -> None:
         got = run(
-            "export CARGO_BUILD_JOBS=8; _ds_claude m; "
+            "export CARGO_BUILD_JOBS=8; _dropset_claude m; "
             'print -r -- "JOBS=$(printenv CARGO_BUILD_JOBS)"',
         )
         self.assertEqual(got.returncode, 0, got.stderr)
@@ -316,7 +322,7 @@ class SharedLauncherTest(unittest.TestCase):
 
     def test_a_malformed_inherited_job_bound_is_refused_not_exported(self) -> None:
         got = run(
-            'export CARGO_BUILD_JOBS=abc; _ds_claude "claude-adv-1[1m]"',
+            'export CARGO_BUILD_JOBS=abc; _dropset_claude "claude-adv-1[1m]"',
             **TIERS,
         )
         self.assertEqual(got.returncode, 1)
@@ -324,11 +330,11 @@ class SharedLauncherTest(unittest.TestCase):
 
     def test_the_cargo_knobs_bind_only_while_the_pool_is_on(self) -> None:
         unset = {"cargo_pool.lanes": "", "cargo_pool.build_jobs": ""}
-        refused = run('_ds_claude "claude-adv-1[1m]"', **TIERS, **unset)
+        refused = run('_dropset_claude "claude-adv-1[1m]"', **TIERS, **unset)
         self.assertEqual(refused.returncode, 1)
         self.assertIn("cargo_pool.build_jobs is unset", refused.stderr)
         off = run(
-            '_ds_claude "claude-adv-1[1m]"',
+            '_dropset_claude "claude-adv-1[1m]"',
             **TIERS,
             **unset,
             **{"cargo_pool.enabled": "0"},
@@ -403,7 +409,8 @@ class OpSignoutTest(unittest.TestCase):
 
     def test_a_timed_out_read_refuses_at_once_and_signs_out(self) -> None:
         got, calls = self.launch(
-            '_ds_secrets && _ds_claude "claude-adv-1[1m]"', OP_HANG_ON="linear"
+            '_dropset_secrets && _dropset_claude "claude-adv-1[1m]"',
+            OP_HANG_ON="linear",
         )
         self.assertEqual(got.returncode, 1)
         # No second read waits out its own bound, and nothing launches.
@@ -420,15 +427,15 @@ class OpSignoutTest(unittest.TestCase):
         self.assertNotIn("unresolved", got.stderr)
 
     def test_an_empty_read_reads_differently_from_a_timed_out_one(self) -> None:
-        got, calls = self.launch("_ds_secrets", OP_VALUE="")
+        got, calls = self.launch("_dropset_secrets", OP_VALUE="")
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(len(calls), 2)
-        self.assertIn("_ds_secrets: DROPSET_LINEAR_API_KEY unresolved", got.stderr)
+        self.assertIn("_dropset_secrets: DROPSET_LINEAR_API_KEY unresolved", got.stderr)
         self.assertNotIn("timed out", got.stderr)
 
     def test_a_timed_out_bedrock_read_refuses_and_undoes_the_substrate(self) -> None:
         got, calls = self.launch(
-            '_ds_bedrock_env; print -r -- "rc=$? USE=${CLAUDE_CODE_USE_BEDROCK-unset}"',
+            '_dropset_bedrock_env; print -r -- "rc=$? USE=${CLAUDE_CODE_USE_BEDROCK-unset}"',
             OP_HANG_ON="bedrock",
         )
         self.assertIn("rc=1 USE=unset", got.stdout)
@@ -438,16 +445,17 @@ class OpSignoutTest(unittest.TestCase):
 
     def test_a_best_effort_caller_skips_rather_than_refusing(self) -> None:
         got, _ = self.launch(
-            "_ds_op_skipping='the upkeep pass' _ds_secrets", OP_HANG_ON="github"
+            "_dropset_op_skipping='the upkeep pass' _dropset_secrets",
+            OP_HANG_ON="github",
         )
         self.assertNotEqual(got.returncode, 0)
         self.assertIn("dropset: skipping the upkeep pass.", got.stderr)
         self.assertNotIn("NOT launching", got.stderr)
 
     def test_a_bedrock_launch_signs_out_once_after_every_read(self) -> None:
-        # Chained helpers re-run `_ds_secrets`; the reads still happen once.
+        # Chained helpers re-run `_dropset_secrets`; the reads still happen once.
         got, calls = self.launch(
-            '_ds_secrets; _ds_bedrock_env; _ds_secrets; _ds_claude "claude-adv-1[1m]"'
+            '_dropset_secrets; _dropset_bedrock_env; _dropset_secrets; _dropset_claude "claude-adv-1[1m]"'
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(
@@ -463,7 +471,7 @@ class OpSignoutTest(unittest.TestCase):
 
     def test_no_read_means_no_signout(self) -> None:
         got, calls = self.launch(
-            '_ds_secrets; _ds_claude "claude-adv-1[1m]"',
+            '_dropset_secrets; _dropset_claude "claude-adv-1[1m]"',
             DROPSET_LINEAR_API_KEY="pinned",
             DROPSET_GITHUB_MCP_PAT="pinned",
         )
@@ -472,7 +480,7 @@ class OpSignoutTest(unittest.TestCase):
 
     def test_a_failed_signout_warns_and_still_launches(self) -> None:
         got, calls = self.launch(
-            '_ds_secrets; _ds_claude "claude-adv-1[1m]"', OP_SIGNOUT_FAILS="1"
+            '_dropset_secrets; _dropset_claude "claude-adv-1[1m]"', OP_SIGNOUT_FAILS="1"
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(calls[-1], "claude")
@@ -482,8 +490,8 @@ class OpSignoutTest(unittest.TestCase):
         self,
     ) -> None:
         got, calls = self.launch(
-            "_ds_secrets; _ds_claude m; _ds_secrets; _ds_claude m; "
-            "unset DROPSET_LINEAR_API_KEY; _ds_secrets; _ds_claude m"
+            "_dropset_secrets; _dropset_claude m; _dropset_secrets; _dropset_claude m; "
+            "unset DROPSET_LINEAR_API_KEY; _dropset_secrets; _dropset_claude m"
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(
@@ -502,7 +510,7 @@ class OpSignoutTest(unittest.TestCase):
 
     def test_a_key_set_without_export_is_still_exported(self) -> None:
         got, calls = self.launch(
-            "DROPSET_LINEAR_API_KEY=x; DROPSET_GITHUB_MCP_PAT=y; _ds_secrets; "
+            "DROPSET_LINEAR_API_KEY=x; DROPSET_GITHUB_MCP_PAT=y; _dropset_secrets; "
             'print -r -- "type=${(t)DROPSET_LINEAR_API_KEY} ${(t)DROPSET_GITHUB_MCP_PAT}"'
         )
         self.assertEqual(got.returncode, 0, got.stderr)
@@ -559,7 +567,7 @@ class SecretsGateTest(unittest.TestCase):
         # Unattended, the gate's one re-read of a rotated value meets the same
         # unanswered prompt; it refuses at once, not with the gate's verdict.
         got, calls = self.launch(
-            "_ds_claude m",
+            "_dropset_claude m",
             DROPSET_LINEAR_API_KEY="good",
             DROPSET_GITHUB_MCP_PAT="old-token",
             OP_HANG_ON="github",
@@ -578,14 +586,14 @@ class SecretsGateTest(unittest.TestCase):
         self.assertNotIn("old-token", got.stdout + got.stderr)
 
     def test_working_secrets_launch(self) -> None:
-        got, calls = self.launch("_ds_secrets; _ds_claude m")
+        got, calls = self.launch("_dropset_secrets; _dropset_claude m")
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(calls[-3:], ["probe", "op signout acct.example.com", "claude"])
 
     def test_an_unresolved_secret_refuses_naming_the_service(self) -> None:
         # The 2026-11-30 case: the read met an unanswered prompt, returned
         # nothing, and the session used to start keyless.
-        got, calls = self.launch("_ds_secrets; _ds_claude m", OP_VALUE="")
+        got, calls = self.launch("_dropset_secrets; _dropset_claude m", OP_VALUE="")
         self.assertEqual(got.returncode, 1)
         self.assertIn(
             "dropset: linear: FAIL — DROPSET_LINEAR_API_KEY unset", got.stderr
@@ -599,7 +607,7 @@ class SecretsGateTest(unittest.TestCase):
     def test_a_rejected_held_value_is_re_read_once_and_launches(self) -> None:
         # The rotation case: the tab still holds the token it read before.
         got, calls = self.launch(
-            "_ds_claude m",
+            "_dropset_claude m",
             DROPSET_LINEAR_API_KEY="good",
             DROPSET_GITHUB_MCP_PAT="old-token",
         )
@@ -619,7 +627,7 @@ class SecretsGateTest(unittest.TestCase):
 
     def test_a_rejected_value_with_no_coordinates_refuses(self) -> None:
         got, calls = self.launch(
-            "_ds_claude m",
+            "_dropset_claude m",
             refs=False,
             DROPSET_LINEAR_API_KEY="good",
             DROPSET_GITHUB_MCP_PAT="old",
@@ -637,7 +645,7 @@ class SecretsGateTest(unittest.TestCase):
             log = Path(tmp) / "op.log"
             log.touch()
             got = run(
-                stub + '_ds_claude m; print -r -- "held=$DROPSET_GITHUB_MCP_PAT"',
+                stub + '_dropset_claude m; print -r -- "held=$DROPSET_GITHUB_MCP_PAT"',
                 OP_LOG=str(log),
                 DROPSET_LINEAR_API_KEY="good",
                 DROPSET_GITHUB_MCP_PAT="old",
@@ -652,7 +660,7 @@ class SecretsGateTest(unittest.TestCase):
     def test_a_rejected_value_whose_own_ref_is_unset_is_kept(self) -> None:
         refs = {k: v for k, v in OP_REFS.items() if k != "secrets.github_mcp_pat_ref"}
         got, calls = self.launch(
-            '_ds_claude m; print -r -- "held=$DROPSET_GITHUB_MCP_PAT"',
+            '_dropset_claude m; print -r -- "held=$DROPSET_GITHUB_MCP_PAT"',
             refs=False,
             DROPSET_LINEAR_API_KEY="good",
             DROPSET_GITHUB_MCP_PAT="pinned",
@@ -667,7 +675,9 @@ class SecretsGateTest(unittest.TestCase):
         # the gate. Both secrets unset, so it answers without the network.
         stub = GATE_STUBS.split("python3() {")[0] + "claude() { print claude; }\n"
         got = run(
-            stub + "_ds_claude m", **{"fleet.secrets_verify": "1"}, OP_LOG="/dev/null"
+            stub + "_dropset_claude m",
+            **{"fleet.secrets_verify": "1"},
+            OP_LOG="/dev/null",
         )
         self.assertEqual(got.returncode, 1)
         self.assertIn(
@@ -680,14 +690,14 @@ class SecretsGateTest(unittest.TestCase):
 
     def test_the_resume_picker_runs_the_gate(self) -> None:
         got, calls = self.launch(
-            "_ds_subscription_guard() { :; }; _ds_task_resume", OP_VALUE=""
+            "_dropset_subscription_guard() { :; }; _dropset_task_resume", OP_VALUE=""
         )
         self.assertNotEqual(got.returncode, 0)
         self.assertIn("refusing to launch", got.stderr)
         self.assertNotIn("claude", calls)
 
     def test_the_toggle_skips_the_probe(self) -> None:
-        got, calls = self.launch("_ds_claude m", **{"fleet.secrets_verify": "0"})
+        got, calls = self.launch("_dropset_claude m", **{"fleet.secrets_verify": "0"})
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(calls, ["claude"])
 
@@ -710,14 +720,14 @@ HELD = (
 )
 #: The hand-over variable, the same way, and its parameter type.
 PARKED = (
-    'print -r -- "parked=${${_DS_HANDOFF_BEDROCK:#bedrock_HANDED_STUB3}:-${'
-    '${_DS_HANDOFF_BEDROCK:+handed}:-none}} type=${(t)_DS_HANDOFF_BEDROCK}"'
+    'print -r -- "parked=${${_DROPSET_HANDOFF_BEDROCK:#bedrock_HANDED_STUB3}:-${'
+    '${_DROPSET_HANDOFF_BEDROCK:+handed}:-none}} type=${(t)_DROPSET_HANDOFF_BEDROCK}"'
 )
 TOOLS = Path(__file__).resolve().parents[1]
 
 
 class HandoffTakeTest(unittest.TestCase):
-    """`_ds_handoff_take` against the real giver (`secrets_handoff.Handoff`)
+    """`_dropset_handoff_take` against the real giver (`secrets_handoff.Handoff`)
     over a real pipe. The `op` stub logs every 1Password call, so a test reads
     which secrets came from the hand-off and which from 1Password."""
 
@@ -764,7 +774,7 @@ class HandoffTakeTest(unittest.TestCase):
                 "timeouts.handoff_read_s": OP_READ_BOUND,
             }
             got = run(
-                f"{stubs}_DS_SUBSTRATE_DIR='{state}'; {command}",
+                f"{stubs}_DROPSET_SUBSTRATE_DIR='{state}'; {command}",
                 **{**merged, **extra},
             )
             if handoff:
@@ -778,7 +788,7 @@ class HandoffTakeTest(unittest.TestCase):
 
     def test_a_full_hand_off_makes_no_1password_read_and_no_signout(self) -> None:
         got, calls, pipes = self.launch(
-            f"_ds_launch_key=1234; _ds_secrets; {HELD}; _ds_claude m"
+            f"_dropset_launch_key=1234; _dropset_secrets; {HELD}; _dropset_claude m"
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertIn("linear=handed github=handed", got.stdout)
@@ -787,13 +797,13 @@ class HandoffTakeTest(unittest.TestCase):
 
     def test_tracing_is_off_while_the_pipe_is_read(self) -> None:
         got, _, _ = self.launch(
-            "setopt xtrace; _ds_launch_key=1234; _ds_secrets; unsetopt xtrace"
+            "setopt xtrace; _dropset_launch_key=1234; _dropset_secrets; unsetopt xtrace"
         )
         self.assertEqual(got.returncode, 0, got.stderr)
 
     def test_a_partial_hand_off_reads_only_the_missing_secret(self) -> None:
         got, calls, _ = self.launch(
-            f"_ds_launch_key=1234; _ds_secrets; {HELD}; _ds_claude m",
+            f"_dropset_launch_key=1234; _dropset_secrets; {HELD}; _dropset_claude m",
             env={"DROPSET_GITHUB_MCP_PAT": HANDED["DROPSET_GITHUB_MCP_PAT"]},
         )
         self.assertEqual(got.returncode, 0, got.stderr)
@@ -809,7 +819,7 @@ class HandoffTakeTest(unittest.TestCase):
 
     def test_a_typed_verb_with_no_pipe_reads_1password(self) -> None:
         got, calls, _ = self.launch(
-            f"_ds_launch_key=1234; _ds_secrets; {HELD}", key=None
+            f"_dropset_launch_key=1234; _dropset_secrets; {HELD}", key=None
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertIn("linear=secret github=secret", got.stdout)
@@ -818,14 +828,14 @@ class HandoffTakeTest(unittest.TestCase):
 
     def test_a_pipe_for_another_launch_is_not_read(self) -> None:
         got, calls, _ = self.launch(
-            f"_ds_launch_key=56; _ds_secrets; {HELD}", key="1234"
+            f"_dropset_launch_key=56; _dropset_secrets; {HELD}", key="1234"
         )
         self.assertIn("linear=secret github=secret", got.stdout)
         self.assertEqual(len(calls), 2)
 
     def test_a_pipe_another_process_read_first_falls_back(self) -> None:
         got, calls, pipes = self.launch(
-            f"_ds_launch_key=1234; _ds_secrets; {HELD}", stranger=True
+            f"_dropset_launch_key=1234; _dropset_secrets; {HELD}", stranger=True
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertIn("linear=secret github=secret", got.stdout)
@@ -834,7 +844,7 @@ class HandoffTakeTest(unittest.TestCase):
 
     def test_a_stale_pipe_times_out_is_removed_and_falls_back(self) -> None:
         got, calls, pipes = self.launch(
-            f"_ds_launch_key=1234; _ds_secrets; {HELD}", stale=True
+            f"_dropset_launch_key=1234; _dropset_secrets; {HELD}", stale=True
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertIn(
@@ -867,7 +877,7 @@ class HandoffTakeTest(unittest.TestCase):
         ):
             with self.subTest(label):
                 got, calls, _ = self.launch(
-                    f"_ds_launch_key=1234; _ds_secrets; {HELD}", data=data
+                    f"_dropset_launch_key=1234; _dropset_secrets; {HELD}", data=data
                 )
                 self.assertIn("malformed — discarded whole", got.stderr)
                 self.assertIn("linear=secret github=secret", got.stdout)
@@ -877,7 +887,7 @@ class HandoffTakeTest(unittest.TestCase):
         self,
     ) -> None:
         got, calls, _ = self.launch(
-            f"_ds_launch_key=1234; _ds_secrets; _ds_subscription_guard x; {HELD}; "
+            f"_dropset_launch_key=1234; _dropset_secrets; _dropset_subscription_guard x; {HELD}; "
             f"{PARKED}",
             env=HANDED_ALL,
         )
@@ -898,7 +908,7 @@ class HandoffTakeTest(unittest.TestCase):
             "'import secrets_handoff; print(*secrets_handoff.payload()[1])'"
         )
         got, _, _ = self.launch(
-            f"_ds_launch_key=1234; _ds_secrets; _ds_subscription_guard x; {giver}",
+            f"_dropset_launch_key=1234; _dropset_secrets; _dropset_subscription_guard x; {giver}",
             env=HANDED_ALL,
         )
         self.assertEqual(got.returncode, 0, got.stderr)
@@ -911,8 +921,8 @@ class HandoffTakeTest(unittest.TestCase):
         self,
     ) -> None:
         got, calls, _ = self.launch(
-            f"_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env; {HELD}; {PARKED}; "
-            f"_ds_substrate_unset; {HELD}",
+            f"_dropset_launch_key=1234; _dropset_secrets; _dropset_bedrock_env; {HELD}; {PARKED}; "
+            f"_dropset_substrate_unset; {HELD}",
             env=HANDED_ALL,
         )
         self.assertEqual(got.returncode, 0, got.stderr)
@@ -925,23 +935,23 @@ class HandoffTakeTest(unittest.TestCase):
 
     def test_a_fresh_hand_off_replaces_a_parked_token(self) -> None:
         got, _, _ = self.launch(
-            f"_ds_launch_key=1234; _ds_secrets; {PARKED}",
+            f"_dropset_launch_key=1234; _dropset_secrets; {PARKED}",
             env=HANDED_ALL,
             # Not a `HANDED_STUB`, so the assertion below, not the search,
             # is what catches a stale token kept.
-            _DS_HANDOFF_BEDROCK="stale0",
+            _DROPSET_HANDOFF_BEDROCK="stale0",
         )
         self.assertIn("parked=handed type=scalar-export\n", got.stdout)
 
     def test_the_parked_token_lives_only_as_long_as_the_client(self) -> None:
         # The stub client reports what it inherited; the tab's shell after it.
         client = (
-            'claude() { print -r -- "client=${_DS_HANDOFF_BEDROCK:+set}'
-            ' type=${(t)_DS_HANDOFF_BEDROCK}"; }; '
+            'claude() { print -r -- "client=${_DROPSET_HANDOFF_BEDROCK:+set}'
+            ' type=${(t)_DROPSET_HANDOFF_BEDROCK}"; }; '
         )
         got, _, _ = self.launch(
-            f"_ds_launch_key=1234; _ds_secrets; _ds_subscription_guard x; "
-            f"_ds_claude m; {PARKED}",
+            f"_dropset_launch_key=1234; _dropset_secrets; _dropset_subscription_guard x; "
+            f"_dropset_claude m; {PARKED}",
             env=HANDED_ALL,
             stubs=client,
         )
@@ -951,7 +961,7 @@ class HandoffTakeTest(unittest.TestCase):
 
     def test_a_pinned_bedrock_token_wins_over_the_handed_one(self) -> None:
         got, _, _ = self.launch(
-            f"_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env; {HELD}",
+            f"_dropset_launch_key=1234; _dropset_secrets; _dropset_bedrock_env; {HELD}",
             env=HANDED_ALL,
             AWS_BEARER_TOKEN_BEDROCK="pinned",
         )
@@ -959,7 +969,7 @@ class HandoffTakeTest(unittest.TestCase):
 
     def test_the_bedrock_tab_off_switch_reads_1password_itself(self) -> None:
         got, calls, pipes = self.launch(
-            f"_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env; {HELD}",
+            f"_dropset_launch_key=1234; _dropset_secrets; _dropset_bedrock_env; {HELD}",
             env=HANDED_ALL,
             **{"fleet.secrets_handoff": "0"},
         )
@@ -972,10 +982,10 @@ class HandoffTakeTest(unittest.TestCase):
 
     def test_a_parked_token_is_not_promoted_with_the_switch_off(self) -> None:
         got, calls, _ = self.launch(
-            f"_ds_bedrock_env; {HELD}; {PARKED}",
+            f"_dropset_bedrock_env; {HELD}; {PARKED}",
             key=None,
             **{"fleet.secrets_handoff": "0"},
-            _DS_HANDOFF_BEDROCK="bedrock_HANDED_STUB3",
+            _DROPSET_HANDOFF_BEDROCK="bedrock_HANDED_STUB3",
         )
         self.assertIn("bedrock=secret\n", got.stdout)
         self.assertIn("parked=none", got.stdout)
@@ -985,19 +995,19 @@ class HandoffTakeTest(unittest.TestCase):
         """Every verb that takes the hand-off clears the parked Bedrock token
         on a refusal before the client, so none stays exported in the tab."""
         for key, command in (
-            ("1234", "_ds_issue_line() { return 1; }; issue 1234"),
-            ("schedule", "_ds_daily_role() { return 1; }; schedule"),
+            ("1234", "_dropset_issue_line() { return 1; }; issue 1234"),
+            ("schedule", "_dropset_daily_role() { return 1; }; schedule"),
             (
                 "dev",
-                "_ds_plan_fresh_day() { return 1; }; _ds_daily_role() { return 1; }; dev",
+                "_dropset_plan_fresh_day() { return 1; }; _dropset_daily_role() { return 1; }; dev",
             ),
             # The fresh-day pre-launch, refused at its sign-in gate.
             (
                 "dev",
-                "_ds_plan_fresh_day() { :; }; _ds_op_gate() { return 1; }; dev",
+                "_dropset_plan_fresh_day() { :; }; _dropset_op_gate() { return 1; }; dev",
             ),
-            ("curate", "_ds_daily_role() { return 1; }; curate"),
-            ("analyze", "_ds_op_gate() { return 1; }; analyze"),
+            ("curate", "_dropset_daily_role() { return 1; }; curate"),
+            ("analyze", "_dropset_op_gate() { return 1; }; analyze"),
         ):
             with self.subTest(command):
                 got, _, _ = self.launch(
@@ -1010,7 +1020,7 @@ class HandoffTakeTest(unittest.TestCase):
 
     def test_the_issue_verb_takes_its_pipe_before_anything_else(self) -> None:
         got, calls, _ = self.launch(
-            f"_ds_issue_line() {{ {HELD}; return 1; }}; issue 1234"
+            f"_dropset_issue_line() {{ {HELD}; return 1; }}; issue 1234"
         )
         self.assertIn("linear=handed github=handed", got.stdout)
         self.assertEqual(calls, [])
@@ -1021,7 +1031,7 @@ class HandoffTakeTest(unittest.TestCase):
             "DROPSET_GITHUB_MCP_PAT": "old_HANDED_STUB2",
         }
         got, calls, _ = self.launch(
-            "_ds_launch_key=1234; _ds_secrets; _ds_claude m",
+            "_dropset_launch_key=1234; _dropset_secrets; _dropset_claude m",
             env=stale,
             stubs=GATE_STUBS,
             **{"fleet.secrets_verify": "1"},
@@ -1052,7 +1062,7 @@ class HandoffTakeTest(unittest.TestCase):
             "DROPSET_GITHUB_MCP_PAT": "good_HANDED_STUB2",
         }
         got, calls, _ = self.launch(
-            "_ds_launch_key=1234; _ds_secrets; _ds_claude m",
+            "_dropset_launch_key=1234; _dropset_secrets; _dropset_claude m",
             env=stale,
             stubs=GATE_STUBS,
             **{"fleet.secrets_verify": "1"},
@@ -1076,7 +1086,7 @@ class HandoffTakeTest(unittest.TestCase):
 
     #: The Bedrock launch a dispatched tab makes, then what it holds after.
     BEDROCK_LAUNCH = (
-        "_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env && _ds_claude m; "
+        "_dropset_launch_key=1234; _dropset_secrets; _dropset_bedrock_env && _dropset_claude m; "
         'print -r -- "bedrock=${AWS_BEARER_TOKEN_BEDROCK:#*HANDED_STUB*}"'
     )
 
@@ -1137,9 +1147,9 @@ class HandoffTakeTest(unittest.TestCase):
         self,
     ) -> None:
         got, calls, _ = self.launch(
-            "_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env && _ds_claude m; "
-            "_ds_subscription_guard x; _ds_claude m; "
-            'print -r -- "handed=${_ds_handed[*]}"',
+            "_dropset_launch_key=1234; _dropset_secrets; _dropset_bedrock_env && _dropset_claude m; "
+            "_dropset_subscription_guard x; _dropset_claude m; "
+            'print -r -- "handed=${_dropset_handed[*]}"',
             env={
                 "DROPSET_LINEAR_API_KEY": "good_HANDED_STUB1",
                 "DROPSET_GITHUB_MCP_PAT": "good_HANDED_STUB2",
@@ -1166,9 +1176,9 @@ class HandoffTakeTest(unittest.TestCase):
 
     def test_a_token_swapped_by_hand_drops_the_handed_mark(self) -> None:
         got, _, _ = self.launch(
-            "_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env; "
-            "AWS_BEARER_TOKEN_BEDROCK=mine; _ds_substrate_unset; "
-            'print -r -- "handed=${_ds_handed[*]} held=$AWS_BEARER_TOKEN_BEDROCK"',
+            "_dropset_launch_key=1234; _dropset_secrets; _dropset_bedrock_env; "
+            "AWS_BEARER_TOKEN_BEDROCK=mine; _dropset_substrate_unset; "
+            'print -r -- "handed=${_dropset_handed[*]} held=$AWS_BEARER_TOKEN_BEDROCK"',
             env=HANDED_ALL,
         )
         self.assertEqual(got.returncode, 0, got.stderr)
@@ -1194,7 +1204,7 @@ class HandoffTakeTest(unittest.TestCase):
             "DROPSET_GITHUB_MCP_PAT": "old_HANDED_STUB2",
         }
         got, calls, _ = self.launch(
-            "_ds_launch_key=1234; _ds_secrets; _ds_claude m",
+            "_dropset_launch_key=1234; _dropset_secrets; _dropset_claude m",
             env=stale,
             stubs=GATE_STUBS,
             **{"fleet.secrets_verify": "1"},
@@ -1225,11 +1235,11 @@ class StaleSchedulerRetireTest(unittest.TestCase):
             if counter is not None:
                 file.write_text(counter + "\n")
             got = run(
-                f"_DS_SUBSTRATE_DIR={shlex.quote(tmp)}; "
-                f"_ds_session_exists() {{ return {0 if exists else 1}; }}; "
+                f"_DROPSET_SUBSTRATE_DIR={shlex.quote(tmp)}; "
+                f"_dropset_session_exists() {{ return {0 if exists else 1}; }}; "
                 f'python3() {{ print -r -- "$*" >> {shlex.quote(tmp)}/probe; '
                 f"return {live_rc}; }}; "
-                f"_ds_plan_retire_stale_scheduler {day}"
+                f"_dropset_plan_retire_stale_scheduler {day}"
             )
             after = file.read_text().strip() if file.exists() else None
             probe = Path(tmp, "probe")
@@ -1261,15 +1271,15 @@ class StaleSchedulerRetireTest(unittest.TestCase):
     def test_the_pre_launch_calls_it_after_writing_its_marker(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             got = run(
-                f"_DS_SUBSTRATE_DIR={shlex.quote(tmp)}; "
-                "_ds_substrate_unset() { :; }; _ds_op_gate() { :; }; "
-                "_ds_aws_login() { :; }; _ds_upkeep() { :; }; "
-                "_ds_handoff_bedrock_read() { :; }; python3() { return 1; }; "
+                f"_DROPSET_SUBSTRATE_DIR={shlex.quote(tmp)}; "
+                "_dropset_substrate_unset() { :; }; _dropset_op_gate() { :; }; "
+                "_dropset_aws_login() { :; }; _dropset_upkeep() { :; }; "
+                "_dropset_handoff_bedrock_read() { :; }; python3() { return 1; }; "
                 "analyze() { :; }; "
-                f"_ds_plan_retire_stale_scheduler() {{ "
+                f"_dropset_plan_retire_stale_scheduler() {{ "
                 f'print -r -- "retire=$1 marker=$(test -f {shlex.quote(tmp)}/'
                 'plan-prelaunch-20261216 && print yes)"; }; '
-                "_ds_plan_prelaunch 20261216 ''"
+                "_dropset_plan_prelaunch 20261216 ''"
             )
         self.assertIn("retire=20261216 marker=yes\n", got.stdout)
 
@@ -1296,11 +1306,11 @@ class RemovedVerbsTest(unittest.TestCase):
         self.assertNotIn("OLD", got.stdout)
 
     def test_each_start_refuses_a_word_zero_or_no_substrate(self) -> None:
-        stub = '_ds_substrate_enter() { print -u2 "enter: $1"; return 1; }; '
+        stub = '_dropset_substrate_enter() { print -u2 "enter: $1"; return 1; }; '
         for role in ("task", "chore", "architect"):
             for args in ("my-thing bedrock", "0 bedrock", "999990"):
                 with self.subTest(role=role, args=args):
-                    got = run(f"{stub}_ds_{role}_start {args}", **TIERS)
+                    got = run(f"{stub}_dropset_{role}_start {args}", **TIERS)
                     self.assertEqual(got.returncode, 1)
                     self.assertIn("launch it with `issue <n>`", got.stderr)
                     self.assertNotIn("enter:", got.stderr)
@@ -1308,15 +1318,17 @@ class RemovedVerbsTest(unittest.TestCase):
 
     def test_each_start_enters_the_substrate_it_is_handed(self) -> None:
         stub = (
-            '_ds_substrate_enter() { print -u2 "enter: $1"; return 1; }; '
-            "_ds_base() { :; }; _ds_secrets() { :; }; "
+            '_dropset_substrate_enter() { print -u2 "enter: $1"; return 1; }; '
+            "_dropset_base() { :; }; _dropset_secrets() { :; }; "
         )
         with tempfile.TemporaryDirectory() as home:
             env = {"CLAUDE_CONFIG_DIR": home, "models.advisor": "claude-adv-1[1m]"}
             env.update(TIERS)
             for role in ("task", "chore", "architect"):
                 with self.subTest(role=role):
-                    got = run(f"{stub}_ds_{role}_start eng-999990 anthropic", **env)
+                    got = run(
+                        f"{stub}_dropset_{role}_start eng-999990 anthropic", **env
+                    )
                     self.assertEqual(got.returncode, 1, got.stderr)
                     self.assertIn("enter: anthropic", got.stderr)
 
@@ -1329,10 +1341,10 @@ class IssueVerbTest(unittest.TestCase):
     #: and launch nothing.
     STARTS = (
         "".join(
-            f'_ds_{role}_start() {{ print -u2 "start: {role} $*"; }}; '
+            f'_dropset_{role}_start() {{ print -u2 "start: {role} $*"; }}; '
             for role in ("task", "chore", "architect")
         )
-        + '_ds_task_resume() { print -u2 "resume: [$*]"; }; '
+        + '_dropset_task_resume() { print -u2 "resume: [$*]"; }; '
     )
 
     def issue(self, command: str, *, marker: str = "", tier: str = "", **env: str):
@@ -1356,7 +1368,7 @@ class IssueVerbTest(unittest.TestCase):
                 )
             )
             return run(
-                f"_DS_SUBSTRATE_DIR={state}; {self.STARTS}{command}",
+                f"_DROPSET_SUBSTRATE_DIR={state}; {self.STARTS}{command}",
                 CLAUDE_CONFIG_DIR=d,
                 **env,
             )
@@ -1387,10 +1399,10 @@ class IssueVerbTest(unittest.TestCase):
         a form is accepted when a start or the resume route is reached, and
         with the tag the row names."""
         reach = "".join(
-            f'_ds_{fn}() {{ print -r -- "REACHED[$1]"; }}; '
+            f'_dropset_{fn}() {{ print -r -- "REACHED[$1]"; }}; '
             for fn in ("task_start", "chore_start", "architect_start", "task_resume")
         )
-        lines = [reach, '_ds_issue_line() { REPLY="task bedrock"; }; ']
+        lines = [reach, '_dropset_issue_line() { REPLY="task bedrock"; }; ']
         for i, case in enumerate(issue_grammar.CASES):
             words = " ".join(shlex.quote(w) for w in case.words)
             lines.append(
@@ -1418,8 +1430,8 @@ class IssueVerbTest(unittest.TestCase):
     #: A start that records its marker the way the real ones do, then prints
     #: the token file beside it.
     WRITE = (
-        '_ds_{role}_start() {{ _ds_substrate_write "$1" "$2" {tier}; '
-        'print -r -- "token: $(<$_DS_SUBSTRATE_DIR/$1.token)"; }}; '
+        '_dropset_{role}_start() {{ _dropset_substrate_write "$1" "$2" {tier}; '
+        'print -r -- "token: $(<$_DROPSET_SUBSTRATE_DIR/$1.token)"; }}; '
     )
 
     def test_a_new_launch_records_its_issue_token(self) -> None:
@@ -1434,7 +1446,7 @@ class IssueVerbTest(unittest.TestCase):
             with self.subTest(line=line):
                 got = self.issue(
                     self.WRITE.format(role=role, tier=tier)
-                    + f'_ds_issue_line() {{ REPLY="{line}"; }}; issue 999995'
+                    + f'_dropset_issue_line() {{ REPLY="{line}"; }}; issue 999995'
                 )
                 self.assertEqual(got.returncode, 0, got.stderr)
                 self.assertIn(f"token: {token}\n", got.stdout)
@@ -1442,13 +1454,13 @@ class IssueVerbTest(unittest.TestCase):
     def test_a_new_launch_records_its_claude_flag(self) -> None:
         """The guard's third word becomes `<n>.claude`, `yes` or `no`."""
         write = (
-            '_ds_task_start() { _ds_substrate_write "$1" "$2"; '
-            'print -r -- "flag: $(<$_DS_SUBSTRATE_DIR/$1.claude)"; }; '
+            '_dropset_task_start() { _dropset_substrate_write "$1" "$2"; '
+            'print -r -- "flag: $(<$_DROPSET_SUBSTRATE_DIR/$1.claude)"; }; '
         )
         for line, flag in (("task bedrock claude", "yes"), ("task bedrock", "no")):
             with self.subTest(line=line):
                 got = self.issue(
-                    write + f'_ds_issue_line() {{ REPLY="{line}"; }}; issue 999995'
+                    write + f'_dropset_issue_line() {{ REPLY="{line}"; }}; issue 999995'
                 )
                 self.assertEqual(got.returncode, 0, got.stderr)
                 self.assertIn("999995: task on bedrock\n", got.stdout)
@@ -1456,22 +1468,22 @@ class IssueVerbTest(unittest.TestCase):
 
     #: A start printing the record the launch left, `none` when absent.
     SHOW = (
-        '_ds_task_start() {{ print -r -- "record: $(cat '
-        '"$_DS_SUBSTRATE_DIR/$1.servers" 2>/dev/null | tr "\\n" " ")"; }}; '
+        '_dropset_task_start() {{ print -r -- "record: $(cat '
+        '"$_DROPSET_SUBSTRATE_DIR/$1.servers" 2>/dev/null | tr "\\n" " ")"; }}; '
         "{extra}"
     )
 
     def test_the_body_line_reaches_the_record_at_first_launch(self) -> None:
         got = self.issue(
             self.SHOW.format(extra="")
-            + '_ds_issue_line() { REPLY="task bedrock claude servers=aws-docs"; }; '
+            + '_dropset_issue_line() { REPLY="task bedrock claude servers=aws-docs"; }; '
             "issue 999995"
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertIn("record: aws-docs \n", got.stdout)
 
     def test_typed_words_follow_the_body_line_and_an_unknown_name_refuses(self) -> None:
-        line = '_ds_issue_line() { REPLY="task bedrock servers=aws-docs"; }; '
+        line = '_dropset_issue_line() { REPLY="task bedrock servers=aws-docs"; }; '
         got = self.issue(self.SHOW.format(extra="") + line + "issue 999995 +linear")
         self.assertIn("record: aws-docs linear \n", got.stdout)
         got = self.issue(self.SHOW.format(extra="") + line + "issue 999995 -aws-docs")
@@ -1483,9 +1495,9 @@ class IssueVerbTest(unittest.TestCase):
 
     def test_a_reopen_adds_to_the_record_and_a_bare_reopen_keeps_it(self) -> None:
         show = (
-            '_ds_task_resume() { print -r -- "resume: $(cat '
-            '"$_DS_SUBSTRATE_DIR/999995.servers" 2>/dev/null | tr "\\n" " ")"; }; '
-            "_ds_issue_recorded() { return 0; }; "
+            '_dropset_task_resume() { print -r -- "resume: $(cat '
+            '"$_DROPSET_SUBSTRATE_DIR/999995.servers" 2>/dev/null | tr "\\n" " ")"; }; '
+            "_dropset_issue_recorded() { return 0; }; "
         )
         got = self.issue(
             show + "issue 999995 +aws-docs; issue 999995", marker="bedrock"
@@ -1503,10 +1515,10 @@ class IssueVerbTest(unittest.TestCase):
         for verb in ("schedule", "curate", "analyze"):
             with self.subTest(verb=verb):
                 got = self.issue(
-                    "_ds_handoff_take() { :; }; _ds_dev_notice() { :; }; "
-                    '_ds_dev_role_run() { shift; "$@"; }; '
-                    '_ds_daily_role() { print -r -- "role: $* [$_ds_mcp_edits]"; }; '
-                    '_ds_analyze() { print -r -- "role: analyze $* [$_ds_mcp_edits]"; }; '
+                    "_dropset_handoff_take() { :; }; _dropset_dev_notice() { :; }; "
+                    '_dropset_dev_role_run() { shift; "$@"; }; '
+                    '_dropset_daily_role() { print -r -- "role: $* [$_dropset_mcp_edits]"; }; '
+                    '_dropset_analyze() { print -r -- "role: analyze $* [$_dropset_mcp_edits]"; }; '
                     f"{verb} bedrock +aws-docs -linear"
                 )
                 self.assertEqual(got.returncode, 0, got.stderr)
@@ -1518,10 +1530,10 @@ class IssueVerbTest(unittest.TestCase):
         but not the token: the launch's token is what the money was spent as."""
         got = self.issue(
             self.WRITE.format(role="architect", tier="advisor")
-            + "_ds_issue_recorded() { return 0; }; "
-            + 'print -r -- Architect/Bedrock >| "$_DS_SUBSTRATE_DIR/999995.token"; '
-            + '_ds_issue_line() { REPLY="task anthropic claude"; }; issue 999995; '
-            + '[[ -e "$_DS_SUBSTRATE_DIR/999995.claude" ]] || print -r -- "no flag"',
+            + "_dropset_issue_recorded() { return 0; }; "
+            + 'print -r -- Architect/Bedrock >| "$_DROPSET_SUBSTRATE_DIR/999995.token"; '
+            + '_dropset_issue_line() { REPLY="task anthropic claude"; }; issue 999995; '
+            + '[[ -e "$_DROPSET_SUBSTRATE_DIR/999995.claude" ]] || print -r -- "no flag"',
             marker="bedrock",
             tier="advisor",
         )
@@ -1536,7 +1548,7 @@ class IssueVerbTest(unittest.TestCase):
             role, substrate = line.split()
             with self.subTest(line=line):
                 got = self.issue(
-                    f'_ds_issue_line() {{ REPLY="{line}"; }}; issue eng-999995'
+                    f'_dropset_issue_line() {{ REPLY="{line}"; }}; issue eng-999995'
                 )
                 self.assertEqual(got.returncode, 0, got.stderr)
                 self.assertIn(f"999995: {role} on {substrate}\n", got.stdout)
@@ -1547,8 +1559,10 @@ class IssueVerbTest(unittest.TestCase):
         self,
     ) -> None:
         """The marker wins over the title, whichever role wrote it."""
-        title = '_ds_issue_line() { print -u2 "title read"; REPLY="chore bedrock"; }; '
-        recorded = "_ds_issue_recorded() { return 0; }; "
+        title = (
+            '_dropset_issue_line() { print -u2 "title read"; REPLY="chore bedrock"; }; '
+        )
+        recorded = "_dropset_issue_recorded() { return 0; }; "
         # An architect reopens by its computed id on the recorded substrate,
         # with no title-read flag.
         for tier, marker, role, route in (
@@ -1576,13 +1590,15 @@ class IssueVerbTest(unittest.TestCase):
     def transcript(role: str) -> str:
         return (
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/x"; '
-            f': >| "$CLAUDE_CONFIG_DIR/projects/x/$(_ds_topic_sid {role} 999995).jsonl"; '
+            f': >| "$CLAUDE_CONFIG_DIR/projects/x/$(_dropset_topic_sid {role} 999995).jsonl"; '
         )
 
     def test_a_live_computed_id_session_reopens(self) -> None:
         """The real check: a chore's or an architect's transcript under its
         computed id is a recorded session, whatever its worktree's state."""
-        title = '_ds_issue_line() { print -u2 "title read"; REPLY="task bedrock"; }; '
+        title = (
+            '_dropset_issue_line() { print -u2 "title read"; REPLY="task bedrock"; }; '
+        )
         for tier, role in (("helper", "chore"), ("advisor", "architect")):
             with self.subTest(role=role):
                 got = self.issue(
@@ -1598,7 +1614,7 @@ class IssueVerbTest(unittest.TestCase):
         """No transcript for a chore's or an architect's computed id, and the
         real resolver finding no session for a task marker: each reads the
         title, none picks."""
-        title = '_ds_issue_line() { REPLY="architect bedrock"; }; '
+        title = '_dropset_issue_line() { REPLY="architect bedrock"; }; '
         for tier in ("helper", "advisor", ""):
             with self.subTest(tier=tier or "executor"):
                 got = self.issue(title + "issue 999995", marker="bedrock", tier=tier)
@@ -1610,7 +1626,7 @@ class IssueVerbTest(unittest.TestCase):
     def test_a_resolver_with_no_answer_refuses(self) -> None:
         """A task marker the resolver could not judge starts nothing."""
         got = self.issue(
-            '_ds_issue_line() { print -u2 "title read"; REPLY="task bedrock"; }; '
+            '_dropset_issue_line() { print -u2 "title read"; REPLY="task bedrock"; }; '
             "python3() { return 2; }; issue 999995",
             marker="bedrock",
         )
@@ -1623,7 +1639,7 @@ class IssueVerbTest(unittest.TestCase):
     def test_an_unreadable_title_refuses_a_new_session(self) -> None:
         """The real guard, with no key to read the title by."""
         got = self.issue(
-            "_ds_secrets() { :; }; issue 999995", DROPSET_LINEAR_API_KEY=""
+            "_dropset_secrets() { :; }; issue 999995", DROPSET_LINEAR_API_KEY=""
         )
         self.assertEqual(got.returncode, 1)
         self.assertIn("issue: refusing ENG-999995 — title not read", got.stderr)
@@ -1633,8 +1649,8 @@ class IssueVerbTest(unittest.TestCase):
     def test_a_refused_title_signs_the_1password_cli_out(self) -> None:
         """No launch follows a refusal to sign out, so the refusal does."""
         got = self.issue(
-            '_ds_op_signout() { print -u2 "signed out"; }; '
-            "_ds_secrets() { :; }; issue 999995",
+            '_dropset_op_signout() { print -u2 "signed out"; }; '
+            "_dropset_secrets() { :; }; issue 999995",
             DROPSET_LINEAR_API_KEY="",
         )
         self.assertEqual(got.returncode, 1)
@@ -1643,51 +1659,56 @@ class IssueVerbTest(unittest.TestCase):
 
 
 class IssueRefusalSignoutTest(unittest.TestCase):
-    """Every refusal `issue <n>` makes before `_ds_claude` signs the
+    """Every refusal `issue <n>` makes before `_dropset_claude` signs the
     1Password CLI out exactly once, through the verb's one exit path, with
     the real start internals running."""
 
     #: A sign-out that, like the real one, acts only on a pending read; the
     #: rest pass, so each case below breaks exactly one step.
     STUBS = (
-        "_ds_op_signout() { [[ -n $_DS_OP_READ ]] || return 0; "
-        '_DS_OP_READ=""; print -u2 "signed out"; }; '
-        "_ds_base() { :; }; _ds_secrets() { :; }; _ds_substrate_enter() { :; }; "
-        "_ds_model_probe() { :; }; _ds_claude() { print -u2 launched; }; "
-        "_ds_claude_pooled() { print -u2 launched; }; _ds_session() { print -u2 launched; }; "
+        "_dropset_op_signout() { [[ -n $_DROPSET_OP_READ ]] || return 0; "
+        '_DROPSET_OP_READ=""; print -u2 "signed out"; }; '
+        "_dropset_base() { :; }; _dropset_secrets() { :; }; _dropset_substrate_enter() { :; }; "
+        "_dropset_model_probe() { :; }; _dropset_claude() { print -u2 launched; }; "
+        "_dropset_claude_pooled() { print -u2 launched; }; _dropset_session() { print -u2 launched; }; "
     )
 
     #: A new launch's title read, as a 1Password read that ran.
-    TITLE = '_ds_issue_line() {{ _DS_OP_READ=1; REPLY="{line}"; }}; '
+    TITLE = '_dropset_issue_line() {{ _DROPSET_OP_READ=1; REPLY="{line}"; }}; '
 
     CASES = (
         ("task, unresolved tier", "task bedrock", "", {"models.executor": ""}),
-        ("task, base-repo refusal", "task bedrock", "_ds_base() { return 1; }; ", {}),
+        (
+            "task, base-repo refusal",
+            "task bedrock",
+            "_dropset_base() { return 1; }; ",
+            {},
+        ),
         (
             "task, substrate-enter refusal",
             "task bedrock",
-            "_ds_substrate_enter() { return 1; }; ",
+            "_dropset_substrate_enter() { return 1; }; ",
             {},
         ),
-        ("task, no session id", "task bedrock", "_ds_new_sid() { :; }; ", {}),
+        ("task, no session id", "task bedrock", "_dropset_new_sid() { :; }; ", {}),
         ("chore, unresolved tier", "chore bedrock", "", {"models.helper": ""}),
         (
             "chore, substrate-enter refusal",
             "chore bedrock",
-            "_ds_substrate_enter() { return 1; }; ",
+            "_dropset_substrate_enter() { return 1; }; ",
             {},
         ),
         (
             "chore, model probe refusal",
             "chore bedrock",
-            "_ds_model_probe() { return 1; }; ",
+            "_dropset_model_probe() { return 1; }; ",
             {},
         ),
         ("architect, unresolved tier", "architect bedrock", "", {}),
         (
             "architect, substrate-enter refusal",
             "architect bedrock",
-            "_ds_substrate_enter() { return 1; }; ",
+            "_dropset_substrate_enter() { return 1; }; ",
             {"models.advisor": "claude-adv-1[1m]"},
         ),
         ("no launch role", "bogus bedrock", "", {}),
@@ -1700,7 +1721,7 @@ class IssueRefusalSignoutTest(unittest.TestCase):
             if marker:
                 (state / "999995").write_text("bedrock\n")
             return run(
-                f"_DS_SUBSTRATE_DIR={state}; {self.STUBS}{command}",
+                f"_DROPSET_SUBSTRATE_DIR={state}; {self.STUBS}{command}",
                 CLAUDE_CONFIG_DIR=d,
                 **{**TIERS, **env},
             )
@@ -1719,7 +1740,9 @@ class IssueRefusalSignoutTest(unittest.TestCase):
                 self.assert_signed_out_once(got)
 
     def test_a_refused_title_signs_out(self) -> None:
-        got = self.issue("_ds_issue_line() { _DS_OP_READ=1; return 1; }; issue 999995")
+        got = self.issue(
+            "_dropset_issue_line() { _DROPSET_OP_READ=1; return 1; }; issue 999995"
+        )
         self.assert_signed_out_once(got)
 
     def test_a_reopen_refusal_after_a_read_signs_out(self) -> None:
@@ -1736,8 +1759,8 @@ class IssueRefusalSignoutTest(unittest.TestCase):
         ):
             with self.subTest(name):
                 got = self.issue(
-                    "_ds_issue_recorded() { return 0; }; "
-                    "_ds_substrate_enter() { _DS_OP_READ=1; }; "
+                    "_dropset_issue_recorded() { return 0; }; "
+                    "_dropset_substrate_enter() { _DROPSET_OP_READ=1; }; "
                     f'python3() {{ [[ "$*" == *resolve_session.py* ]] && {verdict}; }}; '
                     "issue 999995",
                     marker=True,
@@ -1749,8 +1772,8 @@ class IssueRefusalSignoutTest(unittest.TestCase):
     def test_a_launch_signs_out_only_in_the_launcher(self) -> None:
         """After a launch the exit path finds no pending read: one sign-out."""
         got = self.issue(
-            "_ds_claude() { _ds_op_signout; print -u2 launched; }; "
-            "_ds_session() { _ds_claude; }; "
+            "_dropset_claude() { _dropset_op_signout; print -u2 launched; }; "
+            "_dropset_session() { _dropset_claude; }; "
             + self.TITLE.format(line="chore bedrock")
             + "issue 999995"
         )
@@ -1763,7 +1786,7 @@ class FleetVerbTest(unittest.TestCase):
     """`fleet` hands each accepted form to the resume tool, and only those."""
 
     STUBS = (
-        "_ds_base() { :; }; _ds_secrets() { :; }; _ds_op_signout() { :; }; "
+        "_dropset_base() { :; }; _dropset_secrets() { :; }; _dropset_op_signout() { :; }; "
         'python3() { print -r -- "tool ${@:2}"; }; '
     )
 
@@ -1786,9 +1809,9 @@ class FleetVerbTest(unittest.TestCase):
 
     #: The tool stub reports the hand-over variable without printing it.
     HANDOVER_STUBS = (
-        "_ds_base() { :; }; _ds_secrets() { :; }; _ds_op_signout() { :; }; "
-        'python3() { print -r -- "tool handover=${_DS_HANDOFF_BEDROCK:+set}'
-        ' type=${(t)_DS_HANDOFF_BEDROCK}"; }; '
+        "_dropset_base() { :; }; _dropset_secrets() { :; }; _dropset_op_signout() { :; }; "
+        'python3() { print -r -- "tool handover=${_DROPSET_HANDOFF_BEDROCK:+set}'
+        ' type=${(t)_DROPSET_HANDOFF_BEDROCK}"; }; '
     )
 
     def fleet(self, words: str, **env: str) -> tuple[str, list[str]]:
@@ -1797,7 +1820,7 @@ class FleetVerbTest(unittest.TestCase):
             got = run(
                 self.HANDOVER_STUBS
                 + f"fleet {words}; "
-                + 'print -r -- "after=${_DS_HANDOFF_BEDROCK:+set}"',
+                + 'print -r -- "after=${_DROPSET_HANDOFF_BEDROCK:+set}"',
                 **stub,
                 **OP_REFS,
                 **{"OP_VALUE": "bedrock_HANDED_STUB9", **env},
@@ -1854,9 +1877,9 @@ class ClassStampTest(unittest.TestCase):
             if recorded is not None:
                 Path(state, f"{key}.class").write_text(recorded)
             got = run(
-                f'_DS_SUBSTRATE_DIR={state}; _ds_class_key={key}; _ds_class="{cls}"; '
+                f'_DROPSET_SUBSTRATE_DIR={state}; _dropset_class_key={key}; _dropset_class="{cls}"; '
                 'claude() { zmodload zsh/system; print -r -- "pid=$sysparams[pid]"; }; '
-                "_ds_claude m"
+                "_dropset_claude m"
             )
             self.assertEqual(got.returncode, 0, got.stderr)
             pid = got.stdout.split("pid=")[1].split()[0]
@@ -1888,8 +1911,8 @@ class ClassStampTest(unittest.TestCase):
                 [
                     "zsh",
                     "-fc",
-                    f'source "$1" || exit 9; {MCP_STUB}; _DS_SUBSTRATE_DIR={state}; '
-                    "_ds_class_key=7; _ds_class=free; _ds_claude m",
+                    f'source "$1" || exit 9; {MCP_STUB}; _DROPSET_SUBSTRATE_DIR={state}; '
+                    "_dropset_class_key=7; _dropset_class=free; _dropset_claude m",
                     "zsh",
                     str(INIT),
                 ],
@@ -1946,7 +1969,7 @@ class McpServerSetTest(unittest.TestCase):
             # never the operator's.
             'source "$1" 2>/dev/null; '
             f"{WORKTREE_STUB}; "
-            f"_DS_REPO='{self.ROOT}'; _DS_SUBSTRATE_DIR='{self.state}'; "
+            f"_DROPSET_REPO='{self.ROOT}'; _DROPSET_SUBSTRATE_DIR='{self.state}'; "
             'claude() { print -r -- "ARGS=$*"; }; ' + body,
             CLAUDE_CONFIG_DIR=str(self.home),
             # The knobs' manifest defaults, over an empty scratch dev config.
@@ -1962,7 +1985,9 @@ class McpServerSetTest(unittest.TestCase):
         return json.loads(Path(self.state, "mcp", f"{name}.json").read_text())
 
     def test_a_task_launch_passes_the_strict_pair_and_its_set(self) -> None:
-        got = self.launch("_ds_mcp_role=task; _ds_class_key=3006; _ds_claude m -n x")
+        got = self.launch(
+            "_dropset_mcp_role=task; _dropset_class_key=3006; _dropset_claude m -n x"
+        )
         self.assertEqual(got.returncode, 0, got.stderr)
         set_file = str(Path(self.state, "mcp", "3006.json"))
         self.assertEqual(
@@ -1973,13 +1998,15 @@ class McpServerSetTest(unittest.TestCase):
         self.assertIn("MCP servers: (none)", got.stderr)
 
     def test_an_architect_launch_loads_no_mcp_server(self) -> None:
-        got = self.launch("_ds_mcp_role=architect; _ds_class_key=7; _ds_claude m")
+        got = self.launch(
+            "_dropset_mcp_role=architect; _dropset_class_key=7; _dropset_claude m"
+        )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(self.args(got)[:2], ["--strict-mcp-config", "--mcp-config"])
         self.assertEqual(self.held("7"), {"mcpServers": {}})
 
     def test_a_launch_naming_no_role_refuses(self) -> None:
-        got = self.launch("_ds_claude m")
+        got = self.launch("_dropset_claude m")
         self.assertEqual(got.returncode, 1)
         self.assertNotIn("ARGS=", got.stdout)
         self.assertIn("names no MCP role", got.stderr)
@@ -1993,7 +2020,7 @@ class McpServerSetTest(unittest.TestCase):
             'python3() { if [[ "$2" == write ]]; then '
             f"print -r -- \"{forged}\"$'\\t'github; "
             'else command python3 "$@"; fi; }; '
-            "_ds_mcp_role=task; _ds_class_key=3006; _ds_claude m"
+            "_dropset_mcp_role=task; _dropset_class_key=3006; _dropset_claude m"
         )
         self.assertEqual(got.returncode, 1)
         self.assertNotIn("ARGS=", got.stdout)
@@ -2004,30 +2031,30 @@ class McpServerSetTest(unittest.TestCase):
             with self.subTest(line=line):
                 got = self.launch(
                     f"python3() {{ print -r -- $'{line}'; }}; "
-                    "_ds_mcp_role=task; _ds_class_key=3006; _ds_claude m"
+                    "_dropset_mcp_role=task; _dropset_class_key=3006; _dropset_claude m"
                 )
                 self.assertEqual(got.returncode, 1)
                 self.assertNotIn("ARGS=", got.stdout)
                 self.assertIn("wrote no set file", got.stderr)
 
     def test_a_chore_reopened_through_task_resume_takes_the_chore_set(self) -> None:
-        # The real `_ds_task_resume` hands off to the real `_ds_chore_start`,
-        # whose own `local _ds_mcp_role=chore` must win over the caller's.
+        # The real `_dropset_task_resume` hands off to the real `_dropset_chore_start`,
+        # whose own `local _dropset_mcp_role=chore` must win over the caller's.
         got = self.launch(
-            "_ds_resume_tier() { print helper; }; "
-            "_ds_substrate_read() { print anthropic; }; "
-            "_ds_tier() { print m; print anthropic; }; "
-            "_ds_substrate_enter() { :; }; _ds_substrate_write() { :; }; "
-            "_ds_session() { _ds_claude m; }; "
-            "_ds_task_resume 7"
+            "_dropset_resume_tier() { print helper; }; "
+            "_dropset_substrate_read() { print anthropic; }; "
+            "_dropset_tier() { print m; print anthropic; }; "
+            "_dropset_substrate_enter() { :; }; _dropset_substrate_write() { :; }; "
+            "_dropset_session() { _dropset_claude m; }; "
+            "_dropset_task_resume 7"
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(self.held("7"), {"mcpServers": {}})
 
     def test_the_picker_passes_the_task_set(self) -> None:
         got = self.launch(
-            "_ds_subscription_guard() { :; }; _ds_secrets() { :; }; "
-            "_ds_secrets_gate() { :; }; _ds_op_signout() { :; }; _ds_task_resume"
+            "_dropset_subscription_guard() { :; }; _dropset_secrets() { :; }; "
+            "_dropset_secrets_gate() { :; }; _dropset_op_signout() { :; }; _dropset_task_resume"
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(self.args(got)[:2], ["--strict-mcp-config", "--mcp-config"])
@@ -2035,26 +2062,26 @@ class McpServerSetTest(unittest.TestCase):
         self.assertEqual(self.held("picker"), {"mcpServers": {}})
 
     def daily(self, words: str, cycles: int) -> subprocess.CompletedProcess:
-        """The real `_ds_daily_role` for `curate`, its gates, session start and
+        """The real `_dropset_daily_role` for `curate`, its gates, session start and
         login stubbed; the stub session asks for a relaunch until `cycles`
         have run. Each `mcp_server_set.py` call is logged to `self.log`."""
         self.log = Path(self.state.parent, "calls.log")
         return self.launch(
             # `md5`, which names the session id, lives in /sbin on macOS.
             "PATH=$PATH:/sbin:/usr/sbin; "
-            "_ds_op_gate() { :; }; _ds_live_guard() { :; }; "
-            "_ds_session_exists() { return 1; }; _ds_iterm_role() { :; }; "
-            "_ds_relaunch_knobs() { :; }; _ds_stray_transcript() { :; }; "
-            "_ds_tier() { print m; print bedrock; }; "
-            "_ds_substrate_enter() { export CLAUDE_CODE_USE_BEDROCK=1 "
+            "_dropset_op_gate() { :; }; _dropset_live_guard() { :; }; "
+            "_dropset_session_exists() { return 1; }; _dropset_iterm_role() { :; }; "
+            "_dropset_relaunch_knobs() { :; }; _dropset_stray_transcript() { :; }; "
+            "_dropset_tier() { print m; print bedrock; }; "
+            "_dropset_substrate_enter() { export CLAUDE_CODE_USE_BEDROCK=1 "
             "ANTHROPIC_MODEL=m; }; "
-            f'n=0; _ds_session() {{ print -r -- "SESSION $1"; (( ++n < {cycles} )) '
-            '&& : >| "$_DS_SUBSTRATE_DIR/curate-cycle-pending"; return 0; }; '
+            f'n=0; _dropset_session() {{ print -r -- "SESSION $1"; (( ++n < {cycles} )) '
+            '&& : >| "$_DROPSET_SUBSTRATE_DIR/curate-cycle-pending"; return 0; }; '
             'python3() { case "$1" in '
             "*daily_cycle.py) return 1;; "
             f'*mcp_server_set.py) print -r -- "$*" >> {self.log};; esac; '
             'command python3 "$@"; }; '
-            f"_ds_mcp_edits=({words}); _ds_daily_role curate curate; rc=$?; "
+            f"_dropset_mcp_edits=({words}); _dropset_daily_role curate curate; rc=$?; "
             'print -r -- "RC=$rc BEDROCK=${CLAUDE_CODE_USE_BEDROCK-unset}"'
         )
 
@@ -2105,15 +2132,15 @@ class McpServerSetTest(unittest.TestCase):
     def test_every_launch_entry_names_its_role(self) -> None:
         text = INIT.read_text()
         for fn, role in (
-            ("_ds_task_start", "task"),
-            ("_ds_task_resume", "task"),
-            ("_ds_chore_start", "chore"),
-            ("_ds_architect_start", "architect"),
-            ("_ds_analyze", "analyze"),
-            ("_ds_daily_role", '"$verb"'),
+            ("_dropset_task_start", "task"),
+            ("_dropset_task_resume", "task"),
+            ("_dropset_chore_start", "chore"),
+            ("_dropset_architect_start", "architect"),
+            ("_dropset_analyze", "analyze"),
+            ("_dropset_daily_role", '"$verb"'),
         ):
             body = text.split(f"\n{fn}() {{\n", 1)[1].split("\n}\n", 1)[0]
-            self.assertIn(f"_ds_mcp_role={role}", body, fn)
+            self.assertIn(f"_dropset_mcp_role={role}", body, fn)
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ the file.
   ``require`` call (bare, aliased or on an instance) whose literal key starts
   with a manifest section; every key a ``dev_config.py shell`` / ``get``
   command names in the shell init or a skill; and every literal key of a
-  ``_ds_cfg`` call in the shell init, its backslash continuations joined.
+  ``_dropset_cfg`` call in the shell init, its backslash continuations joined.
   Any other call split across lines is not seen; a non-config call shaped
   like one (``d.get("models.x")``) in an importing file reports an unknown
   key, failing loud rather than open;
@@ -130,9 +130,13 @@ PY_ANY = re.compile(rf"""\b(?:get|require)\(\s*["']({KEY})["']""")
 #: The keys after a CLI call, up to a redirect, comment or separator. A quote
 #: does not stop it: a key may be quoted, and `"$(...)"` already ends at `)`.
 CLI_CALL = re.compile(r"""dev_config\.py["']?\s+(?:shell|get)\s+([^\n;|&)`<>#]*)""")
-#: The shell init's own reader helper, ``_ds_cfg <key>...`` (``_dropset_cfg``
-#: once the internal prefix is renamed), whose keys are what it reads.
-SHELL_CALL = re.compile(r"""\b_(?:ds|dropset)_cfg\s+([^\n;|&)`<>#]*)""")
+#: The shell init's own reader helper, ``_dropset_cfg <key>...``, whose keys
+#: are what it reads.
+SHELL_CALL = re.compile(r"""\b_dropset_cfg\s+([^\n;|&)`<>#]*)""")
+#: The retired short prefix, as a function / variable name (``_x_``) or an
+#: exported name (a bare leading one, never ``.DS_Store``). Written with
+#: bracketed letters so this file does not itself hold the spelling.
+RETIRED_PREFIX = re.compile(r"_[d][s]_|_[D][S]_|(?<![\w.])[D][S]_(?!Store)")
 CLI_KEY = re.compile(rf"(?<![\w.-])({KEY})(?![\w.])")
 #: What a profile that still sets a launcher-set name is told to do, beside the
 #: failure: the work of the attended chore that removes the line.
@@ -230,9 +234,16 @@ class Reads:
     """Getter sites per key."""
 
     getters: dict[str, list[str]] = field(default_factory=dict)
+    #: ``path:line`` of each name still carrying the retired prefix.
+    prefixed: list[str] = field(default_factory=list)
 
     def getter(self, key: str, where: str) -> None:
         self.getters.setdefault(key, []).append(where)
+
+    def prefix_sites(self, rel: Path, text: str) -> None:
+        for n, line in enumerate(text.splitlines(), 1):
+            if RETIRED_PREFIX.search(line):
+                self.prefixed.append(f"{rel}:{n}")
 
 
 def _lines(path: Path, comments: str | None):
@@ -269,6 +280,7 @@ def scan(root: Path, manifest: Manifest) -> Reads:
     for rel in SHELL_FILES:
         if not (root / rel).exists():
             continue
+        reads.prefix_sites(rel, (root / rel).read_text(encoding="utf-8"))
         for n, line in _joined(_lines(root / rel, "#")):
             for key in _cli_keys(line, (CLI_CALL, SHELL_CALL)):
                 reads.getter(key, f"{rel}:{n}")
@@ -278,6 +290,7 @@ def scan(root: Path, manifest: Manifest) -> Reads:
                 continue
             rel = path.relative_to(root)
             text = path.read_text(encoding="utf-8")
+            reads.prefix_sites(rel, text)
             imports = PY_IMPORT.search(text) is not None
             for n, line in enumerate(text.splitlines(), 1):
                 where = f"{rel}:{n}"
@@ -292,6 +305,7 @@ def scan(root: Path, manifest: Manifest) -> Reads:
                     reads.getter(key, where)
     for path in sorted((root / SKILLS_DIR).rglob("*.md")):
         rel = path.relative_to(root)
+        reads.prefix_sites(rel, path.read_text(encoding="utf-8"))
         for n, line in _lines(path, None):
             for key in _cli_keys(line):
                 reads.getter(key, f"{rel}:{n}")
@@ -301,6 +315,8 @@ def scan(root: Path, manifest: Manifest) -> Reads:
 def static_problems(root: Path, manifest: Manifest, reads: Reads) -> list[str]:
     rows = manifest.rows
     problems: list[str] = []
+    for site in reads.prefixed:
+        problems.append(f"retired prefix: the old short prefix is named ({site})")
     for key in sorted(reads.getters):
         if key not in rows:
             problems.append(f"unknown key: {key} ({reads.getters[key][0]})")

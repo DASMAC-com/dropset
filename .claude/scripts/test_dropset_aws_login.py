@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # cspell:word testverb
 # cspell:word EFGH
-"""`_ds_aws_login` — the AWS login gate the daily-role verbs launch behind.
+"""`_dropset_aws_login` — the AWS login gate the daily-role verbs launch behind.
 
 Every case stubs `aws` as a shell function, so no case can trigger a real
 interactive browser login. That is the whole reason this suite exists in this
@@ -30,7 +30,7 @@ INIT = Path(__file__).resolve().parents[1] / "shell" / "init.zsh"
 
 # No case may reach a real iTerm tab, whatever it forgets to stub: inherited by
 # every zsh this spawns (`iterm_api.DISABLED_ENV`).
-os.environ["DS_ITERM_DISABLED"] = "1"
+os.environ["DROPSET_ITERM_DISABLED"] = "1"
 
 # Resolved once, ABSOLUTELY, because the absent-CLI cases empty `PATH` to hide
 # `aws` — and a bare "zsh" in the argv would then not be found either, failing
@@ -143,9 +143,9 @@ class GateHarness(unittest.TestCase):
         config=None,
         stub=True,
     ):
-        """Run `_ds_aws_login` against the stub and return (rc, recorded calls)."""
+        """Run `_dropset_aws_login` against the stub and return (rc, recorded calls)."""
         body = _STUB + _OPEN_STUB if stub else ""
-        script = 'source "%s" 2>/dev/null; %s_ds_aws_login testverb' % (INIT, body)
+        script = 'source "%s" 2>/dev/null; %s_dropset_aws_login testverb' % (INIT, body)
         child_env = hermetic_env(
             f"{self.calls}.claude-home",
             env={
@@ -493,19 +493,19 @@ class TheGateActuallyGates(unittest.TestCase):
         self.calls.touch()
 
     def _run_verb(self, verb, *, sts_rc, login_rc=0, post_login_sts_rc=0):
-        # `_ds_subscription_guard` and the launcher are both stubbed: this case is about
+        # `_dropset_subscription_guard` and the launcher are both stubbed: this case is about
         # the gate's effect on the launch, and nothing else. `schedule` reaches
-        # `_ds_session` directly (its cycle loop computes the id). The substrate dir is pointed at
+        # `_dropset_session` directly (its cycle loop computes the id). The substrate dir is pointed at
         # this case's temp dir, since the cycle loop clears its marker there
         # and must never touch the base checkout's live one.
         script = (
             'source "%s" 2>/dev/null; %s'
-            '_DS_SUBSTRATE_DIR="$CALLS.state"; '
-            "_ds_subscription_guard() { : }; "
+            '_DROPSET_SUBSTRATE_DIR="$CALLS.state"; '
+            "_dropset_subscription_guard() { : }; "
             # The scheduler's own gate, on a warm day; the pre-launch's gate is
             # `test_daily_cycle_loop.PreLaunch`'s.
-            "_ds_plan_fresh_day() { return 1 }; "
-            '_ds_session() { print -r -- "1|LAUNCHED" >> "$CALLS" }; '
+            "_dropset_plan_fresh_day() { return 1 }; "
+            '_dropset_session() { print -r -- "1|LAUNCHED" >> "$CALLS" }; '
             "%s" % (INIT, _STUB, verb)
         )
         child_env = hermetic_env(
@@ -567,41 +567,41 @@ class GatedVerbSurface(unittest.TestCase):
     def test_plan_is_gated(self):
         # `schedule` spells the refusal as an `if !` so it can undo a Bedrock
         # launch's exports first.
-        self.assertIn("if ! _ds_aws_login 'schedule'; then", self.source)
+        self.assertIn("if ! _dropset_aws_login 'schedule'; then", self.source)
 
     def test_the_gate_runs_after_the_subscription_guard(self):
         # Ordering matters: the subscription guard clears an `AWS_REGION` inherited from a
         # previous `task` in the same tab, and the AWS CLI reads that variable, so
         # probing first would probe the Bedrock launcher's environment. `schedule`
-        # reaches the guard through `_ds_substrate_enter` in the shared
-        # `_ds_daily_role` body, which also carries its `bedrock` override.
-        guard = self.source.index('_ds_substrate_enter "$substrate" "$verb"')
-        gate = self.source.index("if ! _ds_aws_login 'schedule'; then")
+        # reaches the guard through `_dropset_substrate_enter` in the shared
+        # `_dropset_daily_role` body, which also carries its `bedrock` override.
+        guard = self.source.index('_dropset_substrate_enter "$substrate" "$verb"')
+        gate = self.source.index("if ! _dropset_aws_login 'schedule'; then")
         self.assertLess(guard, gate, "schedule probes before clearing the env")
         # The pre-launch probes in the operator's own environment too: it
         # clears inherited Bedrock exports before its gate.
-        body = self.source.index("_ds_plan_prelaunch() {")
-        unset = self.source.index("_ds_substrate_unset", body)
-        early = self.source.index("_ds_aws_login 'dev' || return 1", body)
+        body = self.source.index("_dropset_plan_prelaunch() {")
+        unset = self.source.index("_dropset_substrate_unset", body)
+        early = self.source.index("_dropset_aws_login 'dev' || return 1", body)
         self.assertLess(unset, early, "the pre-launch probes before clearing")
 
     def test_architect_is_deliberately_not_gated(self):
         # It argues design rather than reading cost data, and a browser login is a
         # poor thing to stand between the operator and a design thought.
-        self.assertNotIn("_ds_aws_login 'architect'", self.source)
+        self.assertNotIn("_dropset_aws_login 'architect'", self.source)
 
     def test_curate_is_deliberately_not_gated(self):
         # The curator reads no cost data: the gate sits behind the scheduler's
         # kind in the shared body, and nowhere else.
-        self.assertNotIn("_ds_aws_login 'curate'", self.source)
+        self.assertNotIn("_dropset_aws_login 'curate'", self.source)
         # The shared body's gate call sits INSIDE the scheduler-only guard,
         # before its fi; the only other is `dev`'s pre-launch.
         guard = self.source.index('if [[ "$kind" == schedule ]]; then')
-        gate = self.source.index("if ! _ds_aws_login 'schedule'; then")
+        gate = self.source.index("if ! _dropset_aws_login 'schedule'; then")
         close = self.source.index("\n  fi\n", guard)
-        self.assertEqual(self.source.count("_ds_aws_login 'schedule'"), 1)
-        self.assertEqual(self.source.count("_ds_aws_login 'dev'"), 1)
-        self.assertIn("_ds_aws_login 'dev' || return 1", self.source)
+        self.assertEqual(self.source.count("_dropset_aws_login 'schedule'"), 1)
+        self.assertEqual(self.source.count("_dropset_aws_login 'dev'"), 1)
+        self.assertIn("_dropset_aws_login 'dev' || return 1", self.source)
         self.assertLess(guard, gate)
         self.assertLess(gate, close)
 

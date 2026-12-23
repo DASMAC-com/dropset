@@ -31,7 +31,7 @@ inheriting it. A behavior the operator's own copy had is evidence of
 intent, not merely a difference to adjudicate: dropping one wants an
 explicit ask rather than a recorded rationale. The `cdds` pull is such a
 behavior — entering the repo means having current code — so it lives in
-`_ds_pull` and every verb inherits it.
+`_dropset_pull` and every verb inherits it.
 
 **What cannot ride this file:** the guard hooks' `settings.json` wiring.
 That is JSON read by the harness, not shell read by zsh, so sourcing
@@ -87,8 +87,8 @@ answer refuses. Nothing recorded: the title is read
 malformed bracket or an unreadable title **refuses the new session**,
 naming the fix. Before it starts, it prints the line it resolved
 (`2491: architect on anthropic`, or `… (reopen)`), then calls the
-role's start internal (`_ds_task_start`, `_ds_chore_start`,
-`_ds_architect_start`, each taking the number and the substrate), so
+role's start internal (`_dropset_task_start`, `_dropset_chore_start`,
+`_dropset_architect_start`, each taking the number and the substrate), so
 tier, worktree, initial prompt, session-id seed and admission class
 follow the role. `issue resume` is the picker, secrets gate and
 subscription guard included, and still reaches a session whose worktree
@@ -343,7 +343,7 @@ task's changed lines, cleared when none), which the digest stores beside
 the actual; it is not the per-session exit estimate below.
 
 **A per-session record sits beside the tag marker.** Every new session
-of every verb — `_ds_session` (`schedule`, `curate`, an architect,
+of every verb — `_dropset_session` (`schedule`, `curate`, an architect,
 a chore) and a task's own launch, which passes a fresh
 `--session-id` — writes `sessions/<session-id>` holding `bedrock` or
 `anthropic`, decided by whether `CLAUDE_CODE_USE_BEDROCK` is set. It
@@ -373,7 +373,7 @@ failure legible. A handed token is the secrets gate's to probe, a
 `chore` or `analyze` launch probes the model itself, and `models check`
 diagnoses by hand.
 
-All of it is covered by `.claude/scripts/test_ds_substrate.py`, which
+All of it is covered by `.claude/scripts/test_dropset_substrate.py`, which
 drives the real zsh functions.
 
 **Before editing a verb, map its states once.** A change to one verb's
@@ -383,7 +383,7 @@ every path that re-enters its sessions without running the launch —
 an `issue <n>` reopen, `issue resume`, `fleet`, and
 `session_dispatch.py`'s grammar. Each
 needs the new export or pin too. Search for the verb's tests in
-`.claude/scripts/test_ds_substrate.py`, which sits outside the
+`.claude/scripts/test_dropset_substrate.py`, which sits outside the
 `.claude/tools/tests` tree a scoped search reaches, and run the full
 `make tools-tests` before review. The marker sharers and the re-entry
 paths are the two gaps a skipped map leaves.
@@ -392,7 +392,7 @@ paths are the two gaps a skipped map leaves.
 
 The client's auto-compact window is the dev config's
 `session.autocompact_window` (default 1,000,000), one value for every
-role. `_ds_claude` and the `issue resume` picker set the client's
+role. `_dropset_claude` and the `issue resume` picker set the client's
 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` on that one command's environment
 (`local -x`), never exported into the shell, so the shell still exports no
 config value. The intent: with million-token models and the cycle check, a
@@ -424,9 +424,9 @@ variable: delete that line (the attended profile chore).
 
 **Every launch prints its session's cost estimate when `claude`
 returns**, whether by `/exit`, Ctrl+C or Ctrl+D. That covers
-`_ds_session` (`schedule`, `curate`, an architect, a chore),
+`_dropset_session` (`schedule`, `curate`, an architect, a chore),
 a task's own
-launch and every task reopen. The epilogue, `_ds_exit_estimate`,
+launch and every task reopen. The epilogue, `_dropset_exit_estimate`,
 runs `session_metrics.py --brief --session-id <sid>` and prints the
 session metrics block, the same one the closing message carried, now
 with the final figures, closing turns included; on the terminal its
