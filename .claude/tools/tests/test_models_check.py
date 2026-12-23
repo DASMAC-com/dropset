@@ -211,21 +211,45 @@ class EnableTests(unittest.TestCase):
         self.addCleanup(patch.stop)
 
     def test_accepts_the_offer(self):
-        self.assertIn("accepted", mc.enable("anthropic.claude-opus-5-6", runner())[0])
+        out = mc.enable("anthropic.claude-opus-5-6", runner(authorized=False))
+        self.assertIn("accepted", out[0])
+
+    def test_an_authorized_model_accepts_nothing_even_with_an_offer(self):
+        # Observed live: an already-callable model still lists an offer.
+        seen = []
+
+        def run(argv):
+            seen.append(argv[2])
+            return runner(offers=True)(argv)
+
+        out = mc.enable("us.anthropic.claude-opus-5-6", run)
+        self.assertIn("already enabled", out[0])
+        self.assertNotIn("create-foundation-model-agreement", seen)
+
+    def test_bare_first_party_id_gets_the_provider_prefix(self):
+        seen = []
+
+        def run(argv):
+            seen.append(" ".join(argv))
+            return runner(authorized=False)(argv)
+
+        mc.enable("claude-opus-5-6", run)
+        self.assertTrue(all("--model-id anthropic.claude-opus-5-6" in a for a in seen))
 
     def test_profile_id_is_stripped_to_the_model_id(self):
         seen = []
 
         def run(argv):
             seen.append(list(argv))
-            return runner()(argv)
+            return runner(authorized=False)(argv)
 
         mc.enable("us.anthropic.claude-opus-5-6", run)
         self.assertTrue(all("anthropic.claude-opus-5-6" in a for a in seen))
         self.assertFalse(any("us.anthropic" in " ".join(a) for a in seen))
 
     def test_no_offer_is_said(self):
-        self.assertIn("no agreement offer", mc.enable("m", runner(offers=False))[0])
+        out = mc.enable("m", runner(authorized=False, offers=False))
+        self.assertIn("no agreement offer", out[0])
 
 
 class UpkeepItemTests(unittest.TestCase):
@@ -237,10 +261,16 @@ class UpkeepItemTests(unittest.TestCase):
             "cheaper": [{"tier": "advisor", "from": "c", "to": "global.d"}],
         }
         items = upkeep._models(row)
-        self.assertEqual([i["kind"] for i in items], ["operator", "fix", "fix", "fix"])
+        self.assertEqual([i["kind"] for i in items], ["operator", "fix", "fix"])
         self.assertEqual(items[1]["command"][-2:], ["enable", "us.anthropic.b"])
+        # No update item for a tier whose model is not yet enabled.
+        self.assertFalse(any("models.executor" in i["command"] for i in items[1:]))
+
+    def test_an_enabled_tier_gets_its_update(self):
+        row = {"proposals": [{"tier": "executor", "from": "a", "to": "b[1m]"}]}
+        items = upkeep._models(row)
         self.assertEqual(
-            items[2]["command"][-3:], ["set", "models.executor", '"b[1m]"']
+            items[0]["command"][-3:], ["set", "models.executor", '"b[1m]"']
         )
 
 

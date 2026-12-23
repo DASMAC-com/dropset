@@ -173,6 +173,12 @@ def enable(model_id: str, run: Runner = aws_run) -> list[str]:
     """Accept the model's agreement offer; the lines it prints. The agreement
     calls take the foundation-model id, so a profile id loses its geography."""
     model_id = re.sub(r"^[a-z]+\.(?=anthropic\.)", "", model_id)
+    if model_id.startswith("claude-"):
+        model_id = f"anthropic.{model_id}"
+    # A live account returns an offer even for a callable model, so the offer
+    # list cannot say "already enabled": the availability read does.
+    if authorized(run, model_id):
+        return [f"{model_id} is already enabled; nothing accepted"]
     offers = _aws(
         run, "list-foundation-model-agreement-offers", "--model-id", model_id
     ).get("offers", [])
