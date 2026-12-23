@@ -1,0 +1,4 @@
+version = "0.1.0"
+commit = "37f00a96dd477bc1a3c16a50b2ef6ccb949d9efa"
+image = "dasmac/dropset-program-build@sha256:207d11139dd759d1e82ffef09f2be358adb4020340a90f12dd89a8337ebc924d"
+sha256 = "9e17908f42420a77df77859cbb62aaaec7d99778a2236e1f308072f1e06ec945"
