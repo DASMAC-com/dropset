@@ -14,8 +14,9 @@ start, and it outlives every run of the writer task.
 - When the writer task fails (not when it is stopped), the supervisor
   marks it `Down`, `since` the failure, unless it is down already.
 - With the `record` module off there is no writer, and it stays `Down`
-  for the whole run. With it on, the first record the writer stores is
-  its own task's `running` task-state record, at the start.
+  for the whole run. With it on, the first batch a sink accepts holds
+  the writer's own `running` task-state record, so it goes `Up` at the
+  start.
 
 It is a topic ("Topics and commands"): every task reads it through
 `topics.storage()`, whose reader returns the state now or waits for the

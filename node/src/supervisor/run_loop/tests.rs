@@ -248,7 +248,7 @@ async fn a_panic_is_a_failure_and_the_supervisor_keeps_running() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn config_and_auth_park_with_their_failure_on_the_record() {
+async fn config_parks_with_its_failure_on_the_record() {
     let journal = Journal::new();
     let id = ingest("kraken");
     let acts = vec![
