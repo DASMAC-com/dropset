@@ -389,12 +389,12 @@ fn a_bad_environment_prints_every_error_and_exits_two() {
     );
 }
 
-/// With `DROPSET_NODE_DB_MODE` `none` and no database variable, as the
-/// service stack's `none` mode runs it, the node starts with no database:
-/// no migration, the empty manifest, no `record` module whatever
-/// `DROPSET_NODE_ENABLE` says, so its stop has no writer to report. SIGHUP
-/// reads the empty manifest again: `manifest loaded` at `warn` with every
-/// count 0, then `manifest reloaded` with nothing moved, as in
+/// With `DROPSET_NODE_DB_MODE` `none` and no database variable, as the service
+/// stack's `none` mode runs it, the node starts with no database: no migration, the
+/// empty manifest, no `record` module whatever `DROPSET_NODE_ENABLE` says, so its
+/// stop has no writer to report. SIGHUP reads the empty manifest again:
+/// `manifest loaded` at `warn` with every count 0, then `manifest reloaded` with
+/// nothing moved; the node running on past a reload is left to
 /// `hang_up_reloads_the_manifest_and_the_node_runs_on`.
 #[test]
 fn mode_none_starts_with_no_database_and_stops_cleanly() {
@@ -433,7 +433,8 @@ fn mode_none_starts_with_no_database_and_stops_cleanly() {
     assert_eq!((&beat["msg"], &beat["n"]), (&"heartbeat".into(), &0.into()));
     assert!(run_dir.pid_file().exists(), "the pid file is written");
 
-    // The reload waits for its lines, bounded by the 1 s beats.
+    // The reload waits for its lines, bounded by the beat count while the
+    // 1 s beats run.
     kill("-HUP", node.0.id());
     let mut loaded = None;
     let reloaded = loop {
@@ -455,7 +456,8 @@ fn mode_none_starts_with_no_database_and_stops_cleanly() {
     }
     assert_eq!(
         (&reloaded["rev"], &reloaded["from_rev"]),
-        (&0.into(), &0.into())
+        (&0.into(), &0.into()),
+        "{reloaded}"
     );
     for list in ["started", "stopped", "restarted", "retried"] {
         assert_eq!(reloaded[list], serde_json::json!([]), "{list}: {reloaded}");
