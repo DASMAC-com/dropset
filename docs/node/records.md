@@ -242,15 +242,14 @@ built for querying:
 - **`record_raw_chain`**: a chain venue's events, kept for good, keyed by
   `(run, seq)` and indexed on market and time received.
 
-Migration 4 creates **`record_task_state`**, kept for good: one row per change
-of a supervised task's state, so a failing or parked task can be seen and
-charted outside the log. A row holds the task's name, the kind of change, the
-state before it (unset for a task's first) and the state after, the failure's
-word with its error text and, for a panic, its location (each unset when the
-change is no failure), the task's failure count and the time. An empty error
-text is stored unset. It is indexed on task and time, newest first, which
-serves one task's history newest first and a task's state at a given time (its
-latest row at or before it). The writer does not fill it yet.
+Migration 4 creates **`record_task_state`**, kept for good: one row per
+task-state record ("The records"), so a failing or parked task can be seen and
+charted outside the log. A row holds the task's id and kind, the state before
+(unset for a task just added) and after, the failure, error text and location
+(each unset when the record has none), the failures in a row and `at`. An
+empty error text is stored unset. It is indexed on task and time, newest
+first, which serves one task's history newest first and a task's state at a
+given time (its latest row at or before it). The writer does not fill it yet.
 
 The migration makes no day. The **retention job**, a supervised task
 registered with the `record` module, runs at start and then once an hour, each

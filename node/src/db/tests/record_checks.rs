@@ -102,8 +102,8 @@ const RAW_CHAIN: Row = &[
 const TASK_STATE: Row = &[
     ("run", "1"),
     ("seq", "7"),
-    ("task", "'record.retention'"),
-    ("kind", "'started'"),
+    ("task", "'ingest:kraken'"),
+    ("kind", "'ingest'"),
     ("previous", "NULL"),
     ("state", "'running'"),
     ("failure", "NULL"),
@@ -115,43 +115,40 @@ const TASK_STATE: Row = &[
 
 /// The other changes a task's state goes through, each over `TASK_STATE`:
 /// a failure into backoff with its word and error text, a park, a panic with
-/// its location, and a stop.
+/// its location, and a stop with none of the three.
 const TASK_STATES: [Row; 4] = [
     &[
         ("seq", "8"),
-        ("kind", "'failed'"),
         ("previous", "'running'"),
         ("state", "'backoff'"),
-        ("failure", "'error'"),
+        ("failure", "'failed'"),
         ("error", "'connection refused'"),
         ("failures", "1"),
         ("at", "'2026-12-17T12:00:01Z'"),
     ],
     &[
         ("seq", "9"),
-        ("kind", "'parked'"),
-        ("previous", "'backoff'"),
+        ("previous", "'running'"),
         ("state", "'parked'"),
-        ("failures", "5"),
+        ("failure", "'auth'"),
+        ("failures", "2"),
         ("at", "'2026-12-17T12:00:02Z'"),
     ],
     &[
         ("seq", "10"),
-        ("kind", "'failed'"),
         ("previous", "'running'"),
         ("state", "'backoff'"),
-        ("failure", "'panic'"),
+        ("failure", "'panicked'"),
         ("error", "'index out of bounds'"),
-        ("location", "'node/src/record/retention.rs:120:9'"),
-        ("failures", "6"),
+        ("location", "'node/src/ingest/kraken.rs:120:9'"),
+        ("failures", "3"),
         ("at", "'2026-12-17T12:00:03Z'"),
     ],
     &[
         ("seq", "11"),
-        ("kind", "'stopped'"),
         ("previous", "'running'"),
         ("state", "'stopped'"),
-        ("failures", "6"),
+        ("failures", "3"),
         ("at", "'2026-12-17T12:00:04Z'"),
     ],
 ];
@@ -566,7 +563,7 @@ async fn every_record_check_refuses_its_row_in_postgres() {
     }
     let history: Vec<TaskStateRead> = sqlx::query_as(
         "SELECT seq, state, failure, error, location, failures FROM record_task_state \
-         WHERE task = 'record.retention' ORDER BY at DESC",
+         WHERE task = 'ingest:kraken' ORDER BY at DESC",
     )
     .fetch_all(&mut conn)
     .await
@@ -575,20 +572,20 @@ async fn every_record_check_refuses_its_row_in_postgres() {
     assert_eq!(
         history,
         vec![
-            (11, "stopped".to_owned(), None, None, None, 6),
+            (11, "stopped".to_owned(), None, None, None, 3),
             (
                 10,
                 "backoff".to_owned(),
-                some("panic"),
+                some("panicked"),
                 some("index out of bounds"),
-                some("node/src/record/retention.rs:120:9"),
-                6
+                some("node/src/ingest/kraken.rs:120:9"),
+                3
             ),
-            (9, "parked".to_owned(), None, None, None, 5),
+            (9, "parked".to_owned(), some("auth"), None, None, 2),
             (
                 8,
                 "backoff".to_owned(),
-                some("error"),
+                some("failed"),
                 some("connection refused"),
                 None,
                 1
