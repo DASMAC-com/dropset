@@ -35,10 +35,10 @@ Stdlib only, and deliberately **not** a Cargo workspace member — see
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from dataclasses import dataclass, field
 
+import issue_title
 import linear_api
 
 EXIT_OPEN = 1
@@ -47,11 +47,6 @@ EXIT_ERROR = 2
 # Linear's resolved state types: Done is ``completed``; Canceled and
 # Duplicate are ``canceled``.
 RESOLVED_TYPES = ("completed", "canceled")
-
-# The architect launch token, the closed form ``linear-automation.md``'s
-# verb/substrate grammar defines. A bare ``[Architect]`` is refused by the
-# launcher, so it is not a design either.
-_DESIGN_RE = re.compile(r"\[Architect/(?:Bedrock|Anthropic)\]")
 
 # Linear's page ceiling. A tree node with more children than this is refused
 # rather than judged on a partial set, which could read a held spec as frozen.
@@ -91,7 +86,9 @@ class Node:
 
     @property
     def is_design(self) -> bool:
-        return bool(_DESIGN_RE.match(self.title))
+        # The closed architect launch token; a bare ``[Architect]`` is refused
+        # by the launcher, so it is not a design either.
+        return issue_title.is_design(self.title)
 
     @property
     def is_open(self) -> bool:

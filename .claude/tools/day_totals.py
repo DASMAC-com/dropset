@@ -56,9 +56,6 @@ _MERGE_SUFFIX = re.compile(r"\(#\d+\)\s*\Z")
 #: A merge subject's ``type(ENG-###):`` scope, issue number captured.
 _SCOPE = re.compile(r"\A\s*[a-z]+\(ENG-(\d+)\)!?:", re.IGNORECASE)
 
-#: A title's leading launch token, verb captured, substrate optional.
-_TOKEN = re.compile(r"\A\s*\[(architect|chore)(?:/[A-Za-z]+)?\]", re.IGNORECASE)
-
 #: The states each token's issue must move into today to count.
 TARGETS = {"architect": {"In Review", "Done"}, "chore": {"Done"}}
 
@@ -190,10 +187,10 @@ def count_issues(
     counts = {verb: [0, 0] for verb in TARGETS}
     for issue in issues:
         title = issue.get("title") or ""
-        match = _TOKEN.match(title)
-        if match is None:
+        found = issue_title.lead(title)
+        if found is None or found.verb not in TARGETS:
             continue
-        verb = match.group(1).lower()
+        verb = found.verb
         for node in (issue.get("history") or {}).get("nodes") or []:
             when = parse_time((node or {}).get("createdAt"))
             state = ((node or {}).get("toState") or {}).get("name")
@@ -212,8 +209,8 @@ def fetch_issues(api_key: str, project_id: str, start: datetime) -> list[dict]:
             "project": {"id": {"eq": project_id}},
             "updatedAt": {"gte": start.isoformat()},
             "or": [
-                {"title": {"startsWithIgnoreCase": "[Architect"}},
-                {"title": {"startsWithIgnoreCase": "[Chore"}},
+                {"title": {"startsWithIgnoreCase": f"[{issue_title.TOKEN_VERBS[v]}"}}
+                for v in TARGETS
             ],
         },
         "historyFirst": HISTORY_FIRST,

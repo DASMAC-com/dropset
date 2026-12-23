@@ -55,6 +55,7 @@ import sys
 from pathlib import Path
 
 import db_readings
+import issue_title
 
 WINDOW = 31
 JUDGED_ROLES = ("node", "node_read")
@@ -538,7 +539,8 @@ def body(c: dict) -> str:
 
 def title(c: dict) -> str:
     what = " ".join(c["what"].split())[:60]
-    return f"[Task/Bedrock] {RULES[c['rule']][0]}: {what}"
+    token = issue_title.build_token("task", "bedrock")
+    return f"{token} {RULES[c['rule']][0]}: {what}"
 
 
 # --------------------------------------------------------------------------- #

@@ -53,24 +53,6 @@ from typing import Callable
 import issue_title
 import linear_api
 import mcp_server_set
-from linear_issue import TOKEN_SUBSTRATES, TOKEN_VERBS
-
-#: A leading bracket token: ``[Verb/Substrate]`` or a bare ``[Word]``.
-_TOKEN = re.compile(r"\A\s*\[([A-Za-z]+)(?:/([A-Za-z]+))?\]")
-
-#: An ``[Operator]`` mark among the title's leading bracket tokens. A
-#: hand-executed item may lead with a launch token ahead of it
-#: (``[Chore/Anthropic] [Operator] …``), which must not read as a chore to
-#: launch.
-_OPERATOR = re.compile(r"\A(?:\s*\[[^\]]*\])*?\s*\[operator\]", re.IGNORECASE)
-
-#: A ``[Discussion]`` mark among the leading bracket tokens: the operator's
-#: thread with the curator, never a launch, whatever token rides beside it.
-#: The bare title ``Discussion`` is the same thread before the close's rename:
-#: the operator's template files it so, to sort it last in their view.
-DISCUSSION = re.compile(
-    r"\A(?:\s*discussion\s*\Z|(?:\s*\[[^\]]*\])*?\s*\[discussion\])", re.IGNORECASE
-)
 
 _TITLE_QUERY = """
 query IssueTitle($id: String!) {
@@ -96,10 +78,9 @@ _NO_AGENT = (
 _DISCUSSION = "a discussion has no agent; reply on the issue"
 
 
-def is_discussion(title: str) -> bool:
-    """Is ``title`` exactly ``Discussion``, or does it carry the
-    ``[Discussion]`` mark among its leading brackets?"""
-    return DISCUSSION.match(title or "") is not None
+#: A ``[Discussion]`` mark is the operator's thread with the curator, never a
+#: launch, whatever token rides beside it (``issue_title.is_discussion``).
+is_discussion = issue_title.is_discussion
 
 
 class VerbCheckError(Exception):
@@ -116,16 +97,14 @@ def token(title: str) -> tuple[str, str, str] | str | None:
     """
     if is_discussion(title):
         return _DISCUSSION
-    if _OPERATOR.match(title):
+    if issue_title.has_operator(title):
         return _NO_AGENT
-    match = _TOKEN.match(title)
-    if match is None:
+    found = issue_title.lead(title)
+    if found is None:
         return None
-    text = match.group(0).strip()
-    word, half = match.group(1).lower(), (match.group(2) or "").lower()
-    if word not in TOKEN_VERBS or word == "operator" or half not in TOKEN_SUBSTRATES:
-        return f"the title leads with {text}, not a launch token — fix the title"
-    return (word, half, text)
+    if not found.is_launch:
+        return f"the title leads with {found.text}, not a launch token — fix the title"
+    return (found.verb, found.substrate, found.text)
 
 
 def issue_line(title: str) -> tuple[str, str] | str:

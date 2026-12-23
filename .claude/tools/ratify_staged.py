@@ -248,8 +248,7 @@ import board_batch
 import issue_title
 import machine_load
 import verb_check
-from linear_issue import TOKEN_SUBSTRATES, TOKEN_VERBS
-from verb_check import is_discussion
+from issue_title import TOKEN_SUBSTRATES, TOKEN_VERBS, is_discussion
 
 MILESTONE = "Session pending"
 # The curator's under-review mark: stamped on a batch before its ask, cleared by
@@ -266,13 +265,13 @@ POOL_WHERE = {
 }
 INBOX_STATE = "Backlog"
 OPERATOR_STATE = "Todo"
-OPERATOR_TOKEN = "[operator]"
+OPERATOR_TOKEN = issue_title.OPERATOR_MARK.lower()
 # The state an approval moves a task to, per pool: a staged or inbox task is
 # approved into Todo, an operator item's tick is its Done.
 APPROVED_STATE = {"staged": "Todo", "inbox": "Todo", "operator": "Done"}
 # The chore retoken: an operator item the operator's `chore` comment hands to
 # the scheduler as a chore. Any other token change is `retoken`'s.
-CHORE_TOKEN = "[Chore/Bedrock]"
+CHORE_TOKEN = issue_title.build_token("chore", "bedrock")
 # The comment keyword; the retired `attended chore` still reads the same until a
 # later task removes it.
 CHORE_KEYWORDS = ("chore", "attended chore")
@@ -559,7 +558,7 @@ def in_pool(issue: dict, pool: str) -> bool:
             not milestone
             and str(state.get("name", "")).lower() == OPERATOR_STATE.lower()
             and OPERATOR_TOKEN in tokens
-            and not any(t.startswith("[chore/") for t in tokens)
+            and not issue_title.has_chore_token(issue.get("title", ""))
         )
     return milestone == MILESTONE
 
@@ -570,7 +569,7 @@ def curator_marked(issue: dict) -> bool:
 
 def is_operator_item(issue: dict) -> bool:
     """An ``[Operator]`` (hand-executed) item, by its title token."""
-    return OPERATOR_TOKEN in str(issue.get("title", "")).lower()
+    return issue_title.mentions_operator(str(issue.get("title", "")))
 
 
 def chore_title(issue: dict) -> str:
@@ -587,7 +586,7 @@ def chore_title(issue: dict) -> str:
             f"{issue.get('identifier')}: the title already carries a "
             "[Verb/Substrate] token — fix the title by hand, not by a swap"
         )
-    swapped = re.sub(r"\[operator\]", CHORE_TOKEN, run, count=1, flags=re.I)
+    swapped = issue_title.swap_operator(run, CHORE_TOKEN)
     if swapped == run:
         raise RatifyError(
             f"{issue.get('identifier')}: no leading [Operator] token to hand over"
@@ -668,18 +667,23 @@ def retoken_title(title: str, change: dict) -> str:
     kept half outside the token vocabulary is refused, never guessed."""
     launch, mark, others, claude, rest = _token_parts(title)
     if "verb" in change or "substrate" in change:
-        halves = launch[1:-1].lower().split("/", 1) if launch else ["task", "bedrock"]
-        verb = change.get("verb", halves[0])
-        substrate = change.get("substrate", halves[1])
+        # No launch bracket reads as task on Bedrock.
+        kept_verb, kept_sub = (
+            issue_title.bracket_halves(launch) if launch else ("task", "bedrock")
+        )
+        verb = change.get("verb", kept_verb)
+        substrate = change.get("substrate", kept_sub)
         if verb not in RETOKEN_VERBS or substrate not in TOKEN_SUBSTRATES:
             raise RatifyError(
                 f"the launch token {launch} is not one to keep half of — name "
                 "both the verb and the substrate"
             )
-        launch = f"[{TOKEN_VERBS[verb]}/{TOKEN_SUBSTRATES[substrate]}]"
-    mark = (mark or "[Operator]") if change.get("operator", mark is not None) else None
+        launch = issue_title.build_token(verb, substrate)
+    operator = change.get("operator", mark is not None)
+    mark = (mark or issue_title.OPERATOR_MARK) if operator else None
     claude = change.get("claude", claude)
-    head = [t for t in (launch, mark) if t] + others + (["Claude:"] if claude else [])
+    head = [t for t in (launch, mark) if t] + others
+    head += [issue_title.CLAUDE_MARK] if claude else []
     return " ".join(head + [rest]) if head else rest
 
 

@@ -53,6 +53,7 @@ import re
 import sys
 
 import fleet_resume
+import issue_title
 
 FINISH, FINISH_ON_GREEN, PAUSE = "finish", "finish-on-green", "pause"
 VERDICTS = (FINISH, FINISH_ON_GREEN, PAUSE)
@@ -61,7 +62,6 @@ VERDICTS = (FINISH, FINISH_ON_GREEN, PAUSE)
 AWAITING = "awaiting Done"
 LISTED = VERDICTS + (AWAITING,)
 TERMINAL_BRIEF = "Only the Done question is left"
-CHORE_TITLE_RE = re.compile(r"^\s*\[Chore/", re.IGNORECASE)
 
 # The finish-on-green signal, In Progress only. `mergeable` must read exactly
 # MERGEABLE: UNKNOWN (GitHub still computing) pauses, as on the night of the
@@ -317,7 +317,7 @@ def terminal_chores(api_key: str, issues: list[dict]) -> set[str]:
     tags = [
         t
         for i in issues
-        if CHORE_TITLE_RE.match(i.get("title") or "")
+        if issue_title.is_chore(i.get("title") or "")
         and (i.get("state") or {}).get("name") == "In Progress"
         and (t := fleet_resume.tag_of(i.get("identifier") or ""))
     ]

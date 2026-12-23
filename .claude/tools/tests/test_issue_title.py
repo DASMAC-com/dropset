@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import ast
+import pathlib
+import re
 import unittest
 from unittest import mock
 
@@ -59,6 +62,131 @@ class SplitLaunchTokenTest(unittest.TestCase):
         self.assertEqual(it.split_launch_token("[Operator] y"), ("[Operator]", "y"))
         # A product bracket stays in the subject.
         self.assertEqual(it.split_launch_token("[SDK] Add y"), ("", "[SDK] Add y"))
+
+
+class LeadTest(unittest.TestCase):
+    def test_first_bracket(self) -> None:
+        found = it.lead("  [Task/Bedrock] x")
+        self.assertEqual((found.verb, found.substrate), ("task", "bedrock"))
+        self.assertEqual((found.text, found.offset), ("[Task/Bedrock]", 2))
+        self.assertTrue(found.is_launch)
+        self.assertIsNone(it.lead("Plain"))
+        self.assertIsNone(it.lead("[SDK-x] y"))
+
+    def test_launch_needs_both_halves_and_no_operator(self) -> None:
+        self.assertFalse(it.lead("[Task] x").is_launch)
+        self.assertFalse(it.lead("[Operator/Bedrock] x").is_launch)
+        self.assertFalse(it.lead("[Bogus/Bedrock] x").is_launch)
+
+    def test_bracket_halves_keep_a_half_the_parser_would_drop(self) -> None:
+        self.assertEqual(it.bracket_halves("[Task/Bedrock2]"), ("task", "bedrock2"))
+        self.assertEqual(it.bracket_halves("[Task2/Bedrock]"), ("task2", "bedrock"))
+        self.assertEqual(it.bracket_halves("[a/b/c]"), ("a", "b/c"))
+        self.assertEqual(it.bracket_halves("[Task]"), ("task", ""))
+
+    def test_build_token(self) -> None:
+        self.assertEqual(it.build_token("task", "bedrock"), "[Task/Bedrock]")
+        self.assertEqual(it.build_token("Operator"), "[Operator]")
+
+    def test_leads_with_token(self) -> None:
+        self.assertTrue(it.leads_with_token("[chore/anthropic] x"))
+        self.assertTrue(it.leads_with_token("[Operator] x"))
+        self.assertTrue(it.leads_with_token("[Discussion] x"))
+        self.assertFalse(it.leads_with_token("[Task] x"))
+        self.assertFalse(it.leads_with_token("[Operator/Bedrock] x"))
+        self.assertFalse(it.leads_with_token("[Discussion/Bedrock] x"))
+
+    def test_design_is_canonical_at_column_zero(self) -> None:
+        self.assertTrue(it.is_design("[Architect/Bedrock] x"))
+        self.assertFalse(it.is_design(" [Architect/Bedrock] x"))
+        self.assertFalse(it.is_design("[architect/bedrock] x"))
+        self.assertFalse(it.is_design("[Architect] x"))
+        self.assertFalse(it.is_design("[Task/Bedrock] x"))
+
+    def test_chore_and_operator_reads(self) -> None:
+        self.assertTrue(it.is_chore(" [CHORE/anything"))
+        self.assertFalse(it.is_chore("[Task/Bedrock] [Chore/Bedrock]"))
+        self.assertTrue(it.has_chore_token("[Operator] [Chore/Bedrock] x"))
+        self.assertTrue(it.has_operator("[Chore/Anthropic] [OPERATOR] x"))
+        self.assertFalse(it.has_operator("[Task/Bedrock] x [Operator]"))
+        self.assertTrue(it.mentions_operator("x [operator]"))
+        self.assertEqual(
+            it.swap_operator("[x] [OPERATOR] ", "[Chore/Bedrock]"),
+            "[x] [Chore/Bedrock] ",
+        )
+
+    def test_swap_operator_without_one_keeps_the_run(self) -> None:
+        self.assertEqual(it.swap_operator("[SDK] ", "[Chore/Bedrock]"), "[SDK] ")
+
+    def test_discussion(self) -> None:
+        self.assertTrue(it.is_discussion(" Discussion "))
+        self.assertTrue(it.is_discussion("[Task/Bedrock] [Discussion] x"))
+        self.assertFalse(it.is_discussion("Discussion of x"))
+        self.assertFalse(it.is_discussion(None))
+
+
+class OneParserTest(unittest.TestCase):
+    """No tool but ``issue_title`` writes a token pattern of its own."""
+
+    #: A regex literal for a bracket (``\\[``) that names a token word.
+    _BRACKET = re.compile(r"\\\[")
+    _WORDS = re.compile(
+        r"task|chore|architect|operator|discussion|bedrock|anthropic|claude:"
+        r"|\[A-Za-z\]\+\)",
+        re.IGNORECASE,
+    )
+
+    def token_patterns(self, source: str) -> list[int]:
+        """The lines of ``source``'s string constants (not its doc blocks) that
+        spell a token pattern: a regex bracket beside a token word."""
+        tree = ast.parse(source)
+        doc_nodes = {
+            id(node.body[0].value)
+            for node in ast.walk(tree)
+            if isinstance(
+                node,
+                (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+            )
+            and node.body
+            and isinstance(node.body[0], ast.Expr)
+        }
+        return [
+            node.lineno
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in doc_nodes
+            and self._BRACKET.search(node.value)
+            and self._WORDS.search(node.value)
+        ]
+
+    def test_scanner_fires_on_the_old_shapes(self) -> None:
+        for pattern in (
+            r"\A\s*\[([A-Za-z]+)(?:/([A-Za-z]+))?\]",
+            r"\[Architect/(?:Bedrock|Anthropic)\]",
+            r"^\s*\[Chore/",
+            r"\[operator\]",
+            r"(?:\[[^\]]*\])*?\s*\[discussion\]",
+            r"^(\[[^\]]*\]\s*)*(Claude:)?",
+        ):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(
+                    self.token_patterns(f"import re\nX = re.compile({pattern!r})\n"),
+                    [2],
+                )
+        # A docstring and an unrelated regex stay quiet.
+        self.assertEqual(self.token_patterns('"""\\[Task/Bedrock]"""\n'), [])
+        self.assertEqual(self.token_patterns("X = r'#\\[ignore\\b'\n"), [])
+
+    def test_no_token_pattern_elsewhere(self) -> None:
+        tools = pathlib.Path(__file__).resolve().parent.parent
+        found = []
+        for path in sorted(tools.glob("*.py")):
+            if path.name == "issue_title.py":
+                continue
+            for line in self.token_patterns(path.read_text(encoding="utf-8")):
+                found.append(f"{path.name}:{line}")
+        self.assertEqual(found, [], "token patterns belong in issue_title.py")
 
 
 class FetchTitlesTest(unittest.TestCase):

@@ -118,15 +118,9 @@ import linear_patch
 #: full issue objects never are, but a cap still beats an unbounded scan.
 MAX_FIND = 100
 
-#: The verb half of a ``[<Verb>/<Substrate>]`` title token, lowercased input to
-#: canonical spelling. ``Operator`` is the one verb with no substrate half.
-TOKEN_VERBS = {
-    "task": "Task",
-    "chore": "Chore",
-    "architect": "Architect",
-    "operator": "Operator",
-}
-TOKEN_SUBSTRATES = {"bedrock": "Bedrock", "anthropic": "Anthropic"}
+# The token's verb and substrate tables are ``issue_title``'s, the one parser.
+TOKEN_VERBS = issue_title.TOKEN_VERBS
+TOKEN_SUBSTRATES = issue_title.TOKEN_SUBSTRATES
 
 
 class LinearIssueError(Exception):
@@ -162,7 +156,7 @@ def _priority_arg(raw: str) -> int:
 #: The token a filing carries when the caller names neither half. Written out,
 #: never elided: the ``issue`` verb reads its role and substrate from every
 #: title and refuses one with no token.
-DEFAULT_TOKEN = "[Task/Bedrock]"
+DEFAULT_TOKEN = issue_title.build_token("task", "bedrock")
 
 
 def title_token(verb: str | None, substrate: str | None) -> str:
@@ -192,12 +186,12 @@ def title_token(verb: str | None, substrate: str | None) -> str:
             raise LinearIssueError(
                 "--verb operator takes no --substrate: [Operator] has no agent"
             )
-        return "[Operator]"
+        return issue_title.OPERATOR_MARK
     if canon_verb is None or canon_sub is None:
         raise LinearIssueError(
             "--verb and --substrate go together: a token is always whole"
         )
-    return f"[{canon_verb}/{canon_sub}]"
+    return issue_title.build_token(canon_verb, canon_sub)
 
 
 #: The priority ``--claude-urgent`` gives a ``Claude:`` title with none
@@ -208,13 +202,7 @@ CLAUDE_PRIORITY = 1
 def leads_with_token(title: str) -> bool:
     """Does ``title`` open with a whole issue token, or a no-agent mark
     (``[Operator]``, ``[Discussion]``) the filer keeps verbatim?"""
-    match = re.match(r"\s*\[([A-Za-z]+)(?:/([A-Za-z]+))?\]", title)
-    if match is None:
-        return False
-    verb, half = match.group(1).lower(), (match.group(2) or "").lower()
-    if verb in ("operator", "discussion"):
-        return not half
-    return verb in TOKEN_VERBS and half in TOKEN_SUBSTRATES
+    return issue_title.leads_with_token(title)
 
 
 def _post(api_key: str, query: str, variables: dict) -> dict:
