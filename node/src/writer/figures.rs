@@ -82,13 +82,13 @@ impl WriterFigures {
 }
 
 /// The venue a record belongs to: a raw message's own, or its market's.
-/// The node record and a gap belong to none.
+/// The node record, a gap and a task's state belong to none.
 fn venue_of(record: &Record) -> Option<VenueId> {
     match record {
         Record::Raw { venue, .. } => Some(venue.clone()),
         Record::Status { market, .. }
         | Record::Sample { market, .. }
         | Record::Print { market, .. } => Some(market.venue()),
-        Record::Node { .. } | Record::Gap { .. } => None,
+        Record::Node { .. } | Record::Gap { .. } | Record::TaskState { .. } => None,
     }
 }

@@ -226,6 +226,41 @@ async fn a_panic_is_a_failure_and_the_supervisor_keeps_running() {
     assert_eq!(excluded, [&disconnected(&id)]);
     let runs = times(&journal, is_ran);
     assert_eq!(runs[2] - runs[1], 2 * SECOND, "the second wait doubles");
+    // Each panic's record says so; with no hook there is no note.
+    use TaskState::{Backoff, Running};
+    let panics: Vec<_> = records(&journal)
+        .into_iter()
+        .filter(|r| r.to == Backoff)
+        .map(|r| (r.from, r.failure, r.error, r.panic, r.failures))
+        .collect();
+    let panicked = Some(TaskFailure::Panicked);
+    let expected = [
+        (Some(Running), panicked, None, None, 1),
+        (Some(Running), panicked, None, None, 2),
+    ];
+    assert_eq!(panics, expected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn config_and_auth_park_with_their_failure_on_the_record() {
+    let journal = Journal::new();
+    let id = ingest("kraken");
+    let acts = vec![
+        Act::Fail(AdapterError::Config("bad product".into())),
+        Act::UntilStop(Ok(())),
+    ];
+    start(&journal, vec![forever(&journal, &id, acts)]);
+    journal.until(1, is_line).await;
+    let last = records(&journal).pop().unwrap();
+    assert_eq!(
+        (last.from, last.to, last.failure, last.error.as_deref()),
+        (
+            Some(TaskState::Running),
+            TaskState::Parked,
+            Some(TaskFailure::Config),
+            Some("bad product")
+        )
+    );
 }
 
 #[test]
@@ -271,6 +306,13 @@ async fn panic_line_child() {
     let location = note.location.as_ref().unwrap();
     assert_eq!(location.file, file!());
     assert!(location.line > 0 && location.column > 0);
+    // The record carries the same note as the line.
+    let record = records(&journal)
+        .into_iter()
+        .find(|r| r.to == TaskState::Backoff)
+        .unwrap();
+    assert_eq!(record.failure, Some(TaskFailure::Panicked));
+    assert_eq!(record.panic.as_ref(), Some(note));
 }
 
 #[tokio::test(start_paused = true)]
@@ -364,7 +406,11 @@ async fn after_a_stop_an_error_ending_is_silent() {
         (last.from, last.to),
         (Some(TaskState::Running), TaskState::Stopped)
     );
-    assert_eq!((last.error_kind, last.error), (None, None), "nor any text");
+    assert_eq!(
+        (last.failure, last.error, last.panic),
+        (None, None, None),
+        "nor any text"
+    );
     assert_eq!(handle.counts(), Counts::default());
 }
 
@@ -415,12 +461,12 @@ async fn one_record_per_transition_names_both_states() {
     use TaskState::{Backoff, Running, Stopped};
     let seen: Vec<_> = records(&journal)
         .into_iter()
-        .map(|r| (r.from, r.to, r.error_kind, r.error, r.failures))
+        .map(|r| (r.from, r.to, r.failure, r.error, r.failures))
         .collect();
     let error = Some("socket closed".to_owned());
     let expected = [
         (None, Running, None, None, 0),
-        (Some(Running), Backoff, Some(ErrorKind::Failed), error, 1),
+        (Some(Running), Backoff, Some(TaskFailure::Failed), error, 1),
         (Some(Backoff), Running, None, None, 1),
         (Some(Running), Stopped, None, None, 1),
     ];

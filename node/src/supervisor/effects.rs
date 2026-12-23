@@ -8,15 +8,17 @@
 //! The loop calls each one in line, on the one future `main` blocks on,
 //! so none may block: a slow write stalls every restart and every stop.
 
+use std::fmt;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use super::panic_hook::{PanicLocation, PanicNote};
 use super::transition::LogLine;
-use super::{ErrorKind, TaskId, TaskKind, TaskState};
+use super::{TaskId, TaskKind, TaskState};
 use crate::health::WriteFailed;
 use crate::logger::{Beat, Line};
-use crate::records::RecordFigures;
+use crate::model::UnixMicros;
+use crate::records::{RecordFigures, TaskFailure};
 use crate::state::StateStore;
 use crate::writer::{StorageSetup, WriterFigures};
 
@@ -37,7 +39,8 @@ pub trait TaskLog: Send {
     fn fatal(&mut self, line: &FatalLine);
 }
 
-/// Sends one task-state record per transition.
+/// Sends one task-state record per transition. Never blocks and never
+/// fails: the loop calls it in line.
 pub trait TaskStateSender: Send {
     fn send(&mut self, record: &TaskStateRecord);
 }
@@ -67,20 +70,46 @@ pub struct FatalLine {
     pub exit_code: u8,
 }
 
-/// A change of a task's state, the market status record's twin for
-/// tasks. The records design owns its final fields.
-#[derive(Clone, Debug, PartialEq)]
+/// A change of a task's state, which the sender scrubs and builds into a
+/// `Record::TaskState`.
+///
+/// Its `Debug` leaves out the raw `error` text, saying only whether there
+/// is one: nothing may print that field whole.
+#[derive(Clone, PartialEq)]
 pub struct TaskStateRecord {
     pub id: TaskId,
     pub kind: TaskKind,
     /// `None` when the task was just added.
     pub from: Option<TaskState>,
     pub to: TaskState,
-    pub error_kind: Option<ErrorKind>,
-    /// The error's raw text, when an error was returned.
+    /// Set exactly when a running task went to backoff or parked.
+    pub failure: Option<TaskFailure>,
+    /// The error's raw text, when an error was returned; the sender
+    /// scrubs it.
     pub error: Option<String>,
+    /// Where the task panicked and its kept message, as the hook noted
+    /// them. Only with a `Panicked` failure, and only with the hook
+    /// installed.
+    pub panic: Option<PanicNote>,
     pub failures: u32,
-    pub at: SystemTime,
+    /// One read of the wall clock at the change.
+    pub at: UnixMicros,
+}
+
+impl fmt::Debug for TaskStateRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TaskStateRecord")
+            .field("id", &self.id)
+            .field("kind", &self.kind)
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .field("failure", &self.failure)
+            .field("error", &self.error.as_ref().map(|_| "<raw>"))
+            .field("panic", &self.panic)
+            .field("failures", &self.failures)
+            .field("at", &self.at)
+            .finish()
+    }
 }
 
 /// The two effects the loop is given, the state store, and what it makes

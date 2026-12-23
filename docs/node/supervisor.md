@@ -232,7 +232,8 @@ to a deadline, aborts the rest and returns their ids. Its counts of `Running`,
 `Backoff` and `Parked` tasks and of restarts are read without a lock. Writing
 the `task …` lines and sending one task-state record per transition go through
 traits; the lines are written to the node's log ("What it prints"), and the
-records are not yet sent. Excluding markets is the store's `task_ended`, above.
+records go to the record queue (`records.md`, "The records"). Excluding markets
+is the store's `task_ended`, above.
 
 A panic unwinds: the node crate fails to compile with `panic = "abort"`, since
 an abort would end the whole node where the supervisor restarts one task. The

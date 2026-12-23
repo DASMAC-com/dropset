@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 
-use super::{NodeEvent, Record, Stamped};
+use super::{NodeEvent, Record, Stamped, TaskFailure};
 use crate::model::{Amount, Level, Mark, Reason, Side, StateVersion, Status, UnixMicros};
 use crate::model::{MarketId, VenueId};
+use crate::supervisor::{TaskId, TaskKind, TaskState};
 
 pub fn market() -> MarketId {
     MarketId::parse("coinbase:SOL-USDC").unwrap()
@@ -120,9 +121,32 @@ pub fn gap() -> Record {
     }
 }
 
+/// The fixture venue's ingest task, panicked from running into backoff.
+pub fn task_state() -> Record {
+    Record::TaskState {
+        task: TaskId::ingest_venue(&venue()),
+        kind: TaskKind::Ingest,
+        previous: Some(TaskState::Running),
+        state: TaskState::Backoff,
+        failure: Some(TaskFailure::Panicked),
+        error: Some("index out of bounds".to_owned()),
+        location: Some("node/src/ingest.rs:7:9".to_owned()),
+        failures: 2,
+        at: UnixMicros(6_000),
+    }
+}
+
 /// Every kind once, in declaration order.
 pub fn all() -> Vec<Record> {
-    vec![node(), status(), raw(), sample(), print(), gap()]
+    vec![
+        node(),
+        status(),
+        raw(),
+        sample(),
+        print(),
+        gap(),
+        task_state(),
+    ]
 }
 
 /// A record stamped as the first send of the run that started at 1,000.
