@@ -154,7 +154,7 @@ impl SwapExactIn {
                     self.quote_mint.decimals(),
                 )?;
                 if net_out > 0 {
-                    let cpi = CpiContext::new_with_signer(
+                    let cpi = CpiContext::<_, 4>::new_with_signer(
                         self.base_token_program.address(),
                         TransferChecked {
                             from: self.market_base_treasury.cpi_handle_mut(),
@@ -178,7 +178,7 @@ impl SwapExactIn {
                     self.base_mint.decimals(),
                 )?;
                 if net_out > 0 {
-                    let cpi = CpiContext::new_with_signer(
+                    let cpi = CpiContext::<_, 4>::new_with_signer(
                         self.quote_token_program.address(),
                         TransferChecked {
                             from: self.market_quote_treasury.cpi_handle_mut(),

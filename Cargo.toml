@@ -45,43 +45,37 @@ solana-rent = "4"
 solana-sdk-ids = "3"
 wincode = { version = "0.6", features = ["derive"] }
 
-# This git fork is why the SDK crates can't `cargo publish` yet — and why
-# they stay `publish = false`. Two facts pin that down. First, the dep can't
-# be dropped: `dropset-math-core` needs `anchor-lang` behind its `idl`
+# The repo tracks Anchor v2 at its release candidate 2.0.0-rc.4, pinned
+# exactly: `anchor-lang` and `anchor-spl` from crates.io. It is newer than
+# the released `anchor-lang` 1.0.x line, so do NOT downgrade to it; the
+# anchor-cli that builds the program stays 1.2.2 (`check-anchor`). The dep
+# can't be dropped: `dropset-math-core` needs `anchor-lang` behind its `idl`
 # feature because `anchor idl build` requires `Price`'s `IdlType` impl, so
 # removing it breaks IDL generation for every type that embeds a `Price`.
-# Second, `cargo package`/`publish` resolves the *whole* dependency graph,
-# optional deps included, so a `git` source here makes the SDK crates
-# unpublishable regardless of whether `idl` is ever activated.
-#
-# The repo intentionally tracks Anchor v2 (`anchor-lang` 2.0.0 on the
-# `anchor-next` branch, the in-development next major, which renamed the
-# `anchor-lang-v2` crate) — newer than the released `anchor-lang` 1.0.x, so
-# do NOT downgrade to it. The unblock is an upstream crates.io release of
-# Anchor v2, so the SDK crates stay `publish = false` until it is.
 [workspace.dependencies.anchor-lang]
-branch = "anchor-next"
-git = "https://github.com/solana-foundation/anchor.git"
+version = "=2.0.0-rc.4"
 
 [workspace.dependencies.anchor-spl]
-branch = "anchor-next"
-git = "https://github.com/solana-foundation/anchor.git"
+version = "=2.0.0-rc.4"
 
+# The three Anchor crates upstream marks unpublishable, so no registry
+# carries them: git, pinned to the rc.4 tag's commit, never a branch. None
+# depends on `anchor-lang`, so the graph holds one copy of it.
 [workspace.dependencies.anchor-v2-testing]
-branch = "anchor-next"
 git = "https://github.com/solana-foundation/anchor.git"
+rev = "2cdb58ba8fd9139942ffe235ed5c5c01072138b8"
 
-# Hand-written sBPF entrypoint tooling (same anchor-next source as the
-# rest). `anchor-asm-v2` is the build-time helper (`build()` →
-# `$OUT_DIR/combined.s`); `anchor-asm-v2-runtime` provides `include_asm!()`.
-# Only the on-chain `dropset` crate uses these, behind `asm-entrypoint`.
+# Hand-written sBPF entrypoint tooling. `anchor-asm-v2` is the build-time
+# helper (`build()` → `$OUT_DIR/combined.s`); `anchor-asm-v2-runtime`
+# provides `include_asm!()`. Only the on-chain `dropset` crate uses these,
+# behind `asm-entrypoint`.
 [workspace.dependencies.anchor-asm-v2]
-branch = "anchor-next"
 git = "https://github.com/solana-foundation/anchor.git"
+rev = "2cdb58ba8fd9139942ffe235ed5c5c01072138b8"
 
 [workspace.dependencies.anchor-asm-v2-runtime]
-branch = "anchor-next"
 git = "https://github.com/solana-foundation/anchor.git"
+rev = "2cdb58ba8fd9139942ffe235ed5c5c01072138b8"
 
 # Shared package metadata. The publishable SDK crates (math-core, interface,
 # rs) inherit the publish-required/recommended fields from here with

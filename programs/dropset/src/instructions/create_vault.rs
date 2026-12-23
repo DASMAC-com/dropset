@@ -170,7 +170,7 @@ impl CreateVault {
             let atoms = self.market.fee_config.atoms.get();
             if atoms > 0 {
                 let decimals = self.fee_mint.decimals();
-                let cpi = CpiContext::new(
+                let cpi = CpiContext::<_, 4>::new(
                     self.fee_token_program.address(),
                     TransferChecked {
                         from: self.payer_fee_source.cpi_handle_mut(),
