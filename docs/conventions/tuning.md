@@ -6,11 +6,11 @@ limit**: the auditor may suggest a value for any key in the dev config, look
 into anything else it finds, and propose a new lever or tuning parameter. The
 task that adds a key writes its line.
 
-Every key is read at its next use, save those a session fixes at launch: the
-cargo pool's `cargo_pool.lanes`, `cargo_pool.build_jobs` and
-`cargo_pool.enabled` (the shell init file), `session.autocompact_window`,
-`bedrock.region`, `models.claude_task_tier` and the `fleet.n_agents` keys,
-which reach a session at its next launch.
+Every key is read at its next use, save those a session fixes at launch, which
+reach a session only at its next launch: the three `cargo_pool` keys
+(`cargo_pool.lanes`, `cargo_pool.build_jobs` and `cargo_pool.enabled`, all read
+by the shell init file), `session.autocompact_window`, `bedrock.region`,
+`models.claude_task_tier` and the `fleet.n_agents` keys.
 
 `dev_config.py check` fails when a live knob or toggle row has no line in the
 section, and when a line names a key the manifest no longer lists, so a key
