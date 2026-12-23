@@ -3,7 +3,8 @@
 Two closed findings of the maker bot's key-custody audit, moved out of
 `docs/key-custody.md` → "1. Current state: the signing key today" with
 their § numbers kept, so every § citation there still names them. They
-are the record the recurring pass (§6 there) re-checks against.
+are the record the recurring pass (§6) re-checks against; every other §
+number below names a section of `docs/key-custody.md`.
 
 ## 1.4 Resolved: the key was cloned per market
 
@@ -67,4 +68,4 @@ echoed into a `run:` step.
 
 **This is a negative result about today's workflows only.** It is not a
 guarantee about a future deploy workflow, which does not exist yet —
-see §3.6 there.
+see §3.6.
