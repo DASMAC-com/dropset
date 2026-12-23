@@ -3,7 +3,7 @@
 //! connection. It is told what happened and answers which endpoint to try
 //! next; the caller owns excluding the chain's markets, the resync and the
 //! backoff. Each list has its own cursor, so a stream failure never moves
-//! the RPC list. See `docs/node/settings.md` → "RPC failover".
+//! the RPC list. See `docs/node/settings.md` → "Failover".
 
 use std::fmt;
 

@@ -87,14 +87,16 @@ returns; it prints only as a host or `[REDACTED]`, and no secret type is
   no Geyser list, is an error naming the variable, and a list naming no
   chain is one log line, not an error.
 - A Geyser entry is one provider's stream endpoint, the first entry the
-  primary: one `https` URL (`http` only for the local hosts below) whose
-  query is exactly one pair, the request header the token is sent under
-  and the token, as in `https://host/?x-token=KEY`. The header is
-  `x-token` or `x-api-key` and nothing else, so a change of vendor is a
-  change of this value, never of code. The token is printable ASCII
-  without spaces. An empty or repeated entry, a fragment, or a query
-  that is missing, holds a second pair or names another header is an
-  error. A Geyser URL prints as its host and port only.
+  primary: one `https` URL (`http` only for the local hosts below) with
+  no user name and no path but `/`, whose query is exactly one pair, the
+  request header the token is sent under and the token, as in
+  `https://host/?x-token=KEY`. The header is `x-token` or `x-api-key` and
+  nothing else, so a change of vendor is a change of this value, never
+  of code. The token is taken as written, never decoded: printable ASCII
+  with no space, `%`, `+`, `&` or quote. An empty or repeated entry, a
+  fragment, a user name, a path, or a query that is missing, holds a
+  second pair or names another header is an error. A Geyser URL prints
+  as its host and port only.
 - An RPC entry is one provider, the first entry the primary. Its two
   URLs come in either order and nothing is derived from either. Each
   must parse, have a host and carry no fragment; HTTP uses `https` and
@@ -114,13 +116,16 @@ which hands a URL to a client library, and `node/src/secrets/sign.rs`,
 which signs a request. Nothing hands a URL out as a string; each client
 constructor lives in `endpoint.rs`, and every client error is passed
 through its `redact`, which strips the URL and names the host.
-`geyser_connect` opens a Geyser stream's channel over rustls, trusting the
-bundled web roots, and sends the token under the entry's header on every
-request; the channel is given the origin alone, and its errors name the
-host. The database is the exception: `endpoint.rs` only sets its password or IAM
-token on the connect options (`db_login`), the connect is in
-`node/src/db/`, and its errors are covered by the database errors' own
-test ("The database"). Two tests hold the rule:
+`geyser_connect` opens a Geyser stream's channel over rustls, trusting
+the bundled web roots, and sends the token under the entry's header on
+every request; the channel is given the origin alone, and its errors
+name the host. The interceptor holding the token is the one `Clone`
+type with a secret in it, since tonic clones it per call; it has no
+`Debug` and its value is flagged sensitive. The database is the
+exception: `endpoint.rs` only sets its password or IAM token on the
+connect options (`db_login`), the connect is in `node/src/db/`, and its
+errors are covered by the database errors' own test ("The database").
+Two tests hold the rule:
 
 - `node/tests/secret_sites.rs` fails if the unwrap's name appears in
   any other file under `node/src`, or if a site stops using it.
@@ -133,7 +138,7 @@ test ("The database"). Two tests hold the rule:
   of every type, failing if any fake, or any piece of one longer than
   eight characters, appears.
 
-### RPC failover
+### Failover
 
 Each chain has one failover cursor over its RPC list
 (`node/src/secrets/failover.rs`), driven by the client that owns the
@@ -318,6 +323,13 @@ transaction signature, the filter names stamped on the update, the bank id
 when present, the encoded size and the receive time in microseconds. After
 `--add-after` seconds it re-sends the request with a second filter, `second`,
 over `--add-accounts`, so a run shows whether the first filter's updates are
-disturbed. It ends after `--duration` seconds (60 by default) and prints the
-messages and bytes by kind. It writes no file unless `--out` names a new one,
-which receives the same lines.
+disturbed; `--add-after` must be less than `--duration`. It ends after
+`--duration` seconds (60 by default) and prints the messages and bytes by kind.
+It writes no file unless `--out` names a new one, created once the connect
+succeeds, which receives the same lines.
+
+By default it never answers the server's pings, so a provider or proxy that
+closes a stream on which the client sends nothing ends the run early, with a
+stream error. `--answer-pings` replies to each ping with a request carrying the
+ping alone, and its `pong` lines appear in the output. Whether a provider then
+leaves the filters as they are is one thing such a run shows.

@@ -17,7 +17,7 @@
 //! ```text
 //! cargo run -p dropset-node --example geyser_capture -- --accounts <a,b> \
 //!     [--add-accounts <c,d> --add-after <secs>] [--duration <secs>] \
-//!     [--chain <name>] [--out <path>]
+//!     [--chain <name>] [--out <path>] [--answer-pings]
 //! ```
 
 #[path = "../src/settings/error.rs"]
@@ -45,7 +45,7 @@ use yellowstone_grpc_proto::geyser::subscribe_update::UpdateOneof;
 use yellowstone_grpc_proto::geyser::{
     CommitmentLevel, SlotStatus, SubscribeRequest, SubscribeRequestFilterAccounts,
     SubscribeRequestFilterBlocksMeta, SubscribeRequestFilterSlots,
-    SubscribeRequestFilterTransactions, SubscribeUpdate,
+    SubscribeRequestFilterTransactions, SubscribeRequestPing, SubscribeUpdate,
 };
 use yellowstone_grpc_proto::prost::Message;
 
@@ -57,7 +57,7 @@ const KRAKEN_SECRET: &str = "DROPSET_NODE_KRAKEN_SECRET";
 const COINBASE_KEY_ID: &str = "DROPSET_NODE_COINBASE_KEY_ID";
 const COINBASE_SECRET: &str = "DROPSET_NODE_COINBASE_SECRET";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 enum Module {
     Ingest,
     Record,
@@ -75,7 +75,8 @@ impl Module {
 }
 
 const USAGE: &str = "usage: geyser_capture --accounts <a,b> \
-[--add-accounts <c,d> --add-after <secs>] [--duration <secs>] [--chain <name>] [--out <path>]";
+[--add-accounts <c,d> --add-after <secs>] [--duration <secs>] [--chain <name>] [--out <path>] \
+[--answer-pings]";
 
 /// What the command line asks for.
 struct Args {
@@ -85,6 +86,8 @@ struct Args {
     add: Option<(Vec<String>, Duration)>,
     duration: Duration,
     out: Option<String>,
+    /// Reply to each server ping with a ping-only request.
+    answer_pings: bool,
 }
 
 fn list(value: &str) -> Vec<String> {
@@ -106,8 +109,12 @@ fn secs(flag: &str, value: &str) -> Result<Duration, String> {
 fn parse_args(mut argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let (mut chain, mut accounts, mut add_accounts, mut add_after) =
         ("solana".to_owned(), Vec::new(), None, None);
-    let (mut duration, mut out) = (Duration::from_secs(60), None);
+    let (mut duration, mut out, mut answer_pings) = (Duration::from_secs(60), None, false);
     while let Some(flag) = argv.next() {
+        if flag == "--answer-pings" {
+            answer_pings = true;
+            continue;
+        }
         let value = argv.next().ok_or_else(|| format!("{flag} needs a value"))?;
         match flag.as_str() {
             "--chain" => chain = value,
@@ -123,7 +130,13 @@ fn parse_args(mut argv: impl Iterator<Item = String>) -> Result<Args, String> {
         return Err("--accounts names no address".to_owned());
     }
     let add = match (add_accounts, add_after) {
-        (Some(accounts), Some(after)) if !accounts.is_empty() => Some((accounts, after)),
+        (Some(accounts), _) if accounts.is_empty() => {
+            return Err("--add-accounts names no address".to_owned())
+        }
+        (Some(_), Some(after)) if after >= duration => {
+            return Err("--add-after must be less than --duration".to_owned())
+        }
+        (Some(accounts), Some(after)) => Some((accounts, after)),
         (None, None) => None,
         _ => return Err("--add-accounts and --add-after go together".to_owned()),
     };
@@ -133,6 +146,7 @@ fn parse_args(mut argv: impl Iterator<Item = String>) -> Result<Args, String> {
         add,
         duration,
         out,
+        answer_pings,
     })
 }
 
@@ -248,12 +262,13 @@ async fn run(args: Args) -> Result<(), String> {
         lines.join("\n")
     })?;
     let primary = endpoints.iter().next().ok_or("no entry")?;
+    let mut client = secrets::endpoint::geyser_connect(primary).await?;
+    eprintln!("connected to {primary}");
+    // Created only once connected, so a failed connect leaves no file.
     let mut out = match &args.out {
         Some(path) => Some(File::create_new(path).map_err(|e| format!("{path}: {e}"))?),
         None => None,
     };
-    let mut client = secrets::endpoint::geyser_connect(primary).await?;
-    eprintln!("connected to {primary}");
 
     let (sender, receiver) = mpsc::channel(4);
     let first = [("first", args.accounts.as_slice())];
@@ -293,6 +308,15 @@ async fn run(args: Args) -> Result<(), String> {
                 };
                 let (kind, bytes, text) = line(&update, now_us());
                 println!("{text}");
+                // Whether a provider leaves the filters as they are on a
+                // ping-only request is one thing a run with this flag shows.
+                if args.answer_pings && matches!(update.update_oneof, Some(UpdateOneof::Ping(_))) {
+                    let ping = SubscribeRequest {
+                        ping: Some(SubscribeRequestPing { id: 1 }),
+                        ..SubscribeRequest::default()
+                    };
+                    sender.send(ping).await.map_err(|_| "the request stream closed")?;
+                }
                 if let Some(file) = out.as_mut() {
                     writeln!(file, "{text}").map_err(|e| e.to_string())?;
                 }

@@ -161,6 +161,11 @@ fn broken() -> Vec<Vec<(&'static str, String)>> {
                 "DROPSET_NODE_GEYSER_H",
                 format!("{}#{GEYSER_KEY}", geyser("g.example", "x-token")),
             ),
+            // The token in the user name too, a part no `Display` shows.
+            (
+                "DROPSET_NODE_GEYSER_I",
+                format!("https://u:{GEYSER_KEY}@g.example/?x-token={GEYSER_KEY}"),
+            ),
             ("DROPSET_NODE_KRAKEN_KEY_ID", format!("{KRAKEN_KEY_ID} x")),
             (
                 "DROPSET_NODE_KRAKEN_SECRET",
@@ -565,10 +570,13 @@ fn no_fake_secret_reaches_any_output() {
 
     // The Geyser constructor's errors, on a refused connect.
     let refused = geyser_connect_errors();
-    assert!(
-        refused.iter().all(|line| line.contains("failed")),
-        "{refused:?}"
-    );
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    for (line, host) in refused.iter().zip(["127.0.0.1:", "localhost:"]) {
+        assert!(
+            line.starts_with(&format!("geyser connect to {host}")) && line.contains("failed"),
+            "{line}"
+        );
+    }
     output.extend(refused);
 
     let output = output.join("\n");

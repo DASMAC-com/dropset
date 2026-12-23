@@ -30,8 +30,11 @@ pub enum GeyserFault {
     /// Not `https`, outside the local hosts that may use `http`.
     Scheme,
     NoHost,
+    /// A user name, a password or a path other than `/`, none of which the
+    /// connect would use.
+    Origin,
     /// The query is not exactly one pair, a known header name and a token
-    /// of printable ASCII without spaces.
+    /// written as is: printable ASCII with no space, `%`, `+` or `&`.
     Query,
     /// Identical to the earlier entry `first`.
     Repeats {
@@ -262,6 +265,9 @@ impl fmt::Display for SettingsError {
                     GeyserFault::NotUrl => f.write_str("is not a URL"),
                     GeyserFault::Scheme => f.write_str("must use https"),
                     GeyserFault::NoHost => f.write_str("has no host"),
+                    GeyserFault::Origin => f.write_str("must be a host with no user name or path"),
+                    // The two names are `secrets::GEYSER_HEADERS`; a new one
+                    // goes in both places.
                     GeyserFault::Query => {
                         f.write_str("must end in one query pair, x-token=<token> or x-api-key=<token>")
                     }
@@ -459,6 +465,15 @@ mod tests {
                 },
                 "DROPSET_NODE_GEYSER_SOLANA: entry 2 of 2 must end in one query pair, \
                  x-token=<token> or x-api-key=<token>",
+            ),
+            (
+                SettingsError::GeyserEntry {
+                    var: "DROPSET_NODE_GEYSER_SOLANA".into(),
+                    entry: 1,
+                    of: 2,
+                    fault: GeyserFault::Origin,
+                },
+                "DROPSET_NODE_GEYSER_SOLANA: entry 1 of 2 must be a host with no user name or path",
             ),
             (
                 SettingsError::HalfPair {

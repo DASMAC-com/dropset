@@ -309,8 +309,10 @@ impl GeyserEndpoints {
     }
 }
 
-/// One Geyser entry: an `https` URL (`http` on a local host) whose query is
-/// exactly one pair, a known header name and its token.
+/// One Geyser entry: an `https` URL (`http` on a local host) with no user
+/// name and no path but `/`, whose query is exactly one pair, a known header
+/// name and its token, written as is: the raw query must equal the decoded
+/// pair, so a `%`, `+`, `&`, space or quote is refused rather than decoded.
 fn parse_geyser_url(text: &str) -> Result<(Url, &'static str), GeyserFault> {
     if text.is_empty() {
         return Err(GeyserFault::Empty);
@@ -333,10 +335,16 @@ fn parse_geyser_url(text: &str) -> Result<(Url, &'static str), GeyserFault> {
     if !secure && !is_local(host) {
         return Err(GeyserFault::Scheme);
     }
+    // The channel is given the origin alone, so nothing else may be written.
+    if !url.username().is_empty() || url.password().is_some() || url.path() != "/" {
+        return Err(GeyserFault::Origin);
+    }
     let mut pairs = url.query_pairs();
     let header = match (pairs.next(), pairs.next()) {
         (Some((name, token)), None)
-            if !token.is_empty() && token.bytes().all(|b| b.is_ascii_graphic()) =>
+            if !token.is_empty()
+                && token.bytes().all(|b| b.is_ascii_graphic())
+                && url.query() == Some(format!("{name}={token}").as_str()) =>
         {
             GEYSER_HEADERS.into_iter().find(|known| *known == name)
         }
@@ -602,15 +610,21 @@ mod tests {
 
     #[test]
     fn every_bad_geyser_entry_is_reported_with_its_place() {
-        let line = |n: usize, what: &str| format!("{GEYSER}: entry {n} of 11 {what}");
+        let line = |n: usize, what: &str| format!("{GEYSER}: entry {n} of 21 {what}");
         let query = "must end in one query pair, x-token=<token> or x-api-key=<token>";
+        let origin = "must be a host with no user name or path";
         assert_eq!(
             geyser(
                 "https://a.example/?x-token=K,,http://a.example/?x-token=K,\
                  https://a.example/?authorization=K,https://a.example/?x-token=,\
                  https://a.example/,https://a.example/?x-token=K&x-api-key=K,\
                  https://a.example/?x-token=K,wss://a.example/?x-token=K,\
-                 https:///?x-token=K,https://a.example/?x-token=a%20b"
+                 https:///?x-token=K,https://a.example/?x-token=a%20b,\
+                 https://a.example/?x-token=a+b,https://a.example/?x-token=%41,\
+                 https://a.example/?x-token=K&,https://a.example/?&x-token=K,\
+                 https://u:pw@a.example/?x-token=K,https://u@a.example/?x-token=K,\
+                 https://a.example/p?x-token=K,not a url,\
+                 https://a.example/?x-token=K#f,https://a.example/?X-Token=K"
             ),
             Err(vec![
                 line(2, "is empty"),
@@ -623,14 +637,23 @@ mod tests {
                 line(9, "must use https"),
                 line(10, "has no host"),
                 line(11, query),
+                line(12, query),
+                line(13, query),
+                line(14, query),
+                line(15, query),
+                line(16, origin),
+                line(17, origin),
+                line(18, origin),
+                line(19, "is not a URL"),
+                line(20, "is not a URL"),
+                line(21, query),
             ])
         );
     }
 
     #[test]
     fn a_geyser_url_prints_as_its_host_only() {
-        let list =
-            parse_geyser(GEYSER, "https://u:pw@ewr.example:443/p?x-token=KEY").expect("valid");
+        let list = parse_geyser(GEYSER, "https://ewr.example:443?x-token=KEY").expect("valid");
         let url = list.iter().next().expect("one entry");
         assert_eq!(url.to_string(), "ewr.example");
         assert_eq!(format!("{list:?}"), "GeyserEndpoints([ewr.example])");

@@ -152,10 +152,10 @@ url = "2"
 # generated gRPC client and its messages, over the `tonic` and `prost` it
 # brings. No Solana conversion features. Not `yellowstone-grpc-client`, whose
 # builder sends the token only as `x-token`; the node's own interceptor sends
-# it under whichever of the two header names the setting gives.
+# it under whichever of the two header names the setting gives. No
+# `tonic-compression`: the stream is never compressed.
 yellowstone-grpc-proto = { version = "14", default-features = false, features = [
   "tonic",
-  "tonic-compression",
 ] }
 
 [dev-dependencies]

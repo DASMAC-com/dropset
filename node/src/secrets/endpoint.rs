@@ -1,7 +1,8 @@
 //! Site 2 of the two unwrap sites: connecting. This is the only file that
-//! turns an [`RpcUrl`] or a [`GeyserUrl`] into a live client. Each task that brings a client
-//! crate adds its constructor here, taking an endpoint and returning a
-//! connected client whose errors are already passed through [`redact`].
+//! turns an [`RpcUrl`] or a [`GeyserUrl`] into a live client. Each task that
+//! brings a client crate adds its constructor here, taking an endpoint and
+//! returning a connected client whose errors are already passed through
+//! [`redact`].
 //! There is deliberately no method handing the URL out as a string: a caller
 //! could log it.
 //!
@@ -63,16 +64,7 @@ pub type GeyserClient = geyser_client::GeyserClient<InterceptedService<Channel, 
 )]
 pub async fn geyser_connect(url: &GeyserUrl) -> Result<GeyserClient, String> {
     let fail = |what: &str| format!("geyser connect to {url} failed: {what}");
-    let full = Url::parse(url.url.expose_secret()).map_err(|_| fail("not a URL"))?;
-    // The parse checked for exactly one pair; its value is the token.
-    let token = Zeroizing::new(
-        full.query_pairs()
-            .next()
-            .map(|(_, token)| token.into_owned())
-            .unwrap_or_default(),
-    );
-    let mut value = AsciiMetadataValue::try_from(token.as_str()).map_err(|_| fail("bad token"))?;
-    value.set_sensitive(true);
+    let (full, token) = geyser_token(url).map_err(fail)?;
     // The origin alone: the scheme, host and port, none of which is secret.
     let origin = format!("{}://{}", full.scheme(), host_port(&full));
     let mut endpoint = Endpoint::from_shared(origin)
@@ -88,13 +80,28 @@ pub async fn geyser_connect(url: &GeyserUrl) -> Result<GeyserClient, String> {
         .connect()
         .await
         .map_err(|error| fail(&chain(&error)))?;
+    Ok(geyser_client::GeyserClient::with_interceptor(
+        channel, token,
+    ))
+}
+
+/// The entry's URL, parsed, and its token under the header it names. The
+/// parse already checked the query is exactly that one pair, written as is.
+fn geyser_token(url: &GeyserUrl) -> Result<(Url, GeyserToken), &'static str> {
+    let full = Url::parse(url.url.expose_secret()).map_err(|_| "not a URL")?;
+    let token = Zeroizing::new(
+        full.query_pairs()
+            .next()
+            .map(|(_, token)| token.into_owned())
+            .unwrap_or_default(),
+    );
+    let mut value = AsciiMetadataValue::try_from(token.as_str()).map_err(|_| "bad token")?;
+    value.set_sensitive(true);
     let token = GeyserToken {
         header: url.header,
         value,
     };
-    Ok(geyser_client::GeyserClient::with_interceptor(
-        channel, token,
-    ))
+    Ok((full, token))
 }
 
 /// An error and its sources, joined: tonic's own text is only "transport
@@ -181,6 +188,39 @@ mod tests {
         let endpoint = list.iter().next().expect("one entry");
         assert_eq!(endpoint.http.full(), "https://a.example/KEY");
         assert_eq!(endpoint.ws.full(), "wss://a.example/KEY");
+    }
+
+    #[test]
+    fn the_token_goes_under_the_header_its_url_names() {
+        let list = crate::secrets::parse_geyser(
+            "DROPSET_NODE_GEYSER_SOLANA",
+            "https://a.example/?x-token=TOKEN_A,https://b.example/?x-api-key=TOKEN_B",
+        )
+        .expect("valid");
+        let sent: Vec<(String, String, bool)> = list
+            .iter()
+            .map(|url| {
+                let (_, mut token) = geyser_token(url).expect("a token");
+                let request = token.call(Request::new(())).expect("intercepted");
+                let metadata = request.metadata();
+                assert_eq!(metadata.len(), 1, "one header and no other");
+                let (header, other) = match url.header {
+                    "x-token" => ("x-token", "x-api-key"),
+                    _ => ("x-api-key", "x-token"),
+                };
+                assert!(metadata.get(other).is_none());
+                let value = metadata.get(header).expect("the named header");
+                let text = value.to_str().expect("ASCII").to_owned();
+                (header.to_owned(), text, value.is_sensitive())
+            })
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                ("x-token".to_owned(), "TOKEN_A".to_owned(), true),
+                ("x-api-key".to_owned(), "TOKEN_B".to_owned(), true),
+            ]
+        );
     }
 
     #[test]
