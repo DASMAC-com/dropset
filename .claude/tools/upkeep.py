@@ -1757,6 +1757,31 @@ def step_config(ctx: Ctx) -> None:
     )
 
 
+def step_models(ctx: Ctx) -> None:
+    # The dev config's model ids against the Bedrock account's inference
+    # profiles. Exit 1 is an unreachable configured id, which still prints the
+    # JSON. Report-only: each proposal is a ticked item, never written here.
+    aws_down = (ctx.data.get("auth") or {}).get("aws")
+    if aws_down:
+        ctx.record("models", f"skipped — {aws_down}", False, gated=True)
+        return
+    data = _json_tool(
+        ctx, "models", "models_check.py", "check", "--json", timeout=TIMEOUT_COST
+    )
+    if data is None:
+        return
+    found = any(data[k] for k in ("failures", "proposals", "global"))
+    ctx.record(
+        "models",
+        data["line"],
+        kind=ATTENTION if found else CLEAN,
+        failures=data["failures"],
+        proposals=data["proposals"],
+        cheaper=data["global"],
+        not_enabled=data["not_enabled"],
+    )
+
+
 def step_stores(ctx: Ctx) -> None:
     # Every local-state entry against the store manifest. Exit 1 is an unknown
     # entry, which still prints the JSON. Report-only: nothing it names is
@@ -1837,6 +1862,7 @@ STEPS = (
     # Early for the same reason: a missing required knob refuses launches.
     ("config", step_config),
     ("stores", step_stores),
+    ("models", step_models),
     ("parked", step_parked),
     ("planning", step_planning),
     ("checks", step_checks),
@@ -1884,6 +1910,7 @@ STEP_LABELS = {
     "lanes": ("report and wipe the cargo lanes", f"timeout {TIMEOUT_LANES}s"),
     "config": ("runtime config vs its manifest", f"timeout {TIMEOUT_TOOL}s"),
     "stores": ("local state vs the store manifest", f"timeout {TIMEOUT_TOOL}s"),
+    "models": ("model ids vs the Bedrock profiles", f"timeout {TIMEOUT_COST}s"),
 }
 
 
@@ -2752,6 +2779,65 @@ def _stores(s: dict) -> list[dict]:
     ]
 
 
+def _models(s: dict) -> list[dict]:
+    """The model check's items. An unreachable id is an `operator` item. A
+    proposal is a `fix` whose command is the dev config's `set` (the tick is
+    the only write); one whose model the account may not call also gets the
+    enable `fix`, which runs under the login the operator holds in this tab,
+    and a refusal of it is handed to the curator as an attended chore. A
+    global-profile move is its own tick, the saving and the lost portability
+    named."""
+    out = []
+    for f in s.get("failures") or []:
+        out.append(
+            _item(
+                "models",
+                OPERATOR,
+                f"models: {f['tier']} is set to {f['id']}, which the account has"
+                " no inference profile for; fix the id in the dev config",
+            )
+        )
+    enable = {r["tier"]: r["model"] for r in s.get("not_enabled") or []}
+    for p in s.get("proposals") or []:
+        if p["tier"] in enable:
+            out.append(
+                _item(
+                    "models",
+                    FIX,
+                    f"models: enable {enable[p['tier']]} for the account; it is"
+                    f" the {p['tier']} tier's newer model and not yet callable"
+                    " (needs the admin login in this tab; if it refuses, hand"
+                    " the curator an attended chore for it, then re-run the check)",
+                    tool_argv("models_check.py", "enable", enable[p["tier"]]),
+                )
+            )
+        out.append(
+            _item(
+                "models",
+                FIX,
+                f"models: update the {p['tier']} tier from {p['from']} to {p['to']}",
+                tool_argv(
+                    "dev_config.py", "set", f"models.{p['tier']}", f'"{p["to"]}"'
+                ),
+            )
+        )
+    for g in s.get("cheaper") or []:
+        out.append(
+            _item(
+                "models",
+                FIX,
+                f"models: move the {g['tier']} tier from {g['from']} to {g['to']},"
+                " the global profile: about 10% cheaper per AWS's cross-Region"
+                " inference page, but any region may process the request and the"
+                " Bedrock-form id is not portable to the subscription",
+                tool_argv(
+                    "dev_config.py", "set", f"models.{g['tier']}", f'"{g["to"]}"'
+                ),
+            )
+        )
+    return out
+
+
 def _board(s: dict) -> list[dict]:
     return [_item("board", HAND, f"board: {f}") for f in s.get("flags") or []]
 
@@ -2840,6 +2926,7 @@ ROW_RULES: dict[str, Callable[[dict], list[dict]]] = {
     "purge": _purge,
     "disk": _disk,
     "stores": _stores,
+    "models": _models,
     "convention-refs": _listed(HAND, "dangling"),
     "fail-open": _listed(HAND, "closed"),
     "mcp-servers": _listed(HAND, "found"),

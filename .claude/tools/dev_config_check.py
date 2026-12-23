@@ -105,7 +105,10 @@ LAUNCHER_FILES = SHELL_FILES
 PINNED_READ_EXCEPTIONS = frozenset(
     (Path(".claude/tools/fleet_cost.py"), f"models.{tier}")
     for tier in ("advisor", "background", "executor", "helper")
-)
+) | {
+    # The model check asks the account's Bedrock region, also outside a launch.
+    (Path(".claude/tools/models_check.py"), "bedrock.region"),  # store-writes: ok
+}
 PYTHON_DIRS = (Path(".claude/tools"), Path(".claude/hooks"))
 SKILLS_DIR = Path(".claude/skills")
 #: Files that name every row without reading one.
