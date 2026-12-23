@@ -83,12 +83,16 @@ def _aws(run: Runner, *args: str) -> dict:
     # step needs) wins over the config's profile.
     if profile and not os.environ.get("AWS_PROFILE"):
         argv += ["--profile", profile]
-    return json.loads(run([*argv, "--region", region]))
+    if region:
+        argv += ["--region", region]
+    return json.loads(run(argv))
 
 
-def _settings() -> tuple[str | None, str]:
-    cfg = dc.DevConfig()
-    return cfg.get("aws.profile"), cfg.get("bedrock.region") or "us-west-2"
+def _settings() -> tuple[str | None, str | None]:
+    # The pinned `bedrock.region` is the launcher's alone to read, so the
+    # region is the shell's (`AWS_REGION`) or else the profile's own.
+    region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+    return dc.DevConfig().get("aws.profile"), region
 
 
 def list_profiles(run: Runner) -> list[str]:

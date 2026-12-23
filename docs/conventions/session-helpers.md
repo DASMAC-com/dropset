@@ -393,8 +393,8 @@ paths are the two gaps a skipped map leaves.
 The daily `upkeep.py` pass runs `models_check.py check`, which lists the
 account's Anthropic inference profiles and compares each tier's id with them.
 It is the listing counterpart of `models check` (one `get-inference-profile`
-read per id); it reads the pinned `bedrock.region` itself, since the pass runs
-outside any launch. Each result is an item in the analyst's ask:
+read per id). It never reads the pinned `bedrock.region`: the region is the
+shell's `AWS_REGION` or else the profile's own. Each result is an item in the analyst's ask:
 
 - A configured id no profile matches is an `operator` item.
 - A newer version in the same family is one `fix` item per tier, "update this
