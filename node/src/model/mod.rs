@@ -57,7 +57,7 @@ pub use amount::Amount;
     unused_imports,
     reason = "used by the book adapters and the market state"
 )]
-pub use book::{BookError, BookParts, BookSnapshot, Level, OrderRules, Snapshot};
+pub use book::{BookError, BookParts, BookSnapshot, Level, OrderRules, PoolSnapshot, Snapshot};
 #[cfg_attr(
     not(test),
     expect(unused_imports, reason = "built by the cost board, read by the quote")
