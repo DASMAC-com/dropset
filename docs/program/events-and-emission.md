@@ -228,5 +228,5 @@ working unchanged; bytemuck events surface in the IDL as a `repr(C)`
 blob (tagged `{serialization:"bytemuck",repr:{kind:"c"}}`) and decode
 by offset — indexers must read the IDL tag and dispatch accordingly.
 Verified macro expansion and CU sources are in
-[`docs/research/svm-heap-emit-cpi.md`](../research/svm-heap-emit-cpi.md)
+[`docs/research/anchor-emit-cpi.md`](../research/anchor-emit-cpi.md)
 §4.

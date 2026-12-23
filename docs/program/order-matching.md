@@ -255,13 +255,12 @@ design:
 - **Tear-down is free.** The `Vec` is dropped when the VM tears down the
   entire heap region at instruction return — zero work, zero CU.
 
-The source-grounded version of these constraints — SVM heap mechanics,
-the allocator, the matching recipe, and the runtime limits that govern
-emit fidelity (see **Events and emission**), each with a file:line
-permalink — lives in
-[`docs/research/svm-heap-emit-cpi.md`](../research/svm-heap-emit-cpi.md),
-which also keeps the rejected `BinaryHeap`/`pop_min` matcher as a
-considered alternative.
+The source-grounded version of these constraints — SVM heap mechanics, the
+allocator and the matching recipe, each with a file:line permalink — lives in
+[`docs/research/svm-heap.md`](../research/svm-heap.md), which also keeps the
+rejected `BinaryHeap`/`pop_min` matcher as a considered alternative; the runtime
+limits that govern emit fidelity (see **Events and emission**) are in
+[`docs/research/anchor-emit-cpi.md`](../research/anchor-emit-cpi.md).
 
 ## Crossed leader quotes
 
