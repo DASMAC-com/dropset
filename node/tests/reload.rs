@@ -207,7 +207,8 @@ fn a_start_refuses_a_manifest_whose_two_tasks_share_an_id() {
         "DROPSET_NODE_RPC_KRAKEN",
         "https://a.example|wss://a.example",
     );
-    let mut node = spawn(&database, run_dir.path(), &[rpc]);
+    // A fast beat, so a start that wrongly runs on fails within the cap.
+    let mut node = spawn(&database, run_dir.path(), &[rpc, FAST_BEAT]);
     let mut lines = Lines::of(&mut node);
     let refused = lines.msg("manifest refused");
     assert_eq!(refused["level"], "error");

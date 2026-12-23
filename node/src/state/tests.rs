@@ -361,13 +361,13 @@ fn the_manifest_setter_moves_the_markets_and_hands_out_only_new_venues() {
 
     assert_eq!(fixture.store.markets(), [btc(), eurc(), kraken.clone()]);
     let removed = (usdt(), Status::Excluded(Reason::Removed));
-    let added: Vec<_> = fixture
+    let statuses: Vec<_> = fixture
         .statuses()
         .into_iter()
         .map(|(market, status, ..)| (market, status))
         .collect();
     assert_eq!(
-        added,
+        statuses,
         [
             removed,
             (btc(), Status::Syncing),

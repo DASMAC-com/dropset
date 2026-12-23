@@ -236,15 +236,15 @@ impl StateStore {
         readers
     }
 
-    /// A manifest change, from `set_manifest`, called before the reload's
-    /// plan is applied, so a task the plan starts finds its markets. Each
-    /// market in `removed` is published as excluded, removed, record and
-    /// line included, and its entry goes: `subscribe` and `get` return
-    /// nothing for it, and a reader still held gets that last state, then
-    /// `MarketGone` once its task's writer is dropped; a writer outliving
-    /// the change counts no load. Each market in `added` starts as at
-    /// start. A reader sees the whole change at once; a market the reload
-    /// does not name is not touched.
+    /// A manifest change, from `set_manifest`: at start, and at a reload
+    /// before its plan is applied, so a task the plan starts finds its
+    /// markets. Each market in `removed` is published as excluded,
+    /// removed, record and line included, and its entry goes: `subscribe`
+    /// and `get` return nothing for it, and a reader still held gets that
+    /// last state, then `MarketGone` once its task's writer is dropped; a
+    /// writer outliving the change counts no load. Each market in `added`
+    /// starts as at start. A reader sees the whole change at once; a
+    /// market the reload does not name is not touched.
     pub fn reload(
         &self,
         added: impl IntoIterator<Item = (MarketId, VenueLoad)>,

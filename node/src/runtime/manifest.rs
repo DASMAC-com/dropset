@@ -183,7 +183,8 @@ mod tests {
         });
         let mut manifest = Manifest::for_test();
         manifest.venues.insert(spec.id.clone(), spec);
-        handoff.hand_on(&Arc::new(manifest));
+        let manifest = Arc::new(manifest);
+        handoff.hand_on(&manifest);
 
         assert!(handoff.state.get(&btc).is_some(), "the store answers it");
         let lines = load.beat(1, 0, &WriterFigures::default());
@@ -197,6 +198,14 @@ mod tests {
         handoff.hand_on(&Arc::new(Manifest::for_test()));
         assert!(handoff.state.get(&btc).is_none());
         assert!(load.beat(2, 0, &WriterFigures::default()).is_empty());
+
+        // Added back, the venue's line returns on the counters it kept.
+        handoff.hand_on(&manifest);
+        let lines = load.beat(3, 0, &WriterFigures::default());
+        let [Line::HeartbeatVenue(beat)] = lines.as_slice() else {
+            panic!("kraken's line again: {lines:?}");
+        };
+        assert_eq!(beat.syncing, 1);
     }
 
     #[test]

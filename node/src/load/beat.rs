@@ -32,11 +32,11 @@ struct Watched {
     behind: bool,
 }
 
-/// The venues a manifest hand-on gives the heartbeat, which takes them at
-/// its next beat: the running manifest's venue ids in its order, and the
-/// reading side of each venue's counters new to the store. Shared by the
-/// hand-on and the heartbeat; two hand-ons before a beat keep the later
-/// order and both sets of readers.
+/// The venues a manifest hand-on gives the heartbeat, which takes them at its
+/// next beat: the running manifest's venue ids in its order, and the reading
+/// side of the counters of each venue new to the store. Shared by the hand-on
+/// and the heartbeat; two hand-ons before a beat keep the later order and
+/// both sets of readers.
 #[derive(Clone, Debug, Default)]
 pub struct VenueInbox(Arc<Mutex<Option<Handed>>>);
 
