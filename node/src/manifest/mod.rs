@@ -20,6 +20,7 @@
 )]
 
 mod address;
+mod columns;
 pub mod command;
 mod diff;
 mod rows;
@@ -45,7 +46,7 @@ pub use validate::Rule;
 
 // The rows, their columns and the writes, for the store's database test.
 #[cfg(test)]
-pub(crate) use command::columns::entry;
+pub(crate) use columns::entry;
 #[cfg(test)]
 pub(crate) use rows::Row;
 #[cfg(test)]
