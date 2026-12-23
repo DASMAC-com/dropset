@@ -513,15 +513,15 @@ where
     r.finish(db)
 }
 
-/// The loader `dropset-node probe` uses: it requires only Solana's RPC list,
-/// and reads its rate limit, and still refuses an unknown `DROPSET_NODE_`
-/// name. The list's other variables are not read.
+/// The loader `dropset-node probe` uses: it reads only Solana's RPC list,
+/// which it requires, and Solana's rate limit, and still refuses an unknown
+/// `DROPSET_NODE_` name. No other variable's value is read.
 pub fn solana_rpc_from_env<I>(snapshot: I) -> Result<(RpcEndpoints, u32), Vec<SettingsError>>
 where
     I: IntoIterator<Item = (OsString, OsString)>,
 {
-    const SOLANA: &str = "solana";
     const LIST: &str = "DROPSET_NODE_RPC_SOLANA";
+    const RATE: &str = "DROPSET_NODE_RPC_RPS_SOLANA";
     let mut r = Reader::new(snapshot);
     let list = match r.secret(LIST, |text| secrets::parse_rpc(LIST, text)) {
         Some(Some(list)) => Some(list),
@@ -532,8 +532,8 @@ where
         None => None,
     };
     let rate = r
-        .rates()
-        .map(|rates| rates.get(SOLANA).copied().unwrap_or(RPC_RPS_DEFAULT));
+        .whole(RATE, u64::from(RPC_RPS_DEFAULT), 1, RPC_RPS_MAX)
+        .and_then(|rate| u32::try_from(rate).ok());
     let found = list.zip(rate);
     r.finish(found)
 }
@@ -799,6 +799,8 @@ mod tests {
         let found = solana_rpc_from_env(snap(&[
             ("DROPSET_NODE_RPC_SOLANA", "https://a|wss://a"),
             ("DROPSET_NODE_RPC_RPS_SOLANA", "7"),
+            // Another chain's value is not read, so not judged.
+            ("DROPSET_NODE_RPC_RPS_BASE", "fast"),
         ]))
         .expect("valid");
         assert_eq!(found.1, 7);

@@ -14,6 +14,10 @@ use crate::manifest::Address;
 
 type Parsed<T> = Result<T, String>;
 
+/// The most base58 digits an instruction's data can take: a transaction
+/// is at most 1,232 bytes, and base58 needs about 1.37 digits a byte.
+const MAX_DATA_DIGITS: usize = 1_700;
+
 fn field<'v>(value: &'v Value, name: &str) -> Parsed<&'v Value> {
     value.get(name).ok_or_else(|| format!("no `{name}`"))
 }
@@ -222,7 +226,13 @@ fn instructions(items: &[Value]) -> Parsed<Vec<Instruction>> {
     items
         .iter()
         .map(|item| {
-            let data = bs58::decode(text(item, "data")?)
+            let data = text(item, "data")?;
+            // Decoding costs the square of the text's length, so longer
+            // text than any instruction's is refused first.
+            if data.len() > MAX_DATA_DIGITS {
+                return Err("an instruction's data is longer than a transaction".to_owned());
+            }
+            let data = bs58::decode(data)
                 .into_vec()
                 .map_err(|_| "an instruction's data is not base58".to_owned())?;
             Ok(Instruction {

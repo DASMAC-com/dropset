@@ -199,6 +199,24 @@ pub struct TokenBalance {
     pub amount: u64,
 }
 
+/// The most characters of a provider's own text a line carries.
+const TAME_CHARS: usize = 200;
+
+/// A provider's text made fit for a log line: control characters and
+/// quotes escaped, so it cannot forge a line, and cut at 200 characters.
+pub(crate) fn tame(text: &str) -> String {
+    let mut out: String = text
+        .chars()
+        .take(TAME_CHARS)
+        .collect::<String>()
+        .escape_debug()
+        .collect();
+    if text.chars().nth(TAME_CHARS).is_some() {
+        out.push('…');
+    }
+    out
+}
+
 /// Why a read returned nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RpcError {
@@ -227,7 +245,7 @@ impl fmt::Display for RpcError {
             RpcError::Caller(what) => write!(f, "refused: {what}"),
             RpcError::Answered { code, message } => write!(f, "error {code}: {message}"),
             RpcError::Status(status) => write!(f, "HTTP {status}"),
-            RpcError::Malformed(what) => write!(f, "malformed answer: {what}"),
+            RpcError::Malformed(what) => write!(f, "malformed answer: {}", tame(what)),
             RpcError::RateLimited => f.write_str("rate limited until the wait ran out"),
             RpcError::AllFailed => f.write_str("every endpoint failed"),
         }

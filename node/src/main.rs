@@ -27,8 +27,9 @@
 //! every word after `manifest` to the manifest commands (`manifest help`
 //! lists them). `dropset-node probe <program>` reads only Solana's RPC list
 //! and rate limit, prints whether each entry serves the program's history,
-//! and exits 0 when one does, 1 when none does. Every exit status is a
-//! variant of `exit::Exit`.
+//! and exits 0 when one does; 1 when none does or the client cannot start;
+//! 2 on a setting error; 3 on an address that is not a Solana one. Every
+//! exit status is a variant of `exit::Exit`.
 
 // The supervisor restarts a task that panicked only because the panic
 // unwinds into the task's join; aborting would end the whole node. A test

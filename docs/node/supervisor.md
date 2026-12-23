@@ -169,9 +169,9 @@ cursor and its rate limits. The module keeps the model's lint rules.
 
 - **Failover.** Each read goes to the entry the cursor names and moves it on a
   failure with a cause, as "Failover" in `settings.md` says, until an entry
-  answers or the round ends (`AllFailed`; the next read starts a new round at
-  entry 1). An answered JSON-RPC error never moves it, save history not served
-  (below).
+  answers, the round ends, or the read has failed once per entry (`AllFailed`;
+  the next read starts a new round at entry 1). An answered JSON-RPC error never
+  moves it, save history not served (below).
 - **`read_accounts`** takes at most 100 Solana addresses (more is a caller
   error, never sent) and makes one `getMultipleAccounts` call at `processed`. It
   returns each account present or absent, with its owner, lamports and whole
@@ -190,22 +190,32 @@ cursor and its rate limits. The module keeps the model's lint rules.
   real absence, returned as `Skipped`. A block cleaned up or not available,
   history not available, long-term storage unreachable (`-32001`, `-32004`,
   `-32011`, `-32014`, `-32019`) or a null block or transaction is a failure of
-  that entry (`not served`) and moves the cursor; it is never an absence, so an
-  entry with short retention cannot make a hole.
+  that entry (`not served`) and moves the cursor; it is never an absence. The
+  node software also answers `-32007` for a slot missing after a jump to a
+  recent snapshot, and `-32009` for one its long-term storage lacks, so the
+  skipped codes are taken at the node's word; the probe below is what refuses
+  an entry with short history.
+- **What a provider sends.** An answer over 128 MiB fails as a server error. A
+  provider's own error text is cut at 200 characters and escaped before any
+  line carries it. Instruction data longer than any transaction's is refused
+  before it is decoded.
 - **The rate limit.** Each provider host (host and port) has one limit,
   `DROPSET_NODE_RPC_RPS_<CHAIN>` requests a second, counted in one-second
   windows. A live request (account reads, costs) is served first; a backfill
   (the history reads) takes at most half of a window, and none while a live
   request waits. An HTTP 429 to a backfill is waited out on the same entry (its
-  `Retry-After`, else 1 second, up to 60 times, then `RateLimited`) and never
-  fails over; to a live request it moves the cursor.
+  `Retry-After`, at most 60 seconds, else 1 second, up to 60 times, then
+  `RateLimited`) and never fails over; to a live request it moves the cursor.
 
 ### The history probe
 
 `dropset-node probe <program>` asks each RPC entry alone, in order and with no
-failover, for the program's oldest signature (paging back to the end) and that
-signature's block, and prints one line per entry by host, the oldest signature
-and its slot for an entry that served both:
+failover, for the program's oldest signature, paging back to the end; a page
+that does not move back refuses the entry. It then asks each entry for the block
+of the oldest signature any entry listed, so an entry whose own listing ends
+later (its history pruned) is refused. With one entry, or every entry pruned
+alike, there is nothing to compare with. It prints one line per entry by host,
+the oldest signature and its slot for an entry that served both:
 
 ```text
 dropset-node probe: a.example serves history: oldest 5Ve… at slot 301
@@ -213,12 +223,11 @@ dropset-node probe: b.org refused for history: block 301: not served: …
 ```
 
 An entry that cannot serve both (an error, a skipped or missing block, or a
-block without the signature) is refused for history. It loads only
+block without the signature) is refused for history. It reads only
 `DROPSET_NODE_RPC_SOLANA` (required) and `DROPSET_NODE_RPC_RPS_SOLANA`, and
 still refuses an unknown `DROPSET_NODE_` name. It exits 0 when at least one
-entry serves the history, 1 when none does, 2 on a setting error and 3 on an
-address that is not a Solana one. The indexer calls the same function at its
-start.
+entry serves the history; 1 when none does, or the client could not start; 2 on
+a setting error; and 3 on an address that is not a Solana one.
 
 ## The supervisor
 

@@ -145,6 +145,13 @@ impl RpcUrl {
 /// before it fails as a timeout.
 const RPC_REQUEST: Duration = Duration::from_secs(30);
 
+/// The largest answer read, far over a full block's: a larger one fails as
+/// a server fault rather than filling memory.
+const RPC_BODY_MAX: usize = 128 << 20;
+
+/// The longest wait a `Retry-After` header is taken at.
+const RETRY_AFTER_MAX: Duration = Duration::from_secs(60);
+
 /// The HTTP client every JSON-RPC request goes through: rustls with the
 /// bundled web roots, no proxy, and the request timeout. It holds no URL;
 /// [`rpc_post`] is handed one per request.
@@ -171,8 +178,9 @@ pub enum Posted {
 }
 
 /// Posts one JSON-RPC `body` to the HTTP side of an RPC entry. A timeout
-/// is `Timeout`; any other failure to get an answer, `Connect`. Every error
-/// is passed through [`redact`].
+/// is `Timeout`; any other failure to get an answer, `Connect`; an answer
+/// over 128 MiB, `Server`. A `Retry-After` is taken at 60 seconds at most.
+/// Every error is passed through [`redact`].
 pub async fn rpc_post(client: &reqwest::Client, url: &RpcUrl, body: Vec<u8>) -> Posted {
     let failed = |error: reqwest::Error| {
         let cause = if error.is_timeout() {
@@ -200,15 +208,27 @@ pub async fn rpc_post(client: &reqwest::Client, url: &RpcUrl, body: Vec<u8>) -> 
         .headers()
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
-        .and_then(|text| text.trim().parse().ok())
-        .map(Duration::from_secs);
-    match response.bytes().await {
-        Ok(body) => Posted::Answered {
-            status,
-            retry_after,
-            body: body.to_vec(),
-        },
-        Err(error) => failed(error),
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .map(|secs| Duration::from_secs(secs).min(RETRY_AFTER_MAX));
+    let mut response = response;
+    let mut body = Vec::new();
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) if body.len().saturating_add(chunk.len()) > RPC_BODY_MAX => {
+                return Posted::Failed {
+                    cause: FailoverCause::Server,
+                    error: format!("an answer over {} MiB", RPC_BODY_MAX >> 20),
+                };
+            }
+            Ok(Some(chunk)) => body.extend_from_slice(&chunk),
+            Ok(None) => break,
+            Err(error) => return failed(error),
+        }
+    }
+    Posted::Answered {
+        status,
+        retry_after,
+        body,
     }
 }
 

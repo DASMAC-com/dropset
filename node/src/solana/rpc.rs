@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::limit::{Class, Limit};
-use super::{parse, AccountsRead, BlockRead, ChainTx, Detail, Position, RpcError};
+use super::{parse, tame, AccountsRead, BlockRead, ChainTx, Detail, Position, RpcError};
 use super::{Signature, SignaturePage};
 use crate::manifest::Address;
 use crate::secrets::endpoint::{self, Posted};
@@ -141,7 +141,10 @@ impl<'a> SolanaRpc<'a> {
         block_read(answer, slot, detail)
     }
 
-    /// The transaction `signature` names, at `finalized`.
+    /// The transaction `signature` names, at `finalized`. The signature is
+    /// one a listing named: a null answer is taken as history the entry
+    /// does not serve, so a signature the chain never saw tries every entry
+    /// and ends in `AllFailed`.
     pub async fn transaction(&self, signature: Signature) -> Result<ChainTx, RpcError> {
         let call = Call {
             class: Class::Backfill,
@@ -157,9 +160,12 @@ impl<'a> SolanaRpc<'a> {
     }
 
     /// `call` on the entry the cursor names, moving it on each failure
-    /// with a cause until an entry answers or the round ends.
+    /// with a cause until an entry answers or the round ends. One call
+    /// makes at most one request per entry, so a caller that follows the
+    /// rounds other callers start (`Next::Stay`) still ends.
     async fn call(&self, call: &Call) -> Result<Value, RpcError> {
         let mut entry = self.entry();
+        let mut failures = 0;
         loop {
             match self.on_entry(entry, call).await {
                 Ok(result) => {
@@ -171,6 +177,10 @@ impl<'a> SolanaRpc<'a> {
                     let moved = self.cursor().failed(entry, RpcSide::Http, cause);
                     if let Some(line) = moved.line {
                         (self.log)(&format!("{line} ({error})"));
+                    }
+                    failures = usize::saturating_add(failures, 1);
+                    if failures >= self.endpoints.iter().count() {
+                        return Err(RpcError::AllFailed);
                     }
                     entry = match moved.next {
                         Next::Try(next) => next,
@@ -244,11 +254,12 @@ fn answer(posted: Posted, null_not_served: bool) -> Result<Value, Waited> {
             .get("code")
             .and_then(Value::as_i64)
             .unwrap_or_default();
-        let message = error
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
+        let message = tame(
+            error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        );
         if NOT_SERVED.contains(&code) {
             let error = format!("error {code}: {message}");
             return Err(Waited::Fail(Fail::Moves(FailoverCause::NotServed, error)));

@@ -288,6 +288,132 @@ async fn live_calls_are_served_ahead_of_backfill_under_a_small_limit() {
     }
 }
 
+/// A listing entry for signature `n` at `slot`, as a page carries it.
+fn listed(n: u8, slot: u64) -> Value {
+    json!({"signature": sig(n).to_string(), "slot": slot, "err": null})
+}
+
+#[tokio::test]
+async fn the_probe_refuses_a_pruned_entry_that_serves_its_own_oldest() {
+    // The pruned entry lists only signature 8 at slot 9, and serves that
+    // block; the full entry lists back to signature 7 at slot 5.
+    let full = serve(Box::new(|method, params| match method {
+        "getSignaturesForAddress" => ok(json!([listed(8, 9), listed(7, 5)])),
+        "getBlock" => {
+            assert_eq!(params[0], 5, "the oldest any entry listed");
+            ok(block_of(&[sig(7)]))
+        }
+        other => panic!("{other}"),
+    }));
+    let pruned = serve(Box::new(|method, _| match method {
+        "getSignaturesForAddress" => ok(json!([listed(8, 9)])),
+        "getBlock" => ok(block_of(&[sig(8)])),
+        other => panic!("{other}"),
+    }));
+    let endpoints = list(&[&full, &pruned]);
+    let (rpc, _) = client(&endpoints);
+    let verdicts = probe(&rpc, addr(1)).await;
+    assert_eq!(
+        verdicts[0].served,
+        Ok(Position {
+            slot: 5,
+            signature: sig(7)
+        })
+    );
+    let refused = verdicts[1].served.as_ref().expect_err("refused");
+    assert!(
+        refused.contains("ends at slot 9, after slot 5"),
+        "{refused}"
+    );
+    assert_eq!(pruned.hits.load(Ordering::SeqCst), 1, "no block read");
+}
+
+#[tokio::test]
+async fn the_probe_pages_back_and_refuses_a_listing_that_stands_still() {
+    let full_page = |top: u64| -> Value {
+        let page: Vec<Value> = (0..1_000u64)
+            .map(|i| listed(u8::try_from(i % 200).unwrap(), top - i))
+            .collect();
+        json!(page)
+    };
+    let paging = serve(Box::new(move |method, params| match method {
+        "getSignaturesForAddress" => match params[1].get("before") {
+            None => ok(full_page(2_000)),
+            Some(_) => ok(json!([listed(250, 1)])),
+        },
+        "getBlock" => ok(block_of(&[sig(250)])),
+        other => panic!("{other}"),
+    }));
+    let stuck = serve(Box::new(move |method, _| match method {
+        "getSignaturesForAddress" => ok(full_page(2_000)),
+        other => panic!("{other}"),
+    }));
+    let endpoints = list(&[&paging, &stuck]);
+    let (rpc, _) = client(&endpoints);
+    let verdicts = probe(&rpc, addr(1)).await;
+    assert_eq!(
+        verdicts[0].served,
+        Ok(Position {
+            slot: 1,
+            signature: sig(250)
+        })
+    );
+    let refused = verdicts[1].served.as_ref().expect_err("refused");
+    assert!(refused.contains("did not move back"), "{refused}");
+    assert_eq!(stuck.hits.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_round_that_fails_everywhere_ends_and_the_next_read_starts_at_entry_1() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let first = serve(Box::new(move |_, _| {
+        if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            (500, json!({}))
+        } else {
+            ok(json!([]))
+        }
+    }));
+    let second = serve(Box::new(|_, _| (500, json!({}))));
+    let endpoints = list(&[&first, &second]);
+    let (rpc, lines) = client(&endpoints);
+    let read = rpc.signatures(addr(1), None, 10).await;
+    assert_eq!(read, Err(RpcError::AllFailed));
+    assert_eq!(lines.lock().unwrap().len(), 2, "one line per move");
+    let page = rpc
+        .signatures(addr(1), None, 10)
+        .await
+        .expect("entry 1 again");
+    assert!(page.listed.is_empty());
+    assert_eq!(first.hits.load(Ordering::SeqCst), 2);
+    assert_eq!(second.hits.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_rate_limit_answer_to_a_live_read_fails_over() {
+    let first = serve(Box::new(|_, _| (429, json!({}))));
+    let second = serve(Box::new(|_, _| {
+        ok(json!({"context": {"slot": 3}, "value": [null]}))
+    }));
+    let endpoints = list(&[&first, &second]);
+    let (rpc, lines) = client(&endpoints);
+    let read = rpc.read_accounts(&[addr(1)]).await.expect("read");
+    assert_eq!(read.slot, 3);
+    assert_eq!(
+        first.hits.load(Ordering::SeqCst),
+        1,
+        "no wait on a live read"
+    );
+    assert!(lines.lock().unwrap()[0].contains("(rate limit)"));
+}
+
+#[test]
+fn a_providers_text_is_escaped_and_cut() {
+    assert_eq!(super::tame("line\nforged"), "line\\nforged");
+    let long = "x".repeat(300);
+    assert_eq!(super::tame(&long).chars().count(), 201);
+}
+
 #[tokio::test]
 async fn the_probe_refuses_an_entry_with_short_history() {
     let history = |cleaned: bool| -> Answer {
