@@ -402,9 +402,11 @@ returns with the next pass if it still holds:
   included.
 - **`operator`**: show the item's exact step; the tick means the operator has
   done it.
-- **`knob`**: first read the key's value now (`dev_config.py get KEY`); when it
-  differs from the item's current value (it moved since the digest), print both
-  and write nothing. Otherwise run `dev_config.py set KEY VALUE` (the tool's
+- **`knob`**: first read the key's value now (`dev_config.py get KEY`, whose
+  printed text is the form the item's current value is recorded in, a toggle as
+  `1` or `0`); when it differs (it moved since the digest), print both and
+  write nothing. A refusal from `get` (an unset key) stops the item the same
+  way. Otherwise run `dev_config.py set KEY VALUE` (the tool's
   `.claude/tools/` path) and print its one line. A refusal (a wrong type
   included) is printed and the item stops: never edit the file another way,
   never retry with another value. An unticked knob is never written: there is

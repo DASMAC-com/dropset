@@ -1332,6 +1332,10 @@ class SessionRecordTests(DigestFixture):
         self.assertEqual((knobs["fleet.total"], knobs["spec.max_ticks"]), (7, None))
         self.assertEqual(sd.to_twin("d", "s", [], {}, [], knobs=knobs)["knobs"], knobs)
 
+    def test_knob_values_defaults_to_the_manifests_keys(self):
+        with mock.patch.object(sd, "knob_keys", return_value=("a.knob",)):
+            self.assertEqual(sd.knob_values(lambda key: 3), {"a.knob": 3})
+
     def test_the_knob_record_is_every_knob_and_toggle_row_of_the_manifest(self):
         manifest = self.base / "manifest.json"
         rows = [
