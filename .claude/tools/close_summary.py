@@ -10,14 +10,17 @@ The merge count is **never counted here**: it is the ``todays_merge_count``
 the queue watch wrote into its ``wait-for-queue-<pr>.json`` verdict, read
 through ``--verdict-file``. A missing file or a ``null`` count prints
 "count unavailable". The same verdict's ``notifications.held`` supplies the
-held threads.
+held threads. A ``--verdict-file`` or ``--leftovers-file`` that was given but
+cannot be read prints ``unavailable`` on its bullet, never ``none``; only a
+flag left out means there was nothing to read.
 
 Three endings, set by ``--outcome``:
 
 * ``merged`` (the default with ``--pr``): ``<issue> landed as PR #<n> (merge
   count <N>) and is <state>.``
 * ``closed``: ``<issue>: PR #<n> was closed unmerged and is <state>.``
-* ``none`` (the default without ``--pr``): ``<issue>: no PR; is <state>.``
+* ``none`` (the default without ``--pr``, and the only one allowed without):
+  ``<issue>: no PR; is <state>.``
 
 Neither ragged ending carries a merge count.
 
@@ -38,28 +41,17 @@ from pathlib import Path
 
 OUTCOMES = ("merged", "closed", "none")
 DEFAULT_STATE = "In Review"
+UNREADABLE = "unavailable (the file could not be read)"
 
 
-def read_verdict(path: str | None) -> dict:
-    """The queue verdict, or ``{}`` when absent, unreadable or not an object."""
+def read_json(path: str | None) -> object | None:
+    """The parsed JSON at ``path``; ``None`` when absent, unreadable or bad."""
     if not path:
-        return {}
+        return None
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def read_ledger(path: str | None) -> list[dict]:
-    """The leftovers ledger entries (objects only); ``[]`` when absent or bad."""
-    if not path:
-        return []
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
+        return None
 
 
 def first_line(issue: str, pr: int | None, outcome: str, state: str, count) -> str:
@@ -72,25 +64,36 @@ def first_line(issue: str, pr: int | None, outcome: str, state: str, count) -> s
     return f"{issue} landed as PR #{pr} ({said}) and is {state}."
 
 
-def leftovers_bullet(ledger: list[dict]) -> str:
-    """``none``, or the count with where each went."""
+def leftovers_bullet(ledger: object, given: bool) -> str:
+    """``none``, or the count with each item and where it went."""
+    if not given:
+        return "none"
+    if not isinstance(ledger, list):
+        return UNREADABLE
     if not ledger:
         return "none"
     went = []
     for entry in ledger:
+        entry = entry if isinstance(entry, dict) else {}
+        item = str(entry.get("item") or "?").strip()[:60]
         disposition = str(entry.get("disposition") or "?").strip()
         ref = str(entry.get("ref") or "").strip()
-        went.append(f"{disposition} {ref}".strip() if ref else disposition)
+        went.append(f"{item} -> {disposition} {ref}".rstrip())
     return f"{len(ledger)}: " + "; ".join(went)
 
 
-def notifications_bullet(held: list) -> str:
+def notifications_bullet(verdict: object, given: bool) -> str:
     """``none held``, or each held thread's reason."""
+    if not given:
+        return "none held"
+    if not isinstance(verdict, dict):
+        return UNREADABLE
+    notes = verdict.get("notifications")
+    held = notes.get("held") if isinstance(notes, dict) else None
+    held = [t for t in held if isinstance(t, dict)] if isinstance(held, list) else []
     if not held:
         return "none held"
-    reasons = ", ".join(
-        sorted({str(t.get("reason") or "?") for t in held if isinstance(t, dict)})
-    )
+    reasons = ", ".join(sorted({str(t.get("reason") or "?") for t in held}))
     return f"{len(held)} held for a reply ({reasons})"
 
 
@@ -100,22 +103,23 @@ def render(
     pr: int | None,
     outcome: str,
     state: str,
-    verdict: dict,
-    ledger: list[dict],
+    verdict: object,
+    verdict_given: bool = False,
+    ledger: object = None,
+    ledger_given: bool = False,
     checklist: str,
     tree: str,
     metrics: str,
 ) -> str:
     """The whole summary: the fixed line, then the five bullets in order."""
-    count = verdict.get("todays_merge_count")
-    held = (verdict.get("notifications") or {}).get("held") or []
+    count = verdict.get("todays_merge_count") if isinstance(verdict, dict) else None
     lines = [
         first_line(issue, pr, outcome, state, count),
-        f"- Checklist: {checklist}",
-        f"- Leftovers: {leftovers_bullet(ledger)}",
-        f"- Notifications: {notifications_bullet(held)}",
-        f"- Tree: {tree}",
-        f"- Metrics: {metrics}",
+        f"- Checklist: {checklist.strip() or 'none'}",
+        f"- Leftovers: {leftovers_bullet(ledger, ledger_given)}",
+        f"- Notifications: {notifications_bullet(verdict, verdict_given)}",
+        f"- Tree: {tree.strip() or 'none'}",
+        f"- Metrics: {metrics.strip() or 'none'}",
     ]
     return "\n".join(lines)
 
@@ -128,12 +132,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--state", default=DEFAULT_STATE, help="the issue's state")
     p.add_argument("--verdict-file", help="the queue watch's wait-for-queue-<pr>.json")
     p.add_argument("--leftovers-file", help="the leftovers ledger")
-    p.add_argument("--checklist", default="none", help="the checklist's state")
-    p.add_argument("--tree", default="clean and pushed", help="git safety, in words")
-    p.add_argument("--metrics", default="captured", help="the metrics block's state")
+    p.add_argument("--checklist", required=True, help="the checklist's state")
+    p.add_argument("--tree", required=True, help="git safety, in words")
+    p.add_argument("--metrics", required=True, help="the metrics block's state")
     args = p.parse_args(argv)
     if args.outcome is None:
         args.outcome = "merged" if args.pr is not None else "none"
+    if args.outcome == "none" and args.pr is not None:
+        p.error("--outcome none takes no --pr")
     if args.outcome != "none" and args.pr is None:
         p.error(f"--outcome {args.outcome} needs --pr")
     return args
@@ -147,8 +153,10 @@ def main(argv: list[str] | None = None) -> int:
             pr=args.pr,
             outcome=args.outcome,
             state=args.state,
-            verdict=read_verdict(args.verdict_file),
-            ledger=read_ledger(args.leftovers_file),
+            verdict=read_json(args.verdict_file),
+            verdict_given=bool(args.verdict_file),
+            ledger=read_json(args.leftovers_file),
+            ledger_given=bool(args.leftovers_file),
             checklist=args.checklist,
             tree=args.tree,
             metrics=args.metrics,
