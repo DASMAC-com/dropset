@@ -91,6 +91,10 @@ REMOTE_CLASSES: dict[str, tuple[str, ...]] = {
         "cfg/dictionary.txt",
         *ci_reach.FRONTEND_PIN_FILES,
         *review_diff.TOOL_CFG_FILES,
+        # The database render script and the Grafana tree (its check, the
+        # dashboards and their SQL mirror): no Rust or frontend job reads them.
+        "infra/aws/sql/**",
+        "market-data/grafana/**",
     ),
 }
 

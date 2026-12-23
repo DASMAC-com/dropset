@@ -24,6 +24,8 @@ class ClaimsTest(unittest.TestCase):
             # No remote class claims a template, so CI's unclaimed filter
             # runs the tools tests for it.
             ("infra/aws/node.yml", {"tools", "always"}),
+            # The remote tools class claims the database render script.
+            ("infra/aws/sql/render.py", {"tools", "always"}),
             (".claude/settings.json", {"tools", "always"}),
             (".claude/tools/upkeep.py", {"tools", "always"}),
             (".claude/skills/init-pr/SKILL.md", {"tools", "always"}),

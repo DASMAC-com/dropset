@@ -481,12 +481,14 @@ ASM_PARITY_INPUTS = (
 
 #: Trees whose Python tests `make tools-tests` runs — the lint workflow's step,
 #: which no path filter skips. The Grafana mirror is here because its
-#: dashboard checks live among the tool tests.
+#: dashboard checks live among the tool tests, and ``infra/aws/sql/`` because
+#: its render-script tests do (``tools-tests-infra``).
 TOOLS_TESTS_INPUTS = (
     ".claude/tools/**",
     ".claude/hooks/**",
     ".claude/scripts/**",
     ".github/scripts/**",
+    "infra/aws/sql/**",
     "keys/**",
     "market-data/grafana/**",
 )
@@ -534,10 +536,11 @@ FRONTEND_PATHS = (
 #: this tuple), through :func:`reaches_tools_tests`. It holds every glob of
 #: the remote ``tools`` class and ``every`` class
 #: (``ci_mirror_check.REMOTE_CLASSES``, whose reach finding enforces both):
-#: all of ``.claude/``, every doc and markdown file, the dictionary, the
-#: frontend pin and :data:`TOOL_CFG_FILES`. The rest
-#: are the Python trees, the reach action (the mirror check), ``.gitignore``
-#: (the scratch-path check) and the release tree.
+#: all of ``.claude/``, ``.github/scripts/``, the Grafana tree,
+#: ``infra/aws/sql/``, every doc and markdown file, the dictionary, the
+#: frontend pin and :data:`TOOL_CFG_FILES`. The rest are ``keys/``, the reach
+#: action (the mirror check), ``.gitignore`` (the scratch-path check) and the
+#: release tree.
 TOOLS_TESTS_REACH = (
     *TOOLS_TESTS_INPUTS,
     *FRONTEND_PIN_FILES,
