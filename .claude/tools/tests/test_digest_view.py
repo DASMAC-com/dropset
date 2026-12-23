@@ -29,13 +29,13 @@ ranked wait line
 
 ## Operator asks
 
-Two shapes.
+3 integrity ask(s) in the window, 5 over the last 7 digest(s).
+- Per kind (window): `suppression` 3
 
-| shape | n | note |
-| --- | --- | --- |
-| a | 3 | |
-| b | 9 | a lever |
-| c | 1 | |
+Shapes, window:
+- `integrity:a` — 1 ask(s), 1 PR(s) (#1): restore 1; days 12-23×1
+- `integrity:b` — 3 ask(s), 2 PR(s) (#1, #2): keep 3; days 12-23×3 — **lever**
+- `integrity:c` — 1 ask(s), 1 PR(s) (#3): keep 1; days 12-23×1
 
 ## Sessions
 
@@ -58,6 +58,11 @@ Two shapes.
 
 - **Resident prose**: 40% of all input — a lever
 - **Session account**: no account
+
+### ENG-5 · task · bedrock · `eeee`
+
+- **Hardening**: `make x` (turns, 4 call(s))
+- **Session account**: no account
 """
 
 
@@ -76,11 +81,14 @@ class CompactTest(unittest.TestCase):
         self.assertIn("2 unflagged per-entry / per-PR line(s) rolled up", self.view)
         self.assertIn("**Window**", self.view)
 
-    def test_ask_table_keeps_header_and_lever_rows(self):
-        self.assertIn("| shape | n | note |", self.view)
-        self.assertIn("| b | 9 | a lever |", self.view)
-        self.assertNotIn("| a | 3 |", self.view)
-        self.assertIn("2 unmarked ask row(s) rolled up", self.view)
+    def test_ask_shapes_keep_lever_bullets_and_roll_the_rest(self):
+        self.assertIn("- Per kind (window)", self.view)
+        self.assertIn("`integrity:b`", self.view)
+        self.assertNotIn("`integrity:a`", self.view)
+        self.assertIn("2 unmarked ask shape(s) rolled up", self.view)
+
+    def test_a_hardening_candidate_keeps_its_block(self):
+        self.assertIn("`eeee`", self.view)
 
     def test_sessions_keep_account_live_and_lever_blocks(self):
         self.assertNotIn("`aaaa`", self.view)

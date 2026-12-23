@@ -12,10 +12,11 @@ whole, and rolls the rest into counts:
 
 * ``## CI``: the non-list lines and the list lines marked ``FLAGGED`` or
   ``NOT GREEN``; the other ``- pr-`` entries become a count.
-* ``## Operator asks``: the non-table lines and the table rows marked as a
-  lever; the other rows become a count.
-* ``## Sessions``: a block with a Session account, a lever mark, a private
-  target directory or a ``live`` title stays whole; the rest is one count.
+* ``## Operator asks``: every line but the shape bullets without a
+  ``**lever**`` mark; those become a count.
+* ``## Sessions``: a block with a Session account, a lever mark, a hardening
+  candidate, a private target directory or a ``live`` title stays whole; the
+  rest is one count.
 
 ``--out`` spills the view to a file and prints only its size, the form every
 tool result here takes; with neither flag the view prints to stdout.
@@ -29,7 +30,9 @@ import sys
 from pathlib import Path
 
 CI_MARKS = ("FLAGGED", "NOT GREEN")
-LEVER_MARK = "lever"
+LEVER_MARK = "**lever**"
+SHAPE_PREFIX = "- `"
+HARDENING = "- **Hardening**:"
 NO_ACCOUNT = "- **Session account**: no account"
 PRIVATE_DIR = "**Private target dir**"
 _ENTRY_RE = re.compile(r"^\s+- pr-\d+ ")
@@ -61,21 +64,17 @@ def compact_ci(body: list[str]) -> list[str]:
 
 
 def compact_asks(body: list[str]) -> list[str]:
+    """Roll the shape bullets (``- `fingerprint` — N ask(s)…``, as
+    ``operator_asks._shape_line`` writes them) that carry no lever mark."""
     kept: list[str] = []
     rolled = 0
-    table_seen = 0
     for line in body:
-        if line.lstrip().startswith("|"):
-            table_seen += 1
-            # The first two table lines are the header and its rule.
-            if table_seen > 2 and LEVER_MARK not in line.lower():
-                rolled += 1
-                continue
+        if line.startswith(SHAPE_PREFIX) and LEVER_MARK not in line:
+            rolled += 1
         else:
-            table_seen = 0
-        kept.append(line)
+            kept.append(line)
     if rolled:
-        kept.append(f"- ({rolled} unmarked ask row(s) rolled up)")
+        kept.append(f"- ({rolled} unmarked ask shape(s) rolled up)")
     return kept
 
 
@@ -99,7 +98,8 @@ def block_matters(block: list[str]) -> bool:
         return True
     return (
         PRIVATE_DIR in text
-        or f"— a {LEVER_MARK}" in text
+        or HARDENING in text
+        or "— a lever" in text
         or block[0].rstrip().endswith("· live")
     )
 

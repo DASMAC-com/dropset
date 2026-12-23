@@ -74,15 +74,15 @@ naming the key, when one is unset. On that refusal, say so and stop.
 **1. Read the digest once, as the compact view.** Spill it with
 `python3 .claude/tools/digest_view.py <digest> --out <scratch>/digest-view.md`
 and read that file once: it keeps the header, every ranked section, the flagged
-CI lines, the ask rows marked a lever and each session block with an account or
-a flag, and rolls the rest into counts, so the read is not replayed at full size
-on every later turn. Slice the digest itself only for a rolled-up line a
-candidate needs. This is the planned multi-region read the context-economy
-convention licenses. Read the day header (its flagged list), the `## CI` section
-(the merge queue's runs and jobs; a flagged CI line also joins the header's
-list), the `## Wait` section (the day's ranked wait and its causes "for the
-analyst"), the `## Flows` section (the day's repeated judgment-free turn runs,
-ranked by the prefix replay one tool run would save), the
+CI lines, the ask shapes marked a lever and each session block with an account,
+a hardening candidate or a flag, and rolls the rest into counts, so the read is
+not replayed at full size on every later turn. Slice the digest itself only for
+a rolled-up line a candidate needs. This is the planned multi-region read the
+context-economy convention licenses. Read the day header (its flagged list), the
+`## CI` section (the merge queue's runs and jobs; a flagged CI line also joins
+the header's list), the `## Wait` section (the day's ranked wait and its causes
+"for the analyst"), the `## Flows` section (the day's repeated judgment-free
+turn runs, ranked by the prefix replay one tool run would save), the
 `## Permission denials` section (a day's denials by tool; an owed attended probe
 goes to the curator), the `## Operator asks` section (integrity-ask shapes; a
 lever is marked), the `## Instruction load` section (one row per verb against
