@@ -21,8 +21,10 @@ reaches a session's context. Six subcommands serve what cannot import it:
     zsh-quoted ``name=value`` lines a shell function reads into locals
     (``fleet.total`` -> ``fleet_total``). Nothing is exported. A value may
     hold a quoted newline, so the caller evaluates the output whole, never
-    line by line. The one caller that may name a ``[secrets]`` coordinate
-    here is the launcher; nothing in this module can tell callers apart.
+    line by line. The callers that may name a ``[secrets]`` coordinate
+    here are the launcher and the Makefile's 1Password account default
+    (``secrets.onepassword_account_ref`` alone); nothing in this module
+    can tell callers apart.
     The rate table's shell form is its model ids, one per line, no rates:
     the launcher warns on a model the table does not price.
 ``get <key>``
