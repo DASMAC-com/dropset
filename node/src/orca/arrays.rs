@@ -279,7 +279,6 @@ impl HeldSet {
 
 #[cfg(test)]
 #[expect(
-    clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
     clippy::panic,
     clippy::unwrap_used,
