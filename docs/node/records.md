@@ -3,8 +3,8 @@
 ## The records
 
 `node/src/records/` holds what the node sends to storage and the queue it goes
-down. Setup builds the queue and the writer takes from it ("The writer"); the
-supervisor's loop sends a task-state record on every change of a task's state.
+down. Setup builds the queue and the writer takes from it ("The writer"); no
+task sends a record yet.
 
 - **The stamp** wraps each record as a `Stamped`. The sender sets `run` to the
   run's start, the same on every record of a run, and `seq` from 1 in each run,
@@ -23,26 +23,29 @@ supervisor's loop sends a task-state record on every change of a task's state.
   record lost, the bytes, and the first and last `seq` and times); and
   `TaskState` (below). The market and venue ids and the level type are the
   model's.
-- **A task-state record** is sent by the supervisor's loop once for every row of
-  its state table, the first `running` included, and kept for good. It carries
-  the task's id and kind, the state before (`None` for a task just added) and
-  after, the failures in a row after the change, and `at`, one read of the wall
-  clock at the change. `failure` is set exactly when a running task goes to
-  backoff or parked: `config`, `auth`, `failed` or `returned`, the supervisor's
-  error kinds, or `panicked`. `error` is a returned error's text, scrubbed then
-  cut to 300 characters, or a panic's message as the hook kept it, and is `None`
-  when nothing is kept (every time while the scrubber is a stub). `location` is
-  where a task panicked, `file:line:column`, not scrubbed. An ending after a
-  stop is `stopped` with none of the three. The sender (`node_log.rs`) scrubs
-  before it builds the record, so no raw text enters the queue, and the loop's
-  hand-off never prints that text. A full queue drops it as `dropped_kept`.
-  Once the stop has closed the queue (stage 3, before the writer stops), the
-  sender lets it go with no `seq`, no drop and no line
-  (`RecordSender::send_while_open`): the writer's own stop record, which
-  nothing could store, would otherwise write `records dropped` on every stop,
-  after a `fatal` line too. That rule is provisional, until the records design
-  settles the case. The sink has no table for it yet and notes each as a drop,
-  as it does a sample.
+- **A task-state record** is built by the sender `QueueTaskState`
+  (`node_log.rs`) from the supervisor's loop's hand-off, once for every row of
+  its state table, the first `running` included, and kept for good. Setup does
+  not use it yet: it keeps a sender that sends nothing until the task-state
+  table and the sink's insert exist, as the sampler is not registered before its
+  table, so until then no task-state record is sent. It carries the task's id
+  and kind, the state before (`None` for a task just added) and after, the
+  failures in a row after the change, and `at`, one read of the wall clock at
+  the change. `failure` is set exactly when a running task goes to backoff or
+  parked: `config`, `auth`, `failed` or `returned`, the supervisor's error
+  kinds, or `panicked`. `error` is a returned error's text, scrubbed then cut to
+  300 characters, or a panic's message as the hook kept it, and is `None` when
+  nothing is kept (every time while the scrubber is a stub). `location` is where
+  a task panicked, `file:line:column`, not scrubbed. An ending after a stop is
+  `stopped` with none of the three. The sender scrubs before it builds the
+  record, so no raw text enters the queue, and the loop's hand-off never prints
+  that text. A full queue drops it as `dropped_kept`. Once the stop has closed
+  the queue (stage 3, before the writer stops), the sender lets it go with no
+  `seq`, no drop and no line (`RecordSender::send_while_open`): the writer's own
+  stop record, which nothing could store, would otherwise write
+  `records dropped` on every stop, after a `fatal` line too. That rule is
+  provisional, until the records design settles the case. The Postgres sink has
+  no table for it yet and would note each as a drop, as it does a sample.
 - **The size** (`Record::size`) is the size of `Stamped` plus the length of
   everything the record holds on the heap: the raw bytes, each level list (its
   length times the size of `Level`), each string and each id's text. It counts

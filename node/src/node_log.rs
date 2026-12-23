@@ -1,7 +1,8 @@
 //! The supervisor's effects as the node runs them: its heartbeat, its
 //! `task …`, `health file failed` and `task stop overran` lines and the
-//! panic hook's `fatal` line go to the node's logger, and every task's
-//! state records to the record queue. The writer, the one
+//! panic hook's `fatal` line go to the node's logger. Its task-state
+//! records are built and sent by `QueueTaskState`, which setup wires with
+//! the task-state table; until then they are not sent. The writer, the one
 //! task kind registered, owns no market and returns only at a stop, so
 //! nothing excludes a market, its only `task …` line is `task panicked`,
 //! and nothing yet asks the plan whose abort writes `task stop overran`.
@@ -142,11 +143,27 @@ impl TaskLog for NodeLog {
     }
 }
 
+/// The task-state sender setup uses until the task-state table exists:
+/// it sends nothing, as the sampler is not registered before its table.
+struct Unwired;
+
+impl TaskStateSender for Unwired {
+    fn send(&mut self, _: &TaskStateRecord) {}
+}
+
 /// The loop's task-state records, onto the record queue. A returned
 /// error's text goes through `scrub`, which neither panics nor locks,
 /// before the record is built, so no raw text ever enters the queue.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "setup wires it with the task-state table")
+)]
 pub struct QueueTaskState(RecordSender);
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "setup wires it with the task-state table")
+)]
 impl QueueTaskState {
     pub fn new(records: RecordSender) -> Self {
         Self(records)
@@ -220,7 +237,9 @@ pub fn setup(log: &Arc<Logger>, queue_bytes: usize, manifest: &Manifest) -> Setu
     let effects = Effects {
         state: Arc::new(state),
         log: Box::new(NodeLog::new(Arc::clone(log))),
-        records: Box::new(QueueTaskState::new(records.clone())),
+        // `QueueTaskState` is wired here with the task-state table's insert:
+        // until then the sink would note every record as a drop.
+        records: Box::new(Unwired),
         storage: StorageSetup {
             started: run,
             clock: Arc::new(UnixMicros::now),
@@ -663,14 +682,17 @@ mod tests {
     }
 
     #[test]
-    fn setup_sends_each_change_onto_the_record_queue() {
+    fn the_sender_puts_each_change_on_the_record_queue_and_setup_none_yet() {
         let log = Arc::new(Logger::new(Box::new(SystemTime::now), Box::new(io::sink())));
         let mut setup = setup(&log, 1 << 20, &Manifest::for_test());
         let failed = TaskStateRecord {
             error: Some("socket closed".into()),
             ..change(TaskState::Backoff, Some(TaskFailure::Failed))
         };
+        // Setup's own sender sends nothing until the table exists.
         setup.effects.records.send(&failed);
+        assert!(setup.queue.try_recv().is_err(), "nothing from setup's");
+        QueueTaskState::new(setup.records.clone()).send(&failed);
         let queued = setup.queue.try_recv().unwrap();
         assert_eq!(
             queued.stamped.record,

@@ -2,9 +2,9 @@
 //! one carries, how many bytes a record holds in memory, and the queue
 //! those bytes bound (`docs/node/records.md`, "The records").
 //!
-//! The sender assigns the stamp. The supervisor's loop sends a task-state
-//! record on every change of a task's state, and stage 3 of the stop its
-//! `Node Stopped`.
+//! The sender assigns the stamp; no task sends a record yet, only stage
+//! 3 of the stop its `Node Stopped`. The task-state record is built, and
+//! sent once setup wires its sender with the task-state table.
 
 pub mod drops;
 #[cfg(test)]
