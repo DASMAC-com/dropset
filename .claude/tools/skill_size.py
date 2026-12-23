@@ -102,7 +102,6 @@ FROZEN_DOCS: dict[str, int] = {
     "docs/interface.md": 62_735,
     "docs/market-calendar.md": 59_832,
     "docs/market-making.md": 75_487,
-    "docs/research/svm-heap-emit-cpi.md": 38_458,
 }
 
 # YAML block-scalar header: `>` or `|`, then an optional chomping indicator and
