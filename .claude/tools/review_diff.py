@@ -487,6 +487,7 @@ TOOLS_TESTS_INPUTS = (
     ".claude/hooks/**",
     ".claude/scripts/**",
     ".github/scripts/**",
+    "infra/aws/sql/**",
     "keys/**",
     "market-data/grafana/**",
 )

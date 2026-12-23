@@ -117,6 +117,8 @@ runs:
         - 'cfg/taplo.toml'
         - 'cfg/yamllint.yml'
         - 'frontend/package.json'
+        - 'infra/aws/sql/**'
+        - 'market-data/grafana/**'
   # The deny-list of every glob claimed above, fail-closed as test.yml's
   # `code` filter is: with predicate-quantifier 'every' a file matches only
   # when it lands in no claimed glob.
@@ -168,6 +170,8 @@ runs:
         - '!cfg/taplo.toml'
         - '!cfg/yamllint.yml'
         - '!frontend/package.json'
+        - '!infra/aws/sql/**'
+        - '!market-data/grafana/**'
       predicate-quantifier: 'every'
   # The queue classes, one step each. On merge_group, paths-filter diffs
   # `ref` against its merge base with `base` (main) with git, fetching what
