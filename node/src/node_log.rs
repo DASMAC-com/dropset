@@ -1,12 +1,12 @@
 //! The supervisor's effects as the node runs them: its heartbeat, its
 //! `task …`, `health file failed` and `task stop overran` lines and the
-//! panic hook's `fatal` line go to the node's logger. The writer, the one
+//! panic hook's `fatal` line go to the node's logger, and every task's
+//! state records to the record queue. The writer, the one
 //! task kind registered, owns no market and returns only at a stop, so
 //! nothing excludes a market, its only `task …` line is `task panicked`,
 //! and nothing yet asks the plan whose abort writes `task stop overran`.
-//! Each arrives with the code that needs it. Every task's state records go
-//! to the record queue. Setup also builds the state store, over the loaded
-//! manifest's markets.
+//! Each arrives with the code that needs it. Setup also builds the state
+//! store, over the loaded manifest's markets.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -142,16 +142,14 @@ impl TaskLog for NodeLog {
     }
 }
 
-/// The loop's task-state records, onto the record queue.
-///
-/// The second field is the scrubber run on a returned error's text before
-/// the record is built, so no raw text ever enters the queue:
-/// `scrub`, or a test's own. It neither panics nor locks.
-pub struct QueueTaskState(RecordSender, fn(&str) -> String);
+/// The loop's task-state records, onto the record queue. A returned
+/// error's text goes through `scrub`, which neither panics nor locks,
+/// before the record is built, so no raw text ever enters the queue.
+pub struct QueueTaskState(RecordSender);
 
 impl QueueTaskState {
     pub fn new(records: RecordSender) -> Self {
-        Self(records, scrub)
+        Self(records)
     }
 }
 
@@ -160,7 +158,7 @@ impl TaskStateSender for QueueTaskState {
     /// counts it as kept for good. Once the stop has closed the queue, the
     /// record is let go with no count (`RecordSender::send_while_open`).
     fn send(&mut self, record: &TaskStateRecord) {
-        self.0.send_while_open(task_state(record, self.1));
+        self.0.send_while_open(task_state(record, scrub));
     }
 }
 

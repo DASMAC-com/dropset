@@ -35,6 +35,8 @@ enum Act {
     IgnoreStop,
     /// Waits for its stop, then takes this long to return `Ok`.
     StopAfter(Duration),
+    /// Waits for its stop, then panics.
+    PanicOnStop,
 }
 
 fn failed(text: &str) -> Act {
@@ -87,6 +89,10 @@ fn fake(journal: &Journal, id: &TaskId, runs: Runs, acts: Vec<Act>) -> TaskSpec 
                     context.stop.wait().await;
                     tokio::time::sleep(ending).await;
                     Ok(())
+                }
+                Act::PanicOnStop => {
+                    context.stop.wait().await;
+                    panic!("panicked at the stop")
                 }
             }
         }
@@ -338,6 +344,10 @@ async fn a_quiet_return_is_a_failure_unless_the_task_runs_once() {
     let seen = effects(&journal);
     assert!(seen.contains(&line(&forever_id, returned, None, Some(SECOND))));
     assert!(seen.contains(&line(&once_id, LogLine::Finished, None, None)));
+    let quiet = records(&journal)
+        .into_iter()
+        .find(|r| r.id == forever_id && r.to == TaskState::Backoff);
+    assert_eq!(quiet.unwrap().failure, Some(TaskFailure::Returned));
     let once = records(&journal).into_iter().filter(|r| r.id == once_id);
     let once: Vec<_> = once.map(|r| (r.from, r.to)).collect();
     use TaskState::{Running, Stopped};
@@ -412,6 +422,31 @@ async fn after_a_stop_an_error_ending_is_silent() {
         "nor any text"
     );
     assert_eq!(handle.counts(), Counts::default());
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_stop_a_panic_ending_carries_no_failure() {
+    let journal = Journal::new();
+    let id = ingest("kraken");
+    let handle = start(
+        &journal,
+        vec![forever(&journal, &id, vec![Act::PanicOnStop])],
+    );
+    journal.until(1, is_ran).await;
+
+    handle.stage(&[TaskKind::Ingest], 5 * SECOND).await;
+    assert!(lines(&journal).is_empty(), "no panic line");
+    let last = records(&journal).pop().unwrap();
+    assert_eq!(
+        (last.from, last.to, last.failure, last.error, last.panic),
+        (
+            Some(TaskState::Running),
+            TaskState::Stopped,
+            None,
+            None,
+            None
+        )
+    );
 }
 
 #[tokio::test(start_paused = true)]
