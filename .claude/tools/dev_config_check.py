@@ -710,7 +710,10 @@ def aliased_keys(
         for alias in row.aliases:
             found, value = dc._lookup(data, alias)
             if found:
-                shown = dc.toml_value(value) if row.kind in SHOWN else None
+                try:
+                    shown = dc.toml_value(value) if row.kind in SHOWN else None
+                except TypeError:  # a date, which `set` cannot write back
+                    shown = None
                 out.append((alias, key, shown))
                 break
     return out
