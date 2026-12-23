@@ -87,7 +87,37 @@ class CheckTests(unittest.TestCase):
             ],
         )
         self.assertEqual(out["not_enabled"], [])
-        self.assertEqual(out["global"][0]["to"], "global.anthropic.claude-opus-5-6[1m]")
+        self.assertEqual(out["global"], [])  # not beside a pending bump
+
+    def test_current_tier_gets_a_global_proposal(self):
+        out = mc.check({"executor": "claude-opus-5-6[1m]"}, runner())
+        self.assertEqual(
+            out["global"],
+            [
+                {
+                    "tier": "executor",
+                    "from": "claude-opus-5-6[1m]",
+                    "to": "global.anthropic.claude-opus-5-6[1m]",
+                }
+            ],
+        )
+
+    def test_dated_top_profile_gives_a_bare_first_party_target(self):
+        profiles = [*PROFILES, "us.anthropic.claude-sonnet-5-7-20260101-v1:0"]
+
+        def run(argv):
+            if argv[2] == "list-inference-profiles":
+                return json.dumps(
+                    {
+                        "inferenceProfileSummaries": [
+                            {"inferenceProfileId": p} for p in profiles
+                        ]
+                    }
+                )
+            return runner()(argv)
+
+        out = mc.check({"helper": "claude-sonnet-5-5"}, run)
+        self.assertEqual(out["proposals"][0]["to"], "claude-sonnet-5-7")
 
     def test_not_authorized_is_reported(self):
         out = mc.check({"executor": "claude-opus-5-5"}, runner(authorized=False))
@@ -138,10 +168,6 @@ class RobustnessTests(unittest.TestCase):
 
         out = mc.check({"executor": "claude-opus-5-5"}, run)
         self.assertEqual(len(out["not_enabled"]), 1)
-
-    def test_global_item_starts_from_the_bumped_value(self):
-        out = mc.check({"executor": "claude-opus-5-5"}, runner())
-        self.assertEqual(out["global"][0]["from"], out["proposals"][0]["to"])
 
     def test_exported_login_wins_over_config_profile(self):
         with mock.patch.object(mc, "_settings", return_value=("cfg", "r")):

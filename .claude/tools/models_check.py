@@ -137,11 +137,11 @@ def check(configured: dict[str, str], run: Runner = aws_run) -> dict:
         target = cur
         if top and parse(top)[1] > parsed[1]:
             # Keep the configured spelling: first-party stays first-party.
-            target = (
-                top[len("us.anthropic.") :]
-                if ".anthropic." not in split_window(cur)[0]
-                else top
-            ) + suffix
+            if ".anthropic." in split_window(cur)[0]:
+                target = top + suffix
+            else:  # first-party: no geography, date or `-v1:0` tail
+                bare = top[len("us.anthropic.") :]
+                target = re.sub(r"-\d{8}.*$|-v\d+:\d+$", "", bare) + suffix
             row = {"tier": tier, "from": cur, "to": target}
             proposals.append(row)
             try:
@@ -150,10 +150,13 @@ def check(configured: dict[str, str], run: Runner = aws_run) -> dict:
                 callable_now = False  # unknown reads as not enabled: offer the step
             if not callable_now:
                 not_enabled.append({**row, "model": top})
-        if geo != "global":
-            g = newest(profiles, parse(target)[0], "global")
-            if g and parse(g)[1] == parse(target)[1]:
-                glob.append({"tier": tier, "from": target, "to": g + suffix})
+        # Only a tier with no version bump pending: a global move beside a bump
+        # would write the bump unchecked and skip its enable step. The day
+        # after the bump is applied, the move is offered.
+        if geo != "global" and target == cur:
+            g = newest(profiles, parsed[0], "global")
+            if g and parse(g)[1] == parsed[1]:
+                glob.append({"tier": tier, "from": cur, "to": g + suffix})
     return {
         "failures": failures,
         "proposals": proposals,
@@ -208,6 +211,8 @@ def main(argv: list[str] | None = None) -> int:
     except (
         RuntimeError,
         json.JSONDecodeError,
+        KeyError,
+        TypeError,
         OSError,
         subprocess.SubprocessError,
     ) as e:
