@@ -1,8 +1,9 @@
 //! Orca's Whirlpool accounts, as plain values: the decoders for the
 //! accounts a pool's copy is built from, the addresses derived under the
-//! venue's `program`, and the clock and mint reads every pool shares. No
-//! value here opens a socket, runs a task or reads the system time; the
-//! adapter that feeds them is built on top.
+//! venue's `program`, the clock and mint reads every pool shares, and the
+//! tick arrays a pool's copy holds and hands to a quote. No value here
+//! opens a socket, runs a task or reads the system time; the adapter that
+//! feeds them is built on top.
 //!
 //! The account set, per pool: the pool account; its tick arrays; the
 //! oracle, only when the pool has an adaptive fee; the two mints. Per
@@ -28,6 +29,7 @@
 )]
 
 pub mod accounts;
+pub mod arrays;
 pub mod chain;
 
 use std::fmt;

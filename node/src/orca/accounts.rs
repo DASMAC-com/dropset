@@ -52,7 +52,7 @@ fn layout(kind: AccountKind, error: &std::io::Error) -> DecodeError {
 /// The lowest current tick a pool can hold: one below the lowest tick
 /// index, where a swap down to the lowest price leaves it, as the core
 /// crate's own quote does.
-const LOWEST_CURRENT_TICK: i32 = MIN_TICK_INDEX.saturating_sub(1);
+pub(super) const LOWEST_CURRENT_TICK: i32 = MIN_TICK_INDEX.saturating_sub(1);
 
 /// Decodes a pool account, the whole of it.
 ///
