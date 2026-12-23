@@ -874,6 +874,12 @@ class LiveCurator(unittest.TestCase):
         kept, notes = self.skip(groups, ["curate-23 (base)"])
         self.assertEqual((kept, len(notes)), ([], 1))
 
+    def test_a_title_with_a_leading_status_glyph_is_the_same_curator(self):
+        for title in ("✳ curate-23", "◐ curate-23", "⠋ curate-23 (base)"):
+            kept, notes = self.skip([["curate"]], [title])
+            self.assertEqual((kept, len(notes)), ([], 1), title)
+        self.assertEqual(self.skip([["curate"]], ["✳ curate-2"])[1], [])
+
     def test_a_dispatch_of_a_lone_curate_opens_no_tab_when_one_is_live(self):
         stub_gate(self)
         day = time.strftime("%-d")

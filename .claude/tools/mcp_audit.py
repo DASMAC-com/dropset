@@ -33,6 +33,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import linear_api
@@ -43,6 +44,8 @@ from verb_check import VerbCheckError
 REPO = Path(__file__).resolve().parents[2]
 SUBSTRATE = Path(".claude/session-substrate")
 RECORD_SUFFIX = ".servers"
+#: Seconds the body reads may take in all, inside the upkeep pass's bound.
+BODY_READ_BUDGET = 60.0
 SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
 PROJECT_FLAGS = ("enableAllProjectMcpServers", "enabledMcpjsonServers")
 
@@ -68,6 +71,9 @@ def record_findings(repo: Path, body_names=body_servers) -> list[str]:
     body's are the launch set, so only the rest are surplus."""
     base = repo / SUBSTRATE
     out = []
+    # The reads are serial and the upkeep pass bounds this whole tool, so past
+    # the budget the remaining records stay listed, as an unreadable body does.
+    deadline = time.monotonic() + BODY_READ_BUDGET
     for directory in (base, base / "sessions"):
         for path in sorted(directory.glob(f"*{RECORD_SUFFIX}")):
             try:
@@ -75,7 +81,7 @@ def record_findings(repo: Path, body_names=body_servers) -> list[str]:
             except (OSError, ValueError):
                 continue
             if names:
-                held = set(body_names(path.stem))
+                held = set(body_names(path.stem)) if time.monotonic() < deadline else ()
                 names = [n for n in names if n not in held]
             if names:
                 key = path.relative_to(base).as_posix()[: -len(RECORD_SUFFIX)]

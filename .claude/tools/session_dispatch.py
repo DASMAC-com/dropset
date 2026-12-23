@@ -1997,11 +1997,12 @@ def run_fleet(words: list[str]) -> int:
 
 def live_curator_name(names: list[str], day: str) -> str | None:
     """The open session named for the day's curator (`curate-<day>`, the day of
-    the month without a leading zero), else ``None``. A name carrying a suffix
-    still counts, but `curate-2` never matches `curate-23`."""
-    want = f"curate-{day}"
+    the month without a leading zero), else ``None``. The name is an iTerm
+    title, so a leading status glyph (`✳`, a busy spinner) and a trailing suffix
+    still count, but `curate-2` never matches `curate-23`."""
+    pattern = re.compile(rf"\W*{re.escape(f'curate-{day}')}(?!\d)")
     for name in names:
-        if name == want or re.match(rf"{re.escape(want)}(?!\d)", name):
+        if pattern.match(str(name).strip()):
             return name
     return None
 

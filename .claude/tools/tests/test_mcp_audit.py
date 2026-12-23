@@ -107,6 +107,31 @@ class TestRecords(Fixture):
         self.write(base / "3169.servers", "aws-docs\nlinear\n")
         self.assertEqual(self.audit({"3169": ["aws-docs"]}), ["record 3169: linear"])
 
+    def test_past_the_read_budget_the_record_stays_listed(self):
+        base = self.repo / ".claude/session-substrate"
+        self.write(base / "3169.servers", "aws-docs\n")
+        with unittest.mock.patch.object(mcp_audit, "BODY_READ_BUDGET", -1.0):
+            found = self.audit({"3169": ["aws-docs"]})
+        self.assertEqual(found, ["record 3169: aws-docs"])
+
+    def test_a_daily_role_key_reads_no_body(self):
+        with unittest.mock.patch.object(mcp_audit.linear_api, "env_var") as env:
+            self.assertEqual(mcp_audit.body_servers("abc"), [])
+        env.assert_not_called()
+
+    def test_a_readable_body_gives_its_servers_line_names(self):
+        with (
+            unittest.mock.patch.object(
+                mcp_audit.linear_api, "env_var", return_value="k"
+            ),
+            unittest.mock.patch.object(
+                mcp_audit.verb_check,
+                "fetch_description",
+                return_value="x\n**Servers**: aws-docs\n",
+            ),
+        ):
+            self.assertEqual(mcp_audit.body_servers("3169"), ["aws-docs"])
+
     def test_an_unreadable_body_leaves_the_record_listed(self):
         base = self.repo / ".claude/session-substrate"
         self.write(base / "3169.servers", "aws-docs\n")
