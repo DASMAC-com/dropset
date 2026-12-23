@@ -8,7 +8,9 @@ server that connected OUTSIDE the role's knob:
 
 * ``record``: a session record naming added MCP servers, one
   ``<key>.servers`` file (a name per line) beside the session's substrate
-  marker, under ``.claude/session-substrate/`` or its ``sessions/``.
+  marker, under ``.claude/session-substrate/`` or its ``sessions/``. The
+  record holds the issue body's ``**Servers**:`` names too, and those are the
+  launch set, so the body is read live and only the names beyond it are listed.
 * ``setting``: a client setting that would load an MCP server for every
   session: a project-scope ``mcpServers`` in ``~/.claude.json`` for a path
   under the repo, a repo-root ``.mcp.json`` naming one, or
@@ -31,24 +33,56 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
+
+import linear_api
+import mcp_server_set
+import verb_check
+from verb_check import VerbCheckError
 
 REPO = Path(__file__).resolve().parents[2]
 SUBSTRATE = Path(".claude/session-substrate")
 RECORD_SUFFIX = ".servers"
+#: Seconds the body reads may take in all, inside the upkeep pass's bound.
+BODY_READ_BUDGET = 60.0
 SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
 PROJECT_FLAGS = ("enableAllProjectMcpServers", "enabledMcpjsonServers")
 
 
-def record_findings(repo: Path) -> list[str]:
+def body_servers(key: str) -> list[str]:
+    """The names on the `**Servers**:` line of issue ``key``'s body, read live;
+    ``[]`` for a daily role's key (no issue) or when the body cannot be read, so
+    an unreadable body leaves the record's names listed."""
+    if not key.isdigit():
+        return []
+    try:
+        api_key = linear_api.env_var("DROPSET_LINEAR_API_KEY", error=VerbCheckError)
+        return mcp_server_set.body_names(
+            verb_check.fetch_description(api_key, f"ENG-{key}")
+        )
+    except (VerbCheckError, OSError):
+        return []
+
+
+def record_findings(repo: Path, body_names=body_servers) -> list[str]:
+    """Each record's names beyond its launch set. A record holds the issue
+    body's `**Servers**:` names plus any the launch added (`+name`), and the
+    body's are the launch set, so only the rest are surplus."""
     base = repo / SUBSTRATE
     out = []
+    # The reads are serial and the upkeep pass bounds this whole tool, so past
+    # the budget the remaining records stay listed, as an unreadable body does.
+    deadline = time.monotonic() + BODY_READ_BUDGET
     for directory in (base, base / "sessions"):
         for path in sorted(directory.glob(f"*{RECORD_SUFFIX}")):
             try:
                 names = path.read_text(encoding="utf-8").split()
             except (OSError, ValueError):
                 continue
+            if names:
+                held = set(body_names(path.stem)) if time.monotonic() < deadline else ()
+                names = [n for n in names if n not in held]
             if names:
                 key = path.relative_to(base).as_posix()[: -len(RECORD_SUFFIX)]
                 out.append(f"record {key}: {' '.join(names)}")
@@ -100,9 +134,9 @@ def setting_findings(repo: Path, home: Path) -> list[str]:
     return out
 
 
-def audit(repo: Path, home: Path) -> list[str]:
+def audit(repo: Path, home: Path, body_names=body_servers) -> list[str]:
     """Every finding: a server connected outside the role's knob."""
-    return record_findings(repo) + setting_findings(repo, home)
+    return record_findings(repo, body_names) + setting_findings(repo, home)
 
 
 def main(argv: list[str] | None = None) -> int:

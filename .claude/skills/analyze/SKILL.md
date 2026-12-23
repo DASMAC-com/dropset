@@ -73,7 +73,9 @@ python3 .claude/tools/session_dispatch.py curate
 
 A `held` line is the machine gate's refusal: say it loudly and name
 `curate` for the operator to type; never pass `--over-budget` on
-your own. A `curate-<day>` already listed may have sent its
+your own. A `present curate:` line means the dispatch itself found
+`curate-<day>` already open and opened nothing: treat it as listed. A
+`curate-<day>` already listed may have sent its
 `state of play written` before this session existed: message it
 `analyst up`, once, and it re-sends the line if its write has
 landed.

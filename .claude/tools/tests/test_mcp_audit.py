@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import mcp_audit
@@ -43,8 +44,11 @@ class Fixture(unittest.TestCase):
         text = data if isinstance(data, str) else json.dumps(data)
         path.write_text(text, encoding="utf-8")
 
-    def audit(self):
-        return mcp_audit.audit(self.repo, self.home)
+    def audit(self, bodies=None):
+        """The findings, with no live Linear read: ``bodies`` maps an issue key
+        to the names its `**Servers**:` line holds."""
+        read = (bodies or {}).get
+        return mcp_audit.audit(self.repo, self.home, lambda key: read(key, []))
 
 
 class TestSilent(Fixture):
@@ -92,6 +96,50 @@ class TestRecords(Fixture):
             self.audit(),
             ["record 3004: aws-docs", "record sessions/abc: linear github"],
         )
+
+    def test_a_server_the_servers_line_names_is_inside_the_launch_set(self):
+        base = self.repo / ".claude/session-substrate"
+        self.write(base / "3169.servers", "aws-docs\n")
+        self.assertEqual(self.audit({"3169": ["aws-docs"]}), [])
+
+    def test_only_the_names_beyond_the_servers_line_are_listed(self):
+        base = self.repo / ".claude/session-substrate"
+        self.write(base / "3169.servers", "aws-docs\nlinear\n")
+        self.assertEqual(self.audit({"3169": ["aws-docs"]}), ["record 3169: linear"])
+
+    def test_past_the_read_budget_the_record_stays_listed(self):
+        base = self.repo / ".claude/session-substrate"
+        self.write(base / "3169.servers", "aws-docs\n")
+        with unittest.mock.patch.object(mcp_audit, "BODY_READ_BUDGET", -1.0):
+            found = self.audit({"3169": ["aws-docs"]})
+        self.assertEqual(found, ["record 3169: aws-docs"])
+
+    def test_a_daily_role_key_reads_no_body(self):
+        with unittest.mock.patch.object(mcp_audit.linear_api, "env_var") as env:
+            self.assertEqual(mcp_audit.body_servers("abc"), [])
+        env.assert_not_called()
+
+    def test_a_readable_body_gives_its_servers_line_names(self):
+        with (
+            unittest.mock.patch.object(
+                mcp_audit.linear_api, "env_var", return_value="k"
+            ),
+            unittest.mock.patch.object(
+                mcp_audit.verb_check,
+                "fetch_description",
+                return_value="x\n**Servers**: aws-docs\n",
+            ),
+        ):
+            self.assertEqual(mcp_audit.body_servers("3169"), ["aws-docs"])
+
+    def test_an_unreadable_body_leaves_the_record_listed(self):
+        base = self.repo / ".claude/session-substrate"
+        self.write(base / "3169.servers", "aws-docs\n")
+        with unittest.mock.patch.object(
+            mcp_audit.linear_api, "env_var", side_effect=mcp_audit.VerbCheckError("x")
+        ):
+            found = mcp_audit.audit(self.repo, self.home)
+        self.assertEqual(found, ["record 3169: aws-docs"])
 
     def test_an_undecodable_record_is_skipped(self):
         path = self.repo / ".claude/session-substrate/9.servers"
