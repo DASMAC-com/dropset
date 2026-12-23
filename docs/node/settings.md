@@ -65,16 +65,17 @@ test fails if any other file under `node/src` reads it.
 
 ## Secrets
 
-The secrets are every `DROPSET_NODE_RPC_<CHAIN>`, the four exchange
-credentials and `DROPSET_NODE_DB_PASSWORD`. Each is parsed from the
-text the loader borrows out of the environment snapshot and wrapped
-before its parser returns; it prints only as a host or `[REDACTED]`,
-and no secret type is `Clone`, comparable or serializable. All are
-optional at start.
+The secrets are every `DROPSET_NODE_RPC_<CHAIN>` and
+`DROPSET_NODE_GEYSER_<CHAIN>`, the four exchange credentials and
+`DROPSET_NODE_DB_PASSWORD`. Each is parsed from the text the loader
+borrows out of the environment snapshot and wrapped before its parser
+returns; it prints only as a host or `[REDACTED]`, and no secret type is
+`Clone`, comparable or serializable. All are optional at start.
 
 | Variable                       | Valid                                                                        |
 | ------------------------------ | ---------------------------------------------------------------------------- |
 | `DROPSET_NODE_RPC_<CHAIN>`     | comma-separated entries, each an HTTP URL and a websocket URL joined by `\|` |
+| `DROPSET_NODE_GEYSER_<CHAIN>`  | comma-separated entries, each one URL ending in `?<header>=<token>`          |
 | `DROPSET_NODE_KRAKEN_KEY_ID`   | printable ASCII, no spaces                                                   |
 | `DROPSET_NODE_KRAKEN_SECRET`   | standard base64 of at least one byte                                         |
 | `DROPSET_NODE_COINBASE_KEY_ID` | `organizations/<uuid>/apiKeys/<uuid>` or a bare UUID                         |
@@ -82,8 +83,18 @@ optional at start.
 
 - `<CHAIN>` is the chain's manifest name in capitals. Any such name is
   validated at start; once the manifest is read, an active chain with no
-  list is an error naming the variable, and a list naming no chain is
-  one log line, not an error.
+  RPC list, or an active chain read over a Geyser stream (Solana) with
+  no Geyser list, is an error naming the variable, and a list naming no
+  chain is one log line, not an error.
+- A Geyser entry is one provider's stream endpoint, the first entry the
+  primary: one `https` URL (`http` only for the local hosts below) whose
+  query is exactly one pair, the request header the token is sent under
+  and the token, as in `https://host/?x-token=KEY`. The header is
+  `x-token` or `x-api-key` and nothing else, so a change of vendor is a
+  change of this value, never of code. The token is printable ASCII
+  without spaces. An empty or repeated entry, a fragment, or a query
+  that is missing, holds a second pair or names another header is an
+  error. A Geyser URL prints as its host and port only.
 - An RPC entry is one provider, the first entry the primary. Its two
   URLs come in either order and nothing is derived from either. Each
   must parse, have a host and carry no fragment; HTTP uses `https` and
@@ -102,8 +113,11 @@ A secret is unwrapped in exactly two files: `node/src/secrets/endpoint.rs`,
 which hands a URL to a client library, and `node/src/secrets/sign.rs`,
 which signs a request. Nothing hands a URL out as a string; each client
 constructor lives in `endpoint.rs`, and every client error is passed
-through its `redact`, which strips the URL and names the host. The
-database is the exception: `endpoint.rs` only sets its password or IAM
+through its `redact`, which strips the URL and names the host.
+`geyser_connect` opens a Geyser stream's channel over rustls, trusting the
+bundled web roots, and sends the token under the entry's header on every
+request; the channel is given the origin alone, and its errors name the
+host. The database is the exception: `endpoint.rs` only sets its password or IAM
 token on the connect options (`db_login`), the connect is in
 `node/src/db/`, and its errors are covered by the database errors' own
 test ("The database"). Two tests hold the rule:
@@ -113,8 +127,9 @@ test ("The database"). Two tests hold the rule:
 - The canary test (`node/src/secrets/canary.rs`) loads recognizable
   fake secrets and drives the start log, every kind of error a secret's
   value can reach (an empty, non-UTF-8 or misspelled secret included),
-  `redact` on a real client error, both signing functions' results and
-  every signing error, the failover cursor's log lines, and the `Debug`
+  `redact` on a real client error, `geyser_connect`'s error on a refused
+  local connect, both signing functions' results and every signing
+  error, both failover cursors' log lines, and the `Debug`
   of every type, failing if any fake, or any piece of one longer than
   eight characters, appears.
 
@@ -164,6 +179,15 @@ backoff.
 
 ```text
 dropset-node rpc base: websocket failed (timeout) on a.example; trying b.example
+```
+
+A chain's Geyser list has a cursor of its own, the same type over the
+other list, so a stream failure never moves the RPC list, nor the
+reverse. Its entry has one side, the stream, and its line names the
+list:
+
+```text
+dropset-node geyser solana: stream failed (timeout) on a.example; trying b.org
 ```
 
 ### Signing
@@ -271,3 +295,29 @@ the node's own key is not, so the operator makes a Kraken key for the probe
 alone and deletes the key and its file after the run. Coinbase's preview needs
 only the view permission, so its file may hold the node's own Coinbase key or a
 key made for the probe, deleted the same way.
+
+### The Geyser capture
+
+`node/examples/geyser_capture.rs` is an attended tool that connects to a
+chain's primary Geyser endpoint and prints what arrives. It reads
+`DROPSET_NODE_GEYSER_<CHAIN>` (Solana's by default) with the node's own parser
+and connects with `geyser_connect`, both compiled in by path, so `endpoint.rs`
+is still the only file that unwraps a secret. No test runs it.
+
+```sh
+cargo run -p dropset-node --example geyser_capture -- --accounts <a,b> \
+  --add-accounts <c,d> --add-after 30 --duration 120 --out capture.txt
+```
+
+It subscribes at processed commitment to every slot status (not filtered by
+commitment, intra-slot statuses included), block meta, the accounts named by
+`--accounts` and the non-vote transactions that mention them, under the filter
+name `first`. It prints one line per message: the kind, the slot, the
+provider's status, block hash or account address, the write version, the
+transaction signature, the filter names stamped on the update, the bank id
+when present, the encoded size and the receive time in microseconds. After
+`--add-after` seconds it re-sends the request with a second filter, `second`,
+over `--add-accounts`, so a run shows whether the first filter's updates are
+disturbed. It ends after `--duration` seconds (60 by default) and prints the
+messages and bytes by kind. It writes no file unless `--out` names a new one,
+which receives the same lines.

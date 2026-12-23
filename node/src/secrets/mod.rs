@@ -1,4 +1,4 @@
-//! The node's secrets: the per-chain RPC lists and the exchange
+//! The node's secrets: the per-chain RPC and Geyser lists and the exchange
 //! credentials, parsed from the text the settings loader borrows out of the
 //! environment snapshot and wrapped as each value is built, so no plain copy
 //! outlives the load. See `docs/node/settings.md`.
@@ -29,7 +29,7 @@ use secrecy::zeroize::Zeroizing;
 use secrecy::{SecretBox, SecretSlice, SecretString};
 use url::{Host, Url};
 
-use crate::settings::SettingsError;
+use crate::settings::{GeyserFault, SettingsError};
 
 /// The name every RPC list's variable starts with; the chain's name in
 /// capitals follows.
@@ -96,18 +96,30 @@ impl RpcEndpoints {
     }
 }
 
-/// Every chain's RPC list, keyed by the chain's name in lower case.
-#[derive(Debug, Default)]
-pub struct RpcMap(BTreeMap<String, RpcEndpoints>);
+/// Every chain's list of one kind, keyed by the chain's name in lower case.
+#[derive(Debug)]
+pub struct ChainMap<T>(BTreeMap<String, T>);
 
-impl RpcMap {
-    pub(crate) fn insert(&mut self, chain: String, endpoints: RpcEndpoints) {
+/// Every chain's RPC list.
+pub type RpcMap = ChainMap<RpcEndpoints>;
+
+/// Every chain's Geyser list.
+pub type GeyserMap = ChainMap<GeyserEndpoints>;
+
+impl<T> Default for ChainMap<T> {
+    fn default() -> Self {
+        ChainMap(BTreeMap::new())
+    }
+}
+
+impl<T> ChainMap<T> {
+    pub(crate) fn insert(&mut self, chain: String, endpoints: T) {
         self.0.insert(chain, endpoints);
     }
 
     /// The list for `chain` (a manifest name, such as `base`), if its
     /// variable is set.
-    pub fn for_chain(&self, chain: &str) -> Option<&RpcEndpoints> {
+    pub fn for_chain(&self, chain: &str) -> Option<&T> {
         self.0.get(chain)
     }
 
@@ -247,6 +259,129 @@ pub(crate) fn parse_rpc(var: &str, value: &str) -> Result<RpcEndpoints, Vec<Sett
             .map(|(_, http, ws)| RpcEndpoint {
                 http: RpcUrl::new(http),
                 ws: RpcUrl::new(ws),
+            })
+            .collect(),
+    ))
+}
+
+/// The name every Geyser list's variable starts with; the chain's name in
+/// capitals follows.
+pub const GEYSER_PREFIX: &str = "DROPSET_NODE_GEYSER_";
+
+/// The variable holding `chain`'s Geyser list.
+pub fn geyser_var(chain: &str) -> String {
+    format!("{GEYSER_PREFIX}{}", chain.to_ascii_uppercase())
+}
+
+/// The request headers a Geyser entry may send its token under.
+pub const GEYSER_HEADERS: [&str; 2] = ["x-token", "x-api-key"];
+
+/// One Geyser endpoint: the whole URL, its query naming the header and
+/// holding the token. It prints as its host and port alone, as an
+/// [`RpcUrl`] does, and only [`mod@endpoint`] can open it.
+pub struct GeyserUrl {
+    url: SecretString,
+    /// One of [`GEYSER_HEADERS`].
+    header: &'static str,
+    host: String,
+}
+
+impl fmt::Debug for GeyserUrl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.host)
+    }
+}
+
+impl fmt::Display for GeyserUrl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.host)
+    }
+}
+
+/// One chain's Geyser endpoints in failover order, the first the primary.
+/// Never empty, as an [`RpcEndpoints`] is never empty.
+#[derive(Debug)]
+pub struct GeyserEndpoints(Vec<GeyserUrl>);
+
+impl GeyserEndpoints {
+    pub fn iter(&self) -> impl Iterator<Item = &GeyserUrl> {
+        self.0.iter()
+    }
+}
+
+/// One Geyser entry: an `https` URL (`http` on a local host) whose query is
+/// exactly one pair, a known header name and its token.
+fn parse_geyser_url(text: &str) -> Result<(Url, &'static str), GeyserFault> {
+    if text.is_empty() {
+        return Err(GeyserFault::Empty);
+    }
+    let url = Url::parse(text).map_err(|error| match error {
+        url::ParseError::EmptyHost => GeyserFault::NoHost,
+        _ => GeyserFault::NotUrl,
+    })?;
+    if url.fragment().is_some() {
+        return Err(GeyserFault::NotUrl);
+    }
+    let secure = match url.scheme() {
+        "https" => true,
+        "http" => false,
+        _ => return Err(GeyserFault::Scheme),
+    };
+    let Some(host) = url.host() else {
+        return Err(GeyserFault::NoHost);
+    };
+    if !secure && !is_local(host) {
+        return Err(GeyserFault::Scheme);
+    }
+    let mut pairs = url.query_pairs();
+    let header = match (pairs.next(), pairs.next()) {
+        (Some((name, token)), None)
+            if !token.is_empty() && token.bytes().all(|b| b.is_ascii_graphic()) =>
+        {
+            GEYSER_HEADERS.into_iter().find(|known| *known == name)
+        }
+        _ => None,
+    };
+    let header = header.ok_or(GeyserFault::Query)?;
+    Ok((url, header))
+}
+
+/// A Geyser list: entries split on commas and trimmed, the first the
+/// primary. Every bad entry is reported; no error carries any of the text.
+pub(crate) fn parse_geyser(var: &str, value: &str) -> Result<GeyserEndpoints, Vec<SettingsError>> {
+    let entries: Vec<&str> = value.split(',').map(trim).collect();
+    let of = entries.len();
+    let mut parsed: Vec<(usize, Url, &'static str)> = Vec::new();
+    let mut errors = Vec::new();
+    for (i, entry) in entries.into_iter().enumerate() {
+        let entry_no = i + 1;
+        let fault = match parse_geyser_url(entry) {
+            Err(fault) => fault,
+            Ok((url, header)) => match parsed.iter().find(|(_, seen, _)| *seen == url) {
+                Some((first, ..)) => GeyserFault::Repeats { first: *first },
+                None => {
+                    parsed.push((entry_no, url, header));
+                    continue;
+                }
+            },
+        };
+        errors.push(SettingsError::GeyserEntry {
+            var: var.to_owned(),
+            entry: entry_no,
+            of,
+            fault,
+        });
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    Ok(GeyserEndpoints(
+        parsed
+            .iter()
+            .map(|(_, url, header)| GeyserUrl {
+                url: SecretString::from(url.as_str()),
+                header,
+                host: host_port(url),
             })
             .collect(),
     ))
@@ -429,6 +564,76 @@ mod tests {
             format!("{endpoint:?}"),
             "RpcEndpoint { http: one.example:444, ws: one.example }"
         );
+    }
+
+    const GEYSER: &str = "DROPSET_NODE_GEYSER_SOLANA";
+
+    fn geyser(value: &str) -> Result<Vec<String>, Vec<String>> {
+        match parse_geyser(GEYSER, value) {
+            Ok(list) => Ok(list
+                .iter()
+                .map(|url| format!("{url} {}", url.header))
+                .collect()),
+            Err(errors) => Err(errors.iter().map(ToString::to_string).collect()),
+        }
+    }
+
+    #[test]
+    fn a_geyser_list_keeps_its_order_and_each_entry_header() {
+        assert_eq!(
+            geyser("https://ewr.example/?x-token=KEY"),
+            Ok(vec!["ewr.example x-token".to_owned()])
+        );
+        assert_eq!(
+            geyser(" https://ewr.example/?x-token=KEY , https://fra.example:2053/?x-api-key=K2 "),
+            Ok(vec![
+                "ewr.example x-token".to_owned(),
+                "fra.example:2053 x-api-key".to_owned(),
+            ])
+        );
+        assert_eq!(
+            geyser("http://localhost:10000/?x-token=K,http://[::1]:1/?x-token=K"),
+            Ok(vec![
+                "localhost:10000 x-token".to_owned(),
+                "[::1]:1 x-token".to_owned(),
+            ])
+        );
+    }
+
+    #[test]
+    fn every_bad_geyser_entry_is_reported_with_its_place() {
+        let line = |n: usize, what: &str| format!("{GEYSER}: entry {n} of 11 {what}");
+        let query = "must end in one query pair, x-token=<token> or x-api-key=<token>";
+        assert_eq!(
+            geyser(
+                "https://a.example/?x-token=K,,http://a.example/?x-token=K,\
+                 https://a.example/?authorization=K,https://a.example/?x-token=,\
+                 https://a.example/,https://a.example/?x-token=K&x-api-key=K,\
+                 https://a.example/?x-token=K,wss://a.example/?x-token=K,\
+                 https:///?x-token=K,https://a.example/?x-token=a%20b"
+            ),
+            Err(vec![
+                line(2, "is empty"),
+                line(3, "must use https"),
+                line(4, query),
+                line(5, query),
+                line(6, query),
+                line(7, query),
+                line(8, "repeats entry 1"),
+                line(9, "must use https"),
+                line(10, "has no host"),
+                line(11, query),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_geyser_url_prints_as_its_host_only() {
+        let list =
+            parse_geyser(GEYSER, "https://u:pw@ewr.example:443/p?x-token=KEY").expect("valid");
+        let url = list.iter().next().expect("one entry");
+        assert_eq!(url.to_string(), "ewr.example");
+        assert_eq!(format!("{list:?}"), "GeyserEndpoints([ewr.example])");
     }
 
     #[test]

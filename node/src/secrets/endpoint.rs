@@ -1,5 +1,5 @@
 //! Site 2 of the two unwrap sites: connecting. This is the only file that
-//! turns an [`RpcUrl`] into a live client. Each task that brings a client
+//! turns an [`RpcUrl`] or a [`GeyserUrl`] into a live client. Each task that brings a client
 //! crate adds its constructor here, taking an endpoint and returning a
 //! connected client whose errors are already passed through [`redact`].
 //! There is deliberately no method handing the URL out as a string: a caller
@@ -10,10 +10,106 @@
 //! `node/src/db/`, and its errors are `DbError`s, which never carry the
 //! login.
 
+use std::time::Duration;
+
+use secrecy::zeroize::Zeroizing;
 use secrecy::{ExposeSecret, SecretString};
 use sqlx::postgres::PgConnectOptions;
+use tonic::metadata::AsciiMetadataValue;
+use tonic::service::interceptor::InterceptedService;
+use tonic::service::Interceptor;
+use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
+use tonic::{Request, Status};
+use url::Url;
+use yellowstone_grpc_proto::geyser::geyser_client;
 
-use super::{host_port, RpcUrl};
+use super::{host_port, GeyserUrl, RpcUrl};
+
+/// How long a Geyser connect may take before it fails as a timeout.
+const GEYSER_CONNECT: Duration = Duration::from_secs(10);
+
+/// The Geyser token, sent on every request under the header its URL names.
+/// Flagged sensitive, and with no `Debug`, so it never prints. `Clone` only
+/// because tonic clones its interceptor per call.
+#[derive(Clone)]
+pub struct GeyserToken {
+    header: &'static str,
+    value: AsciiMetadataValue,
+}
+
+impl Interceptor for GeyserToken {
+    fn call(&mut self, mut request: Request<()>) -> Result<Request<()>, Status> {
+        request
+            .metadata_mut()
+            .insert(self.header, self.value.clone());
+        Ok(request)
+    }
+}
+
+/// A connected Geyser client: the generated gRPC client, its every request
+/// carrying the token.
+pub type GeyserClient = geyser_client::GeyserClient<InterceptedService<Channel, GeyserToken>>;
+
+/// Connects to one Geyser endpoint over rustls (plain HTTP/2 on a local
+/// host), sending its token under the header the URL names. The channel is
+/// opened here, so a refused connect, a timeout or a failed handshake is
+/// this call's error. Every error names the host and no more of the URL.
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "called by the capture example; the client task comes next"
+    )
+)]
+pub async fn geyser_connect(url: &GeyserUrl) -> Result<GeyserClient, String> {
+    let fail = |what: &str| format!("geyser connect to {url} failed: {what}");
+    let full = Url::parse(url.url.expose_secret()).map_err(|_| fail("not a URL"))?;
+    // The parse checked for exactly one pair; its value is the token.
+    let token = Zeroizing::new(
+        full.query_pairs()
+            .next()
+            .map(|(_, token)| token.into_owned())
+            .unwrap_or_default(),
+    );
+    let mut value = AsciiMetadataValue::try_from(token.as_str()).map_err(|_| fail("bad token"))?;
+    value.set_sensitive(true);
+    // The origin alone: the scheme, host and port, none of which is secret.
+    let origin = format!("{}://{}", full.scheme(), host_port(&full));
+    let mut endpoint = Endpoint::from_shared(origin)
+        .map_err(|error| fail(&chain(&error)))?
+        .connect_timeout(GEYSER_CONNECT)
+        .http2_adaptive_window(true);
+    if full.scheme() == "https" {
+        endpoint = endpoint
+            .tls_config(ClientTlsConfig::new().with_webpki_roots())
+            .map_err(|error| fail(&chain(&error)))?;
+    }
+    let channel = endpoint
+        .connect()
+        .await
+        .map_err(|error| fail(&chain(&error)))?;
+    let token = GeyserToken {
+        header: url.header,
+        value,
+    };
+    Ok(geyser_client::GeyserClient::with_interceptor(
+        channel, token,
+    ))
+}
+
+/// An error and its sources, joined: tonic's own text is only "transport
+/// error", and the cause is in the chain. No source carries the token,
+/// which the channel never sees.
+fn chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
+}
 
 /// The database connect options with the login set: the password, or the
 /// IAM token, which works as one. The options' `Debug` shows it, so they are
