@@ -98,8 +98,9 @@ or **pause**, and points here. Do this, in order, and start nothing new:
    on through `review-pr` steps 19–20: the summary, the mergeability re-check
    and the enqueue, **unasked**: the verdict is the approval. From the enqueue
    you are a finisher, under step 1 and the linear-path rule. A local
-   red, a red check, a timeout, a needed rebase, uncommitted work, a dequeue, a
-   review thread or anything else wanting work: pause (step 3) and stand down.
+   red, a red check, a timeout, a conflicting rebase, uncommitted work, a
+   dequeue, a review thread or anything else wanting work: pause (step 3) and
+   stand down.
 1. **Pause** (everything else): reach your first safe point, push a
    checkpoint and write your next step as the resume brief
    ([Pausers](#pausers)).
@@ -120,7 +121,11 @@ never rebases or fixes. The first event needing local work or a retry
 ends terminal and is grounds to stand down at once:
 
 - a rebase (the base moved; `mergeable` reads `CONFLICTING` or
-  `DIRTY`);
+  `DIRTY`). A base that moved but leaves the PR conflict-free is **not**
+  a trigger, even when its change interacts with the PR's: the merge queue
+  is the freshness check, so the terminal session enqueues (the gate run
+  with `--terminal`), and a failure in the merge group dequeues the PR to
+  resume at the next development session;
 - CI red on the PR's own checks;
 - a dequeue of any kind, or any re-enqueue;
 - a lens finding or a reopened review.
