@@ -247,9 +247,9 @@ task-state record ("The records"), so a failing or parked task can be seen and
 charted outside the log. A row holds the task's id and kind, the state before
 (unset for a task just added) and after, the failure, error text and location
 (each unset when the record has none), the failures in a row and `at`. An
-empty error text is stored unset. It is indexed on task and time, newest
-first, which serves one task's history newest first and a task's state at a
-given time (its latest row at or before it). The writer does not fill it yet.
+error text is never empty. It is indexed on task and time, newest first, which
+serves one task's history newest first and a task's state at a given time (its
+latest row at or before it). The writer does not fill it yet.
 
 The migration makes no day. The **retention job**, a supervised task
 registered with the `record` module, runs at start and then once an hour, each

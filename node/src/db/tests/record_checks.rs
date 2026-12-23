@@ -5,7 +5,8 @@
 //! good one, a key written twice with `ON CONFLICT DO NOTHING` stores once,
 //! and the whole tree reverts to empty (`docs/node/records.md`, "The
 //! database"). The exchange raw rows go into one day the test makes.
-//! Migration 4's task-state rows are written and read back only.
+//! Migration 4's task-state table takes its good and widest rows and stores a
+//! key once; its rows are written and read back, with no refusal case.
 
 use sqlx::{Connection, PgConnection};
 
@@ -401,7 +402,7 @@ const CASES: &[(&str, Row, Row, &str)] = &[
 ];
 
 /// The widest value each length or shape check takes, per table.
-const WIDEST: [(&str, Row, Row); 5] = [
+const WIDEST: [(&str, Row, Row); 6] = [
     (
         "record_node",
         NODE,
@@ -447,6 +448,19 @@ const WIDEST: [(&str, Row, Row); 5] = [
         &[
             ("venue", "repeat('v', 100)"),
             ("market", "repeat('m', 200)"),
+        ],
+    ),
+    (
+        "record_task_state",
+        TASK_STATE,
+        &[
+            ("task", "repeat('t', 200)"),
+            ("kind", "repeat('k', 40)"),
+            ("previous", "repeat('p', 40)"),
+            ("state", "repeat('s', 40)"),
+            ("failure", "repeat('f', 40)"),
+            ("error", "repeat('e', 300)"),
+            ("location", "repeat('l', 500)"),
         ],
     ),
 ];
