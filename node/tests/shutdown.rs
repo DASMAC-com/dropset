@@ -392,13 +392,17 @@ fn a_bad_environment_prints_every_error_and_exits_two() {
 /// With `DROPSET_NODE_DB_MODE` `none` and no database variable, as the
 /// service stack's `none` mode runs it, the node starts with no database:
 /// no migration, the empty manifest, no `record` module whatever
-/// `DROPSET_NODE_ENABLE` says, so its stop has no writer to report.
+/// `DROPSET_NODE_ENABLE` says, so its stop has no writer to report. SIGHUP
+/// reads the empty manifest again: `manifest loaded` at `warn` with every
+/// count 0, then `manifest reloaded` with nothing moved, as in
+/// `hang_up_reloads_the_manifest_and_the_node_runs_on`.
 #[test]
 fn mode_none_starts_with_no_database_and_stops_cleanly() {
     let run_dir = RunDir::new("no-database");
     let mut child = node(&[
         ("DROPSET_NODE_DB_MODE", "none"),
         ("DROPSET_NODE_ENABLE", "ingest,record"),
+        ("DROPSET_NODE_HEARTBEAT_SECS", "1"),
     ])
     .env("DROPSET_NODE_RUN_DIR", run_dir.path())
     .stdout(Stdio::piped())
@@ -429,12 +433,42 @@ fn mode_none_starts_with_no_database_and_stops_cleanly() {
     assert_eq!((&beat["msg"], &beat["n"]), (&"heartbeat".into(), &0.into()));
     assert!(run_dir.pid_file().exists(), "the pid file is written");
 
+    // The reload waits for its lines, bounded by the 1 s beats.
+    kill("-HUP", node.0.id());
+    let mut loaded = None;
+    let reloaded = loop {
+        let line = next();
+        match line["msg"].as_str().unwrap_or_default() {
+            "heartbeat" => {
+                let beat = line["n"].as_u64().expect("a beat number");
+                assert!(beat <= PATIENCE.as_secs(), "no reload by beat {beat}");
+            }
+            "manifest loaded" => loaded = Some(line),
+            "manifest reloaded" => break line,
+            _ => panic!("after SIGHUP: {line}"),
+        }
+    };
+    let loaded = loaded.unwrap_or_else(|| panic!("no `manifest loaded` before {reloaded}"));
+    assert_eq!(loaded["level"], "warn", "{loaded}");
+    for field in ["chains", "venues", "markets"] {
+        assert_eq!(loaded[field], 0, "{field}: {loaded}");
+    }
+    assert_eq!(
+        (&reloaded["rev"], &reloaded["from_rev"]),
+        (&0.into(), &0.into())
+    );
+    for list in ["started", "stopped", "restarted", "retried"] {
+        assert_eq!(reloaded[list], serde_json::json!([]), "{list}: {reloaded}");
+    }
+
     kill("-TERM", node.0.id());
+    // A loaded host may write one more beat before the stop is handled.
     let rest: Vec<String> = std::iter::from_fn(|| stdout.next())
         .map(|line| {
             let line = log_line(&line.expect("utf-8 stdout"), &msgs);
             line["msg"].as_str().unwrap_or_default().to_owned()
         })
+        .skip_while(|m| m == "heartbeat")
         .collect();
     assert_eq!(rest, ["stopping", "shutting down"]);
     let mut node = node;
