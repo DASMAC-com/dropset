@@ -212,7 +212,10 @@ def _marker_clear_reason(seg):
     while i < len(seg) and (
         sh.ASSIGN_RE.match(seg[i])
         or os.path.basename(seg[i]) in MARKER_SKIP
-        or (i > 0 and (seg[i].startswith("-") or seg[i].isdigit()))
+        or (
+            i > 0
+            and (seg[i].startswith("-") or re.match(r"^\d+(\.\d+)?(s|m|h|d)?$", seg[i]))
+        )
     ):
         i += 1
     if i >= len(seg):
@@ -742,6 +745,8 @@ def _token_reason(tokens, cwd):
         if tok == "--session" or tok.startswith("--session="):
             return "the `--session` flag (a 1Password session token)"
         if MARKER_WORD_RE.match(tok):
+            return MARKER_REASON
+        if tok.startswith("MAKEFLAGS=") and MARKER_NAME in tok:
             return MARKER_REASON
         if tok.startswith("--eval") and MARKER_NAME in tok:
             return MARKER_REASON

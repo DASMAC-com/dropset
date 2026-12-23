@@ -264,8 +264,9 @@ starts with `tmux new`, `screen` or `open -a Terminal`), `env -i` and
 `exec -c`, which clear the whole environment, a clearing shape the tokenizer
 misreads, a script that clears it, and a make override of a recipe variable
 (`FRONTEND_OP=`, `KEYED_UP=`, `-f`); there the operator's refusal of the
-1Password prompt holds. `AGENT_SHELL` itself is an `override`, so neither a
-command-line variable nor `make -e` beats it. A target run through a `!`
+1Password prompt holds. `AGENT_SHELL` itself is an `override` that reads the
+marker's origin too, so a command-line or `MAKEFLAGS` value, even an empty
+one, still counts as an agent shell, and `make -e` does not beat it. A target run through a `!`
 command in a session is an agent shell and runs keyless.
 
 ## Wiring the private-key guard
