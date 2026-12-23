@@ -5,6 +5,7 @@
 //! good one, a key written twice with `ON CONFLICT DO NOTHING` stores once,
 //! and the whole tree reverts to empty (`docs/node/records.md`, "The
 //! database"). The exchange raw rows go into one day the test makes.
+//! Migration 4's task-state rows are written and read back only.
 
 use sqlx::{Connection, PgConnection};
 
@@ -13,6 +14,17 @@ use crate::db::{self, RevertDone, Reverted};
 
 /// A good row as `(column, SQL expression)` pairs.
 type Row = &'static [(&'static str, &'static str)];
+
+/// A task-state row read back: its sequence, state, failure word, error
+/// text, location and failure count.
+type TaskStateRead = (
+    i64,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    i64,
+);
 
 const NODE: Row = &[
     ("run", "1"),
@@ -84,6 +96,64 @@ const RAW_CHAIN: Row = &[
     ("market", "NULL"),
     ("received", "now()"),
     ("bytes", "'\\x00'::bytea"),
+];
+
+/// A task's first `running`, with no state before it.
+const TASK_STATE: Row = &[
+    ("run", "1"),
+    ("seq", "7"),
+    ("task", "'record.retention'"),
+    ("kind", "'started'"),
+    ("previous", "NULL"),
+    ("state", "'running'"),
+    ("failure", "NULL"),
+    ("error", "NULL"),
+    ("location", "NULL"),
+    ("failures", "0"),
+    ("at", "'2026-12-17T12:00:00Z'"),
+];
+
+/// The other changes a task's state goes through, each over `TASK_STATE`:
+/// a failure into backoff with its word and error text, a park, a panic with
+/// its location, and a stop.
+const TASK_STATES: [Row; 4] = [
+    &[
+        ("seq", "8"),
+        ("kind", "'failed'"),
+        ("previous", "'running'"),
+        ("state", "'backoff'"),
+        ("failure", "'error'"),
+        ("error", "'connection refused'"),
+        ("failures", "1"),
+        ("at", "'2026-12-17T12:00:01Z'"),
+    ],
+    &[
+        ("seq", "9"),
+        ("kind", "'parked'"),
+        ("previous", "'backoff'"),
+        ("state", "'parked'"),
+        ("failures", "5"),
+        ("at", "'2026-12-17T12:00:02Z'"),
+    ],
+    &[
+        ("seq", "10"),
+        ("kind", "'failed'"),
+        ("previous", "'running'"),
+        ("state", "'backoff'"),
+        ("failure", "'panic'"),
+        ("error", "'index out of bounds'"),
+        ("location", "'node/src/record/retention.rs:120:9'"),
+        ("failures", "6"),
+        ("at", "'2026-12-17T12:00:03Z'"),
+    ],
+    &[
+        ("seq", "11"),
+        ("kind", "'stopped'"),
+        ("previous", "'running'"),
+        ("state", "'stopped'"),
+        ("failures", "6"),
+        ("at", "'2026-12-17T12:00:04Z'"),
+    ],
 ];
 
 /// `row` into `table`, each `(column, expression)` in `over` replacing its
@@ -384,13 +454,14 @@ const WIDEST: [(&str, Row, Row); 5] = [
     ),
 ];
 
-const GOOD_ROWS: [(&str, Row); 6] = [
+const GOOD_ROWS: [(&str, Row); 7] = [
     ("record_gap", GAP),
     ("record_node", NODE),
     ("record_print", PRINT),
     ("record_raw_chain", RAW_CHAIN),
     ("record_raw_exchange", RAW_EXCHANGE),
     ("record_status", STATUS),
+    ("record_task_state", TASK_STATE),
 ];
 
 async fn record_tables(conn: &mut PgConnection) -> Vec<String> {
@@ -488,6 +559,51 @@ async fn every_record_check_refuses_its_row_in_postgres() {
         assert_eq!(stored, 1, "{table}");
     }
 
+    // Each change of a task's state is written and read back whole, its
+    // empty columns empty, and its index orders the task newest first.
+    for over in TASK_STATES {
+        exec(&mut conn, &insert("record_task_state", TASK_STATE, over)).await;
+    }
+    let history: Vec<TaskStateRead> = sqlx::query_as(
+        "SELECT seq, state, failure, error, location, failures FROM record_task_state \
+         WHERE task = 'record.retention' ORDER BY at DESC",
+    )
+    .fetch_all(&mut conn)
+    .await
+    .expect("history");
+    let some = |s: &str| Some(s.to_owned());
+    assert_eq!(
+        history,
+        vec![
+            (11, "stopped".to_owned(), None, None, None, 6),
+            (
+                10,
+                "backoff".to_owned(),
+                some("panic"),
+                some("index out of bounds"),
+                some("node/src/record/retention.rs:120:9"),
+                6
+            ),
+            (9, "parked".to_owned(), None, None, None, 5),
+            (
+                8,
+                "backoff".to_owned(),
+                some("error"),
+                some("connection refused"),
+                None,
+                1
+            ),
+            (7, "running".to_owned(), None, None, None, 0),
+        ]
+    );
+    let index: String = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE indexname = 'record_task_state_task_newest_first'",
+    )
+    .fetch_one(&mut conn)
+    .await
+    .expect("index");
+    assert!(index.contains("(task, at DESC)"), "{index}");
+
     // A day the retention job detached and had not yet dropped is no
     // partition, so the down file drops it by name.
     exec(
@@ -506,6 +622,7 @@ async fn every_record_check_refuses_its_row_in_postgres() {
         done,
         RevertDone {
             reverted: vec![
+                reverted(4, "task state"),
                 reverted(3, "raw"),
                 reverted(2, "records"),
                 reverted(1, "manifest")
