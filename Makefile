@@ -545,6 +545,12 @@ define refuse-agent-shell
 	exit 1; \
 fi
 endef
+# The same marker read once at make level: non-empty in an agent shell, empty
+# otherwise. Every recipe that calls `op run` branches on it, so an agent's
+# `make` never raises a 1Password prompt: the keyed half is skipped or refused
+# there and nothing else about the target changes. The hook denies clearing or
+# setting the variable (docs/conventions/guard-hooks-edit-attribution-keys.md).
+AGENT_SHELL := $(if $(CLAUDECODE),1)
 # The account's environment assignment, empty when no account is named.
 TUI_OP_ACCOUNT_ENV = $(if $(DROPSET_OP_ACCOUNT), \
 	DROPSET_OP_ACCOUNT='$(DROPSET_OP_ACCOUNT)')
@@ -628,15 +634,30 @@ endef
 # With no reference there is no `op` dependency at all, and the keys stay
 # unset (the keyless default). A bare `pnpm dev` over a referencing file hands
 # the route handlers the literal reference, which they refuse.
+#
+# In an agent shell (`AGENT_SHELL`) `op run` is never used: `frontend` and
+# `frontend-localnet` run a bare `pnpm dev` and print `FRONTEND_KEYLESS_NOTE`,
+# so the keyed routes fail closed, and `frontend-keyed-check`, whose whole
+# purpose is the keyed run, refuses. The keyed run belongs in the operator's
+# own terminal.
 FRONTEND_OP_REF = $(shell grep -qs '^[^\#]*op://' frontend/.env.local && echo 1)
 FRONTEND_OP = \
-	$(if $(FRONTEND_OP_REF),op run $(OP_ACCT) --env-file=.env.local --,)
+	$(if $(AGENT_SHELL),,$(if $(FRONTEND_OP_REF),$(FRONTEND_OP_RUN),))
+FRONTEND_OP_RUN = op run $(OP_ACCT) --env-file=.env.local --
+FRONTEND_KEYLESS_NOTE := Running the frontend keyless: CLAUDECODE is set, \
+	which marks this as an agent shell, and an agent shell never runs op. \
+	Run the keyed frontend from an ordinary terminal.
+FRONTEND_KEYED_CHECK_REFUSAL := Refused: CLAUDECODE is set, which marks this \
+	as an agent's shell (Claude Code sets it in every shell it opens). The \
+	keyed check resolves 1Password references under op run, which an agent \
+	shell never does. The operator runs it in their own terminal.
 
 # Run next dev and open the browser once it's accepting connections.
 .PHONY: frontend
 frontend: check-pnpm
 	cd frontend && pnpm install
 	$(call open-browser,3000)
+	$(if $(AGENT_SHELL),@echo "$(FRONTEND_KEYLESS_NOTE)")
 	cd frontend && $(FRONTEND_OP) pnpm dev
 
 # Run the frontend against a local validator and open the browser once it's up:
@@ -646,13 +667,15 @@ frontend: check-pnpm
 # run `make tui` alongside this, or use `make demo` to launch both. The
 # overrides are set by `env` inside any `op run` (FRONTEND_OP), since op run
 # also exports the file's own NEXT_PUBLIC_ lines into its child.
+FRONTEND_LOCALNET_ENV := NEXT_PUBLIC_CLUSTER=localnet \
+	NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8899 \
+	NEXT_PUBLIC_WS_URL=ws://127.0.0.1:8900
 .PHONY: frontend-localnet
 frontend-localnet: check-pnpm
 	cd frontend && pnpm install
 	$(call open-browser,3000)
-	cd frontend && $(FRONTEND_OP) env NEXT_PUBLIC_CLUSTER=localnet \
-		NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8899 \
-		NEXT_PUBLIC_WS_URL=ws://127.0.0.1:8900 pnpm dev
+	$(if $(AGENT_SHELL),@echo "$(FRONTEND_KEYLESS_NOTE)")
+	cd frontend && $(FRONTEND_OP) env $(FRONTEND_LOCALNET_ENV) pnpm dev
 
 # The keyed RPC route's local check (frontend/scripts/keyed-check.mjs): builds
 # and starts the frontend with the proxy on (port 3100), drives the swap page
@@ -665,6 +688,7 @@ frontend-localnet: check-pnpm
 # host names, never a URL. BROWSER overrides the Chromium it finds.
 .PHONY: frontend-keyed-check
 frontend-keyed-check: check-pnpm
+	$(if $(AGENT_SHELL),@echo "$(FRONTEND_KEYED_CHECK_REFUSAL)"; exit 1)
 	cd frontend && pnpm install
 	cd frontend && $(FRONTEND_OP) node scripts/keyed-check.mjs
 
@@ -1280,7 +1304,16 @@ KEYED_PROBE = dead=''; before=''; \
 	if [ "$$status" != 'running' ] || [ -z "$$unchanged" ]; then \
 	if [ -z "$$dead" ]; then dead="$$svc"; else dead="$$dead $$svc"; fi; fi; \
 	done
-KEYED_UP = affected='OANDA, Twelve Data and Alpha Vantage'; \
+#
+# In an agent shell (`AGENT_SHELL`) the `op run` is skipped: the keyless
+# services come up as usual and the banner prints with an agent-shell reason,
+# non-fatal like a missing enclave file.
+KEYED_AGENT_REASON := agent shell (CLAUDECODE is set): op run is skipped, \
+	the operator runs the keyed half from an ordinary terminal
+KEYED_AFFECTED := OANDA, Twelve Data and Alpha Vantage
+KEYED_UP = $(if $(AGENT_SHELL),affected='$(KEYED_AFFECTED)'; \
+	reason='$(KEYED_AGENT_REASON)'; $(KEYED_WARN),$(KEYED_UP_OP))
+KEYED_UP_OP = affected='$(KEYED_AFFECTED)'; \
 	if [ ! -f "$(FX_ENV)" ]; then \
 	reason='no $(FX_ENV) (cp its .example)'; $(KEYED_WARN); \
 	elif ! op run $(OP_ACCT) --env-file=$(FX_ENV) -- $(FX_UP); then \

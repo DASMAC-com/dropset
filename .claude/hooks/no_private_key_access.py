@@ -37,6 +37,11 @@ that reaches toward them:
    command position or under ``env`` / ``export`` / ``declare``, or a
    ``printf -v`` / ``read`` target), ``ssh-add``, ``ssh-keygen -Y sign``,
    and the ``--session`` flag. A *mention* (``grep SSH_AUTH_SOCK=``) passes.
+   ``CLAUDECODE``, the agent-shell marker the ``op run`` make recipes key on
+   (they run keyless where it is set), joins the group: ``unset CLAUDECODE``,
+   ``env -u CLAUDECODE`` and any word beginning ``CLAUDECODE=`` (a prefix
+   assignment, an ``env`` or ``export`` argument, a make command-line
+   variable) are denied, a non-empty value included. Reading it passes.
 4. **The mainnet cockpit.** ``make tui-mainnet``; ``make teardown`` (or
    ``dropset-teardown``) with a non-localnet ``--rpc-url``, whether ``ARGS``
    is a make argument or an environment assignment; ``dropset-tui``, or any
@@ -166,8 +171,45 @@ SOCKET_MARKERS = ("1password", "2bua8c4s2c")
 
 # The variables whose value hands a process a key-signing or vault session.
 HANDLE_NAME_RE = re.compile(
-    r"^(SSH_AUTH_SOCK|OP_SESSION_[A-Za-z0-9_]*|OP_SERVICE_ACCOUNT_TOKEN)$"
+    r"^(SSH_AUTH_SOCK|OP_SESSION_[A-Za-z0-9_]*|OP_SERVICE_ACCOUNT_TOKEN"
+    r"|CLAUDECODE)$"
 )
+
+# The agent-shell marker Claude Code sets in every shell it opens. The make
+# recipes that call `op run` key on it, so the variable is Claude Code's to
+# set: any word beginning `CLAUDECODE=` is denied at any position (a prefix
+# assignment, an `env` or `export` argument, a make command-line variable),
+# and so are `unset CLAUDECODE` and `env -u CLAUDECODE`.
+MARKER_NAME = "CLAUDECODE"
+MARKER_WORD_RE = re.compile(r"^CLAUDECODE\+?=")
+MARKER_WRAPPERS = frozenset({"sudo", "doas", "command", "builtin", "time", "nohup"})
+MARKER_REASON = (
+    "setting or clearing CLAUDECODE, the agent-shell marker the `op run` recipes key on"
+)
+
+
+def _marker_clear_reason(seg):
+    """`unset CLAUDECODE` or `env -u CLAUDECODE` at a command position."""
+    i = 0
+    while i < len(seg) and (
+        sh.ASSIGN_RE.match(seg[i]) or os.path.basename(seg[i]) in MARKER_WRAPPERS
+    ):
+        i += 1
+    if i >= len(seg):
+        return None
+    head = os.path.basename(seg[i])
+    rest = seg[i + 1 :]
+    if head == "unset" and MARKER_NAME in rest:
+        return MARKER_REASON
+    if head == "env":
+        for j, tok in enumerate(rest):
+            nxt = rest[j + 1] if j + 1 < len(rest) else ""
+            if tok in ("-u", "--unset") and nxt == MARKER_NAME:
+                return MARKER_REASON
+            if tok in ("-u" + MARKER_NAME, "--unset=" + MARKER_NAME):
+                return MARKER_REASON
+    return None
+
 
 # The reference files as lowercased path suffixes, each with the name the
 # deny message shows.
@@ -669,6 +711,8 @@ def _token_reason(tokens, cwd):
     for i, tok in enumerate(tokens):
         if tok == "--session" or tok.startswith("--session="):
             return "the `--session` flag (a 1Password session token)"
+        if MARKER_WORD_RE.match(tok):
+            return MARKER_REASON
         if tok in sh.REDIRECTS and i + 1 < len(tokens):
             ref = _reference_file(tokens[i + 1], cwd)
             if ref:
@@ -703,6 +747,9 @@ def _scan(command, cwd, depth=0):
     for seg, separator in sh.segments(tokens):
         if separator not in ("|", "|&"):
             pipeline = []
+        reason = _marker_clear_reason(seg)
+        if reason:
+            return reason
         argv, inner, assigns, reads_stdin = sh.unwrap(seg)
         nested.extend(inner)
         if reads_stdin and pipeline:
@@ -858,6 +905,22 @@ BASH_CASES = [
     ("read 'SSH_AUTH_SOCK\n'; export SSH_AUTH_SOCK=/tmp/x", True),
     ("env OP_SESSION_my=abc ls", True),
     ("OP_SERVICE_ACCOUNT_TOKEN=x make collectors-up", True),
+    # The agent-shell marker the `op run` recipes key on: cleared or set.
+    ("unset CLAUDECODE", True),
+    ("env -u CLAUDECODE make frontend", True),
+    ("env -uCLAUDECODE make frontend", True),
+    ("env --unset=CLAUDECODE make frontend", True),
+    ("CLAUDECODE= make frontend", True),
+    ("CLAUDECODE=1 make frontend", True),
+    ("export CLAUDECODE=", True),
+    ("env CLAUDECODE= make frontend", True),
+    ("make CLAUDECODE= frontend", True),
+    ("make frontend CLAUDECODE=", True),
+    ("echo $CLAUDECODE", False),
+    ("echo CLAUDECODE", False),
+    ("grep -rn CLAUDECODE Makefile", False),
+    ("grep -u CLAUDECODE Makefile", False),
+    ('git commit -m "Gate the op run recipes on CLAUDECODE"', False),
     ("ssh-add -l", True),
     ("ssh-keygen -Y sign -n file -f key x", True),
     ("ssh-keygen -Ysign -f key x", True),

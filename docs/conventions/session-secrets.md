@@ -408,12 +408,10 @@ signs out on every exit, its starts' early refusals included; a daily verb
 refusing before it (the `dev` pre-launch's AWS gate) or never reaching it (the
 pre-launch, whose tabs open elsewhere) leaves the tab warm until a later launch
 signs out or it idles out; no agent starts there. A failed signout warns and
-does not stop the launch. Today the make targets that wrap their consumer in
-`op run` (the frontend dev server and the collectors' start) are the one other
-1Password path an agent can start, and the first such run in a session prompts
-the operator again; "An agent's 1Password access is limited", below, is the
-rule that path falls outside. Commit signing is untouched: it goes through the
-1Password SSH agent, not the CLI sign-in.
+does not stop the launch. The `op run` make recipes take the keyless branch in
+an agent shell (`guard-hooks-edit-attribution-keys.md` → "The agent-shell
+marker"). Commit signing is untouched: it goes through the 1Password SSH agent,
+not the CLI sign-in.
 
 **Never a day-long sign-in.** Signing the CLI in once a day would authorize
 every process in the login session against the whole account, agent shells
@@ -427,10 +425,10 @@ An agent session holds only the three session keys the launcher resolves for it
 `secrets.bedrock_api_key_ref`) and uses 1Password for commit signing. It runs no
 other 1Password read, and the operator refuses a prompt for anything else. The
 guards refuse a typed `op` call and the key items by name; they do not see a
-make recipe, so the two `op run` make targets above are a gap the rule does not
-yet enforce, and closing it is a separate task. This rule changes no tool, hook
-or deny rule. The redesign of agent secret access is a separate design, and this
-section is replaced when it lands.
+make recipe, so the `op run` recipes take the keyless branch in an agent shell
+(`guard-hooks-edit-attribution-keys.md` → "The agent-shell marker"). The
+redesign of agent secret access is a separate design, and this section is
+replaced when it lands.
 
 ### The hand-off to a dispatched tab
 
