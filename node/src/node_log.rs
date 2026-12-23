@@ -143,7 +143,7 @@ impl TaskLog for NodeLog {
 }
 
 /// The task-state sender setup uses until the task-state table exists:
-/// it sends nothing, as the sampler is not registered before its table.
+/// it sends nothing, as the sampler was registered only with its table.
 struct Unwired;
 
 impl TaskStateSender for Unwired {
