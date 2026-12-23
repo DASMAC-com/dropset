@@ -16,7 +16,6 @@ use crate::health::WriteFailed;
 use crate::load::venue::VenueLoadReader;
 use crate::logger::{Beat, FatalError, Line, Logger};
 use crate::manifest::Manifest;
-use crate::model::MarketId;
 use crate::model::UnixMicros;
 use crate::model::VenueId;
 use crate::records::{self, QueueReceiver, Record, RecordSender, RecordsLog};
@@ -280,7 +279,7 @@ mod tests {
     use super::*;
     use crate::exit::Exit;
     use crate::manifest::{MarketSpec, VenueSpec};
-    use crate::model::{AssetId, Exchange, MarketState, Token};
+    use crate::model::{AssetId, Exchange, MarketId, MarketState, Token};
     use crate::records::Record;
     use crate::supervisor::panic_hook::{self, child};
 

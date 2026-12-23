@@ -130,10 +130,20 @@ reload, a task it builds none for is not started and writes
 module off, `build_tasks` asks it for no task, and no such line is written
 (`settings.md`, "Settings").
 
-**What a reload does not yet change.** The state store's markets and the
-heartbeat's venue lines stay as setup built them: the store's manifest setter,
-joined to the hand-on, and a new venue's reader handed to the heartbeat are
-built next.
+**What a reload changes in the running node.** The hand-on is, in order, the
+cost board's `set_manifest`, the state store's `set_manifest`, the heartbeat's
+venues, and the `manifest` topic. The store's setter makes its markets those the
+new manifest turns on: a market it drops is published as excluded, removed, and
+leaves the store; one it adds starts syncing, as at start
+(`docs/node/supervisor.md`, "The state store"). Each venue keeps one set of load
+counters for the run, so a venue's markets, and the venue added back after a
+reload removed it, count into the set the heartbeat reads. The reading side of
+each venue new to the store goes to the heartbeat with the new manifest's venue
+order, which it takes at its next beat: from then a new venue has its
+`heartbeat venue` line and a removed one has none, its counts kept for a return
+(`docs/node/running.md`, "The venue lines and falling behind"). Setup builds the
+store through the same setter, and the start's hand-on changes nothing in it. A
+refused reload hands nothing on, so neither moves.
 
 The heartbeat carries `manifest_rev`, the running revision, and
 `manifest_refused_secs` while a refusal stands (`docs/node/running.md`, "The

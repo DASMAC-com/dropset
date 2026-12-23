@@ -355,7 +355,7 @@ fn the_manifest_setter_moves_the_markets_and_hands_out_only_new_venues() {
     let kraken = MarketId::parse("kraken:BTC-USD").unwrap();
     let manifest = manifest_of(&[
         ("coinbase", &[eurc(), btc()]),
-        ("kraken", &[kraken.clone()]),
+        ("kraken", std::slice::from_ref(&kraken)),
     ]);
     let readers = fixture.store.set_manifest(&manifest);
 

@@ -6,8 +6,9 @@
 publishes a new copy; each reader is woken to read the latest state and never
 receives every update. Setup builds the store over the loaded manifest's
 markets and the supervisor hands each run its handle, but no adapter publishes
-yet, and a manifest reload does not yet change the store's markets: the
-store's manifest setter, joined to the reload's hand-on, is built next
+yet. A manifest reload that loads changes the store's markets through its
+manifest setter, `set_manifest`, part of the reload's hand-on and run before
+the plan is applied, so a task the plan starts finds its markets
 (`docs/node/manifest.md`, "The reload").
 
 - **The store**, `StateStore`, shared as `Arc<StateStore>`, is built once in
@@ -65,19 +66,22 @@ store's manifest setter, joined to the reload's hand-on, is built next
   `MarketsReader`, whose `changed` waits for the next reload that adds or
   removes a market and returns the new set. A reader calls `watch_markets`
   before `markets`, since the other order misses a reload between the two.
-- **A reload**: the supervisor's one call, `reload`, names the markets added,
-  each with its venue's load counters, and the markets removed; it is made
-  after the removed markets' tasks have ended and before any new task starts,
-  and a reader sees the whole change at once. A removed market is published
-  as `Excluded(Removed)` through the usual publish, record and line included,
-  and its entry then goes: `subscribe` and `get` return nothing, and a reader
-  still held gets that last state, then `MarketGone` once the task's writer is
-  dropped. An added market starts as at start: `Syncing` since the reload, one
-  record and no line, its `previous` none, or `Excluded(Removed)` when it was
-  removed earlier in this run. The store keeps a removed market's writer side
-  (its generation, last live copy and rebuild mark) for the rest of the run,
-  so the next `new_generation` follows it. A market the reload does not name
-  is not touched.
+- **A reload**: the manifest setter, `set_manifest`, is the store's one call at
+  a manifest's hand-on. It gives each venue new to the store its load counters,
+  kept for the run, returns their reading sides for the heartbeat, and calls
+  `reload` with the markets the manifest adds, each with its venue's counters,
+  and those it no longer turns on. That runs before the reload's plan is
+  applied, so a task the plan starts finds its markets, and a reader sees the
+  whole change at once. A removed market is published as `Excluded(Removed)`
+  through the usual publish, record and line included, and its entry then goes:
+  `subscribe` and `get` return nothing, and a reader still held gets that last
+  state, then `MarketGone` once the task's writer is dropped; a writer outliving
+  the change counts no load. An added market starts as at start: `Syncing` since
+  the reload, one record and no line, its `previous` none, or
+  `Excluded(Removed)` when it was removed earlier in this run. The store keeps a
+  removed market's writer side (its generation, last live copy and rebuild mark)
+  for the rest of the run, so the next `new_generation` follows it. A market the
+  reload does not name is not touched.
 - **The sampler**, `state::sampler`, is one task for every venue; no adapter
   samples. Every `DROPSET_NODE_SAMPLE_SECS`, the first tick one interval after
   it starts and a late tick followed by one full interval with no catch-up, it
