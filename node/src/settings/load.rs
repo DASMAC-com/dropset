@@ -17,7 +17,7 @@ use secrecy::SecretString;
 
 use super::error::{NameKind, SettingsError};
 use super::*;
-use crate::secrets::{self, ChainMap, GEYSER_PREFIX, RPC_PREFIX};
+use crate::secrets::{self, ChainMap, RpcEndpoints, GEYSER_PREFIX, RPC_PREFIX};
 
 const PREFIX: &str = "DROPSET_NODE_";
 
@@ -54,12 +54,16 @@ const READ: [&str; 13] = [
 /// list per chain, `DROPSET_NODE_RPC_<CHAIN>` with the chain's name in
 /// capitals and digits, is known whatever the chain, and its value is
 /// validated at start; whether the chain exists waits for the manifest. A
-/// Geyser list, `DROPSET_NODE_GEYSER_<CHAIN>`, is the same.
+/// Geyser list, `DROPSET_NODE_GEYSER_<CHAIN>`, and a rate limit,
+/// `DROPSET_NODE_RPC_RPS_<CHAIN>`, are the same. A rate limit's name is no
+/// RPC list's, since a chain's name holds no underscore.
 fn known(name: &str) -> bool {
     if READ.contains(&name) || name == BUILD || EXCHANGE.contains(&name) {
         return true;
     }
-    rpc_chain(name).is_some() || list_chain(GEYSER_PREFIX, name).is_some()
+    rpc_chain(name).is_some()
+        || list_chain(GEYSER_PREFIX, name).is_some()
+        || list_chain(RPC_RPS_PREFIX, name).is_some()
 }
 
 /// The chain an RPC list's name is for, in the manifest's lower case.
@@ -119,7 +123,7 @@ impl Reader {
         Reader { values, errors }
     }
 
-    fn raw(&mut self, var: &'static str) -> Raw {
+    fn raw(&mut self, var: &str) -> Raw {
         let Some(value) = self.values.get(var) else {
             return Raw::Unset;
         };
@@ -217,17 +221,41 @@ impl Reader {
         ok.then_some(map)
     }
 
+    /// Every `DROPSET_NODE_RPC_RPS_<CHAIN>` set, each a whole number of
+    /// requests a second; a chain with none takes the default.
+    fn rates(&mut self) -> Option<BTreeMap<String, u32>> {
+        let vars: Vec<(String, String)> = self
+            .values
+            .keys()
+            .filter_map(|var| list_chain(RPC_RPS_PREFIX, var).map(|chain| (var.clone(), chain)))
+            .collect();
+        let mut rates = BTreeMap::new();
+        let mut ok = true;
+        for (var, chain) in vars {
+            let rate = self.whole(&var, u64::from(RPC_RPS_DEFAULT), 1, RPC_RPS_MAX);
+            match rate.and_then(|rate| u32::try_from(rate).ok()) {
+                Some(rate) => {
+                    rates.insert(chain, rate);
+                }
+                None => ok = false,
+            }
+        }
+        ok.then_some(rates)
+    }
+
     /// A whole number in `min..=max`: ASCII digits only, no sign, no
     /// spaces inside, no underscores, no unit. `None` once reported.
-    fn whole(&mut self, var: &'static str, default: u64, min: u64, max: u64) -> Option<u64> {
+    fn whole(&mut self, var: &str, default: u64, min: u64, max: u64) -> Option<u64> {
         let value = match self.raw(var) {
             Raw::Unset => return Some(default),
             Raw::Bad => return None,
             Raw::Value(value) => value,
         };
         if !value.bytes().all(|b| b.is_ascii_digit()) {
-            self.errors
-                .push(SettingsError::NotWholeNumber { var, value });
+            self.errors.push(SettingsError::NotWholeNumber {
+                var: var.into(),
+                value,
+            });
             return None;
         }
         // All digits, so a parse failure can only be an overflow, which is
@@ -236,7 +264,7 @@ impl Reader {
             Ok(n) if (min..=max).contains(&n) => Some(n),
             _ => {
                 self.errors.push(SettingsError::OutOfRange {
-                    var,
+                    var: var.into(),
                     value,
                     min,
                     max,
@@ -426,6 +454,7 @@ where
     let db = r.db_by_mode();
     let rpc = r.lists(RPC_PREFIX, secrets::parse_rpc);
     let geyser = r.lists(GEYSER_PREFIX, secrets::parse_geyser);
+    let rpc_rps = r.rates();
     let kraken_key_id = r.secret(KRAKEN_KEY_ID, secrets::kraken_key_id);
     let kraken_secret = r.secret(KRAKEN_SECRET, secrets::kraken_secret);
     let kraken = r.pair(
@@ -463,6 +492,7 @@ where
             db,
             rpc: rpc?,
             geyser: geyser?,
+            rpc_rps: rpc_rps?,
             kraken: kraken?,
             coinbase: coinbase?,
             set,
@@ -481,6 +511,31 @@ where
     let mut r = Reader::new(snapshot);
     let db = r.db();
     r.finish(db)
+}
+
+/// The loader `dropset-node probe` uses: it requires only Solana's RPC list,
+/// and reads its rate limit, and still refuses an unknown `DROPSET_NODE_`
+/// name. The list's other variables are not read.
+pub fn solana_rpc_from_env<I>(snapshot: I) -> Result<(RpcEndpoints, u32), Vec<SettingsError>>
+where
+    I: IntoIterator<Item = (OsString, OsString)>,
+{
+    const SOLANA: &str = "solana";
+    const LIST: &str = "DROPSET_NODE_RPC_SOLANA";
+    let mut r = Reader::new(snapshot);
+    let list = match r.secret(LIST, |text| secrets::parse_rpc(LIST, text)) {
+        Some(Some(list)) => Some(list),
+        Some(None) => {
+            r.errors.push(SettingsError::Required { var: LIST });
+            None
+        }
+        None => None,
+    };
+    let rate = r
+        .rates()
+        .map(|rates| rates.get(SOLANA).copied().unwrap_or(RPC_RPS_DEFAULT));
+    let found = list.zip(rate);
+    r.finish(found)
 }
 
 /// The chains named by the `DROPSET_NODE_RPC_<CHAIN>` variables that are
@@ -715,6 +770,42 @@ mod tests {
             (KRAKEN_SECRET, "a2V5"),
         ]))
         .expect("build, RPC and exchange names are known");
+    }
+
+    #[test]
+    fn a_chains_rate_limit_is_read_by_its_name_or_defaults() {
+        let settings = Settings::from_env(with(&[
+            ("DROPSET_NODE_RPC_RPS_SOLANA", "200"),
+            ("DROPSET_NODE_RPC_SOLANA", "https://a|wss://a"),
+        ]))
+        .expect("valid");
+        assert_eq!(settings.rpc_rps("solana"), 200);
+        assert_eq!(settings.rpc_rps("base"), RPC_RPS_DEFAULT);
+        assert_eq!(settings.rpc_chains(), BTreeSet::from(["solana".to_owned()]));
+        assert_eq!(
+            errors(with(&[
+                ("DROPSET_NODE_RPC_RPS_SOLANA", "0"),
+                ("DROPSET_NODE_RPC_RPS_BASE", "fast"),
+            ])),
+            [
+                "DROPSET_NODE_RPC_RPS_BASE: expected a whole number, got \"fast\"",
+                "DROPSET_NODE_RPC_RPS_SOLANA: 0 is outside 1 to 10000",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_probe_loader_needs_only_the_solana_list() {
+        let found = solana_rpc_from_env(snap(&[
+            ("DROPSET_NODE_RPC_SOLANA", "https://a|wss://a"),
+            ("DROPSET_NODE_RPC_RPS_SOLANA", "7"),
+        ]))
+        .expect("valid");
+        assert_eq!(found.1, 7);
+        let missing = solana_rpc_from_env(snap(&[("DROPSET_NODE_RPC_BASE", "https://a|wss://a")]))
+            .expect_err("no Solana list");
+        let missing: Vec<String> = missing.iter().map(ToString::to_string).collect();
+        assert_eq!(missing, ["DROPSET_NODE_RPC_SOLANA is required and not set"]);
     }
 
     /// A Coinbase key, base64 of 64 bytes.

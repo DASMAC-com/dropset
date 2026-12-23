@@ -23,6 +23,13 @@ test fails if any other file under `node/src` reads it.
 | `DROPSET_NODE_DB_PORT`          | `5432`          | 1 to 65535                              |
 | `DROPSET_NODE_DB_USER`          | `node`          | letters, digits and underscores         |
 | `DROPSET_NODE_DB_PASSWORD`      | unset           | any; a secret, for local runs only      |
+| `DROPSET_NODE_RPC_RPS_<CHAIN>`  | `50`            | 1 to 10000                              |
+
+- `DROPSET_NODE_RPC_RPS_<CHAIN>` is the chain's RPC rate limit in requests a
+  second, one limit per provider host shared by every caller on the chain
+  (`supervisor.md`, "The Solana RPC client"). `<CHAIN>` is as for the RPC list;
+  a chain's name holds no underscore, so the name is never read as an RPC list.
+  The start log names each one set.
 
 - With `DROPSET_NODE_DB_MODE` `none`, the node starts with no database, as the
   service stack's `none` mode runs it: the host and name are not required, and
@@ -35,31 +42,39 @@ test fails if any other file under `node/src` reads it.
   stop logs no `storage` line. A reload reads the empty manifest again, so it
   changes nothing. The start log names the mode and no other database setting.
   The `db` and `manifest` commands need a database and ignore the mode.
+
 - With `DROPSET_NODE_DB_PASSWORD` set, the node selects the password
   login. Unset, it selects the IAM login for the region in
   `AWS_REGION`, which is then required. The password is wrapped on
   arrival and prints only as redacted.
+
 - A host name's labels are letters, digits and hyphens, with no
   trailing dot. A name ending in a number (`1.2.3`, `0x7f000001`) is
   refused unless it is a valid IP address.
+
 - Each value is trimmed of leading and trailing ASCII whitespace first.
   Unset means the default; set but empty is an error, even for an
   optional setting. A value that is not UTF-8 is an error. A whole
   number is ASCII digits only: no sign, underscore or unit.
+
 - A `DROPSET_NODE_` name the node does not know is an error.
   `DROPSET_NODE_BUILD` (the build stamp below) is known and ignored.
+
 - On any error the node prints every one, sorted by variable name, one
   line each on standard error prefixed `dropset-node: settings:`, and
   exits with status 2, before its start line. A plain setting's line
   names its value; a secret's never does. Status 1 stays "failed while
   running".
+
 - `DROPSET_NODE_WORKER_THREADS` is read, checked and logged today, but
   the node has no async runtime yet, so it controls nothing. It is the
   worker count that runtime will be built with, not the CPU count.
+
 - With `ingest` off in `DROPSET_NODE_ENABLE`, the node builds no
   ingest task, at its start or at any reload, and writes no
   `ingest task not built` line; a manifest whose tasks clash on an id
   is still refused.
+
 - A `manifest` command loads the same way but requires only the
   database variables.
 

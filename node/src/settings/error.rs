@@ -55,10 +55,11 @@ pub enum SettingsError {
     /// A `DROPSET_NODE_` name the node does not know.
     Unknown { var: String },
     /// A whole-number setting holds something other than ASCII digits.
-    NotWholeNumber { var: &'static str, value: String },
+    /// Owned, since a rate limit's name is the chain's.
+    NotWholeNumber { var: String, value: String },
     /// A whole number outside its setting's range.
     OutOfRange {
-        var: &'static str,
+        var: String,
         value: String,
         min: u64,
         max: u64,
@@ -155,12 +156,12 @@ impl SettingsError {
     pub fn var(&self) -> &str {
         match self {
             Self::Required { var }
-            | Self::NotWholeNumber { var, .. }
-            | Self::OutOfRange { var, .. }
             | Self::BadName { var, .. }
             | Self::NoDatabase { var }
             | Self::HalfPair { var, .. } => var,
             Self::Unknown { var }
+            | Self::NotWholeNumber { var, .. }
+            | Self::OutOfRange { var, .. }
             | Self::Empty { var }
             | Self::NotUtf8 { var }
             | Self::RpcEmpty { var, .. }
@@ -320,14 +321,14 @@ mod tests {
             ),
             (
                 SettingsError::NotWholeNumber {
-                    var: v,
+                    var: v.into(),
                     value: "1e3".into(),
                 },
                 "DROPSET_NODE_QUEUE_MB: expected a whole number, got \"1e3\"",
             ),
             (
                 SettingsError::OutOfRange {
-                    var: v,
+                    var: v.into(),
                     value: "8".into(),
                     min: 16,
                     max: 4096,

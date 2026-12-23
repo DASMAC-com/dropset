@@ -158,6 +158,68 @@ the buffer, and requires the state to match the chain after every message or a
 resync to be signalled. After a dropped message a difference can pass unseen, so
 a history is checked only up to its first drop.
 
+## The Solana RPC client
+
+`node/src/solana/` is the HTTP half of the Solana chain client: JSON-RPC over
+the RPC list's HTTP side (`DROPSET_NODE_RPC_SOLANA`), sent through
+`secrets::endpoint::rpc_post` over `reqwest` and rustls, with no Solana client
+crate. The list's websocket URL is still required and nothing connects to it.
+One `SolanaRpc` is shared by every Solana caller, so they share its failover
+cursor and its rate limits. The module keeps the model's lint rules.
+
+- **Failover.** Each read goes to the entry the cursor names and moves it on a
+  failure with a cause, as "Failover" in `settings.md` says, until an entry
+  answers or the round ends (`AllFailed`; the next read starts a new round at
+  entry 1). An answered JSON-RPC error never moves it, save history not served
+  (below).
+- **`read_accounts`** takes at most 100 Solana addresses (more is a caller
+  error, never sent) and makes one `getMultipleAccounts` call at `processed`. It
+  returns each account present or absent, with its owner, lamports and whole
+  data, and the one slot they were all read at.
+- **The history reads**, all at `finalized`. `signatures` lists an address's
+  signatures newest first, up to 1,000 a page, walked back from a position (a
+  slot and signature); each page comes with the position the next continues
+  from, `None` once a page comes back short. `block` reads a block by slot, its
+  ordered signature list or every transaction. `transaction` reads one by
+  signature, in the `ChainTx` shape the stream uses too: the slot, its place in
+  the block where known, the signature, whether it failed, the message (every
+  account, the lookup tables' included, and the instructions) and the meta (fee,
+  logs, inner instructions, SOL and token balance changes). The client
+  stores no position; a caller keeps its own.
+- **Absent or not served.** A skipped slot (error `-32007` or `-32009`) is a
+  real absence, returned as `Skipped`. A block cleaned up or not available,
+  history not available, long-term storage unreachable (`-32001`, `-32004`,
+  `-32011`, `-32014`, `-32019`) or a null block or transaction is a failure of
+  that entry (`not served`) and moves the cursor; it is never an absence, so an
+  entry with short retention cannot make a hole.
+- **The rate limit.** Each provider host (host and port) has one limit,
+  `DROPSET_NODE_RPC_RPS_<CHAIN>` requests a second, counted in one-second
+  windows. A live request (account reads, costs) is served first; a backfill
+  (the history reads) takes at most half of a window, and none while a live
+  request waits. An HTTP 429 to a backfill is waited out on the same entry (its
+  `Retry-After`, else 1 second, up to 60 times, then `RateLimited`) and never
+  fails over; to a live request it moves the cursor.
+
+### The history probe
+
+`dropset-node probe <program>` asks each RPC entry alone, in order and with no
+failover, for the program's oldest signature (paging back to the end) and that
+signature's block, and prints one line per entry by host, the oldest signature
+and its slot for an entry that served both:
+
+```text
+dropset-node probe: a.example serves history: oldest 5Ve… at slot 301
+dropset-node probe: b.org refused for history: block 301: not served: …
+```
+
+An entry that cannot serve both (an error, a skipped or missing block, or a
+block without the signature) is refused for history. It loads only
+`DROPSET_NODE_RPC_SOLANA` (required) and `DROPSET_NODE_RPC_RPS_SOLANA`, and
+still refuses an unknown `DROPSET_NODE_` name. It exits 0 when at least one
+entry serves the history, 1 when none does, 2 on a setting error and 3 on an
+address that is not a Solana one. The indexer calls the same function at its
+start.
+
 ## The supervisor
 
 `node/src/supervisor/` holds the supervisor's decisions as pure code and the

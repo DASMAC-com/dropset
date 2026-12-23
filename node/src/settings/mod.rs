@@ -10,7 +10,7 @@ pub mod env;
 mod error;
 mod load;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -29,6 +29,7 @@ pub use error::NameKind;
 pub use load::db_from_env;
 pub use load::rpc_chains_from_env;
 pub use load::run_dir_from_env;
+pub use load::solana_rpc_from_env;
 // Each `expect` below marks scaffolding the spec requires now: once its
 // consumer uses the item, the expectation goes unmet, the build fails, and
 // the attribute must be deleted. Items the tests already use expect only
@@ -52,6 +53,13 @@ pub(crate) const KRAKEN_KEY_ID: &str = "DROPSET_NODE_KRAKEN_KEY_ID";
 pub(crate) const KRAKEN_SECRET: &str = "DROPSET_NODE_KRAKEN_SECRET";
 pub(crate) const COINBASE_KEY_ID: &str = "DROPSET_NODE_COINBASE_KEY_ID";
 pub(crate) const COINBASE_SECRET: &str = "DROPSET_NODE_COINBASE_SECRET";
+/// The name every chain's RPC rate limit starts with; the chain's name in
+/// capitals follows.
+pub(crate) const RPC_RPS_PREFIX: &str = "DROPSET_NODE_RPC_RPS_";
+/// A chain's RPC rate limit, in requests a second, when its variable is
+/// unset, and the most it may be set to.
+pub(crate) const RPC_RPS_DEFAULT: u32 = 50;
+pub(crate) const RPC_RPS_MAX: u64 = 10_000;
 
 /// A module of the node, switched on by `DROPSET_NODE_ENABLE`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -156,6 +164,8 @@ pub struct Settings {
     db: Option<Db>,
     rpc: RpcMap,
     geyser: GeyserMap,
+    /// Each `DROPSET_NODE_RPC_RPS_<CHAIN>` set, by chain.
+    rpc_rps: BTreeMap<String, u32>,
     kraken: Option<KrakenCredentials>,
     coinbase: Option<CoinbaseCredentials>,
     /// The variables that were set rather than defaulted, for the start log.
@@ -210,6 +220,16 @@ impl Settings {
     /// gives: what the manifest's validation reads of the surroundings.
     pub fn rpc_chains(&self) -> BTreeSet<String> {
         self.rpc.chains().map(str::to_owned).collect()
+    }
+
+    /// `chain`'s RPC rate limit, in requests a second, shared by each of its
+    /// provider hosts' callers: the setting, or 50.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the Solana client task")
+    )]
+    pub fn rpc_rps(&self, chain: &str) -> u32 {
+        self.rpc_rps.get(chain).copied().unwrap_or(RPC_RPS_DEFAULT)
     }
 
     /// The start log: one `setting` line per setting, in name order, each
@@ -298,6 +318,12 @@ impl Settings {
                 .map(ToString::to_string)
                 .collect();
             lines.push(setting(&geyser_var(chain), None, Some(hosts), Origin::Set));
+        }
+        // Only a rate limit that is set: a chain is not known until the
+        // manifest is read, so none can be logged as defaulted.
+        for (chain, rate) in &self.rpc_rps {
+            let var = format!("{RPC_RPS_PREFIX}{}", chain.to_ascii_uppercase());
+            lines.push(setting(&var, Some(rate.to_string()), None, Origin::Set));
         }
         lines.sort_by(|(a, _), (b, _)| a.cmp(b));
         lines.into_iter().map(|(_, line)| line).collect()
