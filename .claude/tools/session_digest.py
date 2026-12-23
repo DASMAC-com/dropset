@@ -1669,7 +1669,10 @@ def main(argv: list[str] | None = None) -> int:
         base / sm.SUBSTRATE_DIR / ci_verdicts.LOG, until_text
     )
     ctx = digest_questions.context_of(
-        stored, knobs, gate_tuning.window_gates(verdict_records, now)
+        stored,
+        knobs,
+        gate_tuning.window_gates(verdict_records, now),
+        digest_questions.physical_gib(),
     )
     for role, key in digest_cycling.KEYS.items():
         table_lines += [

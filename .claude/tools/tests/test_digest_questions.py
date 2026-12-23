@@ -58,7 +58,8 @@ class Registry(unittest.TestCase):
 
     def test_every_question_prints_not_enough_below_five_prs(self):
         found = dq.answers(ctx([pr(f"s{i}", estimate=100) for i in range(4)]))
-        self.assertEqual(len(found), len(dq.QUESTIONS))
+        # A question on a knob the stored twin lacks prints nothing.
+        self.assertNotIn(dq.AGENTS_KEY, {a.knob for a in found})
         for a in found:
             self.assertIn(dq.NOT_ENOUGH, a.lines()[0])
             self.assertIsNone(a.suggestion)
@@ -141,15 +142,6 @@ class Questions(unittest.TestCase):
         a = dq.estimate_drift(ctx(sessions, **{PRODUCT_KEY: 800}), "product")
         self.assertEqual(a.suggestion["suggested"], 400)
 
-    def test_fleet_questions_read_forced_rebases_by_live_level(self):
-        calm = [pr(f"c{i}", forced=[(2, 0.1)]) for i in range(5)]
-        busy = [pr(f"b{i}", forced=[(6, 2.0), (6, 2.0)]) for i in range(5)]
-        c = ctx(calm + busy, **{dq.TOTAL_KEY: 22})
-        batch = dq.batch_rebase_pays(c)
-        self.assertEqual(batch.suggestion["suggested"], 2)
-        self.assertIn("live 6", batch.figure)
-        self.assertEqual(dq.fewer_executors(c).suggestion["suggested"], 2)
-
     def test_open_ended_band_holds_any_larger_target(self):
         big = [pr(f"a{i}", lines=1200, cost=2.0) for i in range(5)]
         a = dq.best_pr_size(ctx(big, **{PRODUCT_KEY: 1500}), "product")
@@ -170,19 +162,15 @@ class Questions(unittest.TestCase):
             dq.estimate_drift(ctx(sessions, **{PRODUCT_KEY: 800}), "product").suggestion
         )
 
-    def test_calm_fleet_gets_no_fewer_executors_suggestion(self):
-        calm = [pr(f"c{i}", forced=[(6, 0.1)]) for i in range(5)]
-        a = dq.fewer_executors(ctx(calm, **{dq.TOTAL_KEY: 6}))
-        self.assertIsNone(a.suggestion)
-
     def test_unforced_prs_count_in_a_levels_denominator(self):
         quiet = [pr(f"q{i}", opening=1.0) for i in range(4)]
         for p in quiet:
             p["rebase_episodes"][0]["live"] = 6
         hit = pr("h", forced=[(6, 2.0)])
         calm = [pr(f"c{i}", forced=[(2, 0.1)]) for i in range(5)]
-        a = dq.batch_rebase_pays(ctx(quiet + [hit] + calm, **{dq.TOTAL_KEY: 22}))
-        self.assertIn("live 6: 5 PRs, 1 forced, $0.40 per PR", a.figure)
+        level = dq._forced_by_live(ctx(quiet + [hit] + calm))[6]
+        self.assertEqual((level["prs"], level["n"]), (5, 1))
+        self.assertAlmostEqual(level["cost"] / level["prs"], 0.40)
 
     def test_a_pr_takes_the_level_of_its_earliest_episode(self):
         moved = pr("m", forced=[(2, 0.1)])
@@ -193,22 +181,6 @@ class Questions(unittest.TestCase):
         )  # fmt: skip
         levels = dq._forced_by_live(ctx([moved]))
         self.assertEqual(list(levels), [6])
-
-    def test_fleet_questions_need_two_levels_and_a_value_in_force(self):
-        calm = [pr(f"c{i}", forced=[(2, 0.1)]) for i in range(5)]
-        busy = [pr(f"b{i}", forced=[(6, 2.0), (6, 2.0)]) for i in range(5)]
-        self.assertIsNone(
-            dq.batch_rebase_pays(ctx(calm, **{dq.TOTAL_KEY: 22})).suggestion
-        )
-        unset = dq.batch_rebase_pays(ctx(calm + busy))
-        self.assertTrue(unset.enough)
-        self.assertIsNone(unset.suggestion)
-
-    def test_fewer_executors_never_suggests_raising_the_fleet(self):
-        calm = [pr(f"c{i}", forced=[(2, 0.1)]) for i in range(5)]
-        busy = [pr(f"b{i}", forced=[(6, 2.0), (6, 2.0)]) for i in range(5)]
-        a = dq.fewer_executors(ctx(calm + busy, **{dq.TOTAL_KEY: 1}))
-        self.assertIsNone(a.suggestion)
 
     def test_below_an_open_ended_band_the_suggestion_is_its_floor(self):
         big = [pr(f"a{i}", lines=1200, cost=2.0) for i in range(5)]
@@ -233,6 +205,216 @@ class Questions(unittest.TestCase):
         c = dq.context_of([old, new])
         self.assertEqual([s["changed_lines"] for s in c.sessions], [9])
         self.assertEqual(c.knobs, {dt.TARGET_KEY: 5})
+
+
+def gates(n, **fields):
+    return [dict(fields) for _ in range(n)]
+
+
+def caused(sid, wall=1000, forced=(), **causes):
+    p = pr(sid, forced=forced)
+    p["causes_s"] = {"wall_s": wall, **causes}
+    return p
+
+
+def gate_ctx(sessions=(), gates=(), waits=(), physical=None, **knobs):
+    return dq.Context(list(sessions), knobs, list(gates), list(waits), physical)
+
+
+class CiAndMachineQuestions(unittest.TestCase):
+    """Each rule: one case that suggests, one that does not, one under the floor."""
+
+    def test_a_question_whose_key_is_missing_prints_nothing(self):
+        found = dq.answers(gate_ctx([caused(f"s{i}") for i in range(5)]))
+        keys = {a.knob for a in found}
+        for key in (
+            dq.SLOTS_KEY, dq.LANES_KEY, dq.START_KEY,
+            dq.LOAD_KEY, dq.RESERVE_KEY, dq.AGENTS_KEY,
+        ):  # fmt: skip
+            self.assertNotIn(key, keys)
+
+    def test_slots_rise_when_waits_are_slow_and_a_slot_more_fits(self):
+        slot = {"slot_wait_s": 120, "mean_cores": 2, "peak_cores": 3, "cores": 16}
+        a = dq.gate_slots(gate_ctx(gates=gates(5, **slot), **{dq.SLOTS_KEY: 4}))
+        self.assertEqual(a.suggestion["suggested"], 5)
+        self.assertIn("120s", a.figure)
+
+    def test_slots_hold_when_another_would_oversubscribe_the_machine(self):
+        slot = {"slot_wait_s": 120, "mean_cores": 2, "peak_cores": 3, "cores": 12}
+        a = dq.gate_slots(gate_ctx(gates=gates(5, **slot), **{dq.SLOTS_KEY: 4}))
+        self.assertTrue(a.enough)
+        self.assertIsNone(a.suggestion)
+
+    def test_slots_under_the_floor_say_not_enough(self):
+        slot = {"slot_wait_s": 120, "peak_cores": 3, "cores": 16}
+        a = dq.gate_slots(gate_ctx(gates=gates(4, **slot), **{dq.SLOTS_KEY: 4}))
+        self.assertFalse(a.enough)
+
+    def test_lanes_rise_when_lock_waits_pass_the_share(self):
+        sessions = [caused(f"s{i}", lane_lock=100) for i in range(5)]
+        waits = [{"causes": [{"dimension": "lock", "cause": "cargo", "seconds": 600}]}]
+        a = dq.cargo_pool_lanes(gate_ctx(sessions, waits=waits, **{dq.LANES_KEY: 2}))
+        self.assertEqual(a.suggestion["suggested"], 3)
+        self.assertEqual(a.facts, ["lock wait by build command: cargo 10 min"])
+
+    def test_lanes_hold_when_lock_waits_are_small(self):
+        sessions = [caused(f"s{i}", lane_lock=10) for i in range(5)]
+        a = dq.cargo_pool_lanes(gate_ctx(sessions, **{dq.LANES_KEY: 2}))
+        self.assertTrue(a.enough)
+        self.assertIsNone(a.suggestion)
+
+    def test_lanes_under_the_floor_say_not_enough(self):
+        sessions = [caused(f"s{i}", lane_lock=500) for i in range(4)]
+        self.assertFalse(
+            dq.cargo_pool_lanes(gate_ctx(sessions, **{dq.LANES_KEY: 2})).enough
+        )
+
+    def test_start_together_goes_off_when_cancelled_runs_outweigh_the_saving(self):
+        g = {"order": "together", "outcome": "green", "local_s": 600, "remote_s": 900}
+        a = dq.gate_start_together(
+            gate_ctx(
+                gates=gates(5, cancelled_runner_min=100, **g), **{dq.START_KEY: True}
+            )
+        )
+        self.assertEqual(
+            (a.suggestion["current"], a.suggestion["suggested"]), ("on", "off")
+        )
+
+    def test_start_together_stays_on_when_the_saving_is_larger(self):
+        g = {"order": "together", "outcome": "green", "local_s": 600, "remote_s": 900}
+        a = dq.gate_start_together(
+            gate_ctx(
+                gates=gates(5, cancelled_runner_min=5, **g), **{dq.START_KEY: True}
+            )
+        )
+        self.assertIn("50 min saved", a.figure)
+        self.assertIsNone(a.suggestion)
+
+    def test_start_together_under_the_floor_says_not_enough(self):
+        g = gates(4, order="together", outcome="green", local_s=60, remote_s=90)
+        self.assertFalse(
+            dq.gate_start_together(gate_ctx(gates=g, **{dq.START_KEY: True})).enough
+        )
+
+    def test_load_limit_rises_to_the_load_green_gates_started_at(self):
+        g = gates(5, outcome="green", load1=12, cores=16)
+        a = dq.fleet_cpu_load_max(
+            gate_ctx(gates=g, waits=[{"load_holds": 6}], **{dq.LOAD_KEY: 8})
+        )
+        self.assertEqual(a.suggestion["suggested"], 12)
+
+    def test_load_limit_holds_when_gates_started_under_it(self):
+        g = gates(5, outcome="green", load1=6, cores=16)
+        a = dq.fleet_cpu_load_max(
+            gate_ctx(gates=g, waits=[{"load_holds": 6}], **{dq.LOAD_KEY: 8})
+        )
+        self.assertTrue(a.enough)
+        self.assertIsNone(a.suggestion)
+
+    def test_load_limit_under_the_floor_says_not_enough(self):
+        g = gates(5, outcome="green", load1=12, cores=16)
+        a = dq.fleet_cpu_load_max(
+            gate_ctx(gates=g, waits=[{"load_holds": 4}], **{dq.LOAD_KEY: 8})
+        )
+        self.assertFalse(a.enough)
+
+    def test_reserve_drops_to_what_admits_the_peak(self):
+        waits = [{"memory_refusals": 6, "peak_in_use_gib": 60}]
+        a = dq.fleet_reserve_gb(
+            gate_ctx(waits=waits, physical=64, **{dq.RESERVE_KEY: 8})
+        )
+        self.assertEqual(a.suggestion["suggested"], 4)
+
+    def test_reserve_holds_when_the_peak_needs_it(self):
+        waits = [{"memory_refusals": 6, "peak_in_use_gib": 50}]
+        a = dq.fleet_reserve_gb(
+            gate_ctx(waits=waits, physical=64, **{dq.RESERVE_KEY: 8})
+        )
+        self.assertTrue(a.enough)
+        self.assertIsNone(a.suggestion)
+
+    def test_reserve_under_the_floor_says_not_enough(self):
+        waits = [{"memory_refusals": 4, "peak_in_use_gib": 60}]
+        a = dq.fleet_reserve_gb(
+            gate_ctx(waits=waits, physical=64, **{dq.RESERVE_KEY: 8})
+        )
+        self.assertFalse(a.enough)
+
+    def test_task_agents_rise_when_waiting_dominates_and_the_top_level_is_calm(self):
+        sessions = [
+            caused(f"{lv}-{i}", remote_checks=400, forced=[(lv, 0.1)])
+            for lv in (14, 15)
+            for i in range(5)
+        ]
+        a = dq.task_agents(gate_ctx(sessions, **{dq.AGENTS_KEY: 16}))
+        self.assertEqual(a.suggestion["suggested"], 17)
+        self.assertIn("waiting 40%", a.figure)
+
+    def test_task_agents_fall_to_the_calm_level_when_rebases_pile_up(self):
+        calm = [caused(f"c{i}", forced=[(2, 0.1)]) for i in range(5)]
+        busy = [caused(f"b{i}", forced=[(6, 2.0), (6, 2.0)]) for i in range(5)]
+        a = dq.task_agents(gate_ctx(calm + busy, **{dq.AGENTS_KEY: 6}))
+        self.assertEqual(a.suggestion["suggested"], 2)
+
+    def test_task_agents_hold_when_agents_are_not_waiting(self):
+        sessions = [
+            caused(f"{lv}-{i}", remote_checks=100, merge_queue=60, forced=[(lv, 0.1)])
+            for lv in (14, 15)
+            for i in range(5)
+        ]
+        a = dq.task_agents(gate_ctx(sessions, **{dq.AGENTS_KEY: 16}))
+        self.assertTrue(a.enough)
+        self.assertIsNone(a.suggestion)
+        self.assertEqual(a.facts, ["merge queue: median 1 min per PR, longest 1 min"])
+
+    def test_task_agents_under_the_floor_say_not_enough(self):
+        sessions = [caused(f"s{i}", remote_checks=900) for i in range(4)]
+        self.assertFalse(
+            dq.task_agents(gate_ctx(sessions, **{dq.AGENTS_KEY: 16})).enough
+        )
+
+    def test_task_agents_never_rise_into_a_hot_level(self):
+        calm = [
+            caused(f"c{i}", remote_checks=400, forced=[(15, 0.1)]) for i in range(5)
+        ]
+        hot = [
+            caused(f"h{i}", remote_checks=400, forced=[(17, 1.0), (17, 1.0)])
+            for i in range(5)
+        ]
+        a = dq.task_agents(gate_ctx(calm + hot, **{dq.AGENTS_KEY: 16}))
+        self.assertIsNone(a.suggestion)
+
+    def test_a_key_with_no_value_prints_nothing_but_an_unset_reserve_answers(self):
+        sessions = [caused(f"s{i}") for i in range(5)]
+        found = dq.answers(gate_ctx(sessions, **{dq.SLOTS_KEY: None}))
+        self.assertNotIn(dq.SLOTS_KEY, {a.knob for a in found})
+        waits = [{"memory_refusals": 6, "peak_in_use_gib": 60}]
+        a = dq.fleet_reserve_gb(
+            gate_ctx(waits=waits, physical=64, **{dq.RESERVE_KEY: None})
+        )
+        self.assertEqual(
+            (a.suggestion["current"], a.suggestion["suggested"]), ("unset", 4)
+        )
+
+    def test_the_load_limit_needs_five_green_gates_as_well_as_holds(self):
+        g = gates(4, outcome="green", load1=12, cores=16)
+        a = dq.fleet_cpu_load_max(
+            gate_ctx(gates=g, waits=[{"load_holds": 6}], **{dq.LOAD_KEY: 8})
+        )
+        self.assertFalse(a.enough)
+
+    def test_the_reserve_needs_a_measured_peak(self):
+        a = dq.fleet_reserve_gb(
+            gate_ctx(waits=[{"memory_refusals": 6}], physical=64, **{dq.RESERVE_KEY: 8})
+        )
+        self.assertFalse(a.enough)
+
+    def test_facts_print_under_the_answer_and_are_recorded(self):
+        sessions = [caused(f"s{i}", lane_lock=100) for i in range(5)]
+        waits = [{"causes": [{"dimension": "lock", "cause": "cargo", "seconds": 600}]}]
+        a = dq.cargo_pool_lanes(gate_ctx(sessions, waits=waits, **{dq.LANES_KEY: 2}))
+        self.assertEqual(a.lines()[1], "  - lock wait by build command: cargo 10 min")
+        self.assertEqual(dq.record([a])[0]["facts"], a.facts)
 
 
 class Wiring(unittest.TestCase):

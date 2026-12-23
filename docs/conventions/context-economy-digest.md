@@ -94,17 +94,24 @@ telemetry check-in" introduces: what each part of
   remote run, the local gate, the tools' tests and the merge queue wait, a
   line only when the median moved by a minute and a tenth and each side has 5
   runs.
-- **A `## Daily questions` section follows it**: ten standing cost questions
-  (best planned PR size, whether a batch start pays, whether fewer executors cut
-  rebases, whether the opening rebase pays, estimate drift, each daily role's
-  lowest-cost cycle point, what each role's bootstrap loads most, how large the
-  Planning read is beside the later-reads count, and whether architect rounds
-  are sized well; the size and the drift are asked once per kind of task, each
-  bearing on that kind's own key; of the last three only the Planning one
-  suggests, and only while the later reads have not risen, with a sentence that
-  the saving is measured and its cost in later research is not), each printing
-  its figure, the knob it bears on and its sample (PRs; sessions for the cycle
-  points and the last three), or "not enough data yet" under 5 of them. An
+- **A `## Daily questions` section follows it**: the standing cost questions
+  (best planned PR size, whether the opening rebase pays, estimate drift, the
+  task-agent target against waiting and forced rebases, the gate's slots, the
+  build lanes, starting local and remote together, the load limit and the memory
+  reserve, each daily role's lowest-cost cycle point, what each role's bootstrap
+  loads most, how large the Planning read is beside the later-reads count, and
+  whether architect rounds are sized well; the size and the drift are asked once
+  per kind of task, each bearing on that kind's own key; of the last three only
+  the Planning one suggests, and only while the later reads have not risen, with
+  a sentence that the saving is measured and its cost in later research is not),
+  each printing its figure, the knob it bears on and its sample (PRs; gates for
+  the slots and start-together questions, launches held for the load and memory
+  ones, sessions for the cycle points and the last three), or "not enough data
+  yet" under 5 of them. The six CI and machine questions print nothing when the
+  stored knobs lack their key or hold no value (the reserve excepted: unset is
+  legal), and `gate.pr_poll_s` has none (a quota setting, no figure). The merge
+  queue's times print as a fact line under the task-agent question, and the lock
+  wait by build command under the lanes question. An
   answer that differs from the knob's value in force adds a suggestion line
   (knob, current, suggested, figure, sample); the digest writes nothing, and the
   analyst shows each line as a tick (`analyze` step 4). Two questions may
