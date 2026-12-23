@@ -2420,6 +2420,7 @@ dependencies = [
  "sqlx",
  "testcontainers",
  "tokio",
+ "tokio-tungstenite",
  "tokio-util",
  "url",
 ]

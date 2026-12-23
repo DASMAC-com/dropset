@@ -113,6 +113,11 @@ mod state;
 // removes this.
 #[cfg_attr(not(test), expect(dead_code, reason = "called by the task kinds"))]
 mod supervisor;
+// Scaffolding: every ingest task is built through here, but no exchange's
+// adapter is built yet, so the parts and the number parser are read only by
+// the tests. The first venue adapter's build removes this.
+#[cfg_attr(not(test), expect(dead_code, reason = "read by the venue adapters"))]
+mod venues;
 // Scaffolding: parts of the storage signal are read only by the tasks
 // that watch it, none built yet.
 #[cfg_attr(not(test), expect(dead_code, reason = "read by the task kinds"))]
@@ -478,27 +483,13 @@ fn run() -> ExitCode {
     // A stop signal sent meanwhile waits on the stream, and the run acts on
     // it first. Before the rest of setup, whose state store is built over
     // its markets.
-    // Its ingest tasks are built through the reload's own function, so two
-    // tasks with one id refuse the start as they refuse a reload, and with
-    // the ingest module off none is built, as the writer and retention
-    // registrations check theirs. With no database the manifest is the
-    // empty one.
-    let build_ingest: runtime::reload::BuildFn = Box::new(ingest::ingest_spec);
-    let read = match &opener {
+    // With no database the manifest is the empty one.
+    let loaded = match &opener {
         Some(opener) => tokio.block_on(manifest::load(opener, &settings.rpc_chains())),
         None => Ok(Arc::new(manifest::Manifest::empty())),
     };
-    let loaded = read.and_then(|manifest| {
-        match runtime::reload::build_tasks(&build_ingest, &manifest, settings.modules()) {
-            Ok(tasks) => Ok((manifest, tasks)),
-            Err(id) => Err(manifest::LoadError::Refused {
-                rev: manifest.revision,
-                errors: vec![runtime::reload::clash(&id)],
-            }),
-        }
-    });
-    let (manifest, (ingest_tasks, not_built)) = match loaded {
-        Ok(loaded) => loaded,
+    let manifest = match loaded {
+        Ok(manifest) => manifest,
         Err(error) => {
             runtime::logged_pid_file(&log, pid_file);
             let exit = runtime::manifest::refused(&log, &error);
@@ -514,8 +505,31 @@ fn run() -> ExitCode {
         records,
         queue,
         writer_figures,
-        venues,
+        venues: venue_loads,
     } = node_log::setup(&log, settings.queue_bytes(), &manifest);
+
+    // The ingest tasks, after setup so each holds the record queue's sender,
+    // and before any task starts. They are built through the reload's own
+    // function, so two tasks with one id refuse the start as they refuse a
+    // reload, and with the ingest module off none is built, as the writer
+    // and retention registrations check theirs.
+    let ingest_records = records.clone();
+    let build_ingest: runtime::reload::BuildFn =
+        Box::new(move |id, input| ingest::ingest_spec(id, input, &ingest_records));
+    let built = runtime::reload::build_tasks(&build_ingest, &manifest, settings.modules());
+    let (ingest_tasks, not_built) = match built {
+        Ok(tasks) => tasks,
+        Err(id) => {
+            let error = manifest::LoadError::Refused {
+                rev: manifest.revision,
+                errors: vec![runtime::reload::clash(&id)],
+            };
+            runtime::logged_pid_file(&log, pid_file);
+            let exit = runtime::manifest::refused(&log, &error);
+            tokio.shutdown_background();
+            return exit;
+        }
+    };
     let (mut supervisor, handle) = Supervisor::new(effects);
     let handoff = Handoff {
         cost: Arc::new(CostBoard::new()),
@@ -589,7 +603,7 @@ fn run() -> ExitCode {
         pid_file,
         writer: writer_stop,
         manifest,
-        venues,
+        venues: venue_loads,
         reloader,
         not_built,
     }));
