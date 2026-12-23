@@ -3255,6 +3255,31 @@ class BriefTests(unittest.TestCase):
         spliced = upkeep.splice_section("# Planning\n", upkeep.REPORT_HEADING, doc)
         self.assertIn("**For the analyst**", spliced)
 
+    def test_a_successful_credits_read_prints_the_block_in_both_copies(self):
+        result = self.result()
+        result["steps"].append(
+            row(
+                "credits",
+                "1 live credit(s)",
+                credits={
+                    "live": 1,
+                    "left": 4000.0,
+                    "spent": 1000.0,
+                    "initial": 5000.0,
+                    "closed_left": 4100.0,
+                    "expires": "2027-06-30",
+                    "estimated": True,
+                },
+            )
+        )
+        text = upkeep.render_brief(result)
+        for want in ("CREDITS", "$4,000 of $5,000", "$1,000", "2027-06-30"):
+            self.assertIn(want, text)
+        doc = upkeep.defang(upkeep.render_brief(result, doc=True))
+        spliced = upkeep.splice_section("# Planning\n", upkeep.REPORT_HEADING, doc)
+        for want in ("CREDITS", "- left $4,000 of $5,000", "- expires 2027-06-30"):
+            self.assertIn(want, spliced)
+
     def test_a_missing_gh_scope_rides_the_github_line(self):
         result = self.result()
         result["steps"].append(

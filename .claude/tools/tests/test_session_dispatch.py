@@ -841,6 +841,44 @@ class VerbClass(unittest.TestCase):
         self.assertEqual(tilde.label, "(chore, builds: anchor build)")
 
 
+class LiveCurator(unittest.TestCase):
+    def skip(self, groups, names):
+        return session_dispatch.skip_live_curator(groups, "23", lambda: names)
+
+    def test_a_live_curator_drops_the_curate_verb_alone(self):
+        groups = [["curate"], ["analyze"]]
+        kept, notes = self.skip(groups, ["analyze-23", "curate-23"])
+        self.assertEqual(kept, [["analyze"]])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("curate-23 is already open", notes[0])
+
+    def test_no_curator_keeps_every_verb(self):
+        groups = [["curate"], ["analyze"]]
+        self.assertEqual(self.skip(groups, ["analyze-23"]), (groups, []))
+
+    def test_another_days_curator_is_not_this_ones(self):
+        groups = [["curate"]]
+        self.assertEqual(self.skip(groups, ["curate-2", "curate-230"]), (groups, []))
+
+    def test_an_unreadable_session_list_drops_nothing(self):
+        def down():
+            raise iterm_api.ItermUnavailable("no iTerm")
+
+        groups = [["curate"]]
+        self.assertEqual(
+            session_dispatch.skip_live_curator(groups, "23", down), (groups, [])
+        )
+
+    def test_a_batch_with_no_curate_never_lists_sessions(self):
+        def boom():
+            raise AssertionError("listed sessions")
+
+        groups = [["analyze"]]
+        self.assertEqual(
+            session_dispatch.skip_live_curator(groups, "23", boom), (groups, [])
+        )
+
+
 class Records(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()

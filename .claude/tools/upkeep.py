@@ -2970,6 +2970,9 @@ def render_brief(
     cost = cost_lines(result["steps"], doc, title="")
     if cost:
         lines += [strong("Cost"), ""] + cost + [""]
+    credits = next((s for s in result["steps"] if s["step"] == CREDITS_STEP), None)
+    if credits:
+        lines += fleet_cost.render_credits(credits.get("credits") or {}, doc) + [""]
     if doc:
         lines += [strong("For the analyst"), ""] + item_lines(items, doc)
     text = "\n".join(line_width.fit_all(lines)).rstrip("\n")

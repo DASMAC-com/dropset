@@ -1995,6 +1995,39 @@ def run_fleet(words: list[str]) -> int:
         return 1
 
 
+def live_curator_name(names: list[str], day: str) -> str | None:
+    """The open session named for the day's curator (`curate-<day>`, the day of
+    the month without a leading zero), else ``None``. A name carrying a suffix
+    still counts, but `curate-2` never matches `curate-23`."""
+    want = f"curate-{day}"
+    for name in names:
+        if name == want or re.match(rf"{re.escape(want)}(?!\d)", name):
+            return name
+    return None
+
+
+def skip_live_curator(
+    groups: list[list[str]], day: str | None = None, names=None
+) -> tuple[list[list[str]], list[str]]:
+    """``groups`` without a `curate` verb whose day's curator is already open,
+    and one line per verb dropped. Two paths open the curator (the pre-launch
+    and the analyst's fallback dispatch), so the later one must find the
+    earlier one by name. Best effort: when the open sessions cannot be listed,
+    nothing is dropped."""
+    if not any(words[0] == "curate" for words in groups):
+        return groups, []
+    try:
+        open_names = list(names() if names else iterm_api.session_names())
+    except iterm_api.ItermUnavailable:
+        return groups, []
+    live = live_curator_name(open_names, day or time.strftime("%-d"))
+    if live is None:
+        return groups, []
+    kept = [words for words in groups if words[0] != "curate"]
+    note = f"present curate: {live} is already open; no second curator tab"
+    return kept, [note] * (len(groups) - len(kept))
+
+
 def _dispatch_tabs(
     groups: list[list[str]],
     args: argparse.Namespace,
@@ -2013,6 +2046,8 @@ def _dispatch_tabs(
     # The board's gate first, read live: a verb whose issue gained a blocking
     # edge since the dispatch was decided is held, whatever `--over-budget`.
     groups, blocked = hold_blocked(groups)
+    groups, present = skip_live_curator(groups)
+    blocked = blocked + present
     if not groups:
         print("\n".join(blocked))
         return 0
