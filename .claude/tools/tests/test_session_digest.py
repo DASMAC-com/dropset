@@ -1326,10 +1326,26 @@ class SessionRecordTests(DigestFixture):
                 return 7
             raise KeyError(key)
 
-        knobs = sd.knob_values(read)
-        self.assertEqual(set(knobs), set(sd.KNOB_KEYS))
+        keys = ("fleet.total", "spec.max_ticks")
+        knobs = sd.knob_values(read, keys)
+        self.assertEqual(set(knobs), set(keys))
         self.assertEqual((knobs["fleet.total"], knobs["spec.max_ticks"]), (7, None))
         self.assertEqual(sd.to_twin("d", "s", [], {}, [], knobs=knobs)["knobs"], knobs)
+
+    def test_knob_values_defaults_to_the_manifests_keys(self):
+        with mock.patch.object(sd, "knob_keys", return_value=("a.knob",)):
+            self.assertEqual(sd.knob_values(lambda key: 3), {"a.knob": 3})
+
+    def test_the_knob_record_is_every_knob_and_toggle_row_of_the_manifest(self):
+        manifest = self.base / "manifest.json"
+        rows = [
+            {"key": "a.knob", "kind": "knob"},
+            {"key": "a.toggle", "kind": "toggle"},
+            {"key": "a.id", "kind": "linear-id"},
+        ]
+        manifest.write_text(json.dumps({"rows": rows}))
+        self.assertEqual(sd.knob_keys(manifest), ("a.knob", "a.toggle"))
+        self.assertEqual(sd.knob_keys(self.base / "absent.json"), ())
 
     def test_an_old_digest_without_the_fields_still_loads(self):
         old = {"date": "d", "sessions": [{"session_id": "s", "verb": "task"}]}
