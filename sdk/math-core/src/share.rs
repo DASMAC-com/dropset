@@ -753,6 +753,198 @@ mod tests {
         assert!(r.hwm_after >= hwm);
     }
 
+    /// An outside reader's reproduction of the fee re-charged past a
+    /// saturated high-water mark, kept as received; only the imports change.
+    mod hwm_saturation_repro {
+        use super::super::{realize_perf_fee, single_leg_basket};
+
+        const Q32_ONE: u64 = 1_u64 << 32;
+
+        #[test]
+        fn end_to_end_from_fresh_vault_hwm_one() {
+            // 1. Fresh vault seeded at (10, 10), s=10, leader=10, hwm=1.0, rate=10%.
+            //    Inventory reaches (10^11, 10^11) via zero-fee self-swaps (DEFAULT_TAKER_FEE = 0,
+            //    Price unbiased exponent range is -16..=+15, deposit_leader has no minimum seed).
+            let mut b = 100_000_000_000_u64;
+            let mut q = 100_000_000_000_u64;
+            let mut s = 10_u64;
+            let mut leader = 10_u64;
+            let mut hwm = Q32_ONE;
+            let mut rate = 100_000_u32;
+
+            // 2. First realize when inventory reaches (10^11, 10^11) (VPS > 2^32).
+            let r0 = realize_perf_fee(b, q, s, leader, hwm, rate);
+            println!(
+                "r0 (from hwm=1.0): minted={} s={}->{} leader={}->{} hwm={} (is_max={})",
+                r0.shares_minted,
+                s,
+                r0.total_shares_after,
+                leader,
+                r0.leader_shares_after,
+                r0.hwm_after,
+                r0.hwm_after == u64::MAX
+            );
+            s = r0.total_shares_after;
+            leader = r0.leader_shares_after;
+            hwm = r0.hwm_after;
+
+            // 3. Honest outside depositor deposits 10x vault via deposit()
+            //    (realize_in_place runs first, then single_leg_basket; leader stays at 9.09% >= 5% default floor).
+            let pre = realize_perf_fee(b, q, s, leader, hwm, rate);
+            println!(
+                "pre_deposit_realize: minted={} s={}->{} hwm_is_max={}",
+                pre.shares_minted,
+                s,
+                pre.total_shares_after,
+                pre.hwm_after == u64::MAX
+            );
+            s = pre.total_shares_after;
+            leader = pre.leader_shares_after;
+            hwm = pre.hwm_after;
+
+            let (ds, b_in, q_in) =
+                single_leg_basket(s, b, q, b * 10, 0, u64::MAX, u64::MAX).unwrap();
+            b += b_in;
+            q += q_in;
+            s += ds;
+            let outside = ds;
+            println!(
+                "after_deposit: b={} q={} s={} leader={} ({:.2}%) outside={} ({:.2}%) b_in={}",
+                b,
+                q,
+                s,
+                leader,
+                leader as f64 * 100.0 / s as f64,
+                outside,
+                outside as f64 * 100.0 / s as f64,
+                b_in
+            );
+
+            // 4. Toggle set_perf_fee_rate between 100_000 and 100_001 PPM with zero new profit.
+            let mut calls = 0_u32;
+            let mut total_minted = 0_u64;
+            loop {
+                let r = realize_perf_fee(b, q, s, leader, hwm, rate);
+                if r.shares_minted == 0 {
+                    println!("stopped_at_call={} minted=0 hwm={}", calls + 1, r.hwm_after);
+                    break;
+                }
+                calls += 1;
+                total_minted += r.shares_minted;
+                s = r.total_shares_after;
+                leader = r.leader_shares_after;
+                hwm = r.hwm_after;
+                if calls <= 3 {
+                    println!(
+                        "  call={} rate={} minted={} s={} leader={} hwm_is_max={}",
+                        calls,
+                        rate,
+                        r.shares_minted,
+                        s,
+                        leader,
+                        hwm == u64::MAX
+                    );
+                }
+                rate = if rate == 100_000 { 100_001 } else { 100_000 };
+            }
+            let claim = (b as u128 * outside as u128) / s as u128;
+            let loss = b_in as u128 - claim;
+            let loss_pct = loss as f64 * 100.0 / b_in as f64;
+            println!(
+                "FRESH_VAULT_SUMMARY: calls={} total_minted={} s={} leader={} ({:.2}%) outside={} ({:.2}%) claim={} loss={} ({:.2}%)",
+                calls,
+                total_minted,
+                s,
+                leader,
+                leader as f64 * 100.0 / s as f64,
+                outside,
+                outside as f64 * 100.0 / s as f64,
+                claim,
+                loss,
+                loss_pct
+            );
+            assert!(calls > 1);
+            assert!(loss_pct > 50.0);
+        }
+
+        #[test]
+        fn exact_hwm_max_s10_to_110() {
+            // Same vault starting directly at hwm == u64::MAX, s = 10, f = 10%.
+            let b = 100_000_000_000_u64;
+            let q = 100_000_000_000_u64;
+            let mut s = 10_u64;
+            let mut leader = 10_u64;
+            let mut hwm = u64::MAX;
+            let mut rate = 100_000_u32;
+
+            let pre = realize_perf_fee(b, q, s, leader, hwm, rate);
+            assert_eq!(pre.shares_minted, 0);
+            assert_eq!(pre.hwm_after, u64::MAX);
+
+            let (ds, b_in, q_in) =
+                single_leg_basket(s, b, q, b * 10, 0, u64::MAX, u64::MAX).unwrap();
+            let total_b = b + b_in;
+            let total_q = q + q_in;
+            s += ds;
+            let outside = ds;
+
+            let mut calls = 0_u32;
+            let mut total_minted = 0_u64;
+            loop {
+                let r = realize_perf_fee(total_b, total_q, s, leader, hwm, rate);
+                if r.shares_minted == 0 {
+                    break;
+                }
+                calls += 1;
+                total_minted += r.shares_minted;
+                s = r.total_shares_after;
+                leader = r.leader_shares_after;
+                hwm = r.hwm_after;
+                rate = if rate == 100_000 { 100_001 } else { 100_000 };
+            }
+            let claim = (total_b as u128 * outside as u128) / s as u128;
+            let loss = b_in as u128 - claim;
+            let loss_pct = loss as f64 * 100.0 / b_in as f64;
+            println!(
+                "S10_TO_110_SUMMARY: calls={} total_minted={} s={} leader={} ({:.2}%) outside={} ({:.2}%) claim={} loss={} ({:.2}%)",
+                calls,
+                total_minted,
+                s,
+                leader,
+                leader as f64 * 100.0 / s as f64,
+                outside,
+                outside as f64 * 100.0 / s as f64,
+                claim,
+                loss,
+                loss_pct
+            );
+            assert_eq!(calls, 40);
+            assert_eq!(s, 246);
+            assert_eq!(leader, 146);
+        }
+
+        #[test]
+        fn single_call_at_100pct_fee() {
+            // At perf_fee_rate = 100% (1_000_000 PPM), a single realize drains >57% immediately.
+            let l = 100_000_000_000_000_u64;
+            let r = realize_perf_fee(l, l, 10_000, 500, u64::MAX, 1_000_000);
+            let outside = 9_500_u64;
+            let claim = (l as u128 * outside as u128) / r.total_shares_after as u128;
+            let expected_claim = (l as u128 * outside as u128) / 10_000_u128;
+            let loss_pct = (expected_claim - claim) as f64 * 100.0 / expected_claim as f64;
+            println!(
+                "FEE_100PCT_SINGLE_CALL: minted={} s=10000->{} leader=500->{} hwm_is_max={} outside_loss={:.2}%",
+                r.shares_minted,
+                r.total_shares_after,
+                r.leader_shares_after,
+                r.hwm_after == u64::MAX,
+                loss_pct
+            );
+            assert!(r.shares_minted > 0);
+            assert!(loss_pct > 57.0);
+        }
+    }
+
     #[test]
     fn realize_moves_both_share_counts_by_the_same_delta_near_ceiling() {
         // `total_shares` within a few shares of u64::MAX: independent
