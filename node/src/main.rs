@@ -87,9 +87,10 @@ mod node_log;
 #[cfg_attr(not(test), expect(dead_code, reason = "read by the Orca adapter"))]
 mod orca;
 mod pid_file;
-// Scaffolding: the queue is built at setup and the writer takes from it,
-// but no task sends a record yet, only the stop its `Node Stopped`. The
-// first sending task's build removes this.
+// Scaffolding: the queue is built at setup and the writer takes from it;
+// the sampler sends its samples and the stop its `Node Stopped`, but the
+// kinds no task sends yet leave parts unread. Their tasks' builds remove
+// this.
 #[cfg_attr(not(test), expect(dead_code, reason = "sent by the task kinds"))]
 mod records;
 mod retention;

@@ -3,8 +3,8 @@
 ## The records
 
 `node/src/records/` holds what the node sends to storage and the queue it goes
-down. Setup builds the queue and the writer takes from it ("The writer"); no
-task sends a record yet.
+down. Setup builds the queue and the writer takes from it ("The writer"); the
+sampler sends its samples, and the stop its `Node Stopped`.
 
 - **The stamp** wraps each record as a `Stamped`. The sender sets `run` to the
   run's start, the same on every record of a run, and `seq` from 1 in each run,

@@ -154,8 +154,8 @@ const ATTACHED_DAYS: &str = "\
 /// venue as an exchange, and to `record_raw_chain` otherwise: a chain
 /// venue's, and one whose venue the manifest does not list, kept for good,
 /// as the drop count counts it kept. A book sample goes to `record_sample`.
-/// A record with no table, the task state's, and a sample of a shape with
-/// no insert are not stored and do not fail their batch: once the rest of
+/// A record with no insert yet, the task state's, and a sample of a shape
+/// with none are not stored and do not fail their batch: once the rest of
 /// the batch is committed, each one is noted as a drop, so it shows in
 /// `records dropped` and in the next gap record. An exchange raw message or
 /// a sample whose UTC day has no partition and is before today is noted the
@@ -223,7 +223,7 @@ impl Sink for PostgresSink {
             let days = rows.partition_days();
             if let Err(error) = rows.store(&mut conn).await {
                 let gone = answer_raw(&mut conn, error, days, today).await?;
-                // Stored again without the raw rows whose day is gone.
+                // Stored again without the rows whose day is gone.
                 let (lost, kept): (Vec<&Stamped>, Vec<&Stamped>) = batch
                     .iter()
                     .partition(|stamped| self.falls_in(stamped, &gone));
@@ -279,13 +279,12 @@ fn answer(error: sqlx::Error) -> SinkError {
 /// exchange raw messages or samples, the database is asked whether each of
 /// their UTC days has a partition in its table, since a row whose day has
 /// none is refused the same way. A missing day from `today` on is
-/// `Unavailable`, so the writer tries
-/// again until the retention job has made it. An earlier missing day is
-/// never made again: those days come back `Ok`, for the caller to store the
-/// batch without their raw rows and note those as drops, so one late row
-/// costs neither the batch's kept records nor a retry for ever. With no
-/// day missing, the refusal stays `Rejected`. The connection is asked after
-/// the failed transaction's rollback.
+/// `Unavailable`, so the writer tries again until the retention job has
+/// made it. An earlier missing day is never made again: those days come
+/// back `Ok`, for the caller to store the batch without their rows and note
+/// those as drops, so one late row costs neither the batch's other records
+/// nor a retry for ever. With no day missing, the refusal stays `Rejected`.
+/// The connection is asked after the failed transaction's rollback.
 async fn answer_raw(
     conn: &mut PgConnection,
     error: sqlx::Error,
@@ -686,7 +685,7 @@ impl Rows {
                 rows.kind.push(None);
                 rows.body.push(book_body(*price_decimals, bids, asks));
             }
-            // Not stored until its table exists; noted as a drop once the
+            // Not stored until its insert exists; noted as a drop once the
             // batch is committed.
             Record::TaskState { .. } => {}
         }

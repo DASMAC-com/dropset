@@ -13,10 +13,10 @@ start, and it outlives every run of the writer task.
   `since` where it is. A rejected batch changes nothing.
 - When the writer task fails (not when it is stopped), the supervisor
   marks it `Down`, `since` the failure, unless it is down already.
-- With the `record` module off there is no writer, and it stays `Down`
-  for the whole run. With it on, no task sends a record yet, so it stays
-  `Down` until the stop, whose `Node Stopped` is the first record the
-  writer stores.
+- With the `record` module off there is no writer, and it stays `Down` for the
+  whole run. With it on, it stays `Down` until the writer stores its first
+  batch: the sampler's first samples, one interval after a book goes live, or
+  with no live book the stop's `Node Stopped`.
 
 It is a topic ("Topics and commands"): every task reads it through
 `topics.storage()`, whose reader returns the state now or waits for the
@@ -56,7 +56,8 @@ The rest of the contract, what the writer promises a sink and what a sink
 owes in return, is stated once, on the trait's doc comments.
 
 `PostgresSink` (`postgres.rs`) is the sink the writer runs with. It stores
-records in the four `record_` tables and the two raw tables ("The database").
+records in the four `record_` tables, the two raw tables and the sample table
+("The database").
 
 - **Building it** takes the opener, the venue-kind lookup the writer's parts
   carry and a clone of the record sender. It reaches for nothing.

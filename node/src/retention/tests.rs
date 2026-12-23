@@ -330,7 +330,9 @@ async fn a_day_is_dropped_and_released_venues_deleted(
     assert!(lines.is_empty(), "{lines:?}");
     // A row for a dropped day is never made a home again: it is left out and
     // counted a raw drop, and the rest of its batch is stored, not rejected
-    // and so not retried.
+    // and so not retried. A sample for a day before today with no partition
+    // is left out the same way, a kept drop, though its table's name sorts
+    // after the exchange table's.
     let (mut counted, records) = counted(opener);
     let node = Record::Node {
         event: NodeEvent::Started,
@@ -343,15 +345,20 @@ async fn a_day_is_dropped_and_released_venues_deleted(
             stamped(3, 3, raw("coinbase", noon(TODAY.plus(-30)))),
             stamped(3, 4, node),
             stamped(3, 5, raw("coinbase", noon(TODAY))),
+            // A day no run made: the earliest, at -30, made -30 to -23.
+            stamped(3, 6, sample(noon(TODAY.plus(-31)))),
+            stamped(3, 7, sample(noon(TODAY))),
         ])
         .await
-        .expect("the batch less its late row");
+        .expect("the batch less its late rows");
     assert_eq!(records.drops().dropped_raw, 1);
-    assert_eq!(records.drops().dropped_kept, 0);
+    assert_eq!(records.drops().dropped_kept, 1);
     let node = "SELECT count(*) FROM record_node WHERE run = 3 AND seq = 4";
     assert_eq!(count(conn, node).await, 1);
     let today = "SELECT count(*) FROM record_raw_exchange WHERE run = 3 AND seq = 5";
     assert_eq!(count(conn, today).await, 1);
+    let samples = "SELECT count(*) FROM record_sample WHERE run = 3";
+    assert_eq!(count(conn, samples).await, 1);
 }
 
 async fn a_released_day_is_read_once_and_an_owed_one_caught_up(

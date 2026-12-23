@@ -114,7 +114,7 @@ async fn a_store_down_when_built_is_unavailable_at_the_first_write() {
 
 #[tokio::test]
 async fn a_batch_with_nothing_to_store_is_ok_without_connecting() {
-    // The store is down, and a task state has no table: it is noted as a
+    // The store is down, and a task state has no insert: it is noted as a
     // kept record's drop.
     let (mut sink, records) = new_sink_for(down().await, None);
     let batch = [stamped(1, 3, fixtures::task_state())];
@@ -516,7 +516,7 @@ async fn every_kind_is_stored_field_for_field(opener: &Arc<Opener>, conn: &mut P
     );
 
     // The book sample is stored, so the guard notes only the task state,
-    // which has no table, as a kept record's drop.
+    // which has no insert, as a kept record's drop.
     let drops: Drops = records.drops();
     assert_eq!(
         (
