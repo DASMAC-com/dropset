@@ -71,24 +71,29 @@ naming the key, when one is unset. On that refusal, say so and stop.
 
 ## Steps
 
-**1. Read the digest once, whole.** It is the fold's entire input and is bounded
-by construction (three rows per ranked list per session, five day-wide flow
-shapes), so this is the planned multi-region read the context-economy convention
-licenses. Read the day header (its flagged list), the `## CI` section (the merge
-queue's runs and jobs; a flagged CI line also joins the header's list), the
-`## Wait` section (the day's ranked wait and its causes "for the analyst"), the
-`## Flows` section (the day's repeated judgment-free turn runs, ranked by the
-prefix replay one tool run would save), the `## Permission denials` section (a
-day's denials by tool; an owed attended probe goes to the curator), the
-`## Operator asks` section (integrity-ask shapes; a lever is marked), the
-`## Instruction load` section (one row per verb against its trailing median),
-then every block under `## Sessions`: its top sinks, largest results, final
-prefix and output, a build's rebases and changed lines, instruction load (the
-connected servers' share beside it), resident-prose share, hardening candidates
-with their cost kind, and its **Session account** — the session's own statement
-of what it would change, which says *why* where the numbers say *where*. A block
-reading "no account" still has its numbers; a short finished one with nothing
-the fold reads is one row of the closing `## Trivial sessions` table instead.
+**1. Read the digest once, as the compact view.** Spill it with
+`python3 .claude/tools/digest_view.py <digest> --out <scratch>/digest-view.md`
+and read that file once: it keeps the header, every ranked section, the flagged
+CI lines, the ask shapes marked a lever and each session block with an account,
+a hardening candidate or a flag, and rolls the rest into counts, so the read is
+not replayed at full size on every later turn. Slice the digest itself only for
+a rolled-up line a candidate needs. This is the planned multi-region read the
+context-economy convention licenses. Read the day header (its flagged list), the
+`## CI` section (the merge queue's runs and jobs; a flagged CI line also joins
+the header's list), the `## Wait` section (the day's ranked wait and its causes
+"for the analyst"), the `## Flows` section (the day's repeated judgment-free
+turn runs, ranked by the prefix replay one tool run would save), the
+`## Permission denials` section (a day's denials by tool; an owed attended probe
+goes to the curator), the `## Operator asks` section (integrity-ask shapes; a
+lever is marked), the `## Instruction load` section (one row per verb against
+its trailing median), then every block under `## Sessions`: its top sinks,
+largest results, final prefix and output, a build's rebases and changed lines,
+instruction load (the connected servers' share beside it), resident-prose share,
+hardening candidates with their cost kind, and its **Session account** — the
+session's own statement of what it would change, which says *why* where the
+numbers say *where*. A block reading "no account" still has its numbers; a short
+finished one with nothing the fold reads is one row of the closing
+`## Trivial sessions` table instead.
 
 **2. Judge across the whole day.** A candidate is a lever: a concrete
 edit to a named skill, tool or convention rule. The bar is unchanged —

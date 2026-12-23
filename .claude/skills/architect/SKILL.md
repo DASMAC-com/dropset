@@ -543,7 +543,10 @@ update a file** ends in a full printout, unasked, in this order:
 The printout **stands alone**: it replaces every earlier review request
 (an announcement, a tick ask, an `AskUserQuestion`) and never points
 back to one for the list. A message that changes nothing and prints
-nothing triggers none. This binds plan sessions only.
+nothing triggers none, and the kinds that change nothing in the spec
+are answered in **one line, no printout**: a peer's cycle notice or
+new address, a hold or ready that does not touch the spec, a relay of
+a ruling already applied. This binds plan sessions only.
 
 ### Spec trees: outline first, break down when due
 

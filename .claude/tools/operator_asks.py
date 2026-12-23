@@ -208,10 +208,16 @@ def ask_kind(question: dict) -> str | None:
     (``suppression``). A question naming none, or several, is no ask.
     """
     text = question.get("question") or ""
-    tag = _TAG_RE.match(text)
-    if tag and question.get("header") == review_tier.INTEGRITY_HEADER:
-        return tag.group(1) if tag.group(1) in review_tier.INTEGRITY_KINDS else None
     header = question.get("header") or ""
+    tag = _TAG_RE.match(text)
+    if tag and header == review_tier.INTEGRITY_HEADER:
+        return tag.group(1) if tag.group(1) in review_tier.INTEGRITY_KINDS else None
+    # The stable marker, wherever the reworded ask carries it.
+    mark = review_tier.INTEGRITY_MARK_RE.search(text) or (
+        review_tier.INTEGRITY_MARK_RE.search(header)
+    )
+    if mark and mark.group(1) in review_tier.INTEGRITY_KINDS:
+        return mark.group(1)
     if not (
         tag or _INTEGRITY_WORD_RE.search(header) or _INTEGRITY_WORD_RE.search(text)
     ):

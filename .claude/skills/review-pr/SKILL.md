@@ -90,6 +90,13 @@ The one `AskUserQuestion` exists only to opt down; reached through
    gate (here, step 12, CI wait, handoff):
    `resign_branch.py count --base <base>`.
 
+   **While a scheduler-named stand-still stands** (a build freeze, a release's
+   staging turn, a red main; not the gate's `hold` verdict or a `LOCKED` hold),
+   stop before the call above and run no gate, nor any re-rebase of steps 5, 6,
+   11 and 20, unless the operator asks: the base moves again before the go, so
+   a gate run now is redone. The lift is the one trigger: run step 2 as
+   written, then go on.
+
    **A conflict or `rerun` block: read [`rebase.md`](rebase.md)**; a clean
    rebase can still hide a semantic conflict (flag it for steps 5 and 11). Key a
    skip to content, not a SHA: `tree_fingerprint.py record --check lint` after
