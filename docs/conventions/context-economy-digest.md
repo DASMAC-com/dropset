@@ -94,9 +94,13 @@ telemetry check-in" introduces: what each part of
   remote run, the local gate, the tools' tests and the merge queue wait, a
   line only when the median moved by a minute and a tenth and each side has 5
   runs.
-- **A `## Daily questions` section follows it**: ten standing cost questions
-  (best planned PR size, whether a batch start pays, whether fewer executors cut
-  rebases, whether the opening rebase pays, estimate drift, each daily role's
+- **A `## Daily questions` section follows it**: the standing cost questions
+  (best planned PR size, whether the opening rebase pays, estimate drift, the
+  task-agent target against waiting and forced rebases, the gate's slots, the
+  build lanes, starting local and remote together, the load limit and the
+  memory reserve, the last five each answering only from 5 gates, PRs or
+  held launches and printing nothing when the stored knobs lack their key,
+  `gate.pr_poll_s` having none: a quota setting, no figure; each daily role's
   lowest-cost cycle point, what each role's bootstrap loads most, how large the
   Planning read is beside the later-reads count, and whether architect rounds
   are sized well; the size and the drift are asked once per kind of task, each

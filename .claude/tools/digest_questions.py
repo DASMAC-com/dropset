@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# cspell:word sysconf
 """The digest's daily questions: each asks one standing cost question of the
 stored digests and, when its answer differs from the knob's value in force,
 turns it into a suggestion line. The digest writes nothing; the analyst shows
@@ -13,15 +14,20 @@ PRs (a task session that changed lines); below that it prints its count and
 ``tests/test_digest_questions.py``.
 
 The thresholds are named constants, a taste call the digest's reader may
-move: :data:`SHARE_LIMIT` (forced-rebase cost as a share of PR cost) and
-:data:`RATE_LIMIT` (forced rebases per PR against the quietest fleet level).
-Two questions may suggest different values for one knob (the best size and the
-estimate drift both bear on the PR target, the two fleet questions on the fleet
-size); each prints as its own tick and the operator picks.
+move: :data:`RATE_LIMIT` (forced rebases per PR against the quietest fleet
+level), :data:`WAIT_SHARE`, :data:`LOCK_SHARE`, :data:`RUNNER_PER_SAVED` and
+:data:`MIN_HOLDS`. Two questions may suggest different values for one knob
+(the best size and the estimate drift both bear on the PR target); each prints
+as its own tick and the operator picks. A question returns ``None`` (prints
+nothing) when its knob is absent from the stored knobs, as in a twin written
+before the key existed.
 """
 
 from __future__ import annotations
 
+import math
+import os
+import statistics
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Callable
@@ -34,12 +40,27 @@ import session_metrics as sm
 
 MIN_PRS = dt.MIN_PRS
 NOT_ENOUGH = "not enough data yet"
-SHARE_LIMIT = 0.10
 RATE_LIMIT = 1.5
+#: Task-agent time waiting (checks, queue, lane lock) past this share of wall
+#: time leaves room for one more agent.
+WAIT_SHARE = 0.30
+#: Lane-lock time past this share of task-agent wall time wants one more lane.
+LOCK_SHARE = 0.05
+#: Cancelled runner-minutes per minute saved, past which starting together loses.
+RUNNER_PER_SAVED = 1.0
+#: Launches held on load or memory before the limit is questioned.
+MIN_HOLDS = 5
+#: The gate-start load the load limit is raised to cover: this quantile.
+LOAD_QUANTILE = 0.9
 ROUND_TO = 50
 TARGET_KEY = dt.TARGET_KEY
-TOTAL_KEY = "fleet.total"
 OPENING_KEY = "review.opening_rebase"
+SLOTS_KEY = "gate.slots"
+LANES_KEY = "cargo_pool.lanes"
+START_KEY = "gate.start_together"
+LOAD_KEY = "fleet.cpu_load_max"
+RESERVE_KEY = "fleet.reserve_gb"
+AGENTS_KEY = "fleet.n_agents.task"
 
 
 @dataclass
@@ -51,6 +72,10 @@ class Context:
     knobs: dict
     #: The ``gate`` records over the gate block's window (``gate_tuning``).
     gates: list[dict] = field(default_factory=list)
+    #: Each stored day's ``wait`` twin (launch holds, peak memory, lock causes).
+    waits: list[dict] = field(default_factory=list)
+    #: This machine's physical memory in GiB, ``None`` when unread.
+    physical_gib: float | None = None
 
     @property
     def prs(self) -> list[dict]:
@@ -70,6 +95,8 @@ class Answer:
     suggestion: dict | None = None
     unit: str = "PRs"
     caveat: str | None = None
+    #: Plain facts printed under the answer, never a suggestion.
+    facts: list[str] = field(default_factory=list)
 
     @property
     def enough(self) -> bool:
@@ -77,7 +104,8 @@ class Answer:
 
     def lines(self) -> list[str]:
         head = f"- {self.text} (knob `{self.knob}`, {self.sample} {self.unit}): "
-        return [head + (self.figure or NOT_ENOUGH)]
+        facts = [f"  - {f}" for f in self.facts] if self.enough else []
+        return [head + (self.figure or NOT_ENOUGH), *facts]
 
     def suggestion_line(self) -> str | None:
         s = self.suggestion
@@ -90,13 +118,21 @@ class Answer:
         return f"{line}. {self.caveat}" if self.caveat else line
 
 
-QUESTIONS: list[Callable[[Context], Answer]] = []
+QUESTIONS: list[Callable[[Context], Answer | None]] = []
 
 
-def question(fn: Callable[[Context], Answer]) -> Callable[[Context], Answer]:
-    """Register a question function; the list's order is the print order."""
+def question(fn: Callable[[Context], Answer | None]):
+    """Register a question function; the list's order is the print order. One
+    that returns ``None`` prints nothing."""
     QUESTIONS.append(fn)
     return fn
+
+
+def _silent(ctx: Context, key: str, nullable: bool = False) -> bool:
+    """A question on ``key`` prints nothing when the stored knobs lack it (a
+    twin from before the key) or, unless ``nullable``, hold no value (a
+    manifest that does not know it)."""
+    return key not in ctx.knobs or (not nullable and ctx.knobs[key] is None)
 
 
 def _suggest(a: Answer, current, suggested) -> Answer:
@@ -206,68 +242,83 @@ def _forced_by_live(ctx: Context) -> dict[int, dict]:
     return levels
 
 
-def _fleet_answer(
-    ctx: Context, key: str, text: str, limit_of, cap_at_current: bool = False
-) -> Answer:
-    """``live N`` is the build sessions live at an episode, the unit
-    ``fleet.total`` is compared in. ``cap_at_current`` never suggests raising."""
-    a = Answer(key, text, TOTAL_KEY, len(ctx.prs))
-    levels = _forced_by_live(ctx)
-    usable = {k: v for k, v in sorted(levels.items()) if v["prs"] >= MIN_PRS}
-    # A suggestion needs two levels to compare, and a value in force to move.
-    if len(ctx.prs) < MIN_PRS or len(usable) < 2:
-        return a
-    fine = [k for k, v in usable.items() if limit_of(v, usable)]
-    parts = []
-    for k, v in usable.items():
-        by = ", ".join(
-            f"{role}/{model} ${c / n:.2f}"
-            for (role, model), (n, c) in sorted(v["roles"].items())
-        )
-        parts.append(
-            f"live {k}: {v['prs']} PRs, {v['n']} forced, "
-            f"${v['cost'] / v['prs']:.2f} per PR" + (f" ({by} each)" if by else "")
-        )
-    a.figure = "; ".join(parts)
-    current = _int(ctx.knobs.get(TOTAL_KEY))
-    if current is None or not fine:
-        return a
-    best = max(fine)
-    return _suggest(a, current, min(best, current) if cap_at_current else best)
-
-
-@question
-def batch_rebase_pays(ctx: Context) -> Answer:
-    """Forced-rebase cost per PR against the PRs' own cost, by level."""
-    return _fleet_answer(
-        ctx,
-        "batch_rebase_pays",
-        "Does starting a batch together and rebasing pay (forced-rebase cost "
-        f"under {SHARE_LIMIT:.0%} of a PR's own, by role and model)",
-        lambda v, _all: v["pr_cost"] > 0 and v["cost"] <= SHARE_LIMIT * v["pr_cost"],
-    )
-
-
 def _rate(level: dict) -> float:
     return level["n"] / level["prs"]
 
 
+def _calm_levels(ctx: Context) -> tuple[dict[int, dict], dict[int, dict]]:
+    """``(usable, calm)``: the live levels with :data:`MIN_PRS` PRs, and those
+    whose forced rebases per PR stay within :data:`RATE_LIMIT` times the
+    quietest level's. Both are empty under two usable levels."""
+    usable = {
+        k: v for k, v in sorted(_forced_by_live(ctx).items()) if v["prs"] >= MIN_PRS
+    }
+    if len(usable) < 2:
+        return {}, {}
+    base = _rate(usable[min(usable)])
+    calm = {k: v for k, v in usable.items() if _rate(v) <= RATE_LIMIT * max(base, 1.0)}
+    return usable, calm
+
+
+def _minutes(seconds: float) -> str:
+    return f"{seconds / 60:.0f} min"
+
+
+def _task_waits(ctx: Context) -> list[dict]:
+    """The PRs' ``causes_s`` records that carry a wall time."""
+    return [c for p in ctx.prs if (c := p.get("causes_s")) and c.get("wall_s")]
+
+
 @question
-def fewer_executors(ctx: Context) -> Answer:
-    """Forced rebases per PR against the quietest level's."""
-
-    def calm(v, usable):
-        base = usable[min(usable)]
-        return _rate(v) <= RATE_LIMIT * max(_rate(base), 1.0)
-
-    return _fleet_answer(
-        ctx,
-        "fewer_executors",
-        f"Would fewer executors cut rebases (forced rebases per PR within "
-        f"{RATE_LIMIT}x the quietest level's)",
-        calm,
-        cap_at_current=True,
+def task_agents(ctx: Context) -> Answer | None:
+    """The task-agent target: the share of task-agent time spent waiting on
+    checks, the merge queue and a lane lock, against the forced rebases per PR
+    at each count of sessions live. Many waiting and a calm top level suggest
+    one more; a level past the quietest's rate suggests the calm level."""
+    if _silent(ctx, AGENTS_KEY):
+        return None
+    causes = _task_waits(ctx)
+    a = Answer(
+        "task_agents",
+        "Is the task-agent target right (time waiting on checks, the merge "
+        "queue and a lane lock, and forced rebases per PR by sessions live)",
+        AGENTS_KEY,
+        len(causes),
     )
+    if len(causes) < MIN_PRS:
+        return a
+    wall = sum(c["wall_s"] for c in causes)
+    waiting = sum(
+        c.get(k) or 0
+        for c in causes
+        for k in ("remote_checks", "merge_queue", "lane_lock")
+    )
+    share = waiting / wall
+    queue = [c.get("merge_queue") or 0 for c in causes]
+    a.facts = [
+        f"merge queue: median {_minutes(statistics.median(queue))} per PR,"
+        f" longest {_minutes(max(queue))}"
+    ]
+    levels = _forced_by_live(ctx)
+    by_level = "; ".join(
+        f"live {k}: {v['prs']} PRs, {_rate(v):.1f} forced per PR"
+        for k, v in sorted(levels.items())
+        if v["prs"] >= MIN_PRS
+    )
+    a.figure = f"waiting {share:.0%} of task-agent time" + (
+        f"; {by_level}" if by_level else ""
+    )
+    current = _int(ctx.knobs.get(AGENTS_KEY))
+    usable, calm = _calm_levels(ctx)
+    if current is None or not calm:
+        return a
+    # Lower only on evidence: a hot level at or under the target, above the
+    # calm ones. A target above every level seen is no evidence.
+    if any(max(calm) < k <= current and k not in calm for k in usable):
+        return _suggest(a, current, max(calm))
+    if share >= WAIT_SHARE and max(calm) >= current - 1:
+        return _suggest(a, current, current + 1)
+    return a
 
 
 @question
@@ -528,22 +579,211 @@ def gate_queued_threshold(ctx: Context) -> Answer:
     return a
 
 
+def _values(records: list[dict], key: str) -> list[float]:
+    return [v for r in records if (v := gt._num(r.get(key))) is not None]
+
+
+@question
+def gate_slots(ctx: Context) -> Answer | None:
+    """Seconds the gates waited for a slot against the cores a local run used
+    and the machine has; one more slot when the waits are slow and the
+    median run's peak cores times the new count fit the machine."""
+    if _silent(ctx, SLOTS_KEY):
+        return None
+    waits = _values(ctx.gates, "slot_wait_s")
+    a = Answer(
+        "gate_slots",
+        "Whether the gate's slots are set right",
+        SLOTS_KEY,
+        len(waits),
+        unit="gates",
+    )
+    current = _int(ctx.knobs[SLOTS_KEY])
+    if current is None or len(waits) < gt.MIN_GATES:
+        return a
+    wait = statistics.median(waits)
+    mean, peak = _values(ctx.gates, "mean_cores"), _values(ctx.gates, "peak_cores")
+    cores = _values(ctx.gates, "cores")
+    figure = f"gates waited a median {wait:.0f}s for a slot"
+    if mean and peak and cores:
+        figure += (
+            f"; a local run used {statistics.median(mean):.1f} cores (peak"
+            f" {statistics.median(peak):.1f}) of the machine's {max(cores):.0f}"
+        )
+    a.figure = figure
+    if wait >= gt.SLOW_WAIT_S and peak and cores:
+        if statistics.median(peak) * (current + 1) <= max(cores):
+            return _suggest(a, current, current + 1)
+    return a
+
+
+@question
+def cargo_pool_lanes(ctx: Context) -> Answer | None:
+    """The time task agents waited on a lane lock, as a share of their wall
+    time; one more lane when it passes :data:`LOCK_SHARE`."""
+    if _silent(ctx, LANES_KEY):
+        return None
+    causes = _task_waits(ctx)
+    a = Answer(
+        "cargo_pool_lanes",
+        "Are there enough build lanes (time waiting on a lane lock)",
+        LANES_KEY,
+        len(causes),
+    )
+    if len(causes) < MIN_PRS:
+        return a
+    lock = [c.get("lane_lock") or 0 for c in causes]
+    share = sum(lock) / sum(c["wall_s"] for c in causes)
+    a.figure = (
+        f"{_minutes(statistics.median(lock))} per PR waiting on a lane lock"
+        f" ({share:.0%} of task-agent time)"
+    )
+    by_command: dict[str, float] = defaultdict(float)
+    for w in ctx.waits:
+        for c in w.get("causes") or []:
+            if c.get("dimension") == "lock" and c.get("cause"):
+                by_command[c["cause"]] += c.get("seconds") or 0
+    if by_command:
+        a.facts.append(
+            "lock wait by build command: "
+            + ", ".join(
+                f"{k} {_minutes(v)}"
+                for k, v in sorted(by_command.items(), key=lambda kv: -kv[1])
+            )
+        )
+    current = _int(ctx.knobs[LANES_KEY])
+    if current is not None and share >= LOCK_SHARE:
+        return _suggest(a, current, current + 1)
+    return a
+
+
+@question
+def gate_start_together(ctx: Context) -> Answer | None:
+    """The minutes saved by starting local and remote together against the
+    runner minutes a local red cancelled; off when the cancelled runner
+    minutes pass :data:`RUNNER_PER_SAVED` times the minutes saved."""
+    if _silent(ctx, START_KEY):
+        return None
+    together = [g for g in ctx.gates if g.get("order") == "together"]
+    a = Answer(
+        "gate_start_together",
+        "Does starting local and remote together pay",
+        START_KEY,
+        len(together),
+        unit="gates",
+    )
+    if len(together) < gt.MIN_GATES:
+        return a
+    saved = sum(
+        s / 60
+        for g in together
+        if g.get("outcome") == "green" and (s := gt.first_finish_s(g)) is not None
+    )
+    cancelled = _values(together, "cancelled_runner_min")
+    spent = sum(cancelled)
+    a.figure = (
+        f"{saved:.0f} min saved on green gates, {spent:.1f} runner-min spent on"
+        f" {len(cancelled)} run(s) a local red cancelled"
+    )
+    if ctx.knobs[START_KEY] and spent > RUNNER_PER_SAVED * saved:
+        return _suggest(a, "on", "off")
+    return a
+
+
+@question
+def fleet_cpu_load_max(ctx: Context) -> Answer | None:
+    """Launches held on load against the load at the starts of green gates;
+    the limit moves up to that load's :data:`LOAD_QUANTILE` (never past the
+    machine's cores) when launches were held below it."""
+    if _silent(ctx, LOAD_KEY):
+        return None
+    holds = sum(w.get("load_holds") or 0 for w in ctx.waits)
+    green = [g for g in ctx.gates if g.get("outcome") == "green"]
+    loads = sorted(_values(green, "load1"))
+    a = Answer(
+        "fleet_cpu_load_max",
+        "Is the load limit too low (launches held on load, load at gate starts)",
+        LOAD_KEY,
+        holds,
+        unit="launches held",
+    )
+    current = gt._num(ctx.knobs[LOAD_KEY])
+    if holds < MIN_HOLDS or len(loads) < gt.MIN_GATES:
+        return a
+    top = loads[min(len(loads) - 1, int(LOAD_QUANTILE * len(loads)))]
+    a.figure = (
+        f"{holds} launches held on load; {len(loads)} green gates started at a"
+        f" median load {statistics.median(loads):.1f}, {LOAD_QUANTILE:.0%} at or"
+        f" under {top:.1f}"
+    )
+    cores = _values(ctx.gates, "cores")
+    target = math.ceil(min(top, max(cores)) if cores else top)
+    if current is not None and target > current:
+        return _suggest(a, f"{current:g}", target)
+    return a
+
+
+@question
+def fleet_reserve_gb(ctx: Context) -> Answer | None:
+    """Launches held on memory against the peak memory in use; the reserve
+    drops to what leaves that peak admitted (swap is not read)."""
+    if _silent(ctx, RESERVE_KEY, nullable=True):
+        return None
+    holds = sum(w.get("memory_refusals") or 0 for w in ctx.waits)
+    peaks = _values(ctx.waits, "peak_in_use_gib")
+    a = Answer(
+        "fleet_reserve_gb",
+        "Is the memory reserve too high (launches held on memory, peak in use)",
+        RESERVE_KEY,
+        holds,
+        unit="launches held",
+    )
+    if holds < MIN_HOLDS or not peaks:
+        return a
+    peak, physical = max(peaks), ctx.physical_gib
+    a.figure = f"{holds} launches held on memory; peak {peak:.1f} GiB in use" + (
+        f" of {physical:.0f}" if physical else ""
+    )
+    configured = gt._num(ctx.knobs[RESERVE_KEY])
+    if configured is None and physical:
+        configured = physical / 8
+    if physical and configured is not None:
+        needed = max(1, math.ceil(physical - peak))
+        if needed < configured:
+            shown = ctx.knobs[RESERVE_KEY]
+            return _suggest(a, f"{shown:g}" if shown is not None else "unset", needed)
+    return a
+
+
+def physical_gib() -> float | None:
+    """This machine's physical memory in GiB; ``None`` where it is unread."""
+    try:
+        return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1024**3
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
 def context_of(
-    twins: list[dict], knobs: dict | None = None, gates: list[dict] | None = None
+    twins: list[dict],
+    knobs: dict | None = None,
+    gates: list[dict] | None = None,
+    physical: float | None = None,
 ) -> Context:
     """The newest record of every session across ``twins`` (oldest first), the
-    knobs of the newest twin unless given, and the window's ``gates``."""
+    knobs of the newest twin unless given, the window's ``gates`` and each
+    stored day's ``wait`` twin."""
     every = {}
     for t in twins:
         for s in t.get("sessions", []):
             every[s["session_id"]] = {**s, "date": s.get("date") or t.get("date")}
     if knobs is None:
         knobs = (twins[-1].get("knobs") if twins else None) or {}
-    return Context(list(every.values()), knobs, gates or [])
+    waits = [w for t in twins if isinstance(w := t.get("wait"), dict)]
+    return Context(list(every.values()), knobs, gates or [], waits, physical)
 
 
 def answers(ctx: Context) -> list[Answer]:
-    return [q(ctx) for q in QUESTIONS]
+    return [a for q in QUESTIONS if (a := q(ctx)) is not None]
 
 
 def lines(found: list[Answer]) -> list[str]:
@@ -564,6 +804,7 @@ def record(found: list[Answer]) -> list[dict]:
             "figure": a.figure,
             "suggestion": a.suggestion,
             "caveat": a.caveat if a.suggestion else None,
+            "facts": a.facts,
         }
         for a in found
     ]
