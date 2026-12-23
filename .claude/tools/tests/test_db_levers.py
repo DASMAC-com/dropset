@@ -5,10 +5,15 @@ the three probe verdicts, over embedded readings."""
 from __future__ import annotations
 
 import datetime
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import db_levers as dl
 import db_readings as dr
+import linear_api as la
+import trim_levers as tl
 
 START = datetime.date(2026, 11, 1)
 GIB = dr.GIB
@@ -112,6 +117,38 @@ class IndexTests(unittest.TestCase):
         s = size_readings(31, "t", lambda d: 1000, self.idx(backs_key=True))
         found, _ = run(stmt_readings([], 31), s)
         self.assertNotIn("unused-index", found)
+
+    def test_the_writers_key_indexes_are_exempt_by_name(self):
+        # The telemetry job writes name, table, bytes and scans, no key flag.
+        names = ["manifest_venue_pkey", "manifest_venue_name_key"]
+        s = size_readings(
+            31,
+            "t",
+            lambda d: 1000,
+            lambda d: [
+                {"name": n, "table": "manifest_venue", "bytes": GIB, "scans": 0}
+                for n in names
+            ],
+        )
+        found, _ = run(stmt_readings([], 31), s)
+        self.assertNotIn("unused-index", found)
+
+    def test_a_plain_index_named_like_the_writers_is_a_candidate(self):
+        s = size_readings(
+            31,
+            "t",
+            lambda d: 1000,
+            lambda d: [
+                {
+                    "name": "record_raw_exchange_20261220_venue_idx",
+                    "table": "record_raw_exchange_20261220",
+                    "bytes": 5 * GIB * 100,
+                    "scans": 1,
+                }
+            ],
+        )
+        found, _ = run(stmt_readings([], 31), s)
+        self.assertTrue(found["unused-index"]["fileable"])
 
     def test_a_used_index_is_not_a_candidate(self):
         s = size_readings(
@@ -304,6 +341,100 @@ class VerdictTests(unittest.TestCase):
         old = self.issue("completed", "2026-12-01T00:00:00Z")
         self.assertEqual(dl.verdict([recent], self.NOW), "WAIT")
         self.assertEqual(dl.verdict([old], self.NOW), "FILE")
+
+
+def fileable(n):
+    return [dl.candidate("slower", f"s{i}", f"s{i}", seconds=500 - i) for i in range(n)]
+
+
+class ProbeVerdictTests(unittest.TestCase):
+    NOW = datetime.datetime(2026, 12, 21, tzinfo=datetime.timezone.utc)
+
+    def probe(self, cands, found=None):
+        """Run ``probe_verdicts`` with the board stubbed; returns the verdicts
+        and the keys the probe was asked about."""
+        asked = []
+
+        def probe_many(key, project, keys):
+            asked.extend(keys)
+            return {k: (found or {}).get(k, []) for k in keys}
+
+        with (
+            mock.patch.object(tl, "probe_many", probe_many),
+            mock.patch.object(tl, "env_var", lambda name: "key"),
+            mock.patch.object(la, "project_id", lambda **kw: "project"),
+        ):
+            return dl.probe_verdicts(cands, self.NOW), asked
+
+    def test_three_files_the_rest_are_later(self):
+        cands = fileable(5)
+        got, _ = self.probe(cands)
+        order = [c["fingerprint"] for c in cands]
+        self.assertEqual(
+            [got[k] for k in order], ["FILE", "FILE", "FILE", "LATER", "LATER"]
+        )
+
+    def test_a_skipped_verdict_does_not_use_a_slot(self):
+        cands = fileable(5)
+        found = {cands[0]["fingerprint"]: [{"state": {"type": "unstarted"}}]}
+        got, _ = self.probe(cands, found)
+        self.assertEqual(got[cands[0]["fingerprint"]], "OPEN")
+        files = [k for k, v in got.items() if v == "FILE"]
+        self.assertEqual(len(files), 3)
+        self.assertEqual(got[cands[4]["fingerprint"]], "LATER")
+
+    def test_an_operator_candidate_is_never_probed(self):
+        op = dl.candidate("missing", "o", "o", operator=True)
+        cands = [op, *fileable(1)]
+        got, asked = self.probe(cands)
+        self.assertNotIn(op["fingerprint"], asked)
+        self.assertNotIn(op["fingerprint"], got)
+        self.assertEqual(got[cands[1]["fingerprint"]], "FILE")
+
+    def test_a_report_only_candidate_is_never_probed(self):
+        rep = dl.candidate("slower", "r", "r", usd=0.1)
+        got, asked = self.probe([rep])
+        self.assertEqual((got, asked), ({}, []))
+
+
+class OutDirTests(unittest.TestCase):
+    """``main`` writes the body of each ``FILE`` candidate, and no other."""
+
+    def call(self, cands, verdicts, out):
+        lines = []
+        with (
+            mock.patch.object(dr, "load_readings", lambda kind, n: ([], None)),
+            mock.patch.object(dl, "month_projection", lambda: None),
+            mock.patch.object(dl, "find_candidates", lambda *a: (cands, [], None)),
+            mock.patch.object(dl, "probe_verdicts", lambda c: verdicts),
+            mock.patch("builtins.print", lambda *a: lines.append(" ".join(a))),
+        ):
+            dl.main(["--probe", "--out-dir", str(out)])
+        return lines
+
+    def test_only_file_verdicts_are_written(self):
+        cands = fileable(3)
+        fps = [c["fingerprint"] for c in cands]
+        verdicts = {fps[0]: "FILE", fps[1]: "OPEN", fps[2]: "LATER"}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "bodies"
+            lines = self.call(cands, verdicts, out)
+            written = sorted(p.name for p in out.iterdir())
+            self.assertEqual(written, [fps[0].replace(":", "-") + ".md"])
+            text = (out / written[0]).read_text()
+        self.assertEqual(text, dl.body(cands[0]))
+        self.assertTrue(text.startswith(f"**Fingerprint**: {fps[0]}\n"))
+        self.assertEqual(sum(ln.startswith("FILE ") for ln in lines), 1)
+        self.assertIn(
+            dl.title(cands[0]), [ln for ln in lines if ln.startswith("FILE ")][0]
+        )
+
+    def test_no_file_verdict_writes_nothing(self):
+        cands = fileable(2)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "bodies"
+            self.call(cands, {c["fingerprint"]: "OPEN" for c in cands}, out)
+            self.assertEqual(list(out.iterdir()), [])
 
 
 class BodyTests(unittest.TestCase):

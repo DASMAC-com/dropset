@@ -26,6 +26,10 @@ among statements: that day's reads-and-writes dollars as one number, or
 reads and writes line. It makes its own one-day request, so a start-up
 report run that includes the readings reader makes one more.
 
+``month_projection()`` is the importable pair the levers tool's dollar rule
+reads: the projected month and the month before, or ``None`` when either is
+missing or the days sit on two bases. It makes the same one request.
+
 Usage:
     db_cost.py            # the short summary
     db_cost.py --series   # plus the per-usage-type daily series
@@ -206,6 +210,22 @@ def io_charge(day: str, run=aws) -> float | None:
     if one is None:
         return None
     return lines_of(one).get(IO)
+
+
+def month_projection(today=None, run=aws) -> dict | None:
+    """The month's projected dollars beside the month before's, for the levers
+    tool's U11: ``{"projected": usd, "previous": usd}``, or ``None`` when
+    there is nothing sound to compare (no figure, no complete day, no month
+    before, or days on two bases, as ``finding`` also declines)."""
+    today = today or datetime.date.today()
+    try:
+        data = fetch(*window(today), run)
+    except ReadError:
+        return None
+    f = figures(data, today)
+    if data.get("mixed") or f["projected"] is None or not f["before"]:
+        return None
+    return {"projected": f["projected"], "previous": f["before"]}
 
 
 def money(x: float) -> str:
