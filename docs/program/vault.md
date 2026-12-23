@@ -273,10 +273,10 @@ the two terms by the same amount (the outside paths touch a single
 Prior losses must be fully recovered — VPS back above `Vault.hwm` —
 before the leader earns again.
 
-Performance fee accrues as **newly-minted shares** into
-`Vault.leader_shares`, not as token withdrawals: no forced
-liquidation, auto-compounding, no SPL mint touched (the leader's
-stake is non-SPL). On `Realize`, if `VPS_new > hwm`:
+Performance fee accrues as **newly-minted shares** into `Vault.leader_shares`,
+not as token withdrawals: no forced liquidation, auto-compounding, no SPL mint
+touched (the leader's stake is non-SPL). On `Realize`, if `VPS_new > hwm` (and
+`VPS_new` fits the mark: see **Realize** for its ceiling):
 
 - Existing depositors retain `(1 − f) × (VPS_new − hwm)` per share
   of the excess.

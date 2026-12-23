@@ -174,7 +174,8 @@ export type RealizeResult = {
  * and the stored HWM never drops below `hwm`. A VPS above `u64::MAX` in
  * Q32.32 is past what the stored mark can hold, so such a realize mints
  * nothing at any rate and stores the mark at `u64::MAX`, the crossing realize
- * included: a mark at the ceiling never earns a performance fee again.
+ * included. A mark at the ceiling therefore never earns a performance fee
+ * again.
  */
 export function realizePerfFee(
   baseAtoms: bigint,
