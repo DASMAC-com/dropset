@@ -102,11 +102,12 @@ already runs as the operator.
 
 ## Where the 1Password account comes from
 
-`op` refuses to read on a machine signed in to more than one account
-unless it is told which, so every make target that reaches `op` passes
-`DROPSET_OP_ACCOUNT` when it has one: as `--account` to the frontend's
-and the collectors' `op run`, and in the cockpit's environment, whose
-binary runs `op` itself. Make takes the first of:
+`op` refuses to read on a machine signed in to more than one account unless it
+is told which, so every make target that reaches `op` passes
+`DROPSET_OP_ACCOUNT` when it has one: as `--account` to the frontend's and the
+collectors' `op run`, and in the cockpit's environment, whose binary runs `op`
+itself. Short of a command-line `make DROPSET_OP_ACCOUNT=…`, which beats them
+all, make takes the first of:
 
 1. the **collectors' enclave file**, `infra/localnet/secrets.local.env`,
    which make includes, so a line there overrides an export;

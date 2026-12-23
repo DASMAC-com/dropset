@@ -115,8 +115,9 @@ so no child inherits config, and a tool or hook reads the file itself
 rows (the model tiers, the Bedrock region, the `[secrets]` coordinates) are read
 once, by the launcher, so they reach the next launch. The one other reader of a
 `[secrets]` coordinate is the Makefile, which reads
-`secrets.onepassword_account_ref` itself as its unexported `DROPSET_OP_ACCOUNT`
-default, at each make run that expands it
+`secrets.onepassword_account_ref` itself as its `DROPSET_OP_ACCOUNT` default, at
+each make run that expands it. It is not exported: only the recipes that reach
+`op` get it, as `--account` or in the cockpit's environment
 (`frontend-and-cockpit-keys.md` → "Where the 1Password account comes from").
 
 **The config's shape is committed; its values are not.**

@@ -1071,14 +1071,15 @@ grafana-down: check-docker
 # setting aimed at a different venue.
 FX_ENV = infra/localnet/secrets.local.env
 -include $(FX_ENV)
-# With neither the environment nor the enclave file naming the account, it
-# defaults from the dev config's `secrets.onepassword_account_ref`, the account
-# the launcher's secret reads use. The read is lazy and runs once: the default
-# rewrites the variable on first expansion, so only a target that uses the
-# account pays for it, and it is not exported, so no other recipe does. A failed
-# or empty read (a fresh clone with no dev config, CI) leaves it empty, and make
-# passes no account. `dev_config.py shell` prints one zsh-quoted `name=value`
-# line; the name and its single quotes are stripped here.
+# With neither the environment nor the enclave file setting the account (an
+# empty value counts as set), it defaults from the dev config's
+# `secrets.onepassword_account_ref`, the account the launcher's secret reads
+# use. The read is lazy and runs once: the default rewrites the variable on
+# first expansion, so only a target that uses the account pays for it, and it is
+# not exported, so no other recipe does. A failed or empty read (a fresh clone
+# with no dev config, CI) leaves it empty, and make passes no account.
+# `dev_config.py shell` prints one zsh-quoted `name=value` line; the name and
+# its single quotes are stripped here.
 DEV_OP_ACCOUNT = $(strip $(subst ',,$(patsubst \
 	secrets_onepassword_account_ref=%,%,$(shell python3 \
 	.claude/tools/dev_config.py shell secrets.onepassword_account_ref \
