@@ -823,6 +823,49 @@ fn a_heap_frame_request_raises_the_heap_bound() {
     );
 }
 
+/// Vault counts the heap probe measures: the first past the default heap,
+/// and one deeper, so the per-vault slope separates from the fill's fixed
+/// cost.
+const HEAP_PROBE_VAULTS: [u32; 2] = [VAULTS + 1, VAULTS + 6];
+
+/// The fee-bearing take at the leg cap's heap high-water, to the KiB: the
+/// smallest `RequestHeapFrame` it completes behind, found by bisection over
+/// the 1 KiB steps a frame request takes. The allocator ends at the 256 KiB
+/// maximum, so a take faults only past the mapped frame, and the least frame
+/// that holds it bounds its peak from above by under 1 KiB. A measurement,
+/// not a pin: `make program-heap-probe` runs it to compare two builds.
+#[test]
+#[ignore = "a measurement; run by `make program-heap-probe`"]
+fn heap_high_water_of_the_take_at_the_leg_cap() {
+    const KIB: u32 = 1024;
+    for vaults in HEAP_PROBE_VAULTS {
+        let fits = |kib: u32| {
+            take_a_flipped_book(
+                Fixture::bootstrap_first_bump(),
+                vaults,
+                true,
+                Some(kib * KIB),
+            )
+        };
+        let (mut low, mut high) = (32, MAX_HEAP_FRAME_BYTES / KIB);
+        let (legs, cu) =
+            fits(high).unwrap_or_else(|e| panic!("{vaults} vaults fault at 256 KiB: {e}"));
+        assert!(fits(low).is_err(), "{vaults} vaults fit the default heap");
+        while high - low > 1 {
+            let mid = low.midpoint(high);
+            if fits(mid).is_ok() {
+                high = mid;
+            } else {
+                low = mid;
+            }
+        }
+        println!(
+            "heap probe: fee-bearing take at the cap on {vaults} vaults: {legs} legs, \
+             {cu} CU, peak heap in ({low}, {high}] KiB"
+        );
+    }
+}
+
 /// Ceiling on [`worst_take`]. It measures 491.9k CU: 128 skipped dust
 /// entries and 19 filled legs with the platform fee, on a book every vault
 /// of which has already flushed (a flush would reset the flipped entries).

@@ -201,6 +201,15 @@ debugger: program
 test: program
 	cargo test
 
+# Measure the fee-bearing take at the leg cap: its heap high-water to the KiB
+# and its compute units, printed per vault count. An ignored test, run here
+# only, to compare two builds (a dependency move, an emission change); it
+# asserts nothing about the numbers.
+.PHONY: program-heap-probe
+program-heap-probe: program
+	cargo test -p dropset --test flip -- --ignored --nocapture \
+		heap_high_water_of_the_take_at_the_leg_cap
+
 # The iteration form of `make test`: `cargo test` over the crates this branch's
 # files touch plus every workspace crate depending on them, with the workspace's
 # features (`.claude/tools/cargo_scope.py test`). It builds the program only
