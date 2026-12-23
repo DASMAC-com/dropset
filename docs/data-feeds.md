@@ -2326,7 +2326,8 @@ them:
 
 1. **The containers**: `make collectors-up` wraps the keyed half of the
    compose invocation in `op run`, which resolves the references and
-   exports them under the derived variable names. A container never
+   exports them under the derived variable names (in an agent shell the
+   keyed half is skipped and the keyed banner prints). A container never
    reaches a secret store itself — it has no `op` and no session, and is
    handed resolved values. That is the same shape the hosted deploy has,
    where the instance role fetches from Secrets Manager.

@@ -283,6 +283,16 @@ class HandleTests(Base):
             "env --unset=CLAUDECODE make frontend",
             "sudo env -u CLAUDECODE make frontend",
             "bash -c 'unset CLAUDECODE; make frontend'",
+            "if true; then unset CLAUDECODE; fi",
+            "{ unset CLAUDECODE; }",
+            "exec env -u CLAUDECODE make frontend",
+            "timeout 5 env -u CLAUDECODE make frontend",
+            "nice -n 5 env --unset CLAUDECODE make frontend",
+            "env -iuCLAUDECODE make frontend",
+            "env -S '-u CLAUDECODE make frontend'",
+            "export -n CLAUDECODE",
+            "declare +x CLAUDECODE",
+            "typeset +x CLAUDECODE",
         )
 
     def test_setting_the_agent_shell_marker(self):
@@ -297,6 +307,12 @@ class HandleTests(Base):
             "make frontend CLAUDECODE=",
             "make -C . CLAUDECODE=0 collectors-up",
             "printf -v CLAUDECODE %s ''",
+            "make CLAUDECODE:= frontend",
+            "make CLAUDECODE::= frontend",
+            "make CLAUDECODE!= frontend",
+            "make 'CLAUDECODE =' frontend",
+            "make --eval='undefine CLAUDECODE' frontend",
+            "make --eval 'override CLAUDECODE=' frontend",
         )
 
     def test_reading_or_naming_the_agent_shell_marker(self):
@@ -307,6 +323,9 @@ class HandleTests(Base):
             "grep -u CLAUDECODE Makefile",
             'git commit -m "Gate the op run recipes on CLAUDECODE"',
             "make -n frontend",
+            "export CLAUDECODE_NOTE",
+            "declare -x FOO",
+            "timeout 5 grep CLAUDECODE Makefile",
         )
 
     def test_neighboring_shapes(self):

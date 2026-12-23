@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+# cspell:word caffeinate
 # cspell:word gsed
+# cspell:word setsid
 """PreToolUse guard: keep every agent session away from the private keys.
 
 The mainnet private keys live in a 1Password vault and sign through the
@@ -181,18 +183,36 @@ HANDLE_NAME_RE = re.compile(
 # assignment, an `env` or `export` argument, a make command-line variable),
 # and so are `unset CLAUDECODE` and `env -u CLAUDECODE`.
 MARKER_NAME = "CLAUDECODE"
-MARKER_WORD_RE = re.compile(r"^CLAUDECODE\+?=")
-MARKER_WRAPPERS = frozenset({"sudo", "doas", "command", "builtin", "time", "nohup"})
+# Any make or shell assignment spelling: `=`, `+=`, `:=`, `::=`, `!=`, with
+# optional blanks inside one quoted word (`'CLAUDECODE ='`).
+MARKER_WORD_RE = re.compile(r"^CLAUDECODE\s*(\+|:{1,3}|!)?=")
+# The flag cluster `env` takes `-u` in (`-u`, `-iu`), alone or glued to the name.
+MARKER_UNSET_FLAG_RE = re.compile(r"^-[A-Za-z]*u$")
+MARKER_UNSET_GLUED_RE = re.compile(r"^-[A-Za-z]*u" + MARKER_NAME + "$")
+# Words that may precede the command proper: wrappers (a hand list, because
+# `sh.unwrap` strips them but drops the `env -u` flags this check needs, and
+# `unset` is a builtin it never returns), shell keywords and group openers.
+MARKER_SKIP = frozenset(
+    {
+        "sudo", "doas", "command", "builtin", "time", "nohup", "exec", "nice",
+        "timeout", "setsid", "stdbuf", "caffeinate", "xargs", "parallel",
+        "if", "then", "else", "elif", "do", "while", "until", "{", "(", "!",
+    }
+)  # fmt: skip
+MARKER_UNEXPORT = frozenset({"export", "declare", "typeset"})
 MARKER_REASON = (
     "setting or clearing CLAUDECODE, the agent-shell marker the `op run` recipes key on"
 )
 
 
 def _marker_clear_reason(seg):
-    """`unset CLAUDECODE` or `env -u CLAUDECODE` at a command position."""
+    """Clearing the marker at a command position: `unset`, `env -u`,
+    `export -n` and `declare +x` / `typeset +x` (un-export)."""
     i = 0
     while i < len(seg) and (
-        sh.ASSIGN_RE.match(seg[i]) or os.path.basename(seg[i]) in MARKER_WRAPPERS
+        sh.ASSIGN_RE.match(seg[i])
+        or os.path.basename(seg[i]) in MARKER_SKIP
+        or (i > 0 and (seg[i].startswith("-") or seg[i].isdigit()))
     ):
         i += 1
     if i >= len(seg):
@@ -201,12 +221,22 @@ def _marker_clear_reason(seg):
     rest = seg[i + 1 :]
     if head == "unset" and MARKER_NAME in rest:
         return MARKER_REASON
+    if head in MARKER_UNEXPORT and MARKER_NAME in rest:
+        if any(re.match(r"^(-[A-Za-z]*n|\+[A-Za-z]*x)$", t) for t in rest):
+            return MARKER_REASON
     if head == "env":
         for j, tok in enumerate(rest):
             nxt = rest[j + 1] if j + 1 < len(rest) else ""
-            if tok in ("-u", "--unset") and nxt == MARKER_NAME:
+            if nxt == MARKER_NAME and (
+                MARKER_UNSET_FLAG_RE.match(tok) or tok == "--unset"
+            ):
                 return MARKER_REASON
-            if tok in ("-u" + MARKER_NAME, "--unset=" + MARKER_NAME):
+            if MARKER_UNSET_GLUED_RE.match(tok):
+                return MARKER_REASON
+            if tok.startswith("--un") and "--unset".startswith(tok.split("=")[0]):
+                if tok.endswith("=" + MARKER_NAME) or nxt == MARKER_NAME:
+                    return MARKER_REASON
+            if tok in ("-S", "--split-string") and MARKER_NAME in " ".join(rest):
                 return MARKER_REASON
     return None
 
@@ -712,6 +742,10 @@ def _token_reason(tokens, cwd):
         if tok == "--session" or tok.startswith("--session="):
             return "the `--session` flag (a 1Password session token)"
         if MARKER_WORD_RE.match(tok):
+            return MARKER_REASON
+        if tok.startswith("--eval") and MARKER_NAME in tok:
+            return MARKER_REASON
+        if tok == "--eval" and i + 1 < len(tokens) and MARKER_NAME in tokens[i + 1]:
             return MARKER_REASON
         if tok in sh.REDIRECTS and i + 1 < len(tokens):
             ref = _reference_file(tokens[i + 1], cwd)

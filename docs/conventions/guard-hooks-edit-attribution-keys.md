@@ -191,7 +191,8 @@ brief:
 1. **`op` at any command position** — after `env`, `sudo`, `xargs`,
    `find -exec`, a control operator, inside a `-c` payload, `eval` or a
    command substitution. An agent never types `op`: the make targets
-   carry the `op run` the collectors and the keyed frontend need.
+   carry the `op run` the collectors and the keyed frontend need, and run
+   keyless in an agent shell ("The agent-shell marker" below).
 1. Any `SSH_AUTH_SOCK`, `OP_SESSION_*` or `OP_SERVICE_ACCOUNT_TOKEN`
    assignment, `ssh-add`, `ssh-keygen -Y sign`, and `--session`; and the
    agent-shell marker, `unset CLAUDECODE`, `env -u CLAUDECODE` and any word
@@ -258,10 +259,14 @@ that needs it set does so in-process. The gate needs no wiring, so a session
 without the hook still has it.
 
 Known limits, stated and not fixed: an agent's shell that carries no
-`CLAUDECODE` (an MCP tool that shells out, another harness), a clearing shape
-the tokenizer misreads, and a script that clears it; there the operator's
-refusal of the 1Password prompt holds. A target run through a `!` command in a
-session is an agent shell and runs keyless.
+`CLAUDECODE` (an MCP tool that shells out, another harness, a shell an agent
+starts with `tmux new`, `screen` or `open -a Terminal`), `env -i` and
+`exec -c`, which clear the whole environment, a clearing shape the tokenizer
+misreads, a script that clears it, and a make override of a recipe variable
+(`FRONTEND_OP=`, `KEYED_UP=`, `-f`); there the operator's refusal of the
+1Password prompt holds. `AGENT_SHELL` itself is an `override`, so neither a
+command-line variable nor `make -e` beats it. A target run through a `!`
+command in a session is an agent shell and runs keyless.
 
 ## Wiring the private-key guard
 

@@ -550,7 +550,7 @@ endef
 # `make` never raises a 1Password prompt: the keyed half is skipped or refused
 # there and nothing else about the target changes. The hook denies clearing or
 # setting the variable (docs/conventions/guard-hooks-edit-attribution-keys.md).
-AGENT_SHELL := $(if $(CLAUDECODE),1)
+override AGENT_SHELL := $(if $(CLAUDECODE),1)
 # The account's environment assignment, empty when no account is named.
 TUI_OP_ACCOUNT_ENV = $(if $(DROPSET_OP_ACCOUNT), \
 	DROPSET_OP_ACCOUNT='$(DROPSET_OP_ACCOUNT)')
