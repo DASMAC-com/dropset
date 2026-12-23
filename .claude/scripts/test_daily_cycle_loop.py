@@ -911,7 +911,10 @@ class SignInGate(unittest.TestCase):
         }
         _, calls = self._run("curate", "anthropic", OP_RC="1", config=coords)
         self.assertEqual(calls[0], "enter")
+        # `analyze` defaults to the subscription, so only its bedrock word reads.
         _, calls = self._run("analyze", OP_RC="1", config=coords)
+        self.assertEqual(calls[0], "enter")
+        _, calls = self._run("analyze", "bedrock", OP_RC="1", config=coords)
         self.assertEqual(calls[-1], "op read")
 
     def test_a_launch_with_no_successful_reply_is_set_aside(self):

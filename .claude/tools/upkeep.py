@@ -2782,9 +2782,10 @@ def _stores(s: dict) -> list[dict]:
 def _models(s: dict) -> list[dict]:
     """The model check's items. An unreachable id is an `operator` item. A
     proposal is a `fix` whose command is the dev config's `set` (the tick is
-    the only write); one whose model the account may not call also gets the
-    enable `fix`, which runs under the login the operator holds in this tab,
-    and a refusal of it is handed to the curator as an attended chore. A
+    the only write); one whose model the account may not call gets the
+    enable `fix` **instead of** the update (the next run offers it once the
+    account can call the model); a refusal of the enable is handed to the
+    curator as an attended chore. A
     global-profile move is its own tick, the saving and the lost portability
     named."""
     out = []
@@ -2806,11 +2807,14 @@ def _models(s: dict) -> list[dict]:
                     FIX,
                     f"models: enable {enable[p['tier']]} for the account; it is"
                     f" the {p['tier']} tier's newer model and not yet callable"
-                    " (needs the admin login in this tab; if it refuses, hand"
+                    " (runs under the shell's AWS login; if it refuses, hand"
                     " the curator an attended chore for it, then re-run the check)",
                     tool_argv("models_check.py", "enable", enable[p["tier"]]),
                 )
             )
+            # The update waits for the next run, after the enable: a tier must
+            # never name an id the account cannot yet call.
+            continue
         out.append(
             _item(
                 "models",

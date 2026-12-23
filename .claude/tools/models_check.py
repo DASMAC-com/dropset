@@ -79,8 +79,8 @@ def aws_run(argv: Sequence[str]) -> str:
 def _aws(run: Runner, *args: str) -> dict:
     argv = ["aws", "bedrock", *args, "--output", "json"]
     profile, region = _settings()
-    # A login the operator exported for this shell (the admin one the enable
-    # step needs) wins over the config's profile.
+    # A login the operator exported for this shell (an admin one, should the
+    # shell's own lack a permission) wins over the config's profile.
     if profile and not os.environ.get("AWS_PROFILE"):
         argv += ["--profile", profile]
     if region:
@@ -173,6 +173,16 @@ def enable(model_id: str, run: Runner = aws_run) -> list[str]:
     """Accept the model's agreement offer; the lines it prints. The agreement
     calls take the foundation-model id, so a profile id loses its geography."""
     model_id = re.sub(r"^[a-z]+\.(?=anthropic\.)", "", model_id)
+    if model_id.startswith("claude-"):
+        model_id = f"anthropic.{model_id}"
+    # A live account returns an offer even for a callable model, so the offer
+    # list cannot say "already enabled": the availability read does.
+    try:
+        callable_now = authorized(run, model_id)
+    except (RuntimeError, ValueError):
+        callable_now = False  # unknown reads as not enabled, as in `check`
+    if callable_now:
+        return [f"{model_id} is already enabled; nothing accepted"]
     offers = _aws(
         run, "list-foundation-model-agreement-offers", "--model-id", model_id
     ).get("offers", [])

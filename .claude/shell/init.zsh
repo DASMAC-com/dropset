@@ -1884,7 +1884,7 @@ _dropset_topic_sid() {
 #   ADVISOR      issue <n>, architect            substrate: the token's
 #                schedule, curate                default substrate: bedrock
 #   EXECUTOR     issue <n>, task                 substrate: the token's
-#                analyze                         default substrate: bedrock
+#                analyze                         default substrate: anthropic
 #                sub-agents (not a task's)       (Bedrock launches only)
 #                the `opus` alias                (Bedrock launches only)
 #   HELPER       issue <n>, chore                substrate: the token's
@@ -3748,9 +3748,9 @@ fi
 # Start OR resume today's ANALYST session — the day's dispatcher, which the
 # `dev` pre-launch opens beside the curator's tab:
 #
-#   analyze            the executor tier on Bedrock
-#   analyze anthropic  the executor tier on the subscription — the override
-#   analyze bedrock    the default, spelled out; a no-op
+#   analyze            the executor tier on the subscription (web search)
+#   analyze anthropic  the default, spelled out; a no-op
+#   analyze bedrock    the executor tier on Bedrock — the override
 #
 # The base checkout, no worktree, no PR; display name `analyze-<day>`, prompt
 # `/analyze`, a daily id seeded `analyze` (`_dropset_daily_sid`, no cycling). Its
@@ -3786,7 +3786,6 @@ analyze() {
 _dropset_analyze() {
   local day model substrate name sid rc word="$1" _dropset_mcp_role=analyze
   (( ${+_dropset_mcp_edits} )) || local -a _dropset_mcp_edits=()
-  _dropset_op_gate analyze "$word" || return 1
   day="$(date +%Y%m%d)" name="analyze-$(date +%-d)"
   sid="$(_dropset_daily_sid analyze 0 "$day")"
   if _dropset_session_exists "$sid"; then
@@ -3801,8 +3800,11 @@ _dropset_analyze() {
     fi
     word="$recorded"
   fi
+  # The gate reads the resolved word (a reopen's recorded one, else the
+  # anthropic default), so it probes the Bedrock token only for a Bedrock launch.
+  _dropset_op_gate analyze "${word:-anthropic}" || return 1
   { read -r model; read -r substrate; } <<< \
-    "$(_dropset_tier executor "${word:-bedrock}")"
+    "$(_dropset_tier executor "${word:-anthropic}")"
   [[ -n "$substrate" ]] || return 1
   _dropset_substrate_enter "$substrate" 'analyze' || return 1
   if [[ "$substrate" == bedrock ]] && ! _dropset_model_probe "$model"; then
