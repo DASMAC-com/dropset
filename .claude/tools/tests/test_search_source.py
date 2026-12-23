@@ -1583,7 +1583,7 @@ class ProseScopeTests(unittest.TestCase):
         self.assertFalse(ss.is_prose_scope(False, ["rs"], None))
 
     def test_a_glob_naming_a_markdown_file_is_prose(self):
-        self.assertTrue(ss.is_prose_scope(False, None, ["docs/ci.md"]))
+        self.assertTrue(ss.is_prose_scope(False, None, ["docs/ci/README.md"]))
 
     def test_a_globstar_markdown_glob_is_prose(self):
         self.assertTrue(ss.is_prose_scope(False, None, ["docs/**/*.md"]))

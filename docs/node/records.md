@@ -310,11 +310,11 @@ The SQL lint covers `node/migrations/` with one rule off there only: a
 keyword used as a column name (`name`, `quote`, `at` and the like),
 which PostgreSQL accepts unquoted. The database tests (`node/src/db/tests/`)
 run on PostgreSQL 18 in a Docker container under `make test-postgres`
-(`docs/ci.md`, "Tests (Postgres)"). The runner takes its migration set as an
-argument there, so two sets stand in for two binaries: the newer set migrates,
-the older refuses, the plan writes nothing, the apply reverts, and the older
-set then matches and starts. Those proofs build every set on migration 1
-alone, so a later migration changes none of their versions.
+(`docs/ci/local-versus-ci.md`, "Tests (Postgres)"). The runner takes its
+migration set as an argument there, so two sets stand in for two binaries: the
+newer set migrates, the older refuses, the plan writes nothing, the apply
+reverts, and the older set then matches and starts. Those proofs build every set
+on migration 1 alone, so a later migration changes none of their versions.
 
 The node is a binary-only crate, so its unit tests run as
 `make node-test F='name_a name_b'`: it runs `cargo test -p dropset-node --bins`

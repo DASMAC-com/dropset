@@ -3,7 +3,7 @@
 
 Every session commit carries the ``skip-checks: true`` trailer, so its push
 starts no ``pull_request`` workflow and the PR's required checks stay pending
-until ``ci_runs.py trigger`` makes the one commit without it (``docs/ci.md`` →
+until ``ci_runs.py trigger`` makes the one commit without it (``docs/ci/remote-runs-and-gates.md`` →
 "8. Local-first remote runs"). GitHub reads the trailer only after **two**
 empty lines, and git's default cleanup collapses consecutive blank lines, so
 a ``-m subject -m "skip-checks: true"`` commit started all five workflows on

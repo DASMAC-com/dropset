@@ -232,8 +232,8 @@ repos:
     name: 'A tool writing local state names its store in the manifest'
   repo: 'local'
 # Every external `uses:` is fixed to a full commit with its release version in
-# a comment (docs/ci.md, "Action pins"), since a tag can be moved under a job
-# that holds a secret. Reads lines, makes no network call.
+# a comment (docs/ci/node-and-releases.md, "Action pins"), since a tag can be
+# moved under a job that holds a secret. Reads lines, makes no network call.
 - hooks:
   - entry: 'python3 .claude/tools/action_pins.py'
     files: '^\.github/(workflows/[^/]+\.ya?ml|actions/.+/action\.ya?ml)$'
@@ -536,9 +536,9 @@ repos:
 # `make lint` — it runs the workspace commands byte-for-byte, so the full
 # sweep is unchanged; `make lint-abridged` gets the scoped form. That local
 # form does not see a dependent crate broken by a public API change, and the
-# merge queue's full run does (`docs/ci.md` -> "Local lint versus CI").
-# `require_serial` stops pre-commit splitting the list into parallel cargo
-# builds on one lock.
+# merge queue's full run does (`docs/ci/local-versus-ci.md` -> "Local lint
+# versus CI"). `require_serial` stops pre-commit splitting the list into
+# parallel cargo builds on one lock.
 #
 # `RUSTDOCFLAGS` is set by that tool rather than the CI job's `env:`, so a
 # local `make lint` gates identically to the workflow. Its value is written

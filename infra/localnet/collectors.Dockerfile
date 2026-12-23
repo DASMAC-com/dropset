@@ -41,7 +41,8 @@ WORKDIR /app
 # rebuild-after-commit. `rustup toolchain install` takes no argument on
 # purpose — the file is the one pin. Every later Rust stage inherits this
 # layer, so planner, cook and build all share one compiler.
-# Asserted by `.claude/tools/dockerfile_stages.py`; see docs/ci.md §1.
+# Asserted by `.claude/tools/dockerfile_stages.py`; see
+# docs/ci/toolchain-and-caches.md §1.
 COPY rust-toolchain.toml ./
 # One RUN, resolve first: cargo-chef then builds on the pinned compiler too,
 # and consolidating keeps hadolint's DL3059 quiet. The order inside the line

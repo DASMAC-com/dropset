@@ -4,7 +4,8 @@
   if the `init-pr` skill hasn't been run yet, suggest running it
   before other work — it opens the draft PR that every later tool
   keys on. It does not warm CI: remote CI runs once per PR, at the
-  merge gate (`docs/ci.md` → "8. Local-first remote runs").
+  merge gate (`docs/ci/remote-runs-and-gates.md` → "8. Local-first remote
+  runs").
 - **Commit as you go.** While working a PR, run `commit-changes`
   at each natural checkpoint — a coherent change, a green test —
   instead of queueing one big commit for the end. The skill is
@@ -18,9 +19,9 @@
   `python3 .claude/tools/commit_push.py --message <file> <path> ...`, shapes the
   file (`commit_message.py`), commits and pushes. So no push runs remote CI
   until `review-pr`'s gate makes the one trailer-free trigger commit
-  (`docs/ci.md` → "8. Local-first remote runs"). The PR body is the squash
-  message, so it never quotes a skip string; the `no_ai_attribution.py --scan`
-  body scan rejects one.
+  (`docs/ci/remote-runs-and-gates.md` → "8. Local-first remote runs"). The PR
+  body is the squash message, so it never quotes a skip string; the
+  `no_ai_attribution.py --scan` body scan rejects one.
 - **A PR body never states where the operator works**
   (`docs-and-style.md` → "Never state where the operator works").
 - **Never add AI attribution to commits or PRs.** Do not include a

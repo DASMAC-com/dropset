@@ -441,7 +441,7 @@
       ]
     },
     {
-      "anchor": "docs/ci.md \u2192 8. Local-first remote runs",
+      "anchor": "docs/ci/remote-runs-and-gates.md \u2192 8. Local-first remote runs",
       "default": 12,
       "desc": "Queued CI runs at which the merge gate runs local checks first",
       "key": "gate.max_queued_remote_runs",
@@ -478,7 +478,7 @@
       ]
     },
     {
-      "anchor": "docs/ci.md \u2192 8. Local-first remote runs",
+      "anchor": "docs/ci/remote-runs-and-gates.md \u2192 8. Local-first remote runs",
       "default": true,
       "desc": "Trigger remote CI alongside the local merge gate",
       "key": "gate.start_together",

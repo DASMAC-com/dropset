@@ -43,7 +43,8 @@
 #
 # No concurrency block here: each run waits for its own approval, and the
 # move refuses a stale one (the lease, and a commit `prod` is past). The
-# build job serializes per tag itself (docs/ci.md, "11. The node image").
+# build job serializes per tag itself (docs/ci/node-and-releases.md, "11. The
+# node image").
 jobs:
   build:
     if: 'needs.target.outputs.build == ''true'''

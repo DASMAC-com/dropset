@@ -609,14 +609,14 @@ Declaring it here would change that step, so it stays as it is.
 `node-service.yml` is the one template for both environments:
 `dropset-node-prod-service` and `dropset-node-staging-service`. Git sync deploys
 the prod stack from `deploy/node-prod.yml` on the `prod` branch, which only the
-`Node image` workflow moves, on the operator's approval (`docs/ci.md`, "11. The
-node image"), and the staging stack from `deploy/node-staging.yml` on the
-`staging` pointer branch, which the `Node staging` workflow moves
-(`docs/node/release.md`, "Staging"). The prod stack is first created from the
-admin login with `params/node-service.prod.json`, which runs no task. Nothing in
-it creates IAM or a security group: the task roles come from the foundation's
-exports and the node's group, subnet and public-address setting from the
-network's.
+`Node image` workflow moves, on the operator's approval
+(`docs/ci/node-and-releases.md`, "11. The node image"), and the staging stack
+from `deploy/node-staging.yml` on the `staging` pointer branch, which the
+`Node staging` workflow moves (`docs/node/release.md`, "Staging"). The prod
+stack is first created from the admin login with
+`params/node-service.prod.json`, which runs no task. Nothing in it creates IAM
+or a security group: the task roles come from the foundation's exports and the
+node's group, subnet and public-address setting from the network's.
 
 **Each service stack runs as its own role**, the foundation's
 `<env>-service-stack` (exported as `<env>-service-stack-role-arn`), passed with

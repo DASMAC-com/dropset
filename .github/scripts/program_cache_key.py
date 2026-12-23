@@ -3,7 +3,7 @@
 
 The three test jobs in `.github/workflows/test.yml` restore the built program
 (`target/deploy/*.so`) from the Actions cache under the key this script prints, so the
-key must move whenever the program's bytes can and stay put otherwise (docs/ci.md, "3.
+key must move whenever the program's bytes can and stay put otherwise (docs/ci/toolchain-and-caches.md, "3.
 What the caches are expected to do"). A key too narrow restores a stale binary and the
 tests pass against it: when unsure whether a file can change the binary, it is an input.
 

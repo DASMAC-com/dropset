@@ -228,7 +228,7 @@ the analyst's purge ask).
    - **The skip trailer.** Every commit ends with
      `skip-checks: true` after **two** empty lines
      and is committed `--cleanup=verbatim -F`, so
-     its push starts no remote run (`docs/ci.md` →
+     its push starts no remote run (`docs/ci/remote-runs-and-gates.md` →
      "8. Local-first remote runs"); a second `-m`
      collapses the blank line and ran all five
      workflows on PR 771.

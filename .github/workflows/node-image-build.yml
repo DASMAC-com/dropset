@@ -17,8 +17,8 @@
 # tag are serialized by the concurrency group below, and the existence check
 # runs inside it, so two quick merges with one version cannot both push: the
 # second finds the first's image. A third arrival for the same tag evicts the
-# pending second, which pushes nothing either way (docs/ci.md, "11. The node
-# image").
+# pending second, which pushes nothing either way (docs/ci/node-and-releases.md,
+# "11. The node image").
 #
 # The image is public, so the build takes no secret and no setting: its one
 # build argument is the commit, which the binary bakes into its start line.

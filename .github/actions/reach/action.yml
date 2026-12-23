@@ -1,12 +1,12 @@
 ---
 # cspell:word dorny
 #
-# The step-level change gate (docs/ci.md, "9. Step-level change gates"). A
-# job runs this right after checkout and conditions each heavy step on
-# `steps.reach.outputs.hit == 'true'`, so on a pull_request run whose files
-# reach none of the job's classes the job still starts, skips its heavy steps
-# and reports success. A job-level `if:` or a trigger `paths` filter is ruled
-# out (docs/conventions/github-actions.md, "Required status checks").
+# The step-level change gate (docs/ci/remote-runs-and-gates.md, "9. Step-level
+# change gates"). A job runs this right after checkout and conditions each heavy
+# step on `steps.reach.outputs.hit == 'true'`, so on a pull_request run whose
+# files reach none of the job's classes the job still starts, skips its heavy
+# steps and reports success. A job-level `if:` or a trigger `paths` filter is
+# ruled out (docs/conventions/github-actions.md, "Required status checks").
 #
 # A file reaches a class when it matches that class's filter, the `every`
 # filter, or no class at all (`unclaimed`): a path no class claims reaches
@@ -26,10 +26,10 @@
 # `pull-requests: read`, which paths-filter uses to list a PR's files.
 #
 # `decks` and `postgres` are the queue classes, the decided exceptions
-# (docs/ci.md, "The decks build is gated in the queue too" and "The Postgres
-# tests are gated in the queue too"): each one's filter step also runs on
-# merge_group, diffing the entry's head against main, and neither is
-# widened by `every` or `unclaimed`. A job names one alone. The check holds
+# (docs/ci/remote-runs-and-gates.md, "The decks build is gated in the queue too"
+# and "The Postgres tests are gated in the queue too"): each one's filter step
+# also runs on merge_group, diffing the entry's head against main, and neither
+# is widened by `every` or `unclaimed`. A job names one alone. The check holds
 # them equal to `QUEUE_CLASSES`.
 description: >-
   Whether a pull request's changed files reach any of the named classes;
@@ -202,8 +202,8 @@ runs:
         - 'pnpm-workspace.yaml'
       ref: '${{ github.event.merge_group.head_sha }}'
   # The node's migrations, the database code their container tests run and
-  # the process tests on the shared Postgres (docs/ci.md, "The Postgres tests
-  # are gated in the queue too").
+  # the process tests on the shared Postgres (docs/ci/remote-runs-and-gates.md,
+  # "The Postgres tests are gated in the queue too").
   - continue-on-error: true
     id: 'postgres'
     if: |

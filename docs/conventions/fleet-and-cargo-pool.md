@@ -278,7 +278,7 @@ bare `make tools-tests` each hold one of `gate.slots` machine-wide slots
 (default 4, `off` for none) for their whole run, waiting asleep while every slot
 is held; a run nested in a holder inherits its slot through
 `DROPSET_GATE_SLOT_HELD`. The mechanism, the wait line and the measured cores:
-`docs/ci.md` → "Gate slots".
+`docs/ci/local-versus-ci.md` → "Gate slots".
 
 ## The fleet verbs
 

@@ -132,7 +132,7 @@ def body_for(ecosystem: str, parts: list[dict]) -> str:
     name = ECOSYSTEM_NAMES[ecosystem]
     how = (
         " Raise each pin to the fixed release's full commit, its version in the"
-        ' comment (`docs/ci.md` → "Action pins").'
+        ' comment (`docs/ci/node-and-releases.md` → "Action pins").'
         if ecosystem == "actions"
         else ""
     )

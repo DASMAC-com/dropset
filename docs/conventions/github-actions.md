@@ -80,11 +80,11 @@ its required contexts stay pending and the ruleset blocks the PR. A job
 skipped by its own `if:` reports **success**, which passes a required
 check. So a CI gate is **never** a job condition: a job-level `if:` on
 a label, a trailer or a draft flag would let a PR go green with no run
-at all. Gate the run at the trigger (`docs/ci.md` → "8. Local-first
-remote runs"). Scope a job's work with **step** conditions inside a job
-that still runs, which is the same green on purpose: `semantic-pr.yml`'s
-merge-group skip, `test.yml`'s `code` filter, and the reach action's
-change gates (`docs/ci.md` → "9. Step-level change gates").
+at all. Gate the run at the trigger (`docs/ci/remote-runs-and-gates.md` → "8.
+Local-first remote runs"). Scope a job's work with **step** conditions inside a
+job that still runs, which is the same green on purpose: `semantic-pr.yml`'s
+merge-group skip, `test.yml`'s `code` filter, and the reach action's change
+gates (`docs/ci/remote-runs-and-gates.md` → "9. Step-level change gates").
 
 **A concurrency key never spans a merge-group or main run.** A `concurrency:`
 group that cancels on `pull_request` keys on the workflow name plus the PR
@@ -116,7 +116,8 @@ ruleset.
 for approval in the `node-prod` environment, then moves `prod` (refusing
 `main` and any other branch). It never runs on a PR or in the queue, so
 it has no concurrency block (`test_ci_concurrency.py` requires one only
-of a `pull_request` workflow; `docs/ci.md`, "11. The node image").
+of a `pull_request` workflow; `docs/ci/node-and-releases.md`, "11. The node
+image").
 
 ## Token permissions
 
@@ -144,9 +145,9 @@ property, not a setting: any required check with a secret dependency
 
 `Frontend` is the first required check to acquire such a dependency, via
 the fee-vault step, which a fork PR hits only when it reaches the
-frontend (`docs/ci.md` → "9. Step-level change gates"). The failure is
-**safe** — no secret, so nothing leaks, and the step fails closed — but
-unfixable from the fork side, and its message will not say why.
+frontend (`docs/ci/remote-runs-and-gates.md` → "9. Step-level change gates").
+The failure is **safe** — no secret, so nothing leaks, and the step fails closed
+— but unfixable from the fork side, and its message will not say why.
 
 **Dormant while the repo has no external contributors**, so recorded
 rather than fixed. At the first fork PR, prefer splitting the fee-vault
@@ -156,12 +157,13 @@ exactly where review is least trusted).
 
 A `pull_request_target` run, unlike `pull_request`, does receive secrets
 and a write token, so the trigger's limits on a public repository
-belong in the CI doc beside its one user: `docs/ci.md` → "12. Node
-staging" describes that workflow.
+belong in the CI doc beside its one user: `docs/ci/node-and-releases.md` → "12.
+Node staging" describes that workflow.
 
 ## Reading a slow day
 
-Detail: `docs/ci.md` → "3. What the caches are expected to do".
+Detail: `docs/ci/toolchain-and-caches.md` → "3. What the caches are expected to
+do".
 
 - **The program cache key** is owned by one script,
   `.github/scripts/program_cache_key.py`. It hashes the program and
@@ -187,4 +189,4 @@ Detail: `docs/ci.md` → "3. What the caches are expected to do".
   build or the IDL check.
 - **The reads:** `make ci-metrics` with `--program-cache` gives the hit and
   miss split per test job, and with `--miss-classes` each landed miss's merge
-  class (`docs/ci.md` → "4. Re-measuring the merge queue").
+  class (`docs/ci/toolchain-and-caches.md` → "4. Re-measuring the merge queue").

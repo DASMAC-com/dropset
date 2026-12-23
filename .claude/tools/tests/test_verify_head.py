@@ -374,7 +374,7 @@ class LocalOnlyReasonTest(unittest.TestCase):
     def test_reasons(self):
         self.assertEqual(self.check("", ""), vh.NOT_PUSHED)
         self.assertEqual(self.check("f" * 40, ""), vh.NOT_PUSHED)
-        self.assertEqual(self.check(SHA, " M docs/ci.md"), vh.DIRTY)
+        self.assertEqual(self.check(SHA, " M docs/ci/README.md"), vh.DIRTY)
         self.assertEqual(self.check(SHA, ""), "")
 
     def test_a_skip_trailer_wins_over_every_other_reason(self):
@@ -709,7 +709,7 @@ class FullModeTest(unittest.TestCase):
         return dict(stages), plan
 
     def test_a_docs_only_branch_adds_the_tools_tests_as_ci_does(self):
-        stages, _ = self.plan(["docs/ci.md", "README.md"])
+        stages, _ = self.plan(["docs/ci/README.md", "README.md"])
         self.assertEqual(list(stages), ["lint", "tools-tests", "node-version-check"])
 
     def test_a_frontend_only_branch_skips_the_rust_and_tools_stages(self):
@@ -740,7 +740,7 @@ class FullModeTest(unittest.TestCase):
         self.assertNotIn("tools-tests", plan.verdict)
 
     def test_a_python_tool_branch_adds_the_tools_tests(self):
-        stages, plan = self.plan([".claude/tools/upkeep.py", "docs/ci.md"])
+        stages, plan = self.plan([".claude/tools/upkeep.py", "docs/ci/README.md"])
         self.assertEqual(list(stages), ["lint", "tools-tests", "node-version-check"])
         self.assertIn("clippy", plan.hooks)
 

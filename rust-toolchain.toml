@@ -31,7 +31,8 @@
 #
 # Bumping this is a reviewed diff, never a surprise: run the full-workspace
 # `cargo clippy --all-targets -- -D warnings` locally first, so new-lint churn
-# arrives as a PR rather than as a red main. See docs/ci.md.
+# arrives as a PR rather than as a red main. See
+# docs/ci/toolchain-and-caches.md.
 
 [toolchain]
 channel = "1.100.1"

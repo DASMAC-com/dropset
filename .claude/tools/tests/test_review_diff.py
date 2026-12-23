@@ -1821,7 +1821,7 @@ class ResolveTargetsTests(unittest.TestCase):
         # CI's remote tools class reaches every doc, markdown file and
         # `.claude/` path; the local list must not skip what CI will run.
         for path in (
-            "docs/ci.md",
+            "docs/ci/README.md",
             "docs/conventions/shell-commands.md",
             "README.md",
             "CLAUDE.md",

@@ -19,13 +19,13 @@
 # the PR's merge commit has them, and the bound on who can stage is who can
 # push a branch here; a fork's PR skips, since its run holds no secret and
 # no write token. A `skip-checks: true` head, or a conflicted PR, starts no
-# run (docs/ci.md, "12. Node staging").
+# run (docs/ci/node-and-releases.md, "12. Node staging").
 #
-# Not a required check (docs/ci.md, "12. Node staging"). Runs start only for
-# a PR carrying the label, or the event that removed it, so other PRs start
-# no runner. One concurrency group per PR: a newer waiting run replaces an
-# older one. There is no group across PRs, since GitHub keeps one waiting
-# run per group and would drop a release; the lease itself is the
+# Not a required check (docs/ci/node-and-releases.md, "12. Node staging"). Runs
+# start only for a PR carrying the label, or the event that removed it, so other
+# PRs start no runner. One concurrency group per PR: a newer waiting run
+# replaces an older one. There is no group across PRs, since GitHub keeps one
+# waiting run per group and would drop a release; the lease itself is the
 # exclusion, held by `point`'s expected-tip guard.
 #
 # Every run's summary is one line, written by `decide`: who holds staging,
