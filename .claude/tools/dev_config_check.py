@@ -106,12 +106,19 @@ SHELL_FILES = (Path(".claude/shell/init.zsh"),)
 MAKE_FILES = (Path("Makefile"),)
 #: Where a pinned key may be read: the launcher builds the launch there.
 LAUNCHER_FILES = SHELL_FILES
-#: The one named, read-only exception to the pinned rule, by tool and key: the
+#: The named, read-only exceptions to the pinned rule, by file and key: the
 #: cost check runs in the upkeep pass, outside any launcher, so none can hand
-#: it the model tiers. Nothing else gains it.
+#: it the model tiers, and a make target defaults its 1Password account from
+#: the config. Nothing else gains one.
 PINNED_READ_EXCEPTIONS = frozenset(
-    (Path(".claude/tools/fleet_cost.py"), f"models.{tier}")
-    for tier in ("advisor", "background", "executor", "helper")
+    {
+        *(
+            (Path(".claude/tools/fleet_cost.py"), f"models.{tier}")
+            for tier in ("advisor", "background", "executor", "helper")
+        ),
+        # A make target defaults its 1Password account from the config.
+        (Path("Makefile"), "secrets.onepassword_account_ref"),
+    }
 )
 PYTHON_DIRS = (Path(".claude/tools"), Path(".claude/hooks"))
 SKILLS_DIR = Path(".claude/skills")

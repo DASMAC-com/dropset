@@ -346,12 +346,22 @@ class StaticTest(unittest.TestCase):
         self.assertIn("is read outside the launcher (.claude/tools/other.py:3)", out)
         self.assertNotIn("fleet_cost.py", out)
 
-    def test_the_exception_names_the_four_model_tiers_and_nothing_else(self) -> None:
+    def test_a_makefile_may_read_only_the_account_key_of_the_pinned_ones(self) -> None:
+        recipe = "\t$(shell python3 .claude/tools/dev_config.py shell {})\n"
+        code, out = self.static(make=recipe.format("models.advisor"))
+        self.assertEqual(code, 1)
+        self.assertIn("pinned read: models.advisor is read outside the launcher", out)
+        self.assertIn("(Makefile:1)", out)
+
+    def test_the_exceptions_are_the_model_tiers_and_the_make_account(self) -> None:
         self.assertEqual(
             {(p.name, k) for p, k in dcc.PINNED_READ_EXCEPTIONS},
             {
-                ("fleet_cost.py", f"models.{t}")
-                for t in ("advisor", "background", "executor", "helper")
+                *(
+                    ("fleet_cost.py", f"models.{t}")
+                    for t in ("advisor", "background", "executor", "helper")
+                ),
+                ("Makefile", "secrets.onepassword_account_ref"),
             },
         )
 
