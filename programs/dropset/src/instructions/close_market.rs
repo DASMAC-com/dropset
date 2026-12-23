@@ -212,7 +212,7 @@ impl CloseMarketTreasury {
 
         // Close the ATA, signed by the market PDA. Lamports flow to
         // `rent_recipient` inside the token program's `CloseAccount`.
-        let cpi = CpiContext::new_with_signer(
+        let cpi = CpiContext::<_, 3>::new_with_signer(
             self.token_program.address(),
             CloseAccount {
                 account: self.treasury.cpi_handle_mut(),
