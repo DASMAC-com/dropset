@@ -113,6 +113,8 @@ def tearDownModule() -> None:
 
 
 def run(command: str, **env: str) -> subprocess.CompletedProcess:
+    if "timeouts.op_read_s" in env and "OP_HANG_ON" not in env:
+        env["timeouts.op_read_s"] = OP_READ_PATIENT
     return subprocess.run(
         ["zsh", "-fc", SCRIPT, "zsh", str(INIT), command],
         capture_output=True,
@@ -352,6 +354,12 @@ class SharedLauncherTest(unittest.TestCase):
 #: The hand-off read (`timeouts.handoff_read_s`) runs under the same wrapper
 #: and takes the same value.
 OP_READ_BOUND = "3"
+#: The bound a read that is NOT meant to hang gets (`run` applies it): the short
+#: one is for a case that hangs the stub on purpose, and a loaded machine (the
+#: suite beside other gates) can start `op` through `run_bounded.py` slower than
+#: it, which timed out a read that had nothing wrong with it and left the token
+#: empty. Nothing waits this long on a passing read.
+OP_READ_PATIENT = "60"
 
 #: A stub `op` EXECUTABLE — the reads run through `run_bounded.py`, which execs
 #: `op` from PATH, so a shell function would never be reached. Each call is
