@@ -151,10 +151,23 @@ the analyst's purge ask).
    `--session-id <uuid>` only when `session-metrics` had to derive it.
 
    Then, **in the same turn as the ask**, so the operator answers with
-   the figure in front of them: the close summary (what landed — PR,
-   merge time, the issue's checklist state — the held notifications
-   and the leftovers with their dispositions; no cost, turn or
-   changed-line bullet, which the block carries), then its `brief`
+   the figure in front of them: the close summary, which a tool prints
+   and you relay **unchanged**, never a sentence of your own — one fixed
+   first line (the issue, its PR, the merge count from the queue verdict's
+   `todays_merge_count`, the state), then one bullet each for the checklist,
+   leftovers, notifications, tree and metrics, a bullet with nothing to say
+   kept and saying none:
+
+   ```sh
+   python3 .claude/tools/close_summary.py --issue ENG-### --pr <number> \
+     --verdict-file <wait-for-queue-<pr>.json> \
+     --leftovers-file <scratch>/leftovers.json \
+     --checklist "<state>" --tree "<state>" --metrics captured
+   ```
+
+   Add `--outcome closed` for a PR closed unmerged; omit `--pr` for a
+   session with no PR. Each prints its own first line and **no merge
+   count**. Then its `brief`
    block verbatim (already markdown; never fence it), and last the
    `Session account` block
    (`/session-metrics` step 3), written unprompted. The figure excludes

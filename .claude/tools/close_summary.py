@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Print the close ask's summary: one fixed first line, then one bullet per subject.
+
+The ``post-merge`` skill relays this output unchanged, so every session's close
+reads the same. The first line names the issue, its PR, the day's merge count
+and the issue's state; the bullets follow in a fixed order (checklist,
+leftovers, notifications, tree, metrics), each kept when it has nothing to say.
+
+The merge count is **never counted here**: it is the ``todays_merge_count``
+the queue watch wrote into its ``wait-for-queue-<pr>.json`` verdict, read
+through ``--verdict-file``. A missing file or a ``null`` count prints
+"count unavailable". The same verdict's ``notifications.held`` supplies the
+held threads.
+
+Three endings, set by ``--outcome``:
+
+* ``merged`` (the default with ``--pr``): ``<issue> landed as PR #<n> (merge
+  count <N>) and is <state>.``
+* ``closed``: ``<issue>: PR #<n> was closed unmerged and is <state>.``
+* ``none`` (the default without ``--pr``): ``<issue>: no PR; is <state>.``
+
+Neither ragged ending carries a merge count.
+
+Usage::
+
+    python3 .claude/tools/close_summary.py --issue ENG-123 --pr 456 \\
+        --verdict-file <log-dir>/wait-for-queue-456.json \\
+        --checklist "fully ticked" --leftovers-file <scratch>/leftovers.json \\
+        --tree "clean and pushed" --metrics captured
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+OUTCOMES = ("merged", "closed", "none")
+DEFAULT_STATE = "In Review"
+
+
+def read_verdict(path: str | None) -> dict:
+    """The queue verdict, or ``{}`` when absent, unreadable or not an object."""
+    if not path:
+        return {}
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def read_ledger(path: str | None) -> list[dict]:
+    """The leftovers ledger entries (objects only); ``[]`` when absent or bad."""
+    if not path:
+        return []
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
+
+
+def first_line(issue: str, pr: int | None, outcome: str, state: str, count) -> str:
+    """The summary's fixed opening line for the ending."""
+    if outcome == "closed":
+        return f"{issue}: PR #{pr} was closed unmerged and is {state}."
+    if outcome == "none":
+        return f"{issue}: no PR; is {state}."
+    said = f"merge count {count}" if count is not None else "merge count unavailable"
+    return f"{issue} landed as PR #{pr} ({said}) and is {state}."
+
+
+def leftovers_bullet(ledger: list[dict]) -> str:
+    """``none``, or the count with where each went."""
+    if not ledger:
+        return "none"
+    went = []
+    for entry in ledger:
+        disposition = str(entry.get("disposition") or "?").strip()
+        ref = str(entry.get("ref") or "").strip()
+        went.append(f"{disposition} {ref}".strip() if ref else disposition)
+    return f"{len(ledger)}: " + "; ".join(went)
+
+
+def notifications_bullet(held: list) -> str:
+    """``none held``, or each held thread's reason."""
+    if not held:
+        return "none held"
+    reasons = ", ".join(
+        sorted({str(t.get("reason") or "?") for t in held if isinstance(t, dict)})
+    )
+    return f"{len(held)} held for a reply ({reasons})"
+
+
+def render(
+    *,
+    issue: str,
+    pr: int | None,
+    outcome: str,
+    state: str,
+    verdict: dict,
+    ledger: list[dict],
+    checklist: str,
+    tree: str,
+    metrics: str,
+) -> str:
+    """The whole summary: the fixed line, then the five bullets in order."""
+    count = verdict.get("todays_merge_count")
+    held = (verdict.get("notifications") or {}).get("held") or []
+    lines = [
+        first_line(issue, pr, outcome, state, count),
+        f"- Checklist: {checklist}",
+        f"- Leftovers: {leftovers_bullet(ledger)}",
+        f"- Notifications: {notifications_bullet(held)}",
+        f"- Tree: {tree}",
+        f"- Metrics: {metrics}",
+    ]
+    return "\n".join(lines)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--issue", required=True, help="ENG-### of the session's issue")
+    p.add_argument("--pr", type=int, help="the PR number; omit for a no-PR session")
+    p.add_argument("--outcome", choices=OUTCOMES, help="default: merged, or none")
+    p.add_argument("--state", default=DEFAULT_STATE, help="the issue's state")
+    p.add_argument("--verdict-file", help="the queue watch's wait-for-queue-<pr>.json")
+    p.add_argument("--leftovers-file", help="the leftovers ledger")
+    p.add_argument("--checklist", default="none", help="the checklist's state")
+    p.add_argument("--tree", default="clean and pushed", help="git safety, in words")
+    p.add_argument("--metrics", default="captured", help="the metrics block's state")
+    args = p.parse_args(argv)
+    if args.outcome is None:
+        args.outcome = "merged" if args.pr is not None else "none"
+    if args.outcome != "none" and args.pr is None:
+        p.error(f"--outcome {args.outcome} needs --pr")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    print(
+        render(
+            issue=args.issue,
+            pr=args.pr,
+            outcome=args.outcome,
+            state=args.state,
+            verdict=read_verdict(args.verdict_file),
+            ledger=read_ledger(args.leftovers_file),
+            checklist=args.checklist,
+            tree=args.tree,
+            metrics=args.metrics,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
