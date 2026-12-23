@@ -740,6 +740,14 @@ class GateTests(unittest.TestCase):
                 rd.after_output_line(path),
                 "Gate: rebase rebased; verify-head: GREEN sha=abc (exit code 0)",
             )
+            # A landed rebase that left the tree not ready says so.
+            held = {**doc, "ready": False, "blockers": ["a side's line is missing"]}
+            path.write_text(json.dumps(held, indent=2) + "\n", encoding="utf-8")
+            self.assertEqual(
+                rd.after_output_line(path),
+                "Gate: rebase rebased; verify-head: GREEN sha=abc; "
+                "NOT READY (a side's line is missing)",
+            )
             # An object with no verdict leads with its first line, never `}`.
             path.write_text('{\n  "other": 1\n}\n', encoding="utf-8")
             self.assertEqual(rd.after_output_line(path), "Gate: {")

@@ -2855,6 +2855,11 @@ def _output_gist(lines: list[str]) -> str:
                 and isinstance(verify.get("verify_head"), str)
                 else "",
             ]
+            blockers = doc.get("blockers")
+            if doc.get("ready") is False and parts[0]:
+                # A landed rebase can still leave the tree not ready.
+                first = blockers[0] if isinstance(blockers, list) and blockers else "?"
+                parts.append(f"NOT READY ({first})")
             gist = "; ".join(p for p in parts if p)
             if gist:
                 return gist

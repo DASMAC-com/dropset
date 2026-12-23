@@ -190,7 +190,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    `--after-output` heads the capture with step 2's verdict (the triage line,
    or the rebase outcome and `verify_head`), never a `read_result.py` turn
-   first; a non-zero exit is still read per `rebase.md` → "Exit codes".
+   first; a non-zero exit is still read per `rebase.md` → "Exit codes", and
+   a `NOT READY` gist is a blocker whatever the exit. Omit the flag when
+   step 2 left no output file (a foreground run).
 
    - **`ready` is the gate**: a stale base → re-run with `--rebase --verify`,
      read by `rebase.outcome` (step 2's exits); a disjoint drift needs none. The
