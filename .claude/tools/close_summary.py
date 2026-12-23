@@ -40,7 +40,6 @@ import sys
 from pathlib import Path
 
 OUTCOMES = ("merged", "closed", "none")
-DEFAULT_STATE = "In Review"
 UNREADABLE = "unavailable (the file could not be read)"
 
 
@@ -113,11 +112,14 @@ def render(
 ) -> str:
     """The whole summary: the fixed line, then the five bullets in order."""
     count = verdict.get("todays_merge_count") if isinstance(verdict, dict) else None
+    notifications = notifications_bullet(verdict, verdict_given)
+    if outcome == "closed" and not verdict_given:
+        notifications = "not read (a closed PR has no queue verdict)"
     lines = [
         first_line(issue, pr, outcome, state, count),
         f"- Checklist: {checklist.strip() or 'none'}",
         f"- Leftovers: {leftovers_bullet(ledger, ledger_given)}",
-        f"- Notifications: {notifications_bullet(verdict, verdict_given)}",
+        f"- Notifications: {notifications}",
         f"- Tree: {tree.strip() or 'none'}",
         f"- Metrics: {metrics.strip() or 'none'}",
     ]
@@ -129,7 +131,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--issue", required=True, help="ENG-### of the session's issue")
     p.add_argument("--pr", type=int, help="the PR number; omit for a no-PR session")
     p.add_argument("--outcome", choices=OUTCOMES, help="default: merged, or none")
-    p.add_argument("--state", default=DEFAULT_STATE, help="the issue's state")
+    p.add_argument("--state", required=True, help="the issue's state, as read")
     p.add_argument("--verdict-file", help="the queue watch's wait-for-queue-<pr>.json")
     p.add_argument("--leftovers-file", help="the leftovers ledger")
     p.add_argument("--checklist", required=True, help="the checklist's state")

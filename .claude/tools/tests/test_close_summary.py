@@ -99,13 +99,26 @@ class RenderTests(unittest.TestCase):
         self.assertIn("- Tree: none", out)
         self.assertIn("- Metrics: none", out)
 
-    def test_every_bullet_kept_when_empty(self):
+    def test_closed_without_verdict_says_not_read(self):
+        out = build(outcome="closed", verdict=None, verdict_given=False)
+        self.assertIn("- Notifications: not read", out)
+
+    def test_five_bullets_in_fixed_order(self):
         bullets = [x for x in build().splitlines() if x.startswith("- ")]
-        self.assertEqual(len(bullets), 5)
+        names = [b.split(":")[0] for b in bullets]
+        self.assertEqual(
+            names,
+            ["- Checklist", "- Leftovers", "- Notifications", "- Tree", "- Metrics"],
+        )
 
 
 class CliTests(unittest.TestCase):
-    TEXT = ["--checklist", "ticked", "--tree", "clean", "--metrics", "captured"]
+    TEXT = [
+        *("--state", "In Review"),
+        *("--checklist", "ticked"),
+        *("--tree", "clean"),
+        *("--metrics", "captured"),
+    ]
 
     def run_main(self, argv: list[str]) -> str:
         out = io.StringIO()

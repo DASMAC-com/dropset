@@ -160,14 +160,14 @@ the analyst's purge ask).
 
    ```sh
    python3 .claude/tools/close_summary.py --issue ENG-### --pr <number> \
-     --verdict-file <wait-for-queue-<pr>.json> \
+     --state "<state as read>" --verdict-file <wait-for-queue-<pr>.json> \
      --leftovers-file <scratch>/leftovers.json \
      --checklist "<state>" --tree "<state>" --metrics captured
    ```
 
    Add `--outcome closed` for a PR closed unmerged; omit `--pr` for a
-   session with no PR. Each prints its own first line and **no merge
-   count**. Then its `brief`
+   session with no PR. Either ending prints its own first line and **no
+   merge count**. Then its `brief`
    block verbatim (already markdown; never fence it), and last the
    `Session account` block
    (`/session-metrics` step 3), written unprompted. The figure excludes
