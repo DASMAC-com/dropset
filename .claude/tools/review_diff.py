@@ -2849,7 +2849,8 @@ def _output_gist(lines: list[str]) -> str:
                 if isinstance(rebase, dict) and "outcome" in rebase
                 else "",
                 verify["verify_head"]
-                if isinstance(verify, dict) and "verify_head" in verify
+                if isinstance(verify, dict)
+                and isinstance(verify.get("verify_head"), str)
                 else "",
             ]
             gist = "; ".join(p for p in parts if p)

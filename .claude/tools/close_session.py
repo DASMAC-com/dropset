@@ -1523,7 +1523,12 @@ def parse_args(
 def main() -> int:
     args = parse_args(sys.argv)
     rc, result = close(args)
-    if args.mark_done_ask and rc == 0 and not result.get("end"):
+    if (
+        args.mark_done_ask
+        and args.state == "Done"
+        and rc == 0
+        and not result.get("end")
+    ):
         result["done_ask"] = iterm_api.mark_done_ask()
     live = rc == 0 and not result["dry_run"]
     step = None
