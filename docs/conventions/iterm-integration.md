@@ -323,9 +323,10 @@ attention groups so you can park at position 1 and sweep toward last:
   executors, designs.
 - **Green board**: a curator or scheduler tab wanting a reply.
 - **Done ask**: a green tab at its last question, whether to mark the task
-  Done. `post-merge` writes a per-tty sentinel before the question
-  (`python3 .claude/tools/iterm_api.py done-ask`, holding the tab's session
-  UUID, `/tmp/iterm-color-<tty>.doneask`) and removes it once answered
+  Done. `post-merge`'s dry run writes a per-tty sentinel before the question
+  (`close_session.py --dry-run --mark-done-ask`, which calls
+  `iterm_api.py done-ask`, holding the tab's session UUID,
+  `/tmp/iterm-color-<tty>.doneask`) and `post-merge` removes it once answered
   (`done-clear`); the reorderer only reads it, never the title or the question.
   A yes frees a worktree, so the group precedes the promoted one. A closed tab
   is closed even with the mark, and a chore's own Done question is not marked.

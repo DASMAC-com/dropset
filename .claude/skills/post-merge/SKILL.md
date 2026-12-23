@@ -139,8 +139,9 @@ the analyst's purge ask).
      --leftovers-file <scratch>/leftovers.json --dry-run --mark-done-ask
    ```
 
-   A clean dry run also marks the tab as asking the Done question (a chore's
-   Done question omits the flag).
+   A clean dry run also marks the tab as asking the Done question, so it is
+   the last call before the ask (a re-run for a null `brief` re-marks; a
+   chore's Done question omits the flag).
 
    A `refused` line is an item: fix it, then re-run; print nothing
    until it passes. A `null` `brief` is an unpriced session: run
