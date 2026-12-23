@@ -869,6 +869,29 @@ class LiveCurator(unittest.TestCase):
             session_dispatch.skip_live_curator(groups, "23", down), (groups, [])
         )
 
+    def test_a_suffixed_name_is_the_same_curator(self):
+        groups = [["curate"]]
+        kept, notes = self.skip(groups, ["curate-23 (base)"])
+        self.assertEqual((kept, len(notes)), ([], 1))
+
+    def test_a_dispatch_of_a_lone_curate_opens_no_tab_when_one_is_live(self):
+        stub_gate(self)
+        day = time.strftime("%-d")
+        opened = []
+        patches = (
+            unittest.mock.patch.object(
+                iterm_api, "session_names", return_value=[f"curate-{day}"]
+            ),
+            unittest.mock.patch.object(
+                iterm_api, "open_tabs", side_effect=lambda *a, **k: opened.append(a)
+            ),
+        )
+        out = io.StringIO()
+        with patches[0], patches[1], redirect_stdout(out):
+            rc = session_dispatch.run(["curate"])
+        self.assertEqual((rc, opened), (0, []))
+        self.assertIn(f"present curate: curate-{day} is already open", out.getvalue())
+
     def test_a_batch_with_no_curate_never_lists_sessions(self):
         def boom():
             raise AssertionError("listed sessions")
