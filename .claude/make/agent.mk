@@ -129,14 +129,14 @@ TOOLS_PY := $(if $(shell command -v uv),$(TOOLS_PY_UV),python3)
 # the one job, so the one required check, stays (`github-actions.md` →
 # "Required status checks").
 #
-# Each unittest run goes through `run_quiet.py` (`TOOLS_QUIET`): a green run
-# (a tree or a shard) prints one line, a red one its failing tests and the
-# log's tail, with the exit status kept. Sessions ran these bare, and every red run put its raw
-# tracebacks into context. `VERBOSE=1` prints the runner's own output instead,
-# and so does CI (`CI` set): a CI run's temp log is never uploaded, so a quiet
-# failure there would lose its tracebacks.
-# The leading `@` keeps make from echoing the recipe, which would cost three
-# more lines than the result itself.
+# Each unittest run goes through `run_quiet.py` (`TOOLS_QUIET`): a green run (a
+# tree or a shard) prints one line, a red one its failing tests and the log's
+# tail, with the exit status kept. Sessions ran these bare, and every red run
+# put its raw tracebacks into context. `VERBOSE=1` prints the runner's own
+# output instead, and so does CI (`CI` set): a CI run's temp log is never
+# uploaded, so a quiet failure there would lose its tracebacks. The leading `@`
+# keeps make from echoing the recipe, which would cost three more lines than the
+# result itself.
 TOOLS_QUIET = $(if $(VERBOSE)$(CI),,@python3 .claude/tools/run_quiet.py \
 	--label '$@$(if $(T), $(T))' --)
 # A bare run takes one of the machine-wide gate slots (`gate_slots.py`), so it
