@@ -259,7 +259,9 @@ async fn a_reload_is_followed_at_the_next_tick() {
 async fn the_level_lists_are_shared_not_copied() {
     let mut fixture = Fixture::new();
     let snapshot = fixture.go_live(&eurc());
-    let Snapshot::Book(book) = snapshot.as_ref();
+    let Snapshot::Book(book) = snapshot.as_ref() else {
+        unreachable!("the fixture goes live with a book");
+    };
     let (bids, asks) = book.levels();
     fixture.parts.tick();
     let sample = fixture.samples().pop().unwrap();

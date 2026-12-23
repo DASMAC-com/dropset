@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use super::{status_line, Entry, Shared, Watcher, WriterSide};
 use crate::model::{
-    Mark, MarketId, MarketState, Publish, Reason, Snapshot, StateVersion, Status, UnixMicros,
+    Mark, MarketId, MarketState, Publish, Quote, Reason, Snapshot, StateVersion, Status, UnixMicros,
 };
 use crate::records::Record;
 
@@ -213,12 +213,10 @@ struct CopyFacts {
 }
 
 fn copy_facts(snapshot: &Snapshot) -> CopyFacts {
-    match snapshot {
-        Snapshot::Book(book) => CopyFacts {
-            version: book.version(),
-            received: book.received(),
-            venue_time: book.venue_time(),
-        },
+    CopyFacts {
+        version: *Quote::version(snapshot),
+        received: Quote::received(snapshot),
+        venue_time: Quote::venue_time(snapshot),
     }
 }
 

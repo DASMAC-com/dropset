@@ -165,11 +165,23 @@ name in the crate root hides Rust's own `core` there.
   in for the market, the bids best (highest) first and the asks best (lowest)
   first, either possibly empty, and the `depth_limit` subscribed to (`None`
   where the exchange sends the whole book). Its fields are private, each read
-  through a method of its name, so `BookSnapshot::new(BookParts)` is the one
-  way to make one. `new` also works out and keeps, privately, the power of ten
+  through a method of its name, so `BookSnapshot::new(BookParts)` is the one way
+  to make one. `new` also works out and keeps, privately, the power of ten
   `e = quote − base − price` decimals. `top(n)` lends the best `n` levels of
   each side, all of a shorter side, and copies nothing. **`Snapshot`** is the
-  copy of any market's state; its one variant so far is `Book`.
+  copy of any market's state: `Book`, or `Pool(PoolSnapshot)`, an enum of pool
+  kinds whose one kind so far is `Whirlpool`, Orca's (`orca/snapshot.rs`). A
+  **`WhirlpoolSnapshot`** holds the decoded pool account whole, its held tick
+  arrays (at most six, ascending, each present one behind its own `Arc`), the
+  oracle, each mint's transfer fee chosen for the clock's epoch, `base_is_a`,
+  the two decimals, and the chain's time with when the node read it;
+  `venue_time` is the chain's time. Like a book, it is built only by
+  `WhirlpoolSnapshot::new(WhirlpoolParts)`, which refuses, the first found: a
+  present array whose account names another pool, arrays not evenly spaced by
+  the pool's width (or more than six), an oracle on a pool with no adaptive fee
+  or none on one that has it, and a mint pair that is not the pool's; the
+  adapter is to turn each into `InvalidMessage`. Its quote is not built yet and
+  answers `Unsupported`.
 - **`BookError`** is why `new` refuses, the first found in this order:
   `BadRules` (a zero size step), `BadScale` (`e` above 19 or below −38), then
   the bids' levels and then the asks', each side `ZeroPrice`, `ZeroSize` and
@@ -226,8 +238,8 @@ name in the crate root hides Rust's own `core` there.
   market, then calls `quote_with` with that fee and returns any error it gives.
   The answer is the snapshot's market and version with the `BookQuote`'s
   amounts, fill, fee and steps, and `Costs::NONE`, since an exchange has no
-  chain fee and no tip. It ignores the request's `now`. `Snapshot` implements
-  `Quote` by passing each call to its variant.
+  chain fee and no tip. It ignores the request's `now`. `Snapshot` and
+  `PoolSnapshot` implement `Quote` by passing each call to their variant.
 - **`MarketState`** (`state.rs`) is what the node holds for one market:
   `Syncing { since }`, `Live { snapshot, since }` or
   `Excluded { reason, since }`. Only `Live` holds a copy, an

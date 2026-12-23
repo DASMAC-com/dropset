@@ -10,6 +10,7 @@ use super::{
     PartialReason, Quote, QuoteAnswer, QuoteError, QuoteRequest, Side, Specified, StateVersion,
     UnixMicros, VenueFee,
 };
+use crate::orca::snapshot::WhirlpoolSnapshot;
 
 /// The highest power of ten a level's value may be scaled by.
 const MAX_SCALE: i16 = 19;
@@ -663,6 +664,47 @@ fn check_side(side: &[Level], ahead: impl Fn(u64, u64) -> bool) -> Result<(), Bo
 pub enum Snapshot {
     /// An exchange's order book.
     Book(BookSnapshot),
+    /// A pool on a chain, of whichever kind.
+    Pool(PoolSnapshot),
+}
+
+/// A copy of one pool, by the pool's kind.
+#[derive(Clone, Debug)]
+pub enum PoolSnapshot {
+    /// An Orca Whirlpool.
+    Whirlpool(WhirlpoolSnapshot),
+}
+
+impl Quote for PoolSnapshot {
+    fn market(&self) -> &MarketId {
+        match self {
+            PoolSnapshot::Whirlpool(pool) => Quote::market(pool),
+        }
+    }
+
+    fn version(&self) -> &StateVersion {
+        match self {
+            PoolSnapshot::Whirlpool(pool) => Quote::version(pool),
+        }
+    }
+
+    fn received(&self) -> UnixMicros {
+        match self {
+            PoolSnapshot::Whirlpool(pool) => Quote::received(pool),
+        }
+    }
+
+    fn venue_time(&self) -> Option<UnixMicros> {
+        match self {
+            PoolSnapshot::Whirlpool(pool) => Quote::venue_time(pool),
+        }
+    }
+
+    fn quote(&self, req: &QuoteRequest, costs: &CostState) -> Result<QuoteAnswer, QuoteError> {
+        match self {
+            PoolSnapshot::Whirlpool(pool) => pool.quote(req, costs),
+        }
+    }
 }
 
 /// A book answers through `quote_with`, with the market's venue fee read
@@ -712,30 +754,35 @@ impl Quote for Snapshot {
     fn market(&self) -> &MarketId {
         match self {
             Snapshot::Book(book) => Quote::market(book),
+            Snapshot::Pool(pool) => Quote::market(pool),
         }
     }
 
     fn version(&self) -> &StateVersion {
         match self {
             Snapshot::Book(book) => Quote::version(book),
+            Snapshot::Pool(pool) => Quote::version(pool),
         }
     }
 
     fn received(&self) -> UnixMicros {
         match self {
             Snapshot::Book(book) => Quote::received(book),
+            Snapshot::Pool(pool) => Quote::received(pool),
         }
     }
 
     fn venue_time(&self) -> Option<UnixMicros> {
         match self {
             Snapshot::Book(book) => Quote::venue_time(book),
+            Snapshot::Pool(pool) => Quote::venue_time(pool),
         }
     }
 
     fn quote(&self, req: &QuoteRequest, costs: &CostState) -> Result<QuoteAnswer, QuoteError> {
         match self {
             Snapshot::Book(book) => book.quote(req, costs),
+            Snapshot::Pool(pool) => pool.quote(req, costs),
         }
     }
 }
@@ -809,8 +856,8 @@ mod tests {
         assert_eq!(book.asks(), want.asks.as_slice());
         assert_eq!(book.depth_limit(), Some(50));
         assert_eq!(book.scale, Scale::Down(10_000));
-        let Snapshot::Book(held) = Snapshot::Book(book);
-        assert_eq!(held.bids().len(), 2);
+        let held = Snapshot::Book(book);
+        assert!(matches!(&held, Snapshot::Book(book) if book.bids().len() == 2));
     }
 
     #[test]
