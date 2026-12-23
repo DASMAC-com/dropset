@@ -364,6 +364,15 @@ ask:
   it, sessions spend turns searching tasks instead". A count with no proposed
   change (cold runs, flakes) is no item. `recheck` skips it. No suggestion, no
   item.
+- **Model updates**: the `models` row's items (`upkeep.py` runs
+  `models_check.py`), one `fix` tick each: "update this tier from A to B", an
+  enable step for a model the account may not yet call (it runs under the
+  admin login held in this tab; a refusal is a `hand` to the curator for an
+  attended chore, and the tier's update waits for it), and a global-profile
+  move. Never batched, never written unticked. On the subscription substrate
+  (`analyze anthropic`) also read the release notes for the proposed model and
+  say in the item what it changes; on Bedrock say the notes were not read.
+  Details: `docs/conventions/session-helpers.md` → "Model updates".
 - **The planning brief**: a finding that wants a new config key, or two keys
   moved together, is never a tick. It is one proposal line with its evidence in
   the day's planning brief, filed as an `[Architect/Bedrock] Claude:` issue in
