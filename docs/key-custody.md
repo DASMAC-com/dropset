@@ -185,10 +185,9 @@ Three structural facts support it:
 
 ### 1.4 and 1.5: the settled findings
 
-Two closed findings keep their numbers in `docs/key-custody-findings.md`,
-so a § citation here still names them: §1.4, the per-market key clone,
-fixed; §1.5, the CI leak surface, measured clean for today's workflows
-only.
+Two closed findings live in `docs/key-custody-findings.md` under their
+own numbers: §1.4, the per-market key clone, fixed; §1.5, the CI leak
+surface, measured clean for today's workflows only.
 
 ## 2. What is not built yet
 
