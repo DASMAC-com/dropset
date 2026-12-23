@@ -118,9 +118,16 @@ TOOLS_PY := $(if $(shell command -v uv),$(TOOLS_PY_UV),python3)
 # One sub-target per tree, run under `-k`: a single recipe stops at the first
 # failing discover, so a red tools tree hid whether the later trees passed at
 # all, and they reached CI never having run locally. The target still exits
-# non-zero when any tree fails. `-j1` keeps the trees sequential under a
-# caller's `-j`: concurrent suites interleave their output and add the load
-# the timing-sensitive cases are bounded against.
+# non-zero when any tree fails. The two slow trees (`.claude/tools/tests` and
+# `.claude/scripts`, about 95% of the time) split into shards, every N-th test
+# class each (`unittest_shard.py`). `TOOLS_JOBS` (default 1) is the `-j`:
+# locally the shards run one after another, as the trees did, since
+# concurrent suites add the load the timing-sensitive cases are bounded
+# against and GNU make 3.81 (the macOS one) has no `--output-sync`. CI's
+# `Lint (tools-tests)` step sets `TOOLS_JOBS=4` (the runner's vCPUs) and
+# `MAKEFLAGS=--output-sync=target`, so each shard's output prints whole, and
+# the one job, so the one required check, stays (`github-actions.md` →
+# "Required status checks").
 #
 # Each unittest run goes through `run_quiet.py` (`TOOLS_QUIET`): a green tree
 # prints one line, a red one its failing tests and the log's tail, with the
@@ -137,22 +144,54 @@ TOOLS_QUIET = $(if $(VERBOSE)$(CI),,@python3 .claude/tools/run_quiet.py \
 # in the merge gate inherits the gate's slot, and CI takes none.
 TOOLS_GATE_SLOT = $(if $(CI),,python3 .claude/tools/gate_slots.py run \
 	--label tools-tests --)
+TOOLS_JOBS ?= 1
 .PHONY: tools-tests
 tools-tests:
 	$(if $(VERBOSE)$(CI),,@)$(TOOLS_GATE_SLOT) $(MAKE) \
-		--no-print-directory -j1 -k tools-tests-tools tools-tests-scripts \
-		tools-tests-keys tools-tests-release tools-tests-github \
-		tools-tests-infra tools-tests-grafana
+		--no-print-directory -j$(TOOLS_JOBS) -k tools-tests-scripts \
+		tools-tests-tools tools-tests-keys tools-tests-release \
+		tools-tests-github tools-tests-infra tools-tests-grafana
+
+TOOLS_SHARD = $(TOOLS_QUIET) $(TOOLS_PY) .claude/tools/unittest_shard.py
+TOOLS_SHARD_TOOLS = $(TOOLS_SHARD) -s .claude/tools/tests -t .claude/tools \
+	-p 'test_*.py' --shard
+TOOLS_SHARD_SCRIPTS = $(TOOLS_SHARD) -s .claude/scripts -p 'test_*.py' --shard
 
 .PHONY: tools-tests-tools
-tools-tests-tools:
-	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
-		-s .claude/tools/tests -t .claude/tools -p 'test_*.py'
+tools-tests-tools: tools-tests-tools-0 tools-tests-tools-1 \
+	tools-tests-tools-2 tools-tests-tools-3
+
+.PHONY: tools-tests-tools-0
+tools-tests-tools-0:
+	$(TOOLS_SHARD_TOOLS) 0/4
+
+.PHONY: tools-tests-tools-1
+tools-tests-tools-1:
+	$(TOOLS_SHARD_TOOLS) 1/4
+
+.PHONY: tools-tests-tools-2
+tools-tests-tools-2:
+	$(TOOLS_SHARD_TOOLS) 2/4
+
+.PHONY: tools-tests-tools-3
+tools-tests-tools-3:
+	$(TOOLS_SHARD_TOOLS) 3/4
 
 .PHONY: tools-tests-scripts
-tools-tests-scripts:
-	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
-		-s .claude/scripts -p 'test_*.py'
+tools-tests-scripts: tools-tests-scripts-0 tools-tests-scripts-1 \
+	tools-tests-scripts-2
+
+.PHONY: tools-tests-scripts-0
+tools-tests-scripts-0:
+	$(TOOLS_SHARD_SCRIPTS) 0/3
+
+.PHONY: tools-tests-scripts-1
+tools-tests-scripts-1:
+	$(TOOLS_SHARD_SCRIPTS) 1/3
+
+.PHONY: tools-tests-scripts-2
+tools-tests-scripts-2:
+	$(TOOLS_SHARD_SCRIPTS) 2/3
 
 .PHONY: tools-tests-keys
 tools-tests-keys:
