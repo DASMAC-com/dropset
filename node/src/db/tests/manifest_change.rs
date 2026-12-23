@@ -23,7 +23,6 @@ async fn records(conn: &mut PgConnection) -> i64 {
 }
 
 /// Switches the first market off.
-#[allow(clippy::unnecessary_wraps, reason = "the edit's shape")]
 fn switch_off(rows: &mut ManifestRows) -> Result<(), crate::manifest::command::Answer> {
     let market = rows.markets.first_mut().expect("a market");
     market.active = false;
