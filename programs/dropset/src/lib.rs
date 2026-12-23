@@ -97,7 +97,7 @@ pub mod dropset {
             leader_override,
             name,
         )?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -140,9 +140,9 @@ pub mod dropset {
             ctx.bumps.vault_depositor,
         )?;
         if let Some(re) = realize_event {
-            emit_cpi!(re);
+            emit_cpi!(re, &mut EventCpiBytes::new());
         }
-        emit_cpi!(deposit_event);
+        emit_cpi!(deposit_event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -158,9 +158,9 @@ pub mod dropset {
             ctx.accounts
                 .withdraw(vault_idx, shares_in, min_base_out, min_quote_out)?;
         if let Some(re) = realize_event {
-            emit_cpi!(re);
+            emit_cpi!(re, &mut EventCpiBytes::new());
         }
-        emit_cpi!(withdraw_event);
+        emit_cpi!(withdraw_event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -180,9 +180,10 @@ pub mod dropset {
         // Granularity: every leg is recorded, never truncated. The
         // matching engine accumulates a compact record per leg and we
         // build each `FillEvent` from it here, one at a time, right
-        // before `emit_cpi!`, so the walk never buffers whole events (the
-        // macro's own per-call allocations remain, and are what
-        // `MAX_LEGS_PER_SWAP` is sized against). When the
+        // before `emit_cpi!`, so the walk never buffers whole events. The
+        // one-argument form writes the event into a stack buffer the
+        // bytemuck event sizes exactly; it measured cheaper than the
+        // storage form. When the
         // swap soft-reverts (achievable output below `min_out`), no
         // legs are returned — the loop emits nothing and the
         // instruction returns Ok so the surrounding tx can survive.
@@ -194,7 +195,7 @@ pub mod dropset {
         // it was skimmed from. `None` on the no-integrator path, on a
         // soft-revert, and when the declared rate rounds to zero atoms.
         if let Some(ev) = platform_fee_event {
-            emit_cpi!(ev);
+            emit_cpi!(ev, &mut EventCpiBytes::new());
         }
         Ok(())
     }
@@ -212,9 +213,9 @@ pub mod dropset {
             ctx.accounts
                 .deposit_leader(vault_idx, base_in, quote_in, max_base_in, max_quote_in)?;
         if let Some(re) = realize_event {
-            emit_cpi!(re);
+            emit_cpi!(re, &mut EventCpiBytes::new());
         }
-        emit_cpi!(deposit_event);
+        emit_cpi!(deposit_event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -230,9 +231,9 @@ pub mod dropset {
             ctx.accounts
                 .withdraw_leader(vault_idx, shares_in, min_base_out, min_quote_out)?;
         if let Some(re) = realize_event {
-            emit_cpi!(re);
+            emit_cpi!(re, &mut EventCpiBytes::new());
         }
-        emit_cpi!(withdraw_event);
+        emit_cpi!(withdraw_event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -260,7 +261,7 @@ pub mod dropset {
     #[discrim = 14]
     pub fn close_vault(ctx: &mut Context<CloseVault>, vault_idx: u32) -> Result<()> {
         let event = ctx.accounts.close_vault(vault_idx)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -272,7 +273,7 @@ pub mod dropset {
         expected_seq: u64,
     ) -> Result<()> {
         let event = ctx.accounts.freeze_vault(vault_idx, expected_seq)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -311,9 +312,9 @@ pub mod dropset {
             let (realize_event, withdraw_event) =
                 ctx.accounts.force_withdraw_depositor(vault_idx)?;
             if let Some(re) = realize_event {
-                emit_cpi!(re);
+                emit_cpi!(re, &mut EventCpiBytes::new());
             }
-            emit_cpi!(withdraw_event);
+            emit_cpi!(withdraw_event, &mut EventCpiBytes::new());
             Ok(())
         }
     }
@@ -333,9 +334,9 @@ pub mod dropset {
             require_registry_admin(&ctx.accounts.registry, &ctx.accounts.admin)?;
             let (realize_event, withdraw_event) = ctx.accounts.force_withdraw_leader(vault_idx)?;
             if let Some(re) = realize_event {
-                emit_cpi!(re);
+                emit_cpi!(re, &mut EventCpiBytes::new());
             }
-            emit_cpi!(withdraw_event);
+            emit_cpi!(withdraw_event, &mut EventCpiBytes::new());
             Ok(())
         }
     }
@@ -351,7 +352,7 @@ pub mod dropset {
         {
             require_registry_admin(&ctx.accounts.registry, &ctx.accounts.admin)?;
             let event = ctx.accounts.close_market_treasury()?;
-            emit_cpi!(event);
+            emit_cpi!(event, &mut EventCpiBytes::new());
             Ok(())
         }
     }
@@ -381,7 +382,7 @@ pub mod dropset {
         {
             require_registry_admin(&ctx.accounts.registry, &ctx.accounts.admin)?;
             let event = ctx.accounts.close_registry_fee_vault()?;
-            emit_cpi!(event);
+            emit_cpi!(event, &mut EventCpiBytes::new());
             Ok(())
         }
     }
@@ -422,7 +423,7 @@ pub mod dropset {
         let event = ctx
             .accounts
             .set_min_leader_share(vault_idx, expected_seq, min_leader_share)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -430,7 +431,7 @@ pub mod dropset {
     #[access_control(require_registry_admin(&ctx.accounts.registry, &ctx.accounts.admin))]
     pub fn set_market_fee_config(ctx: &mut Context<SetMarketFeeConfig>, atoms: u64) -> Result<()> {
         let event = ctx.accounts.set_market_fee_config(atoms)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -438,7 +439,7 @@ pub mod dropset {
     #[access_control(require_registry_admin(&ctx.accounts.registry, &ctx.accounts.admin))]
     pub fn set_taker_fee(ctx: &mut Context<SetTakerFee>, taker_fee: u16) -> Result<()> {
         let event = ctx.accounts.set_taker_fee(taker_fee)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -453,7 +454,7 @@ pub mod dropset {
         let event =
             ctx.accounts
                 .set_registry_defaults(taker_fee, max_platform_fee, min_leader_share)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -464,7 +465,7 @@ pub mod dropset {
         atoms: u64,
     ) -> Result<()> {
         let event = ctx.accounts.set_default_fee_config(atoms)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -485,7 +486,7 @@ pub mod dropset {
         new_authority: Address,
     ) -> Result<()> {
         let event = ctx.accounts.set_quote_authority(vault_idx, new_authority)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -500,7 +501,7 @@ pub mod dropset {
     #[access_control(require_registry_admin(&ctx.accounts.registry, &ctx.accounts.admin))]
     pub fn sweep_residual(ctx: &mut Context<SweepResidual>) -> Result<()> {
         let event = ctx.accounts.sweep_residual()?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -516,7 +517,7 @@ pub mod dropset {
         max_platform_fee: u16,
     ) -> Result<()> {
         let event = ctx.accounts.set_max_platform_fee(max_platform_fee)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -527,7 +528,7 @@ pub mod dropset {
     #[discrim = 30]
     pub fn set_leader(ctx: &mut Context<SetLeader>, vault_idx: u32) -> Result<()> {
         let event = ctx.accounts.set_leader(vault_idx)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -542,7 +543,7 @@ pub mod dropset {
         name: String,
     ) -> Result<()> {
         let event = ctx.accounts.set_vault_name(vault_idx, name)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -558,7 +559,7 @@ pub mod dropset {
         let event = ctx
             .accounts
             .override_vault_name(vault_idx, expected_seq, name, lock)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -575,9 +576,9 @@ pub mod dropset {
     ) -> Result<()> {
         let (realize_event, event) = ctx.accounts.set_perf_fee_rate(vault_idx, rate_ppm)?;
         if let Some(re) = realize_event {
-            emit_cpi!(re);
+            emit_cpi!(re, &mut EventCpiBytes::new());
         }
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -617,7 +618,7 @@ pub mod dropset {
         let event = ctx
             .accounts
             .set_max_vaults_per_market(max_vaults_per_market)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 }

@@ -23,6 +23,20 @@ use anchor_lang::prelude::*;
 use crate::state::RealizeOutcome;
 use crate::Price;
 
+/// Capacity of [`EventCpiBytes`]: the self-CPI tag, the discriminator and
+/// the largest wincode event here, `OverrideVaultNameEvent` with both names
+/// at `VAULT_NAME_LEN`, fit with room to spare (the
+/// `the_largest_event_fits_the_cpi_buffer` test pins it).
+pub const EVENT_CPI_BYTES: usize = 256;
+
+/// The stack storage a wincode event is written into for `emit_cpi!`'s
+/// second argument. Their fields (`Address`, `String`, `Price`) give the
+/// macro no static bound, so it cannot size a buffer of its own; the
+/// storage form keeps the event bytes off the heap. `FillEvent`, bytemuck
+/// and fixed-size, takes the one-argument form, whose buffer the event
+/// type sizes exactly.
+pub type EventCpiBytes = anchor_lang::FixedVec<u8, EVENT_CPI_BYTES>;
+
 /// Emitted by `create_vault`.
 #[event]
 pub struct CreateVaultEvent {
@@ -547,4 +561,33 @@ pub struct PlatformFeeEvent {
     /// The rate the caller declared, in bps — recorded alongside `atoms`
     /// so the rounding is auditable from the event alone.
     pub platform_fee_bps: u16,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::VAULT_NAME_LEN;
+
+    /// The largest wincode event, both names at `VAULT_NAME_LEN`, fits
+    /// [`EventCpiBytes`] behind the self-CPI tag, as `emit_cpi!`'s storage
+    /// form writes it; a longer event would fail the emit at run time.
+    #[test]
+    fn the_largest_event_fits_the_cpi_buffer() {
+        let name = "n".repeat(VAULT_NAME_LEN);
+        let event = OverrideVaultNameEvent {
+            market: Address::default(),
+            sector_idx: u32::MAX,
+            vault_seq: u64::MAX,
+            admin: Address::default(),
+            lock: true,
+            old_name: name.clone(),
+            new_name: name,
+        };
+        let mut bytes = EventCpiBytes::new();
+        bytes
+            .try_extend_from_slice(anchor_lang::event::EVENT_IX_TAG_LE)
+            .expect("the tag fits");
+        anchor_lang::Event::try_write_data(&event, &mut bytes).expect("the event fits");
+        assert!(bytes.len() <= EVENT_CPI_BYTES);
+    }
 }

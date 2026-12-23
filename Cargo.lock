@@ -180,7 +180,7 @@ checksum = "e9d4ee0d472d1cd2e28c97dfa124b3d8d992e10eb0a035f33f5d12e3a177ba3b"
 [[package]]
 name = "anchor-asm-v2"
 version = "0.1.0"
-source = "git+https://github.com/solana-foundation/anchor.git?branch=anchor-next#253ad753f936896b349b57acf12b26ce240d2d9b"
+source = "git+https://github.com/solana-foundation/anchor.git?rev=2cdb58ba8fd9139942ffe235ed5c5c01072138b8#2cdb58ba8fd9139942ffe235ed5c5c01072138b8"
 dependencies = [
  "anchor-asm-v2-macros",
  "anyhow",
@@ -191,7 +191,7 @@ dependencies = [
 [[package]]
 name = "anchor-asm-v2-macros"
 version = "0.1.0"
-source = "git+https://github.com/solana-foundation/anchor.git?branch=anchor-next#253ad753f936896b349b57acf12b26ce240d2d9b"
+source = "git+https://github.com/solana-foundation/anchor.git?rev=2cdb58ba8fd9139942ffe235ed5c5c01072138b8#2cdb58ba8fd9139942ffe235ed5c5c01072138b8"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -201,12 +201,13 @@ dependencies = [
 [[package]]
 name = "anchor-asm-v2-runtime"
 version = "0.1.0"
-source = "git+https://github.com/solana-foundation/anchor.git?branch=anchor-next#253ad753f936896b349b57acf12b26ce240d2d9b"
+source = "git+https://github.com/solana-foundation/anchor.git?rev=2cdb58ba8fd9139942ffe235ed5c5c01072138b8#2cdb58ba8fd9139942ffe235ed5c5c01072138b8"
 
 [[package]]
 name = "anchor-derive-accounts"
-version = "2.0.0-rc.2"
-source = "git+https://github.com/solana-foundation/anchor.git?branch=anchor-next#253ad753f936896b349b57acf12b26ce240d2d9b"
+version = "2.0.0-rc.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "156f6978e0f35e8969455cf3cef5b197d9fa723d866a316c544f014bd79585ae"
 dependencies = [
  "anchor-lang-idl",
  "bs58",
@@ -221,8 +222,9 @@ dependencies = [
 
 [[package]]
 name = "anchor-lang"
-version = "2.0.0-rc.2"
-source = "git+https://github.com/solana-foundation/anchor.git?branch=anchor-next#253ad753f936896b349b57acf12b26ce240d2d9b"
+version = "2.0.0-rc.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6874cc1fc71379f3f75d0854e70bd131a5337fbf9ce827e892eecc4d26bbc3df"
 dependencies = [
  "anchor-derive-accounts",
  "bytemuck",
@@ -244,7 +246,8 @@ dependencies = [
 [[package]]
 name = "anchor-lang-idl"
 version = "0.2.0"
-source = "git+https://github.com/solana-foundation/anchor.git?branch=anchor-next#253ad753f936896b349b57acf12b26ce240d2d9b"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62076a3c298f5447488e31c0198675b2fcbada1f71381af7104333cf6ff2581d"
 dependencies = [
  "anchor-lang-idl-spec",
  "anyhow",
@@ -257,7 +260,8 @@ dependencies = [
 [[package]]
 name = "anchor-lang-idl-spec"
 version = "0.1.0"
-source = "git+https://github.com/solana-foundation/anchor.git?branch=anchor-next#253ad753f936896b349b57acf12b26ce240d2d9b"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2bdf143115440fe621bdac3a29a1f7472e09f6cd82b2aa569429a0c13f103838"
 dependencies = [
  "anyhow",
  "serde",
@@ -265,8 +269,9 @@ dependencies = [
 
 [[package]]
 name = "anchor-spl"
-version = "2.0.0-rc.2"
-source = "git+https://github.com/solana-foundation/anchor.git?branch=anchor-next#253ad753f936896b349b57acf12b26ce240d2d9b"
+version = "2.0.0-rc.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63d5a43ec6b40f0232948b5d9a62dd6551ccf4100c6ecf430f331ad6818839dd"
 dependencies = [
  "anchor-lang",
  "borsh",
@@ -288,9 +293,10 @@ dependencies = [
 [[package]]
 name = "anchor-v2-testing"
 version = "0.1.0"
-source = "git+https://github.com/solana-foundation/anchor.git?branch=anchor-next#253ad753f936896b349b57acf12b26ce240d2d9b"
+source = "git+https://github.com/solana-foundation/anchor.git?rev=2cdb58ba8fd9139942ffe235ed5c5c01072138b8#2cdb58ba8fd9139942ffe235ed5c5c01072138b8"
 dependencies = [
  "litesvm",
+ "solana-fee",
  "solana-keypair",
  "solana-message 4.6.0",
  "solana-program-runtime",
@@ -1209,9 +1215,9 @@ checksum = "bef38d45163c2f1dde094a7dfd33ccf595c92905c8f8f4fdc18d06fb1037718a"
 
 [[package]]
 name = "bitflags"
-version = "2.11.1"
+version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4512299f36f043ab09a583e57bceb5a5aab7a73db1805848e8fef3c9e8c78b3"
+checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 dependencies = [
  "serde_core",
 ]
@@ -1306,7 +1312,7 @@ checksum = "15e55379e4474f36e3dae9b8521923f1ccdb14c54c473d373d8232bff36b4e55"
 dependencies = [
  "async-stream",
  "base64 0.23.1",
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "bollard-buildkit-proto",
  "bollard-llb",
  "bollard-stubs",
@@ -1901,7 +1907,7 @@ version = "0.28.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "829d955a0bb380ef178a640b91779e3987da38c9aea133b20614cfed8cdea9c6"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "crossterm_winapi",
  "mio",
  "parking_lot",
@@ -3877,7 +3883,7 @@ version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f02ab6bace2054fb888a3c16f990117b579d14a3088e472d63c6011fa185c9d3"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "libc",
  "plain",
  "redox_syscall 0.8.1",
@@ -4193,7 +4199,7 @@ version = "0.30.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "74523f3a35e05aba87a1d978330aef40f67b0304ac79c1c00b294c9830543db6"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "cfg-if",
  "cfg_aliases",
  "libc",
@@ -4813,7 +4819,7 @@ version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8530004ccb15eae51c7e40009fbe317f341f804db54dc033eec1c50be28cfa0"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "chacha20",
  "core_detect",
  "num-traits",
@@ -5082,7 +5088,7 @@ version = "0.29.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eabd94c2f37801c20583fc49dd5cd6b0ba68c716787c2dd6ed18571e1e63117b"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "cassowary",
  "compact_str",
  "crossterm",
@@ -5103,7 +5109,7 @@ version = "11.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "498cd0dc59d73224351ee52a95fee0f1a617a2eae0e7d9d720cc622c73a54186"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
 ]
 
 [[package]]
@@ -5132,7 +5138,7 @@ version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
 ]
 
 [[package]]
@@ -5141,7 +5147,7 @@ version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5b44b894f2a6e36457d665d1e08c3866add6ed5e70050c1b4ba8a8ddedb02ce7"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
 ]
 
 [[package]]
@@ -5356,7 +5362,7 @@ version = "0.38.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fdb5bc1ae2baa591800df16c9ca78619bf65c0488b41b96ccec5d11220d8c154"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
@@ -5369,7 +5375,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
@@ -5578,7 +5584,7 @@ version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "core-foundation",
  "core-foundation-sys",
  "libc",
@@ -6769,7 +6775,7 @@ version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ddf67876c541aa1e21ee1acae35c95c6fbc61119814bfef70579317a5e26955"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "solana-account-info",
  "solana-instruction 3.5.1",
  "solana-instruction-error",
@@ -6787,7 +6793,7 @@ version = "4.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e38363a181313d607f7a118df2b401bb27b477a0104b09283cbf504f5f0f00cc"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "solana-account-info",
  "solana-instruction 3.5.1",
  "solana-instruction-error",
@@ -7032,7 +7038,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6edf2f25743c95229ac0fdc32f8f5893ef738dbf332c669e9861d33ddb0f469d"
 dependencies = [
  "bincode",
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "cfg_eval",
  "serde",
  "serde_derive",
@@ -7045,7 +7051,7 @@ version = "4.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0d52aa155d0a8f35de2ded492c1711dfc74795b12de45f199834ccc20da3177b"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "solana-pubkey 4.3.0",
 ]
 
@@ -8844,7 +8850,7 @@ checksum = "aa003f0038df784eb8fecbbac13affe3da23b45194bd57dba231c8f48199c526"
 dependencies = [
  "atoi",
  "base64 0.22.1",
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "byteorder",
  "bytes",
  "crc",
@@ -8886,7 +8892,7 @@ checksum = "db58fcd5a53cf07c184b154801ff91347e4c30d17a3562a635ff028ad5deda46"
 dependencies = [
  "atoi",
  "base64 0.22.1",
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "byteorder",
  "crc",
  "dotenvy",
@@ -9435,7 +9441,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4cfcf7e2740e6fc6d4d688b4ef00650406bb94adf4731e43c096c3a19fe40840"
 dependencies = [
  "async-compression",
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "bytes",
  "futures-core",
  "futures-util",
@@ -10279,7 +10285,7 @@ version = "0.36.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "18e241e21bf0690cf99541caedf959c02c24f36f0bafec8f142ed4e6505ba774"
 dependencies = [
- "bitflags 2.11.1",
+ "bitflags 2.13.2",
  "windows-sys 0.61.2",
 ]
 

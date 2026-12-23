@@ -484,20 +484,17 @@ pub struct Swap {
     /// output-leg treasury then rejects a fee account on the wrong mint on
     /// the token program's own terms.
     ///
-    /// `unsafe(dup)` (which implies `mut`) is **required**, not a shortcut.
-    /// Anchor's duplicate-mutable-account guard on an optional `mut` field
-    /// fires on the `None` slot too, and `None` *is* the program id — which
-    /// `#[event_cpi]` also passes in its trailer and which the sibling
-    /// `platform_fee_authority` slot carries when absent. A plain
-    /// `#[account(mut)]` therefore rejects **every** no-integrator swap with
-    /// `ConstraintDuplicateMutableAccount`, the overwhelmingly common path.
+    /// `mut` because both CPIs take it writable. Anchor v2 has no
+    /// dispatch-level duplicate-account check: an alias is refused only
+    /// where two borrows conflict, with `AccountBorrowFailed`. So the `None`
+    /// slot, which *is* the program id, the id `#[event_cpi]` also passes
+    /// in its trailer, passes on every no-integrator swap with no waiver.
     ///
-    /// Waiving the guard is sound here because the two things it protects
-    /// against are both already covered:
+    /// What a duplicate check would guard against is covered in two places:
     ///
-    /// * **Aliased `&mut` account data.** Impossible — this is an
-    ///   `UncheckedAccount`. The handler never takes a typed borrow of its
-    ///   data, only hands the raw view to two CPIs.
+    /// * **Aliased `&mut` account data.** This is an `UncheckedAccount`: the
+    ///   handler takes no typed borrow of its data and only hands the raw
+    ///   view to two CPIs, whose borrow guards refuse a conflicting alias.
     /// * **A caller aiming the fee at an account it shouldn't reach** (a
     ///   treasury, the taker's own ATA, another swap account). Rejected by
     ///   `create_idempotent`, which derives the canonical ATA for
@@ -505,7 +502,7 @@ pub struct Swap {
     ///   refuses anything else. The one case that does derive — a taker
     ///   naming themselves the integrator — pays the fee to the taker, i.e.
     ///   is a zero-fee swap with extra steps.
-    #[account(unsafe(dup))]
+    #[account(mut)]
     pub platform_fee_ata: Option<UncheckedAccount>,
     /// Creates `platform_fee_ata` when the integrator has none yet. Not
     /// optional even though the fee group is: it is one constant address
@@ -1272,7 +1269,7 @@ impl Swap {
                 SwapSide::Buy => {
                     let decimals = self.base_mint.decimals();
                     if achievable_net_out > 0 {
-                        let cpi = CpiContext::new_with_signer(
+                        let cpi = CpiContext::<_, 4>::new_with_signer(
                             self.base_token_program.address(),
                             TransferChecked {
                                 from: self.market_base_treasury.cpi_handle_mut(),
@@ -1291,7 +1288,7 @@ impl Swap {
                 SwapSide::Sell => {
                     let decimals = self.quote_mint.decimals();
                     if achievable_net_out > 0 {
-                        let cpi = CpiContext::new_with_signer(
+                        let cpi = CpiContext::<_, 4>::new_with_signer(
                             self.quote_token_program.address(),
                             TransferChecked {
                                 from: self.market_quote_treasury.cpi_handle_mut(),
@@ -1392,7 +1389,7 @@ impl Swap {
                 token_program: self.base_token_program.cpi_handle(),
             },
         ))?;
-        let cpi = CpiContext::new_with_signer(
+        let cpi = CpiContext::<_, 4>::new_with_signer(
             self.base_token_program.address(),
             TransferChecked {
                 from: self.market_base_treasury.cpi_handle_mut(),
@@ -1434,7 +1431,7 @@ impl Swap {
                 token_program: self.quote_token_program.cpi_handle(),
             },
         ))?;
-        let cpi = CpiContext::new_with_signer(
+        let cpi = CpiContext::<_, 4>::new_with_signer(
             self.quote_token_program.address(),
             TransferChecked {
                 from: self.market_quote_treasury.cpi_handle_mut(),
