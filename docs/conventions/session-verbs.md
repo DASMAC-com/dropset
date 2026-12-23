@@ -329,6 +329,13 @@ table.)
   deletes nothing (`skill-tooling.md` → "A tool that writes local
   state adds its store to the manifest").
 
+  **The `models` step compares the tiers with Bedrock**
+  (`.claude/tools/models_check.py check --json`): a newer model in a
+  tier's family, an unreachable id, a model not yet enabled and a
+  global profile are each a ticked item; it writes nothing and is
+  skipped, gated, when the AWS login is down (`session-helpers.md` →
+  "Model updates").
+
 - **`curate [anthropic|bedrock] [+<server>|-<server>]...`** — start **or
   resume** the **curator**'s daily session: the development session's bootstrap
   that writes the state of play, then review between Backlog and Todo — the

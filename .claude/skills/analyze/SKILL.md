@@ -364,7 +364,9 @@ ask:
   item.
 - **Model updates**: the `models` row's items (`upkeep.py` runs
   `models_check.py`), one `fix` tick each: "update this tier from A to B", an
-  enable step for a model the account may not yet call, and a global-profile
+  enable step for a model the account may not yet call (it runs under the
+  admin login held in this tab; a refusal is a `hand` to the curator for an
+  attended chore, and the tier's update waits for it), and a global-profile
   move. Never batched, never written unticked. On the subscription substrate
   (`analyze anthropic`) also read the release notes for the proposed model and
   say in the item what it changes; on Bedrock say the notes were not read.

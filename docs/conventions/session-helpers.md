@@ -283,26 +283,6 @@ may *invoke* the model — an un-submitted use-case form still reads
 `ACTIVE`. An alias (`fable`) is Claude Code's to resolve and is
 reported, not checked.
 
-### Model updates
-
-The daily `upkeep.py` pass runs `models_check.py check`, which lists the
-account's Anthropic inference profiles and compares each tier's id with them:
-
-- A configured id no profile matches is an `operator` item.
-- A newer version in the same family is one `fix` item per tier, "update this
-  tier from A to B", applied by `dev_config.py set models.<tier>` only when
-  ticked; the window suffix and the id's spelling are kept.
-- A newer model the account is not authorized for adds an enable item first:
-  `models_check.py enable <model>` accepts the model's agreement offer under
-  the admin login the operator holds in the analyst's tab. A refusal is handed
-  to the curator as an attended chore, naming no login or account.
-- A tier on a geography profile with a `global.` profile of the same model is
-  its own item. AWS's cross-Region inference page puts global at about 10%
-  cheaper; the cost is that any region may process the request and the
-  Bedrock-form id no longer serves the subscription.
-
-The analyst reads release notes on the subscription substrate only.
-
 **Every managed verb pins; a bare `claude` is unmanaged by design** —
 the operator checks the model there. So no skill guards its own model.
 
@@ -407,6 +387,30 @@ needs the new export or pin too. Search for the verb's tests in
 `.claude/tools/tests` tree a scoped search reaches, and run the full
 `make tools-tests` before review. The marker sharers and the re-entry
 paths are the two gaps a skipped map leaves.
+
+### Model updates
+
+The daily `upkeep.py` pass runs `models_check.py check`, which lists the
+account's Anthropic inference profiles and compares each tier's id with them.
+It is the listing counterpart of `models check` (one `get-inference-profile`
+read per id); it reads the pinned `bedrock.region` itself, since the pass runs
+outside any launch. Each result is an item in the analyst's ask:
+
+- A configured id no profile matches is an `operator` item.
+- A newer version in the same family is one `fix` item per tier, "update this
+  tier from A to B", applied by `dev_config.py set models.<tier>` only when
+  ticked; the window suffix and the id's spelling are kept.
+- A newer model the account is not authorized for adds an enable item, ticked
+  before the update: `models_check.py enable <model>` accepts the model's
+  agreement offer under the admin login the operator holds in the analyst's
+  tab (an exported `AWS_PROFILE` wins over the config's profile). A refusal is
+  handed to the curator as an attended chore, naming no login or account.
+- A tier on a geography profile with a `global.` profile of the same model is
+  its own item. AWS's cross-Region inference page puts global at about 10%
+  cheaper; the cost is that any region may process the request and the
+  Bedrock-form id no longer serves the subscription.
+
+The analyst reads release notes on the subscription substrate only.
 
 ## The auto-compact window
 

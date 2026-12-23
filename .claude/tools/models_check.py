@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -64,28 +65,23 @@ def prefix(model_id: str) -> str:
     return head[0] if head[1] else "us"
 
 
-def bedrock_form(model_id: str) -> str:
-    """The profile id a configured id names on Bedrock."""
-    base = split_window(model_id)[0]
-    return base if ".anthropic." in base else f"us.anthropic.{base}"
-
-
 def aws_run(argv: Sequence[str]) -> str:
-    import os
-
     env = {k: v for k, v in os.environ.items() if k != "AWS_BEARER_TOKEN_BEDROCK"}
     done = subprocess.run(
         list(argv), capture_output=True, text=True, timeout=60, env=env, check=False
     )
     if done.returncode:
-        raise RuntimeError(done.stderr.strip().splitlines()[-1:] or ["aws failed"])
+        lines = done.stderr.strip().splitlines()
+        raise RuntimeError(lines[-1] if lines else "aws failed")
     return done.stdout
 
 
 def _aws(run: Runner, *args: str) -> dict:
     argv = ["aws", "bedrock", *args, "--output", "json"]
     profile, region = _settings()
-    if profile:
+    # A login the operator exported for this shell (the admin one the enable
+    # step needs) wins over the config's profile.
+    if profile and not os.environ.get("AWS_PROFILE"):
         argv += ["--profile", profile]
     return json.loads(run([*argv, "--region", region]))
 
@@ -97,7 +93,7 @@ def _settings() -> tuple[str | None, str]:
 
 def list_profiles(run: Runner) -> list[str]:
     """Every Anthropic system-defined inference profile id the region lists."""
-    data = _aws(run, "list-inference-profiles", "--type-equivalent", "SYSTEM_DEFINED")
+    data = _aws(run, "list-inference-profiles", "--type-equals", "SYSTEM_DEFINED")
     ids = (p["inferenceProfileId"] for p in data.get("inferenceProfileSummaries", []))
     return sorted(i for i in ids if ".anthropic." in i)
 
@@ -132,7 +128,9 @@ def check(configured: dict[str, str], run: Runner = aws_run) -> dict:
         if not cur or not parsed:
             continue  # an alias or an unset tier: Claude Code's to resolve
         geo, suffix = prefix(cur), split_window(cur)[1]
-        if bedrock_form(cur) not in profiles:
+        # Match on geography, family and version: a profile id's date and
+        # `-v1:0` tail are not part of a configured first-party id.
+        if not any(prefix(p) == geo and parse(p) == parsed for p in profiles):
             failures.append({"tier": tier, "id": cur})
             continue
         top = newest(profiles, parsed[0], geo)
@@ -146,12 +144,16 @@ def check(configured: dict[str, str], run: Runner = aws_run) -> dict:
             ) + suffix
             row = {"tier": tier, "from": cur, "to": target}
             proposals.append(row)
-            if not authorized(run, top):
+            try:
+                callable_now = authorized(run, top)
+            except (RuntimeError, ValueError):
+                callable_now = False  # unknown reads as not enabled: offer the step
+            if not callable_now:
                 not_enabled.append({**row, "model": top})
         if geo != "global":
             g = newest(profiles, parse(target)[0], "global")
             if g and parse(g)[1] == parse(target)[1]:
-                glob.append({"tier": tier, "from": cur, "to": g + suffix})
+                glob.append({"tier": tier, "from": target, "to": g + suffix})
     return {
         "failures": failures,
         "proposals": proposals,
@@ -161,7 +163,9 @@ def check(configured: dict[str, str], run: Runner = aws_run) -> dict:
 
 
 def enable(model_id: str, run: Runner = aws_run) -> list[str]:
-    """Accept the model's agreement offer; the lines it prints."""
+    """Accept the model's agreement offer; the lines it prints. The agreement
+    calls take the foundation-model id, so a profile id loses its geography."""
+    model_id = re.sub(r"^[a-z]+\.(?=anthropic\.)", "", model_id)
     offers = _aws(
         run, "list-foundation-model-agreement-offers", "--model-id", model_id
     ).get("offers", [])

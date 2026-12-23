@@ -110,6 +110,74 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(out["global"], [])
 
 
+class RobustnessTests(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.object(mc, "_settings", return_value=(None, "us-west-2"))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_list_uses_the_real_flag(self):
+        seen = []
+
+        def run(argv):
+            seen.append(list(argv))
+            return runner()(argv)
+
+        mc.list_profiles(run)
+        self.assertIn("--type-equals", seen[0])
+
+    def test_dated_first_party_id_is_not_a_failure(self):
+        out = mc.check({"helper": "claude-sonnet-4-5-20250929"}, runner())
+        self.assertEqual(out["failures"], [])
+
+    def test_availability_error_reads_as_not_enabled(self):
+        def run(argv):
+            if argv[2] == "get-foundation-model-availability":
+                raise RuntimeError("AccessDenied")
+            return runner()(argv)
+
+        out = mc.check({"executor": "claude-opus-5-5"}, run)
+        self.assertEqual(len(out["not_enabled"]), 1)
+
+    def test_global_item_starts_from_the_bumped_value(self):
+        out = mc.check({"executor": "claude-opus-5-5"}, runner())
+        self.assertEqual(out["global"][0]["from"], out["proposals"][0]["to"])
+
+    def test_exported_login_wins_over_config_profile(self):
+        with mock.patch.object(mc, "_settings", return_value=("cfg", "r")):
+            seen = []
+            with mock.patch.dict(mc.os.environ, {"AWS_PROFILE": "admin"}):
+                mc._aws(lambda a: seen.append(list(a)) or "{}", "x")
+            self.assertNotIn("--profile", seen[0])
+
+
+class StepTests(unittest.TestCase):
+    def ctx(self, auth=None):
+        ctx = mock.Mock()
+        ctx.data = {"auth": auth or {}}
+        return ctx
+
+    def test_aws_down_is_gated(self):
+        ctx = self.ctx({"aws": "no login"})
+        upkeep.step_models(ctx)
+        self.assertTrue(ctx.record.call_args.kwargs["gated"])
+
+    def test_findings_make_the_row_attention(self):
+        data = {
+            "line": "l",
+            "failures": [],
+            "proposals": [{"tier": "t"}],
+            "global": [],
+            "not_enabled": [],
+        }
+        with mock.patch.object(upkeep, "_json_tool", return_value=data):
+            ctx = self.ctx()
+            upkeep.step_models(ctx)
+        self.assertEqual(ctx.record.call_args.kwargs["kind"], upkeep.ATTENTION)
+        self.assertEqual(ctx.record.call_args.kwargs["cheaper"], [])
+        self.assertIn(("models", upkeep.step_models), upkeep.STEPS)
+
+
 class EnableTests(unittest.TestCase):
     def setUp(self):
         patch = mock.patch.object(mc, "_settings", return_value=("admin", "us-west-2"))
@@ -118,6 +186,17 @@ class EnableTests(unittest.TestCase):
 
     def test_accepts_the_offer(self):
         self.assertIn("accepted", mc.enable("anthropic.claude-opus-5-6", runner())[0])
+
+    def test_profile_id_is_stripped_to_the_model_id(self):
+        seen = []
+
+        def run(argv):
+            seen.append(list(argv))
+            return runner()(argv)
+
+        mc.enable("us.anthropic.claude-opus-5-6", run)
+        self.assertTrue(all("anthropic.claude-opus-5-6" in a for a in seen))
+        self.assertFalse(any("us.anthropic" in " ".join(a) for a in seen))
 
     def test_no_offer_is_said(self):
         self.assertIn("no agreement offer", mc.enable("m", runner(offers=False))[0])
