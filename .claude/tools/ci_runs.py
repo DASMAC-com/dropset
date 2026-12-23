@@ -1052,18 +1052,30 @@ def decisive(verdict: dict) -> str:
     return out
 
 
-def freshness(base: str, reviewed: str | None) -> str:
+#: The phrase ``review_diff.py`` puts in the blocker for a stale base whose
+#: delta interacts with the branch; a terminal read drops exactly that one.
+INTERACTING_BASE_BLOCKER = "interact with this branch"
+
+
+def freshness(base: str, reviewed: str | None, terminal: bool = False) -> str:
     """The ``review_diff.py --gate-only`` re-check step 20 made as a turn of
     its own after a green gate, as one segment: base freshness (a stale
     base's behind count, ``may_enqueue_unverified`` and the triage's other
     re-runs), whether the fingerprint is still ``reviewed`` (the entry
     capture's; with none, the fingerprint itself) and any blocker. A failed
     read says so; it never moves the gate's exit. ``commit_push.py --fresh``
-    ends its line with it too."""
+    ends its line with it too.
+
+    ``terminal`` is the fleet wind-down's terminal session: the merge queue
+    is its freshness check, so a stale base, interacting or not, reads
+    ``terminal: enqueue`` and its interacting-base blocker is not a
+    ``NOT ready``. Every other blocker still shows. A live session passes
+    nothing and keeps the stricter reading."""
     try:
         v = tool_json(REVIEW_TOOL, ["--base", base, "--gate-only"], "the re-check")
     except Refused as exc:
         return f"fresh: unread, {exc}"
+    blockers = list(v.get("blockers") or [])
     if v.get("base_fresh"):
         parts = ["base fresh"]
     else:
@@ -1074,6 +1086,9 @@ def freshness(base: str, reviewed: str | None) -> str:
         runs = [name for name, r in rerun.items() if (r or {}).get("run")]
         if runs:
             parts.append("re-run: " + " ".join(runs))
+        if terminal:
+            parts.append("terminal: enqueue, the merge queue is the freshness check")
+            blockers = [b for b in blockers if INTERACTING_BASE_BLOCKER not in b]
     fingerprint = v.get("fingerprint")
     if reviewed and fingerprint == reviewed:
         parts.append("fingerprint unchanged")
@@ -1081,8 +1096,10 @@ def freshness(base: str, reviewed: str | None) -> str:
         parts.append(f"fingerprint CHANGED to {fingerprint}")
     else:
         parts.append(f"fingerprint {fingerprint}")
-    if not v.get("ready"):
-        parts.append("NOT ready: " + ((v.get("blockers") or ["not ready"])[0]))
+    if blockers:
+        parts.append("NOT ready: " + blockers[0])
+    elif not v.get("ready") and not terminal:
+        parts.append("NOT ready: not ready")
     return "fresh: " + ", ".join(parts)
 
 
@@ -1372,6 +1389,13 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
             p.add_argument("--snapshot", type=Path, required=True)
             p.add_argument("--verdict-out", type=Path, required=True)
             p.add_argument(
+                "--terminal",
+                action="store_true",
+                help="the fleet wind-down's terminal session: a stale but "
+                "conflict-free base reads `terminal: enqueue` (the merge queue "
+                "is the freshness check), not a blocker",
+            )
+            p.add_argument(
                 "--ready",
                 action="store_true",
                 help="mark the draft ready once the trigger lands, before the wait",
@@ -1438,7 +1462,9 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
                         )
                     ]
                 ),  # fmt: skip
-                recheck=lambda: freshness(args.base, seen.get("fingerprint")),
+                recheck=lambda: freshness(
+                    args.base, seen.get("fingerprint"), args.terminal
+                ),
                 mark=branch_mark(runner),
             )
         elif args.cmd == "trigger":

@@ -120,7 +120,11 @@ never rebases or fixes. The first event needing local work or a retry
 ends terminal and is grounds to stand down at once:
 
 - a rebase (the base moved; `mergeable` reads `CONFLICTING` or
-  `DIRTY`);
+  `DIRTY`). A base that moved but leaves the PR conflict-free is **not**
+  a trigger, even when its change interacts with the PR's: the merge queue
+  is the freshness check, so the terminal session enqueues (the gate run
+  with `--terminal`), and a failure in the merge group dequeues the PR to
+  resume at the next development session;
 - CI red on the PR's own checks;
 - a dequeue of any kind, or any re-enqueue;
 - a lens finding or a reopened review.

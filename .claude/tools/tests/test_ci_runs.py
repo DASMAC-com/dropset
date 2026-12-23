@@ -568,6 +568,41 @@ class GateTest(unittest.TestCase):
             "re-run: lint, fingerprint unchanged, NOT ready: base is stale",
         )
 
+    def test_a_terminal_session_reads_an_interacting_stale_base_as_enqueue(self):
+        stale = {
+            "base_fresh": False,
+            "base_ahead": ["a x", "b y", "c z"],
+            "fingerprint": "ff",
+            "ready": False,
+            "blockers": [
+                "origin/main has 3 commit(s) HEAD lacks and they interact with "
+                "this branch (both changed cfg/dictionary.txt)"
+            ],
+        }
+        with mock.patch.object(ci_runs, "tool_json", return_value=stale):
+            terminal = ci_runs.freshness("main", "ff", terminal=True)
+            live = ci_runs.freshness("main", "ff")
+        self.assertIn("terminal: enqueue, the merge queue", terminal)
+        self.assertNotIn("NOT ready", terminal)
+        self.assertNotIn("terminal:", live)
+        self.assertIn("NOT ready: origin/main has 3 commit(s)", live)
+
+    def test_a_terminal_session_still_shows_a_blocker_that_is_not_the_base(self):
+        stale = {
+            "base_fresh": False,
+            "base_ahead": ["a x"],
+            "fingerprint": "ff",
+            "ready": False,
+            "blockers": [
+                "origin/main has 1 commit(s) HEAD lacks and they interact with "
+                "this branch (both changed x)",
+                "no files changed between origin/main and HEAD — nothing to review",
+            ],
+        }
+        with mock.patch.object(ci_runs, "tool_json", return_value=stale):
+            seg = ci_runs.freshness("main", "ff", terminal=True)
+        self.assertIn("NOT ready: no files changed", seg)
+
     def test_freshness_says_when_it_cannot_read(self):
         with mock.patch.object(
             ci_runs, "tool_json", side_effect=ci_runs.Refused("the re-check boom")

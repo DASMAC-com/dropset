@@ -517,7 +517,11 @@ The one `AskUserQuestion` exists only to opt down; reached through
      (`migration_collisions.py --others-from-gh`): `collision` and
      `hold` stop; confirm a probable self-match. The number the shared
      dev DB applied keeps it; a wrong renumber wedges that database.
-   - **Freshness is the gate line's `fresh:`**, never a re-diff.
+   - **Freshness is the gate line's `fresh:`**, never a re-diff. A wind-down
+     terminal session runs the gate with `--terminal`: a stale base that
+     interacts but leaves the PR conflict-free reads `terminal: enqueue`,
+     and the merge queue is the check (`fleet-winddown.md` → "Linear-path
+     rule"). A live session keeps the stricter reading.
    - **A rebase-only re-run may enqueue unverified** when `--verify`
      printed `verify-head: skipped` (it checks the verdict and the
      unchanged diff itself): step 17, enqueue, saying so.
