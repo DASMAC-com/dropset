@@ -1150,6 +1150,11 @@ _TAG_OPEN, _TAG_CLOSE = INTEGRITY_TAG.split("{kind}")
 INTEGRITY_TAG_RE = re.compile(
     rf"^{re.escape(_TAG_OPEN)}([a-z-]+){re.escape(_TAG_CLOSE)}"
 )
+# The same marker found anywhere in an ask, for a session that reworded the
+# prose around it: the marker is the stable key, never the sentence.
+INTEGRITY_MARK_RE = re.compile(
+    rf"{re.escape(_TAG_OPEN)}([a-z-]+){re.escape(_TAG_CLOSE)}"
+)
 INTEGRITY_OPTIONS = (
     ("Restore", "Put back what the diff removed or bypassed."),
     ("Keep as justified", "Keep it; the reason is stated in the answer's note."),

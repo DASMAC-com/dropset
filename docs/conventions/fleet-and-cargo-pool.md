@@ -34,27 +34,11 @@ launcher re-points it at the session's worktree first; see below).
   `extern location … does not exist`. A bare `E0463` naming the SDK
   or math-core was the other form, on cargo before 1.100 (next bullet).
 - **The cdylib crates** (`sdk/interface`, `sdk/math-core`, `programs/dropset`)
-  are keyed by **unit directory**. Cargo names a dylib-type crate's library
-  output without a hash, so before 1.100 each lane held one `deps/` rlib per
-  such crate for every checkout, whatever the key. A sibling's build rewrote it,
-  and a doctest pass failed `E0463` on a crate built against the old one. From
-  cargo 1.100 each unit sits in `build/<package>/<hash>/`, whose hash takes the
-  wrapper key (below), so the key separates every workspace crate.
-  `test_shell_cargo_pool.py` turns red if cargo's layout stops giving each
-  checkout its own directory. **A known cost:** the Solana platform tools carry
-  their own cargo (1.95 on 2026-12-09), set by the platform-tools version, never
-  `rust-toolchain.toml`, and it keeps the old naming. The program's SBF build is
-  one shared file per lane, so it rebuilds on each change of builder. No doctest
-  reads an SBF artifact and the `.so` is copied out under the lock, so this
-  costs time, never correctness. Read a platform-tools bump against it: one
-  carrying cargo 1.100 or newer gets the new layout by itself. `verify_head.py`
-  still retries an `E0463`-only doctest red once, by re-running
-  `cargo test --doc` less every crate whose lib sets `doctest = false` (read
-  from `cargo metadata`; unreadable metadata skips none), and its verdict line
-  records the lane, the key and each missing crate
-  (`race=lane:…,key:…,crate:…`). A key naming another checkout points at a
-  shared key; one naming its own checkout points at a slot the key cannot reach:
-  a cargo before 1.100, or a layout change the pool test flags.
+  are keyed by **unit directory** (from cargo 1.100, whose hash takes the
+  wrapper key below), so the key separates every workspace crate. The older
+  cargo in the Solana platform tools keeps the old naming, a time cost only,
+  and `verify_head.py` retries an `E0463`-only doctest red once:
+  `cargo-pool-cdylib.md`.
 - **`CARGO_BUILD_JOBS`** is the hook's export of the runtime config's
   `cargo_pool.build_jobs`, **required** like the lane count (see "Lanes"
   below), and owned as the lane is: a value set by hand survives. The hook
@@ -74,15 +58,14 @@ launcher re-points it at the session's worktree first; see below).
   its own driver but tracks `CLIPPY_CONF_DIR`, so the second key makes it
   rebuild instead. Clippy thus still has one slot per crate, and two
   worktrees alternating `cargo clippy` re-lint each other's crates. No
-  `clippy.toml` exists, so the second key changes no lint configuration (a
-  future one belongs at the root). These two and the lane follow a
-  `cd` into another checkout. A child shell inherits them without the
-  hook's record of what it exported, so the hook treats any value shaped
-  like one of its own (a lane directory, a checkout's key) as its own; a
-  hand pin is any other value. A branch that predates the wrapper gets
-  neither, and so shares slots until it rebases. Cargo's own
-  content-hash freshness (`-Zchecksum-freshness`) would make both keys
-  unnecessary, but it is nightly-only.
+  `clippy.toml` exists, so the second key changes no lint configuration. These
+  two and the lane follow a `cd` into another checkout. A child shell inherits
+  them without the hook's record of what it exported, so the hook treats any
+  value shaped like one of its own (a lane directory, a checkout's key) as its
+  own; a hand pin is any other value. A branch that predates the wrapper gets
+  neither, and shares slots until it rebases. Cargo's content-hash freshness
+  (`-Zchecksum-freshness`) would make both keys unnecessary, but it is
+  nightly-only.
 
 **Scoped to dropset checkouts, never machine-wide.** A `chpwd` hook
 re-evaluates on every directory change: inside the base repo or any
@@ -207,22 +190,20 @@ new, since cargo never removes what it no longer needs.
 
 **The bound is a daily wipe.** The upkeep pass's `lanes` step
 (`.claude/tools/cargo_lanes.py`) lists each lane and every non-lane entry under
-the target root, with its size and whether a cargo build is running on it right
-now. The build-queue read is the load probe's own, each cargo root attributed to
-the entry its `CARGO_BUILD_BUILD_DIR` names (else its target dir, for a
-pre-split shell). It removes every lane with no build running, and every
-non-lane entry but a private target directory (below): the stale
-two-hex-character directories of an older layout, a lane above the current
-count, a `.wipe-` tombstone left by an interrupted wipe. A lane with a build
-running is skipped and the line says so. A session that opened before the
-pre-launch and started a build is the usual cause, and that lane waits for the
-close-out wipe, or the upkeep wipe when there is none. **The wipe always
+the target root, with its size and whether a cargo build runs on it now (the
+load probe's build-queue read, each cargo root attributed to the entry its
+`CARGO_BUILD_BUILD_DIR` names, else its target dir, for a pre-split shell). It
+removes every lane with no build running, and every non-lane entry but a
+private target directory (below): stale two-hex-character directories of an
+older layout, a lane above the current count, a `.wipe-` tombstone left by an
+interrupted wipe. A lane with a build running is skipped and the line says so
+(usually a session that started a build before the pre-launch); it waits for
+the close-out wipe, or the upkeep wipe when there is none. **The wipe always
 applies**: it is a cache clean, not a destructive item, so only a private
 directory's orphan removal waits on a ticked item. A build the process table
-missed fails and reruns; the lane is a cache. The `dev` pre-launch runs
-upkeep, so a fresh day's `dev` triggers the wipe each development session. The
-first build on each lane that day pays a cold dependency build of about five
-minutes, and every later build is incremental.
+missed fails and reruns. The `dev` pre-launch runs upkeep, so a fresh day's
+`dev` triggers the wipe; the first build on each lane that day pays a cold
+dependency build of about five minutes, every later one is incremental.
 
 **There are two wipes; the upkeep one is the backstop.** The
 scheduler's close-out runs the same tool with `--apply` as the last
@@ -234,32 +215,28 @@ overnight.
 
 **A private target directory is the one exception to either wipe.** A
 session's private directory (`dropset-<n>` for its issue number; see "A
-false error" below) is held while its issue lives or its status cannot
-be read, so the close-out wipe, which passes no issue status
+false error" below) is held while its issue lives or its status cannot be
+read, so the close-out wipe, which passes no issue status
 (`--closed-issues`), holds every one. An **orphan**, whose issue's status
-type is completed or canceled (the worktree rule, never PR-merged), goes
-at the upkeep wipe only through the lanes row's ticked `fix` item; until
-then it is a `would remove` row. The closing session's own goes first, at
-`close_session.py`'s Done or Canceled close, which removes it before the
-worktree and reports the bytes freed. The prune is the backstop for a
-session that never closed through the tool.
+type is completed or canceled (never PR-merged), goes at the upkeep wipe
+only through the lanes row's ticked `fix` item, else it is a `would remove`
+row. The closing session's own goes first, at `close_session.py`'s Done or
+Canceled close, before the worktree; the prune backs up a session that never
+closed through the tool.
 
-**By hand, the tool is safe any time.** The target root holds only the
-lanes, the private directories and the debris listed above, all of it
-build cache, so the tool with `--apply` can be run at any time; it holds
-every private directory and costs one cold build per lane. Removing the
-target root itself while no cargo runs also clears it, but deletes live
-sessions' private directories too, so prefer the tool.
-`rm -rf "$CARGO_BUILD_BUILD_DIR"` while no build runs still clears just the
+**By hand, the tool is safe any time.** The target root holds only lanes,
+private directories and debris, all build cache, so the tool with `--apply`
+runs at any time; it holds every private directory and costs one cold build
+per lane. Removing the target root itself clears it too but deletes live
+sessions' private directories, so prefer the tool;
+`rm -rf "$CARGO_BUILD_BUILD_DIR"` while no build runs clears just the
 current lane.
 
 A session launched before an init change does not see the new variables
-(see the shell-snapshot note under `session-secrets.md` → "Editing the
-profile"). **A session launched before the build-dir split** still builds
-with the lane as its target dir, so the race on a test's
-`CARGO_BIN_EXE_<name>` stays open for it. It needs no action to keep
-building: rebasing changes nothing it runs. To close the race, relaunch
-the session (`issue <n>` resumes it) at a safe point; a plain tab picks
+(`session-secrets.md` → "Editing the profile"). **One launched before the
+build-dir split** still builds with the lane as its target dir, so the race on
+a test's `CARGO_BIN_EXE_<name>` stays open for it; it keeps building, and to
+close the race relaunch it (`issue <n>`) at a safe point, a plain tab picking
 the split up on its next `cd`.
 
 **A false error on code you just wrote** (a `no method named …`, an E0432 /
@@ -288,13 +265,11 @@ worktree's `target/` with an unbounded job count.
 ### A binary an integration test runs
 
 `CARGO_BIN_EXE_<name>` names this checkout's own binary, since the lane is the
-build dir and the final artifacts stay in each checkout's `target/` (see the
-lane bullet above); `.claude/tools/tests/test_shell_cargo_pool.py` repeats the
-race against the hook's exports. The race stays open only in a session
-launched before the build-dir split, whose lane is still its target dir. There
-a test (the node's process tests, `node/tests/`) can run a sibling's build and
-fail on output its own branch never prints: relaunch the session to close the
-race, or re-run the test, which copies its own binary back first.
+build dir and the final artifacts stay in each checkout's `target/`;
+`.claude/tools/tests/test_shell_cargo_pool.py` repeats the race against the
+hook's exports. It stays open only in a session launched before the build-dir
+split: a test there (the node's process tests) can run a sibling's build.
+Relaunch it, or re-run the test, which copies its own binary back first.
 
 ### Gate slots
 

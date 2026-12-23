@@ -269,6 +269,21 @@ class ScanTest(unittest.TestCase):
                 oa.ask_kind({"header": header, "question": question}), kind
             )
 
+    def test_the_marker_matches_wherever_the_reworded_ask_carries_it(self):
+        for header, question in (
+            ("Review", "Heads up [integrity:suppression]: 8 hits, keep any?"),
+            ("Review [integrity:suppression]", "Keep the two hits?"),
+            (
+                "Integrity",
+                "A `swallowed-exception` and a suppression came up "
+                "[integrity:suppression]: keep?",
+            ),
+        ):
+            self.assertEqual(
+                oa.ask_kind({"header": header, "question": question}),
+                "suppression",
+            )
+
     def test_a_question_naming_no_kind_or_several_is_no_ask(self):
         for question in (
             "Keep the integrity scan's boilerplate asks quiet?",
