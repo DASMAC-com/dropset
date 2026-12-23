@@ -191,9 +191,13 @@ brief:
 1. **`op` at any command position** — after `env`, `sudo`, `xargs`,
    `find -exec`, a control operator, inside a `-c` payload, `eval` or a
    command substitution. An agent never types `op`: the make targets
-   carry the `op run` the collectors and the keyed frontend need.
+   carry the `op run` the collectors and the keyed frontend need, and run
+   keyless in an agent shell ("The agent-shell marker" below).
 1. Any `SSH_AUTH_SOCK`, `OP_SESSION_*` or `OP_SERVICE_ACCOUNT_TOKEN`
-   assignment, `ssh-add`, `ssh-keygen -Y sign`, and `--session`.
+   assignment, `ssh-add`, `ssh-keygen -Y sign`, and `--session`; and the
+   agent-shell marker, `unset CLAUDECODE`, `env -u CLAUDECODE` and any word
+   beginning `CLAUDECODE=` ("The agent-shell marker" below), with no escape
+   marker.
 1. The **mainnet signers**, which sign through the 1Password SSH agent:
    `make tui-mainnet`; `make teardown` (or `dropset-teardown`) with a
    non-localnet `--rpc-url`, in `ARGS` or the environment; `dropset-tui`
@@ -238,6 +242,32 @@ prompt**: a signing request from any process names the key and the
 requesting process, and the operator refuses it. The literal
 inline-code spellings (`python3 -c`, `sh -c` and the like) have a
 separate, partial backstop, "The inline-code deny rules" below.
+
+### The agent-shell marker
+
+A make recipe is the one place the guards cannot see inside, so the recipes
+that call `op run` read the marker themselves: the root `Makefile`'s
+`AGENT_SHELL` is non-empty when `CLAUDECODE` is. In an agent shell `frontend`
+and `frontend-localnet` run a bare `pnpm dev` and say so, `collectors-up` (and
+so `demo`) brings up the keyless services, skips `op run` and prints the keyed
+banner with an agent-shell reason, and `frontend-keyed-check` refuses with a
+nonzero exit. Every recipe that calls `op run` carries this gate; no lint
+enforces it on a future one. The variable is Claude Code's to set, so the hook
+denies clearing or setting it, `make CLAUDECODE= …` included, which overrides
+the environment inside make and would defeat `refuse-agent-shell` too. A test
+that needs it set does so in-process. The gate needs no wiring, so a session
+without the hook still has it.
+
+Known limits, stated and not fixed: an agent's shell that carries no
+`CLAUDECODE` (an MCP tool that shells out, another harness, a shell an agent
+starts with `tmux new`, `screen` or `open -a Terminal`), `env -i` and `exec -c`,
+which clear the whole environment, a clearing shape the tokenizer misreads, a
+script that clears it, and a make override of a recipe variable (`FRONTEND_OP=`,
+`KEYED_UP=`, `-f`); there the operator's refusal of the 1Password prompt holds.
+`AGENT_SHELL` itself is an `override` that reads the marker's origin too, so a
+command-line or `MAKEFLAGS` value, even an empty one, still counts as an agent
+shell, and `make -e` does not beat it. A target run through a `!` command in a
+session is an agent shell and runs keyless.
 
 ## Wiring the private-key guard
 

@@ -31,7 +31,9 @@ key rides the query string), with `RPC_PROVIDER_ORIGIN` beside them,
 behind the app's own `POST /api/rpc` and, once `RPC_RELAY=1` turns it
 on, the websocket relay `GET /api/rpc/ws`, and
 `make frontend-keyed-check` is the operator's keyed run that confirms
-none of it reaches a browser. No agent session holds that key. The
+none of it reaches a browser. No agent session holds that key: the frontend
+targets run keyless in an agent shell, and the keyed check refuses there
+(`guard-hooks-edit-attribution-keys.md` → "The agent-shell marker"). The
 placeholders, the selector's rules and the Vercel variables live in
 `frontend/.env.example`. `GET /api/rpc/ws-spike` exists only for the
 websocket upgrade spike (probed by `frontend/scripts/ws-spike-probe.mjs`);
