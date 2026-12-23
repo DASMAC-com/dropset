@@ -7,7 +7,8 @@ hook imports stays small.
 ``.claude/config/dev.manifest.json`` holds one row per key of the untracked
 ``dev.toml`` (read by ``dev_config.py``): its kind, default, whether it is
 required, whether it is ``pinned`` (read once, by the launcher) and a one-line
-``desc`` the template prints. Launcher-set session state stays keyed by
+``desc`` the template prints; an optional ``hint`` replaces the kind's
+placeholder on its template line. Launcher-set session state stays keyed by
 environment name, in the manifest's ``environment`` list, and ``retired``
 lists the environment names the shell profile set before the config moved to
 the file.
@@ -18,7 +19,7 @@ the file.
   literal key anywhere, and, in a file importing the module, any ``get`` /
   ``require`` call (bare, aliased or on an instance) whose literal key starts
   with a manifest section; every key a ``dev_config.py shell`` / ``get``
-  command names in the shell init or a skill; and every literal key of a
+  command names in the shell init, the Makefile or a skill; and every literal key of a
   ``_dropset_cfg`` call in the shell init, its backslash continuations joined.
   Any other call split across lines is not seen; a non-config call shaped
   like one (``d.get("models.x")``) in an importing file reports an unknown
@@ -45,7 +46,9 @@ another key holds that value), ``unset``, ``default``, ``differs from
 default``, ``set`` (no default) or ``retired`` (a warning); then each key the
 file sets that no row names, as ``UNTRACKED`` (an unknown table named once,
 not walked, and any name segment that is not a plain lowercase name masked,
-since a rate table's keys are model ids). Only a knob or toggle value is
+since a rate table's keys are model ids), and each key set only under a retired
+alias as ``ALIASED: old is read as new; rename it`` (a warning, no failure).
+Only a knob or toggle value is
 printed, beside its default; a model id, a rate, a coordinate, a guard name or
 a Linear id shows its status alone. For each retired or untracked key set,
 the manifests of the worktrees under the base checkout say which still read
@@ -63,10 +66,12 @@ A file the profile sources is not followed. Names only, never a value.
 
 ``compare --json`` prints one object instead, for the upkeep pass's ``config``
 step: ``line`` (leading with any missing row or profile name), ``missing``,
-``untracked``, ``retired``, ``profile``, ``dead`` (the retired or untracked
+``untracked``, ``retired``, ``profile``, ``aliased`` (a list of ``{old, new,
+value}``, one per key the file sets only under a retired name; ``value`` is
+TOML text for a knob or toggle, else null), ``dead`` (the retired or untracked
 keys no checkout reads, which ``dev_config.py drop`` may delete) and ``held``
-(the others, each with the worktrees reading it), or ``line`` and ``error`` for an
-unreadable file.
+(the others, each with the worktrees reading it), or ``line`` and ``error`` for
+an unreadable file, which carries no ``aliased``.
 
 Exit 0 clean, 1 drift (check), or a missing required row, an untracked key, an
 unreadable file or a profile that sets a manifest name (compare), 2 on an unreadable or malformed
