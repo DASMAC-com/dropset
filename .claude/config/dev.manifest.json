@@ -816,6 +816,7 @@
       "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
       "default": null,
       "desc": "The 1Password account launch-time secret reads use",
+      "hint": "\"<account>.1password.com\"",
       "key": "secrets.onepassword_account_ref",
       "kind": "secret-ref",
       "pinned": true,

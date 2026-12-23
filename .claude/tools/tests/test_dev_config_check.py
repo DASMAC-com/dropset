@@ -135,6 +135,7 @@ class Tree:
             "tool": Path(".claude/tools/reader.py"),
             "skill": Path(".claude/skills/team/SKILL.md"),
             "tuning": dcc.TUNING_DOC,
+            "make": dcc.MAKE_FILES[0],
         }
         texts = {"template": self.generated(), "shell": SHELL, "tool": TOOL}
         texts["tuning"] = tuning_text(rows if rows is not None else ROWS)
@@ -210,6 +211,26 @@ class StaticTest(unittest.TestCase):
         code, out = self.static(
             tool=TOOL + "# _dropset_claude, DROPSET_X and .DS_Store are fine\n"
         )
+        self.assertEqual(code, 0, out)
+
+    def test_a_makefile_read_counts_and_an_unknown_key_there_fails(self) -> None:
+        recipe = "\t$(shell python3 .claude/tools/dev_config.py get {})\n"
+        code, out = self.static(make=recipe.format("fleet.nonexistent"))
+        self.assertEqual(code, 1)
+        self.assertIn("unknown key: fleet.nonexistent (Makefile:1)", out)
+        # A key read only there is no longer a stale row.
+        rows = rows_with("gate.slots", desc="The gate.slots test row")
+        shell = SHELL.replace("gate.slots ", "")
+        code, out = self.static(rows, shell=shell, make=recipe.format("gate.slots"))
+        self.assertEqual(code, 0, out)
+
+    def test_a_row_hint_replaces_the_kind_placeholder_in_the_template(self) -> None:
+        hint = '"<account>.1password.com"'
+        rows = rows_with("secrets.linear_api_key_ref", hint=hint)
+        text = Tree(self.root, rows).generated()
+        self.assertIn(f"# linear_api_key_ref = {hint}", text)
+        self.assertNotIn("op://<vault>", text)
+        code, out = self.static(rows)
         self.assertEqual(code, 0, out)
 
     def test_unknown_getter_key(self) -> None:
@@ -791,6 +812,45 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("unknown:", out)
         self.assertIn("differs from default: gate.slots = 9", out)
+
+    def test_a_key_set_only_under_an_alias_is_reported_with_its_value(self) -> None:
+        rows = [
+            {**row, "aliases": ["gate.old_slots"]}
+            if row["key"] == "gate.slots"
+            else row
+            for row in ROWS
+        ]
+        self.tree.write_manifest(rows)
+        text = FILE.replace("slots = 9", "old_slots = 9")
+        text += '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text)
+        self.assertIn("ALIASED: gate.old_slots is read as gate.slots", out)
+        code, out = self.live(text, "--json")
+        entry = json.loads(out)["aliased"]
+        self.assertEqual(
+            entry, [{"old": "gate.old_slots", "new": "gate.slots", "value": "9"}]
+        )
+        # Once the new name is set the alias is no longer reported.
+        code, out = self.live(
+            text.replace("old_slots = 9", "old_slots = 9\nslots = 9"), "--json"
+        )
+        self.assertEqual(json.loads(out)["aliased"], [])
+
+    def test_an_aliased_model_id_is_reported_without_its_value(self) -> None:
+        rows = [
+            {**row, "aliases": ["models.old_advisor"]}
+            if row["key"] == "models.advisor"
+            else row
+            for row in ROWS
+        ]
+        self.tree.write_manifest(rows)
+        text = FILE.replace("advisor =", "old_advisor =")
+        text += '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text, "--json")
+        entry = json.loads(out)["aliased"]
+        self.assertEqual(entry[0]["old"], "models.old_advisor")
+        self.assertIsNone(entry[0]["value"])
+        self.assertNotIn("secret-model-name", out)
 
     def test_a_mistyped_rate_table_never_prints_a_model_id(self) -> None:
         text = FILE + '\n[models.rate]\n"vendor.model-v1:0" = { input = 1.0 }\n'

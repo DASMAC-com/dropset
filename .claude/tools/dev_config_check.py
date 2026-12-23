@@ -97,6 +97,8 @@ DESC_MAX = 72
 #: taplo's column width (`cfg/taplo.toml`): no generated line passes it.
 WIDTH = 80
 SHELL_FILES = (Path(".claude/shell/init.zsh"),)
+#: Build files whose recipes call the reader (a default read from the config).
+MAKE_FILES = (Path("Makefile"),)
 #: Where a pinned key may be read: the launcher builds the launch there.
 LAUNCHER_FILES = SHELL_FILES
 #: The one named, read-only exception to the pinned rule, by tool and key: the
@@ -284,6 +286,11 @@ def scan(root: Path, manifest: Manifest) -> Reads:
         for n, line in _joined(_lines(root / rel, "#")):
             for key in _cli_keys(line, (CLI_CALL, SHELL_CALL)):
                 reads.getter(key, f"{rel}:{n}")
+    for rel in MAKE_FILES:
+        if (root / rel).exists():
+            for n, line in _joined(_lines(root / rel, "#")):
+                for key in _cli_keys(line):
+                    reads.getter(key, f"{rel}:{n}")
     for directory in PYTHON_DIRS:
         for path in sorted((root / directory).glob("*.py")):
             if path.name in NOT_READERS:
@@ -429,6 +436,7 @@ FILLS = {
     '"<UUID>"': '"00000000-0000-0000-0000-000000000000"',
     '"<model ID>"': '"model"',
     '"op://<vault>/<item>/<field>"': '"op://vault/item/field"',
+    '"<account>.1password.com"': '"example.1password.com"',
 }
 COMMENTED_KEY = re.compile(r"# ([a-z_][a-z0-9_]*) = (.+)")
 COMMENTED_TABLE = re.compile(r"# (\[.*\])")
@@ -467,7 +475,7 @@ def _status(raw: dict, row: dc.Row) -> str:
     return "No default"
 
 
-def _body(key: str, row: dc.Row) -> list[str]:
+def _body(key: str, row: dc.Row, hint: str | None = None) -> list[str]:
     name = key.rpartition(".")[2]
     if row.default is not None:
         if not isinstance(row.default, (bool, int, float, str)):
@@ -478,7 +486,7 @@ def _body(key: str, row: dc.Row) -> list[str]:
     if row.kind == dc.RATE_TABLE:
         fields = (f"# {f} = {HINTS[dc.KNOB]}" for f in sorted(dc.RATE_FIELDS))
         return [f'# [{key}."{MODEL_HINT}"]', *fields]
-    return [f"# {name} = {HINTS[row.kind]}"]
+    return [f"# {name} = {hint or HINTS[row.kind]}"]
 
 
 def generate(manifest: Manifest) -> str:
@@ -499,7 +507,7 @@ def generate(manifest: Manifest) -> str:
         lines = _comment(f"{desc}. {status}." if status else desc)
         if raw.get("note"):
             lines += _comment(f"Note: {raw['note']}")
-        blocks[-1] += lines + _body(key, row)
+        blocks[-1] += lines + _body(key, row, raw.get("hint"))
     head = [*(f"# {line}" for line in HEADER), ""]
     return "\n".join(head + ["\n".join(b) + "\n" for b in blocks]).rstrip("\n") + "\n"
 
@@ -681,6 +689,28 @@ def compare_report(
     return lines, _leaves(data, known)
 
 
+def aliased_keys(
+    manifest: Manifest, config: dc.DevConfig
+) -> list[tuple[str, str, str | None]]:
+    """``(old, new, value)`` per key the file sets only under a retired alias.
+
+    ``value`` is the TOML text of a knob or toggle, which `set` can write under
+    the new name; any other kind is ``None``, never printed (a model id or a
+    secret reference), so the rename is the operator's by hand."""
+    data = config.data()
+    out = []
+    for key, row in sorted(manifest.rows.items()):
+        if key in manifest.retired_rows or dc._lookup(data, key)[0]:
+            continue
+        for alias in row.aliases:
+            found, value = dc._lookup(data, alias)
+            if found:
+                shown = dc.toml_value(value) if row.kind in SHOWN else None
+                out.append((alias, key, shown))
+                break
+    return out
+
+
 def worktree_readers(keys: list[str], worktrees: Path) -> dict[str, list[str]]:
     """Per key, the worktrees whose manifest holds it un-retired.
 
@@ -783,6 +813,7 @@ def _compare(args, root: Path, manifest: Manifest, env) -> int:
             raise dc.DevConfigError(f"profile {args.profile} is not a file")
         profile = profile_names(manifest, paths)
         lines, untracked = compare_report(manifest, config)
+        aliased = aliased_keys(manifest, config)
     except dc.DevConfigError as err:
         if args.json:
             line = f"config: unreadable: {err}"
@@ -805,6 +836,8 @@ def _compare(args, root: Path, manifest: Manifest, env) -> int:
         lead += f"PROFILE SETS {', '.join(profile)}; " if profile else ""
         out = {"line": f"config: {lead}{summary}", "missing": missing}
         extra = {"untracked": untracked, "retired": retired, "profile": profile}
+        # Each key set only under a retired name; `value` is null when withheld.
+        extra["aliased"] = [{"old": o, "new": n, "value": v} for o, n, v in aliased]
         # What `drop` may delete (no checkout reads it) and what holds the rest.
         named = [k for k in retired + untracked if "<key>" not in k]
         readers = worktree_readers(named, args.worktrees or default_worktrees())
@@ -817,6 +850,8 @@ def _compare(args, root: Path, manifest: Manifest, env) -> int:
     for x in lines:
         tail = f" = {x.shown}" if x.shown else ""
         print(f"{x.status}: {x.key}{tail} -- {x.desc}")
+    for old, new, _ in aliased:
+        print(f"ALIASED: {old} is read as {new}; rename it")
     for key in untracked:
         print(f"UNTRACKED: {key}")
     for name in profile:
