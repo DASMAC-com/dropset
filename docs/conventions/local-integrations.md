@@ -66,6 +66,15 @@ topic:
 - [`headless-browser.md`](headless-browser.md) — driving a headless
   browser.
 
+## Who writes the dev config
+
+A dev config value is written only through
+`python3 .claude/tools/dev_config.py set KEY VALUE`. The auditor's start-up
+ask writes a suggested value on its tick, and only then. A value the operator
+states first-hand, on any day, is run through the same `set` by the
+base-checkout role whose tab it was said in (the auditor, the scheduler or the
+curator). A worktree session never runs `set`: it messages the scheduler.
+
 ## The headroom hook (advisory, opt-in)
 
 `.claude/hooks/skill_size_headroom.py` is a `PostToolUse` hook, not a guard:

@@ -350,14 +350,25 @@ ask:
   `store_absent` of true is said and offers none.
 - **Memories**, from step 3: the whole store, each verdict with its fact beside
   the name.
-- **Knob suggestions**, from the digest's `## Daily questions` section
-  (`read_result.py <digest> --section '^Daily questions$'`): each
-  `suggest <knob>: <current> -> <value> (...)` line is one `knob` item (no
-  upkeep id: its label is the knob name, its text the line), in a `knob`
-  question of its own. A tick **applies nothing**: it means the operator will
-  set the value by hand in the dev config, which the analyst says until the
-  design on writing ticked values lands; `recheck` skips it. A change larger
-  than a knob is filed as a task through `hand`. No suggestion line, no item.
+- **Knob suggestions**: each `suggest <knob>: <current> -> <value> (...)` line
+  of the digest's `## Daily questions` section
+  (`read_result.py <digest> --section '^Daily questions$'`), and any value for
+  a dev config key you have data or a reason for on your own judgment, is one
+  `knob` item (no upkeep id: its label is the knob name), in a `knob` question
+  of its own, one tick each. Its text carries the key, its current value, the
+  suggested value, the evidence (the figure and its sample) and what the change
+  is expected to do, never a bare line. A Planning size suggestion always
+  carries "the cost of a shorter document is not measured: with too little in
+  it, sessions spend turns searching tasks instead". A count with no proposed
+  change (cold runs, flakes) is no item. `recheck` skips it. No suggestion, no
+  item.
+- **The planning brief**: a finding that wants a new config key, or two keys
+  moved together, is never a tick. It is one proposal line with its evidence in
+  the day's planning brief, filed as an `[Architect/Bedrock] Claude:` issue in
+  Backlog through `linear-task`: at most one a day, none on a day with no
+  proposal; while an earlier brief is still unstarted, append the day's lines
+  to it (`linear_issue.py append`). A failed filing is said in the ask's
+  report, and nothing else is filed. Few are expected.
 
 Then **one `AskUserQuestion` call**: one `multiSelect` question per kind with
 an item in it (none for an empty kind), one option per item, its label the
@@ -391,8 +402,13 @@ returns with the next pass if it still holds:
   included.
 - **`operator`**: show the item's exact step; the tick means the operator has
   done it.
-- **`knob`**: say the knob, its current and suggested values; the tick means the
-  operator will set it by hand. Nothing is run.
+- **`knob`**: first read the key's value now (`dev_config.py get KEY`); when it
+  differs from the item's current value (it moved since the digest), print both
+  and write nothing. Otherwise run `dev_config.py set KEY VALUE` (the tool's
+  `.claude/tools/` path) and print its one line. A refusal (a wrong type
+  included) is printed and the item stops: never edit the file another way,
+  never retry with another value. An unticked knob is never written: there is
+  no self-tuning.
 - **`hand`**: one `SendMessage` to the curator, one line per ticked item to file
   as a task or chore. The analyst files nothing for it.
 - **`failed`**, last: run its `command`, `upkeep.py step NAME`, unarmed in this

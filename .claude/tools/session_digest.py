@@ -195,22 +195,9 @@ ISSUE_ROLES = frozenset({"task", "architect", "chore"})
 # (`<n>.claude`, beside the substrate marker); a launch with no flag has no kind.
 KIND_CLAUDE = "claude"
 KIND_PRODUCT = "product"
-# The dev config keys the digest records the value in force of, once a day.
-KNOB_KEYS = (
-    "breakdown.pr_target_lines_claude",
-    "breakdown.pr_target_lines_product",
-    "review.opening_rebase",
-    "cycle.scheduler_prefix_tokens",
-    "cycle.curator_prefix_tokens",
-    "planning.section_max_bytes",
-    "planning.total_max_bytes",
-    "fleet.total",
-    "gate.max_queued_remote_runs",
-    "spec.max_lines",
-    "spec.max_open_items",
-    "spec.max_rounds",
-    "spec.max_ticks",
-)
+# The manifest kinds whose value the digest records once a day, so a change
+# shows as two days' values differing.
+KNOB_KINDS = (dev_config.KNOB, dev_config.TOGGLE)
 # Records the harness writes around a local command; never the bootstrap.
 LOCAL_COMMAND_MARKERS = ("<local-command-stdout>", "<local-command-caveat>")
 
@@ -434,12 +421,23 @@ def read_launch(base: Path, issue: str | None) -> dict:
     return launch
 
 
-def knob_values(read=None) -> dict:
-    """The value in force of each :data:`KNOB_KEYS` dev config key, a missing
-    key as its manifest default; ``None`` for a key the manifest does not (yet)
-    know or a config that cannot be read."""
+def knob_keys(manifest: Path | None = None) -> tuple[str, ...]:
+    """Every manifest row of a kind in :data:`KNOB_KINDS`, read from the
+    manifest and never from a second list; empty when it cannot be read."""
+    try:
+        rows = dev_config.load_manifest(manifest or dev_config.default_manifest())
+    except dev_config.DevConfigError:
+        return ()
+    return tuple(key for key, row in rows.items() if row.kind in KNOB_KINDS)
+
+
+def knob_values(read=None, keys: tuple[str, ...] | None = None) -> dict:
+    """The value in force of each knob or toggle manifest key (:func:`knob_keys`
+    unless ``keys`` is given), a missing key as its manifest default; ``None``
+    for a key the manifest does not (yet) know or a config that cannot be
+    read."""
     values: dict = {}
-    for key in KNOB_KEYS:
+    for key in knob_keys() if keys is None else keys:
         try:
             values[key] = (read or dev_config.get)(key)
         except (dev_config.DevConfigError, KeyError, ValueError):
