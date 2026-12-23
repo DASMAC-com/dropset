@@ -316,7 +316,8 @@ def task_agents(ctx: Context) -> Answer | None:
     # calm ones. A target above every level seen is no evidence.
     if any(max(calm) < k <= current and k not in calm for k in usable):
         return _suggest(a, current, max(calm))
-    if share >= WAIT_SHARE and max(calm) >= current - 1:
+    hot_above = any(k > current and k not in calm for k in usable)
+    if share >= WAIT_SHARE and max(calm) >= current - 1 and not hot_above:
         return _suggest(a, current, current + 1)
     return a
 
@@ -750,8 +751,8 @@ def fleet_reserve_gb(ctx: Context) -> Answer | None:
     if physical and configured is not None:
         needed = max(1, math.ceil(physical - peak))
         if needed < configured:
-            shown = ctx.knobs[RESERVE_KEY]
-            return _suggest(a, f"{shown:g}" if shown is not None else "unset", needed)
+            unset = gt._num(ctx.knobs[RESERVE_KEY]) is None
+            return _suggest(a, "unset" if unset else f"{configured:g}", needed)
     return a
 
 

@@ -373,6 +373,49 @@ class CiAndMachineQuestions(unittest.TestCase):
             dq.task_agents(gate_ctx(sessions, **{dq.AGENTS_KEY: 16})).enough
         )
 
+    def test_task_agents_never_rise_into_a_hot_level(self):
+        calm = [
+            caused(f"c{i}", remote_checks=400, forced=[(15, 0.1)]) for i in range(5)
+        ]
+        hot = [
+            caused(f"h{i}", remote_checks=400, forced=[(17, 1.0), (17, 1.0)])
+            for i in range(5)
+        ]
+        a = dq.task_agents(gate_ctx(calm + hot, **{dq.AGENTS_KEY: 16}))
+        self.assertIsNone(a.suggestion)
+
+    def test_a_key_with_no_value_prints_nothing_but_an_unset_reserve_answers(self):
+        sessions = [caused(f"s{i}") for i in range(5)]
+        found = dq.answers(gate_ctx(sessions, **{dq.SLOTS_KEY: None}))
+        self.assertNotIn(dq.SLOTS_KEY, {a.knob for a in found})
+        waits = [{"memory_refusals": 6, "peak_in_use_gib": 60}]
+        a = dq.fleet_reserve_gb(
+            gate_ctx(waits=waits, physical=64, **{dq.RESERVE_KEY: None})
+        )
+        self.assertEqual(
+            (a.suggestion["current"], a.suggestion["suggested"]), ("unset", 4)
+        )
+
+    def test_the_load_limit_needs_five_green_gates_as_well_as_holds(self):
+        g = gates(4, outcome="green", load1=12, cores=16)
+        a = dq.fleet_cpu_load_max(
+            gate_ctx(gates=g, waits=[{"load_holds": 6}], **{dq.LOAD_KEY: 8})
+        )
+        self.assertFalse(a.enough)
+
+    def test_the_reserve_needs_a_measured_peak(self):
+        a = dq.fleet_reserve_gb(
+            gate_ctx(waits=[{"memory_refusals": 6}], physical=64, **{dq.RESERVE_KEY: 8})
+        )
+        self.assertFalse(a.enough)
+
+    def test_facts_print_under_the_answer_and_are_recorded(self):
+        sessions = [caused(f"s{i}", lane_lock=100) for i in range(5)]
+        waits = [{"causes": [{"dimension": "lock", "cause": "cargo", "seconds": 600}]}]
+        a = dq.cargo_pool_lanes(gate_ctx(sessions, waits=waits, **{dq.LANES_KEY: 2}))
+        self.assertEqual(a.lines()[1], "  - lock wait by build command: cargo 10 min")
+        self.assertEqual(dq.record([a])[0]["facts"], a.facts)
+
 
 class Wiring(unittest.TestCase):
     def test_render_prints_the_section_and_the_twin_keeps_the_record(self):
