@@ -113,8 +113,6 @@ perm_debounce_seconds = 5
 # advisor = "<model ID>"
 # The model ID of the background tier. No default.
 # background = "<model ID>"
-# The model tier a Claude: task launch runs on
-claude_task_tier = "executor"
 # The model ID of the executor tier. Required, no default.
 # executor = "<model ID>"
 # The model ID of the helper tier. Required, no default.
@@ -165,6 +163,18 @@ max_open_items = 8
 max_rounds = 8
 # The most unticked boxes one spec round may ask
 max_ticks = 20
+
+[tier]
+# Tier a chore launches on
+chore = "helper"
+# Tier a plan agent launches on
+plan = "advisor"
+
+[tier.task]
+# Tier of a Claude task whose token names none
+claude = "executor"
+# Tier of a product task whose token names none
+product = "executor"
 
 [timeouts]
 # Seconds a dispatched tab waits for its secrets hand-off

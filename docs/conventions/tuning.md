@@ -10,7 +10,7 @@ Every key is read at its next use, save those a session fixes at launch, which
 reach a session only at its next launch: the three `cargo_pool` keys
 (`cargo_pool.lanes`, `cargo_pool.build_jobs` and `cargo_pool.enabled`, all read
 by the shell init file), `session.autocompact_window`, `bedrock.region`,
-`models.claude_task_tier` and the `fleet.n_agents` keys.
+the four `tier` keys and the `fleet.n_agents` keys.
 
 `dev_config.py check` fails when a live knob or toggle row has no line in the
 section, and when a line names a key the manifest no longer lists, so a key
@@ -71,8 +71,6 @@ digest table), or "no figure" when none does.
   yellow; no figure.
 - `iterm.tab_promote_minutes`: minutes a tab waits before promotion; no
   figure.
-- `models.claude_task_tier`: the tier a Claude task runs on; the cost per
-  Claude task; the digest's Claude share table.
 - `node.deployed`: set after the node's first deploy so the revert check
   binds; no figure.
 - `planning.section_max_bytes`: bytes at which a Planning section is marked
@@ -93,6 +91,15 @@ digest table), or "no figure" when none does.
   same figure and question.
 - `spec.max_ticks`: unticked boxes one spec round may ask; the same figure
   and question.
+- `tier.chore`: the tier a chore launches on; the cost per chore; the
+  digest's tier tables.
+- `tier.plan`: the tier a plan agent launches on; the cost per plan session;
+  the digest's tier tables.
+- `tier.task.claude`: the tier of a Claude task whose token names none (the
+  old `models.claude_task_tier` reads as its alias); the cost per Claude task;
+  the digest's Claude share table.
+- `tier.task.product`: the tier of a product task whose token names none; the
+  cost per product task; the digest's tier tables.
 - `timeouts.handoff_read_s`: seconds a tab waits for its secrets; no figure.
 - `timeouts.op_read_s`: seconds a launch-time 1Password read may wait; no
   figure.

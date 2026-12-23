@@ -2312,24 +2312,51 @@ _dropset_resume_tier() {
 }
 
 # Internal: the model tier a NEW task launch of substrate $1 takes. Prints
-# `executor` or `helper`; non-zero refuses the launch. Only a `[Task/Bedrock]`
-# title carrying `Claude:` (`_dropset_launch_claude`, set by `issue`) reads
-# `models.claude_task_tier` (unset is executor); any other task is executor.
-# A `[Task/Anthropic]` title stays on the executor: on the subscription a
-# review agent naming no model runs the session's own tier.
+# `executor` or `helper`; non-zero refuses the launch. The token's third part
+# (`_dropset_launch_tier`, set by `issue` from `[Task/Bedrock/Helper]`) wins on
+# either substrate. Otherwise a `Claude:` title (`_dropset_launch_claude`)
+# reads `tier.task.claude` (alias `models.claude_task_tier`) and any other task
+# `tier.task.product`; both default to the executor. The Claude default's
+# `helper` holds only on Bedrock: on the subscription a review agent naming no
+# model runs the session's own tier.
 _dropset_task_tier_pick() {
-  if [[ "$_dropset_launch_claude" != yes || "$1" != bedrock ]]; then
-    print -r -- executor
-    return 0
+  local tier_task_claude tier_task_product pick key=tier.task.product
+  _dropset_cfg tier.task.claude tier.task.product || return 1
+  if [[ -n "$_dropset_launch_tier" ]]; then
+    pick="$_dropset_launch_tier" key='the issue token'
+  elif [[ "$_dropset_launch_claude" == yes ]]; then
+    pick="${tier_task_claude:-executor}" key=tier.task.claude
+    [[ "$1" == bedrock ]] || pick=executor
+  else
+    pick="${tier_task_product:-executor}"
   fi
-  local models_claude_task_tier
-  _dropset_cfg models.claude_task_tier || return 1
-  case "${models_claude_task_tier:-executor}" in
-    executor | helper) print -r -- "${models_claude_task_tier:-executor}" ;;
+  case "$pick" in
+    executor | helper) print -r -- "$pick" ;;
     *)
-      print -ru2 -- "issue: models.claude_task_tier" \
-        "('$models_claude_task_tier') must be executor or helper —" \
+      print -ru2 -- "issue: $key ('$pick') must be executor or helper —" \
         'refusing to launch.'
+      return 1
+      ;;
+  esac
+}
+
+# Internal: the model tier a fixed-tier role ($1: `chore` or `plan`) launches
+# on, from `tier.chore` / `tier.plan`. Prints `advisor`, `executor` or `helper`;
+# non-zero refuses the launch. The role's marker file still reads `helper` for a
+# chore and `advisor` for a plan thread whatever the key says: it names the
+# role to a reopen, not the model.
+_dropset_role_tier() {
+  local tier_chore tier_plan pick
+  _dropset_cfg tier.chore tier.plan || return 1
+  case "$1" in
+    chore) pick="${tier_chore:-helper}" ;;
+    *) pick="${tier_plan:-advisor}" ;;
+  esac
+  case "$pick" in
+    advisor | executor | helper) print -r -- "$pick" ;;
+    *)
+      print -ru2 -- "issue: tier.$1 ('$pick') must be advisor, executor or" \
+        'helper — refusing to launch.'
       return 1
       ;;
   esac
@@ -2823,10 +2850,12 @@ _dropset_issue_launch() {
   # `**Servers**:` line). A NEW launch's record is the body's names then the
   # typed words; any record left by a launch that never started goes.
   local _dropset_launch_claude=no _dropset_launch_estimate='' w
+  local _dropset_launch_tier=''
   local -a body_words=()
   for w in "${(@)words[3,-1]}"; do
     case "$w" in
       claude) _dropset_launch_claude=yes ;;
+      tier=helper | tier=executor) _dropset_launch_tier="${w#tier=}" ;;
       est=<->) _dropset_launch_estimate="${w#est=}" ;;
       servers=*) body_words=(${(s:,:)${w#servers=}}) ;;
     esac
@@ -3198,7 +3227,9 @@ _dropset_chore_start() {
       "— launch it with \`issue <n>\`"
     return 1
   fi
-  { read -r model; read -r substrate; } <<< "$(_dropset_tier helper "$2")"
+  local tier
+  tier="$(_dropset_role_tier chore)" || return 1
+  { read -r model; read -r substrate; } <<< "$(_dropset_tier "$tier" "$2")"
   [[ -n "$substrate" ]] || return 1
   _dropset_substrate_enter "$substrate" 'issue' || return 1
   if [[ "$substrate" == bedrock ]] && ! _dropset_model_probe "$model"; then
@@ -3905,7 +3936,9 @@ _dropset_architect_start() {
       "and its substrate — launch it with \`issue <n>\`"
     return 1
   fi
-  { read -r model; read -r substrate; } <<< "$(_dropset_tier advisor "$2")"
+  local tier
+  tier="$(_dropset_role_tier plan)" || return 1
+  { read -r model; read -r substrate; } <<< "$(_dropset_tier "$tier" "$2")"
   [[ -n "$substrate" ]] || return 1
   _dropset_substrate_enter "$substrate" 'issue' || return 1
   # Recorded so `issue <n>` and `fleet go` bring the thread back on its own

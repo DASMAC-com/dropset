@@ -13,7 +13,9 @@ launchable title carries one.
 
 It prints ``<verb> <substrate>``, plus a word ``claude`` when the title is
 ``Claude:`` work (``issue_title.is_claude``; the launcher records it as the
-launch's flag), for a task a word ``est=<n>`` when the issue body carries its
+launch's flag), a word ``tier=<helper|executor>`` when a Task token names its tier
+(``[Task/Bedrock/Helper]``; a third part on any other verb, or an unknown
+one, refuses), for a task a word ``est=<n>`` when the issue body carries its
 ``**Estimate**: ~<n> changed lines`` line (the launcher records it beside the
 flag, and the session record stores it) and a last ``servers=<name>,<name>``
 word when the body carries a ``**Servers**:`` line (the launcher copies it into
@@ -102,9 +104,26 @@ def token(title: str) -> tuple[str, str, str] | str | None:
     found = issue_title.lead(title)
     if found is None:
         return None
+    if (
+        found.tier
+        and not found.tier_ok
+        and found.substrate in issue_title.TOKEN_SUBSTRATES
+    ):
+        return (
+            f"the title's {found.text} carries a tier part that only a Task "
+            "token takes, as `Helper` or `Executor` (`[Task/Bedrock/Helper]`)"
+            " — fix the title"
+        )
     if not found.is_launch:
         return f"the title leads with {found.text}, not a launch token — fix the title"
     return (found.verb, found.substrate, found.text)
+
+
+def tier_of(title: str) -> str:
+    """The tier part a launch title's token names (``helper`` or
+    ``executor``), ``""`` when it names none."""
+    found = issue_title.lead(title)
+    return found.tier if found is not None and found.is_launch else ""
 
 
 def issue_line(title: str) -> tuple[str, str] | str:
@@ -226,6 +245,8 @@ def run(
     words = [verb, substrate]
     if issue_title.is_claude(title):
         words.append("claude")
+    if tier_of(title):
+        words.append(f"tier={tier_of(title)}")
     if verb == "task":
         estimate = estimate_of(body)
         if estimate is not None:

@@ -16,8 +16,11 @@ definitions are written; other docs cite it.
 | (none)  | scheduler   | the board   | dispatch             | advisor            |
 | (none)  | auditor     | the digest  | trim batches, purges | executor           |
 
-A task agent runs on the executor tier, and on the helper tier only where the
-`Claude:` task tier knob says so, once that knob is in the tree. The token
+A task agent runs on the executor tier by default. It runs on the helper tier
+where the tier keys say so (`tier.task.product`, `tier.task.claude`) or where
+its own token names `Helper` as a third part (`[Task/Bedrock/Helper]`), the
+**tier part**, which is for a task with very little in it and carries a
+`**Tier**:` rationale line in the brief. The token
 `Plan` is the name the issue token will carry; until the code changes, the
 token and skill still read `[Architect/…]` and `architect`, and the auditor
 is the session the `analyze` skill runs today, still called the analyst there.

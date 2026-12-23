@@ -121,7 +121,9 @@ returns. A retitle **never changes** the leading
 from the current one unless `--retoken` is passed. The curator's path,
 `ratify_staged.py approve --title`, has no `--retoken` flag. A token
 the body contradicts is a **retoken proposal** instead (below): the two
-writes stay separate.
+writes stay separate. A **tier part** (`[Task/Bedrock/Helper]`) is such a
+retoken too, ticked by the operator with the body's `**Tier**:` rationale
+line shown beside it; `retoken --tier` refuses a body without the line.
 
 **Retoken on the tick.** The curator writes a leading-token change only on the
 operator's tick of a `retoken` proposal in its batch ask — never unprompted, a

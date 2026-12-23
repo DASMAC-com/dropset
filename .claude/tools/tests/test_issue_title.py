@@ -88,6 +88,38 @@ class LeadTest(unittest.TestCase):
         self.assertEqual(it.build_token("task", "bedrock"), "[Task/Bedrock]")
         self.assertEqual(it.build_token("Operator"), "[Operator]")
 
+    def test_the_tier_part_is_the_task_verbs_only(self) -> None:
+        found = it.lead("[Task/Bedrock/helper] x")
+        self.assertEqual((found.tier, found.is_launch), ("helper", True))
+        for title in ("[Chore/Bedrock/Helper] x", "[Task/Bedrock/Advisor] x"):
+            with self.subTest(title=title):
+                self.assertFalse(it.lead(title).is_launch)
+        self.assertEqual(
+            it.build_token("task", "anthropic", "helper"), "[Task/Anthropic/Helper]"
+        )
+        with self.assertRaises(ValueError):
+            it.build_token("chore", "bedrock", "helper")
+        # A writer's closed set keeps the part on a Task token only.
+        self.assertEqual(
+            it.split_launch_token("[Task/Bedrock/Helper] Claude: x"),
+            ("[Task/Bedrock/Helper]", "Claude: x"),
+        )
+        self.assertEqual(
+            it.split_launch_token("[Chore/Bedrock/Helper] x"),
+            ("", "[Chore/Bedrock/Helper] x"),
+        )
+
+    def test_the_tier_rationale_line(self) -> None:
+        body = (
+            "**Estimate**: ~20 changed lines\n\n**Tier**: helper — one manifest entry\n"
+        )
+        self.assertEqual(it.tier_line(body), "helper")
+        self.assertEqual(
+            it.tier_rationale(body), "**Tier**: helper — one manifest entry"
+        )
+        self.assertIsNone(it.tier_line("Tier: helper"))
+        self.assertIsNone(it.tier_line(None))
+
     def test_leads_with_token(self) -> None:
         self.assertTrue(it.leads_with_token("[chore/anthropic] x"))
         self.assertTrue(it.leads_with_token("[Operator] x"))

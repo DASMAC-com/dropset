@@ -139,8 +139,12 @@ A Linear title's leading **`[<Verb>/<Substrate>]`** (`Task` / `Chore` /
 substrate **`issue <n>`**, the one typed issue verb, gives the issue —
 `[Chore/Anthropic]` on 1234 launches a chore on the subscription. **Every
 launchable title carries one**, `[Task/Bedrock]` included; a bare title
-refuses at launch, naming the fix. It precedes `Claude:`, `[Operator]`
-marks hand-executed items, and the token never reaches a PR title. Detail:
+refuses at launch, naming the fix. A **Task** token may carry a third part,
+`Helper` or `Executor` (`[Task/Bedrock/Helper]`), a ticked per-task tier
+override the curator's retoken writes beside a `**Tier**:` rationale line;
+without one the `tier.*` dev-config keys set a launch's tier. It precedes
+`Claude:`, `[Operator]` marks hand-executed items, and the token never
+reaches a PR title. Detail:
 same doc; the names (token, agent, role, brief) and the retired words:
 `docs/conventions/vocabulary.md`.
 

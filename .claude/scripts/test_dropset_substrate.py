@@ -799,7 +799,7 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
 
     _CLAUDE = "_dropset_launch_claude=yes; "
-    _HELPER = {"models.claude_task_tier": "helper"}
+    _HELPER = {"tier.task.claude": "helper"}
 
     def test_a_claude_bedrock_task_takes_its_tier_from_the_knob(self):
         for knob, model in (({}, "work-model"), (self._HELPER, "help-model")):
@@ -815,11 +815,38 @@ class VerbLaunch(SubstrateHarness):
     def test_a_bad_task_tier_refuses_the_launch(self):
         result, out = self._launch(
             self._CLAUDE + "_dropset_task_start 7 bedrock",
-            env={**self._TOKEN, "models.claude_task_tier": "advisor"},
+            env={**self._TOKEN, "tier.task.claude": "advisor"},
         )
         self.assertIn("RC=1", out)
         self.assertNotIn("MODEL=", out)
         self.assertIn("must be executor or helper", result.stderr)
+
+    def test_a_product_task_takes_its_tier_from_its_own_knob(self):
+        result, out = self._launch(
+            "_dropset_launch_claude=no; _dropset_task_start 7 bedrock",
+            env={**self._TOKEN, "tier.task.product": "helper"},
+        )
+        self.assertIn("MODEL=help-model[1m] USE=1", out, result.stderr)
+
+    def test_the_tokens_tier_part_wins_on_either_substrate(self):
+        # Over the product and the Claude default alike, and on the
+        # subscription too, where the Claude default's helper never holds.
+        for claude in ("yes", "no"):
+            for substrate, use in (("bedrock", "1"), ("anthropic", "unset")):
+                with self.subTest(claude=claude, substrate=substrate):
+                    result, out = self._launch(
+                        f"_dropset_launch_claude={claude}; "
+                        f"_dropset_launch_tier=helper; "
+                        f"_dropset_task_start 7 {substrate}",
+                        env=self._TOKEN,
+                    )
+                    self.assertIn(f"USE={use}", out, result.stderr)
+                    self.assertIn("MODEL=help-model[1m]", out, result.stderr)
+        result, out = self._launch(
+            "_dropset_launch_tier=executor; _dropset_task_start 7 bedrock",
+            env={**self._TOKEN, "tier.task.product": "helper"},
+        )
+        self.assertIn("MODEL=work-model[1m]", out, result.stderr)
 
     def test_the_knob_reaches_no_other_task(self):
         # A non-Claude title, and a `[Task/Anthropic]` one (its review agents
@@ -849,7 +876,7 @@ class VerbLaunch(SubstrateHarness):
         # The knob flipped back: the reopen keeps the tier it launched on.
         result, out = self._launch(
             "_dropset_task_resume 7",
-            env={**self._TOKEN, "models.claude_task_tier": "executor"},
+            env={**self._TOKEN, "tier.task.claude": "executor"},
         )
         self.assertIn("MODEL=help-model[1m] USE=1", out, result.stderr)
         self.assertNotIn("chore", out + result.stderr)

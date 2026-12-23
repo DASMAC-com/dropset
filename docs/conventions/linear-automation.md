@@ -319,6 +319,18 @@ role-typed `task`, `chore` and `architect` are removed with no alias.
   silently change meaning when one does. There is no elision: a title with
   none refuses at launch, naming the fix, and a bare title filed by hand is
   the curator's to retoken.
+- **A Task token may name its tier as a third part**
+  (`[Task/Bedrock/Helper]`, or `Executor`), for a task with very little in it;
+  on a chore or plan token, or unknown, it refuses at launch. `Helper` works
+  on either substrate and wins over the default. Without one a new launch
+  reads `tier.plan` (default `advisor`), `tier.chore` (`helper`),
+  `tier.task.product` or `tier.task.claude` (`executor`; the latter's
+  `helper` holds only on Bedrock, and it reads the old
+  `models.claude_task_tier` too). The rationale is a `**Tier**: helper`
+  line and its reason in the body, written by whoever proposes the
+  override; the curator's `ratify_staged.py retoken --tier` writes or
+  removes the part on the operator's tick, shows the line beside it and
+  refuses a body without one. Filing tools never write the part.
 - **It precedes `Claude:`**: `[Chore/Anthropic] Claude: Rotate the …`.
   The two are independent — one routes the launch, the other batches
   agent-infra work.
