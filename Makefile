@@ -504,8 +504,9 @@ endef
 # provider's key. The binary reads it itself with `op read`, then `op
 # signout`, and refuses a literal URL without echoing it (excepted: a loopback
 # one for the rehearsal, and the public endpoint for a watch-only session —
-# see `mainnet-demo`); DROPSET_OP_ACCOUNT, from the collectors' enclave file
-# below, is passed through when set so `op` knows which account to read.
+# see `mainnet-demo`); DROPSET_OP_ACCOUNT, from the environment, the
+# collectors' enclave file or else the dev config (see `OP_ACCT` below), is
+# passed through when set so `op` knows which account to read.
 # See docs/conventions/frontend-and-cockpit-keys.md, "The cockpit's mainnet
 # RPC URL".
 # The variable has no default on purpose: a wrong-but-present endpoint fails
@@ -1070,6 +1071,20 @@ grafana-down: check-docker
 # setting aimed at a different venue.
 FX_ENV = infra/localnet/secrets.local.env
 -include $(FX_ENV)
+# With neither the environment nor the enclave file naming the account, it
+# defaults from the dev config's `secrets.onepassword_account_ref`, the account
+# the launcher's secret reads use. The read is lazy and runs once: the default
+# rewrites the variable on first expansion, so only a target that uses the
+# account pays for it, and it is not exported, so no other recipe does. A failed
+# or empty read (a fresh clone with no dev config, CI) leaves it empty, and make
+# passes no account, as before. `dev_config.py shell` prints one zsh-quoted
+# `name=value` line; the name and any quotes are stripped here.
+DEV_OP_ACCOUNT = $(strip $(subst ',,$(patsubst \
+	secrets_onepassword_account_ref=%,%,$(shell python3 \
+	.claude/tools/dev_config.py shell secrets.onepassword_account_ref \
+	2>/dev/null))))
+DROPSET_OP_ACCOUNT ?= \
+	$(eval DROPSET_OP_ACCOUNT := $(DEV_OP_ACCOUNT))$(DROPSET_OP_ACCOUNT)
 OP_ACCT = $(if $(DROPSET_OP_ACCOUNT),--account '$(DROPSET_OP_ACCOUNT)',)
 # The three keyed services, named once. `FX_UP` starts exactly these and
 # `KEYED_PROBE` inspects exactly these: a probe that checked a service the
