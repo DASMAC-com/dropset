@@ -328,6 +328,56 @@ A failure before the read (a usage error, a bad setting, a version mismatch or
 a database failure) prints its text line on standard error and nothing on
 standard output, whatever `--json` says.
 
+### The changing commands
+
+The commands that add, change or import rows share one order,
+`node/src/manifest/command/change.rs`: connect; begin; take one fixed
+transaction-level advisory lock; read all seven tables and the revision inside
+the transaction; apply the change to the rows in memory; validate the result
+with the chain names of the `DROPSET_NODE_RPC_<CHAIN>` variables that are set
+and not empty; write the rows and a change record for each; commit; signal the
+node as `reload` does. A row whose columns are unchanged is not written. A run
+that changes no row still commits and signals the node, and prints only the
+revision and the signal line.
+
+- **The lock.** A second command waits for the lock up to the connection's
+  10-second statement limit, or a shorter `lock_timeout` the server or role
+  sets, then prints
+  `dropset-node manifest <command>: another manifest command is running` on
+  standard error and exits 1. Nothing was written.
+- **Only a fee or a retention row is cleared.** A change that clears any other
+  row prints `<table> <key>: only a fee or a retention row is cleared` after the
+  `dropset-node manifest <command>:` prefix, on standard error, and exits 1,
+  before any write.
+- **`--dry-run`** runs everything up to the commit, then rolls back and sends
+  no signal. The output is the same, without the signal line, and ends with
+  `dry run: nothing was written`. Its revision is the one its change records
+  took before the rollback; the ids are not reused, so the real run's revision
+  may be higher.
+- **`--no-reload`** sends no signal; the signal line reads
+  `not signalled (--no-reload)`.
+- **`--note <text>`** is stored on each change record of the run: at most 200
+  characters, not blank, with no line break or other control character. Any
+  other note prints the command's usage line on standard error and exits 3.
+- **The lines**, on standard output: one per row, `added <table> <key>`,
+  `changed <table> <key>: <column> <before> -> <after>` (one line per column,
+  text bare and any other value as JSON), or `cleared <table> <key>`; then
+  `revision <n>`; then the signal line, in the words of `reload`:
+  `signalled the node, pid <n>`, or
+  `no running node; the manifest is read at the next start`, exit 0. A refused
+  signal prints `could not signal the node, pid <n>: <the system's text>`, or
+  `could not signal the node: <the system's text>` when the pid file could not
+  be read, on standard error and exits 5; the change is written all the same.
+- **A refusal.** When validation refuses the result, every violation is printed,
+  one per line, as validation writes them, then `refused: nothing was written`,
+  on standard error, exit 6. The list is not cut.
+- **`--json`** prints one object on standard output in place of the text:
+  `command`, `revision` and `errors` (the violation lines), plus `dry_run`,
+  `changes` (each `table`, `key`, `before` and `after`, a row's columns as
+  `list --json` prints them, `null` for an add's `before` or a clear's `after`)
+  and `signal` (`sent`, `no_node`, `refused` or `skipped`). A refused signal
+  still prints its line on standard error and exits 5.
+
 ## The cost board
 
 `node/src/cost/` holds the one `CostBoard`, the node's current fees and

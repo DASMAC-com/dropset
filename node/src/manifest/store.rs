@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use sqlx::{Connection, PgConnection, Postgres, Transaction};
 
-use super::command::columns::entry;
+use super::columns::entry;
 use super::rows::{
     AssetRow, ChainRow, FeeRow, ManifestRows, MarketRow, RetentionRow, Row, TokenRow, VenueRow,
 };
@@ -115,7 +115,6 @@ pub async fn read_in(tx: &mut Tx<'_>) -> Result<ManifestRows, DbError> {
 
 /// Inserts the row. A fee's `created_at` is the database's `now()`, when
 /// it was set; the row's own is not written.
-#[cfg_attr(not(test), expect(dead_code, reason = "the changing command calls it"))]
 pub async fn insert(tx: &mut Tx<'_>, row: Row<'_>) -> Result<(), DbError> {
     let contracts = contracts_json(row)?;
     let query = match row {
@@ -189,7 +188,6 @@ pub async fn insert(tx: &mut Tx<'_>, row: Row<'_>) -> Result<(), DbError> {
 /// Sets every column of the row with the same key to the row's values but
 /// the key and `created_at`. A fee whose `taker_ppb` changes gets `now()`
 /// as its `created_at`, when it was set. No row with the key is an error.
-#[cfg_attr(not(test), expect(dead_code, reason = "the changing command calls it"))]
 pub async fn update(tx: &mut Tx<'_>, row: Row<'_>) -> Result<(), DbError> {
     let contracts = contracts_json(row)?;
     let query = match row {
@@ -266,7 +264,6 @@ pub async fn update(tx: &mut Tx<'_>, row: Row<'_>) -> Result<(), DbError> {
 }
 
 /// Deletes the fee row with the fee's key: its venue and market.
-#[cfg_attr(not(test), expect(dead_code, reason = "the changing command calls it"))]
 pub async fn delete_fee(tx: &mut Tx<'_>, fee: &FeeRow) -> Result<(), DbError> {
     let done =
         sqlx::query("DELETE FROM manifest_fee WHERE venue = $1 AND market IS NOT DISTINCT FROM $2")
@@ -279,7 +276,6 @@ pub async fn delete_fee(tx: &mut Tx<'_>, fee: &FeeRow) -> Result<(), DbError> {
 }
 
 /// Deletes the retention row with the rule's key: its venue and age.
-#[cfg_attr(not(test), expect(dead_code, reason = "the changing command calls it"))]
 pub async fn delete_retention(tx: &mut Tx<'_>, rule: &RetentionRow) -> Result<(), DbError> {
     let done = sqlx::query(
         "DELETE FROM manifest_retention \
@@ -294,15 +290,10 @@ pub async fn delete_retention(tx: &mut Tx<'_>, rule: &RetentionRow) -> Result<()
 }
 
 /// One run's `batch`: a UUID the database makes, as text.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the changing command makes one")
-)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Batch(String);
 
 /// A new batch for a run's change records.
-#[cfg_attr(not(test), expect(dead_code, reason = "the changing command calls it"))]
 pub async fn batch(tx: &mut Tx<'_>) -> Result<Batch, DbError> {
     sqlx::query_scalar("SELECT gen_random_uuid()::text")
         .fetch_one(&mut **tx)
@@ -314,10 +305,6 @@ pub async fn batch(tx: &mut Tx<'_>) -> Result<Batch, DbError> {
 /// One change to record: the row before and after it, an add with no
 /// `before` and a clear with no `after`. The table and the key are the
 /// row's, so a change record names a row as a violation line does.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the changing command makes one")
-)]
 #[derive(Clone, Copy, Debug)]
 pub struct ChangeRecord<'a> {
     /// The subcommand as typed: `add-market`, `set-active`, `import`.
@@ -333,7 +320,6 @@ pub struct ChangeRecord<'a> {
 /// A change whose `before` and `after` are the same row writes nothing and
 /// gives `None`, so a run that changes nothing leaves the revision as it
 /// was. A `before` and `after` of two different rows is refused.
-#[cfg_attr(not(test), expect(dead_code, reason = "the changing command calls it"))]
 pub async fn record(
     tx: &mut Tx<'_>,
     batch: &Batch,
@@ -386,7 +372,6 @@ pub async fn record(
 
 /// The revision as the transaction sees it, its own writes included: the
 /// highest change id, 0 with none.
-#[cfg_attr(not(test), expect(dead_code, reason = "the changing command calls it"))]
 pub async fn revision_in(tx: &mut Tx<'_>) -> Result<u64, DbError> {
     revision(tx).await
 }

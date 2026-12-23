@@ -24,7 +24,7 @@ pub struct Usage {
     pub flags: &'static [Flag],
 }
 
-const fn switch(name: &'static str) -> Flag {
+pub const fn switch(name: &'static str) -> Flag {
     Flag {
         name,
         value: false,
@@ -32,7 +32,7 @@ const fn switch(name: &'static str) -> Flag {
     }
 }
 
-const fn valued(name: &'static str) -> Flag {
+pub const fn valued(name: &'static str) -> Flag {
     Flag {
         name,
         value: true,

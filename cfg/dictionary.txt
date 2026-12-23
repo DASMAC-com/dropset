@@ -496,6 +496,7 @@ worktree
 worktrees
 worldlibertyfi
 wronly
+xact
 xbtusd
 xxbtzusd
 ysign

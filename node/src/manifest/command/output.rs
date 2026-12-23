@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 
 use serde_json::{json, Value};
 
-use super::columns::{entries, Entry};
 use super::Answer;
 use crate::exit::Exit;
+use crate::manifest::columns::{entries, Entry};
 use crate::manifest::rows::ManifestRows;
 use crate::manifest::store::{refusal_lines, ChangeEntry};
 use crate::manifest::{validate, Table};

@@ -7,7 +7,7 @@
 //! or an RPC URL, or contacts a venue or a chain.
 
 mod args;
-pub(super) mod columns;
+mod change;
 mod output;
 
 use std::collections::BTreeSet;
@@ -209,6 +209,10 @@ async fn read(
         Command::Help => Answer::done(Vec::new()),
     })
 }
+
+/// The changing commands' order, for its database test.
+#[cfg(test)]
+pub(crate) use change::{apply, Flags, Run, LOCK};
 
 /// The answer to a command line, for the database tests: the parse, then
 /// the database part as `run` gives it.
