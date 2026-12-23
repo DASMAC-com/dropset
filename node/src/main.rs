@@ -130,6 +130,7 @@ use std::time::SystemTime;
 
 use cost::CostBoard;
 use exit::Exit;
+use load::beat::VenueInbox;
 use logger::{FatalError, Line, Logger};
 use pid_file::PidFile;
 use runtime::manifest::Handoff;
@@ -530,9 +531,12 @@ fn run() -> ExitCode {
             return exit;
         }
     };
+    let state = Arc::clone(&effects.state);
     let (mut supervisor, handle) = Supervisor::new(effects);
     let handoff = Handoff {
         cost: Arc::new(CostBoard::new()),
+        state,
+        venues: VenueInbox::default(),
         topic: supervisor.manifest_topic(),
     };
     let parts = writer::WriterParts {

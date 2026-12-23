@@ -192,7 +192,7 @@ pub async fn run(node: Node<'_>) -> ExitCode {
 
     // Every venue the store holds, and the queue.
     let queue_bound = u64::try_from(settings.queue_bytes()).unwrap_or(u64::MAX);
-    let load = Load::new(venues, queue_bound);
+    let load = Load::new(venues, queue_bound).with_inbox(reloader.handoff.venues.clone());
     let marks = Arc::new(ManifestMarks::new(manifest.revision));
     let heartbeat = Heartbeat::new(settings.heartbeat(), started_at)
         .with_load(load)

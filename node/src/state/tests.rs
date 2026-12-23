@@ -316,6 +316,84 @@ fn a_writer_outliving_its_markets_removal_moves_no_count() {
     assert_eq!(fixture.load.statuses(), after_removal);
 }
 
+/// A manifest of `venues`, each an exchange with its markets.
+fn manifest_of(venues: &[(&str, &[MarketId])]) -> Manifest {
+    use crate::manifest::{MarketSpec, VenueSpec};
+    use crate::model::{AssetId, Exchange, Token};
+    let token = |asset: &str| Token {
+        asset: AssetId::parse(asset).unwrap(),
+        decimals: 6,
+    };
+    let mut manifest = Manifest::for_test();
+    for &(id, markets) in venues {
+        let spec = VenueSpec {
+            id: VenueId::parse(id).unwrap(),
+            exchange: Exchange::Coinbase,
+            chain: None,
+            contracts: BTreeMap::new(),
+            depth: None,
+            reconcile_secs: None,
+            markets: markets
+                .iter()
+                .map(|market| MarketSpec {
+                    id: market.clone(),
+                    base: token("EURC"),
+                    quote: token("USDC"),
+                    pool: None,
+                })
+                .collect(),
+        };
+        manifest.venues.insert(spec.id.clone(), spec);
+    }
+    manifest
+}
+
+#[test]
+fn the_manifest_setter_moves_the_markets_and_hands_out_only_new_venues() {
+    let mut fixture = Fixture::new();
+    fixture.statuses();
+    let kraken = MarketId::parse("kraken:BTC-USD").unwrap();
+    let manifest = manifest_of(&[
+        ("coinbase", &[eurc(), btc()]),
+        ("kraken", &[kraken.clone()]),
+    ]);
+    let readers = fixture.store.set_manifest(&manifest);
+
+    assert_eq!(fixture.store.markets(), [btc(), eurc(), kraken.clone()]);
+    let removed = (usdt(), Status::Excluded(Reason::Removed));
+    let added: Vec<_> = fixture
+        .statuses()
+        .into_iter()
+        .map(|(market, status, ..)| (market, status))
+        .collect();
+    assert_eq!(
+        added,
+        [
+            removed,
+            (btc(), Status::Syncing),
+            (kraken.clone(), Status::Syncing)
+        ]
+    );
+    // Coinbase's markets count on the set the store already had.
+    assert_eq!(fixture.load.statuses().syncing, 2);
+    let [(venue, reader)] = readers.as_slice() else {
+        panic!("one new venue: {readers:?}");
+    };
+    assert_eq!(venue.as_str(), "kraken");
+    assert_eq!(reader.statuses().syncing, 1);
+
+    // The same manifest again changes nothing and hands out nothing.
+    assert!(fixture.store.set_manifest(&manifest).is_empty());
+    assert!(fixture.statuses().is_empty());
+    // Kraken removed, then added back, counts on its first set.
+    fixture
+        .store
+        .set_manifest(&manifest_of(&[("coinbase", &[eurc()])]));
+    assert_eq!(reader.statuses().syncing, 0);
+    assert!(fixture.store.set_manifest(&manifest).is_empty());
+    assert_eq!(reader.statuses().syncing, 1);
+}
+
 #[test]
 fn labels_run_through_generations() {
     let fixture = Fixture::new();

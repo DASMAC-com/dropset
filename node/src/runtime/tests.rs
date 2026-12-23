@@ -162,6 +162,7 @@ impl Fake {
         let settings = settings(enable, run_dir.to_str().unwrap());
         let manifest = crate::manifest::Manifest::for_test();
         let setup = node_log::setup(&log, settings.queue_bytes(), &manifest);
+        let state = Arc::clone(&setup.effects.state);
         let (mut supervisor, handle) = Supervisor::with_random(setup.effects, || 0);
         for spec in specs {
             supervisor.register(spec).unwrap();
@@ -187,6 +188,8 @@ impl Fake {
             build: Box::new(|_, _| None),
             handoff: Handoff {
                 cost: Arc::new(CostBoard::new()),
+                state,
+                venues: crate::load::beat::VenueInbox::default(),
                 topic: supervisor.manifest_topic(),
             },
         };

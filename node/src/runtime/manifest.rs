@@ -9,23 +9,33 @@ use std::sync::Arc;
 
 use super::fatal;
 use crate::cost::CostBoard;
+use crate::load::beat::VenueInbox;
 use crate::logger::{FatalError, Line, Logger};
 use crate::manifest::{LoadError, Manifest};
 use crate::messaging::{Publisher, Reader};
 use crate::settings::Settings;
+use crate::state::StateStore;
 use crate::writer::run::KindOf;
 
-/// Where a loaded manifest goes: the cost board, and the manifest topic,
-/// whose one owner is the loader holding this.
+/// Where a loaded manifest goes: the cost board, the state store, the
+/// heartbeat's venues, and the manifest topic, whose one owner is the
+/// loader holding this.
 pub struct Handoff {
     pub cost: Arc<CostBoard>,
+    pub state: Arc<StateStore>,
+    pub venues: VenueInbox,
     pub topic: Publisher<Arc<Manifest>>,
 }
 
 impl Handoff {
-    /// Hands `manifest` on: the cost board's write, then the publish.
+    /// Hands `manifest` on: the cost board's write; the store's, whose
+    /// readers of the venues new to it go to the heartbeat with the
+    /// manifest's venue order; then the publish.
     pub fn hand_on(&self, manifest: &Arc<Manifest>) {
         self.cost.set_manifest(Arc::clone(manifest));
+        let readers = self.state.set_manifest(manifest);
+        let order = manifest.venues.keys().cloned().collect();
+        self.venues.hand(order, readers);
         self.topic.publish(Arc::clone(manifest));
     }
 }
@@ -131,17 +141,62 @@ mod tests {
         assert!(matches!(read, Line::ManifestRefused { rev: Some(4), .. }));
     }
 
+    fn handoff() -> Handoff {
+        Handoff {
+            cost: Arc::new(CostBoard::new()),
+            state: crate::state::fake::store(&[]).0,
+            venues: VenueInbox::default(),
+            topic: topic(Arc::new(Manifest::for_test())),
+        }
+    }
+
     #[test]
     fn a_hand_on_publishes_the_manifest_it_was_handed() {
-        let handoff = Handoff {
-            cost: Arc::new(CostBoard::new()),
-            topic: topic(Arc::new(Manifest::for_test())),
-        };
+        let handoff = handoff();
         let mut manifest = Manifest::for_test();
         manifest.revision = 9;
         let manifest = Arc::new(manifest);
         handoff.hand_on(&manifest);
         assert!(Arc::ptr_eq(&handoff.topic.value(), &manifest));
+    }
+
+    #[test]
+    fn a_hand_on_sets_the_store_and_gives_a_new_venue_to_the_heartbeat() {
+        use crate::load::beat::Load;
+        use crate::manifest::MarketSpec;
+        use crate::model::{MarketId, Token};
+        use crate::writer::WriterFigures;
+
+        let handoff = handoff();
+        let mut load = Load::default().with_inbox(handoff.venues.clone());
+        let token = |symbol: &str| Token {
+            asset: AssetId::parse(symbol).unwrap(),
+            decimals: 6,
+        };
+        let btc = MarketId::parse("kraken:BTC-USD").unwrap();
+        let mut spec = venue("kraken", Exchange::Kraken, None);
+        spec.markets.push(MarketSpec {
+            id: btc.clone(),
+            base: token("BTC"),
+            quote: token("USD"),
+            pool: None,
+        });
+        let mut manifest = Manifest::for_test();
+        manifest.venues.insert(spec.id.clone(), spec);
+        handoff.hand_on(&Arc::new(manifest));
+
+        assert!(handoff.state.get(&btc).is_some(), "the store answers it");
+        let lines = load.beat(1, 0, &WriterFigures::default());
+        let [Line::HeartbeatVenue(beat)] = lines.as_slice() else {
+            panic!("one venue line: {lines:?}");
+        };
+        assert_eq!(beat.venue, "kraken");
+        assert_eq!(beat.syncing, 1, "its market counts on the new reader");
+
+        // A hand-on of the empty manifest removes both.
+        handoff.hand_on(&Arc::new(Manifest::for_test()));
+        assert!(handoff.state.get(&btc).is_none());
+        assert!(load.beat(2, 0, &WriterFigures::default()).is_empty());
     }
 
     #[test]

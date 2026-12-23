@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::health::WriteFailed;
-use crate::load::venue::{venue_load, VenueLoad, VenueLoadReader};
+use crate::load::venue::VenueLoadReader;
 use crate::logger::{Beat, FatalError, Line, Logger};
 use crate::manifest::Manifest;
 use crate::model::MarketId;
@@ -232,8 +232,8 @@ pub fn setup(log: &Arc<Logger>, queue_bytes: usize, manifest: &Manifest) -> Setu
     // No task sends `Node Started` yet, so the markets' first status
     // records are the run's first; the build that sends it sends it here,
     // before the store, so it stays `seq` 1.
-    let (markets, venues) = loads(manifest);
-    let state = StateStore::new(markets, records.clone(), records_log);
+    let state = StateStore::new([], records.clone(), records_log);
+    let venues = state.set_manifest(manifest);
     let effects = Effects {
         state: Arc::new(state),
         log: Box::new(NodeLog::new(Arc::clone(log))),
@@ -255,23 +255,6 @@ pub fn setup(log: &Arc<Logger>, queue_bytes: usize, manifest: &Manifest) -> Setu
         writer_figures,
         venues,
     }
-}
-
-/// Every market `manifest` turns on, each with its venue's load counters,
-/// one set per venue shared by its markets; and each venue's reading side
-/// of them, in the manifest's order.
-type Loads = (Vec<(MarketId, VenueLoad)>, Vec<(VenueId, VenueLoadReader)>);
-
-fn loads(manifest: &Manifest) -> Loads {
-    let mut markets = vec![];
-    let mut venues = vec![];
-    for (id, venue) in &manifest.venues {
-        let (load, reader) = venue_load();
-        let ids = venue.markets.iter().map(|market| market.id.clone());
-        markets.extend(ids.map(|market| (market, load.clone())));
-        venues.push((id.clone(), reader));
-    }
-    (markets, venues)
 }
 
 /// The scrubber the panic hook runs on a task panic's message and the
