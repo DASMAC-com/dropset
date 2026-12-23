@@ -150,9 +150,13 @@ fn fee_in(fees: Option<MintFees>, epoch: u64) -> Option<TransferFee> {
 }
 
 /// Whether `arrays` are at most six, each one array's width above the one
-/// before.
+/// before. A tick spacing of zero has no width, so nothing is evenly
+/// spaced by it.
 fn evenly_spaced(arrays: &[ArrayPart], tick_spacing: u16) -> bool {
-    let Some(width) = i32::from(tick_spacing).checked_mul(TICKS_PER_ARRAY) else {
+    let Some(width) = i32::from(tick_spacing)
+        .checked_mul(TICKS_PER_ARRAY)
+        .filter(|width| *width > 0)
+    else {
         return false;
     };
     arrays.len() <= MAX_ARRAYS

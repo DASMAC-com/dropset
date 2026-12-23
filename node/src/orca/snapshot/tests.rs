@@ -194,6 +194,12 @@ fn arrays_not_evenly_spaced_are_refused() {
     assert_eq!(seven.unwrap_err(), SnapshotError::Uneven);
     let narrower = build(|parts| parts.pool.tick_spacing = 1);
     assert_eq!(narrower.unwrap_err(), SnapshotError::Uneven);
+    // A spacing of zero: two arrays at the same start would otherwise pass.
+    let zero = build(|parts| {
+        parts.pool.tick_spacing = 0;
+        parts.arrays = vec![present(0), present(0)];
+    });
+    assert_eq!(zero.unwrap_err(), SnapshotError::Uneven);
 }
 
 #[test]
