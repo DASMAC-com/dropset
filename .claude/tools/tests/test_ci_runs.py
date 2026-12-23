@@ -603,6 +603,12 @@ class GateTest(unittest.TestCase):
             seg = ci_runs.freshness("main", "ff", terminal=True)
         self.assertIn("NOT ready: no files changed", seg)
 
+    def test_the_filtered_blocker_text_is_the_one_review_diff_emits(self):
+        self.assertIn(
+            ci_runs.INTERACTING_BASE_BLOCKER,
+            ci_runs.REVIEW_TOOL.read_text(encoding="utf-8"),
+        )
+
     def test_freshness_says_when_it_cannot_read(self):
         with mock.patch.object(
             ci_runs, "tool_json", side_effect=ci_runs.Refused("the re-check boom")

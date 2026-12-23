@@ -428,6 +428,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
      --snapshot <scratch>/pre-wait.diff --verdict-out <scratch>/ci.json
    ```
 
+   A wind-down terminal session adds `--terminal` (step 20's freshness
+   bullet).
+
    The line carries the verdict's fields and, on green, step 20's `fresh:`; no
    `read_result.py` or re-diff follows (the gate leaves its line beside
    `ci.json`, which step 19's summary heads itself with; the completion notice's

@@ -98,8 +98,9 @@ or **pause**, and points here. Do this, in order, and start nothing new:
    on through `review-pr` steps 19–20: the summary, the mergeability re-check
    and the enqueue, **unasked**: the verdict is the approval. From the enqueue
    you are a finisher, under step 1 and the linear-path rule. A local
-   red, a red check, a timeout, a needed rebase, uncommitted work, a dequeue, a
-   review thread or anything else wanting work: pause (step 3) and stand down.
+   red, a red check, a timeout, a conflicting rebase, uncommitted work, a
+   dequeue, a review thread or anything else wanting work: pause (step 3) and
+   stand down.
 1. **Pause** (everything else): reach your first safe point, push a
    checkpoint and write your next step as the resume brief
    ([Pausers](#pausers)).

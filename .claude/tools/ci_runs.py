@@ -46,6 +46,11 @@ folded into one line that opens with the full fingerprint::
       --body-file <scratch>/body.md --mergeable-out <scratch>/mergeable.json \\
       --snapshot <scratch>/pre-wait.diff --verdict-out <scratch>/ci.json
 
+A fleet wind-down's terminal session adds ``--terminal``: the ``fresh:``
+segment then reads a stale base that interacts but leaves the PR
+conflict-free as ``terminal: enqueue`` (the merge queue is the freshness
+check) rather than ``NOT ready``.
+
 The line ends with the wait verdict's decisive fields (:func:`decisive`: the
 counts, the failing checks and each failed step's ``next_command``) and, on a
 green, a ``fresh:`` segment from a post-wait ``review_diff.py --gate-only``
