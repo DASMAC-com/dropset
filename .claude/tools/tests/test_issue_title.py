@@ -78,6 +78,12 @@ class LeadTest(unittest.TestCase):
         self.assertFalse(it.lead("[Operator/Bedrock] x").is_launch)
         self.assertFalse(it.lead("[Bogus/Bedrock] x").is_launch)
 
+    def test_bracket_halves_keep_a_half_the_parser_would_drop(self) -> None:
+        self.assertEqual(it.bracket_halves("[Task/Bedrock2]"), ("task", "bedrock2"))
+        self.assertEqual(it.bracket_halves("[Task2/Bedrock]"), ("task2", "bedrock"))
+        self.assertEqual(it.bracket_halves("[a/b/c]"), ("a", "b/c"))
+        self.assertEqual(it.bracket_halves("[Task]"), ("task", ""))
+
     def test_build_token(self) -> None:
         self.assertEqual(it.build_token("task", "bedrock"), "[Task/Bedrock]")
         self.assertEqual(it.build_token("Operator"), "[Operator]")

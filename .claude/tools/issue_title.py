@@ -180,6 +180,15 @@ def lead(title: str) -> Lead | None:
     )
 
 
+def bracket_halves(bracket: str) -> tuple[str, str]:
+    """``(verb, substrate)`` of a ``[X/Y]`` bracket, lowercased, split at the
+    first slash with no check on either half; ``Y`` is ``""`` with no slash.
+    A retoken keeps whichever half is valid, so a half the parser's own
+    letters-only read would drop still survives here."""
+    verb, _, substrate = bracket[1:-1].lower().partition("/")
+    return verb, substrate
+
+
 def build_token(verb: str, substrate: str | None = None) -> str:
     """The canonical bracket for ``verb`` (and ``substrate``), by the names
     in :data:`TOKEN_VERBS` and :data:`TOKEN_SUBSTRATES`: ``[Task/Bedrock]``,

@@ -667,15 +667,9 @@ def retoken_title(title: str, change: dict) -> str:
     kept half outside the token vocabulary is refused, never guessed."""
     launch, mark, others, claude, rest = _token_parts(title)
     if "verb" in change or "substrate" in change:
-        # No launch bracket reads as task on Bedrock; one the parser cannot
-        # split keeps no half, so it is refused below.
-        kept = issue_title.lead(launch) if launch else None
+        # No launch bracket reads as task on Bedrock.
         kept_verb, kept_sub = (
-            (kept.verb, kept.substrate)
-            if kept
-            else ("", "")
-            if launch
-            else ("task", "bedrock")
+            issue_title.bracket_halves(launch) if launch else ("task", "bedrock")
         )
         verb = change.get("verb", kept_verb)
         substrate = change.get("substrate", kept_sub)

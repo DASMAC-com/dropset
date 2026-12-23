@@ -114,7 +114,7 @@ query MergeFetch($filter: IssueFilter, $first: Int!) {
 # meta-work would fail the test and lose its prefix.
 META_BASES = (".claude", "docs/conventions", "cfg")
 
-CLAUDE_PREFIX = "Claude: "
+CLAUDE_PREFIX = f"{issue_title.CLAUDE_MARK} "
 
 _NUM_RE = re.compile(r"(\d+)")
 
