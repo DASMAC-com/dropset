@@ -30,6 +30,31 @@ LAUNCH_TOKEN = re.compile(
     r"(\[(?:Task|Chore|Architect)/(?:Bedrock|Anthropic)\]|\[Operator\]) +"
 )
 CLAUDE_MARK = "Claude:"
+#: The no-agent mark's spelling; the match is case-insensitive where a caller
+#: lowers the text first.
+OPERATOR_MARK = "[Operator]"
+
+#: The verb half of a ``[<Verb>/<Substrate>]`` token, lowercased input to
+#: canonical spelling. ``Operator`` is the one verb with no substrate half.
+TOKEN_VERBS = {
+    "task": "Task",
+    "chore": "Chore",
+    "architect": "Architect",
+    "operator": "Operator",
+}
+TOKEN_SUBSTRATES = {"bedrock": "Bedrock", "anthropic": "Anthropic"}
+
+#: The first bracket of a title, whole: ``[Word]`` or ``[Word/Word]``.
+_LEAD = re.compile(r"\A\s*\[([A-Za-z]+)(?:/([A-Za-z]+))?\]")
+#: A bracket opening ``[Chore/``, wherever the run's text goes on from there.
+_CHORE_OPEN = re.compile(r"\A\s*\[chore/", re.IGNORECASE)
+#: ``[Discussion]`` among the leading brackets, or the bare title
+#: ``Discussion`` (the operator's template files the thread so, before the
+#: close's rename).
+_DISCUSSION = re.compile(
+    r"\A(?:\s*discussion\s*\Z|(?:\s*\[[^\]]*\])*?\s*\[discussion\])", re.IGNORECASE
+)
+_OPERATOR_OPEN = re.compile(r"\[operator\]", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -117,3 +142,105 @@ def split_launch_token(title: str) -> tuple[str, str]:
     if not match:
         return "", title
     return match.group(1), title[match.end() :]
+
+
+@dataclass(frozen=True)
+class Lead:
+    """A title's first bracket: ``verb`` and ``substrate`` lowercased
+    (``substrate`` is ``""`` for a bare ``[Word]``), ``text`` the bracket as
+    written, and ``offset`` where it starts (0 when no space leads it)."""
+
+    verb: str
+    substrate: str
+    text: str
+    offset: int
+
+    @property
+    def is_launch(self) -> bool:
+        """A whole launch token: a launch verb and a substrate, never
+        ``Operator``, which has no agent."""
+        return (
+            self.verb in TOKEN_VERBS
+            and self.verb != "operator"
+            and self.substrate in TOKEN_SUBSTRATES
+        )
+
+
+def lead(title: str) -> Lead | None:
+    """``title``'s first bracket, or ``None`` when it opens with none."""
+    match = _LEAD.match(title or "")
+    if match is None:
+        return None
+    text = match.group(0).strip()
+    return Lead(
+        verb=match.group(1).lower(),
+        substrate=(match.group(2) or "").lower(),
+        text=text,
+        offset=match.end() - len(text),
+    )
+
+
+def build_token(verb: str, substrate: str | None = None) -> str:
+    """The canonical bracket for ``verb`` (and ``substrate``), by the names
+    in :data:`TOKEN_VERBS` and :data:`TOKEN_SUBSTRATES`: ``[Task/Bedrock]``,
+    or ``[Operator]`` with no substrate."""
+    name = TOKEN_VERBS[verb.lower()]
+    if substrate is None:
+        return f"[{name}]"
+    return f"[{name}/{TOKEN_SUBSTRATES[substrate.lower()]}]"
+
+
+def leads_with_token(title: str) -> bool:
+    """Does ``title`` open with a whole launch token, or a no-agent mark
+    (``[Operator]``, ``[Discussion]``) a filer keeps verbatim?"""
+    found = lead(title)
+    if found is None:
+        return False
+    if found.verb in ("operator", "discussion"):
+        return not found.substrate
+    return found.is_launch
+
+
+def is_design(title: str) -> bool:
+    """Does ``title`` open, at column 0 and in canonical case, with an
+    ``[Architect/<Substrate>]`` token?"""
+    found = lead(title)
+    return (
+        found is not None
+        and found.offset == 0
+        and found.verb == "architect"
+        and found.is_launch
+        and found.text == build_token(found.verb, found.substrate)
+    )
+
+
+def is_chore(title: str) -> bool:
+    """Does ``title`` open with a ``[Chore/…`` bracket, case aside?"""
+    return _CHORE_OPEN.match(title or "") is not None
+
+
+def has_chore_token(title: str) -> bool:
+    """Does any bracket of ``title``'s leading run open ``[chore/``?"""
+    return any(b.lower().startswith("[chore/") for b in parse(title).brackets)
+
+
+def is_discussion(title: str | None) -> bool:
+    """Is ``title`` exactly ``Discussion``, or does it carry the
+    ``[Discussion]`` mark among its leading brackets?"""
+    return _DISCUSSION.match(title or "") is not None
+
+
+def has_operator(title: str) -> bool:
+    """Does ``[Operator]`` sit among ``title``'s leading brackets, any case?"""
+    return any(b.lower() == OPERATOR_MARK.lower() for b in parse(title).brackets)
+
+
+def mentions_operator(title: str) -> bool:
+    """Does ``[Operator]`` appear anywhere in ``title``, any case?"""
+    return _OPERATOR_OPEN.search(title or "") is not None
+
+
+def swap_operator(run: str, token: str) -> str:
+    """``run`` with its first ``[Operator]`` (any case) replaced by ``token``;
+    ``run`` itself when it holds none."""
+    return _OPERATOR_OPEN.sub(token, run, count=1)

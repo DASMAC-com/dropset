@@ -44,6 +44,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import dev_config
+import issue_title
 
 #: The knob's dev config key; its default is the manifest row's.
 THRESHOLD_KEY = "planning.todo_age_bump_days"
@@ -53,7 +54,7 @@ THRESHOLD_KEY = "planning.todo_age_bump_days"
 TODO_STATE = "Todo"
 
 #: The title token that marks a hand-executed item, fixed at its priority.
-OPERATOR_TOKEN = "[Operator]"
+OPERATOR_TOKEN = issue_title.OPERATOR_MARK
 
 #: One level up Linear's scale (0 none, 1 urgent, 2 high, 3 medium, 4 low).
 #: High and Urgent have no entry: nothing is raised to Urgent.

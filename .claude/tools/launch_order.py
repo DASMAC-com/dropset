@@ -27,7 +27,7 @@ def _number(issue: dict) -> int:
 def left_out_reason(issue: dict, live: set[int], blockers: list[str]) -> str | None:
     """Why ``issue`` cannot launch, or ``None`` when it can."""
     brackets = issue_title.parse(issue.get("title") or "").brackets
-    if "[Operator]" in brackets:
+    if issue_title.OPERATOR_MARK in brackets:
         return "operator item, hand-executed"
     parked = (issue.get("projectMilestone") or {}).get("name")
     if parked:
