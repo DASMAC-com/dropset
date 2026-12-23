@@ -50,12 +50,11 @@ the analyst's purge ask).
 
 ## Where it runs
 
-The **base repo**, never a worktree; no branch, no commits, no PR.
-Executor tier, the **subscription** by default, for web search
-(`analyze bedrock` is the override). The `analyze` helper pins the model and refuses an
-unresolved tier, so there is no in-session model check. There is
-**no governing issue**: no state write, no close tool. It does not
-cycle — one session a day, `analyze-<day>`.
+The **base repo**, never a worktree; no branch, no commits, no PR. Executor
+tier, the **subscription** by default, for web search (`analyze bedrock` is the
+override). The `analyze` helper pins the model and refuses an unresolved tier,
+so there is no in-session model check. There is **no governing issue**: no state
+write, no close tool. It does not cycle — one session a day, `analyze-<day>`.
 
 Flag a message turn that needs the operator, and lead a typed turn with
 the message count: `docs/conventions/iterm-integration.md` → "Quiet
