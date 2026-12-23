@@ -1,4 +1,5 @@
 # cspell:word dalek
+# cspell:word prost
 
 # The Dropset node: an always-on process. Today it does nothing useful on
 # purpose. It logs a start line, a heartbeat at its interval and a shutdown
@@ -137,8 +138,25 @@ tokio-tungstenite = { version = "0.28", default-features = false, features = [
 ] }
 # For the cancellation token behind the supervisor's stop handle.
 tokio-util = "0.7"
-# Parses the RPC entries.
+# The Geyser stream's transport, at the version the Yellowstone crates bring.
+# `tls-ring` names the crypto provider: the tree enables both of rustls's, so
+# with neither feature tonic's TLS setup would panic. `tls-webpki-roots` trusts
+# the bundled roots, not the image's store.
+tonic = { version = "0.14", default-features = false, features = [
+  "tls-ring",
+  "tls-webpki-roots",
+] }
+# Parses the RPC and Geyser entries.
 url = "2"
+# The Solana Geyser stream (`secrets::endpoint::geyser_connect`): the
+# generated gRPC client and its messages, over the `tonic` and `prost` it
+# brings. No Solana conversion features. Not `yellowstone-grpc-client`, whose
+# builder sends the token only as `x-token`; the node's own interceptor sends
+# it under whichever of the two header names the setting gives. No
+# `tonic-compression`: the stream is never compressed.
+yellowstone-grpc-proto = { version = "14", default-features = false, features = [
+  "tonic",
+] }
 
 [dev-dependencies]
 # Writes Orca accounts the decoders' tests read back, through the same
@@ -161,6 +179,9 @@ reqwest = { version = "0.12", default-features = false, features = [
 testcontainers = "0.29"
 # The paused clock the supervisor's timing tests run on.
 tokio = { version = "1", features = ["test-util"] }
+# The Geyser capture's request stream (`examples/geyser_capture.rs`), the
+# copy tonic already brings.
+tokio-stream = "0.1"
 
 # No floating point in the node (docs/node/model.md, "The model"). A line
 # outside `src/model/` may allow it with a written reason, which the second lint

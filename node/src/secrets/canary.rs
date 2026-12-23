@@ -19,6 +19,7 @@ use crate::settings::{Settings, SettingsError};
 // Random-looking, so no piece of one can match a type or variant name in
 // the output by chance.
 const RPC_KEY: &str = "cRk7Q2xW9vTzP4";
+const GEYSER_KEY: &str = "gTk6Wn2Hs8Qv5Y";
 const DB_PASSWORD: &str = "dPw4Zr8LmQx2Vb";
 const KRAKEN_KEY_ID: &str = "kId3Vt6PqJ9wXe";
 const KRAKEN_SECRET: &[u8] = b"kSc5Hp1Zq9Lw4Nr7";
@@ -30,6 +31,7 @@ const COINBASE_SECRET: &[u8; 64] =
 fn fakes() -> Vec<String> {
     vec![
         RPC_KEY.to_owned(),
+        GEYSER_KEY.to_owned(),
         DB_PASSWORD.to_owned(),
         KRAKEN_KEY_ID.to_owned(),
         STANDARD.encode(KRAKEN_SECRET),
@@ -66,6 +68,20 @@ fn rpc_base() -> String {
     )
 }
 
+/// A Geyser entry on `host`, its token under `header`.
+fn geyser(host: &str, header: &str) -> String {
+    format!("https://{host}/?{header}={GEYSER_KEY}")
+}
+
+/// The populated environment's Geyser list: both header names, one port.
+fn geyser_solana() -> String {
+    format!(
+        "{},{}",
+        geyser("ewr.example", "x-token"),
+        geyser("fra.example:2053", "x-api-key")
+    )
+}
+
 /// A valid environment carrying every secret.
 fn populated() -> Vec<(&'static str, String)> {
     vec![
@@ -73,6 +89,7 @@ fn populated() -> Vec<(&'static str, String)> {
         ("DROPSET_NODE_DB_NAME", "dropset".to_owned()),
         ("DROPSET_NODE_DB_PASSWORD", DB_PASSWORD.to_owned()),
         ("DROPSET_NODE_RPC_BASE", rpc_base()),
+        ("DROPSET_NODE_GEYSER_SOLANA", geyser_solana()),
         ("DROPSET_NODE_KRAKEN_KEY_ID", KRAKEN_KEY_ID.to_owned()),
         ("DROPSET_NODE_KRAKEN_SECRET", STANDARD.encode(KRAKEN_SECRET)),
         ("DROPSET_NODE_COINBASE_KEY_ID", COINBASE_KEY_ID.to_owned()),
@@ -113,6 +130,41 @@ fn broken() -> Vec<Vec<(&'static str, String)>> {
             (
                 "DROPSET_NODE_RPC_H",
                 format!("https://?{RPC_KEY}|{}", ws("a.example")),
+            ),
+            // Every Geyser fault, each value still carrying its token.
+            (
+                "DROPSET_NODE_GEYSER_A",
+                format!("{},", geyser("g.example", "x-token")),
+            ),
+            (
+                "DROPSET_NODE_GEYSER_B",
+                format!("{0},{0}", geyser("g.example", "x-token")),
+            ),
+            ("DROPSET_NODE_GEYSER_C", format!("not a url {GEYSER_KEY}")),
+            (
+                "DROPSET_NODE_GEYSER_D",
+                format!("http://g.example/?x-token={GEYSER_KEY}"),
+            ),
+            (
+                "DROPSET_NODE_GEYSER_E",
+                format!("https:///?x-token={GEYSER_KEY}"),
+            ),
+            (
+                "DROPSET_NODE_GEYSER_F",
+                geyser("g.example", "authorization"),
+            ),
+            (
+                "DROPSET_NODE_GEYSER_G",
+                format!("{}&x-token={GEYSER_KEY}", geyser("g.example", "x-token")),
+            ),
+            (
+                "DROPSET_NODE_GEYSER_H",
+                format!("{}#{GEYSER_KEY}", geyser("g.example", "x-token")),
+            ),
+            // The token in the user name too, a part no `Display` shows.
+            (
+                "DROPSET_NODE_GEYSER_I",
+                format!("https://u:{GEYSER_KEY}@g.example/?x-token={GEYSER_KEY}"),
             ),
             ("DROPSET_NODE_KRAKEN_KEY_ID", format!("{KRAKEN_KEY_ID} x")),
             (
@@ -197,6 +249,7 @@ fn settings_kinds() -> BTreeSet<String> {
         | E::RpcRepeats { .. }
         | E::RpcShape { .. }
         | E::RpcMissing { .. }
+        | E::GeyserEntry { .. }
         | E::HalfPair { .. }
         | E::KrakenKeyId
         | E::KrakenSecret
@@ -277,6 +330,12 @@ fn settings_kinds() -> BTreeSet<String> {
         E::RpcMissing {
             var: empty(),
             chain: empty(),
+        },
+        E::GeyserEntry {
+            var: empty(),
+            entry,
+            of,
+            fault: crate::settings::GeyserFault::Empty,
         },
         E::HalfPair { var: "", other: "" },
         E::KrakenKeyId,
@@ -403,6 +462,53 @@ fn failover_lines(list: &super::RpcEndpoints) -> Vec<String> {
     output
 }
 
+/// The Geyser list's cursor: a move, a backoff, and its `Debug`.
+fn geyser_failover_lines(list: &super::GeyserEndpoints) -> Vec<String> {
+    use super::failover::{Failover, FailoverCause, Next, Stream};
+
+    let mut cursor = Failover::new("solana", list);
+    let mut at = cursor.start();
+    let mut output = vec![format!("{at:?}")];
+    for cause in [FailoverCause::Auth, FailoverCause::Timeout] {
+        let step = cursor.failed(at, Stream, cause);
+        output.push(format!("{} {step:?}", step.line.as_deref().unwrap_or("")));
+        if let Next::Try(next) = step.next {
+            at = next;
+        }
+    }
+    output.push(format!("{cursor:?}"));
+    output
+}
+
+/// `geyser_connect`'s error on a local entry under each header name, on a
+/// port nothing listens on, so the connect is refused at once.
+fn geyser_connect_errors() -> Vec<String> {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|listener| listener.local_addr())
+        .expect("a free local port")
+        .port();
+    let list = super::parse_geyser(
+        "DROPSET_NODE_GEYSER_SOLANA",
+        &format!(
+            "http://127.0.0.1:{port}/?x-token={GEYSER_KEY},\
+             http://localhost:{port}/?x-api-key={GEYSER_KEY}"
+        ),
+    )
+    .expect("valid");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    list.iter()
+        .map(
+            |url| match runtime.block_on(super::endpoint::geyser_connect(url)) {
+                Ok(_) => panic!("nothing listens on {url}"),
+                Err(error) => error,
+            },
+        )
+        .collect()
+}
+
 #[test]
 fn no_fake_secret_reaches_any_output() {
     let mut output = Vec::new();
@@ -418,6 +524,11 @@ fn no_fake_secret_reaches_any_output() {
         output.push(format!("{endpoint:?} {} {}", endpoint.http, endpoint.ws));
     }
     output.extend(failover_lines(&list));
+    let geyser =
+        super::parse_geyser("DROPSET_NODE_GEYSER_SOLANA", &geyser_solana()).expect("valid");
+    output.push(format!("{geyser:?}"));
+    output.extend(geyser.iter().map(ToString::to_string));
+    output.extend(geyser_failover_lines(&geyser));
     let kraken = super::KrakenCredentials::new(
         super::kraken_key_id(KRAKEN_KEY_ID).expect("valid"),
         super::kraken_secret(&STANDARD.encode(KRAKEN_SECRET)).expect("valid"),
@@ -442,8 +553,8 @@ fn no_fake_secret_reaches_any_output() {
     }
     errors.extend(
         settings
-            .check_chains(&["base", "solana"])
-            .expect_err("solana has no list"),
+            .check_chains(&["base", "solana"], &["base", "solana"])
+            .expect_err("solana has no RPC list, base no Geyser list"),
     );
     output.extend(settings.unmatched_rpc_lines(&[]).iter().map(rendered));
     let driven: BTreeSet<String> = errors.iter().map(kind).collect();
@@ -456,6 +567,17 @@ fn no_fake_secret_reaches_any_output() {
     let error = client_error(&url("rpc.example"));
     assert!(!leaks(&error.to_string()).is_empty(), "the raw error leaks");
     output.push(redact(error));
+
+    // The Geyser constructor's errors, on a refused connect.
+    let refused = geyser_connect_errors();
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    for (line, host) in refused.iter().zip(["127.0.0.1:", "localhost:"]) {
+        assert!(
+            line.starts_with(&format!("geyser connect to {host}")) && line.contains("failed"),
+            "{line}"
+        );
+    }
+    output.extend(refused);
 
     let output = output.join("\n");
     let found = leaks(&output);

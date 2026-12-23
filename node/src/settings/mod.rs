@@ -17,9 +17,11 @@ use std::time::Duration;
 use secrecy::SecretString;
 
 use crate::logger::{Line, Origin};
-use crate::secrets::{rpc_var, CoinbaseCredentials, KrakenCredentials, RpcMap};
+use crate::secrets::{
+    geyser_var, rpc_var, CoinbaseCredentials, GeyserMap, KrakenCredentials, RpcMap,
+};
 
-pub use error::{SettingsError, LINE_PREFIX};
+pub use error::{GeyserFault, SettingsError, LINE_PREFIX};
 // The secrets canary builds every error kind, `BadName` among them, so the
 // re-export takes the canary's own gate.
 #[cfg(all(test, unix))]
@@ -153,6 +155,7 @@ pub struct Settings {
     /// `None` when `DROPSET_NODE_DB_MODE` is `none`.
     db: Option<Db>,
     rpc: RpcMap,
+    geyser: GeyserMap,
     kraken: Option<KrakenCredentials>,
     coinbase: Option<CoinbaseCredentials>,
     /// The variables that were set rather than defaulted, for the start log.
@@ -284,26 +287,50 @@ impl Settings {
                 .collect();
             lines.push(setting(&rpc_var(chain), None, Some(hosts), Origin::Set));
         }
+        for chain in self.geyser.chains() {
+            // `GeyserUrl` prints as its host and any port alone, never the
+            // query its token sits in.
+            let hosts: Vec<String> = self
+                .geyser
+                .for_chain(chain)
+                .into_iter()
+                .flat_map(|list| list.iter())
+                .map(ToString::to_string)
+                .collect();
+            lines.push(setting(&geyser_var(chain), None, Some(hosts), Origin::Set));
+        }
         lines.sort_by(|(a, _), (b, _)| a.cmp(b));
         lines.into_iter().map(|(_, line)| line).collect()
     }
 
     /// The one settings check that waits for the manifest: every chain with
     /// an active market, named as the manifest names it, must have an RPC
-    /// list. Takes plain names, so it does not depend on the manifest's
-    /// types.
+    /// list, and each of them in `streamed` (the active chains read over a
+    /// Geyser stream, Solana's) a Geyser list too. Takes plain names, so it
+    /// does not depend on the manifest's types.
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "called once the manifest is read")
     )]
-    pub fn check_chains(&self, active: &[&str]) -> Result<(), Vec<SettingsError>> {
+    pub fn check_chains(
+        &self,
+        active: &[&str],
+        streamed: &[&str],
+    ) -> Result<(), Vec<SettingsError>> {
+        let missing = |chain: &str, var: String| SettingsError::RpcMissing {
+            var,
+            chain: chain.to_owned(),
+        };
         let mut errors: Vec<SettingsError> = active
             .iter()
             .filter(|chain| self.rpc.for_chain(chain).is_none())
-            .map(|chain| SettingsError::RpcMissing {
-                var: rpc_var(chain),
-                chain: (*chain).to_owned(),
-            })
+            .map(|chain| missing(chain, rpc_var(chain)))
+            .chain(
+                streamed
+                    .iter()
+                    .filter(|chain| self.geyser.for_chain(chain).is_none())
+                    .map(|chain| missing(chain, geyser_var(chain))),
+            )
             .collect();
         errors.sort_by(|a, b| a.var().cmp(b.var()));
         errors.dedup_by(|a, b| a.var() == b.var());
@@ -314,17 +341,19 @@ impl Settings {
         }
     }
 
-    /// One `setting unused` line per RPC list whose chain is not among the
-    /// manifest's `chains`: likely a mistyped name, which is not an error,
-    /// since the chain it was meant for is caught by
+    /// One `setting unused` line per RPC or Geyser list whose chain is not
+    /// among the manifest's `chains`: likely a mistyped name, which is not
+    /// an error, since the chain it was meant for is caught by
     /// [`Settings::check_chains`].
     pub fn unmatched_rpc_lines(&self, chains: &[&str]) -> Vec<Line> {
-        self.rpc
-            .chains()
-            .filter(|chain| !chains.contains(chain))
-            .map(|chain| Line::SettingUnused {
-                name: rpc_var(chain),
-            })
+        let unused = |chain: &&str| !chains.contains(chain);
+        let rpc = self.rpc.chains().filter(unused).map(rpc_var);
+        let geyser = self.geyser.chains().filter(unused).map(geyser_var);
+        let mut names: Vec<String> = rpc.chain(geyser).collect();
+        names.sort();
+        names
+            .into_iter()
+            .map(|name| Line::SettingUnused { name })
             .collect()
     }
 }

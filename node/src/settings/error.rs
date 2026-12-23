@@ -21,6 +21,27 @@ pub enum NameKind {
     User,
 }
 
+/// What is wrong with one Geyser entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GeyserFault {
+    Empty,
+    /// The URL does not parse or carries a fragment.
+    NotUrl,
+    /// Not `https`, outside the local hosts that may use `http`.
+    Scheme,
+    NoHost,
+    /// A user name, a password or a path other than `/`, none of which the
+    /// connect would use.
+    Origin,
+    /// The query is not exactly one pair, a known header name and a token
+    /// written as is: printable ASCII with no space, `%`, `+` or `&`.
+    Query,
+    /// Identical to the earlier entry `first`.
+    Repeats {
+        first: usize,
+    },
+}
+
 /// One thing wrong with the environment; its `Display` is the line printed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingsError {
@@ -101,8 +122,17 @@ pub enum SettingsError {
         entry: usize,
         of: usize,
     },
-    /// A chain with an active market and no RPC list.
+    /// A chain with an active market and no RPC list, or a streamed chain
+    /// with no Geyser list; `var` names which.
     RpcMissing { var: String, chain: String },
+    /// A Geyser entry that breaks a rule; `entry` and `of` count as an RPC
+    /// entry's do, and `fault` says nothing of the URL's text.
+    GeyserEntry {
+        var: String,
+        entry: usize,
+        of: usize,
+        fault: GeyserFault,
+    },
     /// One half of an exchange's credential pair is set without the other.
     HalfPair {
         var: &'static str,
@@ -139,7 +169,8 @@ impl SettingsError {
             | Self::RpcNoHost { var, .. }
             | Self::RpcRepeats { var, .. }
             | Self::RpcShape { var, .. }
-            | Self::RpcMissing { var, .. } => var,
+            | Self::RpcMissing { var, .. }
+            | Self::GeyserEntry { var, .. } => var,
             Self::UnknownModule { .. }
             | Self::RepeatedModule { .. }
             | Self::EmptyModuleEntry { .. } => ENABLE,
@@ -221,6 +252,27 @@ impl fmt::Display for SettingsError {
             ),
             Self::RpcMissing { var, chain } => {
                 write!(f, "{var} is required: chain \"{chain}\" has an active market")
+            }
+            Self::GeyserEntry {
+                var,
+                entry,
+                of,
+                fault,
+            } => {
+                write!(f, "{var}: entry {entry} of {of} ")?;
+                match fault {
+                    GeyserFault::Empty => f.write_str("is empty"),
+                    GeyserFault::NotUrl => f.write_str("is not a URL"),
+                    GeyserFault::Scheme => f.write_str("must use https"),
+                    GeyserFault::NoHost => f.write_str("has no host"),
+                    GeyserFault::Origin => f.write_str("must be a host with no user name or path"),
+                    // The two names are `secrets::GEYSER_HEADERS`; a new one
+                    // goes in both places.
+                    GeyserFault::Query => {
+                        f.write_str("must end in one query pair, x-token=<token> or x-api-key=<token>")
+                    }
+                    GeyserFault::Repeats { first } => write!(f, "repeats entry {first}"),
+                }
             }
             Self::HalfPair { var, other } => write!(f, "{var} is set without {other}"),
             Self::KrakenKeyId => write!(
@@ -403,6 +455,25 @@ mod tests {
                     chain: "base".into(),
                 },
                 "DROPSET_NODE_RPC_BASE is required: chain \"base\" has an active market",
+            ),
+            (
+                SettingsError::GeyserEntry {
+                    var: "DROPSET_NODE_GEYSER_SOLANA".into(),
+                    entry: 2,
+                    of: 2,
+                    fault: GeyserFault::Query,
+                },
+                "DROPSET_NODE_GEYSER_SOLANA: entry 2 of 2 must end in one query pair, \
+                 x-token=<token> or x-api-key=<token>",
+            ),
+            (
+                SettingsError::GeyserEntry {
+                    var: "DROPSET_NODE_GEYSER_SOLANA".into(),
+                    entry: 1,
+                    of: 2,
+                    fault: GeyserFault::Origin,
+                },
+                "DROPSET_NODE_GEYSER_SOLANA: entry 1 of 2 must be a host with no user name or path",
             ),
             (
                 SettingsError::HalfPair {

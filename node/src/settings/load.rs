@@ -17,7 +17,7 @@ use secrecy::SecretString;
 
 use super::error::{NameKind, SettingsError};
 use super::*;
-use crate::secrets::{self, RPC_PREFIX};
+use crate::secrets::{self, ChainMap, GEYSER_PREFIX, RPC_PREFIX};
 
 const PREFIX: &str = "DROPSET_NODE_";
 
@@ -53,17 +53,23 @@ const READ: [&str; 13] = [
 /// Whether `name` is a `DROPSET_NODE_` variable the node knows. One RPC
 /// list per chain, `DROPSET_NODE_RPC_<CHAIN>` with the chain's name in
 /// capitals and digits, is known whatever the chain, and its value is
-/// validated at start; whether the chain exists waits for the manifest.
+/// validated at start; whether the chain exists waits for the manifest. A
+/// Geyser list, `DROPSET_NODE_GEYSER_<CHAIN>`, is the same.
 fn known(name: &str) -> bool {
     if READ.contains(&name) || name == BUILD || EXCHANGE.contains(&name) {
         return true;
     }
-    rpc_chain(name).is_some()
+    rpc_chain(name).is_some() || list_chain(GEYSER_PREFIX, name).is_some()
 }
 
 /// The chain an RPC list's name is for, in the manifest's lower case.
 fn rpc_chain(name: &str) -> Option<String> {
-    name.strip_prefix(RPC_PREFIX)
+    list_chain(RPC_PREFIX, name)
+}
+
+/// The chain a per-chain list's name is for, after its `prefix`.
+fn list_chain(prefix: &str, name: &str) -> Option<String> {
+    name.strip_prefix(prefix)
         .filter(|chain| {
             !chain.is_empty()
                 && chain
@@ -187,18 +193,23 @@ impl Reader {
         }
     }
 
-    /// Every RPC list set, each validated now; whether its chain exists
-    /// waits for the manifest.
-    fn rpc(&mut self) -> Option<secrets::RpcMap> {
+    /// Every list under `prefix` set, the RPC or the Geyser lists, each
+    /// validated now by `parse`; whether its chain exists waits for the
+    /// manifest.
+    fn lists<T>(
+        &mut self,
+        prefix: &str,
+        parse: fn(&str, &str) -> Result<T, Vec<SettingsError>>,
+    ) -> Option<ChainMap<T>> {
         let lists: Vec<(String, String)> = self
             .values
             .keys()
-            .filter_map(|var| rpc_chain(var).map(|chain| (var.clone(), chain)))
+            .filter_map(|var| list_chain(prefix, var).map(|chain| (var.clone(), chain)))
             .collect();
-        let mut map = secrets::RpcMap::default();
+        let mut map = ChainMap::default();
         let mut ok = true;
         for (var, chain) in lists {
-            match self.secret(&var, |text| secrets::parse_rpc(&var, text)) {
+            match self.secret(&var, |text| parse(&var, text)) {
                 Some(Some(endpoints)) => map.insert(chain, endpoints),
                 _ => ok = false,
             }
@@ -413,7 +424,8 @@ where
     let worker_threads = r.whole(WORKER_THREADS, 4, 2, 64);
     let run_dir = run_dir(&mut r);
     let db = r.db_by_mode();
-    let rpc = r.rpc();
+    let rpc = r.lists(RPC_PREFIX, secrets::parse_rpc);
+    let geyser = r.lists(GEYSER_PREFIX, secrets::parse_geyser);
     let kraken_key_id = r.secret(KRAKEN_KEY_ID, secrets::kraken_key_id);
     let kraken_secret = r.secret(KRAKEN_SECRET, secrets::kraken_secret);
     let kraken = r.pair(
@@ -450,6 +462,7 @@ where
             run_dir: run_dir?,
             db,
             rpc: rpc?,
+            geyser: geyser?,
             kraken: kraken?,
             coinbase: coinbase?,
             set,
@@ -781,23 +794,73 @@ mod tests {
                 "DROPSET_NODE_RPC_BASES",
                 "https://b.example|wss://b.example",
             ),
+            (
+                "DROPSET_NODE_RPC_SOLANA",
+                "https://s.example|wss://s.example",
+            ),
+            ("DROPSET_NODE_GEYSER_SOLANA", "https://g.example/?x-token=K"),
+            ("DROPSET_NODE_GEYSER_SOL", "https://g.example/?x-token=K"),
         ]))
         .expect("valid");
-        assert_eq!(s.check_chains(&["base"]), Ok(()));
-        assert_eq!(
-            s.check_chains(&["solana", "base", "ethereum", "solana"])
-                .expect_err("two chains have no list")
+        assert_eq!(s.check_chains(&["base", "solana"], &["solana"]), Ok(()));
+        let errors = |active: &[&str], streamed: &[&str]| -> Vec<String> {
+            s.check_chains(active, streamed)
+                .expect_err("a chain has no list")
                 .iter()
                 .map(ToString::to_string)
-                .collect::<Vec<_>>(),
+                .collect()
+        };
+        assert_eq!(
+            errors(&["arbitrum", "base", "ethereum", "arbitrum"], &[]),
             [
+                "DROPSET_NODE_RPC_ARBITRUM is required: chain \"arbitrum\" has an active market",
                 "DROPSET_NODE_RPC_ETHEREUM is required: chain \"ethereum\" has an active market",
-                "DROPSET_NODE_RPC_SOLANA is required: chain \"solana\" has an active market",
+            ]
+        );
+        // A streamed chain needs both lists; one with only an RPC list is
+        // refused for its Geyser list alone.
+        assert_eq!(
+            errors(&["base", "eclipse"], &["eclipse", "base"]),
+            [
+                "DROPSET_NODE_GEYSER_BASE is required: chain \"base\" has an active market",
+                "DROPSET_NODE_GEYSER_ECLIPSE is required: chain \"eclipse\" has an active market",
+                "DROPSET_NODE_RPC_ECLIPSE is required: chain \"eclipse\" has an active market",
             ]
         );
         assert_eq!(
             shown(&s.unmatched_rpc_lines(&["base", "solana"])),
-            ["DROPSET_NODE_RPC_BASES unused"]
+            [
+                "DROPSET_NODE_GEYSER_SOL unused",
+                "DROPSET_NODE_RPC_BASES unused"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_geyser_list_loads_and_logs_its_hosts_only() {
+        let s = Settings::from_env(with(&[(
+            "DROPSET_NODE_GEYSER_SOLANA",
+            "https://ewr.example/?x-token=GEYSER_KEY_Z4,https://fra.example:2053/?x-api-key=K",
+        )]))
+        .expect("valid");
+        let lines = shown(&s.log_lines());
+        assert!(
+            lines.contains(
+                &"DROPSET_NODE_GEYSER_SOLANA ewr.example,fra.example:2053 set".to_owned()
+            ),
+            "{lines:?}"
+        );
+        let debug = format!("{s:?}");
+        assert!(!debug.contains("GEYSER_KEY_Z4"), "{debug}");
+        assert_eq!(
+            errors(with(&[(
+                "DROPSET_NODE_GEYSER_SOLANA",
+                "https://ewr.example/?authorization=K"
+            )])),
+            [
+                "DROPSET_NODE_GEYSER_SOLANA: entry 1 of 1 must end in one query pair, \
+                 x-token=<token> or x-api-key=<token>"
+            ]
         );
     }
 

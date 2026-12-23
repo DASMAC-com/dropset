@@ -1,12 +1,73 @@
-//! The failover cursor over one chain's RPC list: a plain value with no I/O
-//! and no timer, driven by whichever client owns the chain's connection. It
-//! is told what happened and answers which endpoint to try next; the caller
-//! owns excluding the chain's markets, the resync and the backoff. See
-//! `docs/node/settings.md` → "RPC failover".
+//! The failover cursor over one chain's RPC or Geyser list: a plain value
+//! with no I/O and no timer, driven by whichever client owns the chain's
+//! connection. It is told what happened and answers which endpoint to try
+//! next; the caller owns excluding the chain's markets, the resync and the
+//! backoff. Each list has its own cursor, so a stream failure never moves
+//! the RPC list. See `docs/node/settings.md` → "Failover".
 
 use std::fmt;
 
-use super::{RpcEndpoint, RpcEndpoints, RpcSide, RpcUrl};
+use super::{GeyserEndpoints, GeyserUrl, RpcEndpoint, RpcEndpoints, RpcSide, RpcUrl};
+
+/// One entry of a list the cursor walks.
+pub trait Entry {
+    /// The part of the entry a failure came from.
+    type Side: Copy + fmt::Display;
+    /// The log line's name for the list.
+    const LIST: &'static str;
+    /// The URL of `side`, which prints as host and port only.
+    fn url(&self, side: Self::Side) -> &dyn fmt::Display;
+}
+
+impl Entry for RpcEndpoint {
+    type Side = RpcSide;
+    const LIST: &'static str = "rpc";
+    fn url(&self, side: RpcSide) -> &dyn fmt::Display {
+        let url: &RpcUrl = match side {
+            RpcSide::Http => &self.http,
+            RpcSide::Ws => &self.ws,
+        };
+        url
+    }
+}
+
+/// A Geyser entry's one side, the stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stream;
+
+impl fmt::Display for Stream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("stream")
+    }
+}
+
+impl Entry for GeyserUrl {
+    type Side = Stream;
+    const LIST: &'static str = "geyser";
+    fn url(&self, _: Stream) -> &dyn fmt::Display {
+        self
+    }
+}
+
+/// A list the cursor can walk: never empty, by its parser.
+pub trait List {
+    type Entry: Entry;
+    fn entries(&self) -> &[Self::Entry];
+}
+
+impl List for RpcEndpoints {
+    type Entry = RpcEndpoint;
+    fn entries(&self) -> &[RpcEndpoint] {
+        &self.0
+    }
+}
+
+impl List for GeyserEndpoints {
+    type Entry = GeyserUrl;
+    fn entries(&self) -> &[GeyserUrl] {
+        &self.0
+    }
+}
 
 /// Why an endpoint failed. An answered JSON-RPC error has no cause: the
 /// provider is up and answered, so it never moves the cursor.
@@ -53,9 +114,9 @@ impl fmt::Display for FailoverCause {
 
 /// What the caller does after a failure.
 #[derive(Debug)]
-pub enum Next<'a> {
-    /// Connect to this endpoint, both sides.
-    Try(&'a RpcEndpoint),
+pub enum Next<'a, E = RpcEndpoint> {
+    /// Connect to this endpoint, every side.
+    Try(&'a E),
     /// Every entry in the round failed: wait out the reconnect backoff,
     /// then call [`Failover::start`]. Answered again, with no line, to a
     /// failure while already backed off: keep waiting, without
@@ -70,9 +131,9 @@ pub enum Next<'a> {
 /// What the cursor answers to a failure: where the caller goes next, and
 /// the one line it logs when it moved.
 #[derive(Debug)]
-pub struct Move<'a> {
+pub struct Move<'a, E = RpcEndpoint> {
     /// Where the caller goes next.
-    pub next: Next<'a>,
+    pub next: Next<'a, E>,
     /// The line to log, its hosts printed as host and port only; `None`
     /// when the cursor did not move (a failure while backed off, or a
     /// report about an entry other than the current one).
@@ -95,21 +156,21 @@ enum State {
 /// One chain's cursor. A connect **round** tries the entries in order,
 /// each once, and ends when one connects or every one has failed.
 #[derive(Debug)]
-pub struct Failover<'a> {
+pub struct Failover<'a, E = RpcEndpoint> {
     chain: String,
-    endpoints: &'a [RpcEndpoint],
+    endpoints: &'a [E],
     /// The entry in use, or being tried while a round is under way.
     current: usize,
     state: State,
 }
 
-impl<'a> Failover<'a> {
+impl<'a, E: Entry> Failover<'a, E> {
     /// A cursor for `chain` over its list, backed off until the first
     /// [`Failover::start`].
-    pub fn new(chain: &str, endpoints: &'a RpcEndpoints) -> Failover<'a> {
+    pub fn new<L: List<Entry = E>>(chain: &str, endpoints: &'a L) -> Failover<'a, E> {
         Failover {
             chain: chain.to_owned(),
-            endpoints: &endpoints.0,
+            endpoints: endpoints.entries(),
             current: 0,
             state: State::BackedOff,
         }
@@ -117,7 +178,7 @@ impl<'a> Failover<'a> {
 
     /// Starts a round at entry 1: the first connect, the one after a
     /// backoff, and a reconnect for any reason but a failure with a cause.
-    pub fn start(&mut self) -> &'a RpcEndpoint {
+    pub fn start(&mut self) -> &'a E {
         self.current = 0;
         self.state = State::Round(1);
         &self.endpoints[0]
@@ -147,12 +208,7 @@ impl<'a> Failover<'a> {
     /// Identity is the entry, not the connection: a late report about the
     /// entry being retried (a list of one, or a round wrapped back to it)
     /// still counts.
-    pub fn failed(
-        &mut self,
-        endpoint: &RpcEndpoint,
-        side: RpcSide,
-        cause: FailoverCause,
-    ) -> Move<'a> {
+    pub fn failed(&mut self, endpoint: &E, side: E::Side, cause: FailoverCause) -> Move<'a, E> {
         let tried = match self.state {
             State::BackedOff => {
                 return Move {
@@ -170,9 +226,10 @@ impl<'a> Failover<'a> {
             };
         }
         let head = format!(
-            "dropset-node rpc {}: {side} failed ({cause}) on {}",
+            "dropset-node {} {}: {side} failed ({cause}) on {}",
+            E::LIST,
             self.chain,
-            url(&self.endpoints[self.current], side)
+            self.endpoints[self.current].url(side)
         );
         if tried >= self.endpoints.len() {
             self.state = State::BackedOff;
@@ -186,16 +243,8 @@ impl<'a> Failover<'a> {
         let next = &self.endpoints[self.current];
         Move {
             next: Next::Try(next),
-            line: Some(format!("{head}; trying {}", url(next, side))),
+            line: Some(format!("{head}; trying {}", next.url(side))),
         }
-    }
-}
-
-/// The endpoint's URL on `side`; it prints as host and port only.
-fn url(endpoint: &RpcEndpoint, side: RpcSide) -> &RpcUrl {
-    match side {
-        RpcSide::Http => &endpoint.http,
-        RpcSide::Ws => &endpoint.ws,
     }
 }
 
@@ -501,6 +550,52 @@ mod tests {
                  every endpoint failed, backing off"
             )
         );
+    }
+
+    #[test]
+    fn the_geyser_list_has_its_own_cursor_and_lines() {
+        let rpc = list(2);
+        let geyser = super::super::parse_geyser(
+            "DROPSET_NODE_GEYSER_SOLANA",
+            "https://ewr.example/?x-token=KEY,https://fra.example:2053/?x-api-key=KEY",
+        )
+        .expect("valid");
+        let mut rpc_cursor = Failover::new("solana", &rpc);
+        let mut cursor = Failover::new("solana", &geyser);
+        let rpc_at = rpc_cursor.start();
+        rpc_cursor.connected();
+        let at = cursor.start();
+        cursor.connected();
+        let step = cursor.failed(at, Stream, Timeout);
+        assert_eq!(
+            step.line.as_deref(),
+            Some(
+                "dropset-node geyser solana: stream failed (timeout) on ewr.example; \
+                 trying fra.example:2053"
+            )
+        );
+        let Next::Try(next) = step.next else {
+            panic!("{step:?}")
+        };
+        // The round wraps back to the entry that failed in use, then backs off.
+        let step = cursor.failed(next, Stream, Connect);
+        assert_eq!(
+            step.line.as_deref(),
+            Some(
+                "dropset-node geyser solana: stream failed (connect) on fra.example:2053; \
+                 trying ewr.example"
+            )
+        );
+        assert!(matches!(
+            cursor.failed(at, Stream, Auth).next,
+            Next::Backoff
+        ));
+        // The RPC cursor never moved: its entry in use still fails as the
+        // first move of its own round.
+        assert!(matches!(
+            rpc_cursor.failed(rpc_at, Http, Server).next,
+            Next::Try(e) if std::ptr::eq(e, &rpc.0[1])
+        ));
     }
 
     #[test]

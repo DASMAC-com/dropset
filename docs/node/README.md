@@ -13,7 +13,8 @@ deployed task, is in [`deploy.md`](deploy.md).
 The document is one file per subject, in this order:
 
 - [`settings.md`](settings.md): the settings it reads and refuses, the
-  secrets, RPC failover, signing and the fee probe.
+  secrets, RPC and Geyser failover, signing, and the probe and capture
+  examples.
 - [`running.md`](running.md): the lines it prints, the pid file, the
   health check and the heartbeat.
 - [`writer.md`](writer.md): the storage signal, the sinks, the writer,
