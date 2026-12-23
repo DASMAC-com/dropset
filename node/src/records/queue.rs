@@ -62,6 +62,15 @@ enum Lost {
     NotStored,
 }
 
+/// What a send does once the stop has closed the queue.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Closed {
+    /// A drop like any other.
+    Drop,
+    /// Nothing at all.
+    LetGo,
+}
+
 /// The count of the bytes on the queue. A batch's bytes come off once the
 /// sink has accepted it, not when its records leave the queue; the count
 /// is read with no lock.
@@ -211,6 +220,18 @@ impl RecordSender {
     /// Stamps `record` and queues it, or drops it and notes the drop.
     /// Never waits: nothing under the lock can.
     pub fn send(&self, record: Record) {
+        self.send_or(record, Closed::Drop);
+    }
+
+    /// `send`, except that once the stop has closed the queue the record is
+    /// let go with no `seq`, no drop noted and no line: the task-state
+    /// records of the writer's own stop, which nothing could store. A
+    /// provisional rule, until the records design settles that case.
+    pub fn send_while_open(&self, record: Record) {
+        self.send_or(record, Closed::LetGo);
+    }
+
+    fn send_or(&self, record: Record, closed: Closed) {
         let size = record.size();
         let exchange_raw = self.exchange && matches!(record, Record::Raw { .. });
         let shared = &*self.shared;
@@ -222,6 +243,9 @@ impl RecordSender {
 
         let opened = {
             let mut state = self.lock();
+            if closed == Closed::LetGo && state.queue.is_none() {
+                return;
+            }
             state.seq = state.seq.saturating_add(1);
             let seq = state.seq;
             let count = &shared.bytes.0;

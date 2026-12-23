@@ -3,7 +3,8 @@
 //! those bytes bound (`docs/node/records.md`, "The records").
 //!
 //! The sender assigns the stamp; no task sends a record yet, only stage
-//! 3 of the stop its `Node Stopped`.
+//! 3 of the stop its `Node Stopped`. The task-state record is built, and
+//! sent once setup wires its sender with the task-state table.
 
 pub mod drops;
 #[cfg(test)]
@@ -23,6 +24,7 @@ use bytes::Bytes;
 use crate::model::{
     Amount, Level, MarketId, Side, StateVersion, Status as MarketStatus, UnixMicros, VenueId,
 };
+use crate::supervisor::{ErrorKind, TaskId, TaskKind, TaskState};
 
 /// One record with the stamp that makes it unique: `(run, seq)` is the key
 /// of a stored record.
@@ -104,6 +106,28 @@ pub enum Record {
         from: UnixMicros,
         to: UnixMicros,
     },
+    /// A supervised task's state changed. `error` is always scrubbed, then
+    /// cut, before the record is built, and never `Some("")`.
+    TaskState {
+        /// The task's id as the log lines show it (`ingest:kraken`).
+        task: TaskId,
+        kind: TaskKind,
+        /// `None` when the task was just added, at the node's start or by a
+        /// reload.
+        previous: Option<TaskState>,
+        state: TaskState,
+        /// Why the run ended: set exactly when a running task went to
+        /// backoff or parked.
+        failure: Option<TaskFailure>,
+        /// A returned error's text or a panic's kept message.
+        error: Option<String>,
+        /// Where the task panicked, `file:line:column`; only with a
+        /// `Panicked` failure the panic hook noted a location for.
+        location: Option<String>,
+        /// The task's failures in a row after this change.
+        failures: u32,
+        at: UnixMicros,
+    },
 }
 
 /// What a `Node` record marks.
@@ -111,6 +135,40 @@ pub enum Record {
 pub enum NodeEvent {
     Started,
     Stopped,
+}
+
+/// Why a task's run ended, on a task-state record: the supervisor's four
+/// error kinds, and a panic, said rather than inferred.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskFailure {
+    Config,
+    Auth,
+    Failed,
+    Returned,
+    Panicked,
+}
+
+impl TaskFailure {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Config => "config",
+            Self::Auth => "auth",
+            Self::Failed => "failed",
+            Self::Returned => "returned",
+            Self::Panicked => "panicked",
+        }
+    }
+}
+
+impl From<ErrorKind> for TaskFailure {
+    fn from(kind: ErrorKind) -> Self {
+        match kind {
+            ErrorKind::Config => Self::Config,
+            ErrorKind::Auth => Self::Auth,
+            ErrorKind::Failed => Self::Failed,
+            ErrorKind::Returned => Self::Returned,
+        }
+    }
 }
 
 impl Record {
@@ -159,6 +217,16 @@ impl Record {
                 .len()
                 .saturating_add(trade_id.as_ref().map_or(0, String::len)),
             Record::Gap { .. } => 0,
+            Record::TaskState {
+                task,
+                error,
+                location,
+                ..
+            } => task
+                .as_str()
+                .len()
+                .saturating_add(error.as_ref().map_or(0, String::len))
+                .saturating_add(location.as_ref().map_or(0, String::len)),
         };
         size_of::<Stamped>().saturating_add(heap)
     }

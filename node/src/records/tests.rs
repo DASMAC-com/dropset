@@ -4,7 +4,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 
 use super::fixtures;
-use super::{amount_digits, NodeEvent, Record, Stamped};
+use super::{amount_digits, NodeEvent, Record, Stamped, TaskFailure};
 use crate::model::{Amount, Level, MarketId, Status, UnixMicros, VenueId};
 
 const BASE: usize = size_of::<Stamped>();
@@ -196,9 +196,59 @@ fn gap_holds_nothing_on_the_heap() {
 }
 
 #[test]
+fn task_state_counts_its_id_error_and_location() {
+    let Record::TaskState {
+        task,
+        kind,
+        previous,
+        state,
+        failure,
+        failures,
+        at,
+        ..
+    } = fixtures::task_state()
+    else {
+        panic!("not a task-state record");
+    };
+    let with = |error: Option<&str>, location: Option<&str>| Record::TaskState {
+        task: task.clone(),
+        kind,
+        previous,
+        state,
+        failure,
+        error: error.map(str::to_owned),
+        location: location.map(str::to_owned),
+        failures,
+        at,
+    };
+    let base = BASE + "ingest:coinbase".len();
+    assert_eq!(with(None, None).size(), base);
+    assert_eq!(with(Some("x".repeat(30).as_str()), None).size(), base + 30);
+    assert_eq!(with(None, Some("a.rs:1:2")).size(), base + 8);
+    assert_eq!(
+        fixtures::task_state().size(),
+        base + "index out of bounds".len() + "node/src/ingest.rs:7:9".len()
+    );
+}
+
+#[test]
+fn a_task_failure_has_the_supervisors_words_and_its_own_for_a_panic() {
+    use crate::supervisor::ErrorKind;
+    for kind in [
+        ErrorKind::Config,
+        ErrorKind::Auth,
+        ErrorKind::Failed,
+        ErrorKind::Returned,
+    ] {
+        assert_eq!(TaskFailure::from(kind).as_str(), kind.as_str());
+    }
+    assert_eq!(TaskFailure::Panicked.as_str(), "panicked");
+}
+
+#[test]
 fn every_fixture_is_at_least_a_stamp() {
     let records = fixtures::all();
-    assert_eq!(records.len(), 6);
+    assert_eq!(records.len(), 7);
     for record in records {
         let size = record.size();
         let stamped = fixtures::stamped(record);

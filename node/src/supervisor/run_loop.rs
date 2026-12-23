@@ -7,7 +7,7 @@ use std::error::Error;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
@@ -23,7 +23,8 @@ use super::{TaskId, TaskKind, TaskState};
 use crate::health::HealthFile;
 use crate::manifest::Manifest;
 use crate::messaging::{topic, Publisher, Topics};
-use crate::model::AdapterError;
+use crate::model::{AdapterError, UnixMicros};
+use crate::records::TaskFailure;
 use crate::runtime::STAGE_TWO;
 use crate::state::StateWriter;
 use crate::writer::StorageMarks;
@@ -857,18 +858,30 @@ impl Supervisor {
                     to,
                     error_kind,
                     failures,
-                } => self.effects.records.send(&TaskStateRecord {
-                    id: slot.spec.id.clone(),
-                    kind: slot.spec.kind,
-                    from,
-                    to,
-                    error_kind,
-                    // A stop's ending carries no error kind, so it carries
-                    // no text either, however the run ended.
-                    error: error_kind.and(error.clone()),
-                    failures,
-                    at: SystemTime::now(),
-                }),
+                } => {
+                    // A stop's ending goes to `Stopped` with no error kind,
+                    // so it carries no failure, text or note, however the
+                    // run ended. A panic is the one failure with no kind.
+                    let failure = match (error_kind, &event) {
+                        (Some(kind), _) => Some(TaskFailure::from(kind)),
+                        (None, Event::Panicked) if to != TaskState::Stopped => {
+                            Some(TaskFailure::Panicked)
+                        }
+                        _ => None,
+                    };
+                    let panicked = failure == Some(TaskFailure::Panicked);
+                    self.effects.records.send(&TaskStateRecord {
+                        id: slot.spec.id.clone(),
+                        kind: slot.spec.kind,
+                        from,
+                        to,
+                        failure,
+                        error: error_kind.and(error.clone()),
+                        panic: panic.clone().filter(|_| panicked),
+                        failures,
+                        at: UnixMicros::now(),
+                    });
+                }
                 Action::Start => self.start(index),
             }
         }

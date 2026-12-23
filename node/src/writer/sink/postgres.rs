@@ -211,7 +211,12 @@ impl Sink for PostgresSink {
         }
         let no_table = batch
             .iter()
-            .filter(|stamped| matches!(stamped.record, Record::Sample { .. }))
+            .filter(|stamped| {
+                matches!(
+                    stamped.record,
+                    Record::Sample { .. } | Record::TaskState { .. }
+                )
+            })
             .chain(late);
         self.records
             .not_stored(no_table, |venue| (self.kind_of)(venue));
@@ -566,7 +571,7 @@ impl Rows {
             }
             // Not stored until its table exists; noted as a drop once the
             // batch is committed.
-            Record::Sample { .. } => {}
+            Record::Sample { .. } | Record::TaskState { .. } => {}
         }
         Ok(())
     }

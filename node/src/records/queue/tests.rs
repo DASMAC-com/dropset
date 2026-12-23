@@ -178,3 +178,18 @@ fn a_queued_entry_never_prints_its_record() {
     assert!(!printed.contains("l2update"), "{printed}");
     assert!(printed.contains("seq: 1"), "{printed}");
 }
+
+#[test]
+fn after_the_close_a_send_while_open_is_no_drop_and_takes_no_seq() {
+    let log = Arc::new(Kept::default());
+    let (sender, mut receiver) = queue_with_clock(1_000, RUN, dropped_at, log.clone());
+    sender.send_while_open(fixtures::task_state());
+    sender.close();
+    sender.send_while_open(fixtures::task_state());
+    assert!(sender.drops().is_empty(), "no drop noted");
+    assert!(log.lines().is_empty(), "no line");
+    // A plain send after the close is still a drop, with the next seq.
+    sender.send(fixtures::status());
+    assert_eq!(sender.drops().first_seq, 2);
+    assert_eq!(seq_order(&mut receiver), [1]);
+}

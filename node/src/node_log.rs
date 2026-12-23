@@ -1,12 +1,13 @@
 //! The supervisor's effects as the node runs them: its heartbeat, its
 //! `task …`, `health file failed` and `task stop overran` lines and the
-//! panic hook's `fatal` line go to the node's logger. The writer, the one
+//! panic hook's `fatal` line go to the node's logger. Its task-state
+//! records are built and sent by `QueueTaskState`, which setup wires with
+//! the task-state table; until then they are not sent. The writer, the one
 //! task kind registered, owns no market and returns only at a stop, so
 //! nothing excludes a market, its only `task …` line is `task panicked`,
-//! and nothing yet asks the plan whose abort writes `task stop overran`;
-//! its task-state records are not sent, since the records design owns
-//! their fields. Each arrives with the code that needs it. Setup also
-//! builds the state store, over the loaded manifest's markets.
+//! and nothing yet asks the plan whose abort writes `task stop overran`.
+//! Each arrives with the code that needs it. Setup also builds the state
+//! store, over the loaded manifest's markets.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,11 +19,12 @@ use crate::manifest::Manifest;
 use crate::model::MarketId;
 use crate::model::UnixMicros;
 use crate::model::VenueId;
-use crate::records::{self, QueueReceiver, RecordSender, RecordsLog};
+use crate::records::{self, QueueReceiver, Record, RecordSender, RecordsLog};
 use crate::state::StateStore;
 use crate::supervisor::effects::{
     Effects, FatalLine, TaskLine, TaskLog, TaskStateRecord, TaskStateSender,
 };
+use crate::supervisor::panic_hook;
 use crate::supervisor::transition::LogLine;
 use crate::supervisor::TaskId;
 use crate::writer::{StorageLog, StorageSetup, WriterFigures};
@@ -54,6 +56,12 @@ fn kept(text: String) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// Where a panic happened, `file:line:column`, as every line and record
+/// shows it.
+fn place(at: &panic_hook::PanicLocation) -> String {
+    format!("{}:{}:{}", at.file, at.line, at.column)
+}
+
 fn millis(wait: Duration) -> u64 {
     u64::try_from(wait.as_millis()).unwrap_or(u64::MAX)
 }
@@ -81,9 +89,7 @@ impl TaskLog for NodeLog {
                 let note = task_line.panic.as_ref();
                 Line::TaskPanicked {
                     task,
-                    location: note
-                        .and_then(|note| note.location.as_ref())
-                        .map(|at| format!("{}:{}:{}", at.file, at.line, at.column)),
+                    location: note.and_then(|note| note.location.as_ref()).map(place),
                     message: note.map(|note| note.message.clone()).and_then(kept),
                     failures,
                     restart_in_ms,
@@ -129,10 +135,7 @@ impl TaskLog for NodeLog {
     /// Always a panic outside every task: the code the hook names is
     /// `Exit::Panic`'s number, the one `FatalError::Panic` exits with.
     fn fatal(&mut self, line: &FatalLine) {
-        let location = line
-            .location
-            .as_ref()
-            .map(|at| format!("{}:{}:{}", at.file, at.line, at.column));
+        let location = line.location.as_ref().map(place);
         self.0.log(&Line::Fatal {
             error: FatalError::Panic,
             location,
@@ -140,11 +143,63 @@ impl TaskLog for NodeLog {
     }
 }
 
-/// The effect no task can reach yet.
+/// The task-state sender setup uses until the task-state table exists:
+/// it sends nothing, as the sampler is not registered before its table.
 struct Unwired;
 
 impl TaskStateSender for Unwired {
     fn send(&mut self, _: &TaskStateRecord) {}
+}
+
+/// The loop's task-state records, onto the record queue. A returned
+/// error's text goes through `scrub`, which neither panics nor locks,
+/// before the record is built, so no raw text ever enters the queue.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "setup wires it with the task-state table")
+)]
+pub struct QueueTaskState(RecordSender);
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "setup wires it with the task-state table")
+)]
+impl QueueTaskState {
+    pub fn new(records: RecordSender) -> Self {
+        Self(records)
+    }
+}
+
+impl TaskStateSender for QueueTaskState {
+    /// One send, which never waits; a full queue drops the record and
+    /// counts it as kept for good. Once the stop has closed the queue, the
+    /// record is let go with no count (`RecordSender::send_while_open`).
+    fn send(&mut self, record: &TaskStateRecord) {
+        self.0.send_while_open(task_state(record, scrub));
+    }
+}
+
+/// The record of one change: a returned error's text scrubbed and cut to
+/// `MESSAGE_LIMIT` characters, or a panic's message as the hook kept it,
+/// already both; either left out when nothing is kept.
+fn task_state(record: &TaskStateRecord, scrub: fn(&str) -> String) -> Record {
+    let note = record.panic.as_ref();
+    let error = match (&record.error, note) {
+        (Some(text), _) => Some(panic_hook::kept_message(text, &scrub)),
+        (None, Some(note)) => Some(note.message.clone()),
+        (None, None) => None,
+    };
+    Record::TaskState {
+        task: record.id.clone(),
+        kind: record.kind,
+        previous: record.from,
+        state: record.to,
+        failure: record.failure,
+        error: error.and_then(kept),
+        location: note.and_then(|note| note.location.as_ref()).map(place),
+        failures: record.failures,
+        at: record.at,
+    }
 }
 
 /// What setup builds around the run's one start time.
@@ -182,6 +237,8 @@ pub fn setup(log: &Arc<Logger>, queue_bytes: usize, manifest: &Manifest) -> Setu
     let effects = Effects {
         state: Arc::new(state),
         log: Box::new(NodeLog::new(Arc::clone(log))),
+        // `QueueTaskState` is wired here with the task-state table's insert:
+        // until then the sink would note every record as a drop.
         records: Box::new(Unwired),
         storage: StorageSetup {
             started: run,
@@ -582,5 +639,135 @@ mod tests {
             ["coinbase", "kraken"],
             "one reader each, for the beat"
         );
+    }
+
+    use crate::records::TaskFailure;
+    use crate::supervisor::{TaskKind, TaskState};
+
+    /// `ingest:kraken` going from running to `to`.
+    fn change(to: TaskState, failure: Option<TaskFailure>) -> TaskStateRecord {
+        TaskStateRecord {
+            id: TaskId::new(TaskKind::Ingest, Some("kraken")).unwrap(),
+            kind: TaskKind::Ingest,
+            from: Some(TaskState::Running),
+            to,
+            failure,
+            error: None,
+            panic: None,
+            failures: 1,
+            at: UnixMicros(7_000),
+        }
+    }
+
+    fn note(message: &str) -> panic_hook::PanicNote {
+        panic_hook::PanicNote {
+            location: Some(panic_hook::PanicLocation {
+                file: "node/src/ingest.rs".into(),
+                line: 7,
+                column: 9,
+            }),
+            message: message.into(),
+        }
+    }
+
+    /// The record's error and location.
+    fn texts(record: &Record) -> (Option<String>, Option<String>) {
+        let Record::TaskState {
+            error, location, ..
+        } = record
+        else {
+            panic!("not a task-state record: {record:?}");
+        };
+        (error.clone(), location.clone())
+    }
+
+    #[test]
+    fn the_sender_puts_each_change_on_the_record_queue_and_setup_none_yet() {
+        let log = Arc::new(Logger::new(Box::new(SystemTime::now), Box::new(io::sink())));
+        let mut setup = setup(&log, 1 << 20, &Manifest::for_test());
+        let failed = TaskStateRecord {
+            error: Some("socket closed".into()),
+            ..change(TaskState::Backoff, Some(TaskFailure::Failed))
+        };
+        // Setup's own sender sends nothing until the table exists.
+        setup.effects.records.send(&failed);
+        assert!(setup.queue.try_recv().is_err(), "nothing from setup's");
+        QueueTaskState::new(setup.records.clone()).send(&failed);
+        let queued = setup.queue.try_recv().unwrap();
+        assert_eq!(
+            queued.stamped.record,
+            Record::TaskState {
+                task: TaskId::new(TaskKind::Ingest, Some("kraken")).unwrap(),
+                kind: TaskKind::Ingest,
+                previous: Some(TaskState::Running),
+                state: TaskState::Backoff,
+                failure: Some(TaskFailure::Failed),
+                // The stub scrubber keeps nothing, so no text at all.
+                error: None,
+                location: None,
+                failures: 1,
+                at: UnixMicros(7_000),
+            }
+        );
+        assert!(setup.queue.try_recv().is_err(), "one send");
+    }
+
+    #[test]
+    fn a_returned_error_is_scrubbed_then_cut_on_a_character() {
+        let failed = |text: String| TaskStateRecord {
+            error: Some(text),
+            ..change(TaskState::Backoff, Some(TaskFailure::Failed))
+        };
+        let scrub = |text: &str| text.replace("secret", "[gone]");
+        let long = format!("{}secret", "é".repeat(panic_hook::MESSAGE_LIMIT - 2));
+        let (error, location) = texts(&task_state(&failed(long), scrub));
+        let kept = format!("{}[g", "é".repeat(panic_hook::MESSAGE_LIMIT - 2));
+        assert_eq!(error, Some(kept));
+        assert_eq!(location, None);
+        let (error, _) = texts(&task_state(&failed("secret".into()), |_| String::new()));
+        assert_eq!(error, None, "never Some(\"\")");
+    }
+
+    #[test]
+    fn a_panic_says_its_word_and_where_but_no_text_while_the_scrubber_is_a_stub() {
+        let panicked = TaskStateRecord {
+            panic: Some(note("")),
+            ..change(TaskState::Backoff, Some(TaskFailure::Panicked))
+        };
+        let record = task_state(&panicked, scrub);
+        let Record::TaskState { failure, .. } = &record else {
+            unreachable!()
+        };
+        assert_eq!(failure.map(TaskFailure::as_str), Some("panicked"));
+        let location = Some("node/src/ingest.rs:7:9".to_owned());
+        assert_eq!(texts(&record), (None, location.clone()));
+        // A message the hook kept is the record's text, as it stands.
+        let kept = TaskStateRecord {
+            panic: Some(note("index out of bounds")),
+            ..panicked
+        };
+        let text = Some("index out of bounds".to_owned());
+        assert_eq!(texts(&task_state(&kept, scrub)), (text, location));
+    }
+
+    #[test]
+    fn an_ending_after_a_stop_carries_no_failure_and_no_text() {
+        let record = task_state(&change(TaskState::Stopped, None), str::to_owned);
+        let Record::TaskState { failure, state, .. } = &record else {
+            unreachable!()
+        };
+        assert_eq!((*failure, *state), (None, TaskState::Stopped));
+        assert_eq!(texts(&record), (None, None));
+    }
+
+    #[test]
+    fn the_hand_offs_debug_print_never_shows_the_raw_text() {
+        let failed = TaskStateRecord {
+            error: Some("secret=hunter2".into()),
+            ..change(TaskState::Parked, Some(TaskFailure::Auth))
+        };
+        let printed = format!("{failed:?}");
+        assert!(!printed.contains("hunter2"), "{printed}");
+        assert!(printed.contains("Auth"), "{printed}");
     }
 }

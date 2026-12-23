@@ -19,9 +19,33 @@ task sends a record yet.
   taken by the sampler: `at` when it took it, the copy's own `received` and
   `venue_time`, its label and decimals, and the snapshot's bid and ask lists,
   shared and not copied); `Print` (one trade, `side` the taker's, with no fee
-  field); and `Gap` (one per run of drops: exchange raw messages lost, every
-  other record lost, the bytes, and the first and last `seq` and times). The
-  market and venue ids and the level type are the model's.
+  field); `Gap` (one per run of drops: exchange raw messages lost, every other
+  record lost, the bytes, and the first and last `seq` and times); and
+  `TaskState` (below). The market and venue ids and the level type are the
+  model's.
+- **A task-state record** is built by the sender `QueueTaskState`
+  (`node_log.rs`) from the supervisor's loop's hand-off, once for every row of
+  its state table, the first `running` included, and kept for good. Setup does
+  not use it yet: it keeps a sender that sends nothing until the task-state
+  table and the sink's insert exist, as the sampler is not registered before its
+  table, so until then no task-state record is sent. It carries the task's id
+  and kind, the state before (`None` for a task just added) and after, the
+  failures in a row after the change, and `at`, one read of the wall clock at
+  the change. `failure` is set exactly when a running task goes to backoff or
+  parked: `config`, `auth`, `failed` or `returned`, the supervisor's error
+  kinds, or `panicked`. `error` is a returned error's text, scrubbed then cut to
+  300 characters, or a panic's message as the hook kept it, and is `None` when
+  nothing is kept (every time while the scrubber is a stub). `location` is where
+  a task panicked, `file:line:column`, not scrubbed. An ending after a stop is
+  `stopped` with none of the three. The sender scrubs before it builds the
+  record, so no raw text enters the queue, and the loop's hand-off never prints
+  that text. A full queue drops it as `dropped_kept`. Once the stop has closed
+  the queue (stage 3, before the writer stops), the sender lets it go with no
+  `seq`, no drop and no line (`RecordSender::send_while_open`): the writer's own
+  stop record, which nothing could store, would otherwise write
+  `records dropped` on every stop, after a `fatal` line too. That rule is
+  provisional, until the records design settles the case. The Postgres sink has
+  no table for it yet and would note each as a drop, as it does a sample.
 - **The size** (`Record::size`) is the size of `Stamped` plus the length of
   everything the record holds on the heap: the raw bytes, each level list (its
   length times the size of `Level`), each string and each id's text. It counts

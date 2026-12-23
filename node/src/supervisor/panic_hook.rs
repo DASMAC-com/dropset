@@ -108,8 +108,9 @@ fn payload_text(payload: &(dyn Any + Send)) -> &str {
     }
 }
 
-/// `text` scrubbed, then cut to `MESSAGE_LIMIT` characters.
-fn kept_message(text: &str, scrub: &dyn Fn(&str) -> String) -> String {
+/// `text` scrubbed, then cut to `MESSAGE_LIMIT` characters. The
+/// task-state sender cuts a returned error's text the same way.
+pub(crate) fn kept_message(text: &str, scrub: &dyn Fn(&str) -> String) -> String {
     scrub(text).chars().take(MESSAGE_LIMIT).collect()
 }
 
