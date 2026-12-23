@@ -108,9 +108,10 @@ telemetry check-in" introduces: what each part of
   the slots and start-together questions, launches held for the load and memory
   ones, sessions for the cycle points and the last three), or "not enough data
   yet" under 5 of them. The six CI and machine questions print nothing when the
-  stored knobs lack their key, and `gate.pr_poll_s` has none (a quota setting,
-  no figure). The merge queue's times print as a fact line under the task-agent
-  question, and the lock wait by build command under the lanes question. An
+  stored knobs lack their key or hold no value (the reserve excepted: unset is
+  legal), and `gate.pr_poll_s` has none (a quota setting, no figure). The merge
+  queue's times print as a fact line under the task-agent question, and the lock
+  wait by build command under the lanes question. An
   answer that differs from the knob's value in force adds a suggestion line
   (knob, current, suggested, figure, sample); the digest writes nothing, and the
   analyst shows each line as a tick (`analyze` step 4). Two questions may
