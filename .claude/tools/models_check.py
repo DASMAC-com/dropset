@@ -79,8 +79,8 @@ def aws_run(argv: Sequence[str]) -> str:
 def _aws(run: Runner, *args: str) -> dict:
     argv = ["aws", "bedrock", *args, "--output", "json"]
     profile, region = _settings()
-    # A login the operator exported for this shell (the admin one the enable
-    # step needs) wins over the config's profile.
+    # A login the operator exported for this shell (an admin one, should the
+    # shell's own lack a permission) wins over the config's profile.
     if profile and not os.environ.get("AWS_PROFILE"):
         argv += ["--profile", profile]
     if region:

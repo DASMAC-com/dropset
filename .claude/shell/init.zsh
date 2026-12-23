@@ -3786,7 +3786,6 @@ analyze() {
 _dropset_analyze() {
   local day model substrate name sid rc word="$1" _dropset_mcp_role=analyze
   (( ${+_dropset_mcp_edits} )) || local -a _dropset_mcp_edits=()
-  _dropset_op_gate analyze "${word:-anthropic}" || return 1
   day="$(date +%Y%m%d)" name="analyze-$(date +%-d)"
   sid="$(_dropset_daily_sid analyze 0 "$day")"
   if _dropset_session_exists "$sid"; then
@@ -3801,6 +3800,9 @@ _dropset_analyze() {
     fi
     word="$recorded"
   fi
+  # The gate reads the resolved word (a reopen's recorded one, else the
+  # anthropic default), so it probes the Bedrock token only for a Bedrock launch.
+  _dropset_op_gate analyze "${word:-anthropic}" || return 1
   { read -r model; read -r substrate; } <<< \
     "$(_dropset_tier executor "${word:-anthropic}")"
   [[ -n "$substrate" ]] || return 1
