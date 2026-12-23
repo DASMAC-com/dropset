@@ -18,7 +18,7 @@ class ClaimsTest(unittest.TestCase):
     def test_each_class_claims_its_paths(self):
         for path, want in (
             # CI's remote tools class claims every doc and markdown file.
-            ("docs/ci.md", {"tools", "always"}),
+            ("docs/ci/README.md", {"tools", "always"}),
             ("README.md", {"tools", "always"}),
             ("cfg/dictionary.txt", {"tools", "always"}),
             # No remote class claims a template, so CI's unclaimed filter
@@ -68,7 +68,7 @@ class ClaimsTest(unittest.TestCase):
 
 class ReachedTest(unittest.TestCase):
     def test_docs_only_reaches_the_tools_tests_as_ci_does(self):
-        self.assertEqual(ci_reach.reached(["docs/ci.md"]), {"tools", "always"})
+        self.assertEqual(ci_reach.reached(["docs/ci/README.md"]), {"tools", "always"})
 
     def test_the_gate_and_the_review_share_one_tools_reach(self):
         self.assertIs(ci_reach.TOOLS_PATHS, ci_reach.review_diff.TOOLS_TESTS_REACH)
@@ -153,7 +153,7 @@ class EveryTrackedFileTest(unittest.TestCase):
 
     def test_a_docs_only_branch_reaches_no_rust_on_the_real_tree(self):
         # The production path: the fixture scan reads the real tree.
-        got = ci_reach.reached(["docs/ci.md", "README.md"], str(ROOT))
+        got = ci_reach.reached(["docs/ci/README.md", "README.md"], str(ROOT))
         self.assertEqual(got, {"tools", "always"})
 
 

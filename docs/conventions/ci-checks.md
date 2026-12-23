@@ -35,8 +35,8 @@ Not required, all kept not required (6):
 - `Program artifact image`: runs only by hand, never on a PR.
 - `Node staging`: runs on `pull_request` for a PR carrying the `staging`
   label (or the event that removed it) and on a hand `workflow_dispatch`
-  (`docs/ci.md` section 12). A PR head carrying the `skip-checks: true`
-  trailer, or a conflicted PR, starts no staging run.
+  (`docs/ci/node-and-releases.md` section 12). A PR head carrying the
+  `skip-checks: true` trailer, or a conflicted PR, starts no staging run.
 
 ## The rule for a non-required check
 

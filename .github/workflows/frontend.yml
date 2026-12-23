@@ -7,7 +7,8 @@ concurrency:
   # newer PR-head run cancels the stale one. Any other event takes a group of
   # its own (the run id, not the ref), since a shared group evicts its pending
   # run even with cancel-in-progress off, and a merge-group or main run must
-  # never be cancelled (docs/ci.md, "Local-first remote runs").
+  # never be cancelled (docs/ci/remote-runs-and-gates.md, "Local-first remote
+  # runs").
   cancel-in-progress: >-
     ${{ github.event_name == 'pull_request' }}
   group: >-
@@ -44,9 +45,9 @@ jobs:
     steps:
     - uses: >- # v6.1.0
         actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-    # The step-level change gate (docs/ci.md, "9. Step-level change gates"):
-    # every step below runs only when the PR's files reach the frontend, and
-    # always on merge_group and push.
+    # The step-level change gate (docs/ci/remote-runs-and-gates.md, "9.
+    # Step-level change gates"): every step below runs only when the PR's files
+    # reach the frontend, and always on merge_group and push.
     - id: 'reach'
       uses: './.github/actions/reach'
       with:

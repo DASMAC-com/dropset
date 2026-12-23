@@ -36,8 +36,8 @@ its tag already has an image, so it builds nothing, asks for no approval
 and leaves `prod` where it is, and main's tip gets no image between
 releases. A rollback is that workflow run by hand with an earlier commit
 on main, whose image must already exist: the same approval, then a forced
-move (`docs/ci.md`, "11. The node image"). The image is public, so it
-holds no secret or setting. It runs on AWS and is not part of the
+move (`docs/ci/node-and-releases.md`, "11. The node image"). The image is
+public, so it holds no secret or setting. It runs on AWS and is not part of the
 localnet compose project; no make target builds or runs it.
 
 ## The version
@@ -63,14 +63,14 @@ The **node's inputs** are `node/**`, `rust-toolchain.toml`,
 set in `Cargo.lock`: every package reachable from the node crate, by name,
 version, source and checksum. A workspace crate in that set counts its
 directory too. The staging deployment file is not an input. The **node code
-paths**, which the image workflow builds on (`docs/ci.md`, "11. The node
-image"), are `node/**`, `Cargo.lock`, the root `Cargo.toml` and
+paths**, which the image workflow builds on (`docs/ci/node-and-releases.md`,
+"11. The node image"), are `node/**`, `Cargo.lock`, the root `Cargo.toml` and
 `rust-toolchain.toml`.
 
 The `Dropset node version` check holds the tag rule, the bump rule and the
-wall on every pull request and in the merge queue (`docs/ci.md`, "The node
-version check"). Its `--inputs-changed` mode says whether a change touches
-the node's inputs.
+wall on every pull request and in the merge queue
+(`docs/ci/node-and-releases.md`, "The node version check"). Its
+`--inputs-changed` mode says whether a change touches the node's inputs.
 
 ## Staging
 
@@ -84,15 +84,15 @@ session rules for taking a turn are `docs/conventions/node-staging.md`'s.
 **The lease.** A PR takes staging by committing a **candidate tag** to the
 staging file, the crate's version at its head plus `-rc.N` (`0.2.0-rc.1`),
 and carrying the `staging` label. The `Node staging` workflow
-(`node-staging.yml`, `docs/ci.md`, "12. Node staging") then builds
-`dasmac/dropset-node:<candidate tag>`, points `staging` at the PR's head and
-writes the **holder record**: a deployment in the `staging` environment with
-the commit, the PR number, the candidate tag and the time. Before it stages
-it checks that the tag is `<version>-rc.N` with N a positive integer, that
-Docker Hub has no image at that tag, and that the head contains the commit
-`prod` points at. A tag is written once, so each new candidate raises N.
-Another PR asking while staging is held is refused, naming the holder and
-since when; a holder whose PR is closed or unlabelled is released first.
+(`node-staging.yml`, `docs/ci/node-and-releases.md`, "12. Node staging") then
+builds `dasmac/dropset-node:<candidate tag>`, points `staging` at the PR's head
+and writes the **holder record**: a deployment in the `staging` environment with
+the commit, the PR number, the candidate tag and the time. Before it stages it
+checks that the tag is `<version>-rc.N` with N a positive integer, that Docker
+Hub has no image at that tag, and that the head contains the commit `prod`
+points at. A tag is written once, so each new candidate raises N. Another PR
+asking while staging is held is refused, naming the holder and since when; a
+holder whose PR is closed or unlabelled is released first.
 
 **The release.** Staging goes back to main's tip, and the record is marked
 inactive, when the holder empties the tag, removes the label or closes the

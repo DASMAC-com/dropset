@@ -1,9 +1,9 @@
 ---
 # Hold the node's version to the prod deployment file, and a release to the
 # commit it staged: the rules are docs/node/release.md's ("The version",
-# "Staging"), the base each event compares with is docs/ci.md's (section 10),
-# and the script is .github/scripts/node_version_check.py, tested by
-# `make tools-tests`.
+# "Staging"), the base each event compares with is
+# docs/ci/node-and-releases.md's (section 10), and the script is
+# .github/scripts/node_version_check.py, tested by `make tools-tests`.
 #
 # It runs on every pull request and every merge group with no path filter,
 # so the check always reports, which a required check needs
@@ -13,7 +13,8 @@ concurrency:
   # newer PR-head run cancels the stale one. Any other event takes a group of
   # its own (the run id, not the ref), since a shared group evicts its pending
   # run even with cancel-in-progress off, and a merge-group or main run must
-  # never be cancelled (docs/ci.md, "Local-first remote runs").
+  # never be cancelled (docs/ci/remote-runs-and-gates.md, "Local-first remote
+  # runs").
   cancel-in-progress: >-
     ${{ github.event_name == 'pull_request' }}
   group: >-

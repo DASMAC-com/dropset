@@ -120,8 +120,8 @@ that filed nothing too (`--batches 0`): the stamp means the fold
 **Print the digest's Gate tuning section whole**, in this tab, from
 the fold's digest
 (`read_result.py <digest> --section '^Gate tuning$'`): the operator's
-evidence for the gate knobs (`docs/ci.md` → "Measuring it"). File
-nothing from it.
+evidence for the gate knobs (`docs/ci/remote-runs-and-gates.md` → "Measuring
+it"). File nothing from it.
 
 **Gather the kill and merge candidates** while folding, since the
 fold already reads the evidence: a Backlog issue the title dedup

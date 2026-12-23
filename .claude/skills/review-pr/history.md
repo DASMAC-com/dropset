@@ -1072,8 +1072,8 @@ to move and by how much.
   runs **once per PR**, after the full local suite, and superseded
   runs are cancelled. So every session commit carries the
   `skip-checks: true` trailer, and the gate runs the `--full` race,
-  signs, then makes the one trailer-free trigger commit (`docs/ci.md`
-  → "8. Local-first remote runs").
+  signs, then makes the one trailer-free trigger commit
+  (`docs/ci/remote-runs-and-gates.md` → "8. Local-first remote runs").
 - **Why the trailer beat a label trigger.** A `labeled` trigger works
   too (un-triggered checks stay pending), but it edits the `on:` block
   of five workflows, needs a re-label after a re-sign changes every

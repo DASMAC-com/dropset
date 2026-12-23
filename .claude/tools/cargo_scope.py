@@ -49,7 +49,7 @@ covers every crate — only the byte-identical argv is lost.
 The accepted trade: a change to one crate's public API that breaks a
 **dependent** crate's build or doc links is not seen locally. The merge
 queue's full run catches it — the trade ``--changed`` was designed to make
-(``docs/ci.md`` → "Local lint versus CI").
+(``docs/ci/local-versus-ci.md`` → "Local lint versus CI").
 
 The reusable half is ``packages_for`` (path list in, crate names out, or
 ``WORKSPACE``) with ``resolved_features`` and ``build_cmd``; ``--print`` shows

@@ -206,8 +206,8 @@ test: program
 # features (`.claude/tools/cargo_scope.py test`). It builds the program only
 # when the program crate is in that set, and runs nothing for a branch neither
 # a Rust build nor a Rust test's fixture read can reach. `make test` above and
-# CI stay the full suite and the source of truth (`docs/ci.md` -> "Local tests
-# versus CI").
+# CI stay the full suite and the source of truth (`docs/ci/local-versus-ci.md`
+# -> "Local tests versus CI").
 .PHONY: test-abridged
 test-abridged:
 	python3 .claude/tools/cargo_scope.py test --changed
@@ -254,7 +254,8 @@ test-parity: check-nextest program-parity
 # dependency graph compiles once; an empty list runs nothing and succeeds.
 # `--run-ignored all` also runs every #[ignore]d test a crate has, so a crate
 # added here whose ignored tests need a network or a credential needs a
-# `-E 'not binary_id(...)'` filter for them (docs/ci.md, "Tests (Postgres)").
+# `-E 'not binary_id(...)'` filter for them (docs/ci/local-versus-ci.md, "Tests
+# (Postgres)").
 POSTGRES_TEST_CRATES := dropset-node
 
 # What `--run-ignored all` must still leave out: the node's full load run,
@@ -266,8 +267,8 @@ POSTGRES_TEST_FILTER := not test(/^load_test::the_full_run_/)
 # start their own: it is started here, its port handed on in
 # DROPSET_NODE_TEST_DB_PORT, and removed when the run ends, pass, fail or
 # interrupt (dash runs the EXIT trap after a signal only through `exit`). Each
-# test makes an empty database of its own on it (docs/ci.md, "Tests
-# (Postgres)"). The tag is the container tests' IMAGE, which
+# test makes an empty database of its own on it (docs/ci/local-versus-ci.md,
+# "Tests (Postgres)"). The tag is the container tests' IMAGE, which
 # `postgres_version_sync.py` holds equal. `pg_isready` over TCP answers only
 # once the first-run setup, which listens on the socket alone, is over.
 NODE_TEST_POSTGRES := postgres:18.6
@@ -1312,7 +1313,8 @@ lint:
 # scoped to the crates those files belong to (`.claude/tools/cargo_scope.py`).
 # `make lint` above and CI stay the full sweep and the source of truth: a public
 # API change that breaks a dependent crate is not seen here, and the merge
-# queue's full run catches it (`docs/ci.md` -> "Local lint versus CI").
+# queue's full run catches it (`docs/ci/local-versus-ci.md` -> "Local lint
+# versus CI").
 .PHONY: lint-abridged
 lint-abridged:
 	python3 .claude/tools/lint_paths.py --changed

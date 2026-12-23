@@ -353,7 +353,7 @@ GRAPH_TREE = {
     "programs/dropset/src/asm/entry.s": "",
     "feeds/Cargo.toml": '[package]\nname = "feeds"\n',
     "feeds/src/lib.rs": "",
-    "docs/ci.md": "",
+    "docs/ci/README.md": "",
     "frontend/roster.json": "",
 }
 
@@ -421,7 +421,7 @@ class AffectedClosure(unittest.TestCase):
 
 class TestSeeds(GraphFixture):
     def test_no_rust_reachable_change_tests_nothing(self):
-        self.assertEqual(self.seeds("docs/ci.md", "leaf/README.md"), [])
+        self.assertEqual(self.seeds("docs/ci/README.md", "leaf/README.md"), [])
 
     def test_non_rust_build_input_seeds_its_crate(self):
         self.assertEqual(self.seeds("programs/dropset/src/asm/entry.s"), ["dropset"])
@@ -521,7 +521,7 @@ class TestMain(GraphFixture):
         )
 
     def test_affected_with_nothing_to_test_prints_nothing(self):
-        self.assertEqual(self.run_main("affected", "docs/ci.md"), (0, ""))
+        self.assertEqual(self.run_main("affected", "docs/ci/README.md"), (0, ""))
         self.meta.assert_not_called()
 
     def test_changed_adds_the_branch_files(self):
@@ -531,7 +531,7 @@ class TestMain(GraphFixture):
 
     def test_docs_only_change_never_asks_cargo(self):
         with mock.patch.object(cs.subprocess, "run") as run:
-            code, shown = self.run_main("test", "docs/ci.md")
+            code, shown = self.run_main("test", "docs/ci/README.md")
         self.assertEqual((code, shown), (0, ""))
         run.assert_not_called()
         self.meta.assert_not_called()

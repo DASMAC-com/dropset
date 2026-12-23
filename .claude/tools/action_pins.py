@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hold every external action reference to a full-commit pin.
 
-The rule (docs/ci.md, "Action pins"): a ``uses:`` naming an action outside
+The rule (docs/ci/node-and-releases.md, "Action pins"): a ``uses:`` naming an action outside
 this repo is fixed to a full 40-character commit, GitHub-owned actions
 included, with the full release version in a comment on the ``uses:`` line.
 A local reference (``./.github/...``) runs at the workflow's own commit and
@@ -185,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="action_pins.py",
         description=(
             "Fail on any external action reference not pinned to a full "
-            "commit with a `# vX.Y.Z` comment (docs/ci.md, 'Action pins')."
+            "commit with a `# vX.Y.Z` comment (docs/ci/node-and-releases.md, 'Action pins')."
         ),
     )
     parser.add_argument("paths", nargs="*", help="workflow or action files")
@@ -197,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     if findings:
         print(
             f"\naction-pins: {len(findings)} unpinned reference(s); see "
-            "docs/ci.md, 'Action pins', for how to pin one.",
+            "docs/ci/node-and-releases.md, 'Action pins', for how to pin one.",
             file=sys.stderr,
         )
         return 1

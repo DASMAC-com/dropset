@@ -6,7 +6,8 @@ concurrency:
   # newer PR-head run cancels the stale one. Any other event takes a group of
   # its own (the run id, not the ref), since a shared group evicts its pending
   # run even with cancel-in-progress off, and a merge-group or main run must
-  # never be cancelled (docs/ci.md, "Local-first remote runs").
+  # never be cancelled (docs/ci/remote-runs-and-gates.md, "Local-first remote
+  # runs").
   cancel-in-progress: >-
     ${{ github.event_name == 'pull_request' }}
   group: >-
@@ -153,7 +154,8 @@ jobs:
   # lint workflow's `make tools-tests` step rather than this gated Rust suite —
   # which is why .claude/** is on the `code` exclude-list above: a change there
   # skips the expensive Rust build and is covered by lint instead, whose
-  # tools-tests job every .claude/** change reaches (docs/ci.md, section 9).
+  # tools-tests job every .claude/** change reaches
+  # (docs/ci/remote-runs-and-gates.md, section 9).
   test:
     name: 'Tests'
     needs: 'changes'
@@ -234,7 +236,7 @@ jobs:
     # next miss. Restore-only off main breaks that loop, and leaves main's
     # entry restored by every queue run and code-changing PR on the same key,
     # which keeps it inside GitHub's 7-day idle window. Measurements:
-    # docs/ci.md §3.
+    # docs/ci/toolchain-and-caches.md §3.
     - if: |
         needs.changes.outputs.code == 'true'
       uses: >- # v2.9.3
@@ -249,15 +251,15 @@ jobs:
     # artifacts and never restores the SBF target, so without this the .so is
     # recompiled from scratch every run. One script owns the key, content-
     # addressed over every input that can change the binary and as little else
-    # as it can (docs/ci.md, "3. What the caches are expected to do"), so an
-    # exact hit means the cached .so is valid and the build step below is
-    # skipped; any program change misses and rebuilds. Restored after rust-cache
-    # so it lands on top of the restored target/, and saved straight after the
-    # build and the IDL, so a job whose tests then fail keeps the artifact. It
-    # also holds the test-only calling program `cpi_caller.so`, which
-    # `make program` builds beside it and the CPI suite loads, and the IDL
-    # `make idl` generates, a pure product of the same inputs (the key hashes
-    # the Makefile's idl rule for this entry).
+    # as it can (docs/ci/toolchain-and-caches.md, "3. What the caches are
+    # expected to do"), so an exact hit means the cached .so is valid and the
+    # build step below is skipped; any program change misses and rebuilds.
+    # Restored after rust-cache so it lands on top of the restored target/, and
+    # saved straight after the build and the IDL, so a job whose tests then fail
+    # keeps the artifact. It also holds the test-only calling program
+    # `cpi_caller.so`, which `make program` builds beside it and the CPI suite
+    # loads, and the IDL `make idl` generates, a pure product of the same inputs
+    # (the key hashes the Makefile's idl rule for this entry).
     - id: 'sbf-key'
       if: |
         needs.changes.outputs.code == 'true'
@@ -698,10 +700,11 @@ jobs:
         echo '```' >>"$S"
   # The tests that need a running Postgres, each starting its own in a Docker
   # container (the runner's Docker daemon). The listed crates need no Solana
-  # toolchain, so this job installs only Rust and nextest (docs/ci.md, "Tests
-  # (Postgres)"). Its heavy steps run only when the diff reaches the
-  # `postgres` queue class, in the merge queue too (docs/ci.md, "The Postgres
-  # tests are gated in the queue too"); otherwise the job reports success.
+  # toolchain, so this job installs only Rust and nextest
+  # (docs/ci/local-versus-ci.md, "Tests (Postgres)"). Its heavy steps run only
+  # when the diff reaches the `postgres` queue class, in the merge queue too
+  # (docs/ci/remote-runs-and-gates.md, "The Postgres tests are gated in the
+  # queue too"); otherwise the job reports success.
   test-postgres:
     name: 'Tests (Postgres)'
     # Checkout reads the repo; paths-filter lists a PR's files.

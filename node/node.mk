@@ -8,7 +8,7 @@
 # The `Dropset node version` check for the current branch against main's tip:
 # the required context's local run (cfg/ci-mirror.json). `--offline` skips the
 # staging wall, which reads the PR's staging record over the API; CI holds it
-# (docs/ci.md, "10. The node version check").
+# (docs/ci/node-and-releases.md, "10. The node version check").
 .PHONY: node-version-check
 node-version-check:
 	python3 .github/scripts/node_version_check.py \

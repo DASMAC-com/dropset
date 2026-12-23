@@ -537,7 +537,7 @@ def is_prose_scope(
 
     **``--glob`` counts, and leaving it out was a bug.** The inference originally
     read only ``--all-text`` and ``--ext``, so mapping a doc by path —
-    ``--glob 'docs/ci.md'``, which names markdown about as unambiguously as a
+    ``--glob 'docs/ci/README.md'``, which names markdown about as unambiguously as a
     scope can — was refused for using the one pattern that is *correct* there.
     A false refusal is worse than a missing one: the rule's own advice is to
     re-ask a refused search, so it sends the caller looking for a narrower
@@ -554,7 +554,7 @@ def is_prose_scope(
             return True
     for glob in globs or ():
         # The suffix of the glob's last path segment, so `docs/**/*.md` and a
-        # bare `docs/ci.md` both read as markdown.
+        # bare `docs/ci/README.md` both read as markdown.
         tail = glob.rsplit("/", 1)[-1]
         if "." in tail and tail.rsplit(".", 1)[-1] in PROSE_EXTENSIONS:
             return True

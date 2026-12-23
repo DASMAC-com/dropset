@@ -29,7 +29,7 @@ Two rules keep a gap from ever skipping a check:
   (:data:`EVERY_CLASS_PATHS`), as does an empty file list: HEAD on its base is
   the tree a ``merge_group`` run checks in full.
 
-The accepted trade (``docs/ci.md`` → "The merge gate's reach classes"): the
+The accepted trade (``docs/ci/local-versus-ci.md`` → "The merge gate's reach classes"): the
 merge queue still runs everything (the remote decks build excepted), so a
 wrong skip costs one dequeue.
 

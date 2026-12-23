@@ -69,7 +69,7 @@ HOOK_ENTRY = "cargo_scope"
 #: claims reaches every class, the action's ``unclaimed`` filter. ``frontend``
 #: is the local gate's own class (``ci_reach.FRONTEND_PATHS``); ``tools`` is a
 #: subset of the local ``review_diff.TOOLS_TESTS_REACH`` (:func:`check_reach`),
-#: and ``every`` stays remote-only (docs/ci.md, "9. Step-level change gates").
+#: and ``every`` stays remote-only (docs/ci/remote-runs-and-gates.md, "9. Step-level change gates").
 REMOTE_CLASSES: dict[str, tuple[str, ...]] = {
     "every": (
         ".claude/tools/cargo_scope.py",
@@ -99,7 +99,7 @@ REMOTE_CLASSES: dict[str, tuple[str, ...]] = {
 }
 
 #: The queue classes, the decided exceptions to the queue running everything
-#: (docs/ci.md, "The decks build is gated in the queue too" and "The Postgres
+#: (docs/ci/remote-runs-and-gates.md, "The decks build is gated in the queue too" and "The Postgres
 #: tests are gated in the queue too"): each has its own filter step, of its
 #: own name, that also runs on ``merge_group``, and neither ``every`` nor
 #: ``unclaimed`` widens it. A job names one alone.

@@ -1,7 +1,7 @@
 //! The PostgreSQL sink: its words, a store that is down when it is built,
 //! and, against a real PostgreSQL 18 in a Docker container, every contract
 //! the writer relies on. The container test is `#[ignore]`d, so the default
-//! suite skips it; `make test-postgres` runs it (docs/ci.md, "Tests
+//! suite skips it; `make test-postgres` runs it (docs/ci/local-versus-ci.md, "Tests
 //! (Postgres)"). Its cases share one container, each under a run of its own.
 
 use std::sync::Arc;

@@ -139,11 +139,12 @@ The one `AskUserQuestion` exists only to opt down; reached through
      (`commits-and-prs.md` → "its own task").
 
 1. **Run lint** — one backgrounded call per lint point, acted on only
-   when its `sha` is HEAD's (`docs/ci.md` → "8. Local-first remote
-   runs"); the opening rebase's `--verify` already wrote this gate file, so
-   read it instead of starting a run, and run this only for a later lint point
-   or when that file is absent, stale (`head=` not HEAD) or not green; the
-   opening call's non-zero exit is read first (`rebase.md` → "Exit codes"):
+   when its `sha` is HEAD's (`docs/ci/remote-runs-and-gates.md` → "8.
+   Local-first remote runs"); the opening rebase's `--verify` already wrote this
+   gate file, so read it instead of starting a run, and run this only for a
+   later lint point or when that file is absent, stale (`head=` not HEAD) or not
+   green; the opening call's non-zero exit is read first (`rebase.md` → "Exit
+   codes"):
 
    ```sh
    python3 .claude/tools/verify_head.py \
@@ -417,9 +418,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    backgrounded call takes the `--gate-only` capture (its line opens with the
    reviewed fingerprint, step 20's) and the mergeability read, then signs,
    triggers, races `verify_head.py --full` against the remote run, marks ready
-   on its green and waits (the order: `docs/ci.md` → "The merge gate's race");
-   never a standalone `--full` run or capture before it. Say once CI is in
-   flight:
+   on its green and waits (the order: `docs/ci/local-versus-ci.md` → "The merge
+   gate's race"); never a standalone `--full` run or capture before it. Say once
+   CI is in flight:
 
    ```sh
    python3 .claude/tools/ci_runs.py gate --pr <number> --base <base> --ready \

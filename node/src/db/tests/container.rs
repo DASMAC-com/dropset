@@ -2,7 +2,7 @@
 //! against a real PostgreSQL 18 in a Docker container. The runner's proofs
 //! take migration 1 alone as the binary's set (`set_with`), so a later
 //! migration changes none of their versions. `#[ignore]`d, so the
-//! default suite skips it; `make test-postgres` runs it (docs/ci.md, "Tests
+//! default suite skips it; `make test-postgres` runs it (docs/ci/local-versus-ci.md, "Tests
 //! (Postgres)").
 
 use std::borrow::Cow;

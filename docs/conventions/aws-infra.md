@@ -34,8 +34,8 @@ Templates are checked by both linters, and both gate the PR:
     line is a single unbroken word, which yamllint allows.
 
 Validate locally before committing, through the hooks rather than a bare
-`cfn-lint`: the hook pins cfn-lint and its schemas (`docs/ci.md` →
-"5. Local lint versus CI"); a global one can disagree with CI:
+`cfn-lint`: the hook pins cfn-lint and its schemas (`docs/ci/local-versus-ci.md`
+→ "5. Local lint versus CI"); a global one can disagree with CI:
 
 ```sh
 python3 .claude/tools/lint_paths.py --files infra/aws/network.yml -- cfn-lint
