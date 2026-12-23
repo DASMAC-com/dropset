@@ -390,6 +390,13 @@ autonomous run where nobody can answer, is no edge**; the suspected
 dependency is recorded as prose in the issue body instead, so the
 reasoning is never lost.
 
+**A plan agent cross-checks its proposed edges with the curator.** Before it
+puts them to the operator, the plan agent messages the curator each edge it
+means to propose, with the evidence; the curator, which knows the sequencing,
+answers the plan agent. The plan agent then puts the edges to the operator in
+its own filing ask (`ratify-staged` → "The filing ask"); the curator does not
+ask the operator about them. Every other statement of this rule points here.
+
 **Human-placed edges are authoritative.** The automation never
 rewrites, redirects, or removes one — with **no** exception. Hand-placed
 blocking edges collide on files too, and no mechanical rule

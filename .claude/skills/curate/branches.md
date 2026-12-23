@@ -13,6 +13,8 @@ that adds a new ordering, and sends, one message per turn that needs it:
 - **An edge proposal** (pair, reason), its row held — it rides the
   next ask's question 2; message the answer back. A hold's
   removal goes the same way.
+- **A plan agent's edge cross-check**: answer the plan agent, never the
+  operator (`linear-filing.md` → "Proposals and human-placed edges").
 - **An overlap edge it placed**: a live session's issue onto an
   unblocked Urgent `Claude:` row whose launch would force that
   session a rebase. It is a notice, not a proposal; record it and

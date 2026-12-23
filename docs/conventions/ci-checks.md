@@ -63,6 +63,22 @@ it.
   out of the queue (a vault missing after a merge is the case it exists
   for).
 
+## What each place proves about Postgres
+
+Where a node test goes is decided by what each place can prove:
+
+- **CI** proves, on the one shared instance (`Tests (Postgres)`), that the
+  node's migrations apply and that its queries and types match the schema they
+  produce.
+- **Staging** verifies data volume, timing, retention jobs and AWS behavior.
+- **Test time** is watched through the daily digest and trimmed as a lever.
+
+A Postgres test is kept light: it verifies input and output only, that what is
+written through the sink is read back with every column and its types intact.
+It is simple IO, not end-to-end testing, and no logic runs in the Postgres
+job. Any logic over stored data is tested outside the database, in a unit test
+on the same values.
+
 ## A `startup_failure` reason is on the run's web page
 
 The CLI and the API return only "likely failed because of a workflow file
