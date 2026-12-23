@@ -235,6 +235,21 @@ fn realize_cases() -> Vec<Value> {
             10_000_000_000_000_000_000,
             0,
         ),
+        // A saturated HWM at a non-zero rate: the VPS past the ceiling mints
+        // nothing, so the fee is never charged again.
+        realize_case(100_000_000_000, 100_000_000_000, 10, 10, u64::MAX, 100_000),
+        // Crossing the ceiling from a mark of one: VPS 2^32 + 1 mints
+        // nothing and stores u64::MAX.
+        realize_case(
+            u64::MAX,
+            u64::MAX,
+            (1 << 32) - 1,
+            (1 << 32) - 1,
+            Q32_32_ONE,
+            100_000,
+        ),
+        // VPS exactly u64::MAX, the largest the mark holds: charged as usual.
+        realize_case(u64::MAX, u64::MAX, 1 << 32, 0, Q32_32_ONE, 100_000),
         // total_shares 10 below u64::MAX: the mint is capped at the shared
         // headroom so total and leader shares move by the same delta.
         realize_case(u64::MAX, u64::MAX, u64::MAX - 10, 0, 0, 100_000),

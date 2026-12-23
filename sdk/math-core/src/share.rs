@@ -230,9 +230,10 @@ pub struct RealizeResult {
 /// and stay in the wrapper; this kernel sees only the scalar share state.
 /// It is a no-op (returns the inputs unchanged) when `total_shares == 0`,
 /// `L == 0`, or `VPS <= HWM`. Otherwise HWM advances whether or not shares
-/// are minted: at a zero fee, a sub-quantum gain, a zero denominator
-/// (`f == 100%` against an HWM that rounds to zero at atom scale,
-/// `hwm × s < 2^32`), or an `m` that floors to zero.
+/// are minted: at a zero fee, a VPS past the mark's ceiling (below), a
+/// sub-quantum gain, a zero denominator (`f == 100%` against an HWM that
+/// rounds to zero at atom scale, `hwm × s < 2^32`), or an `m` that floors
+/// to zero.
 ///
 /// `perf_fee_rate` is in PPM and must be `≤ PPM`; the program's two writers
 /// (`CreateVault` and `SetPerfFeeRate`) enforce that, and the kernel clamps
@@ -245,8 +246,15 @@ pub struct RealizeResult {
 /// `mul_div_floor` rather than formed directly. `m` is capped at the
 /// headroom both share counts have left below `u64::MAX`, so
 /// `total_shares` and `leader_shares` always move by exactly
-/// `shares_minted`. The stored HWM saturates at `u64::MAX` and never moves
-/// below the incoming `hwm`, so the ratchet is monotone by construction.
+/// `shares_minted`. The stored HWM never moves below the incoming `hwm`, so
+/// the ratchet is monotone by construction.
+///
+/// A VPS above `u64::MAX` in Q32.32 is past what the stored mark can hold,
+/// so such a realize mints nothing, at any fee rate, and stores the mark at
+/// `u64::MAX`. That holds on the crossing realize too: a mark below the
+/// ceiling earns no fee on the band up to it, and no realize ever charges
+/// against a value the mark cannot hold. A mark at `u64::MAX` therefore
+/// never earns a performance fee again.
 pub fn realize_perf_fee(
     base_atoms: u64,
     quote_atoms: u64,
@@ -278,14 +286,18 @@ pub fn realize_perf_fee(
     if vps <= hwm as u128 {
         return noop;
     }
-    // Advance HWM up to VPS without minting (no fee, or sub-quantum gain).
+    // Advance HWM up to VPS without minting (no fee, a VPS past the mark's
+    // ceiling, or a sub-quantum gain).
     let advanced = RealizeResult {
         hwm_after: ratchet_hwm(vps, hwm),
         ..noop
     };
-    if f_ppm == 0 {
+    if f_ppm == 0 || vps > u64::MAX as u128 {
         // No perf fee — HWM still trails VPS upwards so a later fee
-        // change can't claw back past historical highs.
+        // change can't claw back past historical highs. A VPS the stored
+        // mark cannot hold earns no fee either: the mark would saturate
+        // below it, and every later realize would charge the same excess
+        // again.
         return advanced;
     }
     // m = f · s · (L − hwm·s) / ((1 − f) · L + f · hwm·s)
@@ -329,6 +341,9 @@ pub fn realize_perf_fee(
 /// The HWM to store for a Q32.32 `vps` computed in `u128`: saturated into
 /// `u64` (a wrapping cast could land it below the previous mark and make
 /// the band between fee-eligible twice) and floored at the incoming `hwm`.
+/// Saturation happens only on a branch that mints nothing: a mint's VPS
+/// fits the mark, and a VPS past `u64::MAX` is refused the fee, so a
+/// saturated mark is never charged against.
 #[inline]
 fn ratchet_hwm(vps: u128, hwm: u64) -> u64 {
     (vps.min(u64::MAX as u128) as u64).max(hwm)
@@ -751,6 +766,238 @@ mod tests {
         let r = realize_perf_fee(10_000_000_000, 10_000_000_000, 1, 1, hwm, 0);
         assert_eq!(r.hwm_after, u64::MAX);
         assert!(r.hwm_after >= hwm);
+    }
+
+    #[test]
+    fn realize_crossing_the_ceiling_mints_nothing() {
+        // s = 2^32 − 1 against L = u64::MAX is VPS 2^32 + 1, or
+        // 2^64 + 2^32 in Q32.32, past u64: from a mark of one at a non-zero
+        // rate, the band up to the ceiling earns no fee.
+        let s = (1u64 << 32) - 1;
+        let r = realize_perf_fee(u64::MAX, u64::MAX, s, s, Q32_32_ONE, 100_000);
+        assert_eq!(r.shares_minted, 0);
+        assert_eq!(r.hwm_after, u64::MAX);
+        assert_eq!(r.total_shares_after, s);
+        assert_eq!(r.leader_shares_after, s);
+    }
+
+    #[test]
+    fn realize_at_the_ceiling_is_charged_as_before() {
+        // s = 2^32 against L = u64::MAX is VPS exactly u64::MAX, the
+        // largest value the mark holds: it is charged by the usual formula.
+        let s = 1u64 << 32;
+        let r = realize_perf_fee(u64::MAX, u64::MAX, s, 0, Q32_32_ONE, 100_000);
+        let (f, l, hwm_s) = (100_000u128, u64::MAX as u128, 1u128 << 32);
+        let expected = f * s as u128 * (l - hwm_s) / ((PPM as u128 - f) * l + f * hwm_s);
+        assert!(expected > 0);
+        assert_eq!(r.shares_minted as u128, expected);
+        assert_eq!(r.leader_shares_after, r.shares_minted);
+        assert!(r.hwm_after < u64::MAX);
+    }
+
+    /// An outside reader's reproduction of the fee re-charged past a
+    /// saturated high-water mark, its scenarios as received (only the
+    /// imports change) and its assertions turned to the closed behavior.
+    mod hwm_saturation_repro {
+        use super::super::{realize_perf_fee, single_leg_basket};
+
+        const Q32_ONE: u64 = 1_u64 << 32;
+
+        #[test]
+        fn end_to_end_from_fresh_vault_hwm_one() {
+            // 1. Fresh vault seeded at (10, 10), s=10, leader=10, hwm=1.0, rate=10%.
+            //    Inventory reaches (10^11, 10^11) via zero-fee self-swaps (DEFAULT_TAKER_FEE = 0,
+            //    Price unbiased exponent range is -16..=+15, deposit_leader has no minimum seed).
+            let mut b = 100_000_000_000_u64;
+            let mut q = 100_000_000_000_u64;
+            let mut s = 10_u64;
+            let mut leader = 10_u64;
+            let mut hwm = Q32_ONE;
+            let mut rate = 100_000_u32;
+
+            // 2. First realize when inventory reaches (10^11, 10^11) (VPS > 2^32).
+            let r0 = realize_perf_fee(b, q, s, leader, hwm, rate);
+            println!(
+                "r0 (from hwm=1.0): minted={} s={}->{} leader={}->{} hwm={} (is_max={})",
+                r0.shares_minted,
+                s,
+                r0.total_shares_after,
+                leader,
+                r0.leader_shares_after,
+                r0.hwm_after,
+                r0.hwm_after == u64::MAX
+            );
+            s = r0.total_shares_after;
+            leader = r0.leader_shares_after;
+            hwm = r0.hwm_after;
+
+            // 3. Honest outside depositor deposits 10x vault via deposit()
+            //    (realize_in_place runs first, then single_leg_basket; leader stays at 9.09% >= 5% default floor).
+            let pre = realize_perf_fee(b, q, s, leader, hwm, rate);
+            println!(
+                "pre_deposit_realize: minted={} s={}->{} hwm_is_max={}",
+                pre.shares_minted,
+                s,
+                pre.total_shares_after,
+                pre.hwm_after == u64::MAX
+            );
+            s = pre.total_shares_after;
+            leader = pre.leader_shares_after;
+            hwm = pre.hwm_after;
+
+            let (ds, b_in, q_in) =
+                single_leg_basket(s, b, q, b * 10, 0, u64::MAX, u64::MAX).unwrap();
+            b += b_in;
+            q += q_in;
+            s += ds;
+            let outside = ds;
+            println!(
+                "after_deposit: b={} q={} s={} leader={} ({:.2}%) outside={} ({:.2}%) b_in={}",
+                b,
+                q,
+                s,
+                leader,
+                leader as f64 * 100.0 / s as f64,
+                outside,
+                outside as f64 * 100.0 / s as f64,
+                b_in
+            );
+
+            // 4. Toggle set_perf_fee_rate between 100_000 and 100_001 PPM with zero new profit.
+            let mut calls = 0_u32;
+            let mut total_minted = 0_u64;
+            loop {
+                let r = realize_perf_fee(b, q, s, leader, hwm, rate);
+                if r.shares_minted == 0 {
+                    println!("stopped_at_call={} minted=0 hwm={}", calls + 1, r.hwm_after);
+                    break;
+                }
+                calls += 1;
+                total_minted += r.shares_minted;
+                s = r.total_shares_after;
+                leader = r.leader_shares_after;
+                hwm = r.hwm_after;
+                if calls <= 3 {
+                    println!(
+                        "  call={} rate={} minted={} s={} leader={} hwm_is_max={}",
+                        calls,
+                        rate,
+                        r.shares_minted,
+                        s,
+                        leader,
+                        hwm == u64::MAX
+                    );
+                }
+                rate = if rate == 100_000 { 100_001 } else { 100_000 };
+            }
+            let claim = (b as u128 * outside as u128) / s as u128;
+            let loss = b_in as u128 - claim;
+            let loss_pct = loss as f64 * 100.0 / b_in as f64;
+            println!(
+                "FRESH_VAULT_SUMMARY: calls={} total_minted={} s={} leader={} ({:.2}%) outside={} ({:.2}%) claim={} loss={} ({:.2}%)",
+                calls,
+                total_minted,
+                s,
+                leader,
+                leader as f64 * 100.0 / s as f64,
+                outside,
+                outside as f64 * 100.0 / s as f64,
+                claim,
+                loss,
+                loss_pct
+            );
+            // The unfixed kernel minted on the first realize and on 38
+            // toggles after the deposit, a 50.81% loss to the depositor.
+            assert_eq!(r0.shares_minted, 0);
+            assert_eq!(pre.shares_minted, 0);
+            assert_eq!(hwm, u64::MAX);
+            assert_eq!(calls, 0);
+            assert_eq!(total_minted, 0);
+            assert_eq!(claim, b_in as u128);
+        }
+
+        #[test]
+        fn exact_hwm_max_s10_to_110() {
+            // Same vault starting directly at hwm == u64::MAX, s = 10, f = 10%.
+            let b = 100_000_000_000_u64;
+            let q = 100_000_000_000_u64;
+            let mut s = 10_u64;
+            let mut leader = 10_u64;
+            let mut hwm = u64::MAX;
+            let mut rate = 100_000_u32;
+
+            let pre = realize_perf_fee(b, q, s, leader, hwm, rate);
+            assert_eq!(pre.shares_minted, 0);
+            assert_eq!(pre.hwm_after, u64::MAX);
+
+            let (ds, b_in, q_in) =
+                single_leg_basket(s, b, q, b * 10, 0, u64::MAX, u64::MAX).unwrap();
+            let total_b = b + b_in;
+            let total_q = q + q_in;
+            s += ds;
+            let outside = ds;
+
+            let mut calls = 0_u32;
+            let mut total_minted = 0_u64;
+            loop {
+                let r = realize_perf_fee(total_b, total_q, s, leader, hwm, rate);
+                if r.shares_minted == 0 {
+                    break;
+                }
+                calls += 1;
+                total_minted += r.shares_minted;
+                s = r.total_shares_after;
+                leader = r.leader_shares_after;
+                hwm = r.hwm_after;
+                rate = if rate == 100_000 { 100_001 } else { 100_000 };
+            }
+            let claim = (total_b as u128 * outside as u128) / s as u128;
+            let loss = b_in as u128 - claim;
+            let loss_pct = loss as f64 * 100.0 / b_in as f64;
+            println!(
+                "S10_TO_110_SUMMARY: calls={} total_minted={} s={} leader={} ({:.2}%) outside={} ({:.2}%) claim={} loss={} ({:.2}%)",
+                calls,
+                total_minted,
+                s,
+                leader,
+                leader as f64 * 100.0 / s as f64,
+                outside,
+                outside as f64 * 100.0 / s as f64,
+                claim,
+                loss,
+                loss_pct
+            );
+            // The unfixed kernel gave 40 fee-charging realizes, s = 246.
+            assert_eq!(calls, 0);
+            assert_eq!(total_minted, 0);
+            assert_eq!(s, 110);
+            assert_eq!(leader, 10);
+            assert_eq!(hwm, u64::MAX);
+            assert_eq!(claim, b_in as u128);
+        }
+
+        #[test]
+        fn single_call_at_100pct_fee() {
+            // At perf_fee_rate = 100% (1_000_000 PPM), a single realize drains >57% immediately.
+            let l = 100_000_000_000_000_u64;
+            let r = realize_perf_fee(l, l, 10_000, 500, u64::MAX, 1_000_000);
+            let outside = 9_500_u64;
+            let claim = (l as u128 * outside as u128) / r.total_shares_after as u128;
+            let expected_claim = (l as u128 * outside as u128) / 10_000_u128;
+            let loss_pct = (expected_claim - claim) as f64 * 100.0 / expected_claim as f64;
+            println!(
+                "FEE_100PCT_SINGLE_CALL: minted={} s=10000->{} leader=500->{} hwm_is_max={} outside_loss={:.2}%",
+                r.shares_minted,
+                r.total_shares_after,
+                r.leader_shares_after,
+                r.hwm_after == u64::MAX,
+                loss_pct
+            );
+            // The unfixed kernel minted 13,283 shares, a 57.05% loss.
+            assert_eq!(r.shares_minted, 0);
+            assert_eq!(r.hwm_after, u64::MAX);
+            assert_eq!(claim, expected_claim);
+        }
     }
 
     #[test]
