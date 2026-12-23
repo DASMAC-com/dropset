@@ -136,8 +136,11 @@ the analyst's purge ask).
 
    ```sh
    python3 .claude/tools/close_session.py --state Done \
-     --leftovers-file <scratch>/leftovers.json --dry-run
+     --leftovers-file <scratch>/leftovers.json --dry-run --mark-done-ask
    ```
+
+   A clean dry run also marks the tab as asking the Done question (a chore's
+   Done question omits the flag).
 
    A `refused` line is an item: fix it, then re-run; print nothing
    until it passes. A `null` `brief` is an unpriced session: run
@@ -156,9 +159,8 @@ the analyst's purge ask).
    (`/session-metrics` step 3), written unprompted. The figure excludes
    that turn and the close call after it, which the close's cost line
    and the exit print count. Ask via
-   `AskUserQuestion`, **marking the tab first** with the bare
-   `python3 .claude/tools/iterm_api.py done-ask` (a chore's Done
-   question skips it) and clearing it once answered, either way, with
+   `AskUserQuestion`, the tab already marked by the dry run, and clear
+   the mark once answered, either way, with
    `python3 .claude/tools/iterm_api.py done-clear` before the close
    call — *"N leftovers disposed, metrics captured —
    move it and mark it Done? Either yes ends this session; removing

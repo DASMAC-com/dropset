@@ -721,6 +721,30 @@ class GateTests(unittest.TestCase):
             with self.assertRaises(rd.ReviewDiffError):
                 rd.after_output_line(Path(tmp) / "absent")
 
+    def test_after_output_line_gists_a_json_run_and_a_triage_run(self):
+        doc = {
+            "rebase": {"outcome": "rebased"},
+            "verify": {"verify_head": "verify-head: GREEN sha=abc"},
+        }
+        text = json.dumps(doc, indent=2) + "\n\n[exited with code 0]\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bg.out"
+            path.write_text(text, encoding="utf-8")
+            self.assertEqual(
+                rd.after_output_line(path),
+                "Gate: rebase rebased; verify-head: GREEN sha=abc (exit code 0)",
+            )
+            path.write_text("{\n  }\n}\n", encoding="utf-8")
+            self.assertEqual(rd.after_output_line(path), "Gate: }")
+            path.write_text(
+                "rebase-overlap | base gained 3 commit(s)\nmid\nverify-head: GREEN\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                rd.after_output_line(path),
+                "Gate: rebase-overlap | base gained 3 commit(s) … verify-head: GREEN",
+            )
+
     def test_no_push_needs_rebase(self):
         with mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
             rd.run(["review_diff.py", "--gate-only", "--no-push"])
