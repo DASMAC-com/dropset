@@ -83,7 +83,10 @@ def main(argv: list[str] | None = None) -> int:
         for unit in picked:
             print(unit_name(unit))
         return 0
-    result = unittest.TextTestRunner().run(unittest.TestSuite(picked))
+    # `unittest.main`'s default: show warnings unless `-W` chose a filter.
+    warnings = None if sys.warnoptions else "default"
+    runner = unittest.TextTestRunner(warnings=warnings)
+    result = runner.run(unittest.TestSuite(picked))
     return 0 if result.wasSuccessful() else 1
 
 

@@ -1,6 +1,7 @@
 """Tests for unittest_shard.py."""
 
 import argparse
+import re
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,7 @@ from pathlib import Path
 import unittest_shard as us
 
 TOOL = Path(__file__).resolve().parent.parent / "unittest_shard.py"
+AGENT_MK = Path(__file__).resolve().parents[2] / "make" / "agent.mk"
 
 PASSING = """\
 import unittest
@@ -107,6 +109,33 @@ class ShardRunTest(unittest.TestCase):
             proc = run(Path(empty), "--shard", "0/1")
         self.assertEqual(proc.returncode, 1)
         self.assertIn("no tests under", proc.stderr)
+
+
+class AgentMkShardsTest(unittest.TestCase):
+    """The literal shard targets in agent.mk cover each tree exactly: a
+    dropped or mis-numbered one would skip 1/N of its classes, green."""
+
+    SHARD_RULE = re.compile(
+        r"^(tools-tests-[a-z]+)-(\d+):\n\t\$\(TOOLS_SHARD_[A-Z]+\) (\d+)/(\d+)$",
+        re.MULTILINE,
+    )
+
+    def test_every_tree_runs_shards_zero_to_n(self):
+        text = AGENT_MK.read_text(encoding="utf-8").replace("\\\n", " ")
+        trees: dict[str, list[tuple[int, int, int]]] = {}
+        for base, index, k, n in self.SHARD_RULE.findall(text):
+            trees.setdefault(base, []).append((int(index), int(k), int(n)))
+        self.assertEqual(set(trees), {"tools-tests-tools", "tools-tests-scripts"})
+        for base, rules in trees.items():
+            with self.subTest(tree=base):
+                (n,) = {n for _, _, n in rules}
+                self.assertEqual(sorted(k for _, k, _ in rules), list(range(n)))
+                self.assertTrue(all(i == k for i, k, _ in rules), rules)
+                deps = re.search(rf"^{base}:(.*)$", text, re.MULTILINE)
+                self.assertIsNotNone(deps)
+                self.assertEqual(
+                    deps.group(1).split(), [f"{base}-{k}" for k in range(n)]
+                )
 
 
 if __name__ == "__main__":
