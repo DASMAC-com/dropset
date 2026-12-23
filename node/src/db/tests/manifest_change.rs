@@ -11,7 +11,7 @@ use super::container::start;
 use super::manifest_checks::insert;
 use crate::db;
 use crate::exit::Exit;
-use crate::manifest::command::{apply, Flags, Run, LOCK};
+use crate::manifest::command::{apply, Answer, Flags, Run, LOCK};
 use crate::manifest::{loadable, read, ManifestRows};
 use crate::pid_file::Signalled;
 
@@ -23,7 +23,7 @@ async fn records(conn: &mut PgConnection) -> i64 {
 }
 
 /// Switches the first market off.
-fn switch_off(rows: &mut ManifestRows) -> Result<(), crate::manifest::command::Answer> {
+fn switch_off(rows: &mut ManifestRows) -> Result<(), Answer> {
     let market = rows.markets.first_mut().expect("a market");
     market.active = false;
     Ok(())
@@ -117,6 +117,31 @@ async fn a_change_writes_its_rows_or_nothing() {
         ["dropset-node manifest try: another manifest command is running"]
     );
     held.rollback().await.expect("rollback");
+    assert_eq!(records(&mut conn).await, 0);
+
+    // A clear of any row but a fee or a retention row: refused before any
+    // write, here an asset nothing refers to.
+    sqlx::query("INSERT INTO manifest_asset (symbol) VALUES ('ZZZ')")
+        .execute(&mut conn)
+        .await
+        .expect("an unused asset");
+    let cleared = apply(
+        &mut conn,
+        &run,
+        |rows: &mut ManifestRows| {
+            rows.assets.retain(|asset| asset.symbol != "ZZZ");
+            Ok(())
+        },
+        no_signal,
+    )
+    .await
+    .expect("runs");
+    assert_eq!(cleared.exit, Exit::Failed, "{:?}", cleared.err);
+    assert!(
+        cleared.err[0].ends_with(": only a fee or a retention row is cleared"),
+        "{:?}",
+        cleared.err
+    );
     assert_eq!(records(&mut conn).await, 0);
 
     // The run: the row and its noted record written, then the signal.

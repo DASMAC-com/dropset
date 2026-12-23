@@ -44,8 +44,10 @@ pub const LOCK: i64 = 0x6d61_6e69_6665_7374;
 /// statement limit.
 const BUSY: &str = "another manifest command is running";
 
-/// The PostgreSQL code of a statement cancelled by `statement_timeout`.
-const CANCELLED: &str = "57014";
+/// The PostgreSQL codes a lock wait ends with: a statement cancelled by
+/// `statement_timeout`, and a lock not had within a `lock_timeout` the
+/// server or the role may set.
+const WAIT_ENDED: [&str; 2] = ["57014", "55P03"];
 
 /// The common flags, parsed.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -117,8 +119,9 @@ enum Signal {
 /// Runs the change on `conn` in the order the module names, `edit` making
 /// it on a copy of the rows read; an `Err` from `edit` is the answer, and
 /// nothing is written. `signal` is called only after a commit, without
-/// `--no-reload`. A database failure is the `Err`, the transaction rolled
-/// back.
+/// `--no-reload`. Every answer that writes nothing rolls back before it
+/// returns, so the lock is free when `apply` is; a database failure is the
+/// `Err`, its transaction rolled back when dropped.
 #[cfg_attr(not(test), expect(dead_code, reason = "the changing commands call it"))]
 pub async fn apply<E, S>(
     conn: &mut PgConnection,
@@ -130,28 +133,52 @@ where
     E: FnOnce(&mut ManifestRows) -> Result<(), Answer>,
     S: FnOnce() -> Signalled,
 {
-    let mut tx = conn.begin().await.map_err(lock_failed)?;
+    let mut tx = conn.begin().await.map_err(|source| DbError::Read {
+        what: "a transaction",
+        source,
+    })?;
     if let Err(error) = sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(LOCK)
         .execute(&mut *tx)
         .await
     {
         return match &error {
-            sqlx::Error::Database(e) if e.code().as_deref() == Some(CANCELLED) => {
-                Ok(Answer::failed(run.name, BUSY))
+            sqlx::Error::Database(e)
+                if e.code()
+                    .is_some_and(|code| WAIT_ENDED.contains(&code.as_ref())) =>
+            {
+                stop(tx, Answer::failed(run.name, BUSY)).await
             }
-            _ => Err(lock_failed(error)),
+            _ => Err(DbError::Read {
+                what: "the manifest lock",
+                source: error,
+            }),
         };
     }
     let before = store::read_in(&mut tx).await?;
     let mut after = before.clone();
     if let Err(answer) = edit(&mut after) {
-        return Ok(answer);
+        return stop(tx, answer).await;
     }
     if let Err(violations) = validate(&after, run.rpc_chains) {
-        return Ok(refused(run, before.revision, &violations));
+        return stop(tx, refused(run, before.revision, &violations)).await;
     }
     let changes = changes(&before, &after);
+    // Only a fee or a retention row is cleared: any other found before a
+    // write, so the run is a refusal, not a failed write.
+    let kept = changes.iter().find_map(|c| match (c.before, c.after) {
+        (Some(Row::Fee(_) | Row::Retention(_)), None) => None,
+        (Some(row), None) => Some(row),
+        _ => None,
+    });
+    if let Some(row) = kept {
+        let line = format!(
+            "{} {}: only a fee or a retention row is cleared",
+            row.table(),
+            row.key()
+        );
+        return stop(tx, Answer::failed(run.name, line)).await;
+    }
     write(&mut tx, run, &changes).await?;
     let revision = store::revision_in(&mut tx).await?;
     let signal = if run.flags.dry_run {
@@ -168,11 +195,10 @@ where
     Ok(answer(run, revision, &changes, &signal))
 }
 
-fn lock_failed(source: sqlx::Error) -> DbError {
-    DbError::Read {
-        what: "the manifest lock",
-        source,
-    }
+/// Rolls back a run that writes nothing, freeing the lock, then answers.
+async fn stop(tx: Tx<'_>, answer: Answer) -> Result<Answer, DbError> {
+    tx.rollback().await.map_err(ended("rollback"))?;
+    Ok(answer)
 }
 
 fn ended(what: &'static str) -> impl FnOnce(sqlx::Error) -> DbError {
@@ -282,16 +308,18 @@ fn refused(run: &Run<'_>, revision: u64, violations: &[Violation]) -> Answer {
 /// A run's text lines, or its JSON object, and its exit: `Signal` when the
 /// signal was refused, the change written all the same.
 fn answer(run: &Run<'_>, revision: u64, changes: &[Changed<'_>], signal: &Signal) -> Answer {
-    let (line, word, refused) = match signal {
+    // The signal line, its JSON word, and the exit: `Signal` puts the line
+    // on standard error, as `reload` does.
+    let (line, word, exit) = match signal {
         Signal::Tried(Signalled::Sent { pid }) => (
             Some(format!("signalled the node, pid {pid}")),
             "sent",
-            false,
+            Exit::Done,
         ),
         Signal::Tried(Signalled::NoNode) => (
             Some("no running node; the manifest is read at the next start".to_owned()),
             "no_node",
-            false,
+            Exit::Done,
         ),
         Signal::Tried(Signalled::Refused {
             pid: Some(pid),
@@ -299,19 +327,20 @@ fn answer(run: &Run<'_>, revision: u64, changes: &[Changed<'_>], signal: &Signal
         }) => (
             Some(format!("could not signal the node, pid {pid}: {error}")),
             "refused",
-            true,
+            Exit::Signal,
         ),
+        // The pid file could not be read, so there is no pid to name.
         Signal::Tried(Signalled::Refused { pid: None, error }) => (
             Some(format!("could not signal the node: {error}")),
             "refused",
-            true,
+            Exit::Signal,
         ),
         Signal::NoReload => (
             Some("not signalled (--no-reload)".to_owned()),
             "skipped",
-            false,
+            Exit::Done,
         ),
-        Signal::DryRun => (None, "skipped", false),
+        Signal::DryRun => (None, "skipped", Exit::Done),
     };
     let mut answer = if run.flags.json {
         let list: Vec<Value> = changes
@@ -337,19 +366,17 @@ fn answer(run: &Run<'_>, revision: u64, changes: &[Changed<'_>], signal: &Signal
     } else {
         let mut out: Vec<String> = changes.iter().flat_map(lines).collect();
         out.push(format!("revision {revision}"));
-        if let Some(line) = &line {
-            if !refused {
-                out.push(line.clone());
-            }
+        if exit == Exit::Done {
+            out.extend(line.clone());
         }
         if run.flags.dry_run {
             out.push("dry run: nothing was written".to_owned());
         }
         Answer::done(out)
     };
-    if refused {
+    if exit != Exit::Done {
         answer.err.extend(line);
-        answer.exit = Exit::Signal;
+        answer.exit = exit;
     }
     answer
 }
@@ -466,28 +493,27 @@ mod tests {
     #[test]
     fn a_change_is_each_row_that_differs_in_table_order() {
         let (before, after, id, fee) = edited();
-        let changes = changes(&before, &after);
-        let lines: Vec<String> = changes.iter().flat_map(lines).collect();
+        let found: Vec<String> = changes(&before, &after).iter().flat_map(lines).collect();
         assert_eq!(
-            lines,
+            found,
             [
                 "added asset ZZZ".to_owned(),
                 format!("changed market {id}: active true -> false"),
                 format!("cleared fee {fee}"),
             ]
         );
-        assert!(super::changes(&before, &before.clone()).is_empty());
+        assert!(changes(&before, &before.clone()).is_empty());
     }
 
     #[test]
     fn the_text_lines_end_with_the_revision_and_the_signal() {
         let (before, after, _, _) = edited();
-        let changes = changes(&before, &after);
+        let found = changes(&before, &after);
         let plain = Flags::default();
         let sent = answer(
             &run(&plain),
             9,
-            &changes,
+            &found,
             &Signal::Tried(Signalled::Sent { pid: 42 }),
         );
         assert_eq!(sent.exit, Exit::Done);
@@ -518,6 +544,17 @@ mod tests {
             refused.err,
             ["could not signal the node, pid 7: Operation not permitted"]
         );
+        let unread = answer(
+            &run(&plain),
+            9,
+            &[],
+            &Signal::Tried(Signalled::Refused {
+                pid: None,
+                error: "Permission denied".to_owned(),
+            }),
+        );
+        assert_eq!(unread.exit, Exit::Signal);
+        assert_eq!(unread.err, ["could not signal the node: Permission denied"]);
 
         let dry = Flags {
             dry_run: true,
@@ -530,15 +567,15 @@ mod tests {
     #[test]
     fn the_json_object_holds_each_change_and_the_signal() {
         let (before, after, id, _) = edited();
-        let changes = changes(&before, &after);
+        let found = changes(&before, &after);
         let flags = Flags {
             json: true,
             dry_run: true,
             ..Flags::default()
         };
-        let answer = answer(&run(&flags), 3, &changes, &Signal::DryRun);
-        assert_eq!(answer.out.len(), 1);
-        let object: Value = serde_json::from_str(&answer.out[0]).expect("json");
+        let dry = answer(&run(&flags), 3, &found, &Signal::DryRun);
+        assert_eq!(dry.out.len(), 1);
+        let object: Value = serde_json::from_str(&dry.out[0]).expect("json");
         assert_eq!(object["command"], "try");
         assert_eq!(object["revision"], 3);
         assert_eq!(object["dry_run"], true);
@@ -552,6 +589,42 @@ mod tests {
         assert_eq!(object["changes"][1]["before"]["active"], true);
         assert_eq!(object["changes"][1]["after"]["active"], false);
         assert_eq!(object["changes"][2]["after"], Value::Null);
+    }
+
+    #[test]
+    fn the_json_signal_names_each_outcome() {
+        let flags = Flags {
+            json: true,
+            ..Flags::default()
+        };
+        let refused = Signal::Tried(Signalled::Refused {
+            pid: Some(7),
+            error: "Operation not permitted".to_owned(),
+        });
+        for (signal, word, exit) in [
+            (
+                Signal::Tried(Signalled::Sent { pid: 42 }),
+                "sent",
+                Exit::Done,
+            ),
+            (Signal::Tried(Signalled::NoNode), "no_node", Exit::Done),
+            (refused, "refused", Exit::Signal),
+            (Signal::NoReload, "skipped", Exit::Done),
+        ] {
+            let got = answer(&run(&flags), 5, &[], &signal);
+            assert_eq!(got.exit, exit, "{word}");
+            assert_eq!(got.out.len(), 1, "{word}");
+            let object: Value = serde_json::from_str(&got.out[0]).expect("json");
+            assert_eq!(object["signal"], word);
+            assert_eq!(object["dry_run"], false);
+            // A refused signal's line goes to standard error beside the object.
+            let err: &[&str] = if exit == Exit::Signal {
+                &["could not signal the node, pid 7: Operation not permitted"]
+            } else {
+                &[]
+            };
+            assert_eq!(got.err, err, "{word}");
+        }
     }
 
     #[test]
