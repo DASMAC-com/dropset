@@ -39,15 +39,15 @@ own `Session account` block (the `session-metrics` tail) and the daily upkeep
 pass's digest lifts each block verbatim beside that session's numbers
 (`docs/conventions/context-economy.md` → "The daily digest"). `trim-context` is
 the **fold analyst**: it reads the day's digest once, as its compact view
-(`digest_view.py`: unflagged CI lines, unmarked ask rows and no-account session
-blocks rolled into counts) — each flagged session's sinks, hardening candidates
-and account, plus its flagged lines, `## Wait` causes, `## Flows` shapes,
-`## Permission denials` and `## Operator asks` — and judges which levers clear
-the reservoir bar (turn-eliminating, prose-subtracting or hardening, roughly 3k
-per occurrence; a planning-derived lever must be quality-preserving). A **wait
-lever** subtracts a recurring, named wait cause and files under its `wait:`
-fingerprint; a cause-less wait is reported, never filed. Each candidate is
-deduped twice: by fingerprint (`trim_levers.py probe` — a canceled match is a
+(`digest_view.py`: unflagged CI lines, unmarked ask shapes and no-account
+session blocks rolled into counts) — each flagged session's sinks, hardening
+candidates and account, plus its flagged lines, `## Wait` causes, `## Flows`
+shapes, `## Permission denials` and `## Operator asks` — and judges which levers
+clear the reservoir bar (turn-eliminating, prose-subtracting or hardening,
+roughly 3k per occurrence; a planning-derived lever must be quality-preserving).
+A **wait lever** subtracts a recurring, named wait cause and files under its
+`wait:` fingerprint; a cause-less wait is reported, never filed. Each candidate
+is deduped twice: by fingerprint (`trim_levers.py probe` — a canceled match is a
 recorded rejection), and against the open Backlog **by title**
 (`linear_issue.py find`), since a near-duplicate under a different fingerprint
 is the likelier miss. A near-match is **folded into the existing issue as a new
