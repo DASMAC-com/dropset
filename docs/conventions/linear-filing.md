@@ -298,6 +298,9 @@ messages the curator, and removes none by hand. What Next shows is what will
 launch. Every other row's overlap, a real dependency and a spec tree's edges
 stay as above.
 
+**An overlap edge is released by issue state alone**, never by its blocker's PR
+merging: the held row waits for the blocker's Done.
+
 **There is no standing edge class.** Small meta batches may be in
 flight together: **no relation** is placed on a batch for being one,
 nothing gates one on another meta issue's state, and Backlog alone
@@ -321,6 +324,14 @@ untrustworthy, and a wrongly-blocked issue drops out of the available
 set altogether — so a spurious edge is strictly worse than a missing
 one. A missing edge costs at most a rebase; a spurious one costs
 scheduling.
+
+## What slows merging goes first
+
+CI, testing, cargo build and trim work lands before product work, and whoever
+files it files it at Urgent. The reason is lean development as in
+manufacturing: the factory is treated as the product and is made to work well
+first. The scheduler's dispatch order follows the priority, so this work
+launches ahead of product work.
 
 ## The edge mechanism
 

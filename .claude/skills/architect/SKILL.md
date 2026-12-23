@@ -368,14 +368,15 @@ survey's empty list skips stage 2).
    (see "Spec trees"), then, once its altitude is answered, the spec file or
    the governing issue's spec section (below) — **ending with the
    task list it will file**, under the heading **Tasks this session will
-   file**. **Every write to a spec or outline file,
-   the first outline's too, ends in
-   `spec_markers.py fold <spec> --issue ENG-<n>`** (no `--answered`),
-   so the first read-back is a diff, not a whole read; a design with
-   no file writes through `linear_issue.py spec`.
-   Say where it is, in plain text, the moment it exists: in
-   this tab **and** in a message to the live scheduler and curator, each
-   if running.
+   file**, sequenced so the fleet stays up and naming any task that changes a
+   file under every live session, with how it avoids an interruption
+   (`plan-sessions-and-gates.md` → "The fleet stays up"). **Every write to a
+   spec or outline file, the first outline's too, ends in
+   `spec_markers.py fold <spec> --issue ENG-<n>`** (no `--answered`), so the
+   first read-back is a diff, not a whole read; a design with no file writes
+   through `linear_issue.py spec`. Say where it is, in plain text, the moment it
+   exists: in this tab **and** in a message to the live scheduler and curator,
+   each if running.
 
 1. **The operator edits it directly**, in a real editor or as
    comments on the issue, between turns.

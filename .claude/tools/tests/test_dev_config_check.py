@@ -112,6 +112,17 @@ linear_api_key_ref = "op://Private/linear-item/credential"
 SECRET_VALUES = ("secret-model-name", "linear-item", "team-uuid-value")
 
 
+def tuning_text(rows, skip=(), extra=()) -> str:
+    """A tuning doc with one line per live knob or toggle row of ``rows``."""
+    keys = [
+        r["key"]
+        for r in rows
+        if r["kind"] in ("knob", "toggle") and not r.get("retired")
+    ]
+    lines = [f"* `{k}`: what it moves." for k in [*keys, *extra] if k not in skip]
+    return "# Tuning\n\n## What can be tuned\n\n" + "\n".join(lines) + "\n\n## After\n"
+
+
 class Tree:
     """A fixture checkout; each part may be overridden per test."""
 
@@ -123,8 +134,10 @@ class Tree:
             "shell": dcc.SHELL_FILES[0],
             "tool": Path(".claude/tools/reader.py"),
             "skill": Path(".claude/skills/team/SKILL.md"),
+            "tuning": dcc.TUNING_DOC,
         }
         texts = {"template": self.generated(), "shell": SHELL, "tool": TOOL}
+        texts["tuning"] = tuning_text(rows if rows is not None else ROWS)
         texts["skill"] = SKILL
         texts.update(parts)
         for part, text in texts.items():
@@ -221,6 +234,30 @@ class StaticTest(unittest.TestCase):
         skill = 'python3 "$t/dev_config.py" get linear.tem\n'
         code, out = self.static(skill=skill)
         self.assertIn("unknown key: linear.tem", out)
+
+    def test_a_knob_with_no_tuning_line_fails(self) -> None:
+        text = tuning_text(ROWS, skip=("gate.slots",))
+        code, out = self.static(tuning=text)
+        self.assertEqual(code, 1)
+        self.assertIn("tuning: gate.slots has no line in", out)
+
+    def test_a_tuning_line_for_a_dropped_key_fails(self) -> None:
+        text = tuning_text(ROWS, extra=("gate.gone",))
+        code, out = self.static(tuning=text)
+        self.assertEqual(code, 1)
+        self.assertIn("tuning: docs/conventions/tuning.md lists gate.gone", out)
+
+    def test_a_line_outside_the_section_does_not_count(self) -> None:
+        text = tuning_text(ROWS, skip=("gate.slots",)) + "* `gate.slots`: x\n"
+        code, out = self.static(tuning=text)
+        self.assertIn("tuning: gate.slots has no line in", out)
+
+    def test_a_missing_tuning_doc_fails(self) -> None:
+        tree = Tree(self.root)
+        (self.root / dcc.TUNING_DOC).unlink()
+        code, out = tree.run()
+        self.assertEqual(code, 1)
+        self.assertIn("tuning: docs/conventions/tuning.md is missing", out)
 
     def test_stale_row(self) -> None:
         code, out = self.static(skill="nothing here\n")

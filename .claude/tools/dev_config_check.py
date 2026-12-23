@@ -323,6 +323,45 @@ def static_problems(root: Path, manifest: Manifest, reads: Reads) -> list[str]:
                         f"pinned read: {key} is read outside the launcher ({site})"
                     )
     problems += template_problems(root, manifest)
+    problems += tuning_problems(root, manifest)
+    return problems
+
+
+TUNING_DOC = Path("docs/conventions/tuning.md")
+TUNING_HEADING = "## What can be tuned"
+TUNING_LINE = re.compile(rf"^[-*] `({KEY})`")
+
+
+def tuning_problems(root: Path, manifest: Manifest) -> list[str]:
+    """Every live knob or toggle has a line in the tuning section, and no line
+    names a key the manifest no longer lists (a retired row is not live)."""
+    try:
+        text = (root / TUNING_DOC).read_text(encoding="utf-8")
+    except OSError:
+        return [f"tuning: {TUNING_DOC} is missing"]
+    section: list[str] = []
+    inside = False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            inside = line.strip() == TUNING_HEADING
+        elif inside:
+            section.append(line)
+    if not section:
+        return [f"tuning: {TUNING_DOC} has no '{TUNING_HEADING}' section"]
+    listed = {m.group(1) for m in map(TUNING_LINE.match, section) if m}
+    retired = manifest.retired_rows
+    live = {
+        key
+        for key, row in manifest.rows.items()
+        if row.kind in DEFAULTED and key not in retired
+    }
+    problems = [
+        f"tuning: {key} has no line in {TUNING_DOC}" for key in sorted(live - listed)
+    ]
+    problems += [
+        f"tuning: {TUNING_DOC} lists {key}, which is no live knob or toggle"
+        for key in sorted(listed - live)
+    ]
     return problems
 
 

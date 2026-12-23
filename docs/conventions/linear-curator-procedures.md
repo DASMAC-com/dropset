@@ -38,7 +38,8 @@ operator reviews it in the pool like any spec. For each hand-over:
    lines to about fifty with no design in it; one with its own tests, or larger,
    is filed alone. The same kind is the same tool, skill, doc, workflow or crate
    directory, deploy unit and language. Look in Backlog first, then Todo, never
-   at a task In Progress or in a dispatch. A match takes it as a new part with
+   at a task In Progress or in a dispatch. The match must stay within the
+   planned PR size once the part is added. A match takes it as a new part with
    its own fingerprint. A Todo match drops back to Backlog like any fold into a
    Todo body, and its next ask line opens `(carried)` and names the part added
    ("added Part 4"), so the operator approves what joined. A `Claude:` task
