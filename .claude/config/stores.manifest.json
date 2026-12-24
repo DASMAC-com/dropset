@@ -241,6 +241,8 @@
       "entries": [
         "^\\.startup-last-run\\.json$",
         "^\\.startup-items\\.json$",
+        "^\\.upkeep-last-run\\.json$",
+        "^\\.upkeep-items\\.json$",
         "^\\.fold-last-run\\.json$",
         "^\\.deps-audit-last\\.json$",
         "^\\.deps-advisories\\.json$",

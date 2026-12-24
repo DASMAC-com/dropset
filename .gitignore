@@ -72,6 +72,8 @@ __pycache__/
 # The startup pass's auditor items, each fix's command as an argument list,
 # written beside its stamp by .claude/tools/startup.py. Machine-local likewise.
 .claude/.startup-items.json
+# REMOVE-ALIAS(ENG-2989): the file's name before the rename, read as a fallback.
+.claude/.upkeep-items.json
 
 # Which substrate — Bedrock or the Claude subscription — each session launched on, one file
 # per worktree tag, written by the session verbs in .claude/shell/init.zsh so a
