@@ -389,6 +389,8 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(fc.verb_of_prompt("/audit"), "audit")
         # The auditor's old verb groups under the one it became.
         self.assertEqual(fc.verb_of_prompt("/launch"), "audit")
+        # REMOVE-ALIAS(ENG-2989): the verb before the analyst became the auditor.
+        self.assertEqual(fc.verb_of_prompt("/analyze"), "audit")
         self.assertIsNone(fc.verb_of_prompt("/launcher"))
         self.assertEqual(
             fc.verb_of_prompt("<command-name>/housekeeping</command-name>"),
@@ -1204,6 +1206,7 @@ class ByVerbTest(unittest.TestCase):
             "/curate": "curate",
             "/launch": "audit",
             "/audit": "audit",
+            "/analyze": "audit",  # REMOVE-ALIAS(ENG-2989)
         }
         for text, verb in cases.items():
             self.assertEqual(fc.session_verb_of_prompt(text), verb, text)

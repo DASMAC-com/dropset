@@ -853,6 +853,12 @@ class DispatchPlacement(unittest.TestCase):
         tab.sessions = tab.sessions + self._tab("other", "curate").sessions
         self.assertEqual(asyncio.run(iterm_api._tab_role(tab)), "curate")
 
+    def test_the_pre_rename_auditor_role_reads_as_the_auditor(self):
+        # REMOVE-ALIAS(ENG-2989): a tab opened before the rename still carries
+        # `analyze`, which the placement reads as the new role.
+        tab = self._tab("old", "analyze")
+        self.assertEqual(asyncio.run(iterm_api._tab_role(tab)), iterm_api.AUDIT_ROLE)
+
     def test_a_lone_last_curator_tab_takes_new_tabs_before_it(self):
         tabs = [self._tab("a"), self._tab("curate", "curate")]
         window = self._window(tabs, current=tabs[0])

@@ -305,14 +305,17 @@ def issue_of_prompt(text: str) -> str | None:
 # `schedule` types `/schedule` in the base checkout, the curator's `curate`
 # types `/curate` and the auditor's `audit` types `/audit`, as the
 # retired `housekeeping` typed `/housekeeping`, the scheduler's old `plan` verb
-# typed `/plan` and the auditor's old `launch` verb typed `/launch`.
+# typed `/plan` and the auditor's old `launch` and `analyze` verbs typed
+# `/launch` and `/analyze` (`analyze` is REMOVE-ALIAS(ENG-2989)).
 PROMPT_VERB_RE = re.compile(
-    r"<command-name>/(schedule|plan|curate|audit|launch|housekeeping)</command-name>"
-    r"|^/(schedule|plan|curate|audit|launch|housekeeping)(?:\s|$)",
+    r"<command-name>/(schedule|plan|curate|audit|analyze|launch|housekeeping)"
+    r"</command-name>"
+    r"|^/(schedule|plan|curate|audit|analyze|launch|housekeeping)(?:\s|$)",
     re.IGNORECASE,
 )
 
 # A renamed verb's old prompt, grouped under the verb it became.
+# REMOVE-ALIAS(ENG-2989): the `analyze` entry, with its two regex alternations.
 RENAMED_VERBS = {"launch": "audit", "analyze": "audit", "plan": "schedule"}
 
 
@@ -333,7 +336,8 @@ def verb_of_prompt(text: str) -> str | None:
 # `/plan` under `schedule` (`RENAMED_VERBS`). The retired `explore` verb wrote
 # its prompt out, still matched so its past sessions keep their attribution.
 _SESSION_COMMANDS = (
-    "init-pr|chore|architect|explore|schedule|plan|curate|audit|launch|housekeeping"
+    "init-pr|chore|architect|explore|schedule|plan|curate|audit|analyze|launch"
+    "|housekeeping"
 )
 PROMPT_SESSION_VERB_RE = re.compile(
     rf"<command-name>/({_SESSION_COMMANDS})</command-name>"

@@ -66,6 +66,9 @@ says why it is one.
 - **Daily role, daily session, daily verb** — say board role, board session,
   board verb. A development session runs when the operator starts one, not
   every day.
+- **Analyst, `analyze`, upkeep** — say auditor, `audit`, startup. The old names
+  survive only as aliases marked `REMOVE-ALIAS(ENG-2989)`, kept while a session
+  launched before the rename is live.
 
-A separate task sweeps these two words across the other docs and the tools;
-this doc only defines them.
+A separate task sweeps the first two entries across the other docs and the
+tools; this doc only defines them.
