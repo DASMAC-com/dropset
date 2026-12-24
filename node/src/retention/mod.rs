@@ -1,12 +1,13 @@
 //! The retention job: one supervised task, `retention`, registered when the
 //! `record` module is on. At start and then once an hour it makes the
-//! exchange raw table's day partitions for today and the next seven UTC
-//! days, reads the retention rules from the manifest's rows itself, and
-//! lets go of each day the rules let go of: a day every venue has let go of
-//! is dropped whole, and from a day only some have, those venues' rows are
-//! deleted, once per venue set. It does not thin samples: `cuts_every_secs`
-//! is read and not acted on until the sample table exists. See
-//! `docs/node/records.md`, "The database".
+//! exchange raw table's and the sample table's day partitions for today and
+//! the next seven UTC days, reads the retention rules from the manifest's
+//! rows itself, and lets go of each exchange raw day the rules let go of: a
+//! day every venue has let go of is dropped whole, and from a day only some
+//! have, those venues' rows are deleted, once per venue set. Samples are kept
+//! for good: no sample day is dropped, and `cuts_every_secs` is read and not
+//! acted on, so samples are not thinned. See `docs/node/records.md`, "The
+//! database".
 //!
 //! Each run opens its own connection through the opener and closes it after.
 //! A failed run is the task's failure, so the supervisor's ordinary backoff
@@ -26,7 +27,7 @@ use std::time::Duration;
 use sqlx::{Connection, PgConnection};
 use tokio::time::{interval, MissedTickBehavior};
 
-use self::days::{Day, EXCHANGE_TABLE};
+use self::days::{Day, EXCHANGE_TABLE, SAMPLE_TABLE};
 use self::rules::{schedule, Plan};
 use crate::db::{self, Opener};
 use crate::logger::Line;
@@ -77,6 +78,12 @@ const DAY_MARKS: &str = "\
     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' \
         AND c.relname ~ '^record_raw_exchange_[0-9]{8}$' \
         AND obj_description(c.oid, 'pg_class') IS NOT NULL";
+
+/// Every table named as a day of the sample table, partition or not.
+const SAMPLE_DAY_TABLES: &str = "\
+    SELECT c.relname::text FROM pg_class c \
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' \
+        AND c.relname ~ '^record_sample_[0-9]{8}$'";
 
 /// Why a run failed: the database's error, or the manifest read's.
 type Failed = Box<dyn std::error::Error + Send + Sync>;
@@ -176,9 +183,19 @@ impl RetentionParts {
             if held.iter().any(|(d, _)| *d == day) {
                 continue;
             }
-            if make(conn, day).await.or_else(deferred)? {
+            if make(conn, EXCHANGE_TABLE, day).await.or_else(deferred)? {
                 self.log.write(&Line::RetentionDayMade { day: day.iso() });
                 held.push((day, Held::Attached));
+            }
+        }
+        // The sample days, made and never let go of. Not logged: the line
+        // names the exchange raw table's day.
+        let samples: Vec<String> = sqlx::query_scalar(SAMPLE_DAY_TABLES)
+            .fetch_all(&mut *conn)
+            .await?;
+        for day in (0..=DAYS_AHEAD).map(|n| today.plus(n)) {
+            if !samples.contains(&day.sample_table()) {
+                make(conn, SAMPLE_TABLE, day).await.or_else(deferred)?;
             }
         }
         let rows = manifest::read(conn).await?;
@@ -366,13 +383,13 @@ async fn day_marks(conn: &mut PgConnection) -> Result<BTreeMap<Day, String>, sql
         .collect())
 }
 
-/// Makes the day's partition, which takes the table's columns, checks,
-/// compression and indexes. Always true; the caller's `deferred` turns a
-/// lock wait that ran out into false, for the next run to try again.
-async fn make(conn: &mut PgConnection, day: Day) -> Result<bool, sqlx::Error> {
-    let (table, from, to) = (day.table(), day.iso(), day.plus(1).iso());
+/// Makes the day's partition of `parent`, which takes the table's columns,
+/// checks, compression and indexes. Always true; the caller's `deferred`
+/// turns a lock wait that ran out into false, for the next run to try again.
+async fn make(conn: &mut PgConnection, parent: &str, day: Day) -> Result<bool, sqlx::Error> {
+    let (table, from, to) = (day.partition_of(parent), day.iso(), day.plus(1).iso());
     let sql = format!(
-        "CREATE TABLE IF NOT EXISTS {table} PARTITION OF {EXCHANGE_TABLE} \
+        "CREATE TABLE IF NOT EXISTS {table} PARTITION OF {parent} \
          FOR VALUES FROM ('{from} 00:00:00+00') TO ('{to} 00:00:00+00')"
     );
     statement(conn, &sql).await?;

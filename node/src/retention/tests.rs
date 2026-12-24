@@ -107,6 +107,30 @@ fn raw(venue: &str, received: UnixMicros) -> Record {
     }
 }
 
+/// The fixture book sample, taken at `at`.
+fn sample(at: UnixMicros) -> Record {
+    let mut record = crate::records::fixtures::sample();
+    if let Record::Sample { at: taken, .. } = &mut record {
+        *taken = at;
+    }
+    record
+}
+
+/// The days with a sample table, in order; every one within a week of the
+/// test's today, or a day past it.
+async fn sample_days(conn: &mut PgConnection) -> Vec<Day> {
+    let names: Vec<String> = sqlx::query_scalar(SAMPLE_DAY_TABLES)
+        .fetch_all(&mut *conn)
+        .await
+        .expect("sample day tables");
+    let days: Vec<Day> = (-DAYS_AHEAD..=DAYS_AHEAD + 1)
+        .map(|n| TODAY.plus(n))
+        .filter(|day| names.contains(&day.sample_table()))
+        .collect();
+    assert_eq!(days.len(), names.len(), "{names:?}");
+    days
+}
+
 fn stamped(run: u64, seq: u64, record: Record) -> Stamped {
     Stamped {
         run: UnixMicros(run),
@@ -180,38 +204,48 @@ async fn a_row_for_a_day_not_made_is_unavailable_until_it_is(
     conn: &mut PgConnection,
 ) {
     assert!(days(conn).await.is_empty(), "the migration made a day");
+    assert!(
+        sample_days(conn).await.is_empty(),
+        "the migration made a day"
+    );
     let mut sink = sink(opener);
     let batch = [stamped(1, 1, raw("kraken", noon(TODAY)))];
-    let answer = sink.write(&batch).await;
-    match answer {
-        Err(SinkError::Unavailable(text)) => {
-            assert!(text.contains("record_raw_exchange_20261217"), "{text}");
+    let samples = [stamped(1, 2, sample(noon(TODAY)))];
+    for (batch, table) in [
+        (&batch, "record_raw_exchange_20261217"),
+        (&samples, "record_sample_20261217"),
+    ] {
+        match sink.write(batch).await {
+            Err(SinkError::Unavailable(text)) => assert!(text.contains(table), "{text}"),
+            other => panic!("{other:?}"),
         }
-        other => panic!("{other:?}"),
     }
     job.run().await;
     sink.write(&batch).await.expect("the day is made");
-    // A repeated raw batch stores once.
+    sink.write(&samples).await.expect("the sample day is made");
+    // A repeated batch stores once.
     sink.write(&batch).await.expect("again");
-    assert_eq!(
-        count(
-            conn,
-            "SELECT count(*) FROM record_raw_exchange WHERE run = 1"
-        )
-        .await,
-        1
-    );
+    sink.write(&samples).await.expect("again");
+    for table in ["record_raw_exchange", "record_sample"] {
+        let sql = format!("SELECT count(*) FROM {table} WHERE run = 1");
+        assert_eq!(count(conn, &sql).await, 1, "{table}");
+    }
 }
 
 async fn a_day_is_made_once(job: &Job, conn: &mut PgConnection) {
     let made: Vec<Day> = (0..=DAYS_AHEAD).map(|n| TODAY.plus(n)).collect();
     assert_eq!(days(conn).await, made);
+    assert_eq!(sample_days(conn).await, made);
     // Every day is there, so the next run makes none.
     let lines = job.run().await;
     assert_eq!(msgs(&lines, "retention day made"), 0, "{lines:?}");
-    // A day on, the one new day is made.
+    // A day on, the one new day is made, in both tables.
     let lines = job.on(TODAY.plus(1)).run().await;
     assert_eq!(msgs(&lines, "retention day made"), 1, "{lines:?}");
+    assert_eq!(
+        sample_days(conn).await.last(),
+        Some(&TODAY.plus(DAYS_AHEAD + 1))
+    );
     job.on(TODAY);
 }
 
@@ -296,7 +330,9 @@ async fn a_day_is_dropped_and_released_venues_deleted(
     assert!(lines.is_empty(), "{lines:?}");
     // A row for a dropped day is never made a home again: it is left out and
     // counted a raw drop, and the rest of its batch is stored, not rejected
-    // and so not retried.
+    // and so not retried. A sample for a day before today with no partition
+    // is left out the same way, a kept drop, though its table's name sorts
+    // after the exchange table's.
     let (mut counted, records) = counted(opener);
     let node = Record::Node {
         event: NodeEvent::Started,
@@ -309,15 +345,20 @@ async fn a_day_is_dropped_and_released_venues_deleted(
             stamped(3, 3, raw("coinbase", noon(TODAY.plus(-30)))),
             stamped(3, 4, node),
             stamped(3, 5, raw("coinbase", noon(TODAY))),
+            // A day no run made: the earliest, at -30, made -30 to -23.
+            stamped(3, 6, sample(noon(TODAY.plus(-31)))),
+            stamped(3, 7, sample(noon(TODAY))),
         ])
         .await
-        .expect("the batch less its late row");
+        .expect("the batch less its late rows");
     assert_eq!(records.drops().dropped_raw, 1);
-    assert_eq!(records.drops().dropped_kept, 0);
+    assert_eq!(records.drops().dropped_kept, 1);
     let node = "SELECT count(*) FROM record_node WHERE run = 3 AND seq = 4";
     assert_eq!(count(conn, node).await, 1);
     let today = "SELECT count(*) FROM record_raw_exchange WHERE run = 3 AND seq = 5";
     assert_eq!(count(conn, today).await, 1);
+    let samples = "SELECT count(*) FROM record_sample WHERE run = 3";
+    assert_eq!(count(conn, samples).await, 1);
 }
 
 async fn a_released_day_is_read_once_and_an_owed_one_caught_up(

@@ -13,10 +13,10 @@ start, and it outlives every run of the writer task.
   `since` where it is. A rejected batch changes nothing.
 - When the writer task fails (not when it is stopped), the supervisor
   marks it `Down`, `since` the failure, unless it is down already.
-- With the `record` module off there is no writer, and it stays `Down`
-  for the whole run. With it on, no task sends a record yet, so it stays
-  `Down` until the stop, whose `Node Stopped` is the first record the
-  writer stores.
+- With the `record` module off there is no writer, and it stays `Down` for the
+  whole run. With it on, it stays `Down` until the writer stores its first
+  batch: the sampler's first samples, one interval after a book goes live, or
+  with no live book the stop's `Node Stopped`.
 
 It is a topic ("Topics and commands"): every task reads it through
 `topics.storage()`, whose reader returns the state now or waits for the
@@ -56,7 +56,8 @@ The rest of the contract, what the writer promises a sink and what a sink
 owes in return, is stated once, on the trait's doc comments.
 
 `PostgresSink` (`postgres.rs`) is the sink the writer runs with. It stores
-records in the four `record_` tables and the two raw tables ("The database").
+records in the four `record_` tables, the two raw tables and the sample table
+("The database").
 
 - **Building it** takes the opener, the venue-kind lookup the writer's parts
   carry and a clone of the record sender. It reaches for nothing.
@@ -96,13 +97,22 @@ records in the four `record_` tables and the two raw tables ("The database").
   `block:<number>:<hash in lower-case hex>:<log index>`, beside the label's
   generation and count, all three empty with no label. A gap's `from` and `to`
   are stored as `dropped_from` and `dropped_to`.
-- **A sample** has no table yet. It is not stored and does not fail its batch.
-  Once the rest is committed, each one is noted as a drop, as a kept record, so
-  it shows in `records dropped` and the next gap record. Its bytes come off the
-  queue's count with the accepted batch's, and the writer's totals count it as
-  written. So a gap's `first_seq` to `last_seq` can span stored records, its
-  counts saying how many were dropped, and each batch carrying one opens a run
-  of drops. No task sends a sample or a raw message yet.
+- **A book sample** goes to `record_sample` with the shape word `book`, no
+  kind and its body as JSON text cast to `JSONB`: `format` 1, `price_decimals`,
+  and `bids` and `asks` as pairs of price and size, each a string of digits. Its
+  version is stored as a print's is. Its insert ends
+  `ON CONFLICT (at, run, seq) DO NOTHING`. A sample whose UTC day has no
+  partition is answered as an exchange raw message's is: from today on the
+  batch is unavailable, and before today the rest of the batch is stored and
+  the sample noted as a drop.
+- **A record the sink has no insert for**, a task state and, as a guard, any
+  sample of a shape with no insert yet, is not stored and does not fail its
+  batch. Once the rest is committed, each one is noted as a drop, as a kept
+  record, so it shows in `records dropped` and the next gap record. Its bytes
+  come off the queue's count with the accepted batch's, and the writer's totals
+  count it as written. So a gap's `first_seq` to `last_seq` can span stored
+  records, its counts saying how many were dropped, and each batch carrying one
+  opens a run of drops. No task sends a raw message yet.
 
 `CountingSink`, compiled for tests only, accepts every batch, stores nothing
 and cannot fail. It counts batches and records, read through a `SinkCounts`

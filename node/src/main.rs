@@ -87,9 +87,10 @@ mod node_log;
 #[cfg_attr(not(test), expect(dead_code, reason = "read by the Orca adapter"))]
 mod orca;
 mod pid_file;
-// Scaffolding: the queue is built at setup and the writer takes from it,
-// but no task sends a record yet, only the stop its `Node Stopped`. The
-// first sending task's build removes this.
+// Scaffolding: the queue is built at setup and the writer takes from it;
+// the sampler sends its samples and the stop its `Node Stopped`, but the
+// kinds no task sends yet leave parts unread. Their tasks' builds remove
+// this.
 #[cfg_attr(not(test), expect(dead_code, reason = "sent by the task kinds"))]
 mod records;
 mod retention;
@@ -548,7 +549,20 @@ fn run() -> ExitCode {
         Arc::clone(&parts.queue),
         parts.in_hand.clone(),
     );
+    // The sampler only beside the Postgres sink, so no sample is sent where
+    // no table can store it; its own check adds the ingest module.
     if let Some(opener) = &opener {
+        let sampler_parts = state::sampler::SamplerParts {
+            store: Arc::clone(&handoff.state),
+            records: parts.records.clone(),
+            every: settings.sample(),
+            clock: Arc::new(model::UnixMicros::now),
+        };
+        if let Err(error) =
+            state::sampler::register(&mut supervisor, settings.modules(), sampler_parts)
+        {
+            unreachable!("a new supervisor takes its one sampler: {error}");
+        }
         let sink_opener = Arc::clone(opener);
         if let Err(error) =
             writer::run::register(&mut supervisor, settings.modules(), parts, sink_opener)

@@ -9,6 +9,9 @@ use crate::model::UnixMicros;
 /// The exchange raw table, whose partitions these days name.
 pub const EXCHANGE_TABLE: &str = "record_raw_exchange";
 
+/// The sample table, cut by the same days, `record_sample_YYYYMMDD`.
+pub const SAMPLE_TABLE: &str = "record_sample";
+
 const MICROS_PER_DAY: i64 = 86_400_000_000;
 
 /// One UTC day, as days since 1970-01-01.
@@ -76,7 +79,17 @@ impl Day {
 
     /// The day's partition of the exchange raw table.
     pub fn table(self) -> String {
-        format!("{EXCHANGE_TABLE}_{}", self.compact())
+        self.partition_of(EXCHANGE_TABLE)
+    }
+
+    /// The day's partition of the sample table.
+    pub fn sample_table(self) -> String {
+        self.partition_of(SAMPLE_TABLE)
+    }
+
+    /// The day's partition of `parent`, either table cut by days.
+    pub fn partition_of(self, parent: &str) -> String {
+        format!("{parent}_{}", self.compact())
     }
 
     /// The day a partition's name names, or `None` for any other name.

@@ -17,6 +17,7 @@ use crate::records::drops::fake::Kept;
 use crate::records::drops::Drops;
 use crate::records::fixtures;
 use crate::records::queue::queue;
+use serde_json::json;
 
 /// A time with whole seconds and microseconds both, in this century.
 const T: u64 = 1_765_000_000_123_456;
@@ -113,10 +114,10 @@ async fn a_store_down_when_built_is_unavailable_at_the_first_write() {
 
 #[tokio::test]
 async fn a_batch_with_nothing_to_store_is_ok_without_connecting() {
-    // The store is down, and a sample has no table: it is noted as a kept
-    // record's drop.
+    // The store is down, and a task state has no insert: it is noted as a
+    // kept record's drop.
     let (mut sink, records) = new_sink_for(down().await, None);
-    let batch = [stamped(1, 3, fixtures::sample())];
+    let batch = [stamped(1, 3, fixtures::task_state())];
     sink.write(&batch).await.expect("nothing to store");
     let drops = records.drops();
     assert_eq!(
@@ -192,6 +193,36 @@ fn raw() -> Record {
     }
 }
 
+/// A book sample whose prices and sizes pass 2^53 and `BIGINT`, so a value
+/// stored as a number would not read back digit for digit.
+fn sample() -> Record {
+    Record::Sample {
+        market: market(),
+        version: StateVersion {
+            generation: 3,
+            count: 41,
+            mark: Mark::Sequence(9_007_199_254_740_993),
+        },
+        at: UnixMicros(T + 6),
+        venue_time: Some(UnixMicros(T + 2)),
+        received: UnixMicros(T + 3),
+        price_decimals: 4,
+        base_decimals: 9,
+        quote_decimals: 6,
+        bids: Arc::from([
+            Level {
+                price: u64::MAX,
+                size: Amount(u128::MAX),
+            },
+            Level {
+                price: 9_007_199_254_740_993,
+                size: Amount(0),
+            },
+        ]),
+        asks: Arc::from([]),
+    }
+}
+
 /// A `TIMESTAMPTZ` column read back as whole microseconds.
 macro_rules! back {
     ($column:literal) => {
@@ -215,18 +246,23 @@ async fn the_sink_against_postgres_18() {
     db::migrate(&opener).await.expect("migrate");
     let opener = Arc::new(opener);
     let mut conn = db::connect(&opener).await.expect("connect");
-    // The day the raw messages are received on, as the retention job makes it.
+    // The day the raw messages are received and the samples taken on, as
+    // the retention job makes it.
     let day = Day::of(UnixMicros(T));
-    exec(
-        &mut conn,
-        &format!(
-            "CREATE TABLE {} PARTITION OF record_raw_exchange FOR VALUES FROM ('{}') TO ('{}')",
-            day.table(),
-            day.iso(),
-            day.plus(1).iso()
-        ),
-    )
-    .await;
+    for (table, parent) in [
+        (day.table(), "record_raw_exchange"),
+        (day.sample_table(), "record_sample"),
+    ] {
+        exec(
+            &mut conn,
+            &format!(
+                "CREATE TABLE {table} PARTITION OF {parent} FOR VALUES FROM ('{}') TO ('{}')",
+                day.iso(),
+                day.plus(1).iso()
+            ),
+        )
+        .await;
+    }
 
     every_kind_is_stored_field_for_field(&opener, &mut conn).await;
     a_repeated_batch_stores_once(&opener, &mut conn).await;
@@ -259,7 +295,8 @@ async fn every_kind_is_stored_field_for_field(opener: &Arc<Opener>, conn: &mut P
         stamped(RUN, 5, print(Some(version), 9)),
         stamped(RUN, 6, print(None, 0)),
         stamped(RUN, 7, gap(10)),
-        stamped(RUN, 8, fixtures::sample()),
+        stamped(RUN, 8, sample()),
+        stamped(RUN, 9, fixtures::task_state()),
     ];
     let (mut sink, records) = new_sink(Arc::clone(opener));
     sink.write(&batch).await.expect("stored");
@@ -412,7 +449,74 @@ async fn every_kind_is_stored_field_for_field(opener: &Arc<Opener>, conn: &mut P
         )
     );
 
-    // The sample has no table: it is noted as a kept record's drop.
+    // The book sample, every column and the body digit for digit.
+    type SampleRow = (
+        i64,
+        String,
+        i64,
+        i64,
+        String,
+        i64,
+        Option<i64>,
+        i64,
+        i16,
+        i16,
+        String,
+        Option<String>,
+    );
+    let (row, body): (SampleRow, String) = {
+        let row: SampleRow = sqlx::query_as(concat!(
+            "SELECT seq, market, version_generation, version_count, version_mark, ",
+            back!("at"),
+            ", ",
+            back!("venue_time"),
+            ", ",
+            back!("received"),
+            ", base_decimals, quote_decimals, shape, kind ",
+            "FROM record_sample WHERE run = 1"
+        ))
+        .fetch_one(&mut *conn)
+        .await
+        .expect("sample row");
+        let body = sqlx::query_scalar("SELECT body::TEXT FROM record_sample WHERE run = 1")
+            .fetch_one(&mut *conn)
+            .await
+            .expect("sample body");
+        (row, body)
+    };
+    assert_eq!(
+        row,
+        (
+            8,
+            market.clone(),
+            3,
+            41,
+            "sequence:9007199254740993".into(),
+            (T + 6) as i64,
+            Some((T + 2) as i64),
+            (T + 3) as i64,
+            9,
+            6,
+            "book".into(),
+            None
+        )
+    );
+    let body: serde_json::Value = serde_json::from_str(&body).expect("a JSON body");
+    assert_eq!(
+        body,
+        json!({
+            "format": 1,
+            "price_decimals": 4,
+            "bids": [
+                [u64::MAX.to_string(), u128::MAX.to_string()],
+                ["9007199254740993", "0"],
+            ],
+            "asks": [],
+        })
+    );
+
+    // The book sample is stored, so the guard notes only the task state,
+    // which has no insert, as a kept record's drop.
     let drops: Drops = records.drops();
     assert_eq!(
         (
@@ -421,9 +525,9 @@ async fn every_kind_is_stored_field_for_field(opener: &Arc<Opener>, conn: &mut P
             drops.first_seq,
             drops.last_seq
         ),
-        (0, 1, 8, 8)
+        (0, 1, 9, 9)
     );
-    assert_eq!(drops.dropped_bytes, fixtures::sample().size() as u64);
+    assert_eq!(drops.dropped_bytes, fixtures::task_state().size() as u64);
 }
 
 async fn a_repeated_batch_stores_once(opener: &Arc<Opener>, conn: &mut PgConnection) {
@@ -432,6 +536,7 @@ async fn a_repeated_batch_stores_once(opener: &Arc<Opener>, conn: &mut PgConnect
         stamped(RUN, 1, node(NodeEvent::Started)),
         stamped(RUN, 2, status(Status::Live, Some(Status::Syncing))),
         stamped(RUN, 3, print(None, 9)),
+        stamped(RUN, 5, sample()),
     ];
     let (mut sink, _records) = new_sink(Arc::clone(opener));
     sink.write(&batch).await.expect("first");
@@ -445,7 +550,13 @@ async fn a_repeated_batch_stores_once(opener: &Arc<Opener>, conn: &mut PgConnect
     let gap = [stamped(RUN, 4, gap(1))];
     sink.write(&gap).await.expect("gap");
     sink.write(&gap).await.expect("gap again");
-    for table in ["record_node", "record_status", "record_print", "record_gap"] {
+    for table in [
+        "record_node",
+        "record_status",
+        "record_print",
+        "record_gap",
+        "record_sample",
+    ] {
         assert_eq!(count(conn, table, RUN).await, 1, "{table}");
     }
 }
