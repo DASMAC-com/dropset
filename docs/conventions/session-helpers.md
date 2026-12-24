@@ -61,7 +61,8 @@ refuses for that (operator, 2026-12-09).
 | `cdds [n]`             | not a session verb — navigation                 | —                     | —         | —                   | —                         |
 
 **Tiers**: a new launch reads its tier from the token's third part, else
-the `tier.*` keys (`linear-automation.md` → "The issue token").
+the `tier.*` keys (`linear-automation.md` → "The issue token"); the tiers
+this doc's tables name are those keys' defaults.
 
 **`issue <n>` is the one issue verb.** It types no role and no
 substrate word (nor `resume <n>` or `fresh`): the title's issue token

@@ -630,7 +630,11 @@ def parse_change(raw: object) -> dict:
                 )
             change[part] = value
     if "tier" in raw:
-        value = str(raw["tier"]).strip().lower()
+        if not isinstance(raw["tier"], str):
+            raise RatifyError(
+                f"retoken tier {raw['tier']!r} is not one of {', '.join(RETOKEN_TIERS)}"
+            )
+        value = raw["tier"].strip().lower()
         if value not in RETOKEN_TIERS:
             raise RatifyError(
                 f"retoken tier {raw['tier']!r} is not one of {', '.join(RETOKEN_TIERS)}"
@@ -731,8 +735,8 @@ def plan_retoken(issues: list[dict], change: dict) -> tuple[dict[str, dict], lis
             problems.append(f"{ident} is {state.get('name') or state.get('type')}")
             continue
         title = str(issue.get("title") or "")
-        if change.get("tier") in issue_title.TOKEN_TIERS and not issue_title.tier_line(
-            issue.get("description")
+        if change.get("tier") in issue_title.TOKEN_TIERS and (
+            issue_title.tier_line(issue.get("description")) != change["tier"]
         ):
             problems.append(
                 f"{ident} has no `**Tier**: {change['tier']}` line with its "

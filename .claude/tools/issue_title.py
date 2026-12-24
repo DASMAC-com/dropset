@@ -23,8 +23,8 @@ import linear_api
 #: The leading run: any ``[...]`` brackets, then an optional ``Claude:``.
 TOKEN_RUN = re.compile(r"^\s*((?:\[[^\]]*\]\s*)*)(Claude:)?")
 _BRACKET = re.compile(r"\[[^\]]*\]")
-#: The closed launch-line set (``[Task|Chore|Architect/Bedrock|Anthropic]``
-#: or ``[Operator]``), for a writer that must leave a product bracket such
+#: The closed launch-line set (``[Task|Chore|Architect/Bedrock|Anthropic]``,
+#: a Task's with an optional ``/Helper|Executor``, or ``[Operator]``), for a writer that must leave a product bracket such
 #: as ``[SDK]`` in the subject.
 LAUNCH_TOKEN = re.compile(
     r"(\[Task/(?:Bedrock|Anthropic)(?:/(?:Helper|Executor))?\]"

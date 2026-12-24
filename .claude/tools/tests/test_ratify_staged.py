@@ -1429,6 +1429,11 @@ class RetokenTests(unittest.TestCase):
         self.assertEqual(
             updates, {"ENG-1": {"title": "[Task/Bedrock/Helper] Add one entry"}}
         )
+        # The line must name the tier the part writes.
+        with self.assertRaisesRegex(RatifyError, r"no `\*\*Tier\*\*: executor` line"):
+            rs.plan_retoken([bare], rs.parse_change({"tier": "executor"}))
+        with self.assertRaisesRegex(RatifyError, "not one of"):
+            rs.parse_change({"tier": None})
         # Removing the part asks for no line.
         gone = _inbox(2, title="[Task/Bedrock/Helper] Add one entry")
         updates, _ = rs.plan_retoken([gone], rs.parse_change({"tier": "none"}))

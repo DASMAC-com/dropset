@@ -3040,7 +3040,7 @@ _dropset_task_resume() {
   fi
   substrate="$(_dropset_substrate_read "$key")"
   # A task keeps the tier it launched on (`_dropset_task_tier_read`), never today's
-  # `models.claude_task_tier`, so a flip reaches new launches only.
+  # `tier.task.*` keys, so a flip reaches new launches only.
   local tier="$(_dropset_resume_tier "$key")"
   [[ "$tier" == executor ]] && tier="$(_dropset_task_tier_read "$key")"
   # An architect tree resumed here (advisor) keeps the executor for sub-agents.

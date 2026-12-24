@@ -821,6 +821,27 @@ class VerbLaunch(SubstrateHarness):
         self.assertNotIn("MODEL=", out)
         self.assertIn("must be executor or helper", result.stderr)
 
+    def test_a_chore_and_a_plan_launch_take_their_tier_from_their_keys(self):
+        for verb, key, value, model in (
+            ("_dropset_chore_start 7 bedrock", "tier.chore", "", "help-model"),
+            ("_dropset_chore_start 7 bedrock", "tier.chore", "executor", "work-model"),
+            ("_dropset_architect_start 7 bedrock", "tier.plan", "", "judge-model"),
+            ("_dropset_architect_start 7 bedrock", "tier.plan", "helper", "help-model"),
+        ):
+            with self.subTest(verb=verb, value=value):
+                env = {**self._TOKEN, **({key: value} if value else {})}
+                result, out = self._launch(verb, env=env)
+                self.assertIn(f"MODEL={model}[1m]", out, result.stderr)
+
+    def test_a_bad_role_tier_refuses_the_launch(self):
+        result, out = self._launch(
+            "_dropset_chore_start 7 bedrock",
+            env={**self._TOKEN, "tier.chore": "background"},
+        )
+        self.assertIn("RC=1", out)
+        self.assertNotIn("MODEL=", out)
+        self.assertIn("tier.chore ('background') must be", result.stderr)
+
     def test_a_product_task_takes_its_tier_from_its_own_knob(self):
         result, out = self._launch(
             "_dropset_launch_claude=no; _dropset_task_start 7 bedrock",
