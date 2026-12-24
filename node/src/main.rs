@@ -25,7 +25,11 @@
 //! pid file is there if that node is alive, prints one line and exits 0, or
 //! 5 when the signal could not be sent. `dropset-node manifest …` hands
 //! every word after `manifest` to the manifest commands (`manifest help`
-//! lists them). Every exit status is a variant of `exit::Exit`.
+//! lists them). `dropset-node probe <program>` reads only Solana's RPC list
+//! and rate limit, prints whether each entry serves the program's history,
+//! and exits 0 when one does; 1 when none does or the client cannot start;
+//! 2 on a setting error; 3 on an address that is not a Solana one. Every
+//! exit status is a variant of `exit::Exit`.
 
 // The supervisor restarts a task that panicked only because the panic
 // unwinds into the task's join; aborting would end the whole node. A test
@@ -97,6 +101,14 @@ mod retention;
 mod runtime;
 mod secrets;
 mod settings;
+// Scaffolding: the probe command reads history through the Solana client,
+// but the account reads and the transaction read have no caller until the
+// Solana client task and the indexer are built, and the first removes this.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "read by the Solana client task and the indexer")
+)]
+mod solana;
 // Scaffolding: the supervisor hands each run its handle, but no adapter
 // publishes and no task reads a market yet; the first adapter's build
 // removes this.
@@ -137,7 +149,9 @@ use supervisor::panic_hook;
 use supervisor::run_loop::Supervisor;
 
 const USAGE: &str = "usage: dropset-node [health | reload | db revert --to <version> [--apply] \
-     | db status | manifest <command>]";
+     | db status | manifest <command> | probe <program>]";
+
+const PROBE: &str = "dropset-node probe";
 
 const RELOAD: &str = "dropset-node reload";
 
@@ -174,6 +188,9 @@ enum Command {
     Reload,
     /// `manifest`, and every word after it, which its module parses.
     Manifest(Vec<String>),
+    /// `probe <program>`: whether each Solana RPC entry serves the
+    /// program's history.
+    Probe(String),
 }
 
 fn command(args: &[String]) -> Option<Command> {
@@ -183,6 +200,7 @@ fn command(args: &[String]) -> Option<Command> {
         ["manifest", ..] => return Some(Command::Manifest(args.iter().skip(1).cloned().collect())),
         ["health"] => return Some(Command::Health),
         ["reload"] => return Some(Command::Reload),
+        ["probe", program] => return Some(Command::Probe((*program).to_owned())),
         ["db", "status"] => return Some(Command::Status),
         ["db", "revert", "--to", to] => (*to, false),
         ["db", "revert", "--to", to, "--apply"] => (*to, true),
@@ -384,6 +402,73 @@ fn status_exit(verdict: db::Verdict) -> ExitCode {
     }
 }
 
+/// `probe <program>`: loads only Solana's RPC list and rate limit, asks
+/// each entry for the program's oldest signature and its block, and prints
+/// one line per entry; exit 0 when at least one entry serves both.
+fn probe(program: &str) -> ExitCode {
+    let Some(program) = manifest::Address::parse_solana(program) else {
+        eprintln!("{PROBE}: not a Solana address: {program}");
+        return Exit::Usage.into();
+    };
+    let (endpoints, rps) = match settings::solana_rpc_from_env(settings::env::snapshot()) {
+        Ok(found) => found,
+        Err(errors) => {
+            for error in errors {
+                eprintln!("{}{error}", settings::LINE_PREFIX);
+            }
+            return Exit::Setting.into();
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(err) => {
+            eprintln!("dropset-node: cannot start the async runtime: {err}");
+            return Exit::Failed.into();
+        }
+    };
+    let log = Box::new(|line: &str| eprintln!("{line}"));
+    let rpc = match solana::SolanaRpc::new("solana", &endpoints, rps, log) {
+        Ok(rpc) => rpc,
+        Err(error) => {
+            eprintln!("{PROBE}: {error}");
+            return Exit::Failed.into();
+        }
+    };
+    let verdicts = runtime.block_on(solana::probe(&rpc, program));
+    let (lines, exit) = probe_lines(&verdicts);
+    for line in lines {
+        println!("{line}");
+    }
+    exit.into()
+}
+
+/// One line per entry, by host, and the exit: `Done` when any entry serves
+/// the history, `Failed` when none does.
+fn probe_lines(verdicts: &[solana::Verdict<'_>]) -> (Vec<String>, Exit) {
+    let lines = verdicts
+        .iter()
+        .map(|verdict| match &verdict.served {
+            Ok(oldest) => format!(
+                "{PROBE}: {} serves history: oldest {} at slot {}",
+                verdict.entry.http, oldest.signature, oldest.slot
+            ),
+            Err(reason) => format!(
+                "{PROBE}: {} refused for history: {reason}",
+                verdict.entry.http
+            ),
+        })
+        .collect();
+    let exit = if verdicts.iter().any(|verdict| verdict.served.is_ok()) {
+        Exit::Done
+    } else {
+        Exit::Failed
+    };
+    (lines, exit)
+}
+
 fn main() -> ExitCode {
     // Lossy, so an argument that is not UTF-8 is refused as unknown.
     let args: Vec<String> = std::env::args_os()
@@ -397,6 +482,7 @@ fn main() -> ExitCode {
         Some(Command::Health) => health(),
         Some(Command::Reload) => reload(),
         Some(Command::Manifest(words)) => manifest::command::run(&words),
+        Some(Command::Probe(program)) => probe(&program),
         None => {
             eprintln!("dropset-node: {USAGE}");
             Exit::Usage.into()
@@ -662,6 +748,51 @@ mod tests {
             assert_eq!(command(&args(bad)), None, "{bad}");
         }
         assert_eq!(command(&[String::new()]), None);
+    }
+
+    #[test]
+    fn probe_takes_one_program_and_prints_a_line_per_entry() {
+        assert_eq!(
+            command(&args("probe P")),
+            Some(Command::Probe("P".to_owned()))
+        );
+        for bad in ["probe", "probe a b", "Probe P"] {
+            assert_eq!(command(&args(bad)), None, "{bad}");
+        }
+        let endpoints = secrets::parse_rpc(
+            "DROPSET_NODE_RPC_SOLANA",
+            "https://a.example/KEY|wss://a.example/KEY,https://b.example/KEY|wss://b.example/KEY",
+        )
+        .expect("valid");
+        let entries: Vec<_> = endpoints.iter().collect();
+        let oldest = solana::Position {
+            slot: 9,
+            signature: solana::Signature([1; 64]),
+        };
+        let verdicts = [
+            solana::Verdict {
+                entry: entries[0],
+                served: Ok(oldest),
+            },
+            solana::Verdict {
+                entry: entries[1],
+                served: Err("block 9: not served".to_owned()),
+            },
+        ];
+        let (lines, exit) = probe_lines(&verdicts);
+        assert_eq!(
+            lines,
+            [
+                format!(
+                    "dropset-node probe: a.example serves history: oldest {} at slot 9",
+                    oldest.signature
+                ),
+                "dropset-node probe: b.example refused for history: block 9: not served".to_owned(),
+            ]
+        );
+        assert_eq!(exit, Exit::Done);
+        let (_, exit) = probe_lines(&verdicts[1..]);
+        assert_eq!(exit, Exit::Failed);
     }
 
     #[test]

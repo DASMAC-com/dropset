@@ -1,8 +1,9 @@
 //! Site 2 of the two unwrap sites: connecting. This is the only file that
-//! turns an [`RpcUrl`] or a [`GeyserUrl`] into a live client. Each task that
-//! brings a client crate adds its constructor here, taking an endpoint and
-//! returning a connected client whose errors are already passed through
-//! [`redact`].
+//! turns an [`RpcUrl`] or a [`GeyserUrl`] into a live client or request
+//! ([`rpc_post`] sends each JSON-RPC request to an entry's HTTP side).
+//! Each task that brings a client crate adds its constructor here, taking
+//! an endpoint and returning a connected client whose errors are already
+//! passed through [`redact`].
 //! There is deliberately no method handing the URL out as a string: a caller
 //! could log it.
 //!
@@ -24,6 +25,7 @@ use tonic::{Request, Status};
 use url::Url;
 use yellowstone_grpc_proto::geyser::geyser_client;
 
+use super::failover::FailoverCause;
 use super::{host_port, GeyserUrl, RpcUrl};
 
 /// How long a Geyser connect may take before it fails as a timeout.
@@ -134,21 +136,104 @@ pub fn reveal(secret: &SecretString) -> &str {
 impl RpcUrl {
     /// The full URL, for a client library and nothing else. Private to this
     /// file, so only a constructor here can reach it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by each client constructor")
-    )]
     fn full(&self) -> &str {
         self.url.expose_secret()
     }
 }
 
+/// How long one JSON-RPC request may take, a full block's answer included,
+/// before it fails as a timeout.
+const RPC_REQUEST: Duration = Duration::from_secs(30);
+
+/// The largest answer read, far over a full block's: a larger one fails as
+/// a server fault rather than filling memory.
+const RPC_BODY_MAX: usize = 128 << 20;
+
+/// The longest wait a `Retry-After` header is taken at.
+const RETRY_AFTER_MAX: Duration = Duration::from_secs(60);
+
+/// The HTTP client every JSON-RPC request goes through: rustls with the
+/// bundled web roots, no proxy, and the request timeout. It holds no URL;
+/// [`rpc_post`] is handed one per request.
+pub fn rpc_http() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .timeout(RPC_REQUEST)
+        .build()
+        .map_err(redact)
+}
+
+/// What one JSON-RPC request came back with.
+#[derive(Debug)]
+pub enum Posted {
+    /// An HTTP answer, any status: its status, the wait a `Retry-After`
+    /// header asks for in whole seconds, and its body.
+    Answered {
+        status: u16,
+        retry_after: Option<Duration>,
+        body: Vec<u8>,
+    },
+    /// No answer: the failure's cause, and the error naming the host only.
+    Failed { cause: FailoverCause, error: String },
+}
+
+/// Posts one JSON-RPC `body` to the HTTP side of an RPC entry. A timeout
+/// is `Timeout`; any other failure to get an answer, `Connect`; an answer
+/// over 128 MiB, `Server`. A `Retry-After` is taken at 60 seconds at most.
+/// Every error is passed through [`redact`].
+pub async fn rpc_post(client: &reqwest::Client, url: &RpcUrl, body: Vec<u8>) -> Posted {
+    let failed = |error: reqwest::Error| {
+        let cause = if error.is_timeout() {
+            FailoverCause::Timeout
+        } else {
+            FailoverCause::Connect
+        };
+        Posted::Failed {
+            cause,
+            error: redact(error),
+        }
+    };
+    let sent = client
+        .post(url.full())
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body)
+        .send()
+        .await;
+    let response = match sent {
+        Ok(response) => response,
+        Err(error) => return failed(error),
+    };
+    let status = response.status().as_u16();
+    let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .map(|secs| Duration::from_secs(secs).min(RETRY_AFTER_MAX));
+    let mut response = response;
+    let mut body = Vec::new();
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) if body.len().saturating_add(chunk.len()) > RPC_BODY_MAX => {
+                return Posted::Failed {
+                    cause: FailoverCause::Server,
+                    error: format!("an answer over {} MiB", RPC_BODY_MAX >> 20),
+                };
+            }
+            Ok(Some(chunk)) => body.extend_from_slice(&chunk),
+            Ok(None) => break,
+            Err(error) => return failed(error),
+        }
+    }
+    Posted::Answered {
+        status,
+        retry_after,
+        body,
+    }
+}
+
 /// A client error made safe to log or return. `reqwest` prints the URL it
 /// failed on, key and all; this strips it and names the host in its place.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "called by each client constructor")
-)]
 pub fn redact(error: reqwest::Error) -> String {
     let host = error.url().map(host_port);
     let error = error.without_url();

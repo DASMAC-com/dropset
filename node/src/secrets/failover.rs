@@ -70,7 +70,8 @@ impl List for GeyserEndpoints {
 }
 
 /// Why an endpoint failed. An answered JSON-RPC error has no cause: the
-/// provider is up and answered, so it never moves the cursor.
+/// provider is up and answered, so it never moves the cursor, save the
+/// history not served (`NotServed`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailoverCause {
     /// A refused or dropped connection, or a failed TLS or websocket
@@ -84,6 +85,9 @@ pub enum FailoverCause {
     RateLimit,
     /// HTTP 500 to 599.
     Server,
+    /// An answer that a slot or signature a listing named is not there,
+    /// other than a skipped slot: the entry does not serve that history.
+    NotServed,
 }
 
 impl FailoverCause {
@@ -108,6 +112,7 @@ impl fmt::Display for FailoverCause {
             FailoverCause::Auth => "auth",
             FailoverCause::RateLimit => "rate limit",
             FailoverCause::Server => "server error",
+            FailoverCause::NotServed => "not served",
         })
     }
 }
@@ -182,6 +187,15 @@ impl<'a, E: Entry> Failover<'a, E> {
         self.current = 0;
         self.state = State::Round(1);
         &self.endpoints[0]
+    }
+
+    /// The entry in use or being tried; `None` while backed off, when the
+    /// next request starts a round.
+    pub fn current(&self) -> Option<&'a E> {
+        match self.state {
+            State::BackedOff => None,
+            State::Round(_) | State::InUse => self.endpoints.get(self.current),
+        }
     }
 
     /// The entry being tried connected, and is now in use. While backed

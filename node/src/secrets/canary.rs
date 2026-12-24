@@ -276,11 +276,11 @@ fn settings_kinds() -> BTreeSet<String> {
         E::NotUtf8 { var: empty() },
         E::Unknown { var: empty() },
         E::NotWholeNumber {
-            var: "",
+            var: empty(),
             value: empty(),
         },
         E::OutOfRange {
-            var: "",
+            var: empty(),
             value: empty(),
             min: 0,
             max: 0,

@@ -74,9 +74,13 @@ orca_whirlpools_core = { version = "2.1", default-features = false, features = [
 # nonce, which relies on `thread_rng` being cryptographically secure; keep a
 # cryptographic generator here.
 rand = "0.8"
-# Only for its error type today: `secrets::endpoint::redact` strips the URL a
-# client error carries. Each client constructor adds the features it needs.
-reqwest = { version = "0.12", default-features = false }
+# The Solana JSON-RPC transport (`secrets::endpoint::rpc_post`), over rustls
+# with the bundled web roots, so nothing pulls in openssl; the bodies are
+# written and parsed with `serde_json`, so no `json` feature.
+# `secrets::endpoint::redact` strips the URL a client error carries.
+reqwest = { version = "0.12", default-features = false, features = [
+  "rustls-tls",
+] }
 # Holds the 256-bit product inside `Amount`'s two rounding functions; no
 # public type carries it.
 ruint = { version = "1.21", default-features = false }
@@ -170,11 +174,6 @@ borsh = "1"
 crc32fast = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
-# The fee probe's HTTPS client (`examples/fee_probe.rs`). A dev-dependency,
-# so the TLS feature reaches the examples and tests, never the node binary.
-reqwest = { version = "0.12", default-features = false, features = [
-  "rustls-tls",
-] }
 # Starts the PostgreSQL container the database test runs against.
 testcontainers = "0.29"
 # The paused clock the supervisor's timing tests run on.
