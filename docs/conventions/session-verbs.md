@@ -296,8 +296,8 @@ table.)
   pre-launch that left no curator or auditor session reads as fresh again
   despite the marker (`plan-sessions-and-gates.md` → "The 1Password sign-in
   gate"), so a retry is a pre-launch. The report lands under the Planning
-  document's startup heading as the same blocks plus the items, Markdown bold and
-  one line per cost day and per Sessions row, which the curator's bootstrap
+  document's startup heading as the same blocks plus the items, Markdown bold
+  and one line per cost day and per Sessions row, which the curator's bootstrap
   reads; the auditor prunes finished worktrees unasked, and the other
   destructive items (allowlist cruft, permission-refresh additions, judged
   memories, the purge apply) wait for its tab's one `AskUserQuestion`. **Every
@@ -379,9 +379,9 @@ table.)
   `state of play written` message, and the session's one destructive ask — the
   startup pass's typed items, one question per kind and one tick per item, and
   the judged memories, each applied only where the operator ticks it and each
-  ticked startup item re-checked (`startup.py recheck`). Two acts sit outside the
-  ask: the unasked prune and the daily memory judge, below. The session ends on
-  a stand-down ask, put only once the scheduler's tab is open; a yes ends the
+  ticked startup item re-checked (`startup.py recheck`). Two acts sit outside
+  the ask: the unasked prune and the daily memory judge, below. The session ends
+  on a stand-down ask, put only once the scheduler's tab is open; a yes ends the
   session (`close_session.py --end`), the tab left green and first for the
   operator to close; "Keep it open" leaves it running.
 
