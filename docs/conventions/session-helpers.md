@@ -55,7 +55,7 @@ refuses for that (operator, 2026-12-09).
 | `dev [a]`              | fresh day: pass + role tabs; else the scheduler | as `schedule`         | advisor   | executor if Bedrock | — (no issue)              |
 | `schedule [a]`         | the scheduler alone, no pass                    | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
 | `curate [a]`           | the curator: Backlog→Todo review, no PR         | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
-| `audit [a]`          | the auditor, base checkout, no PR               | Anthropic, or `[b]`   | executor  | the session's       | — (no issue)              |
+| `audit [a]`            | the auditor, base checkout, no PR               | Anthropic, or `[b]`   | executor  | the session's       | — (no issue)              |
 | `fleet [go]`           | batch resume                                    | per-window            | re-pinned | per-window          | —                         |
 | `models [check]`       | print the tier table; `check` it for free       | —                     | —         | —                   | —                         |
 | `cdds [n]`             | not a session verb — navigation                 | —                     | —         | —                   | —                         |
@@ -185,12 +185,12 @@ decides, the executor carries the work out — so the nouns describe the
 roles and outlive any model. **Helper** is the third role: minor
 non-repo jobs that merit neither, on a cheaper (Sonnet-class) model.
 
-| Tier         | Verbs                                                                   | Default substrate                                 | Unset                |
-| ------------ | ----------------------------------------------------------------------- | ------------------------------------------------- | -------------------- |
-| `ADVISOR`    | `schedule` `curate`, `issue <n>` architect                              | `schedule` `curate` bedrock; architect token's    | refuses to launch    |
+| Tier         | Verbs                                                                 | Default substrate                               | Unset                |
+| ------------ | --------------------------------------------------------------------- | ----------------------------------------------- | -------------------- |
+| `ADVISOR`    | `schedule` `curate`, `issue <n>` architect                            | `schedule` `curate` bedrock; architect token's  | refuses to launch    |
 | `EXECUTOR`   | `issue <n>` task, `audit`, other sub-agents, the Bedrock `opus` alias | task token's; `audit` anthropic; others bedrock | refuses to launch    |
-| `HELPER`     | `issue <n>` chore, the Bedrock `sonnet` alias                           | chore token's; the alias bedrock                  | refuses to launch    |
-| `BACKGROUND` | Claude Code's small slot                                                | follows the session                               | warns (Bedrock only) |
+| `HELPER`     | `issue <n>` chore, the Bedrock `sonnet` alias                         | chore token's; the alias bedrock                | refuses to launch    |
+| `BACKGROUND` | Claude Code's small slot                                              | follows the session                             | warns (Bedrock only) |
 
 **The model id lives ONLY in the dev config, never in the repo.**
 Models ship every couple of months and the tiers exist to hot-swap
