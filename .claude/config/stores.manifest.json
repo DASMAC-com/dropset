@@ -1,5 +1,5 @@
 {
-  "about": "Every store of local agent state: where it sits (dirs), the anchored shape of its entries, its writer, its reader and its purge rule. Read by .claude/tools/store_check.py (the upkeep pass's accounting walk) and .claude/tools/store_writes.py (the lint on new stores). The rule: docs/conventions/skill-tooling.md, under 'A tool that writes local state adds its store to the manifest'.",
+  "about": "Every store of local agent state: where it sits (dirs), the anchored shape of its entries, its writer, its reader and its purge rule. Read by .claude/tools/store_check.py (the startup pass's accounting walk) and .claude/tools/store_writes.py (the lint on new stores). The rule: docs/conventions/skill-tooling.md, under 'A tool that writes local state adds its store to the manifest'.",
   "outliers": [
     {
       "name": "the client's own small stores: sessions, shell snapshots, plans, caches",
@@ -14,7 +14,7 @@
     {
       "name": "shared cargo build lanes",
       "place": "under the cargo home",
-      "purge": "the upkeep pass's lanes step, when idle"
+      "purge": "the startup pass's lanes step, when idle"
     },
     {
       "name": "pull-throttle stamp",
@@ -37,7 +37,7 @@
         "^eng-\\d+$"
       ],
       "name": "worktrees",
-      "purge": "the analyst's prune, once the issue is Done or Canceled; an empty directory, any name, by the purge's empty-worktree bucket at 7 days",
+      "purge": "the auditor's prune, once the issue is Done or Canceled; an empty directory, any name, by the purge's empty-worktree bucket at 7 days",
       "reader": "the session",
       "writer": "the issue launcher (.claude/shell/init.zsh)"
     },
@@ -50,7 +50,7 @@
         "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
       ],
       "name": "base-checkout scratch, one directory per session",
-      "purge": "the upkeep purge's scratch bucket: any directory here, session or not, 7 days after its last write",
+      "purge": "the startup purge's scratch bucket: any directory here, session or not, 7 days after its last write",
       "reader": "the same session",
       "writer": "scratch_path.py dir"
     },
@@ -206,7 +206,7 @@
       ],
       "name": "daily digests",
       "purge": "the purge, at 2 days",
-      "reader": "the fold analyst",
+      "reader": "the fold auditor",
       "writer": "session_metrics.py digest"
     },
     {
@@ -239,6 +239,8 @@
         ".claude"
       ],
       "entries": [
+        "^\\.startup-last-run\\.json$",
+        "^\\.startup-items\\.json$",
         "^\\.upkeep-last-run\\.json$",
         "^\\.upkeep-items\\.json$",
         "^\\.fold-last-run\\.json$",
@@ -250,7 +252,7 @@
       "name": "run stamps",
       "purge": "overwritten each run",
       "reader": "the same daily tools",
-      "writer": "upkeep.py, deps_audit.py, allowlist.py"
+      "writer": "startup.py, deps_audit.py, allowlist.py"
     },
     {
       "dirs": [
@@ -340,7 +342,7 @@
         "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
       ],
       "name": "transcripts and their sub-agent directories",
-      "purge": "the analyst's purge: worktree sessions 2 days after the worktree; base sessions 7 days old, digested, not live",
+      "purge": "the auditor's purge: worktree sessions 2 days after the worktree; base sessions 7 days old, digested, not live",
       "reader": "the metrics, the digest, a resume",
       "writer": "the client"
     },
@@ -352,7 +354,7 @@
         "^memory$"
       ],
       "name": "memory store",
-      "purge": "the analyst's memory judge, daily",
+      "purge": "the auditor's memory judge, daily",
       "reader": "every session",
       "writer": "sessions"
     },

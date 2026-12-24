@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The fold analyst's compact view of a session digest.
+"""The fold auditor's compact view of a session digest.
 
 ``trim-context`` step 1 reads the digest once, and that read is replayed on
-every later analyst turn, so the whole file (tens of thousands of tokens) is
+every later auditor turn, so the whole file (tens of thousands of tokens) is
 paid about fifty times. Most of it the fold never uses: the per-entry CI list,
 the per-PR list, an ask table of unmarked rows and the session blocks whose
 account reads "no account" with nothing flagged.

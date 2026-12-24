@@ -6,7 +6,7 @@ attention groups so you can park at position 1 and sweep toward last:
 
     [ yellow: any kind ] [ green board ] [ done ask ] [ closed ] [ promoted ]
     [ green chores ] [ green executors ] [ green designs ]
-    [ the rest ] [ analyze ] [ plan ] [ curate ]
+    [ the rest ] [ audit ] [ plan ] [ curate ]
 
 * Yellow: a tab at a permission prompt, whatever its kind — before every
   green tab. Inside yellow the kinds run board, chores, executors, designs.
@@ -20,13 +20,13 @@ attention groups so you can park at position 1 and sweep toward last:
   by the session close), whatever its kind or role.
 * Promoted: a green chore, executor or design tab that has waited past its
   cap (`user.dropset_promote_min`), oldest first.
-* Green chores (chore tabs and a waiting analyst), executors (task tabs and
+* Green chores (chore tabs and a waiting auditor), executors (task tabs and
   any tab of unknown kind), designs (architect tabs).
-* The rest, then the resting daily roles: the analyst's, the scheduler's
+* The rest, then the resting daily roles: the auditor's, the scheduler's
   (`plan`), and the curator's, last so Command-9 lands on it.
 
 A tab's kind is the `user.dropset_role` variable its launcher sets
-(`.claude/shell/init.zsh`): a daily role (`plan` / `curate` / `analyze`), or
+(`.claude/shell/init.zsh`): a daily role (`plan` / `curate` / `audit`), or
 the worker kind `issue <n>` launched (`task` / `chore` / `architect`). Never
 its title. A split tab takes its panes' first daily role, else their
 first worker kind.
@@ -109,7 +109,7 @@ GROUPS = (
     "executors",
     "designs",
     "neutral",
-    "analyze",
+    "audit",
     "plan",
     "curate",
 )
@@ -125,9 +125,12 @@ _KIND_RANK = {kind: rank for rank, kind in enumerate(KINDS)}
 ROLE_VARIABLE = "user.dropset_role"
 PLAN_ROLE = "plan"
 CURATE_ROLE = "curate"
-ANALYZE_ROLE = "analyze"
+AUDIT_ROLE = "audit"
+#: REMOVE-ALIAS(ENG-2989): the auditor's pre-rename role, which a tab opened before
+#: the rename still carries, read as the new one.
+LEGACY_ROLES = {"analyze": AUDIT_ROLE}
 #: The daily roles, in reading order: a tab carrying two reads as the first.
-DAILY_ROLES = (CURATE_ROLE, PLAN_ROLE, ANALYZE_ROLE)
+DAILY_ROLES = (CURATE_ROLE, PLAN_ROLE, AUDIT_ROLE)
 #: The board sessions, whose waiting tabs head the green tabs.
 BOARD_ROLES = (PLAN_ROLE, CURATE_ROLE)
 #: The worker kinds `issue <n>` marks, first group first: a split tab whose
@@ -318,12 +321,12 @@ def promote_cap(raw) -> float | None:
 
 def worker_kind(role: str | None, kind: str | None) -> str:
     """The kind group a tab waits in (`KINDS`): a board role, else chores for a
-    chore or the analyst, designs for an architect, else executors — a task,
+    chore or the auditor, designs for an architect, else executors — a task,
     and a tab of unknown kind, the daily roles with their switch off included.
     """
     if role in BOARD_ROLES:
         return "board"
-    if role == ANALYZE_ROLE:
+    if role == AUDIT_ROLE:
         return "chores"
     return _KIND_OF_WORKER.get(kind, "executors")
 
@@ -492,7 +495,8 @@ async def _tab_markers(tab) -> tuple[str | None, str | None, float | None]:
     """
     found, cap = set(), None
     for session in tab.sessions:
-        found.add(await session.async_get_variable(ROLE_VARIABLE))
+        role = await session.async_get_variable(ROLE_VARIABLE)
+        found.add(LEGACY_ROLES.get(role, role))
         if cap is None:
             cap = promote_cap(await session.async_get_variable(PROMOTE_VARIABLE))
     return _first(found, DAILY_ROLES), _first(found, WORKER_KINDS), cap

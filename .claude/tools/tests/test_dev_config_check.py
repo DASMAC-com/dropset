@@ -725,12 +725,12 @@ class CompareTest(unittest.TestCase):
 
     def test_a_file_still_carrying_an_untracked_table_names_it_once(self) -> None:
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
-        text += "[upkeep]\narmed = false\nskip = false\n"
+        text += "[startup]\narmed = false\nskip = false\n"
         text = text.replace("[models]\n", '[models]\nadvisor_substrate = "anthropic"\n')
         code, out = self.live(text)
         self.assertEqual(code, 1, out)
         # An unknown table is named once, not walked.
-        for key in ("upkeep", "models.advisor_substrate"):
+        for key in ("startup", "models.advisor_substrate"):
             self.assertIn(f"UNTRACKED: {key}\n", out)
         code, out = self.live(FILE + '\n[linear]\nteam_id = "team-uuid-value"\n')
         self.assertEqual(code, 0, out)
@@ -793,10 +793,10 @@ class CompareTest(unittest.TestCase):
         self.assertIn("gate.slots: still read by eng-2, eng-3\n", out)
 
     def test_an_untracked_key_a_worktree_row_covers_is_still_read(self) -> None:
-        self.worktree("eng-1", ROWS + [{"key": "upkeep.armed", "kind": "toggle"}])
-        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n[upkeep]\narmed = 1\n'
+        self.worktree("eng-1", ROWS + [{"key": "startup.armed", "kind": "toggle"}])
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n[startup]\narmed = 1\n'
         code, out = self.live(text.replace("armed = 1", "armed = true"))
-        self.assertIn("upkeep: still read by eng-1\n", out)
+        self.assertIn("startup: still read by eng-1\n", out)
 
     def test_an_unreadable_worktree_manifest_counts_as_reading(self) -> None:
         self.retire("gate.slots")
@@ -1023,13 +1023,13 @@ class CompareTest(unittest.TestCase):
             self.assertNotIn(value, out)
 
     def test_json_splits_dead_keys_from_held_ones(self) -> None:
-        self.worktree("eng-1", ROWS + [{"key": "upkeep.armed", "kind": "toggle"}])
+        self.worktree("eng-1", ROWS + [{"key": "startup.armed", "kind": "toggle"}])
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
-        text += "[upkeep]\narmed = true\n[gone]\nx = 1\n"
+        text += "[startup]\narmed = true\n[gone]\nx = 1\n"
         code, out = self.live(text, "--json")
         data = json.loads(out)
         self.assertEqual(data["dead"], ["gone"])
-        self.assertEqual(data["held"], {"upkeep": ["eng-1"]})
+        self.assertEqual(data["held"], {"startup": ["eng-1"]})
 
     def test_json_clean_and_unreadable(self) -> None:
         code, out = self.live(

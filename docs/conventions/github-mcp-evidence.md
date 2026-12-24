@@ -59,7 +59,7 @@ no rule lives here. Entries follow the order of the rules they support.
   whether a PR carried a given migration, cost about **5.2k** — a
   136-line migration and a 211-line module inline — for a question the
   filenames answered.
-- **The upkeep prune's read.** The list-every-closed-PR call it
+- **The startup prune's read.** The list-every-closed-PR call it
   replaced cost about 104k tokens of full bodies.
 - **Silent log fetches.** One 38-job log scan, every fetch refused for
   escape sequences, reported zero matches having inspected zero logs,

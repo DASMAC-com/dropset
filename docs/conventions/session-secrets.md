@@ -134,7 +134,7 @@ line per row with its `desc` and a status (`MISSING`, `unset`, `default`,
 `differs from default`, `set`, `retired`), then each key no row names as
 `UNTRACKED`; only a knob or toggle value is printed, beside its default, never a
 model id, coordinate or Linear id. It exits 1 on a `MISSING` row, an `UNTRACKED`
-key or an unreadable file. The upkeep pass runs it (`--json`) as its `config`
+key or an unreadable file. The startup pass runs it (`--json`) as its `config`
 step. The check exists so a knob set in the file always has a record in the
 repo.
 
@@ -147,7 +147,7 @@ manifest of every worktree under the base checkout and prints
 readable manifest is `unknown` and counts as reading it. `compare --json`
 lists the keys no checkout reads as `dead` and the rest as `held`;
 `dev_config.py drop KEY` deletes a dead one (it refuses a live row and a
-held key, and never takes `--force` from the analyst), and
+held key, and never takes `--force` from the auditor), and
 `dev_config.py set KEY VALUE [--dry-run]` writes one live manifest key; the
 two are the only ways an agent edits the file, and each proves its edit by
 a re-parse before writing.
@@ -165,7 +165,7 @@ by value.
 pressure and load, and answers how many more sessions of a class fit: `building`
 or `free`, classed per verb as the dispatcher does (`session-helpers.md` → "The
 verb table"). Every class spends one ceiling on live top-level `claude` clients
-(a sub-agent runs inside its parent's process), the scheduler, curator, analyst
+(a sub-agent runs inside its parent's process), the scheduler, curator, auditor
 and advisor sessions included; a builder is further refused on the pool-lock
 wait. Swap is reported, never a refusal — macOS leaves a stale residue paged out
 long after the pressure behind it has gone. Every launch, and every resume that
@@ -350,9 +350,9 @@ launch stops there, before the secrets gate and before any later read waits out
 its own bound. That wording is deliberately apart from an **empty** read's
 `_dropset_secrets: <NAME> unresolved` warning, which still goes on to the gate's
 refusal. The gate's one re-read of a rejected value is bounded the same way. The
-upkeep pass, best-effort throughout, words it `skipping the upkeep pass` instead
-and the pre-launch goes on (its tabs' own reads are bounded in turn). The
-sign-in gate's own probe read (`plan-sessions-and-gates.md` → "The 1Password
+startup pass, best-effort throughout, words it `skipping the startup pass`
+instead and the pre-launch goes on (its tabs' own reads are bounded in turn).
+The sign-in gate's own probe read (`plan-sessions-and-gates.md` → "The 1Password
 sign-in gate") runs under the same wrapper and bound, and refuses in the same
 words, so no `op read` in the shell init is unbounded.
 
@@ -455,7 +455,7 @@ lives in `.claude/tools/secrets_handoff.py` (the giver) and
   `AWS_BEARER_TOKEN_BEDROCK`, in code on both sides, and all three travel.
   Adding a name is a design change, not a patch.
 - **The Bedrock token and the off switch:** `secrets-handoff.md`.
-- **The taker runs first.** `issue`, `schedule`, `curate` and `analyze` set
+- **The taker runs first.** `issue`, `schedule`, `curate` and `audit` set
   `_dropset_launch_key` and take their pipe before anything else, and
   `_dropset_secrets` calls it again (a no-op once taken). The read is bounded by
   `timeouts.handoff_read_s` seconds (an optional knob, default 5), with shell

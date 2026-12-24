@@ -7,7 +7,7 @@ checkout's cargo at one of ``cargo_pool.lanes`` directories under the cargo targ
 root — ``dropset`` for lane 0, ``dropset-<i>`` for lane ``i``. Nothing else ever
 removes from them, and they grow without bound (see
 ``docs/conventions/fleet-and-cargo-pool.md`` → "Where a lane lives, why it
-grows, and the daily wipe"), so the daily upkeep pass runs this tool and the
+grows, and the daily wipe"), so the daily startup pass runs this tool and the
 wipe is the bound.
 
 Usage::
@@ -28,9 +28,9 @@ misbehaves (``docs/conventions/fleet-and-cargo-pool.md`` → "The
 cargo pool"). ``close_session.py`` removes the closing issue's own
 (:func:`remove_private`); this wipe never touches one whose issue is not in
 ``--closed-issues`` (the numbers whose status type is completed or canceled,
-as upkeep's board step reads it), and without that flag the status is unread,
+as startup's board step reads it), and without that flag the status is unread,
 so every private directory is held. A closed issue's directory goes only under
-``--private-apply`` as well as ``--apply`` — upkeep's ``fix`` item passes it
+``--private-apply`` as well as ``--apply`` — startup's ``fix`` item passes it
 on a tick, so the orphan prune is a dry run by default like the worktree prune.
 
 **Busy is read from the build queue.** The cargo roots of the process table

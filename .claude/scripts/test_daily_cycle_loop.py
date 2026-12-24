@@ -51,7 +51,7 @@ _DROPSET_REPO="$REPO" _DROPSET_SUBSTRATE_DIR="$STATE"
 _dropset_tier() { print -r -- model; print -r -- anthropic }
 _dropset_substrate_enter() { : }
 _dropset_aws_login() { : }
-_dropset_upkeep() { print -r -- upkeep >> "$STATE/upkeep-calls" }
+_dropset_startup() { print -r -- startup >> "$STATE/startup-calls" }
 # A tripwire: the launch tab prints no disk digest (the pass's disk step
 # replaced it), so a revived call shows up here.
 _dropset_disk_report() { print -r -- disk >> "$STATE/disk-calls" }
@@ -202,28 +202,28 @@ class CycleLoop(unittest.TestCase):
         # The pass is the pre-launch's alone, so no cycle repeats it either.
         self.assertEqual(self._plan(cycles=2).returncode, 0)
         self.assertEqual(len(self._launches()), 3)
-        self.assertFalse((self.state / "upkeep-calls").exists())
+        self.assertFalse((self.state / "startup-calls").exists())
 
     def test_a_warm_schedule_prints_no_disk_digest(self):
         # The disk buckets are the pass's items now, never a launch-tab print.
         self.assertEqual(self._plan(cycles=2).returncode, 0)
         self.assertFalse((self.state / "disk-calls").exists())
 
-    def test_analyze_is_a_daily_role_of_its_own(self):
-        result = self._plan(cycles=0, verb="analyze")
+    def test_audit_is_a_daily_role_of_its_own(self):
+        result = self._plan(cycles=0, verb="audit")
         self.assertEqual(result.returncode, 0, result.stderr)
-        seed = f"dropset-analyze-{self.day}".encode()
+        seed = f"dropset-audit-{self.day}".encode()
         raw = hashlib.md5(seed).hexdigest()  # noqa: S324 - an id, not a secret
         sid = f"{raw[:8]}-{raw[8:12]}-{raw[12:16]}-{raw[16:20]}-{raw[20:]}"
         # DROPSET_DAILY_KIND marks the daily tab for the painter; the cycle hook
-        # skips `analyze`.
+        # skips `audit`.
         self.assertEqual(
             self._launches(),
-            [[sid, f"analyze-{datetime.now().day}", "/analyze", self.day, "analyze"]],
+            [[sid, f"audit-{datetime.now().day}", "/audit", self.day, "audit"]],
         )
         roles = (self.state / "role-calls").read_text().splitlines()
-        self.assertEqual(roles, ["role:analyze", "role:"])
-        self.assertFalse((self.state / "upkeep-calls").exists())
+        self.assertEqual(roles, ["role:audit", "role:"])
+        self.assertFalse((self.state / "startup-calls").exists())
 
     def test_a_cycle_relaunches_under_a_fresh_id_and_the_same_name(self):
         result = self._plan(cycles=1)
@@ -309,10 +309,10 @@ class CycleLoop(unittest.TestCase):
 
     def test_a_reopen_refuses_while_the_session_has_a_live_client(self):
         # Measured: a second `schedule` resumed the live
-        # scheduler by id and forked it into a second client. The scheduler and the analyst both refuse.
+        # scheduler by id and forked it into a second client. The scheduler and the auditor both refuse.
         for verb, kind, name in (
             ("schedule", "schedule", self.name),
-            ("analyze", "analyze", f"analyze-{datetime.now().day}"),
+            ("audit", "audit", f"audit-{datetime.now().day}"),
         ):
             with self.subTest(verb=verb, kind=kind):
                 seed = f"dropset-{kind}-{self.day}".encode()
@@ -333,7 +333,7 @@ class CycleLoop(unittest.TestCase):
                 self.assertIn("already has a live client", result.stderr)
                 self.assertEqual(self._launches(), [])
 
-    def test_curate_cycles_on_its_own_counter_without_upkeep(self):
+    def test_curate_cycles_on_its_own_counter_without_startup(self):
         result = self._plan(cycles=1, verb="curate")
         self.assertEqual(result.returncode, 0, result.stderr)
         launches = self._launches()
@@ -355,8 +355,8 @@ class CycleLoop(unittest.TestCase):
         self.assertEqual(counter.read_text().strip(), "1")
         self.assertFalse((self.state / f"schedule-cycle-{self.day}").exists())
         self.assertFalse((self.state / "curate-cycle-pending").exists())
-        # Only the pre-launch runs upkeep; the role is set and cleared.
-        self.assertFalse((self.state / "upkeep-calls").exists())
+        # Only the pre-launch runs startup; the role is set and cleared.
+        self.assertFalse((self.state / "startup-calls").exists())
         roles = (self.state / "role-calls").read_text().splitlines()
         self.assertEqual(roles, ["role:curate", "role:"])
 
@@ -377,9 +377,9 @@ _DROPSET_REPO="$REPO" _DROPSET_SUBSTRATE_DIR="$STATE"
 rec() { print -r -- "$*" >> "$STATE/calls" }
 _dropset_substrate_unset() { : }
 _dropset_aws_login() { rec aws; return ${AWS_RC:-0} }
-_dropset_upkeep() { rec upkeep }
+_dropset_startup() { rec startup }
 _dropset_daily_role() { rec "role $*" }
-analyze() { rec "analyze $* [${DROPSET_ANALYZE_SCHEDULER}]"; return ${ANALYZE_RC:-0} }
+audit() { rec "audit $* [${DROPSET_AUDIT_SCHEDULER}]"; return ${AUDIT_RC:-0} }
 # `op` is the `_OP_BIN` executable on PATH; the gate's bounded probe reaches
 # the real `python3` through `command`, past this stub.
 python3() {
@@ -419,7 +419,7 @@ class PreLaunch(unittest.TestCase):
             "REPO": str(REPO),
             "STATE": str(self.state),
             "WORD": word,
-            "DISPATCH_OUT": "curate (free) -> /dev/a\nanalyze (free) -> /dev/b",
+            "DISPATCH_OUT": "curate (free) -> /dev/a\naudit (free) -> /dev/b",
             **op_env(self.root),
             **extra,
         }
@@ -434,11 +434,11 @@ class PreLaunch(unittest.TestCase):
         calls = path.read_text().splitlines() if path.exists() else []
         return proc, calls
 
-    def test_a_fresh_day_runs_the_pass_then_opens_curator_and_analyst(self):
+    def test_a_fresh_day_runs_the_pass_then_opens_curator_and_auditor(self):
         proc, calls = self._plan()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("dev: pre-launch", proc.stderr)
-        self.assertEqual(calls, ["aws", "upkeep", "dispatch curate + analyze"])
+        self.assertEqual(calls, ["aws", "startup", "dispatch curate + audit"])
         self.assertEqual(self.marker.read_text().strip(), "schedule")
 
     def test_the_pre_launch_names_the_tab_it_waits_on(self):
@@ -446,7 +446,7 @@ class PreLaunch(unittest.TestCase):
         day = datetime.now().strftime("%-d")
         self.assertTrue(
             proc.stdout.rstrip().endswith(
-                f"  Waiting on curate-{day}'s state of play; the analyst opens the"
+                f"  Waiting on curate-{day}'s state of play; the auditor opens the"
                 " scheduler on it."
             ),
             proc.stdout,
@@ -456,8 +456,8 @@ class PreLaunch(unittest.TestCase):
         proc, _ = self._plan(
             DISPATCH_OUT="session-dispatch: secrets handed to curate (A_KEY, B_KEY)\n"
             "curate (free) -> /dev/ttys001\n"
-            "session-dispatch: secrets handed to analyze (A_KEY, B_KEY)\n"
-            "analyze (free) -> /dev/ttys002\n"
+            "session-dispatch: secrets handed to audit (A_KEY, B_KEY)\n"
+            "audit (free) -> /dev/ttys002\n"
             "clients 2 of 22 (builders 0, free 2)"
         )
         lines = proc.stdout.splitlines()
@@ -466,9 +466,9 @@ class PreLaunch(unittest.TestCase):
         self.assertEqual(
             lines[head + 1 : head + 4],
             [
-                "  Opened curate (ttys001), analyze (ttys002). 2 of 22 clients.",
+                "  Opened curate (ttys001), audit (ttys002). 2 of 22 clients.",
                 "  Secrets handed to curate.",
-                "  Secrets handed to analyze.",
+                "  Secrets handed to audit.",
             ],
         )
         self.assertTrue(lines[-1].startswith("  Waiting on curate-"), lines)
@@ -478,7 +478,7 @@ class PreLaunch(unittest.TestCase):
 
     def test_a_failed_secrets_hand_off_names_its_keys(self):
         proc, _ = self._plan(
-            DISPATCH_OUT="curate (free) -> /dev/a\nanalyze (free) -> /dev/b\n"
+            DISPATCH_OUT="curate (free) -> /dev/a\naudit (free) -> /dev/b\n"
             "session-dispatch: secrets hand-off for curate (A_KEY) not taken "
             "within 5s; pipe removed, that tab reads 1Password itself"
         )
@@ -490,22 +490,22 @@ class PreLaunch(unittest.TestCase):
     def test_the_dispatch_lines_fold_into_one_opened_line(self):
         proc, _ = self._plan(
             DISPATCH_OUT="curate (free) -> /dev/ttys001\n"
-            "analyze (free) +kick-off -> /dev/ttys002\n"
-            "sessions now open: curate-2, analyze-2\n"
+            "audit (free) +kick-off -> /dev/ttys002\n"
+            "sessions now open: curate-2, audit-2\n"
             "clients 2 of 16 (builders 0, free 2)"
         )
         self.assertEqual(
             proc.stdout.strip().splitlines()[-2],
-            "  Opened curate (ttys001), analyze (ttys002). 2 of 16 clients.",
+            "  Opened curate (ttys001), audit (ttys002). 2 of 16 clients.",
         )
         self.assertNotIn("sessions now open", proc.stdout)
         self.assertNotIn(" -> ", proc.stdout)
 
-    def test_the_substrate_word_rides_the_marker_to_the_analyst(self):
-        # The scheduler opens last, from the analyst's tab, so its verb is
-        # recorded for the `analyze` helper rather than dispatched here.
+    def test_the_substrate_word_rides_the_marker_to_the_auditor(self):
+        # The scheduler opens last, from the auditor's tab, so its verb is
+        # recorded for the `audit` helper rather than dispatched here.
         _, calls = self._plan("anthropic")
-        self.assertIn("dispatch curate + analyze", calls)
+        self.assertIn("dispatch curate + audit", calls)
         self.assertEqual(self.marker.read_text().strip(), "schedule anthropic")
 
     def test_a_refused_login_stops_before_the_pass_and_leaves_the_day_fresh(self):
@@ -533,7 +533,7 @@ class PreLaunch(unittest.TestCase):
 
     def test_a_readable_1password_goes_on_to_the_aws_gate(self):
         _, calls = self._plan(config=_COORDS)
-        self.assertEqual(calls[:3], ["op read", "aws", "upkeep"])
+        self.assertEqual(calls[:3], ["op read", "aws", "startup"])
 
     def _transcript(self, kind: str) -> None:
         sid = rs.daily_session_id(kind, self.day, 0)
@@ -546,10 +546,10 @@ class PreLaunch(unittest.TestCase):
         self.marker.write_text("schedule")
         proc, calls = self._plan(RAN='{"ran_today": true}')
         self.assertIn("dev: pre-launch", proc.stderr)
-        self.assertIn("dispatch curate + analyze", calls)
+        self.assertIn("dispatch curate + audit", calls)
 
     def test_a_pre_launch_that_left_a_session_is_warm(self):
-        for kind in ("curate", "analyze"):
+        for kind in ("curate", "audit"):
             with self.subTest(kind=kind):
                 shutil.rmtree(self.home / "projects", ignore_errors=True)
                 (self.state / "calls").unlink(missing_ok=True)
@@ -561,7 +561,7 @@ class PreLaunch(unittest.TestCase):
     def test_a_development_session_role_still_starting_keeps_the_day_warm(self):
         # Its tab waits on a 1Password prompt: no transcript yet, shell alive.
         self.marker.write_text("schedule")
-        (self.state / f"analyze-starting-{self.day}").write_text(str(os.getpid()))
+        (self.state / f"audit-starting-{self.day}").write_text(str(os.getpid()))
         _, calls = self._plan()
         self.assertEqual(calls, ["role schedule schedule "])
 
@@ -574,58 +574,58 @@ class PreLaunch(unittest.TestCase):
         proc, _ = self._plan()
         self.assertIn("dev: pre-launch", proc.stderr)
 
-    def test_an_analyst_tab_that_did_not_open_runs_here(self):
+    def test_an_auditor_tab_that_did_not_open_runs_here(self):
         proc, calls = self._plan(DISPATCH_OUT="curate (free) -> /dev/a")
-        self.assertEqual(calls[-1], "analyze  []")
+        self.assertEqual(calls[-1], "audit  []")
         self.assertIn("running it in this tab", proc.stdout)
 
-    def test_with_neither_tab_the_analyst_runs_here_and_brings_the_curator(self):
+    def test_with_neither_tab_the_auditor_runs_here_and_brings_the_curator(self):
         # A driver failure lists the tabs it DID open on stderr, indented.
         proc, calls = self._plan(
-            DISPATCH_OUT="session-dispatch: iTerm went away\n  analyze",
+            DISPATCH_OUT="session-dispatch: iTerm went away\n  audit",
             DISPATCH_RC="1",
         )
-        self.assertEqual(calls[-1], "analyze  []")
+        self.assertEqual(calls[-1], "audit  []")
         self.assertIn("Neither tab opened (dispatch exit 1)", proc.stdout)
         self.assertIn("it dispatches the curator first", proc.stdout)
 
     def test_a_partial_batch_counts_the_tabs_the_driver_did_open(self):
         _, calls = self._plan(
             DISPATCH_OUT="session-dispatch: 2 tab(s) were already opened\n"
-            "  curate -> /dev/a\n  analyze -> tty unknown",
+            "  curate -> /dev/a\n  audit -> tty unknown",
             DISPATCH_RC="1",
         )
-        self.assertEqual(calls[-1], "dispatch curate + analyze")
+        self.assertEqual(calls[-1], "dispatch curate + audit")
 
-    def test_a_held_analyst_is_said_never_run_here(self):
+    def test_a_held_auditor_is_said_never_run_here(self):
         # A hold is the machine gate's refusal; a fallback must not undo it.
         proc, calls = self._plan(
-            DISPATCH_OUT="curate (free) -> /dev/a\nheld  analyze (free): load 9.1"
+            DISPATCH_OUT="curate (free) -> /dev/a\nheld  audit (free): load 9.1"
         )
-        self.assertEqual(calls[-1], "dispatch curate + analyze")
-        self.assertIn("held the analyst", proc.stdout)
-        # No analyst runs, so nothing will open the scheduler on the curator.
+        self.assertEqual(calls[-1], "dispatch curate + audit")
+        self.assertIn("held the auditor", proc.stdout)
+        # No auditor runs, so nothing will open the scheduler on the curator.
         self.assertNotIn("Waiting on curate-", proc.stdout)
 
-    def test_a_held_analyst_without_its_curator_names_curate_to_type(self):
-        proc, calls = self._plan(DISPATCH_OUT="held  analyze (free): load 9.1")
-        self.assertEqual(calls[-1], "dispatch curate + analyze")
+    def test_a_held_auditor_without_its_curator_names_curate_to_type(self):
+        proc, calls = self._plan(DISPATCH_OUT="held  audit (free): load 9.1")
+        self.assertEqual(calls[-1], "dispatch curate + audit")
         self.assertIn("type `curate` in a new tab", proc.stdout)
-        self.assertNotIn("the analyst dispatches it first", proc.stdout)
+        self.assertNotIn("the auditor dispatches it first", proc.stdout)
 
     def test_with_both_held_nothing_runs_here(self):
         proc, calls = self._plan(
-            DISPATCH_OUT="held  curate (free): cap 20\nheld  analyze (free): same"
+            DISPATCH_OUT="held  curate (free): cap 20\nheld  audit (free): same"
         )
-        self.assertEqual(calls[-1], "dispatch curate + analyze")
+        self.assertEqual(calls[-1], "dispatch curate + audit")
         self.assertIn("held the curator", proc.stdout)
         self.assertNotIn("Neither tab opened", proc.stdout)
         self.assertNotIn("Waiting on curate-", proc.stdout)
 
-    def test_an_analyst_without_its_curator_dispatches_it_first(self):
-        proc, calls = self._plan(DISPATCH_OUT="analyze (free) -> /dev/b")
-        self.assertEqual(calls[-1], "dispatch curate + analyze")
-        self.assertIn("the analyst dispatches it first", proc.stdout)
+    def test_an_auditor_without_its_curator_dispatches_it_first(self):
+        proc, calls = self._plan(DISPATCH_OUT="audit (free) -> /dev/b")
+        self.assertEqual(calls[-1], "dispatch curate + audit")
+        self.assertIn("the auditor dispatches it first", proc.stdout)
 
     def test_a_stamped_day_is_warm_and_runs_the_scheduler_here(self):
         proc, calls = self._plan(RAN='{"ran_today": true}')
@@ -637,7 +637,7 @@ class PreLaunch(unittest.TestCase):
         # The pass failed to stamp, but the day's marker stops a second
         # pre-launch once it left a session.
         self.marker.write_text("")
-        self._transcript("analyze")
+        self._transcript("audit")
         _, calls = self._plan()
         self.assertEqual(calls, ["role schedule schedule "])
 
@@ -649,7 +649,7 @@ class PreLaunch(unittest.TestCase):
         self.assertNotIn("pre-launch", proc.stderr)
         self.assertIn(
             "Starting the scheduler by hand; no development session was started"
-            " today. Run `dev` for the upkeep pass and the other tabs.",
+            " today. Run `dev` for the startup pass and the other tabs.",
             proc.stderr,
         )
         self.assertFalse(self.marker.exists())
@@ -665,11 +665,11 @@ class PreLaunch(unittest.TestCase):
                 self.assertEqual(calls, ["role schedule schedule "])
                 self.assertNotIn("by hand", proc.stderr)
 
-    def test_curate_and_analyze_say_the_same_on_a_fresh_day(self):
+    def test_curate_and_audit_say_the_same_on_a_fresh_day(self):
         script = _PRELAUNCH_SCRIPT.replace(
-            "analyze() {", "_dropset_dev_role_run() { rec run $1 }\nanalyze_stub() {"
+            "audit() {", "_dropset_dev_role_run() { rec run $1 }\naudit_stub() {"
         )
-        for verb, role in (("curate", "curator"), ("analyze", "analyst")):
+        for verb, role in (("curate", "curator"), ("audit", "auditor")):
             with self.subTest(verb=verb):
                 (self.state / "calls").unlink(missing_ok=True)
                 proc, calls = self._plan(VERB=verb, SCRIPT=script)
@@ -688,7 +688,7 @@ class PreLaunch(unittest.TestCase):
         self._transcript("schedule")
         proc, calls = self._plan()
         self.assertIn("dev: pre-launch", proc.stderr)
-        self.assertEqual(calls, ["aws", "upkeep", "dispatch curate + analyze"])
+        self.assertEqual(calls, ["aws", "startup", "dispatch curate + audit"])
 
     def test_a_scheduler_session_after_the_pass_keeps_the_day_warm(self):
         # A pre-launch that left a scheduler, or a stamped day: `dev` reopens.
@@ -703,16 +703,16 @@ class PreLaunch(unittest.TestCase):
                 self.assertEqual(calls, ["role schedule schedule "])
 
 
-#: The real `analyze` up to its client, which records the scheduler verb the
+#: The real `audit` up to its client, which records the scheduler verb the
 #: session would dispatch on the curator's `state of play written`.
-_ANALYZE_SCRIPT = """
+_AUDIT_SCRIPT = """
 source "$INIT" 2>/dev/null
 _DROPSET_REPO="$REPO" _DROPSET_SUBSTRATE_DIR="$STATE"
 _dropset_tier() { print -r -- model; print -r -- anthropic }
 _dropset_substrate_enter() { : }
 _dropset_iterm_role() { : }
-_dropset_session() { print -r -- "$2|$DROPSET_ANALYZE_SCHEDULER" >> "$STATE/calls" }
-analyze
+_dropset_session() { print -r -- "$2|$DROPSET_AUDIT_SCHEDULER" >> "$STATE/calls" }
+audit
 """
 
 
@@ -733,7 +733,7 @@ class AnalyzeHelper(unittest.TestCase):
         env |= {"INIT": str(INIT), "REPO": str(REPO), "STATE": str(self.state)}
         env |= extra
         proc = subprocess.run(
-            [ZSH, "-c", _ANALYZE_SCRIPT],
+            [ZSH, "-c", _AUDIT_SCRIPT],
             capture_output=True,
             text=True,
             env=env,
@@ -758,7 +758,7 @@ class AnalyzeHelper(unittest.TestCase):
     def test_a_callers_verb_wins_over_the_marker(self):
         self.marker.write_text("schedule anthropic\n")
         self.assertEqual(
-            self._scheduler(DROPSET_ANALYZE_SCHEDULER="schedule bedrock"),
+            self._scheduler(DROPSET_AUDIT_SCHEDULER="schedule bedrock"),
             "schedule bedrock",
         )
 
@@ -837,7 +837,7 @@ class SignInGate(unittest.TestCase):
         return proc, path.read_text().splitlines() if path.exists() else []
 
     def test_each_daily_role_refuses_on_a_failed_read_before_it_starts(self):
-        for verb in ("curate", "analyze", "schedule"):
+        for verb in ("curate", "audit", "schedule"):
             with self.subTest(verb=verb):
                 (self.state / "calls").unlink(missing_ok=True)
                 proc, calls = self._run(verb, OP_RC="1", config=_COORDS)
@@ -887,7 +887,7 @@ class SignInGate(unittest.TestCase):
         self.assertIn("launch `curate anthropic` instead", proc.stderr)
 
     def test_a_development_session_role_holds_its_starting_mark_while_it_runs(self):
-        for verb in ("curate", "analyze"):
+        for verb in ("curate", "audit"):
             with self.subTest(verb=verb):
                 (self.state / "calls").unlink(missing_ok=True)
                 _, calls = self._run(verb)
@@ -911,14 +911,14 @@ class SignInGate(unittest.TestCase):
         }
         _, calls = self._run("curate", "anthropic", OP_RC="1", config=coords)
         self.assertEqual(calls[0], "enter")
-        # `analyze` defaults to the subscription, so only its bedrock word reads.
-        _, calls = self._run("analyze", OP_RC="1", config=coords)
+        # `audit` defaults to the subscription, so only its bedrock word reads.
+        _, calls = self._run("audit", OP_RC="1", config=coords)
         self.assertEqual(calls[0], "enter")
-        _, calls = self._run("analyze", "bedrock", OP_RC="1", config=coords)
+        _, calls = self._run("audit", "bedrock", OP_RC="1", config=coords)
         self.assertEqual(calls[-1], "op read")
 
     def test_a_launch_with_no_successful_reply_is_set_aside(self):
-        for verb, transcript in (("curate", _ERROR_TURN), ("analyze", "{}")):
+        for verb, transcript in (("curate", _ERROR_TURN), ("audit", "{}")):
             with self.subTest(verb=verb):
                 proc, _ = self._run(verb, TRANSCRIPT=transcript)
                 self.assertEqual(list(self.home.glob("projects/*/*.jsonl")), [])
@@ -934,10 +934,10 @@ class SignInGate(unittest.TestCase):
         self.assertEqual(list(self.home.glob("projects/*/*.stray")), [])
 
 
-#: The real `_dropset_upkeep`, with `python3` and the secrets fetch stubbed: the
+#: The real `_dropset_startup`, with `python3` and the secrets fetch stubbed: the
 #: helper must return 0 whatever the pass does, and skip it on the off switch.
 #: A plain assignment in the tab's shell must never reach the pass.
-_UPKEEP_SCRIPT = """
+_STARTUP_SCRIPT = """
 source "$INIT" 2>/dev/null
 _DROPSET_REPO="$REPO"
 _dropset_secrets() { : }
@@ -950,14 +950,14 @@ python3() {
   return ${PASS_RC:-0}
 }
 DROPSET_PROBE_KNOB=plain
-_dropset_upkeep
+_dropset_startup
 print -r -- "AFTER=$(printenv DROPSET_PROBE_KNOB)" >> "$CALLS"
 """
 
 
 @unittest.skipUnless(ZSH, _NEEDS_ZSH)
-class UpkeepHelper(unittest.TestCase):
-    def _upkeep(
+class StartupHelper(unittest.TestCase):
+    def _startup(
         self, config=None, **extra: str
     ) -> tuple[subprocess.CompletedProcess, str]:
         tmp = tempfile.TemporaryDirectory()
@@ -969,7 +969,7 @@ class UpkeepHelper(unittest.TestCase):
         )
         env |= {"INIT": str(INIT), "REPO": str(REPO), "CALLS": str(calls), **extra}
         proc = subprocess.run(
-            [ZSH, "-c", _UPKEEP_SCRIPT],
+            [ZSH, "-c", _STARTUP_SCRIPT],
             capture_output=True,
             text=True,
             env=env,
@@ -978,33 +978,33 @@ class UpkeepHelper(unittest.TestCase):
         return proc, calls.read_text()
 
     def test_runs_the_pass_with_the_stamp_gate(self):
-        proc, calls = self._upkeep()
+        proc, calls = self._startup()
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("upkeep.py run --if-stale", calls)
+        self.assertIn("startup.py run --if-stale", calls)
 
     def test_each_pre_launch_line_rides_to_the_pass_as_a_note(self):
         # The one place a pre-launch check adds its line, above the report.
-        _, calls = self._upkeep(NOTES="disk: 61% used")
-        self.assertIn("upkeep.py run --if-stale --note=disk: 61% used", calls)
-        _, calls = self._upkeep()
+        _, calls = self._startup(NOTES="disk: 61% used")
+        self.assertIn("startup.py run --if-stale --note=disk: 61% used", calls)
+        _, calls = self._startup()
         self.assertNotIn("--note", calls)
 
     def test_nothing_is_handed_to_the_pass(self):
         # The config step reads the dev config itself; the shell exports
         # nothing to it, so a plain assignment stays the shell's.
-        _, calls = self._upkeep()
+        _, calls = self._startup()
         self.assertIn("SEEN=", calls.splitlines())
         self.assertIn("AFTER=", calls.splitlines())
 
     def test_a_failed_pass_warns_and_still_returns_zero(self):
-        proc, _ = self._upkeep(PASS_RC="3")
+        proc, _ = self._startup(PASS_RC="3")
         self.assertEqual(proc.returncode, 0)
         self.assertIn("failed (exit 3)", proc.stderr)
 
     def test_ctrl_c_skips_the_pass_and_still_returns_zero(self):
-        proc, _ = self._upkeep(INTERRUPT="1")
+        proc, _ = self._startup(INTERRUPT="1")
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("upkeep interrupted", proc.stderr)
+        self.assertIn("startup interrupted", proc.stderr)
         self.assertNotIn("failed", proc.stderr)
 
 

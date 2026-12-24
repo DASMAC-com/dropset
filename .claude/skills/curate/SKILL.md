@@ -1,6 +1,6 @@
 ---
 name: curate
-description: Run the curator — the daily advisor-tier session that runs the development session's bootstrap and owns everything between Backlog and Todo, in the base repo with no worktree, branch or PR. Opened by the `dev` pre-launch beside the analyst, or typed as `curate` (`curate anthropic` is the escape). Owns the bootstrap's rewrite of the Planning document to the state of play, ending in `state of play written`; rulings on irreconcilable rebases; and the operator's Backlog review, four tasks at a time, with proposed edges and the analyst's kill and merge candidates. The board's one writer: moves only ticked, uncommented tasks to Todo, places only ticked edges, writes every priority, takes the scheduler's proposals by message, and messages it every move. Owns the Planning document; the last session of the day, it writes the close-out on the scheduler's `closed out, notes written`.
+description: Run the curator — the daily advisor-tier session that runs the development session's bootstrap and owns everything between Backlog and Todo, in the base repo with no worktree, branch or PR. Opened by the `dev` pre-launch beside the auditor, or typed as `curate` (`curate anthropic` is the escape). Owns the bootstrap's rewrite of the Planning document to the state of play, ending in `state of play written`; rulings on irreconcilable rebases; and the operator's Backlog review, four tasks at a time, with proposed edges and the auditor's kill and merge candidates. The board's one writer: moves only ticked, uncommented tasks to Todo, places only ticked edges, writes every priority, takes the scheduler's proposals by message, and messages it every move. Owns the Planning document; the last session of the day, it writes the close-out on the scheduler's `closed out, notes written`.
 user-invocable: true
 ---
 
@@ -17,7 +17,7 @@ is the one session that writes an issue already on the board. It
 owns the Planning document, start to close. The
 **scheduler** (the `schedule` session) warm-boots from that write,
 reads the board and dispatches, and sends here what it needs
-changed (below). The **analyst**
+changed (below). The **auditor**
 runs the start-up work beside this tab: the lever fold, whose
 kill and merge candidates it hands here, and the scheduler's tab,
 opened on this session's `state of play written`. Todo means
@@ -36,7 +36,7 @@ batch at the end.
 The **base repo**, never a worktree; no branch, no commits, no PR.
 It is advisor tier, **Bedrock** by default; `curate anthropic` is
 the escape. The `dev` pre-launch opens it
-beside the analyst's tab (the analyst dispatches it when that tab
+beside the auditor's tab (the auditor dispatches it when that tab
 did not open), or the operator types `curate`. The `curate` shell
 verb pins the
 model and refuses an unresolved tier, so there is no in-session
@@ -72,8 +72,8 @@ git-ignored and survives an overnight resume. Never write a working
 file to a temp root, the client's scratchpad, the top level of the
 checkout's `.claude/` or a fixed shared name. A worktree's scratch
 goes with the worktree; a base session's is due for the purge 7 days
-after its last write (the upkeep purge's `scratch` bucket, removed at
-the analyst's purge ask).
+after its last write (the startup purge's `scratch` bucket, removed at
+the auditor's purge ask).
 
 <!-- render:end task-scratch -->
 
@@ -129,11 +129,11 @@ precedes a dispatched verb.
 ## Bootstrap: the state of play
 
 **The curator runs the opening bootstrap.** The heavy payload — the
-board, the PR list, the upkeep report — belongs in the session with the fewest
+board, the PR list, the startup report — belongs in the session with the fewest
 turns after it, and the scheduler, which carries the day's messages and every
 dispatch, warm-boots from what this writes. The development session starts
 with the operator's `dev`, not a clock: its pre-launch opens this tab beside the
-analyst's, and the bootstrap starts at once. It runs **unattended until its
+auditor's, and the bootstrap starts at once. It runs **unattended until its
 write** — no ask before the state of play is written, because the scheduler's
 start trigger waits on it.
 
@@ -158,13 +158,13 @@ Otherwise, the full bootstrap:
    entry unfiled 14 days (`planning-document.md` → "Provisional
    rulings").
 
-1. **Say the upkeep report's highlights.** The pre-launch ran
-   `.claude/tools/upkeep.py` and spliced its report under the
-   document's `Upkeep report` heading, so the spill holds it; never
+1. **Say the startup report's highlights.** The pre-launch ran
+   `.claude/tools/startup.py` and spliced its report under the
+   document's `Startup report` heading, so the spill holds it; never
    re-run the pass. Say a failed sign-in as the one
    re-authentication it names (the steps it gates skipped, not
    broken), the `Cost` block's last dev session row and drift line, and
-   the count of `For the analyst` items, which are the analyst's,
+   the count of `For the auditor` items, which are the auditor's,
    never acted on here. A run stamp older than today means the pass
    did not reach the document — say so.
 
@@ -229,8 +229,8 @@ Otherwise, the full bootstrap:
      `Notes for the next planning session` changed.
    - **`open`**: the **wholesale** rewrite — the preamble, then
      every section: the direction, fleet state, parked counts,
-     clusters, the upkeep report verbatim through
-     `End of upkeep report.`, every foreign or unconsolidated note
+     clusters, the startup report verbatim through
+     `End of startup report.`, every foreign or unconsolidated note
      swept in.
 
    Either way `In-session notes` is carried unread; the close-out
@@ -244,13 +244,15 @@ Otherwise, the full bootstrap:
    ("Lifecycle"); the scheduler's is its notes alone.
 
 1. **Send `state of play written`**, exactly, once, in one turn:
-   `ListAgents`, then one `SendMessage` to the live `analyze-<day>`
-   (its cue to open the scheduler's tab) and one to a live
+   `ListAgents`, then one `SendMessage` to the live `audit-<day>`
+   (its cue to open the scheduler's tab; REMOVE-ALIAS(ENG-2989): a tab
+   opened before the rename is `analyze-<day>`, so send to whichever is
+   live) and one to a live
    `schedule-<day>` (an operator who started it by hand). Neither
-   live: say `analyst: not live` and tell the operator to type
-   `schedule` in a new tab. An analyst that comes up **after** the send
-   messages `analyst up`; answer it with `state of play written`
-   again, once, so it opens the scheduler. An `analyst up` that
+   live: say `auditor: not live` and tell the operator to type
+   `schedule` in a new tab. An auditor that comes up **after** the send
+   messages `auditor up`; answer it with `state of play written`
+   again, once, so it opens the scheduler. An `auditor up` that
    arrives **before** the write gets no reply: the one send covers
    it.
 
@@ -289,10 +291,11 @@ date is put to the operator as a plain question in this tab at the
 bootstrap: memorialize it, keep it, or drop it. File a task only on the
 operator's yes.
 
-The **analyst's hand-off** arrives as one message, not a read,
+The **auditor's hand-off** arrives as one message, not a read,
 when its lever fold finishes — usually during this bootstrap, never
 waited for. Its first line names the sender,
-`Hand-off from analyze-<day>: …`, then five labelled lists (`none`
+`Hand-off from audit-<day>: …` (REMOVE-ALIAS(ENG-2989): an older tab
+writes `analyze-<day>`; read either), then five labelled lists (`none`
 when empty).
 Two feed the first ask — `Kill candidates:` and
 `Merge candidates:`, each with its evidence — and
@@ -433,7 +436,7 @@ token the body contradicts is a retoken proposal (question 2).
 `--proposals`: **edges**, one checkbox per proposal with its
 one-line reason (what it consumes, what it unblocks) — the
 bootstrap's holds among them, in the first ask. In the
-**first ask** it also carries the analyst's hand-off, one
+**first ask** it also carries the auditor's hand-off, one
 checkbox per candidate with its evidence as the reason —
 `{"kill": <id>}` and `{"merge": [<ids> …]}`. A re-rank the curator
 wants the operator's word on rides here too, as

@@ -276,7 +276,7 @@ drives the real painter through an `ITERM_TTY_PATH` override of the tty walk.
 
 ## Quiet message turns
 
-A scheduler, curator or analyst tab (`$DROPSET_DAILY_KIND`) whose turn a
+A scheduler, curator or auditor tab (`$DROPSET_DAILY_KIND`) whose turn a
 cross-session message started ends as the message found the tab, not green,
 unless the session **needs the operator**, so a message it handled alone never
 moves the tab toward first: neutral, or the green of an unread reply or attend
@@ -314,7 +314,7 @@ attention groups so you can park at position 1 and sweep toward last:
 ```txt
 [ yellow: any kind ] [ green board ] [ done ask ] [ closed ] [ promoted ]
 [ green chores ] [ green executors ] [ green designs ]
-[ the rest ] [ analyze ] [ plan ] [ curate ]
+[ the rest ] [ audit ] [ plan ] [ curate ]
 ```
 
 - **Yellow**: any tab at a permission prompt, whatever its kind. Every
@@ -337,9 +337,9 @@ attention groups so you can park at position 1 and sweep toward last:
   reorderer is not running.
 - **Promoted**: a green chore, executor or design tab that has waited
   past its cap (below), oldest first.
-- **Green chores** (chore tabs and a waiting analyst), **executors**
+- **Green chores** (chore tabs and a waiting auditor), **executors**
   (task tabs, and any waiting tab of unknown kind: a tab opened before
-  the marker, a plain client, the upkeep tab), **designs** (architect
+  the marker, a plain client, the startup tab), **designs** (architect
   tabs).
 - **The rest**, then the resting daily roles. The last row's bracketed
   names are `user.dropset_role` **values, not verbs**: `plan` is the
@@ -354,10 +354,10 @@ and the next slides in.
 
 **The curator tab is always locatable, by position alone** (no color of its
 own). Resting, it sorts last, so `Cmd-9`, which selects the last tab even with
-fewer than nine, always lands on it; the resting scheduler and analyst tabs sit
+fewer than nine, always lands on it; the resting scheduler and auditor tabs sit
 just before it. A waiting curator or scheduler tab still heads the green tabs.
 The reorderer reads the iTerm user variable `user.dropset_role`, never the
-title: `plan`, `curate` or `analyze` from the daily-role launchers, and `task`,
+title: `plan`, `curate` or `audit` from the daily-role launchers, and `task`,
 `chore` or `architect` from `issue <n>`, each set around the session and cleared
 on exit. A split tab takes its panes' first daily role, else their first worker
 kind. `session_dispatch.py` places a new tab by the same roles: a curator tab
@@ -369,7 +369,7 @@ worker kind is independent of it); the board-role tabs then sort like any other,
 a waiting one as an executor.
 
 **Promotion** is set by `iterm.tab_promote_minutes`, which the `issue`
-and `analyze` launchers pass to the tab as `user.dropset_promote_min` (iTerm
+and `audit` launchers pass to the tab as `user.dropset_promote_min` (iTerm
 starts the reorderer with no shell environment), so a change reaches a
 tab at its next launch or reopen. Unset, `0` or not a number means none.
 A tab's waited time accrues **only while the operator is present**,

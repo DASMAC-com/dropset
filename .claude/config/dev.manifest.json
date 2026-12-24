@@ -19,9 +19,9 @@
     {
       "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "kind": "launcher-set",
-      "name": "DROPSET_ANALYZE_SCHEDULER",
+      "name": "DROPSET_AUDIT_SCHEDULER",
       "verbs": [
-        "analyze"
+        "audit"
       ]
     },
     {
@@ -31,7 +31,7 @@
       "verbs": [
         "schedule",
         "curate",
-        "analyze"
+        "audit"
       ]
     },
     {
@@ -66,7 +66,7 @@
       "verbs": [
         "schedule",
         "curate",
-        "analyze"
+        "audit"
       ]
     }
   ],
@@ -130,7 +130,7 @@
       "pinned": false,
       "required": false,
       "verbs": [
-        "analyze"
+        "audit"
       ]
     },
     {
@@ -142,7 +142,7 @@
       "pinned": false,
       "required": false,
       "verbs": [
-        "analyze"
+        "audit"
       ]
     },
     {
@@ -154,7 +154,7 @@
       "pinned": false,
       "required": false,
       "verbs": [
-        "analyze"
+        "audit"
       ]
     },
     {
@@ -293,7 +293,7 @@
       },
       "verbs": [
         "every launch while the pool is on",
-        "upkeep"
+        "startup"
       ]
     },
     {
@@ -503,7 +503,7 @@
       "verbs": [
         "schedule",
         "curate",
-        "analyze"
+        "audit"
       ]
     },
     {
@@ -544,7 +544,7 @@
       "required": false,
       "verbs": [
         "issue",
-        "analyze"
+        "audit"
       ]
     },
     {
@@ -572,8 +572,8 @@
       "verbs": [
         "schedule",
         "curate",
-        "analyze",
-        "upkeep"
+        "audit",
+        "startup"
       ]
     },
     {
@@ -588,7 +588,7 @@
         "linear-task",
         "trim-context",
         "schedule",
-        "upkeep"
+        "startup"
       ]
     },
     {
@@ -665,7 +665,7 @@
       "required": true,
       "verbs": [
         "task",
-        "analyze",
+        "audit",
         "every Bedrock launch"
       ]
     },

@@ -67,8 +67,8 @@ git-ignored and survives an overnight resume. Never write a working
 file to a temp root, the client's scratchpad, the top level of the
 checkout's `.claude/` or a fixed shared name. A worktree's scratch
 goes with the worktree; a base session's is due for the purge 7 days
-after its last write (the upkeep purge's `scratch` bucket, removed at
-the analyst's purge ask).
+after its last write (the startup purge's `scratch` bucket, removed at
+the auditor's purge ask).
 
 <!-- render:end task-scratch -->
 
@@ -198,17 +198,18 @@ clusters, the holds pending the operator's tick in the curator's tab. Then:
   a link's state with `linear_issue.py state ENG-<a> …`, one line
   each, never its body.
 
-**Say the fold line.** The lever fold runs in the analyst's own
-tab (`analyze`), never here:
+**Say the fold line.** The lever fold runs in the auditor's own
+tab (`audit`), never here:
 
 ```sh
-python3 .claude/tools/upkeep.py fold-today
+python3 .claude/tools/startup.py fold-today
 ```
 
 Say its line verbatim — `fold ran at HH:MM, N batches` or
-`no fold today`; `no fold today` with a live `analyze-<day>` means
-not yet stamped, likely still folding: say that, not "no fold".
-The new batches reach the inbox, where the curator reviews them.
+`no fold today`; `no fold today` with a live `audit-<day>` (or,
+REMOVE-ALIAS(ENG-2989), the pre-rename `analyze-<day>`) means not yet stamped,
+likely still folding: say that, not "no fold". The new batches reach the inbox,
+where the curator reviews them.
 
 **The boot runs to its one ask.** Then stop at step 8's
 consolidated ask. **`fleet resume` and every dispatch wait for that

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The true-up record: one row per settled UTC day of metered against billed.
 
-The daily upkeep pass already reconciles the metered Bedrock total with Cost
+The daily startup pass already reconciles the metered Bedrock total with Cost
 Explorer (``fleet_cost.py reconcile``) and holds each configured rate to the
 bill (``fleet_cost.py rates``), but each result was one line in that day's
 report. This module remembers them, so the digest header can say whether the
@@ -21,7 +21,7 @@ beside the daily digests), one JSON object per line:
     the four per-million rates the bill implies.
 
 A day already in the file is replaced, never duplicated (:func:`upsert`).
-Only the upkeep pass writes, and only its own default settled day: an older
+Only the startup pass writes, and only its own default settled day: an older
 day meters low once its transcripts are purged, so a hand-picked one would
 record a false drift.
 

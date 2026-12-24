@@ -50,7 +50,7 @@ inert until it is wired". The hook:
 It skips a sub-agent's calls (a payload carrying `agent_id`), so a lens never
 spends the main session's crossing. It acts only when `$DROPSET_DAILY_KIND` is
 `schedule` or `curate`, set by the launchers, so every other session pays one
-Python start per call and nothing else; `analyze` has no cycle loop. It fails
+Python start per call and nothing else; `audit` has no cycle loop. It fails
 open: any error writes nothing. Launched with `DROPSET_CYCLE_HOOK_LOG=1`, it
 logs each call's event, `agent_id` presence and whether a line fired to
 `.claude/session-substrate/cycle-due-hook.log`.
@@ -80,7 +80,7 @@ its first start and sends each name it prints "Ready: re-send what
 you held."; a "No" to the ask does the same at once. A sender on a
 hold keeps the hand-over and re-sends it to the replacement, never
 drops it. Senders: for the scheduler, the curator and every live
-worker; for the curator, the scheduler, the analyst and any session
+worker; for the curator, the scheduler, the auditor and any session
 that handed it a filing today.
 
 ## The discussion hook

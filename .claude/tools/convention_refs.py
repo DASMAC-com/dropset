@@ -1024,7 +1024,7 @@ def run(argv: list[str]) -> int:
         "--budget",
         action="store_true",
         help="check only the pointer budget, the cold rule and the baseline "
-        "(the lint hook's form; citation drift stays the upkeep pass's)",
+        "(the lint hook's form; citation drift stays the startup pass's)",
     )
     mode.add_argument(
         "--write",

@@ -119,7 +119,7 @@ inventory and keeps the compare network-free),
 `convention_refs.py` (reports skill/doc citations whose target file or
 anchor no longer resolves, distinguishing the two, and gates each
 pointer's target extent and the cold rule as the `pointer-budget` hook;
-both the upkeep pass and `review-pr`'s freshness lens call it so the
+both the startup pass and `review-pr`'s freshness lens call it so the
 periodic and PR paths cannot drift),
 `planning_doc.py` (a scoped reader for the Planning document — the MCP
 `get_document` has no slice accessor and returns a document that only
@@ -134,7 +134,7 @@ brief from the [sub-agent brief](sub-agent-brief.md) → "Prepend this
 standing brief" plus a skill's own
 committed sections — for `review-pr`, `--lens` appends the standing
 half and that lens's file under `lenses/` — so a skill never reads
-them to quote them), alongside the `allowlist.py` / `upkeep.py` /
+them to quote them), alongside the `allowlist.py` / `startup.py` /
 `cspell-audit` glue.
 `.claude/tools/` is the single home for skill glue: there is **no**
 top-level `tools/` tree.
@@ -180,7 +180,7 @@ exists to reject.
 **Do not rely on something catching it later.** The `firm-perms` skill
 that used to sweep approvals into rules is retired, and the ordinary path
 is an explicit `allowlist.py add`. There *is* a periodic adder again —
-the upkeep pass mines recent transcripts on a roughly **monthly**
+the startup pass mines recent transcripts on a roughly **monthly**
 gate (`allowlist.py refresh-due`) — but a month is far too slow to help
 the PR that adds a tool, and it proposes rather than writes. The prompt
 that motivated this was found by hand-probing after it got annoying, not
@@ -257,11 +257,11 @@ Two checks hold the rule:
   `.claude/scratch/` (a worktree's own scratch), since it cannot tell
   which checkout a tool runs in; mark a path that is not state with
   `store-writes: ok`.
-- **The morning walk** (`store_check.py`, the upkeep pass's `stores`
+- **The morning walk** (`store_check.py`, the startup pass's `stores`
   step) lists the untracked entries of the checkout's agent directory
   and the project's transcript directories, and reports each one that
   matches no store, with its path, size and age, as an `operator` item
-  in the analyst's ask. It deletes nothing. An unknown entry is either
+  in the auditor's ask. It deletes nothing. An unknown entry is either
   a new store that needs a row, or a leak whose writer needs fixing;
   the item names both steps, and its tick means one is done.
   It opens a store's directory one level and no deeper, so a worktree

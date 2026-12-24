@@ -278,7 +278,7 @@ version. Prefer a release a few days old over one published that day. Nothing
 raises a pin on a schedule and no bot opens a PR for one. GitHub raises no
 Dependabot alert for an action pinned to a commit, so the daily dependency audit
 asks GitHub's advisory database about every pin with a full version in its
-comment (listing the rest as unchecked), and the analyst files a bump task for a
+comment (listing the rest as unchecked), and the auditor files a bump task for a
 high or critical advisory with a fix, as for the Rust and JavaScript ones. The
 repository setting "Require actions to be pinned to a full-length commit SHA",
 once enabled, is the server-side backstop, refusing at run time any reference

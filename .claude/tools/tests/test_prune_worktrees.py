@@ -363,7 +363,7 @@ def tiers(**by_path):
 class TierGateTests(unittest.TestCase):
     """The gate follows the launch's recorded tier, never the branch name.
 
-    The caller (``upkeep``) has already confirmed the issue completed or
+    The caller (``startup``) has already confirmed the issue completed or
     canceled; an In Review issue never reaches ``merged``, so its worktree is
     in ``left`` whatever its tier.
     """

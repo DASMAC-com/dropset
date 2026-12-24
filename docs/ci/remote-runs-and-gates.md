@@ -134,7 +134,7 @@ more, or a `rust-cache` restore under five seconds). A job a head cancel
 stopped before any runner took it is in no wait, so a local red's waits
 read low when GitHub is busy. The digest's **Gate tuning** section
 (`.claude/tools/gate_tuning.py`) is a list over the trailing seven days,
-no line over 80 columns, that the analyst prints whole each development session:
+no line over 80 columns, that the auditor prints whole each development session:
 
 - **The start flag: two facts, no suggestion.** The minutes saved, for
   each green gate that started together the finish time of the side that
@@ -200,7 +200,7 @@ still reaches every class as one of the gate's own inputs.
 rustdoc hooks the `rust` class runs.
 
 The root Makefile splits along the same line. Its agent-tooling targets
-(the size, wiring, render and config checks, the upkeep and metrics runs
+(the size, wiring, render and config checks, the startup and metrics runs
 and the `tools-tests` family) live in `.claude/make/agent.mk`, under the
 `code` filter's excluded `.claude/**`, so an edit there skips the Rust
 suite's heavy steps. The file is included last, so a definition there

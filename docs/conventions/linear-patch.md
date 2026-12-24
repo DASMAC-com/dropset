@@ -105,7 +105,7 @@ split by what the write is:
 
 Every write goes through a **zero-echo** tool: a raw-GraphQL tool that
 prints one line per write, doing its read-modify-write **inside the tool
-process** so a growing body never enters a transcript. The analyst files
+process** so a growing body never enters a transcript. The auditor files
 through `linear_issue.py create` / `append` this way. The tool must
 **print enough to confirm the write** — identifier and url — so the
 saving is in the body, not in the audit trail.

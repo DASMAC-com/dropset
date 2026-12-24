@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Probe trim-lever fingerprints and compose the fold analyst's batches.
+"""Probe trim-lever fingerprints and compose the fold auditor's batches.
 
-The fold analyst — the ``schedule`` bootstrap's sub-agent running ``trim-context``
+The fold auditor — the ``schedule`` bootstrap's sub-agent running ``trim-context``
 — reads the day's session digest, judges which levers deserve a task, and files
 small themed ``Claude:`` batches straight into Backlog. This tool serves the two
 deterministic acts in that loop:
@@ -14,13 +14,13 @@ deterministic acts in that loop:
   ``MATCH <fingerprint> <issue> …`` or ``NONE <fingerprint>`` per key, exiting
   1 when any key is ``NONE``. A canceled ``ask:`` match prints ``CANCELED-ASK``
   with ``canceled=<date>`` instead: it is no standing rejection (``match_line``).
-- ``compose`` — the batch bodies, from a parts file the analyst writes: one
+- ``compose`` — the batch bodies, from a parts file the auditor writes: one
   ``## <fingerprint> | <title>`` section per part. It numbers the parts, demotes
   their headings under ``# Part N``, carries exactly one ``**Fingerprint**:`` per
   part, and refuses a part assigned to no batch or to two. A part's
   ``**Grows**:`` line is lifted into one summed line per body (``grows_field``).
 - ``skill-size`` — the cap-flagged files as lever candidates: every subject
-  ``skill_size`` puts above its watch percent (the list upkeep's watch line
+  ``skill_size`` puts above its watch percent (the list startup's watch line
   reads aloud) becomes a ``skill-size:<name>`` fingerprint, appended to the
   probe's keys file with ``--append-to``, so a file near its byte cap is
   folded into the day's batches like any other lever.
@@ -29,7 +29,7 @@ Filing goes through ``linear_issue.py create`` (and a fold into an existing
 issue through ``linear_issue.py append``), both zero-echo. The parked
 ``Trim levers`` lane this tool used to write — ``file``, ``append-evidence``,
 ``list`` — is retired: a session files nothing that is only a trim, and the
-digest is the analyst's whole input.
+digest is the auditor's whole input.
 
 Subcommands::
 
@@ -365,7 +365,7 @@ def split_parts(text: str) -> list[tuple[str, str, str]]:
 
     The section key **is** the part's fingerprint, so a part cannot reach a
     batch without one, and the body's own ``**Fingerprint**:`` line (if the
-    analyst wrote one) must agree with it.
+    auditor wrote one) must agree with it.
     """
     # Scanned line by line with the same fence toggle as `field_values`, so a
     # fenced `## …` example inside a part is quoted material, not a new part.
@@ -716,7 +716,7 @@ def skill_size_fingerprint(key: str) -> str:
 
 def skill_size_candidates(root) -> list[tuple[str, str]]:
     """``(fingerprint, utilization line)`` for every subject above
-    ``skill_size.WATCH_PERCENT`` of its cap — the list upkeep's skill-size
+    ``skill_size.WATCH_PERCENT`` of its cap — the list startup's skill-size
     watch line reports, measured at HEAD."""
     lines, flagged = skill_size.utilization(skill_size.collect(root))
     # Every candidate is flagged, so its `!` marker says nothing.

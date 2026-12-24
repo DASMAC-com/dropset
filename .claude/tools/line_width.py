@@ -1,6 +1,6 @@
 """The column cap the development session's reports print under, and the wrap that holds it.
 
-The upkeep report (`upkeep.py`, its terminal print and its Planning-document
+The startup report (`startup.py`, its terminal print and its Planning-document
 copy) prints into the launch tab and the disk digest (`disk_report.py`, run
 by hand) into a terminal, where a line past ``WIDTH`` columns wraps mid-word
 and stops reading as one item. Each renderer lays out short lines first; :func:`fit` is the backstop

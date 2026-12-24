@@ -1112,7 +1112,7 @@ def check_grows(body: str) -> None:
 
     The shape is `grows_field`'s; checking it here (``create`` and ``append``)
     binds every filer on this path, the scheduler's live-day filing and the
-    fold analyst's near-match fold included. Only the shape is checked:
+    fold auditor's near-match fold included. Only the shape is checked:
     the size judgment is the curator's review, never a filing refusal.
     """
     try:

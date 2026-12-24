@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Cadence gate for the upkeep pass's auto-memory staleness scan.
+"""Cadence gate for the startup pass's auto-memory staleness scan.
 
 The staleness scan reads the entire saved-memory store and repo-verifies every
-reference — the dominant compute of an upkeep pass. The store changes
+reference — the dominant compute of a startup pass. The store changes
 slowly, so re-running that scan on every pass is
 wasteful (per ``CLAUDE.md`` → "Context economy"). This tool decides whether a
-fresh scan is warranted, so ``upkeep.py`` can skip it when nothing has moved.
+fresh scan is warranted, so ``startup.py`` can skip it when nothing has moved.
 
 The gate scans when **any** of these holds (the union of the two signals the
 lever proposed — "at most once per day, *or* when the store changed"):
@@ -41,7 +41,7 @@ from pathlib import Path
 
 DEFAULT_MIN_INTERVAL_HOURS = 20.0
 MARKER_NAME = ".memory-staleness-scan.json"
-# The analyst's memory judge — a sub-agent giving every memory one of two
+# The auditor's memory judge — a sub-agent giving every memory one of two
 # verdicts, memorialize or drop — runs daily, on its own marker beside the
 # scan's: the store is a daily-expiring scratch store, so every morning empties
 # it. The same 20h floor as the scan, so an early next-day run still judges.
@@ -164,7 +164,7 @@ def decide_judge(
     now: datetime,
     min_interval_hours: float = JUDGE_INTERVAL_HOURS,
 ) -> tuple[bool, bool, str]:
-    """Pure decision for the analyst's memory judge: ``(judge, first,
+    """Pure decision for the auditor's memory judge: ``(judge, first,
     reason)``. Time alone gates it — once a day, so a same-day relaunch never
     judges twice. Every run reads the whole store; ``first`` only says no
     usable prior run was recorded."""
@@ -221,7 +221,7 @@ Usage:
   memory_scan_gate.py record MEMORY_DIR
       Record that a scan just ran (marker = current signature + now).
   memory_scan_gate.py judge-check MEMORY_DIR [--min-interval-hours H]
-      Print {judge, first, reason, last_judged} — whether the analyst's
+      Print {judge, first, reason, last_judged} — whether the auditor's
       daily memory judge is due, and whether no prior run is recorded.
   memory_scan_gate.py judge-record MEMORY_DIR
       Record that a judge run just finished.

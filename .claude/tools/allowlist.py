@@ -6,7 +6,7 @@ read or extend the ``permissions.allow`` array without whole-reading the
 
 This is now the **whole** firming interface: the ``firm-perms`` skill that used to
 wrap it was retired on 2026-09-10, measured unused as a verb while the tool itself
-stayed in daily use. ``upkeep.py`` drives ``cruft`` and the refresh gate, and
+stayed in daily use. ``startup.py`` drives ``cruft`` and the refresh gate, and
 ``schedule``'s bootstrap gate acts on what they report; ``prune-dead`` is run by
 hand; anything else firms a rule with ``add``.
 

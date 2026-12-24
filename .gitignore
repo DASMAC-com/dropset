@@ -38,7 +38,7 @@ __pycache__/
 .claude/settings.local.json.lock
 .claude/settings.local.json.*.tmp
 
-# Cadence bookkeeping for the monthly permission refresh (the upkeep pass's
+# Cadence bookkeeping for the monthly permission refresh (the startup pass's
 # refresh gate), written beside the allowlist it tracks by
 # .claude/tools/allowlist.py refresh-record. Machine-local like the allowlist
 # itself — the last-refresh time is a fact about one operator's passes, not
@@ -50,13 +50,13 @@ __pycache__/
 # stays until every machine's leftover copy is deleted, so none is committed.
 .claude/.allowance-samples.jsonl
 
-# The analyst's lever-fold stamp, written by .claude/tools/upkeep.py fold-stamp
+# The auditor's lever-fold stamp, written by .claude/tools/startup.py fold-stamp
 # and read by the scheduler's bootstrap. Machine-local: it records one
 # machine's day.
 .claude/.fold-last-run.json
 
 # The last dependency audit's advisory ids, written by .claude/tools/deps_audit.py
-# --state from the upkeep pass, the baseline its deps line's delta is read
+# --state from the startup pass, the baseline its deps line's delta is read
 # against. Machine-local: it records one machine's last run.
 .claude/.deps-audit-last.json
 
@@ -65,12 +65,14 @@ __pycache__/
 # checkout, never committed.
 .claude/.deps-audit-ignores/
 
-# The same run's advisory list (--advisories-out), which the analyst's
+# The same run's advisory list (--advisories-out), which the auditor's
 # .claude/tools/deps_bumps.py files bump tasks from. Machine-local likewise.
 .claude/.deps-advisories.json
 
-# The upkeep pass's analyst items, each fix's command as an argument list,
-# written beside its stamp by .claude/tools/upkeep.py. Machine-local likewise.
+# The startup pass's auditor items, each fix's command as an argument list,
+# written beside its stamp by .claude/tools/startup.py. Machine-local likewise.
+.claude/.startup-items.json
+# REMOVE-ALIAS(ENG-2989): the file's name before the rename, read as a fallback.
 .claude/.upkeep-items.json
 
 # Which substrate — Bedrock or the Claude subscription — each session launched on, one file
@@ -80,14 +82,14 @@ __pycache__/
 # marker correctly reads as the subscription.
 .claude/session-substrate/
 
-# The daily session digests and their medians' history, written by the upkeep
+# The daily session digests and their medians' history, written by the startup
 # pass through .claude/tools/session_metrics.py digest. Machine-local: they
 # summarize this machine's transcripts.
 .claude/session-metrics/
 
 # A task session's scratch (spec, facts, briefs, verdicts, body files), one
 # per worktree: durable across an overnight resume, unlike /private/tmp and
-# the harness scratchpad, and discarded with the worktree by the upkeep prune.
+# the harness scratchpad, and discarded with the worktree by the startup prune.
 # The review tools default their out paths here (.claude/tools/scratch_path.py).
 .claude/scratch/
 

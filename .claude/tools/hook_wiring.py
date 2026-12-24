@@ -37,8 +37,8 @@ disabled by commenting it into an ``echo`` takes) no longer counts as wiring.
 
 CI cannot catch this. The settings files are git-ignored, so a PR cannot
 install wiring and a CI runner has none to inspect; the check has to run on the
-machine that owns the settings. ``upkeep.py`` is the driver — it runs the
-day's upkeep from the base repo, where the settings resolve.
+machine that owns the settings. ``startup.py`` is the driver — it runs the
+day's startup from the base repo, where the settings resolve.
 
 **iTerm pointer drift.** The live iTerm integration is meant to be pure
 pointers — ``~/.claude/scripts/iterm-*`` and the AutoLaunch reorderer are
@@ -57,7 +57,7 @@ once either holds one, every target the deploy tool would link is checked.
 to block tool calls, which is the operator's decision, not an agent's — the
 same posture as the rest of the local-integrations story. Output names the
 unwired scripts plainly rather than printing a settings diff. The write is
-``upkeep_fixes.py``'s, on the operator's tick in the analyst's one ask.
+``startup_fixes.py``'s, on the operator's tick in the auditor's one ask.
 
 Usage::
 
@@ -396,7 +396,7 @@ def iter_hook_entries(settings: dict) -> list[tuple[object, str]]:
     Shape-tolerant on purpose: this walks a user-authored, git-ignored file
     that no schema validates, so anything unexpected is skipped rather than
     raised on. A malformed entry should cost one missed match, not a crashed
-    upkeep run.
+    startup run.
     """
     entries: list[tuple[object, str]] = []
     hooks = settings.get("hooks")

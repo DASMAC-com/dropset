@@ -27,7 +27,7 @@ class ClaimsTest(unittest.TestCase):
             # The remote tools class claims the database render script.
             ("infra/aws/sql/render.py", {"tools", "always"}),
             (".claude/settings.json", {"tools", "always"}),
-            (".claude/tools/upkeep.py", {"tools", "always"}),
+            (".claude/tools/startup.py", {"tools", "always"}),
             (".claude/skills/init-pr/SKILL.md", {"tools", "always"}),
             (".claude/shell/init.zsh", {"tools", "always"}),
             ("frontend/src/app.tsx", {"frontend", "always"}),

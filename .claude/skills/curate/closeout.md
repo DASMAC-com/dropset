@@ -82,7 +82,7 @@ Carry no operator-actions list: an open operator action is an `[Operator]`
 issue, never document text. Read the scratch rewrite back by section
 (`read_result.py <scratch>/<file> --section '<heading>'`), never whole.
 
-**Answer every over-target size line.** The upkeep report's `planning`
+**Answer every over-target size line.** The startup report's `planning`
 step sizes each top-level section and the whole document in bytes against the
 tool's limits (`planning-document.md` → "Limits"). For each line marked `OVER`,
 the close-out either deletes under the rule above or names a one-line reason in
@@ -118,7 +118,7 @@ write. Pass it on this write alone. Each bootstrap drops the stamp,
 so a close-out that stops before this write leaves it absent and
 the next bootstrap `open`, the wholesale rewrite. A section owns its
 subsections: re-supply each one changed, `--keep` one carried
-unchanged (always the machine-written upkeep report, so the live
+unchanged (always the machine-written startup report, so the live
 copy is written, never a stale paste), or `--drop` it, else the
 write is refused.
 Unchanged sections are carried byte for byte, any heading not
@@ -136,8 +136,8 @@ These rules live here and in the bootstrap's write step; the
 document's one-line header points at the skills rather than
 restating them.
 
-## The upkeep report
+## The startup report
 
-**Carry the upkeep report forward verbatim** — its heading through its
-`End of upkeep report.` line: the tool splices only between the two and refuses
+**Carry the startup report forward verbatim** — its heading through its
+`End of startup report.` line: the tool splices only between the two and refuses
 a section whose end line is gone.

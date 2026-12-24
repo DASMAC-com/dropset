@@ -60,7 +60,7 @@ drives through the same machinery:
 * ``ask`` takes ``--notes`` (a JSON object, inline or a file path, mapping
   id to the one-line commentary that becomes that checkbox's description; the
   title otherwise) and ``--proposals`` (a JSON list of edges
-  ``{"edge": {"blocker": …, "blocked": …}, "reason": …}``, and the analyst's
+  ``{"edge": {"blocker": …, "blocked": …}, "reason": …}``, and the auditor's
   hand-off kills ``{"kill": …, "reason": …}``, merges
   ``{"merge": [… two or more], "reason": …}``, priority changes
   ``{"priority": {"id": …, "to": …}, "reason": …}`` and retokens
@@ -949,7 +949,7 @@ def priority_name(value: object) -> str:
 def proposal_option(proposal: object, members: dict[str, dict] | None = None) -> dict:
     """One proposal as a checkbox: an edge, a priority change, a retoken
     (``members`` holding each member issue, its title read), or a kill or
-    merge from the analyst's hand-off, its reason (the evidence) as the
+    merge from the auditor's hand-off, its reason (the evidence) as the
     description."""
     if not isinstance(proposal, dict) or not str(proposal.get("reason", "")).strip():
         raise RatifyError(f"proposal {proposal!r} needs a one-line reason")

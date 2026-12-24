@@ -767,7 +767,7 @@ class QuietMessageTurns(Harness):
         self.assertEqual(self.stop(), STATE_NEUTRAL)
 
     def test_every_board_kind_is_quiet(self):
-        for kind in ("schedule", "curate", "analyze"):
+        for kind in ("schedule", "curate", "audit"):
             with self.subTest(kind=kind):
                 self.env["DROPSET_DAILY_KIND"] = kind
                 self.prompt(MESSAGE_PROMPT)

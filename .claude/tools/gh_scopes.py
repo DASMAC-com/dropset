@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The GitHub CLI token scopes the repo's tools need, and how to read them.
 
-This is the one needed-scope set. Both the upkeep auth preflight
-(`upkeep.py`) and the init-pr bootstrap's `notifications` note
+This is the one needed-scope set. Both the startup auth preflight
+(`startup.py`) and the init-pr bootstrap's `notifications` note
 (`init_pr_bootstrap.py`) read it, so the two always agree on what is missing
 and on the refresh command that adds it.
 
@@ -28,7 +28,7 @@ NEEDED: dict[str, str] = {
     "read:org": "gh's own minimum for an org repo (the PR and merge-queue reads)",
     "workflow": "a git push over https touching .github/workflows",
     "notifications": "the init-pr bootstrap's notification mute and the "
-    "upkeep notification sweep",
+    "startup notification sweep",
 }
 
 # A scope GitHub grants through a broader one.

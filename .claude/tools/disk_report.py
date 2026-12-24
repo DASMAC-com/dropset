@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # cspell:word Wispr
 # cspell:word KMGT
-"""Disk-usage digest by hand, and the upkeep pass's disk step (``--json``).
+"""Disk-usage digest by hand, and the startup pass's disk step (``--json``).
 
 Run by hand, it shows where repo-related space has piled up and the exact
 command that clears each bucket; the launch tab no longer prints it. It READS
 and PRINTS; it never deletes. A pass item's tick is what clears a bucket,
-through ``upkeep_fixes.py disk``.
+through ``startup_fixes.py disk``.
 
 Default output: one headline line (free space on the data volume, a low-space
 warning, a Time Machine snapshot note listing its two commands when local
@@ -44,13 +44,13 @@ The candidate pool:
   unpinned non-default ones as removal candidates, and linked toolchains
   with their target (flagging a dangling one).
 * Worktrees: silent unless suspect — a directory or entry orphan, a finished
-  issue (completed / canceled, through `upkeep.linear_lookup`), or a leftover
+  issue (completed / canceled, through `startup.linear_lookup`), or a leftover
   own `target/` — and untouched for five days.
 
 Never a candidate: installed software (`~/.local/share/solana/install`, the
 active Solana release; `~/.nvm/versions`; `~/.vscode/extensions`).
 
-``--json`` is the upkeep pass's disk step (``upkeep.step_disk``): instead of
+``--json`` is the startup pass's disk step (``startup.step_disk``): instead of
 the digest, one object with the headline and ``items``, one per bucket of
 5 GB or more ranked as ``--all`` ranks them. A bucket with a command is a
 ``fix`` item carrying ``fixes``, ``[name, arg]`` pairs naming entries of the
@@ -59,7 +59,7 @@ null); a compound is several pairs, run in order. A bucket with no runnable
 command (report-only, or a skill) and the Time Machine snapshots are
 ``operator`` items, their text the exact step. ``expand`` turns pairs back into argument lists, refusing a name
 outside the table or an argument that fails its check, so the item runner
-(``upkeep_fixes.py disk``) only ever runs what the table holds.
+(``startup_fixes.py disk``) only ever runs what the table holds.
 
 Usage:
     python3 .claude/tools/disk_report.py --repo <base checkout> [--all | --json]
@@ -184,7 +184,7 @@ DOCKER_TYPES = {
 # by `ARG_CHECKS` before it is placed. A prompt would hang the runner, so a
 # command that asks first carries its `--force`.
 ARG = "{arg}"
-# No fix for the shared target: its lanes are the upkeep lanes step's, which
+# No fix for the shared target: its lanes are the startup lanes step's, which
 # already runs `LANES_STEP`, so that bucket is an `operator` item.
 FIXES: dict[str, tuple[tuple[str, ...], ...]] = {
     "pre-commit-clean": (("pre-commit", "clean"),),
@@ -200,7 +200,7 @@ FIXES: dict[str, tuple[tuple[str, ...], ...]] = {
     "remove": (("rm", "-rf", ARG),),
     "tm-snapshot": (("tmutil", "deletelocalsnapshots", ARG),),
     "worktree-prune": (("git", "worktree", "prune"),),
-    "upkeep-prune": (("python3", ".claude/tools/upkeep.py", "prune", "--apply"),),
+    "startup-prune": (("python3", ".claude/tools/startup.py", "prune", "--apply"),),
 }
 TOOLCHAIN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 SNAPSHOT_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}")
@@ -270,7 +270,7 @@ STATIC_FIXES = {
     "docker builder prune": ("docker-builder",),
     "brew cleanup -s && brew autoremove": ("brew-cleanup",),
     "git worktree prune": ("worktree-prune",),
-    "python3 .claude/tools/upkeep.py prune --apply": ("upkeep-prune",),
+    "python3 .claude/tools/startup.py prune --apply": ("startup-prune",),
 }
 
 
@@ -627,7 +627,7 @@ def suspect_worktrees(
                 (
                     d,
                     f"issue {state}; prune from the base checkout",
-                    "python3 .claude/tools/upkeep.py prune --apply",
+                    "python3 .claude/tools/startup.py prune --apply",
                 )
             )
         elif (d / "target").is_dir():
@@ -645,14 +645,14 @@ def suspect_worktrees(
 
 
 def board_status(numbers: list[int]) -> tuple[dict[int, str] | None, tuple[str, ...]]:
-    """``(status by number, the resolved status types)`` through upkeep's
+    """``(status by number, the resolved status types)`` through startup's
     board read. Any failure, an import one included, is ``(None, ())``: the
     finished-issue test is skipped, never a traceback in the digest or the
     pass's disk step."""
     try:
-        import upkeep  # lazy: its imports are many, and only this test needs it
+        import startup  # lazy: its imports are many, and only this test needs it
 
-        return upkeep.linear_lookup(numbers), tuple(upkeep.RESOLVED_TYPES)
+        return startup.linear_lookup(numbers), tuple(startup.RESOLVED_TYPES)
     except Exception:  # noqa: BLE001 — any board failure degrades to "unknown"
         return None, ()
 
@@ -1178,7 +1178,7 @@ def run_cli(argv: list[str]) -> int:
     shape = ap.add_mutually_exclusive_group()
     shape.add_argument("--all", action="store_true", help="every bucket over the floor")
     shape.add_argument(
-        "--json", action="store_true", help="the upkeep pass's headline and items"
+        "--json", action="store_true", help="the startup pass's headline and items"
     )
     args = ap.parse_args(argv)
     repo = Path(args.repo).resolve()

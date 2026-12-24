@@ -5,7 +5,7 @@ section states the rule in brief and points to `docs/conventions/` for
 the rationale, edge cases and verbatim material. When you change a
 convention, update both its `docs/conventions/` file **and** any skill
 that references it (`review-pr`'s `CLAUDE.md`-freshness lens checks the
-sync; the upkeep pass checks only that citations resolve).
+sync; the startup pass checks only that citations resolve).
 
 ## Commits and PRs
 
@@ -194,13 +194,13 @@ curator. Detail: `linear-backlog.md` → "Backlog reviews, Todo pulls",
 `linear-backlog.md` → "Parking an issue" and `linear-backlog.md` → "Which
 milestones park", `curate` and `linear-curator.md` → "The curator owns review".
 
-### Trims are the analyst's, not a session's
+### Trims are the auditor's, not a session's
 
 A session files **nothing that is only a trim**: what it kept running into goes
 in its `Session account` block, which the daily digest lifts for `trim-context`,
-the **fold analyst** the analyst (`analyze`) runs each development session.
+the **fold auditor** (`audit`) runs each development session.
 Detail:
-`linear-automation.md`, `trim-context` and `analyze`.
+`linear-automation.md`, `trim-context` and `audit`.
 
 ### What slows merging goes first
 
@@ -308,7 +308,7 @@ dangling marker); extract only genuinely verbatim repetition. Detail:
 `docs/conventions/skill-tooling.md` → "Repeated prose gets one source".
 **A tool that writes local state adds its store** to
 `.claude/config/stores.manifest.json` in the same PR: the `store-writes`
-lint fails one that does not, and the upkeep `stores` step reports each
+lint fails one that does not, and the startup `stores` step reports each
 unknown entry as an `operator` item, deleting nothing (`skill-tooling.md`
 → "A tool that writes local state adds its store to the manifest").
 
@@ -380,7 +380,7 @@ Glob tools aren't always present", the guards in `shell-commands.md` →
 "The guard hooks".
 
 **Firming has no per-session sweep**: `allowlist.py add` ad hoc,
-`fewer-permission-prompts` on demand, and the upkeep pass's roughly
+`fewer-permission-prompts` on demand, and the startup pass's roughly
 monthly refresh gate; do not reinstate a per-session pass. **An interpreter or
 command-runner wildcard is never firmed** (`python3 *`, `bash -c:*`,
 `env:*`): `add` refuses it and `cruft` flags it, with no
@@ -399,7 +399,7 @@ targeting a base-repo absolute path from a worktree session, and advises on a
 sub-agent touches the mainnet keys or runs a mainnet operation; no escape
 marker), beside them the **inline-code deny rules** (the literal `python3 -c`,
 `sh -c`, `node -e` and kin: a backstop under a blanket interpreter allow, not a
-boundary). The daily upkeep pass names every `over-broad` allow rule in the
+boundary). The daily startup pass names every `over-broad` allow rule in the
 shared project-local and user-level settings. Also the **cycle-due hook** (the
 daily roles' cycle check after every call, not only at idle points; an
 auto-compaction is a defect: `docs/conventions/cycle-due-hook.md`), the iTerm2
@@ -410,8 +410,8 @@ for a private key from anything but the mainnet cockpit TUI or `dropset-admin`
 is refused, commit signing excepted. Both settings files are git-ignored, so all
 of it is opt-in; `settings.local.json` is **one shared file resolved through
 worktrees to the main checkout**. A committed guard is **inert until wired**:
-`make hook-wiring` (also run by the daily upkeep pass) names every guard that
-cannot fire and writes nothing; the analyst's one ask applies a ticked wiring or
+`make hook-wiring` (also run by the daily startup pass) names every guard that
+cannot fire and writes nothing; the auditor's one ask applies a ticked wiring or
 deny-rule fix. The **session helpers** (`cdds`, `fleet` and the session verbs)
 *are* committed, at `.claude/shell/init.zsh`, sourced by one guarded
 shell-profile line; only the runtime config (model ids, 1Password coordinates,

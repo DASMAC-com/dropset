@@ -1,6 +1,6 @@
 # cspell:word defang
 # cspell:word basenames
-"""Stdlib ``unittest`` tests for the model-free upkeep pass.
+"""Stdlib ``unittest`` tests for the model-free startup pass.
 
 Run via the repo's ``make tools-tests``. Every external call goes through an
 injected runner and lookup, so nothing here touches git, GitHub or Linear.
@@ -21,9 +21,9 @@ import line_width
 import planning_doc
 import prune_conversations
 import substrate_purge
-import upkeep
+import startup
 from tests import dev_config_fixture
-from upkeep import (
+from startup import (
     REPORT_END,
     Ctx,
     SpliceError,
@@ -217,8 +217,8 @@ class ReportTests(unittest.TestCase):
     def _grouped(self, **extra):
         ctx = make_ctx(FakeRun())
         ctx.record("skill-size", "1 resident file(s) near", near=["curate 97.8%"])
-        ctx.record("notifications", "42 dismissed", kind=upkeep.CHANGED)
-        ctx.record("parked", "Session pending 0 (down 2)", kind=upkeep.CHANGED)
+        ctx.record("notifications", "42 dismissed", kind=startup.CHANGED)
+        ctx.record("parked", "Session pending 0 (down 2)", kind=startup.CHANGED)
         ctx.record("prs", "30 terminal PR(s), 4 open")
         ctx.record("cli", "step crashed: RuntimeError: brew wedged", False)
         ctx.record("local-cost", "legend", days=["x"], table=self.TABLE)
@@ -271,7 +271,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(
             tail.splitlines(),
             [
-                f"  {upkeep.SUBSCRIPTION_NOTE}",
+                f"  {startup.SUBSCRIPTION_NOTE}",
                 "  Drift: no settled day past 15%",
             ],
         )
@@ -297,7 +297,7 @@ class ReportTests(unittest.TestCase):
         week = [*day, s("e", "task", "claude-opus-5-5", kind="product", cost=4.0)]
         sessions = {"date": "11-29", "day": day, "week": week}
         step = {"step": "local-cost", "table": self.TABLE, "sessions": sessions}
-        lines = upkeep.cost_lines([step], False)
+        lines = startup.cost_lines([step], False)
         at = next(i for i, line in enumerate(lines) if line.startswith("Sessions"))
         end = lines.index("", at)
         # The Claude share table follows the Sessions table, after a blank line.
@@ -315,8 +315,8 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(table[-2][-2:], ["5", "$8.50"])
         # Unattributed prints last among the rows, with no model.
         self.assertEqual(table[-3][0], "unattributed")
-        self.assertEqual(lines[-1], f"  {upkeep.digest_tables.STAR_NOTE}")
-        doc = upkeep.cost_lines([step], True)
+        self.assertEqual(lines[-1], f"  {startup.digest_tables.STAR_NOTE}")
+        doc = startup.cost_lines([step], True)
         self.assertTrue(any(line.startswith("- Total") for line in doc))
         # The share table's title and heads stay plain; each row is one item.
         at = next(i for i, line in enumerate(doc) if line.startswith("Claude share"))
@@ -325,13 +325,13 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(any(line.startswith("- All roles") for line in doc))
         # No starred row, no footnote.
         sessions["day"] = sessions["week"] = day[:2]
-        plain = upkeep.cost_lines([step], False)
-        self.assertNotIn(upkeep.digest_tables.STAR_NOTE, "\n".join(plain))
+        plain = startup.cost_lines([step], False)
+        self.assertNotIn(startup.digest_tables.STAR_NOTE, "\n".join(plain))
 
     def test_stored_sessions_reads_yesterday_and_the_complete_days(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            directory = base / upkeep.session_digest.DIGEST_DIR
+            directory = base / startup.session_digest.DIGEST_DIR
             directory.mkdir(parents=True)
             for date, sid in (
                 ("2026-11-29", "y"),
@@ -340,7 +340,7 @@ class ReportTests(unittest.TestCase):
             ):
                 twin = {"sessions": [{"session_id": sid, "role": "curate", "turns": 5}]}
                 (directory / f"digest-{date}.json").write_text(json.dumps(twin))
-            found = upkeep.stored_sessions(base, self.TABLE)
+            found = startup.stored_sessions(base, self.TABLE)
             self.assertEqual(found["date"], "11-29")
             self.assertEqual([s["session_id"] for s in found["day"]], ["y"])
             # Today's digest is not a complete day, so it stays out.
@@ -350,12 +350,12 @@ class ReportTests(unittest.TestCase):
             # A digest whose sessions value is null counts as read, empty.
             (directory / "digest-2026-11-23.json").write_text('{"sessions": null}')
             (directory / "digest-2026-11-24.json").write_text("[1]")
-            again = upkeep.stored_sessions(base, self.TABLE)
+            again = startup.stored_sessions(base, self.TABLE)
             self.assertEqual(sorted(s["session_id"] for s in again["week"]), ["w", "y"])
-            self.assertIsNone(upkeep.stored_sessions(base / "none", self.TABLE))
+            self.assertIsNone(startup.stored_sessions(base / "none", self.TABLE))
 
     def _digests(self, base, dates):
-        directory = base / upkeep.session_digest.DIGEST_DIR
+        directory = base / startup.session_digest.DIGEST_DIR
         directory.mkdir(parents=True)
         for date in dates:
             twin = {"sessions": [{"session_id": date, "role": "task", "turns": 5}]}
@@ -366,12 +366,12 @@ class ReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             self._digests(base, ("2026-11-23", "2026-11-27"))
-            found = upkeep.stored_sessions(base, self.TABLE)
+            found = startup.stored_sessions(base, self.TABLE)
             self.assertEqual(found["dev_day"], "2026-11-27")
             self.assertEqual(found["date"], "11-27")
             self.assertEqual([s["session_id"] for s in found["day"]], ["2026-11-27"])
             step = {"step": "local-cost", "table": self.TABLE, "sessions": found}
-            lines = upkeep.cost_lines([step], False)
+            lines = startup.cost_lines([step], False)
             title = next(line for line in lines if line.startswith("Sessions"))
             self.assertIn("11-27", title)
             share = next((ln for ln in lines if ln.startswith("Claude share")), "")
@@ -386,9 +386,9 @@ class ReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             self._digests(base, ("2026-11-27", "2026-11-29"))
-            found = upkeep.stored_sessions(base, self.TABLE)
+            found = startup.stored_sessions(base, self.TABLE)
             self.assertEqual(found["dev_day"], "2026-11-29")
-            rows = upkeep.cost_rows(self.TABLE, found["dev_day"])
+            rows = startup.cost_rows(self.TABLE, found["dev_day"])
             labels = [r[0] for r in rows]
             self.assertIn("last dev session 11-29", labels)
             self.assertNotIn("yesterday", " ".join(labels))
@@ -402,10 +402,10 @@ class ReportTests(unittest.TestCase):
             ("2026-11-27", {"reconcile": {"drift": 0.01}}),
             ("2026-11-29", {"reconcile": {"drift": 0.02}}),
         ]
-        line = upkeep.drift_line({"tolerance": 0.15}, days, [], "2026-11-27")
+        line = startup.drift_line({"tolerance": 0.15}, days, [], "2026-11-27")
         self.assertIn("(11-27 at", line)
         # A last dev day the reconcile does not hold falls back to the newest.
-        line = upkeep.drift_line({"tolerance": 0.15}, days, [], "2026-11-20")
+        line = startup.drift_line({"tolerance": 0.15}, days, [], "2026-11-20")
         self.assertIn("(11-29 at", line)
 
     def test_tick_labels_are_the_row_name_without_the_item_number(self):
@@ -415,7 +415,7 @@ class ReportTests(unittest.TestCase):
             {"id": 10, "row": "disk"},
             {"id": 9, "row": "disk"},
         ]
-        got = upkeep.tick_labels(items)
+        got = startup.tick_labels(items)
         self.assertEqual([g["id"] for g in got], [6, 8, 10, 9])
         self.assertEqual(
             [g["label"] for g in got],
@@ -425,7 +425,7 @@ class ReportTests(unittest.TestCase):
 
     def test_no_session_in_the_window_says_so_in_one_line(self):
         step = {"step": "local-cost", "table": self.TABLE, "sessions": None}
-        lines = upkeep.cost_lines([step], False)
+        lines = startup.cost_lines([step], False)
         self.assertIn("  Sessions: none recorded in the last 7 days", lines)
 
     def test_no_rendered_line_passes_the_column_cap(self):
@@ -449,13 +449,13 @@ class ReportTests(unittest.TestCase):
         ctx.record(
             "digest",
             "3 session(s)",
-            kind=upkeep.CHANGED,
+            kind=startup.CHANGED,
             parts=["Bedrock $30.00", path],
         )
         ctx.record(
             "prune",
             "word " * 40,
-            kind=upkeep.CHANGED,
+            kind=startup.CHANGED,
             held=[f"{path}: held: not yet digested"],
         )
         ctx.record("local-cost", "legend", days=["x"], table=table)
@@ -499,69 +499,73 @@ class ReportTests(unittest.TestCase):
     def test_notes_sit_above_the_first_block(self):
         text = render(self._grouped(), notes=["disk: 61% used"])
         lines = text.splitlines()
-        self.assertTrue(lines[0].startswith("Upkeep 11-30 "))
+        self.assertTrue(lines[0].startswith("Startup 11-30 "))
         self.assertEqual(lines[2], "disk: 61% used")
         self.assertEqual(lines[4], "NEEDS A LOOK (2)")
 
     def test_a_record_with_no_kind_reads_by_the_record_rule(self):
         # A step that names no kind: a finding list is attention, else clean.
         self.assertEqual(
-            upkeep.step_kind({"ok": True, "flags": ["x"]}), upkeep.ATTENTION
+            startup.step_kind({"ok": True, "flags": ["x"]}), startup.ATTENTION
         )
-        self.assertEqual(upkeep.step_kind({"ok": True, "held": ["x"]}), upkeep.CLEAN)
+        self.assertEqual(startup.step_kind({"ok": True, "held": ["x"]}), startup.CLEAN)
         self.assertEqual(
-            upkeep.step_kind({"ok": False, "kind": "clean"}), upkeep.ATTENTION
+            startup.step_kind({"ok": False, "kind": "clean"}), startup.ATTENTION
         )
 
     def test_splice_appends_with_its_end_line_when_absent(self):
-        out = splice_section("# Planning\n\nintro\n", "Upkeep", "new", end="End.")
-        self.assertTrue(out.endswith("## Upkeep\n\nnew\n\nEnd.\n"))
+        out = splice_section("# Planning\n\nintro\n", "Startup", "new", end="End.")
+        self.assertTrue(out.endswith("## Startup\n\nnew\n\nEnd.\n"))
         self.assertIn("intro", out)
 
     def test_splice_keeps_text_appended_below_the_report(self):
         # A note another session appended after the report, with no level-2
         # heading of its own, used to be swallowed by the next run.
         doc = (
-            "# Planning\n\nintro\n\n## Upkeep\n\nold\n\nEnd.\n\n"
+            "# Planning\n\nintro\n\n## Startup\n\nold\n\nEnd.\n\n"
             "a later note\n\n### a deeper heading\n\nmore\n"
         )
-        out = splice_section(doc, "Upkeep", "new", end="End.")
+        out = splice_section(doc, "Startup", "new", end="End.")
         self.assertNotIn("old", out)
-        self.assertIn("## Upkeep\n\nnew\n\nEnd.\n\na later note", out)
+        self.assertIn("## Startup\n\nnew\n\nEnd.\n\na later note", out)
         self.assertIn("### a deeper heading\n\nmore", out)
 
     def test_splice_is_idempotent_and_tolerates_a_rewritten_heading(self):
-        once = splice_section("# Planning\n", "Upkeep report — latest", "a", end="End.")
+        once = splice_section(
+            "# Planning\n", "Startup report — latest", "a", end="End."
+        )
         # A stored copy may escape or swap the dash; it must still match.
         stored = once.replace("—", "\\-")
-        twice = splice_section(stored, "Upkeep report — latest", "b", end="End.")
-        self.assertEqual(twice.count("## Upkeep report"), 1)
+        twice = splice_section(stored, "Startup report — latest", "b", end="End.")
+        self.assertEqual(twice.count("## Startup report"), 1)
         self.assertIn("b\n\nEnd.", twice)
         self.assertNotIn("\na\n", twice)
 
     def test_splice_refuses_a_missing_end_line_or_a_repeated_heading(self):
         with self.assertRaises(SpliceError):
-            splice_section("## Upkeep\n\nold\n\n## Next\n", "Upkeep", "new", end="End.")
+            splice_section(
+                "## Startup\n\nold\n\n## Next\n", "Startup", "new", end="End."
+            )
         with self.assertRaises(SpliceError):
             splice_section(
-                "## Upkeep\n\nEnd.\n\n## Upkeep\n", "Upkeep", "x", end="End."
+                "## Startup\n\nEnd.\n\n## Startup\n", "Startup", "x", end="End."
             )
 
     def test_a_lost_end_line_refuses_rather_than_reaching_past_the_next_section(self):
-        doc = "## Upkeep\n\nold\n\n## Next\n\nkeep\n\nquoting End. in a note\nEnd.\n"
+        doc = "## Startup\n\nold\n\n## Next\n\nkeep\n\nquoting End. in a note\nEnd.\n"
         with self.assertRaises(SpliceError):
-            splice_section(doc, "Upkeep", "new", end="End.")
+            splice_section(doc, "Startup", "new", end="End.")
 
     def test_an_item_that_reads_like_the_end_line_does_not_end_the_section(self):
-        body = "- step: x\n  - End of upkeep report"
-        once = splice_section("# Planning\n", "Upkeep", body, end=REPORT_END)
-        twice = splice_section(once, "Upkeep", "- step: y", end=REPORT_END)
+        body = "- step: x\n  - End of startup report"
+        once = splice_section("# Planning\n", "Startup", body, end=REPORT_END)
+        twice = splice_section(once, "Startup", "- step: y", end=REPORT_END)
         self.assertEqual(twice.count(REPORT_END), 1)
         self.assertNotIn("step: x", twice)
 
     def test_a_level_one_heading_is_not_taken_as_the_report(self):
-        doc = "# Upkeep\n\nthe whole plan\n\n## Next\n\nkeep\n"
-        out = splice_section(doc, "Upkeep", "new", end="End.")
+        doc = "# Startup\n\nthe whole plan\n\n## Next\n\nkeep\n"
+        out = splice_section(doc, "Startup", "new", end="End.")
         self.assertIn("the whole plan", out)
         self.assertIn("## Next\n\nkeep", out)
 
@@ -593,17 +597,17 @@ class ReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            path = upkeep.fold_stamp_path(base)
-            self.assertEqual(upkeep.fold_today(path, now), "no fold today")
+            path = startup.fold_stamp_path(base)
+            self.assertEqual(startup.fold_today(path, now), "no fold today")
             ran = now - timedelta(minutes=30)
-            upkeep.write_fold_stamp(base, ran, 3, 0)
+            startup.write_fold_stamp(base, ran, 3, 0)
             self.assertEqual(
-                upkeep.fold_today(path, now),
+                startup.fold_today(path, now),
                 f"fold ran at {ran.astimezone():%H:%M}, 3 batches",
             )
-            upkeep.write_fold_stamp(base, ran, 2, 1)
+            startup.write_fold_stamp(base, ran, 2, 1)
             self.assertTrue(
-                upkeep.fold_today(path, now).endswith(", 1 folded into open issues")
+                startup.fold_today(path, now).endswith(", 1 folded into open issues")
             )
 
     def test_a_stale_or_broken_fold_stamp_reads_as_no_fold(self):
@@ -611,11 +615,11 @@ class ReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            path = upkeep.fold_stamp_path(base)
-            upkeep.write_fold_stamp(base, now - timedelta(days=2), 3, 0)
-            self.assertEqual(upkeep.fold_today(path, now), "no fold today")
+            path = startup.fold_stamp_path(base)
+            startup.write_fold_stamp(base, now - timedelta(days=2), 3, 0)
+            self.assertEqual(startup.fold_today(path, now), "no fold today")
             path.write_text("not json")
-            self.assertEqual(upkeep.fold_today(path, now), "no fold today")
+            self.assertEqual(startup.fold_today(path, now), "no fold today")
 
 
 class FakeRun:
@@ -757,7 +761,7 @@ def make_ctx(run, armed=False, lookup=None, parked=None, dismiss=False, planning
     return ctx
 
 
-_SCRATCH = tempfile.TemporaryDirectory(prefix="test-upkeep-")
+_SCRATCH = tempfile.TemporaryDirectory(prefix="test-startup-")
 
 
 def tearDownModule():
@@ -804,7 +808,7 @@ class PassTests(unittest.TestCase):
 
     def test_nothing_arms_the_daily_pass_and_it_removes_nothing_unasked(self):
         # The prune and the private-dir wipe both stay dry; the prune's
-        # would-remove set makes no item (the analyst's own apply takes it).
+        # would-remove set makes no item (the auditor's own apply takes it).
         removed = {
             "removed": [
                 {"path": f"{BASE}/.claude/worktrees/eng-10", "branch": "eng-10"}
@@ -822,7 +826,7 @@ class PassTests(unittest.TestCase):
             self.assertNotIn("--private-apply", call)
         step = next(s for s in ctx.steps if s["step"] == "prune")
         self.assertEqual(step["kind"], "attention")
-        self.assertEqual(upkeep.analyst_items([step]), [])
+        self.assertEqual(startup.auditor_items([step]), [])
 
     def test_the_dismissal_is_armed_on_its_own_flag_without_a_board_gate(self):
         # eng-11's issue is still started (In Review, say), but its PR merged:
@@ -898,10 +902,10 @@ class PassTests(unittest.TestCase):
         )
 
     def test_the_prune_subset_runs_only_the_cleanup_steps(self):
-        # What `upkeep.py prune` drives for a by-hand cleanup.
+        # What `startup.py prune` drives for a by-hand cleanup.
         run = FakeRun(notifications=[("t10", 10)])
         ctx = make_ctx(run)
-        run_pass(ctx, upkeep.PRUNE_STEPS)
+        run_pass(ctx, startup.PRUNE_STEPS)
         self.assertEqual(
             [s["step"] for s in ctx.steps], ["prs", "board", "prune", "notifications"]
         )
@@ -913,13 +917,13 @@ class PassTests(unittest.TestCase):
             run = FakeRun()
             run.modules_out = {**run.modules_out, "dropped": paths}
             ctx = make_ctx(run, armed=armed)
-            run_pass(ctx, upkeep.PRUNE_STEPS)
+            run_pass(ctx, startup.PRUNE_STEPS)
             step = next(s for s in ctx.steps if s["step"] == "prune")
             calls = tool_calls(run, "prune_worktrees.py", modules=True)
             drop = [c for c in calls if "--drop-node-modules" in c]
             self.assertEqual(len(drop), 1)
             self.assertEqual("--dry-run" in drop[0], not armed)
-            fixes = [i for i in upkeep.row_items(step) if i["kind"] == upkeep.FIX]
+            fixes = [i for i in startup.row_items(step) if i["kind"] == startup.FIX]
             # Disarmed: one `fix` whose command applies it; armed: dropped.
             self.assertEqual(len(fixes), 0 if armed else 1)
             if not armed:
@@ -931,10 +935,10 @@ class PassTests(unittest.TestCase):
             run = FakeRun()
             run.modules_out = {"unexpected": "shape"}
             ctx = make_ctx(run, armed=armed)
-            run_pass(ctx, upkeep.PRUNE_STEPS)
+            run_pass(ctx, startup.PRUNE_STEPS)
             step = next(s for s in ctx.steps if s["step"] == "prune")
-            self.assertEqual(upkeep.step_kind(step), upkeep.ATTENTION)
-            texts = [i["text"] for i in upkeep.row_items(step)]
+            self.assertEqual(startup.step_kind(step), startup.ATTENTION)
+            texts = [i["text"] for i in startup.row_items(step)]
             self.assertTrue(any("node_modules drop" in t for t in texts), texts)
 
     def _held_pass(self, close: str | None, written: datetime | None):
@@ -959,7 +963,7 @@ class PassTests(unittest.TestCase):
             ctx = make_ctx(run)
             ctx.base = Path(tmp) / "base"
             ctx.projects = Path(tmp) / "projects"
-            digests = ctx.base / upkeep.session_digest.DIGEST_DIR
+            digests = ctx.base / startup.session_digest.DIGEST_DIR
             digests.mkdir(parents=True)
             if close is not None:
                 entry = {"date": "2026-10-08", "since": "2026-10-07T00:00:00"}
@@ -1008,7 +1012,7 @@ class PassTests(unittest.TestCase):
         ctx.projects = Path(tmp)
         ctx.data["eligible"] = {"eng-10"}
         ctx.data["local_traces"] = {"eng-10"}
-        return upkeep.undigested(ctx, ["eng-10"])
+        return startup.undigested(ctx, ["eng-10"])
 
     def test_a_session_started_in_a_tree_subdirectory_holds_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1034,7 +1038,7 @@ class PassTests(unittest.TestCase):
             root.write_text("")
             ctx = make_ctx(FakeRun())
             ctx.projects = root
-            self.assertEqual(upkeep.undigested(ctx, ["eng-10"]), ["eng-10"])
+            self.assertEqual(startup.undigested(ctx, ["eng-10"]), ["eng-10"])
 
     def test_a_tree_digested_before_the_close_goes(self):
         written = datetime(2026, 10, 8, 7, tzinfo=timezone.utc)
@@ -1074,11 +1078,11 @@ class PassTests(unittest.TestCase):
 
     def test_every_prune_step_names_a_real_step(self):
         # `run_pass(only=...)` skips unknown names silently, so a rename in
-        # STEPS would quietly drop a cleanup step from `upkeep.py prune`.
-        self.assertLessEqual(set(upkeep.PRUNE_STEPS), {n for n, _ in upkeep.STEPS})
+        # STEPS would quietly drop a cleanup step from `startup.py prune`.
+        self.assertLessEqual(set(startup.PRUNE_STEPS), {n for n, _ in startup.STEPS})
 
     def test_every_step_has_a_progress_label(self):
-        self.assertEqual(set(upkeep.STEP_LABELS), {n for n, _ in upkeep.STEPS})
+        self.assertEqual(set(startup.STEP_LABELS), {n for n, _ in startup.STEPS})
 
     def test_linear_unreachable_cleans_nothing(self):
         def down(nums):
@@ -1122,7 +1126,7 @@ class PassTests(unittest.TestCase):
         )
         self.assertEqual(result["parked"], PARKED)
         # Shown under DONE whatever the direction, unchanged included.
-        self.assertEqual(step["kind"], upkeep.CHANGED)
+        self.assertEqual(step["kind"], startup.CHANGED)
         same = {"Session pending": 2, "Curator pending": 1}
         step, result = self._parked_step(previous=same)
         done = render(result).split("DONE (")[1].split("\n\n")[0]
@@ -1142,7 +1146,7 @@ class PassTests(unittest.TestCase):
 
         live = {"number": 10, "state": {"name": "In Progress"}}
         done = {"number": 11, "state": {"name": "In Review"}}
-        lines = upkeep.orphan_lines(
+        lines = startup.orphan_lines(
             [
                 row(5, live),
                 row(7, done),
@@ -1168,11 +1172,11 @@ class PassTests(unittest.TestCase):
             step["flags"],
             ["ENG-6: orphaned in Session pending, no governing issue"],
         )
-        self.assertEqual(step["kind"], upkeep.CHANGED)
+        self.assertEqual(step["kind"], startup.CHANGED)
 
     def test_an_unreadable_orphan_lookup_keeps_the_counts_and_says_so(self):
         def down():
-            raise upkeep.linear_api.LinearApiError("connection refused")
+            raise startup.linear_api.LinearApiError("connection refused")
 
         ctx = make_ctx(FakeRun())
         ctx.orphans = down
@@ -1211,7 +1215,7 @@ class PassTests(unittest.TestCase):
 
     def test_planning_sizes_are_the_tool_s_bytes_against_the_tool_s_limits(self):
         doc = planning_fixture(direction=100, fleet=200)
-        total, total_limit, sections = upkeep.planning_sizes(doc)
+        total, total_limit, sections = startup.planning_sizes(doc)
         self.assertEqual(total, len(doc.encode("utf-8")))
         self.assertEqual(total_limit, planning_doc.total_bound()[0])
         # The nested heading stays inside its parent; the preamble is in the
@@ -1226,7 +1230,7 @@ class PassTests(unittest.TestCase):
 
     def test_planning_under_its_limits_prints_under_done(self):
         step, result = self._planning_step()
-        self.assertEqual(step["kind"], upkeep.CHANGED)
+        self.assertEqual(step["kind"], startup.CHANGED)
         self.assertNotIn("OVER", step["line"])
         self.assertIn(f"(limit {planning_doc.total_bound()[0]:,})", step["line"])
         self.assertEqual(
@@ -1241,7 +1245,7 @@ class PassTests(unittest.TestCase):
         step, result = self._planning_step(
             planning=lambda: planning_fixture(direction=9_000)
         )
-        self.assertEqual(step["kind"], upkeep.ATTENTION)
+        self.assertEqual(step["kind"], startup.ATTENTION)
         self.assertTrue(step["ok"], "a size is advisory, never a failure")
         self.assertEqual(
             step["sections"][0],
@@ -1255,7 +1259,7 @@ class PassTests(unittest.TestCase):
 
     def test_an_over_limit_total_is_marked(self):
         step, _ = self._planning_step(planning=lambda: planning_fixture(fleet=70_000))
-        self.assertEqual(step["kind"], upkeep.ATTENTION)
+        self.assertEqual(step["kind"], startup.ATTENTION)
         self.assertRegex(step["line"], r"\(limit [\d,]+\) OVER")
 
     def test_an_unreachable_planning_read_is_a_failed_line(self):
@@ -1378,7 +1382,7 @@ class PassTests(unittest.TestCase):
         )
         # A flagged settled day is a line to look at; the COST block says the
         # drift once, below the local-day table.
-        self.assertEqual(cost["kind"], upkeep.ATTENTION)
+        self.assertEqual(cost["kind"], startup.ATTENTION)
         self.assertEqual(
             cost["drift"], "drift: 1 settled day(s) past 15% (10-06 at +20.0%)"
         )
@@ -1396,7 +1400,7 @@ class PassTests(unittest.TestCase):
             ("2026-10-07", {"provisional": True, "reconcile": {"drift": -0.12}}),
         ]
         self.assertEqual(
-            upkeep.drift_line({"tolerance": 0.15}, days, []),
+            startup.drift_line({"tolerance": 0.15}, days, []),
             "drift: no settled day past 15% (10-07 at -12.0%, provisional)",
         )
 
@@ -1433,9 +1437,9 @@ class PassTests(unittest.TestCase):
         )
         self.assertEqual(len({len(row) for row in block[1:10] if row}), 1)
         self.assertNotIn("(4)", "\n".join(block[:10]))
-        self.assertIn(upkeep.SUBSCRIPTION_NOTE, self.report)
+        self.assertIn(startup.SUBSCRIPTION_NOTE, self.report)
         # The Planning-document form is one bullet a day.
-        doc = upkeep.cost_lines(
+        doc = startup.cost_lines(
             [{"step": "local-cost", "table": json.loads(self.local_out())}], True
         )
         self.assertIn(
@@ -1459,7 +1463,7 @@ class PassTests(unittest.TestCase):
         run = FakeRun()
         run_pass(make_ctx(run))
         self.assertEqual(tool_calls(run, "subscription_usage.py"), [])
-        self.assertFalse(hasattr(upkeep, "SAMPLES_NAME"))
+        self.assertFalse(hasattr(startup, "SAMPLES_NAME"))
 
     def test_a_degraded_cost_read_is_not_reported_healthy(self):
         report = {"tolerance": 0.15, "days": {}, "unreadable_transcripts": 0}
@@ -1522,7 +1526,7 @@ class PassTests(unittest.TestCase):
         spend, ceiling = self._guard_steps(1, self.GUARD)
         self.assertTrue(spend["ok"])
         self.assertEqual(spend["line"], self.GUARD["spend_line"])
-        self.assertEqual(ceiling["kind"], upkeep.ATTENTION)
+        self.assertEqual(ceiling["kind"], startup.ATTENTION)
         look = self.report.split("NEEDS A LOOK")[1].split("\n\n")[0]
         self.assertIn("rate ceiling BELOW", look)
         # The walk-through prints whole: where, then all four values (the
@@ -1537,7 +1541,7 @@ class PassTests(unittest.TestCase):
             "ceiling": {"flagged": False, "line": "rate ceiling ok", "steps": []},
         }
         _, ceiling = self._guard_steps(0, guard)
-        self.assertEqual(ceiling["kind"], upkeep.CLEAN)
+        self.assertEqual(ceiling["kind"], startup.CLEAN)
         self.assertEqual(ceiling["findings"], [])
 
     def test_a_failed_spend_read_fails_only_its_own_line(self):
@@ -1550,7 +1554,7 @@ class PassTests(unittest.TestCase):
         self.assertFalse(spend["ok"])
         self.assertIn("spend not read", spend["line"])
         self.assertTrue(ceiling["ok"])
-        self.assertEqual(ceiling["kind"], upkeep.ATTENTION)
+        self.assertEqual(ceiling["kind"], startup.ATTENTION)
 
     def test_a_failed_guard_read_fails_both_lines(self):
         spend, ceiling = self._guard_steps(2, None)
@@ -1651,7 +1655,7 @@ class PassTests(unittest.TestCase):
         self.assertIn([2200, 2298], seen)
         self.assertEqual(calls, [["--json", "--apply", "--closed-issues", "2200"]])
         self.assertEqual(step["orphans"], [2200])
-        (item,) = upkeep.analyst_items([step])
+        (item,) = startup.auditor_items([step])
         self.assertEqual(item["kind"], "fix")
         self.assertEqual(item["detail"], ["dropset-2200"])
         self.assertEqual(
@@ -1733,7 +1737,7 @@ class PassTests(unittest.TestCase):
         line = "config: 0 required missing, 30 set, 0 unknown"
         step = self._config_step(0, {"line": line, "missing": [], "unknown": []})
         self.assertTrue(step["ok"])
-        names = [n for n, _ in upkeep.STEPS]
+        names = [n for n, _ in startup.STEPS]
         self.assertLess(names.index("config"), names.index("cost"))
 
     def _stores_step(self, rc, out):
@@ -1759,9 +1763,9 @@ class PassTests(unittest.TestCase):
         }
         ctx, step = self._stores_step(1, out)
         self.assertTrue(step["ok"])
-        self.assertEqual(step["kind"], upkeep.ATTENTION)
-        items = [i for i in upkeep.analyst_items(ctx.steps) if i["row"] == "stores"]
-        self.assertEqual([i["kind"] for i in items], [upkeep.OPERATOR] * 2)
+        self.assertEqual(step["kind"], startup.ATTENTION)
+        items = [i for i in startup.auditor_items(ctx.steps) if i["row"] == "stores"]
+        self.assertEqual([i["kind"] for i in items], [startup.OPERATOR] * 2)
         self.assertTrue(
             items[0]["text"].startswith(
                 "stores: .claude/plan-1.json (2.0K, 4 days old) is a path a tool wrote"
@@ -1779,22 +1783,22 @@ class PassTests(unittest.TestCase):
             "unknown": [],
         }
         ctx, step = self._stores_step(0, out)
-        self.assertEqual(step["kind"], upkeep.CLEAN)
+        self.assertEqual(step["kind"], startup.CLEAN)
         self.assertFalse(
-            [i for i in upkeep.analyst_items(ctx.steps) if i["row"] == "stores"]
+            [i for i in startup.auditor_items(ctx.steps) if i["row"] == "stores"]
         )
 
     def test_an_invalid_manifest_is_a_failed_stores_row(self):
         ctx, step = self._stores_step(2, {})
         self.assertFalse(step["ok"])
-        items = [i for i in upkeep.analyst_items(ctx.steps) if i["row"] == "stores"]
-        self.assertEqual([i["kind"] for i in items], [upkeep.FAILED])
+        items = [i for i in startup.auditor_items(ctx.steps) if i["row"] == "stores"]
+        self.assertEqual([i["kind"] for i in items], [startup.FAILED])
 
     def test_the_lanes_line_renders_before_the_long_cost_table(self):
         # The report is cut from the end at its cap; a held lane must survive.
-        names = [n for n, _ in upkeep.STEPS]
+        names = [n for n, _ in startup.STEPS]
         self.assertLess(names.index("lanes"), names.index("cost"))
-        self.assertNotIn("lanes", upkeep.PRUNE_STEPS)
+        self.assertNotIn("lanes", startup.PRUNE_STEPS)
 
     def test_a_failed_lane_probe_is_a_failure(self):
         out = {**self.LANES, "dry_run": True, "probe": "failed: ps exited 1"}
@@ -1829,8 +1833,8 @@ class PassTests(unittest.TestCase):
             lines["memory"], "audit ran: 1 finding(s); MEMORY.md unreadable"
         )
         # A non-zero finding count is a line to look at.
-        self.assertEqual(kinds["allowlist"], upkeep.ATTENTION)
-        self.assertEqual(kinds["memory"], upkeep.ATTENTION)
+        self.assertEqual(kinds["allowlist"], startup.ATTENTION)
+        self.assertEqual(kinds["memory"], startup.ATTENTION)
 
     def _user_allowlist_step(self, answer, contents='{"permissions": {}}'):
         """The allowlist-user step, the user-level file holding ``contents``
@@ -1864,19 +1868,19 @@ class PassTests(unittest.TestCase):
         self.assertEqual(
             step["line"], "1 over-broad rule(s) of 9 in the user-level settings"
         )
-        self.assertEqual(step["kind"], upkeep.ATTENTION)
+        self.assertEqual(step["kind"], startup.ATTENTION)
 
     def test_a_user_level_file_with_no_over_broad_rule_is_clean(self):
         step = self._user_allowlist_step(
             (0, json.dumps({"count": 3, "flagged": []}), "")
         )
-        self.assertEqual(step["kind"], upkeep.CLEAN)
+        self.assertEqual(step["kind"], startup.CLEAN)
 
     def test_a_missing_user_level_file_is_named_never_clean(self):
         step = self._user_allowlist_step((0, "{}", ""), contents=None)
         self.assertFalse(step["ok"])
         self.assertIn("user-level settings missing", step["line"])
-        self.assertEqual(step["kind"], upkeep.ATTENTION)
+        self.assertEqual(step["kind"], startup.ATTENTION)
 
     def test_an_unparseable_user_level_file_is_named_never_clean(self):
         # The cruft stub would answer clean; the file's own state must win.
@@ -1897,7 +1901,7 @@ class PassTests(unittest.TestCase):
                 self.assertIn(
                     f"user-level settings unparseable ({reason})", step["line"]
                 )
-                self.assertEqual(step["kind"], upkeep.ATTENTION)
+                self.assertEqual(step["kind"], startup.ATTENTION)
 
     def test_a_directory_at_the_user_level_path_is_not_a_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1917,8 +1921,8 @@ class PassTests(unittest.TestCase):
 
     def test_the_home_directory_is_spelled_with_a_tilde(self):
         inside = Path.home() / ".claude" / "settings.json"
-        self.assertEqual(upkeep.home_path(inside), "~/.claude/settings.json")
-        self.assertEqual(upkeep.home_path(Path("/etc/x.json")), "/etc/x.json")
+        self.assertEqual(startup.home_path(inside), "~/.claude/settings.json")
+        self.assertEqual(startup.home_path(Path("/etc/x.json")), "/etc/x.json")
 
     def test_the_user_level_cruft_run_names_the_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1932,18 +1936,18 @@ class PassTests(unittest.TestCase):
         self.assertIn(["--settings", str(path), "cruft"], [c[2:] for c in cmds])
 
     def test_over_broad_rules_are_never_folded_into_a_count(self):
-        broad = [f"Bash(tool{i} *)" for i in range(upkeep.LIST_CAP + 3)]
+        broad = [f"Bash(tool{i} *)" for i in range(startup.LIST_CAP + 3)]
         steps = [
             {
                 "step": "allowlist",
                 "ok": True,
-                "kind": upkeep.ATTENTION,
+                "kind": startup.ATTENTION,
                 "line": "x",
                 "over_broad": broad,
-                "cruft": [f"c{i}" for i in range(upkeep.LIST_CAP + 2)],
+                "cruft": [f"c{i}" for i in range(startup.LIST_CAP + 2)],
             }
         ]
-        text = "\n".join(upkeep.entry_lines(steps, doc=False))
+        text = "\n".join(startup.entry_lines(steps, doc=False))
         for rule in broad:
             self.assertIn(rule, text)
         # The other lists keep their cap.
@@ -1985,7 +1989,7 @@ class PassTests(unittest.TestCase):
         run_pass(ctx, ("memory",))
         # A zero finding count is clean, though the audit did run.
         self.assertEqual(ctx.steps[0]["line"].split(";")[0], "audit ran: 0 finding(s)")
-        self.assertEqual(ctx.steps[0]["kind"], upkeep.CLEAN)
+        self.assertEqual(ctx.steps[0]["kind"], startup.CLEAN)
 
     def test_the_memory_line_says_the_index_line_count_due_or_not(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1998,7 +2002,7 @@ class PassTests(unittest.TestCase):
         self.assertEqual(
             ctx.steps[0]["line"], "audit not due (unchanged); MEMORY.md 2 line(s)"
         )
-        self.assertEqual(ctx.steps[0]["kind"], upkeep.CLEAN)
+        self.assertEqual(ctx.steps[0]["kind"], startup.CLEAN)
 
     def test_pointer_budget_failures_join_the_convention_refs_line(self):
         base_run = FakeRun()
@@ -2087,8 +2091,8 @@ class PassTests(unittest.TestCase):
             steps["inline-deny"]["line"], "1 missing inline-code deny rule(s)"
         )
         self.assertEqual(steps["inline-deny"]["missing"], ["Bash(node -e:*)"])
-        self.assertEqual(steps["inline-deny"]["kind"], upkeep.ATTENTION)
-        self.assertEqual(steps["deny-rules"]["kind"], upkeep.CLEAN)
+        self.assertEqual(steps["inline-deny"]["kind"], startup.ATTENTION)
+        self.assertEqual(steps["deny-rules"]["kind"], startup.CLEAN)
         # Recorded beside deny-rules, ahead of the allowlist lines a long
         # over-broad list could push below the report's cap.
         names = [s["step"] for s in ctx.steps]
@@ -2110,8 +2114,8 @@ class PassTests(unittest.TestCase):
         self.assertEqual(
             step["line"], "1 MCP server connection(s) beyond the launch set"
         )
-        (item,) = upkeep.row_items(step)
-        self.assertEqual(item["kind"], upkeep.HAND)
+        (item,) = startup.row_items(step)
+        self.assertEqual(item["kind"], startup.HAND)
         self.assertEqual(item["detail"], found)
 
     def test_fail_closed_guards_get_their_own_line(self):
@@ -2179,7 +2183,7 @@ class PassTests(unittest.TestCase):
     def test_a_full_open_pr_page_fails_closed(self):
         full = [
             {"number": 1000 + i, "headRefName": f"eng-{1000 + i}", "state": "OPEN"}
-            for i in range(upkeep.OPEN_PR_LIMIT)
+            for i in range(startup.OPEN_PR_LIMIT)
         ]
         ctx = make_ctx(FakeRun(open_prs=full), armed=True)
         run_pass(ctx)
@@ -2220,13 +2224,13 @@ class PassTests(unittest.TestCase):
                 path = Path(tmp) / f"digest-{i}.json"
                 path.write_text(json.dumps(twin))
                 paths.append(path)
-            saved = upkeep.recent_digests
-            upkeep.recent_digests = lambda base: paths
+            saved = startup.recent_digests
+            startup.recent_digests = lambda base: paths
             try:
                 ctx = make_ctx(run)
                 run_pass(ctx)
             finally:
-                upkeep.recent_digests = saved
+                startup.recent_digests = saved
         return ctx
 
     def test_a_due_refresh_mines_the_digests_and_stamps_without_adding(self):
@@ -2367,10 +2371,10 @@ class PassTests(unittest.TestCase):
             "reconcile": {"metered": 10.0, "billed_matched": 11.0, "drift": 0.01},
             "rates": {"services": {}},
         }
-        upkeep.record_true_up(ctx, calibration)
+        startup.record_true_up(ctx, calibration)
         calibration["reconcile"]["drift"] = 0.02
-        upkeep.record_true_up(ctx, calibration)
-        rows = upkeep.true_up.read(ctx.true_up_path)
+        startup.record_true_up(ctx, calibration)
+        rows = startup.true_up.read(ctx.true_up_path)
         self.assertEqual([(r["day"], r["drift"]) for r in rows], [("2026-10-06", 0.02)])
         step = ctx.steps[-1]
         self.assertEqual((step["step"], step["ok"]), ("true-up", True))
@@ -2402,9 +2406,9 @@ class PassTests(unittest.TestCase):
                 }
             },
         }
-        upkeep.record_true_up(ctx, calibration)
+        startup.record_true_up(ctx, calibration)
         step = ctx.steps[-1]
-        self.assertEqual(step["kind"], upkeep.ATTENTION)
+        self.assertEqual(step["kind"], startup.ATTENTION)
         self.assertEqual(
             step["parts"],
             [
@@ -2424,8 +2428,8 @@ class PassTests(unittest.TestCase):
         ]
         for calibration, why in cases:
             ctx = make_ctx(FakeRun())
-            upkeep.record_true_up(ctx, calibration)
-            self.assertIsNone(upkeep.true_up.read(ctx.true_up_path))
+            startup.record_true_up(ctx, calibration)
+            self.assertIsNone(startup.true_up.read(ctx.true_up_path))
             step = ctx.steps[-1]
             self.assertFalse(step["ok"])
             self.assertIn(why, step["line"])
@@ -2434,7 +2438,7 @@ class PassTests(unittest.TestCase):
         ctx, _ = self._digest_step(cost=(0, None))
         names = [s["step"] for s in ctx.steps]
         self.assertLess(names.index("true-up"), names.index("digest"))
-        (row,) = upkeep.true_up.read(ctx.true_up_path)
+        (row,) = startup.true_up.read(ctx.true_up_path)
         self.assertEqual(row["day"], "2026-10-06")
 
     def test_a_failed_digest_is_a_failed_line(self):
@@ -2446,9 +2450,9 @@ class PassTests(unittest.TestCase):
     def test_previous_run_reads_the_stamp(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "stamp.json"
-            self.assertIsNone(upkeep.previous_run(path))
+            self.assertIsNone(startup.previous_run(path))
             path.write_text(json.dumps({"last_run": "2026-10-07T09:00:00+00:00"}))
-            self.assertEqual(upkeep.previous_run(path), "2026-10-07T09:00:00+00:00")
+            self.assertEqual(startup.previous_run(path), "2026-10-07T09:00:00+00:00")
 
     def _deps_step(self, rc: int, payload: dict | None):
         calls = []
@@ -2458,7 +2462,7 @@ class PassTests(unittest.TestCase):
             return rc, json.dumps(payload) if payload is not None else "", "boom"
 
         ctx = make_ctx(run)
-        upkeep.step_deps(ctx)
+        startup.step_deps(ctx)
         return calls, next(s for s in ctx.steps if s["step"] == "deps")
 
     def test_deps_step_prints_the_tool_line_with_its_state_beside_the_stamp(self):
@@ -2485,10 +2489,10 @@ class PassTests(unittest.TestCase):
         look = render({"ran_at": "x", "armed": True, "steps": [step]})
         self.assertIn(f"  deps  {head}\n      1 new / 0 resolved\n", look)
         state = calls[0][calls[0].index("--state") + 1]
-        self.assertEqual(state, str(Path(BASE) / ".claude" / upkeep.DEPS_STATE_NAME))
+        self.assertEqual(state, str(Path(BASE) / ".claude" / startup.DEPS_STATE_NAME))
         listed = calls[0][calls[0].index("--advisories-out") + 1]
         self.assertEqual(
-            listed, str(Path(BASE) / ".claude" / upkeep.DEPS_ADVISORIES_NAME)
+            listed, str(Path(BASE) / ".claude" / startup.DEPS_ADVISORIES_NAME)
         )
 
     def test_deps_is_attention_only_on_a_new_or_a_rated_advisory(self):
@@ -2498,33 +2502,33 @@ class PassTests(unittest.TestCase):
         ]
         old = {"new": [], "resolved": []}
         cases = [
-            ({"findings": unrated, "delta": old}, upkeep.CLEAN),
-            ({"findings": unrated, "delta": {"new": ["a"]}}, upkeep.ATTENTION),
-            ({"findings": [{"id": "c", "severity": "moderate"}]}, upkeep.ATTENTION),
-            ({"findings": [], "delta": None}, upkeep.CLEAN),
+            ({"findings": unrated, "delta": old}, startup.CLEAN),
+            ({"findings": unrated, "delta": {"new": ["a"]}}, startup.ATTENTION),
+            ({"findings": [{"id": "c", "severity": "moderate"}]}, startup.ATTENTION),
+            ({"findings": [], "delta": None}, startup.CLEAN),
             # The advisory list, which `--json` keeps without `--full`: an
             # ignored rated row is no finding, a live one is.
             (
                 {"advisories": [{"severity": "high", "ignored": True}], "delta": old},
-                upkeep.CLEAN,
+                startup.CLEAN,
             ),
             (
                 {"advisories": [{"severity": "high", "ignored": False}], "delta": old},
-                upkeep.ATTENTION,
+                startup.ATTENTION,
             ),
             # A pin whose comment hides its advisories needs a look too.
             (
                 {"findings": [], "delta": old, "mismatched_pins": ["w:4"]},
-                upkeep.ATTENTION,
+                startup.ATTENTION,
             ),
             (
                 {"findings": [], "delta": old, "unchecked_pins": ["w:8"]},
-                upkeep.ATTENTION,
+                startup.ATTENTION,
             ),
             # A stale base image is a newer build waiting to be taken.
             (
                 {"findings": [], "delta": old, "stale_images": ["rust:1 -> @x"]},
-                upkeep.ATTENTION,
+                startup.ATTENTION,
             ),
         ]
         for payload, kind in cases:
@@ -2557,7 +2561,7 @@ class ProgressTests(unittest.TestCase):
         ctx.live = lambda a, b: drawn.append((a, b))
         ctx.clock = lambda: float(next(ticks))
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            with mock.patch.object(upkeep, "BAR_TICK", 60.0):
+            with mock.patch.object(startup, "BAR_TICK", 60.0):
                 result = run_pass(ctx, ("pull", "cli"))
         return drawn, out.getvalue(), result
 
@@ -2568,26 +2572,26 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(
             drawn,
             [
-                ("upkeep: [1/2] pull 2s", "upkeep: overall 4s"),
-                ("upkeep: [2/2] cli 2s", "upkeep: overall 12s"),
+                ("startup: [1/2] pull 2s", "startup: overall 4s"),
+                ("startup: [2/2] cli 2s", "startup: overall 12s"),
                 ("", ""),
             ],
         )
         # Progress never reaches stdout, which stays the report.
         self.assertEqual(out, "")
         self.assertFalse(any(e["failed"] for e in result["log"]))
-        self.assertEqual(upkeep.render_log(result), "")
+        self.assertEqual(startup.render_log(result), "")
 
     def test_a_crashed_step_is_in_the_step_log_above_the_report(self):
         _, _, result = self.run_two(cli_raises=True)
-        log = upkeep.render_log(result)
+        log = startup.render_log(result)
         lines = log.splitlines()
         self.assertEqual(lines[0], "Step log (1 failed)")
         self.assertEqual(lines[1], "  [1/2] pull      2.0s  ok")
         self.assertEqual(lines[2], "  [2/2] cli       2.0s  crashed")
         self.assertIn("upgrade the Claude Code CLI (per-call timeout 60s)", lines[3])
         self.assertIn("step crashed: RuntimeError: brew wedged", lines[4])
-        report = upkeep.with_log(result, "REPORT")
+        report = startup.with_log(result, "REPORT")
         self.assertTrue(report.startswith("Step log") and report.endswith("\n\nREPORT"))
 
     def test_the_step_log_counts_failed_rows_but_not_gated_or_config_ones(self):
@@ -2607,13 +2611,13 @@ class ProgressTests(unittest.TestCase):
         }
         steps = tuple((name, fake(rows)) for name, rows in cases.items())
         ctx = make_ctx(lambda cmd, timeout, cwd=None: (0, "", ""))
-        with mock.patch.object(upkeep, "STEPS", steps):
+        with mock.patch.object(startup, "STEPS", steps):
             result = run_pass(ctx)
         failed = {e["step"]: e["failed"] for e in result["log"]}
         self.assertEqual(
             failed, {"pull": True, "cli": False, "config": False, "parked": True}
         )
-        log = upkeep.render_log(result)
+        log = startup.render_log(result)
         self.assertIn("Step log (2 failed)", log)
         self.assertIn("      pull  git pull failed (failed)", log)
         self.assertNotIn("no PR set", log)
@@ -2621,10 +2625,10 @@ class ProgressTests(unittest.TestCase):
     def test_a_preflight_skip_is_not_a_failed_step(self):
         ctx = make_ctx(lambda cmd, timeout, cwd=None: (0, "", ""))
         with mock.patch.object(
-            upkeep, "preflight_skips", lambda auth: {"prs": "skipped — gh"}
+            startup, "preflight_skips", lambda auth: {"prs": "skipped — gh"}
         ):
             with mock.patch.object(
-                upkeep, "auth_preflight", lambda c, aws: {"gh": "x"}
+                startup, "auth_preflight", lambda c, aws: {"gh": "x"}
             ):
                 ctx.preflight = True
                 result = run_pass(ctx, ("prs",))
@@ -2664,17 +2668,17 @@ class ProgressTests(unittest.TestCase):
         ctx.data["previous_elapsed"] = 230.0
         # A whole pass, shortened to `pull` and `cli`: only a whole pass
         # compares against the stamped total.
-        with mock.patch.object(upkeep, "STEPS", upkeep.STEPS[:2]):
-            with mock.patch.object(upkeep, "BAR_TICK", 60.0):
+        with mock.patch.object(startup, "STEPS", startup.STEPS[:2]):
+            with mock.patch.object(startup, "BAR_TICK", 60.0):
                 result = run_pass(ctx)
         self.assertEqual(
             drawn[0],
             (
-                "upkeep: [1/2] pull ▓░░░░░░░ 2s / ~71s",
-                "upkeep: overall ▓░░░░░░░ 4s / ~3m50s",
+                "startup: [1/2] pull ▓░░░░░░░ 2s / ~71s",
+                "startup: overall ▓░░░░░░░ 4s / ~3m50s",
             ),
         )
-        self.assertEqual(drawn[1][0], "upkeep: [2/2] cli 2s")
+        self.assertEqual(drawn[1][0], "startup: [2/2] cli 2s")
         # The crashed step records no duration for the next pass.
         self.assertEqual(result["durations"], {"pull": 2.0})
         self.assertEqual((result["elapsed"], result["last_elapsed"]), (18.0, 230.0))
@@ -2682,21 +2686,21 @@ class ProgressTests(unittest.TestCase):
 
     def test_the_bar_fills_against_last_time_and_stays_full_past_it(self):
         self.assertEqual(
-            upkeep.bar_line(6, 14, "notifications", 32, 71),
-            "upkeep: [6/14] notifications ▓▓▓▓░░░░ 32s / ~71s",
+            startup.bar_line(6, 14, "notifications", 32, 71),
+            "startup: [6/14] notifications ▓▓▓▓░░░░ 32s / ~71s",
         )
         self.assertEqual(
-            upkeep.bar_line(6, 14, "notifications", 90, 71),
-            "upkeep: [6/14] notifications ▓▓▓▓▓▓▓▓ 90s / ~71s",
+            startup.bar_line(6, 14, "notifications", 90, 71),
+            "startup: [6/14] notifications ▓▓▓▓▓▓▓▓ 90s / ~71s",
         )
         self.assertEqual(
-            upkeep.bar_line(6, 14, "notifications", 32, None),
-            "upkeep: [6/14] notifications 32s",
+            startup.bar_line(6, 14, "notifications", 32, None),
+            "startup: [6/14] notifications 32s",
         )
         # Not full a moment early: the last cell waits for last time's figure.
         self.assertEqual(
-            upkeep.bar_line(6, 14, "notifications", 70, 71),
-            "upkeep: [6/14] notifications ▓▓▓▓▓▓▓░ 70s / ~71s",
+            startup.bar_line(6, 14, "notifications", 70, 71),
+            "startup: [6/14] notifications ▓▓▓▓▓▓▓░ 70s / ~71s",
         )
 
     def test_a_prune_subset_names_no_whole_pass_total(self):
@@ -2710,16 +2714,16 @@ class ProgressTests(unittest.TestCase):
 
     def test_overall_line_fills_against_the_last_total(self):
         self.assertEqual(
-            upkeep.overall_line(70, 230), "upkeep: overall ▓▓▓░░░░░ 1m10s / ~3m50s"
+            startup.overall_line(70, 230), "startup: overall ▓▓▓░░░░░ 1m10s / ~3m50s"
         )
-        self.assertEqual(upkeep.overall_line(70, None), "upkeep: overall 1m10s")
+        self.assertEqual(startup.overall_line(70, None), "startup: overall 1m10s")
 
     def test_the_tty_writer_redraws_two_lines_and_returns_to_the_first(self):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             with mock.patch.object(
-                upkeep.shutil, "get_terminal_size", lambda: os.terminal_size((21, 5))
+                startup.shutil, "get_terminal_size", lambda: os.terminal_size((21, 5))
             ):
-                upkeep.to_tty_lines("step line long and longer", "overall")
+                startup.to_tty_lines("step line long and longer", "overall")
         # Cut one short of the width, so neither line wraps.
         clear = "\r\033[K"
         self.assertEqual(
@@ -2747,16 +2751,16 @@ class ProgressTests(unittest.TestCase):
         clock = iter([0.0] * 3 + [40.0] * 500)
         ctx.clock = lambda: next(clock)
         ctx.data["previous_durations"] = {"pull": 71.0}
-        with mock.patch.object(upkeep, "BAR_TICK", 0.01):
+        with mock.patch.object(startup, "BAR_TICK", 0.01):
             run_pass(ctx, ("pull",))
         self.assertTrue(seen.is_set())
-        self.assertEqual(drawn[0][0], "upkeep: [1/1] pull ░░░░░░░░ 0s / ~71s")
-        self.assertIn("upkeep: [1/1] pull ▓▓▓▓▓░░░ 40s / ~71s", [d[0] for d in drawn])
+        self.assertEqual(drawn[0][0], "startup: [1/1] pull ░░░░░░░░ 0s / ~71s")
+        self.assertIn("startup: [1/1] pull ▓▓▓▓▓░░░ 40s / ~71s", [d[0] for d in drawn])
         self.assertEqual(drawn[-1], ("", ""))
 
     def test_no_live_writer_draws_no_bar(self):
         ctx = make_ctx(lambda cmd, timeout, cwd=None: (0, "", ""))
-        with mock.patch.object(upkeep.threading, "Thread") as thread:
+        with mock.patch.object(startup.threading, "Thread") as thread:
             run_pass(ctx, ("pull",))
         thread.assert_not_called()
 
@@ -2798,12 +2802,12 @@ ITEM_FIXTURE = [
     (
         row("hook-wiring", inert=["a.py", "b.py"]),
         "fix",
-        ["upkeep_fixes.py", "wire", "a.py", "b.py"],
+        ["startup_fixes.py", "wire", "a.py", "b.py"],
     ),
     (
         row("inline-deny", missing=["Bash(python3 -c:*)"]),
         "fix",
-        ["upkeep_fixes.py", "deny", "Bash(python3 -c:*)"],
+        ["startup_fixes.py", "deny", "Bash(python3 -c:*)"],
     ),
     (
         row("allowlist", cruft_rules=["Bash(ls:*)"]),
@@ -2902,20 +2906,20 @@ class ItemTests(unittest.TestCase):
         ]
         for record, words in cases:
             with self.subTest(row=record["step"]):
-                (item,) = upkeep.row_items(record)
+                (item,) = startup.row_items(record)
                 self.assertEqual(item["kind"], "operator")
                 for word in words:
                     self.assertIn(word, item["text"])
 
     def test_linear_sign_in_names_the_key_and_where_to_set_it(self):
-        line, ok = upkeep.auth_line({"gh": None, "linear": "no key", "aws": None})
+        line, ok = startup.auth_line({"gh": None, "linear": "no key", "aws": None})
         self.assertFalse(ok)
         self.assertIn("DROPSET_LINEAR_API_KEY in the shell", line)
 
     def test_every_row_maps_to_its_kind_and_command(self):
         for record, kind, command in ITEM_FIXTURE:
             with self.subTest(row=record["step"], line=record["line"]):
-                items = upkeep.row_items(record)
+                items = startup.row_items(record)
                 if kind is None:
                     self.assertEqual(items, [])
                     continue
@@ -2923,7 +2927,7 @@ class ItemTests(unittest.TestCase):
                 if command is None:
                     self.assertNotIn("command", items[0])
                 else:
-                    tool = command[0] if command[0].endswith(".py") else "upkeep.py"
+                    tool = command[0] if command[0].endswith(".py") else "startup.py"
                     rest = command[1:] if command[0].endswith(".py") else command
                     self.assertEqual(
                         items[0]["command"],
@@ -2931,11 +2935,11 @@ class ItemTests(unittest.TestCase):
                     )
 
     def test_every_failed_retry_names_a_step_the_cli_accepts(self):
-        steps = {name for name, _ in upkeep.STEPS}
-        rows = set(upkeep.ROW_STEP) | {r["step"] for r, _, _ in ITEM_FIXTURE}
+        steps = {name for name, _ in startup.STEPS}
+        rows = set(startup.ROW_STEP) | {r["step"] for r, _, _ in ITEM_FIXTURE}
         for name in sorted(rows - {"planning document"}):
             with self.subTest(row=name):
-                items = upkeep.row_items(row(name, ok=False))
+                items = startup.row_items(row(name, ok=False))
                 if not items or items[0]["kind"] != "failed":
                     continue
                 self.assertIn(items[0]["command"][-1], steps)
@@ -2945,14 +2949,14 @@ class ItemTests(unittest.TestCase):
             return 0, "  TOTAL to free: 900.0 MB\n", ""
 
         ctx = make_ctx(run)
-        upkeep.step_purge(ctx)
+        startup.step_purge(ctx)
         ctx.data["open_branches"] = ["eng-1"]
-        upkeep.step_purge(ctx)
+        startup.step_purge(ctx)
         first, second = ctx.steps
         self.assertEqual((first["protected"], second["protected"]), (False, True))
         self.assertIn("--protected-branch", second["apply_args"])
-        self.assertEqual(upkeep.row_items(first), [])
-        self.assertEqual(upkeep.row_items(second)[0]["kind"], "fix")
+        self.assertEqual(startup.row_items(first), [])
+        self.assertEqual(startup.row_items(second)[0]["kind"], "fix")
 
     MANIFEST = (
         "purge-conversations — dry run (nothing deleted)\n\n"
@@ -2978,7 +2982,7 @@ class ItemTests(unittest.TestCase):
                 (state / name).write_text("x\n", encoding="utf-8")
             ctx = make_ctx(run, lookup=lookup)
             ctx.base = Path(tmp)
-            upkeep.step_purge(ctx)
+            startup.step_purge(ctx)
         return ctx.steps[0], calls[0]
 
     def test_the_purge_passes_only_the_resolved_marker_numbers(self):
@@ -3012,7 +3016,7 @@ class ItemTests(unittest.TestCase):
 
     def test_a_disk_fix_runs_through_the_item_runner_by_its_id(self):
         fix = {"kind": "fix", "text": "uv: 6 GB", "fixes": [["uv-clean", None]]}
-        items = upkeep.analyst_items(
+        items = startup.auditor_items(
             [
                 row("board", flags=["one"]),
                 row("disk", buckets=[{"kind": "operator", "text": "TM"}, fix]),
@@ -3021,7 +3025,7 @@ class ItemTests(unittest.TestCase):
         self.assertEqual([i["kind"] for i in items], ["hand", "operator", "fix"])
         self.assertEqual(
             items[2]["command"],
-            ["python3", ".claude/tools/upkeep_fixes.py", "disk", "3"],
+            ["python3", ".claude/tools/startup_fixes.py", "disk", "3"],
         )
         self.assertEqual(items[2]["fixes"], [["uv-clean", None]])
         self.assertEqual(items[2]["text"], "disk: uv: 6 GB")
@@ -3039,7 +3043,7 @@ class ItemTests(unittest.TestCase):
             return 0, json.dumps(report), ""
 
         ctx = make_ctx(run)
-        upkeep.step_disk(ctx)
+        startup.step_disk(ctx)
         (step,) = ctx.steps
         self.assertEqual(step["kind"], "attention")
         self.assertEqual(step["buckets"], report["items"])
@@ -3049,21 +3053,21 @@ class ItemTests(unittest.TestCase):
         ctx = make_ctx(
             lambda cmd, timeout, cwd=None: (0, '{"headline": "D", "items": []}', "")
         )
-        upkeep.step_disk(ctx)
+        startup.step_disk(ctx)
         self.assertEqual(ctx.steps[0]["kind"], "clean")
         ctx = make_ctx(lambda cmd, timeout, cwd=None: (1, "", "Traceback"))
-        upkeep.step_disk(ctx)
+        startup.step_disk(ctx)
         self.assertFalse(ctx.steps[0]["ok"])
         # Every probe timed out: no bucket, but never a clean disk.
         timed_out = '{"headline": "D", "items": [], "unavailable": 12}'
         ctx = make_ctx(lambda cmd, timeout, cwd=None: (0, timed_out, ""))
-        upkeep.step_disk(ctx)
+        startup.step_disk(ctx)
         self.assertEqual(ctx.steps[0]["kind"], "attention")
         self.assertIn("12 probe(s) unavailable", ctx.steps[0]["line"])
-        self.assertEqual(upkeep.row_items(ctx.steps[0]), [])
+        self.assertEqual(startup.row_items(ctx.steps[0]), [])
 
     def test_items_are_numbered_in_record_order(self):
-        items = upkeep.analyst_items(
+        items = startup.auditor_items(
             [
                 row("board", flags=["one", "two"]),
                 row("pull", ok=False),
@@ -3078,21 +3082,21 @@ class ItemTests(unittest.TestCase):
         self.assertEqual(items[0]["text"], "board: one")
 
     def test_the_item_list_prints_aligned_and_nests_detail_in_the_doc(self):
-        items = upkeep.analyst_items(
+        items = startup.auditor_items(
             [
                 row("hook-wiring", inert=["a.py"]),
                 row("rate-ceiling", "3 rates", kind="attention", findings=["set X"]),
             ]
         )
         self.assertEqual(
-            upkeep.item_lines(items, doc=False),
+            startup.item_lines(items, doc=False),
             [
                 "1.  fix       hook-wiring: 1 guard(s) cannot fire",
                 "2.  operator  rate-ceiling: 3 rates",
             ],
         )
         self.assertEqual(
-            upkeep.item_lines(items, doc=True),
+            startup.item_lines(items, doc=True),
             [
                 "1. fix: hook-wiring: 1 guard(s) cannot fire",
                 "   - a.py",
@@ -3100,7 +3104,7 @@ class ItemTests(unittest.TestCase):
                 "   - set X",
             ],
         )
-        self.assertEqual(upkeep.item_lines([], doc=False), ["nothing"])
+        self.assertEqual(startup.item_lines([], doc=False), ["nothing"])
 
 
 class RecheckTests(unittest.TestCase):
@@ -3112,13 +3116,13 @@ class RecheckTests(unittest.TestCase):
             {"row": "auth"},
         ]
         self.assertEqual(
-            upkeep.recheck_steps(items), ("prs", "board", "prune", "checks")
+            startup.recheck_steps(items), ("prs", "board", "prune", "checks")
         )
-        self.assertIsNone(upkeep.item_step("planning document"))
-        self.assertEqual(upkeep.recheck_steps([{"row": "auth"}]), ())
+        self.assertIsNone(startup.item_step("planning document"))
+        self.assertEqual(startup.recheck_steps([{"row": "auth"}]), ())
 
     def test_each_ticked_item_reads_open_cleared_or_unchecked(self):
-        ticked = upkeep.analyst_items(
+        ticked = startup.auditor_items(
             [
                 row("hook-wiring", inert=["a.py", "b.py"]),
                 row("allowlist", cruft_rules=["Bash(x:*)", "Bash(y:*)"]),
@@ -3133,7 +3137,7 @@ class RecheckTests(unittest.TestCase):
             row("allowlist", cruft_rules=["Bash(y:*)"]),
             row("disk", buckets=[{"kind": "fix", "text": "uv: 2 GB", "fixes": [1]}]),
         ]
-        verdicts = upkeep.recheck_verdicts(ticked, rows)
+        verdicts = startup.recheck_verdicts(ticked, rows)
         self.assertEqual(
             [(v["row"], v["status"]) for v in verdicts],
             [
@@ -3145,12 +3149,12 @@ class RecheckTests(unittest.TestCase):
             ],
         )
         self.assertEqual(verdicts[0]["now"], "hook-wiring: 1 guard(s) cannot fire")
-        lines = upkeep.recheck_lines(verdicts)
+        lines = startup.recheck_lines(verdicts)
         self.assertEqual(lines[1], "2.  cleared    allowlist: remove Bash(x:*)")
         self.assertEqual(lines[-1], "4 of 5 still open or unchecked")
 
     def test_a_row_not_recorded_healthy_leaves_its_items_unchecked(self):
-        ticked = upkeep.analyst_items(
+        ticked = startup.auditor_items(
             [
                 row("hook-wiring", inert=["a.py"]),
                 row("board", flags=["one"]),
@@ -3164,20 +3168,20 @@ class RecheckTests(unittest.TestCase):
             row("board", gated=True),
             row("disk", ok=False),
         ]
-        verdicts = upkeep.recheck_verdicts(ticked, rows)
+        verdicts = startup.recheck_verdicts(ticked, rows)
         self.assertEqual([v["status"] for v in verdicts], ["unchecked"] * 3)
-        self.assertEqual(upkeep.recheck_verdicts(ticked, [])[0]["status"], "unchecked")
+        self.assertEqual(startup.recheck_verdicts(ticked, [])[0]["status"], "unchecked")
 
     def test_a_ticked_failed_row_that_fails_again_is_open(self):
-        ticked = upkeep.analyst_items([row("cost", ok=False)])
+        ticked = startup.auditor_items([row("cost", ok=False)])
         self.assertEqual(ticked[0]["kind"], "failed")
-        (again,) = upkeep.recheck_verdicts(ticked, [row("cost", "y", ok=False)])
+        (again,) = startup.recheck_verdicts(ticked, [row("cost", "y", ok=False)])
         self.assertEqual((again["status"], again["now"]), ("open", "cost: y"))
-        (fixed,) = upkeep.recheck_verdicts(ticked, [row("cost")])
+        (fixed,) = startup.recheck_verdicts(ticked, [row("cost")])
         self.assertEqual(fixed["status"], "cleared")
 
     def test_a_figure_names_the_item_outside_the_count_rows(self):
-        ticked = upkeep.analyst_items(
+        ticked = startup.auditor_items(
             [
                 row("board", flags=["ENG-1 stale"]),
                 row("convention-refs", "2 dangling", dangling=["a.md", "b.md"]),
@@ -3187,7 +3191,7 @@ class RecheckTests(unittest.TestCase):
             row("board", flags=["ENG-2 stale"]),
             row("convention-refs", "1 dangling", dangling=["b.md"]),
         ]
-        verdicts = upkeep.recheck_verdicts(ticked, rows)
+        verdicts = startup.recheck_verdicts(ticked, rows)
         # Another issue's flag is not this one; a shared detail name is.
         self.assertEqual([v["status"] for v in verdicts], ["cleared", "open"])
 
@@ -3214,9 +3218,9 @@ class BriefTests(unittest.TestCase):
         }
 
     def test_the_terminal_print_has_two_blocks_and_no_items(self):
-        text = upkeep.render_brief(self.result())
+        text = startup.render_brief(self.result())
         blocks = text.split("\n\n")
-        self.assertTrue(blocks[0].startswith("Upkeep 12-09 "))
+        self.assertTrue(blocks[0].startswith("Startup 12-09 "))
         self.assertEqual(blocks[1], "Sign-ins")
         self.assertEqual(
             blocks[2],
@@ -3229,7 +3233,7 @@ class BriefTests(unittest.TestCase):
         self.assertEqual(len(blocks), 5)
         # No item block, DONE or CLEAN block, and no parked line.
         for gone in (
-            "For the analyst",
+            "For the auditor",
             "hook-wiring",
             "DONE",
             "CLEAN",
@@ -3239,21 +3243,21 @@ class BriefTests(unittest.TestCase):
             self.assertNotIn(gone, text)
 
     def test_the_document_copy_keeps_the_items(self):
-        blocks = upkeep.render_brief(self.result(), doc=True).split("\n\n")
-        self.assertEqual(blocks[5], "**For the analyst**")
+        blocks = startup.render_brief(self.result(), doc=True).split("\n\n")
+        self.assertEqual(blocks[5], "**For the auditor**")
         self.assertIn("1. operator: aws down", blocks[6])
         self.assertIn("2. fix: hook-wiring: 1 guard(s) cannot fire", blocks[6])
 
     def test_bold_on_a_terminal_and_markdown_bold_in_the_doc(self):
-        tty = upkeep.render_brief(self.result(), bold=upkeep.terminal_bold)
+        tty = startup.render_brief(self.result(), bold=startup.terminal_bold)
         self.assertIn("\033[1mSign-ins\033[0m", tty)
         self.assertNotIn("**", tty)
-        doc = upkeep.defang(upkeep.render_brief(self.result(), doc=True))
-        for heading in ("**Sign-ins**", "**Cost**", "**For the analyst**"):
+        doc = startup.defang(startup.render_brief(self.result(), doc=True))
+        for heading in ("**Sign-ins**", "**Cost**", "**For the auditor**"):
             self.assertIn(f"\n{heading}\n", doc)
-        # The doc copy is still readable by the analyst's section read.
-        spliced = upkeep.splice_section("# Planning\n", upkeep.REPORT_HEADING, doc)
-        self.assertIn("**For the analyst**", spliced)
+        # The doc copy is still readable by the auditor's section read.
+        spliced = startup.splice_section("# Planning\n", startup.REPORT_HEADING, doc)
+        self.assertIn("**For the auditor**", spliced)
 
     def test_a_successful_credits_read_prints_the_block_in_both_copies(self):
         result = self.result()
@@ -3272,11 +3276,11 @@ class BriefTests(unittest.TestCase):
                 },
             )
         )
-        text = upkeep.render_brief(result)
+        text = startup.render_brief(result)
         for want in ("CREDITS", "$4,000 of $5,000", "$1,000", "2027-06-30"):
             self.assertIn(want, text)
-        doc = upkeep.defang(upkeep.render_brief(result, doc=True))
-        spliced = upkeep.splice_section("# Planning\n", upkeep.REPORT_HEADING, doc)
+        doc = startup.defang(startup.render_brief(result, doc=True))
+        spliced = startup.splice_section("# Planning\n", startup.REPORT_HEADING, doc)
         for want in ("CREDITS", "- left $4,000 of $5,000", "- expires 2027-06-30"):
             self.assertIn(want, spliced)
 
@@ -3287,16 +3291,16 @@ class BriefTests(unittest.TestCase):
         )
         self.assertIn(
             "- GitHub: Ok; gh token lacks notifications",
-            upkeep.render_brief(result),
+            startup.render_brief(result),
         )
 
     def test_sign_ins_never_probed_say_not_checked(self):
-        text = upkeep.render_brief({"ran_at": "t", "armed": False, "steps": []})
+        text = startup.render_brief({"ran_at": "t", "armed": False, "steps": []})
         self.assertIn("- AWS: not checked\n- GitHub: not checked", text)
-        doc = upkeep.render_brief(
+        doc = startup.render_brief(
             {"ran_at": "t", "armed": False, "steps": []}, doc=True
         )
-        self.assertTrue(doc.endswith("**For the analyst**\n\n- nothing"))
+        self.assertTrue(doc.endswith("**For the auditor**\n\n- nothing"))
 
 
 class PreflightTests(unittest.TestCase):
@@ -3351,20 +3355,20 @@ class PreflightTests(unittest.TestCase):
     def test_a_timed_out_gh_reads_as_a_timeout(self):
         run, _ = self.fake(gh_rc=124)
         with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
-            auth = upkeep.auth_preflight(make_ctx(run))
+            auth = startup.auth_preflight(make_ctx(run))
         self.assertIn("timed out after 15s", auth["gh"])
 
     def test_a_missing_linear_key_and_an_expired_aws_session_skip_their_steps(self):
         run, _ = self.fake(aws_rc=255)
         env = {k: v for k, v in os.environ.items() if k != "DROPSET_LINEAR_API_KEY"}
         with mock.patch.dict(os.environ, env, clear=True):
-            auth = upkeep.auth_preflight(make_ctx(run))
+            auth = startup.auth_preflight(make_ctx(run))
         self.assertIn("DROPSET_LINEAR_API_KEY is unset", auth["linear"])
         self.assertIn("expired", auth["aws"])
         # AWS gates no whole step: the reconcile is skipped inside `step_cost`.
         # The prune reads status from Linear, so it skips too, fail closed.
         self.assertEqual(
-            set(upkeep.preflight_skips(auth)),
+            set(startup.preflight_skips(auth)),
             {"board", "prune", "parked", "planning"},
         )
 
@@ -3387,21 +3391,21 @@ class PreflightTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
             ctx = make_ctx(run)
             ctx.preflight = True
-            run_pass(ctx, upkeep.PRUNE_STEPS)
+            run_pass(ctx, startup.PRUNE_STEPS)
         self.assertFalse([c for c in calls if c[0] == "aws"])
         self.assertNotIn("AWS", ctx.steps[0]["line"])
 
     def test_gh_is_probed_for_the_active_account_only(self):
         run, calls = self.fake()
         with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
-            upkeep.auth_preflight(make_ctx(run), aws=False)
+            startup.auth_preflight(make_ctx(run), aws=False)
         self.assertIn(["gh", "auth", "status", "--active"], calls)
 
     def test_the_aws_probe_honors_the_configured_profile(self):
         run, calls = self.fake()
         dev_config_fixture.use(self, {"aws.profile": "ops"})
         with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
-            upkeep.auth_preflight(make_ctx(run))
+            startup.auth_preflight(make_ctx(run))
         aws = next(c for c in calls if c[0] == "aws")
         self.assertEqual(aws[-2:], ["--profile", "ops"])
 
@@ -3410,7 +3414,7 @@ class PreflightTests(unittest.TestCase):
         run, calls = self.fake()
         dev_config_fixture.use(self, {"node.deployed": "yes"})
         with mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}):
-            found = upkeep.auth_preflight(make_ctx(run))
+            found = startup.auth_preflight(make_ctx(run))
         self.assertFalse([c for c in calls if c[0] == "aws"])
         self.assertIn("node.deployed", found["aws"])
 
@@ -3535,39 +3539,45 @@ class InteractiveRefreshTests(unittest.TestCase):
     def test_prompts_are_enabled_for_the_child(self):
         done = mock.Mock(returncode=0)
         with mock.patch.dict(os.environ, {"GH_PROMPT_DISABLED": "1"}):
-            with mock.patch.object(upkeep.subprocess, "run", return_value=done) as r:
-                self.assertEqual(upkeep.interactive_refresh(self.ARGV), 0)
+            with mock.patch.object(startup.subprocess, "run", return_value=done) as r:
+                self.assertEqual(startup.interactive_refresh(self.ARGV), 0)
         self.assertNotIn("GH_PROMPT_DISABLED", r.call_args.kwargs["env"])
-        self.assertEqual(r.call_args.kwargs["timeout"], upkeep.TIMEOUT_REFRESH)
+        self.assertEqual(r.call_args.kwargs["timeout"], startup.TIMEOUT_REFRESH)
 
     def test_each_failure_is_an_exit_code_never_a_raise(self):
         cases = [
-            (upkeep.subprocess.TimeoutExpired(self.ARGV, 1), 124),
+            (startup.subprocess.TimeoutExpired(self.ARGV, 1), 124),
             (KeyboardInterrupt(), 130),
             (FileNotFoundError("gh"), 127),
         ]
         for exc, code in cases:
-            with mock.patch.object(upkeep.subprocess, "run", side_effect=exc):
-                self.assertEqual(upkeep.interactive_refresh(self.ARGV), code)
+            with mock.patch.object(startup.subprocess, "run", side_effect=exc):
+                self.assertEqual(startup.interactive_refresh(self.ARGV), code)
 
 
 class WriteReportTests(unittest.TestCase):
     def test_the_report_is_made_safe_spliced_and_written(self):
         posted = {}
         doc = "# Planning\n\nintro\n"
-        saved = (planning_doc.fetch, upkeep.linear_api.post, upkeep.linear_api.env_var)
+        saved = (
+            planning_doc.fetch,
+            startup.linear_api.post,
+            startup.linear_api.env_var,
+        )
         planning_doc.fetch = lambda key, doc_id: ("Planning", doc)
 
         def post(key, query, variables, **kw):
             posted.update(variables)
             return {"documentUpdate": {"success": True}}
 
-        upkeep.linear_api.post = post
-        upkeep.linear_api.env_var = lambda name, **kw: "x"
+        startup.linear_api.post = post
+        startup.linear_api.env_var = lambda name, **kw: "x"
         try:
-            upkeep.write_report("- allowlist: settings.local.json flagged `Bash(rm:*)`")
+            startup.write_report(
+                "- allowlist: settings.local.json flagged `Bash(rm:*)`"
+            )
         finally:
-            planning_doc.fetch, upkeep.linear_api.post, upkeep.linear_api.env_var = (
+            planning_doc.fetch, startup.linear_api.post, startup.linear_api.env_var = (
                 saved
             )
         content = posted["content"]
@@ -3580,15 +3590,15 @@ class WriteReportTests(unittest.TestCase):
 
 class CliTests(unittest.TestCase):
     def setUp(self):
-        self.saved = (upkeep.check_base, upkeep.run_pass, upkeep.write_report)
+        self.saved = (startup.check_base, startup.run_pass, startup.write_report)
 
     def tearDown(self):
-        upkeep.check_base, upkeep.run_pass, upkeep.write_report = self.saved
+        startup.check_base, startup.run_pass, startup.write_report = self.saved
 
     def test_a_refused_base_exits_two(self):
-        upkeep.check_base = lambda run, cwd: (None, [], "not the base")
+        startup.check_base = lambda run, cwd: (None, [], "not the base")
         with contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(upkeep.run(["upkeep.py", "run"]), 2)
+            self.assertEqual(startup.run(["startup.py", "run"]), 2)
         self.assertIn("refused", err.getvalue())
 
     def test_the_daily_pass_always_dismisses_and_prune_only_under_apply(self):
@@ -3598,19 +3608,19 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
-            upkeep.write_report = lambda report: None
+            startup.check_base = lambda run, cwd: (base, [], "")
+            startup.write_report = lambda report: None
             seen = []
 
             def fake_pass(ctx, only=None):
                 seen.append((ctx.armed, ctx.dismiss))
                 return {"ran_at": "t", "armed": ctx.armed, "steps": []}
 
-            upkeep.run_pass = fake_pass
+            startup.run_pass = fake_pass
             invocations = (["run", "--no-doc"], ["prune"], ["prune", "--apply"])
             with contextlib.redirect_stdout(io.StringIO()):
                 for argv in invocations:
-                    upkeep.run(["upkeep.py", *argv])
+                    startup.run(["startup.py", *argv])
         self.assertEqual(seen, [(False, True), (False, False), (True, True)])
 
     def test_the_retired_env_names_arm_nothing(self):
@@ -3620,19 +3630,19 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
-            upkeep.write_report = lambda report: None
+            startup.check_base = lambda run, cwd: (base, [], "")
+            startup.write_report = lambda report: None
             seen = []
 
             def fake_pass(ctx, only=None):
                 seen.append(ctx.armed)
                 return {"ran_at": "t", "armed": ctx.armed, "steps": []}
 
-            upkeep.run_pass = fake_pass
-            env = {"DROPSET_UPKEEP_ARMED": "1", "DROPSET_SKIP_UPKEEP": "1"}
+            startup.run_pass = fake_pass
+            env = {"DROPSET_STARTUP_ARMED": "1", "DROPSET_SKIP_STARTUP": "1"}
             with mock.patch.dict(os.environ, env):
                 with contextlib.redirect_stdout(io.StringIO()):
-                    upkeep.run(["upkeep.py", "run", "--no-doc"])
+                    startup.run(["startup.py", "run", "--no-doc"])
         self.assertEqual(seen, [False])
         run = FakeRun()
         with mock.patch.dict(os.environ, env):
@@ -3645,50 +3655,52 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
-            upkeep.run_pass = lambda ctx: {"ran_at": "t", "armed": False, "steps": []}
-            upkeep.write_report = lambda report: None
+            startup.check_base = lambda run, cwd: (base, [], "")
+            startup.run_pass = lambda ctx: {"ran_at": "t", "armed": False, "steps": []}
+            startup.write_report = lambda report: None
             with contextlib.redirect_stdout(io.StringIO()):
-                upkeep.run(["upkeep.py", "run"])
-            self.assertTrue(upkeep.stamp_path(base).exists())
+                startup.run(["startup.py", "run"])
+            self.assertTrue(startup.stamp_path(base).exists())
 
     def test_the_stamp_carries_parked_counts_to_the_next_pass(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
-            upkeep.write_report = lambda report: None
-            upkeep.write_stamp(base, datetime.now(timezone.utc), False, {"x": 1})
+            startup.check_base = lambda run, cwd: (base, [], "")
+            startup.write_report = lambda report: None
+            startup.write_stamp(base, datetime.now(timezone.utc), False, {"x": 1})
             seen = []
 
             def fake_pass(ctx):
                 seen.append(ctx.data["previous_parked"])
                 return {"ran_at": "t", "armed": False, "steps": [], "parked": PARKED}
 
-            upkeep.run_pass = fake_pass
+            startup.run_pass = fake_pass
             with contextlib.redirect_stdout(io.StringIO()):
-                upkeep.run(["upkeep.py", "run"])
+                startup.run(["startup.py", "run"])
             self.assertEqual(seen, [{"x": 1}])
-            self.assertEqual(upkeep.previous_parked(upkeep.stamp_path(base)), PARKED)
+            self.assertEqual(startup.previous_parked(startup.stamp_path(base)), PARKED)
 
     def test_a_failed_parked_read_keeps_the_last_good_counts(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
-            upkeep.write_report = lambda report: None
-            upkeep.write_stamp(base, datetime.now(timezone.utc), False, {"x": 1})
-            upkeep.run_pass = lambda ctx: {"ran_at": "t", "armed": False, "steps": []}
+            startup.check_base = lambda run, cwd: (base, [], "")
+            startup.write_report = lambda report: None
+            startup.write_stamp(base, datetime.now(timezone.utc), False, {"x": 1})
+            startup.run_pass = lambda ctx: {"ran_at": "t", "armed": False, "steps": []}
             with contextlib.redirect_stdout(io.StringIO()):
-                upkeep.run(["upkeep.py", "run"])
-            self.assertEqual(upkeep.previous_parked(upkeep.stamp_path(base)), {"x": 1})
+                startup.run(["startup.py", "run"])
+            self.assertEqual(
+                startup.previous_parked(startup.stamp_path(base)), {"x": 1}
+            )
 
     def test_the_stamp_carries_durations_to_the_next_pass(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
-            upkeep.write_report = lambda report: None
+            startup.check_base = lambda run, cwd: (base, [], "")
+            startup.write_report = lambda report: None
             seen = []
 
             def fake_pass(ctx):
@@ -3707,10 +3719,10 @@ class CliTests(unittest.TestCase):
                     "elapsed": 250.0,
                 }
 
-            upkeep.run_pass = fake_pass
+            startup.run_pass = fake_pass
             with contextlib.redirect_stdout(io.StringIO()):
-                upkeep.run(["upkeep.py", "run"])
-                upkeep.run(["upkeep.py", "run"])
+                startup.run(["startup.py", "run"])
+                startup.run(["startup.py", "run"])
         self.assertEqual(seen, [(True, {}, None), (True, {"pull": 3.2}, 250.0)])
 
     def test_a_non_tty_stderr_draws_no_bar(self):
@@ -3719,7 +3731,7 @@ class CliTests(unittest.TestCase):
             (base / ".claude").mkdir()
             ctx = make_ctx(lambda cmd, timeout, cwd=None: (0, "", ""))
             with contextlib.redirect_stderr(io.StringIO()):
-                upkeep.wire_terminal(ctx, base)
+                startup.wire_terminal(ctx, base)
         self.assertTrue(ctx.preflight)
         # Off a terminal no progress at all: no lines, no refresh chatter.
         self.assertIsNone(ctx.live)
@@ -3733,140 +3745,142 @@ class CliTests(unittest.TestCase):
                     {"durations": {"pull": "x", "cli": True, "prs": 4}, "elapsed": "y"}
                 )
             )
-            self.assertEqual(upkeep.previous_timing(path), ({"prs": 4.0}, None))
-            self.assertEqual(upkeep.previous_timing(Path(d) / "absent"), ({}, None))
+            self.assertEqual(startup.previous_timing(path), ({"prs": 4.0}, None))
+            self.assertEqual(startup.previous_timing(Path(d) / "absent"), ({}, None))
 
     def test_a_stamp_without_counts_reads_as_no_previous(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            self.assertIsNone(upkeep.previous_parked(upkeep.stamp_path(base)))
-            upkeep.write_stamp(base, datetime.now(timezone.utc), False)
-            self.assertIsNone(upkeep.previous_parked(upkeep.stamp_path(base)))
+            self.assertIsNone(startup.previous_parked(startup.stamp_path(base)))
+            startup.write_stamp(base, datetime.now(timezone.utc), False)
+            self.assertIsNone(startup.previous_parked(startup.stamp_path(base)))
 
     def test_no_doc_json_prints_the_result_without_stamping(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
-            upkeep.run_pass = lambda ctx: {"ran_at": "t", "armed": False, "steps": []}
-            upkeep.write_report = lambda report: self.fail("doc write not skipped")
+            startup.check_base = lambda run, cwd: (base, [], "")
+            startup.run_pass = lambda ctx: {"ran_at": "t", "armed": False, "steps": []}
+            startup.write_report = lambda report: self.fail("doc write not skipped")
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(
-                    upkeep.run(["upkeep.py", "run", "--no-doc", "--json"]), 0
+                    startup.run(["startup.py", "run", "--no-doc", "--json"]), 0
                 )
             self.assertEqual(json.loads(out.getvalue())["ran_at"], "t")
-            self.assertFalse(upkeep.stamp_path(base).exists())
+            self.assertFalse(startup.stamp_path(base).exists())
 
     def test_a_failed_doc_write_is_reported_on_stdout(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
-            upkeep.run_pass = lambda ctx: {"ran_at": "t", "armed": False, "steps": []}
+            startup.check_base = lambda run, cwd: (base, [], "")
+            startup.run_pass = lambda ctx: {"ran_at": "t", "armed": False, "steps": []}
 
             def boom(report):
                 raise RuntimeError("Linear down")
 
-            upkeep.write_report = boom
+            startup.write_report = boom
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                upkeep.run(["upkeep.py", "run"])
+                startup.run(["startup.py", "run"])
             # A failed write is a `failed` item, its retry the whole pass: in
             # the items file, never in the terminal print.
-            self.assertNotIn("For the analyst", out.getvalue())
-            self.assertFalse(upkeep.stamp_path(base).exists())
-            written = json.loads(upkeep.items_path(base).read_text())
+            self.assertNotIn("For the auditor", out.getvalue())
+            self.assertFalse(startup.stamp_path(base).exists())
+            written = json.loads(startup.items_path(base).read_text())
             self.assertEqual(
                 written["items"][0]["text"],
                 "planning document: not written: Linear down",
             )
             self.assertEqual(
                 written["items"][0]["command"],
-                ["python3", ".claude/tools/upkeep.py", "run"],
+                ["python3", ".claude/tools/startup.py", "run"],
             )
 
     def test_all_prints_the_full_report(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
-            upkeep.run_pass = lambda ctx: {"ran_at": "t", "armed": False, "steps": []}
+            startup.check_base = lambda run, cwd: (base, [], "")
+            startup.run_pass = lambda ctx: {"ran_at": "t", "armed": False, "steps": []}
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                upkeep.run(["upkeep.py", "run", "--no-doc", "--all"])
+                startup.run(["startup.py", "run", "--no-doc", "--all"])
             self.assertIn("CLEAN (0): none", out.getvalue())
-            self.assertNotIn("For the analyst", out.getvalue())
+            self.assertNotIn("For the auditor", out.getvalue())
             # A preview leaves the day's item list alone, as it does the stamp.
-            self.assertFalse(upkeep.items_path(base).exists())
+            self.assertFalse(startup.items_path(base).exists())
 
     def test_step_runs_one_step_after_what_it_reads_from(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
+            startup.check_base = lambda run, cwd: (base, [], "")
             seen = []
 
             def fake_pass(ctx, only=None):
                 seen.append(only)
                 return {"ran_at": "t", "armed": False, "steps": []}
 
-            upkeep.run_pass = fake_pass
-            upkeep.write_report = lambda report: self.fail("a step wrote the doc")
+            startup.run_pass = fake_pass
+            startup.write_report = lambda report: self.fail("a step wrote the doc")
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(upkeep.run(["upkeep.py", "step", "prune"]), 0)
-                upkeep.run(["upkeep.py", "step", "cost"])
+                self.assertEqual(startup.run(["startup.py", "step", "prune"]), 0)
+                startup.run(["startup.py", "step", "cost"])
             self.assertEqual(seen, [("prs", "board", "prune"), ("cost",)])
-            self.assertFalse(upkeep.stamp_path(base).exists())
-            self.assertFalse(upkeep.items_path(base).exists())
+            self.assertFalse(startup.stamp_path(base).exists())
+            self.assertFalse(startup.items_path(base).exists())
 
     def test_recheck_reruns_unarmed_and_leaves_the_item_list_alone(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
-            upkeep.write_report = lambda report: self.fail("a recheck wrote the doc")
+            startup.check_base = lambda run, cwd: (base, [], "")
+            startup.write_report = lambda report: self.fail("a recheck wrote the doc")
             seen = []
 
             def fake_pass(ctx, only=None):
                 seen.append((only, ctx.armed, ctx.dismiss))
                 return {"ran_at": "t", "armed": False, "steps": [row("board")]}
 
-            upkeep.run_pass = fake_pass
+            startup.run_pass = fake_pass
             # No item list yet: refused, nothing run.
             with contextlib.redirect_stderr(io.StringIO()) as err:
-                self.assertEqual(upkeep.run(["upkeep.py", "recheck", "1"]), 2)
+                self.assertEqual(startup.run(["startup.py", "recheck", "1"]), 2)
             self.assertIn("no item list", err.getvalue())
             listed = {
                 "ran_at": "t",
-                "items": upkeep.analyst_items([row("board", flags=["one"])]),
+                "items": startup.auditor_items([row("board", flags=["one"])]),
             }
             body = json.dumps(listed)
-            upkeep.items_path(base).write_text(body, encoding="utf-8")
+            startup.items_path(base).write_text(body, encoding="utf-8")
             with contextlib.redirect_stderr(io.StringIO()) as err:
-                self.assertEqual(upkeep.run(["upkeep.py", "recheck", "7"]), 2)
+                self.assertEqual(startup.run(["startup.py", "recheck", "7"]), 2)
             self.assertIn("no item [7]", err.getvalue())
             self.assertEqual(seen, [])
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(upkeep.run(["upkeep.py", "recheck", "1", "--json"]), 0)
+                self.assertEqual(
+                    startup.run(["startup.py", "recheck", "1", "--json"]), 0
+                )
             # Armed by the config, a re-check still neither prunes nor dismisses.
             self.assertEqual(seen, [(("prs", "board", "prune"), False, False)])
             (verdict,) = json.loads(out.getvalue())
             self.assertEqual((verdict["id"], verdict["status"]), (1, "cleared"))
-            self.assertEqual(upkeep.items_path(base).read_text("utf-8"), body)
-            self.assertFalse(upkeep.stamp_path(base).exists())
+            self.assertEqual(startup.items_path(base).read_text("utf-8"), body)
+            self.assertFalse(startup.stamp_path(base).exists())
 
     def test_tick_labels_subcommand_prints_each_stored_item_label(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
+            startup.check_base = lambda run, cwd: (base, [], "")
             with contextlib.redirect_stderr(io.StringIO()) as err:
-                self.assertEqual(upkeep.run(["upkeep.py", "tick-labels"]), 2)
+                self.assertEqual(startup.run(["startup.py", "tick-labels"]), 2)
             self.assertIn("no item list", err.getvalue())
-            items = upkeep.analyst_items([row("board", flags=["one"])])
+            items = startup.auditor_items([row("board", flags=["one"])])
             body = json.dumps({"ran_at": "t", "items": items})
-            upkeep.items_path(base).write_text(body, encoding="utf-8")
+            startup.items_path(base).write_text(body, encoding="utf-8")
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(upkeep.run(["upkeep.py", "tick-labels"]), 0)
+                self.assertEqual(startup.run(["startup.py", "tick-labels"]), 0)
             got = json.loads(out.getvalue())
             self.assertEqual([g["id"] for g in got], [i["id"] for i in items])
             self.assertEqual(got[0]["label"], items[0]["row"])
@@ -3875,25 +3889,25 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
-            upkeep.run_pass = lambda ctx: self.fail("a stamped day ran again")
-            upkeep.write_stamp(base, datetime.now(timezone.utc), False)
+            startup.check_base = lambda run, cwd: (base, [], "")
+            startup.run_pass = lambda ctx: self.fail("a stamped day ran again")
+            startup.write_stamp(base, datetime.now(timezone.utc), False)
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(upkeep.run(["upkeep.py", "run", "--if-stale"]), 0)
+                self.assertEqual(startup.run(["startup.py", "run", "--if-stale"]), 0)
             self.assertIn("already ran today", out.getvalue())
 
     def test_fold_stamp_writes_and_fold_today_reads_it(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
-            upkeep.run_pass = lambda *a, **k: self.fail("the fold stamp ran a pass")
+            startup.check_base = lambda run, cwd: (base, [], "")
+            startup.run_pass = lambda *a, **k: self.fail("the fold stamp ran a pass")
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(upkeep.run(["upkeep.py", "fold-today"]), 0)
+                self.assertEqual(startup.run(["startup.py", "fold-today"]), 0)
                 self.assertEqual(
-                    upkeep.run(["upkeep.py", "fold-stamp", "--batches", "2"]), 0
+                    startup.run(["startup.py", "fold-stamp", "--batches", "2"]), 0
                 )
-                self.assertEqual(upkeep.run(["upkeep.py", "fold-today"]), 0)
+                self.assertEqual(startup.run(["startup.py", "fold-today"]), 0)
             lines = out.getvalue().splitlines()
             self.assertEqual(lines[0], "no fold today")
             self.assertRegex(lines[1], r"^fold ran at \d\d:\d\d, 2 batches$")
@@ -3903,10 +3917,10 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
-            upkeep.write_stamp(base, datetime.now(timezone.utc), False)
+            startup.check_base = lambda run, cwd: (base, [], "")
+            startup.write_stamp(base, datetime.now(timezone.utc), False)
             seen = []
-            upkeep.run_pass = lambda ctx, only=None: (
+            startup.run_pass = lambda ctx, only=None: (
                 seen.append(only)
                 or {
                     "ran_at": "t",
@@ -3915,22 +3929,22 @@ class CliTests(unittest.TestCase):
                 }
             )
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(upkeep.run(["upkeep.py", "prune"]), 0)
-            self.assertEqual(seen, [upkeep.PRUNE_STEPS])
+                self.assertEqual(startup.run(["startup.py", "prune"]), 0)
+            self.assertEqual(seen, [startup.PRUNE_STEPS])
 
     def test_prune_no_notifications_drops_only_that_step(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
+            startup.check_base = lambda run, cwd: (base, [], "")
             seen = []
-            upkeep.run_pass = lambda ctx, only=None: (
+            startup.run_pass = lambda ctx, only=None: (
                 seen.append(only) or {"ran_at": "t", "armed": False, "steps": []}
             )
             with contextlib.redirect_stdout(io.StringIO()):
-                argv = ["upkeep.py", "prune", "--no-notifications"]
-                self.assertEqual(upkeep.run(argv), 0)
-            expected = tuple(s for s in upkeep.PRUNE_STEPS if s != "notifications")
+                argv = ["startup.py", "prune", "--no-notifications"]
+                self.assertEqual(startup.run(argv), 0)
+            expected = tuple(s for s in startup.PRUNE_STEPS if s != "notifications")
             self.assertEqual(seen, [expected])
             self.assertIn("prune", expected)
 
@@ -3938,9 +3952,9 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)
             (base / ".claude").mkdir()
-            upkeep.check_base = lambda run, cwd: (base, [], "")
+            startup.check_base = lambda run, cwd: (base, [], "")
             ran = []
-            upkeep.run_pass = lambda ctx: (
+            startup.run_pass = lambda ctx: (
                 ran.append(1)
                 or {
                     "ran_at": "t",
@@ -3948,12 +3962,93 @@ class CliTests(unittest.TestCase):
                     "steps": [],
                 }
             )
-            upkeep.write_report = lambda report: None
+            startup.write_report = lambda report: None
             old = datetime.now(timezone.utc) - timedelta(days=2)
-            upkeep.write_stamp(base, old, False)
+            startup.write_stamp(base, old, False)
             with contextlib.redirect_stdout(io.StringIO()):
-                upkeep.run(["upkeep.py", "run", "--if-stale"])
+                startup.run(["startup.py", "run", "--if-stale"])
             self.assertEqual(ran, [1])
+
+
+class LegacyAliasTests(unittest.TestCase):
+    """REMOVE-ALIAS(ENG-2989): the pre-rename names stay readable, never written.
+
+    Delete this class with the aliases it covers."""
+
+    def _base(self, tmp: str) -> Path:
+        base = Path(tmp)
+        (base / ".claude").mkdir()
+        return base
+
+    def test_a_stamp_written_under_the_old_name_is_still_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = self._base(tmp)
+            old = base / ".claude" / startup.LEGACY_STAMP_NAME
+            old.write_text(json.dumps({"last_run": "2026-12-01T00:00:00"}), "utf-8")
+            self.assertEqual(startup.stamp_path(base), old)
+            self.assertEqual(
+                startup.previous_run(startup.stamp_path(base)), "2026-12-01T00:00:00"
+            )
+
+    def test_the_new_stamp_wins_and_the_write_goes_to_the_new_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = self._base(tmp)
+            old = base / ".claude" / startup.LEGACY_STAMP_NAME
+            old.write_text(json.dumps({"last_run": "old"}), "utf-8")
+            startup.write_stamp(base, datetime.now(timezone.utc), False)
+            self.assertTrue((base / ".claude" / startup.STAMP_NAME).exists())
+            self.assertEqual(
+                startup.stamp_path(base), base / ".claude" / startup.STAMP_NAME
+            )
+            self.assertEqual(json.loads(old.read_text("utf-8")), {"last_run": "old"})
+
+    def test_the_items_file_is_read_under_either_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = self._base(tmp)
+            old = base / ".claude" / startup.LEGACY_ITEMS_NAME
+            old.write_text("{}", "utf-8")
+            self.assertEqual(startup.items_path(base), old)
+
+    def test_an_old_report_section_is_replaced_not_duplicated(self):
+        doc = (
+            "# Planning\n\n"
+            f"## {startup.LEGACY_REPORT_HEADING}\n\nold body\n\n"
+            f"{startup.LEGACY_REPORT_END}\n\n## Notes\n\nkept\n"
+        )
+        out = splice_section(
+            startup.adopt_legacy_heading(doc), startup.REPORT_HEADING, "new body"
+        )
+        self.assertIn(f"## {startup.REPORT_HEADING}", out)
+        self.assertNotIn(startup.LEGACY_REPORT_HEADING, out)
+        self.assertNotIn("old body", out)
+        self.assertEqual(out.count(REPORT_END), 1)
+        self.assertIn("## Notes\n\nkept", out)
+
+    def test_a_document_with_the_new_heading_is_left_alone(self):
+        doc = f"# Planning\n\n## {startup.REPORT_HEADING}\n\nbody\n\n{REPORT_END}\n"
+        self.assertEqual(startup.adopt_legacy_heading(doc), doc)
+
+    def test_the_old_tool_path_runs_the_renamed_tool(self):
+        import subprocess
+        import sys
+
+        tools = Path(startup.__file__).resolve().parent
+        direct = subprocess.run(
+            [sys.executable, str(tools / "startup.py"), "ran-today", "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        shim = subprocess.run(
+            [sys.executable, str(tools / "upkeep.py"), "ran-today", "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            (shim.returncode, shim.stdout, shim.stderr),
+            (direct.returncode, direct.stdout, direct.stderr),
+        )
 
 
 class CostDayLineTests(unittest.TestCase):
@@ -3972,7 +4067,7 @@ class CostDayLineTests(unittest.TestCase):
     }
 
     def test_a_settled_day_is_one_short_line(self) -> None:
-        line = upkeep.cost_day_line(
+        line = startup.cost_day_line(
             "2026-10-28", {**self.SUMMARY, "friction": self.FRICTION}
         )
         self.assertEqual(line, "10-28: $463.00 billed, drift +4.5%")
@@ -3981,11 +4076,11 @@ class CostDayLineTests(unittest.TestCase):
         flagged = {**self.SUMMARY, "reconcile": {**self.SUMMARY["reconcile"]}}
         flagged["reconcile"]["flagged"] = True
         self.assertEqual(
-            upkeep.cost_day_line("2026-10-28", flagged),
+            startup.cost_day_line("2026-10-28", flagged),
             "10-28: $463.00 billed, drift +4.5% FLAGGED",
         )
         self.assertTrue(
-            upkeep.cost_day_line(
+            startup.cost_day_line(
                 "2026-10-29", {**self.SUMMARY, "provisional": True}
             ).endswith(" (provisional)")
         )
@@ -3996,7 +4091,7 @@ class CostDayLineTests(unittest.TestCase):
             "days": {"2026-10-28": {**self.SUMMARY, "friction": self.FRICTION}}
         }
         ctx.tool = lambda *a, **k: (0, "{}", "")
-        self.assertEqual(upkeep.digest_calibration(ctx)["friction"], self.FRICTION)
+        self.assertEqual(startup.digest_calibration(ctx)["friction"], self.FRICTION)
 
 
 CREDITS_READ = {

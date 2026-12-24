@@ -2,7 +2,7 @@
 # cspell:word sysconf
 """The digest's daily questions: each asks one standing cost question of the
 stored digests and, when its answer differs from the knob's value in force,
-turns it into a suggestion line. The digest writes nothing; the analyst shows
+turns it into a suggestion line. The digest writes nothing; the auditor shows
 each suggestion as a tick.
 
 A question is a function registered with :func:`question`, taking a

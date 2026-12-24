@@ -35,7 +35,7 @@ files or names one first.
 issue, so its worktree, branch and purge read the same whatever the verb. This
 table is the canonical statement; the `architect` skill points here.
 
-| Launch                  | Worktree    | Branch     | Tier     | Pruned when (upkeep, `--closed`), and what holds it    |
+| Launch                  | Worktree    | Branch     | Tier     | Pruned when (startup, `--closed`), and what holds it   |
 | ----------------------- | ----------- | ---------- | -------- | ------------------------------------------------------ |
 | `issue 1196`, task      | `1196`      | `eng-1196` | executor | issue Done/canceled, digested, no open PR; live lock   |
 | `issue 1572`, architect | `1572`      | `eng-1572` | advisor  | issue Done/canceled, digested; live lock; spec dropped |
@@ -49,7 +49,7 @@ session would build on the base checkout's slots.
 
 The session name is the worktree column (`1843` for a chore).
 The named exceptions: the daily roles `schedule-<day>` (`schedule`),
-`curate-<day>` and `analyze-<day>` keep their day-keyed names (they
+`curate-<day>` and `audit-<day>` keep their day-keyed names (they
 have no issue).
 **Git branches keep the `eng-` prefix**, because
 Linear's GitHub integration links branches and PRs on that form;
@@ -77,13 +77,13 @@ marker written under `eng-<n>` is still read.
 **Pruning is one rule for every session kind.** A worktree or
 local branch survives iff it is tied to an **open PR**, or to an
 issue whose **status type** is neither completed nor canceled;
-everything else is cleanup-eligible (`upkeep.py`, daily, or its
+everything else is cleanup-eligible (`startup.py`, daily, or its
 `prune --apply` by hand). It decides
 **by the issue, never by the prefix**: `eng-<n>` and every older
 spelling (`worktree-<n>`, `worktree-eng-<n>`, `worktree-ceo-<n>`,
 `worktree-exp-<n>`) resolve to issue `<n>`. So every issue-keyed worktree is
 **protected while its issue is In Progress or In Review and
-eligible once it is Done or canceled**. Upkeep passes the eligible
+eligible once it is Done or canceled**. Startup passes the eligible
 names to `prune_worktrees.py` as **`--closed`**: the issue's work
 is settled, so uncommitted changes, unpushed commits and a missing
 upstream do not hold the name, and the tree goes with one `--force`.
@@ -101,7 +101,7 @@ stray's commits can go at the next gc. A dirty tree's uncommitted
 files are discarded for good.
 
 A name passed as **`--merged`** instead — `prune_worktrees.py`
-called directly; upkeep's daily pass and its `prune --apply` both
+called directly; startup's daily pass and its `prune --apply` both
 pass `--closed` — keeps the per-**tier** gate, read from the launch's
 substrate marker (`tier_of`), never from the branch name. An
 **executor** worktree — or one with no marker — keeps the full
@@ -234,7 +234,7 @@ and stage 2 procedure, and `closeout.md`.
 ## The AWS login gate
 
 **`schedule` refuses to launch without a usable AWS session** — the only
-AWS-gated verb. It reads cost and account data — the upkeep pass it runs
+AWS-gated verb. It reads cost and account data — the startup pass it runs
 first reports spend and runs the monthly permission refresh, and the
 planning bootstrap reports that spend — and the login is **interactive**,
 so a session that discovers an expired token mid-conversation cannot
@@ -346,7 +346,7 @@ launcher's environment rather than the operator's own.
 
 ## The 1Password sign-in gate
 
-**`dev`, `schedule`, `curate` and `analyze` refuse to launch when the 1Password
+**`dev`, `schedule`, `curate` and `audit` refuse to launch when the 1Password
 CLI cannot read**, before any marker, session id or transcript of the launch
 exists: a read failing part-way through a launch
 (`You are not currently signed in`, as after an OS update resets the
@@ -371,21 +371,21 @@ with the timed-out wording.
   value they resolve still empty in the shell, so a tab already holding
   its keys is not prompted again. The Bedrock token counts unless the
   typed word is `anthropic`. The pre-launch probes **always**, since the
-  curator's and analyst's tabs it opens are new shells.
+  curator's and auditor's tabs it opens are new shells.
 - **It runs first in the pre-launch**, before the AWS login gate, so a
   signed-out CLI stops the pre-launch before the login and the
-  minutes-long upkeep pass.
+  minutes-long startup pass.
 - **A launch that fails after the gate leaves the day fresh.** Once a
   daily-role client exits, a transcript recording no successful
   assistant reply is renamed `<sid>.jsonl.stray` beside itself (never
   deleted; a successful reply anywhere keeps it), so it neither makes
   the day read warm nor gets resumed. And the day's
   `plan-prelaunch-<day>` marker makes the day warm only once the
-  pre-launch **left a session** — a curator or analyst transcript of that
+  pre-launch **left a session** — a curator or auditor transcript of that
   day, or one still starting — so a pre-launch whose tabs all failed
-  reads as fresh, whatever the upkeep pass stamped, and the next `dev`
+  reads as fresh, whatever the startup pass stamped, and the next `dev`
   is a pre-launch again. "Still starting" is the
-  `<kind>-starting-<day>` mark a `curate` or `analyze` launch holds,
+  `<kind>-starting-<day>` mark a `curate` or `audit` launch holds,
   with its shell's pid, from the verb typed until it returns
   (`_dropset_dev_role_run`): without it, a `dev` typed while those tabs wait
   on their 1Password prompts would start a second pre-launch. A mark

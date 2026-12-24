@@ -384,7 +384,7 @@ def digest_section(
 ) -> list[str]:
     """The digest's ``## Flows`` body: the day's sessions ranked together,
     each row carrying a stable ``flow:<slug>`` fingerprint for the fold
-    analyst. Empty when nothing recurred."""
+    auditor. Empty when nothing recurred."""
     shapes = rank(sessions)
     if not shapes:
         return ["No flow shape recurred."]

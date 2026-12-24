@@ -386,9 +386,11 @@ class WalkTest(unittest.TestCase):
             fc.verb_of_prompt("<command-name>/curate</command-name>"), "curate"
         )
         self.assertIsNone(fc.verb_of_prompt("/curated list"))
-        self.assertEqual(fc.verb_of_prompt("/analyze"), "analyze")
-        # The analyst's old verb groups under the one it became.
-        self.assertEqual(fc.verb_of_prompt("/launch"), "analyze")
+        self.assertEqual(fc.verb_of_prompt("/audit"), "audit")
+        # The auditor's old verb groups under the one it became.
+        self.assertEqual(fc.verb_of_prompt("/launch"), "audit")
+        # REMOVE-ALIAS(ENG-2989): the verb before the analyst became the auditor.
+        self.assertEqual(fc.verb_of_prompt("/analyze"), "audit")
         self.assertIsNone(fc.verb_of_prompt("/launcher"))
         self.assertEqual(
             fc.verb_of_prompt("<command-name>/housekeeping</command-name>"),
@@ -927,7 +929,7 @@ _STACK = {
 
 
 class GuardTest(unittest.TestCase):
-    """The upkeep pass's spend line and rate-ceiling check."""
+    """The startup pass's spend line and rate-ceiling check."""
 
     _MODELS = {
         "models.advisor": "claude-dear-1[1m]",
@@ -1202,8 +1204,9 @@ class ByVerbTest(unittest.TestCase):
             "/schedule anthropic": "schedule",
             "/plan anthropic": "schedule",
             "/curate": "curate",
-            "/launch": "analyze",
-            "/analyze": "analyze",
+            "/launch": "audit",
+            "/audit": "audit",
+            "/analyze": "audit",  # REMOVE-ALIAS(ENG-2989)
         }
         for text, verb in cases.items():
             self.assertEqual(fc.session_verb_of_prompt(text), verb, text)

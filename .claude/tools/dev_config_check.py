@@ -64,7 +64,7 @@ config) and fails on each manifest name it sets or exports, an
 line, the guarded source of the shell init, and the config lives in the file.
 A file the profile sources is not followed. Names only, never a value.
 
-``compare --json`` prints one object instead, for the upkeep pass's ``config``
+``compare --json`` prints one object instead, for the startup pass's ``config``
 step: ``line`` (leading with any missing row or profile name), ``missing``,
 ``untracked``, ``retired``, ``profile``, ``aliased`` (a list of ``{old, new,
 value}``, one per key the file sets only under a retired name; ``value`` is
@@ -107,7 +107,7 @@ MAKE_FILES = (Path("Makefile"),)
 #: Where a pinned key may be read: the launcher builds the launch there.
 LAUNCHER_FILES = SHELL_FILES
 #: The named, read-only exceptions to the pinned rule, by file and key: the
-#: cost check runs in the upkeep pass, outside any launcher, so none can hand
+#: cost check runs in the startup pass, outside any launcher, so none can hand
 #: it the model tiers, and a make target defaults its 1Password account from
 #: the config. Nothing else gains one.
 PINNED_READ_EXCEPTIONS = frozenset(

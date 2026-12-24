@@ -1,6 +1,6 @@
 ---
 name: purge-conversations
-description: Reclaim disk from Claude Code's local state — old session transcripts (`~/.claude/projects`), the file-history store (`~/.claude/file-history`), and the CLI cache (`~/Library/Caches/claude-cli-nodejs`) — under an age rule with open-PR protection. The deterministic filesystem logic lives in the committed `.claude/tools/prune_conversations.py` (dry-run by default, hard-delete only on `--apply`); this skill drives the GitHub PR lookups over the MCP, hands the tool the worktree branches with an open PR, shows the grouped dry-run manifest, gets one approval via AskUserQuestion, then applies and reports bytes freed. Use for a standalone run; the analyst's one destructive ask runs these commands inline instead of invoking this skill. Nothing is deleted without an explicit yes.
+description: Reclaim disk from Claude Code's local state — old session transcripts (`~/.claude/projects`), the file-history store (`~/.claude/file-history`), and the CLI cache (`~/Library/Caches/claude-cli-nodejs`) — under an age rule with open-PR protection. The deterministic filesystem logic lives in the committed `.claude/tools/prune_conversations.py` (dry-run by default, hard-delete only on `--apply`); this skill drives the GitHub PR lookups over the MCP, hands the tool the worktree branches with an open PR, shows the grouped dry-run manifest, gets one approval via AskUserQuestion, then applies and reports bytes freed. Use for a standalone run; the auditor's one destructive ask runs these commands inline instead of invoking this skill. Nothing is deleted without an explicit yes.
 disable-model-invocation: false
 user-invocable: true
 ---
@@ -39,7 +39,7 @@ hold: it is at least **7 days old** by its last write; it is
 not the current session nor one whose substrate record or
 sidecar was written in the last 7 days (a live session); and **the
 daily digest has read it** (written before the latest digest
-window's close, as `upkeep.undigested` decides). An unknown
+window's close, as `startup.undigested` decides). An unknown
 digest state keeps it, so after a gap nothing goes until the
 next digest has read it. The same digested condition holds
 the `completed` and `dropset-old` slugs. The dry run shows
@@ -98,7 +98,7 @@ rules):
 
 - **launch markers** (`<n>`, `<n>.class`, `<n>.tier`,
   `<n>.token`, `<n>.claude`, legacy `eng-<n>`), all of a number's together,
-  only for an issue passed in `--resolved-issues` (the upkeep
+  only for an issue passed in `--resolved-issues` (the startup
   pass reads Linear for it; none passed keeps every marker),
   with no worktree and nothing written for 14 days: the cost
   report's seven-day rows read them, and a chore's markers
@@ -188,8 +188,8 @@ invariant".
   `$CLAUDE_CONFIG_DIR` / `$HOME` (the tool reuses
   `claude_home()`); the dropset root is discovered at
   runtime from `git worktree list`; the slug is `slugify()`.
-- **The analyst runs the same commands inline** in its one
-  destructive ask (`analyze` step 4), never invoking this skill,
+- **The auditor runs the same commands inline** in its one
+  destructive ask (`audit` step 4), never invoking this skill,
   which is for a standalone run. Never an unattended auto-step;
   nothing deletes without a yes.
 
@@ -371,7 +371,7 @@ and bytes freed — or, on "no", that nothing was deleted.
 
 ## Notes
 
-- **Distinct from the memory-freshness step.** The upkeep
+- **Distinct from the memory-freshness step.** The startup
   pass's memory audit curates the auto-memory *knowledge store* for
   staleness; this skill reclaims *disk* from transcripts and
   caches. Different targets, different rules.

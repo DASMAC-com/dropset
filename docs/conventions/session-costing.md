@@ -49,13 +49,13 @@ comes from the launch marker, never from the transcript's model id.
   appends to the issue. Its first row names each priced model's standing
   in the true-up record.
 - **Digest**: `session_metrics.py digest`, written by the
-  upkeep pass. It prices every session since the last digest, and its
+  startup pass. It prices every session since the last digest, and its
   header carries the rate calibration.
 - **Reconcile**: `fleet_cost.py reconcile` compares the metered Bedrock
   total with Cost Explorer over complete UTC days, and its `rates <day>`
   subcommand derives the rates the bill implies per model.
 - **True-up record**: `true_up.py`, at
-  `.claude/session-metrics/true-up.jsonl` in the base repo. The upkeep
+  `.claude/session-metrics/true-up.jsonl` in the base repo. The startup
   pass writes one row per settled day: the drift, and each billed model's
   verdict (`reproduced`, `missed`, `unjudged` when an unrecognized usage
   type billed, `unrated` when the model has no line), with the rates its
@@ -81,11 +81,11 @@ line reads `no record`.
 ## Pricing a new model
 
 Add the model's entry to `models.rates` in the dev config. If its rates are not
-known, wait one settled day on which it billed. The upkeep report and the digest
-header then print the figures the bill implies, for a model with no entry or one
-whose entry missed, as one packed line (model id, then the four figures in the
-order above), which you enter as the entry's four fields. Nothing writes the dev
-config for you.
+known, wait one settled day on which it billed. The startup report and the
+digest header then print the figures the bill implies, for a model with no entry
+or one whose entry missed, as one packed line (model id, then the four figures
+in the order above), which you enter as the entry's four fields. Nothing writes
+the dev config for you.
 
 ## The credits block
 

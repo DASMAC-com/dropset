@@ -148,7 +148,7 @@ def _self_test() -> int:
     cases = [
         ({}, {"hook_event_name": "PostToolUse"}, due, None),
         (
-            {"DROPSET_DAILY_KIND": "analyze"},
+            {"DROPSET_DAILY_KIND": "audit"},
             {"hook_event_name": "PostToolUse"},
             due,
             None,

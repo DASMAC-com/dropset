@@ -1843,7 +1843,7 @@ class EndTests(unittest.TestCase):
                 self.assertEqual(writer.calls, [])
 
     def test_a_daily_end_names_its_client_and_the_main_checkout(self):
-        # The analyst's, scheduler's and curator's end: no issue, no state.
+        # The auditor's, scheduler's and curator's end: no issue, no state.
         rc, result, writer = run_end(end_ns())
         self.assertEqual(rc, 0, result)
         self.assertEqual(writer.calls, [])

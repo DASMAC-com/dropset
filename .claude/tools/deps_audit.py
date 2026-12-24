@@ -3,7 +3,7 @@
 ``Cargo.lock``, ``pnpm audit --prod`` over ``pnpm-lock.yaml``, and GitHub's
 advisory database over the pinned actions — reduced to a ranked summary, beside
 the node's stale base-image pins.
-``make deps-audit`` runs it by hand; the daily upkeep pass runs it for its one
+``make deps-audit`` runs it by hand; the daily startup pass runs it for its one
 ``deps`` line.
 
 Usage (from the repo root):
@@ -16,7 +16,7 @@ Usage (from the repo root):
 **Default output** is the count by severity and the top ``--top`` (5)
 advisories, each with its crate or package, the locked version and the fixed
 range. ``--full`` lists every advisory, with the dependency path pnpm reports;
-``--json`` prints the structured twin, which carries the upkeep ``line``.
+``--json`` prints the structured twin, which carries the startup ``line``.
 
 **Severity.** pnpm's own (critical / high / moderate / low / info), and
 GitHub's for an action (its ``medium`` read as ``moderate``). A cargo
@@ -59,7 +59,7 @@ entry fails the audit at load (exit 2, naming the file and line);
 the report says the store is absent, lists every advisory, and the advisory
 list carries ``store_absent`` so ``deps_bumps.py`` files nothing. An ignored
 advisory still counts as ``ignored``; one past its expiry is **due** — listed
-as such and counted live again, so the analyst files it like any other — and an
+as such and counted live again, so the auditor files it like any other — and an
 ignore matching nothing is reported ``stale``; it is removed only on the
 operator's tick. The tool applies every list itself, so the three audits share
 one rule. The writes, each with ``--dry-run``:
@@ -83,7 +83,7 @@ and the due and stale ignores, pins and stale images. ``--json --full`` adds
 the ignored rows and the ranked ``findings``. A yanked crate's fix is
 ``cargo update``, never an ignore tick.
 ``--advisories-out PATH`` writes the full list, stamped, for ``deps_bumps.py``;
-the upkeep pass keeps PATH beside its stamp. A live high or critical advisory
+the startup pass keeps PATH beside its stamp. A live high or critical advisory
 with no fix is listed under the head as **awaiting a fix**: it is never filed,
 and becomes an ignore only on the operator's word.
 
@@ -94,12 +94,12 @@ audit ran. A failed scanner never resets the baseline and reports no delta,
 since half the ids would read as resolved. A scanner fails when it exits
 outside 0 / 1 **or** prints JSON without its findings key: pnpm reports a
 registry failure as exit 1 with an ``error`` object, which would otherwise read
-as an all-clear. The upkeep pass keeps PATH untracked beside its own stamp.
+as an all-clear. The startup pass keeps PATH untracked beside its own stamp.
 
 **Install on demand, never unattended.** ``cargo-audit`` is not a toolchain
 prerequisite. Under ``--install`` (which ``make deps-audit`` passes) an absent
 ``cargo audit`` is built once at the pinned ``CARGO_AUDIT_VERSION`` with
-``--locked``; without it — the upkeep pass — absence is a failed-scanner line
+``--locked``; without it — the startup pass — absence is a failed-scanner line
 naming the make target, so no crate build script runs unwatched.
 
 Exit status: 0 no unignored advisory, 1 advisories found (or a pin mismatched,
@@ -1067,9 +1067,9 @@ def summarize(
         "delta": delta,
         "errors": errors,
     }
-    summary["head"] = upkeep_head(summary)
-    summary["parts"] = upkeep_parts(summary)
-    summary["line"] = upkeep_line(summary)
+    summary["head"] = startup_head(summary)
+    summary["parts"] = startup_parts(summary)
+    summary["line"] = startup_line(summary)
     return summary
 
 
@@ -1077,13 +1077,13 @@ def counts_text(counts: dict[str, int]) -> str:
     return ", ".join(f"{n} {s}" for s, n in counts.items()) or "none"
 
 
-def upkeep_head(summary: dict) -> str:
-    """The upkeep report's deps line: advisories by severity."""
+def startup_head(summary: dict) -> str:
+    """The startup report's deps line: advisories by severity."""
     return f"{summary['total']} advisories ({counts_text(summary['counts'])})"
 
 
-def upkeep_parts(summary: dict) -> list[str]:
-    """The items the upkeep report lists under :func:`upkeep_head`, one per
+def startup_parts(summary: dict) -> list[str]:
+    """The items the startup report lists under :func:`startup_head`, one per
     line: the delta, the ignores, a failed scanner each."""
     delta = summary["delta"]
     if summary["errors"]:
@@ -1123,7 +1123,7 @@ def upkeep_parts(summary: dict) -> list[str]:
     return parts
 
 
-def upkeep_line(summary: dict) -> str:
+def startup_line(summary: dict) -> str:
     """The head and its parts on one line, for this tool's own print."""
     return "; ".join([summary["head"], *summary["parts"]])
 

@@ -49,11 +49,11 @@ it.
 
 ## Two recorded decisions
 
-- **No advisory audit runs in CI**, blocking or advisory. The daily upkeep
-  report is the surfacing. Accepted gap: a day with no upkeep pass surfaces
+- **No advisory audit runs in CI**, blocking or advisory. The daily startup
+  report is the surfacing. Accepted gap: a day with no startup pass surfaces
   nothing. Rejected: a blocking job (a third party's advisory would stop
   every merge); an advisory-only PR job (a non-required check that goes
-  red); a scheduled audit workflow (it duplicates the upkeep pass, and its
+  red); a scheduled audit workflow (it duplicates the startup pass, and its
   red lands where nobody looks).
 - **The fee-vault check stays fail-closed.** The `Frontend` job's
   "Platform-fee vaults exist" step fails on an inconclusive RPC read (exit

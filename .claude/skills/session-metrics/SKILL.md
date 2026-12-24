@@ -1,6 +1,6 @@
 ---
 name: session-metrics
-description: The shared closing tail every session runs immediately before its close question or final state write — post-merge, `schedule`'s close-out, and the architect and chore handoffs. Prints the `session_metrics.py --brief` block verbatim between the close summary and the session's own `Session account` block, which it writes (three to six lines on what was waste and what it kept having to do). Judges no lever, files nothing, asks nothing; the daily digest lifts the block and `trim-context`, the fold analyst, files across every session.
+description: The shared closing tail every session runs immediately before its close question or final state write — post-merge, `schedule`'s close-out, and the architect and chore handoffs. Prints the `session_metrics.py --brief` block verbatim between the close summary and the session's own `Session account` block, which it writes (three to six lines on what was waste and what it kept having to do). Judges no lever, files nothing, asks nothing; the daily digest lifts the block and `trim-context`, the fold auditor, files across every session.
 disable-model-invocation: false
 user-invocable: true
 ---
@@ -10,7 +10,7 @@ user-invocable: true
 The tail every closing path shares. **The session makes no judgment
 about its own metrics**: the tool prices the session, the session
 says in its own words what it kept running into, and the fold
-analyst (`trim-context`) judges across the whole day's digest. The
+auditor (`trim-context`) judges across the whole day's digest. The
 cost block on the issue is the close tool's write, not this skill's.
 
 **The closing message reads, in order:** the close summary (what
@@ -54,7 +54,7 @@ and re-run with `--session-id <uuid>`, naming the path:
    `scratchpad` in your scratchpad path, a bare UUID.
 
 1. **`daily-id`** — computed from the verb: `--daily-id plan`,
-   `curate` or `analyze` for a daily role, `--daily-id chore --tag <n>`
+   `curate` or `audit` for a daily role, `--daily-id chore --tag <n>`
    for a chore:
 
    ```sh

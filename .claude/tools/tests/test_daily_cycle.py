@@ -619,9 +619,9 @@ class NudgeTests(unittest.TestCase):
 class HoldTests(unittest.TestCase):
     def test_hold_merges_and_release_clears(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            pc.hold(fx.repo, DATE, "curate", ["schedule-3", "analyze-3"])
+            pc.hold(fx.repo, DATE, "curate", ["schedule-3", "audit-3"])
             got = pc.hold(fx.repo, DATE, "curate", ["task-2626", "schedule-3"])
-            self.assertEqual(got, ["analyze-3", "task-2626", "schedule-3"])
+            self.assertEqual(got, ["audit-3", "task-2626", "schedule-3"])
             self.assertEqual(pc.release(fx.repo, DATE, "schedule"), [])
             self.assertEqual(pc.release(fx.repo, DATE, "curate"), got)
             self.assertEqual(pc.release(fx.repo, DATE, "curate"), [])
@@ -642,7 +642,7 @@ class HoldTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
             base = ["daily_cycle.py", "--repo", str(fx.repo), "--date", DATE]
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                pc.run([*base, "hold", "curate-2 and analyze-2"])
+                pc.run([*base, "hold", "curate-2 and audit-2"])
 
     def test_another_days_list_reads_as_empty(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
@@ -715,7 +715,7 @@ class HookTests(unittest.TestCase):
         self.assertIn("event=other agent_id=True nudge=fired", row)
 
     def test_the_call_log_skips_a_non_cycling_kind(self):
-        env = {pc.KIND_ENV: "analyze", self.hook.LOG_ENV: "1"}
+        env = {pc.KIND_ENV: "audit", self.hook.LOG_ENV: "1"}
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             self.hook.record({"hook_event_name": "PostToolUse"}, env, None, repo)

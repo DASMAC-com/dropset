@@ -2,7 +2,7 @@
 """Fail a tool that names a local agent-state path no store manifest entry covers.
 
 Every store of local state is a row in ``.claude/config/stores.manifest.json``
-(read by ``store_check.py``, the upkeep pass's accounting walk). A tool that
+(read by ``store_check.py``, the startup pass's accounting walk). A tool that
 starts writing a new file under the agent directory without adding its row
 would surface there only as an unknown entry, a morning later. This lint
 catches it at commit time, **as far as path constants show it**.

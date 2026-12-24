@@ -363,8 +363,8 @@ absolute `/…/op`, or a `sh -c 'op …'` payload. Those are the shapes the
 hook covers.
 
 `make hook-wiring` reports a missing deny rule as `DENY-MISSING`, the
-way it reports an unwired guard, and the upkeep pass records it as its
-own `deny-rules` line, so the daily upkeep sees either gap. The
+way it reports an unwired guard, and the startup pass records it as its
+own `deny-rules` line, so the daily startup sees either gap. The
 guard's deny-list lives in the dev config, not a settings file, so it
 reports it only as the informational `guard-config` line, never a gap.
 Its rule table (`REQUIRED_DENY_RULES` in `.claude/tools/hook_wiring.py`)
@@ -407,28 +407,28 @@ Makefile recipe `make` runs is not a Bash-tool command and is
 unaffected.
 
 `make hook-wiring` reports a missing one as `DENY-MISSING` under its
-own `inline-deny` summary line, and exits 1; the upkeep pass records
+own `inline-deny` summary line, and exits 1; the startup pass records
 it as its own `inline-deny` line beside `deny-rules`. Its rule table
 (`REQUIRED_INLINE_DENY_RULES` in `.claude/tools/hook_wiring.py`) and
 the block above are pinned equal by `test_hook_wiring.py`; change both
 together. As with the private-key rules, a rule in any settings scope
-counts. The upkeep pass and `make hook-wiring` stay report-only; the
-analyst's one ask offers each missing inline-code rule, and each guard
+counts. The startup pass and `make hook-wiring` stay report-only; the
+auditor's one ask offers each missing inline-code rule, and each guard
 that cannot fire, as an item, and applies a ticked one through
-`.claude/tools/upkeep_fixes.py` (`deny` into the user-level file,
+`.claude/tools/startup_fixes.py` (`deny` into the user-level file,
 `wire` into the file the report names), then re-scans. Nothing goes
 in unticked: the files are the operator's local configuration.
 
-The allow side is watched too: the daily upkeep pass runs
+The allow side is watched too: the daily startup pass runs
 `allowlist.py cruft` over the user-level settings file as well as the
 shared project-local one, and lists every `over-broad` rule by its
 text, exempt from the per-list cap (the report's overall length cap
 still applies, and these lines sit after every deny line), under
 `allowlist` and `allowlist-user`, so a returned wildcard reaches the
-analyst's one ask, which removes an approved rule from the file its
+auditor's one ask, which removes an approved rule from the file its
 line names. An interpreter rule is offered for removal only once a
 narrow rule covers the calls it served in the week's replay
-(`upkeep_fixes.py plan`'s order guard); until then the item is the
+(`startup_fixes.py plan`'s order guard); until then the item is the
 narrow rules' add. A user-level file that is missing, not a file,
 unreadable, or not a settings-shaped JSON object is a failed
 `allowlist-user` line naming that state, never a clean one.

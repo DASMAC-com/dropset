@@ -7,9 +7,9 @@ shape of its entries, its writer, its reader and its purge rule. This walk
 lists what is actually there and reports each entry that matches **no** store,
 with its path, size and age. It **deletes nothing**: an unknown entry is
 either a new store that needs a manifest row and a purge rule, or a leak whose
-writer needs fixing, and which it is is the operator's call. The upkeep pass
+writer needs fixing, and which it is is the operator's call. The startup pass
 runs it each morning as its ``stores`` step, and each unknown entry is an
-``operator`` item in the analyst's ask.
+``operator`` item in the auditor's ask.
 
 What it walks:
 

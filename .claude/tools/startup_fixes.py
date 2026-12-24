@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""upkeep_fixes.py — the analyst's fixes for the upkeep report's settings gaps
+"""startup_fixes.py — the auditor's fixes for the startup report's settings gaps
 and disk buckets.
 
-The upkeep pass stays a dry run and ``hook_wiring.py`` stays report-only; this
-tool is what the analyst's one ask (the ``analyze`` skill, "The destructive
+The startup pass stays a dry run and ``hook_wiring.py`` stays report-only; this
+tool is what the auditor's one ask (the ``audit`` skill, "The destructive
 ask") drives, so a gap the report names no longer waits on a hand-filed chore.
 Nothing is done unasked: ``plan`` only reads, and ``deny`` / ``wire`` / ``disk``
 act on just the items the operator ticked, the tick being the approval.
@@ -33,7 +33,7 @@ act on just the items the operator ticked, the tick being the approval.
   ``permissions.deny``; any other rule is ``refused``, never written.
 * ``wire SCRIPT...`` — append each guard's entry to its ``plan`` file; one
   that already fires is ``already_wired``, a success.
-* ``disk ID`` — the item runner: run the upkeep pass's disk ``fix`` item
+* ``disk ID`` — the item runner: run the startup pass's disk ``fix`` item
   ``ID`` from the item list beside the stamp, its commands expanded from
   ``disk_report``'s fixed table, and print one line with the bytes freed. An
   id the current list does not hold as a disk ``fix`` is refused (exit 1);
@@ -45,7 +45,7 @@ The order guard weighs interpreter-led calls only, the spec's scope: a bare
 Both write atomically under the settings lock, then report ``parse_ok`` (the
 file re-read as JSON) and re-run the scan, so the reply names what is still
 missing. Exit 0 when everything asked for is gone from the scan, 1 otherwise,
-2 when the scan could not run. Tests: ``tests/test_upkeep_fixes.py``.
+2 when the scan could not run. Tests: ``tests/test_startup_fixes.py``.
 """
 
 from __future__ import annotations
@@ -299,12 +299,12 @@ def disk_item(
     The list is the last full pass's (a ``--no-doc`` preview leaves it, so
     its ids stay the document's); one older than ``DISK_LIST_MAX_AGE`` is a
     day the pass did not run, refused, since its buckets are stale."""
-    import upkeep  # lazy: the pass's module is large, and only this reads it
+    import startup  # lazy: the pass's module is large, and only this reads it
 
     home = Path.home() if home is None else home
     now = datetime.now(timezone.utc) if now is None else now
     lead = f"disk {item_id}"
-    path = upkeep.items_path(repo)
+    path = startup.items_path(repo)
     try:
         body = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -358,7 +358,7 @@ def _commands(days: float) -> list[str]:
 
 
 def run(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="upkeep_fixes.py")
+    parser = argparse.ArgumentParser(prog="startup_fixes.py")
     parser.add_argument("--repo", default=None, help="main checkout (default: on main)")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p_plan = sub.add_parser("plan", help="the ask's items; writes nothing")
@@ -397,7 +397,7 @@ def main() -> int:
     try:
         return run(sys.argv)
     except (hook_wiring.HookWiringError, firm_core.SettingsError) as exc:
-        print(f"upkeep-fixes: {exc}", file=sys.stderr)
+        print(f"startup-fixes: {exc}", file=sys.stderr)
         return 2
 
 

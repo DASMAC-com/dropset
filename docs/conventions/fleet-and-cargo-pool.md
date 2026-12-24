@@ -188,7 +188,7 @@ ever built on the lane leaves its own slots behind after its worktree is
 gone. And a dependency bump leaves the old version's artifacts beside the
 new, since cargo never removes what it no longer needs.
 
-**The bound is a daily wipe.** The upkeep pass's `lanes` step
+**The bound is a daily wipe.** The startup pass's `lanes` step
 (`.claude/tools/cargo_lanes.py`) lists each lane and every non-lane entry under
 the target root, with its size and whether a cargo build runs on it now (the
 load probe's build-queue read, each cargo root attributed to the entry its
@@ -198,18 +198,18 @@ private target directory (below): stale two-hex-character directories of an
 older layout, a lane above the current count, a `.wipe-` tombstone left by an
 interrupted wipe. A lane with a build running is skipped and the line says so
 (usually a session that started a build before the pre-launch); it waits for
-the close-out wipe, or the upkeep wipe when there is none. **The wipe always
+the close-out wipe, or the startup wipe when there is none. **The wipe always
 applies**: it is a cache clean, not a destructive item, so only a private
 directory's orphan removal waits on a ticked item. A build the process table
-missed fails and reruns. The `dev` pre-launch runs upkeep, so a fresh day's
+missed fails and reruns. The `dev` pre-launch runs startup, so a fresh day's
 `dev` triggers the wipe; the first build on each lane that day pays a cold
 dependency build of about five minutes, every later one is incremental.
 
-**There are two wipes; the upkeep one is the backstop.** The
+**There are two wipes; the startup one is the backstop.** The
 scheduler's close-out runs the same tool with `--apply` as the last
 step of the fleet wind-down, after the roll-call and before the day
 report (`fleet-winddown.md` → "The lane wipe"), the one moment every
-lane is known idle. The upkeep wipe still covers a day with no
+lane is known idle. The startup wipe still covers a day with no
 close-out, a lane the wind-down held, and anything built by hand
 overnight.
 
@@ -218,7 +218,7 @@ session's private directory (`dropset-<n>` for its issue number; see "A
 false error" below) is held while its issue lives or its status cannot be
 read, so the close-out wipe, which passes no issue status
 (`--closed-issues`), holds every one. An **orphan**, whose issue's status
-type is completed or canceled (never PR-merged), goes at the upkeep wipe
+type is completed or canceled (never PR-merged), goes at the startup wipe
 only through the lanes row's ticked `fix` item, else it is a `would remove`
 row. The closing session's own goes first, at `close_session.py`'s Done or
 Canceled close, before the worktree; the prune backs up a session that never
@@ -252,11 +252,12 @@ which compiles into this checkout's own slots. Failing that, give the session a
 private `CARGO_BUILD_BUILD_DIR` (in a pre-split session, with
 `env -u CARGO_TARGET_DIR` too): one cold build, no sibling can reach it. Name it
 `$CARGO_HOME/target/dropset-<n>` for the issue number, the name the close and
-the upkeep prune know. Never delete it by hand: the close does it. Its existence
-is itself the signal that the pool misbehaved, so the session digest flags a
-session whose Bash commands set it (`CARGO_BUILD_BUILD_DIR=`, or a pre-split
-`CARGO_TARGET_DIR=` or `--target-dir`), and that flag outlives the directory.
-Set it that way, not through an inherited environment, so the digest sees it.
+the startup prune know. Never delete it by hand: the close does it. Its
+existence is itself the signal that the pool misbehaved, so the session digest
+flags a session whose Bash commands set it (`CARGO_BUILD_BUILD_DIR=`, or a
+pre-split `CARGO_TARGET_DIR=` or `--target-dir`), and that flag outlives the
+directory. Set it that way, not through an inherited environment, so the digest
+sees it.
 
 **The editor is not in the pool.** VS Code launched from the Dock does
 not inherit shell exports, so its rust-analyzer checks into each

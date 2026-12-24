@@ -118,7 +118,7 @@ fi
 # hook's own), the same
 # override shape as `_dropset_secrets`. The directory sits under Cargo
 # home, beside the registry, so it is cleaned with the rest of Cargo's state,
-# and the upkeep pass wipes every idle lane daily (`cargo_lanes.py`).
+# and the startup pass wipes every idle lane daily (`cargo_lanes.py`).
 # See docs/conventions/fleet-and-cargo-pool.md → "Where a lane lives, why it
 # grows, and the daily wipe".
 # Each variable the hook exported, mapped to the value it exported. Leaving a
@@ -661,7 +661,7 @@ _dropset_handoff_take() {
 }
 
 # Internal: DROP THE PARKED BEDROCK TOKEN on a verb's way out. Every verb that
-# takes the hand-off (`issue`, `schedule`, `curate`, `analyze`) runs this in an
+# takes the hand-off (`issue`, `schedule`, `curate`, `audit`) runs this in an
 # `always` block: a launch has already moved the token into the client's own
 # scope (`_dropset_claude`), and a refusal before it would otherwise leave the token
 # exported in the tab. A retyped verb then reads 1Password again. It names the
@@ -1379,7 +1379,7 @@ _dropset_claude() {
 # Internal: THE MCP SERVER SET a launch passes, left in `reply` as the strict
 # pair (`--strict-mcp-config --mcp-config <set file>`). $1 the launch role —
 # `_dropset_mcp_role`, which every launch entry sets in dynamic scope (`task`,
-# `chore`, `architect`, `schedule`, `curate`, `analyze`) — and $2 the session
+# `chore`, `architect`, `schedule`, `curate`, `audit`) — and $2 the session
 # key the set file is named for. `mcp_server_set.py write` resolves the set
 # (the role's empty default, joined with the issue body's and the session
 # record's names) and writes the file; its `check` is the
@@ -1623,7 +1623,7 @@ _dropset_session() {
           --adopt-session "$sid" --worktree "$wt_dir" >/dev/null || return 1
       fi
       cd "$wt_dir" || return 1
-      # The analyst's purge drops an idle worktree's node_modules, so a resume
+      # The auditor's purge drops an idle worktree's node_modules, so a resume
       # reinstalls them before the session runs its first pnpm command. A
       # no-op when they are present; a failure is said, never a stop.
       python3 "$_DROPSET_REPO/.claude/tools/ensure_node_modules.py" \
@@ -1884,7 +1884,7 @@ _dropset_topic_sid() {
 #   ADVISOR      issue <n>, architect            substrate: the token's
 #                schedule, curate                default substrate: bedrock
 #   EXECUTOR     issue <n>, task                 substrate: the token's
-#                analyze                         default substrate: anthropic
+#                audit                         default substrate: anthropic
 #                sub-agents (not a task's)       (Bedrock launches only)
 #                the `opus` alias                (Bedrock launches only)
 #   HELPER       issue <n>, chore                substrate: the token's
@@ -2400,7 +2400,7 @@ _dropset_task_tier_read() {
 # round trip on every launch to answer a question the session's own first turn
 # answers for free, so the ratified "provider answering" half is served by
 # making that first failure legible rather than by pre-flighting it. A handed
-# token is the secrets gate's to probe; `chore` and `analyze` probe the model
+# token is the secrets gate's to probe; `chore` and `audit` probe the model
 # itself (`_dropset_model_probe`), and `models check` diagnoses by hand.
 #
 # No MODEL is exported here, nor any sub-agent slot: `_dropset_claude` hands them to
@@ -3124,19 +3124,19 @@ _dropset_task_resume() {
   return $rc
 }
 
-# Internal: the model-free development-session upkeep pass (.claude/tools/upkeep.py), run in
+# Internal: the model-free development-session startup pass (.claude/tools/startup.py), run in
 # the operator's terminal by the `dev` pre-launch, so a hung step is
 # visible here rather than buried in a session. The tool writes the Planning
-# document's upkeep heading, which the bootstrap reads; destructive items wait
+# document's startup heading, which the bootstrap reads; destructive items wait
 # for the planning tab's one consolidated question.
 #
 # Secrets first: the pass reads the board and the PR set. `--if-stale` makes a
 # same-day reopen free — the tool's own stamp answers "ran today", and it stamps
 # only a run whose report reached the document. A failure WARNS and the
-# launch proceeds: upkeep is best-effort, and a scheduler session must never be
+# launch proceeds: startup is best-effort, and a scheduler session must never be
 # held hostage to it.
 #
-# The local INT trap is what makes Ctrl-C on a hung step mean "skip upkeep"
+# The local INT trap is what makes Ctrl-C on a hung step mean "skip startup"
 # rather than "abort schedule": without it interactive zsh abandons the calling
 # function when a foreground child dies by SIGINT, and since an interrupted
 # pass writes no stamp, every retry would hang on the same step. The child
@@ -3145,45 +3145,45 @@ _dropset_task_resume() {
 # The pass's `config` step checks the dev config file against its committed
 # manifest (`dev_config.py compare`), reading the file itself, so
 # nothing is handed to it here.
-_dropset_upkeep() {
+_dropset_startup() {
   setopt localoptions localtraps
   local rc note interrupted=''
   local -a notes
   if ! cd "$_DROPSET_REPO"; then
     _dropset_prelaunch_notes
-    print -u2 'dropset: no base checkout to run the upkeep pass in — skipping.'
+    print -u2 'dropset: no base checkout to run the startup pass in — skipping.'
     return 0
   fi
-  # Named the daily-role way (`upkeep-<unpadded day>`) with its role set, so the tab says
+  # Named the daily-role way (`startup-<unpadded day>`) with its role set, so the tab says
   # which wait it is on; the title outlives the pass, and the green mark at the
   # end says it is done whatever the exit.
   if ! _dropset_iterm_disabled; then
-    _dropset_iterm_title "upkeep-$(date +%-d)"
-    _dropset_iterm_role upkeep
+    _dropset_iterm_title "startup-$(date +%-d)"
+    _dropset_iterm_role startup
   fi
   # Before the secrets fetch, so Ctrl-C during an `op read` is covered too.
   trap 'interrupted=1' INT
   # Best-effort here as everywhere in the pass: a read past its bound skips
   # the pass (`_dropset_op_read` words it so) and the pre-launch goes on.
-  local _dropset_op_skipping='the upkeep pass'
+  local _dropset_op_skipping='the startup pass'
   _dropset_secrets || { _dropset_iterm_attend; return 0; }
   for note in ${(f)"$(_dropset_prelaunch_notes)"}; do
     # One token with `=`, so a line that starts with `-` is never read as a flag.
     notes+=("--note=$note")
   done
-  python3 "$_DROPSET_REPO/.claude/tools/upkeep.py" run --if-stale "${notes[@]}"
+  python3 "$_DROPSET_REPO/.claude/tools/startup.py" run --if-stale "${notes[@]}"
   rc=$?
   _dropset_iterm_attend
   if [[ -n "$interrupted" ]]; then
-    print -u2 'dropset: upkeep interrupted — launching anyway.'
+    print -u2 'dropset: startup interrupted — launching anyway.'
   elif (( rc != 0 )); then
-    print -u2 "dropset: the upkeep pass failed (exit $rc) — launching anyway."
+    print -u2 "dropset: the startup pass failed (exit $rc) — launching anyway."
   fi
   return 0
 }
 
 # Internal: the pre-launch's own lines, one per check, printed above the
-# upkeep report's first block (bare, when the pass is skipped). This is the ONE
+# startup report's first block (bare, when the pass is skipped). This is the ONE
 # place a pre-launch check — a disk-usage report, a sign-in probe — adds its
 # line: print it here, one line each, so the development session's tab reads top to bottom
 # as header, these lines, then Sign-ins. None yet.
@@ -3305,11 +3305,11 @@ _dropset_daily_cycle() {
 #     between the operator and a design thought. Add it only if an architect
 #     session is actually found wanting one.
 #   * The 1Password sign-in. `_dropset_op_gate` refuses `dev`, `schedule`, `curate`
-#     and `analyze` with a one-line recovery when the CLI cannot read, before any
+#     and `audit` with a one-line recovery when the CLI cannot read, before any
 #     marker or transcript exists; and a launch that fails after that leaves
 #     the day fresh (`_dropset_stray_transcript` sets aside a transcript with no
 #     reply, and `_dropset_plan_fresh_day` reads a pre-launch that left no curator
-#     or analyst session as fresh).
+#     or auditor session as fresh).
 #   * The 5-hour window. A scheduler session opens it only as
 #     `schedule anthropic`; on its Bedrock default it spends no subscription
 #     allowance at all.
@@ -3320,9 +3320,9 @@ _dropset_daily_cycle() {
 # THE PRE-LAUNCH is `dev`'s (below), never `schedule`'s: `schedule` starts or
 # reopens the scheduler alone and runs no pass. On a FRESH day
 # (`_dropset_plan_fresh_day`) `dev` starts no session in the typed tab: it runs the
-# AWS gate and the upkeep pass (its disk step's buckets are the analyst's items;
+# AWS gate and the startup pass (its disk step's buckets are the auditor's items;
 # no digest prints in the tab) there, in the foreground with the pass's progress
-# lines, then opens the curator's and the analyst's tabs; the analyst opens the
+# lines, then opens the curator's and the auditor's tabs; the auditor opens the
 # scheduler's once the curator has written the state of play
 # (`_dropset_plan_prelaunch`). The typed tab's prompt returns with the log in its
 # scrollback. A `dev` typed later that day is WARM and starts or reopens the
@@ -3379,7 +3379,7 @@ schedule() {
 }
 
 # `dev [anthropic|bedrock]` starts the DEVELOPMENT SESSION: on a fresh day the
-# pre-launch (the pass, then the curator's and the analyst's tabs, the
+# pre-launch (the pass, then the curator's and the auditor's tabs, the
 # scheduler's last), on a started day the scheduler, started or reopened. The
 # substrate word is the scheduler's, carried on the day's marker. The operator's
 # start verb (2026-12-09); the scheduler keeps its name, skill and session name.
@@ -3402,14 +3402,14 @@ dev() {
   }
 }
 
-# Internal: has today's upkeep pass run? The pre-launch's marker
-# (`plan-prelaunch-<day>`, $1 the day) or the pass's own stamp. `upkeep.py`
+# Internal: has today's startup pass run? The pre-launch's marker
+# (`plan-prelaunch-<day>`, $1 the day) or the pass's own stamp. `startup.py`
 # refuses anywhere but the base checkout, hence the subshell.
-_dropset_upkeep_ran_today() {
+_dropset_startup_ran_today() {
   local seen
   [[ -f "$_DROPSET_SUBSTRATE_DIR/plan-prelaunch-$1" ]] && return 0
   seen="$(cd "$_DROPSET_REPO" 2>/dev/null &&
-    python3 "$_DROPSET_REPO/.claude/tools/upkeep.py" ran-today 2>/dev/null)"
+    python3 "$_DROPSET_REPO/.claude/tools/startup.py" ran-today 2>/dev/null)"
   [[ "$seen" == *'"ran_today": true'* ]]
 }
 
@@ -3417,21 +3417,21 @@ _dropset_upkeep_ran_today() {
 # any pass today never refuses for that: it says so in one line and starts its
 # role, which is how the tabs come up when the `dev` flow is broken.
 _dropset_dev_notice() {
-  _dropset_upkeep_ran_today "$(date +%Y%m%d)" && return 0
+  _dropset_startup_ran_today "$(date +%Y%m%d)" && return 0
   print -u2 -r -- "Starting the $1 by hand; no development session was" \
-    'started today. Run `dev` for the upkeep pass and the other tabs.'
+    'started today. Run `dev` for the startup pass and the other tabs.'
 }
 
 # Internal: is $1 (YYYYMMDD) a FRESH day for `dev`? A day whose pre-launch ran
 # (`plan-prelaunch-<day>`) is warm once that pre-launch LEFT a session — a
-# scheduler, curator or analyst transcript of today's — and fresh again if it
+# scheduler, curator or auditor transcript of today's — and fresh again if it
 # left none (every tab refused, or a launch that recorded no reply, which
 # `_dropset_stray_transcript` sets aside), whatever the pass stamped: that is the
 # development session of 2026-11-29, where a failed launch left the day reading
-# warm with no curator or analyst behind it. A curator or analyst still STARTING
+# warm with no curator or auditor behind it. A curator or auditor still STARTING
 # — its shell alive but its client not yet up, most often waiting on a 1Password
 # prompt — counts as a session (`_dropset_dev_role_run`), so a `dev` typed then never
-# starts a second pre-launch. With no marker, the day is fresh while the upkeep
+# starts a second pre-launch. With no marker, the day is fresh while the startup
 # pass has not stamped it — a scheduler started by hand that day included, so
 # the `dev` its notice names still runs the pass and opens the tabs. The marker
 # still makes a pass that failed to stamp cost one pre-launch, not one per
@@ -3441,7 +3441,9 @@ _dropset_plan_fresh_day() {
   if [[ -f "$_DROPSET_SUBSTRATE_DIR/plan-prelaunch-$1" ]]; then
     _dropset_session_exists "$(_dropset_daily_sid schedule "$(_dropset_daily_cycle "$counter")" "$1")" &&
       return 1
-    for kind in curate analyze; do
+    # `analyze`: REMOVE-ALIAS(ENG-2989), the auditor's id and marker under its
+    # pre-rename name, so a tab opened before the rename still counts as live.
+    for kind in curate audit analyze; do
       _dropset_session_exists "$(_dropset_daily_sid "$kind" 0 "$1")" && return 1
       pid=''
       [[ -r "$_DROPSET_SUBSTRATE_DIR/$kind-starting-$1" ]] &&
@@ -3450,12 +3452,12 @@ _dropset_plan_fresh_day() {
     done
     return 0
   fi
-  ! _dropset_upkeep_ran_today "$1"
+  ! _dropset_startup_ran_today "$1"
 }
 
 # Internal: retire a scheduler started by hand before today's pre-launch — $1
 # the day. A resume sends no `/schedule` prompt (`_dropset_session` passes only a
-# kick-off), so a dead hand-started session the analyst's dispatch reopened
+# kick-off), so a dead hand-started session the auditor's dispatch reopened
 # would sit on context older than the state of play the curator writes. Its
 # transcript is left in place and the day's cycle counter moves past it, so the
 # dispatch creates a fresh session under the same name. A LIVE one is left
@@ -3485,46 +3487,46 @@ _dropset_plan_retire_stale_scheduler() {
 # pass, so a refused login or a Ctrl-C at the gate leaves the day fresh for a
 # retry.
 #
-# Then ONE dispatch opens the curator's and the analyst's tabs
-# (`session_dispatch.py curate + analyze`), in parallel: the curator runs the
-# day's bootstrap and writes the state of play while the analyst folds the
-# levers. The SCHEDULER opens last — the analyst dispatches it on the
+# Then ONE dispatch opens the curator's and the auditor's tabs
+# (`session_dispatch.py curate + audit`), in parallel: the curator runs the
+# day's bootstrap and writes the state of play while the auditor folds the
+# levers. The SCHEDULER opens last — the auditor dispatches it on the
 # curator's `state of play written` — so the day's marker carries the
-# scheduler verb (`schedule` plus any substrate word typed), which the `analyze`
-# helper exports as `DROPSET_ANALYZE_SCHEDULER`. What opened is read back from the
+# scheduler verb (`schedule` plus any substrate word typed), which the `audit`
+# helper exports as `DROPSET_AUDIT_SCHEDULER`. What opened is read back from the
 # dispatch's own per-tab lines, failure listing included, and so is what the
 # machine gate HELD: a hold is the gate's refusal, so it is said out loud and
 # never overridden by a fallback here. What the dispatch said prints as one
 # `Handoffs` block after a blank line: the `Opened` line (each tab's tty and
 # the client count), a secrets line per tab, any hold or driver failure as the
 # tool wrote it, and last what the development session waits on — once an
-# analyst is up; a held analyst is itself the wait.
-# FALLBACKS, for a tab that neither opened nor was held: an analyst that did
+# auditor is up; a held auditor is itself the wait.
+# FALLBACKS, for a tab that neither opened nor was held: an auditor that did
 # not open runs in this tab instead; a curator that did not open is dispatched
-# by the analyst as its first act, which finds no `curate-<day>` live.
+# by the auditor as its first act, which finds no `curate-<day>` live.
 _dropset_plan_prelaunch() {
   setopt localoptions extendedglob noxtrace noverbose
-  local day="$1" word="$2" out rc line clients='' curate_tab='' analyze_tab=''
+  local day="$1" word="$2" out rc line clients='' curate_tab='' audit_tab=''
   local curator="curate-${${day[7,8]}#0}"
   local -a opened
-  local wait="Waiting on $curator's state of play; the analyst opens the scheduler on it."
+  local wait="Waiting on $curator's state of play; the auditor opens the scheduler on it."
   print -u2 'dev: pre-launch'
   _dropset_substrate_unset
   _dropset_op_gate --always dev "$word" || return 1
   _dropset_aws_login 'dev' || return 1
-  _dropset_upkeep
+  _dropset_startup
   mkdir -p "$_DROPSET_SUBSTRATE_DIR" &&
     print -r -- "schedule${word:+ $word}" >| "$_DROPSET_SUBSTRATE_DIR/plan-prelaunch-$day"
   _dropset_plan_retire_stale_scheduler "$day"
   # The Bedrock token for the tabs' hand-off, scoped to this function
-  # (`_dropset_handoff_bedrock_read`): the curator and analyst carry it on to the
+  # (`_dropset_handoff_bedrock_read`): the curator and auditor carry it on to the
   # scheduler and the workers whatever their own substrate.
   local -x _DROPSET_HANDOFF_BEDROCK="${_DROPSET_HANDOFF_BEDROCK-}"
   _dropset_handoff_bedrock_read
   # Both streams: a driver that fails part-way lists the tabs it DID open on
   # stderr, and those must not be launched a second time here.
   out="$(python3 "$_DROPSET_REPO/.claude/tools/session_dispatch.py" \
-    curate + analyze 2>&1)"
+    curate + audit 2>&1)"
   rc=$?
   # The per-tab, roll-call and client-count lines fold into the one `Opened`
   # line and each tab's good secrets hand-off into `Secrets handed to <tab>.`
@@ -3536,10 +3538,10 @@ _dropset_plan_prelaunch() {
   for line in "${(@f)out}"; do
     [[ -z "${line//[[:space:]]/}" ]] && continue
     [[ "$line" == [[:space:]]#curate(| *)' -> '* ]] && curate_tab=opened
-    [[ "$line" == [[:space:]]#analyze(| *)' -> '* ]] && analyze_tab=opened
+    [[ "$line" == [[:space:]]#audit(| *)' -> '* ]] && audit_tab=opened
     [[ "$line" == 'held  curate'(| *)':'* ]] && curate_tab=held
-    [[ "$line" == 'held  analyze'(| *)':'* ]] && analyze_tab=held
-    if [[ "$line" == [[:space:]]#(curate|analyze)(| *)' -> '* ]]; then
+    [[ "$line" == 'held  audit'(| *)':'* ]] && audit_tab=held
+    if [[ "$line" == [[:space:]]#(curate|audit)(| *)' -> '* ]]; then
       opened+=("${${line## #}%% *} (${${line##* -> }#/dev/})")
     elif [[ "$line" == 'clients '<->' of '<->* ]]; then
       clients="${${line#clients }%% \(*}"
@@ -3555,21 +3557,21 @@ _dropset_plan_prelaunch() {
   (( $#opened )) && block+=("Opened ${(j:, :)opened}.${clients:+ $clients clients.}")
   block+=("${secrets[@]}" "${other[@]}")
   [[ "$curate_tab" == held ]] && block+=('The machine gate held the curator — type `curate` once a slot frees.')
-  [[ "$analyze_tab" == held ]] && block+=('The machine gate held the analyst — type `analyze` once a slot frees; the scheduler waits on it.')
-  if [[ "$analyze_tab" == held ]]; then
+  [[ "$audit_tab" == held ]] && block+=('The machine gate held the auditor — type `audit` once a slot frees; the scheduler waits on it.')
+  if [[ "$audit_tab" == held ]]; then
     [[ -z "$curate_tab" ]] && block+=("The curator's tab did not open" \
       "(dispatch exit $rc) — type \`curate\` in a new tab.")
-  elif [[ "$analyze_tab" == opened ]]; then
+  elif [[ "$audit_tab" == opened ]]; then
     [[ -z "$curate_tab" ]] && block+=("The curator's tab did not open" \
-      "(dispatch exit $rc) — the analyst dispatches it first.")
+      "(dispatch exit $rc) — the auditor dispatches it first.")
     block+=("$wait")
   else
     fallback=1
     if [[ -n "$curate_tab" ]]; then
-      block+=("The analyst's tab did not open (dispatch exit $rc) —" \
+      block+=("The auditor's tab did not open (dispatch exit $rc) —" \
         'running it in this tab.')
     else
-      block+=("Neither tab opened (dispatch exit $rc) — running the analyst" \
+      block+=("Neither tab opened (dispatch exit $rc) — running the auditor" \
         'in this tab; it dispatches the curator first.')
     fi
     block+=("$wait")
@@ -3578,7 +3580,7 @@ _dropset_plan_prelaunch() {
   if [[ -t 1 ]]; then print $'\e[1mHandoffs\e[0m'; else print 'Handoffs'; fi
   print -r -- "${(F)${(@)block/#/  }}"
   if [[ -n "$fallback" ]]; then
-    analyze
+    audit
     return
   fi
   return 0
@@ -3612,7 +3614,7 @@ _dropset_live_guard() {
 # or "". The scheduler's kind and verb are both `schedule`, the curator's both
 # `curate`. Everything `schedule`'s
 # header describes holds for both; the AWS gate is the scheduler's alone, and
-# the upkeep pass is the pre-launch's (`_dropset_plan_prelaunch`), never a daily
+# the startup pass is the pre-launch's (`_dropset_plan_prelaunch`), never a daily
 # role's.
 #
 # DROPSET_PLAN_DATE tells the session its LAUNCH day and DROPSET_DAILY_KIND its
@@ -3728,7 +3730,7 @@ _dropset_relaunch_knobs() {
 # free, non-building daily-role verb, so its class is stamped `free` through the same
 # resolver and it builds on lane 0, as the base checkout always does.
 #
-# NO AWS GATE (it reads no cost data) and NO UPKEEP PASS (that is the `dev`
+# NO AWS GATE (it reads no cost data) and NO STARTUP PASS (that is the `dev`
 # pre-launch's). Its tab carries `dropset_role=curate`, which rests it
 # last, after the scheduler's (`iterm-reorder.py`), so Command-9
 # lands on it, and `session_dispatch.py` opens worker tabs before both.
@@ -3776,92 +3778,92 @@ if (( $+commands[curate] )); then
   print -u2 "dropset: the curate helper shadows $commands[curate]."
 fi
 
-# Start OR resume today's ANALYST session — the day's dispatcher, which the
+# Start OR resume today's AUDITOR session — the day's dispatcher, which the
 # `dev` pre-launch opens beside the curator's tab:
 #
-#   analyze            the executor tier on the subscription (web search)
-#   analyze anthropic  the default, spelled out; a no-op
-#   analyze bedrock    the executor tier on Bedrock — the override
+#   audit            the executor tier on the subscription (web search)
+#   audit anthropic  the default, spelled out; a no-op
+#   audit bedrock    the executor tier on Bedrock — the override
 #
-# The base checkout, no worktree, no PR; display name `analyze-<day>`, prompt
-# `/analyze`, a daily id seeded `analyze` (`_dropset_daily_sid`, no cycling). Its
+# The base checkout, no worktree, no PR; display name `audit-<day>`, prompt
+# `/audit`, a daily id seeded `audit` (`_dropset_daily_sid`, no cycling). Its
 # per-session substrate record is written on create (`_dropset_session_mark`), the
 # marker the pricing tools read, and a reopen keeps the substrate it recorded. A
-# free daily-role verb, stamped `free`. Its tab carries `dropset_role=analyze`, which
+# free daily-role verb, stamped `free`. Its tab carries `dropset_role=audit`, which
 # rests it before the scheduler's (`iterm-reorder.py`) and keeps worker tabs
-# before it (`session_dispatch.py`). NO AWS GATE and NO UPKEEP PASS — the
+# before it (`session_dispatch.py`). NO AWS GATE and NO STARTUP PASS — the
 # pre-launch ran both, or none ran (a hand start, after its notice).
-# `DROPSET_ANALYZE_SCHEDULER` names the scheduler verb the session dispatches on
+# `DROPSET_AUDIT_SCHEDULER` names the scheduler verb the session dispatches on
 # the curator's `state of play written`: the caller's value when non-empty, else
 # the one the day's pre-launch marker records, else `schedule`.
-analyze() {
+audit() {
   local -a _dropset_mcp_edits
   _dropset_mcp_split "$@"
   set -- "${reply[@]}"
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
-    print -u2 'Usage: analyze [anthropic|bedrock] [+<server>|-<server>]...' \
+    print -u2 'Usage: audit [anthropic|bedrock] [+<server>|-<server>]...' \
       '  (the name is derived from the date)'
     return 1
   fi
-  local _dropset_launch_key=analyze
+  local _dropset_launch_key=audit
   {
     _dropset_handoff_take
-    _dropset_dev_notice analyst
-    _dropset_dev_role_run analyze _dropset_analyze "$1"
+    _dropset_dev_notice auditor
+    _dropset_dev_role_run audit _dropset_audit "$1"
   } always {
     _dropset_handoff_drop
   }
 }
 
-# Internal: the `analyze` launch proper, $1 the substrate word or "".
-_dropset_analyze() {
-  local day model substrate name sid rc word="$1" _dropset_mcp_role=analyze
+# Internal: the `audit` launch proper, $1 the substrate word or "".
+_dropset_audit() {
+  local day model substrate name sid rc word="$1" _dropset_mcp_role=audit
   (( ${+_dropset_mcp_edits} )) || local -a _dropset_mcp_edits=()
-  day="$(date +%Y%m%d)" name="analyze-$(date +%-d)"
-  sid="$(_dropset_daily_sid analyze 0 "$day")"
+  day="$(date +%Y%m%d)" name="audit-$(date +%-d)"
+  sid="$(_dropset_daily_sid audit 0 "$day")"
   if _dropset_session_exists "$sid"; then
-    _dropset_live_guard analyze "$name" || return 1
+    _dropset_live_guard audit "$name" || return 1
     local recorded="$(_dropset_substrate_read "sessions/$sid")"
     if [[ ! -f "$_DROPSET_SUBSTRATE_DIR/sessions/$sid" ]]; then
-      print -u2 "analyze: $name has no substrate record — reopening on" \
+      print -u2 "audit: $name has no substrate record — reopening on" \
         'anthropic, where an unmarked reopen reads.'
     elif [[ -n "$word" && "$word" != "$recorded" ]]; then
-      print -u2 "analyze: $name is recorded on $recorded — keeping it; a session" \
+      print -u2 "audit: $name is recorded on $recorded — keeping it; a session" \
         'keeps its substrate.'
     fi
     word="$recorded"
   fi
   # The gate reads the resolved word (a reopen's recorded one, else the
   # anthropic default), so it probes the Bedrock token only for a Bedrock launch.
-  _dropset_op_gate analyze "${word:-anthropic}" || return 1
+  _dropset_op_gate audit "${word:-anthropic}" || return 1
   { read -r model; read -r substrate; } <<< \
     "$(_dropset_tier executor "${word:-anthropic}")"
   [[ -n "$substrate" ]] || return 1
-  _dropset_substrate_enter "$substrate" 'analyze' || return 1
+  _dropset_substrate_enter "$substrate" 'audit' || return 1
   if [[ "$substrate" == bedrock ]] && ! _dropset_model_probe "$model"; then
     _dropset_substrate_unset
     return 1
   fi
-  local scheduler="${DROPSET_ANALYZE_SCHEDULER-}" mark="$_DROPSET_SUBSTRATE_DIR/plan-prelaunch-$day"
+  local scheduler="${DROPSET_AUDIT_SCHEDULER-}" mark="$_DROPSET_SUBSTRATE_DIR/plan-prelaunch-$day"
   local iterm_board_tabs_last=1
   [[ -z "$scheduler" && -s "$mark" ]] && scheduler="$(<"$mark")"
   # A marker written before the verb's rename records `plan`, which no
   # longer launches anything; read it as the verb it named.
   [[ "$scheduler" == plan(| *) ]] && scheduler="schedule${scheduler#plan}"
   _dropset_cfg iterm.board_tabs_last
-  [[ "$iterm_board_tabs_last" == 1 ]] && _dropset_iterm_role analyze
-  # The promotion cap rides on the tab whatever the switch: a waiting analyst
+  [[ "$iterm_board_tabs_last" == 1 ]] && _dropset_iterm_role audit
+  # The promotion cap rides on the tab whatever the switch: a waiting auditor
   # queues with the chores, and is promoted like one.
   _dropset_iterm_promote
   {
     local _dropset_class_key="sessions/$sid" _dropset_class=free
-    _dropset_mcp_record "$_dropset_class_key" analyze "${_dropset_mcp_edits[@]}" ||
+    _dropset_mcp_record "$_dropset_class_key" audit "${_dropset_mcp_edits[@]}" ||
       { _dropset_substrate_unset; return 1; }
     # DROPSET_DAILY_KIND tells the tab painter this is a daily tab; the cycle
-    # hook skips `analyze`, which has no cycle loop.
-    DROPSET_ANALYZE_SCHEDULER="${scheduler:-schedule}" \
-      DROPSET_PLAN_DATE="$day" DROPSET_DAILY_KIND=analyze \
-      _dropset_session "$sid" "$name" '/analyze' "$model"
+    # hook skips `audit`, which has no cycle loop.
+    DROPSET_AUDIT_SCHEDULER="${scheduler:-schedule}" \
+      DROPSET_PLAN_DATE="$day" DROPSET_DAILY_KIND=audit \
+      _dropset_session "$sid" "$name" '/audit' "$model"
     rc=$?
     _dropset_stray_transcript "$sid"
   } always {
@@ -3871,9 +3873,16 @@ _dropset_analyze() {
   return $rc
 }
 
-if (( $+commands[analyze] )); then
-  print -u2 "dropset: the analyze helper shadows $commands[analyze]."
+# macOS ships /usr/sbin/audit, the root-only BSM audit control utility: shadowing
+# it is intended, so it alone draws no notice at every shell start.
+if (( $+commands[audit] )) && [[ "$commands[audit]" != /usr/sbin/audit ]]; then
+  print -u2 "dropset: the audit helper shadows $commands[audit]."
 fi
+
+# REMOVE-ALIAS(ENG-2989): the verb before its rename, so a habit or a session
+# launched before it still opens the auditor. Drop it with the other holdover
+# aliases once no such session is live.
+analyze() { audit "$@"; }
 
 # THE ARCHITECT LAUNCH, start OR reopen, on one design thread — the CEO hat,
 # reached through `issue <n>` on an `[Architect/<Substrate>]` title. Same tier

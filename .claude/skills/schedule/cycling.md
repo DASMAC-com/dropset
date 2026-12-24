@@ -19,7 +19,7 @@ with its own senders.
 - **The hold, then the ask.** Message each live sender the hold line the
   `cycle due` line quotes, and `daily_cycle.py hold NAME...` (bare when none is
   live). Senders: here the curator and every live worker; for `curate` the
-  scheduler, the analyst and any session that handed it a filing today. Then ask
+  scheduler, the auditor and any session that handed it a filing today. Then ask
   once: cycle now? — yes recommended. On no, `daily_cycle.py snooze`, then the
   release.
 

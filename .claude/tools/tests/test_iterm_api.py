@@ -853,6 +853,12 @@ class DispatchPlacement(unittest.TestCase):
         tab.sessions = tab.sessions + self._tab("other", "curate").sessions
         self.assertEqual(asyncio.run(iterm_api._tab_role(tab)), "curate")
 
+    def test_the_pre_rename_auditor_role_reads_as_the_auditor(self):
+        # REMOVE-ALIAS(ENG-2989): a tab opened before the rename still carries
+        # `analyze`, which the placement reads as the new role.
+        tab = self._tab("old", "analyze")
+        self.assertEqual(asyncio.run(iterm_api._tab_role(tab)), iterm_api.AUDIT_ROLE)
+
     def test_a_lone_last_curator_tab_takes_new_tabs_before_it(self):
         tabs = [self._tab("a"), self._tab("curate", "curate")]
         window = self._window(tabs, current=tabs[0])
@@ -878,22 +884,22 @@ class DispatchPlacement(unittest.TestCase):
         self.assertIsNone(iterm_api.insert_index([None, "plan", "curate"], "curate"))
 
     def test_a_scheduler_tab_opens_before_the_last_curator_tab(self):
-        # Past an analyst already resting there, and past a worker at the edge.
-        self.assertEqual(iterm_api.insert_index([None, "analyze", "curate"], "plan"), 2)
+        # Past an auditor already resting there, and past a worker at the edge.
+        self.assertEqual(iterm_api.insert_index([None, "audit", "curate"], "plan"), 2)
         self.assertEqual(
             iterm_api.insert_index(["curate", None, "curate", None], "plan"), 2
         )
 
     def test_a_daily_role_with_no_curator_tab_takes_a_workers_place(self):
-        self.assertEqual(iterm_api.insert_index([None, "plan"], "analyze"), 1)
-        self.assertIsNone(iterm_api.insert_index([None], "analyze"))
+        self.assertEqual(iterm_api.insert_index([None, "plan"], "audit"), 1)
+        self.assertIsNone(iterm_api.insert_index([None], "audit"))
 
     def test_a_worker_opens_left_of_every_daily_role_at_the_edge(self):
         self.assertEqual(
-            iterm_api.insert_index([None, "analyze", "plan", "curate"], None), 1
+            iterm_api.insert_index([None, "audit", "plan", "curate"], None), 1
         )
 
-    def test_a_curate_analyze_batch_puts_the_analyst_left_of_the_curator(self):
+    def test_a_curate_audit_batch_puts_the_auditor_left_of_the_curator(self):
         # The new curator tab's shell has not set its role yet, so the batch
         # books it — the pre-launch's own dispatch.
         typed = self._tab("typed")
@@ -904,16 +910,16 @@ class DispatchPlacement(unittest.TestCase):
             iterm_api._open_and_type(
                 window,
                 typed,
-                ["curate", "analyze"],
+                ["curate", "audit"],
                 ttys,
                 untyped,
                 tab_roles,
-                ["curate", "analyze"],
+                ["curate", "audit"],
             )
         )
         creates = [entry for entry in self.log if entry[0] == "create"]
         self.assertEqual(creates, [("create", "new0", None), ("create", "new1", 1)])
-        self.assertEqual(tab_roles, [None, "analyze", "curate"])
+        self.assertEqual(tab_roles, [None, "audit", "curate"])
 
     def test_a_batch_fills_left_of_the_planning_tab_in_order(self):
         reading, plan = self._tab("reading"), self._tab("plan", "plan")

@@ -110,7 +110,7 @@ class TheOrder(_QueueCase):
         tabs = [
             view("curate", role=ir.CURATE_ROLE),
             view("plan", role=ir.PLAN_ROLE),
-            view("analyze", role=ir.ANALYZE_ROLE),
+            view("audit", role=ir.AUDIT_ROLE),
             view("rest", kind="task"),
             view("design", "green", kind="architect"),
             view("executor", "green", kind="task"),
@@ -129,7 +129,7 @@ class TheOrder(_QueueCase):
                 "executor",
                 "design",
                 "rest",
-                "analyze",
+                "audit",
                 "plan",
                 "curate",
             ],
@@ -150,22 +150,22 @@ class TheOrder(_QueueCase):
         tabs.append(view("design", "yellow", kind="architect"))
         self.assertEqual(self.step(tabs), ["design", "board"])
 
-    def test_a_waiting_analyst_queues_with_the_chores(self):
+    def test_a_waiting_auditor_queues_with_the_chores(self):
         tabs = [
             view("task", "green", kind="task"),
-            view("analyze", "green", role=ir.ANALYZE_ROLE),
+            view("audit", "green", role=ir.AUDIT_ROLE),
         ]
-        self.assertEqual(self.step(tabs), ["analyze", "task"])
+        self.assertEqual(self.step(tabs), ["audit", "task"])
 
     def test_an_unknown_kind_waits_as_an_executor(self):
-        # A tab opened before the marker, a plain client, the upkeep tab.
+        # A tab opened before the marker, a plain client, the startup tab.
         tabs = [
             view("design", "green", kind="architect"),
             view("unknown", "green"),
-            view("upkeep", "green", kind="upkeep"),
+            view("startup", "green", kind="startup"),
             view("chore", "green", kind="chore"),
         ]
-        self.assertEqual(self.step(tabs), ["chore", "unknown", "upkeep", "design"])
+        self.assertEqual(self.step(tabs), ["chore", "unknown", "startup", "design"])
 
     def test_the_daily_role_switch_off_queues_a_board_tab_as_an_executor(self):
         # With no role marker the scheduler's tab is just a waiting tab.
@@ -175,14 +175,14 @@ class TheOrder(_QueueCase):
         ]
         self.assertEqual(self.step(tabs), ["chore", "scheduler"])
 
-    def test_the_daily_roles_rest_analyst_scheduler_curator(self):
+    def test_the_daily_roles_rest_auditor_scheduler_curator(self):
         tabs = [
             view("curate", role=ir.CURATE_ROLE),
-            view("analyze", role=ir.ANALYZE_ROLE),
+            view("audit", role=ir.AUDIT_ROLE),
             view("plan", role=ir.PLAN_ROLE),
             view("a"),
         ]
-        self.assertEqual(self.step(tabs), ["a", "analyze", "plan", "curate"])
+        self.assertEqual(self.step(tabs), ["a", "audit", "plan", "curate"])
 
     def test_a_closed_board_tab_is_closed(self):
         tabs = [

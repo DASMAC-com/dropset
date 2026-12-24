@@ -122,7 +122,7 @@ day wrote about 25 patches, one per peer message, each a turn at a
 
 **Why the bootstrap skips `In-session notes`** (step 1). On
 2026-12-03 the operator ruled that the section need be read by no
-one but the analyst; an architect's three-section bootstrap read had
+one but the auditor; an architect's three-section bootstrap read had
 measured 96.7KB of the document. The relaunch exception was ratified
 on 2026-12-04: a cycling scheduler's checkpoint is its successor's
 only handoff.

@@ -31,10 +31,10 @@ make hook-wiring
 
 It names every committed **guard** hook that cannot fire, and **writes
 nothing** — wiring a hook grants it the right to block tool calls,
-which stays the operator's decision. The upkeep pass (`upkeep.py`, run
+which stays the operator's decision. The startup pass (`startup.py`, run
 by the `schedule` launcher) runs it daily so the gap cannot re-open silently,
-and the analyst's one ask offers each such guard as an item, wiring a ticked
-one through `.claude/tools/upkeep_fixes.py wire`.
+and the auditor's one ask offers each such guard as an item, wiring a ticked
+one through `.claude/tools/startup_fixes.py wire`.
 
 Its scope is the **guard** hooks — every `.py` under `.claude/hooks/`. The
 iTerm2 tab-color scripts live in `.claude/scripts/` and their *wiring* is
@@ -107,7 +107,7 @@ running, so its failing open leaves that layer in force. The close
 tools still treat removal as the end of shell access (`post-merge`'s
 close question says so), since an operator's wiring may lack the probe.
 
-The upkeep pass calls `hook_wiring.py` directly rather than this `make`
+The startup pass calls `hook_wiring.py` directly rather than this `make`
 target, since it is a Python tool composing other tools. The `make`
 target is the operator-facing spelling. Both
 run the same check — don't collapse them into one.

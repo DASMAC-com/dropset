@@ -70,7 +70,7 @@ would have paid, where a narrower result only lowers one term of the
 sum. Deterministic over conversational is the default wherever a flow
 holds no judgment — the one-run `init-pr` bootstrap and the queue watch
 that dismisses a merged PR's notifications itself are the worked
-instances. The fold analyst asks the question of every digested
+instances. The fold auditor asks the question of every digested
 session: **which of its turns could have been eliminated entirely?**
 The digest's `## Flows` section answers it by measurement
 (`.claude/tools/flow_shapes.py`): repeated runs of judgment-free turns
@@ -262,7 +262,7 @@ report and what AWS charges, over **complete UTC days** on both sides
 `reconcile` prices every transcript, sub-agents included, once per
 message id, against the billed gross; `spend-cap` checks the daily
 spend cap's CloudWatch estimate against the same bill. **It runs daily,
-unprompted**: the `upkeep` pass leads its cost section with it, the
+unprompted**: the `startup` pass leads its cost section with it, the
 bootstrap reads its per-day `reconcile` lines out loud, and only the
 settled reconcile is judged. Two rules bind beyond the tool: the bare
 `Amazon Bedrock` service reads zero every day, a convincing false
@@ -287,7 +287,7 @@ change.
 
 ### The daily digest: the telemetry check-in
 
-The same `upkeep` pass then runs `session_metrics.py digest`, after the
+The same `startup` pass then runs `session_metrics.py digest`, after the
 cost step and before the purge. It runs one deterministic digest over
 every transcript the base checkout and its worktrees wrote since the
 last digest closed its window, every verb and substrate, with no model
@@ -447,14 +447,14 @@ empty one, so the task that removes the last entry deletes the file.
 hook notes, without failing, every subject above 95 percent, on
 every lint run. `make skill-size ARGS=--utilization` prints size, cap and
 percent per subject and exits nonzero naming each one above the watch;
-the upkeep pass parses its rows, `trim_levers.py` calls the same
+the startup pass parses its rows, `trim_levers.py` calls the same
 `utilization()`, and a flagged file becomes a compression task through the
 normal meta filing flow. The watch is a warning, never a lowered cap.
 
 The memory index lives under the home directory, which CI does not
 have, so its cap runs in the **local tier**: `.claude/tools/memory_audit.py`
 reports the whole index past **12,000 bytes** and any line past 160
-characters; the upkeep pass runs it, and the analyst's one ask acts on
+characters; the startup pass runs it, and the auditor's one ask acts on
 what it reports. **An index
 line is a pointer** — name plus a few-word hook, one line, never
 content; the content lives in the memory file it points at.
@@ -537,5 +537,5 @@ that repeated, an avoidable fan-out — keep a running note of it.
 What you track as you go is what your `Session account` says at the
 tail (`/session-metrics`): three to six lines naming the thing, not
 the fix, filed nowhere. The daily digest lifts the block beside the
-tool's ranked sinks, and `trim-context`, the fold analyst, judges
+tool's ranked sinks, and `trim-context`, the fold auditor, judges
 and files across every session.

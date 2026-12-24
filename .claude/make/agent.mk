@@ -1,5 +1,5 @@
 # The agent-tooling targets: the size, wiring, render and config checks, the
-# upkeep and metrics runs, and the Python tools suites. Pulled into the root
+# startup and metrics runs, and the Python tools suites. Pulled into the root
 # Makefile with `include` (never `-include`, so a missing file fails the run);
 # every target here runs from the repo root as `make <target>`. A file under
 # .claude/ so an edit here is not code-relevant to the test workflow's Detect
@@ -25,7 +25,7 @@ skill-size:
 # wiring is deliberately uncommitted (both settings files are git-ignored), so
 # a guard can sit committed and inert indefinitely — as two of three did until
 # 2026-08-14. CI cannot check this: it has no settings to inspect, which is why
-# it is a make target run by hand from the base repo instead (the upkeep pass
+# it is a make target run by hand from the base repo instead (the startup pass
 # calls the same tool daily). Reports
 # only; wiring a guard is the operator's call. Exits 0 clean / 1 unwired /
 # 2 if the scan itself could not run.
@@ -33,14 +33,19 @@ skill-size:
 hook-wiring:
 	python3 .claude/tools/hook_wiring.py $(ARGS)
 
-# The model-free development-session upkeep pass, from the base repo root:
+# The model-free development-session startup pass, from the base repo root:
 # fast-forward, CLI upgrade, board-gated worktree/branch/notification cleanup,
 # the settings and memory checks, and the purge dry-run. Destructive steps
 # only dry-run; the report replaces one heading of the Planning document.
 # ARGS=--no-doc skips that write, ARGS=--json prints the structured result.
+.PHONY: startup
+startup:
+	python3 .claude/tools/startup.py run $(ARGS)
+
+# REMOVE-ALIAS(ENG-2989): the pre-rename target name, kept until no session
+# launched before the rename is live.
 .PHONY: upkeep
-upkeep:
-	python3 .claude/tools/upkeep.py run $(ARGS)
+upkeep: startup
 
 # Check that every rendered region in a skill file still matches its single
 # source under .claude/shared/. Changing a shared convention otherwise means
