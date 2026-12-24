@@ -1395,6 +1395,50 @@ class RetokenTests(unittest.TestCase):
             "[Operator] Map [it] Claude: now",
         )
 
+    def test_a_tier_change_writes_and_removes_the_third_part(self):
+        self.assertEqual(
+            self._title("[Task/Bedrock] Claude: Fix it", tier="helper"),
+            "[Task/Bedrock/Helper] Claude: Fix it",
+        )
+        # The tier survives a substrate change and goes with `none`.
+        self.assertEqual(
+            self._title("[Task/Bedrock/Helper] Fix it", substrate="anthropic"),
+            "[Task/Anthropic/Helper] Fix it",
+        )
+        self.assertEqual(
+            self._title("[Task/Bedrock/Helper] Fix it", tier="none"),
+            "[Task/Bedrock] Fix it",
+        )
+        # A verb change away from Task drops a kept tier; naming one is refused.
+        self.assertEqual(
+            self._title("[Task/Bedrock/Helper] Fix it", verb="chore"),
+            "[Chore/Bedrock] Fix it",
+        )
+        with self.assertRaisesRegex(RatifyError, "Task verb only"):
+            self._title("[Chore/Bedrock] Fix it", tier="helper")
+        with self.assertRaisesRegex(RatifyError, "not one of"):
+            rs.parse_change({"tier": "advisor"})
+
+    def test_a_tier_part_needs_the_rationale_line_in_the_body(self):
+        change = rs.parse_change({"tier": "helper"})
+        bare = _inbox(1, title="[Task/Bedrock] Add one entry")
+        with self.assertRaisesRegex(RatifyError, r"no `\*\*Tier\*\*: helper` line"):
+            rs.plan_retoken([bare], change)
+        bare["description"] = "**Tier**: helper — one manifest entry"
+        updates, _ = rs.plan_retoken([bare], change)
+        self.assertEqual(
+            updates, {"ENG-1": {"title": "[Task/Bedrock/Helper] Add one entry"}}
+        )
+        # The line must name the tier the part writes.
+        with self.assertRaisesRegex(RatifyError, r"no `\*\*Tier\*\*: executor` line"):
+            rs.plan_retoken([bare], rs.parse_change({"tier": "executor"}))
+        with self.assertRaisesRegex(RatifyError, "not one of"):
+            rs.parse_change({"tier": None})
+        # Removing the part asks for no line.
+        gone = _inbox(2, title="[Task/Bedrock/Helper] Add one entry")
+        updates, _ = rs.plan_retoken([gone], rs.parse_change({"tier": "none"}))
+        self.assertEqual(updates, {"ENG-2": {"title": "[Task/Bedrock] Add one entry"}})
+
     def test_a_token_less_title_is_task_on_bedrock(self):
         # A substrate alone on the elided token spells out the task verb.
         self.assertEqual(

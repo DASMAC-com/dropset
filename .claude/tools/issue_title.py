@@ -23,11 +23,12 @@ import linear_api
 #: The leading run: any ``[...]`` brackets, then an optional ``Claude:``.
 TOKEN_RUN = re.compile(r"^\s*((?:\[[^\]]*\]\s*)*)(Claude:)?")
 _BRACKET = re.compile(r"\[[^\]]*\]")
-#: The closed launch-line set (``[Task|Chore|Architect/Bedrock|Anthropic]``
-#: or ``[Operator]``), for a writer that must leave a product bracket such
+#: The closed launch-line set (``[Task|Chore|Architect/Bedrock|Anthropic]``,
+#: a Task's with an optional ``/Helper|Executor``, or ``[Operator]``), for a writer that must leave a product bracket such
 #: as ``[SDK]`` in the subject.
 LAUNCH_TOKEN = re.compile(
-    r"(\[(?:Task|Chore|Architect)/(?:Bedrock|Anthropic)\]|\[Operator\]) +"
+    r"(\[Task/(?:Bedrock|Anthropic)(?:/(?:Helper|Executor))?\]"
+    r"|\[(?:Chore|Architect)/(?:Bedrock|Anthropic)\]|\[Operator\]) +"
 )
 CLAUDE_MARK = "Claude:"
 #: The no-agent mark's spelling; the match is case-insensitive where a caller
@@ -43,9 +44,13 @@ TOKEN_VERBS = {
     "operator": "Operator",
 }
 TOKEN_SUBSTRATES = {"bedrock": "Bedrock", "anthropic": "Anthropic"}
+#: The optional third part, the model tier, on the Task verb only.
+TOKEN_TIERS = {"helper": "Helper", "executor": "Executor"}
+TIER_VERB = "task"
 
-#: The first bracket of a title, whole: ``[Word]`` or ``[Word/Word]``.
-_LEAD = re.compile(r"\A\s*\[([A-Za-z]+)(?:/([A-Za-z]+))?\]")
+#: The first bracket of a title, whole: ``[Word]``, ``[Word/Word]`` or
+#: ``[Word/Word/Word]``.
+_LEAD = re.compile(r"\A\s*\[([A-Za-z]+)(?:/([A-Za-z]+)(?:/([A-Za-z]+))?)?\]")
 #: A bracket opening ``[Chore/``, wherever the run's text goes on from there.
 _CHORE_OPEN = re.compile(r"\A\s*\[chore/", re.IGNORECASE)
 #: ``[Discussion]`` among the leading brackets, or the bare title
@@ -154,15 +159,23 @@ class Lead:
     substrate: str
     text: str
     offset: int
+    #: The third part, lowercased; ``""`` when the bracket names none.
+    tier: str = ""
+
+    @property
+    def tier_ok(self) -> bool:
+        """No third part, or ``helper`` / ``executor`` on the Task verb."""
+        return not self.tier or (self.verb == TIER_VERB and self.tier in TOKEN_TIERS)
 
     @property
     def is_launch(self) -> bool:
-        """A whole launch token: a launch verb and a substrate, never
-        ``Operator``, which has no agent."""
+        """A whole launch token: a launch verb and a substrate (and a valid
+        tier part, if any), never ``Operator``, which has no agent."""
         return (
             self.verb in TOKEN_VERBS
             and self.verb != "operator"
             and self.substrate in TOKEN_SUBSTRATES
+            and self.tier_ok
         )
 
 
@@ -177,6 +190,7 @@ def lead(title: str) -> Lead | None:
         substrate=(match.group(2) or "").lower(),
         text=text,
         offset=match.end() - len(text),
+        tier=(match.group(3) or "").lower(),
     )
 
 
@@ -189,14 +203,47 @@ def bracket_halves(bracket: str) -> tuple[str, str]:
     return verb, substrate
 
 
-def build_token(verb: str, substrate: str | None = None) -> str:
-    """The canonical bracket for ``verb`` (and ``substrate``), by the names
-    in :data:`TOKEN_VERBS` and :data:`TOKEN_SUBSTRATES`: ``[Task/Bedrock]``,
-    or ``[Operator]`` with no substrate."""
+#: The task body's rationale line for a tier override: ``**Tier**: helper``
+#: and the reason after it.
+_TIER_LINE = re.compile(
+    r"^\*\*Tier\*\*: (helper|executor)\b(.*)$", re.MULTILINE | re.IGNORECASE
+)
+
+
+def tier_rationale(body: str | None) -> str | None:
+    """The body's whole ``**Tier**:`` rationale line, or ``None``."""
+    match = _TIER_LINE.search(body or "")
+    return match.group(0).strip() if match else None
+
+
+def tier_line(body: str | None) -> str | None:
+    """The tier the body's ``**Tier**:`` rationale line names (lowercased), or
+    ``None`` when it carries none; a tier part is written only beside one."""
+    match = _TIER_LINE.search(body or "")
+    return match.group(1).lower() if match else None
+
+
+def build_token(
+    verb: str, substrate: str | None = None, tier: str | None = None
+) -> str:
+    """The canonical bracket for ``verb`` (and ``substrate``, ``tier``), by the
+    names in :data:`TOKEN_VERBS`, :data:`TOKEN_SUBSTRATES` and
+    :data:`TOKEN_TIERS`: ``[Task/Bedrock]``, ``[Task/Bedrock/Helper]``, or
+    ``[Operator]`` with no substrate. A tier on any verb but Task, or with no
+    substrate, raises ``ValueError``."""
     name = TOKEN_VERBS[verb.lower()]
     if substrate is None:
+        if tier:
+            raise ValueError("a tier part needs a substrate")
         return f"[{name}]"
-    return f"[{name}/{TOKEN_SUBSTRATES[substrate.lower()]}]"
+    parts = [name, TOKEN_SUBSTRATES[substrate.lower()]]
+    if tier:
+        if verb.lower() != TIER_VERB:
+            raise ValueError(
+                f"a tier part is for the {TOKEN_VERBS[TIER_VERB]} verb only"
+            )
+        parts.append(TOKEN_TIERS[tier.lower()])
+    return f"[{'/'.join(parts)}]"
 
 
 def leads_with_token(title: str) -> bool:

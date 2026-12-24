@@ -87,8 +87,11 @@ bare title into ``[Task/Bedrock]``); a change to the marks alone leaves a bare
 title bare, the elision standing. The ask reads each member's title and
 renders one checkbox listing each as number, old token, new token, a bare
 title's old token shown as ``(no token: task on Bedrock)``.
-``retoken --ids … [--verb V] [--substrate S]
+``retoken --ids … [--verb V] [--substrate S] [--tier helper|executor|none]
 [--operator on|off] [--claude on|off] [--dry-run]`` writes the ticked change,
+a ``--tier`` part (the Task token's optional third part, ``[Task/Bedrock/Helper]``)
+only on a body carrying its ``**Tier**: helper`` rationale line, which the ask
+shows beside the tick (``none`` removes the part);
 the token run and nothing else (the state stays: a Todo item stays in
 Todo), and checks every member first: one In Progress, In Review or closed,
 or whose result ``verb_check.py``'s title check would refuse, refuses the
@@ -596,7 +599,10 @@ def chore_title(issue: dict) -> str:
 
 #: A retoken's change: the launch token's two halves and the two marks, any
 #: subset; a part not named is kept.
-CHANGE_PARTS = ("verb", "substrate", "operator", "claude")
+CHANGE_PARTS = ("verb", "substrate", "tier", "operator", "claude")
+#: The tier a retoken writes: ``helper`` / ``executor`` as the Task token's
+#: third part, or ``none`` to remove it.
+RETOKEN_TIERS = (*issue_title.TOKEN_TIERS, "none")
 #: The verbs a retoken may write: the launch verbs, never ``Operator``, which
 #: is the ``operator`` mark, not a verb.
 RETOKEN_VERBS = tuple(v for v in TOKEN_VERBS if v != "operator")
@@ -623,6 +629,17 @@ def parse_change(raw: object) -> dict:
                     f"retoken {part} {raw[part]!r} is not one of {', '.join(allowed)}"
                 )
             change[part] = value
+    if "tier" in raw:
+        if not isinstance(raw["tier"], str):
+            raise RatifyError(
+                f"retoken tier {raw['tier']!r} is not one of {', '.join(RETOKEN_TIERS)}"
+            )
+        value = raw["tier"].strip().lower()
+        if value not in RETOKEN_TIERS:
+            raise RatifyError(
+                f"retoken tier {raw['tier']!r} is not one of {', '.join(RETOKEN_TIERS)}"
+            )
+        change["tier"] = value
     for part in ("operator", "claude"):
         if part in raw:
             if not isinstance(raw[part], bool):
@@ -666,19 +683,31 @@ def retoken_title(title: str, change: dict) -> str:
     retire the elision; a change to the marks alone adds no launch token. A
     kept half outside the token vocabulary is refused, never guessed."""
     launch, mark, others, claude, rest = _token_parts(title)
-    if "verb" in change or "substrate" in change:
+    if "verb" in change or "substrate" in change or "tier" in change:
         # No launch bracket reads as task on Bedrock.
         kept_verb, kept_sub = (
             issue_title.bracket_halves(launch) if launch else ("task", "bedrock")
         )
+        # The substrate half runs on into a third part, the tier.
+        kept_sub, _, kept_tier = kept_sub.partition("/")
         verb = change.get("verb", kept_verb)
         substrate = change.get("substrate", kept_sub)
+        tier = change.get("tier", kept_tier)
         if verb not in RETOKEN_VERBS or substrate not in TOKEN_SUBSTRATES:
             raise RatifyError(
                 f"the launch token {launch} is not one to keep half of — name "
                 "both the verb and the substrate"
             )
-        launch = issue_title.build_token(verb, substrate)
+        if tier == "none" or verb != issue_title.TIER_VERB:
+            if change.get("tier") not in (None, "none"):
+                raise RatifyError(
+                    f"a tier part is for the {TOKEN_VERBS[issue_title.TIER_VERB]} "
+                    f"verb only, not {verb}"
+                )
+            tier = ""
+        if tier and tier not in issue_title.TOKEN_TIERS:
+            raise RatifyError(f"the launch token {launch} has an unknown tier {tier!r}")
+        launch = issue_title.build_token(verb, substrate, tier or None)
     operator = change.get("operator", mark is not None)
     mark = (mark or issue_title.OPERATOR_MARK) if operator else None
     claude = change.get("claude", claude)
@@ -706,6 +735,14 @@ def plan_retoken(issues: list[dict], change: dict) -> tuple[dict[str, dict], lis
             problems.append(f"{ident} is {state.get('name') or state.get('type')}")
             continue
         title = str(issue.get("title") or "")
+        if change.get("tier") in issue_title.TOKEN_TIERS and (
+            issue_title.tier_line(issue.get("description")) != change["tier"]
+        ):
+            problems.append(
+                f"{ident} has no `**Tier**: {change['tier']}` line with its "
+                "rationale in the body — whoever proposes the override writes it first"
+            )
+            continue
         try:
             new = retoken_title(title, change)
             # The launcher refuses any [Operator] title an agent, which is the
@@ -887,6 +924,12 @@ def retoken_option(proposal: dict, members: dict[str, dict]) -> dict:
         if i["identifier"] in updates
     ]
     rows += [f"{ident} already there" for ident in already]
+    if change.get("tier") in issue_title.TOKEN_TIERS:
+        # The override's rationale, shown beside the tick it asks for.
+        for i in issues:
+            line = issue_title.tier_rationale(i.get("description"))
+            if line and i["identifier"] in updates:
+                rows.append(f"{i['identifier']} {line}")
     label = f"Retoken {ids[0]}" + (f" +{len(ids) - 1}" if len(ids) > 1 else "")
     return {
         "label": label,
@@ -2027,6 +2070,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     retoken.add_argument("--ids", nargs="+", required=True)
     retoken.add_argument("--verb", choices=RETOKEN_VERBS)
     retoken.add_argument("--substrate", choices=tuple(TOKEN_SUBSTRATES))
+    retoken.add_argument("--tier", choices=RETOKEN_TIERS)
     for mark_part in ("operator", "claude"):
         retoken.add_argument(f"--{mark_part}", choices=tuple(SWITCHES))
     retoken.add_argument("--dry-run", action="store_true")
@@ -2174,6 +2218,7 @@ def run_retoken(args: argparse.Namespace, key: str, project: str) -> int:
     change = {
         "verb": args.verb,
         "substrate": args.substrate,
+        "tier": args.tier,
         "operator": SWITCHES.get(args.operator),
         "claude": SWITCHES.get(args.claude),
     }

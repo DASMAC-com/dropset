@@ -94,6 +94,28 @@ class IssueMode(unittest.TestCase):
             _issue("1234", "[Task/Bedrock] Do x"), (0, "task bedrock\n", "")
         )
 
+    def test_a_task_tier_part_prints_its_word_after_the_claude_word(self):
+        for title, line in (
+            ("[Task/Bedrock/Helper] Do x", "task bedrock tier=helper\n"),
+            (
+                "[Task/Anthropic/Executor] Claude: x",
+                "task anthropic claude tier=executor\n",
+            ),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(_issue("1234", title), (0, line, ""))
+
+    def test_a_tier_part_off_a_task_or_unknown_refuses(self):
+        for title in (
+            "[Chore/Bedrock/Helper] x",
+            "[Architect/Anthropic/Executor] x",
+            "[Task/Bedrock/Advisor] x",
+        ):
+            with self.subTest(title=title):
+                code, out, err = _issue("1234", title)
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("only a Task token takes", err)
+
     def test_no_token_refuses_naming_the_fix(self):
         code, out, err = _issue("1234", TITLES["plain"])
         self.assertEqual((code, out), (1, ""))

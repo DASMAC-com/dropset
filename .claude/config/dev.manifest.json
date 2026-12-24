@@ -656,18 +656,6 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-helpers.md \u2192 The verb table",
-      "default": "executor",
-      "desc": "The model tier a Claude: task launch runs on",
-      "key": "models.claude_task_tier",
-      "kind": "knob",
-      "pinned": true,
-      "required": false,
-      "verbs": [
-        "task (a [Task/Bedrock] Claude: title, new launch)"
-      ]
-    },
-    {
       "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
       "desc": "The model ID of the executor tier",
@@ -883,6 +871,57 @@
       "required": false,
       "verbs": [
         "architect"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/linear-automation.md \u2192 The issue token",
+      "default": "helper",
+      "desc": "Tier a chore launches on",
+      "key": "tier.chore",
+      "kind": "knob",
+      "pinned": true,
+      "required": false,
+      "verbs": [
+        "chore"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/linear-automation.md \u2192 The issue token",
+      "default": "advisor",
+      "desc": "Tier a plan agent launches on",
+      "key": "tier.plan",
+      "kind": "knob",
+      "pinned": true,
+      "required": false,
+      "verbs": [
+        "architect"
+      ]
+    },
+    {
+      "aliases": [
+        "models.claude_task_tier"
+      ],
+      "anchor": "docs/conventions/linear-automation.md \u2192 The issue token",
+      "default": "executor",
+      "desc": "Tier of a Claude task whose token names none",
+      "key": "tier.task.claude",
+      "kind": "knob",
+      "pinned": true,
+      "required": false,
+      "verbs": [
+        "task (a Claude: title, new launch)"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/linear-automation.md \u2192 The issue token",
+      "default": "executor",
+      "desc": "Tier of a product task whose token names none",
+      "key": "tier.task.product",
+      "kind": "knob",
+      "pinned": true,
+      "required": false,
+      "verbs": [
+        "task (a title with no Claude: mark, new launch)"
       ]
     },
     {

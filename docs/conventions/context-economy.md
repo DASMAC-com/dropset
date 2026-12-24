@@ -235,16 +235,19 @@ bill-side check.
 
 Three rulings, recorded here so they are not re-litigated per session:
 
-- **Sonnet-tier task workers are rejected** (operator, 2026-09-11).
-  The ~60% token saving does not pay for the redo risk on a PR. Compact
-  PRs and the levers below are the ratified levers instead. It scopes to
-  implementers whose output lands in a PR: a read-only mechanical
-  findings lane, whose error mode is a false positive a skeptic kills
-  downstream, may run on the helper tier (operator, 2026-10-22). A
-  `Claude:` build's tier is the operator's runtime knob
-  (`models.claude_task_tier`, 2026-12-09): meta work is verified by use,
-  so a sloppy stretch is answered by a flip back. Review agents stay on
-  the executor, and no session proposes a downgrade as a lever.
+- **Sonnet-tier task workers are rejected as a default and allowed for
+  one task by a ticked override with its rationale** (operator,
+  2026-09-11, amended 2026-12-23). The ~60% token saving does not pay
+  for the redo risk on a typical PR, so compact PRs and the levers below
+  stay the ratified levers. The override is a task's token naming
+  `Helper` (`linear-automation.md` → "The issue token"), with a
+  `**Tier**:` line beside it in the body. A read-only mechanical findings
+  lane, whose error mode is a false positive a skeptic kills downstream,
+  may run on the helper tier (2026-10-22), and a `Claude:` build's
+  default tier is the operator's runtime knob (`tier.task.claude`,
+  2026-12-09): meta work is verified by use, so a sloppy stretch is
+  answered by a flip back. Review agents stay on the executor, and no
+  session proposes a downgrade as a lever.
 - **The Bedrock auto-mode classifier's overhead is accepted burn** —
   about 8% of the bill on Opus 5.5. It buys the substrate routing and
   is not a target for trimming.
