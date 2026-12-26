@@ -108,10 +108,15 @@ fn payload_text(payload: &(dyn Any + Send)) -> &str {
     }
 }
 
-/// `text` scrubbed, then cut to `MESSAGE_LIMIT` characters. The
-/// task-state sender cuts a returned error's text the same way.
+/// `text` scrubbed, rid of any NUL character, which a PostgreSQL `TEXT`
+/// refuses, then cut to `MESSAGE_LIMIT` characters. The task-state sender
+/// keeps a returned error's text the same way.
 pub(crate) fn kept_message(text: &str, scrub: &dyn Fn(&str) -> String) -> String {
-    scrub(text).chars().take(MESSAGE_LIMIT).collect()
+    scrub(text)
+        .chars()
+        .filter(|c| *c != '\0')
+        .take(MESSAGE_LIMIT)
+        .collect()
 }
 
 #[cfg(test)]
@@ -180,6 +185,14 @@ mod tests {
         assert_eq!(*seen.lock().unwrap(), [MESSAGE_LIMIT + 54]);
         assert_eq!(kept.chars().count(), MESSAGE_LIMIT);
         assert_eq!(kept, format!("{}[g", "x".repeat(MESSAGE_LIMIT - 2)));
+    }
+
+    #[test]
+    fn a_nul_is_stripped_before_the_cut() {
+        let text = format!("a\0b{}", "\0".repeat(MESSAGE_LIMIT));
+        assert_eq!(kept_message(&text, &str::to_owned), "ab");
+        // The scrubber's own output is stripped too.
+        assert_eq!(kept_message("x", &|_: &str| "\0y\0".to_owned()), "y");
     }
 
     #[test]

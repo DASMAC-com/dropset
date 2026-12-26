@@ -1,7 +1,7 @@
 //! The sink that stores records in the node's PostgreSQL database, in the
-//! four `record_` tables of migration 2, the two raw tables of migration 3
-//! and the sample table of migration 5. See `docs/node/writer.md`, "The
-//! sinks".
+//! four `record_` tables of migration 2, the two raw tables of migration 3,
+//! the task-state table of migration 4 and the sample table of migration 5.
+//! See `docs/node/writer.md`, "The sinks".
 //!
 //! One connection at most, opened inside `write` and kept from one write to
 //! the next; a write that does not finish throws it away. Each batch is one
@@ -20,9 +20,10 @@ use super::{Sink, SinkError};
 use crate::db::{self, Opener};
 use crate::model::{Level, Mark, Side, StateVersion, Status, UnixMicros};
 use crate::records::queue::VenueKind;
-use crate::records::{amount_digits, NodeEvent, Record, RecordSender, Stamped};
+use crate::records::{amount_digits, NodeEvent, Record, RecordSender, Stamped, TaskFailure};
 use crate::retention::days::Day;
 use crate::state::Clock;
+use crate::supervisor::{TaskId, TaskKind, TaskState};
 use crate::writer::run::KindOf;
 
 /// A time sent as whole microseconds, made a `TIMESTAMPTZ` exactly: each
@@ -96,6 +97,20 @@ const INSERT_PRINT: &str = concat!(
     "ON CONFLICT (run, seq) DO NOTHING"
 );
 
+const INSERT_TASK_STATE: &str = concat!(
+    "INSERT INTO record_task_state (run, seq, task, kind, previous, state, ",
+    "failure, error, location, failures, at) ",
+    "SELECT r.run, r.seq, r.task, r.kind, r.previous, r.state, r.failure, ",
+    "r.error, r.location, r.failures, ",
+    micros!("r.at"),
+    " FROM UNNEST($1::BIGINT[], $2::BIGINT[], $3::TEXT[], $4::TEXT[], ",
+    "$5::TEXT[], $6::TEXT[], $7::TEXT[], $8::TEXT[], $9::TEXT[], ",
+    "$10::BIGINT[], $11::BIGINT[]) ",
+    "AS r (run, seq, task, kind, previous, state, failure, error, location, ",
+    "failures, at) ",
+    "ON CONFLICT (run, seq) DO NOTHING"
+);
+
 /// The raw insert, the same for both raw tables but the table's name and
 /// its key.
 macro_rules! insert_raw {
@@ -153,10 +168,11 @@ const ATTACHED_DAYS: &str = "\
 /// A raw message goes to `record_raw_exchange` when the manifest gives its
 /// venue as an exchange, and to `record_raw_chain` otherwise: a chain
 /// venue's, and one whose venue the manifest does not list, kept for good,
-/// as the drop count counts it kept. A book sample goes to `record_sample`.
-/// A record with no insert yet, the task state's, and a sample of a shape
-/// with none are not stored and do not fail their batch: once the rest of
-/// the batch is committed, each one is noted as a drop, so it shows in
+/// as the drop count counts it kept. A book sample goes to `record_sample`,
+/// and a task state to `record_task_state` once its pairings are checked;
+/// one breaking them makes its batch `Rejected`. A sample of a shape with
+/// no insert yet is not stored and does not fail its batch: once the rest
+/// of the batch is committed, each one is noted as a drop, so it shows in
 /// `records dropped` and in the next gap record. An exchange raw message or
 /// a sample whose UTC day has no partition and is before today is noted the
 /// same way, and the rest of its batch stored.
@@ -256,9 +272,37 @@ fn has_insert(record: &Record) -> bool {
         | Record::Raw { .. }
         | Record::Sample { .. }
         | Record::Print { .. }
-        | Record::Gap { .. } => true,
-        Record::TaskState { .. } => false,
+        | Record::Gap { .. }
+        | Record::TaskState { .. } => true,
     }
+}
+
+/// The pairings a task-state row must hold, which the table cannot check
+/// without knowing the words: a failure exactly on a running task's change
+/// to backoff or parked, a location only with a panic, and text only with
+/// a failure. A record breaking one is `Rejected`, as a bad value is.
+fn paired(
+    task: &TaskId,
+    previous: Option<TaskState>,
+    state: TaskState,
+    failure: Option<TaskFailure>,
+    error: Option<&str>,
+    location: Option<&str>,
+) -> Result<(), SinkError> {
+    let failed = previous == Some(TaskState::Running)
+        && matches!(state, TaskState::Backoff | TaskState::Parked);
+    let refused = if failure.is_some() != failed {
+        "a failure is set exactly on a change from running to backoff or parked"
+    } else if location.is_some() && failure != Some(TaskFailure::Panicked) {
+        "a location is set only with a panicked failure"
+    } else if error.is_some() && failure.is_none() {
+        "an error is set only with a failure"
+    } else {
+        return Ok(());
+    };
+    Err(SinkError::Rejected(format!(
+        "task state of {task}: {refused}"
+    )))
 }
 
 /// `Rejected` only when PostgreSQL refused the data itself: SQLSTATE class
@@ -331,8 +375,9 @@ fn time(value: UnixMicros, what: &str) -> Result<i64, SinkError> {
 }
 
 /// Every word the sink stores, one function per type. A renamed variant
-/// cannot change a stored word: the words are spelled here, and the tests
-/// list each one.
+/// cannot change a stored word unnoticed: each word is spelled here or, for
+/// one the log lines show too, where the log spells it, and the tests list
+/// each one.
 pub mod words {
     use super::*;
 
@@ -354,6 +399,25 @@ pub mod words {
 
     /// A sample's shape word for a book. A book has no kind.
     pub const BOOK: &str = "book";
+
+    /// The kind's word, the one its task ids start with.
+    pub fn task_kind(kind: TaskKind) -> &'static str {
+        kind.as_str()
+    }
+
+    pub fn task_state(state: TaskState) -> &'static str {
+        match state {
+            TaskState::Running => "running",
+            TaskState::Backoff => "backoff",
+            TaskState::Parked => "parked",
+            TaskState::Stopped => "stopped",
+        }
+    }
+
+    /// The failure's word, the `error_kind` its log line shows.
+    pub fn task_failure(failure: TaskFailure) -> &'static str {
+        failure.as_str()
+    }
 
     pub fn side(side: Side) -> &'static str {
         match side {
@@ -413,6 +477,22 @@ struct Rows {
     raw_exchange: RawRows,
     raw_chain: RawRows,
     sample: SampleRows,
+    task_state: TaskStateRows,
+}
+
+#[derive(Default)]
+struct TaskStateRows {
+    run: Vec<i64>,
+    seq: Vec<i64>,
+    task: Vec<String>,
+    kind: Vec<&'static str>,
+    previous: Vec<Option<&'static str>>,
+    state: Vec<&'static str>,
+    failure: Vec<Option<&'static str>>,
+    error: Vec<Option<String>>,
+    location: Vec<Option<String>>,
+    failures: Vec<i64>,
+    at: Vec<i64>,
 }
 
 #[derive(Default)]
@@ -516,6 +596,7 @@ impl Rows {
             && self.raw_exchange.run.is_empty()
             && self.raw_chain.run.is_empty()
             && self.sample.run.is_empty()
+            && self.task_state.run.is_empty()
     }
 
     /// The partitions the batch's exchange raw messages and samples fall
@@ -685,9 +766,38 @@ impl Rows {
                 rows.kind.push(None);
                 rows.body.push(book_body(*price_decimals, bids, asks));
             }
-            // Not stored until its insert exists; noted as a drop once the
-            // batch is committed.
-            Record::TaskState { .. } => {}
+            Record::TaskState {
+                task,
+                kind,
+                previous,
+                state,
+                failure,
+                error,
+                location,
+                failures,
+                at,
+            } => {
+                paired(
+                    task,
+                    *previous,
+                    *state,
+                    *failure,
+                    error.as_deref(),
+                    location.as_deref(),
+                )?;
+                let rows = &mut self.task_state;
+                rows.at.push(time(*at, "at")?);
+                rows.run.push(run);
+                rows.seq.push(seq);
+                rows.task.push(task.as_str().to_owned());
+                rows.kind.push(words::task_kind(*kind));
+                rows.previous.push(previous.map(words::task_state));
+                rows.state.push(words::task_state(*state));
+                rows.failure.push(failure.map(words::task_failure));
+                rows.error.push(error.clone());
+                rows.location.push(location.clone());
+                rows.failures.push(i64::from(*failures));
+            }
         }
         Ok(())
     }
@@ -704,6 +814,7 @@ impl Rows {
             raw_exchange,
             raw_chain,
             sample,
+            task_state,
         } = self;
         for (sql, raw) in [
             (INSERT_RAW_EXCHANGE, raw_exchange),
@@ -756,6 +867,22 @@ impl Rows {
                 .bind(status.previous)
                 .bind(status.previous_reason)
                 .bind(status.at)
+                .execute(&mut *tx)
+                .await?;
+        }
+        if !task_state.run.is_empty() {
+            sqlx::query(INSERT_TASK_STATE)
+                .bind(task_state.run)
+                .bind(task_state.seq)
+                .bind(task_state.task)
+                .bind(task_state.kind)
+                .bind(task_state.previous)
+                .bind(task_state.state)
+                .bind(task_state.failure)
+                .bind(task_state.error)
+                .bind(task_state.location)
+                .bind(task_state.failures)
+                .bind(task_state.at)
                 .execute(&mut *tx)
                 .await?;
         }

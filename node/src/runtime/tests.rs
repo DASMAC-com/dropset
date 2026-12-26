@@ -299,7 +299,9 @@ fn the_writer_and_the_retention_job_stop_only_with_the_record_module() {
 
 #[tokio::test(start_paused = true)]
 async fn stage_three_sends_node_stopped_once_and_the_closed_queue_ends_the_writer() {
-    let (fake, seen) = Fake::with_writer("node-stopped", vec![Answer::Accept]);
+    // The writer's own `running` task state is the first batch, `Node
+    // Stopped` the second.
+    let (fake, seen) = Fake::with_writer("node-stopped", vec![Answer::Accept; 2]);
     send_after(&fake.sender, SECOND, TERM);
     let (exit, capture, _) = fake.run().await;
 
@@ -310,8 +312,8 @@ async fn stage_three_sends_node_stopped_once_and_the_closed_queue_ends_the_write
         [
             "started",
             "manifest loaded",
-            "stopping",
             "storage up",
+            "stopping",
             "shutting down"
         ]
     );
@@ -367,8 +369,9 @@ async fn a_writer_aborted_at_the_stop_leaves_its_count_on_the_last_line() {
     let batches = seen.batches();
     assert!(batches.len() >= 20);
     assert!(batches.iter().all(|batch| batch.len() == 1_000));
-    // The batch in hand, the 500 behind it and `Node Stopped`.
-    assert_eq!(capture.the("shutting down")[0]["records_unwritten"], 1_501);
+    // The batch in hand, the 500 behind it, the writer's own `running`
+    // task state and `Node Stopped`.
+    assert_eq!(capture.the("shutting down")[0]["records_unwritten"], 1_502);
 }
 
 #[test]

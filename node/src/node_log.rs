@@ -1,13 +1,13 @@
 //! The supervisor's effects as the node runs them: its heartbeat, its
 //! `task …`, `health file failed` and `task stop overran` lines and the
 //! panic hook's `fatal` line go to the node's logger. Its task-state
-//! records are built and sent by `QueueTaskState`, which setup wires with
-//! the task-state table; until then they are not sent. The writer, the one
-//! task kind registered, owns no market and returns only at a stop, so
-//! nothing excludes a market, its only `task …` line is `task panicked`,
-//! and nothing yet asks the plan whose abort writes `task stop overran`.
-//! Each arrives with the code that needs it. Setup also builds the state
-//! store, over the loaded manifest's markets.
+//! records are built and sent onto the record queue by `QueueTaskState`,
+//! which setup wires; the sink stores them in its task-state table. The
+//! writer, the one task kind registered, owns no market and returns only
+//! at a stop, so nothing excludes a market, its only `task …` line is
+//! `task panicked`, and nothing yet asks the plan whose abort writes
+//! `task stop overran`. Each arrives with the code that needs it. Setup
+//! also builds the state store, over the loaded manifest's markets.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -59,6 +59,22 @@ fn kept(text: String) -> Option<String> {
 /// shows it.
 fn place(at: &panic_hook::PanicLocation) -> String {
     format!("{}:{}:{}", at.file, at.line, at.column)
+}
+
+/// The most characters a task-state record's location holds, as its
+/// table's `location_length` check allows.
+pub const LOCATION_LIMIT: usize = 500;
+
+/// Where a panic happened as a task-state record stores it: rid of any NUL
+/// character, which a PostgreSQL `TEXT` refuses, and cut to
+/// `LOCATION_LIMIT` characters, so one long path cannot lose its batch.
+fn stored_place(at: &panic_hook::PanicLocation) -> Option<String> {
+    let place: String = place(at)
+        .chars()
+        .filter(|c| *c != '\0')
+        .take(LOCATION_LIMIT)
+        .collect();
+    kept(place)
 }
 
 fn millis(wait: Duration) -> u64 {
@@ -142,27 +158,11 @@ impl TaskLog for NodeLog {
     }
 }
 
-/// The task-state sender setup uses until the task-state table exists:
-/// it sends nothing, as the sampler was registered only with its table.
-struct Unwired;
-
-impl TaskStateSender for Unwired {
-    fn send(&mut self, _: &TaskStateRecord) {}
-}
-
 /// The loop's task-state records, onto the record queue. A returned
 /// error's text goes through `scrub`, which neither panics nor locks,
 /// before the record is built, so no raw text ever enters the queue.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "setup wires it with the task-state table")
-)]
 pub struct QueueTaskState(RecordSender);
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "setup wires it with the task-state table")
-)]
 impl QueueTaskState {
     pub fn new(records: RecordSender) -> Self {
         Self(records)
@@ -195,7 +195,9 @@ fn task_state(record: &TaskStateRecord, scrub: fn(&str) -> String) -> Record {
         state: record.to,
         failure: record.failure,
         error: error.and_then(kept),
-        location: note.and_then(|note| note.location.as_ref()).map(place),
+        location: note
+            .and_then(|note| note.location.as_ref())
+            .and_then(stored_place),
         failures: record.failures,
         at: record.at,
     }
@@ -236,9 +238,7 @@ pub fn setup(log: &Arc<Logger>, queue_bytes: usize, manifest: &Manifest) -> Setu
     let effects = Effects {
         state: Arc::new(state),
         log: Box::new(NodeLog::new(Arc::clone(log))),
-        // `QueueTaskState` is wired here with the task-state table's insert:
-        // until then the sink would note every record as a drop.
-        records: Box::new(Unwired),
+        records: Box::new(QueueTaskState::new(records.clone())),
         storage: StorageSetup {
             started: run,
             clock: Arc::new(UnixMicros::now),
@@ -664,17 +664,14 @@ mod tests {
     }
 
     #[test]
-    fn the_sender_puts_each_change_on_the_record_queue_and_setup_none_yet() {
+    fn setup_wires_the_sender_that_puts_each_change_on_the_record_queue() {
         let log = Arc::new(Logger::new(Box::new(SystemTime::now), Box::new(io::sink())));
         let mut setup = setup(&log, 1 << 20, &Manifest::for_test());
         let failed = TaskStateRecord {
             error: Some("socket closed".into()),
             ..change(TaskState::Backoff, Some(TaskFailure::Failed))
         };
-        // Setup's own sender sends nothing until the table exists.
         setup.effects.records.send(&failed);
-        assert!(setup.queue.try_recv().is_err(), "nothing from setup's");
-        QueueTaskState::new(setup.records.clone()).send(&failed);
         let queued = setup.queue.try_recv().unwrap();
         assert_eq!(
             queued.stamped.record,
@@ -708,6 +705,20 @@ mod tests {
         assert_eq!(location, None);
         let (error, _) = texts(&task_state(&failed("secret".into()), |_| String::new()));
         assert_eq!(error, None, "never Some(\"\")");
+    }
+
+    #[test]
+    fn a_location_is_rid_of_nul_and_cut_to_what_its_table_holds() {
+        let at = |file: String| panic_hook::PanicLocation {
+            file,
+            line: 7,
+            column: 9,
+        };
+        let long = format!("{}\0", "é".repeat(LOCATION_LIMIT));
+        let cut = stored_place(&at(long)).unwrap();
+        assert_eq!(cut, "é".repeat(LOCATION_LIMIT));
+        let place = stored_place(&at("node/src/\0ingest.rs".into()));
+        assert_eq!(place.as_deref(), Some("node/src/ingest.rs:7:9"));
     }
 
     #[test]

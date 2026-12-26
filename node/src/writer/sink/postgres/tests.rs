@@ -75,6 +75,150 @@ fn every_stored_word_is_listed() {
         }
         assert_eq!(words::mark(mark), listed);
     }
+    let kinds = [
+        TaskKind::Ingest,
+        TaskKind::Refresher,
+        TaskKind::Writer,
+        TaskKind::Sampler,
+        TaskKind::Retention,
+    ];
+    for kind in kinds {
+        let listed = match kind {
+            TaskKind::Ingest => "ingest",
+            TaskKind::Refresher => "refresher",
+            TaskKind::Writer => "writer",
+            TaskKind::Sampler => "sampler",
+            TaskKind::Retention => "retention",
+        };
+        assert_eq!(words::task_kind(kind), listed);
+    }
+    for state in [
+        TaskState::Running,
+        TaskState::Backoff,
+        TaskState::Parked,
+        TaskState::Stopped,
+    ] {
+        let listed = match state {
+            TaskState::Running => "running",
+            TaskState::Backoff => "backoff",
+            TaskState::Parked => "parked",
+            TaskState::Stopped => "stopped",
+        };
+        assert_eq!(words::task_state(state), listed);
+    }
+    let failures = [
+        TaskFailure::Config,
+        TaskFailure::Auth,
+        TaskFailure::Failed,
+        TaskFailure::Returned,
+        TaskFailure::Panicked,
+    ];
+    for failure in failures {
+        let listed = match failure {
+            TaskFailure::Config => "config",
+            TaskFailure::Auth => "auth",
+            TaskFailure::Failed => "failed",
+            TaskFailure::Returned => "returned",
+            TaskFailure::Panicked => "panicked",
+        };
+        assert_eq!(words::task_failure(failure), listed);
+    }
+}
+
+/// A task-state record from `previous` to `state`, its failure, text and
+/// location as given.
+fn change(
+    previous: Option<TaskState>,
+    state: TaskState,
+    failure: Option<TaskFailure>,
+    error: Option<&str>,
+    location: Option<&str>,
+) -> Record {
+    let Record::TaskState { task, kind, .. } = fixtures::task_state() else {
+        unreachable!()
+    };
+    Record::TaskState {
+        task,
+        kind,
+        previous,
+        state,
+        failure,
+        error: error.map(str::to_owned),
+        location: location.map(str::to_owned),
+        failures: 1,
+        at: UnixMicros(T),
+    }
+}
+
+fn rows_of(record: Record) -> Result<Rows, SinkError> {
+    let kind_of: KindOf = Arc::new(|_| None);
+    Rows::of(&[stamped(1, 1, record)], &kind_of)
+}
+
+#[test]
+fn a_failure_is_set_exactly_on_a_running_tasks_change_to_backoff_or_parked() {
+    use TaskState::{Backoff, Parked, Running, Stopped};
+    let states = [
+        None,
+        Some(Running),
+        Some(Backoff),
+        Some(Parked),
+        Some(Stopped),
+    ];
+    for previous in states {
+        for state in [Running, Backoff, Parked, Stopped] {
+            let failed = previous == Some(Running) && matches!(state, Backoff | Parked);
+            let with = rows_of(change(previous, state, Some(TaskFailure::Auth), None, None));
+            let without = rows_of(change(previous, state, None, None, None));
+            let case = format!("{previous:?} to {state:?}");
+            assert_eq!(with.is_ok(), failed, "with a failure, {case}");
+            assert_eq!(without.is_ok(), !failed, "without one, {case}");
+            let refused = if failed { without } else { with };
+            assert!(
+                matches!(refused, Err(SinkError::Rejected(_))),
+                "{case}: {:?}",
+                refused.err()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_location_is_set_only_with_a_panic() {
+    let running = Some(TaskState::Running);
+    let at = Some("node/src/ingest.rs:7:9");
+    let panicked = change(
+        running,
+        TaskState::Backoff,
+        Some(TaskFailure::Panicked),
+        None,
+        at,
+    );
+    assert!(rows_of(panicked).is_ok());
+    let failed = change(
+        running,
+        TaskState::Backoff,
+        Some(TaskFailure::Failed),
+        None,
+        at,
+    );
+    assert!(matches!(rows_of(failed), Err(SinkError::Rejected(_))));
+}
+
+#[test]
+fn an_error_is_set_only_with_a_failure() {
+    let running = Some(TaskState::Running);
+    let text = Some("socket closed");
+    let failed = change(
+        running,
+        TaskState::Parked,
+        Some(TaskFailure::Config),
+        text,
+        None,
+    );
+    assert!(rows_of(failed).is_ok());
+    let stopped = change(running, TaskState::Stopped, None, text, None);
+    assert!(matches!(rows_of(stopped), Err(SinkError::Rejected(_))));
 }
 
 /// The sink, its drops kept in a queue of its own, every venue an exchange.
@@ -114,22 +258,25 @@ async fn a_store_down_when_built_is_unavailable_at_the_first_write() {
 
 #[tokio::test]
 async fn a_batch_with_nothing_to_store_is_ok_without_connecting() {
-    // The store is down, and a task state has no insert: it is noted as a
-    // kept record's drop.
+    // The store is down, and the batch holds nothing.
+    let (mut sink, records) = new_sink_for(down().await, None);
+    sink.write(&[]).await.expect("nothing to store");
+    assert!(records.drops().is_empty(), "{:?}", records.drops());
+    assert!(sink.conn.is_none(), "connected for nothing");
+}
+
+#[tokio::test]
+async fn a_task_state_is_not_noted_as_a_drop() {
+    // The store is down, so the task state's batch is unavailable whole,
+    // with no drop noted for it.
     let (mut sink, records) = new_sink_for(down().await, None);
     let batch = [stamped(1, 3, fixtures::task_state())];
-    sink.write(&batch).await.expect("nothing to store");
-    let drops = records.drops();
-    assert_eq!(
-        (
-            drops.dropped_raw,
-            drops.dropped_kept,
-            drops.first_seq,
-            drops.last_seq
-        ),
-        (0, 1, 3, 3)
+    let answer = sink.write(&batch).await;
+    assert!(
+        matches!(answer, Err(SinkError::Unavailable(_))),
+        "{answer:?}"
     );
-    assert!(sink.conn.is_none(), "connected for nothing");
+    assert!(records.drops().is_empty(), "{:?}", records.drops());
 }
 
 fn stamped(run: u64, seq: u64, record: Record) -> Stamped {
@@ -515,20 +662,49 @@ async fn every_kind_is_stored_field_for_field(opener: &Arc<Opener>, conn: &mut P
         })
     );
 
-    // The book sample is stored, so the guard notes only the task state,
-    // which has no insert, as a kept record's drop.
-    let drops: Drops = records.drops();
+    let task_state: TaskStateRow = sqlx::query_as(concat!(
+        "SELECT seq, task, kind, previous, state, failure, error, location, ",
+        "failures, ",
+        back!("at"),
+        " FROM record_task_state WHERE run = 1"
+    ))
+    .fetch_one(&mut *conn)
+    .await
+    .expect("task-state row");
     assert_eq!(
+        task_state,
         (
-            drops.dropped_raw,
-            drops.dropped_kept,
-            drops.first_seq,
-            drops.last_seq
-        ),
-        (0, 1, 9, 9)
+            9,
+            "ingest:coinbase".into(),
+            "ingest".into(),
+            Some("running".into()),
+            "backoff".into(),
+            Some("panicked".into()),
+            Some("index out of bounds".into()),
+            Some("node/src/ingest.rs:7:9".into()),
+            2,
+            6_000
+        )
     );
-    assert_eq!(drops.dropped_bytes, fixtures::task_state().size() as u64);
+
+    // Every kind in the batch has its insert, so none is noted as a drop.
+    let drops: Drops = records.drops();
+    assert!(drops.is_empty(), "{drops:?}");
 }
+
+/// A `record_task_state` row as read back, `stored_at` left out.
+type TaskStateRow = (
+    i64,
+    String,
+    String,
+    Option<String>,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    i64,
+    i64,
+);
 
 async fn a_repeated_batch_stores_once(opener: &Arc<Opener>, conn: &mut PgConnection) {
     const RUN: u64 = 2;
@@ -537,6 +713,7 @@ async fn a_repeated_batch_stores_once(opener: &Arc<Opener>, conn: &mut PgConnect
         stamped(RUN, 2, status(Status::Live, Some(Status::Syncing))),
         stamped(RUN, 3, print(None, 9)),
         stamped(RUN, 5, sample()),
+        stamped(RUN, 6, fixtures::task_state()),
     ];
     let (mut sink, _records) = new_sink(Arc::clone(opener));
     sink.write(&batch).await.expect("first");
@@ -556,6 +733,7 @@ async fn a_repeated_batch_stores_once(opener: &Arc<Opener>, conn: &mut PgConnect
         "record_print",
         "record_gap",
         "record_sample",
+        "record_task_state",
     ] {
         assert_eq!(count(conn, table, RUN).await, 1, "{table}");
     }

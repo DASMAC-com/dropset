@@ -1,17 +1,18 @@
 // cspell:word datname
 
-//! The node, sent the terminate signal (a host's stop) or the interrupt
-//! signal (Ctrl-C), logs `stopping`, then `storage up` as its writer
-//! stores `Node Stopped`, then `shutting down`, and exits with
-//! success, without waiting for the next heartbeat; a stop sent during the
-//! start's manifest load is acted on once the load ends. SIGHUP does not
-//! stop it but reloads the manifest, writing the reload's lines. Given a
-//! bad environment, it prints every error on standard error and exits with
-//! status 2 before any log line.
-//! Every line it writes to standard output is one JSON object, `ts`,
-//! `level` and `msg` first, its `msg` one in the table of lines. A test
-//! that starts the node past setup runs on a database of its own on the
-//! shared Postgres, save the one that starts it with no database.
+//! The node logs `storage up` at its start, as its writer stores the
+//! started tasks' first task states. Sent the terminate signal (a host's
+//! stop) or the interrupt signal (Ctrl-C), it logs `stopping`, stores
+//! `Node Stopped`, logs `shutting down` and exits with success, without
+//! waiting for the next heartbeat; a stop sent during the start's manifest
+//! load is acted on once the load ends. SIGHUP does not stop it but
+//! reloads the manifest, writing the reload's lines. Given a bad
+//! environment, it prints every error on standard error and exits with
+//! status 2 before any log line. Every line it writes to standard output
+//! is one JSON object, `ts`, `level` and `msg` first, its `msg` one in the
+//! table of lines. A test that starts the node past setup runs on a
+//! database of its own on the shared Postgres, save the one that starts it
+//! with no database.
 
 #![cfg(unix)]
 
@@ -169,10 +170,18 @@ fn started_on(db: Database, test: &str, extra: &[(&str, &str)]) -> (Running, Val
         "market",
         "manifest loaded",
     ];
+    // The started tasks' first task-state records are the store's first
+    // batch, well inside a beat's second, so its `storage up` comes before
+    // beat 0 or straight after it.
     let mut loaded = None;
+    let mut stored = false;
     while line["msg"] != "heartbeat" {
         let msg = line["msg"].as_str().unwrap_or_default();
-        assert!(load.contains(&msg), "after the settings: {line}");
+        if msg == "storage up" && !stored {
+            stored = true;
+        } else {
+            assert!(load.contains(&msg), "after the settings: {line}");
+        }
         if msg == "manifest loaded" {
             loaded = Some(line.clone());
         }
@@ -182,6 +191,10 @@ fn started_on(db: Database, test: &str, extra: &[(&str, &str)]) -> (Running, Val
     let beat = line;
     assert_eq!(beat["msg"], "heartbeat", "after the start lines: {beat}");
     assert_eq!(beat["n"], 0, "beat 0");
+    if !stored {
+        let up = node.next_log();
+        assert_eq!(up["msg"], "storage up", "after beat 0: {up}");
+    }
     (node, loaded)
 }
 
@@ -196,14 +209,11 @@ fn assert_signal_shuts_down(signal: &str, name: &str, test: &str) {
     kill(signal, node.id());
 
     let (msgs, lines) = node.rest();
-    // The writer stores `Node Stopped`, the first record the store takes.
-    assert_eq!(
-        msgs,
-        ["stopping", "storage up", "shutting down"],
-        "after {signal}"
-    );
+    // The store is up since the tasks' first task states: `Node Stopped`
+    // is stored with no line of its own.
+    assert_eq!(msgs, ["stopping", "shutting down"], "after {signal}");
     assert_eq!(lines[0]["signal"], name, "the signal");
-    assert_eq!(lines[2]["records_unwritten"], 0, "records unwritten");
+    assert_eq!(lines[1]["records_unwritten"], 0, "records unwritten");
 
     let exit = node.node.0.wait().expect("wait for dropset-node");
     assert_eq!(exit.code(), Some(0), "after {signal}");
@@ -214,8 +224,13 @@ fn assert_signal_shuts_down(signal: &str, name: &str, test: &str) {
         "shutdown after {signal} took {:?}",
         sent.elapsed()
     );
-    // `storage up` was the store taking it: the record is in the database.
     assert_eq!(stopped_records(&node.db), 1, "Node Stopped stored");
+    // A clean run drops nothing, so it stores no gap. The writer's `running`
+    // is stored; its `stopped`, sent once the stop has closed the queue, is
+    // let go with no drop.
+    assert_eq!(node.db.count("SELECT count(*) FROM record_gap"), 0, "gaps");
+    let writer = "SELECT count(*) FROM record_task_state WHERE task = 'writer'";
+    assert_eq!(node.db.count(writer), 1, "the writer's task states");
 }
 
 #[test]
@@ -243,7 +258,7 @@ fn an_empty_database_loads_no_market_at_warn_and_the_node_runs() {
     }
     kill("-TERM", node.id());
     let (msgs, _) = node.rest();
-    assert_eq!(msgs, ["stopping", "storage up", "shutting down"]);
+    assert_eq!(msgs, ["stopping", "shutting down"]);
     assert_eq!(node.node.0.wait().expect("wait").code(), Some(0));
     assert_eq!(node.stderr(), "", "nothing on standard error");
 }
@@ -270,7 +285,7 @@ fn a_stop_sent_during_the_manifest_load_is_acted_on_after_it() {
     let (mut warm, _) = started_on(db, "stop-in-load-warm", &[]);
     kill("-TERM", warm.id());
     let (msgs, _) = warm.rest();
-    assert_eq!(msgs, ["stopping", "storage up", "shutting down"], "warm");
+    assert_eq!(msgs, ["stopping", "shutting down"], "warm");
     assert_eq!(warm.node.0.wait().expect("wait").code(), Some(0));
 
     // One runtime for the whole hold, not `common::block_on`'s one per call:
@@ -364,7 +379,7 @@ fn hang_up_reloads_the_manifest_and_the_node_runs_on() {
     // A loaded host may write one more beat before the stop is handled.
     let (msgs, _) = node.rest();
     let msgs: Vec<String> = msgs.into_iter().skip_while(|m| m == "heartbeat").collect();
-    assert_eq!(msgs, ["stopping", "storage up", "shutting down"]);
+    assert_eq!(msgs, ["stopping", "shutting down"]);
     let exit = node.node.0.wait().expect("wait for dropset-node");
     assert_eq!(exit.code(), Some(0));
     assert_eq!(node.stderr(), "", "nothing on standard error");
