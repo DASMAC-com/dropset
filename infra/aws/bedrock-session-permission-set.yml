@@ -1,9 +1,5 @@
 ---
 AWSTemplateFormatVersion: '2010-09-09'
-Conditions:
-  TargetsStackAccount: !Equals
-  - !Ref 'TargetAccountId'
-  - ''
 Description: >-
   Dropset Bedrock session permission set: an IAM Identity Center permission
   set that can call Amazon Bedrock and nothing else, so an agent session
@@ -22,20 +18,23 @@ Outputs:
 # current template), never in a committed file.
 Parameters:
   BedrockRegion:
-    AllowedPattern: '^[a-z]{2}(-[a-z]+)+-\d$'
-    ConstraintDescription: 'One AWS region name, such as us-west-2.'
+    AllowedPattern: '^us-[a-z]+-\d$'
+    ConstraintDescription: 'One US region name, such as us-west-2.'
     Description: >-
       The region sessions call Bedrock in: the bedrock-agent stack's region,
       the one region its spend estimate sees. A session may name only an
       inference profile in this region. It need not be the Identity Center
-      region this stack is deployed in.
+      region this stack is deployed in. US only, since the foundation-model
+      statement admits only US destinations.
     Type: 'String'
   EnvironmentName:
     Default: 'dropset'
     Description: >-
       Name prefix for the permission set and the export. A BARE 'dropset',
       as the bedrock-agent stack passes, for the same reason: the agent
-      names carry no environment segment.
+      names carry no environment segment. At most 16 characters, since a
+      permission set name is capped at 32.
+    MaxLength: 16
     Type: 'String'
   InstanceArn:
     AllowedPattern: '^arn:aws:sso:::instance/(sso)?ins-[a-zA-Z0-9-.]{16}$'
@@ -45,19 +44,24 @@ Parameters:
       Entered in the console and never committed.
     Type: 'String'
   PrincipalId:
+    AllowedPattern: >-
+      ^([0-9a-f]{10}-|)[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$
+    ConstraintDescription: 'An identity store user id, not a user name.'
     Description: >-
       Identity Center user id (a GUID from the identity store, not a user
       name) the permission set is assigned to. Entered in the console and
       never committed.
     Type: 'String'
   TargetAccountId:
-    AllowedPattern: '^(\d{12})?$'
-    ConstraintDescription: 'A 12-digit account id, or empty.'
-    Default: ''
+    AllowedPattern: '^\d{12}$'
+    ConstraintDescription: 'A 12-digit account id.'
     Description: >-
-      Account the permission set is provisioned into. Left empty, it is the
-      account this stack is deployed in. Entered in the console and never
-      committed.
+      Account the permission set is provisioned into: the bedrock-agent
+      stack's account, so its spend estimate sees the sessions' calls.
+      Required, with no default, because this stack runs in the Identity
+      Center admin account (usually the organization's management account,
+      which no SCP covers), and a default would assign there. Entered in the
+      console and never committed.
     Type: 'String'
 Resources:
   BedrockSessionAssignment:
@@ -66,10 +70,7 @@ Resources:
       PermissionSetArn: !GetAtt 'BedrockSessionPermissionSet.PermissionSetArn'
       PrincipalId: !Ref 'PrincipalId'
       PrincipalType: 'USER'
-      TargetId: !If
-      - 'TargetsStackAccount'
-      - !Ref 'AWS::AccountId'
-      - !Ref 'TargetAccountId'
+      TargetId: !Ref 'TargetAccountId'
       TargetType: 'AWS_ACCOUNT'
     Type: 'AWS::SSO::Assignment'
   BedrockSessionPermissionSet:
@@ -107,7 +108,10 @@ Resources:
         # to (the AWS cross-region inference prerequisites). The model stays
         # open so models swap without a redeploy; us-* keeps the destination,
         # and so the data-retention posture, on US regions. The condition
-        # refuses a direct, profile-less model call.
+        # refuses a direct, profile-less model call. A global. profile is
+        # refused too, by decision: it routes to a region-less model ARN
+        # (infra/aws/README.md, "Why the us. inference profile, not
+        # global."), so sessions use us. model ids.
         - Action:
           - 'bedrock:InvokeModel'
           - 'bedrock:InvokeModelWithResponseStream'
