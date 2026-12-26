@@ -135,8 +135,9 @@ pub struct WhirlpoolSnapshot {
 }
 
 /// The mint's transfer fee in force in `epoch`: the newer once the epoch
-/// has reached its start, else the older; none without a setting.
-fn fee_in(fees: Option<MintFees>, epoch: u64) -> Option<TransferFee> {
+/// has reached its start, else the older; none without a setting. The
+/// constructor calls it for each mint, with the clock's epoch.
+pub fn fee_in(fees: Option<MintFees>, epoch: u64) -> Option<TransferFee> {
     let fees = fees?;
     let step = if epoch >= fees.newer.epoch {
         fees.newer
@@ -295,8 +296,8 @@ impl WhirlpoolSnapshot {
 }
 
 /// A pool answers the copy's own market, version, received time and
-/// chain time. The quote is not built yet: every request is
-/// `Unsupported`.
+/// chain time, and quotes through Orca's core crate (`quote.rs`) at the
+/// time `quote_time` gives for the request's `now`.
 impl Quote for WhirlpoolSnapshot {
     fn market(&self) -> &MarketId {
         &self.market
@@ -314,10 +315,12 @@ impl Quote for WhirlpoolSnapshot {
         WhirlpoolSnapshot::venue_time(self)
     }
 
-    fn quote(&self, _req: &QuoteRequest, _costs: &CostState) -> Result<QuoteAnswer, QuoteError> {
-        Err(QuoteError::Unsupported("the Whirlpool quote is not built"))
+    fn quote(&self, req: &QuoteRequest, costs: &CostState) -> Result<QuoteAnswer, QuoteError> {
+        self.quote_now(req, costs)
     }
 }
+
+mod quote;
 
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "a test panics to fail")]

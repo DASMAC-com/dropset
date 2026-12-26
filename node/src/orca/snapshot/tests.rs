@@ -316,18 +316,35 @@ fn venue_time_is_the_chains_time() {
 }
 
 #[test]
-fn a_pool_through_the_snapshot_answers_unsupported() {
-    let held = Snapshot::Pool(PoolSnapshot::Whirlpool(build(|_| {}).unwrap()));
+fn the_newer_transfer_fee_starts_at_its_epoch() {
+    let fees = with_fee(MINT_A).account.transfer_fee.unwrap();
+    let older = Some(TransferFee {
+        fee_bps: 100,
+        max_fee: 5_000,
+    });
+    let newer = Some(TransferFee {
+        fee_bps: 250,
+        max_fee: 9_000,
+    });
+    assert_eq!(fee_in(Some(fees), 0), older);
+    assert_eq!(fee_in(Some(fees), 699), older);
+    assert_eq!(fee_in(Some(fees), 700), newer);
+    assert_eq!(fee_in(Some(fees), u64::MAX), newer);
+    assert_eq!(fee_in(None, 700), None);
+}
+
+#[test]
+fn a_pool_through_the_snapshot_quotes_as_the_pool() {
+    let pool = build(|_| {}).unwrap();
+    let held = Snapshot::Pool(PoolSnapshot::Whirlpool(pool.clone()));
     let req = QuoteRequest {
         side: Side::SellBase,
         amount: Specified::ExactIn(Amount(1_000)),
         now: UnixMicros(2_000_000),
     };
     let costs = CostState::new(Arc::default(), Arc::default());
-    assert!(matches!(
-        held.quote(&req, &costs),
-        Err(QuoteError::Unsupported(_))
-    ));
+    assert_eq!(held.quote(&req, &costs), Err(QuoteError::ChainCostUnknown));
+    assert_eq!(held.quote(&req, &costs), pool.quote(&req, &costs));
     assert_eq!(Quote::market(&held), &parts().market);
     assert_eq!(*Quote::version(&held), parts().version);
     assert_eq!(Quote::received(&held), parts().received);
