@@ -850,7 +850,6 @@ class SignInGate(unittest.TestCase):
         # The refusal names the secret whose reference the probe read.
         for ref, name in (
             ("secrets.linear_api_key_ref", "DROPSET_LINEAR_API_KEY"),
-            ("secrets.github_mcp_pat_ref", "DROPSET_GITHUB_MCP_PAT"),
             ("secrets.bedrock_api_key_ref", "AWS_BEARER_TOKEN_BEDROCK"),
         ):
             with self.subTest(ref=ref):

@@ -480,14 +480,13 @@ _dropset_base() {
   _dropset_pull
 }
 
-# Resolve DROPSET_LINEAR_API_KEY and DROPSET_GITHUB_MCP_PAT from 1Password.
+# Resolve DROPSET_LINEAR_API_KEY from 1Password.
 #
 # The coordinates — and only the coordinates — come from the dev config's
 # `[secrets]` section, read here into this function's locals:
 #
 #   onepassword_account_ref = "<account>.1password.com"
 #   linear_api_key_ref = "op://<vault>/<linear-item>/credential"
-#   github_mcp_pat_ref = "op://<vault>/<github-item>/credential"
 #
 # ONE untracked file, and only one, so the coordinates have nowhere to
 # disagree; anything tracked carries placeholder shapes only. The reader
@@ -525,11 +524,10 @@ _dropset_base() {
 _dropset_secrets() {
   setopt localoptions noxtrace noverbose
   local secrets_onepassword_account_ref secrets_linear_api_key_ref
-  local secrets_github_mcp_pat_ref
   _dropset_handoff_take
   # An unreadable config refuses, naming the problem: no coordinate is known.
-  _dropset_cfg secrets.onepassword_account_ref secrets.linear_api_key_ref \
-    secrets.github_mcp_pat_ref || return 1
+  _dropset_cfg secrets.onepassword_account_ref secrets.linear_api_key_ref ||
+    return 1
   # With coordinates set, exported whether read or already set, so a value
   # set without `export` still reaches the session.
   if [[ -n "$secrets_onepassword_account_ref" &&
@@ -539,25 +537,16 @@ _dropset_secrets() {
     fi
     export DROPSET_LINEAR_API_KEY
   fi
-  if [[ -n "$secrets_onepassword_account_ref" &&
-    -n "$secrets_github_mcp_pat_ref" ]]; then
-    if [[ -z "$DROPSET_GITHUB_MCP_PAT" ]]; then
-      _dropset_op_read DROPSET_GITHUB_MCP_PAT secrets_github_mcp_pat_ref || return 1
-    fi
-    export DROPSET_GITHUB_MCP_PAT
-  fi
 
   [[ -z "$DROPSET_LINEAR_API_KEY" ]] &&
     print -u2 '_dropset_secrets: DROPSET_LINEAR_API_KEY unresolved'
-  [[ -z "$DROPSET_GITHUB_MCP_PAT" ]] &&
-    print -u2 '_dropset_secrets: DROPSET_GITHUB_MCP_PAT unresolved'
   return 0
 }
 
 # The secrets hand-off's fixed list and size cap — `secrets_handoff.py`'s
 # `NAMES` and `MAX_BYTES`, which these must match. Adding a name is a design
 # change, not a patch.
-typeset -ga _DROPSET_HANDOFF_NAMES=(DROPSET_LINEAR_API_KEY DROPSET_GITHUB_MCP_PAT AWS_BEARER_TOKEN_BEDROCK)
+typeset -ga _DROPSET_HANDOFF_NAMES=(DROPSET_LINEAR_API_KEY AWS_BEARER_TOKEN_BEDROCK)
 typeset -g _DROPSET_HANDOFF_MAX=16384
 # The names this shell took from a hand-off, so the gate's re-read of a
 # rejected one can say the dispatcher holds a stale value.
@@ -648,11 +637,10 @@ _dropset_handoff_take() {
       'whole; reading 1Password instead.'
     return 0
   fi
-  for name in DROPSET_LINEAR_API_KEY DROPSET_GITHUB_MCP_PAT; do
-    [[ -n "${got[$name]}" && -z "${(P)name}" ]] || continue
-    typeset -gx "$name=${got[$name]}"
-    _dropset_handed+=("$name")
-  done
+  if [[ -n "${got[DROPSET_LINEAR_API_KEY]}" && -z "$DROPSET_LINEAR_API_KEY" ]]; then
+    typeset -gx "DROPSET_LINEAR_API_KEY=${got[DROPSET_LINEAR_API_KEY]}"
+    _dropset_handed+=(DROPSET_LINEAR_API_KEY)
+  fi
   # A fresh hand-off replaces a parked token; one pinned by hand still wins.
   if [[ -n "${got[AWS_BEARER_TOKEN_BEDROCK]}" && -z "$AWS_BEARER_TOKEN_BEDROCK" ]]; then
     typeset -gx _DROPSET_HANDOFF_BEDROCK="${got[AWS_BEARER_TOKEN_BEDROCK]}"
@@ -770,24 +758,21 @@ _dropset_op_timed_out() {
 _dropset_secrets_gate() {
   setopt localoptions noxtrace noverbose
   local out svc var ref fleet_secrets_verify secrets_onepassword_account_ref
-  local secrets_linear_api_key_ref secrets_github_mcp_pat_ref
-  local secrets_bedrock_api_key_ref
+  local secrets_linear_api_key_ref secrets_bedrock_api_key_ref
   local -a reread probed=()
   _dropset_cfg fleet.secrets_verify secrets.onepassword_account_ref \
-    secrets.linear_api_key_ref secrets.github_mcp_pat_ref \
-    secrets.bedrock_api_key_ref || return 1
+    secrets.linear_api_key_ref secrets.bedrock_api_key_ref || return 1
   [[ "$fleet_secrets_verify" == 0 ]] && return 0
   # Only on a Bedrock launch still holding the token: a later subscription
   # launch in the same tab must not probe a token it no longer carries.
   (( ${_dropset_handed[(Ie)AWS_BEARER_TOKEN_BEDROCK]} )) &&
     [[ -n "$CLAUDE_CODE_USE_BEDROCK" && -n "$AWS_BEARER_TOKEN_BEDROCK" ]] &&
-    probed=(linear github bedrock)
+    probed=(linear bedrock)
   out="$(python3 "$_DROPSET_REPO/.claude/tools/secrets_probe.py" "${probed[@]}")" &&
     return 0
   for svc in ${${(M)${(f)out}:#*: FAIL — rejected*}%%:*}; do
     case $svc in
       linear) var=DROPSET_LINEAR_API_KEY ref=secrets_linear_api_key_ref ;;
-      github) var=DROPSET_GITHUB_MCP_PAT ref=secrets_github_mcp_pat_ref ;;
       bedrock) var=AWS_BEARER_TOKEN_BEDROCK ref=secrets_bedrock_api_key_ref ;;
       *) continue ;;
     esac
@@ -807,7 +792,7 @@ _dropset_secrets_gate() {
   if (( ${#reread} )); then
     # A re-read that times out has refused already, naming the secret.
     _dropset_secrets || return 1
-    # `_dropset_secrets` reads only the two keys; the Bedrock token is read here,
+    # `_dropset_secrets` reads only the Linear key; the Bedrock token is read here,
     # and recorded as this launch's own so the substrate restore still
     # recognizes it (`_dropset_substrate_unset`).
     if (( ${reread[(Ie)bedrock]} )); then
@@ -886,13 +871,12 @@ _dropset_op_signout() {
 _dropset_op_gate() {
   local always='' verb word ref name rc bound timeouts_op_read_s
   local secrets_onepassword_account_ref secrets_linear_api_key_ref
-  local secrets_github_mcp_pat_ref secrets_bedrock_api_key_ref
+  local secrets_bedrock_api_key_ref
   [[ "$1" == --always ]] && { always=1; shift; }
   verb="$1" word="$2"
   # An unreadable config refuses here, before anything of the launch exists.
   if ! _dropset_cfg timeouts.op_read_s secrets.onepassword_account_ref \
-    secrets.linear_api_key_ref secrets.github_mcp_pat_ref \
-    secrets.bedrock_api_key_ref; then
+    secrets.linear_api_key_ref secrets.bedrock_api_key_ref; then
     print -u2 "$verb: the dev config did not read (above) — NOT launching."
     return 1
   fi
@@ -900,15 +884,12 @@ _dropset_op_gate() {
   [[ -n "$secrets_onepassword_account_ref" ]] || return 0
   if [[ -z "$always" ]] &&
     ! [[ ( -n "$secrets_linear_api_key_ref" && -z "$DROPSET_LINEAR_API_KEY" ) ||
-      ( -n "$secrets_github_mcp_pat_ref" && -z "$DROPSET_GITHUB_MCP_PAT" ) ||
       ( "$word" != anthropic && -n "$secrets_bedrock_api_key_ref" &&
         -z "$AWS_BEARER_TOKEN_BEDROCK" ) ]]; then
     return 0
   fi
   if [[ -n "$secrets_linear_api_key_ref" ]]; then
     ref="$secrets_linear_api_key_ref" name=DROPSET_LINEAR_API_KEY
-  elif [[ -n "$secrets_github_mcp_pat_ref" ]]; then
-    ref="$secrets_github_mcp_pat_ref" name=DROPSET_GITHUB_MCP_PAT
   else
     ref="$secrets_bedrock_api_key_ref" name=AWS_BEARER_TOKEN_BEDROCK
   fi
@@ -931,8 +912,7 @@ _dropset_op_gate() {
   # word, so there it never is.
   local alt=''
   [[ -z "$always" && "$word" != anthropic &&
-    ! ( -n "$secrets_linear_api_key_ref" && -z "$DROPSET_LINEAR_API_KEY" ) &&
-    ! ( -n "$secrets_github_mcp_pat_ref" && -z "$DROPSET_GITHUB_MCP_PAT" ) ]] &&
+    ! ( -n "$secrets_linear_api_key_ref" && -z "$DROPSET_LINEAR_API_KEY" ) ]] &&
     alt="; or launch \`$verb anthropic\` instead"
   print -u2 "$verb: the 1Password CLI cannot read — NOT launching. Unlock the" \
     '1Password app, check Settings → Developer → "Integrate with 1Password' \

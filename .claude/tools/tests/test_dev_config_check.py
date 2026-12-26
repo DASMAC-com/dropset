@@ -1073,9 +1073,13 @@ class CommittedTest(unittest.TestCase):
     def test_the_retired_names_include_the_two_old_secret_names(self) -> None:
         manifest = dcc.load(dcc.REPO / dcc.MANIFEST)
         self.assertLessEqual({"LINEAR_API_KEY", "GITHUB_MCP_PAT"}, manifest.retired)
-        self.assertLessEqual(
-            {"DROPSET_LINEAR_API_KEY", "DROPSET_GITHUB_MCP_PAT"}, manifest.environment
-        )
+        self.assertLessEqual({"DROPSET_LINEAR_API_KEY"}, manifest.environment)
+
+    def test_the_github_mcp_token_is_retired_not_a_launcher_name(self) -> None:
+        manifest = dcc.load(dcc.REPO / dcc.MANIFEST)
+        self.assertIn("DROPSET_GITHUB_MCP_PAT", manifest.retired)
+        self.assertNotIn("DROPSET_GITHUB_MCP_PAT", manifest.environment)
+        self.assertNotIn("secrets.github_mcp_pat_ref", manifest.rows)
 
     def test_a_profile_still_setting_the_compact_window_is_told_the_fix(self) -> None:
         name = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"

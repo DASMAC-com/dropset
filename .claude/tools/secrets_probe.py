@@ -1,26 +1,27 @@
 #!/usr/bin/env python3
 """Verify that the session secrets WORK, not merely that they are set.
 
-A session launch reads ``DROPSET_LINEAR_API_KEY`` and ``DROPSET_GITHUB_MCP_PAT`` from
-1Password, and both MCP servers take them from the launch environment. A read
+A session launch reads ``DROPSET_LINEAR_API_KEY`` from 1Password, and the Linear
+board tools take it from the launch environment. A read
 that returns nothing (an approval prompt nobody was at the machine to answer)
 or a value that no longer authenticates (a token rotated since the tab read
 it) used to start a keyless session whose first symptom was a 401 mid-task.
 The launcher's secrets gate (``_dropset_secrets_gate`` in ``.claude/shell/init.zsh``)
-runs this before every launch and refuses on a non-zero exit.
+runs this before every launch and refuses on a non-zero exit. A launch checks
+nothing about GitHub: ``gh`` keeps its own login, which the daily start-up
+pass checks.
 
 Each service gets **one cheap authenticated call**: Linear's GraphQL
-``viewer { id }`` (the key sent bare, as that API takes it), GitHub's
-``GET /user`` (the PAT as ``Bearer``), and Bedrock's control-plane
-``ListInferenceProfiles`` with one result (``AWS_BEARER_TOKEN_BEDROCK`` as
-``Bearer``, in ``AWS_REGION``; a free read the agent key's policy allows).
-The calls run concurrently.
+``viewer { id }`` (the key sent bare, as that API takes it), and Bedrock's
+control-plane ``ListInferenceProfiles`` with one result
+(``AWS_BEARER_TOKEN_BEDROCK`` as ``Bearer``, in ``AWS_REGION``; a free read the
+agent key's policy allows). The calls run concurrently.
 
 Usage::
 
-    secrets_probe.py [linear] [github] [bedrock]
+    secrets_probe.py [linear] [bedrock]
 
-With no service named, Linear and GitHub are probed. Bedrock is probed only
+With no service named, Linear is probed. Bedrock is probed only
 when named: the gate names it only for a token the dispatcher handed over,
 the one Bedrock token a launch did not just read from 1Password. One line per
 service, ``<service>: pass`` or ``<service>: FAIL — <reason>``, where the
@@ -53,8 +54,6 @@ import linear_api
 #: A launch waits on this, so it is short; a hung endpoint fails the probe.
 TIMEOUT = 10
 
-GITHUB_ENDPOINT = "https://api.github.com/user"
-
 #: The Bedrock control-plane read, in the launch's region.
 BEDROCK_ENDPOINT = (
     "https://bedrock.{region}.amazonaws.com/inference-profiles?maxResults=1"
@@ -63,24 +62,23 @@ BEDROCK_ENDPOINT = (
 #: service -> the variable its credential is read from.
 SERVICES = {
     "linear": "DROPSET_LINEAR_API_KEY",
-    "github": "DROPSET_GITHUB_MCP_PAT",
     "bedrock": "AWS_BEARER_TOKEN_BEDROCK",
 }
 
 #: The services probed when none is named.
-DEFAULT_SERVICES = ("linear", "github")
+DEFAULT_SERVICES = ("linear",)
 
 _VIEWER = "query Probe { viewer { id } }"
 
 #: The statuses that mean "this credential was refused", which the launcher
 #: answers with a re-read; any other status or a transport error says nothing
 #: about the value. Linear answers a bad key with a 400 or a 401 (or a 200
-#: carrying `errors`, caught as `no identity`); GitHub with a 401. Bedrock
+#: carrying `errors`, caught as `no identity`). Bedrock
 #: answers a bad or malformed key with a 403 `AccessDeniedException` whose
 #: message is "Authentication failed" or "Invalid API Key format" (measured
 #: 2026-12-07) — the same type an IAM permission denial carries, so a 403 is
 #: a rejection unless its message reads as one (`_PERMISSION_DENIAL`).
-_REJECTED = {"linear": (400, 401, 403), "github": (401,), "bedrock": (401, 403)}
+_REJECTED = {"linear": (400, 401, 403), "bedrock": (401, 403)}
 
 #: The phrase an IAM permission denial's message carries ("User: … is not
 #: authorized to perform: …"): a good key the policy refuses, never re-read.
@@ -104,21 +102,11 @@ def _request(service: str, value: str, region: str = "") -> urllib.request.Reque
             headers={"Accept": "application/json", "Authorization": f"Bearer {value}"},
             method="GET",
         )
-    if service == "linear":
-        return urllib.request.Request(
-            linear_api.ENDPOINT,
-            data=json.dumps({"query": _VIEWER}).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Authorization": value},
-            method="POST",
-        )
     return urllib.request.Request(
-        GITHUB_ENDPOINT,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {value}",
-            "User-Agent": "dropset-secrets-probe",
-        },
-        method="GET",
+        linear_api.ENDPOINT,
+        data=json.dumps({"query": _VIEWER}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": value},
+        method="POST",
     )
 
 
@@ -130,13 +118,11 @@ def _authenticated(service: str, body: bytes) -> bool:
         return False
     if not isinstance(parsed, dict):
         return False
-    if service == "linear":
-        # GraphQL reports an auth failure as `errors` inside a 200.
-        viewer = (parsed.get("data") or {}).get("viewer") or {}
-        return isinstance(viewer, dict) and bool(viewer.get("id"))
     if service == "bedrock":
         return isinstance(parsed.get("inferenceProfileSummaries"), list)
-    return bool(parsed.get("login"))
+    # GraphQL reports an auth failure as `errors` inside a 200.
+    viewer = (parsed.get("data") or {}).get("viewer") or {}
+    return isinstance(viewer, dict) and bool(viewer.get("id"))
 
 
 def _permission_denial(exc: urllib.error.HTTPError) -> bool:

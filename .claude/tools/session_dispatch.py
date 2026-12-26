@@ -68,7 +68,7 @@ re-typed the same four or five lines into almost every kick-off, and
 hand-edited three of them when a sibling merged. An architect's or chore's
 kick-off is passed through untouched.
 
-**So do the session secrets.** Each tab is handed the Linear key, GitHub PAT
+**So do the session secrets.** Each tab is handed the Linear key
 and Bedrock token this process holds (the token from the hand-over variable on
 the subscription) over a one-shot pipe made before its verb is typed
 (`secrets_handoff`), so a dispatched tab raises no 1Password prompt for them.

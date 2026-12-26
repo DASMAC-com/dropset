@@ -46,14 +46,6 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
       "kind": "launcher-set",
-      "name": "DROPSET_GITHUB_MCP_PAT",
-      "verbs": [
-        "every launch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
-      "kind": "launcher-set",
       "name": "DROPSET_LINEAR_API_KEY",
       "verbs": [
         "every launch"
@@ -77,6 +69,7 @@
     "DROPSET_DAILY_TABS_RIGHTMOST",
     "DROPSET_FLEET_ARCHITECT_TOTAL",
     "DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS",
+    "DROPSET_GITHUB_MCP_PAT",
     "DROPSET_GATE_SLOTS",
     "DROPSET_GATE_START_TOGETHER",
     "DROPSET_MODEL_RATES",
@@ -784,18 +777,6 @@
       "required": true,
       "verbs": [
         "every Bedrock launch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
-      "default": null,
-      "desc": "Where the GitHub MCP access token lives in 1Password",
-      "key": "secrets.github_mcp_pat_ref",
-      "kind": "secret-ref",
-      "pinned": true,
-      "required": true,
-      "verbs": [
-        "every launch"
       ]
     },
     {

@@ -73,9 +73,9 @@ below), so **a refusal naming a service is the signal**: fix the
 credential and re-run, and do not read a later MCP error as the
 primary fault.
 
-`DROPSET_LINEAR_API_KEY` and `DROPSET_GITHUB_MCP_PAT` are secrets, so unlike the
-ids above they are never written into a config file. A `_dropset_secrets` helper
-resolves them from 1Password, and every session-*starting* helper calls it
+`DROPSET_LINEAR_API_KEY` is a secret, so unlike the ids above it is never
+written into a config file. A `_dropset_secrets` helper resolves it from
+1Password, and every session-*starting* helper calls it
 before launching Claude Code (`cdds` does not — it only changes directory).
 
 **The function is committed; its coordinates are not.** `_dropset_secrets`
@@ -87,8 +87,12 @@ section:
 [secrets]
 onepassword_account_ref = "<account>.1password.com"
 linear_api_key_ref = "op://<vault>/<linear-item>/credential"
-github_mcp_pat_ref = "op://<vault>/<github-item>/credential"
 ```
+
+**No GitHub token is a session key.** `gh` keeps its own login in the system
+keychain, and the daily start-up pass checks it (`gh auth status`). The former
+`github_mcp_pat_ref` coordinate and `DROPSET_GITHUB_MCP_PAT` variable are
+retired; delete the 1Password item and revoke the token after the merge.
 
 **The dev config is one untracked file**, `.claude/config/dev.toml` in
 the base checkout (git-ignored; a worktree session reads the base's
@@ -273,8 +277,8 @@ for them to disagree, and the failure is silent — the stale copy wins
 and the wrong credential resolves. The dev config is the one home.
 
 With no coordinates set at all the helper resolves nothing and warns; an
-already-exported `DROPSET_LINEAR_API_KEY` / `DROPSET_GITHUB_MCP_PAT` still wins,
-so pinning a key by hand remains the escape hatch.
+already-exported `DROPSET_LINEAR_API_KEY` still wins, so pinning a key by hand
+remains the escape hatch.
 
 **Migrating off an in-profile copy — a one-time operator step.** A
 profile that defines its **own** `_dropset_secrets` function overrides the
@@ -285,7 +289,7 @@ whether the migration is done, and note that **neither is a count of
 
 - **No personal `_dropset_secrets` function definition remains** in the
   profile — only the single guarded line that sources `init.zsh`.
-- **No direct exports of `DROPSET_LINEAR_API_KEY` or `DROPSET_GITHUB_MCP_PAT`.**
+- **No direct exports of `DROPSET_LINEAR_API_KEY`.**
   A *secret* assigned in a config file is the thing this boundary exists to
   prevent; a `[secrets]` *pointer* is not.
 
@@ -320,10 +324,10 @@ Four things about how `_dropset_secrets` resolves are load-bearing:
 bare `issue resume` picker, the one launch that bypasses `_dropset_claude`,
 runs it too, so no verb can start a keyless session. The gate runs
 `.claude/tools/secrets_probe.py`, which makes one cheap authenticated
-call per service — Linear's GraphQL `viewer { id }` with the key bare,
-GitHub's `GET /user` with the PAT as `Bearer`, and, for a Bedrock token
-the dispatcher handed over (below), Bedrock's one-result
-`ListInferenceProfiles` — and prints one line per
+call per service — Linear's GraphQL `viewer { id }` with the key bare and,
+for a Bedrock token the dispatcher handed over (below), Bedrock's one-result
+`ListInferenceProfiles`; a launch checks nothing about GitHub — and prints one
+line per
 service, `pass` or `FAIL — <reason>`; the reasons, listed in the tool's
 docstring, include `DROPSET_LINEAR_API_KEY unset`, `rejected (HTTP 401)`,
 another HTTP status and `unreachable (<error class>)`. **No line
@@ -338,7 +342,7 @@ test suites' fixture sets it, so no launch test reaches the network.
 **Every launch-time read is bounded, and a read past its bound refuses at
 once.** A read still waiting on its approval prompt never reaches the gate, and
 with nobody at the machine it would wait forever. So each `op read` in
-`_dropset_secrets` (the Linear key and the GitHub PAT) and in
+`_dropset_secrets` (the Linear key) and in
 `_dropset_bedrock_env` (the Bedrock bearer token) goes through
 `_dropset_op_read`, which runs it under `.claude/tools/run_bounded.py`: the
 child keeps this shell's standard streams, session and terminal (so it keeps the
@@ -388,11 +392,10 @@ working key.
    A new item needs its coordinate updated in the dev config, which
    the next launch reads.
 1. Revoke the old token.
-1. Nothing else. Each MCP server's registration expands the variable
-   (`${DROPSET_GITHUB_MCP_PAT}`, `${DROPSET_LINEAR_API_KEY}`) when a session
-   starts, so the next launch from any tab picks up the new value: a fresh tab
-   reads it, and a tab still holding the old value has it rejected by the gate
-   and re-read. A session already running keeps the value it started with;
+1. Nothing else. A session reads the variable (`${DROPSET_LINEAR_API_KEY}`) when
+   it starts, so the next launch from any tab picks up the new value: a fresh
+   tab reads it, and a tab still holding the old value has it rejected by the
+   gate and re-read. A session already running keeps the value it started with;
    relaunch it.
 
 **The launcher signs the CLI out after its own reads.** The CLI's desktop-app
@@ -422,15 +425,14 @@ to sign out would end it for every tab after.
 
 ### An agent's 1Password access is limited
 
-An agent session holds only the three session keys the launcher resolves for it
-(`secrets.linear_api_key_ref`, `secrets.github_mcp_pat_ref` and
-`secrets.bedrock_api_key_ref`) and uses 1Password for commit signing. It runs no
-other 1Password read, and the operator refuses a prompt for anything else. The
-guards refuse a typed `op` call and the key items by name; they do not see a
-make recipe, so the `op run` recipes take the keyless branch in an agent shell
-(`guard-hooks-edit-attribution-keys.md` → "The agent-shell marker"). The
-redesign of agent secret access is a separate design, and this section is
-replaced when it lands.
+An agent session holds only the two session keys the launcher resolves for it
+(`secrets.linear_api_key_ref` and `secrets.bedrock_api_key_ref`) and uses
+1Password for commit signing. It runs no other 1Password read, and the operator
+refuses a prompt for anything else. The guards refuse a typed `op` call and the
+key items by name; they do not see a make recipe, so the `op run` recipes take
+the keyless branch in an agent shell (`guard-hooks-edit-attribution-keys.md` →
+"The agent-shell marker"). The redesign of agent secret access is a separate
+design, and this section is replaced when it lands.
 
 ### The hand-off to a dispatched tab
 
@@ -453,9 +455,12 @@ lives in `.claude/tools/secrets_handoff.py` (the giver) and
   once and removes it. A few seconds after its verb is typed
   (`WRITE_TIMEOUT_S`), a pipe nobody opened is removed. Nothing is ever at
   rest.
-- **The fixed list** is `DROPSET_LINEAR_API_KEY`, `DROPSET_GITHUB_MCP_PAT` and
-  `AWS_BEARER_TOKEN_BEDROCK`, in code on both sides, and all three travel.
-  Adding a name is a design change, not a patch.
+- **The fixed list** is `DROPSET_LINEAR_API_KEY` and `AWS_BEARER_TOKEN_BEDROCK`,
+  in code on both sides, and both travel. Adding a name is a design change, not
+  a patch. The GitHub PAT left the list on both sides in one change: a tab
+  opened before it keeps the old taker, which accepts the shorter payload, so
+  no ordering is needed; the new taker discards a payload from an old giver
+  that still names the PAT, whole, and reads 1Password.
 - **The Bedrock token and the off switch:** `secrets-handoff.md`.
 - **The taker runs first.** `issue`, `schedule`, `curate` and `audit` set
   `_dropset_launch_key` and take their pipe before anything else, and
@@ -466,8 +471,8 @@ lives in `.claude/tools/secrets_handoff.py` (the giver) and
   value fills only an empty variable, so a key pinned by hand still wins.
   Anything still empty falls back to the bounded 1Password read above, and a
   launch handed every secret it needs makes no read and so no sign-out.
-- **The gate re-reads every handed secret alike.** A handed Linear key, GitHub
-  PAT or Bedrock token rotated since launch is rejected and re-read once,
+- **The gate re-reads every handed secret alike.** A handed Linear key or
+  Bedrock token rotated since launch is rejected and re-read once,
   like any held value; the one addition is its notice, which names the secret
   and says the dispatcher holds a stale value, so the operator can close and
   relaunch the dispatcher's session. Unattended, that re-read times out and the

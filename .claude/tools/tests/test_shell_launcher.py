@@ -401,7 +401,6 @@ claude() { print -r -- claude >> "$OP_LOG"; }
 OP_REFS = {
     "secrets.onepassword_account_ref": "acct.example.com",
     "secrets.linear_api_key_ref": "op://vault/linear/credential",
-    "secrets.github_mcp_pat_ref": "op://vault/github/credential",
     "secrets.bedrock_api_key_ref": "op://vault/bedrock/credential",
 }
 
@@ -437,7 +436,7 @@ class OpSignoutTest(unittest.TestCase):
     def test_an_empty_read_reads_differently_from_a_timed_out_one(self) -> None:
         got, calls = self.launch("_dropset_secrets", OP_VALUE="")
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 1)
         self.assertIn("_dropset_secrets: DROPSET_LINEAR_API_KEY unresolved", got.stderr)
         self.assertNotIn("timed out", got.stderr)
 
@@ -454,7 +453,7 @@ class OpSignoutTest(unittest.TestCase):
     def test_a_best_effort_caller_skips_rather_than_refusing(self) -> None:
         got, _ = self.launch(
             "_dropset_op_skipping='the startup pass' _dropset_secrets",
-            OP_HANG_ON="github",
+            OP_HANG_ON="linear",
         )
         self.assertNotEqual(got.returncode, 0)
         self.assertIn("dropset: skipping the startup pass.", got.stderr)
@@ -470,7 +469,6 @@ class OpSignoutTest(unittest.TestCase):
             calls,
             [
                 "op read op://vault/linear/credential",
-                "op read op://vault/github/credential",
                 "op read op://vault/bedrock/credential",
                 "op signout acct.example.com",
                 "claude",
@@ -481,7 +479,6 @@ class OpSignoutTest(unittest.TestCase):
         got, calls = self.launch(
             '_dropset_secrets; _dropset_claude "claude-adv-1[1m]"',
             DROPSET_LINEAR_API_KEY="pinned",
-            DROPSET_GITHUB_MCP_PAT="pinned",
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(calls, ["claude"])
@@ -506,7 +503,6 @@ class OpSignoutTest(unittest.TestCase):
             calls,
             [
                 "op read op://vault/linear/credential",
-                "op read op://vault/github/credential",
                 "op signout acct.example.com",
                 "claude",
                 "claude",
@@ -518,11 +514,11 @@ class OpSignoutTest(unittest.TestCase):
 
     def test_a_key_set_without_export_is_still_exported(self) -> None:
         got, calls = self.launch(
-            "DROPSET_LINEAR_API_KEY=x; DROPSET_GITHUB_MCP_PAT=y; _dropset_secrets; "
-            'print -r -- "type=${(t)DROPSET_LINEAR_API_KEY} ${(t)DROPSET_GITHUB_MCP_PAT}"'
+            "DROPSET_LINEAR_API_KEY=x; _dropset_secrets; "
+            'print -r -- "type=${(t)DROPSET_LINEAR_API_KEY}"'
         )
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertIn("type=scalar-export scalar-export", got.stdout)
+        self.assertIn("type=scalar-export", got.stdout)
         self.assertEqual(calls, [])
 
 
@@ -541,8 +537,6 @@ python3() {
     print 'linear: FAIL — DROPSET_LINEAR_API_KEY unset'; rc=1
   else print 'linear: FAIL — rejected (HTTP 401)'; rc=1
   fi
-  [[ "$DROPSET_GITHUB_MCP_PAT" == good* ]] && print 'github: pass' ||
-    { print 'github: FAIL — rejected (HTTP 401)'; rc=1; }
   if (( ${@[(Ie)bedrock]} )); then
     [[ "$AWS_BEARER_TOKEN_BEDROCK" == good* ]] && print 'bedrock: pass' ||
       { print 'bedrock: FAIL — rejected (HTTP 403)'; rc=1; }
@@ -576,20 +570,19 @@ class SecretsGateTest(unittest.TestCase):
         # unanswered prompt; it refuses at once, not with the gate's verdict.
         got, calls = self.launch(
             "_dropset_claude m",
-            DROPSET_LINEAR_API_KEY="good",
-            DROPSET_GITHUB_MCP_PAT="old-token",
-            OP_HANG_ON="github",
+            DROPSET_LINEAR_API_KEY="old-token",
+            OP_HANG_ON="linear",
         )
         self.assertEqual(got.returncode, 1)
         self.assertEqual(
             calls,
             [
                 "probe",
-                "op read op://vault/github/credential",
+                "op read op://vault/linear/credential",
                 "op signout acct.example.com",
             ],
         )
-        self.assertIn("read of DROPSET_GITHUB_MCP_PAT timed out", got.stderr)
+        self.assertIn("read of DROPSET_LINEAR_API_KEY timed out", got.stderr)
         self.assertNotIn("did not verify", got.stderr)
         self.assertNotIn("old-token", got.stdout + got.stderr)
 
@@ -616,71 +609,67 @@ class SecretsGateTest(unittest.TestCase):
         # The rotation case: the tab still holds the token it read before.
         got, calls = self.launch(
             "_dropset_claude m",
-            DROPSET_LINEAR_API_KEY="good",
-            DROPSET_GITHUB_MCP_PAT="old-token",
+            DROPSET_LINEAR_API_KEY="old-token",
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(
             calls,
             [
                 "probe",
-                "op read op://vault/github/credential",
+                "op read op://vault/linear/credential",
                 "probe",
                 "op signout acct.example.com",
                 "claude",
             ],
         )
-        self.assertIn("re-read github", got.stderr)
+        self.assertIn("re-read linear", got.stderr)
         self.assertNotIn("old-token", got.stderr)
 
     def test_a_rejected_value_with_no_coordinates_refuses(self) -> None:
         got, calls = self.launch(
             "_dropset_claude m",
             refs=False,
-            DROPSET_LINEAR_API_KEY="good",
-            DROPSET_GITHUB_MCP_PAT="old",
+            DROPSET_LINEAR_API_KEY="old",
         )
         self.assertEqual(got.returncode, 1)
-        self.assertIn("dropset: github: FAIL — rejected (HTTP 401)", got.stderr)
+        self.assertIn("dropset: linear: FAIL — rejected (HTTP 401)", got.stderr)
         self.assertEqual(calls, ["probe"])
 
     def test_an_unreachable_service_drops_no_held_value(self) -> None:
         # An outage says nothing about the key: no re-read, no prompt.
         stub = GATE_STUBS.replace(
-            "'github: FAIL — rejected (HTTP 401)'", "'github: FAIL — HTTP 503'"
+            "'linear: FAIL — rejected (HTTP 401)'", "'linear: FAIL — HTTP 503'"
         )
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "op.log"
             log.touch()
             got = run(
-                stub + '_dropset_claude m; print -r -- "held=$DROPSET_GITHUB_MCP_PAT"',
+                stub + '_dropset_claude m; print -r -- "held=$DROPSET_LINEAR_API_KEY"',
                 OP_LOG=str(log),
-                DROPSET_LINEAR_API_KEY="good",
-                DROPSET_GITHUB_MCP_PAT="old",
+                DROPSET_LINEAR_API_KEY="old",
                 **{"fleet.secrets_verify": "1", **OP_REFS},
             )
             calls = log.read_text().splitlines()
         self.assertEqual(got.returncode, 0)  # the print after the refusal
-        self.assertIn("dropset: github: FAIL — HTTP 503", got.stderr)
+        self.assertIn("dropset: linear: FAIL — HTTP 503", got.stderr)
         self.assertIn("held=old", got.stdout)
         self.assertEqual(calls, ["probe"])
 
     def test_a_rejected_value_whose_own_ref_is_unset_is_kept(self) -> None:
-        refs = {k: v for k, v in OP_REFS.items() if k != "secrets.github_mcp_pat_ref"}
+        refs = {k: v for k, v in OP_REFS.items() if k != "secrets.linear_api_key_ref"}
         got, calls = self.launch(
-            '_dropset_claude m; print -r -- "held=$DROPSET_GITHUB_MCP_PAT"',
+            '_dropset_claude m; print -r -- "held=$DROPSET_LINEAR_API_KEY"',
             refs=False,
-            DROPSET_LINEAR_API_KEY="good",
-            DROPSET_GITHUB_MCP_PAT="pinned",
+            DROPSET_LINEAR_API_KEY="pinned",
             **refs,
         )
-        self.assertIn("github: FAIL — rejected", got.stderr)
+        self.assertIn("linear: FAIL — rejected", got.stderr)
         self.assertIn("held=pinned", got.stdout)
         self.assertEqual(calls, ["probe"])
 
     def test_the_real_probe_output_drives_the_gate(self) -> None:
         # No stub for python3: the committed probe's own line format reaches
-        # the gate. Both secrets unset, so it answers without the network.
+        # the gate. The key is unset, so it answers without the network.
         stub = GATE_STUBS.split("python3() {")[0] + "claude() { print claude; }\n"
         got = run(
             stub + "_dropset_claude m",
@@ -691,9 +680,7 @@ class SecretsGateTest(unittest.TestCase):
         self.assertIn(
             "dropset: linear: FAIL — DROPSET_LINEAR_API_KEY unset", got.stderr
         )
-        self.assertIn(
-            "dropset: github: FAIL — DROPSET_GITHUB_MCP_PAT unset", got.stderr
-        )
+        self.assertNotIn("github", got.stderr)
         self.assertNotIn("claude", got.stdout)
 
     def test_the_resume_picker_runs_the_gate(self) -> None:
@@ -713,16 +700,14 @@ class SecretsGateTest(unittest.TestCase):
 #: Stub hand-off values; no output stream may carry one.
 HANDED = {
     "DROPSET_LINEAR_API_KEY": "lin_api_HANDED_STUB1",
-    "DROPSET_GITHUB_MCP_PAT": "good_HANDED_STUB2",
 }
-#: The two keys and the Bedrock token, as a Bedrock dispatcher hands them.
+#: The Linear key and the Bedrock token, as a Bedrock dispatcher hands them.
 HANDED_ALL = {**HANDED, "AWS_BEARER_TOKEN_BEDROCK": "bedrock_HANDED_STUB3"}
 
 #: Reports what each secret holds without printing it: `handed` for the
 #: handed value, the stub's `secret` for a 1Password read, empty when unset.
 HELD = (
     'print -r -- "linear=${${DROPSET_LINEAR_API_KEY:#lin_api_HANDED_STUB1}:-handed}'
-    " github=${${DROPSET_GITHUB_MCP_PAT:#good_HANDED_STUB2}:-handed}"
     " bedrock=${${AWS_BEARER_TOKEN_BEDROCK:#bedrock_HANDED_STUB3}:-${"
     'AWS_BEARER_TOKEN_BEDROCK:+handed}}"'
 )
@@ -799,7 +784,7 @@ class HandoffTakeTest(unittest.TestCase):
             f"_dropset_launch_key=1234; _dropset_secrets; {HELD}; _dropset_claude m"
         )
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertIn("linear=handed github=handed", got.stdout)
+        self.assertIn("linear=handed", got.stdout)
         self.assertEqual(calls, ["claude"])
         self.assertEqual(pipes, [])
 
@@ -812,10 +797,10 @@ class HandoffTakeTest(unittest.TestCase):
     def test_a_partial_hand_off_reads_only_the_missing_secret(self) -> None:
         got, calls, _ = self.launch(
             f"_dropset_launch_key=1234; _dropset_secrets; {HELD}; _dropset_claude m",
-            env={"DROPSET_GITHUB_MCP_PAT": HANDED["DROPSET_GITHUB_MCP_PAT"]},
+            env={"AWS_BEARER_TOKEN_BEDROCK": HANDED_ALL["AWS_BEARER_TOKEN_BEDROCK"]},
         )
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertIn("linear=secret github=handed", got.stdout)
+        self.assertIn("linear=secret", got.stdout)
         self.assertEqual(
             calls,
             [
@@ -830,24 +815,24 @@ class HandoffTakeTest(unittest.TestCase):
             f"_dropset_launch_key=1234; _dropset_secrets; {HELD}", key=None
         )
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertIn("linear=secret github=secret", got.stdout)
-        self.assertEqual(len(calls), 2)
+        self.assertIn("linear=secret", got.stdout)
+        self.assertEqual(calls, ["op read op://vault/linear/credential"])
         self.assertNotIn("hand-off", got.stderr)
 
     def test_a_pipe_for_another_launch_is_not_read(self) -> None:
         got, calls, _ = self.launch(
             f"_dropset_launch_key=56; _dropset_secrets; {HELD}", key="1234"
         )
-        self.assertIn("linear=secret github=secret", got.stdout)
-        self.assertEqual(len(calls), 2)
+        self.assertIn("linear=secret", got.stdout)
+        self.assertEqual(len(calls), 1)
 
     def test_a_pipe_another_process_read_first_falls_back(self) -> None:
         got, calls, pipes = self.launch(
             f"_dropset_launch_key=1234; _dropset_secrets; {HELD}", stranger=True
         )
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertIn("linear=secret github=secret", got.stdout)
-        self.assertEqual(len(calls), 2)
+        self.assertIn("linear=secret", got.stdout)
+        self.assertEqual(len(calls), 1)
         self.assertEqual(pipes, [])
 
     def test_a_stale_pipe_times_out_is_removed_and_falls_back(self) -> None:
@@ -859,37 +844,41 @@ class HandoffTakeTest(unittest.TestCase):
             f"no secrets hand-off for 1234 arrived within {OP_READ_BOUND}s",
             got.stderr,
         )
-        self.assertIn("linear=secret github=secret", got.stdout)
-        self.assertEqual(len(calls), 2)
+        self.assertIn("linear=secret", got.stdout)
+        self.assertEqual(len(calls), 1)
         self.assertEqual(pipes, [])
 
     def test_a_malformed_payload_is_discarded_whole(self) -> None:
         good = b"DROPSET_LINEAR_API_KEY=lin_api_HANDED_STUB1\n"
+        bedrock = b"AWS_BEARER_TOKEN_BEDROCK="
         for label, data in (
             ("unknown name", good + b"EVIL=lin_api_HANDED_STUB1\n"),
-            ("a space", good + b"DROPSET_GITHUB_MCP_PAT=good_HANDED_STUB2 x\n"),
+            # A giver from before the removal still lists the retired name: the
+            # payload is refused whole and the launch reads 1Password.
+            (
+                "the retired GitHub name",
+                good + b"DROPSET_GITHUB_MCP_PAT=good_HANDED_STUB2\n",
+            ),
+            ("a space", good + bedrock + b"bedrock_HANDED_STUB3 x\n"),
             ("a repeat", good + good),
-            ("no equals", good + b"DROPSET_GITHUB_MCP_PAT\n"),
-            ("oversized", good + b"DROPSET_GITHUB_MCP_PAT=" + b"x" * 16400 + b"\n"),
+            ("no equals", good + b"AWS_BEARER_TOKEN_BEDROCK\n"),
+            ("oversized", good + bedrock + b"x" * 16400 + b"\n"),
             # Whole lines, one byte over the cap, ending on a newline: a
             # `$(…)` that stripped it would read the cap exactly and pass.
             (
                 "one byte over, newline-ended",
-                good
-                + b"DROPSET_GITHUB_MCP_PAT="
-                + b"x" * (16385 - len(good) - 16)
-                + b"\n",
+                good + bedrock + b"x" * (16385 - len(good) - len(bedrock) - 1) + b"\n",
             ),
-            ("a non-ASCII value", good + "DROPSET_GITHUB_MCP_PAT=café\n".encode()),
-            ("cut short, no final newline", good + b"DROPSET_GITHUB_MCP_PAT=good_HAND"),
+            ("a non-ASCII value", good + bedrock + "café\n".encode()),
+            ("cut short, no final newline", good + bedrock + b"bedrock_HAND"),
         ):
             with self.subTest(label):
                 got, calls, _ = self.launch(
                     f"_dropset_launch_key=1234; _dropset_secrets; {HELD}", data=data
                 )
                 self.assertIn("malformed — discarded whole", got.stderr)
-                self.assertIn("linear=secret github=secret", got.stdout)
-                self.assertEqual(len(calls), 2)
+                self.assertIn("linear=secret", got.stdout)
+                self.assertEqual(len(calls), 1)
 
     def test_a_subscription_launch_parks_the_token_and_never_exports_it(
         self,
@@ -902,7 +891,7 @@ class HandoffTakeTest(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stderr)
         # Absent from the exported Bedrock variable, held exported under the
         # hand-over name for this session's own dispatches.
-        self.assertIn("linear=handed github=handed bedrock=\n", got.stdout)
+        self.assertIn("linear=handed bedrock=\n", got.stdout)
         self.assertIn("parked=handed type=scalar-export\n", got.stdout)
         self.assertEqual(calls, [])
 
@@ -921,7 +910,7 @@ class HandoffTakeTest(unittest.TestCase):
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertIn(
-            "DROPSET_LINEAR_API_KEY DROPSET_GITHUB_MCP_PAT AWS_BEARER_TOKEN_BEDROCK\n",
+            "DROPSET_LINEAR_API_KEY AWS_BEARER_TOKEN_BEDROCK\n",
             got.stdout,
         )
 
@@ -982,8 +971,8 @@ class HandoffTakeTest(unittest.TestCase):
             **{"fleet.secrets_handoff": "0"},
         )
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertIn("linear=secret github=secret bedrock=secret\n", got.stdout)
-        self.assertEqual(len([c for c in calls if c.startswith("op read")]), 3)
+        self.assertIn("linear=secret bedrock=secret\n", got.stdout)
+        self.assertEqual(len([c for c in calls if c.startswith("op read")]), 2)
         self.assertNotIn("hand-off", got.stderr)
         # Its pipe was never read; the giver's bound removed it.
         self.assertEqual(pipes, [])
@@ -1030,45 +1019,13 @@ class HandoffTakeTest(unittest.TestCase):
         got, calls, _ = self.launch(
             f"_dropset_issue_line() {{ {HELD}; return 1; }}; issue 1234"
         )
-        self.assertIn("linear=handed github=handed", got.stdout)
+        self.assertIn("linear=handed", got.stdout)
         self.assertEqual(calls, [])
-
-    def test_a_stale_handed_value_is_re_read_once_naming_the_dispatcher(self) -> None:
-        stale = {
-            "DROPSET_LINEAR_API_KEY": "good_HANDED_STUB1",
-            "DROPSET_GITHUB_MCP_PAT": "old_HANDED_STUB2",
-        }
-        got, calls, _ = self.launch(
-            "_dropset_launch_key=1234; _dropset_secrets; _dropset_claude m",
-            env=stale,
-            stubs=GATE_STUBS,
-            **{"fleet.secrets_verify": "1"},
-            OP_VALUE="good",
-        )
-        self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertIn(
-            "DROPSET_GITHUB_MCP_PAT from the dispatcher's hand-off was rejected",
-            got.stderr,
-        )
-        self.assertIn("the dispatcher holds a stale value", got.stderr)
-        self.assertEqual(
-            calls,
-            [
-                "probe",
-                "op read op://vault/github/credential",
-                "probe",
-                "op signout acct.example.com",
-                "claude",
-            ],
-        )
 
     def test_a_stale_handed_linear_key_is_re_read_once_naming_the_dispatcher(
         self,
     ) -> None:
-        stale = {
-            "DROPSET_LINEAR_API_KEY": "old_HANDED_STUB1",
-            "DROPSET_GITHUB_MCP_PAT": "good_HANDED_STUB2",
-        }
+        stale = {"DROPSET_LINEAR_API_KEY": "old_HANDED_STUB1"}
         got, calls, _ = self.launch(
             "_dropset_launch_key=1234; _dropset_secrets; _dropset_claude m",
             env=stale,
@@ -1081,6 +1038,7 @@ class HandoffTakeTest(unittest.TestCase):
             "DROPSET_LINEAR_API_KEY from the dispatcher's hand-off was rejected",
             got.stderr,
         )
+        self.assertIn("the dispatcher holds a stale value", got.stderr)
         self.assertEqual(
             calls,
             [
@@ -1099,12 +1057,9 @@ class HandoffTakeTest(unittest.TestCase):
     )
 
     def bedrock_launch(self, bedrock: str | None, prefix: str = "", **extra: str):
-        """Hand over two good keys and, unless `None`, this Bedrock token;
+        """Hand over a good Linear key and, unless `None`, this Bedrock token;
         `prefix` runs first in the launching shell."""
-        env = {
-            "DROPSET_LINEAR_API_KEY": "good_HANDED_STUB1",
-            "DROPSET_GITHUB_MCP_PAT": "good_HANDED_STUB2",
-        }
+        env = {"DROPSET_LINEAR_API_KEY": "good_HANDED_STUB1"}
         if bedrock is not None:
             env["AWS_BEARER_TOKEN_BEDROCK"] = bedrock
         return self.launch(
@@ -1119,7 +1074,7 @@ class HandoffTakeTest(unittest.TestCase):
     def test_a_good_handed_bedrock_token_is_probed_and_not_re_read(self) -> None:
         got, calls, _ = self.bedrock_launch("good_HANDED_STUB3")
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertEqual(calls, ["probe linear github bedrock", "claude"])
+        self.assertEqual(calls, ["probe linear bedrock", "claude"])
         self.assertNotIn("stale value", got.stderr)
 
     def test_a_stale_handed_bedrock_token_is_re_read_once_naming_the_dispatcher(
@@ -1135,9 +1090,9 @@ class HandoffTakeTest(unittest.TestCase):
         self.assertEqual(
             calls,
             [
-                "probe linear github bedrock",
+                "probe linear bedrock",
                 "op read op://vault/bedrock/credential",
-                "probe linear github bedrock",
+                "probe linear bedrock",
                 "op signout acct.example.com",
                 "claude",
             ],
@@ -1160,16 +1115,13 @@ class HandoffTakeTest(unittest.TestCase):
             'print -r -- "handed=${_dropset_handed[*]}"',
             env={
                 "DROPSET_LINEAR_API_KEY": "good_HANDED_STUB1",
-                "DROPSET_GITHUB_MCP_PAT": "good_HANDED_STUB2",
                 "AWS_BEARER_TOKEN_BEDROCK": "good_HANDED_STUB3",
             },
             stubs=GATE_STUBS,
             **{"fleet.secrets_verify": "1"},
         )
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertEqual(
-            calls, ["probe linear github bedrock", "claude", "probe", "claude"]
-        )
+        self.assertEqual(calls, ["probe linear bedrock", "claude", "probe", "claude"])
         self.assertNotIn("AWS_BEARER_TOKEN_BEDROCK", got.stdout)
 
     def test_a_stale_handed_bedrock_token_with_no_reference_refuses(self) -> None:
@@ -1178,7 +1130,7 @@ class HandoffTakeTest(unittest.TestCase):
         )
         self.assertIn("dropset: bedrock: FAIL — rejected (HTTP 403)", got.stderr)
         self.assertIn("refusing to launch", got.stderr)
-        self.assertEqual(calls, ["probe linear github bedrock"])
+        self.assertEqual(calls, ["probe linear bedrock"])
         # The refusal's restore removed the handed token from the tab.
         self.assertIn("bedrock=\n", got.stdout)
 
@@ -1207,20 +1159,17 @@ class HandoffTakeTest(unittest.TestCase):
         )
 
     def test_an_unattended_stale_value_refuses_naming_the_secret(self) -> None:
-        stale = {
-            "DROPSET_LINEAR_API_KEY": "good_HANDED_STUB1",
-            "DROPSET_GITHUB_MCP_PAT": "old_HANDED_STUB2",
-        }
+        stale = {"DROPSET_LINEAR_API_KEY": "old_HANDED_STUB1"}
         got, calls, _ = self.launch(
             "_dropset_launch_key=1234; _dropset_secrets; _dropset_claude m",
             env=stale,
             stubs=GATE_STUBS,
             **{"fleet.secrets_verify": "1"},
             OP_VALUE="good",
-            OP_HANG_ON="github",
+            OP_HANG_ON="linear",
         )
         self.assertEqual(got.returncode, 1)
-        self.assertIn("read of DROPSET_GITHUB_MCP_PAT timed out", got.stderr)
+        self.assertIn("read of DROPSET_LINEAR_API_KEY timed out", got.stderr)
         self.assertIn("NOT launching", got.stderr)
         self.assertNotIn("claude", calls)
 
