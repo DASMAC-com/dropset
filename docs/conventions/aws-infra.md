@@ -142,6 +142,32 @@ ARN a template builds from the `AWS::Partition`, `AWS::Region` and
 `AWS::AccountId` pseudo parameters is not a committed value, nor is
 an AWS-managed policy ARN or an availability-zone id.
 
+## Working rules for a session that touches the account
+
+Four rules bind any session that changes or reads the AWS account.
+
+1. **No drift.** What is on AWS agrees with the committed templates and
+   parameter files. A session changes a stack only through the
+   committed files and the agreed deploy path, and before it closes it
+   reads the status tool and runs a drift detection on every stack it
+   touched. It deletes any temporary stack first, and a difference it
+   cannot remove is recorded on its issue and handed over as a task.
+   The reason: a stack that differs from its template cannot be
+   rebuilt from the repo, and the next deploy overwrites or trips over
+   the difference.
+1. **The operator enters secrets and parameters in the AWS console.** A
+   value that goes into Secrets Manager or the Parameter Store is typed
+   there by the operator. No session types, reads or echoes one, and no
+   command line carries one. The reason: a value passed through a
+   session lands in its transcript, shell history and logs.
+1. **Everything is closed.** An attended chore ends with an outcome
+   comment for every step, and a step it defers names the issue that
+   carries it. The reason: nothing is left half done on the account,
+   and the next session finds the state written down rather than
+   inferred from the account.
+1. **No committed ARN or account id.** The rule is the section "No
+   committed value names one account", above; nothing is restated here.
+
 ## Waiting on a Git sync deploy: one call
 
 A deploy through CloudFormation Git sync is a branch move followed by a

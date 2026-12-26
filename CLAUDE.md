@@ -274,7 +274,9 @@ The `*-agent-provisioning` role is **inert by decision**, so IAM-creating
 deploys run from the admin login. **No committed file names one account**
 (an ARN or id), nor does a doc step tell the reader to commit one: a stack
 imports another's export instead (`aws-infra.md` → "No committed value names
-one account").
+one account"). A session touching the account follows `aws-infra.md` →
+"Working rules for a session that touches the account" (no drift, the operator
+types secrets, every step closed).
 
 **A session cannot log itself in** (`aws sso login` is interactive), so
 `schedule`, the one verb reading cost data, **gates its own launch** on
