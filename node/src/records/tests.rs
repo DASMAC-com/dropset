@@ -4,8 +4,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 
 use super::fixtures;
-use super::{amount_digits, NodeEvent, Record, Stamped, TaskFailure};
-use crate::model::{Amount, Level, MarketId, Status, UnixMicros, VenueId};
+use super::{amount_digits, NodeEvent, Record, SampleBody, Stamped, TaskFailure};
+use crate::model::{Amount, Level, MarketId, PoolSnapshot, Status, UnixMicros, VenueId};
 
 const BASE: usize = size_of::<Stamped>();
 
@@ -143,16 +143,52 @@ fn sample_shares_its_level_lists_and_counts_them_in_full() {
     let asks = levels(3);
     let sample = fixtures::sample_of(Arc::clone(&bids), Arc::clone(&asks));
     let Record::Sample {
-        bids: held_bids,
-        asks: held_asks,
+        body:
+            SampleBody::Book {
+                bids: held_bids,
+                asks: held_asks,
+                ..
+            },
         ..
     } = &sample
     else {
-        panic!("not a sample record");
+        panic!("not a book sample");
     };
     assert!(Arc::ptr_eq(held_bids, &bids));
     assert!(Arc::ptr_eq(held_asks, &asks));
     assert_eq!(sample.size(), BASE + market_len() + 7 * size_of::<Level>());
+}
+
+#[test]
+fn a_pool_sample_shares_its_snapshot_and_counts_it_in_full() {
+    let pool = fixtures::pool();
+    let sample = fixtures::pool_sample_of(Arc::clone(&pool));
+    let Record::Sample {
+        body: SampleBody::Pool(held),
+        ..
+    } = &sample
+    else {
+        panic!("not a pool sample");
+    };
+    assert!(Arc::ptr_eq(held, &pool));
+    let expected = BASE + market_len() + size_of::<PoolSnapshot>() + pool.heap_len();
+    assert_eq!(sample.size(), expected);
+    // The pool's own market text, its boxed account and its held arrays.
+    assert!(pool.heap_len() > size_of::<orca_whirlpools_client::Whirlpool>());
+}
+
+#[test]
+fn two_pool_bodies_are_equal_only_when_they_share_one_copy() {
+    let pool = fixtures::pool();
+    assert_eq!(
+        fixtures::pool_sample_of(Arc::clone(&pool)),
+        fixtures::pool_sample_of(Arc::clone(&pool))
+    );
+    assert_ne!(
+        fixtures::pool_sample_of(pool),
+        fixtures::pool_sample_of(fixtures::pool())
+    );
+    assert_ne!(fixtures::sample(), fixtures::pool_sample());
 }
 
 #[test]
@@ -248,7 +284,7 @@ fn a_task_failure_has_the_supervisors_words_and_its_own_for_a_panic() {
 #[test]
 fn every_fixture_is_at_least_a_stamp() {
     let records = fixtures::all();
-    assert_eq!(records.len(), 7);
+    assert_eq!(records.len(), 8);
     for record in records {
         let size = record.size();
         let stamped = fixtures::stamped(record);

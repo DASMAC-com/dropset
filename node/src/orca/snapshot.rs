@@ -6,10 +6,11 @@
 //! that changes only the pool account copies no array.
 
 use std::fmt;
+use std::mem::size_of;
 use std::sync::Arc;
 
 use orca_whirlpools_client::Whirlpool;
-use orca_whirlpools_core::{OracleFacade, TransferFee};
+use orca_whirlpools_core::{OracleFacade, TickArrayFacade, TransferFee};
 use solana_pubkey::Pubkey;
 
 use super::accounts::{base_is_a, has_adaptive_fee};
@@ -293,6 +294,24 @@ impl WhirlpoolSnapshot {
             .checked_mul(1_000_000)
             .map(UnixMicros)
     }
+
+    /// The bytes this copy holds on the heap: the market's text, the boxed
+    /// pool account, the held-array list and each present array. Lengths,
+    /// not what the allocator set aside; an array shared with an earlier
+    /// copy is counted in full.
+    pub fn heap_len(&self) -> usize {
+        let present = self
+            .arrays
+            .iter()
+            .filter(|held| matches!(held.state, ArrayState::Present(_)))
+            .count();
+        self.market
+            .as_str()
+            .len()
+            .saturating_add(size_of::<Whirlpool>())
+            .saturating_add(self.arrays.len().saturating_mul(size_of::<HeldArray>()))
+            .saturating_add(present.saturating_mul(size_of::<TickArrayFacade>()))
+    }
 }
 
 /// A pool answers the copy's own market, version, received time and
@@ -324,4 +343,4 @@ mod quote;
 
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "a test panics to fail")]
-mod tests;
+pub(crate) mod tests;
