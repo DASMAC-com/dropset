@@ -31,10 +31,11 @@ type Converted<T> = Result<T, &'static str>;
 /// transaction filter named after each (votes never requested), plus slot
 /// status unfiltered by commitment and block meta, all at processed.
 ///
-/// A filter with no addresses is left out, since the provider reads an
-/// empty filter as every account or every transaction. A subscriber's name
-/// must be unique among them: a second one under the same name replaces the
-/// first.
+/// A filter with no addresses is left out, so an empty one can never be
+/// read as every account or every transaction. A subscriber's name must be
+/// unique among them, since routing names subscribers by it; the merge does
+/// not check it, and a duplicate's filters overwrite the first's kind by
+/// kind.
 pub fn request<'a>(
     subscribers: impl IntoIterator<Item = (&'a str, &'a Interest)>,
 ) -> SubscribeRequest {
@@ -301,6 +302,8 @@ fn complete(meta: &SubscribeUpdateBlockMeta, received: UnixMicros) -> SlotEvent 
         slot: meta.slot,
         parent: Some(meta.parent_slot),
         phase: SlotPhase::Complete,
+        // A time before 1970 or past the node's range is no real block's,
+        // and reads as unknown, as `SlotEvent::chain_time` says.
         chain_time: meta
             .block_time
             .and_then(|t| u64::try_from(t.timestamp).ok())
@@ -684,6 +687,22 @@ mod tests {
         let routed = route(update(&["c"], no_meta), AT).unwrap();
         assert_eq!(named(&routed), ["c"]);
         assert_eq!(routed.event, ChainEvent::Lost(LostCause::Invalid));
+
+        // A place past 255 is refused, never cut to a byte.
+        let mut wide = tx_update(None);
+        if let UpdateOneof::Transaction(tx) = &mut wide {
+            let message = tx
+                .transaction
+                .as_mut()
+                .unwrap()
+                .transaction
+                .as_mut()
+                .unwrap();
+            message.message.as_mut().unwrap().instructions[0].program_id_index = 256;
+        }
+        let routed = route(update(&["d"], wide), AT).unwrap();
+        assert_eq!(routed.event, ChainEvent::Lost(LostCause::Invalid));
+        assert_eq!(routed.invalid, Some("a program index is past 255"));
     }
 
     #[test]

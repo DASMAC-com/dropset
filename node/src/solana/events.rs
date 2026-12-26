@@ -1,7 +1,7 @@
 //! What the Geyser stream hands a subscriber: the interest it names, and the
-//! events, writes, transactions, slot phases and losses, that come back. Pure
-//! values with no network code (`docs/node/supervisor.md`, "The Solana chain
-//! types").
+//! events that come back (writes, transactions, slot phases and losses).
+//! Pure values with no network code (`docs/node/supervisor.md`, "The Solana
+//! chain types").
 
 use super::{Account, ChainTx, Signature};
 use crate::evm::LostCause;
@@ -24,8 +24,9 @@ pub enum ChainEvent {
     Write(AccountWrite),
     Tx(ChainTx),
     Slot(SlotEvent),
-    /// The subscription has ended; its user excludes, then resyncs from a
-    /// fresh account read.
+    /// The subscription has ended, and this is its last event: its user
+    /// excludes whatever the subscription fed, then resyncs from a fresh
+    /// account read.
     Lost(LostCause),
 }
 
@@ -51,7 +52,8 @@ pub struct SlotEvent {
     pub parent: Option<u64>,
     pub phase: SlotPhase,
     /// The block's time, carried by `Complete` only, and only when the
-    /// provider knows it.
+    /// provider knows it; one before 1970 or past the node's range reads as
+    /// unknown.
     pub chain_time: Option<UnixMicros>,
     pub received: UnixMicros,
 }

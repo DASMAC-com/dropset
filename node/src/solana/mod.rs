@@ -27,12 +27,12 @@
     clippy::unwrap_used
 )]
 
-mod events;
+pub mod events;
 mod limit;
 mod parse;
 mod probe;
 mod rpc;
-mod subscribe;
+pub mod subscribe;
 #[cfg(test)]
 mod tests;
 

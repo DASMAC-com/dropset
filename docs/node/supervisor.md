@@ -241,27 +241,30 @@ never a program's meaning, and keeps the model's lint rules.
   it wants and the addresses whose transactions it wants (an address with no
   account yet may be named; another chain's names nothing). It is handed
   `ChainEvent`s: `Write` (an `AccountWrite`: address, slot, write version, the
-  writing transaction's signature, absent for a write none made, owner,
-  lamports, whole data and receive time), `Tx` (the `ChainTx` above, its
-  `received` set), `Slot` or `Lost`, whose causes are the EVM client's, reused.
+  writing transaction's signature (absent for a write no transaction made),
+  owner, lamports, whole data and receive time), `Tx` (the `ChainTx` above, its
+  `received` set), `Slot` or, always last, `Lost`, whose causes are the EVM
+  client's, reused.
 - **Slots.** A `SlotEvent` carries the slot, its parent, a `SlotPhase` and the
   receive time. `Complete` is sent on the block's meta, which follows every
   write and transaction of its slot, and carries the block's time; `Finalized`
   and `Dead` (a dropped block) come from the slot status. Confirmed and the
   other statuses are not carried.
 - **`WriteOrder`** places a write by slot, then write version, and says whether
-  a new write is newer than the one held; the same place is not. The client
-  delivers in arrival order and never reorders.
+  a new write is newer than the one held; a write at the same place is not
+  newer. The client delivers in arrival order and never reorders.
 - **`request`** merges every subscriber, a name and an `Interest` each, into the
   one subscribe request at `processed`: an account filter and a transaction
-  filter (no votes) named after each, an empty one left out since the provider
-  reads it as everything, plus slot status unfiltered by commitment and block
-  meta.
+  filter (no votes) named after each, plus slot status unfiltered by commitment
+  and block meta. A filter with no addresses is left out, so it can never be
+  read as everything. A subscriber's name must be unique, since routing names
+  subscribers by it; the merge does not check it.
 - **`route`** turns one update into the event it yields and its recipients: a
   write or transaction to the subscribers whose filter names it carries, a slot
-  event to every subscriber, and nothing for a ping, pong or other status. An
-  update that cannot be read is `Lost(Invalid)` to the subscribers it names,
-  with what failed for the log line.
+  event to every subscriber, and nothing for a ping, a pong, a slot status
+  other than finalized or dead, or a kind never requested. An update that
+  cannot be read is `Lost(Invalid)` to the subscribers it names, with what
+  failed for the log line.
 
 ## The supervisor
 
