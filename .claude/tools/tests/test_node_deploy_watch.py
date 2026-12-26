@@ -306,10 +306,30 @@ class ReleaseTests(unittest.TestCase):
         w.runs = {FIX_RUN: run_of(FIX_RUN, FIX_SHA, created=AFTER),
                   FIX_RUN + 1: run_of(FIX_RUN + 1, "9" * 40, created=AFTER)}  # fmt: skip
         w.jobs = {FIX_RUN: BUILDING, FIX_RUN + 1: BUILDING}
+        w.tags["9" * 40] = NEW
         code, lines, _ = watch(w, lambda: w.point(FIX_SHA),
                                lambda: w.settle(NEW, FIX_SHA))  # fmt: skip
         self.assertEqual(code, nd.EXIT_OK)
         self.assertIn(f"from {FIX_SHA[:12]}: {url(FIX_RUN)}", lines[0])
+
+    def test_another_versions_build_is_not_the_releases(self) -> None:
+        # The release's own run is not registered yet.
+        w = World()
+        own = w.runs.pop(RUN)
+        w.runs[9] = run_of(9, "9" * 40, created=AFTER)
+        w.jobs[9], w.tags["9" * 40] = BUILDING, OLD
+        _, lines, _ = watch(w, lambda: w.runs.update({RUN: own}))
+        self.assertIn(f"from {NEW_SHA[:12]}: {url(RUN)}", lines[0])
+
+    def test_a_cancelled_hand_run_does_not_hide_the_releases_approval(self) -> None:
+        w = World()
+        w.approval()
+        w.runs[HAND_RUN] = run_of(HAND_RUN, NEW_SHA, "completed", "cancelled", AFTER)
+        w.hand, w.jobs[HAND_RUN] = [HAND_RUN], [job("Read the target")]
+        w.log = f"| Commit | `{NEW_SHA}` |\n| Tag | `{NEW}` |\n"
+        code, lines, _ = watch(w, nothing, w.approve, w.point, w.settle)
+        self.assertEqual(code, nd.EXIT_OK)
+        self.assertEqual(lines[0], f"approval: the run waits on node-prod: {url(RUN)}")
 
     def test_a_task_with_no_start_line_is_waited_for(self) -> None:
         w = pointed()
@@ -417,6 +437,51 @@ class RollbackTests(unittest.TestCase):
         self.assertIn(f"moves prod to {OLD_SHA}", lines[3])
         # Saying it again does not start the approval's hour again.
         self.assertEqual(minutes, 60)
+
+    def test_a_cancelled_duplicate_does_not_hide_the_run_that_waits(self) -> None:
+        w = self.world()
+        self.start(w)
+        w.runs[23] = run_of(23, NEW_SHA, "completed", "cancelled", AFTER)
+        w.hand, w.jobs[23] = [23, HAND_RUN], [job("Read the target")]
+        lines = self.roll_back(w)
+        self.assertIn(url(HAND_RUN), lines[0])
+
+    def test_an_unread_run_for_another_version_is_dropped(self) -> None:
+        w = self.world()
+        self.start(w)
+        log, w.log = w.log.replace(OLD, "0.1.1"), NOT_FOUND
+        _, lines, _ = watch(w, nothing, lambda: setattr(w, "log", log),
+                            args=("--expect", OLD))  # fmt: skip
+        self.assertEqual(sum(ln.startswith("approval:") for ln in lines), 1)
+        self.assertTrue(lines[2].startswith("image run: not followed"))
+
+    def reject(self, w: World) -> None:
+        w.runs[HAND_RUN].update(status="completed", conclusion="failure")
+        w.jobs[HAND_RUN] = [job("Read the target"),
+                            job("Point prod at the commit", "failure")]  # fmt: skip
+        w.pending, w.reviews = [], ["rejected"]
+
+    def test_an_unread_run_rejected_stops_it(self) -> None:
+        w = self.world()
+        self.start(w)
+        w.log = NOT_FOUND
+        code, lines, minutes = watch(w, nothing, lambda: self.reject(w),
+                                     args=("--expect", OLD))  # fmt: skip
+        self.assertEqual(code, nd.EXIT_DISAGREE)
+        self.assertLess(minutes, 2)
+        self.assertIn("the approval was rejected", lines[-1])
+
+    def test_a_rejected_run_for_another_version_does_not_stop_it(self) -> None:
+        w = self.world()
+        self.start(w)
+        log, w.log = w.log.replace(OLD, "0.1.1"), NOT_FOUND
+
+        def end() -> None:
+            self.reject(w)
+            w.log = log
+
+        _, lines, _ = watch(w, nothing, end, args=("--expect", OLD))
+        self.assertFalse(any("rejected" in ln for ln in lines))
 
     def test_the_releases_own_run_wins_over_an_unread_one(self) -> None:
         w = World()

@@ -1486,7 +1486,8 @@ class Watch:
                 except ReadFailed as exc:
                     seen, why = None, str(exc)
                 misses = 0 if seen else misses + 1
-                state = seen or state
+                # A failed read keeps the step; a run no longer followed does not.
+                state = seen or (state if self.run else "")
                 if misses >= WATCH_RUN_MISSES:
                     if self.dead:
                         raise self.stop(self.dead)
@@ -1548,9 +1549,7 @@ class Watch:
 
     def _look(self) -> str | None:
         """The step the image run is at, or None when there is none to follow."""
-        # A run whose target was not read is found again each poll: its log may
-        # have become readable, or the release's own run may have started.
-        if self.run is None or not self.run["commit"]:
+        if self.run is None or not (self.run["commit"] or self._ended_unread()):
             self.dead = ""
             self.run = self._find_run()
             if self.run is None:
@@ -1588,6 +1587,17 @@ class Watch:
         self.run, self.dead = None, why
         return None
 
+    def _ended_unread(self) -> bool:
+        """Whether the run followed, its target not read, has ended and may still be
+        the target's, so its end is judged. Otherwise it is found again: its log
+        may have become readable, or the release's own run may have started."""
+        run_id = self.run["id"]
+        run = self._gh(f"actions/runs/{run_id}", "the image run")
+        if run.get("status") != "completed":
+            return False
+        named = self._hand_target(run_id) or {}
+        return named.get("Tag", self.target) == self.target
+
     def _run_failure(self, run: dict) -> str:
         run_id, url = self.run["id"], self.run["url"]
         failed = [j for j in self._jobs(run_id)
@@ -1606,7 +1616,7 @@ class Watch:
         """The run that will move the branch to the target: one started by hand
         for it, else the push run of the release's commit."""
         recent = self.deploy.now() - timedelta(minutes=WATCH_RUN_MINS)
-        unread = None
+        unread = over = None
         for run in self._runs("event=workflow_dispatch&per_page=5"):
             done = run.get("status") == "completed"
             if done and (run.get("conclusion") == "success"
@@ -1618,14 +1628,19 @@ class Watch:
             if named is None:
                 continue
             if named.get("Tag") == self.target:
-                return found
-            if not named and not done:
+                if not done:
+                    return found
+                over = over or found
+            elif not named and not done:
                 unread = unread or found
         run = self._push_run()
-        if run and (run.get("status") != "completed" or not unread):
-            return {"id": run["id"], "url": run["html_url"], "commit": run["head_sha"]}
-        # Its approval line says the target is not known.
-        return unread
+        release = run and {"id": run["id"], "url": run["html_url"],
+                           "commit": run["head_sha"]}  # fmt: skip
+        if run and run.get("status") != "completed":
+            return release
+        # None at work is known to be the target's. The approval line of one whose
+        # target was not read says so; one already over is the last resort.
+        return unread or over or release
 
     def _push_run(self) -> dict | None:
         """The run of the merge that released the target."""
@@ -1680,11 +1695,13 @@ class Watch:
         return first
 
     def _build_since(self, start: str, but: int | None = None) -> dict | None:
-        """The first run since ``start`` that builds an image and has not failed
-        (a later one finds the image already pushed), else the last that failed."""
-        failed = None
+        """The first run since ``start`` that builds the target's image and has not
+        failed (a later one finds it already pushed), else the last that failed."""
+        failed, path = None, self.deploy.names.deploy_file
         for run in reversed(self._runs("event=push&per_page=30")):
             if run["id"] == but or not _since(run.get("created_at"), start):
+                continue
+            if _tag_in(self.deploy.file_at(path, run["head_sha"])) != self.target:
                 continue
             if any((j.get("name") or "").split(" / ")[0] == BUILD_JOB
                    and j.get("conclusion") != "skipped"

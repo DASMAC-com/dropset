@@ -3,8 +3,9 @@
 GitHub holds no AWS identity, so it cannot see whether a move of the
 `prod` or `staging` branch reached the running node.
 `.claude/tools/node_deploy.py` answers that from your own AWS login,
-follows a release to the running task, runs a node command on it, and takes the schema back past
-a migration before a rollback. It holds no credential of
+follows a release to the running task, runs a node command on it, and
+takes the schema back past a migration before a rollback. It holds no
+credential of
 its own: every call is made as whoever runs it, so AWS decides who may
 look and who may act. The profile comes from `--profile`, else the
 optional `aws.profile` in the dev config (an unreadable file refuses
