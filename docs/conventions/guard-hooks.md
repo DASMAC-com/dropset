@@ -433,9 +433,9 @@ tiers**:
   heredoc-fed interpreter, one behind `uv run`, a runtime-native object
   (`Deno.env`) and a `MAKEFLAGS=p` spelling are not inspected.
 - **DENY, a named read of a session secret** — `printenv` naming
-  `DROPSET_LINEAR_API_KEY`, `DROPSET_GITHUB_MCP_PAT` or
-  `AWS_BEARER_TOKEN_BEDROCK` (or the retired `LINEAR_API_KEY` /
-  `GITHUB_MCP_PAT`, which a shell from before the rename still holds), or a
+  `DROPSET_LINEAR_API_KEY` or `AWS_BEARER_TOKEN_BEDROCK` (or the retired
+  `DROPSET_GITHUB_MCP_PAT`, `LINEAR_API_KEY` / `GITHUB_MCP_PAT`, which a shell
+  from before the removal or the rename still holds), or a
   `$NAME` / `${NAME…}` word of one handed to `echo`, `printf` or `print`,
   through the same wrappers, pipelines and payloads. A named read prints the
   secret into the transcript as surely as a dump. The message points to
@@ -444,6 +444,13 @@ tiers**:
   before the match, so a single-quoted literal
   (`echo '$DROPSET_LINEAR_API_KEY'`) is refused too; a script, a here-string or
   a name reached through another variable is not inspected.
+- **DENY, the GitHub CLI's token** — `gh auth token`, `gh auth git-credential`,
+  and `gh auth status` with `--show-token` or its short flag `-t` (alone or in a
+  cluster of short flags), typed by an agent or in a wrapper, pipeline or
+  payload as above, with no escape marker. `gh` keeps its login in the system
+  keychain, and these print it. Other `gh auth` forms (`status`, `login`) pass.
+  Not covered, by decision: `git credential fill` and a direct keychain read
+  (`security find-generic-password`), the same limit as any script or alias.
 
 Every git rule matches through git's global options, so
 `git -C <path> push --force origin main` is the same deny as the bare

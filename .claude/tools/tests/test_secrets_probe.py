@@ -20,8 +20,7 @@ from unittest import mock
 import secrets_probe as sp
 
 SECRET_L = "lin_api_hunter2"
-SECRET_G = "ghp_hunter2"
-ENV = {"DROPSET_LINEAR_API_KEY": SECRET_L, "DROPSET_GITHUB_MCP_PAT": SECRET_G}
+ENV = {"DROPSET_LINEAR_API_KEY": SECRET_L}
 SECRET_B = "bedrock_hunter2"
 BEDROCK_ENV = {"AWS_BEARER_TOKEN_BEDROCK": SECRET_B, "AWS_REGION": "us-west-2"}
 BEDROCK_URL = sp.BEDROCK_ENDPOINT.format(region="us-west-2")
@@ -36,9 +35,7 @@ class _Response(io.BytesIO):
 
 
 def _ok(request, timeout):
-    if "linear" in request.full_url:
-        return _Response(json.dumps({"data": {"viewer": {"id": "u-1"}}}).encode())
-    return _Response(json.dumps({"login": "someone"}).encode())
+    return _Response(json.dumps({"data": {"viewer": {"id": "u-1"}}}).encode())
 
 
 def _http(code, body=b""):
@@ -57,21 +54,30 @@ def _run(argv, env, opener):
 
 
 class SecretsProbeTest(unittest.TestCase):
-    def test_both_pass(self) -> None:
-        rc, out = _run([], ENV, _ok)
+    def test_the_default_probe_is_linear_alone(self) -> None:
+        opener = mock.Mock(side_effect=_ok)
+        rc, out = _run([], ENV, opener)
         self.assertEqual(rc, 0)
-        self.assertEqual(out.splitlines(), ["linear: pass", "github: pass"])
+        self.assertEqual(out.splitlines(), ["linear: pass"])
+        urls = [c.args[0].full_url for c in opener.mock_calls]
+        self.assertEqual(urls, [sp.linear_api.ENDPOINT])
+
+    def test_a_launch_probes_nothing_about_github(self) -> None:
+        opener = mock.Mock(side_effect=_ok)
+        rc, out = _run(["github"], ENV, opener)
+        self.assertEqual(rc, sp.EXIT_USAGE)
+        self.assertEqual(out, "")
+        opener.assert_not_called()
 
     def test_an_unset_secret_fails_naming_the_variable(self) -> None:
-        rc, out = _run([], {"DROPSET_GITHUB_MCP_PAT": SECRET_G}, _ok)
+        rc, out = _run([], {}, _ok)
         self.assertEqual(rc, 1)
         self.assertIn("linear: FAIL — DROPSET_LINEAR_API_KEY unset", out)
-        self.assertIn("github: pass", out)
 
     def test_a_rejected_token_fails_and_never_prints_the_value(self) -> None:
-        rc, out = _run(["github"], ENV, _http(401))
+        rc, out = _run(["linear"], ENV, _http(401))
         self.assertEqual(rc, 1)
-        self.assertEqual(out.strip(), "github: FAIL — rejected (HTTP 401)")
+        self.assertEqual(out.strip(), "linear: FAIL — rejected (HTTP 401)")
         self.assertNotIn("hunter2", out)
 
     def test_a_graphql_auth_error_inside_a_200_is_a_failure(self) -> None:
@@ -90,7 +96,7 @@ class SecretsProbeTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("unreachable (TimeoutError)", out)
 
-    def test_each_service_sends_its_own_auth_shape(self) -> None:
+    def test_linear_sends_its_key_bare(self) -> None:
         seen = {}
 
         def opener(request, timeout):
@@ -99,7 +105,6 @@ class SecretsProbeTest(unittest.TestCase):
 
         _run([], ENV, opener)
         self.assertEqual(seen[sp.linear_api.ENDPOINT], SECRET_L)
-        self.assertEqual(seen[sp.GITHUB_ENDPOINT], f"Bearer {SECRET_G}")
 
     def test_a_non_printable_value_is_refused_before_sending(self) -> None:
         opener = mock.Mock()
@@ -108,19 +113,19 @@ class SecretsProbeTest(unittest.TestCase):
         self.assertIn("not printable ASCII", out)
         opener.assert_not_called()
 
-    def test_a_linear_400_is_a_rejection_but_a_github_5xx_is_not(self) -> None:
+    def test_a_linear_400_is_a_rejection_but_a_5xx_is_not(self) -> None:
         _, out = _run(["linear"], ENV, _http(400))
         self.assertIn("linear: FAIL — rejected (HTTP 400)", out)
-        _, out = _run(["github"], ENV, _http(503))
-        self.assertEqual(out.strip(), "github: FAIL — HTTP 503")
+        _, out = _run(["linear"], ENV, _http(503))
+        self.assertEqual(out.strip(), "linear: FAIL — HTTP 503")
 
     def test_an_http_client_error_is_one_line_not_a_traceback(self) -> None:
         def opener(request, timeout):
             raise sp.http.client.IncompleteRead(b"")
 
-        rc, out = _run(["github"], ENV, opener)
+        rc, out = _run(["linear"], ENV, opener)
         self.assertEqual(rc, 1)
-        self.assertEqual(out.strip(), "github: FAIL — unreachable (IncompleteRead)")
+        self.assertEqual(out.strip(), "linear: FAIL — unreachable (IncompleteRead)")
 
     def test_bedrock_is_probed_only_when_named(self) -> None:
         opener = mock.Mock(side_effect=_ok)

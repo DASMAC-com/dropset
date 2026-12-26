@@ -145,8 +145,6 @@ opening_rebase = true
 [secrets]
 # Where the Bedrock API key lives in 1Password. Required, no default.
 # bedrock_api_key_ref = "op://<vault>/<item>/<field>"
-# Where the GitHub MCP access token lives in 1Password. Required, no default.
-# github_mcp_pat_ref = "op://<vault>/<item>/<field>"
 # Where the Linear API key lives in 1Password. Required, no default.
 # linear_api_key_ref = "op://<vault>/<item>/<field>"
 # The 1Password account launch-time secret reads use. Required, no default.

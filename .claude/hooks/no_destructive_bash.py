@@ -2,6 +2,7 @@
 # cspell:word pgdata
 # cspell:word procps
 # cspell:word auxe
+# cspell:word hgithub
 # cspell:word gnumake
 # cspell:word ocomm
 # cspell:word environb
@@ -44,16 +45,22 @@ parsed with the shared tokenizer
 payload or in a command substitution is still one; a failed import disables
 only this check.
 
-**A named read of a session secret** is denied the same way. The three
+**A named read of a session secret** is denied the same way. The
 secrets the shell setup resolves at launch — `DROPSET_LINEAR_API_KEY`,
-`DROPSET_GITHUB_MCP_PAT`, `AWS_BEARER_TOKEN_BEDROCK` — and `_DROPSET_HANDOFF_BEDROCK`, the
-token a subscription session carries to pass on (`SESSION_SECRETS`), are
+`AWS_BEARER_TOKEN_BEDROCK` — and `_DROPSET_HANDOFF_BEDROCK`, the
+token a subscription session carries to pass on (`SESSION_SECRETS`, with
+the retired names a live tab may still hold), are
 refused as a `printenv` operand and as a `$NAME` / `${NAME…}` word handed to
 `echo`, `printf` or `print`, through the same wrappers, pipelines and
 payloads. `printenv` on every other name still passes; the filing skills read
 the Linear ids that way. The tokenizer strips quotes, so a single-quoted
 literal (`echo '$DROPSET_LINEAR_API_KEY'`) is refused too. A script, a here-string or
 a name reached through another variable gets through.
+
+**The GitHub CLI's token** is the same kind of read: `gh auth token`, and
+`gh auth status` with `--show-token` or its short flag `-t` (alone or in a
+cluster), are refused with no escape marker, since `gh` keeps its login in the
+keychain and these print it.
 
 Keying on the dumping builtins' names left every other printer open: a
 2026-11-24 session ran `make -p -n` to read one Makefile variable, and make's
@@ -1338,8 +1345,9 @@ _DUMP_DECLARERS = frozenset({"export", "declare", "typeset"})
 # into the transcript as surely as a dump does, so `printenv <one of these>`
 # and a single-variable echo of one are denied too. `_DROPSET_HANDOFF_BEDROCK` is
 # the Bedrock token under the name a subscription session carries it by. The
-# two retired names stay denied: a shell opened before the rename, or one
-# sourcing an older checkout's init, still holds the live key under them.
+# retired names stay denied (the GitHub MCP token's included): a shell opened
+# before the rename or the removal, or one sourcing an older checkout's init,
+# still holds the live value under them.
 SESSION_SECRETS = frozenset(
     {
         "DROPSET_LINEAR_API_KEY",
@@ -1351,6 +1359,10 @@ SESSION_SECRETS = frozenset(
     }
 )
 SECRET_REASON = "a read of the session secret `%s`"
+# `gh` keeps its login in the system keychain, and these two forms print its
+# token. The reason shares `SECRET_REASON`'s prefix, so it gets the secret-read
+# message and, like it, no escape marker.
+GH_TOKEN_REASON = SECRET_REASON
 _ECHOES = frozenset({"echo", "printf", "print"})
 # `$NAME` or `${NAME…}` anywhere in a word. The tokenizer strips quotes, so a
 # single-quoted literal (`echo '$DROPSET_LINEAR_API_KEY'`) matches too: the accepted
@@ -1611,6 +1623,37 @@ def _env_wrapper_rest(args):
     return args[j:]
 
 
+def _gh_token_reason(args):
+    """Why a `gh` invocation prints the login's token, or None.
+
+    `gh auth token` prints it; `gh auth status` does with `--show-token` or
+    its short flag `-t` (alone or in a cluster of short flags);
+    `auth git-credential` prints it to git. The subcommand is anchored on
+    `auth` wherever it falls among the words, so a flag's value ahead of it
+    moves nothing."""
+    words = [a for a in args if not a.startswith("-")]
+    if "auth" not in words:
+        return None
+    sub = words[words.index("auth") + 1 :][:1]
+    if sub == ["token"]:
+        return GH_TOKEN_REASON % "gh auth token"
+    if sub == ["git-credential"]:
+        return GH_TOKEN_REASON % "gh auth git-credential"
+    if sub == ["status"]:
+        for arg in args:
+            if arg.split("=")[0] == "--show-token":
+                return GH_TOKEN_REASON % "gh auth status --show-token"
+            if arg.startswith("-") and not arg.startswith("--"):
+                # `-h` takes a value, so what follows it in the word is its
+                # value (`-hgithub.com`), never more flags.
+                for flag in arg[1:]:
+                    if flag == "h":
+                        break
+                    if flag == "t":
+                        return GH_TOKEN_REASON % "gh auth status -t"
+    return None
+
+
 def _dump_reason(seg, _depth=0):
     """Why one command segment dumps the environment, or None."""
     redirects = sh.REDIRECTS | sh.INPUTS | {sh.HERE_STRING}
@@ -1686,6 +1729,8 @@ def _dump_reason(seg, _depth=0):
                 if var in SESSION_SECRETS:
                     return SECRET_REASON % var
             return None
+        if name == "gh":
+            return _gh_token_reason(args)
         if name in _ECHOES:
             for word in args:
                 found = _SECRET_EXPANSION_RE.search(word)
@@ -2436,6 +2481,27 @@ def _self_test():
         ('printf "%s\\n" "${AWS_BEARER_TOKEN_BEDROCK:-}"', True),
         ('echo "key=$DROPSET_LINEAR_API_KEY."', True),
         ('print -r -- "$DROPSET_GITHUB_MCP_PAT"', True),
+        # The GitHub CLI's token: printed by `auth token` and `--show-token`.
+        ("gh auth token", True),
+        ("gh auth token --hostname github.com", True),
+        ("gh auth token #destructive-ok", True),
+        ("gh auth status --show-token", True),
+        ("gh auth status -t", True),
+        ("gh auth status -at", True),
+        ("sudo gh auth token", True),
+        ('bash -c "gh auth token"', True),
+        ('echo "$(gh auth token)"', True),
+        ("gh auth status --show-token=true", True),
+        ("gh auth status -h github.com -t", True),
+        ("gh auth git-credential get", True),
+        ("env gh auth token", True),
+        ("/usr/bin/gh auth token", True),
+        ("gh auth status -hgithub.com", False),
+        ("gh auth status -ah github.com", False),
+        ("gh auth status", False),
+        ("gh auth status --hostname github.com", False),
+        ("gh auth login", False),
+        ("gh pr view 1 --json title", False),
         ("printenv LINEAR_TEAM_ID", False),
         ("printenv LINEAR_API_KEY_HINT", False),
         ('echo "$LINEAR_API_KEY_HINT"', False),

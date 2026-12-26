@@ -321,8 +321,6 @@ through the credentialed server. The rules:
 
 Both MCP servers are wired into **user-local** settings (`--scope user`),
 never the repo — the same not-committed-settings convention as
-[the GitHub MCP](github-mcp.md) → "Authentication (PAT header, not
-OAuth)" and
 [local integrations](local-integrations.md). Nothing here belongs in a
 tracked file.
 

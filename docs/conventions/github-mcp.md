@@ -281,59 +281,15 @@ rules follow, and the second is the general one:
 
 `gh` resolves the repo (`DASMAC-com/dropset`) from the worktree.
 
-## Authentication (PAT header, not OAuth)
+## No GitHub token in the session keys
 
-**How to add the GitHub MCP server for one session.** No role's set
-names `github` (`mcp-server-sets.md` → "MCP server sets"); a session
-that needs it names it in its issue body or launch line. The server
-runs at a GitHub URL, yet it is registered in user-local settings with
-our own credential rather than riding claude.ai account auth, so a
-**Bedrock** session reaches it like any other ([aws-infra](aws-infra.md)
-→ "Hosted versus locally configured"). The pointer-branch guard keeps
-its `mcp__github__` matcher, inert while the server is off.
-
-The server is added at **user scope** with a PAT in an `Authorization`
-header, read from `DROPSET_GITHUB_MCP_PAT` — never a committed file or
-`~/.claude.json`. Unlike the plain `LINEAR_*` ids, the token is a
-**secret**, so it is not written into `~/.zshrc` either: a
-`_dropset_secrets` helper resolves it from 1Password at session launch (see
-`session-secrets.md` → "Launch-time resolution"), and
-the registration below only references the variable, expanded when a
-session starts. So a rotated token needs no config edit: replace the
-value in the same 1Password item, and every launch's secrets gate
-verifies it and re-reads a stale one (same section → "Rotating a
-session secret").
-
-```sh
-claude mcp add --transport http --scope user github \
-  https://api.githubcopilot.com/mcp/ \
-  --header 'Authorization: Bearer ${DROPSET_GITHUB_MCP_PAT}' \
-  --header 'X-MCP-Toolsets: all'
-```
-
-Two gotchas:
-
-- **OAuth doesn't work.** Claude Code's built-in OAuth needs dynamic
-  client registration, which this server doesn't support. The PAT
-  header is the only path; a classic `repo` token already covers PRs
-  and Actions read+write.
-- **A newly added or reconfigured server loads on the next
-  conversation, not mid-session.** After `claude mcp add` (or any
-  header change), relaunch and start a fresh chat before the
-  `mcp__github__*` tools appear.
-
-**This pattern generalizes — reach for it before building around a
-server.** Linear is registered the same way (`linear-automation.md` →
-"Reaching Linear: the API key"). Both **MCP** endpoints take
-`Bearer <credential>`; Linear's GraphQL API takes the key bare, and
-that bare form sent to its MCP endpoint returns an OAuth challenge
-indistinguishable from OAuth-only. So try both shapes before concluding
-a server has no key-based path.
-
-The `X-MCP-Toolsets: all` header exposes the `actions` toolset (check
-runs, job logs) alongside the defaults. The tradeoff: it also surfaces
-write tools across every toolset (Dependabot, secret-scanning,
-notifications, …); per-tool permission prompts are the backstop.
+The GitHub MCP server is retired for good: no role's set names it
+(`mcp-server-sets.md` → "MCP server sets") and no session key carries a GitHub
+token. `gh` keeps its own login in the system keychain, the daily start-up pass
+checks it with `gh auth status`, and a launch checks nothing about GitHub. The
+guard refuses an agent printing that token (`gh auth token`,
+`gh auth status --show-token`), with no escape marker. The pointer-branch guard
+keeps its `mcp__github__` matcher, inert.
 
 ## Permission rules
 
