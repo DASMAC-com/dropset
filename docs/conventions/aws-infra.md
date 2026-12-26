@@ -200,6 +200,35 @@ organization owner makes it available, in the console. The AWS
 Connector app install **outlives any connection**, so a new one needs
 only that handshake.
 
+## The Bedrock session permission set
+
+`infra/aws/bedrock-session-permission-set.yml` is an IAM Identity Center
+permission set an agent session's dedicated profile can sign in through instead
+of the long-term Bedrock API key. Its inline policy is the Claude Code client's
+documented Bedrock policy and nothing more: invocation, inference-profile
+discovery, and the Marketplace subscription only when Bedrock makes the call.
+It carries the `bedrock-agent` stack's region lock (a profile only in the
+Bedrock region, a foundation model only in the US regions through one, so a
+`global.` model id is refused, by the decision in `infra/aws/README.md` → "Why
+the `us.` inference profile, not `global.`"), no source-address condition and a
+one-hour session.
+
+**It is deployed from the admin login**, never the provisioning role, because
+provisioning a permission set creates an IAM role in the target account. The
+stack goes in the Identity Center instance's region and its admin account,
+neither of which need be the Bedrock one (the `BedrockRegion` and
+`TargetAccountId` parameters). The **assignment** to the operator's user and
+account is in the template too: the instance ARN, the principal id and the
+account are console-entered parameters, so no committed file names any of
+them, and the assignment is the stack's, never made by hand. The account has no
+default, since the deploying account is usually the organization's management
+account.
+
+The spend-cap kill switch attaches its deny to the `bedrock-agent` IAM user
+alone, so it does not stop a session signed in through this permission set.
+The spend estimate counts that session's calls when `TargetAccountId` is the
+`bedrock-agent` stack's account.
+
 ## Agent Toolkit for AWS
 
 CloudFormation authoring, deployment, and troubleshooting are
@@ -267,8 +296,10 @@ through the credentialed server. The rules:
   **On a sudden Bedrock access-denied, check the kill switch, the address gate
   and the region lock before credentials.** At the rolling 24-hour spend cap,
   `infra/aws/bedrock-agent.yml` attaches a deny policy to the agent user,
-  failing every session; a call from outside `AllowedSourceCidr`, or to
-  another region, is refused.
+  failing every session on the API key; an API-key call from outside
+  `AllowedSourceCidr` is refused, and a call to another region is refused
+  on either credential path. A session on the Bedrock session permission
+  set (below) has neither the kill switch nor the address gate.
 
 - **Discover before acting.** Search the AWS docs (via `aws-docs`) and
   retrieve the relevant skill *before* writing a template or running a

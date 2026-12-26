@@ -17,6 +17,9 @@ infra/aws/
   cloudtrail.yml      multi-region audit trail + private log bucket
   bedrock-agent.yml   Bedrock agent IAM user, invoke policy, spend cap
                       and kill switch, monthly spend alert
+  bedrock-session-permission-set.yml
+                      the Bedrock-only Identity Center permission set agent
+                      sessions sign in through, and its assignment
   node-connection.yml the node's GitHub connection, which the deploy
                       watcher's repository link reads
   node-foundation.yml the node's Docker Hub pull-through cache and image
