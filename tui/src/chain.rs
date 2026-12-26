@@ -175,9 +175,8 @@ pub fn build_init_ix(
 /// `create_market` for a fresh `(base, quote)` pair. `fee_mint` /
 /// `fee_token_program` come from the registry's stamped default fee config;
 /// `payer` (an admin) has its fee waived, so `fee_source` is never read —
-/// but it must be a **distinct** account from `payer`, since anchor-v2
-/// rejects the same key in two mutable slots
-/// (`ConstraintDuplicateMutableAccount`).
+/// but it must be a **distinct** account from `payer`: the program's tests
+/// cover only distinct accounts there.
 pub fn build_create_market_ix(
     cluster: Cluster,
     payer: &Pubkey,
