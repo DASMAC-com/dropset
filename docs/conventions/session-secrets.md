@@ -460,7 +460,9 @@ lives in `.claude/tools/secrets_handoff.py` (the giver) and
   a patch. The GitHub PAT left the list on both sides in one change: a tab
   opened before it keeps the old taker, which accepts the shorter payload, so
   no ordering is needed; the new taker discards a payload from an old giver
-  that still names the PAT, whole, and reads 1Password.
+  that still names the PAT, whole, and reads 1Password. A shell sourced before
+  the change still calls the removed config key and the probe's `github`
+  argument, so **re-source or relaunch an open tab** after the merge.
 - **The Bedrock token and the off switch:** `secrets-handoff.md`.
 - **The taker runs first.** `issue`, `schedule`, `curate` and `audit` set
   `_dropset_launch_key` and take their pipe before anything else, and
