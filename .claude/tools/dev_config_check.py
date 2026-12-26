@@ -852,7 +852,8 @@ def _compare(args, root: Path, manifest: Manifest, env) -> int:
         out = {"line": f"config: {lead}{summary}", "missing": missing}
         extra = {"untracked": untracked, "retired": retired, "profile": profile}
         # Each optional live row the file omits, with its default (null when
-        # the manifest has none) and purpose; never read at a model-id's value.
+        # the manifest has none) and purpose; the committed default, never
+        # the operator's own value.
         extra["unset"] = [
             {
                 "key": x.key,
