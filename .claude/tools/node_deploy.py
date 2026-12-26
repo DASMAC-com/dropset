@@ -1323,8 +1323,8 @@ def _parser() -> argparse.ArgumentParser:
 
     run = sub.add_parser(
         "exec", help="run a node subcommand in the task",
-        usage="%(prog)s {prod,staging} [--profile P] [--region R] -- "
-              "<subcommand> [args]",
+        usage="%(prog)s {prod,staging} [--profile P] [--admin] [--region R] "
+              "-- <subcommand> [args]",
     )  # fmt: skip
     common(run)
 
