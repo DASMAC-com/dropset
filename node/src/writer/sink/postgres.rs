@@ -23,7 +23,7 @@ use crate::records::queue::VenueKind;
 use crate::records::{amount_digits, NodeEvent, Record, RecordSender, Stamped, TaskFailure};
 use crate::retention::days::Day;
 use crate::state::Clock;
-use crate::supervisor::{TaskKind, TaskState};
+use crate::supervisor::{TaskId, TaskKind, TaskState};
 use crate::writer::run::KindOf;
 
 /// A time sent as whole microseconds, made a `TIMESTAMPTZ` exactly: each
@@ -168,12 +168,14 @@ const ATTACHED_DAYS: &str = "\
 /// A raw message goes to `record_raw_exchange` when the manifest gives its
 /// venue as an exchange, and to `record_raw_chain` otherwise: a chain
 /// venue's, and one whose venue the manifest does not list, kept for good,
-/// as the drop count counts it kept. A book sample goes to `record_sample`.
-/// A sample of a shape with no insert yet is not stored and does not fail
-/// its batch: once the rest of the batch is committed, each one is noted as
-/// a drop, so it shows in `records dropped` and in the next gap record. An
-/// exchange raw message or a sample whose UTC day has no partition and is
-/// before today is noted the same way, and the rest of its batch stored.
+/// as the drop count counts it kept. A book sample goes to `record_sample`,
+/// and a task state to `record_task_state` once its pairings are checked;
+/// one breaking them makes its batch `Rejected`. A sample of a shape with
+/// no insert yet is not stored and does not fail its batch: once the rest
+/// of the batch is committed, each one is noted as a drop, so it shows in
+/// `records dropped` and in the next gap record. An exchange raw message or
+/// a sample whose UTC day has no partition and is before today is noted the
+/// same way, and the rest of its batch stored.
 pub struct PostgresSink {
     opener: Arc<Opener>,
     kind_of: KindOf,
@@ -280,6 +282,7 @@ fn has_insert(record: &Record) -> bool {
 /// to backoff or parked, a location only with a panic, and text only with
 /// a failure. A record breaking one is `Rejected`, as a bad value is.
 fn paired(
+    task: &TaskId,
     previous: Option<TaskState>,
     state: TaskState,
     failure: Option<TaskFailure>,
@@ -297,7 +300,9 @@ fn paired(
     } else {
         return Ok(());
     };
-    Err(SinkError::Rejected(format!("task state: {refused}")))
+    Err(SinkError::Rejected(format!(
+        "task state of {task}: {refused}"
+    )))
 }
 
 /// `Rejected` only when PostgreSQL refused the data itself: SQLSTATE class
@@ -370,8 +375,9 @@ fn time(value: UnixMicros, what: &str) -> Result<i64, SinkError> {
 }
 
 /// Every word the sink stores, one function per type. A renamed variant
-/// cannot change a stored word: the words are spelled here, and the tests
-/// list each one.
+/// cannot change a stored word unnoticed: each word is spelled here or, for
+/// one the log lines show too, where the log spells it, and the tests list
+/// each one.
 pub mod words {
     use super::*;
 
@@ -772,6 +778,7 @@ impl Rows {
                 at,
             } => {
                 paired(
+                    task,
                     *previous,
                     *state,
                     *failure,

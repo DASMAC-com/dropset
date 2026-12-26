@@ -3,8 +3,8 @@
 //! those bytes bound (`docs/node/records.md`, "The records").
 //!
 //! The sender assigns the stamp. The sampler sends its samples, and stage
-//! 3 of the stop its `Node Stopped`. The task-state record is built, and
-//! sent once setup wires its sender with the task-state table.
+//! 3 of the stop its `Node Stopped`. The task-state record is built and
+//! sent by the sender setup wires into the supervisor's effects.
 
 pub mod drops;
 #[cfg(test)]

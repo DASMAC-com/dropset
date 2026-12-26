@@ -266,7 +266,7 @@ async fn a_batch_with_nothing_to_store_is_ok_without_connecting() {
 }
 
 #[tokio::test]
-async fn a_task_state_is_stored_not_noted_as_a_drop() {
+async fn a_task_state_is_not_noted_as_a_drop() {
     // The store is down, so the task state's batch is unavailable whole,
     // with no drop noted for it.
     let (mut sink, records) = new_sink_for(down().await, None);

@@ -56,8 +56,8 @@ The rest of the contract, what the writer promises a sink and what a sink
 owes in return, is stated once, on the trait's doc comments.
 
 `PostgresSink` (`postgres.rs`) is the sink the writer runs with. It stores
-records in the four `record_` tables, the two raw tables and the sample table
-("The database").
+records in the four `record_` tables, the two raw tables, the task-state table
+and the sample table ("The database").
 
 - **Building it** takes the opener, the venue-kind lookup the writer's parts
   carry and a clone of the record sender. It reaches for nothing.

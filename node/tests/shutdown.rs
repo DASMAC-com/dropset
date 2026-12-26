@@ -1,17 +1,18 @@
 // cspell:word datname
 
-//! The node, sent the terminate signal (a host's stop) or the interrupt
-//! signal (Ctrl-C), logs `stopping`, then `storage up` as its writer
-//! stores `Node Stopped`, then `shutting down`, and exits with
-//! success, without waiting for the next heartbeat; a stop sent during the
-//! start's manifest load is acted on once the load ends. SIGHUP does not
-//! stop it but reloads the manifest, writing the reload's lines. Given a
-//! bad environment, it prints every error on standard error and exits with
-//! status 2 before any log line.
-//! Every line it writes to standard output is one JSON object, `ts`,
-//! `level` and `msg` first, its `msg` one in the table of lines. A test
-//! that starts the node past setup runs on a database of its own on the
-//! shared Postgres, save the one that starts it with no database.
+//! The node logs `storage up` at its start, as its writer stores the
+//! started tasks' first task states. Sent the terminate signal (a host's
+//! stop) or the interrupt signal (Ctrl-C), it logs `stopping`, stores
+//! `Node Stopped`, logs `shutting down` and exits with success, without
+//! waiting for the next heartbeat; a stop sent during the start's manifest
+//! load is acted on once the load ends. SIGHUP does not stop it but
+//! reloads the manifest, writing the reload's lines. Given a bad
+//! environment, it prints every error on standard error and exits with
+//! status 2 before any log line. Every line it writes to standard output
+//! is one JSON object, `ts`, `level` and `msg` first, its `msg` one in the
+//! table of lines. A test that starts the node past setup runs on a
+//! database of its own on the shared Postgres, save the one that starts it
+//! with no database.
 
 #![cfg(unix)]
 
