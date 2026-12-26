@@ -52,17 +52,19 @@ refuses for that (operator, 2026-12-09).
 | `issue <n>`, chore     | minor non-repo job, base checkout, no PR        | the token's, recorded | helper    | executor if Bedrock | `[Chore/<Substrate>]`     |
 | `issue <n>`, architect | design or survey; read-only, temp               | the token's, recorded | advisor   | executor if Bedrock | `[Architect/<Substrate>]` |
 | `issue resume`         | the resume picker                               | as picked             | —         | —                   | —                         |
-| `dev [a]`              | fresh day: pass + role tabs; else the scheduler | as `schedule`         | advisor   | executor if Bedrock | — (no issue)              |
-| `schedule [a]`         | the scheduler alone, no pass                    | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
-| `curate [a]`           | the curator: Backlog→Todo review, no PR         | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
-| `audit [a]`            | the auditor, base checkout, no PR               | Anthropic, or `[b]`   | executor  | the session's       | — (no issue)              |
+| `dev [a]`              | fresh day: pass + role tabs; else the scheduler | as `schedule`         | per role  | per role            | — (no issue)              |
+| `schedule [a]`         | the scheduler alone, no pass                    | its key, or `[a]`     | its key   | per its tier        | — (no issue)              |
+| `curate [a]`           | the curator: Backlog→Todo review, no PR         | its key, or `[a]`     | its key   | per its tier        | — (no issue)              |
+| `audit [a]`            | the auditor, base checkout, no PR               | its key, or `[a]`     | its key   | per its tier        | — (no issue)              |
 | `fleet [go]`           | batch resume                                    | per-window            | re-pinned | per-window          | —                         |
 | `models [check]`       | print the tier table; `check` it for free       | —                     | —         | —                   | —                         |
 | `cdds [n]`             | not a session verb — navigation                 | —                     | —         | —                   | —                         |
 
 **Tiers**: a new launch reads its tier from the token's third part, else
-the `tier.*` keys (`linear-automation.md` → "The issue token"); the tiers
-this doc's tables name are those keys' defaults.
+the `tier.*` keys (`linear-automation.md` → "The issue token"). **A board
+role** (`schedule`, `curate`, `audit`) reads its tier and default substrate
+from the required `tier.<role>` and `substrate.<role>`; an unset or unknown
+one refuses the launch naming the key, and a typed word `[a]` wins.
 
 **`issue <n>` is the one issue verb.** It types no role and no
 substrate word (nor `resume <n>` or `fresh`): the title's issue token
@@ -94,8 +96,7 @@ follow the role. `issue resume` is the picker, secrets gate and
 subscription guard included, and still reaches a session whose worktree
 was pruned.
 
-`[a]` is `anthropic` alone, a daily verb's web-research escape; `audit`
-defaults to the subscription for web search, so its word is `[b]`, `bedrock`.
+`[a]` is the one substrate word the role's key does not name.
 **The title
 guard** (`.claude/tools/verb_check.py`) is the title read: given a number, it
 prints `<role> <substrate>` from the token (then `claude` for a `Claude:` title,
@@ -125,9 +126,8 @@ which tools a session needs. An `architect` takes **its title token's
 substrate**: `[Architect/Anthropic]` for that need, `[Architect/Bedrock]`
 otherwise. Sub-agents are *not* a differentiator: Opus-spawning-Opus
 sub-agents work on Bedrock, and a large fan-out on the subscription
-spends the session window. `schedule` runs on Bedrock so a scheduler
-session is priced (on the subscription it has no dollar figure);
-`schedule anthropic` is its way back.
+spends the session window. A scheduler session on Bedrock is priced (on
+the subscription it has no dollar figure).
 
 **What Bedrock actually lacks** (the harness's tool set follows the
 provider, not the verb): **`WebSearch` is absent**; `WebFetch` works,
@@ -185,12 +185,12 @@ decides, the executor carries the work out — so the nouns describe the
 roles and outlive any model. **Helper** is the third role: minor
 non-repo jobs that merit neither, on a cheaper (Sonnet-class) model.
 
-| Tier         | Verbs                                                                 | Default substrate                               | Unset                |
-| ------------ | --------------------------------------------------------------------- | ----------------------------------------------- | -------------------- |
-| `ADVISOR`    | `schedule` `curate`, `issue <n>` architect                            | `schedule` `curate` bedrock; architect token's  | refuses to launch    |
-| `EXECUTOR`   | `issue <n>` task, `audit`, other sub-agents, the Bedrock `opus` alias | task token's; `audit` anthropic; others bedrock | refuses to launch    |
-| `HELPER`     | `issue <n>` chore, the Bedrock `sonnet` alias                         | chore token's; the alias bedrock                | refuses to launch    |
-| `BACKGROUND` | Claude Code's small slot                                              | follows the session                             | warns (Bedrock only) |
+| Tier         | Verbs                                                        | Default substrate                     | Unset                |
+| ------------ | ------------------------------------------------------------ | ------------------------------------- | -------------------- |
+| `ADVISOR`    | `issue <n>` architect, a board role by its key               | architect token's; a board role's key | refuses to launch    |
+| `EXECUTOR`   | `issue <n>` task, other sub-agents, the Bedrock `opus` alias | task token's; others bedrock          | refuses to launch    |
+| `HELPER`     | `issue <n>` chore, the Bedrock `sonnet` alias                | chore token's; the alias bedrock      | refuses to launch    |
+| `BACKGROUND` | Claude Code's small slot                                     | follows the session                   | warns (Bedrock only) |
 
 **The model id lives ONLY in the dev config, never in the repo.**
 Models ship every couple of months and the tiers exist to hot-swap
@@ -289,19 +289,17 @@ reported, not checked.
 the operator checks the model there. So no skill guards its own model.
 
 **The substrate override** is the two substrate names and nothing else, as an
-optional literal word on a daily verb: `schedule anthropic`, `curate anthropic`,
-`audit bedrock` (the auditor's default is the subscription). `schedule` reads
-no substrate variable: Bedrock is its default, `schedule anthropic` the
-subscription override, and `schedule bedrock` a no-op spelling. A bare
-`schedule` reopen lands on the substrate the day's current session recorded; a
-word that disagrees warns and is ignored, and a session with no record reads as
-anthropic. **Retention:** a Fable-class model on Bedrock falls under the
-account's standing AWS human-review opt-in, which is a condition of Fable access
-and cannot be narrowed per model (see `infra/aws/README.md`); a model whose
-allowed modes include `none` is not retained under it. The operator accepts that
-as standing for `schedule`. An executor other than `audit` onto anthropic is
-rare and exists for one capability reason — web search is unavailable on Bedrock
-(see "What Bedrock actually lacks") — so reach for it when a task needs live web
+optional literal word on a daily verb (`schedule anthropic`, `audit bedrock`),
+winning over the role's `substrate.<role>`; the key's own name is a no-op. A
+bare `schedule` reopen lands on the substrate the day's current session
+recorded; a word that disagrees warns and is ignored, and a session with no
+record reads as anthropic. **Retention:** a Fable-class model on Bedrock falls
+under the account's standing AWS human-review opt-in, which is a condition of
+Fable access and cannot be narrowed per model (see `infra/aws/README.md`); a
+model whose allowed modes include `none` is not retained under it. The operator
+accepts that as standing for `schedule`. An executor onto anthropic is rare and
+exists for one capability reason — web search is unavailable on Bedrock (see
+"What Bedrock actually lacks") — so reach for it when a task needs live web
 research, not by habit. An `[Architect/Anthropic]` token is the same escape for
 a plan session.
 
@@ -417,11 +415,10 @@ ask:
   cheaper; the cost is that any region may process the request and the
   Bedrock-form id no longer serves the subscription.
 
-The auditor runs on the subscription by default, for web search. It reads
-release notes only once the check has found a newly released model the dev
-stack can take up, never by default. Where it then needs the AWS docs or
-another MCP server outside its set, it tells the operator to restart it with
-that server.
+The auditor's default substrate is `substrate.audit`. It reads release notes
+only once the check has found a newly released model the dev stack can take up,
+never by default. Where it then needs the AWS docs or another MCP server outside
+its set, it tells the operator to restart it with that server.
 
 ## The auto-compact window
 

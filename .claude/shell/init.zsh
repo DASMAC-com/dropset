@@ -1882,9 +1882,9 @@ _dropset_topic_sid() {
 # Model tiers: which model a verb launches, named by ROLE, never by model.
 #
 #   ADVISOR      issue <n>, architect            substrate: the token's
-#                schedule, curate                default substrate: bedrock
+#                (a board role's tier and default substrate: `tier.<role>`,
+#                `substrate.<role>` in the dev config)
 #   EXECUTOR     issue <n>, task                 substrate: the token's
-#                audit                         default substrate: anthropic
 #                sub-agents (not a task's)       (Bedrock launches only)
 #                the `opus` alias                (Bedrock launches only)
 #   HELPER       issue <n>, chore                substrate: the token's
@@ -2091,7 +2091,7 @@ _dropset_tier() {
   local tier="$1" override="$2" model substrate var="models.$1"
   local src="the $tier substrate" models_advisor models_executor models_helper
   case "$tier" in
-    # A daily verb's substrate is its word (default Bedrock) and an
+    # A daily verb's substrate is its word (default `substrate.<role>`) and an
     # architect's its issue token's, handed in as the override on every launch
     # and reopen; only `models` passes none.
     advisor)
@@ -2360,6 +2360,34 @@ _dropset_role_tier() {
       return 1
       ;;
   esac
+}
+
+# Internal: the model tier and default substrate a board role ($1: `curate`,
+# `schedule` or `audit`) launches on, from `tier.$1` and `substrate.$1`. Prints
+# two lines, tier then substrate; non-zero refuses the launch. Both keys are
+# required: an unset or unknown value names its key. A typed substrate word wins
+# over the second line, which the caller applies.
+_dropset_board_pick() {
+  local tier_curate tier_schedule tier_audit pick_tier pick_sub var
+  local substrate_curate substrate_schedule substrate_audit
+  _dropset_cfg tier.curate tier.schedule tier.audit \
+    substrate.curate substrate.schedule substrate.audit || return 1
+  var="tier_$1"
+  pick_tier="${(P)var}"
+  var="substrate_$1"
+  pick_sub="${(P)var}"
+  if [[ "$pick_tier" != (advisor|executor|helper) ]]; then
+    print -ru2 -- "$1: tier.$1 ('$pick_tier') must be advisor, executor or" \
+      'helper — refusing to launch.'
+    return 1
+  fi
+  if [[ "$pick_sub" != (anthropic|bedrock) ]]; then
+    print -ru2 -- "$1: substrate.$1 ('$pick_sub') must be anthropic or" \
+      'bedrock — refusing to launch.'
+    return 1
+  fi
+  print -r -- "$pick_tier"
+  print -r -- "$pick_sub"
 }
 
 # Internal: record, under `<key>.task-tier`, the tier task $1 launched on ($2).
@@ -3253,12 +3281,11 @@ _dropset_daily_cycle() {
 # Start OR resume today's SCHEDULER (planning) session. The name is derived
 # from the date.
 #
-#   schedule             the advisor tier on Bedrock
-#   schedule anthropic   the advisor tier on the subscription — the override
-#   schedule bedrock     the default, spelled out; a no-op
+#   schedule             `tier.schedule` on `substrate.schedule`
+#   schedule <word>      the same tier on the typed substrate — the override
 #
-# BEDROCK BY DEFAULT, so a scheduler session is priced like a worker rather
-# than vanishing into the subscription's opaque allowance. Its lever fold's
+# ON BEDROCK a scheduler session is priced like a worker rather than
+# vanishing into the subscription's opaque allowance (`substrate.schedule`). Its lever fold's
 # `model: opus` spawn lands on the executor model there (`_dropset_claude`).
 #
 # A REOPEN KEEPS THE SUBSTRATE ITS SESSION RECORDED (`_dropset_session_mark`), read
@@ -3311,8 +3338,8 @@ _dropset_daily_cycle() {
 #     reply, and `_dropset_plan_fresh_day` reads a pre-launch that left no curator
 #     or auditor session as fresh).
 #   * The 5-hour window. A scheduler session opens it only as
-#     `schedule anthropic`; on its Bedrock default it spends no subscription
-#     allowance at all.
+#     on the subscription; on Bedrock it spends no subscription allowance at
+#     all.
 #
 # `date +%-d` gives an unpadded day, so the 5th is `schedule-5`, not
 # `schedule-05`.
@@ -3624,9 +3651,11 @@ _dropset_daily_role() {
   local kind="$1" verb="$2" model substrate day counter cycle name rc
   local relaunch='' word="$3" sid marker="$_DROPSET_SUBSTRATE_DIR/$1-cycle-pending"
   local iterm_board_tabs_last=1 _dropset_mcp_role="$verb" prev_key=''
+  local pick_tier pick_sub
   # The verb's server words; `dev`, which takes none, reaches here with none.
   (( ${+_dropset_mcp_edits} )) || local -a _dropset_mcp_edits=()
-  _dropset_op_gate "$verb" "$word" || return 1
+  { read -r pick_tier; read -r pick_sub; } <<< "$(_dropset_board_pick "$kind")"
+  [[ -n "$pick_sub" ]] || return 1
   day="$(date +%Y%m%d)" name="$verb-$(date +%-d)"
   counter="$_DROPSET_SUBSTRATE_DIR/$kind-cycle-$day"
   sid="$(_dropset_daily_sid "$kind" "$(_dropset_daily_cycle "$counter")" "$day")"
@@ -3642,8 +3671,11 @@ _dropset_daily_role() {
     fi
     word="$recorded"
   fi
+  # The gate reads the resolved word (a reopen's recorded one, else the key's
+  # default), so it probes the Bedrock token exactly for a Bedrock launch.
+  _dropset_op_gate "$verb" "${word:-$pick_sub}" || return 1
   { read -r model; read -r substrate; } <<< \
-    "$(_dropset_tier advisor "${word:-bedrock}")"
+    "$(_dropset_tier "$pick_tier" "${word:-$pick_sub}")"
   [[ -n "$substrate" ]] || return 1
   _dropset_substrate_enter "$substrate" "$verb" || return 1
   if [[ "$kind" == schedule ]]; then
@@ -3720,11 +3752,10 @@ _dropset_relaunch_knobs() {
 # Start OR resume today's CURATOR session — review between Backlog and Todo,
 # the scheduler's companion. Built from the same parts as `schedule`:
 #
-#   curate             the advisor tier on Bedrock
-#   curate anthropic   the advisor tier on the subscription — the override
-#   curate bedrock     the default, spelled out; a no-op
+#   curate             `tier.curate` on `substrate.curate`
+#   curate <word>      the same tier on the typed substrate — the override
 #
-# Bedrock by default, a reopen keeping the substrate its session recorded; the
+# A reopen keeps the substrate its session recorded; the
 # base repo, no worktree, no PR; its own cycle counter and marker (`curate-cycle-<date>`,
 # `curate-cycle-pending`); display name `curate-<day>`, prompt `/curate`. A
 # free, non-building daily-role verb, so its class is stamped `free` through the same
@@ -3781,9 +3812,8 @@ fi
 # Start OR resume today's AUDITOR session — the day's dispatcher, which the
 # `dev` pre-launch opens beside the curator's tab:
 #
-#   audit            the executor tier on the subscription (web search)
-#   audit anthropic  the default, spelled out; a no-op
-#   audit bedrock    the executor tier on Bedrock — the override
+#   audit            `tier.audit` on `substrate.audit`
+#   audit <word>     the same tier on the typed substrate — the override
 #
 # The base checkout, no worktree, no PR; display name `audit-<day>`, prompt
 # `/audit`, a daily id seeded `audit` (`_dropset_daily_sid`, no cycling). Its
@@ -3818,7 +3848,10 @@ audit() {
 # Internal: the `audit` launch proper, $1 the substrate word or "".
 _dropset_audit() {
   local day model substrate name sid rc word="$1" _dropset_mcp_role=audit
+  local pick_tier pick_sub
   (( ${+_dropset_mcp_edits} )) || local -a _dropset_mcp_edits=()
+  { read -r pick_tier; read -r pick_sub; } <<< "$(_dropset_board_pick audit)"
+  [[ -n "$pick_sub" ]] || return 1
   day="$(date +%Y%m%d)" name="audit-$(date +%-d)"
   sid="$(_dropset_daily_sid audit 0 "$day")"
   if _dropset_session_exists "$sid"; then
@@ -3834,10 +3867,11 @@ _dropset_audit() {
     word="$recorded"
   fi
   # The gate reads the resolved word (a reopen's recorded one, else the
-  # anthropic default), so it probes the Bedrock token only for a Bedrock launch.
-  _dropset_op_gate audit "${word:-anthropic}" || return 1
+  # `substrate.audit` default), so it probes the Bedrock token only for a
+  # Bedrock launch.
+  _dropset_op_gate audit "${word:-$pick_sub}" || return 1
   { read -r model; read -r substrate; } <<< \
-    "$(_dropset_tier executor "${word:-anthropic}")"
+    "$(_dropset_tier "$pick_tier" "${word:-$pick_sub}")"
   [[ -n "$substrate" ]] || return 1
   _dropset_substrate_enter "$substrate" 'audit' || return 1
   if [[ "$substrate" == bedrock ]] && ! _dropset_model_probe "$model"; then

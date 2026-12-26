@@ -2081,6 +2081,7 @@ class McpServerSetTest(unittest.TestCase):
             "_dropset_session_exists() { return 1; }; _dropset_iterm_role() { :; }; "
             "_dropset_relaunch_knobs() { :; }; _dropset_stray_transcript() { :; }; "
             "_dropset_tier() { print m; print bedrock; }; "
+            "_dropset_board_pick() { print advisor; print bedrock; }; "
             "_dropset_substrate_enter() { export CLAUDE_CODE_USE_BEDROCK=1 "
             "ANTHROPIC_MODEL=m; }; "
             f'n=0; _dropset_session() {{ print -r -- "SESSION $1"; (( ++n < {cycles} )) '

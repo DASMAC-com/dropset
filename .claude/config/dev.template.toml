@@ -166,11 +166,26 @@ max_rounds = 8
 # The most unticked boxes one spec round may ask
 max_ticks = 20
 
+[substrate]
+# Substrate the auditor launches on when no word is typed. Required, no default.
+# audit = <number>
+# Substrate the curator launches on when no word is typed. Required, no default.
+# curate = <number>
+# Substrate the scheduler launches on when no word is typed. Required, no
+# default.
+# schedule = <number>
+
 [tier]
+# Tier the auditor launches on. Required, no default.
+# audit = <number>
 # Tier a chore launches on
 chore = "helper"
+# Tier the curator launches on. Required, no default.
+# curate = <number>
 # Tier a plan agent launches on
 plan = "advisor"
+# Tier the scheduler launches on. Required, no default.
+# schedule = <number>
 
 [tier.task]
 # Tier of a Claude task whose token names none

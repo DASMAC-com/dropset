@@ -147,9 +147,9 @@ table.)
   (run on the 14th → `schedule-14`; the daily id seed, the cycle counter and
   markers and the iTerm role stay keyed `plan`, the skill's old name, so
   existing ids keep resolving), `cd`s to the base repo, and launches Claude Code
-  on the advisor tier with `/schedule` as the initial prompt, on Bedrock. The
-  optional word is the substrate override — `schedule anthropic` for the
-  subscription; a reopen keeps the substrate its session recorded. See
+  on `tier.schedule` with `/schedule` as the initial prompt, on
+  `substrate.schedule`. The optional word is the substrate override; a reopen
+  keeps the substrate its session recorded. See
   `session-helpers.md` → "The substrate override" for the retention line.
 
   `schedule` is **idempotent by design** — if today's latest `schedule-<day>`
@@ -182,11 +182,11 @@ table.)
 
   Four things it makes deterministic:
 
-  - **The model.** Scheduler sessions run the advisor tier
-    deliberately — fidelity over tokens — pinned on create and resume
-    alike, and refused before launch when the tier does not resolve.
-    Skill frontmatter (`model: fable` on the `schedule` skill) covers only
-    a mid-session `/schedule`.
+  - **The model.** Scheduler sessions run the `tier.schedule` tier (advisor
+    today) deliberately — fidelity over tokens — pinned on create and resume
+    alike, and refused before launch when the tier does not resolve. Skill
+    frontmatter (`model: fable` on the `schedule` skill) covers only a
+    mid-session `/schedule`.
 
   - **The directory.** A scheduler session touches the board, not a
     branch, so it must run in the base repo. `schedule` `cd`s there
@@ -343,10 +343,10 @@ table.)
   that writes the state of play, then review between Backlog and Todo — the
   scheduler's companion, opened by the `dev` pre-launch beside the auditor.
   Built from the same parts as `schedule` (one shared `_dropset_daily_role`
-  body): the advisor tier, Bedrock by default, `anthropic` by word, a reopen
-  keeping the substrate its session recorded; the base repo, no worktree, no PR,
-  no issue; display name `curate-<day>`, initial prompt `/curate`; the same
-  idempotent create-or-resume and the same in-place cycle loop on its own
+  body): `tier.curate` on `substrate.curate`, the other substrate by word, a
+  reopen keeping the substrate its session recorded; the base repo, no worktree,
+  no PR, no issue; display name `curate-<day>`, initial prompt `/curate`; the
+  same idempotent create-or-resume and the same in-place cycle loop on its own
   `curate-cycle-<YYYYMMDD>` counter and `curate-cycle-pending` marker, carrying
   `DROPSET_DAILY_KIND=curate`. It is a **free** daily-role verb (class stamped
   `free` through the shared resolver; lane 0, as the base checkout always is).
@@ -359,22 +359,21 @@ table.)
   the init warns once if a `curate` command on `PATH` is shadowed. `fleet` and
   `issue <n>` leave it alone — it names no issue.
 
-- **`audit [anthropic|bedrock] [+<server>|-<server>]...`** — start **or
-  resume** the day's **auditor**, the session the `dev` pre-launch opens beside
-  the curator's tab to run the start-up work: the **executor** tier, the
-  subscription by default, `bedrock` by word, a reopen keeping the substrate its
-  session recorded; the base repo, no worktree, no PR, no issue; display name
-  `audit-<day>`, initial prompt `/audit`, a daily id seeded `audit` with
-  no cycle loop, carrying `DROPSET_DAILY_KIND=audit` (a daily tab to the
-  painter; the cycle hook skips it). Its per-session substrate record is written
-  on create, so the pricing tools meter it as any other session, and
-  `fleet_cost.py` keys it `audit`, in `board`. A **free** daily-role verb,
-  whose reopen refuses while a live client holds it, as `schedule`'s does. It
-  runs the 1Password sign-in gate but no AWS gate and no startup pass (the
-  pre-launch ran both). Its tab carries `dropset_role=audit`:
-  `iterm-reorder.py` rests it before the scheduler's, and `session_dispatch.py`
-  opens worker tabs before it. What the session does is the `audit` skill's:
-  the day's lever fold in this visible tab (its stamp,
+- **`audit [anthropic|bedrock] [+<server>|-<server>]...`** — start **or resume**
+  the day's **auditor**, the session the `dev` pre-launch opens beside the
+  curator's tab to run the start-up work: `tier.audit` on `substrate.audit`, the
+  other substrate by word, a reopen keeping the substrate its session recorded;
+  the base repo, no worktree, no PR, no issue; display name `audit-<day>`,
+  initial prompt `/audit`, a daily id seeded `audit` with no cycle loop,
+  carrying `DROPSET_DAILY_KIND=audit` (a daily tab to the painter; the cycle
+  hook skips it). Its per-session substrate record is written on create, so the
+  pricing tools meter it as any other session, and `fleet_cost.py` keys it
+  `audit`, in `board`. A **free** daily-role verb, whose reopen refuses while a
+  live client holds it, as `schedule`'s does. It runs the 1Password sign-in gate
+  but no AWS gate and no startup pass (the pre-launch ran both). Its tab carries
+  `dropset_role=audit`: `iterm-reorder.py` rests it before the scheduler's, and
+  `session_dispatch.py` opens worker tabs before it. What the session does is
+  the `audit` skill's: the day's lever fold in this visible tab (its stamp,
   `.claude/.fold-last-run.json`, written by `startup.py fold-stamp` and said by
   the scheduler through `startup.py fold-today`), the fold's hand-off to the
   already-running curator, the scheduler's dispatch on the curator's
