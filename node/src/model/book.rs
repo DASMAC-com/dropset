@@ -661,11 +661,16 @@ fn check_side(side: &[Level], ahead: impl Fn(u64, u64) -> bool) -> Result<(), Bo
 
 /// A copy of one market's state, whatever kind of venue it comes from.
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a snapshot is held behind an `Arc`, so the larger book costs no copy"
+)]
 pub enum Snapshot {
     /// An exchange's order book.
     Book(BookSnapshot),
-    /// A pool on a chain, of whichever kind.
-    Pool(PoolSnapshot),
+    /// A pool on a chain, of whichever kind. Shared, so a sample holds the
+    /// live copy and not a clone of it.
+    Pool(Arc<PoolSnapshot>),
 }
 
 /// A copy of one pool, by the pool's kind.
@@ -673,6 +678,29 @@ pub enum Snapshot {
 pub enum PoolSnapshot {
     /// An Orca Whirlpool.
     Whirlpool(WhirlpoolSnapshot),
+}
+
+impl PoolSnapshot {
+    /// The base token's decimals.
+    pub fn base_decimals(&self) -> u8 {
+        match self {
+            PoolSnapshot::Whirlpool(pool) => pool.base_decimals(),
+        }
+    }
+
+    /// The quote token's decimals.
+    pub fn quote_decimals(&self) -> u8 {
+        match self {
+            PoolSnapshot::Whirlpool(pool) => pool.quote_decimals(),
+        }
+    }
+
+    /// The bytes the copy holds on the heap, as its kind counts them.
+    pub fn heap_len(&self) -> usize {
+        match self {
+            PoolSnapshot::Whirlpool(pool) => pool.heap_len(),
+        }
+    }
 }
 
 impl Quote for PoolSnapshot {
@@ -754,28 +782,28 @@ impl Quote for Snapshot {
     fn market(&self) -> &MarketId {
         match self {
             Snapshot::Book(book) => Quote::market(book),
-            Snapshot::Pool(pool) => Quote::market(pool),
+            Snapshot::Pool(pool) => Quote::market(pool.as_ref()),
         }
     }
 
     fn version(&self) -> &StateVersion {
         match self {
             Snapshot::Book(book) => Quote::version(book),
-            Snapshot::Pool(pool) => Quote::version(pool),
+            Snapshot::Pool(pool) => Quote::version(pool.as_ref()),
         }
     }
 
     fn received(&self) -> UnixMicros {
         match self {
             Snapshot::Book(book) => Quote::received(book),
-            Snapshot::Pool(pool) => Quote::received(pool),
+            Snapshot::Pool(pool) => Quote::received(pool.as_ref()),
         }
     }
 
     fn venue_time(&self) -> Option<UnixMicros> {
         match self {
             Snapshot::Book(book) => Quote::venue_time(book),
-            Snapshot::Pool(pool) => Quote::venue_time(pool),
+            Snapshot::Pool(pool) => Quote::venue_time(pool.as_ref()),
         }
     }
 

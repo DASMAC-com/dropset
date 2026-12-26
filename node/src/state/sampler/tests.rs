@@ -10,7 +10,7 @@ use crate::model::{
     StateVersion, UnixMicros,
 };
 use crate::records::drops::fake::Kept;
-use crate::records::{queue, QueueReceiver};
+use crate::records::{fixtures, queue, QueueReceiver};
 use crate::supervisor::effects::fake::Journal;
 use crate::supervisor::task::fake;
 
@@ -92,8 +92,8 @@ impl Fixture {
         (stop, task)
     }
 
-    /// Every sample queued since the last call, as `(market, version, at,
-    /// bids, asks)`; every other record is dropped.
+    /// Every book sample queued since the last call, as `(market, version,
+    /// at, bids, asks)`; every other record is dropped.
     #[expect(clippy::type_complexity, reason = "a test's tuple")]
     fn samples(
         &mut self,
@@ -110,8 +110,7 @@ impl Fixture {
                 market,
                 version,
                 at,
-                bids,
-                asks,
+                body: SampleBody::Book { bids, asks, .. },
                 ..
             } = queued.stamped.record
             {
@@ -195,10 +194,9 @@ async fn a_sample_carries_the_fields_of_its_copy() {
         at: _,
         venue_time,
         received,
-        price_decimals,
         base_decimals,
         quote_decimals,
-        ..
+        body: SampleBody::Book { price_decimals, .. },
     } = records.try_recv().unwrap().stamped.record
     else {
         panic!("not a sample");
@@ -267,6 +265,53 @@ async fn the_level_lists_are_shared_not_copied() {
     let sample = fixture.samples().pop().unwrap();
     assert!(Arc::ptr_eq(&sample.3, &bids));
     assert!(Arc::ptr_eq(&sample.4, &asks));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_live_pool_is_not_sent_until_its_insert_exists() {
+    let (sender, mut records) = queue(usize::MAX, RUN, Arc::new(Kept::default()));
+    let mut fixture = Fixture::new();
+    fixture.parts.records = sender;
+    fixture.go_live(&eurc());
+    let writer = fixture.store.writer(&[kraken()]);
+    writer.new_generation(&kraken(), Mark::Sequence(1));
+    let pool = Arc::new(Snapshot::Pool(fixtures::pool()));
+    writer.publish(&kraken(), Publish::Live(pool));
+    fixture.parts.tick();
+    let Record::Sample { market, .. } = records.try_recv().unwrap().stamped.record else {
+        panic!("not a sample");
+    };
+    assert_eq!(market, eurc());
+    assert!(records.try_recv().is_err());
+}
+
+#[test]
+fn a_pool_sample_shares_the_live_copy_and_carries_its_fields() {
+    let pool = fixtures::pool();
+    let live = Snapshot::Pool(Arc::clone(&pool));
+    let Record::Sample {
+        market,
+        version,
+        at,
+        venue_time,
+        received,
+        base_decimals,
+        quote_decimals,
+        body: SampleBody::Pool(held),
+    } = sample(kraken(), &live, UnixMicros(42))
+    else {
+        panic!("not a pool sample");
+    };
+    assert!(Arc::ptr_eq(&held, &pool));
+    assert_eq!(market, kraken());
+    assert_eq!(at, UnixMicros(42));
+    assert_eq!(version, *Quote::version(pool.as_ref()));
+    assert_eq!(venue_time, Quote::venue_time(pool.as_ref()));
+    assert_eq!(received, Quote::received(pool.as_ref()));
+    assert_eq!(
+        (base_decimals, quote_decimals),
+        (pool.base_decimals(), pool.quote_decimals())
+    );
 }
 
 #[tokio::test(start_paused = true)]

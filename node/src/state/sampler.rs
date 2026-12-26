@@ -1,6 +1,7 @@
 //! The sampler: one task for every venue that, every sample interval,
 //! sends a `Sample` record of each live book, so the recorded book has an
-//! even grid. No adapter samples. See `docs/node/supervisor.md`, "The state store".
+//! even grid. A pool's sample is built but not yet sent. No adapter
+//! samples. See `docs/node/supervisor.md`, "The state store".
 
 #[cfg(test)]
 mod tests;
@@ -11,8 +12,8 @@ use std::time::Duration;
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
 use super::{Clock, StateStore};
-use crate::model::{AdapterError, MarketState, Snapshot};
-use crate::records::{Record, RecordSender};
+use crate::model::{AdapterError, MarketId, MarketState, Quote, Snapshot, UnixMicros};
+use crate::records::{Record, RecordSender, SampleBody};
 use crate::settings::{Module, Modules};
 use crate::supervisor::run_loop::{RegisterError, Supervisor};
 use crate::supervisor::task::{Stop, TaskSpec};
@@ -80,9 +81,9 @@ impl SamplerParts {
         }
     }
 
-    /// One tick: a sample of every live book, moved since the last tick
-    /// or not, each with the tick's one clock reading. A market not live,
-    /// or removed since the listing, sends nothing. A refused send is the
+    /// One tick: a sample of every live book, moved since the last tick or
+    /// not, each with the tick's one clock reading. A market not live, or
+    /// removed since the listing, sends nothing. A refused send is the
     /// queue's drop; the next tick sends a fresh sample.
     fn tick(&self) {
         let at = (self.clock)();
@@ -90,25 +91,47 @@ impl SamplerParts {
             let Some(MarketState::Live { snapshot, .. }) = self.store.get(&market) else {
                 continue;
             };
-            // A pool sends no sample. Every kind is named, so a new kind of
-            // copy must not compile without a choice here.
-            let book = match snapshot.as_ref() {
-                Snapshot::Book(book) => book,
-                Snapshot::Pool(_) => continue,
-            };
+            // No record is sent before its insert exists, and a pool
+            // sample has none yet: the task that adds it turns this on.
+            if let Snapshot::Pool(_) = snapshot.as_ref() {
+                continue;
+            }
+            self.records.send(sample(market, &snapshot, at));
+        }
+    }
+}
+
+/// The sample of one live copy taken at `at`: its body is the copy's
+/// levels or the pool itself, shared and not copied. Every kind is named,
+/// so a new kind of copy must not compile without a body here.
+fn sample(market: MarketId, snapshot: &Snapshot, at: UnixMicros) -> Record {
+    match snapshot {
+        Snapshot::Book(book) => {
             let (bids, asks) = book.levels();
-            self.records.send(Record::Sample {
+            Record::Sample {
                 market,
                 version: book.version(),
                 at,
                 venue_time: book.venue_time(),
                 received: book.received(),
-                price_decimals: book.price_decimals(),
                 base_decimals: book.base_decimals(),
                 quote_decimals: book.quote_decimals(),
-                bids,
-                asks,
-            });
+                body: SampleBody::Book {
+                    price_decimals: book.price_decimals(),
+                    bids,
+                    asks,
+                },
+            }
         }
+        Snapshot::Pool(pool) => Record::Sample {
+            market,
+            version: *Quote::version(pool.as_ref()),
+            at,
+            venue_time: Quote::venue_time(pool.as_ref()),
+            received: Quote::received(pool.as_ref()),
+            base_decimals: pool.base_decimals(),
+            quote_decimals: pool.quote_decimals(),
+            body: SampleBody::Pool(Arc::clone(pool)),
+        },
     }
 }

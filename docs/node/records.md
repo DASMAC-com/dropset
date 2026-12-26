@@ -11,17 +11,20 @@ sampler sends its samples, and the stop its `Node Stopped`.
   one higher per send. `(run, seq)` is a stored record's unique key. Setup
   reads the clock once for `run`, and the storage signal starts at that same
   moment.
-- **The kinds** are `Node` (started or stopped, with the crate's version and
-  the build commit, both filled from the binary by `Record::node`); `Status`
-  (a market's new status and the one before it, `None` on its first in a
-  run); `Raw` (one message exactly as the venue sent it, with no field saying
-  whether the venue is an exchange or a chain); `Sample` (a copy of one book
+- **The kinds** are `Node` (started or stopped, with the crate's version and the
+  build commit, both filled from the binary by `Record::node`); `Status` (a
+  market's new status and the one before it, `None` on its first in a run);
+  `Raw` (one message exactly as the venue sent it, with no field saying whether
+  the venue is an exchange or a chain); `Sample` (a copy of one live market
   taken by the sampler: `at` when it took it, the copy's own `received` and
-  `venue_time`, its label and decimals, and the snapshot's bid and ask lists,
-  shared and not copied); `Print` (one trade, `side` the taker's, with no fee
-  field); `Gap` (one per run of drops: exchange raw messages lost, every other
-  record lost, the bytes, and the first and last `seq` and times); and
-  `TaskState` (below). The market and venue ids and the level type are the
+  `venue_time`, its label and the two tokens' decimals, and a `body` of one of
+  two shapes, `Book` with the price decimals and the snapshot's bid and ask
+  lists, or `Pool` with the live pool snapshot, which carries its kind; either
+  is shared and not copied, and two pool bodies are equal only when they share
+  one copy); `Print` (one trade, `side` the taker's, with no fee field); `Gap`
+  (one per run of drops: exchange raw messages lost, every other record lost,
+  the bytes, and the first and last `seq` and times); and `TaskState` (below).
+  The market and venue ids, the level type and the pool snapshot are the
   model's.
 - **A task-state record** is built by the sender `QueueTaskState`
   (`node_log.rs`) from the supervisor's loop's hand-off, once for every row of
@@ -47,10 +50,11 @@ sampler sends its samples, and the stop its `Node Stopped`.
   the case. The Postgres sink stores it in `record_task_state` ("The database").
 - **The size** (`Record::size`) is the size of `Stamped` plus the length of
   everything the record holds on the heap: the raw bytes, each level list (its
-  length times the size of `Level`), each string and each id's text. It counts
-  lengths, not what the allocator set aside, and counts a shared part in full.
-  It is a `match` with no wildcard arm, so a new kind does not compile without a
-  size.
+  length times the size of `Level`), a pool sample's snapshot (its size, then
+  its market text, boxed pool account, held-array list and each present array),
+  each string and each id's text. It counts lengths, not what the allocator set
+  aside, and counts a shared part in full. It is a `match` with no wildcard arm,
+  so a new kind does not compile without a size.
 - **The queue** is one unbounded channel for every kind, plus one count of the
   bytes in it, which is the bound: `DROPSET_NODE_QUEUE_MB`, in bytes as `size`
   counts them. Each entry carries its size, so the number added to the count is

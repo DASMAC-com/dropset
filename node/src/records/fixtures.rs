@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 
-use super::{NodeEvent, Record, Stamped, TaskFailure};
-use crate::model::{Amount, Level, Mark, Reason, Side, StateVersion, Status, UnixMicros};
+use super::{NodeEvent, Record, SampleBody, Stamped, TaskFailure};
+use crate::model::{Amount, Level, Mark, PoolSnapshot, Quote, Reason, Side, StateVersion};
 use crate::model::{MarketId, VenueId};
+use crate::model::{Status, UnixMicros};
 use crate::supervisor::{TaskId, TaskKind, TaskState};
 
 pub fn market() -> MarketId {
@@ -62,11 +63,13 @@ pub fn sample_of(bids: Arc<[Level]>, asks: Arc<[Level]>) -> Record {
         at: UnixMicros(2_800),
         venue_time: Some(UnixMicros(2_600)),
         received: UnixMicros(2_700),
-        price_decimals: 2,
         base_decimals: 9,
         quote_decimals: 6,
-        bids,
-        asks,
+        body: SampleBody::Book {
+            price_decimals: 2,
+            bids,
+            asks,
+        },
     }
 }
 
@@ -88,6 +91,31 @@ pub fn sample() -> Record {
             size: Amount(1_000_000_000),
         }]),
     )
+}
+
+/// A good Whirlpool of the fixture market's shape, shared.
+pub fn pool() -> Arc<PoolSnapshot> {
+    let pool = crate::orca::snapshot::tests::build(|_| {}).unwrap();
+    Arc::new(PoolSnapshot::Whirlpool(pool))
+}
+
+/// A sample of the fixture market holding `pool` as its body.
+pub fn pool_sample_of(pool: Arc<PoolSnapshot>) -> Record {
+    Record::Sample {
+        market: market(),
+        version: *Quote::version(pool.as_ref()),
+        at: UnixMicros(2_850),
+        venue_time: Quote::venue_time(pool.as_ref()),
+        received: Quote::received(pool.as_ref()),
+        base_decimals: pool.base_decimals(),
+        quote_decimals: pool.quote_decimals(),
+        body: SampleBody::Pool(pool),
+    }
+}
+
+/// A sample of a fresh fixture pool.
+pub fn pool_sample() -> Record {
+    pool_sample_of(pool())
 }
 
 pub fn print() -> Record {
@@ -136,13 +164,14 @@ pub fn task_state() -> Record {
     }
 }
 
-/// Every kind once, in declaration order.
+/// Every kind once, and a sample of each shape, in declaration order.
 pub fn all() -> Vec<Record> {
     vec![
         node(),
         status(),
         raw(),
         sample(),
+        pool_sample(),
         print(),
         gap(),
         task_state(),

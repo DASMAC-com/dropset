@@ -279,6 +279,26 @@ async fn a_task_state_is_not_noted_as_a_drop() {
     assert!(records.drops().is_empty(), "{:?}", records.drops());
 }
 
+#[tokio::test]
+async fn a_pool_sample_is_noted_as_a_drop_without_connecting() {
+    // The store is down, and a pool sample has no insert: it is noted as a
+    // kept record's drop, and nothing is stored.
+    let (mut sink, records) = new_sink_for(down().await, None);
+    let batch = [stamped(1, 4, fixtures::pool_sample())];
+    sink.write(&batch).await.expect("nothing to store");
+    let drops = records.drops();
+    assert_eq!(
+        (
+            drops.dropped_raw,
+            drops.dropped_kept,
+            drops.first_seq,
+            drops.last_seq
+        ),
+        (0, 1, 4, 4)
+    );
+    assert!(sink.conn.is_none(), "connected for nothing");
+}
+
 fn stamped(run: u64, seq: u64, record: Record) -> Stamped {
     Stamped {
         run: UnixMicros(run),
@@ -353,20 +373,22 @@ fn sample() -> Record {
         at: UnixMicros(T + 6),
         venue_time: Some(UnixMicros(T + 2)),
         received: UnixMicros(T + 3),
-        price_decimals: 4,
         base_decimals: 9,
         quote_decimals: 6,
-        bids: Arc::from([
-            Level {
-                price: u64::MAX,
-                size: Amount(u128::MAX),
-            },
-            Level {
-                price: 9_007_199_254_740_993,
-                size: Amount(0),
-            },
-        ]),
-        asks: Arc::from([]),
+        body: SampleBody::Book {
+            price_decimals: 4,
+            bids: Arc::from([
+                Level {
+                    price: u64::MAX,
+                    size: Amount(u128::MAX),
+                },
+                Level {
+                    price: 9_007_199_254_740_993,
+                    size: Amount(0),
+                },
+            ]),
+            asks: Arc::from([]),
+        },
     }
 }
 

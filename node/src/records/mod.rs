@@ -22,7 +22,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 
 use crate::model::{
-    Amount, Level, MarketId, Side, StateVersion, Status as MarketStatus, UnixMicros, VenueId,
+    Amount, Level, MarketId, PoolSnapshot, Side, StateVersion, Status as MarketStatus, UnixMicros,
+    VenueId,
 };
 use crate::supervisor::{ErrorKind, TaskId, TaskKind, TaskState};
 
@@ -66,20 +67,18 @@ pub enum Record {
         received: UnixMicros,
         bytes: Bytes,
     },
-    /// A copy of one book taken by the sampler. `at` is when the sampler
-    /// took it; `received` and `venue_time` are the copy's own. The level
-    /// lists are the snapshot's, shared and not copied.
+    /// A copy of one live market taken by the sampler. `at` is when the
+    /// sampler took it; `received` and `venue_time` are the copy's own.
+    /// What is a book's or a pool's own is in `body`.
     Sample {
         market: MarketId,
         version: StateVersion,
         at: UnixMicros,
         venue_time: Option<UnixMicros>,
         received: UnixMicros,
-        price_decimals: u8,
         base_decimals: u8,
         quote_decimals: u8,
-        bids: Arc<[Level]>,
-        asks: Arc<[Level]>,
+        body: SampleBody,
     },
     /// One trade. `side` is the taker's; there is no fee field.
     Print {
@@ -129,6 +128,44 @@ pub enum Record {
         at: UnixMicros,
     },
 }
+
+/// A sample's shape: a book's levels, or a pool, which carries its kind.
+/// Each is the live snapshot's, shared and not copied.
+#[derive(Clone, Debug)]
+pub enum SampleBody {
+    Book {
+        price_decimals: u8,
+        bids: Arc<[Level]>,
+        asks: Arc<[Level]>,
+    },
+    Pool(Arc<PoolSnapshot>),
+}
+
+/// Two bodies are equal when their books' fields are, or when they share
+/// one pool copy: a pool snapshot has no equality of its own.
+impl PartialEq for SampleBody {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                SampleBody::Book {
+                    price_decimals,
+                    bids,
+                    asks,
+                },
+                SampleBody::Book {
+                    price_decimals: other_decimals,
+                    bids: other_bids,
+                    asks: other_asks,
+                },
+            ) => price_decimals == other_decimals && bids == other_bids && asks == other_asks,
+            (SampleBody::Pool(pool), SampleBody::Pool(other)) => Arc::ptr_eq(pool, other),
+            (SampleBody::Book { .. }, SampleBody::Pool(_))
+            | (SampleBody::Pool(_), SampleBody::Book { .. }) => false,
+        }
+    }
+}
+
+impl Eq for SampleBody {}
 
 /// What a `Node` record marks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,8 +222,9 @@ impl Record {
 
     /// The bytes this record holds once stamped: the size of `Stamped`
     /// plus the length of everything it holds on the heap (the raw bytes,
-    /// each level list as its length times the size of `Level`, each
-    /// string, each id's text). Lengths, not what the allocator set aside;
+    /// each level list as its length times the size of `Level`, a pool
+    /// sample's snapshot and what it holds, each string, each id's text).
+    /// Lengths, not what the allocator set aside;
     /// a part shared with another holder is counted in full.
     pub fn size(&self) -> usize {
         // No wildcard arm: a new kind must not compile without a size.
@@ -203,13 +241,17 @@ impl Record {
                 .len()
                 .saturating_add(market.as_ref().map_or(0, |m| m.as_str().len()))
                 .saturating_add(bytes.len()),
-            Record::Sample {
-                market, bids, asks, ..
-            } => market
-                .as_str()
-                .len()
-                .saturating_add(levels_len(bids))
-                .saturating_add(levels_len(asks)),
+            Record::Sample { market, body, .. } => {
+                let body = match body {
+                    SampleBody::Book { bids, asks, .. } => {
+                        levels_len(bids).saturating_add(levels_len(asks))
+                    }
+                    SampleBody::Pool(pool) => {
+                        size_of::<PoolSnapshot>().saturating_add(pool.heap_len())
+                    }
+                };
+                market.as_str().len().saturating_add(body)
+            }
             Record::Print {
                 market, trade_id, ..
             } => market

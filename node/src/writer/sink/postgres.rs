@@ -20,7 +20,9 @@ use super::{Sink, SinkError};
 use crate::db::{self, Opener};
 use crate::model::{Level, Mark, Side, StateVersion, Status, UnixMicros};
 use crate::records::queue::VenueKind;
-use crate::records::{amount_digits, NodeEvent, Record, RecordSender, Stamped, TaskFailure};
+use crate::records::{
+    amount_digits, NodeEvent, Record, RecordSender, SampleBody, Stamped, TaskFailure,
+};
 use crate::retention::days::Day;
 use crate::state::Clock;
 use crate::supervisor::{TaskId, TaskKind, TaskState};
@@ -207,8 +209,9 @@ impl PostgresSink {
         self
     }
 
-    /// Whether the record is an exchange raw message or a sample for one of
-    /// `days`, named as their tables' partitions.
+    /// Whether the record is an exchange raw message or a book sample for
+    /// one of `days`, named as their tables' partitions. A pool sample is
+    /// never stored, so it is noted once, as having no insert.
     fn falls_in(&self, stamped: &Stamped, days: &[String]) -> bool {
         match &stamped.record {
             Record::Raw {
@@ -217,7 +220,11 @@ impl PostgresSink {
                 (self.kind_of)(venue) == Some(VenueKind::Exchange)
                     && days.contains(&Day::of(*received).table())
             }
-            Record::Sample { at, .. } => days.contains(&Day::of(*at).sample_table()),
+            Record::Sample {
+                at,
+                body: SampleBody::Book { .. },
+                ..
+            } => days.contains(&Day::of(*at).sample_table()),
             _ => false,
         }
     }
@@ -262,18 +269,25 @@ impl Sink for PostgresSink {
 }
 
 /// Whether the sink has an insert for the record; one it has none for is
-/// noted as a drop. The guard for a sample of a shape whose insert is still
-/// to come: every sample is a book today, and a new shape names its arm
-/// here. No wildcard arm, so a new kind must not compile without a choice.
+/// noted as a drop. A pool sample has none until its body's columns exist.
+/// No wildcard arm, so a new kind or shape must not compile without a
+/// choice.
 fn has_insert(record: &Record) -> bool {
     match record {
         Record::Node { .. }
         | Record::Status { .. }
         | Record::Raw { .. }
-        | Record::Sample { .. }
+        | Record::Sample {
+            body: SampleBody::Book { .. },
+            ..
+        }
         | Record::Print { .. }
         | Record::Gap { .. }
         | Record::TaskState { .. } => true,
+        Record::Sample {
+            body: SampleBody::Pool(_),
+            ..
+        } => false,
     }
 }
 
@@ -742,11 +756,14 @@ impl Rows {
                 at,
                 venue_time,
                 received,
-                price_decimals,
                 base_decimals,
                 quote_decimals,
-                bids,
-                asks,
+                body:
+                    SampleBody::Book {
+                        price_decimals,
+                        bids,
+                        asks,
+                    },
             } => {
                 let rows = &mut self.sample;
                 rows.at.push(time(*at, "at")?);
@@ -798,6 +815,12 @@ impl Rows {
                 rows.location.push(location.clone());
                 rows.failures.push(i64::from(*failures));
             }
+            // Not stored until its insert exists; noted as a drop once the
+            // batch is committed.
+            Record::Sample {
+                body: SampleBody::Pool(_),
+                ..
+            } => {}
         }
         Ok(())
     }

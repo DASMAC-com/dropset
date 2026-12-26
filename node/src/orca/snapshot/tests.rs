@@ -113,7 +113,11 @@ fn parts() -> WhirlpoolParts {
     }
 }
 
-fn build(change: impl FnOnce(&mut WhirlpoolParts)) -> Result<WhirlpoolSnapshot, SnapshotError> {
+/// A good pool with `change` made to its parts; the records fixtures take
+/// one unchanged.
+pub(crate) fn build(
+    change: impl FnOnce(&mut WhirlpoolParts),
+) -> Result<WhirlpoolSnapshot, SnapshotError> {
     let mut parts = parts();
     change(&mut parts);
     WhirlpoolSnapshot::new(parts)
@@ -304,7 +308,7 @@ fn venue_time_is_the_chains_time() {
         WhirlpoolSnapshot::venue_time(&snapshot),
         Some(UnixMicros(1_700_000_000_000_000))
     );
-    let held = Snapshot::Pool(PoolSnapshot::Whirlpool(snapshot));
+    let held = Snapshot::Pool(Arc::new(PoolSnapshot::Whirlpool(snapshot)));
     assert_eq!(
         Quote::venue_time(&held),
         Some(UnixMicros(1_700_000_000_000_000))
@@ -336,7 +340,7 @@ fn the_newer_transfer_fee_starts_at_its_epoch() {
 #[test]
 fn a_pool_through_the_snapshot_quotes_as_the_pool() {
     let pool = build(|_| {}).unwrap();
-    let held = Snapshot::Pool(PoolSnapshot::Whirlpool(pool.clone()));
+    let held = Snapshot::Pool(Arc::new(PoolSnapshot::Whirlpool(pool.clone())));
     let req = QuoteRequest {
         side: Side::SellBase,
         amount: Specified::ExactIn(Amount(1_000)),
