@@ -570,7 +570,9 @@ class EarlyStopTests(unittest.TestCase):
         w.settle()
         w.sync()
         well = dict(w.replies)
-        refused["list-tasks"] = json.dumps({"taskArns": [TASK_ARN + "-old"]})
+        old = TASK_ARN + "-old"
+        refused["list-tasks"] = json.dumps({"taskArns": [old]})
+        refused["describe-tasks"] = refused["describe-tasks"].replace(TASK_ARN, old)
         for key in ("list-tasks", "describe-tasks", "logs"):
             w.replies[key] = lambda argv, key=key: self.either(refused, well, key, argv)
         code, _, _ = watch(w, nothing, w.settle)
