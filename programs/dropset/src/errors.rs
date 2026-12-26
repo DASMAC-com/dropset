@@ -158,4 +158,6 @@ pub enum DropsetError {
     ExactInShortFill,
     #[msg("max_vaults_per_market must be in 1..=MAX_VAULTS_PER_MARKET_BOUND")]
     InvalidMaxVaultsPerMarket,
+    #[msg("vault's high-water mark is saturated; it no longer takes outside deposits")]
+    HighWaterMarkSaturated,
 }

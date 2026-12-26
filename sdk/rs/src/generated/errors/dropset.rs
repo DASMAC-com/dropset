@@ -219,6 +219,9 @@ pub enum DropsetError {
     /// 6068 - max_vaults_per_market must be in 1..=MAX_VAULTS_PER_MARKET_BOUND
     #[error("max_vaults_per_market must be in 1..=MAX_VAULTS_PER_MARKET_BOUND")]
     InvalidMaxVaultsPerMarket = 0x17B4,
+    /// 6069 - vault's high-water mark is saturated; it no longer takes outside deposits
+    #[error("vault's high-water mark is saturated; it no longer takes outside deposits")]
+    HighWaterMarkSaturated = 0x17B5,
 }
 
 impl From<DropsetError> for solana_program_error::ProgramError {

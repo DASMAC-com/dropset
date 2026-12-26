@@ -74,6 +74,14 @@ from the depositor to the treasuries, then:
   the cost-basis math (`quote_for_base(ZERO, base) == 0`), so it is
   rejected up front. The leader path has no such gate — seeding sets
   the inventory ratio directly without recording a depositor basis.
+  The outside path also refuses a vault whose high-water mark is
+  saturated: if `Vault.hwm == u64::MAX` after the deposit's own
+  realize, it reverts with `HighWaterMarkSaturated` before any
+  transfer. The mark never falls, so such a vault stays closed to
+  outside deposits even if its value per share later drops, and a
+  depositor already in it can withdraw but not add. The leader path
+  and every withdrawal, forced withdrawal included, carry no such
+  check. See **Vault → Realize** for the ceiling.
 
 **Instruction split.** The two paths are wired as separate
 instructions in the program: `deposit_leader` / `withdraw_leader`

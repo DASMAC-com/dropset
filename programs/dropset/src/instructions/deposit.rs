@@ -217,6 +217,14 @@ impl Deposit {
         // Re-read post-realize values for the share math below.
         let (total_shares, leader_shares, base_atoms, quote_atoms) = {
             let v = self.market.read_vault(vault_idx)?;
+            // Read after the realize, so the deposit that would cross the
+            // ceiling is refused too. The mark never falls, so a vault that
+            // once saturated it stays closed to outside deposits. The
+            // leader's deposits and every withdrawal carry no such check.
+            require!(
+                v.hwm.get() != u64::MAX,
+                DropsetError::HighWaterMarkSaturated
+            );
             (
                 v.total_shares.get(),
                 v.leader_shares.get(),
@@ -303,7 +311,9 @@ impl Deposit {
             // and `single_leg_basket` guards `shares_out > 0`, hence
             // `new_total ≥ 2`. No zero-divisor guard needed here — the
             // seeding case it would cover is unreachable from `deposit`.
-            // Saturated rather than truncated into u64, as the HWM is.
+            // Saturated rather than truncated into u64, as the HWM is. The
+            // mark check above refuses a vault already past the ceiling, so
+            // only this basket's own round-up could still reach the clamp.
             let vps_after =
                 ((l_after << Q32_SHIFT) / new_total as u128).min(u64::MAX as u128) as u64;
             // Decoded reference price for cost-basis math.

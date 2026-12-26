@@ -171,6 +171,7 @@ authoritative.
 | Operation would breach the vault's `min_leader_share` floor | `MinLeaderShareViolated`       |
 | Outside deposit, leader opt-in off                          | `OutsideDepositorsNotAllowed`  |
 | Outside deposit, admin approval off                         | `OutsideDepositorsNotApproved` |
+| Outside deposit, vault's high-water mark saturated          | `HighWaterMarkSaturated`       |
 | Withdraw of more shares than the caller holds               | `InsufficientShares`           |
 | `VaultDepositor` PDA ≠ `(market, sector, owner)` seeds      | `VaultDepositorMismatch`       |
 | Leader would lead a second open vault on the market         | `LeaderAlreadyLeadsVault`      |
