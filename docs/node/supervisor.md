@@ -88,10 +88,10 @@ the plan is applied, so a task the plan starts finds its markets
   reads the clock once, lists the store's `markets` and `get`s each, and sends
   one `Sample` record per live book, moved or not, every sample of a tick
   sharing that `at`; a reload's added and removed markets show from the next
-  tick. A missing sample means not live or dropped, never quiet. A live pool's
-  sample, its body the shared pool snapshot, is built the same way and not sent:
-  no record is sent before its insert exists, and the task that adds the pool
-  sample's insert turns the send on. It never touches the database, shares each
+  tick. A missing sample means not live or dropped, never quiet. A live pool is
+  skipped: no record is sent before its insert exists, and the task that adds
+  the pool sample's insert turns its send on (`sample` already builds a pool's,
+  its body the shared pool snapshot). It never touches the database, shares each
   copy's level lists rather than copying them, and leaves a refused send to the
   queue's drop. The supervisor's start registers it only beside the Postgres
   sink, whose sample table stores what it sends, and only with both `ingest` and

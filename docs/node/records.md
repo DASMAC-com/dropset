@@ -19,13 +19,13 @@ sampler sends its samples, and the stop its `Node Stopped`.
   taken by the sampler: `at` when it took it, the copy's own `received` and
   `venue_time`, its label and the two tokens' decimals, and a `body` of one of
   two shapes, `Book` with the price decimals and the snapshot's bid and ask
-  lists, or `Pool` with the live pool snapshot, which carries its kind; either
-  is shared and not copied, and two pool bodies are equal only when they share
-  one copy); `Print` (one trade, `side` the taker's, with no fee field); `Gap`
-  (one per run of drops: exchange raw messages lost, every other record lost,
-  the bytes, and the first and last `seq` and times); and `TaskState` (below).
-  The market and venue ids, the level type and the pool snapshot are the
-  model's.
+  lists, or `Pool` with the live pool snapshot, which carries its kind; the
+  level lists and the pool are shared and not copied, and two pool bodies are
+  equal only when they share one copy); `Print` (one trade, `side` the taker's,
+  with no fee field); `Gap` (one per run of drops: exchange raw messages lost,
+  every other record lost, the bytes, and the first and last `seq` and times);
+  and `TaskState` (below). The market and venue ids, the level type and the pool
+  snapshot are the model's.
 - **A task-state record** is built by the sender `QueueTaskState`
   (`node_log.rs`) from the supervisor's loop's hand-off, once for every row of
   its state table, the first `running` included, and kept for good. Setup wires

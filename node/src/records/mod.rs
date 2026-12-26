@@ -130,14 +130,18 @@ pub enum Record {
 }
 
 /// A sample's shape: a book's levels, or a pool, which carries its kind.
-/// Each is the live snapshot's, shared and not copied.
+/// The level lists and the pool are the live snapshot's, shared and not
+/// copied.
 #[derive(Clone, Debug)]
 pub enum SampleBody {
+    /// An exchange's book: its price decimals and both level lists, best
+    /// first.
     Book {
         price_decimals: u8,
         bids: Arc<[Level]>,
         asks: Arc<[Level]>,
     },
+    /// A pool on a chain, the live copy itself.
     Pool(Arc<PoolSnapshot>),
 }
 
@@ -158,7 +162,7 @@ impl PartialEq for SampleBody {
                     asks: other_asks,
                 },
             ) => price_decimals == other_decimals && bids == other_bids && asks == other_asks,
-            (SampleBody::Pool(pool), SampleBody::Pool(other)) => Arc::ptr_eq(pool, other),
+            (SampleBody::Pool(pool), SampleBody::Pool(other_pool)) => Arc::ptr_eq(pool, other_pool),
             (SampleBody::Book { .. }, SampleBody::Pool(_))
             | (SampleBody::Pool(_), SampleBody::Book { .. }) => false,
         }
@@ -224,8 +228,8 @@ impl Record {
     /// plus the length of everything it holds on the heap (the raw bytes,
     /// each level list as its length times the size of `Level`, a pool
     /// sample's snapshot and what it holds, each string, each id's text).
-    /// Lengths, not what the allocator set aside;
-    /// a part shared with another holder is counted in full.
+    /// Lengths, not what the allocator set aside; a part shared with
+    /// another holder is counted in full.
     pub fn size(&self) -> usize {
         // No wildcard arm: a new kind must not compile without a size.
         let heap = match self {

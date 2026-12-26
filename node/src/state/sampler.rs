@@ -1,7 +1,7 @@
 //! The sampler: one task for every venue that, every sample interval,
 //! sends a `Sample` record of each live book, so the recorded book has an
-//! even grid. A pool's sample is built but not yet sent. No adapter
-//! samples. See `docs/node/supervisor.md`, "The state store".
+//! even grid. A live pool is skipped until a pool sample has an insert.
+//! No adapter samples. See `docs/node/supervisor.md`, "The state store".
 
 #[cfg(test)]
 mod tests;
@@ -93,8 +93,11 @@ impl SamplerParts {
             };
             // No record is sent before its insert exists, and a pool
             // sample has none yet: the task that adds it turns this on.
-            if let Snapshot::Pool(_) = snapshot.as_ref() {
-                continue;
+            // Every kind is named, so a new kind of copy must not compile
+            // without a choice to send it here.
+            match snapshot.as_ref() {
+                Snapshot::Book(_) => {}
+                Snapshot::Pool(_) => continue,
             }
             self.records.send(sample(market, &snapshot, at));
         }

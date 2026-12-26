@@ -113,7 +113,7 @@ and the sample table ("The database").
   `panicked` failure, and an error only with a failure. A record breaking one
   makes its batch `Rejected`.
 - **A record the sink has no insert for**, as a guard a pool sample (no shape
-  but `book` has an insert yet), is not stored and does not fail its batch.
+  but a book has an insert yet), is not stored and does not fail its batch.
   Once the rest is committed, each one is noted as a drop, as a kept record, so
   it shows in `records dropped` and the next gap record. Its bytes come off the
   queue's count with the accepted batch's, and the writer's totals count it as
