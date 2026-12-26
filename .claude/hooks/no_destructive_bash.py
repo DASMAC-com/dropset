@@ -2,6 +2,7 @@
 # cspell:word pgdata
 # cspell:word procps
 # cspell:word auxe
+# cspell:word hgithub
 # cspell:word gnumake
 # cspell:word ocomm
 # cspell:word environb
@@ -1626,15 +1627,30 @@ def _gh_token_reason(args):
     """Why a `gh` invocation prints the login's token, or None.
 
     `gh auth token` prints it; `gh auth status` does with `--show-token` or
-    its short flag `-t` (alone or in a cluster of short flags)."""
+    its short flag `-t` (alone or in a cluster of short flags);
+    `auth git-credential` prints it to git. The subcommand is anchored on
+    `auth` wherever it falls among the words, so a flag's value ahead of it
+    moves nothing."""
     words = [a for a in args if not a.startswith("-")]
-    if words[:2] == ["auth", "token"]:
+    if "auth" not in words:
+        return None
+    sub = words[words.index("auth") + 1 :][:1]
+    if sub == ["token"]:
         return GH_TOKEN_REASON % "gh auth token"
-    if words[:2] == ["auth", "status"]:
+    if sub == ["git-credential"]:
+        return GH_TOKEN_REASON % "gh auth git-credential"
+    if sub == ["status"]:
         for arg in args:
-            short = arg.startswith("-") and not arg.startswith("--")
-            if arg.split("=")[0] == "--show-token" or (short and "t" in arg[1:]):
+            if arg.split("=")[0] == "--show-token":
                 return GH_TOKEN_REASON % "gh auth status --show-token"
+            if arg.startswith("-") and not arg.startswith("--"):
+                # `-h` takes a value, so what follows it in the word is its
+                # value (`-hgithub.com`), never more flags.
+                for flag in arg[1:]:
+                    if flag == "h":
+                        break
+                    if flag == "t":
+                        return GH_TOKEN_REASON % "gh auth status -t"
     return None
 
 
@@ -1714,10 +1730,7 @@ def _dump_reason(seg, _depth=0):
                     return SECRET_REASON % var
             return None
         if name == "gh":
-            shown = _gh_token_reason(args)
-            if shown:
-                return shown
-            return None
+            return _gh_token_reason(args)
         if name in _ECHOES:
             for word in args:
                 found = _SECRET_EXPANSION_RE.search(word)
@@ -2478,6 +2491,13 @@ def _self_test():
         ("sudo gh auth token", True),
         ('bash -c "gh auth token"', True),
         ('echo "$(gh auth token)"', True),
+        ("gh auth status --show-token=true", True),
+        ("gh auth status -h github.com -t", True),
+        ("gh auth git-credential get", True),
+        ("env gh auth token", True),
+        ("/usr/bin/gh auth token", True),
+        ("gh auth status -hgithub.com", False),
+        ("gh auth status -ah github.com", False),
         ("gh auth status", False),
         ("gh auth status --hostname github.com", False),
         ("gh auth login", False),

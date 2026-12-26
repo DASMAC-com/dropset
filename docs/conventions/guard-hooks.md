@@ -444,11 +444,13 @@ tiers**:
   before the match, so a single-quoted literal
   (`echo '$DROPSET_LINEAR_API_KEY'`) is refused too; a script, a here-string or
   a name reached through another variable is not inspected.
-- **DENY, the GitHub CLI's token** — `gh auth token`, and `gh auth status` with
-  `--show-token` or its short flag `-t` (alone or in a cluster of short flags),
-  typed by an agent or in a wrapper, pipeline or payload as above, with no
-  escape marker. `gh` keeps its login in the system keychain, and these print
-  it. Other `gh auth` forms (`status`, `login`) pass.
+- **DENY, the GitHub CLI's token** — `gh auth token`, `gh auth git-credential`,
+  and `gh auth status` with `--show-token` or its short flag `-t` (alone or in a
+  cluster of short flags), typed by an agent or in a wrapper, pipeline or
+  payload as above, with no escape marker. `gh` keeps its login in the system
+  keychain, and these print it. Other `gh auth` forms (`status`, `login`) pass.
+  Not covered, by decision: `git credential fill` and a direct keychain read
+  (`security find-generic-password`), the same limit as any script or alias.
 
 Every git rule matches through git's global options, so
 `git -C <path> push --force origin main` is the same deny as the bare
