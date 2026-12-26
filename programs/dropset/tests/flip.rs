@@ -493,7 +493,7 @@ const FULL_FLIP_TAKE_CU: u64 = 250_000;
 /// the least the swap's four ATA searches can cost, because
 /// [`ten_vault_book`] grinds its keys: when fixture keys were random, those
 /// searches swung a cold take by 11k CU or more between runs, and the floor
-/// drew 13 legs on a bad one.
+/// drew two legs fewer on a bad one.
 const DEFAULT_BUDGET_LEGS: usize = 10;
 
 /// Ceiling on a cold take that strands one atom one leg short of the cap,
@@ -1040,17 +1040,16 @@ fn the_dust_takes_on_token_2022_legs_fit_the_limit() {
     }
 }
 
-/// Ceiling on [`token_2022_dust_take`]. Its costliest reading is the
-/// nine-hostile take on a fee-bearing quote leg, 546.1k CU, 3.9k under
-/// [`SWAP_COMPUTE_UNIT_LIMIT`], the reading `MAX_LEGS_PER_SWAP` is sized
-/// to; the others run 497.5k to 539.6k. So the limit, not slack, sets this
-/// ceiling. The keys
-/// are not ground, so a reading carries whatever rejected ATA bumps they
-/// draw at 1,500 CU each: the plain quote-leg take on eight hostile
-/// vaults read 513.8k on another key draw. No transfer hook can add to
-/// it, whenever its program is set: the leg CPIs pass `transfer_checked`
-/// its four accounts and no hook's extra accounts, so Token-2022 refuses
-/// a hooked transfer (`token_2022_extensions.rs`).
+/// Ceiling on [`token_2022_dust_take`]. Its costliest reading is the nine-hostile
+/// take on a fee-bearing quote leg, 546.1k CU, 3.9k under
+/// [`SWAP_COMPUTE_UNIT_LIMIT`], the reading `MAX_LEGS_PER_SWAP` is sized to; the
+/// others run 497.5k to 539.6k. So the limit, not slack, sets this ceiling. The
+/// keys are not ground, so a reading carries whatever rejected ATA bumps they draw
+/// at 1,500 CU each: the plain quote-leg take on eight hostile vaults read 513.8k
+/// on another key draw, before rc.4. No transfer hook can add to it, whenever its
+/// program is set: the leg CPIs pass `transfer_checked` its four accounts and no
+/// hook's extra accounts, so Token-2022 refuses a hooked transfer
+/// (`token_2022_extensions.rs`).
 const TOKEN_2022_DUST_TAKE_CU: u64 = 549_000;
 
 /// Nine hostile vaults' dust on the side a Sell walks costs the take a

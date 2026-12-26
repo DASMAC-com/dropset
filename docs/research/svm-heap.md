@@ -22,6 +22,15 @@ claim cites a GitHub permalink to a specific file:line range in
 > `emit_cpi!`, and runtime-limit research in §1 and §4–§6 stays
 > authoritative. The `MAX_LEVELS_PER_SIDE` constant referenced by the
 > original capacity math was never added; reads as `N_LEVELS = 8`.
+>
+> **Status (Anchor 2.0.0-rc.4).** The heap figures for the take at the
+> leg cap below (ten vaults fit and eleven fault; eleven to seventeen
+> behind a 256 KiB frame; the heap setting the default vault cap) were
+> measured on the earlier Anchor commit with a cap of 19 legs. At rc.4
+> `emit_cpi!` writes each event on the stack, the take at the cap fits
+> the default heap on every flipped book the tests build, and compute,
+> not the heap, sizes `MAX_LEGS_PER_SWAP` (now 13). The current figures
+> are in `docs/program/order-matching.md` (heap and capacity).
 
 The Anchor `emit_cpi!` mechanics, the bare self-CPI optimization and
 the runtime limits (§4–§6) live in

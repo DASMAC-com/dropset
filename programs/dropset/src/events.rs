@@ -17,6 +17,14 @@
 //!
 //! Every event that writes `Vault::name` carries the name as text, padding
 //! stripped, with the empty string meaning unset.
+//!
+//! Every address field is spelled `anchor_lang::Address`, never a bare
+//! `Address`, on purpose. The `#[event]` derive sizes an event's stack
+//! buffer for `emit_cpi!`'s one-argument form only when it can bound every
+//! field, and it recognizes an address only by that path: a bare `Address`
+//! leaves its event unbounded, and its one-argument emit fails to compile.
+//! Only the events carrying a `String` stay unbounded; they take
+//! [`EventCpiBytes`].
 
 use anchor_lang::prelude::*;
 
@@ -24,18 +32,17 @@ use crate::state::RealizeOutcome;
 use crate::Price;
 
 /// Capacity of [`EventCpiBytes`]: the self-CPI tag, the discriminator and
-/// the largest wincode event here, `OverrideVaultNameEvent` with both names
-/// at `VAULT_NAME_LEN`, fit with room to spare (the
-/// `the_largest_event_fits_the_cpi_buffer` test pins it).
+/// the largest event that takes it, `CreateVaultEvent` or
+/// `OverrideVaultNameEvent` with every name at `VAULT_NAME_LEN`, fit with
+/// room to spare (the `the_largest_events_fit_the_cpi_buffer` test pins
+/// both).
 pub const EVENT_CPI_BYTES: usize = 256;
 
 /// The stack storage an event carrying a `String` is written into for
-/// `emit_cpi!`'s second argument: a `String` gives the macro no static
-/// bound, so it cannot size a buffer of its own. Every other event takes the
-/// one-argument form, whose stack buffer the event type sizes exactly, and
-/// which measured cheaper. The macro bounds an address only when it is
-/// spelled `anchor_lang::Address`, so the fields here are; a bare `Address`
-/// leaves its event unbounded.
+/// `emit_cpi!`'s second argument: a `String` gives the `#[event]` derive no
+/// static bound, so it cannot size a buffer of its own. Every other event
+/// takes the one-argument form, whose stack buffer the event type sizes
+/// exactly, and which measured cheaper.
 pub type EventCpiBytes = anchor_lang::FixedVec<u8, EVENT_CPI_BYTES>;
 
 /// Emitted by `create_vault`.
@@ -569,13 +576,36 @@ mod tests {
     use super::*;
     use crate::state::VAULT_NAME_LEN;
 
-    /// The largest wincode event, both names at `VAULT_NAME_LEN`, fits
-    /// [`EventCpiBytes`] behind the self-CPI tag, as `emit_cpi!`'s storage
-    /// form writes it; a longer event would fail the emit at run time.
+    /// Write `event` behind the self-CPI tag, as `emit_cpi!`'s storage form
+    /// does, and return the bytes it took.
+    fn emitted_len(event: &impl anchor_lang::Event) -> usize {
+        let mut bytes = EventCpiBytes::new();
+        bytes
+            .try_extend_from_slice(anchor_lang::event::EVENT_IX_TAG_LE)
+            .expect("the tag fits");
+        anchor_lang::Event::try_write_data(event, &mut bytes).expect("the event fits");
+        bytes.len()
+    }
+
+    /// The two largest events that take [`EventCpiBytes`], every name at
+    /// `VAULT_NAME_LEN`, fit it: `CreateVaultEvent` carries the most fixed
+    /// bytes and one name, `OverrideVaultNameEvent` two names. A longer
+    /// event would fail the emit at run time.
     #[test]
-    fn the_largest_event_fits_the_cpi_buffer() {
+    fn the_largest_events_fit_the_cpi_buffer() {
         let name = "n".repeat(VAULT_NAME_LEN);
-        let event = OverrideVaultNameEvent {
+        let create = CreateVaultEvent {
+            market: Address::default(),
+            sector_idx: u32::MAX,
+            vault_seq: u64::MAX,
+            leader: Address::default(),
+            quote_authority: Address::default(),
+            perf_fee_rate: u32::MAX,
+            min_leader_share: u32::MAX,
+            allow_outside_depositors: true,
+            name: name.clone(),
+        };
+        let rename = OverrideVaultNameEvent {
             market: Address::default(),
             sector_idx: u32::MAX,
             vault_seq: u64::MAX,
@@ -584,11 +614,8 @@ mod tests {
             old_name: name.clone(),
             new_name: name,
         };
-        let mut bytes = EventCpiBytes::new();
-        bytes
-            .try_extend_from_slice(anchor_lang::event::EVENT_IX_TAG_LE)
-            .expect("the tag fits");
-        anchor_lang::Event::try_write_data(&event, &mut bytes).expect("the event fits");
-        assert!(bytes.len() <= EVENT_CPI_BYTES);
+        for len in [emitted_len(&create), emitted_len(&rename)] {
+            assert!(len <= EVENT_CPI_BYTES, "{len} bytes past the buffer");
+        }
     }
 }

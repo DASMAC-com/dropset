@@ -105,7 +105,7 @@ fills at most `MAX_LEGS_PER_SWAP` legs (see **Order matching** →
 count. Each emit writes its event on the stack: an event of fixed-size
 fields, `FillEvent` and `PlatformFeeEvent` among them, takes `emit_cpi!`'s
 one-argument form, whose buffer the event type sizes, and the five events
-carrying a vault name a 256 B stack buffer passed as the macro's storage
+carrying a vault name take a 256 B stack buffer passed as the macro's storage
 argument. The matcher still buffers a compact per-leg record and builds
 each `FillEvent` from it just before its `emit_cpi!`, keeping one event
 live at a time.

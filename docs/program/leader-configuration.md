@@ -312,14 +312,14 @@ every call, so a write applies to every market at once.
 
 The value must lie in `1..=MAX_VAULTS_PER_MARKET_BOUND`, else
 `InvalidMaxVaultsPerMarket`. Zero would refuse every `CreateVault`. The bound is
-the heap's: on the default 32 KiB heap the fee-bearing take at the leg cap fits
-ten active vaults and faults at eleven (see **Order matching** →
-**Implementation notes — heap and capacity**), and not every client sends a
-heap-frame request (the taker bot and the TUI's swap probe do, the frontend and
-a routed swap do not), so `MAX_VAULTS_PER_MARKET_BOUND` is 10, the default.
-Today the instruction can lower the cap or restore it, not raise it past ten.
-The bound rises once every take path requests a larger heap frame and the
-compute ceilings are re-measured.
+set by what is measured: the take-path compute ceilings, which the
+`SWAP_COMPUTE_UNIT_LIMIT` clients send is sized against, are measured on the
+ten-vault book, and the fee-bearing take at the leg cap fits the default 32 KiB
+heap on every flipped book the tests build (see **Order matching** →
+**Implementation notes — heap and capacity**), so `MAX_VAULTS_PER_MARKET_BOUND`
+is 10, the default. Today the instruction can lower the cap or restore it, not
+raise it past ten. The bound rises once the compute ceilings and the heap are
+re-measured on the larger book.
 
 Lowering the cap below a market's current `active_count` is allowed. No
 vault closes; that market's `CreateVault` refuses with `VaultCapExceeded`

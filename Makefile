@@ -201,10 +201,11 @@ debugger: program
 test: program
 	cargo test
 
-# Measure the fee-bearing take at the leg cap: its heap high-water to the KiB
-# and its compute units, printed per vault count. An ignored test, run here
-# only, to compare two builds (a dependency move, an emission change); it
-# asserts nothing about the numbers.
+# Measure the fee-bearing take at the leg cap: the most vaults it fits on the
+# default heap and, per vault count, its compute units and its heap high-water
+# to the KiB (or that it fits the default heap). An ignored test, run here only,
+# to compare two builds (a dependency move, an emission change); it asserts
+# nothing about the numbers.
 .PHONY: program-heap-probe
 program-heap-probe: program
 	cargo test -p dropset --test flip -- --ignored --nocapture \

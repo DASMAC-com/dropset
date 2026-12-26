@@ -64,24 +64,23 @@ quote leg with an active 1% transfer fee the Sell still settles, since it pays
 SPL base in, and its quote payouts and platform fee pay the fee; its
 nine-hostile take, at 546.1k, is the costliest measured. These Token-2022 keys
 are not ground to first-bump ATAs, so each reading carries the rejected bumps
-its keys draw, at 1,500 CU each (one take read 513.8k and 500.3k on two draws),
-and part of a gap between two shapes may be bumps. Buy-side dust takes,
-including the mirror on a fee-bearing base leg, are not measured.
+its keys draw, at 1,500 CU each (before rc.4 one take read 513.8k and 500.3k on
+two draws), and part of a gap between two shapes may be bumps. Buy-side dust
+takes, including the mirror on a fee-bearing base leg, are not measured.
 `SWAP_COMPUTE_UNIT_LIMIT` is 550,000 CU, first sized from the framed
 eight-hostile take plus a 56,396 CU margin at a leg cap of 19; the cap is now
-sized to it instead, and it clears the costliest by 3,945 CU (under 1%) on
-these keys, about two rejected bumps, so it is not a bound for every key draw.
+sized to it instead, and it clears the costliest by 3,945 CU (under 1%) on these
+keys, about two rejected bumps, so it is not a bound for every key draw.
 `create_market` admits a transfer-hook mint, but no hook runs inside a take,
 whenever its program is set: the leg CPIs pass `transfer_checked` no hook
 accounts, so Token-2022 refuses a hooked transfer
 (`tests/token_2022_extensions.rs`). It is one static limit, re-sized from these
 measurements; sizing it per take from simulation is rejected. A priority fee is
 charged on the requested limit, so the limit stays no higher than that margin
-needs. The frontend's
-direct swap sets no limit and no frame: it relies on the default budget of its
-three instructions, two ATA creates beside the swap, 600k CU less what the
-creates use, so that the wallet keeps its priority fee. A routed swap is
-budgeted by the aggregator that composes it.
+needs. The frontend's direct swap sets no limit and no frame: it relies on the
+default budget of its three instructions, two ATA creates beside the swap, 600k
+CU less what the creates use, so that the wallet keeps its priority fee. A
+routed swap is budgeted by the aggregator that composes it.
 
 Off the take path, `tests/compute_table.rs` pins every instruction under a
 ceiling; the costliest is `ForceWithdrawLeader` at 77.3k. The cold paths that

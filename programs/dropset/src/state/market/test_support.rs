@@ -61,7 +61,6 @@ pub(crate) fn setup() -> AccountBuffer<BUF_BYTES> {
 /// then build whatever list state they need on top.
 pub(crate) fn load_market(buf: &AccountBuffer<BUF_BYTES>) -> Market {
     let view = unsafe { buf.view() };
-    // `load_mut` is a safe function at Anchor 2.0.0-rc.4.
     let mut market = Market::load_mut(view).unwrap();
     market.head = NULL_SECTOR.into();
     market.tombstone_head = NULL_SECTOR.into();

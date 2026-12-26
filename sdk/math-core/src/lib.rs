@@ -84,12 +84,12 @@ pub const N_LEVELS: usize = 8;
 /// and the take at the cap fits the default 32 KiB heap on every flipped
 /// book a test builds.
 ///
-/// The known limit: under seventeen legs, a vault's sixteen dust entries
-/// ahead of the book fill the cap, so a take settles with no fill from the
-/// honest book (`programs/dropset/tests/flip.rs` pins it); it never aborts
-/// and the taker keeps the budget. The cap was 19, which cleared them, before
-/// the move to Anchor 2.0.0-rc.4 raised each leg's emit cost by about 2.7k
-/// CU. The sizing is in `docs/program/order-matching.md` (heap and capacity).
+/// The known limit: at a cap under seventeen legs, a vault's sixteen dust entries
+/// ahead of the book fill the cap, so a take settles with no fill from the honest
+/// book (`programs/dropset/tests/flip.rs` pins it); it never aborts and the taker
+/// keeps the budget. The cap was 19, which cleared them, before the move to Anchor
+/// 2.0.0-rc.4 raised each leg's emit cost by about 2.7k CU. The sizing is in
+/// `docs/program/order-matching.md` (heap and capacity).
 pub const MAX_LEGS_PER_SWAP: u32 = 13;
 
 /// "Null" sentinel for sector-index pointers (`MarketHeader::head`,

@@ -1,9 +1,11 @@
-//! Duplicate accounts on the swap and close paths. Anchor v2 at 2.0.0-rc.4
-//! has no dispatch-level duplicate-mutable check, which refused any two
-//! writable fields sharing a key unless one was waived with `unsafe(dup)`.
-//! An alias is now refused where two borrows of the account conflict, with
-//! `AccountBorrowFailed`, or by the constraint it breaks. Each alias the old
-//! check refused or allowed is sent here, and what it returns now asserted.
+//! Duplicate accounts on the swap, sweep, force-withdraw and close paths.
+//! Anchor 2.0.0-rc.4 drops the dispatch-level duplicate-mutable check the
+//! earlier Anchor commit had, which refused any two writable fields sharing
+//! a key unless one was waived with `unsafe(dup)`. An alias is now refused
+//! where two borrows of the account conflict, with `AccountBorrowFailed`, or
+//! by the constraint or owner check it breaks. The aliases the old check
+//! refused or allowed on these paths are sent here, and what each returns
+//! now asserted.
 
 mod common;
 
@@ -56,7 +58,7 @@ fn buy(f: &mut Fixture, integrator: Option<&Keypair>) -> (Keypair, Instruction) 
 /// with no integrator passes the program id in the fee slots, the id the
 /// event-CPI trailer also carries.
 #[test]
-fn a_swap_with_no_integrator_passes_the_program_id_twice() {
+fn a_swap_with_no_integrator_passes_the_program_id_in_three_slots() {
     let mut f = Fixture::seeded(SEED_BASE, SEED_QUOTE);
     let (taker, ix) = buy(&mut f, None);
     let program = ix.accounts[PLATFORM_FEE_ATA].pubkey;
@@ -210,6 +212,82 @@ fn a_market_closed_into_the_registry_pays_the_registry() {
         lamports(&f, &registry),
         registry_before + market_rent,
         "the registry holds the market's rent"
+    );
+}
+
+/// Refused before by the duplicate check: a sweep paying the residual into
+/// the treasury it reads now fails its borrow.
+#[test]
+fn a_sweep_into_its_own_treasury_fails_its_borrow() {
+    let mut f = Fixture::seeded(SEED_BASE, SEED_QUOTE);
+    let admin = f.authority.insecure_clone();
+    let (mint, treasury) = (f.base_mint, f.base_treasury);
+    let before = f.token_balance(&treasury);
+    assert_borrow_failed(
+        f.sweep_residual(&admin, &mint, &treasury, &treasury),
+        "token recipient = treasury",
+    );
+    assert_eq!(
+        f.token_balance(&treasury),
+        before,
+        "the treasury is untouched"
+    );
+}
+
+/// Refused before by the duplicate check, now allowed: the admin
+/// force-withdrawing the vault it leads names itself the leader, and the
+/// leader's shares are paid to the admin, the vault's real leader.
+#[test]
+fn an_admin_force_withdrawing_its_own_vault_settles() {
+    let mut f = Fixture::seeded(SEED_BASE, SEED_QUOTE);
+    let admin = f.authority.insecure_clone();
+    assert_eq!(
+        f.vault(0).leader,
+        admin.pubkey(),
+        "the seeded vault is the admin's"
+    );
+    f.force_withdraw_leader(&admin, 0, &admin.pubkey())
+        .expect("the admin withdraws its own leader shares");
+    assert_eq!(
+        f.vault(0).leader_shares.get(),
+        0,
+        "the leader shares are paid out"
+    );
+}
+
+/// Refused before by the duplicate check; each registry-side close alias is
+/// refused now: the fee vault drained into itself fails its borrow, its rent
+/// paid to itself or to the registry fails the token program's owner check
+/// (`IllegalOwner`), and the registry closed into itself fails its `close`
+/// constraint (`ConstraintClose`, 2011).
+#[test]
+fn a_registry_close_aliasing_its_accounts_is_refused() {
+    let mut f = Fixture::bootstrap();
+    let admin = f.authority.insecure_clone();
+    close_treasuries(&mut f);
+    let rr = admin.pubkey();
+    f.close_market(&admin, &rr).expect("the market closes");
+    let (fee_mint, fee_vault, registry) = (f.fee_mint, f.registry_fee_treasury, f.registry);
+    let tp = common::SPL_TOKEN_PROGRAM_ID;
+    assert_borrow_failed(
+        f.close_registry_fee_vault_to(&admin, &fee_mint, &tp, &fee_vault, &rr),
+        "fee vault token recipient = fee vault",
+    );
+    for (alias, rent_recipient) in [
+        ("fee vault rent recipient = fee vault", fee_vault),
+        ("fee vault rent recipient = registry", registry),
+    ] {
+        let err = f
+            .close_registry_fee_vault_to(&admin, &fee_mint, &tp, &rr, &rent_recipient)
+            .expect_err(alias);
+        assert!(err.contains("IllegalOwner"), "{alias}: refused with {err}");
+    }
+    let err = f
+        .close_registry(&admin, &registry)
+        .expect_err("a registry closed into itself");
+    assert!(
+        err.contains("Custom(2011)"),
+        "refused with {err}, not ConstraintClose"
     );
 }
 

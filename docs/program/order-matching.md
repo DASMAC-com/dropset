@@ -208,10 +208,11 @@ design:
   which also counts tombstoned and free sectors); the rest is sized by
   the fill (see next). At ~640 B per active vault the book alone
   exhausts the default heap near **50 active vaults**; the fee-bearing take at
-  the leg cap fits the default heap on every flipped book the tests build
-  (thirteen vaults, the deepest a take can flip a level a leg a vault), so a
-  `max_vaults_per_market` raised past ten re-measures with
-  `make program-heap-probe` before it needs a larger heap frame.
+  the leg cap fits the default heap on every flipped book the tests build. Those
+  books stop at thirteen vaults: flipping a level takes one sell, which fills
+  one leg per vault up to the cap. So a `max_vaults_per_market` raised past ten
+  re-measures the take's heap on the larger book first;
+  `make program-heap-probe` covers books up to the cap's vault count.
 - **The fill binds compute, so it is capped.** Each filled leg costs the heap
   a compact 80 B record (the per-leg part of its `FillEvent`, widened into the
   event only at emit time) and a 48 B rollback snapshot, pre-sized to
@@ -230,9 +231,9 @@ design:
   entries: 546,055 CU at 13 legs, under the `SWAP_COMPUTE_UNIT_LIMIT` (550k)
   clients send (`sdk/rs/src/compute_budget.rs` lists the readings). The cap was
   19 until Anchor 2.0.0-rc.4 raised each leg's emit cost by about 2.7k CU.
-- **The cap's known limit.** Under seventeen legs, sixteen dust entries ahead of
-  the honest book, which one vault reaches alone once its bids flip, fill the
-  whole cap: the take settles with no fill from the honest book. It never aborts
+- **The cap's known limit.** At a cap under seventeen legs, sixteen dust
+  entries ahead of the honest book, which one vault reaches alone once its bids
+  flip, fill the whole cap: the take settles with no fill from the honest book. It never aborts
   and the taker keeps the budget, but a dust-quoting vault can deny takes a
   useful fill until its entries are consumed (`tests/flip.rs` pins both sides:
   one vault's eight asks are walked past, sixteen entries fill the cap). A cap
