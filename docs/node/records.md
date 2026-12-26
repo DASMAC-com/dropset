@@ -25,28 +25,26 @@ sampler sends its samples, and the stop its `Node Stopped`.
   model's.
 - **A task-state record** is built by the sender `QueueTaskState`
   (`node_log.rs`) from the supervisor's loop's hand-off, once for every row of
-  its state table, the first `running` included, and kept for good. Setup does
-  not use it yet: it keeps a sender that sends nothing until the task-state
-  table and the sink's insert exist, as the sampler was registered only with its
-  table, so until then no task-state record is sent. It carries the task's id
-  and kind, the state before (`None` for a task just added) and after, the
-  failures in a row after the change, and `at`, one read of the wall clock at
-  the change. `failure` is set exactly when a running task goes to backoff or
-  parked: `config`, `auth`, `failed` or `returned`, the supervisor's error
-  kinds, or `panicked`. `error` is a returned error's text, scrubbed then cut to
-  300 characters, or a panic's message as the hook kept it, and is `None` when
-  nothing is kept (every time while the scrubber is a stub). `location` is where
-  a task panicked, `file:line:column`, not scrubbed. An ending after a stop is
-  `stopped` with none of the three. The sender scrubs before it builds the
-  record, so no raw text enters the queue, and the loop's hand-off never prints
-  that text. A full queue drops it as `dropped_kept`. Once the stop has closed
-  the queue (stage 3, before the writer stops), the sender lets it go with no
-  `seq`, no drop and no line (`RecordSender::send_while_open`): the writer's own
-  stop record, which nothing could store, would otherwise write
-  `records dropped` on every stop, after a `fatal` line too. That rule is
-  provisional, until the records design settles the case. The Postgres sink has
-  no insert for it yet and would note each as a drop, as it does a sample of a
-  shape it has no insert for.
+  its state table, the first `running` included, and kept for good. Setup wires
+  it into the supervisor's effects. It carries the task's id and kind, the state
+  before (`None` for a task just added) and after, the failures in a row after
+  the change, and `at`, one read of the wall clock at the change. `failure` is
+  set exactly when a running task goes to backoff or parked: `config`, `auth`,
+  `failed` or `returned`, the supervisor's error kinds, or `panicked`. `error`
+  is a returned error's text, scrubbed then cut to 300 characters, or a panic's
+  message as the hook kept it, and is `None` when nothing is kept (every time
+  while the scrubber is a stub). `location` is where a task panicked,
+  `file:line:column`, not scrubbed, cut to 500 characters as its column holds.
+  Both texts are rid of any NUL character, which a PostgreSQL `TEXT` refuses. An
+  ending after a stop is `stopped` with none of the three. The sender scrubs
+  before it builds the record, so no raw text enters the queue, and the loop's
+  hand-off never prints that text. A full queue drops it as `dropped_kept`. Once
+  the stop has closed the queue (stage 3, before the writer stops), the sender
+  lets it go with no `seq`, no drop and no line
+  (`RecordSender::send_while_open`): the writer's own stop record, which nothing
+  could store, would otherwise write `records dropped` on every stop, after a
+  `fatal` line too. That rule is provisional, until the records design settles
+  the case. The Postgres sink stores it in `record_task_state` ("The database").
 - **The size** (`Record::size`) is the size of `Stamped` plus the length of
   everything the record holds on the heap: the raw bytes, each level list (its
   length times the size of `Level`), each string and each id's text. It counts
@@ -247,10 +245,10 @@ Migration 4 creates **`record_task_state`**, kept for good: one row per
 task-state record ("The records"), so a failing or parked task can be seen and
 charted outside the log. A row holds the task's id and kind, the state before
 (unset for a task just added) and after, the failure, error text and location
-(each unset when the record has none), the failures in a row and `at`. An
-error text is never empty. It is indexed on task and time, newest first, which
-serves one task's history newest first and a task's state at a given time (its
-latest row at or before it). The writer does not fill it yet.
+(each unset when the record has none), the failures in a row and `at`. An error
+text is never empty. It is indexed on task and time, newest first, which serves
+one task's history newest first and a task's state at a given time (its latest
+row at or before it). The Postgres sink fills it (`writer.md`, "The sinks").
 
 Migration 5 creates **`record_sample`**, kept for good: one row per sample, the
 whole book the node held for one market at one instant ("The records"). Once

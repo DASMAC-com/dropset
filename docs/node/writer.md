@@ -105,14 +105,21 @@ records in the four `record_` tables, the two raw tables and the sample table
   partition is answered as an exchange raw message's is: from today on the
   batch is unavailable, and before today the rest of the batch is stored and
   the sample noted as a drop.
-- **A record the sink has no insert for**, a task state and, as a guard, any
-  sample of a shape with no insert yet, is not stored and does not fail its
-  batch. Once the rest is committed, each one is noted as a drop, as a kept
-  record, so it shows in `records dropped` and the next gap record. Its bytes
-  come off the queue's count with the accepted batch's, and the writer's totals
-  count it as written. So a gap's `first_seq` to `last_seq` can span stored
-  records, its counts saying how many were dropped, and each batch carrying one
-  opens a run of drops. No task sends a raw message yet.
+- **A task state** goes to `record_task_state`, its kind, states and failure
+  as words (the kind's word is its task ids' first part, the failure's the
+  `error_kind` its log line shows) and its error and location as kept. Before
+  the insert the sink checks the pairings the table cannot: a failure exactly
+  on a running task's change to backoff or parked, a location only with a
+  `panicked` failure, and an error only with a failure. A record breaking one
+  makes its batch `Rejected`.
+- **A record the sink has no insert for**, as a guard any sample of a shape with
+  no insert yet, is not stored and does not fail its batch. Once the rest is
+  committed, each one is noted as a drop, as a kept record, so it shows in
+  `records dropped` and the next gap record. Its bytes come off the queue's
+  count with the accepted batch's, and the writer's totals count it as written.
+  So a gap's `first_seq` to `last_seq` can span stored records, its counts
+  saying how many were dropped, and each batch carrying one opens a run of
+  drops. No task sends a raw message yet.
 
 `CountingSink`, compiled for tests only, accepts every batch, stores nothing
 and cannot fail. It counts batches and records, read through a `SinkCounts`
