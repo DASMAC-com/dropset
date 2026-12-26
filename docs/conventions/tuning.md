@@ -93,10 +93,20 @@ digest table), or "no figure" when none does.
   same figure and question.
 - `spec.max_ticks`: unticked boxes one spec round may ask; the same figure
   and question.
+- `substrate.audit`: the auditor's default substrate (required); no figure.
+- `substrate.curate`: the curator's default substrate (required); no figure.
+- `substrate.schedule`: the scheduler's default substrate (required); no
+  figure.
+- `tier.audit`: the tier the auditor launches on (required); the digest's
+  tier tables.
 - `tier.chore`: the tier a chore launches on; the cost per chore; the
   digest's tier tables.
+- `tier.curate`: the tier the curator launches on (required); the digest's
+  tier tables.
 - `tier.plan`: the tier a plan agent launches on; the cost per plan session;
   the digest's tier tables.
+- `tier.schedule`: the tier the scheduler launches on (required); the
+  digest's tier tables.
 - `tier.task.claude`: the tier of a Claude task whose token names none (the
   old `models.claude_task_tier` reads as its alias); the cost per Claude task;
   the digest's Claude share table.

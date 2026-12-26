@@ -240,6 +240,42 @@ class VerbLaunch(SubstrateHarness):
         result, out = self._launch("schedule bedrock", env=self._TOKEN)
         self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
 
+    def test_a_board_role_reads_its_tier_and_substrate_keys(self):
+        # A changed key moves one role and leaves the others where they were.
+        result, out = self._launch(
+            "schedule",
+            env={
+                **self._TOKEN,
+                "tier.schedule": "helper",
+                "substrate.schedule": "anthropic",
+            },
+        )
+        self.assertIn("MODEL=help-model[1m] USE=unset", out, result.stderr)
+        result, out = self._launch(
+            "curate", env={**self._TOKEN, "tier.schedule": "helper"}
+        )
+        self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
+
+    def test_a_typed_word_wins_over_the_substrate_key(self):
+        env = {**self._TOKEN, "substrate.curate": "anthropic"}
+        result, out = self._launch("curate", env=env)
+        self.assertIn("USE=unset", out, result.stderr)
+        result, out = self._launch("curate bedrock", env=env)
+        self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
+
+    def test_an_unset_or_unknown_board_key_refuses_naming_it(self):
+        for verb, key in (
+            ("schedule", "tier.schedule"),
+            ("curate", "substrate.curate"),
+            ("audit", "tier.audit"),
+            ("audit", "substrate.audit"),
+        ):
+            for value in ("", "nonsense"):
+                with self.subTest(key=key, value=value):
+                    result, out = self._launch(verb, env={**self._TOKEN, key: value})
+                    self.assertNotIn("MODEL=", out)
+                    self.assertIn(key, result.stderr)
+
     def test_every_launch_sets_the_auto_compact_window_for_the_client_only(self):
         # Unset key: the manifest default. A set key: its value. Either way the
         # client's process sees it and the shell, afterwards, does not.

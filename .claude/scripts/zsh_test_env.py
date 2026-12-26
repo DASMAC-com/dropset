@@ -63,8 +63,18 @@ LAUNCHER_SET_NAMES = frozenset(
 
 #: The fixture every case starts from: no case can reach a real iTerm tab, and
 #: no launch runs the network secrets probe (a case testing the gate sets it
-#: back through `config`).
-BASE_CONFIG = {"iterm.disabled": True, "fleet.secrets_verify": False}
+#: back through `config`). It also states the board roles' required tier and
+#: default substrate, so a case refusing on one passes "" for it.
+BASE_CONFIG = {
+    "iterm.disabled": True,
+    "fleet.secrets_verify": False,
+    "tier.schedule": "advisor",
+    "tier.curate": "advisor",
+    "tier.audit": "executor",
+    "substrate.schedule": "bedrock",
+    "substrate.curate": "bedrock",
+    "substrate.audit": "anthropic",
+}
 
 
 def typed_config(entries: Mapping[str, str]) -> dict[str, Any]:

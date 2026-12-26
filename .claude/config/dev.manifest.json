@@ -884,6 +884,54 @@
       ]
     },
     {
+      "anchor": "docs/conventions/session-helpers.md \u2192 The verb table",
+      "default": null,
+      "desc": "Substrate the auditor launches on when no word is typed",
+      "key": "substrate.audit",
+      "kind": "knob",
+      "pinned": true,
+      "required": true,
+      "verbs": [
+        "audit"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 The verb table",
+      "default": null,
+      "desc": "Substrate the curator launches on when no word is typed",
+      "key": "substrate.curate",
+      "kind": "knob",
+      "pinned": true,
+      "required": true,
+      "verbs": [
+        "curate"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 The verb table",
+      "default": null,
+      "desc": "Substrate the scheduler launches on when no word is typed",
+      "key": "substrate.schedule",
+      "kind": "knob",
+      "pinned": true,
+      "required": true,
+      "verbs": [
+        "schedule"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 The verb table",
+      "default": null,
+      "desc": "Tier the auditor launches on",
+      "key": "tier.audit",
+      "kind": "knob",
+      "pinned": true,
+      "required": true,
+      "verbs": [
+        "audit"
+      ]
+    },
+    {
       "anchor": "docs/conventions/linear-automation.md \u2192 The issue token",
       "default": "helper",
       "desc": "Tier a chore launches on",
@@ -896,6 +944,18 @@
       ]
     },
     {
+      "anchor": "docs/conventions/session-helpers.md \u2192 The verb table",
+      "default": null,
+      "desc": "Tier the curator launches on",
+      "key": "tier.curate",
+      "kind": "knob",
+      "pinned": true,
+      "required": true,
+      "verbs": [
+        "curate"
+      ]
+    },
+    {
       "anchor": "docs/conventions/linear-automation.md \u2192 The issue token",
       "default": "advisor",
       "desc": "Tier a plan agent launches on",
@@ -905,6 +965,18 @@
       "required": false,
       "verbs": [
         "architect"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 The verb table",
+      "default": null,
+      "desc": "Tier the scheduler launches on",
+      "key": "tier.schedule",
+      "kind": "knob",
+      "pinned": true,
+      "required": true,
+      "verbs": [
+        "schedule"
       ]
     },
     {
