@@ -1,0 +1,142 @@
+---
+AWSTemplateFormatVersion: '2010-09-09'
+Conditions:
+  TargetsStackAccount: !Equals
+  - !Ref 'TargetAccountId'
+  - ''
+Description: >-
+  Dropset Bedrock session permission set: an IAM Identity Center permission
+  set that can call Amazon Bedrock and nothing else, so an agent session
+  signed in through it holds model credentials with no wider access, and its
+  assignment to one principal in one account. Every identifying value (the
+  instance, the principal, the account) is a parameter entered in the
+  console, never committed. Deployed from the admin login, since provisioning
+  a permission set creates an IAM role in the target account.
+Outputs:
+  BedrockSessionPermissionSetArn:
+    Description: 'ARN of the Bedrock-only permission set.'
+    Export:
+      Name: !Sub '${EnvironmentName}-bedrock-session-permission-set-arn'
+    Value: !GetAtt 'BedrockSessionPermissionSet.PermissionSetArn'
+# Every parameter is edited in the CloudFormation console (Update, use the
+# current template), never in a committed file.
+Parameters:
+  BedrockRegion:
+    AllowedPattern: '^[a-z]{2}(-[a-z]+)+-\d$'
+    ConstraintDescription: 'One AWS region name, such as us-west-2.'
+    Description: >-
+      The region sessions call Bedrock in: the bedrock-agent stack's region,
+      the one region its spend estimate sees. A session may name only an
+      inference profile in this region. It need not be the Identity Center
+      region this stack is deployed in.
+    Type: 'String'
+  EnvironmentName:
+    Default: 'dropset'
+    Description: >-
+      Name prefix for the permission set and the export. A BARE 'dropset',
+      as the bedrock-agent stack passes, for the same reason: the agent
+      names carry no environment segment.
+    Type: 'String'
+  InstanceArn:
+    AllowedPattern: '^arn:aws:sso:::instance/(sso)?ins-[a-zA-Z0-9-.]{16}$'
+    ConstraintDescription: 'An IAM Identity Center instance ARN.'
+    Description: >-
+      ARN of the IAM Identity Center instance (aws sso-admin list-instances).
+      Entered in the console and never committed.
+    Type: 'String'
+  PrincipalId:
+    Description: >-
+      Identity Center user id (a GUID from the identity store, not a user
+      name) the permission set is assigned to. Entered in the console and
+      never committed.
+    Type: 'String'
+  TargetAccountId:
+    AllowedPattern: '^(\d{12})?$'
+    ConstraintDescription: 'A 12-digit account id, or empty.'
+    Default: ''
+    Description: >-
+      Account the permission set is provisioned into. Left empty, it is the
+      account this stack is deployed in. Entered in the console and never
+      committed.
+    Type: 'String'
+Resources:
+  BedrockSessionAssignment:
+    Properties:
+      InstanceArn: !Ref 'InstanceArn'
+      PermissionSetArn: !GetAtt 'BedrockSessionPermissionSet.PermissionSetArn'
+      PrincipalId: !Ref 'PrincipalId'
+      PrincipalType: 'USER'
+      TargetId: !If
+      - 'TargetsStackAccount'
+      - !Ref 'AWS::AccountId'
+      - !Ref 'TargetAccountId'
+      TargetType: 'AWS_ACCOUNT'
+    Type: 'AWS::SSO::Assignment'
+  BedrockSessionPermissionSet:
+    Properties:
+      Description: >-
+        Bedrock model invocation and inference-profile discovery only, for
+        agent sessions. No management action and no other service.
+      # The statements follow the Claude Code client's documented Bedrock
+      # policy, narrowed by region the way the bedrock-agent stack's invoke
+      # policy is. The account segment of each ARN is a wildcard because a
+      # permission set is provisioned into an account it does not name; the
+      # region lock does the narrowing.
+      InlinePolicy:
+        Statement:
+        # A list call: it takes no resource scoping.
+        - Action: 'bedrock:ListInferenceProfiles'
+          Effect: 'Allow'
+          Resource: '*'
+          Sid: 'DiscoverInferenceProfiles'
+        # The caller may name only an inference profile (system-defined or
+        # application) in the one Bedrock region, so no call escapes the
+        # spend estimate by going to another region. GetInferenceProfile
+        # lets the client resolve an application profile to its model.
+        - Action:
+          - 'bedrock:GetInferenceProfile'
+          - 'bedrock:InvokeModel'
+          - 'bedrock:InvokeModelWithResponseStream'
+          Effect: 'Allow'
+          # *inference-profile matches both inference-profile and
+          # application-inference-profile ARNs.
+          Resource: !Sub >-
+            arn:aws:bedrock:${BedrockRegion}:*:*inference-profile/*
+          Sid: 'InvokeAnyInferenceProfileInBedrockRegion'
+        # A profile also needs the foundation model in each region it routes
+        # to (the AWS cross-region inference prerequisites). The model stays
+        # open so models swap without a redeploy; us-* keeps the destination,
+        # and so the data-retention posture, on US regions. The condition
+        # refuses a direct, profile-less model call.
+        - Action:
+          - 'bedrock:InvokeModel'
+          - 'bedrock:InvokeModelWithResponseStream'
+          Condition:
+            StringLike:
+              bedrock:InferenceProfileArn: !Sub >-
+                arn:aws:bedrock:${BedrockRegion}:*:*inference-profile/*
+          Effect: 'Allow'
+          Resource: 'arn:aws:bedrock:us-*::foundation-model/*'
+          Sid: 'InvokeAnyFoundationModelInUsRegionsViaProfile'
+        # The model-access subscription Bedrock makes on the caller's behalf
+        # the first time a Marketplace model is invoked, and only then.
+        - Action:
+          - 'aws-marketplace:Subscribe'
+          - 'aws-marketplace:ViewSubscriptions'
+          Condition:
+            StringEquals:
+              aws:CalledViaLast: 'bedrock.amazonaws.com'
+          Effect: 'Allow'
+          Resource: '*'
+          Sid: 'AllowMarketplaceSubscriptionViaBedrock'
+        Version: '2012-10-17'
+      InstanceArn: !Ref 'InstanceArn'
+      Name: !Sub '${EnvironmentName}-bedrock-session'
+      # One hour, the default: role credentials renew silently from the
+      # sign-in, so a short life costs nothing.
+      SessionDuration: 'PT1H'
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-bedrock-session'
+    Type: 'AWS::SSO::PermissionSet'
+...

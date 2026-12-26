@@ -168,6 +168,29 @@ Four rules bind a session that touches the AWS account.
 1. **No committed ARN or account id.** The rule is the section "No
    committed value names one account", above; nothing is restated here.
 
+## The Bedrock session permission set
+
+`infra/aws/bedrock-session-permission-set.yml` is the IAM Identity Center
+permission set an agent session's dedicated profile signs in through, in place
+of the long-term Bedrock API key. Its inline policy is the Claude Code client's
+documented Bedrock policy and nothing more: invocation, inference-profile
+discovery, and the Marketplace subscription only when Bedrock makes the call.
+It carries the `bedrock-agent` stack's region lock (a profile only in the
+Bedrock region, a foundation model only in the US regions through one), no
+source-address condition and a one-hour session.
+
+**It is deployed from the admin login**, never the provisioning role, because
+provisioning a permission set creates an IAM role in the target account. The
+stack goes in the Identity Center instance's region, which need not be the
+Bedrock region (the `BedrockRegion` parameter). The **assignment** to the
+operator's user and account is in the template too: the instance ARN, the
+principal id and the account are console-entered parameters, so no committed
+file names any of them, and the assignment stays inside the drift check.
+
+The spend-cap kill switch attaches its deny to the `bedrock-agent` IAM user
+alone, so it does not stop a session signed in through this permission set.
+The spend estimate still counts that session's calls.
+
 ## Waiting on a Git sync deploy: one call
 
 A deploy through CloudFormation Git sync is a branch move followed by a
