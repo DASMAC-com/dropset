@@ -3284,8 +3284,8 @@ _dropset_daily_cycle() {
 #   schedule             `tier.schedule` on `substrate.schedule`
 #   schedule <word>      the same tier on the typed substrate — the override
 #
-# BEDROCK BY DEFAULT, so a scheduler session is priced like a worker rather
-# than vanishing into the subscription's opaque allowance. Its lever fold's
+# ON BEDROCK a scheduler session is priced like a worker rather than
+# vanishing into the subscription's opaque allowance (`substrate.schedule`). Its lever fold's
 # `model: opus` spawn lands on the executor model there (`_dropset_claude`).
 #
 # A REOPEN KEEPS THE SUBSTRATE ITS SESSION RECORDED (`_dropset_session_mark`), read
@@ -3754,9 +3754,8 @@ _dropset_relaunch_knobs() {
 #
 #   curate             `tier.curate` on `substrate.curate`
 #   curate <word>      the same tier on the typed substrate — the override
-#   curate bedrock     the default, spelled out; a no-op
 #
-# Bedrock by default, a reopen keeping the substrate its session recorded; the
+# A reopen keeps the substrate its session recorded; the
 # base repo, no worktree, no PR; its own cycle counter and marker (`curate-cycle-<date>`,
 # `curate-cycle-pending`); display name `curate-<day>`, prompt `/curate`. A
 # free, non-building daily-role verb, so its class is stamped `free` through the same
