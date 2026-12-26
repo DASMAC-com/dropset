@@ -74,7 +74,7 @@ from the depositor to the treasuries, then:
   the cost-basis math (`quote_for_base(ZERO, base) == 0`), so it is
   rejected up front. The leader path has no such gate — seeding sets
   the inventory ratio directly without recording a depositor basis.
-  Last, the outside path refuses a vault whose high-water mark is
+  The outside path also refuses a vault whose high-water mark is
   saturated: if `Vault.hwm == u64::MAX` after the deposit's own
   realize, it reverts with `HighWaterMarkSaturated` before any
   transfer. The mark never falls, so such a vault stays closed to

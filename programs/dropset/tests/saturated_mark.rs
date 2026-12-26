@@ -1,6 +1,7 @@
 //! A vault whose high-water mark is saturated at `u64::MAX`: no realize
 //! mints a performance fee, the outside deposit is refused with its own
-//! error, and every way out, plus the leader's own deposit, stays open.
+//! error, and both voluntary withdrawals and the leader's own deposit stay
+//! open.
 //!
 //! The ratio is reached by state setup ([`Fixture::raise_inventory`]), not
 //! by trading a vault up to it.
@@ -19,10 +20,12 @@ use solana_keypair::Keypair;
 const TEN_PCT: u32 = 100_000;
 /// 20% of gains, in ppm.
 const TWENTY_PCT: u32 = 200_000;
-/// Atoms per leg the leader seeds, so also the shares the seed mints.
-const LEADER_SHARES: u64 = 4;
+/// Atoms per leg the leader seeds, so also the shares the seed mints. Large
+/// enough that a fee charged past the ceiling would mint whole shares: with
+/// a handful it would floor to zero, and minting nothing would prove nothing.
+const LEADER_SHARES: u64 = 40;
 /// Atoms per leg alice deposits at a value per share of one, so also hers.
-const ALICE_SHARES: u64 = 2;
+const ALICE_SHARES: u64 = 20;
 /// Atoms per leg behind each share once the vault is raised: twice the
 /// 2^32 a Q32.32 mark can hold.
 const ATOMS_PER_SHARE: u64 = 1 << 33;
@@ -116,7 +119,7 @@ fn a_saturated_vault_refuses_only_outside_deposits() {
     }
     assert!(f.vault_depositor(0, &bob.pubkey()).is_none());
 
-    // The existing depositor leaves at the full pro-rata slice.
+    // The existing depositor withdraws a share at its full pro-rata slice.
     let meta = f
         .withdraw_meta(&alice, 0, 1, ATOMS_PER_SHARE, ATOMS_PER_SHARE)
         .expect("outside withdrawal");
