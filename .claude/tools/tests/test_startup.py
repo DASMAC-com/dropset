@@ -1740,6 +1740,33 @@ class PassTests(unittest.TestCase):
         names = [n for n, _ in startup.STEPS]
         self.assertLess(names.index("config"), names.index("cost"))
 
+    def _config_items(self, unset, missing=()):
+        line = "config: 0 required missing, 30 set"
+        out = {"line": line, "missing": list(missing), "unset": unset}
+        step = self._config_step(1 if missing else 0, out)
+        return [i for i in startup.auditor_items([step]) if i["row"] == "config"]
+
+    def test_a_complete_file_makes_no_unset_item(self):
+        self.assertEqual(self._config_items([]), [])
+
+    def test_a_missing_defaulted_key_is_one_fix_writing_its_default(self):
+        unset = [{"key": "gate.slots", "default": 4, "desc": "Slots."}]
+        (item,) = self._config_items(unset)
+        self.assertEqual(item["kind"], startup.FIX)
+        self.assertIn("gate.slots", item["text"])
+        self.assertEqual(item["command"][-3:], ["set", "gate.slots", "4"])
+
+    def test_a_missing_key_with_no_default_is_an_operator_item_never_written(self):
+        unset = [{"key": "aws.profile", "default": None, "desc": "Profile."}]
+        (item,) = self._config_items(unset)
+        self.assertEqual(item["kind"], startup.OPERATOR)
+        self.assertNotIn("command", item)
+
+    def test_a_missing_required_key_and_an_unset_one_are_both_items(self):
+        unset = [{"key": "gate.slots", "default": 4, "desc": "Slots."}]
+        kinds = [i["kind"] for i in self._config_items(unset, ["a.b"])]
+        self.assertEqual(kinds, [startup.OPERATOR, startup.FIX])
+
     def _stores_step(self, rc, out):
         base_run = FakeRun()
 

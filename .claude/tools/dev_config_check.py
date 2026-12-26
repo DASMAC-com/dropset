@@ -851,6 +851,20 @@ def _compare(args, root: Path, manifest: Manifest, env) -> int:
         lead += f"PROFILE SETS {', '.join(profile)}; " if profile else ""
         out = {"line": f"config: {lead}{summary}", "missing": missing}
         extra = {"untracked": untracked, "retired": retired, "profile": profile}
+        # Each optional live row the file omits, with its default (null when
+        # the manifest has none) and purpose; the committed default, never
+        # the operator's own value.
+        extra["unset"] = [
+            {
+                "key": x.key,
+                "default": manifest.rows[x.key].default,
+                "desc": x.desc,
+            }
+            for x in lines
+            # A required row that is not MISSING is lifted by `required_unless`
+            # and is rightly absent, so only an optional row is reported.
+            if x.status == UNSET and not manifest.raw[x.key]["required"]
+        ]
         # Each key set only under a retired name; `value` is null when withheld.
         extra["aliased"] = [{"old": o, "new": n, "value": v} for o, n, v in aliased]
         # What `drop` may delete (no checkout reads it) and what holds the rest.

@@ -135,8 +135,10 @@ line per row with its `desc` and a status (`MISSING`, `unset`, `default`,
 `UNTRACKED`; only a knob or toggle value is printed, beside its default, never a
 model id, coordinate or Linear id. It exits 1 on a `MISSING` row, an `UNTRACKED`
 key or an unreadable file. The startup pass runs it (`--json`) as its `config`
-step. The check exists so a knob set in the file always has a record in the
-repo.
+step, and each `unset` row is one item for the auditor: a defaulted row is a
+`fix` writing its default through `set`, a row with no default an `operator`
+item, so the file shows every row. The check exists so a knob set in the file
+always has a record in the repo.
 
 **Retiring a key takes two PRs.** The one removing the last read marks the
 row `retired: true` (`check` then requires that nothing reads it, and the
