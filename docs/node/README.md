@@ -27,5 +27,6 @@ The document is one file per subject, in this order:
 - [`records.md`](records.md): the records and the database.
 - [`release.md`](release.md): the image, the version, staging and
   rolling back past a migration.
-- [`deploy.md`](deploy.md): checking a deploy, running a node command
-  on the task, and the revert past a migration.
+- [`deploy.md`](deploy.md): checking a deploy, following a release to
+  the running task, running a node command on it, and the revert past a
+  migration.

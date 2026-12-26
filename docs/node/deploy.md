@@ -3,7 +3,7 @@
 GitHub holds no AWS identity, so it cannot see whether a move of the
 `prod` or `staging` branch reached the running node.
 `.claude/tools/node_deploy.py` answers that from your own AWS login,
-runs a node command on the deployed task, and takes the schema back past
+follows a release to the running task, runs a node command on it, and takes the schema back past
 a migration before a rollback. It holds no credential of
 its own: every call is made as whoever runs it, so AWS decides who may
 look and who may act. The profile comes from `--profile`, else the
@@ -106,16 +106,19 @@ the `staging` branch. `--expect <version>` names another, as for a rollback.
 state: started at any moment it begins at the step that is true now, so it can
 be stopped and run again, or run in the background.
 
-It ends on one of these, with any note `status` would print after it:
+It ends on one of these:
 
 - `LIVE <env> dropset-node <version> <commit>, digest …, health …`: the
-  target is running.
+  target is running. The notes `status` prints after a verdict follow.
 - `STOPPED …`: waiting cannot help. The image run failed, its approval was
   rejected or it ended without asking for one; the Git sync of the target's
   commit reads `FAILED`; the stack is rolling back; the node refused the
-  schema (the `revert` line follows); or the branch moved on to another
-  version. A failure an earlier deploy left behind does not count: each must
-  date from the target's own sync.
+  schema (the `revert` line follows); the branch moved on to another version;
+  or the deploy file names no `ImageTag`, as on free staging. A failure an
+  earlier deploy left behind does not count, except a stack stuck in
+  `UPDATE_ROLLBACK_FAILED`, which no deploy passes (the line that continues
+  its rollback follows). An image run already over when the watch first sees it
+  stops it only if no other run for the target appears within three minutes.
 - `TIMED OUT …`: a limit passed, with the last verdict. When the branch moved
   and no sync of its commit started, it says so: the repair is the GitHub
   connection ([`infra/aws/README.md`](../../infra/aws/README.md)).
@@ -123,9 +126,12 @@ It ends on one of these, with any note `status` would print after it:
   that needs renewing included.
 
 An image run that cannot be found or read for three minutes is said and passed
-over, and the watch goes on from `pointer`. A run started by hand names its
-commit only in its first job's log; if that cannot be read, the approval line
-says to check the commit on the run's page.
+over, and the watch goes on from `pointer`, whose limit then starts at once:
+raise `--timeout` if the approval is still to come. A failed read of the branch
+is also ridden out for three minutes before the pointer moves; any other failed
+read stops the watch. A run started by hand names its commit only in its first
+job's log; until that can be read, the approval line says to check the commit
+on the run's page.
 
 ## `exec`
 
@@ -403,7 +409,7 @@ Then the rollback run.
 | Exit | Meaning                                                                                           |
 | ---- | ------------------------------------------------------------------------------------------------- |
 | 0    | `AGREE`, `LIVE`, the exec session ran, the revert applied, or a rehearsal's `PASS` or `SKIP`      |
-| 1    | `DISAGREE`, a watch that stopped or timed out, or not exactly one task to exec into               |
+| 1    | `DISAGREE`, a watch that stopped on a fact or timed out, or not exactly one task to exec into     |
 | 2    | The exec command, the revert or a `prod` rehearsal was refused, a usage error, or `<n>` not typed |
 | 3    | A read, a tool, the login, the plugin, the exec, a one-off task or a rehearsal step failed        |
 | 4    | AWS denied a call                                                                                 |

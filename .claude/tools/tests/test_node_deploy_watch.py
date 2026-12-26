@@ -91,6 +91,15 @@ class World(FakeShell):
         self.jobs[RUN], self.pending = WAITING, ["node-prod"]
         self.runs[RUN]["status"], self.release_tag = "waiting", NEW_SHA
 
+    def moving(self) -> None:
+        """Approved, and the job that moves the branch is at work."""
+        self.jobs[RUN] = [*BUILT, job("Point prod at the commit", None, "in_progress")]
+        self.pending, self.runs[RUN]["status"] = [], "in_progress"
+
+    def fail(self, run: int = RUN) -> None:
+        self.runs[run].update(status="completed", conclusion="failure")
+        self.jobs[run] = FAILED_BUILD
+
     def approve(self) -> None:
         self.jobs[RUN], self.pending = POINTED, []
         self.runs[RUN].update(status="completed", conclusion="success")
@@ -157,7 +166,8 @@ class World(FakeShell):
         if path == f"commits/{self.env}":
             return self.pointer + "\n"
         if path.startswith("commits?"):
-            return [{"sha": NEW_SHA}, {"sha": OLD_SHA}]
+            return [{"sha": sha, "commit": {"committer": {"date": BEFORE}}}
+                    for sha in (NEW_SHA, OLD_SHA)]  # fmt: skip
         if path.startswith("git/ref/tags/"):
             known = {f"dropset-node-v{NEW}": self.release_tag,
                      f"dropset-node-v{OLD}": OLD_SHA}  # fmt: skip
@@ -276,6 +286,31 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(code, nd.EXIT_OK)
         self.assertTrue(lines[0].startswith("approval:"))
 
+    def test_the_move_under_way_is_the_pointer_step(self) -> None:
+        w = World()
+        w.approval()
+        _, lines, _ = watch(w, w.moving, nothing, w.approve, w.point, w.settle)
+        self.assertEqual([ln.split(":")[0] for ln in lines if ln[0] != " "],
+                         ["approval", "pointer", "rollout", LIVE.split(":")[0]])  # fmt: skip
+
+    def test_a_restart_begins_at_the_pointer(self) -> None:
+        w = World()
+        w.moving()
+        code, lines, _ = watch(w, w.approve, w.point, w.settle)
+        self.assertEqual(code, nd.EXIT_OK)
+        self.assertTrue(lines[0].startswith("pointer:"))
+
+    def test_a_release_landed_inside_a_group_follows_the_groups_run(self) -> None:
+        # The push's one run is at the group's last commit, not the release's.
+        w = World()
+        w.runs = {FIX_RUN: run_of(FIX_RUN, FIX_SHA, created=AFTER),
+                  FIX_RUN + 1: run_of(FIX_RUN + 1, "9" * 40, created=AFTER)}  # fmt: skip
+        w.jobs = {FIX_RUN: BUILDING, FIX_RUN + 1: BUILDING}
+        code, lines, _ = watch(w, lambda: w.point(FIX_SHA),
+                               lambda: w.settle(NEW, FIX_SHA))  # fmt: skip
+        self.assertEqual(code, nd.EXIT_OK)
+        self.assertIn(f"from {FIX_SHA[:12]}: {url(FIX_RUN)}", lines[0])
+
     def test_a_task_with_no_start_line_is_waited_for(self) -> None:
         w = pointed()
         w.settle()
@@ -340,6 +375,56 @@ class RollbackTests(unittest.TestCase):
         w.jobs[5] = POINTED
         return w
 
+    def starting(self, w: World) -> None:
+        """The run has appeared; its first job has not named the target."""
+        self.start(w)
+        w.runs[HAND_RUN]["status"], w.pending = "in_progress", []
+        w.jobs[HAND_RUN] = [job("Read the target", None, "in_progress")]
+
+    def roll_back(self, w: World, *before) -> list[str]:
+        code, lines, _ = watch(
+            w, *before, lambda: self.start(w), nothing, lambda: w.point(OLD_SHA),
+            lambda: w.settle(OLD, OLD_SHA), args=("--expect", OLD),
+        )  # fmt: skip
+        self.assertEqual(code, nd.EXIT_OK, lines)
+        return lines
+
+    def test_an_old_rejected_release_run_does_not_stop_it(self) -> None:
+        w = self.world()
+        w.runs[5]["conclusion"], w.reviews = "failure", ["rejected"]
+        w.jobs[5] = [*BUILT, job("Point prod at the commit", "failure")]
+        lines = self.roll_back(w, nothing, lambda: self.starting(w))
+        self.assertTrue(lines[0].startswith("approval:"))
+
+    def test_a_retry_is_waited_for_past_the_failed_attempt(self) -> None:
+        w = self.world()
+        self.start(w)
+        w.runs[21] = run_of(21, NEW_SHA, created=START.isoformat())
+        w.fail(21)
+        w.jobs[21] = [job("Read the target"), job("Build", "failure")]
+        self.starting(w)
+        w.hand = [HAND_RUN, 21]
+        lines = self.roll_back(w, nothing)
+        self.assertIn(url(HAND_RUN), lines[0])
+
+    def test_an_unread_target_is_asked_for_again(self) -> None:
+        w = self.world()
+        self.start(w)
+        log, w.log = w.log, NOT_FOUND
+        _, lines, minutes = watch(w, nothing, lambda: setattr(w, "log", log),
+                                  args=("--expect", OLD))  # fmt: skip
+        self.assertIn("its target could not be read", lines[1])
+        self.assertIn(f"moves prod to {OLD_SHA}", lines[3])
+        # Saying it again does not start the approval's hour again.
+        self.assertEqual(minutes, 60)
+
+    def test_the_releases_own_run_wins_over_an_unread_one(self) -> None:
+        w = World()
+        w.runs[HAND_RUN] = run_of(HAND_RUN, OLD_SHA, "waiting")
+        w.hand, w.jobs[HAND_RUN] = [HAND_RUN], [job("Read the target")]
+        _, lines, _ = watch(w)
+        self.assertIn(url(RUN), lines[0])
+
     def start(self, w: World) -> None:
         w.runs[HAND_RUN] = run_of(HAND_RUN, NEW_SHA, "waiting", created=AFTER)
         w.hand, w.pending = [HAND_RUN], ["node-prod"]
@@ -387,16 +472,19 @@ class EarlyStopTests(unittest.TestCase):
     def test_a_failed_image_run(self) -> None:
         w = World()
 
-        def fail() -> None:
-            w.runs[RUN].update(status="completed", conclusion="failure")
-            w.jobs[RUN] = FAILED_BUILD
-
-        lines = self.stopped(w, fail)
+        lines = self.stopped(w, w.fail)
         self.assertEqual(
             lines[-1],
             f"STOPPED prod {NEW}: the image run ended in failure "
             f"('Build / Build the node image'): {url(RUN)}",
         )
+
+    def test_a_run_already_failed_stops_once_nothing_replaces_it(self) -> None:
+        w = World()
+        w.fail()
+        lines = self.stopped(w)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("the image run ended in failure", lines[0])
 
     def reviewed(self, *reviews: str) -> str:
         w = World()
@@ -463,6 +551,36 @@ class EarlyStopTests(unittest.TestCase):
         self.assertIn(
             "node_deploy.py revert prod --image <newer tag> --to 6", lines[-1]
         )
+
+    def test_a_refusal_under_an_older_commits_sync_still_stops(self) -> None:
+        # The tip moved over commits that changed no watched file.
+        w = pointed()
+        w.tags[FIX_SHA] = NEW
+        w.sync("SUCCEEDED", FIX_SHA)
+        w.stack("UPDATE_COMPLETE", NEW)
+        w.refuse(NEW)
+        lines = self.stopped(w)
+        self.assertIn("node_deploy.py revert prod", lines[-1])
+
+    def test_a_refusal_the_running_task_got_past_is_waited_out(self) -> None:
+        w = pointed()
+        w.sync()
+        w.refuse(NEW)
+        refused = dict(w.replies)
+        w.settle()
+        w.sync()
+        well = dict(w.replies)
+        refused["list-tasks"] = json.dumps({"taskArns": [TASK_ARN + "-old"]})
+        for key in ("list-tasks", "describe-tasks", "logs"):
+            w.replies[key] = lambda argv, key=key: self.either(refused, well, key, argv)
+        code, _, _ = watch(w, nothing, w.settle)
+        self.assertEqual(code, nd.EXIT_OK)
+
+    @staticmethod
+    def either(refused: dict, well: dict, key: str, argv: list[str]):
+        old = "STOPPED" in argv or any(arg.endswith("-old") for arg in argv)
+        reply = (refused if old else well)[key]
+        return reply(argv) if callable(reply) else reply
 
     def test_an_earlier_deploys_refusal_is_waited_out(self) -> None:
         w = pointed()
@@ -556,6 +674,24 @@ class ReadFailureTests(unittest.TestCase):
         self.assertEqual(code, nd.EXIT_OK)
         self.assertIn("image run: not followed (the image runs failed", lines[0])
         self.assertTrue(lines[1].startswith("pointer:"))
+
+    def test_a_passing_branch_failure_is_ridden_out(self) -> None:
+        w = World()
+        w.approval()
+        code, _, _ = watch(
+            w, lambda: w.overrides.update({"commits/prod": OFFLINE}), nothing,
+            w.overrides.clear, w.approve, w.point, w.settle,
+        )  # fmt: skip
+        self.assertEqual(code, nd.EXIT_OK)
+
+    def test_a_lasting_branch_failure_stops(self) -> None:
+        w = World()
+        w.approval()
+        code, lines, minutes = watch(
+            w, lambda: w.overrides.update({"commits/prod": OFFLINE})
+        )
+        self.assertEqual((code, minutes), (nd.EXIT_ERROR, 3))
+        self.assertIn("the prod branch read failed", lines[-2])
 
     def test_one_failed_read_of_the_run_is_ridden_out(self) -> None:
         w = World()
