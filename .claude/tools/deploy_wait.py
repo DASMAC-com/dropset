@@ -25,7 +25,8 @@ drives failed.
 
 The AWS calls take ``--profile`` (default ``aws.profile`` in the dev config,
 ``dev_config.py``; an unreadable file is exit 3 before any call) and
-``--region``. A session cannot log itself in, so an expired SSO session fails
+``--region``; ``--admin`` selects ``aws.admin_profile`` for a deploy that
+creates IAM (refused when unset, ``--profile`` still wins). A session cannot log itself in, so an expired SSO session fails
 the first sync read with exit 3 rather than polling a credential error.
 """
 
@@ -313,6 +314,18 @@ def default_profile() -> str | None:
     return profile or None
 
 
+def admin_profile() -> str:
+    """``aws.admin_profile`` from the dev config, for a deploy that creates
+    IAM; refuses naming the key when it is unset."""
+    try:
+        profile = str(dev_config.get("aws.admin_profile") or "").strip()
+    except dev_config.DevConfigError as err:
+        raise WaitError(f"{err}; pass --profile") from None
+    if not profile:
+        raise WaitError("--admin needs aws.admin_profile set in the dev config")
+    return profile
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -320,6 +333,12 @@ def _parser() -> argparse.ArgumentParser:
     def common(p: argparse.ArgumentParser) -> None:
         p.add_argument("--stack", required=True, help="the Git-synced stack")
         p.add_argument("--profile", help="default: aws.profile in the dev config")
+        p.add_argument(
+            "--admin",
+            action="store_true",
+            help="a deploy that creates IAM: aws.admin_profile in place of "
+                 "aws.profile (--profile still wins)",
+        )  # fmt: skip
         p.add_argument("--region")
         p.add_argument("--interval", type=float, default=15.0)
         p.add_argument("--timeout", type=float, default=1800.0, help="per phase")
@@ -343,7 +362,10 @@ def main(argv: list[str] | None = None, waiter: Waiter | None = None) -> int:
     waiter = waiter or Waiter()
     waiter.interval, waiter.timeout = args.interval, args.timeout
     try:
-        profile = args.profile if args.profile is not None else default_profile()
+        if args.profile is not None:
+            profile = args.profile
+        else:
+            profile = admin_profile() if args.admin else default_profile()
         expect = (args.expect_sha or "").lower()
         if args.expect_sha is not None and not _is_sha_prefix(expect):
             raise WaitError(

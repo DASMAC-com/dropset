@@ -345,6 +345,37 @@ class StatusTests(unittest.TestCase):
             nd.main(["status", "prod", "--profile", "p"], deploy=deploy)
         self.assertTrue(shell.calls)
 
+    def _status_with(self, config: dict, *flags: str) -> tuple[int, FakeShell, str]:
+        shell = FakeShell()
+        deploy = nd.Deploy(nd.Names("prod"), runner=shell, deployed=lambda: True)
+        dev_config_fixture.use(self, config)
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            code = nd.main(["status", "prod", *flags], deploy=deploy)
+        return code, shell, err.getvalue()
+
+    def test_admin_selects_the_admin_profile(self) -> None:
+        _, shell, _ = self._status_with(
+            {"aws.profile": "plain", "aws.admin_profile": "adm"}, "--admin"
+        )
+        aws_calls = [c for c in shell.calls if c[0] == "aws"]
+        self.assertTrue(aws_calls)
+        self.assertTrue(all(c[-2:] == ["--profile", "adm"] for c in aws_calls))
+
+    def test_admin_with_the_key_unset_refuses_before_any_call(self) -> None:
+        code, shell, err = self._status_with({"aws.profile": "plain"}, "--admin")
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("aws.admin_profile", err)
+        self.assertEqual(shell.calls, [])
+
+    def test_an_explicit_profile_wins_over_admin(self) -> None:
+        _, shell, _ = self._status_with(
+            {"aws.admin_profile": "adm"}, "--admin", "--profile", "p"
+        )
+        aws_calls = [c for c in shell.calls if c[0] == "aws"]
+        self.assertTrue(aws_calls)
+        self.assertTrue(all(c[-2:] == ["--profile", "p"] for c in aws_calls))
+
     def test_json_gives_full_reads(self) -> None:
         code, out = run_status(FakeShell(), "--json")
         self.assertEqual(code, nd.EXIT_OK)
