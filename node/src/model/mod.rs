@@ -62,7 +62,7 @@ pub use book::{BookError, BookParts, BookSnapshot, Level, OrderRules, PoolSnapsh
     not(test),
     expect(unused_imports, reason = "built by the cost board, read by the quote")
 )]
-pub use cost::{Cost, CostSource, CostState, Costs, FeeTable};
+pub use cost::{ChainCosts, Cost, CostSource, CostState, Costs, FeeTable};
 #[expect(unused_imports, reason = "used by the adapters")]
 pub use decimal::{format_decimal, parse_amount, parse_decimal, parse_price, DecimalError};
 pub use error::AdapterError;
