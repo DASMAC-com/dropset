@@ -727,6 +727,12 @@ class CompareTest(unittest.TestCase):
         code, out = self.live(full, "--json")
         self.assertEqual(json.loads(out)["unset"], [])
 
+    def test_a_lifted_required_row_is_not_reported_unset(self) -> None:
+        text = FILE.replace("lanes = 3", "enabled = false")
+        text += '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text, "--json")
+        self.assertEqual(json.loads(out)["unset"], [])
+
     def test_required_unless_lifts_the_requirement(self) -> None:
         text = FILE.replace("lanes = 3", "enabled = false")
         text += '\n[linear]\nteam_id = "team-uuid-value"\n'

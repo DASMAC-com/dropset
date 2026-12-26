@@ -861,7 +861,9 @@ def _compare(args, root: Path, manifest: Manifest, env) -> int:
                 "desc": x.desc,
             }
             for x in lines
-            if x.status == UNSET
+            # A required row that is not MISSING is lifted by `required_unless`
+            # and is rightly absent, so only an optional row is reported.
+            if x.status == UNSET and not manifest.raw[x.key]["required"]
         ]
         # Each key set only under a retired name; `value` is null when withheld.
         extra["aliased"] = [{"old": o, "new": n, "value": v} for o, n, v in aliased]
