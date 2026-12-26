@@ -98,6 +98,20 @@ fn a_status_record_is_accepted_up_to_the_whole_bound() {
 }
 
 #[test]
+fn a_task_state_is_refused_only_by_a_full_queue_and_counted_kept() {
+    let task_state = fixtures::task_state().size();
+    let (sender, mut receiver) = small(1_000);
+    sender.send(raw_sized(1_000 - task_state));
+    sender.send_while_open(fixtures::task_state());
+    assert_eq!(sender.bytes().queued(), 1_000);
+    sender.send_while_open(fixtures::task_state());
+    assert_eq!(seq_order(&mut receiver), [1, 2]);
+    let drops = sender.drops();
+    assert_eq!((drops.dropped_raw, drops.dropped_kept), (0, 1));
+    assert_eq!(drops.dropped_bytes, task_state as u64);
+}
+
+#[test]
 fn a_chain_raw_event_is_accepted_up_to_the_whole_bound() {
     let (sender, mut receiver) = small(1_000);
     for kind in [Some(VenueKind::Chain), None] {
