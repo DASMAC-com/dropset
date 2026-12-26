@@ -2962,6 +2962,25 @@ impl Fixture {
         );
     }
 
+    /// Raise vault `sector_idx`'s inventory to `atoms` on each leg, minting
+    /// the difference into the treasuries so later payouts stay backed.
+    /// Share counts and the mark do not move, so this is a gain in value per
+    /// share of any size, without the trades that would earn it.
+    pub fn raise_inventory(&mut self, sector_idx: u32, atoms: u64) {
+        let v = self.vault(sector_idx);
+        let base_gain = atoms - v.base_atoms.get();
+        let quote_gain = atoms - v.quote_atoms.get();
+        let (base_treasury, quote_treasury) = (self.base_treasury, self.quote_treasury);
+        self.mint_leg(true, &base_treasury, base_gain);
+        self.mint_leg(false, &quote_treasury, quote_gain);
+        self.poke_base_atoms(sector_idx, atoms);
+        self.poke_vault_bytes(
+            sector_idx,
+            core::mem::offset_of!(Vault, quote_atoms),
+            &atoms.to_le_bytes(),
+        );
+    }
+
     /// Set `MarketHeader.nonce` directly. The nonce only advances one
     /// per quote/fill through normal instructions, so it can't reach
     /// `u64::MAX` in a test the honest way — poke it to drive the

@@ -4120,6 +4120,11 @@
       "code": 6068,
       "name": "InvalidMaxVaultsPerMarket",
       "msg": "max_vaults_per_market must be in 1..=MAX_VAULTS_PER_MARKET_BOUND"
+    },
+    {
+      "code": 6069,
+      "name": "HighWaterMarkSaturated",
+      "msg": "vault's high-water mark is saturated; it no longer takes outside deposits"
     }
   ],
   "types": [
