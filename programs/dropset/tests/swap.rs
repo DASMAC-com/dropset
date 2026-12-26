@@ -1730,8 +1730,8 @@ fn platform_fee_rejects_a_non_canonical_destination() {
     // derivation is what pins the destination. Prove that guard is live by
     // aiming the fee at the market's base treasury, which is a real,
     // initialized token account on the right mint but is *not* the
-    // integrator's ATA. This is the case `unsafe(dup)` on that field would
-    // otherwise have left unguarded.
+    // integrator's ATA. The treasury is also the payout's source, so the
+    // alias now fails its borrow first (`tests/duplicate_accounts.rs`).
     let mut f = Fixture::seeded(SEED_BASE, SEED_QUOTE);
     let taker = f.funded_depositor(0, 200_000);
     let integrator = f.funded_keypair(common::SIGNER_FUNDING_LAMPORTS);

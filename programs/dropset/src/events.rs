@@ -29,24 +29,25 @@ use crate::Price;
 /// `the_largest_event_fits_the_cpi_buffer` test pins it).
 pub const EVENT_CPI_BYTES: usize = 256;
 
-/// The stack storage a wincode event is written into for `emit_cpi!`'s
-/// second argument. Their fields (`Address`, `String`, `Price`) give the
-/// macro no static bound, so it cannot size a buffer of its own; the
-/// storage form keeps the event bytes off the heap. `FillEvent`, bytemuck
-/// and fixed-size, takes the one-argument form, whose buffer the event
-/// type sizes exactly.
+/// The stack storage an event carrying a `String` is written into for
+/// `emit_cpi!`'s second argument: a `String` gives the macro no static
+/// bound, so it cannot size a buffer of its own. Every other event takes the
+/// one-argument form, whose stack buffer the event type sizes exactly, and
+/// which measured cheaper. The macro bounds an address only when it is
+/// spelled `anchor_lang::Address`, so the fields here are; a bare `Address`
+/// leaves its event unbounded.
 pub type EventCpiBytes = anchor_lang::FixedVec<u8, EVENT_CPI_BYTES>;
 
 /// Emitted by `create_vault`.
 #[event]
 pub struct CreateVaultEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub sector_idx: u32,
     /// The occupying vault's `Vault::seq`. `(market, sector_idx, vault_seq)`
     /// identifies a vault across sector reuse; `sector_idx` alone does not.
     pub vault_seq: u64,
-    pub leader: Address,
-    pub quote_authority: Address,
+    pub leader: anchor_lang::Address,
+    pub quote_authority: anchor_lang::Address,
     pub perf_fee_rate: u32,
     pub min_leader_share: u32,
     pub allow_outside_depositors: bool,
@@ -60,12 +61,12 @@ pub struct CreateVaultEvent {
 /// to the free DLL instead. See the spec's **CloseVault**.
 #[event]
 pub struct CloseVaultEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub sector_idx: u32,
     /// The occupying vault's `Vault::seq`. `(market, sector_idx, vault_seq)`
     /// identifies a vault across sector reuse; `sector_idx` alone does not.
     pub vault_seq: u64,
-    pub leader: Address,
+    pub leader: anchor_lang::Address,
     /// Active-DLL length after the move.
     pub active_count_after: u32,
     /// The name the close blanked (and unlocked); empty when it was unset.
@@ -78,12 +79,12 @@ pub struct CloseVaultEvent {
 /// but are inert. See the spec's **FreezeVault**.
 #[event]
 pub struct FreezeVaultEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub sector_idx: u32,
     /// The occupying vault's `Vault::seq`. `(market, sector_idx, vault_seq)`
     /// identifies a vault across sector reuse; `sector_idx` alone does not.
     pub vault_seq: u64,
-    pub leader: Address,
+    pub leader: anchor_lang::Address,
     /// The name the freeze blanked (and locked); empty when it was unset.
     pub name: String,
 }
@@ -93,12 +94,12 @@ pub struct FreezeVaultEvent {
 /// no-op. See the spec's **SetVaultName**.
 #[event]
 pub struct SetVaultNameEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub sector_idx: u32,
     /// The occupying vault's `Vault::seq`. `(market, sector_idx, vault_seq)`
     /// identifies a vault across sector reuse; `sector_idx` alone does not.
     pub vault_seq: u64,
-    pub leader: Address,
+    pub leader: anchor_lang::Address,
     pub old_name: String,
     pub new_name: String,
 }
@@ -108,12 +109,12 @@ pub struct SetVaultNameEvent {
 /// **OverrideVaultName**.
 #[event]
 pub struct OverrideVaultNameEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub sector_idx: u32,
     /// The occupying vault's `Vault::seq`. `(market, sector_idx, vault_seq)`
     /// identifies a vault across sector reuse; `sector_idx` alone does not.
     pub vault_seq: u64,
-    pub admin: Address,
+    pub admin: anchor_lang::Address,
     /// The lock state written: `true` refuses the leader's `set_vault_name`.
     pub lock: bool,
     pub old_name: String,
@@ -127,14 +128,14 @@ pub struct OverrideVaultNameEvent {
 /// the spec's **SetLeader**.
 #[event]
 pub struct SetLeaderEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub sector_idx: u32,
     /// The occupying vault's `Vault::seq`. `(market, sector_idx, vault_seq)`
     /// identifies a vault across sector reuse; `sector_idx` alone does not.
     pub vault_seq: u64,
-    pub old_leader: Address,
-    pub new_leader: Address,
-    pub quote_authority: Address,
+    pub old_leader: anchor_lang::Address,
+    pub new_leader: anchor_lang::Address,
+    pub quote_authority: anchor_lang::Address,
 }
 
 /// Emitted by `set_quote_authority` when a leader rotates a vault's quoting
@@ -149,14 +150,14 @@ pub struct SetLeaderEvent {
 /// **SetQuoteAuthority**.
 #[event]
 pub struct SetQuoteAuthorityEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub sector_idx: u32,
     /// The occupying vault's `Vault::seq`. `(market, sector_idx, vault_seq)`
     /// identifies a vault across sector reuse; `sector_idx` alone does not.
     pub vault_seq: u64,
-    pub leader: Address,
-    pub old_authority: Address,
-    pub new_authority: Address,
+    pub leader: anchor_lang::Address,
+    pub old_authority: anchor_lang::Address,
+    pub new_authority: anchor_lang::Address,
 }
 
 /// Emitted by `set_perf_fee_rate` when a leader retunes a vault's
@@ -166,12 +167,12 @@ pub struct SetQuoteAuthorityEvent {
 /// so `old_rate != new_rate`. See the spec's **SetPerfFeeRate**.
 #[event]
 pub struct SetPerfFeeRateEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub sector_idx: u32,
     /// The occupying vault's `Vault::seq`. `(market, sector_idx, vault_seq)`
     /// identifies a vault across sector reuse; `sector_idx` alone does not.
     pub vault_seq: u64,
-    pub leader: Address,
+    pub leader: anchor_lang::Address,
     /// Rate in ppm before the change.
     pub old_rate: u32,
     /// Rate in ppm after the change.
@@ -183,7 +184,7 @@ pub struct SetPerfFeeRateEvent {
 /// **SetMinLeaderShare**.
 #[event]
 pub struct SetMinLeaderShareEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub sector_idx: u32,
     /// The occupying vault's `Vault::seq`. `(market, sector_idx, vault_seq)`
     /// identifies a vault across sector reuse; `sector_idx` alone does not.
@@ -198,9 +199,9 @@ pub struct SetMinLeaderShareEvent {
 /// **SetMarketFeeConfig** and **Account lifecycle and rent reclamation**.
 #[event]
 pub struct SetMarketFeeConfigEvent {
-    pub market: Address,
-    pub mint: Address,
-    pub token_program: Address,
+    pub market: anchor_lang::Address,
+    pub mint: anchor_lang::Address,
+    pub token_program: anchor_lang::Address,
     pub atoms: u64,
 }
 
@@ -214,8 +215,8 @@ pub struct SetMarketFeeConfigEvent {
 /// and **Account lifecycle and rent reclamation**.
 #[event]
 pub struct SetDefaultFeeConfigEvent {
-    pub mint: Address,
-    pub token_program: Address,
+    pub mint: anchor_lang::Address,
+    pub token_program: anchor_lang::Address,
     pub atoms: u64,
 }
 
@@ -225,7 +226,7 @@ pub struct SetDefaultFeeConfigEvent {
 /// See the spec's **SetTakerFee**.
 #[event]
 pub struct SetTakerFeeEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub taker_fee: u16,
 }
 
@@ -241,9 +242,9 @@ pub struct SetTakerFeeEvent {
 /// spec's **Fee model → Residual sweep**.
 #[event]
 pub struct SweepResidualEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     /// Leg swept — one of the market's two mints.
-    pub mint: Address,
+    pub mint: anchor_lang::Address,
     /// Token account the residual was paid to. Recorded because it is the
     /// one account the caller chooses freely — every other account on the
     /// instruction is pinned by a constraint — so it is the one term of
@@ -251,7 +252,7 @@ pub struct SweepResidualEvent {
     ///
     /// Named to match the two close-payout instructions, which pay out to
     /// a `token_recipient` of exactly this kind.
-    pub token_recipient: Address,
+    pub token_recipient: anchor_lang::Address,
     /// `treasury.amount` read before the transfer.
     pub treasury_amount: u64,
     /// `Σ vault.<leg>_atoms` over every sector in the slab.
@@ -277,9 +278,9 @@ pub struct SweepResidualEvent {
 /// reading state that no longer exists.
 #[event]
 pub struct CloseMarketTreasuryEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     /// Leg closed — one of the market's two mints.
-    pub mint: Address,
+    pub mint: anchor_lang::Address,
     /// `true` when `mint` is the market's base leg. Carried explicitly
     /// because the market account is closed moments later, so a consumer
     /// cannot re-derive the leg from chain state afterwards.
@@ -288,9 +289,9 @@ pub struct CloseMarketTreasuryEvent {
     /// `drained` less any transfer fee the mint withheld in transit, so on
     /// a Token-2022 transfer-fee mint the credit is smaller than the debit
     /// recorded below.
-    pub token_recipient: Address,
+    pub token_recipient: anchor_lang::Address,
     /// Address the treasury's rent lamports were paid to.
-    pub rent_recipient: Address,
+    pub rent_recipient: anchor_lang::Address,
     /// `treasury.amount` read immediately before the drain — every atom
     /// that left, protocol revenue and residual alike.
     pub drained: u64,
@@ -323,13 +324,13 @@ pub struct CloseMarketTreasuryEvent {
 pub struct CloseRegistryFeeVaultEvent {
     /// Mint of the fee vault closed — the discriminator across a
     /// registry's several historical fee ATAs.
-    pub fee_mint: Address,
+    pub fee_mint: anchor_lang::Address,
     /// Token account the drain was aimed at. As on the market-treasury
     /// event, what it received is `collected` less any transfer fee the
     /// mint withheld in transit.
-    pub token_recipient: Address,
+    pub token_recipient: anchor_lang::Address,
     /// Address the fee vault's rent lamports were paid to.
-    pub rent_recipient: Address,
+    pub rent_recipient: anchor_lang::Address,
     /// `fee_vault.amount` read immediately before the drain: the fees this
     /// vault accumulated over its life, plus anything sent to it
     /// unsolicited. The registry tracks no per-mint counter to split those
@@ -346,7 +347,7 @@ pub struct CloseRegistryFeeVaultEvent {
 /// much any router may skim — worth an indexable record of its own.
 #[event]
 pub struct SetMaxPlatformFeeEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub max_platform_fee: u16,
 }
 
@@ -380,12 +381,12 @@ pub struct SetMaxVaultsPerMarketEvent {
 /// Emitted by `deposit` after share accounting + basis math.
 #[event]
 pub struct DepositEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub sector_idx: u32,
     /// The occupying vault's `Vault::seq`. `(market, sector_idx, vault_seq)`
     /// identifies a vault across sector reuse; `sector_idx` alone does not.
     pub vault_seq: u64,
-    pub depositor: Address,
+    pub depositor: anchor_lang::Address,
     pub is_leader: bool,
     pub is_seeding: bool,
     pub base_in: u64,
@@ -400,12 +401,12 @@ pub struct DepositEvent {
 /// Emitted by `withdraw` after share burn + basis crystallization.
 #[event]
 pub struct WithdrawEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub sector_idx: u32,
     /// The occupying vault's `Vault::seq`. `(market, sector_idx, vault_seq)`
     /// identifies a vault across sector reuse; `sector_idx` alone does not.
     pub vault_seq: u64,
-    pub depositor: Address,
+    pub depositor: anchor_lang::Address,
     pub is_leader: bool,
     pub shares_in: u64,
     pub base_out: u64,
@@ -424,7 +425,7 @@ pub struct WithdrawEvent {
 /// touches `Realize`, so swap does not emit this.
 #[event]
 pub struct RealizeEvent {
-    pub market: Address,
+    pub market: anchor_lang::Address,
     pub sector_idx: u32,
     /// The occupying vault's `Vault::seq`. `(market, sector_idx, vault_seq)`
     /// identifies a vault across sector reuse; `sector_idx` alone does not.
@@ -476,10 +477,10 @@ impl RealizeEvent {
 /// still renders the wrappers as integers.
 #[event(bytemuck)]
 pub struct FillEvent {
-    pub market: Address,
-    pub taker: Address,
-    pub leader: Address,
-    pub quote_authority: Address,
+    pub market: anchor_lang::Address,
+    pub taker: anchor_lang::Address,
+    pub leader: anchor_lang::Address,
+    pub quote_authority: anchor_lang::Address,
     pub sector_idx: PodU32,
     pub level_idx: PodU32,
     /// The filled vault's `Vault::seq`. `(market, sector_idx, vault_seq)`
@@ -549,13 +550,13 @@ const _: () = assert!(core::mem::offset_of!(FillEvent, _reserved) == 210);
 /// transfer from raw inner instructions.
 #[event]
 pub struct PlatformFeeEvent {
-    pub market: Address,
-    pub taker: Address,
+    pub market: anchor_lang::Address,
+    pub taker: anchor_lang::Address,
     /// Owner of the destination token account — the integrator being paid.
-    pub fee_authority: Address,
+    pub fee_authority: anchor_lang::Address,
     /// Mint the fee was paid in: the swap's **output** leg (base on a Buy,
     /// quote on a Sell), so a consumer needn't re-derive it from `side`.
-    pub mint: Address,
+    pub mint: anchor_lang::Address,
     /// Atoms transferred, after the taker fee and rounded down.
     pub atoms: u64,
     /// The rate the caller declared, in bps — recorded alongside `atoms`

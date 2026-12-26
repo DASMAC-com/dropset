@@ -411,9 +411,9 @@ fn a_one_atom_sell_ends_the_walk() {
 /// market's maximum platform fee, so the heap also holds the fee's ATA
 /// create, its transfer and its `PlatformFeeEvent` after the capped legs —
 /// the most a take allocates. Before the cap the same take aborted on the
-/// heap at its seventeenth leg. With the cap edited for a one-off
-/// measurement, this take completed at 20 legs and faulted at 21 (fee-free,
-/// 23 and 24), which is what sizes the cap at 19.
+/// heap at its seventeenth leg. The emission now writes each event on the
+/// stack, so the heap no longer sizes the cap; compute does (see
+/// `MAX_LEGS_PER_SWAP`).
 ///
 /// First the same take soft-reverts at the cap (a `min_out` no fill can
 /// meet): it must restore every leg it touched and transfer nothing.
@@ -481,24 +481,24 @@ fn a_whole_book_take_on_a_fully_flipped_book_stops_at_the_leg_cap() {
 }
 
 /// Ceiling on the fee-bearing full-flip take at the leg cap. It measures
-/// 236.5k CU; the ceiling keeps about two legs (~6.5k CU each) of slack.
+/// 234.0k CU; the ceiling keeps about two legs (~9k CU each) of slack.
 const FULL_FLIP_TAKE_CU: u64 = 250_000;
 
 /// Floor on the legs a cold take completes within what a bare `swap` gets
 /// with no budget instruction, for a caller that sends none; the taker bot
 /// and the TUI send [`SWAP_COMPUTE_UNIT_LIMIT`]. Only a take that clears
 /// most of the book runs past it.
-/// Fifteen fit on either side as measured, the sixteenth crossing 200k; the
-/// floor keeps one leg (~6k CU) of slack for program changes. The reading is
+/// Eleven fit on either side as measured, the twelfth crossing 200k; the
+/// floor keeps one leg (~9k CU) of slack for program changes. The reading is
 /// the least the swap's four ATA searches can cost, because
 /// [`ten_vault_book`] grinds its keys: when fixture keys were random, those
 /// searches swung a cold take by 11k CU or more between runs, and the floor
 /// drew 13 legs on a bad one.
-const DEFAULT_BUDGET_LEGS: usize = 14;
+const DEFAULT_BUDGET_LEGS: usize = 10;
 
 /// Ceiling on a cold take that strands one atom one leg short of the cap,
-/// where the atom, not the cap, must end the walk. It measures 213.3k (buy)
-/// and 213.6k (sell) CU; were the atom to walk the rest of the book
+/// where the atom, not the cap, must end the walk. It measures 205.9k CU
+/// on either side; were the atom to walk the rest of the book
 /// instead, the 60-odd entries a side has left would add ~2.4k CU each,
 /// well past this.
 const STRANDED_TAKE_CU: u64 = 300_000;
@@ -647,30 +647,75 @@ fn cold_take_to_the_leg_cap(side: u8) -> ColdCeiling {
 const DUST_BASE: u64 = 6_400;
 const DUST_QUOTE: u64 = 64_000;
 
-/// Two dust-quoting vaults priced ahead of every honest level put sixteen
-/// dust legs at the front of every Buy's walk — the count one such vault
-/// reaches alone once its bids have flipped (eight own asks plus eight
-/// flipped bids). Before the leg cap and the compact leg records, a Buy
-/// with a real budget filled the sixteen and aborted on the heap at the
-/// seventeenth, so every taker failed; now it walks through them into the
-/// honest vault and settles.
+/// One dust-quoting vault priced ahead of every honest level puts its eight
+/// asks at the front of every Buy's walk, fewer than the leg cap, so the take
+/// walks through them into the honest vault and settles, the honest vault
+/// supplying the fill.
 #[test]
-fn an_honest_take_walks_past_a_sixteen_leg_dust_prefix() {
+fn an_honest_take_walks_past_one_dust_vaults_asks() {
+    let (f, fills) = dust_prefix_take(1);
+    let base_from = |honest: bool| -> u64 {
+        fills
+            .iter()
+            .filter(|e| (e.sector_idx.get() == 0) == honest)
+            .map(|e| e.fill_base.get())
+            .sum()
+    };
+    let dust_legs = fills.iter().filter(|e| e.sector_idx.get() != 0).count();
+    println!(
+        "take past one dust vault: {} legs, {dust_legs} of them dust, {} base from \
+         the dust and {} from the honest vault",
+        fills.len(),
+        base_from(false),
+        base_from(true)
+    );
+    assert_eq!(dust_legs, N_LEVELS, "every dust ask fills first");
+    assert!(fills.len() > dust_legs, "the take reaches the honest vault");
+    assert!(
+        base_from(true) > 10 * base_from(false),
+        "the honest vault, not the dust, supplies the fill"
+    );
+    assert_custody(&f, 1);
+}
+
+/// The cap's known limit, pinned: sixteen dust entries ahead of the book,
+/// the count one vault reaches alone once its bids flip (eight own asks plus
+/// eight flipped bids) and two vaults' asks reach here, outnumber the
+/// [`MAX_LEGS_PER_SWAP`] legs a take fills. The take fills the cap with dust
+/// and settles without reaching the honest vault: it never aborts and the
+/// taker keeps the rest of the budget, but gets no useful fill. A cap of
+/// seventeen or more walks past them; see `MAX_LEGS_PER_SWAP`.
+#[test]
+fn a_sixteen_entry_dust_prefix_fills_the_cap_with_dust() {
+    let (f, fills) = dust_prefix_take(2);
+    let dust_legs = fills.iter().filter(|e| e.sector_idx.get() != 0).count();
+    println!(
+        "take into a sixteen-entry dust prefix: {} legs, {dust_legs} of them dust",
+        fills.len()
+    );
+    assert_eq!(
+        fills.len(),
+        MAX_LEGS_PER_SWAP as usize,
+        "the take stops at the cap"
+    );
+    assert_eq!(dust_legs, fills.len(), "every leg is dust");
+    assert_custody(&f, 1);
+}
+
+/// An honest vault at sector 0 and `hostile` dust-quoting vaults priced
+/// from a reference ~8% below it, so all their asks sort first, then a Buy
+/// with a real budget: the fixture and the take's fills.
+fn dust_prefix_take(hostile: usize) -> (Fixture, Vec<FillEvent>) {
     let ladder: Vec<(u32, u16, u32)> = (0..N_LEVELS as u32)
         .map(|i| ((i + 1) * 1_000, 1_200, u32::MAX))
         .collect();
     let profile = ladder_profile(&ladder, &ladder);
     let mut f = Fixture::bootstrap();
     let auth = f.authority.insecure_clone();
-    // Sector 0 is the honest vault; sectors 1 and 2 quote dust from a
-    // reference ~8% below it, so all sixteen of their asks sort first.
     let honest = Price::encode(10_850_000, 0).unwrap().as_u32();
-    let hostile = Price::encode(10_000_000, 0).unwrap().as_u32();
-    let vaults = [
-        (honest, SEED_BASE, SEED_QUOTE),
-        (hostile, DUST_BASE, DUST_QUOTE),
-        (hostile, DUST_BASE, DUST_QUOTE),
-    ];
+    let dust = Price::encode(10_000_000, 0).unwrap().as_u32();
+    let vaults = core::iter::once((honest, SEED_BASE, SEED_QUOTE))
+        .chain(core::iter::repeat_n((dust, DUST_BASE, DUST_QUOTE), hostile));
     for (i, (reference, base, quote)) in (0u32..).zip(vaults) {
         let leader = f.funded_keypair(10 * common::SIGNER_FUNDING_LAMPORTS);
         f.create_vault(0, auth.pubkey(), false, leader.pubkey())
@@ -682,32 +727,10 @@ fn an_honest_take_walks_past_a_sixteen_leg_dust_prefix() {
         f.svm.expire_blockhash();
     }
     let taker = f.funded_depositor(20_000_000, 50_000_000);
-
     let buy = f.swap_ix(&taker.pubkey(), BUY, 5_000_000, Price::INFINITY.as_u32(), 1);
     let meta = send_at_max_cu(&mut f, &taker, buy).expect("the take settles");
     let fills = common::events::fills(&meta);
-    let base_from = |honest: bool| -> u64 {
-        fills
-            .iter()
-            .filter(|e| (e.sector_idx.get() == 0) == honest)
-            .map(|e| e.fill_base.get())
-            .sum()
-    };
-    let dust_legs = fills.iter().filter(|e| e.sector_idx.get() != 0).count();
-    println!(
-        "take past a dust prefix: {} legs, {dust_legs} of them dust, {} base from \
-         the dust and {} from the honest vault",
-        fills.len(),
-        base_from(false),
-        base_from(true)
-    );
-    assert_eq!(dust_legs, 2 * N_LEVELS, "every dust ask fills first");
-    assert!(fills.len() > dust_legs, "the take reaches the honest vault");
-    assert!(
-        base_from(true) > 10 * base_from(false),
-        "the honest vault, not the dust, supplies the fill"
-    );
-    assert_custody(&f, 1);
+    (f, fills)
 }
 
 /// Build a fully flipped `vaults`-vault book on `fixture` and take it with
@@ -730,31 +753,17 @@ fn take_a_flipped_book(
     })
 }
 
-/// Vaults past ten that the fee-free take at the leg cap still fits on the
-/// default heap: it fits twelve and faults at thirteen. Each vault adds its
-/// ~640 B book reservation, so this pins the headroom in book bytes, the
-/// one heap load a test can add without editing the cap. With the fee, the
-/// take fits ten and faults at eleven
-/// ([`a_heap_frame_request_raises_the_heap_bound`]), under 640 B of
-/// headroom, which agrees with the earlier one-off measurement with the cap
-/// edited (20 legs fit with the fee and 21 fault: 570 to 1,140 B). Without
-/// the fee the two disagree: that measurement's 23 legs imply about 2.3 KiB
-/// of headroom, more than these vault counts allow (under 1.9 KiB), so
-/// either a vault costs the heap more than a leg's ~570 B or the fee-free
-/// cap-edit figure has gone stale.
-const FEE_FREE_HEADROOM_VAULTS: u32 = 2;
-
-/// The leg cap's fee-free heap margin, pinned in vaults: the fee-free take
-/// at the cap completes [`FEE_FREE_HEADROOM_VAULTS`] vaults past ten. A
-/// margin in legs cannot be asserted without editing `MAX_LEGS_PER_SWAP`,
-/// a program constant. This pin is independent of the fee-bearing take's,
-/// which holds ten vaults and none more; neither is shown to fail first.
+/// The fee-bearing take at the leg cap fits the default 32 KiB heap on the
+/// deepest flipped book a test can build, [`HEAP_PROBE_MAX_VAULTS`]. The
+/// emission writes each event on the stack, so the heap no longer bounds the
+/// cap; compute does (see `MAX_LEGS_PER_SWAP`). `make program-heap-probe`
+/// reports where the heap stands.
 #[test]
-fn the_take_at_the_leg_cap_keeps_its_heap_headroom() {
-    let vaults = VAULTS + FEE_FREE_HEADROOM_VAULTS;
-    let (legs, cu) = take_a_flipped_book(Fixture::bootstrap_first_bump(), vaults, false, None)
-        .unwrap_or_else(|e| panic!("the fee-free take on {vaults} vaults faulted: {e}"));
-    println!("fee-free take at the cap over {vaults} flipped vaults: {legs} legs, {cu} CU");
+fn the_take_at_the_leg_cap_fits_the_default_heap() {
+    let vaults = HEAP_PROBE_MAX_VAULTS;
+    let (legs, cu) = take_a_flipped_book(Fixture::bootstrap_first_bump(), vaults, true, None)
+        .unwrap_or_else(|e| panic!("the fee-bearing take on {vaults} vaults faulted: {e}"));
+    println!("fee-bearing take at the cap over {vaults} flipped vaults: {legs} legs, {cu} CU");
     assert_eq!(
         legs, MAX_LEGS_PER_SWAP as usize,
         "the take stops at the cap"
@@ -783,39 +792,44 @@ fn a_take_at_the_leg_cap_completes_on_a_token_2022_leg() {
     );
 }
 
-/// Ceiling on the Token-2022 take at the cap. It measures 245.9k CU; its
+/// Ceiling on the Token-2022 take at the cap. It measures 243.4k CU; its
 /// taker and mints are not ground to first-bump ATAs (the grind knows only
 /// SPL-token legs), so the reading is fixed by the test's keys rather than
 /// the least its searches can cost. The ceiling keeps about two legs of
 /// slack.
 const TOKEN_2022_TAKE_CU: u64 = 260_000;
 
+/// Vaults on the book, none flipped, whose take outgrows the default heap: the
+/// book reserves ~640 B a vault, so the reservation alone passes 32 KiB short
+/// of this count.
+const HEAP_BOUND_VAULTS: u32 = 60;
+
 /// A `RequestHeapFrame` raises the program's heap bound. The installed
 /// allocator (Pinocchio's `default_allocator!`, which Anchor v2 installs)
 /// ends at the 256 KiB maximum frame rather than the 32 KiB default, so an
 /// allocation past the default frame faults only because the VM has not
-/// mapped it, and a frame request maps it. The fee-bearing take at the cap
-/// on eleven vaults faults at the default frame's end; behind a 256 KiB
-/// request the same take completes, and measured so up to seventeen.
+/// mapped it, and a frame request maps it. The fee-bearing take on a
+/// [`HEAP_BOUND_VAULTS`]-vault book faults at the default frame's end; behind
+/// a 256 KiB request the same take completes.
 #[test]
 fn a_heap_frame_request_raises_the_heap_bound() {
-    let vaults = VAULTS + 1;
-    let err = take_a_flipped_book(Fixture::bootstrap_first_bump(), vaults, true, None)
-        .expect_err("the fee-bearing take on eleven vaults outgrows the default heap");
+    let take = |heap_bytes: Option<u32>| {
+        let (mut f, taker) = vault_book(Fixture::bootstrap_first_bump(), HEAP_BOUND_VAULTS);
+        whole_balance_take(&mut f, &taker, BUY, true, heap_bytes)
+    };
+    let err = take(None).expect_err("the take on the deep book outgrows the default heap");
     // The heap region is the VM's `MM_HEAP_START`, 0x3_0000_0000.
     assert!(
         err.contains("Access violation") && err.contains("at address 0x3000"),
         "a heap fault, not {err}"
     );
-    let (legs, cu) = take_a_flipped_book(
-        Fixture::bootstrap_first_bump(),
-        vaults,
-        true,
-        Some(MAX_HEAP_FRAME_BYTES),
-    )
-    .unwrap_or_else(|e| panic!("the take behind a 256 KiB frame faulted: {e}"));
+    let meta = take(Some(MAX_HEAP_FRAME_BYTES))
+        .unwrap_or_else(|e| panic!("the take behind a 256 KiB frame faulted: {e}"));
+    let legs = common::events::fills(&meta).len();
     println!(
-        "fee-bearing take on {vaults} vaults behind a 256 KiB heap frame: {legs} legs, {cu} CU"
+        "fee-bearing take on {HEAP_BOUND_VAULTS} vaults behind a 256 KiB heap frame: {legs} \
+         legs, {} CU",
+        meta.compute_units_consumed
     );
     assert_eq!(
         legs, MAX_LEGS_PER_SWAP as usize,
@@ -826,7 +840,7 @@ fn a_heap_frame_request_raises_the_heap_bound() {
 /// Vault counts the heap probe measures past ten: a book's ~640 B
 /// reservation per vault spreads them, so a build's peak shows at one count
 /// or another whichever side of the default heap it falls.
-const HEAP_PROBE_VAULTS: [u32; 3] = [VAULTS + 1, VAULTS + 6, HEAP_PROBE_MAX_VAULTS];
+const HEAP_PROBE_VAULTS: [u32; 2] = [VAULTS + 1, HEAP_PROBE_MAX_VAULTS];
 
 /// The most vaults the heap probe builds a book over: [`flip_every_bid`]
 /// flips a level with one sell taking a leg a vault, which the leg cap
@@ -881,19 +895,19 @@ fn heap_high_water_of_the_take_at_the_leg_cap() {
     }
 }
 
-/// Ceiling on [`worst_take`]. It measures 491.9k CU: 128 skipped dust
-/// entries and 19 filled legs with the platform fee, on a book every vault
+/// Ceiling on [`worst_take`]. It measures 489.4k CU: 128 skipped dust
+/// entries and 13 filled legs with the platform fee, on a book every vault
 /// of which has already flushed (a flush would reset the flipped entries).
 const WORST_TAKE_CU: u64 = 510_000;
 
-/// Ceiling on [`own_side_dust_take`], which measures 329.0k CU: ten
+/// Ceiling on [`own_side_dust_take`], which measures 350.8k CU: ten
 /// vaults flushed, 72 dust bids skipped and eight legs filled.
-const OWN_SIDE_DUST_TAKE_CU: u64 = 345_000;
+const OWN_SIDE_DUST_TAKE_CU: u64 = 365_000;
 
 /// The take that skips the most entries on its way to the leg cap, still
 /// under the limit clients send ahead of a bare `swap`. It is not the
 /// costliest shape: nine hostile vaults ahead of one honest one skip 144
-/// entries and fill 16 legs for more
+/// entries and fill as many legs for more
 /// ([`the_nine_hostile_vault_take_fits_the_swap_compute_budget`]).
 #[test]
 fn the_worst_take_fits_the_swap_compute_budget() {
@@ -962,7 +976,11 @@ fn the_nine_hostile_vault_take_fits_the_swap_compute_budget() {
              skipped, {legs} legs filled with the fee, {cu} CU"
         );
         assert_eq!(dust_resting, 2 * N_LEVELS * 9, "every hostile entry rests");
-        assert_eq!(legs, 2 * N_LEVELS, "the honest vault's every entry fills");
+        assert_eq!(
+            legs,
+            (2 * N_LEVELS).min(MAX_LEGS_PER_SWAP as usize),
+            "the honest vault's entries fill to the cap"
+        );
         assert_eq!(honest, legs, "every dust entry is skipped, none filled");
         assert!(
             cu < NINE_HOSTILE_TAKE_CU && cu < u64::from(SWAP_COMPUTE_UNIT_LIMIT),
@@ -972,8 +990,8 @@ fn the_nine_hostile_vault_take_fits_the_swap_compute_budget() {
     }
 }
 
-/// Ceiling on [`nine_hostile_take`], which measures 505.0k CU bare and
-/// 506.6k behind the client heap frame, the costliest SPL-token take.
+/// Ceiling on [`nine_hostile_take`], which measures 521.3k CU bare and
+/// 522.6k behind the client heap frame, the costliest SPL-token take.
 const NINE_HOSTILE_TAKE_CU: u64 = 525_000;
 
 /// Both dust shapes behind the client heap frame on every Token-2022 leg
@@ -1023,15 +1041,17 @@ fn the_dust_takes_on_token_2022_legs_fit_the_limit() {
 }
 
 /// Ceiling on [`token_2022_dust_take`]. Its costliest reading is the
-/// nine-hostile take on a fee-bearing quote leg, 529.9k CU, 20.1k under
-/// [`SWAP_COMPUTE_UNIT_LIMIT`]; the others run 500.3k to 523.5k. The keys
+/// nine-hostile take on a fee-bearing quote leg, 546.1k CU, 3.9k under
+/// [`SWAP_COMPUTE_UNIT_LIMIT`], the reading `MAX_LEGS_PER_SWAP` is sized
+/// to; the others run 497.5k to 539.6k. So the limit, not slack, sets this
+/// ceiling. The keys
 /// are not ground, so a reading carries whatever rejected ATA bumps they
 /// draw at 1,500 CU each: the plain quote-leg take on eight hostile
 /// vaults read 513.8k on another key draw. No transfer hook can add to
 /// it, whenever its program is set: the leg CPIs pass `transfer_checked`
 /// its four accounts and no hook's extra accounts, so Token-2022 refuses
 /// a hooked transfer (`token_2022_extensions.rs`).
-const TOKEN_2022_DUST_TAKE_CU: u64 = 545_000;
+const TOKEN_2022_DUST_TAKE_CU: u64 = 549_000;
 
 /// Nine hostile vaults' dust on the side a Sell walks costs the take a
 /// skip each, and the take still settles against the honest vault.
@@ -1161,7 +1181,7 @@ fn own_side_dust_take() -> DustTake {
 /// hostile vaults, each with both bid-side counters of every level at one
 /// atom (own bids, plus asks bought one atom each so they flip to one-atom
 /// bids), ahead of two honest vaults flipped the same way. A Sell skips the
-/// 128 dust entries, then fills 19 legs on the honest vaults, behind a
+/// 128 dust entries, then fills the cap's legs on the honest vaults, behind a
 /// `RequestHeapFrame` for `heap_bytes` when given.
 fn worst_take(heap_bytes: Option<u32>) -> DustTake {
     let mut f = Fixture::bootstrap_first_bump();

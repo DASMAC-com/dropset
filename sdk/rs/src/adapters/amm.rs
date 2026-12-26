@@ -613,7 +613,7 @@ pub(crate) mod tests {
         let asks = [(10_000_000u32, 1_000u64); 8];
         let amm = localnet(&ask_market(&[&asks, &asks, &asks]));
         let cap = u64::from(crate::matching::MAX_LEGS_PER_SWAP);
-        assert_eq!(cap, 19, "the leg cap the program enforces");
+        assert_eq!(cap, 13, "the leg cap the program enforces");
 
         let q = amm.quote(&buy(cap * 1_000)).unwrap();
         assert_eq!(q.in_amount, cap * 1_000, "exactly the cap fills whole");

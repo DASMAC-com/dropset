@@ -550,10 +550,10 @@
     {
       "amount_in": 3000000,
       "expected": {
-        "fee_amount": 19,
-        "in_amount": 20881,
-        "legs": 19,
-        "out_amount": 18981,
+        "fee_amount": 13,
+        "in_amount": 14248,
+        "legs": 13,
+        "out_amount": 12987,
         "platform_fee_amount": 0
       },
       "limit_price_bits": 4294967295,

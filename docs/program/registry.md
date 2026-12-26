@@ -29,27 +29,27 @@ The per-market cap on vault count (`max_vaults_per_market`) is set by the cost
 to reconstruct the ephemeral order book during each take and can be tuned across
 the protocol's lifecycle, via `SetMaxVaultsPerMarket`, as CU budgets and runtime
 performance evolve; its bound is today's default of ten. A take's cost is the
-entries it visits: the legs it fills, at most `MAX_LEGS_PER_SWAP` (19), plus the
+entries it visits: the legs it fills, at most `MAX_LEGS_PER_SWAP` (13), plus the
 entries it skips. It ends its walk once its own remainder is a single unfillable
 atom, so a dust taker no longer walks the book, but an entry whose level or
 vault cap prices to zero input is still skipped. A bare `swap` gets 200k CU with
-no budget instruction: a cold take fits fifteen legs in it and the sixteenth
+no budget instruction: a cold take fits eleven legs in it and the twelfth
 crosses it, so no take at the leg cap fits, and every take the default cap of
 ten vaults allows must fit the one static limit the taker bot and the TUI's swap
 probe send ahead of a bare `swap`. Tests in `programs/dropset/tests/flip.rs` pin
 each case under a ceiling, so raising the cap means re-measuring there first —
-including the leg cap, a heap bound that falls by about one leg per vault past
-ten (see **Order matching** → **Implementation notes — heap and capacity**).
+including the leg cap, which is sized to that limit (see **Order matching** →
+**Implementation notes — heap and capacity**).
 
 The measured figures, each the same on every run because the test
 fixture's keys are fixed per test: the fee-bearing take at the leg cap on
-a fully flipped ten-vault book costs 236.5k CU, 245.9k on a Token-2022
+a fully flipped ten-vault book costs 234.0k CU, 243.4k on a Token-2022
 quote leg. The dust takes skip one-atom entries (guard 1f) on a book
 already flushed (a flush resets flipped entries), then fill with the
 platform fee. Eight hostile vaults ahead of two honest ones: 128 skips and
-19 legs, 491.9k. Nine hostile vaults ahead of one honest one: 144 skips and
-16 legs, 505.0k. Nine vaults quoting one-atom bids ahead of one honest
-vault on a cold book cost a Sell 329.0k. Each has a ceiling in
+13 legs, 489.4k. Nine hostile vaults ahead of one honest one: 144 skips and
+13 legs, 521.3k. Nine vaults quoting one-atom bids ahead of one honest
+vault on a cold book cost a Sell 350.8k. Each has a ceiling in
 `tests/flip.rs`.
 
 The compute budget Rust clients send ahead of a bare `swap` (the taker bot and
@@ -57,20 +57,20 @@ the TUI's swap probe) is two constants in the Rust SDK's `compute_budget`
 module. `SWAP_HEAP_FRAME_BYTES` is a 256 KiB `RequestHeapFrame`, which raises
 the program's heap bound (see **Order matching** → **Implementation notes — heap
 and capacity**). Its heap cost, 56 CU, is charged on every program invocation in
-the transaction, CPIs included, so behind it the eight-hostile take costs 493.6k
-and the nine-hostile one 506.6k. With Token-2022 legs behind the frame (the
-quote leg, the base leg, or both) the two shapes cost 500.3k to 523.5k. On a
+the transaction, CPIs included, so behind it the eight-hostile take costs 490.8k
+and the nine-hostile one 522.6k. With Token-2022 legs behind the frame (the
+quote leg, the base leg, or both) the two shapes cost 497.5k to 539.6k. On a
 quote leg with an active 1% transfer fee the Sell still settles, since it pays
 SPL base in, and its quote payouts and platform fee pay the fee; its
-nine-hostile take, at 529.9k, is the costliest measured. These Token-2022 keys
+nine-hostile take, at 546.1k, is the costliest measured. These Token-2022 keys
 are not ground to first-bump ATAs, so each reading carries the rejected bumps
 its keys draw, at 1,500 CU each (one take read 513.8k and 500.3k on two draws),
 and part of a gap between two shapes may be bumps. Buy-side dust takes,
 including the mirror on a fee-bearing base leg, are not measured.
-`SWAP_COMPUTE_UNIT_LIMIT` is 550,000 CU, sized from the framed eight-hostile
-take plus a 56,396 CU margin; it clears the costliest by 20,060 CU (about 4%)
-on these keys, about thirteen rejected bumps, so it is not a bound for every
-key draw.
+`SWAP_COMPUTE_UNIT_LIMIT` is 550,000 CU, first sized from the framed
+eight-hostile take plus a 56,396 CU margin at a leg cap of 19; the cap is now
+sized to it instead, and it clears the costliest by 3,945 CU (under 1%) on
+these keys, about two rejected bumps, so it is not a bound for every key draw.
 `create_market` admits a transfer-hook mint, but no hook runs inside a take,
 whenever its program is set: the leg CPIs pass `transfer_checked` no hook
 accounts, so Token-2022 refuses a hooked transfer

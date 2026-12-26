@@ -496,12 +496,13 @@ pub struct Swap {
     ///   handler takes no typed borrow of its data and only hands the raw
     ///   view to two CPIs, whose borrow guards refuse a conflicting alias.
     /// * **A caller aiming the fee at an account it shouldn't reach** (a
-    ///   treasury, the taker's own ATA, another swap account). Rejected by
-    ///   `create_idempotent`, which derives the canonical ATA for
+    ///   treasury, the taker's own ATA, another swap account). An alias of
+    ///   another writable swap account fails its borrow; anything else is
+    ///   rejected by `create_idempotent`, which derives the canonical ATA for
     ///   `(platform_fee_authority, output mint, output token program)` and
-    ///   refuses anything else. The one case that does derive — a taker
-    ///   naming themselves the integrator — pays the fee to the taker, i.e.
-    ///   is a zero-fee swap with extra steps.
+    ///   refuses anything else. A taker naming themselves the integrator
+    ///   derives their own output ATA, which the payout also writes, so it
+    ///   fails its borrow too (`tests/duplicate_accounts.rs` pins each).
     #[account(mut)]
     pub platform_fee_ata: Option<UncheckedAccount>,
     /// Creates `platform_fee_ata` when the integrator has none yet. Not

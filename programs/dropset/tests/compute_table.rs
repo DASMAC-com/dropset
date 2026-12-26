@@ -31,7 +31,7 @@ const CEILINGS: &[(&str, &[u8], u64)] = &[
     ("add_admin", ix::AddAdmin::DISCRIMINATOR, 3_000),
     ("remove_admin", ix::RemoveAdmin::DISCRIMINATOR, 2_000),
     ("create_market", ix::CreateMarket::DISCRIMINATOR, 57_000),
-    ("create_vault", ix::CreateVault::DISCRIMINATOR, 13_000),
+    ("create_vault", ix::CreateVault::DISCRIMINATOR, 15_000),
     (
         "set_reference_price",
         ix::SetReferencePrice::DISCRIMINATOR,
@@ -72,7 +72,7 @@ const CEILINGS: &[(&str, &[u8], u64)] = &[
     (
         "override_vault_name",
         ix::OverrideVaultName::DISCRIMINATOR,
-        8_000,
+        10_000,
     ),
     (
         "set_min_leader_share",
@@ -89,7 +89,7 @@ const CEILINGS: &[(&str, &[u8], u64)] = &[
     (
         "set_market_fee_config",
         ix::SetMarketFeeConfig::DISCRIMINATOR,
-        11_000,
+        13_000,
     ),
     (
         "set_registry_defaults",
@@ -107,7 +107,7 @@ const CEILINGS: &[(&str, &[u8], u64)] = &[
         11_000,
     ),
     ("sweep_residual", ix::SweepResidual::DISCRIMINATOR, 18_000),
-    ("close_vault", ix::CloseVault::DISCRIMINATOR, 7_000),
+    ("close_vault", ix::CloseVault::DISCRIMINATOR, 8_000),
     ("freeze_vault", ix::FreezeVault::DISCRIMINATOR, 8_000),
     (
         "force_withdraw_depositor",

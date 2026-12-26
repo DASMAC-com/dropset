@@ -41,7 +41,7 @@ const FLIP_SPREAD: u32 = 600;
 /// outward: one half of a bell, mirrored on the other side. Σ = 10000.
 const BELL_BPS: [u16; N_LEVELS] = [2_200, 1_900, 1_500, 1_300, 1_100, 900, 600, 500];
 /// Entries a single take may cross. The program fills at most
-/// `MAX_LEGS_PER_SWAP` (19) legs, which `flip.rs` pins as fitting the
+/// `MAX_LEGS_PER_SWAP` (13) legs, which `flip.rs` pins as fitting the
 /// default heap; this test clips the taker's limit at the sixth entry so
 /// each take crosses a known, small set of levels, ties included.
 const MAX_LEGS: usize = 6;
