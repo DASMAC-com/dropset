@@ -977,7 +977,7 @@ mod tests {
     }
 
     /// The leader must differ from each pair's mints so `create_vault` doesn't
-    /// trip anchor-v2's duplicate-mutable-account rule — they are distinct
+    /// alias a writable account of the same instruction — they are distinct
     /// checked-in role keys, so the file names at least must differ. The quote
     /// is the shared USDC mint across every market.
     #[test]

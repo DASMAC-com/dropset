@@ -435,15 +435,15 @@ transaction), measured per side:
 
 | Take                 | Transaction | Caller  | Dropset |
 | -------------------- | ----------- | ------- | ------- |
-| 1 leg (buy and sell) | 104,423     | 104,273 | 102,260 |
-| 19 legs, buy         | 217,048     | 216,898 | 214,885 |
-| 19 legs, sell        | 216,994     | 216,844 | 214,831 |
+| 1 leg (buy and sell) | 106,440     | 106,290 | 104,277 |
+| 13 legs, buy         | 213,203     | 213,053 | 211,040 |
+| 13 legs, sell        | 213,167     | 213,017 | 211,004 |
 
 Dropset's own reading is identical to the same take sent directly, so the CPI
-costs only the caller's 2,013 CU. A take at `MAX_LEGS_PER_SWAP` (19 legs)
-completes under the caller, so the cap's bound on the 32 KiB default program
-heap holds one invocation deeper. The capped take needs a compute budget past
+costs only the caller's 2,013 CU. A take at `MAX_LEGS_PER_SWAP` (13 legs)
+completes under the caller on the 32 KiB default program heap, one invocation
+deeper. The capped take needs a compute budget past
 the 200k default, well within the `SWAP_COMPUTE_UNIT_LIMIT` (550k) the taker bot
 and the TUI send. Sent directly, a take the book could fill only across more
-than 19 legs fails with `ExactInShortFill` and moves nothing, while `swap` on
-the same state fills exactly 19 legs and keeps the change.
+than 13 legs fails with `ExactInShortFill` and moves nothing, while `swap` on
+the same state fills exactly 13 legs and keeps the change.

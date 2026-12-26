@@ -623,9 +623,9 @@ impl Fixture {
     ///
     /// The shape the teardown depositor paths need: a live
     /// `VaultDepositor` PDA (so `force_withdraw_depositor`'s accounts
-    /// resolve) plus a leader that never aliases the admin (Anchor v2
-    /// rejects duplicate mutable accounts on `force_withdraw_leader`).
-    /// Mirrors the build-up in `teardown.rs`'s headline test.
+    /// resolve) plus a leader that never aliases the admin, the real
+    /// shape of a teardown. Mirrors the build-up in `teardown.rs`'s
+    /// headline test.
     pub fn with_outside_depositor(&mut self) -> (Keypair, Keypair) {
         let admin = self.authority.insecure_clone();
         let leader = self.funded_keypair(10 * SIGNER_FUNDING_LAMPORTS);

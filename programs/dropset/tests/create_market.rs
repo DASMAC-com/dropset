@@ -265,10 +265,9 @@ fn admin_path_waives_fee() {
     let base_mint = create_spl_mint(&mut svm, &authority);
     let quote_mint = create_spl_mint(&mut svm, &authority);
 
-    // Fresh throwaway pubkey — distinct from `payer` so anchor's
-    // duplicate-mutable-account check doesn't trip before our handler
-    // runs. Funded with lamports so the runtime recognizes it as an
-    // existing system account.
+    // Fresh throwaway pubkey — distinct from `payer` so no account alias
+    // is in play before our handler runs. Funded with lamports so the
+    // runtime recognizes it as an existing system account.
     let dummy_source = Keypair::new();
     svm.airdrop(&dummy_source.pubkey(), SIGNER_FUNDING_LAMPORTS)
         .unwrap();
@@ -305,12 +304,11 @@ fn admin_path_waives_fee() {
 fn rejects_same_mint_for_base_and_quote() {
     // A market against `(mint, mint)` would yield two identical
     // treasury ATAs (same wallet, mint, token program) — both written
-    // by the same instruction. Anchor's per-tx duplicate-mutable check
-    // (`ConstraintDuplicateMutableAccount`, custom code 2005) fires
-    // before our handler runs, so the in-handler
-    // `DuplicateBaseQuoteMint` check is a backstop rather than the
-    // first line of defense. The point of this test is that the
-    // single-mint case is rejected, not which layer rejects it.
+    // by the same instruction. Anchor v2 has no dispatch-level duplicate
+    // check, so the alias is refused by a conflicting borrow of the two
+    // treasury fields or by the in-handler `DuplicateBaseQuoteMint`
+    // check. The point of this test is that the single-mint case is
+    // rejected, not which layer rejects it.
     let (mut svm, authority, fee_mint) = bootstrap();
     let payer = fresh_payer(&mut svm);
     let payer_ata = fund_with_fee(&mut svm, &authority, &fee_mint, &payer);

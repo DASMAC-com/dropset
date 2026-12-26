@@ -44,6 +44,13 @@ wasm = ["dep:wasm-bindgen"]
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+# Anchor 2.0.0-rc.4's `IdlType` derive on `Price` emits a
+# `cfg(target_os = "solana")` check into this crate, as the program's own
+# derives do into it; declared here as the program crate declares it.
+[lints.rust.unexpected_cfgs]
+check-cfg = ['cfg(target_os, values("solana"))']
+level = "warn"
+
 [package]
 description = "Solana-free consensus eCLOB math (Price codec, matcher arithmetic, share/NAV/PnL kernels), shared by the on-chain program, the Rust SDK, and (via WASM) the TS client."
 name = "dropset-math-core"

@@ -845,7 +845,7 @@ const HEAP_PROBE_VAULTS: [u32; 2] = [VAULTS + 1, HEAP_PROBE_MAX_VAULTS];
 /// The most vaults the heap probe builds a book over: [`flip_every_bid`]
 /// flips a level with one sell taking a leg a vault, which the leg cap
 /// stops past [`MAX_LEGS_PER_SWAP`] vaults.
-const HEAP_PROBE_MAX_VAULTS: u32 = MAX_LEGS_PER_SWAP as u32;
+const HEAP_PROBE_MAX_VAULTS: u32 = MAX_LEGS_PER_SWAP;
 
 /// The fee-bearing take at the leg cap's heap use, two ways. First, the
 /// most vaults it completes on with the default 32 KiB heap. Then its

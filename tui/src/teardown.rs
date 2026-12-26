@@ -53,7 +53,7 @@ pub fn run(
     let before = client.get_balance(&admin).unwrap_or(0);
 
     // The `rent_recipient` of every close instruction must differ from the
-    // admin signer (anchor-v2's duplicate-mutable-account rule), so reclaimed
+    // admin signer (no close is tested with the two aliased), so reclaimed
     // rent is routed to an ephemeral sink and swept back to the wallet at the
     // end.
     let sink = Keypair::new();
