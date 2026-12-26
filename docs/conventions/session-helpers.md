@@ -415,11 +415,10 @@ ask:
   cheaper; the cost is that any region may process the request and the
   Bedrock-form id no longer serves the subscription.
 
-The auditor runs on the subscription by default, for web search. It reads
-release notes only once the check has found a newly released model the dev
-stack can take up, never by default. Where it then needs the AWS docs or
-another MCP server outside its set, it tells the operator to restart it with
-that server.
+The auditor's default substrate is `substrate.audit`. It reads release notes
+only once the check has found a newly released model the dev stack can take up,
+never by default. Where it then needs the AWS docs or another MCP server outside
+its set, it tells the operator to restart it with that server.
 
 ## The auto-compact window
 

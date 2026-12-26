@@ -3281,9 +3281,8 @@ _dropset_daily_cycle() {
 # Start OR resume today's SCHEDULER (planning) session. The name is derived
 # from the date.
 #
-#   schedule             the advisor tier on Bedrock
-#   schedule anthropic   the advisor tier on the subscription — the override
-#   schedule bedrock     the default, spelled out; a no-op
+#   schedule             `tier.schedule` on `substrate.schedule`
+#   schedule <word>      the same tier on the typed substrate — the override
 #
 # BEDROCK BY DEFAULT, so a scheduler session is priced like a worker rather
 # than vanishing into the subscription's opaque allowance. Its lever fold's
@@ -3339,8 +3338,8 @@ _dropset_daily_cycle() {
 #     reply, and `_dropset_plan_fresh_day` reads a pre-launch that left no curator
 #     or auditor session as fresh).
 #   * The 5-hour window. A scheduler session opens it only as
-#     `schedule anthropic`; on its Bedrock default it spends no subscription
-#     allowance at all.
+#     on the subscription; on Bedrock it spends no subscription allowance at
+#     all.
 #
 # `date +%-d` gives an unpadded day, so the 5th is `schedule-5`, not
 # `schedule-05`.
@@ -3657,7 +3656,6 @@ _dropset_daily_role() {
   (( ${+_dropset_mcp_edits} )) || local -a _dropset_mcp_edits=()
   { read -r pick_tier; read -r pick_sub; } <<< "$(_dropset_board_pick "$kind")"
   [[ -n "$pick_sub" ]] || return 1
-  _dropset_op_gate "$verb" "${word:-$pick_sub}" || return 1
   day="$(date +%Y%m%d)" name="$verb-$(date +%-d)"
   counter="$_DROPSET_SUBSTRATE_DIR/$kind-cycle-$day"
   sid="$(_dropset_daily_sid "$kind" "$(_dropset_daily_cycle "$counter")" "$day")"
@@ -3673,6 +3671,9 @@ _dropset_daily_role() {
     fi
     word="$recorded"
   fi
+  # The gate reads the resolved word (a reopen's recorded one, else the key's
+  # default), so it probes the Bedrock token exactly for a Bedrock launch.
+  _dropset_op_gate "$verb" "${word:-$pick_sub}" || return 1
   { read -r model; read -r substrate; } <<< \
     "$(_dropset_tier "$pick_tier" "${word:-$pick_sub}")"
   [[ -n "$substrate" ]] || return 1
@@ -3751,8 +3752,8 @@ _dropset_relaunch_knobs() {
 # Start OR resume today's CURATOR session — review between Backlog and Todo,
 # the scheduler's companion. Built from the same parts as `schedule`:
 #
-#   curate             the advisor tier on Bedrock
-#   curate anthropic   the advisor tier on the subscription — the override
+#   curate             `tier.curate` on `substrate.curate`
+#   curate <word>      the same tier on the typed substrate — the override
 #   curate bedrock     the default, spelled out; a no-op
 #
 # Bedrock by default, a reopen keeping the substrate its session recorded; the
@@ -3812,9 +3813,8 @@ fi
 # Start OR resume today's AUDITOR session — the day's dispatcher, which the
 # `dev` pre-launch opens beside the curator's tab:
 #
-#   audit            the executor tier on the subscription (web search)
-#   audit anthropic  the default, spelled out; a no-op
-#   audit bedrock    the executor tier on Bedrock — the override
+#   audit            `tier.audit` on `substrate.audit`
+#   audit <word>     the same tier on the typed substrate — the override
 #
 # The base checkout, no worktree, no PR; display name `audit-<day>`, prompt
 # `/audit`, a daily id seeded `audit` (`_dropset_daily_sid`, no cycling). Its

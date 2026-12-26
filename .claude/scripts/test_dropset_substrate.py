@@ -263,6 +263,18 @@ class VerbLaunch(SubstrateHarness):
         result, out = self._launch("curate bedrock", env=env)
         self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
 
+    def test_the_sign_in_gate_reads_a_reopens_recorded_substrate(self):
+        # The key says anthropic, but the day's session ran on Bedrock: the
+        # gate must see `bedrock`, or it skips the token read the launch needs.
+        env = {**self._TOKEN, "substrate.schedule": "anthropic"}
+        self._launch("schedule bedrock", env=env)
+        result, out = self._launch(
+            self._plan_transcript()
+            + '_dropset_op_gate() { print -r -- "GATE=$2"; }; schedule',
+            env=env,
+        )
+        self.assertIn("GATE=bedrock", out, result.stderr)
+
     def test_an_unset_or_unknown_board_key_refuses_naming_it(self):
         for verb, key in (
             ("schedule", "tier.schedule"),
