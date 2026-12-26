@@ -5,6 +5,10 @@
 //! three finalized history reads, and the probe that checks an entry serves
 //! the history back to a program's first transaction.
 //!
+//! Beside it, the Geyser stream's pure layer, with no network code: the
+//! types a subscriber is handed (`events`), and the request merge and the
+//! update routing of the one shared subscription (`subscribe`).
+//!
 //! The same rules as the model hold: nothing may panic or lose a value
 //! quietly, so plain arithmetic that could overflow, every `as`
 //! conversion and the panicking shortcuts are refused. A test may allow
@@ -23,16 +27,19 @@
     clippy::unwrap_used
 )]
 
+pub mod events;
 mod limit;
 mod parse;
 mod probe;
 mod rpc;
+pub mod subscribe;
 #[cfg(test)]
 mod tests;
 
 use std::fmt;
 
 use crate::manifest::Address;
+use crate::model::UnixMicros;
 
 pub use probe::{probe, Verdict};
 pub use rpc::SolanaRpc;
@@ -137,7 +144,7 @@ pub enum BlockBody {
 
 /// One transaction, in the shape the Geyser stream gives it too: the slot,
 /// its place in the block where known, the signature, whether it failed,
-/// the message and the meta.
+/// the message, the meta and, from the stream, the receive time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChainTx {
     pub slot: u64,
@@ -148,6 +155,9 @@ pub struct ChainTx {
     pub failed: bool,
     pub message: TxMessage,
     pub meta: TxMeta,
+    /// When the stream delivered it; `None` from a JSON-RPC read, which
+    /// reads the past.
+    pub received: Option<UnixMicros>,
 }
 
 /// A transaction's message: every account it names, the static keys and
