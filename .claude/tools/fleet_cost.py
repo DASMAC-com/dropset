@@ -352,8 +352,9 @@ def verb_of_prompt(text: str, day: str | None = None) -> str | None:
 
 # The bootstrap prompt each session verb types (`.claude/shell/init.zsh`):
 # `task` passes `/init-pr` and every other verb types its own slash command;
-# the auditor's old `/launch` groups under `audit` and the scheduler's old
-# `/plan` under `schedule` (`RENAMED_VERBS`). The retired `explore` verb wrote
+# the auditor's old `/launch` groups under `audit` (`RENAMED_VERBS`) and the
+# scheduler's old `/plan` under `schedule` only for a transcript dated before
+# `PLAN_SCHEDULER_BEFORE` (`renamed_verb`). The retired `explore` verb wrote
 # its prompt out, still matched so its past sessions keep their attribution.
 _SESSION_COMMANDS = (
     "init-pr|chore|architect|explore|schedule|plan|curate|audit|analyze|launch"

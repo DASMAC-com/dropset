@@ -407,6 +407,10 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(fc.session_verb_of_prompt("/plan", before), "schedule")
         self.assertEqual(fc.verb_of_prompt("/plan", after), "plan")
         self.assertEqual(fc.session_verb_of_prompt("/plan", after), "plan")
+        # An undated transcript reads as old; a bare date is read by its day.
+        self.assertTrue(fc.plan_is_scheduler(None))
+        self.assertTrue(fc.plan_is_scheduler("2026-12-25"))
+        self.assertFalse(fc.plan_is_scheduler("2026-12-26"))
         # The other renames carry no cut-off.
         self.assertEqual(fc.verb_of_prompt("/launch", after), "audit")
 

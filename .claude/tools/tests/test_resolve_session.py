@@ -731,7 +731,9 @@ class CycleIdTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"DROPSET_DAILY_DATE": "20260910"}):
             self.assertEqual(rs.launch_date(), "20260910")
         with mock.patch.dict(os.environ, {"DROPSET_DAILY_DATE": "2026-09-10"}):
-            # A malformed value falls back to TODAY, not to the bad value.
+            # A malformed value falls back to TODAY, not to the bad value; the
+            # old name is popped so an inherited one cannot answer first.
+            os.environ.pop("DROPSET_PLAN_DATE", None)
             self.assertEqual(rs.launch_date(), rs.datetime.now().strftime("%Y%m%d"))
 
     def test_a_client_launched_before_the_rename_keeps_its_launch_date(self):
