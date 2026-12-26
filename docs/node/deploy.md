@@ -8,7 +8,9 @@ a migration before a rollback. It holds no credential of
 its own: every call is made as whoever runs it, so AWS decides who may
 look and who may act. The profile comes from `--profile`, else the
 optional `aws.profile` in the dev config (an unreadable file refuses
-before any call); `--region` overrides the profile's region.
+before any call); `--admin` selects the optional `aws.admin_profile`
+instead, for a call that creates IAM (refused when unset; `--profile`
+still wins); `--region` overrides the profile's region.
 
 ## `status`
 

@@ -26,8 +26,9 @@ drives failed.
 The AWS calls take ``--profile`` (default ``aws.profile`` in the dev config,
 ``dev_config.py``; an unreadable file is exit 3 before any call) and
 ``--region``; ``--admin`` selects ``aws.admin_profile`` for a deploy that
-creates IAM (refused when unset, ``--profile`` still wins). A session cannot log itself in, so an expired SSO session fails
-the first sync read with exit 3 rather than polling a credential error.
+creates IAM (refused when unset, ``--profile`` still wins). A session cannot
+log itself in, so an expired SSO session fails the first sync read with exit 3
+rather than polling a credential error.
 """
 
 from __future__ import annotations
