@@ -172,7 +172,7 @@ fn orca_adaptive_pool(liquidity: u128) -> Whirlpool {
     pool(64, 128 + 64, 1000, liquidity)
 }
 
-/// Orca's five empty arrays around tick 0, the first optionally with one
+/// Orca's five empty arrays around tick 0, the one at 0 optionally with one
 /// initialized tick: full-range liquidity.
 fn orca_empty_arrays(tick: Option<(usize, i128)>) -> Vec<ArrayPart> {
     [-11_264, -5_632, 0, 5_632, 11_264]
@@ -400,6 +400,44 @@ fn each_side_and_mode_calls_the_crate_its_way() {
 }
 
 #[test]
+fn each_swap_is_handed_the_arrays_of_its_direction() {
+    // With the arrays below 0 not yet read, an A-to-B swap has only the
+    // current array, which it leaves at once, so it is refused; a B-to-A
+    // swap of 3,000 on the thin pool crosses into the array above 0, so it
+    // is answered only when handed the walk upward.
+    let mut arrays = orca_arrays();
+    for part in &mut arrays {
+        if part.held.start < 0 {
+            part.held.state = ArrayState::Pending;
+        }
+    }
+    let amount = Amount(3000);
+    for base_is_a in [true, false] {
+        let copy = snapshot(orca_pool(false), arrays.clone(), None, base_is_a);
+        for side in [Side::SellBase, Side::BuyBase] {
+            // The taker gives the base on a sell, so gives A exactly when a
+            // sell meets a base that is A.
+            let a_to_b = (side == Side::SellBase) == base_is_a;
+            for specified in [Specified::ExactIn(amount), Specified::ExactOut(amount)] {
+                let req = request(side, specified);
+                let answer = copy.quote_at(&req, &costs(), NOW);
+                if a_to_b {
+                    assert_eq!(
+                        answer,
+                        Err(QuoteError::Unsupported(
+                            "the size is past the held tick arrays' reach"
+                        )),
+                        "{req:?} base_is_a {base_is_a}"
+                    );
+                } else {
+                    assert!(answer.is_ok(), "{req:?} base_is_a {base_is_a}: {answer:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn an_answer_carries_the_venue_fee_and_the_chain_costs() {
     let copy = snapshot(orca_pool(true), orca_arrays(), None, true);
     let req = request(Side::SellBase, Specified::ExactIn(Amount(1000)));
@@ -438,7 +476,12 @@ fn a_zero_amount_is_refused_first() {
 
 #[test]
 fn no_chain_cost_comes_before_the_pools_refusals() {
-    let copy = snapshot(orca_pool(true), orca_arrays(), None, true);
+    let mut arrays = orca_empty_arrays(None);
+    for part in &mut arrays {
+        part.held.state = ArrayState::Pending;
+    }
+    let not_yet = Some(orca_oracle(NOW + 1, NOW, NOW, 0, 0));
+    let copy = snapshot(orca_adaptive_pool(1_000_000), arrays, not_yet, true);
     let req = request(Side::SellBase, Specified::ExactIn(Amount(u128::MAX)));
     let blank = CostState::new(Arc::default(), Arc::default());
     assert_eq!(
@@ -496,12 +539,17 @@ fn an_amount_past_64_bits_overflows() {
 
 #[test]
 fn a_size_past_the_held_arrays_is_refused_not_partly_filled() {
+    // The base is token A: a sell swaps A to B, walking off the bottom of
+    // the handed arrays; a buy swaps B to A, walking off the top.
     let copy = snapshot(orca_pool(false), orca_arrays(), None, true);
-    for amount in [
-        Specified::ExactIn(Amount(1_000_000)),
-        Specified::ExactOut(Amount(1_000_000)),
+    let big = Amount(1_000_000);
+    for (side, amount) in [
+        (Side::SellBase, Specified::ExactIn(big)),
+        (Side::SellBase, Specified::ExactOut(big)),
+        (Side::BuyBase, Specified::ExactIn(big)),
+        (Side::BuyBase, Specified::ExactOut(big)),
     ] {
-        let req = request(Side::SellBase, amount);
+        let req = request(side, amount);
         assert_eq!(
             copy.quote_at(&req, &costs(), NOW),
             Err(QuoteError::Unsupported(

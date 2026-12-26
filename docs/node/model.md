@@ -192,12 +192,13 @@ name in the crate root hides Rust's own `core` there.
   time handed is `chain_time` plus the whole seconds from `chain_time_read` to
   the request's `now` (`chain_time` for an earlier `now`); `quote_at` takes an
   explicit chain time instead, for a replay. The refusals, in order:
-  `ZeroAmount`; `ChainCostUnknown`; `Unsupported` for a time before the
-  oracle's trade-enable time, a chain time out of range, or no array to hand
+  `ZeroAmount`; `ChainCostUnknown`; `Unsupported` for a chain time out of
+  range, a time before the oracle's trade-enable time, or no array to hand
   over; `Overflow` for an amount past 64 bits; then `Unsupported` for a size
   past the held arrays' reach (the crate's broken array sequence, never a
-  partial fill), `Model` with the crate's word for any other crate error, and
-  `Unsupported` for an amount rounded to zero. An answer is always `Full`: its
+  partial fill), `Model` with the crate's word for any other crate error,
+  `Unsupported` for an amount rounded to zero, and `Model` for a fee rate above
+  100%. An answer is always `Full`: its
   amounts are the crate's input and estimated output, after transfer fees; the
   venue fee is the crate's trade fee, on the input, at its highest applied rate,
   source `Venue`, observed when the copy was received; the chain costs are the

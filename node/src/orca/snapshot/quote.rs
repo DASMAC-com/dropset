@@ -2,10 +2,10 @@
 //! the node adds no swap math. Pure: no network, no clock, never a panic.
 //!
 //! The order of the refusals is `QuoteError`'s: a zero amount; no chain
-//! cost; a trade before the oracle enables trading, a quote time out of
-//! range, or no array to hand over (`Unsupported`); an amount above 64 bits
-//! (`Overflow`); then the crate's own errors, and an answer with a zero
-//! amount (`Unsupported`).
+//! cost; a quote time out of range, a trade before the oracle enables
+//! trading, or no array to hand over (`Unsupported`); an amount above 64
+//! bits (`Overflow`); then the crate's own errors, an answer with a zero
+//! amount (`Unsupported`), and a fee rate above 100% (`Model`).
 
 use orca_whirlpools_core::{
     swap_quote_by_input_token, swap_quote_by_output_token, CoreError, WhirlpoolFacade,
@@ -61,7 +61,7 @@ impl WhirlpoolSnapshot {
     /// The chain time a quote asked at `now` hands the crate: `chain_time`
     /// plus the whole seconds from `chain_time_read` to `now`; `chain_time`
     /// itself for a `now` before `chain_time_read`. `None` for a chain time
-    /// before the Unix epoch, or a sum past 64 bits.
+    /// before the Unix epoch.
     pub fn quote_time(&self, now: UnixMicros) -> Option<u64> {
         let elapsed = now
             .0
