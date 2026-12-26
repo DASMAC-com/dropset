@@ -62,7 +62,7 @@
     {
       "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "kind": "launcher-set",
-      "name": "DROPSET_PLAN_DATE",
+      "name": "DROPSET_DAILY_DATE",
       "verbs": [
         "schedule",
         "curate",

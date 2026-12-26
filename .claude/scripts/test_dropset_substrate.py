@@ -1380,7 +1380,7 @@ class SubscriptionGuard(SubstrateHarness):
 
     def test_the_OWNED_bedrock_exports_are_cleared(self):
         # The concrete slip: run a Bedrock task, quit, then `schedule` in the same tab.
-        # Without this the planning session runs on credits with its Fable pin
+        # Without this the scheduler session runs on credits with its Fable pin
         # dropped, and nothing anywhere reports it.
         #
         # Asserts only the four variables this launcher OWNS. `AWS_REGION` and

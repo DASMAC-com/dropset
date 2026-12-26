@@ -401,6 +401,15 @@ class WalkTest(unittest.TestCase):
         # An issue-keyed launch is the issue regex's, not this one's.
         self.assertIsNone(fc.verb_of_prompt("/chore 2031"))
 
+    def test_plan_reads_as_the_scheduler_only_before_the_cutoff_day(self) -> None:
+        before, after = "2026-12-25T23:59:59.000Z", "2026-12-26T00:00:00.000Z"
+        self.assertEqual(fc.verb_of_prompt("/plan", before), "schedule")
+        self.assertEqual(fc.session_verb_of_prompt("/plan", before), "schedule")
+        self.assertEqual(fc.verb_of_prompt("/plan", after), "plan")
+        self.assertEqual(fc.session_verb_of_prompt("/plan", after), "plan")
+        # The other renames carry no cut-off.
+        self.assertEqual(fc.verb_of_prompt("/launch", after), "audit")
+
     def test_issue_of_reads_every_pre_rename_spelling(self) -> None:
         for tag in ("1651", "eng-1651", "ceo-1651", "exp-1651"):
             cwd = f"/repo/.claude/worktrees/{tag}"

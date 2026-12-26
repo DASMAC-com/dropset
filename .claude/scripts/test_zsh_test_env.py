@@ -62,7 +62,7 @@ class HermeticEnv(unittest.TestCase):
         plan date under a new name must not reach the suite's children."""
         self.assertIn("DROPSET_LINEAR_API_KEY", LAUNCHER_SET_NAMES)
         self.assertIn("DROPSET_GITHUB_MCP_PAT", LAUNCHER_SET_NAMES)
-        self.assertIn("DROPSET_PLAN_DATE", LAUNCHER_SET_NAMES)
+        self.assertIn("DROPSET_DAILY_DATE", LAUNCHER_SET_NAMES)
         live = {name: "live" for name in LAUNCHER_SET_NAMES}
         with mock.patch.dict(os.environ, {**_OPERATOR, **live}, clear=True):
             child = hermetic_env(self.home)
