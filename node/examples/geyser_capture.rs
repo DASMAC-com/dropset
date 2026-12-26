@@ -1,5 +1,3 @@
-// cspell:word interslot
-
 //! The Geyser capture: an attended tool that connects to a chain's primary
 //! Geyser endpoint and prints one line per message that arrives. It shows
 //! how a provider's slot statuses, block meta, account writes and

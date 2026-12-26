@@ -219,6 +219,7 @@ fn chain_tx(value: &Value, slot: u64, index: Option<u32>) -> Parsed<ChainTx> {
             pre_tokens: tokens(maybe_list(meta, "preTokenBalances")?)?,
             post_tokens: tokens(maybe_list(meta, "postTokenBalances")?)?,
         },
+        received: None,
     })
 }
 
