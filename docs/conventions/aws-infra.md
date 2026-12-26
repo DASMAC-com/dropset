@@ -144,7 +144,7 @@ an AWS-managed policy ARN or an availability-zone id.
 
 ## Working rules for a session that touches the account
 
-Four rules bind any session that changes or reads the AWS account.
+Four rules bind a session that touches the AWS account.
 
 1. **No drift.** What is on AWS agrees with the committed templates and
    parameter files. A session changes a stack only through the
@@ -162,7 +162,7 @@ Four rules bind any session that changes or reads the AWS account.
    session lands in its transcript, shell history and logs.
 1. **Everything is closed.** An attended chore ends with an outcome
    comment for every step, and a step it defers names the issue that
-   carries it. The reason: nothing is left half done on the account,
+   carries it. The reason: nothing is left unrecorded on the account,
    and the next session finds the state written down rather than
    inferred from the account.
 1. **No committed ARN or account id.** The rule is the section "No

@@ -276,7 +276,7 @@ deploys run from the admin login. **No committed file names one account**
 imports another's export instead (`aws-infra.md` → "No committed value names
 one account"). A session touching the account follows `aws-infra.md` →
 "Working rules for a session that touches the account" (no drift, the operator
-types secrets, every step closed).
+types secrets, every step closed, no committed id).
 
 **A session cannot log itself in** (`aws sso login` is interactive), so
 `schedule`, the one verb reading cost data, **gates its own launch** on
