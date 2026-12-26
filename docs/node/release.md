@@ -121,6 +121,16 @@ it. A record that cannot be read fails the check as an error, never a pass. The
 wall holds no PR that leaves the version alone; one adding a migration is still
 staged, for its rehearsal (below).
 
+## After the merge
+
+The session that carries the release runs
+`python3 .claude/tools/node_deploy.py watch prod` once it merges: the attended
+release chore where one exists, else the session whose release PR merged. It
+shows the operator the approval line when it appears, and its last word on the
+release is the watch's `LIVE` line or its stop ([`deploy.md`](deploy.md),
+"`watch`"). For a rollback run by hand, whoever starts the run starts the
+watch, with `--expect <version>`. No chore is filed only to watch.
+
 ## Rolling back past a migration
 
 The procedure for a node version that carried a migration, the schema

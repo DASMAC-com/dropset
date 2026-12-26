@@ -79,6 +79,54 @@ neither the verdict nor the exit:
   the base checkout's dev config, which makes the rehearse-revert check
   bind (below). A dev config that cannot be read gets a note saying so.
 
+## `watch`
+
+```sh
+python3 .claude/tools/node_deploy.py watch prod
+```
+
+`status` answers once; `watch` follows a release from the merge to the
+running task and ends on one line. It only reads, with the policy `status`
+needs and `gh`, so a session may run it. It never approves a run. When a
+release merges and who watches it: [`release.md`](release.md), "After the
+merge".
+
+The target is the `ImageTag` that `infra/aws/deploy/node-prod.yml` names on
+main when the watch starts, or for `staging` the one its deploy file names on
+the `staging` branch. `--expect <version>` names another, as for a rollback.
+
+| Step        | What it waits for                                                                                                              | Limit                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| `image run` | The `Node image` run of the release's commit, or the one started by hand for the target, to build the image                    | 60 minutes                                        |
+| `approval`  | The operator's approval in `node-prod`. It prints the run's address, and the commit and version that approving moves `prod` to | 60 minutes                                        |
+| `pointer`   | The branch to name the target                                                                                                  | `--timeout` (20 minutes), shared with the rollout |
+| `rollout`   | `status` to read `AGREE` and the task's start line to state the target. It prints the pair it waits on, each time that changes | The rest of `--timeout`                           |
+
+`staging` has no approval, so it starts at `pointer`. The watch keeps no
+state: started at any moment it begins at the step that is true now, so it can
+be stopped and run again, or run in the background.
+
+It ends on one of these, with any note `status` would print after it:
+
+- `LIVE <env> dropset-node <version> <commit>, digest …, health …`: the
+  target is running.
+- `STOPPED …`: waiting cannot help. The image run failed, its approval was
+  rejected or it ended without asking for one; the Git sync of the target's
+  commit reads `FAILED`; the stack is rolling back; the node refused the
+  schema (the `revert` line follows); or the branch moved on to another
+  version. A failure an earlier deploy left behind does not count: each must
+  date from the target's own sync.
+- `TIMED OUT …`: a limit passed, with the last verdict. When the branch moved
+  and no sync of its commit started, it says so: the repair is the GitHub
+  connection ([`infra/aws/README.md`](../../infra/aws/README.md)).
+- `STOPPED …` and a `run:` line: a read was denied or failed, an AWS login
+  that needs renewing included.
+
+An image run that cannot be found or read for three minutes is said and passed
+over, and the watch goes on from `pointer`. A run started by hand names its
+commit only in its first job's log; if that cannot be read, the approval line
+says to check the commit on the run's page.
+
 ## `exec`
 
 ```sh
@@ -354,8 +402,8 @@ Then the rollback run.
 
 | Exit | Meaning                                                                                           |
 | ---- | ------------------------------------------------------------------------------------------------- |
-| 0    | `AGREE`, the exec session ran, the revert applied, or a rehearsal's `PASS` or `SKIP`              |
-| 1    | `DISAGREE`, or not exactly one task to exec into                                                  |
+| 0    | `AGREE`, `LIVE`, the exec session ran, the revert applied, or a rehearsal's `PASS` or `SKIP`      |
+| 1    | `DISAGREE`, a watch that stopped or timed out, or not exactly one task to exec into               |
 | 2    | The exec command, the revert or a `prod` rehearsal was refused, a usage error, or `<n>` not typed |
 | 3    | A read, a tool, the login, the plugin, the exec, a one-off task or a rehearsal step failed        |
 | 4    | AWS denied a call                                                                                 |

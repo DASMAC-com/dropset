@@ -71,7 +71,8 @@ every candidate, so the scheduler gives no other PR staging meanwhile.
 After the merge the image workflow builds the release image, tags the
 commit `dropset-node-v<version>` and waits for the operator's approval,
 which moves prod. No session creates, moves or deletes such a tag, or
-approves the run.
+approves the run. The release session watches it to the running task:
+`docs/node/release.md`, "After the merge".
 
 ## The soft hold
 

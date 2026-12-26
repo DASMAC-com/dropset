@@ -28,6 +28,13 @@ Subcommands:
   the dev config's ``node.deployed`` is still false (saying to set it, so the
   rehearse-revert check binds after the first deploy).
 
+* ``watch prod|staging [--expect <version>] [--timeout <minutes>]`` — follows a
+  release to the running task: the image run, the operator's approval, the
+  branch, then the chain ``status`` checks. One line per change of step or of
+  the pair waited on, then ``LIVE ...`` (exit 0), or ``STOPPED`` / ``TIMED OUT``
+  naming the fact (exit 1). Reads only: it never approves a run. It keeps no
+  state, so it may be stopped and started again at any moment.
+
 * ``revert prod|staging --image <tag> --to <n>`` — takes the schema back to
   version ``<n>`` with the newer image ``<tag>``, the only one holding the
   down files: stops the service (desired count 0, never set back here),
@@ -55,8 +62,9 @@ Subcommands:
   these subcommands ignores its arguments and starts a second node in the
   task: run ``exec`` only against a node release that has them.
 
-Exit 0 on AGREE, a successful exec session, an applied revert or a rehearsal's
-PASS or SKIP, 1 on DISAGREE or no task to exec into, 2 on a refused command or
+Exit 0 on AGREE, a watch that ends LIVE, a successful exec session, an applied revert or a rehearsal's
+PASS or SKIP, 1 on DISAGREE, a watch that stopped or timed out, or no task to
+exec into, 2 on a refused command or
 a revert not confirmed, 3 when a read, a tool, the login, the exec, a revert
 task or a rehearsal step failed, 4 when AWS denied a call: a denial is
 reported as such, never as a failure of the node.
@@ -169,6 +177,30 @@ REHEARSE = "REHEARSE-REVERT"
 
 #: Reads of the restarted task's health, and the seconds between them.
 HEALTH_POLLS, HEALTH_POLL_SECS = 20, 15
+
+#: Seconds between the watch's polls.
+WATCH_POLL_SECS = 20
+
+#: Minutes the image run, and then its approval, may each take under a watch.
+WATCH_RUN_MINS = 60
+
+#: Minutes from the approval to the running task, unless ``--timeout`` says.
+WATCH_ROLLOUT_MINS = 20
+
+#: Polls in a row that may find no image run before the watch goes on without
+#: one. A run started by hand names its target only once its first job ends,
+#: about a minute in.
+WATCH_RUN_MISSES = 9
+
+#: The image workflow, its approval's environment and the names of its jobs.
+IMAGE_WORKFLOW = "node-image.yml"
+APPROVAL_ENV = "node-prod"
+TARGET_JOB, BUILD_JOB, POINT_JOB = (
+    "Read the target", "Build", "Point prod at the commit",
+)  # fmt: skip
+
+#: The rows the target job prints (``.github/scripts/node_prod_target.py``).
+_TARGET_ROW = re.compile(r"\| (Commit|Tag) \| `([^`]+)` \|")
 
 _STATUS_LINE = re.compile(
     rf"{BINARY} db status: database (\d+), binary (\d+), "
@@ -289,6 +321,8 @@ class Fact:
     detail: str = ""
     values: dict = field(default_factory=dict)
     raw: dict = field(default_factory=dict)
+    #: How the one read ``detail`` notes on an ``ok`` fact failed.
+    detail_state: str = ""
 
     def as_json(self) -> dict:
         return {"state": self.state, "detail": self.detail, **self.values,
@@ -553,7 +587,8 @@ class Deploy:
         except ReadFailed as exc:
             # The start line is one field of the task fact: a failed read of it
             # is noted, not taken for a failed task.
-            return Fact(values=values, raw=raw, detail=str(exc))
+            return Fact(values=values, raw=raw, detail=str(exc),
+                        detail_state=exc.state)  # fmt: skip
         raw["logs"] = logs
         for event in logs.get("events") or []:
             start = parse_start_line(event.get("message") or "")
@@ -642,7 +677,22 @@ class Deploy:
         image = next((c.get("image") or "" for c in newest.get("containers") or []
                       if c.get("name") == CONTAINER), "")  # fmt: skip
         return {"task": newest.get("taskArn"), "at": match.group(1),
-                "knows": match.group(2), "image": image}  # fmt: skip
+                "knows": match.group(2), "image": image,
+                "created": newest.get("createdAt") or ""}  # fmt: skip
+
+    def refusal_note(self, branch: Fact, refusal: dict) -> str:
+        tag = branch.values.get("image_tag") if branch.state == "ok" else ""
+        # The branch names the newer image until the rollback run moves
+        # it. Once moved, it names the refusing (older) image, which holds
+        # no down files, so no tag is offered.
+        if tag and refusal["image"].endswith(f":{tag}"):
+            tag = ""
+        return (
+            f"note: the newest stopped task refused the schema (the database "
+            f"is at {refusal['at']}, its binary knows up to "
+            f"{refusal['knows']}); revert it with: "
+            + revert_line(self.names.env, tag or "<newer tag>", refusal["knows"])
+        )
 
     def notes(self, facts: dict[str, Fact]) -> list[str]:
         """The lines that say what to run next, after the facts."""
@@ -665,18 +715,7 @@ class Deploy:
         except ReadFailed as exc:
             return [*lines, f"note: the stopped tasks were not read ({exc})"]
         if refusal:
-            tag = branch.values.get("image_tag") if branch.state == "ok" else ""
-            # The branch names the newer image until the rollback run moves
-            # it. Once moved, it names the refusing (older) image, which holds
-            # no down files, so no tag is offered.
-            if tag and refusal["image"].endswith(f":{tag}"):
-                tag = ""
-            lines.append(
-                f"note: the newest stopped task refused the schema (the database "
-                f"is at {refusal['at']}, its binary knows up to "
-                f"{refusal['knows']}); revert it with: "
-                + revert_line(self.names.env, tag or "<newer tag>", refusal["knows"])
-            )
+            lines.append(self.refusal_note(branch, refusal))
         return lines
 
     # --- revert ------------------------------------------------------------
@@ -1287,6 +1326,400 @@ def summary_lines(names: Names, facts: dict[str, Fact]) -> list[str]:
     ]  # fmt: skip
 
 
+# --- the watch --------------------------------------------------------------
+
+
+class WatchStop(Exception):
+    """The watch ends with the node not live; ``lines`` say why."""
+
+    def __init__(self, *lines: str) -> None:
+        super().__init__(lines[0])
+        self.lines = lines
+
+
+def _stamp(text: object) -> datetime | None:
+    try:
+        when = datetime.fromisoformat(str(text))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def _since(text: object, start: object) -> bool:
+    """Whether ``text`` is no earlier than ``start``. A time that cannot be read
+    counts as since: a stop names its fact and can be run again."""
+    when, begun = _stamp(text), _stamp(start)
+    return when is None or begun is None or when >= begun
+
+
+def _tag_in(text: str | None) -> str:
+    match = _IMAGE_TAG.search(text or "")
+    return match.group(1) if match else ""
+
+
+@dataclass
+class Watch:
+    """Follow one release to the running task. All it remembers is what it has
+    already printed and the run it follows; both are found again on a restart."""
+
+    deploy: Deploy
+    expect: str | None = None
+    timeout: float = WATCH_ROLLOUT_MINS
+    target: str = ""
+    step: str = ""
+    since: datetime | None = None
+    #: The image run followed: ``id``, ``url``, ``commit`` ("" when not read).
+    run: dict | None = None
+    #: Whether that run was ever seen unfinished.
+    live: bool = False
+
+    @property
+    def env(self) -> str:
+        return self.deploy.names.env
+
+    def say(self, line: str) -> None:
+        # Flushed, so a watch running in the background can be read as it goes.
+        print(line, flush=True)
+
+    def enter(self, step: str, *lines: str) -> None:
+        """Print a step's lines once, and start its clock. The rollout shares
+        the pointer's clock: one time limit covers both."""
+        if step == self.step:
+            return
+        if self.since is None or (self.step, step) != ("pointer", "rollout"):
+            self.since = self.deploy.now()
+        self.step = step
+        for line in lines:
+            self.say(line)
+
+    def stop(self, why: str, *notes: str) -> WatchStop:
+        return WatchStop(f"STOPPED {self.env} {self.target}: {why}", *notes)
+
+    def check_time(self, minutes: float, why: str, last: str = "",
+                   *notes: str) -> None:  # fmt: skip
+        if self.since is None:
+            return
+        if self.deploy.now() - self.since < timedelta(minutes=minutes):
+            return
+        last = last or verdict(self.deploy.status())[0]
+        raise WatchStop(
+            f"TIMED OUT {self.env} {self.target}: {why} after {minutes:g} minutes; "
+            f"last verdict: {last}", *notes,
+        )  # fmt: skip
+
+    def follow(self) -> int:
+        try:
+            facts = self._follow()
+        except WatchStop as stop:
+            for line in stop.lines:
+                self.say(line)
+            return EXIT_DISAGREE
+        except ReadFailed as exc:
+            return self._unread(exc)
+        t = facts["task"].values
+        self.say(f"LIVE {self.env} {BINARY} {t['version']} {t['commit']}, digest "
+                 f"{t['digest'] or '(none)'}, health {t['health']}")  # fmt: skip
+        for note in self.deploy.notes(facts) + self.deploy.first_deploy_notes():
+            self.say(note)
+        return EXIT_OK
+
+    def _unread(self, exc: ReadFailed) -> int:
+        """A read waiting cannot fix: ``status``'s exit for it, and what to run."""
+        self.say(f"STOPPED {self.env} {self.target or '(no target yet)'}: {exc}")
+        if "the AWS login is not usable" in str(exc):
+            profile = self.deploy.profile
+            self.say(
+                "run: aws sso login" + (f" --profile {profile}" if profile else "")
+            )
+        else:
+            self.say(f"run: python3 .claude/tools/node_deploy.py status {self.env}")
+        return EXIT_DENIED if exc.state == "denied" else EXIT_ERROR
+
+    def _follow(self) -> dict[str, Fact]:
+        # Every read once before any wait, so a login to renew stops the watch
+        # now and not after the approval.
+        facts = self._status()
+        self.target = self.expect or self._find_target(facts["branch"])
+        if facts["branch"].values.get("image_tag") != self.target:
+            self._to_pointer()
+        return self._rollout()
+
+    def _status(self) -> dict[str, Fact]:
+        facts = self.deploy.status()
+        for fact in facts.values():
+            if fact.state in ("denied", "error"):
+                raise ReadFailed(fact.state, fact.detail)
+            # The start line's log stream may not exist yet; that one is waited for.
+            if fact.detail_state in ("denied", "error"):
+                raise ReadFailed(fact.detail_state, fact.detail)
+        return facts
+
+    def _find_target(self, branch: Fact) -> str:
+        names = self.deploy.names
+        if self.env == "prod":
+            ref, tag = "main", _tag_in(self.deploy.file_at(names.deploy_file, "main"))
+        else:
+            ref, tag = names.branch, branch.values.get("image_tag") or ""
+        if not tag:
+            raise WatchStop(f"STOPPED {self.env}: {names.deploy_file} names no "
+                            f"ImageTag on {ref}, so there is no target")  # fmt: skip
+        return tag
+
+    # --- steps 1 to 3: the image run, the approval, the pointer ---
+
+    def _to_pointer(self) -> None:
+        """Wait until the branch names the target."""
+        release = f"{BINARY} {self.target}"
+        # Staging has no approval to follow, so it starts at the pointer.
+        state, misses, lost = "", 0, self.env != "prod"
+        while True:
+            if not lost:
+                why = "none found"
+                try:
+                    seen = self._look()
+                except ReadFailed as exc:
+                    seen, why = None, str(exc)
+                misses = 0 if seen else misses + 1
+                state = seen or state
+                if misses >= WATCH_RUN_MISSES:
+                    lost = True
+                    self.say(f"image run: not followed ({why}); going on from the "
+                             "pointer")  # fmt: skip
+            if lost:
+                state = "pointer"
+            url = self.run["url"] if self.run else ""
+            commit = (self.run or {}).get("commit") or ""
+            if state == "image run":
+                self.enter(state, f"image run: building {release} from "
+                           f"{commit[:12] or '(commit not read)'}: {url}")  # fmt: skip
+                self.check_time(
+                    WATCH_RUN_MINS, f"the image run has not finished ({url})"
+                )
+            elif state == "approval":
+                moves = (
+                    f"  approving it moves {self.env} to {commit} ({release})"
+                    if commit
+                    else "  its target could not be read: check the commit on the "
+                    "run's page before approving"
+                )
+                self.enter(state, f"approval: the run waits on {APPROVAL_ENV}: {url}",
+                           moves)  # fmt: skip
+                self.check_time(WATCH_RUN_MINS, f"no approval ({url})")
+            elif state == "pointer":
+                self.enter(state, f"pointer: waiting for {self.env} to name {release}")
+                self.check_time(self.timeout, f"{self.env} does not name the target")
+            self.deploy.sleep(WATCH_POLL_SECS)
+            if self.deploy.read_branch().values.get("image_tag") == self.target:
+                return
+
+    def _gh(self, path: str, what: str) -> dict | list:
+        out = self.deploy._call(["gh", "api", f"repos/{REPO}/{path}"], what)
+        try:
+            return json.loads(out)
+        except json.JSONDecodeError:
+            raise ReadFailed("error", f"{what} printed non-JSON") from None
+
+    def _jobs(self, run_id: int) -> list[dict]:
+        return (
+            self._gh(f"actions/runs/{run_id}/jobs", "the run's jobs").get("jobs") or []
+        )
+
+    def _runs(self, query: str) -> list[dict]:
+        """The image workflow's runs, newest first."""
+        path = f"actions/workflows/{IMAGE_WORKFLOW}/runs?{query}"
+        return self._gh(path, "the image runs").get("workflow_runs") or []
+
+    def _look(self) -> str | None:
+        """The step the image run is at, or None when there is none to follow."""
+        if self.run is None:
+            self.run = self._find_run()
+            if self.run is None:
+                return None
+        run_id, url = self.run["id"], self.run["url"]
+        run = self._gh(f"actions/runs/{run_id}", "the image run")
+        point = next(
+            (j for j in self._jobs(run_id) if j.get("name") == POINT_JOB), {}
+        )  # fmt: skip
+        if run.get("status") != "completed":
+            self.live = True
+            pending = self._gh(f"actions/runs/{run_id}/pending_deployments",
+                               "the run's pending approval")  # fmt: skip
+            if any((p.get("environment") or {}).get("name") == APPROVAL_ENV
+                   for p in pending):  # fmt: skip
+                return "approval"
+            approved = self.step in ("approval", "pointer")
+            if approved or point.get("status") == "in_progress":
+                return "pointer"
+            return "image run"
+        if run.get("conclusion") != "success":
+            raise self.stop(self._run_failure(run))
+        if point.get("conclusion") != "success":
+            raise self.stop(f"the image run ended without asking for the approval, so "
+                            f"it moves nothing (the image already existed): {url}")  # fmt: skip
+        if self.live:
+            return "pointer"
+        # It moved the branch once, before this watch, and the branch has since
+        # gone elsewhere: a rollback's own run is still to appear.
+        self.run = None
+        return None
+
+    def _run_failure(self, run: dict) -> str:
+        run_id, url = self.run["id"], self.run["url"]
+        failed = [j for j in self._jobs(run_id)
+                  if j.get("conclusion") not in ("success", "skipped", None)]  # fmt: skip
+        if any(j.get("name") == POINT_JOB for j in failed):
+            reviews = self._gh(f"actions/runs/{run_id}/approvals", "the run's reviews")
+            states = [r.get("state") for r in reviews
+                      if any(e.get("name") == APPROVAL_ENV
+                             for e in r.get("environments") or [])]  # fmt: skip
+            if "rejected" in states and "approved" not in states:
+                return f"the approval was rejected: {url}"
+        where = ", ".join(repr(j.get("name")) for j in failed) or "no job named"
+        return f"the image run ended in {run.get('conclusion')} ({where}): {url}"
+
+    def _find_run(self) -> dict | None:
+        """The run that will move the branch to the target: one started by hand
+        for it, else the push run of the release's commit."""
+        recent = self.deploy.now() - timedelta(minutes=WATCH_RUN_MINS)
+        for run in self._runs("event=workflow_dispatch&per_page=5"):
+            done = run.get("status") == "completed"
+            if done and (run.get("conclusion") == "success"
+                         or not _since(run.get("created_at"), recent)):  # fmt: skip
+                continue
+            named = self._hand_target(run["id"])
+            if named is None or (not named and done):
+                continue
+            # A run at work whose target could not be read is followed, and
+            # its approval line says the target is not known.
+            if not named or named.get("Tag") == self.target:
+                return {"id": run["id"], "url": run["html_url"],
+                        "commit": named.get("Commit") or ""}  # fmt: skip
+        commit, tagged = self._release_commit()
+        runs = self._runs(f"event=push&head_sha={commit}") if commit else []
+        if not runs:
+            return None
+        run = runs[0]
+        if not tagged and run.get("status") == "completed" \
+                and run.get("conclusion") != "success":  # fmt: skip
+            run = self._later_build(run) or run
+        return {"id": run["id"], "url": run["html_url"], "commit": run["head_sha"]}
+
+    def _hand_target(self, run_id: int) -> dict | None:
+        """The commit and tag a run started by hand names, which only its first
+        job's log carries: None until that job ends, {} when the log is unread."""
+        job = next(
+            (j for j in self._jobs(run_id) if j.get("name") == TARGET_JOB), {}
+        )  # fmt: skip
+        if job.get("status") != "completed":
+            return None
+        try:
+            log = self.deploy._call(
+                ["gh", "api", f"repos/{REPO}/actions/jobs/{job['id']}/logs",
+                 "--allow-escape-sequences"],
+                "the run's target",
+            )  # fmt: skip
+        except ReadFailed:
+            return {}
+        return dict(_TARGET_ROW.findall(log))
+
+    def _release_commit(self) -> tuple[str, bool]:
+        """The commit that released the target, and whether its tag is written.
+        Before the tag, it is the commit on main that first named the version."""
+        try:
+            ref = self._gh(f"git/ref/tags/{BINARY}-v{self.target}", "the release tag")
+            return ref["object"]["sha"], True
+        except ReadFailed as exc:
+            if exc.state != "missing":
+                raise
+        path, first = self.deploy.names.deploy_file, ""
+        for commit in self._gh(f"commits?sha=main&path={path}&per_page=20",
+                               "the deploy file's history"):  # fmt: skip
+            if _tag_in(self.deploy.file_at(path, commit["sha"])) == self.target:
+                first = commit["sha"]
+            elif first:
+                break
+        return first, False
+
+    def _later_build(self, failed: dict) -> dict | None:
+        """The newest run after a failed release run that builds the image: a fix
+        merged at the same version builds it from its own commit."""
+        for run in self._runs("event=push&per_page=10"):
+            if run["id"] == failed["id"] or not _since(
+                run.get("created_at"), failed.get("created_at")
+            ):
+                break
+            if any((j.get("name") or "").split(" / ")[0] == BUILD_JOB
+                   and j.get("conclusion") != "skipped"
+                   for j in self._jobs(run["id"])):  # fmt: skip
+                return run
+        return None
+
+    # --- step 4: the rollout ---
+
+    def _rollout(self) -> dict[str, Fact]:
+        """Wait until the chain agrees and the task has stated the target."""
+        said = ""
+        while True:
+            facts = self._status()
+            line, code = verdict(facts)
+            branch, sync = facts["branch"], facts["sync"]
+            named = branch.values.get("image_tag") or "no ImageTag"
+            if named != self.target:
+                raise self.stop(f"{self.env} has moved on and names {named}")
+            if code == EXIT_OK and facts["task"].values["version"] == self.target:
+                return facts
+            sha = branch.values["sha"]
+            self.enter(
+                "rollout", f"rollout: {self.env} names {self.target} at {sha[:12]}"
+            )
+            self._check_rollout(facts)
+            pair, _, why = line.removeprefix("DISAGREE ").partition(": ")
+            if code == EXIT_OK:
+                pair, why = "the start line", "the task has not printed one yet"
+            if pair != said:
+                said = pair
+                self.say(f"  waiting on {pair}: {why}")
+            notes = []
+            if pair == "branch/sync" and sync.values.get("sha") != sha:
+                notes.append(
+                    f"AWS did not see the move: no sync of {sha[:12]} started. The "
+                    "repair is the GitHub connection (infra/aws/README.md)"
+                )
+            self.check_time(self.timeout, "the rollout did not finish", line, *notes)
+            self.deploy.sleep(WATCH_POLL_SECS)
+
+    def _check_rollout(self, facts: dict[str, Fact]) -> None:
+        """Stop on a fact that ends this rollout. An earlier deploy leaves the
+        same facts behind, so each must date from the target's own sync."""
+        branch, sync, stack = facts["branch"], facts["sync"], facts["stack"]
+        sha, started = branch.values["sha"], sync.values.get("started")
+        ours = sync.values.get("sha") == sha
+        if ours:
+            try:
+                refusal = self.deploy.read_refusal()
+            except ReadFailed as exc:
+                # No cluster or no log yet is a rollout still under way.
+                if exc.state != "missing":
+                    raise
+                refusal = None
+            if (refusal and refusal["image"].endswith(f":{self.target}")
+                    and _since(refusal["created"], started)):  # fmt: skip
+                raise self.stop("the node refused the database's schema",
+                                self.deploy.refusal_note(branch, refusal))  # fmt: skip
+        if stack.state == "ok" and "ROLLBACK" in stack.values["status"]:
+            raw = stack.raw["Stacks"][0]
+            updated = raw.get("LastUpdatedTime") or raw.get("CreationTime")
+            # A stack stuck in a failed rollback takes no update from anyone.
+            if stack.values["status"] == ROLLBACK_FAILED or (
+                ours and _since(updated, started)
+            ):
+                raise self.stop(f"the stack is in {stack.values['status']}",
+                                *self.deploy.notes(facts))  # fmt: skip
+        if ours and sync.values["status"] == "FAILED":
+            raise self.stop(f"the Git sync of {sha[:12]} reads FAILED",
+                            *self.deploy.notes(facts))  # fmt: skip
+
+
 def default_profile() -> str | None:
     """``aws.profile`` from the dev config, ``None`` when unset (the CLI's
     own resolution); an unreadable file raises ``DevConfigError``."""
@@ -1321,6 +1754,16 @@ def _parser() -> argparse.ArgumentParser:
     common(status)
     status.add_argument("--json", action="store_true", help="every read in full")
 
+    watch = sub.add_parser("watch", help="follow a release to the running task")
+    common(watch)
+    watch.add_argument("--expect", type=_tag, metavar="VERSION",
+                       help="the version to wait for, as for a rollback "
+                            "(default: the one the deploy file names)")  # fmt: skip
+    watch.add_argument("--timeout", type=_minutes, metavar="MINUTES",
+                       default=WATCH_ROLLOUT_MINS,
+                       help="from the approval to the running task "
+                            "(default: %(default)s)")  # fmt: skip
+
     run = sub.add_parser(
         "exec", help="run a node subcommand in the task",
         usage="%(prog)s {prod,staging} [--profile P] [--admin] [--region R] "
@@ -1351,6 +1794,18 @@ def _parser() -> argparse.ArgumentParser:
 def _version(text: str) -> int:
     if not text.isdigit():
         raise argparse.ArgumentTypeError(f"{text!r} is not a schema version")
+    return int(text)
+
+
+def _tag(text: str) -> str:
+    if not _IMAGE_TAG_SHAPE.match(text):
+        raise argparse.ArgumentTypeError(f"{text!r} is not an image tag")
+    return text
+
+
+def _minutes(text: str) -> int:
+    if not text.isdigit() or not int(text):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of minutes")
     return int(text)
 
 
@@ -1388,6 +1843,8 @@ def main(argv: list[str] | None = None, deploy: Deploy | None = None) -> int:
         code, message = deploy.exec_node(node_argv)
         print(message, file=sys.stdout if code == EXIT_OK else sys.stderr)
         return code
+    if args.command == "watch":
+        return Watch(deploy, args.expect, args.timeout).follow()
     if args.command == "revert":
         return deploy.revert(args.image, args.to)
     if args.command == "rehearse-revert":
