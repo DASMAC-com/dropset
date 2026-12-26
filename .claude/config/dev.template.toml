@@ -13,6 +13,8 @@ lever_digests = 7
 lever_prs = 2
 
 [aws]
+# The AWS CLI profile for a deploy that creates IAM. No default.
+# admin_profile = <number>
 # The AWS CLI profile the scheduler's login gate checks. No default.
 # profile = <number>
 

@@ -26,6 +26,8 @@ digest table), or "no figure" when none does.
   the `## Operator asks` table.
 - `asks.lever_prs`: PRs the asks must span; the same count; the
   `## Operator asks` table.
+- `aws.admin_profile`: the profile an IAM-creating deploy runs under, chosen
+  with `--admin`; no figure.
 - `aws.profile`: the profile the scheduler's login gate checks; no figure.
 - `bedrock.region`: the region Bedrock launches use; no figure.
 - `breakdown.pr_target_lines_claude`: planned size of a Claude task's PR; the

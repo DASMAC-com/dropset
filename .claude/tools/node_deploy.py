@@ -64,7 +64,8 @@ An exec's exit is the session's, not the node command's, so read its output.
 
 The AWS calls take ``--profile`` (default ``aws.profile`` in the dev config,
 ``dev_config.py``; an unreadable file is exit 3 before any call) and
-``--region``. See ``docs/node/deploy.md``.
+``--region``; ``--admin`` selects ``aws.admin_profile`` for a call that creates
+IAM (exit 3 when unset, ``--profile`` still wins). See ``docs/node/deploy.md``.
 """
 
 from __future__ import annotations
@@ -1292,6 +1293,15 @@ def default_profile() -> str | None:
     return str(dev_config.get("aws.profile") or "").strip() or None
 
 
+def admin_profile() -> str:
+    """``aws.admin_profile`` from the dev config, for a call that creates IAM;
+    raises ``ValueError`` naming the key when it is unset."""
+    value = str(dev_config.get("aws.admin_profile") or "").strip()
+    if not value:
+        raise ValueError("--admin needs aws.admin_profile set in the dev config")
+    return value
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1299,6 +1309,12 @@ def _parser() -> argparse.ArgumentParser:
     def common(p: argparse.ArgumentParser) -> None:
         p.add_argument("env", choices=ENVS)
         p.add_argument("--profile", help="default: aws.profile in the dev config")
+        p.add_argument(
+            "--admin",
+            action="store_true",
+            help="a call that creates IAM: aws.admin_profile in place of "
+                 "aws.profile (--profile still wins)",
+        )  # fmt: skip
         p.add_argument("--region")
 
     status = sub.add_parser("status", help="does the deploy agree end to end")
@@ -1307,8 +1323,8 @@ def _parser() -> argparse.ArgumentParser:
 
     run = sub.add_parser(
         "exec", help="run a node subcommand in the task",
-        usage="%(prog)s {prod,staging} [--profile P] [--region R] -- "
-              "<subcommand> [args]",
+        usage="%(prog)s {prod,staging} [--profile P] [--admin] [--region R] "
+              "-- <subcommand> [args]",
     )  # fmt: skip
     common(run)
 
@@ -1350,7 +1366,10 @@ def main(argv: list[str] | None = None, deploy: Deploy | None = None) -> int:
     profile = args.profile
     if profile is None:
         try:
-            profile = default_profile()
+            profile = admin_profile() if args.admin else default_profile()
+        except ValueError as err:
+            print(f"node-deploy: {err}; pass --profile", file=sys.stderr)
+            return EXIT_ERROR
         except dev_config.DevConfigError as err:
             # Never call AWS under the default identity in place of the
             # configured one.

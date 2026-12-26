@@ -338,6 +338,32 @@ class SyncTests(unittest.TestCase):
         self.assertIn("pass --profile", err)
         self.assertEqual(shell.calls, [])
 
+    def test_admin_selects_the_admin_profile(self):
+        dev_config_fixture.use(
+            self, {"aws.profile": "plain", "aws.admin_profile": "adm"}
+        )
+        shell = happy_shell()
+        code, _, _ = main(shell, [*self.SYNC, "--admin"])
+        self.assertEqual(code, dw.EXIT_OK)
+        aws = shell.calls[0]
+        self.assertEqual(aws[aws.index("--profile") + 1], "adm")
+
+    def test_admin_with_the_key_unset_refuses_before_any_call(self):
+        dev_config_fixture.use(self, {"aws.profile": "plain"})
+        shell = happy_shell()
+        code, _, err = main(shell, [*self.SYNC, "--admin"])
+        self.assertEqual(code, dw.EXIT_ERROR)
+        self.assertIn("aws.admin_profile", err)
+        self.assertEqual(shell.calls, [])
+
+    def test_an_explicit_profile_wins_over_admin(self):
+        dev_config_fixture.use(self, {"aws.admin_profile": "adm"})
+        shell = happy_shell()
+        code, _, _ = main(shell, [*self.SYNC, "--admin", "--profile", "p"])
+        self.assertEqual(code, dw.EXIT_OK)
+        aws = shell.calls[0]
+        self.assertEqual(aws[aws.index("--profile") + 1], "p")
+
 
 if __name__ == "__main__":
     unittest.main()

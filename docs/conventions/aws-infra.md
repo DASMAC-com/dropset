@@ -277,7 +277,11 @@ through the credentialed server. The rules:
 - **Least privilege.** The `*-agent-provisioning` role is inert by
   decision (above): the MCP server never calls as it, and
   `PowerUserAccess` cannot pass the `*-cfn-deployment` role, so an
-  IAM-creating deploy runs from the admin login. A service stack runs
+  IAM-creating deploy runs from the admin login: the optional dev
+  config key `aws.admin_profile` names it, and `node_deploy.py` and
+  `deploy_wait.py` select it with `--admin` in place of `aws.profile`
+  (refusing when the key is unset; `--profile` still wins). A session
+  never edits the key; the operator sets it. A service stack runs
   as its own `<env>-service-stack` role, passed with `--role-arn`
   (`infra/aws/README.md`). CloudTrail (`infra/aws/cloudtrail.yml`)
   records the resulting activity for audit.

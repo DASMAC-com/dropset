@@ -158,6 +158,16 @@
       ]
     },
     {
+      "anchor": "docs/conventions/aws-infra.md \u2192 Agent Toolkit for AWS",
+      "default": null,
+      "desc": "The AWS CLI profile for a deploy that creates IAM",
+      "key": "aws.admin_profile",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": []
+    },
+    {
       "anchor": "docs/conventions/plan-sessions-and-gates.md \u2192 The AWS login gate",
       "default": null,
       "desc": "The AWS CLI profile the scheduler's login gate checks",
