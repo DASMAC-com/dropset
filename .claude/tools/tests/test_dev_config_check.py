@@ -709,6 +709,24 @@ class CompareTest(unittest.TestCase):
         self.assertIn("MISSING: linear.team_id", out)
         self.assertIn("1 required missing", out)
 
+    def test_json_names_exactly_the_omitted_optional_key(self) -> None:
+        text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
+        code, out = self.live(text, "--json")
+        # `cargo_pool.enabled` is the one optional row the file omits.
+        self.assertEqual(
+            json.loads(out)["unset"],
+            [
+                {
+                    "key": "cargo_pool.enabled",
+                    "default": True,
+                    "desc": "The cargo_pool.enabled test row",
+                }
+            ],
+        )
+        full = text.replace("[cargo_pool]", "[cargo_pool]\nenabled = true")
+        code, out = self.live(full, "--json")
+        self.assertEqual(json.loads(out)["unset"], [])
+
     def test_required_unless_lifts_the_requirement(self) -> None:
         text = FILE.replace("lanes = 3", "enabled = false")
         text += '\n[linear]\nteam_id = "team-uuid-value"\n'

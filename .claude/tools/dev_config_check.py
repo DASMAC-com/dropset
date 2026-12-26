@@ -851,6 +851,17 @@ def _compare(args, root: Path, manifest: Manifest, env) -> int:
         lead += f"PROFILE SETS {', '.join(profile)}; " if profile else ""
         out = {"line": f"config: {lead}{summary}", "missing": missing}
         extra = {"untracked": untracked, "retired": retired, "profile": profile}
+        # Each optional live row the file omits, with its default (null when
+        # the manifest has none) and purpose; never read at a model-id's value.
+        extra["unset"] = [
+            {
+                "key": x.key,
+                "default": manifest.rows[x.key].default,
+                "desc": x.desc,
+            }
+            for x in lines
+            if x.status == UNSET
+        ]
         # Each key set only under a retired name; `value` is null when withheld.
         extra["aliased"] = [{"old": o, "new": n, "value": v} for o, n, v in aliased]
         # What `drop` may delete (no checkout reads it) and what holds the rest.

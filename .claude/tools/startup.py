@@ -64,7 +64,10 @@ refuses the whole pass, since every later step assumes it.
     Beside the other cleanup, so the report's length cap cannot cut it;
  9. the dev config file (``dev_config.py compare``) against its committed
     manifest: one line leading with any missing required row or untracked
-    key, then the row, untracked and retired counts — never a model id or a secret reference;
+    key, then the row, untracked and retired counts — never a model id or a
+    secret reference. Each optional row the file omits is one item: a
+    defaulted one a `fix` writing the default through ``dev_config.py set``,
+    one with no default an `operator` item, so the file shows every row;
 10. the open count of each parked milestone, with its direction since the
     previous stamp — the line the ``schedule`` bootstrap says; then (its own
     ``planning`` step) the Planning document's size in bytes per top-level
@@ -273,6 +276,7 @@ FINDING_KEYS = (
     "over_broad",
     "candidates",
     "findings",
+    "config_unset",
 )
 # The steps the Cost block draws as its table and drift line; a failed one is
 # also a `failed` item (named under NEEDS A LOOK in the `--all` report).
@@ -1760,6 +1764,8 @@ def step_config(ctx: Ctx) -> None:
         ok=not (data["missing"] or data.get("profile") or data.get("error")),
         # A missing row is the operator's to set in the file, not a failed read.
         config_missing=bool(data["missing"]),
+        # Optional rows the file omits: the file should show every row.
+        config_unset=data.get("unset") or [],
     )
 
 
@@ -2785,6 +2791,31 @@ def _stores(s: dict) -> list[dict]:
     ]
 
 
+def _config_unset(s: dict) -> list[dict]:
+    """One item per optional dev-config row the file omits, so the operator's
+    file shows every row. A defaulted row is a `fix`: the tool's `set` writes
+    the default explicitly. A row with no default is an `operator` item, its
+    value the operator's to supply, never written."""
+    out = []
+    for u in s.get("config_unset") or []:
+        key, default, desc = u["key"], u.get("default"), u.get("desc", "")
+        if default is None:
+            text = f"config: {key} is unset and has no default, {desc}; set it"
+            out.append(_item("config", OPERATOR, text))
+            continue
+        shown = dev_config.toml_value(default)
+        text = f"config: {key} is unset, default {shown}, {desc}; write it"
+        out.append(
+            _item(
+                "config",
+                FIX,
+                text,
+                tool_argv("dev_config.py", "set", key, shown),
+            )
+        )
+    return out
+
+
 def _models(s: dict) -> list[dict]:
     """The model check's items. An unreachable id is an `operator` item. A
     proposal is a `fix` whose command is the dev config's `set` (the tick is
@@ -2958,8 +2989,11 @@ def row_items(s: dict) -> list[dict]:
             return []
         tail = SCOPE_WHY if row == "gh_scopes" else ""
         return [_item(row, OPERATOR, s["line"] + tail)]
-    if row == "config" and s.get("config_missing"):
-        return [_item(row, OPERATOR, f"config: {s['line']}{CONFIG_WHY}")]
+    if row == "config":
+        required = []
+        if s.get("config_missing"):
+            required = [_item(row, OPERATOR, f"config: {s['line']}{CONFIG_WHY}")]
+        return required + _config_unset(s)
     if not ok:
         return [_item(row, FAILED, f"{row}: {s['line']}", _rerun(row))]
     rule = ROW_RULES.get(row)
