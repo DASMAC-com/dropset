@@ -316,10 +316,30 @@ PROMPT_VERB_RE = re.compile(
 
 # A renamed verb's old prompt, grouped under the verb it became.
 # REMOVE-ALIAS(ENG-2989): the `analyze` entry, with its two regex alternations.
-RENAMED_VERBS = {"launch": "audit", "analyze": "audit", "plan": "schedule"}
+RENAMED_VERBS = {"launch": "audit", "analyze": "audit"}
+
+# The first day `/plan` is no longer the scheduler's old verb: a transcript
+# dated on or after it that types `/plan` is the plan session's (the word moves
+# to it in a later naming-design task), so it is never read as the scheduler.
+PLAN_SCHEDULER_BEFORE = "2026-12-26"
 
 
-def verb_of_prompt(text: str) -> str | None:
+def plan_is_scheduler(day: str | None) -> bool:
+    """Whether a `/plan` transcript dated ``day`` (ISO ``YYYY-MM-DD`` or a
+    longer timestamp that starts with one) is the scheduler's old verb. An
+    undated transcript reads as old."""
+    return not day or day[:10] < PLAN_SCHEDULER_BEFORE
+
+
+def renamed_verb(verb: str, day: str | None = None) -> str:
+    """The verb ``verb`` is grouped under: its rename, with `plan` mapped to
+    `schedule` only for a transcript dated before :data:`PLAN_SCHEDULER_BEFORE`."""
+    if verb == "plan":
+        return "schedule" if plan_is_scheduler(day) else "plan"
+    return RENAMED_VERBS.get(verb, verb)
+
+
+def verb_of_prompt(text: str, day: str | None = None) -> str | None:
     """The verb an issue-less base-checkout session ran as, from its first
     prompt — the key it groups under in the per-issue table, so each daily-role
     cycle's cost is a line of its own rather than part of ``(no issue)``."""
@@ -327,13 +347,14 @@ def verb_of_prompt(text: str) -> str | None:
     if not match:
         return None
     verb = (match.group(1) or match.group(2)).lower()
-    return RENAMED_VERBS.get(verb, verb)
+    return renamed_verb(verb, day)
 
 
 # The bootstrap prompt each session verb types (`.claude/shell/init.zsh`):
 # `task` passes `/init-pr` and every other verb types its own slash command;
-# the auditor's old `/launch` groups under `audit` and the scheduler's old
-# `/plan` under `schedule` (`RENAMED_VERBS`). The retired `explore` verb wrote
+# the auditor's old `/launch` groups under `audit` (`RENAMED_VERBS`) and the
+# scheduler's old `/plan` under `schedule` only for a transcript dated before
+# `PLAN_SCHEDULER_BEFORE` (`renamed_verb`). The retired `explore` verb wrote
 # its prompt out, still matched so its past sessions keep their attribution.
 _SESSION_COMMANDS = (
     "init-pr|chore|architect|explore|schedule|plan|curate|audit|analyze|launch"
@@ -350,7 +371,7 @@ PROMPT_SESSION_VERB_RE = re.compile(
 UNATTRIBUTED_VERB = "unattributed"
 
 
-def session_verb_of_prompt(text: str) -> str | None:
+def session_verb_of_prompt(text: str, day: str | None = None) -> str | None:
     """The session verb a launch ran as, from its bootstrap prompt — the key
     of `local --by verb`, the breakdown a process change moves."""
     match = PROMPT_SESSION_VERB_RE.search(text.strip())
@@ -359,7 +380,7 @@ def session_verb_of_prompt(text: str) -> str | None:
     if match.group(3):
         return "explore"
     command = (match.group(1) or match.group(2)).lower()
-    return "task" if command == "init-pr" else RENAMED_VERBS.get(command, command)
+    return "task" if command == "init-pr" else renamed_verb(command, day)
 
 
 def recorded_token(cwd: str | None, issue: str | None) -> str | None:
@@ -697,8 +718,11 @@ def _read_head(path: Path) -> tuple[str | None, str | None, str | None]:
             cwd = rec["cwd"].strip()
         if rec.get("type") == "user":
             text = _prompt_text(rec)
-            issue = issue or issue_of_prompt(text) or verb_of_prompt(text)
-            verb = verb or session_verb_of_prompt(text)
+            day = (
+                rec.get("timestamp") if isinstance(rec.get("timestamp"), str) else None
+            )
+            issue = issue or issue_of_prompt(text) or verb_of_prompt(text, day)
+            verb = verb or session_verb_of_prompt(text, day)
             users += 1
             # The bootstrap prompt carries both, so the verb ends the read.
             if verb or users >= HEAD_USER_RECORDS:

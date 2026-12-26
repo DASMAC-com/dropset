@@ -58,7 +58,7 @@ the cycled session as it is.
 
 The session's own id is computed exactly as the launcher computes it
 (``resolve_session.daily_session_id`` plus the LAUNCH day's cycle counter, the
-day arriving as ``DROPSET_PLAN_DATE``), never found by listing the projects
+day arriving as ``DROPSET_DAILY_DATE``), never found by listing the projects
 directory.
 
 Standard library only; tests in ``tests/test_daily_cycle.py``, run via
@@ -568,7 +568,7 @@ def run(argv: list[str]) -> int:
         "--date",
         default=None,
         metavar="YYYYMMDD",
-        help="the launch date (default: $DROPSET_PLAN_DATE, which the launcher "
+        help="the launch date (default: $DROPSET_DAILY_DATE, which the launcher "
         "sets, else today)",
     )
     parser.add_argument(

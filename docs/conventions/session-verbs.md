@@ -169,14 +169,16 @@ table.)
   and the **same** display name, so worker addressing never changes. It refuses
   to relaunch while a live session already holds the name — or when that check
   itself fails — since a duplicate name would break that addressing. The
-  relaunch carries `DROPSET_PLAN_DATE` (the launch day) and `DROPSET_DAILY_KIND`
-  (`schedule`) into the client, so the session's own tools still compute its id
-  after midnight and `daily_cycle.py` knows which daily role it serves. A later
-  bare `schedule` resumes the day's latest cycle — and **refuses while a live
-  client already holds it** (`daily_cycle.py live-name`), naming the tab to
-  switch to, since a resume by id would fork the running scheduler into a second
-  client. The same guard covers `curate` and `audit`; a check that cannot
-  answer warns and resumes.
+  relaunch carries `DROPSET_DAILY_DATE` (the launch day) and
+  `DROPSET_DAILY_KIND` (`schedule`) into the client, so the session's own tools
+  still compute its id after midnight and `daily_cycle.py` knows which daily
+  role it serves. A client launched before the rename carries
+  `DROPSET_PLAN_DATE` instead; the tools read the new name, else that one (the
+  sibling task drops the fallback). A later bare `schedule` resumes the day's
+  latest cycle — and **refuses while a live client already holds it**
+  (`daily_cycle.py live-name`), naming the tab to switch to, since a resume by
+  id would fork the running scheduler into a second client. The same guard
+  covers `curate` and `audit`; a check that cannot answer warns and resumes.
 
   Four things it makes deterministic:
 

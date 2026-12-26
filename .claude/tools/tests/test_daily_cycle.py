@@ -69,6 +69,7 @@ class Fixture:
         self.env.start()
         # A suite run from inside a scheduler session inherits the launcher's
         # date; patch.dict restores it on exit.
+        os.environ.pop("DROPSET_DAILY_DATE", None)
         os.environ.pop("DROPSET_PLAN_DATE", None)
         os.environ.pop(pc.KIND_ENV, None)
         return self
@@ -280,7 +281,20 @@ class CheckTests(unittest.TestCase):
 
     def test_the_launch_date_comes_from_the_launcher(self):
         # Past midnight the session must still name the id it was started
-        # under, which only the launcher's DROPSET_PLAN_DATE knows.
+        # under, which only the launcher's DROPSET_DAILY_DATE knows (a client
+        # launched before the rename carries DROPSET_PLAN_DATE, read the same).
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
+            fx.transcript([assistant(0, 4, 0)])
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {"DROPSET_DAILY_DATE": DATE}):
+                with redirect_stdout(out):
+                    pc.run(["daily_cycle.py", "--repo", str(fx.repo), "check"])
+        self.assertEqual(json.loads(out.getvalue())["prefix_tokens"], 4)
+
+    def test_a_client_launched_before_the_rename_keeps_its_session(self):
+        # A scheduler or curator started before DROPSET_DAILY_DATE existed
+        # carries DROPSET_PLAN_DATE; its session id and cycle count are
+        # unchanged after the merge.
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
             fx.transcript([assistant(0, 4, 0)])
             out = io.StringIO()
@@ -765,7 +779,7 @@ class HookTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as tmp,
             Fixture(tmp) as fx,
-            mock.patch.dict(os.environ, {"DROPSET_PLAN_DATE": DATE}),
+            mock.patch.dict(os.environ, {"DROPSET_DAILY_DATE": DATE}),
         ):
             self.assertIsNone(self._start(fx.repo, "startup"))
             pc.hold(fx.repo, DATE, "schedule", ["curate-2"])

@@ -3343,7 +3343,7 @@ _dropset_daily_cycle() {
 # value raised since the tab opened reaches the cycled session's gate. The
 # counter is per day, so a later bare `schedule` the same day resumes the latest
 # cycle; daily_cycle.py and resolve_session.py read the same counter, and
-# DROPSET_PLAN_DATE carries the launch day into the client.
+# DROPSET_DAILY_DATE carries the launch day into the client.
 #
 # THE ROLE MARKER. Around the loop the tab carries the iTerm user variable
 # `dropset_role=plan`, which `iterm-reorder.py` reads to rest a planning tab just
@@ -3617,7 +3617,7 @@ _dropset_live_guard() {
 # the startup pass is the pre-launch's (`_dropset_plan_prelaunch`), never a daily
 # role's.
 #
-# DROPSET_PLAN_DATE tells the session its LAUNCH day and DROPSET_DAILY_KIND its
+# DROPSET_DAILY_DATE tells the session its LAUNCH day and DROPSET_DAILY_KIND its
 # kind, so daily_cycle.py and resolve_session.py name it after midnight, and a bare
 # `daily_cycle.py check` serves whichever daily role ran it.
 _dropset_daily_role() {
@@ -3688,7 +3688,7 @@ _dropset_daily_role() {
         { _dropset_substrate_unset; return 1; }
     fi
     prev_key="$_dropset_class_key"
-    DROPSET_PLAN_DATE="$day" DROPSET_DAILY_KIND="$kind" \
+    DROPSET_DAILY_DATE="$day" DROPSET_DAILY_KIND="$kind" \
       _dropset_session "$sid" "$name" "/$verb" "$model"
     rc=$?
     _dropset_stray_transcript "$sid"
@@ -3862,7 +3862,7 @@ _dropset_audit() {
     # DROPSET_DAILY_KIND tells the tab painter this is a daily tab; the cycle
     # hook skips `audit`, which has no cycle loop.
     DROPSET_AUDIT_SCHEDULER="${scheduler:-schedule}" \
-      DROPSET_PLAN_DATE="$day" DROPSET_DAILY_KIND=audit \
+      DROPSET_DAILY_DATE="$day" DROPSET_DAILY_KIND=audit \
       _dropset_session "$sid" "$name" '/audit' "$model"
     rc=$?
     _dropset_stray_transcript "$sid"

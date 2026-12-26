@@ -493,13 +493,15 @@ def read_cycle(repo: Path, date: str, kind: str = "schedule") -> int:
 def launch_date() -> str:
     """The date a daily session was LAUNCHED on, not today's.
 
-    The `schedule` and `curate` launchers export `DROPSET_PLAN_DATE` into the client, so
+    The `schedule` and `curate` launchers export `DROPSET_DAILY_DATE` into the client, so
     a session still running past midnight computes the id it was started under
-    rather than the new day's.
+    rather than the new day's. A client launched before the rename carries
+    `DROPSET_PLAN_DATE` instead, which is read when the new name is absent.
     """
-    env = os.environ.get("DROPSET_PLAN_DATE", "")
-    if _DAILY_DATE_RE.match(env):
-        return env
+    for name in ("DROPSET_DAILY_DATE", "DROPSET_PLAN_DATE"):
+        env = os.environ.get(name, "")
+        if _DAILY_DATE_RE.match(env):
+            return env
     return datetime.now().strftime("%Y%m%d")
 
 

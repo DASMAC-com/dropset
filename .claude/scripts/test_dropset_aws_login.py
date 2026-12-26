@@ -344,7 +344,7 @@ class FailedLoginRefuses(GateHarness):
 class AbsentCliWarnsRatherThanBlocking(GateHarness):
     """The gate catches an EXPIRED token, which is the measured failure. A machine
     with no `aws` at all has nothing to log into, and refusing to start a
-    planning session there would make the committed verb unusable on any checkout
+    scheduler session there would make the committed verb unusable on any checkout
     without AWS."""
 
     def _no_aws(self):

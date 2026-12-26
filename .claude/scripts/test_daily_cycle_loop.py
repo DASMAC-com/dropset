@@ -1,6 +1,6 @@
 """The `schedule` launcher's cycle loop, run for real with the client stubbed.
 
-A cycled planning session leaves `schedule-cycle-pending` and ends its client; the
+A cycled scheduler session leaves `schedule-cycle-pending` and ends its client; the
 loop must relaunch in place under a fresh id and the same name, bump the day's
 counter, and refuse when a live session already holds the name. Each case runs
 the real `schedule` with `_dropset_session` replaced by a recorder.
@@ -71,7 +71,7 @@ if [[ -n "$MIDNIGHT" ]]; then
 fi
 _dropset_iterm_role() { print -r -- "role:$1" >> "$STATE/role-calls" }
 _dropset_session() {
-  print -r -- "$1|$2|$3|$DROPSET_PLAN_DATE|$DROPSET_DAILY_KIND" >> "$CALLS"
+  print -r -- "$1|$2|$3|$DROPSET_DAILY_DATE|$DROPSET_DAILY_KIND" >> "$CALLS"
   # What a child of the launch sees: exported values only.
   zsh -fc 'print -r -- "${CARGO_BUILD_JOBS-}"' >> "$STATE/knobs"
   # The operator's edit to the dev config since the tab opened.
@@ -157,8 +157,8 @@ class CycleLoop(unittest.TestCase):
         jobs: dict[str, str] | None = None,
         next_config: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess:
-        # A suite run from inside a planning session inherits the launcher's
-        # DROPSET_PLAN_DATE, which would mask a launcher that stopped passing it;
+        # A suite run from inside a scheduler session inherits the launcher's
+        # DROPSET_DAILY_DATE, which would mask a launcher that stopped passing it;
         # `hermetic_env` drops it with every launcher-set name in the manifest.
         env = hermetic_env(
             self.home,

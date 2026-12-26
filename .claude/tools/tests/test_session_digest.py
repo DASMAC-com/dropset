@@ -874,6 +874,16 @@ class HeadScanTests(DigestFixture):
                 )
                 self.assertEqual(head.verb, "schedule")
 
+    def test_plan_reads_as_the_scheduler_only_before_the_cutoff_day(self):
+        before = "2026-12-25T23:59:59.000Z"
+        after = "2026-12-26T00:00:00.000Z"
+        for stamp, want in ((before, "schedule"), (after, None)):
+            with self.subTest(stamp=stamp):
+                head = self.head(
+                    [prompt(stamp, self.worktree, "<command-name>/plan</command-name>")]
+                )
+                self.assertEqual(head.verb, want)
+
     def test_a_prompt_opening_with_a_path_names_no_verb(self):
         t = "2026-10-24T08:00:00.000Z"
         head = self.head([prompt(t, self.worktree, "/Users/x/repo is broken")])

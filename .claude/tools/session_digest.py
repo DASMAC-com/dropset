@@ -180,9 +180,6 @@ VERB_OF_COMMAND = {
     "init-pr": "task",
     "chore": "chore",
     "schedule": "schedule",
-    # The scheduler's verb before its rename, so an older transcript groups
-    # with the newer ones.
-    "plan": "schedule",
     "architect": "architect",
     "curate": "curate",
     "audit": "audit",
@@ -353,12 +350,25 @@ def scan_head(path: Path) -> Head:
                 continue
             match = COMMAND_RE.search(text)
             command = (match.group(1) or match.group(2)) if match else None
-            if command and command not in VERB_OF_COMMAND and match.group(1):
+            # The scheduler's verb before its rename (`/plan`) groups with the
+            # newer ones only for a transcript dated before the cut-off.
+            stamp = rec.get("timestamp")
+            old_plan = command == "plan" and fleet_cost.plan_is_scheduler(
+                stamp if isinstance(stamp, str) else None
+            )
+            if (
+                command
+                and command not in VERB_OF_COMMAND
+                and not old_plan
+                and match.group(1)
+            ):
                 continue
             users += 1
             head.issue = head.issue or fleet_cost.issue_of_prompt(text)
             if head.verb is None and command in VERB_OF_COMMAND:
                 head.verb = VERB_OF_COMMAND[command]
+            elif head.verb is None and old_plan:
+                head.verb = "schedule"
         elif kind == "assistant":
             if head.private_target is None:
                 for command in _bash_commands(rec):
