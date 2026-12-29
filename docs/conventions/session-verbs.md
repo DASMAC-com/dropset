@@ -334,8 +334,8 @@ table.)
 
   **The `models` step compares the tiers with Bedrock**
   (`.claude/tools/models_check.py check --json`): a newer model in a
-  tier's family, an unreachable id, a model not yet enabled and a
-  global profile are each a ticked item; it writes nothing and is
+  tier's family, an unreachable or uncallable id, a model not yet enabled
+  and a global profile are each an item; it writes nothing and is
   skipped, gated, when the AWS login is down (`session-helpers.md` →
   "Model updates").
 

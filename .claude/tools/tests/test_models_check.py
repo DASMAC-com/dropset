@@ -7,6 +7,7 @@ touches AWS or the operator's dev config.
 
 from __future__ import annotations
 
+import io
 import json
 import unittest
 from unittest import mock
@@ -24,7 +25,32 @@ PROFILES = [
 ]
 
 
-def runner(authorized: bool = True, offers: bool = True, agreed: bool = True):
+# No test may call Bedrock: with no key the real probe gives no verdict, so the
+# availability read stands in.
+_NO_BEDROCK_KEY = mock.patch.dict(mc.os.environ, {"AWS_BEARER_TOKEN_BEDROCK": ""})
+
+
+def setUpModule():
+    _NO_BEDROCK_KEY.start()
+
+
+def tearDownModule():
+    _NO_BEDROCK_KEY.stop()
+
+
+def probe(state: str = "callable", **by_profile):
+    """A fake Converse probe: ``state`` for every profile not named."""
+
+    def call(profile):
+        return by_profile.get(profile, state), ""
+
+    return call
+
+
+NO_KEY = probe("unknown")
+
+
+def runner(authorized: bool = True, offers: bool = True, agreement="AVAILABLE"):
     """A fake ``aws``; the availability reply has the shape a live read showed."""
 
     def run(argv):
@@ -40,9 +66,7 @@ def runner(authorized: bool = True, offers: bool = True, agreed: bool = True):
         if verb == "get-foundation-model-availability":
             return json.dumps(
                 {
-                    "agreementAvailability": {
-                        "status": "AVAILABLE" if agreed else "NOT_AVAILABLE"
-                    },
+                    "agreementAvailability": {"status": agreement},
                     "authorizationStatus": "AUTHORIZED"
                     if authorized
                     else "NOT_AUTHORIZED",
@@ -80,6 +104,36 @@ class CheckTests(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
+    def test_missing_agreement_is_not_callable(self):
+        run = runner(agreement="NOT_AVAILABLE")
+        out = mc.check({"executor": "claude-opus-5-5"}, run, NO_KEY)
+        self.assertEqual(out["uncallable"][0]["state"], "unsubscribed")
+        self.assertEqual(out["not_enabled"][0]["state"], "unsubscribed")
+
+    def test_a_refused_call_beats_a_good_availability_read(self):
+        refused = probe(**{"us.anthropic.claude-opus-5-6": "unsubscribed"})
+        out = mc.check({"executor": "claude-opus-5-6[1m]"}, runner(), refused)
+        self.assertEqual(out["uncallable"][0]["model"], "us.anthropic.claude-opus-5-6")
+
+    def test_a_refused_global_profile_is_not_offered(self):
+        refused = probe(**{"global.anthropic.claude-opus-5-6": "refused"})
+        out = mc.check({"executor": "claude-opus-5-6"}, runner(), refused)
+        self.assertEqual(out["global"], [])
+
+    def test_a_global_profile_needs_a_live_call(self):
+        out = mc.check({"executor": "claude-opus-5-6"}, runner(), NO_KEY)
+        self.assertEqual(out["global"], [])
+        self.assertEqual(out["uncallable"], [])
+
+    def test_nothing_readable_is_unproven(self):
+        def run(argv):
+            if argv[2] == "get-foundation-model-availability":
+                raise RuntimeError("AccessDenied")
+            return runner()(argv)
+
+        out = mc.check({"executor": "claude-opus-5-6"}, run, NO_KEY)
+        self.assertEqual(out["unproven"][0]["tier"], "executor")
+
     def test_newer_version_keeps_first_party_spelling_and_window(self):
         out = mc.check({"executor": "claude-opus-5-5[1m]"}, runner())
         self.assertEqual(
@@ -96,7 +150,7 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(out["global"], [])  # not beside a pending bump
 
     def test_current_tier_gets_a_global_proposal(self):
-        out = mc.check({"executor": "claude-opus-5-6[1m]"}, runner())
+        out = mc.check({"executor": "claude-opus-5-6[1m]"}, runner(), probe())
         self.assertEqual(
             out["global"],
             [
@@ -131,7 +185,8 @@ class CheckTests(unittest.TestCase):
 
     def test_no_agreement_is_reported(self):
         # Authorized and entitled, yet no agreement: not callable.
-        out = mc.check({"executor": "claude-opus-5-5"}, runner(agreed=False))
+        run = runner(agreement="NOT_AVAILABLE")
+        out = mc.check({"executor": "claude-opus-5-5"}, run)
         self.assertEqual(out["not_enabled"][0]["model"], "us.anthropic.claude-opus-5-6")
 
     def test_unlisted_id_fails(self):
@@ -188,6 +243,52 @@ class RobustnessTests(unittest.TestCase):
             self.assertNotIn("--profile", seen[0])
 
 
+class ProbeTests(unittest.TestCase):
+    def probe_with(self, code, body):
+        error = mc.urllib.error.HTTPError("u", code, "m", {}, io.BytesIO(body))
+        env = {"AWS_BEARER_TOKEN_BEDROCK": "k"}
+        with mock.patch.object(mc, "_settings", return_value=(None, "r")):
+            with mock.patch.dict(mc.os.environ, env):
+                with mock.patch.object(mc.urllib.request, "urlopen", side_effect=error):
+                    return mc.bedrock_probe("us.anthropic.x")[0]
+
+    def test_refusals_are_told_apart(self):
+        self.assertEqual(
+            self.probe_with(403, b"aws-marketplace:Subscribe"), "unsubscribed"
+        )
+        self.assertEqual(
+            self.probe_with(403, b"is not authorized to perform: x"), "refused"
+        )
+        self.assertEqual(self.probe_with(403, b"Authentication failed"), "unknown")
+        self.assertEqual(self.probe_with(429, b"slow down"), "unknown")
+
+
+class SetTests(unittest.TestCase):
+    def test_an_uncallable_model_is_not_written(self):
+        written = []
+        with mock.patch.object(mc.sys, "stderr", io.StringIO()) as err:
+            code = mc.set_tier(
+                "helper",
+                "claude-sonnet-5-6[1m]",
+                runner(agreement="NOT_AVAILABLE"),
+                probe("unsubscribed"),
+                lambda *a: written.append(a),
+            )
+        self.assertEqual((code, written), (1, []))
+        self.assertIn("enable us.anthropic.claude-sonnet-5-6", err.getvalue())
+
+    def test_a_callable_model_is_written(self):
+        written = []
+        mc.set_tier(
+            "helper",
+            "claude-sonnet-5-6[1m]",
+            runner(),
+            probe(),
+            lambda *a: written.append(a) or 0,
+        )
+        self.assertEqual(written, [("helper", "claude-sonnet-5-6[1m]")])
+
+
 class StepTests(unittest.TestCase):
     def ctx(self, auth=None):
         ctx = mock.Mock()
@@ -203,6 +304,8 @@ class StepTests(unittest.TestCase):
         data = {
             "line": "l",
             "failures": [],
+            "uncallable": [],
+            "unproven": [],
             "proposals": [{"tier": "t"}],
             "global": [],
             "not_enabled": [],
@@ -221,13 +324,28 @@ class EnableTests(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def test_accepts_the_offer(self):
-        out = mc.enable("anthropic.claude-opus-5-6", runner(authorized=False))
+    def test_a_model_with_no_agreement_has_its_offer_accepted(self):
+        run = runner(agreement="NOT_AVAILABLE")
+        out = mc.enable("anthropic.claude-opus-5-6", run, accept=True)
         self.assertIn("accepted the agreement for", out[0])
 
-    def test_a_model_with_no_agreement_has_its_offer_accepted(self):
-        out = mc.enable("anthropic.claude-opus-5-6", runner(agreed=False))
-        self.assertIn("accepted the agreement for", out[0])
+    def test_accepts_the_offer_only_when_told(self):
+        seen = []
+
+        def run(argv):
+            seen.append(argv[2])
+            return runner(authorized=False)(argv)
+
+        out = mc.enable("anthropic.claude-opus-5-6", run)
+        self.assertIn("nothing accepted", out[0])
+        self.assertNotIn("create-foundation-model-agreement", seen)
+        out = mc.enable("anthropic.claude-opus-5-6", run, accept=True)
+        self.assertIn("accepted", out[0])
+        self.assertIn("create-foundation-model-agreement", seen)
+
+    def test_a_missing_agreement_is_not_already_enabled(self):
+        out = mc.enable("claude-opus-5-6", runner(agreement="NOT_AVAILABLE"))
+        self.assertIn("agreement offer", out[0])
 
     def test_an_authorized_model_accepts_nothing_even_with_an_offer(self):
         # Observed live: an already-callable model still lists an offer.
@@ -247,7 +365,8 @@ class EnableTests(unittest.TestCase):
                 raise RuntimeError("not authorized")
             return runner(authorized=False)(argv)
 
-        self.assertIn("accepted", mc.enable("anthropic.claude-opus-5-6", run)[0])
+        out = mc.enable("anthropic.claude-opus-5-6", run, accept=True)
+        self.assertIn("accepted", out[0])
 
     def test_bare_first_party_id_gets_the_provider_prefix(self):
         seen = []
@@ -256,7 +375,7 @@ class EnableTests(unittest.TestCase):
             seen.append(" ".join(argv))
             return runner(authorized=False)(argv)
 
-        mc.enable("claude-opus-5-6", run)
+        mc.enable("claude-opus-5-6", run, accept=True)
         self.assertTrue(all("--model-id anthropic.claude-opus-5-6" in a for a in seen))
 
     def test_profile_id_is_stripped_to_the_model_id(self):
@@ -266,7 +385,7 @@ class EnableTests(unittest.TestCase):
             seen.append(list(argv))
             return runner(authorized=False)(argv)
 
-        mc.enable("us.anthropic.claude-opus-5-6", run)
+        mc.enable("us.anthropic.claude-opus-5-6", run, accept=True)
         self.assertTrue(all("anthropic.claude-opus-5-6" in a for a in seen))
         self.assertFalse(any("us.anthropic" in " ".join(a) for a in seen))
 
@@ -287,14 +406,23 @@ class StartupItemTests(unittest.TestCase):
         self.assertEqual([i["kind"] for i in items], ["operator", "fix", "fix"])
         self.assertEqual(items[1]["command"][-2:], ["enable", "us.anthropic.b"])
         # No update item for a tier whose model is not yet enabled.
-        self.assertFalse(any("models.executor" in i["command"] for i in items[1:]))
+        self.assertFalse(any("executor" in i["command"] for i in items[1:]))
 
     def test_an_enabled_tier_gets_its_update(self):
         row = {"proposals": [{"tier": "executor", "from": "a", "to": "b[1m]"}]}
         items = startup._models(row)
-        self.assertEqual(
-            items[0]["command"][-3:], ["set", "models.executor", '"b[1m]"']
-        )
+        self.assertEqual(items[0]["command"][-3:], ["set", "executor", "b[1m]"])
+
+    def test_an_uncallable_tier_gets_the_walk_through(self):
+        row = {
+            "uncallable": [
+                {"tier": "helper", "model": "us.anthropic.b", "state": "unsubscribed"},
+                {"tier": "advisor", "model": "us.anthropic.c", "state": "refused"},
+            ]
+        }
+        items = startup._models(row)
+        self.assertEqual([i["kind"] for i in items], ["fix", "operator"])
+        self.assertEqual(items[0]["command"][-2:], ["enable", "us.anthropic.b"])
 
 
 if __name__ == "__main__":
