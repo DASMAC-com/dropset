@@ -1525,10 +1525,11 @@ class GatedRun(unittest.TestCase):
     def test_a_dry_run_names_the_kickoff_and_writes_nothing(self):
         path = self._kickoff_file("go")
         rc, seen, out, err, directory = self._run(
-            "--dry-run", "--kickoff", f"5={path}", "issue", "5"
+            "--dry-run", "--notes", path, "--kickoff", f"5={path}", "issue", "5"
         )
         self.assertEqual((rc, seen, out), (0, [], "issue 5\n"))
         self.assertIn("5 would boot with its kick-off (3 bytes)", err)
+        self.assertIn("each task would also get --notes (3 bytes)", err)
         self.assertFalse(session_dispatch.kickoff_path(directory, "5").exists())
 
     def test_a_trailing_gate_flag_is_refused(self):
