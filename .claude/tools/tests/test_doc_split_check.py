@@ -58,6 +58,10 @@ class ReassemblyTest(unittest.TestCase):
         found = check(kept=KEPT + "\nmoves away\n")
         self.assertEqual(list(found), ["duplicated"])
 
+    def test_a_shorter_fence_inside_a_longer_one_does_not_close_it(self):
+        text = "````md\n```\n\nx\n````\n"
+        self.assertEqual(len(dsc.blocks(text)), 1)
+
     def test_swapped_blocks_are_reordered(self):
         found = check(kept="# Title\n\n## Kept\n\nintro\n\nstays here\n")
         self.assertEqual(list(found), ["reordered"])
@@ -108,6 +112,21 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("c.md → a.md", out)
         self.assertEqual(self._main([{**entry, "target": "z.md"}])[0], 0)
+
+    def test_a_dotted_or_absolute_path_still_matches_its_citations(self):
+        entry = {"citer": "c.md", "anchor": "Moved", "kind": "missing-anchor"}
+        scan = {"dangling": [{**entry, "target": "a.md"}]}
+        argv = ["--original", "./a.md", "--ref", "HEAD", "--repo", str(self.repo)]
+        with (
+            mock.patch.object(dsc.cr, "scan", return_value=scan),
+            redirect_stdout(io.StringIO()),
+        ):
+            code = dsc.main([*argv, str(self.repo / "a.md"), "b.md"])
+        self.assertEqual(code, 1)
+
+    def test_a_citation_of_a_removed_file_by_bare_name_fails(self):
+        entry = {"citer": "c.md", "anchor": "Moved", "kind": "missing-file"}
+        self.assertEqual(self._main([{**entry, "target": "old/a.md"}])[0], 1)
 
     def test_an_unreadable_ref_exits_two(self):
         self.assertEqual(self._main(ref="no-such-ref")[0], 2)

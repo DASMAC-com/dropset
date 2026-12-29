@@ -40,11 +40,16 @@ def blocks(text: str) -> list[tuple[int, str]]:
     out: list[tuple[int, str]] = []
     current: list[str] = []
     start = 0
-    in_fence = False
+    fence = ""  # the open fence's marker run, "" outside one
     for number, line in enumerate(text.split("\n"), 1):
         if cr.FENCE_RE.match(line):
-            in_fence = not in_fence
-        if line.strip() or in_fence:
+            body = line.strip()
+            run = body[: len(body) - len(body.lstrip(body[0]))]
+            if not fence:
+                fence = run
+            elif run.startswith(fence) and body == run:
+                fence = ""
+        if line.strip() or fence:
             if not current:
                 start = number
             current.append(line)
@@ -114,18 +119,24 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     repo = Path(args.repo).resolve()
     try:
+        # The spelling ``scan`` reports, so ``./a.md`` or an absolute path
+        # cannot slip past the dangling filter.
+        source, *names = [
+            (repo / p).resolve().relative_to(repo).as_posix()
+            for p in (args.original, *args.parts)
+        ]
         original = subprocess.run(
-            ["git", "show", f"{args.ref}:{args.original}"],
+            ["git", "show", f"{args.ref}:{source}"],
             cwd=repo,
             capture_output=True,
             check=True,
         ).stdout.decode("utf-8")
-        parts = {p: (repo / p).read_bytes().decode("utf-8") for p in args.parts}
+        parts = {p: (repo / p).read_bytes().decode("utf-8") for p in names}
         findings, added = reassembly(original, parts)
-        findings["dangling"] = dangling(repo, {args.original, *args.parts})
+        findings["dangling"] = dangling(repo, {source, *names})
     except (
         OSError,
-        UnicodeDecodeError,
+        ValueError,  # outside the repo, or not UTF-8
         subprocess.CalledProcessError,
         cr.ConventionRefsError,
     ) as exc:

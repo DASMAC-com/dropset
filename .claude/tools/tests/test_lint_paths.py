@@ -342,7 +342,27 @@ class FixThenFail(unittest.TestCase):
         output = []
         for n in range(10):
             output += [f"hook{n}.....Failed\n"] + ["x\n"] * 8
-        self.assertEqual(len(lp.failing_excerpts(output)), lp.EXCERPT_TOTAL)
+        digest = lp.failing_excerpts(output)
+        self.assertEqual(len(digest), lp.EXCERPT_TOTAL)
+        # A hook cut off whole is still named.
+        self.assertTrue(digest[-1].endswith("hook5, hook6, hook7, hook8, hook9"))
+
+    def test_the_excerpt_skips_cargo_progress_and_starts_at_the_error(self):
+        output = ["clippy...Failed\n", "   Compiling a v1\n"]
+        output += [f"test output {i}\n" for i in range(20)]
+        output += ["error[E0425]: no such value\n", "  --> src/a.rs:1\n"]
+        self.assertEqual(
+            lp.failing_excerpts(output)[1:],
+            ["  error[E0425]: no such value", "    --> src/a.rs:1"],
+        )
+
+    def test_the_real_run_fills_the_sink_and_a_re_run_replaces_it(self):
+        sink = ["stale\n"]
+        with redirect_stdout(io.StringIO()):
+            lp.run_pre_commit(
+                [sys.executable, "-c", "print('now')"], os.getcwd(), sink=sink
+            )
+        self.assertEqual(sink, ["now\n"])
 
     def test_a_red_run_ends_with_the_digest(self):
         def red(cmd, root, env, sink):

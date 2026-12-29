@@ -34,6 +34,7 @@ CI_MARKS = ("FLAGGED", "NOT GREEN")
 LEVER_MARK = "**lever**"
 SHAPE_PREFIX = "- `"
 HARDENING = "- **Hardening**:"
+ACCOUNT = "- **Session account**"
 NO_ACCOUNT = "- **Session account**: no account"
 PRIVATE_DIR = "**Private target dir**"
 MODELS = "- **Models**"
@@ -96,8 +97,10 @@ def split_blocks(body: list[str]) -> tuple[list[str], list[list[str]]]:
 
 
 def has_account(block: list[str]) -> bool:
-    text = "\n".join(block)
-    return NO_ACCOUNT not in text and "**Session account**" in text
+    # Whole lines: an account quoting these words sits behind a ``>``.
+    return any(
+        line.startswith(ACCOUNT) and not line.startswith(NO_ACCOUNT) for line in block
+    )
 
 
 def block_matters(block: list[str]) -> bool:

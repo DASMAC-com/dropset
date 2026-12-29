@@ -39,7 +39,7 @@ own `Session account` block (the `session-metrics` tail) and the daily startup
 pass's digest lifts each block verbatim beside that session's numbers
 (`docs/conventions/context-economy.md` → "The daily digest"). `trim-context` is
 the **fold auditor**: it reads the day's digest once, as its compact view
-(`digest_view.py`: unflagged CI lines, unmarked ask shapes and no-account
+(`digest_view.py`: unflagged CI lines, unmarked ask shapes and quiet no-account
 session blocks rolled into counts) — each flagged session's sinks, hardening
 candidates and account, plus its flagged lines, `## Wait` causes, `## Flows`
 shapes, `## Permission denials` and `## Operator asks` — and judges which levers

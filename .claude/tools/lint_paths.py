@@ -443,8 +443,14 @@ EXCERPT_WIDTH = 200
 _STATUS_RE = re.compile(r"\.{3,}.*?(Passed|Failed|Skipped)$")
 #: pre-commit's own bookkeeping under a red hook's result line.
 _HOOK_META = ("- exit code:", "- duration:", "- files were modified by this hook")
-#: cspell's per-file progress and per-batch totals, which precede its findings.
-_PROGRESS_RE = re.compile(r"^\s*(?:\d+/\d+ \S+ [\d.]+m?s|CSpell: Files checked)")
+#: Progress that precedes a hook's findings: cspell's per-file lines and totals,
+#: and cargo's per-crate status lines.
+_PROGRESS_RE = re.compile(
+    r"^\s*(?:\d+/\d+ \S+ [\d.]+m?s|CSpell: Files checked|(?:Compiling|Checking|"
+    r"Documenting|Downloading|Downloaded|Blocking|Locking|Updating|Finished) )"
+)
+#: A line that opens a failure report; the excerpt starts at the first one.
+_ERROR_RE = re.compile(r"^(?:error\b|FAIL:|ERROR:)")
 
 
 def failing_excerpts(output: list[str]) -> list[str]:
@@ -467,15 +473,22 @@ def failing_excerpts(output: list[str]) -> list[str]:
         ):
             blocks[-1][1].append(line[:EXCERPT_WIDTH])
     digest: list[str] = []
+    heads: list[tuple[int, str]] = []
     for hook, lines in blocks:
+        first = next((i for i, x in enumerate(lines) if _ERROR_RE.match(x)), 0)
+        lines = lines[first:]
         shown = lines[:EXCERPT_PER_HOOK]
+        heads.append((len(digest), hook))
         more = f" ({len(lines) - len(shown)} more in the log)"
         digest.append(f"lint-paths: first failing lines of {hook}:")
         digest += [f"  {line}" for line in shown]
         if len(lines) > len(shown):
             digest[-len(shown) - 1] += more
     if len(digest) > EXCERPT_TOTAL:
-        digest = digest[: EXCERPT_TOTAL - 1] + ["lint-paths: more in the log"]
+        cut = [hook for at, hook in heads if at >= EXCERPT_TOTAL - 1]
+        also = f"; also red: {', '.join(cut)}" if cut else ""
+        digest = digest[: EXCERPT_TOTAL - 1]
+        digest.append(f"lint-paths: more in the log{also}")
     return digest
 
 
