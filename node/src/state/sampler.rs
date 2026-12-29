@@ -81,10 +81,10 @@ impl SamplerParts {
         }
     }
 
-    /// One tick: a sample of every live book and pool, moved since the last tick or
-    /// not, each with the tick's one clock reading. A market not live, or
-    /// removed since the listing, sends nothing. A refused send is the
-    /// queue's drop; the next tick sends a fresh sample.
+    /// One tick: a sample of every live book and pool, moved since the last
+    /// tick or not, each with the tick's one clock reading. A market not
+    /// live, or removed since the listing, sends nothing. A refused send is
+    /// the queue's drop; the next tick sends a fresh sample.
     fn tick(&self) {
         let at = (self.clock)();
         for market in self.store.markets() {

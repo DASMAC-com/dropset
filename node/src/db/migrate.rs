@@ -107,6 +107,8 @@ pub(super) fn marked_rows_not_restored(sql: &str) -> bool {
 
 /// Applies every migration the database is missing, each in its own
 /// transaction, over one connection that is closed again before it returns.
+/// A file whose first line is `-- no-transaction` runs outside one and is
+/// recorded only at its end, so it must be safe to run again from the top.
 /// Two nodes starting at once take turns on the migration lock: the second
 /// waits up to [`MIGRATION_LOCK_WAIT`], then finds nothing to do.
 ///

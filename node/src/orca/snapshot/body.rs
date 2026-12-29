@@ -235,7 +235,8 @@ fn oracle_of(oracle: &Value) -> Result<OracleFacade, BodyError> {
 }
 
 /// A present array's 88 ticks: each listed one initialized with its net
-/// liquidity, the rest unused. A tick on no index of the array is refused.
+/// liquidity, the rest unused. A tick on no index of the array, or listed
+/// twice, is refused.
 fn ticks_of(
     array: &Value,
     start: i32,
@@ -253,7 +254,7 @@ fn ticks_of(
         };
         let (_, tick) = tick_indexes(start, tick_spacing)
             .zip(ticks.iter_mut())
-            .find(|(at, _)| *at == index)
+            .find(|(at, tick)| *at == index && !tick.initialized)
             .ok_or(FIELD)?;
         tick.initialized = true;
         tick.liquidity_net = liquidity_net;

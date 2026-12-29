@@ -168,6 +168,11 @@ fn a_malformed_body_is_refused_naming_the_field() {
         refusal(|b| b["arrays"][2]["ticks"][0][0] = json!("65")),
         field("ticks")
     );
+    // The array's second tick listed as its first again.
+    assert_eq!(
+        refusal(|b| b["arrays"][2]["ticks"][1][0] = json!("64")),
+        field("ticks")
+    );
     assert_eq!(
         refusal(|b| b["arrays"][1]["start"] = json!("-5631")),
         field("arrays")

@@ -295,9 +295,9 @@ whole number in it is a string of digits, but for `format` and the chain time
 pair, which are JSON numbers:
 
 - **`pool`**: `sqrt_price`, `tick_current_index`, `liquidity`, `tick_spacing`,
-  `fee_tier_index_seed` (as the number its two bytes spell), `fee_rate` and
-  `protocol_fee_rate`, and nothing else of the account. The decoder fills the
-  rest with zeros, and a test proves the quote reads none of it.
+  `fee_tier_index_seed` (its two bytes as a little-endian number), `fee_rate`
+  and `protocol_fee_rate`, and nothing else of the account. The decoder fills
+  the rest with zeros, and a test proves the quote reads none of it.
 - **`arrays`**: at most six, in the order held, each its `start` and a `state`,
   `present`, `absent` or `pending`. A present one lists its initialized ticks
   in `ticks`, each a pair of tick index and net liquidity, signed.

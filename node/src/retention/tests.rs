@@ -339,8 +339,8 @@ async fn a_day_is_dropped_and_released_venues_deleted(
     // A row for a dropped day is never made a home again: it is left out and
     // counted a raw drop, and the rest of its batch is stored, not rejected
     // and so not retried. A sample for a day before today with no partition,
-    // a book's or a pool's, is left out the same way, a kept drop, though its table's name sorts
-    // after the exchange table's.
+    // a book's or a pool's, is left out the same way, a kept drop, though its
+    // table's name sorts after the exchange table's.
     let (mut counted, records) = counted(opener);
     let node = Record::Node {
         event: NodeEvent::Started,
