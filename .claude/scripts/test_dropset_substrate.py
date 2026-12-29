@@ -275,6 +275,40 @@ class VerbLaunch(SubstrateHarness):
         )
         self.assertIn("GATE=bedrock", out, result.stderr)
 
+    def test_a_bare_audit_launches_on_its_substrate_key(self):
+        for value, use in (("anthropic", "unset"), ("bedrock", "1")):
+            with self.subTest(value=value):
+                result, out = self._launch(
+                    "audit", env={**self._TOKEN, "substrate.audit": value}
+                )
+                self.assertIn(f"USE={use} ", out, result.stderr)
+                # Today's session now exists on that substrate; forget it.
+                shutil.rmtree(self.repo / ".claude/session-substrate")
+
+    def test_a_bare_audit_launches_on_its_tier_key(self):
+        result, out = self._launch("audit", env={**self._TOKEN, "tier.audit": "helper"})
+        self.assertIn("MODEL=help-model[1m] ", out, result.stderr)
+
+    def test_a_typed_audit_word_wins_over_the_substrate_key(self):
+        result, out = self._launch(
+            "audit bedrock", env={**self._TOKEN, "substrate.audit": "anthropic"}
+        )
+        self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
+
+    def test_a_bare_audit_reopen_keeps_a_bedrock_record(self):
+        # The key says anthropic, but the day's session ran on Bedrock: the
+        # gate and the launch both follow the record.
+        env = {**self._TOKEN, "substrate.audit": "anthropic"}
+        self._launch("audit bedrock", env=env)
+        result, out = self._launch(
+            self._transcript_for("audit")
+            + '_dropset_op_gate() { print -r -- "GATE=$2"; }; audit',
+            env=env,
+        )
+        self.assertIn("GATE=bedrock", out, result.stderr)
+        self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
+        self.assertIn("--resume", out)
+
     def test_an_unset_or_unknown_board_key_refuses_naming_it(self):
         for verb, key in (
             ("schedule", "tier.schedule"),
@@ -338,8 +372,11 @@ class VerbLaunch(SubstrateHarness):
 
     def _plan_transcript(self):
         """Write a transcript for today's first `schedule` id, so the launch reopens."""
+        return self._transcript_for("schedule")
+
+    def _transcript_for(self, kind):
         return (
-            "sid=$(_dropset_daily_sid schedule 0 $(date +%Y%m%d)); "
+            f"sid=$(_dropset_daily_sid {kind} 0 $(date +%Y%m%d)); "
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
             ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
         )

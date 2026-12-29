@@ -402,11 +402,13 @@ ask:
 - A newer version in the same family is one `fix` item per tier, "update this
   tier from A to B", applied by `dev_config.py set models.<tier>` only when
   ticked; the window suffix and the id's spelling are kept.
-- A newer model the account is not authorized for gets an enable item **in
-  place of** the update; the next run offers the update once the model is
-  callable. `models_check.py enable <model>` reads the availability first (a
-  live account lists an offer even for a callable model) and accepts the
-  agreement offer only when unauthorized, under the shell's own AWS login (an
+- A newer model the account cannot call yet gets an enable item **in place
+  of** the update; the next run offers the update once the model is callable.
+  Callable means authorized, entitled **and** under an agreement: a live model
+  with none still reads authorized and entitled.
+  `models_check.py enable <model>` reads the availability first (a live account
+  lists an offer even for a callable model) and accepts the agreement offer
+  only when the model is not callable, under the shell's own AWS login (an
   exported `AWS_PROFILE` wins over the config's profile; measured: the
   PowerUser login serves `check` and `enable`). A refusal is handed to the
   curator as an attended chore, naming no login or account.

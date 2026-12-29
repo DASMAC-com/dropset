@@ -24,7 +24,9 @@ PROFILES = [
 ]
 
 
-def runner(authorized: bool = True, offers: bool = True):
+def runner(authorized: bool = True, offers: bool = True, agreed: bool = True):
+    """A fake ``aws``; the availability reply has the shape a live read showed."""
+
     def run(argv):
         verb = argv[2]
         if verb == "list-inference-profiles":
@@ -38,10 +40,14 @@ def runner(authorized: bool = True, offers: bool = True):
         if verb == "get-foundation-model-availability":
             return json.dumps(
                 {
+                    "agreementAvailability": {
+                        "status": "AVAILABLE" if agreed else "NOT_AVAILABLE"
+                    },
                     "authorizationStatus": "AUTHORIZED"
                     if authorized
                     else "NOT_AUTHORIZED",
                     "entitlementAvailability": "AVAILABLE",
+                    "regionAvailability": "AVAILABLE",
                 }
             )
         if verb == "list-foundation-model-agreement-offers":
@@ -121,6 +127,11 @@ class CheckTests(unittest.TestCase):
 
     def test_not_authorized_is_reported(self):
         out = mc.check({"executor": "claude-opus-5-5"}, runner(authorized=False))
+        self.assertEqual(out["not_enabled"][0]["model"], "us.anthropic.claude-opus-5-6")
+
+    def test_no_agreement_is_reported(self):
+        # Authorized and entitled, yet no agreement: not callable.
+        out = mc.check({"executor": "claude-opus-5-5"}, runner(agreed=False))
         self.assertEqual(out["not_enabled"][0]["model"], "us.anthropic.claude-opus-5-6")
 
     def test_unlisted_id_fails(self):
@@ -212,7 +223,11 @@ class EnableTests(unittest.TestCase):
 
     def test_accepts_the_offer(self):
         out = mc.enable("anthropic.claude-opus-5-6", runner(authorized=False))
-        self.assertIn("accepted", out[0])
+        self.assertIn("accepted the agreement for", out[0])
+
+    def test_a_model_with_no_agreement_has_its_offer_accepted(self):
+        out = mc.enable("anthropic.claude-opus-5-6", runner(agreed=False))
+        self.assertIn("accepted the agreement for", out[0])
 
     def test_an_authorized_model_accepts_nothing_even_with_an_offer(self):
         # Observed live: an already-callable model still lists an offer.
