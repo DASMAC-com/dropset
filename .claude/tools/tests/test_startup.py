@@ -354,6 +354,71 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(sorted(s["session_id"] for s in again["week"]), ["w", "y"])
             self.assertIsNone(startup.stored_sessions(base / "none", self.TABLE))
 
+    def test_a_cycled_daily_role_counts_as_one_session(self):
+        # Three cycles of one curator run, the last past midnight, and the run
+        # of the day before.
+        def s(date, cycle, turns, cost):
+            return {
+                "session_id": startup.resolve_session.daily_session_id(
+                    "curate", date, cycle
+                ),
+                "role": "curate",
+                "model": "claude-fable-5-2",
+                "substrate": "bedrock",
+                "turns": turns,
+                "window_dollars": cost,
+            }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            directory = base / startup.session_digest.DIGEST_DIR
+            directory.mkdir(parents=True)
+            for day, sessions in (
+                ("2026-11-27", [s("20261127", 0, 1, 1.0)]),
+                (
+                    "2026-11-29",
+                    [s("20261129", 0, 10, 2.0), s("20261129", 1, 20, 3.0)]
+                    + [s("20261128", 5, 30, 4.0)],
+                ),
+            ):
+                twin = {"sessions": sessions}
+                (directory / f"digest-{day}.json").write_text(json.dumps(twin))
+            found = startup.stored_sessions(base, self.TABLE)
+        lines = startup.session_lines(found, False)
+        total = next(line for line in lines if line.lstrip().startswith("Total"))
+        # Two runs on the day (the 29th's and the 28th's), three in the week.
+        self.assertEqual(total.split()[1:], ["2", "60", "$9.00", "3", "$10.00"])
+        day = [r for r in found["day"] if r["run"] == "curate-20261129"]
+        merged = startup.digest_tables._by_session(day)
+        self.assertEqual(len(merged), 1)
+        self.assertEqual((merged[0]["turns"], merged[0]["window_dollars"]), (30, 5.0))
+
+    def test_each_tier_prints_its_model_and_status(self):
+        configured = {
+            "advisor": "claude-fable-5-2",
+            "executor": "claude-opus-5-5",
+            "helper": "claude-sonnet-5-5",
+            "background": "claude-haiku-5-5",
+        }
+        report = {"failures": [], "proposals": [], "not_enabled": []}
+        current = startup.tier_rows(configured, report)
+        self.assertEqual([r["status"] for r in current], ["current"] * 4)
+        proposal = {"tier": "executor", "to": "claude-opus-5-6"}
+        rows = startup.tier_rows(configured, {**report, "proposals": [proposal]})
+        for doc in (False, True):
+            step = {"step": "models", "tiers": rows}
+            text = "\n".join(startup.model_lines([step], doc))
+            self.assertIn("newer exists: claude-opus-5-6", text)
+            self.assertEqual(text.count("current"), 3)
+            for tier, model in configured.items():
+                self.assertIn(tier, text)
+                self.assertIn(model, text)
+        other = startup.tier_rows({"advisor": "opus", "helper": "x"}, None)
+        self.assertEqual(
+            [r["status"] for r in other],
+            ["not checked", "unset", "not checked", "unset"],
+        )
+
     def _digests(self, base, dates):
         directory = base / startup.session_digest.DIGEST_DIR
         directory.mkdir(parents=True)

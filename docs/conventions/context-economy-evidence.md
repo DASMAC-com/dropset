@@ -115,7 +115,9 @@ What `fleet_cost.py` encodes (the rule and its cadence:
   seven days and today by the machine's local midnight: billed from
   Cost Explorer's hourly buckets (it needs the payer account's hourly
   preference, and says so when it is off), beside the meter, then a
-  Sessions table from the stored digests. Then it calls
+  Sessions table from the stored digests. A daily role's cycles count
+  there as one session: each cycle's id is a hash of role, launch day
+  and cycle number, so it maps back to its run. Then it calls
   `reconcile`, one line per UTC day (`10-28: $463 billed, drift +4.5%`),
   and the bootstrap says those lines out loud, so a rate change or a
   metering bug is flagged as soon as its day settles (D-2). Last,

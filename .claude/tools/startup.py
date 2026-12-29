@@ -214,9 +214,11 @@ import fleet_cost
 import gh_scopes
 import line_width
 import linear_api
+import models_check
 import planning_doc
 import prune_conversations
 import prune_worktrees
+import resolve_session
 import session_digest
 import store_check
 import substrate_purge
@@ -1769,18 +1771,73 @@ def step_config(ctx: Ctx) -> None:
     )
 
 
+def _configured_models() -> dict[str, str]:
+    """The dev config's id per tier; empty when the file cannot be read."""
+    try:
+        return models_check.configured_ids()
+    except (OSError, ValueError, RuntimeError):
+        return {}
+
+
+def tier_rows(configured: dict[str, str], report: dict | None) -> list[dict]:
+    """One row per role tier: the configured id and what the model check found.
+    ``report`` is ``None`` when the check did not run or failed."""
+    found = report or {}
+    unreachable = {r["tier"] for r in found.get("failures") or []}
+    newer = {r["tier"]: r.get("to", "?") for r in found.get("proposals") or []}
+    disabled = {r["tier"] for r in found.get("not_enabled") or []}
+    rows = []
+    for tier in models_check.TIERS:
+        model = configured.get(tier)
+        if not model:
+            status = "unset"
+        elif report is None:
+            status = "not checked"
+        elif models_check.parse(model) is None:
+            status = "not checked (an alias)"
+        elif tier in unreachable:
+            status = "unreachable"
+        elif tier in newer:
+            status = f"newer exists: {newer[tier]}"
+            if tier in disabled:
+                status += " (not enabled)"
+        else:
+            status = "current"
+        rows.append({"tier": tier, "model": model or "-", "status": status})
+    return rows
+
+
+def model_lines(steps: list[dict], doc: bool) -> list[str]:
+    """The model check's per-tier rows; empty when the step did not run."""
+    step = next((s for s in steps if s["step"] == "models"), None)
+    rows = (step or {}).get("tiers")
+    if not rows:
+        return []
+    cells = [[r["tier"], r["model"], r["status"]] for r in rows]
+    if doc:
+        return [one_line(f"- {t}: {m}, {status}") for t, m, status in cells]
+    return digest_tables.table(["Tier", "Model", "Status"], cells, 3)
+
+
 def step_models(ctx: Ctx) -> None:
     # The dev config's model ids against the Bedrock account's inference
     # profiles. Exit 1 is an unreachable configured id, which still prints the
     # JSON. Report-only: each proposal is a ticked item, never written here.
     aws_down = (ctx.data.get("auth") or {}).get("aws")
     if aws_down:
-        ctx.record("models", f"skipped — {aws_down}", False, gated=True)
+        ctx.record(
+            "models",
+            f"skipped — {aws_down}",
+            False,
+            gated=True,
+            tiers=tier_rows(_configured_models(), None),
+        )
         return
     data = _json_tool(
         ctx, "models", "models_check.py", "check", "--json", timeout=TIMEOUT_COST
     )
     if data is None:
+        ctx.steps[-1]["tiers"] = tier_rows(_configured_models(), None)
         return
     found = any(data[k] for k in ("failures", "proposals", "global"))
     ctx.record(
@@ -1791,6 +1848,7 @@ def step_models(ctx: Ctx) -> None:
         proposals=data["proposals"],
         cheaper=data["global"],
         not_enabled=data["not_enabled"],
+        tiers=tier_rows(_configured_models(), data),
     )
 
 
@@ -2510,6 +2568,28 @@ SESSION_FIELDS = (
 )
 
 
+# Far past the cycles any one day reaches.
+MAX_DAILY_CYCLES = 64
+
+
+def daily_runs(days: list[str]) -> dict[str, str]:
+    """``{session id: run}`` for every cycle a cycling daily role could have
+    taken on a launch day in ``days`` or the two before (a run may outlive its
+    day). A daily role's id is a hash of role, launch day and cycle
+    (:func:`resolve_session.daily_session_id`), so each cycle of one run maps
+    to the same ``<role>-<YYYYMMDD>``. The display name cannot do this: it
+    holds only the day of the month and the digest does not store it."""
+    dates = {datetime.fromisoformat(d).date() for d in days}
+    dates |= {d - timedelta(days=n) for d in dates for n in (1, 2)}
+    runs = {}
+    for date in (f"{d:%Y%m%d}" for d in dates):
+        for role in resolve_session.CYCLING_KINDS:
+            for cycle in range(MAX_DAILY_CYCLES):
+                sid = resolve_session.daily_session_id(role, date, cycle)
+                runs[sid] = f"{role}-{date}"
+    return runs
+
+
 def stored_sessions(base: Path, table: dict) -> dict | None:
     """The sessions of the last dev day (the newest complete day whose digest
     holds a session, named ``dev_day``) and of the seven complete days, read
@@ -2520,6 +2600,7 @@ def stored_sessions(base: Path, table: dict) -> dict | None:
     if not days:
         return None
     directory = base / session_digest.DIGEST_DIR
+    runs = daily_runs(days)
     by_day: dict[str, list[dict]] = {}
     week, loaded = [], 0
     for date in days:
@@ -2537,6 +2618,7 @@ def stored_sessions(base: Path, table: dict) -> dict | None:
             verb = s.get("verb")
             if record["role"] is None and verb in session_digest.ROLES:
                 record["role"] = verb
+            record["run"] = runs.get(record["session_id"])
             week.append(record)
             by_day.setdefault(date, []).append(record)
     if not week:
@@ -2599,6 +2681,9 @@ def render(
     database = next((s for s in steps if s["step"] == DATABASE_STEP), None)
     if database and database.get("database"):
         lines += database_lines(database["database"], doc) + [""]
+    models = model_lines(steps, doc)
+    if models:
+        lines += ["MODELS", *models, ""]
     roll = f"CLEAN ({len(clean)}): " + (", ".join(clean) or "none")
     if doc:
         lines.append(roll)
@@ -3100,6 +3185,9 @@ def render_brief(
     if notes:
         lines += [one_line(n) for n in notes] + [""]
     lines += [strong("Sign-ins"), ""] + sign_in_lines(result) + [""]
+    models = model_lines(result["steps"], doc)
+    if models:
+        lines += [strong("Models"), ""] + models + [""]
     cost = cost_lines(result["steps"], doc, title="")
     if cost:
         lines += [strong("Cost"), ""] + cost + [""]
