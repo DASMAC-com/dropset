@@ -96,7 +96,7 @@ never followed; the program is the pool account's owner.
   token's: the largest found in the pool's 40 newest transactions, its own
   vaults aside. When one holds less than the largest size meant to fill, the
   command says so; `--holder <token account>`, repeatable, names a larger one,
-  such as another pool's vault.
+  such as another pool's vault; of two for one mint the larger is used.
 - **The swaps**, each way: at least twelve exact-input sizes, spaced from the
   pool's own initialized ticks to cross none, one and several; three from 5% to
   25% past its reach, of which an adaptive fee may let some fill; at least four

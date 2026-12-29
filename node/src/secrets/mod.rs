@@ -10,7 +10,6 @@
 //! `Serialize`, and every `Debug` prints a host or `[REDACTED]`.
 
 pub mod endpoint;
-#[cfg_attr(not(test), expect(dead_code, reason = "no chain client yet"))]
 pub mod failover;
 #[cfg_attr(not(test), expect(dead_code, reason = "no caller outside tests yet"))]
 pub mod sign;

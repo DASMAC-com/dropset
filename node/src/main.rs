@@ -90,8 +90,9 @@ mod messaging;
 )]
 mod model;
 mod node_log;
-// Scaffolding: Orca's account decoders have no caller until the adapter
-// is built on them, and its build removes this.
+// Scaffolding: the fixture capture reads Orca's accounts, but the snapshot
+// and its quote have no caller outside the tests until the adapter is
+// built, and its build removes this.
 #[cfg_attr(not(test), expect(dead_code, reason = "read by the Orca adapter"))]
 mod orca;
 mod pid_file;
@@ -105,10 +106,10 @@ mod retention;
 mod runtime;
 mod secrets;
 mod settings;
-// Scaffolding: the probe command reads history and the chain's task holds
-// its stream, but the account reads, the transaction read and the handle's
-// subscriptions have no caller until the Orca adapter and the indexer are
-// built, and the first removes this.
+// Scaffolding: the probe and capture commands read through the client and
+// the chain's task holds its stream, but the live account read and the
+// handle's subscriptions have no caller until the Orca adapter and the
+// indexer are built, and the first removes this.
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "read by the Orca adapter and the indexer")

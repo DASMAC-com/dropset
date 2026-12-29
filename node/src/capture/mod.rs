@@ -370,11 +370,12 @@ async fn parties(
                 mint if mint == pool.token_mint_b => 1,
                 _ => continue,
             };
-            let given = args.names(&at);
-            let taken = best[side]
+            // A named account before any other, then the larger.
+            let rank = |account: &Pubkey, amount: u64| (args.names(account), amount);
+            let better = best[side]
                 .as_ref()
-                .is_some_and(|held| held.amount >= amount || args.names(&held.account));
-            if at != pool.token_vault_a && at != pool.token_vault_b && (given || !taken) {
+                .is_none_or(|held| rank(&at, amount) > rank(&held.account, held.amount));
+            if at != pool.token_vault_a && at != pool.token_vault_b && better {
                 best[side] = Some(Holder {
                     account: at,
                     owner,
@@ -386,6 +387,11 @@ async fn parties(
     let [Some(from_a), Some(from_b)] = best else {
         return Err("no holder of both tokens in the pool's history; name one".to_owned());
     };
+    for named in &args.holders {
+        if ![from_a.account, from_b.account].contains(&key(named)?) {
+            eprintln!("{NAME}: --holder {named} is not used: not a holder, or not the largest");
+        }
+    }
 
     payers.truncate(MAX_ACCOUNTS);
     let read = rpc.read_since(&payers, 0).await.map_err(failed)?;
@@ -466,7 +472,8 @@ async fn shoot(
         }
         row["error"] = json!(OUT_OF_ARRAYS);
         // A failed simulation returns no accounts, so its chain time is the
-        // capture's own; the quote refuses at any time.
+        // capture's own, some seconds early. An adaptive fee moves with time,
+        // so a size just past such a pool's reach could fill at this one.
         row["chain_time"] = json!(frame.clock.unix_timestamp);
         return Ok(Some(Shown {
             slot: done.slot,
