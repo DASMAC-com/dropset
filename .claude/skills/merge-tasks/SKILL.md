@@ -314,9 +314,21 @@ Offer "yes, merge" (**first**, the recommended default) and
 **5. Write the survivor, then cancel the rest.** On
 approval:
 
-- Update the survivor in three zero-echo writes: the new `title`
-  (`board_batch.py fields --id <survivor> --set title=<title>`), the
-  `relatedTo` union (`board_batch.py edges --related --pairs <file>`, a
+- **First, before any other write**, the new `title` through the tool,
+  naming every issue in the merge:
+
+  ```sh
+  python3 .claude/tools/merge_tasks.py head \
+    --survivor 615 --title <title> 615 622 623 624
+  ```
+
+  A Todo survivor moves back to Backlog in that write (`LEFT TODO`):
+  a fold changes a ratified body, so it reaches Todo again only on the
+  operator's tick; say so in the step-6 report. A refusal (an issue
+  started, closed, `Session pending` or holding a live session) stops
+  the merge with nothing written.
+
+- Then the `relatedTo` union (`board_batch.py edges --related --pairs <file>`, a
   `[{"blocker": "<survivor>", "blocked": "<other>"}]` list), and **only
   the blocking edges the user approved** in step 4, by the same
   `edges --pairs <file>` without `--related`.

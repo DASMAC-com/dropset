@@ -1372,6 +1372,52 @@ class OperatorRunTests(unittest.TestCase):
             self._run(FakeLinear([]), ["gate", "--pool", "operator", "--ids", "ENG-1"])
 
 
+class TickedTodoKillTests(_RunBase):
+    def _kill(self, fake, live=frozenset(), extra=("--ticked", "ENG-9")):
+        argv = ["approve", "--pool", "inbox", "--cancel", "ENG-9", *extra]
+        with mock.patch.object(rs, "live_numbers", lambda: set(live)):
+            return self._run(fake, argv)
+
+    def _todo(self, **kwargs):
+        return _inbox(9, state_type="unstarted", state="Todo", **kwargs)
+
+    def test_a_ticked_todo_kill_succeeds(self):
+        fake = FakeLinear([self._todo()])
+        code, _ = self._kill(fake)
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.writes, [("uuid-9", {"stateId": "s-Canceled"})])
+
+    def test_an_unticked_todo_kill_is_refused(self):
+        fake = FakeLinear([self._todo()])
+        with self.assertRaisesRegex(RatifyError, "not open in Backlog.*ENG-9"):
+            self._kill(fake, extra=())
+        self.assertEqual(fake.writes, [])
+
+    def test_a_row_with_a_live_session_is_refused(self):
+        fake = FakeLinear([self._todo()])
+        with self.assertRaisesRegex(RatifyError, "a live session holds: ENG-9"):
+            self._kill(fake, live={"9"})
+        self.assertEqual(fake.writes, [])
+
+    def test_a_tick_reaches_neither_a_started_nor_a_session_pending_row(self):
+        started = _inbox(9, state_type="started", state="In Progress")
+        pending = self._todo()
+        pending["projectMilestone"] = {"name": rs.MILESTONE}
+        for issue in (started, pending):
+            fake = FakeLinear([issue])
+            with self.assertRaisesRegex(RatifyError, "not open in Backlog"):
+                self._kill(fake)
+            self.assertEqual(fake.writes, [])
+
+    def test_a_tick_must_name_a_cancel_id_on_the_inbox_pool(self):
+        fake = FakeLinear([self._todo(), _inbox(8)])
+        with self.assertRaisesRegex(RatifyError, "--cancel does not: ENG-8"):
+            self._kill(fake, extra=("--ticked", "ENG-8"))
+        with self.assertRaisesRegex(RatifyError, "pass --pool inbox"):
+            self._run(fake, ["approve", "--cancel", "ENG-9", "--ticked", "ENG-9"])
+        self.assertEqual(fake.writes, [])
+
+
 class RetokenTests(unittest.TestCase):
     def _title(self, title, **change):
         return rs.retoken_title(title, rs.parse_change(change))

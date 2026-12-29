@@ -71,6 +71,8 @@ drives through the same machinery:
 * ``approve --pool inbox`` takes **at most one** ``--ids`` — the
   one-at-a-time rule, enforced here rather than in prose — plus any number of
   ``--cancel`` rejects. The approved id moves to Todo; the rest is as above.
+  ``--ticked`` names the rejects whose kill the operator ticked: each may also
+  be a Todo row with no parking milestone, refused while a session holds it.
   ``--title`` retitles that one task in the same write, through
   ``board_batch.py``'s title guard: a title that changes the leading
   ``[Verb/Substrate]`` / ``[Operator]`` / ``Claude:`` token run is refused.
@@ -250,6 +252,7 @@ from typing import TextIO
 import board_batch
 import issue_title
 import machine_load
+import session_dispatch
 import verb_check
 from issue_title import TOKEN_SUBSTRATES, TOKEN_VERBS, is_discussion
 
@@ -568,6 +571,28 @@ def in_pool(issue: dict, pool: str) -> bool:
 
 def curator_marked(issue: dict) -> bool:
     return (issue.get("projectMilestone") or {}).get("name") == CURATOR_MILESTONE
+
+
+def is_todo_row(issue: dict) -> bool:
+    """An open Todo issue with no parking milestone (the curator's mark aside):
+    what a ticked kill may cancel outside the inbox."""
+    milestone = (issue.get("projectMilestone") or {}).get("name")
+    state = issue.get("state") or {}
+    return (
+        milestone in (None, "", CURATOR_MILESTONE)
+        and str(state.get("name", "")).lower() == "todo"
+        and state.get("type") not in RESOLVED_TYPES
+        and not is_discussion(issue.get("title", ""))
+    )
+
+
+def live_numbers() -> set[str]:
+    """`session_dispatch.live_issue_numbers`, an unreadable process table a
+    refusal: a row is never canceled on a guess that no session holds it."""
+    try:
+        return session_dispatch.live_issue_numbers()
+    except machine_load.NoReading as exc:
+        raise RatifyError(f"cannot tell which sessions are live: {exc}") from exc
 
 
 def is_operator_item(issue: dict) -> bool:
@@ -1425,6 +1450,8 @@ def plan_approval(
     held: list[str],
     pool: str = "staged",
     unanswered: list[str] | None = None,
+    ticked: set[str] = frozenset(),
+    live: set[str] = frozenset(),
 ) -> tuple[dict[str, dict], list[str]]:
     """``(updates, already)``: the batch ``board_batch.apply_fields`` takes and
     the ids a previous run already moved — or a refusal naming every reason the
@@ -1467,7 +1494,20 @@ def plan_approval(
             "canceled with an open thread and no --reply-file to answer it: "
             + ", ".join(unanswered)
         )
-    outside = [i["identifier"] for i in approve + cancel if not in_pool(i, pool)]
+    # A ticked kill reaches a Todo row too, unless a session already holds it.
+    held_live = [
+        i["identifier"]
+        for i in cancel
+        if i["identifier"] in ticked and str(i["number"]) in live
+    ]
+    if held_live:
+        problems.append(f"a live session holds: {', '.join(held_live)}")
+    outside = [i["identifier"] for i in approve if not in_pool(i, pool)]
+    outside += [
+        i["identifier"]
+        for i in cancel
+        if not (in_pool(i, pool) or (i["identifier"] in ticked and is_todo_row(i)))
+    ]
     if outside:
         problems.append(f"not {POOL_WHERE[pool]}: {', '.join(outside)}")
     if problems:
@@ -1993,6 +2033,13 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     approve = sub.add_parser("approve", help="the one batch write at the end")
     approve.add_argument("--cancel", nargs="+", default=[])
     approve.add_argument(
+        "--ticked",
+        nargs="+",
+        default=[],
+        help="inbox only: the --cancel ids whose kill the operator ticked; each "
+        "may be a Todo row no live session holds",
+    )
+    approve.add_argument(
         "--reply-file",
         nargs="+",
         default=[],
@@ -2434,10 +2481,16 @@ def run(argv: list[str]) -> int:
         return 0
 
     if args.cmd == "approve" and args.chore is not None:
-        if args.ids or args.cancel or args.title is not None or parent is not None:
+        if (
+            args.ids
+            or args.cancel
+            or args.ticked
+            or args.title is not None
+            or parent is not None
+        ):
             raise RatifyError(
                 "--chore is its own write: pass it alone, with no --ids, "
-                "--parent, --cancel or --title"
+                "--parent, --cancel, --ticked or --title"
             )
         chore_ids = parse_ids([args.chore])
         if len(chore_ids) != 1:
@@ -2474,6 +2527,8 @@ def run(argv: list[str]) -> int:
     if args.cmd == "approve":
         cancel_ids = parse_ids(args.cancel) if args.cancel else []
         approve_ids = parse_ids(args.ids) if args.ids else []
+        if args.ticked and pool != "inbox":
+            raise RatifyError("--ticked is the curator's kill: pass --pool inbox")
         # `--parent` is refused on every pool but staged, so this refuses a
         # `--title` beside it too.
         if args.title is not None and (pool != "inbox" or len(approve_ids) != 1):
@@ -2533,7 +2588,20 @@ def run(argv: list[str]) -> int:
         pairs, unanswered = cancel_threads(
             key, cancel, reply_texts(args.reply_file, cancel)
         )
-        updates, already = plan_approval(approve, cancel, held, pool, unanswered)
+        ticked: set[str] = set()
+        live: set[str] = set()
+        if args.ticked:
+            named_kills = resolve_all(key, project, parse_ids(args.ticked))
+            ticked = {i["identifier"] for i in named_kills}
+            stray = sorted(ticked - {i["identifier"] for i in cancel})
+            if stray:
+                raise RatifyError(
+                    f"--ticked names an id --cancel does not: {', '.join(stray)}"
+                )
+            live = live_numbers()
+        updates, already = plan_approval(
+            approve, cancel, held, pool, unanswered, ticked, live
+        )
         if args.title is not None:
             ident = approve[0]["identifier"]
             if ident in updates:

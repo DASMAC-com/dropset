@@ -11,23 +11,29 @@ The `curate` skill keeps the rule for each of these and points here for the
 steps, since a curator reads them only when the branch fires.
 
 **Executing a ticked kill.** Cancel every ticked kill first, in one call that
-keeps the pool guard
-(`ratify_staged.py approve --pool inbox --cancel <id> <id> …`). The guard
-refuses the **whole** call, writing nothing, when any id is out of the pool, or
-holds an open thread with no `--reply-file`: drop the ids it names and re-run.
-Then append every killed issue's evidence in **one**
+keeps the guard
+(`ratify_staged.py approve --pool inbox --cancel <ids> --ticked <ids>`,
+`--ticked` naming the kills the operator ticked). A ticked id may be in the pool
+or a Todo row with no parking milestone. The guard refuses the **whole** call,
+writing nothing, when any id is neither, has a live session, or holds an open
+thread with no `--reply-file`: drop the ids it names and re-run. Then append
+every killed issue's evidence in **one**
 `board_batch.py fields --updates <file>` call, each entry
 `{"state": "Canceled", "reason": "<evidence>"}` (the state re-write is a no-op;
 the reasons land after it, zero-echo), never an append per issue. **That call
 has no pool guard and writes the cancel itself**, so build its file only from
 the ids `approve` reported canceled. A kill the guard refused is not executed:
-no reason, and the batch message hands it to the scheduler.
+no reason, and the batch message says why. It is never handed to the scheduler.
 
-**Executing a ticked merge.** Only when every id is in the last pool
-listing — a merge never closes a Todo or dispatched issue from the
-curator's tab. Run `merge-tasks` over its ids; the label names the
-survivor. A merge reaching outside the pool is handed to the scheduler like
-a refused kill.
+**Executing a ticked merge.** A merge of pool or Todo rows is the curator's
+write. Run `merge-tasks` over its ids; the label names the survivor. A fold by
+merge is a fold like any other, so a Todo survivor goes back to Backlog before
+the merge writes (operator, 2026-12-29): `merge_tasks.py head` makes that move
+with the title write. The merged issue returns in the next ask, its line opening
+`(carried)`, and reaches Todo again only on the operator's tick. The batch
+message tells the scheduler the survivor left Todo. `head` refuses the whole
+merge, writing nothing, when any id is outside Backlog and Todo, is
+`Session pending` or has a live session; the message says so.
 
 **Filing a handed task.** No operator yes comes before the filing; the
 operator reviews it in the pool like any spec. For each hand-over:
