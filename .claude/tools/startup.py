@@ -139,10 +139,11 @@ even under ``--apply``, and the purge never applies — its apply stays an
 operator approval at the auditor's prune ask. ``prune`` applies steps 6 and 7
 only under ``--apply``; it never runs step 8.
 
-**Report.** The printed report is two bold blocks under the header, so the
+**Report.** The printed report is three bold blocks under the header, so the
 operator need not read it: **Sign-ins** (AWS, GitHub, Linear, one line each,
-a failure with its re-authentication command) and **Cost** (the local-day
-table and the drift line); the shell prints a third, **Handoffs**. The
+a failure with its re-authentication command), **Models** (each role tier's
+id and whether it is current) and **Cost** (the local-day table and the drift
+line); the shell prints a fourth, **Handoffs**. The
 Planning document's copy adds **For the auditor** — each row that needs something
 as one or more typed items (:func:`auditor_items`): ``fix`` (a tick runs its
 command), ``operator`` (only the operator can act), ``hand`` (a line for the
@@ -162,7 +163,7 @@ report instead: each step's kind — ``attention``, ``changed`` or ``clean`` —
 grouped into NEEDS A LOOK, DONE, COST and a CLEAN roll call; ``prune`` and
 ``step`` print that form. One section of the Planning document — from
 ``REPORT_HEADING`` through its ``REPORT_END`` line — is replaced wholesale each
-run with the three blocks, Markdown bold, each item's detail nested under it,
+run with those blocks, Markdown bold, each item's detail nested under it,
 bounded to ``REPORT_CHAR_CAP``, which cuts from the bottom. The terminal copy
 prints to stdout (the fallback when Linear is unreachable), each ``--note``
 above its first block, and when any step failed the step log above it (every
@@ -3180,8 +3181,8 @@ def render_brief(
     notes: tuple[str, ...] | list[str] = (),
     bold: Callable[[str], str] | None = None,
 ) -> str:
-    """The brief report: the header, then Sign-ins and Cost, and in the
-    document copy For the auditor — the item block, which the terminal print
+    """The brief report: the header, then Sign-ins, Models and Cost, and in
+    the document copy For the auditor — the item block, which the terminal print
     leaves out (the auditor reads the items file and the document). Each
     heading is Markdown bold in the document copy and ``bold`` on a terminal
     (plain text when None). The cap cuts from the bottom, as :func:`render`'s
