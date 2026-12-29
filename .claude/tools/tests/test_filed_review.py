@@ -117,7 +117,8 @@ class ComposeTest(Fixture):
             self.assertIn("PROMPT standing", brief)
             self.assertIn("plan session's pass", brief)
             self.assertEqual("findings.json" in brief, role == "cross-check")
-            self.assertEqual("`replacement`" in brief, role != "cross-check")
+            self.assertIn("`replacement`", brief)
+            self.assertEqual("`added`" in brief, role == "cross-check")
 
     def test_refuses_anything_but_a_file_path(self):
         for flag in ("--spec", "--edges"):
@@ -290,6 +291,26 @@ class PassTest(Fixture):
         self.assertIn("not contested", self.verdicts(rulings, answers, later)[1])
         rulings[0]["severity"] = "nit"
         self.assertIn("raised from", self.verdicts(rulings, answers)[1])
+
+    def test_cross_check_findings_and_a_conceded_contest(self):
+        self.parse()
+        refuted = [{"id": f"F{n}", "ruling": "refuted"} for n in (2, 3)]
+        missed = {"id": "X1", "ruling": "added", **finding("a miss", "blocking")}
+        bare = {**missed, "id": "X2", "evidence": ""}
+        rulings = [{"id": "F1", "ruling": "upheld"}, *refuted, missed, bare]
+        answers = {
+            "F1": {"answer": "accept", "reason": "persuaded"},
+            "X1": {"answer": "accept", "reason": "yes"},
+        }
+        maintained = [{"id": "F1", "ruling": "maintained"}]
+        code, out = self.verdicts(rulings, answers, maintained)
+        self.assertEqual(code, 0, out)
+        self.assertIn("2 stand(s): 2 agreed, 2 refuted", out)
+        self.assertIn("a miss", self.render("--changes")[1])
+        taken = [*rulings, {**missed, "id": "F9", "line": "one"}]
+        self.assertEqual(self.verdicts(taken, answers)[0], 1)
+        over = [{**missed, "id": "F1"}, *refuted]
+        self.assertIn("reader finding's id", self.verdicts(over, answers)[1])
 
     def test_no_concerns_writes_nothing(self):
         self.parse()
