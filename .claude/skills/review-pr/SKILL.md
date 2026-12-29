@@ -495,7 +495,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
    - **A busy base never re-runs the gate.** A `fresh:` reading
      `busy base: enqueue` (stale, fingerprint unchanged, overlap none or prose
      only) enqueues this green head: no rebase, no re-gate, no operator
-     question, and a merged overlap PR above changes nothing. The mergeability
+     question, even for a merged overlap PR above. The mergeability
      re-read still holds.
    - **Freshness is the gate line's `fresh:`**, never a re-diff. A wind-down
      terminal session runs the gate with `--terminal`: a stale base that

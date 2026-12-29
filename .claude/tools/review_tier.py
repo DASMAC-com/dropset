@@ -155,6 +155,8 @@ TINY_MAX_CHANGES = 40
 # written by `record_artifact.py`. It sits under `programs/` and holds no code.
 RELEASE_RECORD = ("programs/dropset/release/release.toml",)
 
+CONFIG_SUFFIXES = (".yml", ".yaml", ".toml", ".json", ".ini", ".cfg")
+
 # Line-comment markers by suffix, for the comment-only test. A language absent
 # here (SQL, a Dockerfile's parser directives) never reads as comment-only.
 COMMENT_MARKERS = {
@@ -253,7 +255,9 @@ GATE_LENSES = {
 
 # The gates a tier does not take a lens from. The gate still reports as fired.
 # A new tree is never muted, and config keeps security: a workflow, a manifest
-# or a settings file changes what runs.
+# or a settings file changes what runs. Muting freshness does drop the skip-list
+# lens on a small workflow filter edit and doc-freshness on a small rule edit:
+# that is the saving these tiers exist for, and the cross-check still runs.
 TIER_MUTED_GATES = {
     "tiny-inert": ("security", "freshness", "prose_heavy"),
     "tiny-config": ("freshness", "prose_heavy"),
@@ -284,6 +288,8 @@ class FileDiff:
     deleted: bool = False
     # The file is a RENAME target (a `rename from` preamble line).
     renamed: bool = False
+    # The file's mode changed (a `new mode` preamble line).
+    mode_changed: bool = False
 
 
 _C_ESCAPES = {
@@ -391,6 +397,9 @@ def parse_diff(text: str) -> list[FileDiff]:
             continue
         if hunk is None and current is not None and line.startswith("rename from "):
             current.renamed = True
+            continue
+        if hunk is None and current is not None and line.startswith("new mode "):
+            current.mode_changed = True
             continue
         match = _HUNK_RE.match(line)
         if match and current is not None:
@@ -712,21 +721,24 @@ def tiny_tier(
     Inert: every non-docs file is test code, comment edits or the release
     record. Config: the rest are all config. Any other change to a line that
     runs, however small, is neither: one flipped comparison carries no
-    control-flow token. A code file with no hunk (a mode change, a binary, a
-    rename) cannot be judged, so it is neither too.
+    control-flow token. A code file with no hunk (a binary), renamed or with a
+    changed mode cannot be judged from its lines, so it is neither too. A live
+    file is config by its suffix, never by its directory: a script under
+    ``.github/`` or ``cfg/`` is code.
     """
     changes = sum(f["changes"] for f in files)
     if len(files) > ABRIDGED_MAX_FILES or changes > TINY_MAX_CHANGES or code_crates > 1:
         return None
-    hunks = {fd.path: fd.hunks for fd in diffs}
+    by_path = {fd.path: fd for fd in diffs}
     live = []
     for f in files:
         path = f["path"]
         if kinds.get(path) == "docs":
             continue
-        own = hunks.get(path)
-        if not own:
+        fd = by_path.get(path)
+        if fd is None or not fd.hunks or fd.renamed or fd.mode_changed:
             return None
+        own = fd.hunks
         inert = (
             kinds.get(path) == "tests"
             or matches_any(path, RELEASE_RECORD)
@@ -735,7 +747,7 @@ def tiny_tier(
         )
         if not inert:
             live.append(path)
-    if not all(matches_any(p, CONFIG_SURFACE) for p in live):
+    if not all(p.endswith(CONFIG_SUFFIXES) for p in live):
         return None
     size = f"{len(files)} file(s), {changes} changed lines"
     if live:

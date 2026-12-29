@@ -49,7 +49,9 @@ folded into one line that opens with the full fingerprint::
 A fleet wind-down's terminal session adds ``--terminal``: the ``fresh:``
 segment then reads a stale base that interacts but leaves the PR
 conflict-free as ``terminal: enqueue`` (the merge queue is the freshness
-check) rather than ``NOT ready``.
+check) rather than ``NOT ready``. Without it, a busy base (fingerprint still
+the entry capture's, no overlap or a prose-only one) reads ``busy base:
+enqueue`` the same way (:func:`freshness`).
 
 The line ends with the wait verdict's decisive fields (:func:`decisive`: the
 counts, the failing checks and each failed step's ``next_command``) and, on a

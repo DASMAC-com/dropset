@@ -116,6 +116,49 @@ class TinyTierTests(unittest.TestCase):
             text = diff(path, [added], [removed])
             self.assertNotIn("tiny", tier_of(files((path, 2)), text), path)
 
+    def test_a_script_under_a_config_directory_is_never_tiny(self):
+        for path in (".github/scripts/a.sh", "cfg/a.py"):
+            text = diff(path, ["a <= b"], ["a < b"])
+            self.assertNotIn("tiny", tier_of(files((path, 2)), text), path)
+
+    def test_a_renamed_or_mode_changed_code_file_is_never_tiny(self):
+        path = ".claude/hooks/a.py"
+        text = diff(path, ["# new"], ["# old"])
+        self.assertEqual(tier_of(files((path, 2)), text), "tiny-inert")
+        for preamble in ("rename from x.py", "new mode 100755"):
+            marked = text.replace("--- a/", f"{preamble}\n--- a/")
+            self.assertNotIn("tiny", tier_of(files((path, 2)), marked), preamble)
+
+    def test_an_inline_test_hunk_is_inert_only_inside_the_region(self):
+        fl = files(("tui/src/a.rs", 3))
+        text = diff("tui/src/a.rs", ["x == 1", "y == 2", "z == 3"], start=50)
+        inside = {"tui/src/a.rs": [(40, 60)]}
+        self.assertEqual(tier_of(fl, text, test_ranges=inside), "tiny-inert")
+        straddling = {"tui/src/a.rs": [(51, 60)]}
+        self.assertNotIn("tiny", tier_of(fl, text, test_ranges=straddling))
+
+    def test_the_file_crate_and_generated_bounds(self):
+        six = [(f"docs/{i}.md", 1) for i in range(6)]
+        text = "".join(diff(p, ["n"], ["o"]) for p, _ in six)
+        self.assertNotIn("tiny", tier_of(files(*six), text))
+        one = files(("docs/a.md", 2))
+        text = diff("docs/a.md", ["n"], ["o"])
+        self.assertNotIn("tiny", tier_of(one, text, code_crates=2))
+        generated = rt.classify_tier(
+            one,
+            kinds_of(["docs/a.md"]),
+            rt.parse_diff(text),
+            {},
+            1,
+            inventory=one + files(("Cargo.lock", 2)),
+        )
+        self.assertNotIn("tiny", generated["name"])
+
+    def test_a_live_line_beside_a_test_is_never_tiny(self):
+        fl = files(("tui/tests/a.rs", 1), ("tui/src/a.rs", 1))
+        text = diff("tui/tests/a.rs", ["t()"]) + diff("tui/src/a.rs", ["a <= b"])
+        self.assertNotIn("tiny", tier_of(fl, text))
+
     def test_a_code_file_with_no_hunk_is_never_tiny(self):
         self.assertNotIn("tiny", tier_of(files(("tui/tests/a.rs", 0)), ""))
 
