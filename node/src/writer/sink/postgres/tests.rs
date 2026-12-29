@@ -280,23 +280,25 @@ async fn a_task_state_is_not_noted_as_a_drop() {
 }
 
 #[tokio::test]
-async fn a_pool_sample_is_noted_as_a_drop_without_connecting() {
-    // The store is down, and a pool sample has no insert: it is noted as a
-    // kept record's drop, and nothing is stored.
-    let (mut sink, records) = new_sink_for(down().await, None);
-    let batch = [stamped(1, 4, fixtures::pool_sample())];
-    sink.write(&batch).await.expect("nothing to store");
-    let drops = records.drops();
-    assert_eq!(
-        (
-            drops.dropped_raw,
-            drops.dropped_kept,
-            drops.first_seq,
-            drops.last_seq
-        ),
-        (0, 1, 4, 4)
-    );
-    assert!(sink.conn.is_none(), "connected for nothing");
+async fn a_record_with_no_insert_is_noted_as_a_drop_without_connecting() {
+    // The store is down, and neither a pool sample nor a fee rate has an
+    // insert: each is noted as a kept record's drop, and nothing is stored.
+    for record in [fixtures::pool_sample(), fixtures::fee_rate()] {
+        let (mut sink, records) = new_sink_for(down().await, None);
+        let batch = [stamped(1, 4, record)];
+        sink.write(&batch).await.expect("nothing to store");
+        let drops = records.drops();
+        assert_eq!(
+            (
+                drops.dropped_raw,
+                drops.dropped_kept,
+                drops.first_seq,
+                drops.last_seq
+            ),
+            (0, 1, 4, 4)
+        );
+        assert!(sink.conn.is_none(), "connected for nothing");
+    }
 }
 
 fn stamped(run: u64, seq: u64, record: Record) -> Stamped {

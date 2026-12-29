@@ -5,7 +5,7 @@ use bytes::Bytes;
 
 use super::fixtures;
 use super::{amount_digits, NodeEvent, Record, SampleBody, Stamped, TaskFailure};
-use crate::model::{Amount, Level, MarketId, PoolSnapshot, Status, UnixMicros, VenueId};
+use crate::model::{Amount, FeeRate, Level, MarketId, PoolSnapshot, Status, UnixMicros, VenueId};
 
 const BASE: usize = size_of::<Stamped>();
 
@@ -268,6 +268,17 @@ fn task_state_counts_its_id_error_and_location() {
 }
 
 #[test]
+fn fee_rate_counts_only_its_market_id() {
+    assert_eq!(fixtures::fee_rate().size(), BASE + market_len());
+    let short = Record::FeeRate {
+        market: MarketId::parse("kraken:AB-CD").unwrap(),
+        rate: FeeRate::ZERO,
+        at: UnixMicros(1),
+    };
+    assert_eq!(short.size(), BASE + "kraken:AB-CD".len());
+}
+
+#[test]
 fn a_task_failure_has_the_supervisors_words_and_its_own_for_a_panic() {
     use crate::supervisor::ErrorKind;
     for kind in [
@@ -284,7 +295,7 @@ fn a_task_failure_has_the_supervisors_words_and_its_own_for_a_panic() {
 #[test]
 fn every_fixture_is_at_least_a_stamp() {
     let records = fixtures::all();
-    assert_eq!(records.len(), 8);
+    assert_eq!(records.len(), 9);
     for record in records {
         let size = record.size();
         let stamped = fixtures::stamped(record);

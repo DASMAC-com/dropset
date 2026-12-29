@@ -173,11 +173,11 @@ const ATTACHED_DAYS: &str = "\
 /// as the drop count counts it kept. A book sample goes to `record_sample`,
 /// and a task state to `record_task_state` once its pairings are checked;
 /// one breaking them makes its batch `Rejected`. A sample of a shape with
-/// no insert yet is not stored and does not fail its batch: once the rest
-/// of the batch is committed, each one is noted as a drop, so it shows in
-/// `records dropped` and in the next gap record. An exchange raw message or
-/// a sample whose UTC day has no partition and is before today is noted the
-/// same way, and the rest of its batch stored.
+/// no insert yet, or a fee rate, is not stored and does not fail its batch:
+/// once the rest of the batch is committed, each one is noted as a drop, so
+/// it shows in `records dropped` and in the next gap record. An exchange raw
+/// message or a sample whose UTC day has no partition and is before today is
+/// noted the same way, and the rest of its batch stored.
 pub struct PostgresSink {
     opener: Arc<Opener>,
     kind_of: KindOf,
@@ -269,9 +269,9 @@ impl Sink for PostgresSink {
 }
 
 /// Whether the sink has an insert for the record; one it has none for is
-/// noted as a drop. A pool sample has none until its body's columns exist.
-/// No wildcard arm, so a new kind or shape must not compile without a
-/// choice.
+/// noted as a drop. A pool sample has none until its body's columns exist,
+/// and a fee rate none until its table does. No wildcard arm, so a new kind
+/// or shape must not compile without a choice.
 fn has_insert(record: &Record) -> bool {
     match record {
         Record::Node { .. }
@@ -287,7 +287,8 @@ fn has_insert(record: &Record) -> bool {
         Record::Sample {
             body: SampleBody::Pool(_),
             ..
-        } => false,
+        }
+        | Record::FeeRate { .. } => false,
     }
 }
 
@@ -821,6 +822,9 @@ impl Rows {
                 body: SampleBody::Pool(_),
                 ..
             } => {}
+            // The storage task adds this kind's table and insert; until
+            // then it is noted as a drop too.
+            Record::FeeRate { .. } => {}
         }
         Ok(())
     }

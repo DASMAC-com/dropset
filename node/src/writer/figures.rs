@@ -88,7 +88,8 @@ fn venue_of(record: &Record) -> Option<VenueId> {
         Record::Raw { venue, .. } => Some(venue.clone()),
         Record::Status { market, .. }
         | Record::Sample { market, .. }
-        | Record::Print { market, .. } => Some(market.venue()),
+        | Record::Print { market, .. }
+        | Record::FeeRate { market, .. } => Some(market.venue()),
         Record::Node { .. } | Record::Gap { .. } | Record::TaskState { .. } => None,
     }
 }

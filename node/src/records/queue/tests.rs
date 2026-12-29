@@ -112,6 +112,26 @@ fn a_task_state_is_refused_only_by_a_full_queue_and_counted_kept() {
 }
 
 #[test]
+fn a_fee_rate_is_stamped_and_refused_only_by_a_full_queue_as_kept() {
+    let fee_rate = fixtures::fee_rate().size();
+    let (sender, mut receiver) = small(1_000);
+    let exchange = sender.for_venue(Some(VenueKind::Exchange));
+    sender.send(raw_sized(1_000 - fee_rate));
+    exchange.send(fixtures::fee_rate());
+    assert_eq!(sender.bytes().queued(), 1_000);
+    exchange.send(fixtures::fee_rate());
+    receiver.try_recv().expect("the raw message");
+    let queued = receiver.try_recv().expect("the fee rate");
+    assert_eq!((queued.stamped.run, queued.stamped.seq), (RUN, 2));
+    assert_eq!(queued.stamped.record, fixtures::fee_rate());
+    assert!(receiver.try_recv().is_err(), "the third send was dropped");
+    let drops = sender.drops();
+    assert_eq!((drops.dropped_raw, drops.dropped_kept), (0, 1));
+    assert_eq!((drops.first_seq, drops.last_seq), (3, 3));
+    assert_eq!(drops.dropped_bytes, fee_rate as u64);
+}
+
+#[test]
 fn a_chain_raw_event_is_accepted_up_to_the_whole_bound() {
     let (sender, mut receiver) = small(1_000);
     for kind in [Some(VenueKind::Chain), None] {
