@@ -395,6 +395,20 @@ class OthersFromGh(unittest.TestCase):
         # The remedy must be actionable for a PR the caller does not own.
         self.assertIn("--others", message)
 
+    def test_paging_completes_a_truncated_list_and_clears_the_mark(self):
+        others = [{"pr": 351, "files": [], "truncated": 2, "file_count": 0}]
+        with self._gh("src/a.rs\nsrc/b.rs\n"):
+            mc.page_truncated(others)
+        self.assertEqual(others[0]["files"], ["src/a.rs", "src/b.rs"])
+        mc.refuse_if_truncated(others)
+
+    def test_paging_that_comes_back_short_still_refuses(self):
+        others = [{"pr": 351, "files": [], "truncated": 2, "file_count": 0}]
+        with self._gh("src/a.rs\n"):
+            mc.page_truncated(others)
+        with self.assertRaises(mc.MigrationCollisionsError):
+            mc.refuse_if_truncated(others)
+
     def test_a_truncated_SELF_pr_does_not_block_its_own_enqueue(self):
         """The ordering the cross-check caught.
 

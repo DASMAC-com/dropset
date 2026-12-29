@@ -14,9 +14,10 @@ whole, and rolls the rest into counts:
   ``NOT GREEN``; the other ``- pr-`` entries become a count.
 * ``## Operator asks``: every line but the shape bullets without a
   ``**lever**`` mark; those become a count.
-* ``## Sessions``: a block with a Session account, a lever mark, a hardening
-  candidate, a private target directory or a ``live`` title stays whole; the
-  rest is one count.
+* ``## Sessions``: a block with a Session account stays whole. One with no
+  account stays for a hardening candidate, a private target directory or a
+  ``live`` title, without its per-model and largest-results lines; the rest is
+  one count. The resident-prose lever mark alone keeps nothing.
 
 ``--out`` spills the view to a file and prints only its size, the form every
 tool result here takes; with neither flag the view prints to stdout.
@@ -35,6 +36,8 @@ SHAPE_PREFIX = "- `"
 HARDENING = "- **Hardening**:"
 NO_ACCOUNT = "- **Session account**: no account"
 PRIVATE_DIR = "**Private target dir**"
+MODELS = "- **Models**"
+LARGEST = "- **Largest results**:"
 _ENTRY_RE = re.compile(r"^\s+- pr-\d+ ")
 
 
@@ -92,16 +95,33 @@ def split_blocks(body: list[str]) -> tuple[list[str], list[list[str]]]:
     return lead, blocks
 
 
+def has_account(block: list[str]) -> bool:
+    text = "\n".join(block)
+    return NO_ACCOUNT not in text and "**Session account**" in text
+
+
 def block_matters(block: list[str]) -> bool:
     text = "\n".join(block)
-    if NO_ACCOUNT not in text and "**Session account**" in text:
-        return True
     return (
-        PRIVATE_DIR in text
+        has_account(block)
+        or PRIVATE_DIR in text
         or HARDENING in text
-        or "— a lever" in text
         or block[0].rstrip().endswith("· live")
     )
+
+
+def trim_block(block: list[str]) -> list[str]:
+    """``block`` without its largest-results line and its model list (the
+    ``**Models**`` line and the indented bullets under it)."""
+    kept: list[str] = []
+    in_models = False
+    for line in block:
+        if in_models and line.startswith("  "):
+            continue
+        in_models = line.startswith(MODELS)
+        if not in_models and not line.startswith(LARGEST):
+            kept.append(line)
+    return kept
 
 
 def compact_sessions(body: list[str]) -> list[str]:
@@ -110,7 +130,7 @@ def compact_sessions(body: list[str]) -> list[str]:
     rolled = 0
     for block in blocks:
         if block_matters(block):
-            kept += block
+            kept += block if has_account(block) else trim_block(block)
         else:
             rolled += 1
     if rolled:

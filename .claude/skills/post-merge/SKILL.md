@@ -173,10 +173,10 @@ the auditor's purge ask).
    (`/session-metrics` step 3), written unprompted. The figure excludes
    that turn and the close call after it, which the close's cost line
    and the exit print count. Ask via
-   `AskUserQuestion`, the tab already marked by the dry run, and clear
-   the mark once answered, either way, with
-   `python3 .claude/tools/iterm_api.py done-clear` before the close
-   call — *"N leftovers disposed, metrics captured —
+   `AskUserQuestion`, the tab already marked by the dry run (the close
+   call clears the mark; on **"Not yet"**, which makes none, run
+   `python3 .claude/tools/iterm_api.py done-clear`) —
+   *"N leftovers disposed, metrics captured —
    move it and mark it Done? Either yes ends this session; removing
    the worktree also ends its shell."* — with **"Mark Done and remove the
    worktree (Recommended)"**, **"Mark Done, keep the worktree"** and
