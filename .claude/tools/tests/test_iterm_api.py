@@ -766,7 +766,7 @@ class FocusIsHandedBack(unittest.TestCase):
 
 
 class DispatchPlacement(unittest.TestCase):
-    """A dispatch lands in the background, just before a last planning
+    """A dispatch lands in the background, just before a last scheduler
     tab, and hands focus back to the tab the operator was READING — not to the
     scheduler tab that dispatched."""
 
