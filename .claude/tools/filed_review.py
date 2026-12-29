@@ -22,8 +22,11 @@ those three sub-agents, in the order a session calls it:
 
 The cross-check ends its report in a ``findings`` block too, so one loader
 reads all three: ``[{"id": "F1", "ruling": "upheld", "reason": "..."}]``, with
-``severity`` on a ``downgraded`` or ``raised`` ruling. A later round's file
-rules ``withdrawn`` or ``maintained`` on each contested finding.
+``severity`` on a ``downgraded`` or ``raised`` ruling. A finding neither reader
+raised goes in the same first file, ruled ``added``, under an id of its own and
+with a reader finding's fields; it is then answered like any other. A later
+round's file rules ``withdrawn`` or ``maintained`` on each contested finding,
+and only a maintained one may then be accepted.
 
 The answers file is one JSON object keyed by finding id:
 ``{"F1": {"answer": "accept", "reason": "...", "operator_specified": false}}``,
@@ -148,8 +151,11 @@ def _inputs_section(out: Path, texts: list[str], edges: str | None, role: str) -
             "End your report with one fenced block, tagged `findings`, holding a JSON",
             "list with one ruling per finding: `id`, `ruling` and `reason`. A first",
             "ruling is `upheld`, `refuted`, `downgraded` or `raised`, the last two",
-            "with the new `severity`. On a contested finding sent back to you, rule",
-            "`withdrawn` or `maintained`.",
+            "with the new `severity`. A finding of your own that neither reader",
+            "raised goes in the same list: `ruling` `added`, an `id` of `X1`, `X2`",
+            "and so on, and `file` (a text's name), `line`, `severity`, `claim`,",
+            "`evidence` and `replacement`. On a contested finding sent back to you,",
+            "rule `withdrawn` or `maintained`.",
         ]
         return "\n".join(lines) + "\n"
     lines += [
@@ -239,6 +245,19 @@ def _text(value: object, key: str) -> str:
     return "\n".join(parts)
 
 
+def _evidenced(row: object, texts: list[str]) -> dict | None:
+    """A finding with its quotes as text; ``None`` when it cites no evidence."""
+    if not isinstance(row, dict):
+        raise ReviewError("a finding is not an object")
+    quotes = {k: _text(row.get(k), k) for k in ("evidence", "replacement")}
+    if not quotes["evidence"].strip():
+        return None
+    name = Path(str(row.get("file") or "")).name
+    if name not in texts:
+        raise ReviewError(f"finding on {row.get('file')!r}, not a reviewed text")
+    return {**row, **quotes, "file": name}
+
+
 def parse(input_dir: Path, reports: dict[str, str]) -> tuple[list[dict], int]:
     """``(findings, dropped)`` from the readers' reports, written to disk."""
     manifest = _manifest(input_dir)
@@ -250,18 +269,9 @@ def parse(input_dir: Path, reports: dict[str, str]) -> tuple[list[dict], int]:
     rows = review_summary.load_results(
         [f"{role}={_file(path)}" for role, path in reports.items()]
     )
-    kept, dropped = [], 0
-    for row in rows:
-        if not isinstance(row, dict):
-            raise ReviewError("a finding is not an object")
-        quotes = {k: _text(row.get(k), k) for k in ("evidence", "replacement")}
-        if not quotes["evidence"].strip():
-            dropped += 1
-            continue
-        name = Path(str(row.get("file") or "")).name
-        if name not in texts:
-            raise ReviewError(f"finding on {row.get('file')!r}, not a reviewed text")
-        kept.append({**row, **quotes, "file": name})
+    checked = [_evidenced(row, texts) for row in rows]
+    kept = [row for row in checked if row is not None]
+    dropped = len(checked) - len(kept)
     findings = [
         {"id": f"F{n}", **group}
         for n, group in enumerate(review_summary.dedup(kept), 1)
@@ -290,7 +300,7 @@ def _first_ruling(finding: dict, ruling: dict | None) -> str:
     if ruling is None:
         raise ReviewError(f"the cross-check gave no ruling on {fid}")
     kind, severity = ruling.get("ruling"), finding["severity"]
-    if kind in ("upheld", "refuted"):
+    if kind in ("upheld", "refuted", "added"):
         return severity
     if kind not in ("downgraded", "raised"):
         raise ReviewError(f"{fid}: unknown ruling {kind!r}")
@@ -335,7 +345,8 @@ def settle(
         specified = answer.get("operator_specified", False)
         if not isinstance(specified, bool):
             raise ReviewError(f"{fid}: operator_specified is true or false")
-        if second is not None and said != "contest":
+        conceded = said == "accept" and second == "maintained"
+        if second is not None and said != "contest" and not conceded:
             raise ReviewError(f"{fid} was not contested but went back")
         if said not in (None, "accept", "contest"):
             raise ReviewError(f"{fid}: answer is accept or contest")
@@ -356,16 +367,46 @@ def settle(
     return out
 
 
-def run_verdicts(args: argparse.Namespace) -> list[dict]:
+def added_findings(
+    findings: list[dict], first: dict[str, dict], texts: list[str]
+) -> tuple[list[dict], dict[str, dict]]:
+    """The cross-check's own findings, and the first rulings without the bare ones.
+
+    One with no evidence line is dropped, as a reader's is.
+    """
+    taken = {f["id"] for f in findings}
+    added, rulings = [], dict(first)
+    for fid, row in first.items():
+        if row.get("ruling") != "added":
+            continue
+        if fid in taken:
+            raise ReviewError(f"{fid}: added under a reader finding's id")
+        checked = _evidenced(row, texts)
+        if checked is None:
+            del rulings[fid]
+            continue
+        group = review_summary.dedup([{**checked, "lens": "cross-check"}])[0]
+        added.append({"id": fid, **group})
+    return added, rulings
+
+
+def run_verdicts(args: argparse.Namespace) -> tuple[list[dict], int]:
+    """``(settled, dropped)``, ``dropped`` counting evidence-less added ones."""
     input_dir = Path(args.input)
     (input_dir / "verdicts.json").unlink(missing_ok=True)
     findings = _read_json(input_dir / "findings.json")
     answers = _read_json(_file(args.answers))
     if not isinstance(answers, dict):
         raise ReviewError("the answers file is not a JSON object")
-    settled = settle(findings, [_rulings(p) for p in args.rulings], answers)
+    rounds = [_rulings(p) for p in args.rulings]
+    added, kept = added_findings(findings, rounds[0], _manifest(input_dir)["texts"])
+    # An answer or later ruling on a dropped finding goes with it.
+    bare = set(rounds[0]) - set(kept)
+    rounds = [{i: r for i, r in one.items() if i not in bare} for one in rounds]
+    answers = {i: a for i, a in answers.items() if i not in bare}
+    settled = settle(findings + added, rounds, answers)
     _write_json(input_dir / "verdicts.json", settled)
-    return settled
+    return settled, len(bare)
 
 
 # render
@@ -522,10 +563,12 @@ def run(args: argparse.Namespace) -> str:
             + _listing(findings, args.full)
         )
     if args.command == "verdicts":
-        settled = run_verdicts(args)
+        settled, dropped = run_verdicts(args)
         stands = [r for r in settled if r["outcome"] in STANDS]
         by = Counter(r["outcome"] for r in settled)
         counts = ", ".join(f"{n} {k}" for k, n in sorted(by.items())) or "none"
+        if dropped:
+            counts += f"; {dropped} added dropped for no evidence"
         return f"{len(stands)} stand(s): {counts}" + _listing(stands, args.full)
     if args.command == "render":
         return run_render(args)
