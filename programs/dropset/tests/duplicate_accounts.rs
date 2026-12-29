@@ -1,10 +1,10 @@
 //! Duplicate accounts on the swap, deposit, withdraw, vault-fee, sweep and close paths.
-//! Anchor 2.0.0-rc.4 drops the dispatch-level duplicate-mutable check the earlier
-//! Anchor commit had, which refused any two writable fields sharing a key unless one
-//! was waived with `unsafe(dup)`. An alias is now refused where two borrows of the
-//! account conflict, with `AccountBorrowFailed`, or by the constraint it breaks. The
-//! aliases the old check refused or allowed on these paths are sent here, and what each
-//! returns now asserted.
+//! Anchor 2.0.0-rc.4 drops the dispatch-level duplicate-mutable check the earlier Anchor
+//! commit had, which refused a writable field sharing a key with any other unless one was
+//! waived with `unsafe(dup)`. An alias is now refused where two borrows of the account
+//! conflict, with `AccountBorrowFailed`, or by the constraint it breaks. The aliases the old
+//! check refused or allowed on these paths are sent here, and what each returns now
+//! asserted.
 
 mod common;
 
@@ -18,6 +18,7 @@ const SEED_QUOTE: u64 = 1_085_000;
 const BUY: u8 = 0;
 
 /// The swap's account metas, by position in the `Swap` struct.
+const MARKET: usize = 1;
 const TAKER_BASE_ATA: usize = 6;
 const TAKER_QUOTE_ATA: usize = 7;
 const MARKET_BASE_TREASURY: usize = 8;
@@ -102,18 +103,29 @@ fn a_swap_aliasing_two_writable_token_accounts_fails_its_borrow() {
     }
 }
 
-/// Allowed before through `unsafe(dup)`, with the ATA program the guard:
-/// the fee aimed at the market's output treasury now fails its borrow
-/// first, the treasury being the payout's source.
+/// Refused before by the duplicate check: the fee aimed at another
+/// writable swap account now fails its borrow. The taker's own output
+/// account, which it can name legitimately, is the next test's.
 #[test]
-fn a_fee_ata_aliasing_the_market_treasury_fails_its_borrow() {
+fn a_fee_ata_aliasing_a_writable_swap_account_fails_its_borrow() {
     let mut f = Fixture::seeded(SEED_BASE, SEED_QUOTE);
     let integrator = f.funded_keypair(common::SIGNER_FUNDING_LAMPORTS);
-    let (taker, mut ix) = buy(&mut f, Some(&integrator));
-    ix.accounts[PLATFORM_FEE_ATA].pubkey = ix.accounts[MARKET_BASE_TREASURY].pubkey;
+    let (taker, ix) = buy(&mut f, Some(&integrator));
     let treasury = f.base_treasury;
     let before = f.token_balance(&treasury);
-    assert_borrow_failed(f.send_ix(&taker, ix), "fee ATA = market base treasury");
+    for from in [
+        MARKET,
+        TAKER_QUOTE_ATA,
+        MARKET_BASE_TREASURY,
+        MARKET_QUOTE_TREASURY,
+    ] {
+        let mut aliased = ix.clone();
+        aliased.accounts[PLATFORM_FEE_ATA].pubkey = aliased.accounts[from].pubkey;
+        assert_borrow_failed(
+            f.send_ix(&taker, aliased),
+            &format!("fee ATA = account {from}"),
+        );
+    }
     assert_eq!(
         f.token_balance(&treasury),
         before,
@@ -121,10 +133,9 @@ fn a_fee_ata_aliasing_the_market_treasury_fails_its_borrow() {
     );
 }
 
-/// Allowed before through `unsafe(dup)`, as a zero-fee swap paying the fee
-/// to the taker: a taker naming itself the integrator derives its own
-/// output ATA as the fee account, which now fails its borrow against the
-/// payout to the same account.
+/// Refused before by the duplicate check: a taker naming itself the
+/// integrator derives its own output ATA as the fee account, which now
+/// fails its borrow against the payout to the same account.
 #[test]
 fn a_taker_naming_itself_the_integrator_fails_its_borrow() {
     let mut f = Fixture::seeded(SEED_BASE, SEED_QUOTE);
@@ -245,8 +256,15 @@ fn an_admin_force_withdrawing_its_own_vault_settles() {
         admin.pubkey(),
         "the seeded vault is the admin's"
     );
+    let (base_ata, quote_ata) = (f.base_ata(&admin.pubkey()), f.quote_ata(&admin.pubkey()));
+    let before = (f.token_balance(&base_ata), f.token_balance(&quote_ata));
     f.force_withdraw_leader(&admin, 0, &admin.pubkey())
         .expect("the admin withdraws its own leader shares");
+    assert_eq!(
+        (f.token_balance(&base_ata), f.token_balance(&quote_ata)),
+        (before.0 + SEED_BASE, before.1 + SEED_QUOTE),
+        "the admin is paid the whole vault"
+    );
     assert_eq!(
         f.vault(0).leader_shares.get(),
         0,
@@ -257,7 +275,7 @@ fn an_admin_force_withdrawing_its_own_vault_settles() {
 /// Refused before by the duplicate check: the fee vault drained into itself,
 /// or its rent paid to itself or to the registry, now fails its borrow, and
 /// the registry closed into itself fails its `close` constraint
-/// (`ConstraintClose`, 2011). The same closes with distinct accounts settle,
+/// (`ConstraintClose`, 2011). The same closes without the alias settle,
 /// so each refusal is the alias's.
 #[test]
 fn a_registry_close_aliasing_its_accounts_is_refused() {
@@ -286,7 +304,7 @@ fn a_registry_close_aliasing_its_accounts_is_refused() {
         );
     }
     f.close_registry_fee_vault_to(&admin, &fee_mint, &tp, &recipient, &wallet)
-        .expect("the fee vault closes to distinct accounts");
+        .expect("the fee vault closes with no alias");
     let err = f
         .close_registry(&admin, &registry)
         .expect_err("a registry closed into itself");

@@ -361,8 +361,13 @@ impl Fixture {
     /// default `bootstrap` now deploys the asm build, so the parity tests
     /// compare the two.
     pub fn bootstrap_ref() -> Self {
+        Self::bootstrap_from(REF_PROGRAM_SO_PATH)
+    }
+
+    /// Like [`Self::bootstrap`] but on the build at `so_path`.
+    pub fn bootstrap_from(so_path: &str) -> Self {
         let authority = test_keypair();
-        let svm = deploy_with_authority_from(&authority, REF_PROGRAM_SO_PATH);
+        let svm = deploy_with_authority_from(&authority, so_path);
         Self::bootstrap_on(svm, authority)
     }
 

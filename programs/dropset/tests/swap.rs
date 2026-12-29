@@ -1759,7 +1759,7 @@ fn platform_fee_rejects_a_non_canonical_destination() {
         .send_ix(&taker, ix)
         .expect_err("the ATA program must reject a non-canonical fee account");
     assert!(
-        !err.contains("AccountBorrowFailed"),
+        err.contains("InvalidSeeds"),
         "the ATA program, not a borrow, refuses it: {err}"
     );
     assert_eq!(

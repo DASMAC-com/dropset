@@ -211,6 +211,15 @@ program-heap-probe: program
 	cargo test -p dropset --test flip -- --ignored --nocapture \
 		heap_high_water_of_the_take_at_the_leg_cap
 
+# Rehearse an in-place upgrade: deploy the earlier build at OLD_SO (an
+# absolute path), write accounts with it, upgrade to the current build and
+# trade on them. Build OLD_SO with `make program` in a checkout of the
+# release file's commit, so both share the committed program id.
+.PHONY: program-upgrade-check
+program-upgrade-check: program
+	DROPSET_UPGRADE_FROM_SO='$(OLD_SO)' cargo test -p dropset \
+		--test program_upgrade -- --ignored --nocapture
+
 # The iteration form of `make test`: `cargo test` over the crates this branch's
 # files touch plus every workspace crate depending on them, with the workspace's
 # features (`.claude/tools/cargo_scope.py test`). It builds the program only

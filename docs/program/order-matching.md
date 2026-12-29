@@ -213,8 +213,8 @@ design:
   one leg per vault up to the cap. So a `max_vaults_per_market` raised past ten
   re-measures the take's heap on the larger book first;
   `make program-heap-probe` covers books up to the cap's vault count.
-- **The fill binds compute, so it is capped.** Each filled leg costs the heap
-  a compact 80 B record (the per-leg part of its `FillEvent`, widened into the
+- **The fill binds compute, so it is capped.** Each filled leg costs the heap a
+  compact 80 B record (the per-leg part of its `FillEvent`, widened into the
   event only at emit time) and a 48 B rollback snapshot, pre-sized to
   `min(entries, MAX_LEGS_PER_SWAP)` so no doubling leaks; the emission writes
   each event on the stack, leaving the bump allocator only its self-CPI's two
@@ -222,24 +222,32 @@ design:
   `emit_cpi!` self-CPI, about 9k CU. The leg count is attacker-shaped: one vault
   rests up to `2 × N_LEVELS` entries, own plus flipped, and nothing floors a
   level's size. So the walk fills at most **`MAX_LEGS_PER_SWAP` = 13** legs,
-  declared once in math-core and read by the engine and the off-chain
-  simulator alike, and stops there the way it stops on an exhausted budget — the
-  taker keeps the remainder and the `min_out` soft-revert still runs. A book
-  deeper than one transaction can settle gives a bounded partial fill or a clean
-  soft-revert, never an abort. The sizing case is the costliest take measured, a
-  Token-2022 fee-bearing quote leg behind nine hostile vaults' 144 skipped dust
-  entries: 546,055 CU at 13 legs, under the `SWAP_COMPUTE_UNIT_LIMIT` (550k)
-  clients send (`sdk/rs/src/compute_budget.rs` lists the readings). The cap was
-  19 until Anchor 2.0.0-rc.4 raised each leg's emit cost by about 2.7k CU.
+  declared once in math-core and read by the engine and the off-chain simulator
+  alike, and stops there the way it stops on an exhausted budget — the taker
+  keeps the remainder and the `min_out` soft-revert still runs. A book deeper
+  than one transaction can settle gives a bounded partial fill or a clean
+  soft-revert, never a heap abort at the default vault cap; a compute abort
+  stays possible on a smaller budget or an unlucky key draw (see **Registry**).
+  The sizing case is the costliest take measured, a Token-2022 fee-bearing quote
+  leg behind nine hostile vaults' 144 skipped dust entries: 546,055 CU at 13
+  legs, under the `SWAP_COMPUTE_UNIT_LIMIT` (550k) clients send
+  (`sdk/rs/src/compute_budget.rs` lists the readings). The cap was 19 until
+  Anchor 2.0.0-rc.4 raised each leg's emit cost by about 2.7k CU.
+- **A cap change ships in order.** The cap is compiled into every client that
+  quotes, the WASM build included, so no client may carry a higher cap than the
+  deployed program: it would quote legs the program does not fill, which fails
+  `swap_exact_in` with `ExactInShortFill` and leaves `swap` with a partial fill
+  or a soft-revert. A client on a lower cap only under-quotes. So lowering the
+  cap ships the clients first, and raising it ships the program first.
 - **The cap's known limit.** At a cap under seventeen legs, sixteen dust entries
   ahead of the honest book, which one vault reaches alone once its bids flip,
-  fill the whole cap: the take settles with no fill from the honest book. It
-  never aborts and the taker keeps the budget, but a dust-quoting vault can deny
-  takes a useful fill until its entries are consumed (`tests/flip.rs` pins both
-  sides: one vault's eight asks are walked past, sixteen entries fill the cap).
-  A cap of seventeen or more closes it. A floor on materialized level size, the
-  only lever against the dust shape itself, is a recorded product call, not
-  built.
+  fill the whole cap: the take settles with no fill from the honest book. The
+  taker keeps the rest of the budget, but a dust-quoting vault can deny takes a
+  useful fill until its entries are consumed (`tests/flip.rs` pins both sides:
+  one vault's eight asks are walked past, sixteen entries fill the cap). A cap
+  of seventeen or more closes it for one such vault. A floor on materialized
+  level size, the only lever against the dust shape itself, is a recorded
+  product call, not built.
 - **A heap frame raises the heap bound.** A `RequestHeapFrame` **does** raise
   it: the installed allocator (Pinocchio's `default_allocator!`) ends at the
   256 KiB maximum frame, so the bytes of a requested frame are usable; a
