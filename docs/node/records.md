@@ -150,7 +150,11 @@ load ("The manifest in memory") and every connect of the writer's sink.
   binary. Migrating applies what is missing over one connection, each
   migration in its own transaction, with 60 seconds per statement. Two
   nodes migrating at once take turns on a lock: the second waits up to
-  10 minutes, then finds nothing to do.
+  10 minutes, then finds nothing to do. A file whose first line is
+  `-- no-transaction` runs outside that transaction, for a step that must
+  commit before the next, such as a check added unvalidated and then validated
+  without holding the table's exclusive lock. It is recorded only at its end,
+  so it must be safe to run again from the top.
 - **Refusals.** Migrating refuses, applying nothing, when the database is dirty,
   when an applied migration's file has changed, or when the database holds a
   migration the binary does not know. Every applied migration is checked before
@@ -265,21 +269,55 @@ one task's history newest first and a task's state at a given time (its latest
 row at or before it). The Postgres sink fills it (`writer.md`, "The sinks").
 
 Migration 5 creates **`record_sample`**, kept for good: one row per sample, the
-whole book the node held for one market at one instant ("The records"). Once
-the exchange raw rows are let go, the samples are the only stored picture of
-each book. A row holds the market, the version's three columns (always set),
+whole book or pool the node held for one market at one instant ("The records").
+Once the exchange raw rows are let go, the samples are the only stored picture
+of each book. A row holds the market, the version's three columns (always set),
 `at`, `venue_time` (unset when the venue gives none), `received`, the base and
 quote decimals, and:
 
-- **`shape`**, a word naming the sample's shape: only `book` is admitted.
-- **`kind`**, a word, unset on a book; no kind is admitted yet. One check holds
-  the two together: a book has no kind, and every other shape has one.
+- **`shape`**, a word naming the sample's shape: `book`, or `pool`, which
+  migration 6 admits.
+- **`kind`**, a word, unset on a book and the pool's kind on a pool; the one
+  kind admitted is `whirlpool`, by migration 6. One check holds the two
+  together: a book has no kind, and every other shape has one.
 - **`body`**, one `JSONB` value under a check per shape. A book's is `format`
   (the number 1), `price_decimals` and the lists `bids` and `asks`, best first,
   each level a pair of price and size, both strings of digits: a price is 64
   bits unsigned, more than `BIGINT` holds, and a JSON number past 2^53 is
   misread by many readers. The check holds that both lists are arrays and the
-  other two numbers.
+  other two numbers. A pool's is an object carrying `format`, a whole number
+  from 1, and what its kind adds, below.
+
+**A Whirlpool's body**, format 1, holds what a quote reads of the copy
+(`model.md`, "The model"), so a stored sample quotes again as the live one did.
+`orca/snapshot/body.rs` holds the encoder and the decoder side by side. Every
+whole number in it is a string of digits, but for `format` and the chain time
+pair, which are JSON numbers:
+
+- **`pool`**: `sqrt_price`, `tick_current_index`, `liquidity`, `tick_spacing`,
+  `fee_tier_index_seed` (its two bytes as a little-endian number), `fee_rate`
+  and `protocol_fee_rate`, and nothing else of the account. The decoder fills
+  the rest with zeros, and a test proves the quote reads none of it.
+- **`arrays`**: at most six, in the order held, each its `start` and a `state`,
+  `present`, `absent` or `pending`. A present one lists its initialized ticks
+  in `ticks`, each a pair of tick index and net liquidity, signed.
+- **`oracle`**: null on a pool with no adaptive fee, else every field of the
+  decoded oracle under its own name.
+- **`transfer_fee_a`** and **`transfer_fee_b`**: null, or `fee_bps` and
+  `max_fee` as chosen for `epoch` when the copy was built; the decoder does not
+  choose again.
+- **`epoch`**, **`base_is_a`** (a boolean), **`chain_time`** in whole seconds as
+  the chain gave it, and **`chain_time_read`**, the node's clock in microseconds
+  when it was read.
+
+The check `whirlpool_body` holds the top-level keys and their JSON types, at
+most six arrays, a known state on each and at most 88 ticks in a present one;
+what lies inside them is left to the decoder. `format` rises when the encoding
+changes, so old rows stay readable beside new ones, and a body of each format is
+kept in the repo for a test to decode. The decoder refuses a kind or a format it
+does not know by name, that row alone. Only tests call it until a reader exists.
+
+Reverting migration 6 deletes the pool samples and keeps the books'.
 
 The table refuses a shape or a kind it has no check for. Admitting one is a
 later migration that adds its body check and replaces the named `shape_known`

@@ -180,29 +180,29 @@ name in the crate root hides Rust's own `core` there.
   present array whose account names another pool, arrays not evenly spaced by
   the pool's width (or more than six), an oracle on a pool with no adaptive fee
   or none on one that has it, and a mint pair that is not the pool's; the
-  adapter is to turn each into `InvalidMessage`. `fee_in` picks a mint's
-  transfer fee for an epoch: the newer once the epoch reaches its start, else
-  the older. **Its quote** (`orca/snapshot/quote.rs`) is Orca's own core crate,
-  `swap_quote_by_input_token` for an exact input and
+  adapter is to turn each into `InvalidMessage`. The one other way to make one
+  is from a stored sample's body (`records.md`, "The database"). `fee_in` picks
+  a mint's transfer fee for an epoch: the newer once the epoch reaches its
+  start, else the older. **Its quote** (`orca/snapshot/quote.rs`) is Orca's own
+  core crate, `swap_quote_by_input_token` for an exact input and
   `swap_quote_by_output_token` for an exact output, at zero slippage; the node
   adds no swap math. The crate's stated token is A when the token whose amount
   the request states (the base on a sell with an exact input or a buy with an
   exact output, the quote token otherwise) is A. The arrays handed are the
-  program's walk for the direction, an `Absent` one as 88 unused ticks. The
-  time handed is `chain_time` plus the whole seconds from `chain_time_read` to
-  the request's `now` (`chain_time` for an earlier `now`); `quote_at` takes an
+  program's walk for the direction, an `Absent` one as 88 unused ticks. The time
+  handed is `chain_time` plus the whole seconds from `chain_time_read` to the
+  request's `now` (`chain_time` for an earlier `now`); `quote_at` takes an
   explicit chain time instead, for a replay. The refusals, in order:
-  `ZeroAmount`; `ChainCostUnknown`; `Unsupported` for a chain time out of
-  range, a time before the oracle's trade-enable time, or no array to hand
-  over; `Overflow` for an amount past 64 bits; then `Unsupported` for a size
-  past the held arrays' reach (the crate's broken array sequence, never a
-  partial fill), `Model` with the crate's word for any other crate error,
-  `Unsupported` for an amount rounded to zero, and `Model` for a fee rate above
-  100%. An answer is always `Full`: its
-  amounts are the crate's input and estimated output, after transfer fees; the
-  venue fee is the crate's trade fee, on the input, at its highest applied rate,
-  source `Venue`, observed when the copy was received; the chain costs are the
-  cost state's; `steps` is 0.
+  `ZeroAmount`; `ChainCostUnknown`; `Unsupported` for a chain time out of range,
+  a time before the oracle's trade-enable time, or no array to hand over;
+  `Overflow` for an amount past 64 bits; then `Unsupported` for a size past the
+  held arrays' reach (the crate's broken array sequence, never a partial fill),
+  `Model` with the crate's word for any other crate error, `Unsupported` for an
+  amount rounded to zero, and `Model` for a fee rate above 100%. An answer is
+  always `Full`: its amounts are the crate's input and estimated output, after
+  transfer fees; the venue fee is the crate's trade fee, on the input, at its
+  highest applied rate, source `Venue`, observed when the copy was received; the
+  chain costs are the cost state's; `steps` is 0.
 - **`BookError`** is why `new` refuses, the first found in this order:
   `BadRules` (a zero size step), `BadScale` (`e` above 19 or below −38), then
   the bids' levels and then the asks', each side `ZeroPrice`, `ZeroSize` and

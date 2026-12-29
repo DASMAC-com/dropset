@@ -1,6 +1,7 @@
 //! The sink that stores records in the node's PostgreSQL database, in the
 //! four `record_` tables of migration 2, the two raw tables of migration 3,
-//! the task-state table of migration 4 and the sample table of migration 5.
+//! the task-state table of migration 4 and the sample table of migration 5,
+//! which migration 6 opens to pools.
 //! See `docs/node/writer.md`, "The sinks".
 //!
 //! One connection at most, opened inside `write` and kept from one write to
@@ -18,7 +19,8 @@ use sqlx::{Connection, PgConnection};
 
 use super::{Sink, SinkError};
 use crate::db::{self, Opener};
-use crate::model::{Level, Mark, Side, StateVersion, Status, UnixMicros};
+use crate::model::{Level, Mark, PoolSnapshot, Side, StateVersion, Status, UnixMicros};
+use crate::orca::snapshot::body as whirlpool;
 use crate::records::queue::VenueKind;
 use crate::records::{
     amount_digits, NodeEvent, Record, RecordSender, SampleBody, Stamped, TaskFailure,
@@ -170,10 +172,10 @@ const ATTACHED_DAYS: &str = "\
 /// A raw message goes to `record_raw_exchange` when the manifest gives its
 /// venue as an exchange, and to `record_raw_chain` otherwise: a chain
 /// venue's, and one whose venue the manifest does not list, kept for good,
-/// as the drop count counts it kept. A book sample goes to `record_sample`,
-/// and a task state to `record_task_state` once its pairings are checked;
-/// one breaking them makes its batch `Rejected`. A sample of a shape with
-/// no insert yet, or a fee rate, is not stored and does not fail its batch:
+/// as the drop count counts it kept. A sample, of a book or a pool, goes to
+/// `record_sample`, and a task state to `record_task_state` once its
+/// pairings are checked; one breaking them makes its batch `Rejected`. A fee
+/// rate, which has no insert yet, is not stored and does not fail its batch:
 /// once the rest of the batch is committed, each one is noted as a drop, so
 /// it shows in `records dropped` and in the next gap record. An exchange raw
 /// message or a sample whose UTC day has no partition and is before today is
@@ -209,9 +211,8 @@ impl PostgresSink {
         self
     }
 
-    /// Whether the record is an exchange raw message or a book sample for
-    /// one of `days`, named as their tables' partitions. A pool sample is
-    /// never stored, so it is noted once, as having no insert.
+    /// Whether the record is an exchange raw message or a sample for one of
+    /// `days`, named as their tables' partitions.
     fn falls_in(&self, stamped: &Stamped, days: &[String]) -> bool {
         match &stamped.record {
             Record::Raw {
@@ -220,11 +221,7 @@ impl PostgresSink {
                 (self.kind_of)(venue) == Some(VenueKind::Exchange)
                     && days.contains(&Day::of(*received).table())
             }
-            Record::Sample {
-                at,
-                body: SampleBody::Book { .. },
-                ..
-            } => days.contains(&Day::of(*at).sample_table()),
+            Record::Sample { at, .. } => days.contains(&Day::of(*at).sample_table()),
             _ => false,
         }
     }
@@ -269,9 +266,8 @@ impl Sink for PostgresSink {
 }
 
 /// Whether the sink has an insert for the record; one it has none for is
-/// noted as a drop. A pool sample has none until its body's columns exist,
-/// and a fee rate none until its table does. No wildcard arm, so a new kind
-/// or shape must not compile without a choice.
+/// noted as a drop. A fee rate has none until its table exists. No wildcard
+/// arm, so a new kind, shape or pool kind must not compile without a choice.
 fn has_insert(record: &Record) -> bool {
     match record {
         Record::Node { .. }
@@ -285,10 +281,12 @@ fn has_insert(record: &Record) -> bool {
         | Record::Gap { .. }
         | Record::TaskState { .. } => true,
         Record::Sample {
-            body: SampleBody::Pool(_),
+            body: SampleBody::Pool(pool),
             ..
-        }
-        | Record::FeeRate { .. } => false,
+        } => match pool.as_ref() {
+            PoolSnapshot::Whirlpool(_) => true,
+        },
+        Record::FeeRate { .. } => false,
     }
 }
 
@@ -415,6 +413,16 @@ pub mod words {
     /// A sample's shape word for a book. A book has no kind.
     pub const BOOK: &str = "book";
 
+    /// A sample's shape word for a pool, whose kind is `pool_kind`.
+    pub const POOL: &str = "pool";
+
+    /// The pool's kind word, spelled beside the body it names.
+    pub fn pool_kind(pool: &PoolSnapshot) -> &'static str {
+        match pool {
+            PoolSnapshot::Whirlpool(_) => whirlpool::KIND,
+        }
+    }
+
     /// The kind's word, the one its task ids start with.
     pub fn task_kind(kind: TaskKind) -> &'static str {
         kind.as_str()
@@ -480,6 +488,23 @@ fn book_body(price_decimals: u8, bids: &[Level], asks: &[Level]) -> String {
         "asks": levels(asks),
     })
     .to_string()
+}
+
+/// A sample's shape word, its kind word and its body as JSON text.
+fn sample_body(body: &SampleBody) -> (&'static str, Option<&'static str>, String) {
+    match body {
+        SampleBody::Book {
+            price_decimals,
+            bids,
+            asks,
+        } => (words::BOOK, None, book_body(*price_decimals, bids, asks)),
+        SampleBody::Pool(pool) => {
+            let text = match pool.as_ref() {
+                PoolSnapshot::Whirlpool(copy) => whirlpool::encode(copy),
+            };
+            (words::POOL, Some(words::pool_kind(pool)), text)
+        }
+    }
 }
 
 /// One batch as arrays, one per column of each table.
@@ -759,12 +784,7 @@ impl Rows {
                 received,
                 base_decimals,
                 quote_decimals,
-                body:
-                    SampleBody::Book {
-                        price_decimals,
-                        bids,
-                        asks,
-                    },
+                body,
             } => {
                 let rows = &mut self.sample;
                 rows.at.push(time(*at, "at")?);
@@ -780,9 +800,10 @@ impl Rows {
                 rows.market.push(market.as_str().to_owned());
                 rows.base_decimals.push(i16::from(*base_decimals));
                 rows.quote_decimals.push(i16::from(*quote_decimals));
-                rows.shape.push(words::BOOK);
-                rows.kind.push(None);
-                rows.body.push(book_body(*price_decimals, bids, asks));
+                let (shape, kind, body) = sample_body(body);
+                rows.shape.push(shape);
+                rows.kind.push(kind);
+                rows.body.push(body);
             }
             Record::TaskState {
                 task,
@@ -816,14 +837,9 @@ impl Rows {
                 rows.location.push(location.clone());
                 rows.failures.push(i64::from(*failures));
             }
-            // Not stored until its insert exists; noted as a drop once the
-            // batch is committed.
-            Record::Sample {
-                body: SampleBody::Pool(_),
-                ..
-            } => {}
-            // Not stored either: the change that adds this kind's table adds
-            // its insert here. Until then it too is noted as a drop.
+            // Not stored: the change that adds this kind's table adds its
+            // insert here. Until then it is noted as a drop once the batch
+            // is committed.
             Record::FeeRate { .. } => {}
         }
         Ok(())

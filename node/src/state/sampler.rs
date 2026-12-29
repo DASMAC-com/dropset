@@ -1,7 +1,7 @@
 //! The sampler: one task for every venue that, every sample interval,
-//! sends a `Sample` record of each live book, so the recorded book has an
-//! even grid. A live pool is skipped until a pool sample has an insert.
-//! No adapter samples. See `docs/node/supervisor.md`, "The state store".
+//! sends a `Sample` record of each live book and pool, so what is recorded
+//! of each market has an even grid. No adapter samples. See
+//! `docs/node/supervisor.md`, "The state store".
 
 #[cfg(test)]
 mod tests;
@@ -81,24 +81,16 @@ impl SamplerParts {
         }
     }
 
-    /// One tick: a sample of every live book, moved since the last tick or
-    /// not, each with the tick's one clock reading. A market not live, or
-    /// removed since the listing, sends nothing. A refused send is the
-    /// queue's drop; the next tick sends a fresh sample.
+    /// One tick: a sample of every live book and pool, moved since the last
+    /// tick or not, each with the tick's one clock reading. A market not
+    /// live, or removed since the listing, sends nothing. A refused send is
+    /// the queue's drop; the next tick sends a fresh sample.
     fn tick(&self) {
         let at = (self.clock)();
         for market in self.store.markets() {
             let Some(MarketState::Live { snapshot, .. }) = self.store.get(&market) else {
                 continue;
             };
-            // No record is sent before its insert exists, and a pool
-            // sample has none yet: the task that adds it turns this on.
-            // Every kind is named, so a new kind of copy must not compile
-            // without a choice to send it here.
-            match snapshot.as_ref() {
-                Snapshot::Book(_) => {}
-                Snapshot::Pool(_) => continue,
-            }
             self.records.send(sample(market, &snapshot, at));
         }
     }

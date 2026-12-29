@@ -86,17 +86,15 @@ the plan is applied, so a task the plan starts finds its markets
   samples. Every `DROPSET_NODE_SAMPLE_SECS`, the first tick one interval after
   it starts and a late tick followed by one full interval with no catch-up, it
   reads the clock once, lists the store's `markets` and `get`s each, and sends
-  one `Sample` record per live book, moved or not, every sample of a tick
-  sharing that `at`; a reload's added and removed markets show from the next
-  tick. A missing sample means not live or dropped, never quiet. A live pool is
-  skipped: no record is sent before its insert exists, and the task that adds
-  the pool sample's insert turns its send on (`sample` already builds a pool's,
-  its body the shared pool snapshot). It never touches the database, shares each
-  copy's level lists rather than copying them, and leaves a refused send to the
-  queue's drop. The supervisor's start registers it only beside the Postgres
-  sink, whose sample table stores what it sends, and only with both `ingest` and
-  `record` on, so with no database it is not registered; it stops with ingest,
-  makes no last sample, and ends `Ok` on its stop.
+  one `Sample` record per live book or pool, moved or not, every sample of a
+  tick sharing that `at`; a reload's added and removed markets show from the
+  next tick. A missing sample means not live or dropped, never quiet. It never
+  touches the database, shares each copy's level lists or its pool snapshot
+  rather than copying them, and leaves a refused send to the queue's drop. The
+  supervisor's start registers it only beside the Postgres sink, whose sample
+  table stores what it sends, and only with both `ingest` and `record` on, so
+  with no database it is not registered; it stops with ingest, makes no last
+  sample, and ends `Ok` on its stop.
 - **Reading many markets**: `market_set` returns one `MarketSetReader` over
   the markets named, leaving out any the store does not have. Its `changed`
   waits until at least one of them was published since it last returned, then

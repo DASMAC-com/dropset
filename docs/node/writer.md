@@ -97,14 +97,16 @@ and the sample table ("The database").
   `block:<number>:<hash in lower-case hex>:<log index>`, beside the label's
   generation and count, all three empty with no label. A gap's `from` and `to`
   are stored as `dropped_from` and `dropped_to`.
-- **A book sample** goes to `record_sample` with the shape word `book`, no
-  kind and its body as JSON text cast to `JSONB`: `format` 1, `price_decimals`,
-  and `bids` and `asks` as pairs of price and size, each a string of digits. Its
+- **A sample** goes to `record_sample`, its body as JSON text cast to `JSONB`. A
+  book's has the shape word `book`, no kind, and in its body `format` 1,
+  `price_decimals`, and `bids` and `asks` as pairs of price and size, each a
+  string of digits. A pool's has the shape word `pool`, its kind's word
+  (`whirlpool`) and that kind's body (`records.md`, "The database"). A sample's
   version is stored as a print's is. Its insert ends
   `ON CONFLICT (at, run, seq) DO NOTHING`. A sample whose UTC day has no
-  partition is answered as an exchange raw message's is: from today on the
-  batch is unavailable, and before today the rest of the batch is stored and
-  the sample noted as a drop.
+  partition is answered as an exchange raw message's is: from today on the batch
+  is unavailable, and before today the rest of the batch is stored and the
+  sample noted as a drop.
 - **A task state** goes to `record_task_state`, its kind, states and failure
   as words (the kind's word is its task ids' first part, the failure's the
   `error_kind` its log line shows) and its error and location as kept. Before
@@ -112,14 +114,15 @@ and the sample table ("The database").
   on a running task's change to backoff or parked, a location only with a
   `panicked` failure, and an error only with a failure. A record breaking one
   makes its batch `Rejected`.
-- **A record the sink has no insert for**, as a guard a pool sample (no shape
-  but a book has an insert yet) or a fee rate, is not stored and does not fail
-  its batch. Once the rest is committed, each one is noted as a drop, as a kept
-  record, so it shows in `records dropped` and the next gap record. Its bytes
-  come off the queue's count with the accepted batch's, and the writer's totals
-  count it as written. So a gap's `first_seq` to `last_seq` can span stored
-  records, its counts saying how many were dropped, and each batch carrying one
-  opens a run of drops. No task sends a raw message yet.
+- **A record the sink has no insert for**, today a fee rate alone, is not stored
+  and does not fail its batch. A new kind, shape or pool kind does not compile
+  until it is given an insert or left out here. Once the rest is committed, each
+  one is noted as a drop, as a kept record, so it shows in `records dropped` and
+  the next gap record. Its bytes come off the queue's count with the accepted
+  batch's, and the writer's totals count it as written. So a gap's `first_seq`
+  to `last_seq` can span stored records, its counts saying how many were
+  dropped, and each batch carrying one opens a run of drops. No task sends a raw
+  message yet.
 
 `CountingSink`, compiled for tests only, accepts every batch, stores nothing
 and cannot fail. It counts batches and records, read through a `SinkCounts`

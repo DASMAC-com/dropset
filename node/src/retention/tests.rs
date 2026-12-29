@@ -109,7 +109,15 @@ fn raw(venue: &str, received: UnixMicros) -> Record {
 
 /// The fixture book sample, taken at `at`.
 fn sample(at: UnixMicros) -> Record {
-    let mut record = crate::records::fixtures::sample();
+    taken(crate::records::fixtures::sample(), at)
+}
+
+/// The fixture pool sample, taken at `at`.
+fn pool_sample(at: UnixMicros) -> Record {
+    taken(crate::records::fixtures::pool_sample(), at)
+}
+
+fn taken(mut record: Record, at: UnixMicros) -> Record {
     if let Record::Sample { at: taken, .. } = &mut record {
         *taken = at;
     }
@@ -330,9 +338,9 @@ async fn a_day_is_dropped_and_released_venues_deleted(
     assert!(lines.is_empty(), "{lines:?}");
     // A row for a dropped day is never made a home again: it is left out and
     // counted a raw drop, and the rest of its batch is stored, not rejected
-    // and so not retried. A sample for a day before today with no partition
-    // is left out the same way, a kept drop, though its table's name sorts
-    // after the exchange table's.
+    // and so not retried. A sample for a day before today with no partition,
+    // a book's or a pool's, is left out the same way, a kept drop, though its
+    // table's name sorts after the exchange table's.
     let (mut counted, records) = counted(opener);
     let node = Record::Node {
         event: NodeEvent::Started,
@@ -348,17 +356,19 @@ async fn a_day_is_dropped_and_released_venues_deleted(
             // A day no run made: the earliest, at -30, made -30 to -23.
             stamped(3, 6, sample(noon(TODAY.plus(-31)))),
             stamped(3, 7, sample(noon(TODAY))),
+            stamped(3, 8, pool_sample(noon(TODAY.plus(-31)))),
+            stamped(3, 9, pool_sample(noon(TODAY))),
         ])
         .await
         .expect("the batch less its late rows");
     assert_eq!(records.drops().dropped_raw, 1);
-    assert_eq!(records.drops().dropped_kept, 1);
+    assert_eq!(records.drops().dropped_kept, 2);
     let node = "SELECT count(*) FROM record_node WHERE run = 3 AND seq = 4";
     assert_eq!(count(conn, node).await, 1);
     let today = "SELECT count(*) FROM record_raw_exchange WHERE run = 3 AND seq = 5";
     assert_eq!(count(conn, today).await, 1);
     let samples = "SELECT count(*) FROM record_sample WHERE run = 3";
-    assert_eq!(count(conn, samples).await, 1);
+    assert_eq!(count(conn, samples).await, 2);
 }
 
 async fn a_released_day_is_read_once_and_an_owed_one_caught_up(

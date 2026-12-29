@@ -192,7 +192,7 @@ impl Settings {
         self.heartbeat
     }
 
-    /// How long the sampler waits between samples of each live book.
+    /// How long the sampler waits between samples of each live book and pool.
     pub fn sample(&self) -> Duration {
         self.sample
     }

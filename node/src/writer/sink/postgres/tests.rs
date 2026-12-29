@@ -13,6 +13,7 @@ use super::*;
 use crate::db::tests::container::{exec, start};
 use crate::db::tests::password_db;
 use crate::model::{Amount, MarketId, Reason, VenueId};
+use crate::orca::snapshot::body::tests::{kept_copy, KEPT_BODY};
 use crate::records::drops::fake::Kept;
 use crate::records::drops::Drops;
 use crate::records::fixtures;
@@ -123,6 +124,12 @@ fn every_stored_word_is_listed() {
         };
         assert_eq!(words::task_failure(failure), listed);
     }
+    let pool = fixtures::pool();
+    let listed = match pool.as_ref() {
+        PoolSnapshot::Whirlpool(_) => "whirlpool",
+    };
+    assert_eq!(words::pool_kind(&pool), listed);
+    assert_eq!((words::BOOK, words::POOL), ("book", "pool"));
 }
 
 /// A task-state record from `previous` to `state`, its failure, text and
@@ -281,24 +288,36 @@ async fn a_task_state_is_not_noted_as_a_drop() {
 
 #[tokio::test]
 async fn a_record_with_no_insert_is_noted_as_a_drop_without_connecting() {
-    // The store is down, and neither a pool sample nor a fee rate has an
-    // insert: each is noted as a kept record's drop, and nothing is stored.
-    for record in [fixtures::pool_sample(), fixtures::fee_rate()] {
-        let (mut sink, records) = new_sink_for(down().await, None);
-        let batch = [stamped(1, 4, record)];
-        sink.write(&batch).await.expect("nothing to store");
-        let drops = records.drops();
-        assert_eq!(
-            (
-                drops.dropped_raw,
-                drops.dropped_kept,
-                drops.first_seq,
-                drops.last_seq
-            ),
-            (0, 1, 4, 4)
-        );
-        assert!(sink.conn.is_none(), "connected for nothing");
-    }
+    // The store is down, and a fee rate has no insert: it is noted as a kept
+    // record's drop, and nothing is stored.
+    let (mut sink, records) = new_sink_for(down().await, None);
+    let batch = [stamped(1, 4, fixtures::fee_rate())];
+    sink.write(&batch).await.expect("nothing to store");
+    let drops = records.drops();
+    assert_eq!(
+        (
+            drops.dropped_raw,
+            drops.dropped_kept,
+            drops.first_seq,
+            drops.last_seq
+        ),
+        (0, 1, 4, 4)
+    );
+    assert!(sink.conn.is_none(), "connected for nothing");
+}
+
+#[tokio::test]
+async fn a_pool_sample_is_not_noted_as_a_drop() {
+    // The store is down, so the pool sample's batch is unavailable whole,
+    // with no drop noted for it.
+    let (mut sink, records) = new_sink_for(down().await, None);
+    let batch = [stamped(1, 4, fixtures::pool_sample())];
+    let answer = sink.write(&batch).await;
+    assert!(
+        matches!(answer, Err(SinkError::Unavailable(_))),
+        "{answer:?}"
+    );
+    assert!(records.drops().is_empty(), "{:?}", records.drops());
 }
 
 fn stamped(run: u64, seq: u64, record: Record) -> Stamped {
@@ -394,6 +413,17 @@ fn sample() -> Record {
     }
 }
 
+/// A sample of the Whirlpool whose body is kept in the repo, taken on the
+/// day the test makes.
+fn pool_sample() -> Record {
+    let pool = Arc::new(PoolSnapshot::Whirlpool(kept_copy()));
+    let mut record = fixtures::pool_sample_of(pool);
+    if let Record::Sample { at, .. } = &mut record {
+        *at = UnixMicros(T + 7);
+    }
+    record
+}
+
 /// A `TIMESTAMPTZ` column read back as whole microseconds.
 macro_rules! back {
     ($column:literal) => {
@@ -468,6 +498,7 @@ async fn every_kind_is_stored_field_for_field(opener: &Arc<Opener>, conn: &mut P
         stamped(RUN, 7, gap(10)),
         stamped(RUN, 8, sample()),
         stamped(RUN, 9, fixtures::task_state()),
+        stamped(RUN, 10, pool_sample()),
     ];
     let (mut sink, records) = new_sink(Arc::clone(opener));
     sink.write(&batch).await.expect("stored");
@@ -620,7 +651,7 @@ async fn every_kind_is_stored_field_for_field(opener: &Arc<Opener>, conn: &mut P
         )
     );
 
-    // The book sample, every column and the body digit for digit.
+    // Each sample, every column and the body digit for digit.
     type SampleRow = (
         i64,
         String,
@@ -635,8 +666,8 @@ async fn every_kind_is_stored_field_for_field(opener: &Arc<Opener>, conn: &mut P
         String,
         Option<String>,
     );
-    let (row, body): (SampleRow, String) = {
-        let row: SampleRow = sqlx::query_as(concat!(
+    let rows: Vec<SampleRow> = {
+        sqlx::query_as(concat!(
             "SELECT seq, market, version_generation, version_count, version_mark, ",
             back!("at"),
             ", ",
@@ -644,46 +675,68 @@ async fn every_kind_is_stored_field_for_field(opener: &Arc<Opener>, conn: &mut P
             ", ",
             back!("received"),
             ", base_decimals, quote_decimals, shape, kind ",
-            "FROM record_sample WHERE run = 1"
+            "FROM record_sample WHERE run = 1 ORDER BY seq"
         ))
-        .fetch_one(&mut *conn)
+        .fetch_all(&mut *conn)
         .await
-        .expect("sample row");
-        let body = sqlx::query_scalar("SELECT body::TEXT FROM record_sample WHERE run = 1")
-            .fetch_one(&mut *conn)
-            .await
-            .expect("sample body");
-        (row, body)
+        .expect("sample rows")
     };
     assert_eq!(
-        row,
-        (
-            8,
-            market.clone(),
-            3,
-            41,
-            "sequence:9007199254740993".into(),
-            (T + 6) as i64,
-            Some((T + 2) as i64),
-            (T + 3) as i64,
-            9,
-            6,
-            "book".into(),
-            None
-        )
+        rows,
+        [
+            (
+                8,
+                market.clone(),
+                3,
+                41,
+                "sequence:9007199254740993".into(),
+                (T + 6) as i64,
+                Some((T + 2) as i64),
+                (T + 3) as i64,
+                9,
+                6,
+                "book".into(),
+                None
+            ),
+            (
+                10,
+                fixtures::market().as_str().to_owned(),
+                0,
+                4,
+                "slot:300".into(),
+                (T + 7) as i64,
+                Some(1_700_000_000_000_000),
+                2_000_000,
+                9,
+                6,
+                "pool".into(),
+                Some("whirlpool".into())
+            ),
+        ]
     );
-    let body: serde_json::Value = serde_json::from_str(&body).expect("a JSON body");
+    let bodies: Vec<String> =
+        sqlx::query_scalar("SELECT body::TEXT FROM record_sample WHERE run = 1 ORDER BY seq")
+            .fetch_all(&mut *conn)
+            .await
+            .expect("sample bodies");
+    let bodies: Vec<serde_json::Value> = bodies
+        .iter()
+        .map(|body| serde_json::from_str(body).expect("a JSON body"))
+        .collect();
     assert_eq!(
-        body,
-        json!({
-            "format": 1,
-            "price_decimals": 4,
-            "bids": [
-                [u64::MAX.to_string(), u128::MAX.to_string()],
-                ["9007199254740993", "0"],
-            ],
-            "asks": [],
-        })
+        bodies,
+        [
+            json!({
+                "format": 1,
+                "price_decimals": 4,
+                "bids": [
+                    [u64::MAX.to_string(), u128::MAX.to_string()],
+                    ["9007199254740993", "0"],
+                ],
+                "asks": [],
+            }),
+            serde_json::from_str(KEPT_BODY).expect("the kept body"),
+        ]
     );
 
     let task_state: TaskStateRow = sqlx::query_as(concat!(
@@ -738,6 +791,7 @@ async fn a_repeated_batch_stores_once(opener: &Arc<Opener>, conn: &mut PgConnect
         stamped(RUN, 3, print(None, 9)),
         stamped(RUN, 5, sample()),
         stamped(RUN, 6, fixtures::task_state()),
+        stamped(RUN, 7, pool_sample()),
     ];
     let (mut sink, _records) = new_sink(Arc::clone(opener));
     sink.write(&batch).await.expect("first");
@@ -751,15 +805,16 @@ async fn a_repeated_batch_stores_once(opener: &Arc<Opener>, conn: &mut PgConnect
     let gap = [stamped(RUN, 4, gap(1))];
     sink.write(&gap).await.expect("gap");
     sink.write(&gap).await.expect("gap again");
-    for table in [
-        "record_node",
-        "record_status",
-        "record_print",
-        "record_gap",
-        "record_sample",
-        "record_task_state",
+    for (table, rows) in [
+        ("record_node", 1),
+        ("record_status", 1),
+        ("record_print", 1),
+        ("record_gap", 1),
+        // The book's and the pool's.
+        ("record_sample", 2),
+        ("record_task_state", 1),
     ] {
-        assert_eq!(count(conn, table, RUN).await, 1, "{table}");
+        assert_eq!(count(conn, table, RUN).await, rows, "{table}");
     }
 }
 
