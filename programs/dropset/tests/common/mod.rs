@@ -170,6 +170,7 @@ fn write_program_buffer(
 /// Upgrade the deployed program in place to the default build
 /// ([`PROGRAM_SO_PATH`]) through the loader's own `Upgrade`, a slot later
 /// since the loader refuses one in the slot it deployed in.
+#[allow(dead_code)]
 pub fn upgrade_to_default_build(svm: &mut LiteSVM, authority: &Keypair) {
     let payer = test_keypair();
     svm.airdrop(&payer.pubkey(), PAYER_FUNDING_LAMPORTS)
