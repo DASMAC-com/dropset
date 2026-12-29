@@ -103,31 +103,44 @@ fn held_starts(tick: i32, tick_spacing: u16) -> Option<Vec<i32>> {
     )
 }
 
-/// The starts the program walks for a swap from `tick`, in its order, as
-/// handed to the crate. A to B: the current array and two below. B to A:
-/// the current and two above; or, in the shift, when
-/// `tick + tick_spacing` reaches the next array, the current and three
-/// above, since the program then walks the three above the current one and
-/// the current array has no usable tick left above the price. The walk
-/// ends at the first start the program would refuse.
-fn walk_starts(tick: i32, tick_spacing: u16, a_to_b: bool) -> Option<Vec<i32>> {
+/// Whether a B to A swap from `tick` is in the shift: `tick + tick_spacing`
+/// reaches the next array, so the program walks the three arrays above the
+/// current one.
+pub fn shifted(tick: i32, tick_spacing: u16) -> Option<bool> {
+    let next = start_of(tick, tick_spacing)?.checked_add(width(tick_spacing)?)?;
+    Some(tick.checked_add(i32::from(tick_spacing))? >= next)
+}
+
+/// The starts of the program's own arrays for a swap from `tick`, in its
+/// order: three from the current array, down for A to B and up for B to A,
+/// or in the shift the three above the current one. Fewer where the program
+/// would refuse a start.
+pub fn program_starts(tick: i32, tick_spacing: u16, a_to_b: bool) -> Option<Vec<i32>> {
     let width = width(tick_spacing)?;
     let current = start_of(tick, tick_spacing)?;
-    let next = current.checked_add(width)?;
-    let shifted = !a_to_b && tick.checked_add(i32::from(tick_spacing))? >= next;
-    let (count, direction) = match (a_to_b, shifted) {
-        (true, _) => (3, -1),
-        (false, false) => (3, 1),
-        (false, true) => (4, 1),
+    let offsets = match (a_to_b, shifted(tick, tick_spacing)?) {
+        (true, _) => [0, -1, -2],
+        (false, false) => [0, 1, 2],
+        (false, true) => [1, 2, 3],
     };
     Some(
-        (0..count)
-            .map_while(|offset: i32| {
-                let offset = offset.checked_mul(direction)?;
-                step(current, width, offset)
-            })
+        offsets
+            .into_iter()
+            .map_while(|offset| step(current, width, offset))
             .collect(),
     )
+}
+
+/// The starts handed to the crate for a swap from `tick`: the program's
+/// (`program_starts`), with the current array put before them in the shift.
+/// It has no usable tick left above the price there, so the crate reaches
+/// exactly as far as the program.
+fn walk_starts(tick: i32, tick_spacing: u16, a_to_b: bool) -> Option<Vec<i32>> {
+    let mut starts = program_starts(tick, tick_spacing, a_to_b)?;
+    if !a_to_b && shifted(tick, tick_spacing)? {
+        starts.insert(0, start_of(tick, tick_spacing)?);
+    }
+    Some(starts)
 }
 
 /// An absent array as the program quotes it: 88 unused ticks.

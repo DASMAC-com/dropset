@@ -35,6 +35,7 @@ mod limit;
 mod parse;
 mod probe;
 mod rpc;
+mod simulate;
 pub mod subscribe;
 #[cfg(test)]
 mod tests;
@@ -46,6 +47,7 @@ use crate::model::UnixMicros;
 
 pub use probe::{probe, Verdict};
 pub use rpc::SolanaRpc;
+pub use simulate::{Refusal, Simulated};
 
 /// A transaction's signature, the 64 bytes its base58 text decodes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

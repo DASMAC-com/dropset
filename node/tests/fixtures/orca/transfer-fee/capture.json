@@ -1,0 +1,1443 @@
+{
+  "arrays": [
+    {
+      "address": "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+      "start": 22528,
+      "state": "present"
+    },
+    {
+      "address": "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+      "start": 33792,
+      "state": "present"
+    },
+    {
+      "address": "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+      "start": 45056,
+      "state": "present"
+    },
+    {
+      "address": "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+      "start": 56320,
+      "state": "absent"
+    },
+    {
+      "address": "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+      "start": 67584,
+      "state": "present"
+    },
+    {
+      "address": "GdeDf1XuX2gPF9Hc11N9PnhEnu2zejc8xTAyJUkqg2M",
+      "start": 78848,
+      "state": "absent"
+    }
+  ],
+  "chain_time": 1798586004,
+  "clock": "SysvarC1ock11111111111111111111111111111111",
+  "epoch": 1128,
+  "mint_a": {
+    "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+  },
+  "mint_b": {
+    "address": "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+    "program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+  },
+  "oracle": "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o",
+  "pool": "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+  "program": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc",
+  "slot": 487573550,
+  "swaps": [
+    {
+      "a_to_b": true,
+      "amount": "595",
+      "amount_in": "595",
+      "amount_out": "59743",
+      "chain_time": 1798586004,
+      "end_tick": 46499,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAMOsfU8P1pTkKAAAAAAAAAFMCAAAAAAAAl/AAAAAAAAAAAAAAAAAAADgHAAAAAAAABgAAAAAAAAAAAAAAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmJTAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573550,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": true,
+      "amount": "19845",
+      "amount_in": "19845",
+      "amount_out": "1979302",
+      "chain_time": 1798586005,
+      "end_tick": 46405,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAoXX+1sPgXy0KAAAAAAAAAIVNAAAAAAAAxiIfAAAAAAAAAAAAAAAAACDvAAAAAAAA0QAAAAAAAAAeAAAAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmKFTQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573554,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": true,
+      "amount": "297683",
+      "amount_in": "297683",
+      "amount_out": "26198288",
+      "chain_time": 1798586005,
+      "end_tick": 45179,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAPImVJ+5ihJIJAAAAAAAAANOKBAAAAAAAIR6cAQAAAAAAAAAAAAAAABFdDAAAAAAACEoAAAAAAAAKCwAAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmLTigQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573554,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": true,
+      "amount": "568000707",
+      "amount_in": "568000707",
+      "amount_out": "35915706744",
+      "chain_time": 1798586006,
+      "end_tick": 41874,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAA0bp53cTxPh0IAAAAAAAAAMMA2yEAAAAAppTznggAAAAAAAAAAAAAAC5jNUIAAAAAXezxAgAAAAC0p3AAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmLDANshAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573559,
+      "ticks_crossed": 1
+    },
+    {
+      "a_to_b": true,
+      "amount": "1135517561",
+      "amount_in": "1135517561",
+      "amount_out": "65822993521",
+      "chain_time": 1798586006,
+      "end_tick": 40137,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAy+0Xhv9yenAHAAAAAAAAAHmfrkMAAAAAcHKyzA8AAAAAAAAAAAAAAP9FV3kAAAAAa0/jBQAAAADrOuEAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmJ5n65DAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573559,
+      "ticks_crossed": 1
+    },
+    {
+      "a_to_b": true,
+      "amount": "7853034084",
+      "amount_in": "7853034084",
+      "amount_out": "327829465968",
+      "chain_time": 1798586007,
+      "end_tick": 36877,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAA+MU5Z/EQDlIGAAAAAAAAAGTKE9QBAAAAkWF+sE4AAAAAAAAAAAAAACG2VVwCAAAAbum4KAAAAADNvhUGAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmJkyhPUAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573563,
+      "ticks_crossed": 3
+    },
+    {
+      "a_to_b": true,
+      "amount": "8590008174",
+      "amount_in": "8590008174",
+      "amount_out": "353241258102",
+      "chain_time": 1798586007,
+      "end_tick": 36650,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAtXTxpFMvwz8GAAAAAAAAAG4fAQACAAAAWuz/yVQAAAAAAAAAAAAAAOQTLosCAAAAeEGLLAAAAABE76cGAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmJuHwEAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573563,
+      "ticks_crossed": 3
+    },
+    {
+      "a_to_b": true,
+      "amount": "15560191374",
+      "amount_in": "15560191374",
+      "amount_out": "567911583133",
+      "chain_time": 1798586008,
+      "end_tick": 34618,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAeJ7yedvEO6UFAAAAAAAAAI6tdZ8DAAAA1KEUUYgAAAAAAAAAAAAAADeU6RYEAAAAqkawUAAAAADikQ4MAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmKOrXWfAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573568,
+      "ticks_crossed": 3
+    },
+    {
+      "a_to_b": true,
+      "amount": "15706068168",
+      "amount_in": "15706068168",
+      "amount_out": "571962184096",
+      "chain_time": 1798586008,
+      "end_tick": 34578,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAE8LvtCdTUaIFAAAAAAAAAMiUJ6gDAAAAdnb7SYkAAAAAAAAAAAAAANYkYR4EAAAA++1xUQAAAACwgSsMAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmLIlCeoAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573568,
+      "ticks_crossed": 3
+    },
+    {
+      "a_to_b": true,
+      "amount": "31120382748",
+      "amount_in": "31120382748",
+      "amount_out": "974199855737",
+      "chain_time": 1798586009,
+      "end_tick": 33807,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAP654Mr7h0msFAAAAAAAAABxb6z4HAAAA18a31ukAAAAAAAAAAAAAAF6s4QMHAAAAc6hgoQAAAADaJx0YAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmIcW+s+BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573573,
+      "ticks_crossed": 4
+    },
+    {
+      "a_to_b": true,
+      "amount": "31412136336",
+      "amount_in": "31412136336",
+      "amount_out": "981683393851",
+      "chain_time": 1798586009,
+      "end_tick": 33802,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAthfaUqkfd2sFAAAAAAAAAJApT1AHAAAAuSWRousAAAAAAAAAAAAAAH5QrREHAAAAFvfjogAAAAB2B1cYAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmKQKU9QBwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573573,
+      "ticks_crossed": 4
+    },
+    {
+      "a_to_b": true,
+      "amount": "46680574122",
+      "amount_in": "46680574122",
+      "amount_out": "1367999289911",
+      "chain_time": 1798586010,
+      "end_tick": 33534,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAEiFSYoBg9lgFAAAAAAAAAKoIYd4KAAAA/J7wXEgBAAAAAAAAAAAAAMUE1NkJAAAAPQoR8gAAAADSvSskAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmKqCGHeCgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573578,
+      "ticks_crossed": 4
+    },
+    {
+      "a_to_b": true,
+      "amount": "62824272673",
+      "amount_in": "62824272673",
+      "amount_out": "1765409950932",
+      "chain_time": 1798586010,
+      "end_tick": 33254,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAig2AcPqX7UUFAAAAAAAAACFTnqAOAAAABaEQwacBAAAAAAAAAAAAADGUbrYMAAAASwnIRQEAAAADE64wAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmIhU56gDgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573578,
+      "ticks_crossed": 4
+    },
+    {
+      "a_to_b": true,
+      "amount": "125648545346",
+      "amount_in": "125648545346",
+      "amount_out": "3212173337098",
+      "chain_time": 1798586011,
+      "end_tick": 32200,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAYHPp5KhZogAFAAAAAAAAAEKmPEEdAAAAoW/oBQMDAAAAAAAAAAAAAJcNdSEXAAAAti2QiwIAAAAbKlxhAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmJCpjxBHQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573582,
+      "ticks_crossed": 4
+    },
+    {
+      "a_to_b": true,
+      "amount": "251297090692",
+      "amount_in": "251297090692",
+      "amount_out": "5701598669136",
+      "chain_time": 1798586011,
+      "end_tick": 30245,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAPc2BfjyvZokEAAAAAAAAAIRMeYI6AAAA0lRVkFgFAAAAAAAAAAAAAILrkQ4pAAAAi3YgFwUAAABNWLjCAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmKETHmCOgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573582,
+      "ticks_crossed": 4
+    },
+    {
+      "a_to_b": true,
+      "amount": "330654066717",
+      "chain_time": 1798586004,
+      "error": 6038,
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmIdqIT8TAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573585
+    },
+    {
+      "a_to_b": true,
+      "amount": "26198288",
+      "amount_in": "297683",
+      "amount_out": "26198288",
+      "chain_time": 1798586012,
+      "end_tick": 45179,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAADidlaUNjhJIJAAAAAAAAANOKBAAAAAAAIR6cAQAAAAAAAAAAAAAAABFdDAAAAAAACEoAAAAAAAAKCwAAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmIQwY8BAAAAAP//////////AAAAAAAAAAAAAAAAAAAAAAABAA=="
+      },
+      "mode": "exact_out",
+      "slot": 487573587,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": true,
+      "amount": "327829465968",
+      "amount_in": "7853034084",
+      "amount_out": "327829465968",
+      "chain_time": 1798586013,
+      "end_tick": 36877,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAJ3bZafEQDlIGAAAAAAAAAGTKE9QBAAAAkWF+sE4AAAAAAAAAAAAAACG2VVwCAAAAbum4KAAAAADNvhUGAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmJwqyhUTAAAAP//////////AAAAAAAAAAAAAAAAAAAAAAABAA=="
+      },
+      "mode": "exact_out",
+      "slot": 487573591,
+      "ticks_crossed": 3
+    },
+    {
+      "a_to_b": true,
+      "amount": "571962184096",
+      "amount_in": "15706068168",
+      "amount_out": "571962184096",
+      "chain_time": 1798586013,
+      "end_tick": 34578,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAydodtydTUaIFAAAAAAAAAMiUJ6gDAAAAdnb7SYkAAAAAAAAAAAAAANYkYR4EAAAA++1xUQAAAACwgSsMAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmKgUZorhQAAAP//////////AAAAAAAAAAAAAAAAAAAAAAABAA=="
+      },
+      "mode": "exact_out",
+      "slot": 487573592,
+      "ticks_crossed": 3
+    },
+    {
+      "a_to_b": true,
+      "amount": "1367999289911",
+      "amount_in": "46680574121",
+      "amount_out": "1367999289911",
+      "chain_time": 1798586014,
+      "end_tick": 33534,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAAK0dpYoBg9lgFAAAAAAAAAKkIYd4KAAAA/J7wXEgBAAAAAAAAAAAAAMUE1NkJAAAAPQoR8gAAAADRvSskAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmI3mhyDPgEAAP//////////AAAAAAAAAAAAAAAAAAAAAAABAA=="
+      },
+      "mode": "exact_out",
+      "slot": 487573596,
+      "ticks_crossed": 4
+    },
+    {
+      "a_to_b": true,
+      "amount": "5701598669136",
+      "amount_in": "251297090691",
+      "amount_out": "5701598669136",
+      "chain_time": 1798586014,
+      "end_tick": 30245,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwFs88AP1sAHOgoAAAAAAAAA8FupfjyvZokEAAAAAAAAAINMeYI6AAAA0lRVkFgFAAAAAAAAAAAAAILrkQ4pAAAAinYgFwUAAABNWLjCAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmJQacOBLwUAAP//////////AAAAAAAAAAAAAAAAAAAAAAABAA=="
+      },
+      "mode": "exact_out",
+      "slot": 487573597,
+      "ticks_crossed": 4
+    },
+    {
+      "a_to_b": true,
+      "amount": "11403197338272",
+      "chain_time": 1798586004,
+      "error": 6038,
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "9AZMfvyJiQ5C6WHqgyLcZh9STk3nbJAcfUNwFEfrx5Tq",
+          "2eNMjytyU41nv3Vis2mZsTgp8zuWqkk1pDRca3Ji8rgd",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmKg0oYDXwoAAP//////////AAAAAAAAAAAAAAAAAAAAAAABAA=="
+      },
+      "mode": "exact_out",
+      "slot": 487573601
+    },
+    {
+      "a_to_b": false,
+      "amount": "981931",
+      "amount_in": "981931",
+      "amount_out": "8995",
+      "chain_time": 1798586015,
+      "end_tick": 46546,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAAZbc+IxHw4D8KAAAAAAAAAKv7DgAAAAAAIyMAAAAAAAAScwAAAAAAAAAAAAAAAAAAXyAAAAAAAADWBAAAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmKr+w4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573602,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "29151099",
+      "amount_in": "29151099",
+      "amount_out": "237444",
+      "chain_time": 1798586016,
+      "end_tick": 47715,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAA+evendKfrt0KAAAAAAAAAHvPvAEAAAAAhJ8DAAAAAAAlWA0AAAAAAAAAAAAAAAAAChkZAAAAAAAJwAMAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmJ7z7wBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573606,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "32731058",
+      "amount_in": "32731058",
+      "amount_out": "263730",
+      "chain_time": 1798586016,
+      "end_tick": 47853,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAAK35yG0DjEPEKAAAAAAAAALJv8wEAAAAAMgYEAAAAAACs+w4AAAAAAAAAAAAAAAAAK7UdAAAAAABgcAQAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmKyb/MBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573607,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "57760692",
+      "amount_in": "57760692",
+      "amount_out": "437823",
+      "chain_time": 1798586017,
+      "end_tick": 48798,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAAof9Lj3UKl3gLAAAAAAAAALRbcQMAAAAAP64GAAAAAADVcBoAAAAAAAAAAAAAAAAAJ/A9AAAAAABHQQkAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmK0W3EDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573611,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "58302198",
+      "amount_in": "58302198",
+      "amount_out": "441412",
+      "chain_time": 1798586017,
+      "end_tick": 48818,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAAjyQt1KGihXsLAAAAAAAAAPaeeQMAAAAARLwGAAAAAABKsBoAAAAAAAAAAAAAAAAAqKI+AAAAAAD0WwkAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmL2nnkDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573612,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "115521384",
+      "amount_in": "115521384",
+      "amount_out": "784152",
+      "chain_time": 1798586018,
+      "end_tick": 50823,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAAwkCrkEh5VrEMAAAAAAAAAGi34gYAAAAAGPcLAAAAAACq4TQAAAAAAAAAAAAAAAAA31CIAAAAAAByXhQAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmJot+IGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573616,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "116604396",
+      "amount_in": "116604396",
+      "amount_out": "790010",
+      "chain_time": 1798586018,
+      "end_tick": 50859,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAAmYwRDDmpM7cMAAAAAAAAAOw98wYAAAAA+g0MAAAAAACUYDUAAAAAAAAAAAAAAAAA47WJAAAAAADLkxQAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmLsPfMGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573616,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "173282076",
+      "amount_in": "173282076",
+      "amount_out": "1069666",
+      "chain_time": 1798586019,
+      "end_tick": 52661,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAA3YOug7PnFeoNAAAAAAAAABwTVAoAAAAAYlIQAAAAAAB/Uk8AAAAAAAAAAAAAAAAAmbHSAAAAAACcex8AAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmIcE1QKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573620,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "231042768",
+      "amount_in": "231042768",
+      "amount_out": "1309090",
+      "chain_time": 1798586019,
+      "end_tick": 54344,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAA/cQNhYZW1SIPAAAAAAAAANBuxQ0AAAAAovkTAAAAAABUw2kAAAAAAAAAAAAAAAAAURIdAQAAAADHmCoAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmLQbsUNAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573620,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "233208793",
+      "amount_in": "233208793",
+      "amount_out": "1317319",
+      "chain_time": 1798586020,
+      "end_tick": 54404,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAAvVbupp+3jy4PAAAAAAAAANl75g0AAAAAxxkUAAAAAAAowWoAAAAAAAAAAAAAAAAAWNwfAQAAAAB4AysAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmLZe+YNAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573624,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "288803460",
+      "amount_in": "288803460",
+      "amount_out": "1512753",
+      "chain_time": 1798586020,
+      "end_tick": 55896,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAAJATJlMHFlFsQAAAAAAAAAITKNhEAAAAAMRUXAAAAAAAoNIQAAAAAAAAAAAAAAAAACnNnAQAAAADxtTUAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmKEyjYRAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573626,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "346564152",
+      "amount_in": "346564152",
+      "amount_out": "1688108",
+      "chain_time": 1798586021,
+      "end_tick": 57337,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAARUUolpQ0VJQRAAAAAAAAADgmqBQAAAAALMIZAAAAAAD9pJ4AAAAAAAAAAAAAAAAAw9OxAQAAAAAb00AAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmI4JqgUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573628,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "466417586",
+      "amount_in": "466417586",
+      "amount_out": "1984014",
+      "chain_time": 1798586021,
+      "end_tick": 60031,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAA++7vv5zTRx0UAAAAAAAAALL3zBsAAAAADkYeAAAAAABQgtUAAAAAAAAAAAAAAAAAQilMAgAAAADT4lcAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmKy98wbAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573628,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "490965883",
+      "amount_in": "490965883",
+      "amount_out": "2035650",
+      "chain_time": 1798586022,
+      "end_tick": 60541,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAAHWbyJwzKMqIUAAAAAAAAAHuLQx0AAAAAwg8fAAAAAAARv+AAAAAAAAAAAAAAAAAAkcVrAgAAAAAFnFwAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmJ7i0MdAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573632,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "932835172",
+      "amount_in": "932835172",
+      "amount_out": "2659257",
+      "chain_time": 1798586022,
+      "end_tick": 68013,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAAdR/z8ZYLuPodAAAAAAAAAGTvmTcAAAAAuZMoAAAAAACgBKsBAAAAAAAAAAAAAAAAFsOkBAAAAACJobEAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmJk75k3AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573633,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "1227414709",
+      "chain_time": 1798586004,
+      "error": 6038,
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmK13ChJAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA=="
+      },
+      "mode": "exact_in",
+      "slot": 487573636
+    },
+    {
+      "a_to_b": false,
+      "amount": "263730",
+      "amount_in": "32730996",
+      "amount_out": "263730",
+      "chain_time": 1798586023,
+      "end_tick": 47853,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAAafep/0zNEPEKAAAAAAAAAHRv8wEAAAAAMgYEAAAAAACq+w4AAAAAAAAAAAAAAAAAJrUdAAAAAABfcAQAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmIyBgQAAAAAAP//////////AAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      },
+      "mode": "exact_out",
+      "slot": 487573636,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "784152",
+      "amount_in": "115521365",
+      "amount_out": "784152",
+      "chain_time": 1798586024,
+      "end_tick": 50823,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAA0PyV/vpxVrEMAAAAAAAAAFW34gYAAAAAGPcLAAAAAACp4TQAAAAAAAAAAAAAAAAA3lCIAAAAAAByXhQAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmIY9wsAAAAAAP//////////AAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      },
+      "mode": "exact_out",
+      "slot": 487573641,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "1309090",
+      "amount_in": "231042532",
+      "amount_out": "1309090",
+      "chain_time": 1798586024,
+      "end_tick": 54344,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAA8Jb9hQID1SIPAAAAAAAAAORtxQ0AAAAAovkTAAAAAABMw2kAAAAAAAAAAAAAAAAAPRIdAQAAAADEmCoAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmKi+RMAAAAAAP//////////AAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      },
+      "mode": "exact_out",
+      "slot": 487573641,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "1688108",
+      "amount_in": "346564009",
+      "amount_out": "1688108",
+      "chain_time": 1798586025,
+      "end_tick": 57337,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAADgJFTXEBVJQRAAAAAAAAAKklqBQAAAAALMIZAAAAAAD5pJ4AAAAAAAAAAAAAAAAAt9OxAQAAAAAZ00AAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmIswhkAAAAAAP//////////AAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      },
+      "mode": "exact_out",
+      "slot": 487573646,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "2659257",
+      "amount_in": "932834759",
+      "amount_out": "2659257",
+      "chain_time": 1798586025,
+      "end_tick": 68013,
+      "event": "4cpJr5MroJaOHiILuznmsuSbCzfU5gVGLuQYLxqxZFv4B8k30IsLgwBs88AP1sAHOgoAAAAAAAAA8Ox0zih5t/odAAAAAAAAAMftmTcAAAAAuZMoAAAAAACTBKsBAAAAAAAAAAAAAAAA88KkBAAAAACEobEAAAAAAA==",
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmK5kygAAAAAAP//////////AAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      },
+      "mode": "exact_out",
+      "slot": 487573646,
+      "ticks_crossed": 0
+    },
+    {
+      "a_to_b": false,
+      "amount": "5318514",
+      "chain_time": 1798586004,
+      "error": 6038,
+      "instruction": {
+        "accounts": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+          "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "3MvuiYgfVsA1xBkbiVkWSZ9u7po5cW2FXVAzvsSdKhfG",
+          "AZmYVA3cGkAT9hrZjDmqSQGGVsr4gj9hQgqTW1xtwZLv",
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "HuAXPyDWDaMYFKuwQHpqL1oPnj93zdzWmtvFGzCeCUa7",
+          "5ahiXjuZgWQPqYEay5GFHv5r3ycXqgxacoeXX7VetByd",
+          "DKwy76ei3P3XtLaEtQsMaLcTDC3NUa36Qj9LtmWqW5Fg",
+          "DRhVqcFtj2H2PoDtkvigg5vBSv79DVmTmD4JiXPDxq2i",
+          "GgWR92idq2iFzgw7QsDzm61bpF3oKqwJ8A49HD9vNan1",
+          "J1qFCJy1yCMbcmwo9RGJqczDZ4rMT1J8JfZUz3o18YUP",
+          "ArSxiPUKhCLgtVi5cCBdTdxfhHrfHCPoVUUJQxR3carH",
+          "47ycUXb8TogL2TU4ExW4yrdb3CsFU9ZwCzfJNmi51knL",
+          "CfivMtvy8NEmrg6YJMnmLjsHcxNRxRGz5vkpfW7VnA6o"
+        ],
+        "data": "KwTtCxrJHmJyJ1EAAAAAAP//////////AAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      },
+      "mode": "exact_out",
+      "slot": 487573651
+    }
+  ]
+}

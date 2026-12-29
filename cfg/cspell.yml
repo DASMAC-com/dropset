@@ -22,4 +22,7 @@ ignorePaths:
 # and field name a venue sends, none of it this repo's vocabulary, and no
 # directive can go in without editing the bytes.
 - '**/node/tests/fixtures/ws/*.tsv'
+# Captured Orca pools: base58 addresses and base64 data in JSON, which takes
+# no comment, so no directive either.
+- '**/node/tests/fixtures/orca/**'
 ...

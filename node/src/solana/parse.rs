@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::{
     Account, AccountsRead, Block, BlockBody, ChainTx, Detail, Inner, Instruction, Listed, Position,
-    Signature, SignaturePage, TokenBalance, TxMessage, TxMeta,
+    Refusal, Signature, SignaturePage, Simulated, TokenBalance, TxMessage, TxMeta,
 };
 use crate::manifest::Address;
 
@@ -267,4 +267,57 @@ fn tokens(items: &[Value]) -> Parsed<Vec<TokenBalance>> {
             })
         })
         .collect()
+}
+
+/// `simulateTransaction`, with the accounts at `watch` after it. A success
+/// without the token balances, which older node software leaves out, is
+/// refused: the swap's amounts are read from them.
+pub fn simulated(result: &Value, watch: &[Address]) -> Parsed<Simulated> {
+    let value = field(result, "value")?;
+    let mut simulated = Simulated {
+        slot: whole(field(result, "context")?, "slot")?,
+        refusal: refusal(field(value, "err")?),
+        logs: maybe_list(value, "logs")?
+            .iter()
+            .map(|line| Ok(line.as_str().ok_or("a log line is not text")?.to_owned()))
+            .collect::<Parsed<_>>()?,
+        accounts: Vec::new(),
+        pre_tokens: Vec::new(),
+        post_tokens: Vec::new(),
+    };
+    if simulated.refusal.is_none() {
+        let found = list(value, "accounts")?;
+        if found.len() != watch.len() {
+            return Err(format!(
+                "{} accounts for {} watched",
+                found.len(),
+                watch.len()
+            ));
+        }
+        simulated.accounts = watch
+            .iter()
+            .zip(found)
+            .map(|(address, value)| Ok((*address, account(value)?)))
+            .collect::<Parsed<_>>()?;
+        simulated.pre_tokens = tokens(list(value, "preTokenBalances")?)?;
+        simulated.post_tokens = tokens(list(value, "postTokenBalances")?)?;
+    }
+    Ok(simulated)
+}
+
+/// A transaction's error, `None` for a null one.
+fn refusal(error: &Value) -> Option<Refusal> {
+    if error.is_null() {
+        return None;
+    }
+    let failed = error.get("InstructionError");
+    let place = failed.and_then(|f| f.get(0)).and_then(Value::as_u64);
+    let code = failed
+        .and_then(|f| f.get(1))
+        .and_then(|f| f.get("Custom"))
+        .and_then(Value::as_u64);
+    Some(Refusal {
+        custom: place.zip(code),
+        text: error.to_string(),
+    })
 }

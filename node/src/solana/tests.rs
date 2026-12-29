@@ -135,6 +135,70 @@ async fn an_account_read_returns_present_and_absent_accounts_at_one_slot() {
     );
 }
 
+/// The capture's read waits out a provider that has not reached the slot.
+#[tokio::test]
+async fn a_read_since_a_slot_waits_for_a_provider_that_is_behind() {
+    let asked = AtomicUsize::new(0);
+    let server = serve(Box::new(move |_, params| {
+        assert_eq!(params[1]["minContextSlot"], 80);
+        assert_eq!(params[1]["commitment"], "confirmed");
+        match asked.fetch_add(1, Ordering::SeqCst) {
+            0 => rpc_error(-32016),
+            _ => ok(json!({"context": {"slot": 81}, "value": [null]})),
+        }
+    }));
+    let endpoints = list(&[&server]);
+    let (rpc, _) = client(&endpoints);
+    let read = rpc.read_since(&[addr(1)], 80).await.expect("read");
+    assert_eq!((read.slot, read.accounts), (81, vec![(addr(1), None)]));
+}
+
+#[tokio::test]
+async fn a_simulation_gives_the_accounts_and_balances_or_the_programs_error() {
+    let filled = json!({
+        "err": null,
+        "logs": ["Program data: AQI="],
+        "accounts": [null],
+        "preTokenBalances": [],
+        "postTokenBalances": [{
+            "accountIndex": 3,
+            "mint": addr(4).to_string(),
+            "uiTokenAmount": {"amount": "12"},
+        }],
+    });
+    let refused = json!({"err": {"InstructionError": [1, {"Custom": 6038}]}, "logs": null});
+    let old = json!({"err": null, "logs": [], "accounts": [null]});
+    let answers = Mutex::new(vec![old, refused, filled]);
+    let server = serve(Box::new(move |method, params| {
+        assert_eq!(method, "simulateTransaction");
+        assert_eq!(params[0], "BwgJ");
+        assert_eq!(params[1]["sigVerify"], false);
+        let value = answers.lock().unwrap().pop().expect("three calls");
+        ok(json!({"context": {"slot": 9}, "value": value}))
+    }));
+    let endpoints = list(&[&server]);
+    let (rpc, _) = client(&endpoints);
+
+    let done = rpc.simulate(&[7, 8, 9], &[addr(1)], 5).await.expect("ran");
+    assert_eq!((done.slot, &done.refusal), (9, &None));
+    assert_eq!(done.logs, ["Program data: AQI="]);
+    assert_eq!(done.accounts, [(addr(1), None)]);
+    let balance = TokenBalance {
+        account: 3,
+        mint: addr(4),
+        owner: None,
+        amount: 12,
+    };
+    assert_eq!((done.pre_tokens, done.post_tokens), (vec![], vec![balance]));
+
+    let done = rpc.simulate(&[7, 8, 9], &[addr(1)], 5).await.expect("ran");
+    assert_eq!(done.refusal.expect("refused").custom, Some((1, 6038)));
+
+    // Older node software gives no balances, and so no amounts.
+    let done = rpc.simulate(&[7, 8, 9], &[addr(1)], 5).await;
+    assert!(matches!(done, Err(RpcError::Malformed(_))), "{done:?}");
+}
+
 #[tokio::test]
 async fn more_than_100_addresses_are_refused_unsent() {
     let server = serve(Box::new(|_, _| panic!("nothing is sent")));

@@ -30,6 +30,8 @@
 
 pub mod accounts;
 pub mod arrays;
+#[cfg(test)]
+pub mod captured;
 pub mod chain;
 pub mod snapshot;
 
