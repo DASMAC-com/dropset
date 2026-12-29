@@ -371,6 +371,8 @@ def dedup(findings: list) -> list[dict]:
 
     Grouping is transitive (a union-find over every matching pair), so a chain
     of pairwise matches lands in one group. Groups keep first-report order.
+    A member's ``evidence`` or ``replacement`` string (``filed_review.py``'s
+    findings carry both) is kept, each distinct one, in a list on its group.
     """
     if not isinstance(findings, list):
         raise SummaryError("findings must be a JSON list")
@@ -413,6 +415,10 @@ def dedup(findings: list) -> list[dict]:
                 "lenses": lenses,
             }
         )
+        for key in ("evidence", "replacement"):
+            values = list(dict.fromkeys(m[key] for m in members if m.get(key)))
+            if values:
+                out[-1][key] = values
     return out
 
 
