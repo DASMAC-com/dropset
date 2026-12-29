@@ -370,7 +370,8 @@ fn a_soft_revert_restores_both_counters() {
 /// What a one-atom sell into a cold ten-vault book cost before guard 1f
 /// ended the walk: every one of the book's entries visited, ~2.4k CU
 /// each, for zero fills. A dust walk must now come in under half of it; it
-/// measures 86.4k CU, the same as flushing all ten vaults with no fill.
+/// measures 86.4k CU, the same as flushing all ten vaults with no fill. The
+/// one-atom Buy is held to the same bound.
 const OLD_DUST_WALK_CU: u64 = 247_000;
 
 /// A one-atom sell above price 1 buys one quote atom at the best bid and
@@ -895,7 +896,8 @@ fn heap_high_water_of_the_take_at_the_leg_cap() {
     }
 }
 
-/// Ceiling on [`worst_take`]. It measures 487.1k CU: 128 skipped dust
+/// Ceiling on a Sell behind eight hostile vaults ([`hostile_take`]). It
+/// measures 487.1k CU: 128 skipped dust
 /// entries and 13 filled legs with the platform fee, on a book every vault
 /// of which has already flushed (a flush would reset the flipped entries).
 const WORST_TAKE_CU: u64 = 510_000;
@@ -904,10 +906,9 @@ const WORST_TAKE_CU: u64 = 510_000;
 /// vaults flushed, 72 dust bids skipped and eight legs filled.
 const OWN_SIDE_DUST_TAKE_CU: u64 = 365_000;
 
-/// The take that skips the most entries on its way to the leg cap, still
-/// under the limit clients send ahead of a bare `swap`. It is not the
-/// costliest shape: nine hostile vaults ahead of one honest one skip 144
-/// entries and fill as many legs for more
+/// The Sell behind eight hostile vaults, under the limit clients send ahead of
+/// a bare `swap`. It is not the costliest shape: nine hostile vaults ahead of
+/// one honest one skip 144 entries and fill as many legs for more
 /// ([`the_nine_hostile_vault_take_fits_the_swap_compute_budget`]).
 #[test]
 fn the_worst_take_fits_the_swap_compute_budget() {
@@ -916,7 +917,7 @@ fn the_worst_take_fits_the_swap_compute_budget() {
         honest,
         dust_resting,
         cu,
-    } = worst_take(SELL, None);
+    } = hostile_take(SELL, 8, true, None);
     println!(
         "worst take: {dust_resting} dust entries skipped, {legs} legs filled with the fee, \
          {cu} CU"
@@ -938,13 +939,13 @@ fn the_worst_take_fits_the_swap_compute_budget() {
     );
 }
 
-/// [`worst_take`] sent the way the Rust clients send a swap, behind the
+/// The eight-hostile Sell sent the way the Rust clients send a swap, behind the
 /// SDK's [`SWAP_HEAP_FRAME_BYTES`] frame, whose heap cost every program
 /// invocation in the take pays, CPIs included. It must still fit the
 /// [`SWAP_COMPUTE_UNIT_LIMIT`] sent beside it.
 #[test]
 fn the_worst_take_behind_the_client_heap_frame_fits_the_limit() {
-    let DustTake { legs, cu, .. } = worst_take(SELL, Some(SWAP_HEAP_FRAME_BYTES));
+    let DustTake { legs, cu, .. } = hostile_take(SELL, 8, true, Some(SWAP_HEAP_FRAME_BYTES));
     println!("worst take behind the client heap frame: {legs} legs, {cu} CU");
     assert_eq!(
         legs, MAX_LEGS_PER_SWAP as usize,
@@ -959,8 +960,8 @@ fn the_worst_take_behind_the_client_heap_frame_fits_the_limit() {
 
 /// The nine-hostile-vault shape
 /// [`the_worst_take_fits_the_swap_compute_budget`] names, measured bare
-/// and behind the client heap frame: fewer legs than [`worst_take`] but 16
-/// more skips. Each reading stays under [`NINE_HOSTILE_TAKE_CU`] and the
+/// and behind the client heap frame: as many legs as the eight-hostile take
+/// and 16 more skips. Each reading stays under [`NINE_HOSTILE_TAKE_CU`] and the
 /// [`SWAP_COMPUTE_UNIT_LIMIT`] clients send.
 #[test]
 fn the_nine_hostile_vault_take_fits_the_swap_compute_budget() {
@@ -970,7 +971,7 @@ fn the_nine_hostile_vault_take_fits_the_swap_compute_budget() {
             honest,
             dust_resting,
             cu,
-        } = nine_hostile_take(SELL, heap_bytes);
+        } = hostile_take(SELL, 9, true, heap_bytes);
         println!(
             "nine-hostile take, heap frame {heap_bytes:?}: {dust_resting} dust entries \
              skipped, {legs} legs filled with the fee, {cu} CU"
@@ -990,12 +991,12 @@ fn the_nine_hostile_vault_take_fits_the_swap_compute_budget() {
     }
 }
 
-/// Ceiling on a Sell's [`nine_hostile_take`], which measures 519.0k CU bare
+/// Ceiling on the nine-hostile Sell ([`hostile_take`]), which measures 519.0k CU bare
 /// and 520.4k behind the client heap frame, the costliest SPL-token Sell.
 const NINE_HOSTILE_TAKE_CU: u64 = 525_000;
 
-/// Both dust shapes behind the client heap frame on every Token-2022 leg
-/// shape ([`Token2022Legs`]), each under [`TOKEN_2022_DUST_TAKE_CU`] and
+/// Both dust shapes, sold behind the client heap frame on each Token-2022 leg
+/// shape a Sell mirrors (every [`Token2022Legs`] but `BaseWithFee`), each under [`TOKEN_2022_DUST_TAKE_CU`] and
 /// the [`SWAP_COMPUTE_UNIT_LIMIT`] clients send. Every reading prints
 /// before any is asserted.
 #[test]
@@ -1008,7 +1009,7 @@ fn the_dust_takes_on_token_2022_legs_fit_the_limit() {
         Token2022Legs::Both,
     ] {
         for hostile in [8, 9] {
-            let take = token_2022_dust_take(SELL, hostile, legs);
+            let take = token_2022_dust_take(SELL, hostile, legs, true);
             println!(
                 "Token-2022 dust take, {legs:?} legs, {hostile} hostile vaults, behind the \
                  client heap frame: {} dust entries skipped, {} legs filled with the fee, {} CU",
@@ -1102,11 +1103,7 @@ fn nine_hostile_vaults_push_a_buy_over_the_limit() {
     let mut readings = Vec::new();
     for heap_bytes in [None, Some(SWAP_HEAP_FRAME_BYTES)] {
         for hostile in [8, 9] {
-            let take = if hostile == 8 {
-                worst_take(BUY, heap_bytes)
-            } else {
-                nine_hostile_take(BUY, heap_bytes)
-            };
+            let take = hostile_take(BUY, hostile, true, heap_bytes);
             println!(
                 "buy-side dust take, {hostile} hostile vaults, heap frame {heap_bytes:?}: {take:?}"
             );
@@ -1128,7 +1125,7 @@ fn nine_hostile_vaults_push_a_token_2022_buy_over_the_limit() {
         Token2022Legs::Both,
     ] {
         for hostile in [8, 9] {
-            let take = token_2022_dust_take(BUY, hostile, legs);
+            let take = token_2022_dust_take(BUY, hostile, legs, true);
             println!(
                 "Token-2022 buy-side dust take, {legs:?} legs, {hostile} hostile vaults: {take:?}"
             );
@@ -1138,9 +1135,42 @@ fn nine_hostile_vaults_push_a_token_2022_buy_over_the_limit() {
     assert_buy_dust_takes(readings, TOKEN_2022_BUY_DUST_TAKE_CU);
 }
 
+/// The nine-hostile Buy as the taker bot and the TUI send it: behind the client
+/// heap frame, with no platform fee. It drops the fee's ATA create and transfer
+/// and fits the limit on these keys, on SPL-token legs and on each Token-2022
+/// leg shape.
+#[test]
+fn a_buy_with_no_platform_fee_fits_the_limit_behind_nine_hostile_vaults() {
+    let take = hostile_take(BUY, 9, false, Some(SWAP_HEAP_FRAME_BYTES));
+    let mut readings = vec![("SPL".to_owned(), take)];
+    for legs in [
+        Token2022Legs::Base,
+        Token2022Legs::BaseWithFee,
+        Token2022Legs::Quote,
+        Token2022Legs::Both,
+    ] {
+        let take = token_2022_dust_take(BUY, 9, legs, false);
+        readings.push((format!("Token-2022 {legs:?}"), take));
+    }
+    for (legs, take) in &readings {
+        println!("no-fee buy, {legs} legs, 9 hostile vaults: {take:?}");
+    }
+    for (legs, take) in readings {
+        assert_eq!(take.dust_resting, 2 * N_LEVELS * 9);
+        assert_eq!(take.legs, MAX_LEGS_PER_SWAP as usize);
+        assert_eq!(take.honest, take.legs, "every dust entry is skipped");
+        assert!(
+            take.cu < u64::from(SWAP_COMPUTE_UNIT_LIMIT),
+            "the no-fee buy on {legs} legs used {} CU, over the {SWAP_COMPUTE_UNIT_LIMIT} \
+             clients send",
+            take.cu
+        );
+    }
+}
+
 /// Each reading skipped all its dust, filled honest legs to the cap and came
-/// in under `ceiling`. A known limit, pinned: behind eight hostile vaults a Buy
-/// fits the [`SWAP_COMPUTE_UNIT_LIMIT`] clients send, and behind nine it does
+/// in under `ceiling`. A known limit, pinned: with the platform fee, behind
+/// eight hostile vaults a Buy fits the [`SWAP_COMPUTE_UNIT_LIMIT`] clients send, and behind nine it does
 /// not, so it fails for compute at that limit. A change to the limit, the leg
 /// cap or the walk that closes this fails here: assert the fit instead then.
 fn assert_buy_dust_takes(readings: Vec<(String, u32, DustTake)>, ceiling: u64) {
@@ -1213,6 +1243,11 @@ fn a_one_atom_buy_ends_the_walk_on_a_cold_and_a_flipped_book() {
         assert!(common::events::fills(&meta).is_empty(), "nothing fills");
         assert_eq!(f.token_balance(&quote_ata), before, "the atom stays put");
         assert!(cu < ceiling, "a dust buy must not walk the book: {cu} CU");
+        // What the walk declined still rests, and starts below price 1.
+        let resting = buy_prices(&f);
+        let sides = if flipped { 2 } else { 1 };
+        assert_eq!(resting.len(), sides * N_LEVELS * VAULTS as usize);
+        assert!(resting[0] < Price::encode(10_000_000, 0).unwrap().as_u32());
     }
 }
 
@@ -1307,7 +1342,8 @@ struct DustTake {
     cu: u64,
 }
 
-/// The fee-bearing whole-balance take on `side` of a book whose hostile
+/// The whole-balance take on `side`, paying the platform fee when `with_fee`,
+/// of a book whose hostile
 /// vaults are sectors `0..honest_from`. A skip leaves an entry where it
 /// rests, so counting the hostile entries on the walked side afterwards (own
 /// levels and the opposite side's flipped ones) is what proves the take had
@@ -1317,9 +1353,11 @@ fn take_the_book(
     taker: &Keypair,
     side: u8,
     honest_from: u32,
+    with_fee: bool,
     heap_bytes: Option<u32>,
 ) -> DustTake {
-    let meta = fee_bearing_take(f, taker, side, heap_bytes).expect("the take completes");
+    let meta =
+        whole_balance_take(f, taker, side, with_fee, heap_bytes).expect("the take completes");
     let fills = common::events::fills(&meta);
     let honest = fills
         .iter()
@@ -1358,22 +1396,24 @@ fn own_side_dust_take(side: u8) -> DustTake {
     open_vaults(&mut f, 9, hostile_reference(side), DUST_ATOMS, DUST_ATOMS);
     open_vaults(&mut f, 1, ref_bits(), SEED_BASE, SEED_QUOTE);
     let taker = f.first_bump_depositor(20_000_000, 50_000_000);
-    take_the_book(&mut f, &taker, side, 9, None)
+    take_the_book(&mut f, &taker, side, 9, true, None)
 }
 
-/// The most entries a take can skip on its way to the leg cap: eight hostile
-/// vaults, each with both walked-side counters of every level at one atom
-/// (own levels, plus the opposite side's filled one atom each so they flip to
-/// one-atom levels), ahead of two honest vaults flipped the same way. The
-/// take skips the 128 dust entries, then fills the cap's legs on the honest
-/// vaults, behind a `RequestHeapFrame` for `heap_bytes` when given.
-fn worst_take(side: u8, heap_bytes: Option<u32>) -> DustTake {
+/// The dust take on SPL-token legs: `hostile` vaults, each with both
+/// walked-side counters of every level at one atom (own levels, plus the
+/// opposite side's filled one atom each so they flip to one-atom levels),
+/// ahead of the rest of the ten flipped the same way. The take skips the 16
+/// dust entries of each, then fills the cap's legs on the honest vaults,
+/// paying the platform fee when `with_fee` and behind a `RequestHeapFrame`
+/// for `heap_bytes` when given. Nine is the most hostile vaults that leave
+/// enough honest entries to fill the cap.
+fn hostile_take(side: u8, hostile: u32, with_fee: bool, heap_bytes: Option<u32>) -> DustTake {
     let mut f = Fixture::bootstrap_first_bump();
     let taker = f.first_bump_depositor(20_000_000, 50_000_000);
-    dust_take(f, &taker, side, 8, heap_bytes, |_| {})
+    dust_take(f, &taker, side, hostile, with_fee, heap_bytes, |_| {})
 }
 
-/// [`worst_take`]'s book with `hostile` of its ten vaults dust and the rest
+/// [`hostile_take`]'s book, with `hostile` of its ten vaults dust and the rest
 /// honest, every vault flipped the same way, taken on `side` by `taker` on
 /// `f`; `before_take` runs on the built book just before the take.
 fn dust_take(
@@ -1381,6 +1421,7 @@ fn dust_take(
     taker: &Keypair,
     side: u8,
     hostile: u32,
+    with_fee: bool,
     heap_bytes: Option<u32>,
     before_take: impl FnOnce(&mut Fixture),
 ) -> DustTake {
@@ -1408,15 +1449,7 @@ fn dust_take(
         );
     }
     before_take(&mut f);
-    take_the_book(&mut f, taker, side, hostile, heap_bytes)
-}
-
-/// Nine hostile vaults ahead of one honest one, on SPL-token legs: 144 dust
-/// entries skipped, then the honest vault's 16 entries filled to the cap.
-fn nine_hostile_take(side: u8, heap_bytes: Option<u32>) -> DustTake {
-    let mut f = Fixture::bootstrap_first_bump();
-    let taker = f.first_bump_depositor(20_000_000, 50_000_000);
-    dust_take(f, &taker, side, 9, heap_bytes, |_| {})
+    take_the_book(&mut f, taker, side, hostile, with_fee, heap_bytes)
 }
 
 /// Which legs of a [`token_2022_dust_take`] are Token-2022 mints.
@@ -1444,7 +1477,7 @@ const LEG_FEE_BPS: u16 = 100;
 /// client heap frame. Its mints and taker are not ground to first-bump ATAs
 /// (the grind knows only SPL-token legs); the fixed test keys still fix the
 /// reading.
-fn token_2022_dust_take(side: u8, hostile: u32, legs: Token2022Legs) -> DustTake {
+fn token_2022_dust_take(side: u8, hostile: u32, legs: Token2022Legs, with_fee: bool) -> DustTake {
     let authority = common::test_keypair();
     let mut svm = common::deploy_with_authority(&authority);
     let t22 = (common::TOKEN_2022_PROGRAM_ID, true);
@@ -1477,7 +1510,7 @@ fn token_2022_dust_take(side: u8, hostile: u32, legs: Token2022Legs) -> DustTake
     );
     let taker = f.funded_depositor(20_000_000, 50_000_000);
     let frame = Some(SWAP_HEAP_FRAME_BYTES);
-    dust_take(f, &taker, side, hostile, frame, |f| {
+    dust_take(f, &taker, side, hostile, with_fee, frame, |f| {
         for (fee, mint) in [(base_fee, base_mint), (quote_fee, quote_mint)] {
             if fee {
                 let auth = f.authority.insecure_clone();
@@ -1555,7 +1588,7 @@ fn a_dust_sell_on_a_flipped_book_fits_a_bare_swap() {
     );
 }
 
-/// Flip every bid level of a `vaults`-vault [`vault_book`] to a resting
+/// Flip every bid level of a book of `vaults` equal vaults to a resting
 /// ask, so a Buy then collects `2 × N_LEVELS` entries a vault. A reverted
 /// sell first materializes every ladder without filling, so the per-level
 /// limit prices can be read off the book; its CU, the cold-book cost

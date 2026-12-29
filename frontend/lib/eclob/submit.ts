@@ -39,9 +39,11 @@ export function assertWalletCanSign(walletSession: WalletSession): void {
 // here would cost the signer that fee. Nor is one needed: with none, the
 // runtime grants 200k CU per non-builtin instruction, shared across the
 // transaction, so a two-ATA-create-plus-one-program-call transaction gets
-// 600k. Less what the two ATA creates use, that covers every take the SDK's
-// `compute_budget` docs measure — the costliest, 491,886 CU, included — and
-// a vault deposit or withdraw, which walks no book, costs far less. This path
+// 600k. Less what the two ATA creates use, that covers every Sell the SDK's
+// `compute_budget` docs measure. The costliest Buy there, 577,200 CU with a
+// platform fee behind nine dust-quoting vaults, leaves the creates 22,800 CU,
+// which is not measured to be enough. A vault deposit or withdraw, which walks no book,
+// costs far less. This path
 // sends no heap-frame request either, so a take here has the default 32 KiB
 // heap.
 export async function submitInstructions({

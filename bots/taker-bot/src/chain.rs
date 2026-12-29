@@ -542,8 +542,8 @@ pub fn send_swap(
 /// with no budget instruction, less than a take at the leg cap costs, so it
 /// leads with a [`SWAP_HEAP_FRAME_BYTES`] heap frame, which gives the take
 /// heap headroom past the default, and [`SWAP_COMPUTE_UNIT_LIMIT`], which fits
-/// the costliest measured Sell behind that frame. A Buy behind nine
-/// dust-quoting vaults costs more and fails at it (see its module docs).
+/// the costliest take measured behind that frame with no platform fee, as this
+/// one is sent. A Buy that pays one can cost more (see its module docs).
 fn swap_with_compute_budget(swap: Instruction) -> [Instruction; 3] {
     [
         ComputeBudgetInstruction::request_heap_frame(SWAP_HEAP_FRAME_BYTES),

@@ -30,6 +30,8 @@
 //!   other keys) and 561,718 to 573,973 on Token-2022 legs;
 //! - the nine-hostile Buy on a base leg with an active 1% transfer fee, which
 //!   a Buy is paid in: 577,200 CU, the costliest take measured;
+//! - the framed nine-hostile Buy with no platform fee, as the taker bot and the
+//!   TUI send it: 523,963 CU, and 527,396 to 533,397 on Token-2022 legs;
 //! - nine vaults quoting one-atom bids ahead of one honest vault, taken by a
 //!   Sell on a cold book: 348,569 CU, and 366,015 for the Buy mirror;
 //! - the fee-bearing take at the leg cap on a fully flipped book: 231,764 CU,
@@ -42,10 +44,13 @@
 //! (see `MAX_LEGS_PER_SWAP`), measured on Sells: it clears the costliest Sell by
 //! 6,186 CU on its keys, about four rejected bumps, so not for every key draw.
 //!
-//! **The limit does not cover every Buy.** A Buy pays about 240 CU more per
-//! skipped entry, so every nine-hostile Buy measured overruns the limit, the
-//! costliest by 27,200 CU, and fails for compute when sent with it. The
-//! eight-hostile Buys fit, the costliest by 12,029 CU. The tests pin both.
+//! **The limit does not cover every Buy.** A Buy costs more per skipped entry, so
+//! one that pays a platform fee, skips nine vaults' 144 entries on a flipped book
+//! and fills to the leg cap overruns the limit, the costliest by 27,200 CU, and
+//! fails for compute when sent with it. A caller that charges a platform fee needs
+//! a higher limit to cover it. The eight-hostile Buys fit, the costliest by 12,029 CU, and so
+//! do the nine-hostile ones with no platform fee, by 16,603. The tests pin all
+//! three. Keys can still beat that last margin: one draw read 550,316 CU.
 //!
 //! No transfer hook runs inside a take, whenever its program is set: the
 //! leg CPIs pass `transfer_checked` no hook accounts, so Token-2022 refuses a
@@ -75,13 +80,15 @@
 //! Both bind the taker bot and the TUI's swap probe, which each send a bare
 //! `swap`. Two paths set neither on purpose. The frontend's direct swap sets
 //! no limit and relies on the default budget of its three instructions (two
-//! ATA creates beside the swap, 600k less what the creates use), because a
+//! ATA creates beside the swap, 600k less what the creates use, which is not
+//! measured to cover the costliest Buy), because a
 //! preset limit would suppress the wallet's priority fee. A routed swap is an
 //! aggregator's: the [`crate::adapters`] hand it one swap instruction inside
 //! a transaction it composes and budgets.
 
 /// The `SetComputeUnitLimit` a client sends ahead of a bare `swap`. It clears
-/// every Sell measured but not a Buy behind nine dust-quoting vaults. See the
+/// every Sell measured, but not a Buy that pays a platform fee behind nine
+/// dust-quoting vaults. See the
 /// module docs for the measurements and which clients it binds.
 pub const SWAP_COMPUTE_UNIT_LIMIT: u32 = 550_000;
 
