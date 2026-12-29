@@ -390,7 +390,8 @@ def added_findings(
     return added, rulings
 
 
-def run_verdicts(args: argparse.Namespace) -> list[dict]:
+def run_verdicts(args: argparse.Namespace) -> tuple[list[dict], int]:
+    """``(settled, dropped)``, ``dropped`` counting evidence-less added ones."""
     input_dir = Path(args.input)
     (input_dir / "verdicts.json").unlink(missing_ok=True)
     findings = _read_json(input_dir / "findings.json")
@@ -398,12 +399,14 @@ def run_verdicts(args: argparse.Namespace) -> list[dict]:
     if not isinstance(answers, dict):
         raise ReviewError("the answers file is not a JSON object")
     rounds = [_rulings(p) for p in args.rulings]
-    added, rounds[0] = added_findings(
-        findings, rounds[0], _manifest(input_dir)["texts"]
-    )
+    added, kept = added_findings(findings, rounds[0], _manifest(input_dir)["texts"])
+    # An answer or later ruling on a dropped finding goes with it.
+    bare = set(rounds[0]) - set(kept)
+    rounds = [{i: r for i, r in one.items() if i not in bare} for one in rounds]
+    answers = {i: a for i, a in answers.items() if i not in bare}
     settled = settle(findings + added, rounds, answers)
     _write_json(input_dir / "verdicts.json", settled)
-    return settled
+    return settled, len(bare)
 
 
 # render
@@ -560,10 +563,12 @@ def run(args: argparse.Namespace) -> str:
             + _listing(findings, args.full)
         )
     if args.command == "verdicts":
-        settled = run_verdicts(args)
+        settled, dropped = run_verdicts(args)
         stands = [r for r in settled if r["outcome"] in STANDS]
         by = Counter(r["outcome"] for r in settled)
         counts = ", ".join(f"{n} {k}" for k, n in sorted(by.items())) or "none"
+        if dropped:
+            counts += f"; {dropped} added dropped for no evidence"
         return f"{len(stands)} stand(s): {counts}" + _listing(stands, args.full)
     if args.command == "render":
         return run_render(args)

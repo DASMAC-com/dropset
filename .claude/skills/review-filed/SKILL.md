@@ -110,9 +110,11 @@ Report these three lists, with `<input>` so the caller can render from it:
   whatever the two of you concluded. Consensus never settles one: the
   operator's direction stands until they answer.
 
-`filed_review.py render --input <input> --out <file>` writes them out:
-`--changes` for a plan session's change list, `--body <name>` for one
-body's concern block.
+`filed_review.py render --input <input> --out <file>` writes out the
+findings **still standing**: `--changes` for a plan session's change list,
+`--body <name>` for one body's concern block (not agreed, or
+operator-specified). No render shows a refuted or withdrawn finding, so
+name any of those against operator-specified text yourself.
 
 **Every finding ends one of four ways**: applied; withdrawn by the
 reviewer (a refuted one included); answered by the operator; or carried

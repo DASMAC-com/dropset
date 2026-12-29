@@ -301,10 +301,12 @@ class PassTest(Fixture):
         answers = {
             "F1": {"answer": "accept", "reason": "persuaded"},
             "X1": {"answer": "accept", "reason": "yes"},
+            "X2": {"answer": "accept", "reason": "it cites nothing"},
         }
         maintained = [{"id": "F1", "ruling": "maintained"}]
         code, out = self.verdicts(rulings, answers, maintained)
         self.assertEqual(code, 0, out)
+        self.assertIn("1 added dropped", out)
         self.assertIn("2 stand(s): 2 agreed, 2 refuted", out)
         self.assertIn("a miss", self.render("--changes")[1])
         taken = [*rulings, {**missed, "id": "F9", "line": "one"}]
