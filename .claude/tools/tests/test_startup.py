@@ -355,8 +355,8 @@ class ReportTests(unittest.TestCase):
             self.assertIsNone(startup.stored_sessions(base / "none", self.TABLE))
 
     def test_a_cycled_daily_role_counts_as_one_session(self):
-        # Three cycles of one curator run, the last past midnight, and the run
-        # of the day before.
+        # The 29th's curator run has two cycles; the 28th's one reaches into
+        # the 29th; the 26th's has records in two days' digests.
         def s(date, cycle, turns, cost):
             return {
                 "session_id": startup.resolve_session.daily_session_id(
@@ -374,7 +374,8 @@ class ReportTests(unittest.TestCase):
             directory = base / startup.session_digest.DIGEST_DIR
             directory.mkdir(parents=True)
             for day, sessions in (
-                ("2026-11-27", [s("20261127", 0, 1, 1.0)]),
+                ("2026-11-26", [s("20261126", 0, 5, 0.5)]),
+                ("2026-11-27", [s("20261126", 1, 1, 1.0)]),
                 (
                     "2026-11-29",
                     [s("20261129", 0, 10, 2.0), s("20261129", 1, 20, 3.0)]
@@ -387,7 +388,7 @@ class ReportTests(unittest.TestCase):
         lines = startup.session_lines(found, False)
         total = next(line for line in lines if line.lstrip().startswith("Total"))
         # Two runs on the day (the 29th's and the 28th's), three in the week.
-        self.assertEqual(total.split()[1:], ["2", "60", "$9.00", "3", "$10.00"])
+        self.assertEqual(total.split()[1:], ["2", "60", "$9.00", "3", "$10.50"])
         day = [r for r in found["day"] if r["run"] == "curate-20261129"]
         merged = startup.digest_tables._by_session(day)
         self.assertEqual(len(merged), 1)
@@ -403,6 +404,9 @@ class ReportTests(unittest.TestCase):
         report = {"failures": [], "proposals": [], "not_enabled": []}
         current = startup.tier_rows(configured, report)
         self.assertEqual([r["status"] for r in current], ["current"] * 4)
+        step = {"step": "models", "tiers": current}
+        printed = startup.model_lines([step], False)
+        self.assertEqual("\n".join(printed).count("current"), 4)
         proposal = {"tier": "executor", "to": "claude-opus-5-6"}
         rows = startup.tier_rows(configured, {**report, "proposals": [proposal]})
         for doc in (False, True):
@@ -428,6 +432,50 @@ class ReportTests(unittest.TestCase):
             [r["status"] for r in other],
             ["not checked", "unset", "not checked", "unset"],
         )
+
+    def test_the_models_step_feeds_the_block_in_both_reports(self):
+        data = {
+            "line": "l",
+            "failures": [],
+            "proposals": [],
+            "global": [],
+            "not_enabled": [],
+        }
+        ids = mock.patch.object(
+            startup.models_check,
+            "configured_ids",
+            return_value={"advisor": "claude-fable-5-2"},
+        )
+        for aws, found, status in (
+            (None, data, "current"),
+            (None, None, "not checked"),
+            ("no login", data, "not checked"),
+        ):
+            ctx = make_ctx(FakeRun())
+            ctx.data["auth"] = {"aws": aws}
+
+            def tool(ctx, step, *args, found=found, **kwargs):
+                if found is None:
+                    ctx.record(step, "failed", False)
+                return found
+
+            with ids, mock.patch.object(startup, "_json_tool", tool):
+                startup.step_models(ctx)
+            self.assertEqual(ctx.steps[-1]["tiers"][0]["status"], status)
+        result = {
+            "ran_at": "2026-11-30T15:12:00+00:00",
+            "armed": True,
+            "steps": ctx.steps,
+        }
+        self.assertIn("\nMODELS\n", render(result))
+        self.assertIn("claude-fable-5-2", startup.render_brief(result))
+        with mock.patch.object(
+            startup.models_check,
+            "configured_ids",
+            side_effect=startup.dev_config.DevConfigError("bad file"),
+        ):
+            rows = startup.tier_rows(startup._configured_models(), data)
+        self.assertEqual({r["status"] for r in rows}, {"config unreadable"})
 
     def _digests(self, base, dates):
         directory = base / startup.session_digest.DIGEST_DIR

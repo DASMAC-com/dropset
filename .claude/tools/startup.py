@@ -160,7 +160,7 @@ ticked items, printing each as ``open``, ``cleared`` or ``unchecked`` (a row
 not recorded healthy: no step records it, or it crashed, failed or was gated).
 ``run --all`` prints the full
 report instead: each step's kind — ``attention``, ``changed`` or ``clean`` —
-grouped into NEEDS A LOOK, DONE, COST and a CLEAN roll call; ``prune`` and
+grouped into NEEDS A LOOK, DONE, MODELS, COST and a CLEAN roll call; ``prune`` and
 ``step`` print that form. One section of the Planning document — from
 ``REPORT_HEADING`` through its ``REPORT_END`` line — is replaced wholesale each
 run with those blocks, Markdown bold, each item's detail nested under it,
@@ -1772,15 +1772,15 @@ def step_config(ctx: Ctx) -> None:
     )
 
 
-def _configured_models() -> dict[str, str]:
-    """The dev config's id per tier; empty when the file cannot be read."""
+def _configured_models() -> dict[str, str] | None:
+    """The dev config's id per tier; ``None`` when the file cannot be read."""
     try:
         return models_check.configured_ids()
-    except (OSError, ValueError, RuntimeError):
-        return {}
+    except dev_config.DevConfigError:
+        return None
 
 
-def tier_rows(configured: dict[str, str], report: dict | None) -> list[dict]:
+def tier_rows(configured: dict[str, str] | None, report: dict | None) -> list[dict]:
     """One row per role tier: the configured id and what the model check found.
     ``report`` is ``None`` when the check did not run or failed."""
     found = report or {}
@@ -1792,8 +1792,10 @@ def tier_rows(configured: dict[str, str], report: dict | None) -> list[dict]:
     unproven = {r["tier"] for r in found.get("unproven") or []}
     rows = []
     for tier in models_check.TIERS:
-        model = configured.get(tier)
-        if not model:
+        model = (configured or {}).get(tier)
+        if configured is None:
+            status = "config unreadable"
+        elif not model:
             status = "unset"
         elif report is None:
             status = "not checked"
@@ -2680,6 +2682,10 @@ def render(
         lines.append(f"DONE ({len(done)})")
         lines += entry_lines(done, doc)
         lines.append("")
+    # Above COST: the cap cuts from the bottom.
+    models = model_lines(steps, doc)
+    if models:
+        lines += ["MODELS", *models, ""]
     cost = cost_lines(steps, doc)
     if cost:
         lines += cost + [""]
@@ -2689,9 +2695,6 @@ def render(
     database = next((s for s in steps if s["step"] == DATABASE_STEP), None)
     if database and database.get("database"):
         lines += database_lines(database["database"], doc) + [""]
-    models = model_lines(steps, doc)
-    if models:
-        lines += ["MODELS", *models, ""]
     roll = f"CLEAN ({len(clean)}): " + (", ".join(clean) or "none")
     if doc:
         lines.append(roll)
