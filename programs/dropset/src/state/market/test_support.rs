@@ -61,9 +61,7 @@ pub(crate) fn setup() -> AccountBuffer<BUF_BYTES> {
 /// then build whatever list state they need on top.
 pub(crate) fn load_market(buf: &AccountBuffer<BUF_BYTES>) -> Market {
     let view = unsafe { buf.view() };
-    // SAFETY: this is the only live wrapper over `view`'s data
-    // for the test's duration.
-    let mut market = unsafe { Market::load_mut(view).unwrap() };
+    let mut market = Market::load_mut(view).unwrap();
     market.head = NULL_SECTOR.into();
     market.tombstone_head = NULL_SECTOR.into();
     market.free_head = NULL_SECTOR.into();

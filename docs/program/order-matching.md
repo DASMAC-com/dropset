@@ -207,46 +207,54 @@ design:
   reserved per **active** vault (`active_count`, never the slab length,
   which also counts tombstoned and free sectors); the rest is sized by
   the fill (see next). At ~640 B per active vault the book alone
-  exhausts the default heap near **50 active vaults**, and the fill
-  buffers bring that much lower: the fee-bearing take at the leg cap
-  fits ten active vaults and faults at eleven, so a
-  `max_vaults_per_market` raised past ten needs the take to request a
-  larger heap frame (see the fill bullet below).
-- **The fill binds, so it is capped.** Each filled leg costs the heap a compact
-  80 B record (the per-leg part of its `FillEvent`, widened into the event only
-  at emit time), a 48 B rollback snapshot, and the emission's own allocations,
-  roughly 450 B the bump allocator never reclaims — about 570 B a leg. Records
-  and snapshots are pre-sized to `min(entries, MAX_LEGS_PER_SWAP)`, so no
-  doubling leaks. The leg count is attacker-shaped: one vault rests up to
-  `2 × N_LEVELS` entries, own plus flipped, and nothing floors a level's size,
-  so without a bound a vault quoting dust ahead of the honest book could abort
-  every take on the heap. So the walk fills at most **`MAX_LEGS_PER_SWAP` = 19**
-  legs, declared once in math-core and read by the engine and the off-chain
-  simulator alike, and stops there the way it stops on an exhausted budget — the
-  taker keeps the remainder and the `min_out` soft-revert still runs. A book
-  deeper than one transaction can settle gives a bounded partial fill or a clean
-  soft-revert, never a heap abort; past one dust vault's sixteen entries a taker
-  still fills three honest legs. The sizing case is a fully flipped ten-vault
-  book taken with the market's maximum platform fee declared, whose ATA create,
-  transfer and event cost the heap about two legs more after the fills: a
-  one-off measurement with the cap edited found that 20 legs fit and 21 fault
-  (23 and 24 without the fee), so the cap keeps one leg of headroom, and
-  `tests/flip.rs` pins that the fee-bearing take at the cap completes, on an
-  SPL-token and on a Token-2022 quote leg. Each vault past ten costs the book
-  ~640 B, which is how the tests pin the headroom without editing the cap: the
-  fee-free take at the cap fits two vaults past ten and faults at the third, and
-  the fee-bearing one fits none, under 640 B, which agrees with the cap-edit
-  figures. Without the fee the two disagree (23 legs imply about 2.3 KiB of
-  headroom, the vault counts under 1.9 KiB), so either a vault costs the heap
-  more than a leg or the fee-free cap-edit figure has gone stale; the vault
-  counts are the ones the tests hold. A `RequestHeapFrame` **does** raise the
-  bound: the installed allocator (Pinocchio's `default_allocator!`) ends at the
-  256 KiB maximum frame, so the bytes of a requested frame are usable, and
-  behind a 256 KiB request the fee-bearing take at the cap completes on eleven
-  to seventeen vaults (`tests/flip.rs`). The taker bot and the TUI's swap probe
+  exhausts the default heap near **50 active vaults**; the fee-bearing take at
+  the leg cap fits the default heap on every flipped book the tests build. Those
+  books stop at thirteen vaults: flipping a level takes one sell, which fills
+  one leg per vault up to the cap. So a `max_vaults_per_market` raised past ten
+  re-measures the take's heap on the larger book first;
+  `make program-heap-probe` covers books up to the cap's vault count.
+- **The fill binds compute, so it is capped.** Each filled leg costs the heap a
+  compact 80 B record (the per-leg part of its `FillEvent`, widened into the
+  event only at emit time) and a 48 B rollback snapshot, pre-sized to
+  `min(entries, MAX_LEGS_PER_SWAP)` so no doubling leaks; the emission writes
+  each event on the stack, leaving the bump allocator only its self-CPI's two
+  small lists a leg. What a leg costs that binds is compute: its match and its
+  `emit_cpi!` self-CPI, about 9k CU. The leg count is attacker-shaped: one vault
+  rests up to `2 × N_LEVELS` entries, own plus flipped, and nothing floors a
+  level's size. So the walk fills at most **`MAX_LEGS_PER_SWAP` = 13** legs,
+  declared once in math-core and read by the engine and the off-chain simulator
+  alike, and stops there the way it stops on an exhausted budget — the taker
+  keeps the remainder and the `min_out` soft-revert still runs. A book deeper
+  than one transaction can settle gives a bounded partial fill or a clean
+  soft-revert, never a heap abort at the default vault cap; a compute abort
+  stays possible on a smaller budget or an unlucky key draw (see **Registry**).
+  The sizing case is the costliest take measured, a Token-2022 fee-bearing quote
+  leg behind nine hostile vaults' 144 skipped dust entries: 546,055 CU at 13
+  legs, under the `SWAP_COMPUTE_UNIT_LIMIT` (550k) clients send
+  (`sdk/rs/src/compute_budget.rs` lists the readings). The cap was 19 until
+  Anchor 2.0.0-rc.4 raised each leg's emit cost by about 2.7k CU.
+- **A cap change ships in order.** The cap is compiled into every client that
+  quotes, the WASM build included, so no client may carry a higher cap than the
+  deployed program: it would quote legs the program does not fill, which fails
+  `swap_exact_in` with `ExactInShortFill` and leaves `swap` with a partial fill
+  or a soft-revert. A client on a lower cap only under-quotes. So lowering the
+  cap ships the clients first, and raising it ships the program first.
+- **The cap's known limit.** At a cap under seventeen legs, sixteen dust entries
+  ahead of the honest book, which one vault reaches alone once its bids flip,
+  fill the whole cap: the take settles with no fill from the honest book. The
+  taker keeps the rest of the budget, but a dust-quoting vault can deny takes a
+  useful fill until its entries are consumed (`tests/flip.rs` pins both sides:
+  one vault's eight asks are walked past, sixteen entries fill the cap). A cap
+  of seventeen or more closes it for one such vault. A floor on materialized
+  level size, the only lever against the dust shape itself, is a recorded
+  product call, not built.
+- **A heap frame raises the heap bound.** A `RequestHeapFrame` **does** raise
+  it: the installed allocator (Pinocchio's `default_allocator!`) ends at the
+  256 KiB maximum frame, so the bytes of a requested frame are usable; a
+  sixty-vault book's take faults on the default heap and completes behind a
+  256 KiB request (`tests/flip.rs`). The taker bot and the TUI's swap probe
   send that request (`SWAP_HEAP_FRAME_BYTES`); the frontend and a routed swap do
-  not. A floor on materialized level size, the only lever against the dust shape
-  itself, is a recorded product call, not built.
+  not.
 - **Bump allocator, no reclaim.** The runtime's default allocator is a
   bump allocator whose `dealloc` is a no-op, so each `Vec` doubling
   permanently leaks the old buffer for the rest of the instruction. The
@@ -437,15 +445,15 @@ transaction), measured per side:
 
 | Take                 | Transaction | Caller  | Dropset |
 | -------------------- | ----------- | ------- | ------- |
-| 1 leg (buy and sell) | 104,423     | 104,273 | 102,260 |
-| 19 legs, buy         | 217,048     | 216,898 | 214,885 |
-| 19 legs, sell        | 216,994     | 216,844 | 214,831 |
+| 1 leg (buy and sell) | 106,440     | 106,290 | 104,277 |
+| 13 legs, buy         | 213,203     | 213,053 | 211,040 |
+| 13 legs, sell        | 213,167     | 213,017 | 211,004 |
 
 Dropset's own reading is identical to the same take sent directly, so the CPI
-costs only the caller's 2,013 CU. A take at `MAX_LEGS_PER_SWAP` (19 legs)
-completes under the caller, so the cap's bound on the 32 KiB default program
-heap holds one invocation deeper. The capped take needs a compute budget past
+costs only the caller's 2,013 CU. A take at `MAX_LEGS_PER_SWAP` (13 legs)
+completes under the caller on the 32 KiB default program heap, one invocation
+deeper. The capped take needs a compute budget past
 the 200k default, well within the `SWAP_COMPUTE_UNIT_LIMIT` (550k) the taker bot
 and the TUI send. Sent directly, a take the book could fill only across more
-than 19 legs fails with `ExactInShortFill` and moves nothing, while `swap` on
-the same state fills exactly 19 legs and keeps the change.
+than 13 legs fails with `ExactInShortFill` and moves nothing, while `swap` on
+the same state fills exactly 13 legs and keeps the change.

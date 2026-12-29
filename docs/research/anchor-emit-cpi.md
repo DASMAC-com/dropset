@@ -11,6 +11,12 @@ coherence checks (§7) and open questions (§8) live in
 [`svm-heap.md`](svm-heap.md); its section numbers continue that
 file's.
 
+> **Status (Anchor 2.0.0-rc.4).** The `emit_cpi!` expansion quoted
+> below allocates on the heap; at rc.4 the macro writes the event into
+> a stack buffer the event type sizes, or into storage the caller
+> passes, and the program uses both forms
+> (`docs/program/events-and-emission.md`).
+
 ## 4. Anchor `emit_cpi!` mechanics
 
 **Macro expansion (v1; v2 is functionally identical).**

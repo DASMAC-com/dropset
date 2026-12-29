@@ -110,7 +110,7 @@ pub fn transfer_in_leg<'a>(
         return Ok(());
     }
     let before = treasury.amount();
-    let cpi = CpiContext::new(
+    let cpi = CpiContext::<_, 4>::new(
         token_program,
         TransferChecked {
             from: from_signer_ata,
@@ -152,7 +152,7 @@ pub fn transfer_out_leg<'a>(
     if amount == 0 {
         return Ok(());
     }
-    let cpi = CpiContext::new_with_signer(
+    let cpi = CpiContext::<_, 4>::new_with_signer(
         token_program,
         TransferChecked {
             from: source,

@@ -52,10 +52,10 @@ pub fn run(
     let state = accounts::poll(client, cluster, &admin, None, 0, &[]);
     let before = client.get_balance(&admin).unwrap_or(0);
 
-    // The `rent_recipient` of every close instruction must differ from the
-    // admin signer (anchor-v2's duplicate-mutable-account rule), so reclaimed
-    // rent is routed to an ephemeral sink and swept back to the wallet at the
-    // end.
+    // Reclaimed rent is routed to an ephemeral sink and swept back to the
+    // wallet at the end. A program build before Anchor 2.0.0-rc.4 refuses a
+    // close whose `rent_recipient` is the admin signer, so the sink tears
+    // down either build.
     let sink = Keypair::new();
     let sink_key = sink.pubkey();
 

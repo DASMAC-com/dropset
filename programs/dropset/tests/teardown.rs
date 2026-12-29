@@ -55,7 +55,7 @@ fn full_buildup_teardown_reclaims_all_rent() {
     // A vault led by a *distinct* keypair (not the admin), so the
     // force-withdraw teardown reflects the real shape — an operator
     // winding down someone else's vault — and the admin / leader accounts
-    // never alias (Anchor v2 rejects duplicate mutable accounts).
+    // never alias.
     let mut f = Fixture::bootstrap();
     let admin = f.authority.insecure_clone();
     let leader = f.funded_keypair(10 * common::SIGNER_FUNDING_LAMPORTS);

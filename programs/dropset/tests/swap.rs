@@ -1728,13 +1728,20 @@ fn platform_fee_multi_leg_fill_stays_inside_the_cu_budget() {
 fn platform_fee_rejects_a_non_canonical_destination() {
     // The fee ATA carries no Anchor constraints — `create_idempotent`'s own
     // derivation is what pins the destination. Prove that guard is live by
-    // aiming the fee at the market's base treasury, which is a real,
-    // initialized token account on the right mint but is *not* the
-    // integrator's ATA. This is the case `unsafe(dup)` on that field would
-    // otherwise have left unguarded.
+    // aiming the fee at a stranger's base ATA: a real, initialized token
+    // account on the right mint that is *not* the integrator's ATA and that
+    // no other swap account writes, so no borrow conflict refuses it first
+    // (an alias of a swap account is `tests/duplicate_accounts.rs`'s).
     let mut f = Fixture::seeded(SEED_BASE, SEED_QUOTE);
     let taker = f.funded_depositor(0, 200_000);
     let integrator = f.funded_keypair(common::SIGNER_FUNDING_LAMPORTS);
+    let stranger = f.funded_keypair(common::SIGNER_FUNDING_LAMPORTS);
+    let base_mint = f.base_mint;
+    let foreign = f.create_ata_for(
+        &stranger.pubkey(),
+        &base_mint,
+        &common::SPL_TOKEN_PROGRAM_ID,
+    );
 
     let mut ix = f.swap_ix_with_fee(
         &taker.pubkey(),
@@ -1745,17 +1752,20 @@ fn platform_fee_rejects_a_non_canonical_destination() {
         Some(&integrator.pubkey()),
         CEILING_BPS,
     );
-    // Swap the derived fee ATA (meta index 12) for the base treasury.
-    let treasury = f.base_treasury;
-    ix.accounts[12].pubkey = treasury;
+    // Swap the derived fee ATA (meta index 12) for the stranger's.
+    ix.accounts[12].pubkey = foreign;
 
-    let treasury_before = f.token_balance(&treasury);
-    f.send_ix(&taker, ix)
+    let err = f
+        .send_ix(&taker, ix)
         .expect_err("the ATA program must reject a non-canonical fee account");
+    assert!(
+        err.contains("InvalidSeeds"),
+        "the ATA program, not a borrow, refuses it: {err}"
+    );
     assert_eq!(
-        f.token_balance(&treasury),
-        treasury_before,
-        "the rejected swap moved nothing"
+        f.token_balance(&foreign),
+        0,
+        "the rejected swap paid nothing"
     );
     assert_eq!(f.vault(0).base_atoms.get(), SEED_BASE, "vault untouched");
 }

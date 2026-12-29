@@ -116,30 +116,7 @@ pub fn deploy_with_authority_from(authority: &Keypair, so_path: &str) -> LiteSVM
         .expect("program keypair (run `anchor keys sync && anchor build`)");
     assert_eq!(program_kp.pubkey(), PROGRAM_ID);
     let program_so = std::fs::read(so_path).expect("program .so (run `anchor build`)");
-    let buffer_kp = test_keypair();
-
-    let buffer_lamports = svm.minimum_balance_for_rent_exemption(
-        UpgradeableLoaderState::size_of_buffer(program_so.len()),
-    );
-    let create_buffer = loader_v3::create_buffer(
-        &payer.pubkey(),
-        &buffer_kp.pubkey(),
-        &authority.pubkey(),
-        buffer_lamports,
-        program_so.len(),
-    )
-    .unwrap();
-    send_signed(&mut svm, &[&payer, &buffer_kp], &create_buffer);
-
-    for (i, chunk) in program_so.chunks(WRITE_CHUNK).enumerate() {
-        let ixn = loader_v3::write(
-            &buffer_kp.pubkey(),
-            &authority.pubkey(),
-            (i * WRITE_CHUNK) as u32,
-            chunk.to_vec(),
-        );
-        send_signed(&mut svm, &[&payer, authority], &[ixn]);
-    }
+    let buffer_kp = write_program_buffer(&mut svm, &payer, authority, &program_so);
 
     let program_lamports =
         svm.minimum_balance_for_rent_exemption(UpgradeableLoaderState::size_of_program());
@@ -155,6 +132,61 @@ pub fn deploy_with_authority_from(authority: &Keypair, so_path: &str) -> LiteSVM
     send_signed(&mut svm, &[&payer, &program_kp, authority], &deploy);
 
     svm
+}
+
+/// Write `program_so` into a fresh loader buffer that `authority` controls.
+fn write_program_buffer(
+    svm: &mut LiteSVM,
+    payer: &Keypair,
+    authority: &Keypair,
+    program_so: &[u8],
+) -> Keypair {
+    let buffer_kp = test_keypair();
+    let buffer_lamports = svm.minimum_balance_for_rent_exemption(
+        UpgradeableLoaderState::size_of_buffer(program_so.len()),
+    );
+    let create_buffer = loader_v3::create_buffer(
+        &payer.pubkey(),
+        &buffer_kp.pubkey(),
+        &authority.pubkey(),
+        buffer_lamports,
+        program_so.len(),
+    )
+    .unwrap();
+    send_signed(svm, &[payer, &buffer_kp], &create_buffer);
+
+    for (i, chunk) in program_so.chunks(WRITE_CHUNK).enumerate() {
+        let ixn = loader_v3::write(
+            &buffer_kp.pubkey(),
+            &authority.pubkey(),
+            (i * WRITE_CHUNK) as u32,
+            chunk.to_vec(),
+        );
+        send_signed(svm, &[payer, authority], &[ixn]);
+    }
+    buffer_kp
+}
+
+/// Upgrade the deployed program in place to the default build
+/// ([`PROGRAM_SO_PATH`]) through the loader's own `Upgrade`, a slot later
+/// since the loader refuses one in the slot it deployed in.
+#[allow(dead_code)]
+pub fn upgrade_to_default_build(svm: &mut LiteSVM, authority: &Keypair) {
+    let payer = test_keypair();
+    svm.airdrop(&payer.pubkey(), PAYER_FUNDING_LAMPORTS)
+        .unwrap();
+    let program_so = std::fs::read(PROGRAM_SO_PATH).expect("program .so (run `make program`)");
+    let buffer_kp = write_program_buffer(svm, &payer, authority, &program_so);
+    let mut clock = svm.get_sysvar::<solana_clock::Clock>();
+    clock.slot += 1;
+    svm.set_sysvar(&clock);
+    let upgrade = loader_v3::upgrade(
+        &PROGRAM_ID,
+        &buffer_kp.pubkey(),
+        &authority.pubkey(),
+        &payer.pubkey(),
+    );
+    send_signed(svm, &[&payer, authority], &[upgrade]);
 }
 
 /// Send a single instruction signed by `signer` (also the fee payer).

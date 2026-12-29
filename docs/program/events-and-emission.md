@@ -99,13 +99,16 @@ not the per-CPI 10 KiB data cap — would bound a take at
 `64 − (top-level ix + token CPIs)` legs in one transaction, one fewer
 when a platform fee is skimmed, since its `PlatformFeeEvent` is one more
 self-CPI (a single `FillEvent` is a 256 B body behind a 16 B envelope,
-nowhere near the data cap). In practice the heap binds first: the walk
+nowhere near the data cap). In practice compute binds first: the walk
 fills at most `MAX_LEGS_PER_SWAP` legs (see **Order matching** →
 **Implementation notes — heap and capacity**), well inside the trace
-count. Each emit allocates
-roughly 450 B of heap the bump allocator never reclaims, so the matcher
-buffers a compact per-leg record and builds each `FillEvent` from it
-just before its `emit_cpi!`, keeping one event live at a time.
+count. Each emit writes its event on the stack: an event of fixed-size
+fields, `FillEvent` and `PlatformFeeEvent` among them, takes `emit_cpi!`'s
+one-argument form, whose buffer the event type sizes, and the five events
+carrying a vault name take a 256 B stack buffer passed as the macro's storage
+argument. The matcher still buffers a compact per-leg record and builds
+each `FillEvent` from it just before its `emit_cpi!`, keeping one event
+live at a time.
 
 **Why fills must be events, not account diffs.** `market.nonce` is
 bumped on every fill and every quote update, and a geyser stream

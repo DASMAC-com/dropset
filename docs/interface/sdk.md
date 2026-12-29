@@ -10,7 +10,7 @@ event codecs, PDA helpers). CI discipline:
 
 - **How the program is built** — the one canonical statement, which the Makefile
   and CI point at rather than restate. The **program crate** depends on
-  `anchor-lang` 2.0 from the `anchor-next` branch, pinned by the lockfile. The
+  `anchor-lang` and `anchor-spl` `=2.0.0-rc.4` from crates.io. The
   **tooling** is the stable crates.io `anchor-cli`, pinned to an **exact**
   version (the Makefile's `ANCHOR_CLI_VERSION`, mirrored by the Tests workflow's
   `ANCHOR_VERSION`), which by default builds the **sBPF v3** ELF the program

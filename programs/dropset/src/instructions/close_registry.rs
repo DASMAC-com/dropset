@@ -136,7 +136,7 @@ impl CloseRegistryFeeVault {
             collected,
         };
 
-        let cpi = CpiContext::new_with_signer(
+        let cpi = CpiContext::<_, 3>::new_with_signer(
             self.token_program.address(),
             CloseAccount {
                 account: self.fee_vault.cpi_handle_mut(),

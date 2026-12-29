@@ -2106,7 +2106,7 @@ pub(crate) fn do_create_market(
     let (base_mint, quote_mint) =
         market::ensure_pair_mints(client, wallet, repo_root, config, log)?;
     // A distinct (never-read, admin path) fee source — must not alias the
-    // payer, or anchor-v2 rejects it as a duplicate mutable account.
+    // payer: the program's tests cover only distinct accounts here.
     let fee_source = Keypair::new().pubkey();
     let ix = chain::build_create_market_ix(
         cluster,

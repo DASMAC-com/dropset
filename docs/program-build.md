@@ -20,10 +20,12 @@ probe recipe that produced them, so nobody has to re-measure them.
   `--arch` (or the `ANCHOR_BUILD_SBF_ARCH` environment variable) and
   `--tools-version`. It passes both to the builder on every build, so the
   builder's own default (v1.58 for 4.6.0) never applies and nothing
-  overrides the CLI's choice. It builds the program on the `anchor-next`
-  crates under their current names (`anchor-lang` / `anchor-spl` 2.0.0-rc.2,
-  formerly `anchor-lang-v2` / `anchor-spl-v2`). The 2.0 CLI (2.0.0-rc.4 as
-  of 2026-11-29) is a release candidate and is not used.
+  overrides the CLI's choice. It builds the program on Anchor 2.0.0-rc.4:
+  `anchor-lang` / `anchor-spl` pinned exactly (`=2.0.0-rc.4`) from
+  crates.io, and the three crates upstream does not publish
+  (`anchor-v2-testing`, `anchor-asm-v2`, `anchor-asm-v2-runtime`) from git
+  at the rc.4 tag's commit `2cdb58ba`, never a branch. The 2.0 CLI of the
+  same release candidate is not used.
 - **cargo-build-sbf 4.6 or later** (`make check-sbf`), installed from
   crates.io as Anza directs, not the copy in the Agave bundle. CI pins it
   exactly (`SBF_VERSION` in the Tests workflow). Install it locally with
@@ -59,9 +61,8 @@ probe recipe that produced them, so nobody has to re-measure them.
   `2a191379` (June 3). Both anchor-next and the 2.0 branch at rc.2 hard-code
   `--tools-version v1.52` and never pass `--arch`, so they can only build v0.
   The Anchor maintainer confirmed on 2026-10-13 that the stable v1 CLI
-  releases are the ones to use, v2 programs included. The program crate is
-  unaffected: it stays on the anchor-next crates, which the lockfile pins
-  at `253ad753` (wincode 0.6, solana-address 2.7).
+  releases are the ones to use, v2 programs included, and 1.2.2 builds the
+  program, its IDL and its frame scan clean against the rc.4 crates.
 
 ### The toolchain floor
 

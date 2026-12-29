@@ -74,22 +74,23 @@ pub const N_LEVELS: usize = 8;
 /// simulator both read it from here, so a quote and its execution stop on
 /// the same leg.
 ///
-/// What it guards is the program's 32 KiB bump heap, which never frees:
-/// each filled leg buffers a compact record and, at emit time, costs the
-/// `emit_cpi!` path a few hundred bytes more. Without the cap the leg count
-/// is attacker-shaped — one vault rests up to `2 × N_LEVELS` entries (own
-/// plus flipped), so a dust-quoting vault ahead of the honest book could
-/// push every take past the heap into a VM abort.
+/// What it guards is the take's compute. The leg count is attacker-shaped:
+/// one vault rests up to `2 × N_LEVELS` entries (own plus flipped), and each
+/// filled leg costs its match and its `emit_cpi!` self-CPI. Sized so the
+/// costliest take measured, a Token-2022 fee-bearing quote leg behind nine
+/// hostile vaults' 144 skipped dust entries, fits the
+/// `SWAP_COMPUTE_UNIT_LIMIT` clients send: 546.1k CU at 13 legs, each leg
+/// about 9k. The heap no longer binds: each event is written on the stack,
+/// and the take at the cap fits the default 32 KiB heap on every flipped
+/// book a test builds.
 ///
-/// Measured on a fully flipped book at the default ten-vault cap, the
-/// largest matching heap a take builds there, with the market's maximum
-/// platform fee declared, the costliest settlement: 20 legs fit and 21
-/// fault, so 19 keeps one leg of headroom and clears one dust vault's
-/// sixteen entries with three honest legs to spare. Each vault past ten
-/// costs about one leg, so a vault-cap raise re-measures first. The sizing
-/// is in `docs/program/order-matching.md` (heap and capacity), and
-/// `programs/dropset/tests/flip.rs` pins that a take at the cap completes.
-pub const MAX_LEGS_PER_SWAP: u32 = 19;
+/// The known limit: at a cap under seventeen legs, a vault's sixteen dust entries ahead of the
+/// book fill the cap, so a take settles with no fill from the honest book
+/// (`programs/dropset/tests/flip.rs` pins it); it does not fail and the taker keeps the rest
+/// of the budget. The cap was 19, which cleared them, before the move to Anchor 2.0.0-rc.4
+/// raised each leg's emit cost by about 2.7k CU. The sizing is in
+/// `docs/program/order-matching.md` (heap and capacity).
+pub const MAX_LEGS_PER_SWAP: u32 = 13;
 
 /// "Null" sentinel for sector-index pointers (`MarketHeader::head`,
 /// `Vault::next`, `Vault::prev`). Sector indices are at most

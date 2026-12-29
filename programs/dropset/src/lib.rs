@@ -97,7 +97,7 @@ pub mod dropset {
             leader_override,
             name,
         )?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -180,9 +180,10 @@ pub mod dropset {
         // Granularity: every leg is recorded, never truncated. The
         // matching engine accumulates a compact record per leg and we
         // build each `FillEvent` from it here, one at a time, right
-        // before `emit_cpi!`, so the walk never buffers whole events (the
-        // macro's own per-call allocations remain, and are what
-        // `MAX_LEGS_PER_SWAP` is sized against). When the
+        // before `emit_cpi!`, so the walk never buffers whole events. The
+        // one-argument form writes the event into a stack buffer the
+        // bytemuck event sizes exactly; it measured cheaper than the
+        // storage form. When the
         // swap soft-reverts (achievable output below `min_out`), no
         // legs are returned — the loop emits nothing and the
         // instruction returns Ok so the surrounding tx can survive.
@@ -260,7 +261,7 @@ pub mod dropset {
     #[discrim = 14]
     pub fn close_vault(ctx: &mut Context<CloseVault>, vault_idx: u32) -> Result<()> {
         let event = ctx.accounts.close_vault(vault_idx)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -272,7 +273,7 @@ pub mod dropset {
         expected_seq: u64,
     ) -> Result<()> {
         let event = ctx.accounts.freeze_vault(vault_idx, expected_seq)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -542,7 +543,7 @@ pub mod dropset {
         name: String,
     ) -> Result<()> {
         let event = ctx.accounts.set_vault_name(vault_idx, name)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
@@ -558,7 +559,7 @@ pub mod dropset {
         let event = ctx
             .accounts
             .override_vault_name(vault_idx, expected_seq, name, lock)?;
-        emit_cpi!(event);
+        emit_cpi!(event, &mut EventCpiBytes::new());
         Ok(())
     }
 
