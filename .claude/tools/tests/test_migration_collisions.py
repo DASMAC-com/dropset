@@ -395,6 +395,20 @@ class OthersFromGh(unittest.TestCase):
         # The remedy must be actionable for a PR the caller does not own.
         self.assertIn("--others", message)
 
+    def test_paging_completes_a_truncated_list_and_clears_the_mark(self):
+        others = [{"pr": 351, "files": [], "truncated": 2, "file_count": 0}]
+        with self._gh("src/a.rs\nsrc/b.rs\n"):
+            mc.page_truncated(others)
+        self.assertEqual(others[0]["files"], ["src/a.rs", "src/b.rs"])
+        mc.refuse_if_truncated(others)
+
+    def test_paging_that_comes_back_short_still_refuses(self):
+        others = [{"pr": 351, "files": [], "truncated": 2, "file_count": 0}]
+        with self._gh("src/a.rs\n"):
+            mc.page_truncated(others)
+        with self.assertRaises(mc.MigrationCollisionsError):
+            mc.refuse_if_truncated(others)
+
     def test_a_truncated_SELF_pr_does_not_block_its_own_enqueue(self):
         """The ordering the cross-check caught.
 
@@ -477,6 +491,27 @@ class OthersFromGh(unittest.TestCase):
         )
         with self._gh(payload):
             self.assertEqual(len(mc.others_from_gh()), mc.GH_PR_LIMIT - 1)
+
+    def test_run_pages_a_truncated_pr_instead_of_refusing(self):
+        entry = {"pr": 351, "files": [], "truncated": 1, "file_count": 0}
+        argv = ["migration_collisions.py", "--others-from-gh", "--self-branch", "x"]
+        with (
+            mock.patch.object(mc, "others_from_gh", return_value=[entry]),
+            mock.patch.object(mc, "added_migrations", return_value=[]),
+            mock.patch.object(mc, "tree_numbers", return_value=[]),
+            self._gh("src/a.rs\n"),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(mc.run(argv), 0)
+
+    def test_a_failed_or_missing_gh_refetch_stays_marked(self):
+        failed = self._gh("src/a.rs\n", returncode=1)
+        missing = mock.patch.object(mc.subprocess, "run", side_effect=OSError("no gh"))
+        for stub in (failed, missing):
+            others = [{"pr": 351, "files": [], "truncated": 1, "file_count": 0}]
+            with stub:
+                mc.page_truncated(others)
+            self.assertEqual(others[0]["truncated"], 1)
 
     def test_non_json_output_is_a_clean_error(self):
         with self._gh("not json"):

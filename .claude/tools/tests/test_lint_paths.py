@@ -319,6 +319,67 @@ class FixThenFail(unittest.TestCase):
         code, calls, _ = self._lint([(0, False, None)])
         self.assertEqual((code, calls), (0, 1))
 
+    def test_each_red_hook_gets_its_first_lines_quoted(self):
+        output = [
+            "black....................Passed\n",
+            "passing detail\n",
+            "cspell (spelling)........\x1b[41mFailed\x1b[m\n",
+            "- hook id: cspell\n",
+            "- exit code: 1\n",
+            "\n",
+            "1/2 a.md 366.67ms\n",
+            "CSpell: Files checked: 2, Issues found: 1 in 1 files.\n",
+        ]
+        output += [f"a.md:{i} bad\n" for i in range(10)]
+        output += ["ruff.....................Passed\n", "more passing detail\n"]
+        digest = lp.failing_excerpts(output)
+        self.assertEqual(
+            digest[0], "lint-paths: first failing lines of cspell: (2 more in the log)"
+        )
+        self.assertEqual(digest[1:], [f"  a.md:{i} bad" for i in range(8)])
+
+    def test_the_digest_is_capped_across_hooks(self):
+        output = []
+        for n in range(10):
+            output += [f"hook{n}.....Failed\n"] + ["x\n"] * 8
+        digest = lp.failing_excerpts(output)
+        self.assertEqual(len(digest), lp.EXCERPT_TOTAL)
+        # A hook cut off whole is still named.
+        self.assertTrue(digest[-1].endswith("hook5, hook6, hook7, hook8, hook9"))
+
+    def test_the_excerpt_skips_cargo_progress_and_starts_at_the_error(self):
+        output = ["clippy...Failed\n", "   Compiling a v1\n"]
+        output += [f"test output {i}\n" for i in range(20)]
+        output += ["error[E0425]: no such value\n", "  --> src/a.rs:1\n"]
+        self.assertEqual(
+            lp.failing_excerpts(output)[1:],
+            ["  error[E0425]: no such value", "    --> src/a.rs:1"],
+        )
+
+    def test_findings_above_an_error_summary_stay_quoted(self):
+        output = ["lint...Failed\n", "a.py:1 bad\n", "error: 1 finding\n"]
+        self.assertEqual(
+            lp.failing_excerpts(output)[1:], ["  a.py:1 bad", "  error: 1 finding"]
+        )
+        self.assertEqual(lp.failing_excerpts(["fmt...Failed\n"])[1:], ["  (no output)"])
+
+    def test_the_real_run_fills_the_sink_and_a_re_run_replaces_it(self):
+        sink = ["stale\n"]
+        with redirect_stdout(io.StringIO()):
+            lp.run_pre_commit(
+                [sys.executable, "-c", "print('now')"], os.getcwd(), sink=sink
+            )
+        self.assertEqual(sink, ["now\n"])
+
+    def test_a_red_run_ends_with_the_digest(self):
+        def red(cmd, root, env, sink):
+            sink[:] = ["ruff.....Failed\n", "a.py:1 E1\n"]
+            return 1, False, None
+
+        with redirect_stdout(io.StringIO()) as out:
+            self._lint(red)
+        self.assertTrue(out.getvalue().endswith("  a.py:1 E1\n"))
+
     def test_the_marker_is_read_from_pre_commit_output(self):
         script = (
             "import sys; print('mdformat...Failed'); "

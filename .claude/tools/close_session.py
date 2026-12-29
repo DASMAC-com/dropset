@@ -1524,6 +1524,10 @@ def parse_args(
 
 def main() -> int:
     args = parse_args(sys.argv)
+    # A real call follows the Done question's answer, whatever its own verdict,
+    # so it drops the tab's asking mark. Best effort: the report is discarded.
+    if not args.dry_run:
+        iterm_api.clear_done_ask()
     rc, result = close(args)
     if args.mark_done_ask and args.state == "Done" and rc == 0 and not args.end:
         result["done_ask"] = iterm_api.mark_done_ask()

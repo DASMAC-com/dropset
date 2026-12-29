@@ -409,6 +409,39 @@ def others_from_gh() -> list[dict]:
     return out
 
 
+def page_truncated(others: list[dict]) -> None:
+    """Refetch each short ``files`` list through the paged REST endpoint.
+
+    Run on the post-exclusion set. An entry is completed in place only when the
+    refetch reaches the PR's true count; otherwise (the call failed, or the
+    endpoint's own 3000-file cap was hit) it stays marked and
+    :func:`refuse_if_truncated` refuses.
+    """
+    for entry in others:
+        changed, pr = entry.get("truncated"), entry.get("pr")
+        if changed is None:
+            continue
+        try:
+            completed = subprocess.run(
+                (
+                    "gh",
+                    "api",
+                    "--paginate",
+                    f"repos/{{owner}}/{{repo}}/pulls/{pr}/files?per_page=100",
+                    "--jq",
+                    ".[].filename",
+                ),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except OSError:
+            continue
+        files = completed.stdout.splitlines()
+        if completed.returncode == 0 and len(files) >= changed:
+            entry.update(files=files, file_count=len(files), truncated=None)
+
+
 def refuse_if_truncated(others: list[dict]) -> None:
     """Refuse when any PR still in the comparison had a short ``files`` list.
 
@@ -422,10 +455,10 @@ def refuse_if_truncated(others: list[dict]) -> None:
             f"PR #{entry.get('pr')} reports {entry['truncated']} changed files "
             f"but `gh` returned only {entry.get('file_count')} — the list is "
             f"truncated, so a migration it dropped could be the colliding one. "
-            f"This check cannot answer while that PR is in the comparison. "
-            f"Resolve it by fetching that PR's files directly "
-            f"(`gh pr view {entry.get('pr')} --json files`) and passing the "
-            f"inventory via `--others <file>.json`."
+            f"This check cannot answer while that PR is in the comparison, and "
+            f"the paged REST refetch did not reach that count either. Build "
+            f"that PR's file list by hand and pass the inventory via "
+            f"`--others <file>.json`."
         )
 
 
@@ -698,6 +731,7 @@ def run(argv: list[str]) -> int:
     self_branch_explicit = args.self_branch is not None
     self_branch = args.self_branch if self_branch_explicit else current_branch()
     others, self_prs, self_fork_prs = exclude_self(all_others, self_branch)
+    page_truncated(others)
     refuse_if_truncated(others)
 
     mine = added_migrations(args.base, args.directory)

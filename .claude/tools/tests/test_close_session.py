@@ -184,11 +184,18 @@ def run_close(args=None, writer=None, alive=lambda _pid: True, **fake):
 _CARGO_HOME = mock.patch.dict(os.environ, {"CARGO_HOME": "/nonexistent-cargo-home"})
 
 
+# `main()` clears the done-ask mark on every real call, which here would be the
+# developer's own tab.
+_CLEAR = mock.patch.object(close_session.iterm_api, "clear_done_ask")
+
+
 def setUpModule():
     _CARGO_HOME.start()
+    _CLEAR.start()
 
 
 def tearDownModule():
+    _CLEAR.stop()
     _CARGO_HOME.stop()
 
 
@@ -733,6 +740,20 @@ class LeftoverTests(unittest.TestCase):
                 close_session.main()
             self.assertEqual(mark.called, marked, (rc, result))
             self.assertEqual("done_ask" in result, marked)
+
+    def test_main_clears_the_done_mark_on_a_real_call_only(self):
+        argv = ["close_session.py", "--state", "Done"]
+        for flags, cleared in (([], True), (["--dry-run"], False)):
+            result = {"dry_run": bool(flags), "client_pid": None}
+            with (
+                mock.patch("sys.argv", [*argv, *flags]),
+                # A refused close: the question was still answered.
+                mock.patch.object(close_session, "close", return_value=(1, result)),
+                mock.patch.object(close_session.iterm_api, "clear_done_ask") as clear,
+                redirect_stdout(io.StringIO()),
+            ):  # fmt: skip
+                close_session.main()
+            self.assertEqual(clear.called, cleared, flags)
 
     def test_parse_args_defaults_the_session_id_to_the_env(self):
         argv = ["close_session.py", "--state", "Done"]

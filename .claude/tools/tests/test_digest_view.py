@@ -46,9 +46,13 @@ Shapes, window:
 
 ### ENG-2 · task · bedrock · `bbbb`
 
+- **Models** (whole session):
+  - main `model-b` $1
+- **Largest results**: ≈9k Read `b`
 - **Session account**:
 
 > it cost too much
+> - **Session account**: no account
 
 ### ENG-3 · task · bedrock · `cccc` · live
 
@@ -61,6 +65,11 @@ Shapes, window:
 
 ### ENG-5 · task · bedrock · `eeee`
 
+- **Models** (whole session):
+  - main `model-e` $2
+  - sub-agents `model-f` ×2 $1
+- **Top sinks**: Bash ≈1k (2 call(s))
+- **Largest results**: ≈9k Read `e`
 - **Hardening**: `make x` (turns, 4 call(s))
 - **Session account**: no account
 """
@@ -90,11 +99,18 @@ class CompactTest(unittest.TestCase):
     def test_a_hardening_candidate_keeps_its_block(self):
         self.assertIn("`eeee`", self.view)
 
-    def test_sessions_keep_account_live_and_lever_blocks(self):
-        self.assertNotIn("`aaaa`", self.view)
-        for tag in ("`bbbb`", "`cccc`", "`dddd`"):
+    def test_sessions_keep_account_and_live_blocks(self):
+        for tag in ("`bbbb`", "`cccc`"):
             self.assertIn(tag, self.view)
-        self.assertIn("(1 session block(s) with no account", self.view)
+        for tag in ("`aaaa`", "`dddd`"):
+            self.assertNotIn(tag, self.view)
+        self.assertIn("(2 session block(s) with no account", self.view)
+
+    def test_only_a_block_with_no_account_loses_models_and_largest(self):
+        for kept in ("`model-b`", "Read `b`", "**Top sinks**"):
+            self.assertIn(kept, self.view)
+        for gone in ("`model-e`", "`model-f`", "Read `e`"):
+            self.assertNotIn(gone, self.view)
 
     def test_view_is_smaller_than_the_digest(self):
         self.assertLess(len(self.view), len(DIGEST))

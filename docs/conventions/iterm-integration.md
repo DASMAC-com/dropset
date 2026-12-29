@@ -326,8 +326,8 @@ attention groups so you can park at position 1 and sweep toward last:
   Done. `post-merge`'s dry run writes a per-tty sentinel before the question
   (`close_session.py --dry-run --mark-done-ask`, which calls
   `iterm_api.py done-ask`, holding the tab's session UUID,
-  `/tmp/iterm-color-<tty>.doneask`) and `post-merge` removes it once answered
-  (`done-clear`); the reorderer only reads it, never the title or the question.
+  `/tmp/iterm-color-<tty>.doneask`). The real close call removes it, and on
+  "Not yet" `post-merge` runs `done-clear`; the reorderer only reads it.
   A yes frees a worktree, so the group precedes the promoted one. A closed tab
   is closed even with the mark, and a chore's own Done question is not marked.
 - **Closed**: a tab whose tty carries a live parked sentinel
