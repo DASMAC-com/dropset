@@ -274,7 +274,7 @@ the release file runs any of them; an ordinary program PR runs none.
   no ruleset was edited. They run only when the PR changes `release.toml`
   (`Detect changes`' `release` output: its own paths filter, which reads a
   failed filter as a change but is never true on `merge_group` or `push`),
-  or on a manual run of the `Tests` workflow, and only once the file exists.
+  or on a manual run of the `Tests` workflow, and only when the file exists.
   They delete the suite's `target/` (the job once ran out of disk), fetch
   main whole (the build refuses a commit off main's history), run
   `make program-mainnet`, which pulls the image with no secret, and upload
