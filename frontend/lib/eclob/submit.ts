@@ -36,12 +36,14 @@ export function assertWalletCanSign(walletSession: WalletSession): void {
 // No compute-budget instruction, deliberately: the wallet owns the budget.
 // A wallet that adds a priority fee (Phantom does, at signing) skips any
 // transaction that already carries a `SetComputeUnitLimit`, so setting one
-// here would cost the signer that fee. Nor is one needed: with none, the
-// runtime grants 200k CU per non-builtin instruction, shared across the
+// here would cost the signer that fee. An ordinary take needs none: without
+// it, the runtime grants 200k CU per non-builtin instruction, shared across the
 // transaction, so a two-ATA-create-plus-one-program-call transaction gets
-// 600k. Less what the two ATA creates use, that covers every take the SDK's
-// `compute_budget` docs measure — the costliest, 491,886 CU, included — and
-// a vault deposit or withdraw, which walks no book, costs far less. This path
+// 600k. Behind nine dust-quoting vaults, the worst book the SDK's
+// `compute_budget` docs measure, a swap that pays a platform fee costs up to
+// 543,814 CU on a Sell and 577,200 on a Buy, leaving the two ATA creates
+// 56,186 and 22,800. Neither is measured to be enough; an ordinary take costs
+// far less, as does a vault deposit or withdraw, which walks no book. This path
 // sends no heap-frame request either, so a take here has the default 32 KiB
 // heap.
 export async function submitInstructions({

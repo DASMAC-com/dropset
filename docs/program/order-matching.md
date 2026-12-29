@@ -228,11 +228,13 @@ design:
   than one transaction can settle gives a bounded partial fill or a clean
   soft-revert, never a heap abort at the default vault cap; a compute abort
   stays possible on a smaller budget or an unlucky key draw (see **Registry**).
-  The sizing case is the costliest take measured, a Token-2022 fee-bearing quote
-  leg behind nine hostile vaults' 144 skipped dust entries: 546,055 CU at 13
+  The sizing case is the costliest Sell measured, a Token-2022 fee-bearing quote
+  leg behind nine hostile vaults' 144 skipped dust entries: 543,814 CU at 13
   legs, under the `SWAP_COMPUTE_UNIT_LIMIT` (550k) clients send
-  (`sdk/rs/src/compute_budget.rs` lists the readings). The cap was 19 until
-  Anchor 2.0.0-rc.4 raised each leg's emit cost by about 2.7k CU.
+  (`sdk/rs/src/compute_budget.rs` lists the readings). The Buy mirror costs up
+  to 577,200 CU with a platform fee and overruns that limit, and fits it without
+  one on the test keys (see **Registry**). The cap was 19 until Anchor
+  2.0.0-rc.4 raised each leg's emit cost by about 2.7k CU.
 - **A cap change ships in order.** The cap is compiled into every client that
   quotes, the WASM build included, so no client may carry a higher cap than the
   deployed program: it would quote legs the program does not fill, which fails
@@ -452,7 +454,7 @@ transaction), measured per side:
 Dropset's own reading is identical to the same take sent directly, so the CPI
 costs only the caller's 2,013 CU. A take at `MAX_LEGS_PER_SWAP` (13 legs)
 completes under the caller on the 32 KiB default program heap, one invocation
-deeper. The capped take needs a compute budget past
+deeper. This capped take, on a book with no dust, needs a compute budget past
 the 200k default, well within the `SWAP_COMPUTE_UNIT_LIMIT` (550k) the taker bot
 and the TUI send. Sent directly, a take the book could fill only across more
 than 13 legs fails with `ExactInShortFill` and moves nothing, while `swap` on

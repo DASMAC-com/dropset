@@ -541,8 +541,10 @@ pub fn send_swap(
 /// `swap` behind the SDK's compute budget. A bare `swap` gets only 200k CU
 /// with no budget instruction, less than a take at the leg cap costs, so it
 /// leads with a [`SWAP_HEAP_FRAME_BYTES`] heap frame, which gives the take
-/// heap headroom past the default, and [`SWAP_COMPUTE_UNIT_LIMIT`], sized
-/// from the costliest measured take behind that frame.
+/// heap headroom past the default, and [`SWAP_COMPUTE_UNIT_LIMIT`], which fits
+/// the costliest take the tests pin behind that frame with no platform fee, as
+/// this one is sent. An unlucky key draw, or a Buy that pays a platform fee,
+/// can cost more (see its module docs).
 fn swap_with_compute_budget(swap: Instruction) -> [Instruction; 3] {
     [
         ComputeBudgetInstruction::request_heap_frame(SWAP_HEAP_FRAME_BYTES),
