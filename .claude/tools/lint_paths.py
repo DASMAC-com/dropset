@@ -443,6 +443,8 @@ EXCERPT_WIDTH = 200
 _STATUS_RE = re.compile(r"\.{3,}.*?(Passed|Failed|Skipped)$")
 #: pre-commit's own bookkeeping under a red hook's result line.
 _HOOK_META = ("- exit code:", "- duration:", "- files were modified by this hook")
+#: cspell's per-file progress and per-batch totals, which precede its findings.
+_PROGRESS_RE = re.compile(r"^\s*(?:\d+/\d+ \S+ [\d.]+m?s|CSpell: Files checked)")
 
 
 def failing_excerpts(output: list[str]) -> list[str]:
@@ -457,7 +459,12 @@ def failing_excerpts(output: list[str]) -> list[str]:
                 blocks.append((line[: status.start()], []))
         elif red and line.startswith("- hook id:"):
             blocks[-1] = (line.partition(":")[2].strip(), blocks[-1][1])
-        elif red and line and not line.startswith(_HOOK_META):
+        elif (
+            red
+            and line
+            and not line.startswith(_HOOK_META)
+            and not _PROGRESS_RE.match(line)
+        ):
             blocks[-1][1].append(line[:EXCERPT_WIDTH])
     digest: list[str] = []
     for hook, lines in blocks:

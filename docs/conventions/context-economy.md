@@ -422,7 +422,10 @@ cap fails.
 **At the bound, make room in the same PR.** A bounded file that would
 cross its cap makes room for the addition: move evidence or
 history to a cold sibling, compress, or split a section into a new
-bounded file. A new exception is not an option.
+bounded file. A new exception is not an option. **Prove a split** with
+`python3 .claude/tools/doc_split_check.py --original <path> <part> ...`,
+never a scratch script: it fails on a block lost, changed, reordered or
+duplicated against `origin/main`, and on a citation left dangling.
 
 **A pointer is bounded too.** A pointer (a citation in `CLAUDE.md`, a
 skill file, a shared fragment or a convention doc) to a bounded file

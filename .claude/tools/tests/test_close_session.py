@@ -38,19 +38,6 @@ TREE = "/repo/dropset/.claude/worktrees/eng-1669"
 SESSION_PID = 4242
 LOCK = f"claude session eng-1669 (pid {SESSION_PID} start Tue Oct 13 01:17:34 2026)"
 
-# `main()` clears the done-ask mark on every real call, which here would be the
-# developer's own tab.
-_CLEAR = mock.patch.object(close_session.iterm_api, "clear_done_ask")
-
-
-def setUpModule():
-    _CLEAR.start()
-
-
-def tearDownModule():
-    _CLEAR.stop()
-
-
 PORCELAIN = f"""\
 worktree {BASE}
 HEAD abc
@@ -197,11 +184,18 @@ def run_close(args=None, writer=None, alive=lambda _pid: True, **fake):
 _CARGO_HOME = mock.patch.dict(os.environ, {"CARGO_HOME": "/nonexistent-cargo-home"})
 
 
+# `main()` clears the done-ask mark on every real call, which here would be the
+# developer's own tab.
+_CLEAR = mock.patch.object(close_session.iterm_api, "clear_done_ask")
+
+
 def setUpModule():
     _CARGO_HOME.start()
+    _CLEAR.start()
 
 
 def tearDownModule():
+    _CLEAR.stop()
     _CARGO_HOME.stop()
 
 

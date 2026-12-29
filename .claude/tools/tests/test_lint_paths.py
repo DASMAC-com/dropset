@@ -327,6 +327,8 @@ class FixThenFail(unittest.TestCase):
             "- hook id: cspell\n",
             "- exit code: 1\n",
             "\n",
+            "1/2 a.md 366.67ms\n",
+            "CSpell: Files checked: 2, Issues found: 1 in 1 files.\n",
         ]
         output += [f"a.md:{i} bad\n" for i in range(10)]
         output += ["ruff.....................Passed\n", "more passing detail\n"]
