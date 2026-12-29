@@ -13,9 +13,10 @@ background), reports:
   cheaper ("Choosing between Geographic and Global cross-Region inference"),
   but the id is then Bedrock-form and no longer portable to the subscription,
   so it is its own proposal, never folded into a version bump;
-* ``not_enabled``: a proposal whose model the account is not authorized for.
-  ``models_check.py enable MODEL_ID`` accepts that model's agreement offer
-  under the admin login the operator holds in the terminal.
+* ``not_enabled``: a proposal whose model the account is not authorized for, or
+  holds no agreement for. ``models_check.py enable MODEL_ID`` accepts that
+  model's agreement offer under the admin login the operator holds in the
+  terminal.
 
 Nothing is written here: a proposal is applied only by a ticked
 ``dev_config.py set``. Standard library only; tests in
@@ -114,12 +115,14 @@ def newest(profiles: list[str], family: str, geo: str) -> str | None:
 
 
 def authorized(run: Runner, profile_id: str) -> bool:
-    """Whether the account is authorized to call the profile's model."""
+    """Whether the account is authorized to call the profile's model and holds
+    its agreement: the other two fields read as available without one."""
     model = re.sub(r"^[a-z]+\.(?=anthropic\.)", "", profile_id)
     data = _aws(run, "get-foundation-model-availability", "--model-id", model)
     return (
         data.get("authorizationStatus") == "AUTHORIZED"
         and data.get("entitlementAvailability") == "AVAILABLE"
+        and data.get("agreementAvailability", {}).get("status") == "AVAILABLE"
     )
 
 
