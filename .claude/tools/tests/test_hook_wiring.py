@@ -744,6 +744,22 @@ class EventGuardTests(RepoFixture):
         self.assertIn(self.GUARD, result["mismatched"])
         self.assertEqual(result["uncovered"][self.GUARD], ["Stop", "UserPromptSubmit"])
 
+    def test_a_path_that_resolves_to_nothing_is_misdirected(self):
+        self.COMMAND = fail_open(f"elsewhere/{self.GUARD}")
+        result = self.scan_events("UserPromptSubmit", "Stop")
+        self.assertIn(self.GUARD, result["misdirected"])
+
+    def test_a_command_without_the_fail_open_form_is_reported(self):
+        self.COMMAND = f"python3 .claude/hooks/{self.GUARD}"
+        result = self.scan_events("UserPromptSubmit", "Stop")
+        self.assertIn(self.GUARD, result["fail_closed"])
+
+    def test_the_two_events_may_sit_in_two_files(self):
+        entry = [{"hooks": [{"type": "command", "command": self.COMMAND}]}]
+        self._write("settings.json", {"hooks": {"Stop": entry}})
+        result = self.scan_events("UserPromptSubmit")
+        self.assertIn(self.GUARD, result["wired"])
+
 
 class InlineDenyRuleTests(RepoFixture):
     """The inline-code deny rules: a second tuple, reported the same way."""

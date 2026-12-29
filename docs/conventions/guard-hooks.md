@@ -58,7 +58,9 @@ three ways a committed guard stays inert:
   `worktree_edit_guard.py` under `"matcher": "Bash"` is inert. The
   private-key guard spans `Bash` and the edit tools, and the
   pointer-branch guard `Bash` and the GitHub MCP, so each is
-  `MISMATCHED` until its matchers select **all** of them.
+  `MISMATCHED` until its matchers select **all** of them. The discussion
+  hook is wired by event instead, and is `MISMATCHED` until both its events
+  carry it.
 - `MISDIRECTED` — the command's script path resolves to nothing.
 - `UNWIRED` — nothing points at it. A script merely *mentioned* in an
   argument is not wiring, so a guard disabled by commenting it into an

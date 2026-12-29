@@ -8,7 +8,7 @@ under ``.claude/scripts/`` get a separate, narrower check (see "iTerm pointer
 drift" below): their *wiring* is not inspected, only whether the deployed
 files are still links into the checkout.
 
-A guard script under ``.claude/hooks/`` does **nothing** until a ``PreToolUse``
+A guard script under ``.claude/hooks/`` does **nothing** until a hook
 entry in a settings file points at it. The scripts are committed; the wiring
 deliberately is not (``settings.json`` and ``settings.local.json`` are both
 git-ignored, per ``docs/conventions/guard-hooks.md``). That combination
@@ -120,9 +120,10 @@ ITERM_DRIFT_REASONS = {
     "dangling-link": "a link to nothing",
 }
 
-# Hook events that can point at a guard script. `PreToolUse` is the one this
-# repo's guards use, but a script wired to any event is wired — reporting a
-# `PostToolUse` hook as "unwired" would be a false positive.
+# Hook events that can point at a guard script. `PreToolUse` is the one most of
+# this repo's guards use, but a script wired to any event is wired (reporting a
+# `PostToolUse` hook as "unwired" would be a false positive), except an
+# `EXPECTED_EVENTS` guard, which needs each event listed for it.
 HOOK_EVENTS = (
     "PreToolUse",
     "PostToolUse",
@@ -589,7 +590,8 @@ def scan(repo: Path, user_settings: Path | None = None) -> dict:
     answer *is* knowable and reporting ``wired`` for it was false assurance:
 
     * ``MISMATCHED`` — a reference filed under a matcher that selects none of
-      the tools the guard inspects, so it can never fire.
+      the tools the guard inspects, so it can never fire; or an
+      :data:`EXPECTED_EVENTS` guard missing one of its events.
     * ``MISDIRECTED`` — a reference whose script path resolves to nothing.
     * ``UNWIRED`` — no reference at all (a bare mention in an argument is not
       a reference).
