@@ -163,19 +163,18 @@ entry:
 Cache entries are readable from the ref that saved them and from the default
 branch. `test.yml` runs on `push: main`, so the shared entry exists on the
 default branch and merge-queue runs restore it. `lint.yml` runs on
-`push: main` only to warm the pre-commit hook cache (see below), skipping the
-Rust toolchain and cache, and `sdk.yml` no longer saves a Rust cache at all —
-which is the second reason both read the test jobs' key instead of keeping
-their own.
+`push: main` to warm the pre-commit hook cache (see below) and to save the
+clippy leg's `rust-clippy` entry. `sdk.yml` saves no Rust cache, so it reads
+the test jobs' key.
 
 ### Only a push to main saves
 
-The rust-cache steps in `test.yml` and the toolchain save in
-`install-toolchain` save only on a push to main. Every other run restores
-those layers and never writes them. The reason is the scoping rule above. A
-merge-queue run's ref (`gh-readonly-queue/main/pr-N-<sha>`) is used once, so
-nothing reads what it saves again. A PR ref's entries are read only by that
-same PR's re-runs. Both kinds still count against the 10 GB repo limit.
+The `test` job's rust-cache step, the clippy leg's in `lint.yml` and the
+toolchain save in `install-toolchain` save only on a push to main. Every other
+run restores those layers and never writes them. The reason is the scoping rule
+above. A merge-queue run's ref (`gh-readonly-queue/main/pr-N-<sha>`) is used
+once, so nothing reads what it saves again. A PR ref's entries are read only by
+that same PR's re-runs. Both kinds still count against the 10 GB repo limit.
 
 Before this rule, every off-main run saved whenever it missed. A miss is
 exactly what follows main's entry being evicted, so the misses fed the
@@ -227,8 +226,8 @@ until the next scheduled run, so it is not used.
 
 ### One shared key for the Rust caches
 
-The `lint-rust` and `sdk` jobs and the three test jobs all name one cache key,
-the test jobs' `rust-test` one. That input **replaces** rust-cache's
+The `sdk` job, the rustdoc leg of `lint-rust` and the test jobs all name one
+cache key, the test jobs' `rust-test` one. That input **replaces** rust-cache's
 automatic job-id component, so jobs naming the same key resolve to the same
 entry instead of each storing a near-identical copy. The key names no runner
 image, so it is safe only while every job sharing it lands on the same image:
@@ -237,21 +236,33 @@ build-script and proc-macro binaries linked against a newer glibc, which fail
 to load. Keep every sharer on one `runs-on` label, and know that even one
 label can span two images while GitHub rolls `ubuntu-latest` forward.
 
-Only the three test jobs **write** that entry, and only on a push to main
-(see above). `lint-rust` and `sdk` set
-`save-if: false` and are restore-only, which is load-bearing rather than
-tidy: rust-cache skips its save whenever the restore was an exact key match,
-so the first job to finish on a fresh key decides that entry's contents for
-the whole lockfile-plus-toolchain generation. `sdk` is both the fastest job
-and the one with the thinnest dependency set, so letting it win that race
-would freeze a thin entry the program-building jobs then restore on every
-later run — slowing the critical path, which is the opposite of the point.
+Only the `test` job **writes** that entry, and only on a push to main (see
+above). Every other sharer sets `save-if: false` and is restore-only, which is
+load-bearing rather than tidy: rust-cache skips its save whenever the restore
+was an exact key match, so the first writer to finish on a fresh key decides
+that entry's contents for the whole lockfile-plus-toolchain generation. `test`
+builds the whole workspace and is the slowest, so any second writer beats it
+and freezes a thinner entry.
 
-The race is narrowed rather than removed: the three writers still contend,
-but their dependency builds are near-identical, so whichever wins, the
-stored entry is representative. Measured after the change, before the
-`lint-rust` split: all five jobs restore one `v0-rust-rust-test-…` entry
-with `full match: true`.
+That happened while four jobs wrote. `test-postgres` finished first: it
+restored the previous generation's entry, built its few crates and saved the
+result, so the test jobs' new dependencies were not stored. Each queue run then
+reported `full match: true` and still recompiled hundreds of crates, adding
+about 70 seconds to each of the three test jobs. An exact-match line in the log
+says the key matched, not that the entry holds what the job needs.
+
+One writer has one weak case. rust-cache hashes every installed Rust toolchain
+into the key, and a job that misses the Solana toolchain cache reinstalls and
+registers the platform-tools one before that step. If `test` does that on a
+push, it saves under a key the other jobs do not compute, and they go without a
+fresh entry until the next push that restores the toolchain.
+
+The clippy leg is the exception, with its own `rust-clippy` entry that it saves
+on a push to main. `cargo clippy` checks dependencies rather than building
+them, and a test build stores no check metadata, so the shared entry left it
+rechecking most of the dependency tree (dependencies were about 90% of compile
+unit-seconds in a cold local build). The second entry counts against the 10 GB
+repo limit, which the repo already runs at.
 
 This was worth doing because the duplication was measured, not suspected: on
 a single PR ref there were four entries with identical dependency hashes —
@@ -260,7 +271,7 @@ a single PR ref there were four entries with identical dependency hashes —
 per-repo limit, so entries were being evicted continuously, which is the real
 explanation for the `pre-commit` cache's roughly even hit/miss split.
 
-`test-postgres` keeps no cache of its own. It shares the `rust-test` key
+`test-postgres` keeps no cache of its own. It restores the `rust-test` entry
 (section 6, "Tests (Postgres)"), and its old `rust-postgres` entry is no
 longer saved.
 

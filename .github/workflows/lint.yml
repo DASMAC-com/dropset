@@ -55,7 +55,8 @@ jobs:
     # `lint-rust` below.
     #
     # Every step a `push` run skips carries `if: github.event_name != 'push'`.
-    # That run only warms the pre-commit hook cache (see the restore step).
+    # In this job that run only warms the pre-commit hook cache (see the restore
+    # step).
     - if: >-
         github.event_name != 'push'
       uses: >- # v1.17.0
@@ -164,13 +165,11 @@ jobs:
   # (docs/conventions/github-actions.md → "Required status checks"). Both hooks
   # are `language: system`, so `pre-commit run <hook>` installs no hook
   # environment and this job needs neither Node nor the hook cache; Python is
-  # here only for pre-commit and the hooks' `cargo_scope.py` entry. A `push`
-  # run skips the job outright, having no hook cache to warm.
+  # here only for pre-commit and the hooks' `cargo_scope.py` entry. On a
+  # `push` to main only the clippy leg does any work, to save its cache.
   lint-rust:
     env:
       CONFIG_PATH: 'cfg/pre-commit-lint.yml'
-    if: >-
-      github.event_name != 'push'
     name: 'Lint (${{ matrix.hook }})'
     permissions:
       contents: 'read'
@@ -181,8 +180,12 @@ jobs:
         actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
     # The step-level change gate (docs/ci/remote-runs-and-gates.md, "9.
     # Step-level change gates"): every step below runs only when the PR's files
-    # reach the Rust build.
+    # reach the Rust build. Skipping this step leaves `hit` empty, which skips
+    # them all: that is the rustdoc leg of a `push` run. On `pull_request` and
+    # `merge_group` it runs for both legs.
     - id: 'reach'
+      if: >-
+        github.event_name != 'push' || matrix.hook == 'clippy'
       uses: './.github/actions/reach'
       with:
         classes: 'rust'
@@ -193,57 +196,40 @@ jobs:
       with:
         cache: false
         rustflags: ''
-    # Shares the test jobs' dep-artifact cache rather than keeping a
-    # `rust-lint` key of its own. What used to keep the then-single lint job
-    # on a separate entry was the `RUST_VERSION` variable defined only in
-    # this file: rust-cache hashes environment variables matching a `RUST`
-    # prefix into its key, so that job alone computed a different hash. That
-    # variable was dead config and is gone, so the keys now coincide —
-    # measured, `full match: true` on
-    # `v0-rust-rust-test-Linux-Linux-x64-cee1353d-…`
-    # in the old lint job, sdk and the test jobs alike. Two wins: one ~0.6 GB
-    # copy per ref stops being stored, and this job — restore-only through
-    # `save-if: false` below, and never run on `push: main` — can restore one,
-    # warming merge-queue runs and the first run of every new PR.
-    # `save-if: false` makes this job a restore-only consumer of that entry,
-    # and it is load-bearing rather than tidiness. rust-cache skips its save
-    # whenever the restore was an exact key match, so the FIRST job to finish
-    # on a fresh key decides the entry's contents for that whole
-    # lockfile-plus-toolchain generation. This job and sdk carry thinner
-    # dependency sets than the three test jobs, so letting either win that
-    # race would freeze a thin entry that the program-building jobs then
-    # restore on every later run — making the critical path slower, which is
-    # the opposite of the point. Only the test jobs write; lint-rust and sdk
-    # read.
+    # Each leg restores a different dependency cache. Both keys carry the
+    # lockfile and toolchain hashes rust-cache adds.
     #
-    # The key names no image (`runner.os` reads `Linux` on every Ubuntu one),
-    # which is safe only while every job sharing it lands on the same runner
-    # image. A reader on a release older than the writer's would restore
-    # build-script and proc-macro binaries linked against a newer glibc,
-    # which fail to load with an error that does not point at the cache. So
-    # keep every sharer on one `runs-on` label, and know that even one label
-    # can span two images while GitHub rolls `ubuntu-latest` forward.
+    # Clippy has its own, `rust-clippy`, which only this leg saves, and only on
+    # a push to main. `cargo clippy` checks dependencies rather than building
+    # them, and a test build stores no check metadata, so the test jobs' entry
+    # leaves clippy rechecking most of the dependency tree. In a cold local
+    # build, dependencies were about 90% of compile unit-seconds.
     #
-    # A corollary worth stating, because it has been missed before: while
-    # `save-if: false` stands below, every save-side rust-cache input here is
-    # inert, `cache-on-failure` included. That covers `cache-workspace-crates`,
-    # which was proposed here to hand clippy back its workspace artifacts: it
-    # governs what a save prunes, and this job never saves. Setting it on the
-    # three test jobs that share this key does not help either: `cargo clippy`
-    # sets `RUSTC_WORKSPACE_WRAPPER`, which enters the fingerprint of workspace
-    # members but not of dependencies — the same asymmetry that makes deps
-    # reusable across build and clippy in the first place — so clippy cannot
-    # reuse workspace artifacts a test job compiled. Caching clippy's own would
-    # need this job to save under a key of its own from a default-branch run
-    # that compiles the workspace, which no run of this workflow does.
+    # Rustdoc reads the test jobs' `rust-test` entry and never writes it:
+    # rust-cache skips its save on an exact key match, so the first writer to
+    # finish on a fresh key decides the entry's contents for the whole
+    # lockfile-plus-toolchain generation. Only the `Tests` job writes it.
+    #
+    # Neither key names an image (`runner.os` reads `Linux` on every Ubuntu
+    # one), which is safe only while every job sharing a key lands on the same
+    # runner image. A reader on a release older than the writer's would restore
+    # build-script and proc-macro binaries linked against a newer glibc, which
+    # fail to load with an error that does not point at the cache. So keep
+    # every sharer on one `runs-on` label, and know that even one label can
+    # span two images while GitHub rolls `ubuntu-latest` forward.
     - if: |
         steps.reach.outputs.hit == 'true'
       uses: >- # v2.9.3
         Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      # No `cache-on-failure`: a failed run would save whatever it had reached,
+      # and the exact key match would then keep that entry for the generation.
       with:
-        cache-on-failure: true
-        save-if: false
-        shared-key: 'rust-test-${{ runner.os }}'
+        save-if: >-
+          ${{ matrix.hook == 'clippy' && github.event_name == 'push'
+          && github.ref == 'refs/heads/main' }}
+        shared-key: >-
+          ${{ matrix.hook == 'clippy' && 'rust-clippy' || 'rust-test'
+          }}-${{ runner.os }}
     - if: |
         steps.reach.outputs.hit == 'true'
       uses: >- # v6.3.0
