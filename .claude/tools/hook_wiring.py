@@ -553,6 +553,10 @@ def iterm_drift(repo: Path, scripts_dir: Path, autolaunch_dir: Path) -> dict:
     return {"deployed": True, "drift": dict(sorted(drift.items()))}
 
 
+def _alternatives(matcher: str | None) -> list[str]:
+    return matcher.split("|") if matcher else []
+
+
 def _scan_event_guard(repo: Path, script: str, loaded: dict[str, dict]) -> dict:
     """Where an :data:`EVENT_GUARDS` guard is referenced, event by event.
 
@@ -561,7 +565,9 @@ def _scan_event_guard(repo: Path, script: str, loaded: dict[str, dict]) -> dict:
     leaves part of that event's expected one out.
     """
     expected = EVENT_GUARDS[script][0]
-    ok, bad_path, stray, closed, covered = set(), set(), set(), set(), set()
+    ok, bad_path, stray, closed = set(), set(), set(), set()
+    # Per event, the matcher alternatives the entries select between them.
+    covered: dict[str, set[str]] = {}
     for source, data in loaded.items():
         for event in HOOK_EVENTS:
             for matcher, command in iter_hook_entries(data, (event,)):
@@ -570,25 +576,30 @@ def _scan_event_guard(repo: Path, script: str, loaded: dict[str, dict]) -> dict:
                     continue
                 if not fails_open(command, token):
                     closed.add(source)
-                wanted = expected.get(event)
-                if event not in expected or (
-                    wanted
-                    and not all(
-                        matcher_selects(matcher, [t]) for t in wanted.split("|")
-                    )
-                ):
+                wanted = _alternatives(expected.get(event))
+                hit = {t for t in wanted if matcher_selects(matcher, [t])}
+                if event not in expected or (wanted and not hit):
                     stray.add(source)
                 elif path_status(token, repo) == "missing":
                     bad_path.add(source)
                 else:
                     ok.add(source)
-                    covered.add(event)
+                    covered.setdefault(event, set()).update(hit)
+    missing, matchers = [], {}
+    for event, matcher in expected.items():
+        wanted = _alternatives(matcher)
+        left = [t for t in wanted if t not in covered.get(event, ())]
+        if event not in covered or left:
+            missing.append(event)
+            if wanted:
+                matchers[event] = "|".join(left)
     return {
         "ok": sorted(ok),
         "bad_path": sorted(bad_path),
         "stray": sorted(stray),
         "closed": sorted(closed),
-        "missing": sorted(set(expected) - covered),
+        "missing": sorted(missing),
+        "matchers": matchers,
     }
 
 
@@ -641,6 +652,7 @@ def scan(repo: Path, user_settings: Path | None = None) -> dict:
     misdirected: dict[str, list[str]] = {}
     unwired: list[str] = []
     uncovered: dict[str, list[str]] = {}
+    uncovered_matchers: dict[str, dict[str, str]] = {}
     fail_closed: dict[str, list[str]] = {}
 
     for script in committed_hooks(repo):
@@ -652,6 +664,7 @@ def scan(repo: Path, user_settings: Path | None = None) -> dict:
                 wired[script] = found["ok"]
                 continue
             uncovered[script] = found["missing"]
+            uncovered_matchers[script] = found["matchers"]
             if found["bad_path"]:
                 misdirected[script] = found["bad_path"]
             elif found["ok"] or found["stray"]:
@@ -715,6 +728,7 @@ def scan(repo: Path, user_settings: Path | None = None) -> dict:
         "misdirected": misdirected,
         "unwired": unwired,
         "uncovered": uncovered,
+        "uncovered_matchers": uncovered_matchers,
         "fail_closed": fail_closed,
         "deny_missing": deny_missing,
         "inline_deny_missing": inline_deny_missing,

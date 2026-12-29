@@ -218,6 +218,21 @@ class EventGuardTests(Fixture):
         self.write(self.shared, {"hooks": {e: [v] for e, v in entries.items()}})
         scan = hook_wiring.scan(self.repo, self.user)
         self.assertEqual(scan["uncovered"][script], ["SessionStart"])
+        startup_fixes.wire(self.repo, self.user, [script])
+        first, added = self.read(self.shared)["hooks"]["SessionStart"]
+        self.assertEqual(added["matcher"], "resume|compact")
+
+    def test_split_matchers_cover_an_event_between_them(self):
+        script = "cycle_due.py"
+        (self.repo / ".claude" / "hooks" / script).write_text("", encoding="utf-8")
+        entries = startup_fixes.guard_entries(script)
+        hooks = {e: [v] for e, v in entries.items()}
+        start = entries["SessionStart"]
+        hooks["SessionStart"] = [
+            {**start, "matcher": m} for m in ("startup", "resume|compact")
+        ]
+        self.write(self.shared, {"hooks": hooks})
+        self.assertIn(script, hook_wiring.scan(self.repo, self.user)["wired"])
 
     def test_every_committed_hook_has_an_entry_to_write(self):
         # An inert hook with none would be offered as a fix that `wire` refuses.

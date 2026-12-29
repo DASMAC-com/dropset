@@ -85,17 +85,23 @@ QUIET_FAIL_OPEN = (
 QUIET_GUARDS = frozenset({"cycle_due.py"})
 
 
-def guard_entries(script: str, missing: list[str] | None = None) -> dict | None:
+def guard_entries(
+    script: str,
+    missing: list[str] | None = None,
+    matchers: dict[str, str] | None = None,
+) -> dict | None:
     """The documented entry per hook event for ``script``, or ``None`` when
     neither its tool set nor its event set is known. An event guard gets an
-    entry for each of the ``missing`` events (default: all)."""
+    entry for each of the ``missing`` events (default: all), its matcher cut to
+    the part ``matchers`` says nothing covers, so no source runs it twice."""
     form = QUIET_FAIL_OPEN if script in QUIET_GUARDS else FAIL_OPEN
     hook = {"type": "command", "command": form.format(s=script)}
     if script in hook_wiring.EVENT_GUARDS:
         events, hook["timeout"] = hook_wiring.EVENT_GUARDS[script]
+        wanted = {**events, **(matchers or {})}
         return {
             event: {**({"matcher": matcher} if matcher else {}), "hooks": [dict(hook)]}
-            for event, matcher in events.items()
+            for event, matcher in wanted.items()
             if not missing or event in missing
         }
     tools = hook_wiring.EXPECTED_TOOLS.get(script)
@@ -119,7 +125,11 @@ def guard_items(scan: dict, repo: Path) -> list[dict]:
         for script in sorted(named):
             sources = named[script] if isinstance(named, dict) else []
             source = sources[0] if sources else default
-            entries = guard_entries(script, scan["uncovered"].get(script))
+            entries = guard_entries(
+                script,
+                scan["uncovered"].get(script),
+                scan["uncovered_matchers"].get(script),
+            )
             items.append(
                 {
                     "script": script,

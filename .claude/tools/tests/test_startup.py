@@ -1661,6 +1661,21 @@ class PassTests(unittest.TestCase):
         for step in self.GUARD["ceiling"]["steps"]:
             self.assertIn(step, words)
 
+    def test_offered_rates_reach_the_row_and_by_hand_says_what_is_left(self):
+        offers = {"claude-new-2": {"day": "2026-10-06", "rates": {"input": 5.0}}}
+        base = {"flagged": True, "line": "l", "models": ["claude-dear-1"]}
+        cases = (
+            ({"short": [], "none": {}}, False),
+            ({"short": ["TokenRateOutput"], "none": {}}, True),
+            ({"short": [], "none": {"claude-new-3": "no billed day"}}, True),
+        )
+        for extra, by_hand in cases:
+            guard = {**self.GUARD, "ceiling": {**base, "offers": offers, **extra}}
+            _, ceiling = self._guard_steps(1, guard)
+            self.assertEqual(
+                (ceiling["offers"], ceiling["by_hand"]), (offers, by_hand), extra
+            )
+
     def test_a_ceiling_at_the_dearest_model_is_clean(self):
         guard = {
             **self.GUARD,

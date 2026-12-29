@@ -1189,6 +1189,34 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(report["ceiling"]["short"], ["TokenRateCacheWrite"])
         self.assertIn("TokenRateCacheWrite 12.5 (now 3.75)", report["ceiling"]["steps"])
 
+    def test_guard_offers_unrated_models_from_the_settled_day(self) -> None:
+        found = {"offers": {}, "none": {"claude-new-2": "no billed day"}}
+        out = io.StringIO()
+        with (
+            rates_fixture.rates(_GUARD_RATES),
+            mock.patch.object(
+                fc,
+                "configured_models",
+                return_value={"executor": "claude-dear-1", "helper": "claude-new-2"},
+            ),
+            mock.patch.object(fc, "aws", return_value=_STACK),
+            mock.patch.object(fc, "fetch_estimate", return_value={"2026-10-14": 1.0}),
+            mock.patch.object(fc, "fetch_billed", return_value={"2026-10-14": {}}),
+            mock.patch.object(fc, "billed_rates", return_value=found) as offered,
+            contextlib.redirect_stdout(out),
+        ):
+            fc.guard_main("2026-10-14", True, True)
+        # D-1 is still settling, and the priced model is not asked about.
+        offered.assert_called_once_with(["claude-new-2"], "2026-10-13")
+        line = json.loads(out.getvalue())["ceiling"]["line"]
+        self.assertIn("no rates to offer for claude-new-2: no billed day", line)
+
+    def test_a_failed_bill_read_is_every_models_reason(self) -> None:
+        with mock.patch.object(fc, "fetch_billed", side_effect=fc.AwsError("expired")):
+            found = fc.billed_rates(["claude-new-2"], "2026-10-14")
+        self.assertEqual(found["offers"], {})
+        self.assertIn("expired", found["none"]["claude-new-2"])
+
     def test_guard_exits_two_on_an_aws_error(self) -> None:
         err = io.StringIO()
         with (
