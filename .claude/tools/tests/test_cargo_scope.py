@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 from unittest import mock
 
 import cargo_scope as cs
@@ -285,6 +287,19 @@ class Main(Fixture):
             out.getvalue().strip(), "cargo clippy --all-targets -- -D warnings"
         )
 
+    def test_the_clippy_config_alone_lints_the_workspace(self):
+        self.assertEqual(
+            self.run_main("clippy", "--print", "clippy.toml"),
+            (0, "cargo clippy --all-targets -- -D warnings"),
+        )
+        # Beside one crate's source it still widens past that crate.
+        self.assertEqual(
+            self.run_main("clippy", "--print", "util/src/lib.rs", "clippy.toml"),
+            (0, "cargo clippy --all-targets -- -D warnings"),
+        )
+        # rustdoc does not read it.
+        self.assertEqual(self.run_main("doc", "--print", "clippy.toml"), (0, ""))
+
     def test_absolute_path_inside_root_is_made_relative(self):
         path = os.path.join(self.root, "util/src/lib.rs")
         code, shown = self.run_main("doc", "--print", path)
@@ -369,6 +384,23 @@ GRAPH_FIXTURES = {
     "vectors": ["sdk/tests/replay.rs"],
     "scratch.json": ["scratch/tests/read.rs"],
 }
+
+
+class ClippyHookSelection(unittest.TestCase):
+    """The real hook entry: the tool only widens a file pre-commit hands it."""
+
+    def test_the_hook_selects_rust_files_and_the_root_config(self):
+        config = Path(__file__).parents[3] / "cfg/pre-commit-lint.yml"
+        found = re.search(
+            r"cargo_scope\.py clippy'\n\s+files: '([^']+)'",
+            config.read_text(encoding="utf-8"),
+        )
+        self.assertIsNotNone(found)
+        pattern = re.compile(found.group(1))
+        for path in ("clippy.toml", "util/src/lib.rs"):
+            with self.subTest(path=path):
+                self.assertRegex(path, pattern)
+        self.assertNotRegex("README.md", pattern)
 
 
 class GraphFixture(Fixture):

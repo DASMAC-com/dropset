@@ -36,8 +36,10 @@ build does:
 * **A gap degrades to the full sweep.** A Rust file with no owning
   ``[package]`` (a workspace-level file), one outside a workspace member, or a
   ``cargo metadata`` that fails, maps to the whole workspace.
-* **No Rust file ⇒ nothing runs.** ``types: rust`` already arranges that; the
-  tool exits 0 on an empty set too, for a caller that is not pre-commit.
+* **No Rust file ⇒ nothing runs**, except that the root ``clippy.toml``
+  runs ``clippy`` over the workspace. The hooks' own file selection already
+  arranges that; the tool exits 0 on an empty set too, for a caller that is
+  not pre-commit.
 
 The hooks set ``require_serial: true``: pre-commit otherwise splits a file list
 into parallel chunks, which would race two cargo builds on one lock. Serial
@@ -117,6 +119,7 @@ WORKSPACE = None
 # manifest is virtual, so a bare `cargo clippy` already covers every member;
 # `cargo doc` needs `--workspace` spelled out.
 CLIPPY_LINTS = ["--", "-D", "warnings"]
+CLIPPY_CONFIG = "clippy.toml"
 WORKSPACE_CMDS = {
     "clippy": ["cargo", "clippy", "--all-targets", *CLIPPY_LINTS],
     "doc": ["cargo", "doc", "--no-deps", "--workspace"],
@@ -496,7 +499,8 @@ def run_tests(hook: str, files: list[str], root: str, show: bool) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Run clippy or rustdoc over only the crates owning FILES "
-        "(the whole workspace when FILES is every tracked Rust file); or run "
+        "(the whole workspace when FILES is every tracked Rust file, or for "
+        "clippy includes the root clippy.toml); or run "
         "`cargo test` over, or print, the crates FILES affect.",
     )
     parser.add_argument("hook", choices=sorted([*WORKSPACE_CMDS, "affected"]))
@@ -527,7 +531,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.hook in ("test", "affected"):
         return run_tests(args.hook, files, root, args.print)
 
-    packages = packages_for(files, root)
+    # The root clippy config belongs to no crate and can move any crate's
+    # result, so it widens `clippy` to the workspace.
+    if args.hook == "clippy" and CLIPPY_CONFIG in map(os.path.normpath, files):
+        packages = WORKSPACE
+    else:
+        packages = packages_for(files, root)
     if packages == []:
         return 0
     features = None

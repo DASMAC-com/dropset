@@ -417,8 +417,9 @@ def touches_ci_code(paths) -> bool:
 #: Note this is deliberately NOT "Rust source" — a Rust suite's result also moves
 #: with the DATA it reads, and a source-only list would license skipping the one
 #: suite such a diff can break. The migration fence tests are Rust tests whose
-#: input is `.sql`; the conformance gate replays committed vector JSON; and cargo
-#: consumes `.cargo/config.toml` on every invocation.
+#: input is `.sql`; the conformance gate replays committed vector JSON; cargo
+#: consumes `.cargo/config.toml` on every invocation; and the root
+#: `clippy.toml` moves the clippy result.
 RUST_REACHABLE = (
     "**/*.rs",
     "**/Cargo.toml",
@@ -431,6 +432,7 @@ RUST_REACHABLE = (
     "**/migrations/**",
     "sdk/conformance/**",
     ".cargo/config.toml",
+    "clippy.toml",
 )
 
 
