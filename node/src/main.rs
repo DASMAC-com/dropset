@@ -30,8 +30,9 @@
 //! and exits 0 when one does; 1 when none does or the client cannot start;
 //! 2 on a setting error; 3 on an address that is not a Solana one.
 //! `dropset-node capture-fixture <pool> <directory>` reads the same two
-//! settings, writes one Orca pool's test fixture and exits 0, or 1 when the
-//! capture failed. Every exit status is a variant of `exit::Exit`.
+//! settings, writes one Orca pool's test fixture and exits 0; 1 when the
+//! capture failed; 2 on a setting error; 3 on wrong arguments or a directory
+//! that exists. Every exit status is a variant of `exit::Exit`.
 
 // The supervisor restarts a task that panicked only because the panic
 // unwinds into the task's join; aborting would end the whole node. A test
@@ -44,10 +45,10 @@ compile_error!(
      makes impossible"
 );
 
+mod capture;
 // Scaffolding: the manifest loader writes the cost board, but the fee and
 // chain tasks that also write it and the quote that reads it are not built
 // yet. The first of those builds removes this.
-mod capture;
 #[cfg_attr(
     not(test),
     expect(
@@ -415,9 +416,12 @@ fn status_exit(verdict: db::Verdict) -> ExitCode {
     }
 }
 
+/// What a command over Solana's RPC list does with the client, once it is up.
+type SolanaBody<'a> = &'a dyn Fn(&solana::SolanaRpc<'_>, &tokio::runtime::Runtime) -> ExitCode;
+
 /// A command over Solana's RPC list: loads only that list and its rate
 /// limit, builds a one-thread runtime and the client, and hands `body` both.
-fn solana_command(name: &str, body: capture::Body<'_>) -> ExitCode {
+fn solana_command(name: &str, body: SolanaBody<'_>) -> ExitCode {
     let (endpoints, rps) = match settings::solana_rpc_from_env(settings::env::snapshot()) {
         Ok(found) => found,
         Err(errors) => {

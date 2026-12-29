@@ -25,7 +25,8 @@ use crate::orca::accounts::{
 };
 use crate::orca::arrays::{program_starts, HeldSet};
 use crate::orca::chain::{clock, mint, ChainClock, MintAccount};
-use crate::solana::{Account, RpcError, Simulated, SolanaRpc, TokenBalance};
+use crate::orca::OUT_OF_ARRAYS;
+use crate::solana::{Account, RpcError, Simulated, SolanaRpc, TokenBalance, MAX_ACCOUNTS};
 use sizes::Depth;
 use transaction::{swap, unsigned, SWAP_PLACE};
 
@@ -37,10 +38,6 @@ const USAGE: &str = "usage: dropset-node capture-fixture <pool> <directory> \
 const CLOCK: Pubkey = Pubkey::from_str_const("SysvarC1ock11111111111111111111111111111111");
 const MEMO: Pubkey = Pubkey::from_str_const("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const SYSTEM: Pubkey = Pubkey::new_from_array([0; 32]);
-
-/// The program's `TickArraySequenceInvalidIndex`: the swap ran past the
-/// three arrays it was given.
-pub const OUT_OF_ARRAYS: u64 = 6038;
 
 /// How many of the pool's recent transactions are searched for holders.
 const HISTORY: usize = 40;
@@ -81,7 +78,10 @@ fn args(words: &[String]) -> Option<Args> {
 }
 
 /// Captures and writes one fixture, or prints why not.
-pub fn run(words: &[String], solana: impl FnOnce(&str, Body<'_>) -> ExitCode) -> ExitCode {
+pub fn run(
+    words: &[String],
+    solana: impl FnOnce(&str, crate::SolanaBody<'_>) -> ExitCode,
+) -> ExitCode {
     let Some(args) = args(words) else {
         eprintln!("{NAME}: {USAGE}");
         return Exit::Usage.into();
@@ -110,9 +110,6 @@ pub fn run(words: &[String], solana: impl FnOnce(&str, Body<'_>) -> ExitCode) ->
         },
     )
 }
-
-/// What a command does with the Solana client, once it is up.
-pub type Body<'a> = &'a dyn Fn(&SolanaRpc<'_>, &tokio::runtime::Runtime) -> ExitCode;
 
 /// A finished capture: each account's file and bytes, and `capture.json`.
 struct Fixture {
@@ -330,9 +327,9 @@ async fn setup(rpc: &SolanaRpc<'_>, args: &Args) -> Result<(Setup, Whirlpool), S
 }
 
 /// A holder of each token and a wallet to pay the simulated fee, from the
-/// pool's recent transactions: the token account holding most of a mint
-/// after one of them, the pool's own vaults aside, unless `--holder` names
-/// one. A holder need not be a wallet, since no signature is checked.
+/// pool's recent transactions: of the token accounts in them, the one that
+/// holds most of a mint now, the pool's own vaults aside, unless `--holder`
+/// names one. A holder need not be a wallet, since no signature is checked.
 async fn parties(
     rpc: &SolanaRpc<'_>,
     args: &Args,
@@ -357,14 +354,13 @@ async fn parties(
     }
     payers.sort_unstable();
     payers.dedup();
-    let named = args.holders.len();
     let mut seen = std::collections::HashSet::new();
     candidates.retain(|candidate| seen.insert(*candidate));
 
     let mut best: [Option<Holder>; 2] = [None, None];
-    for (batch, accounts) in candidates.chunks(100).enumerate() {
+    for accounts in candidates.chunks(MAX_ACCOUNTS) {
         let read = rpc.read_since(accounts, 0).await.map_err(failed)?;
-        for (place, (at, account)) in read.accounts.iter().enumerate() {
+        for (at, account) in &read.accounts {
             let Some((mint, owner, amount)) = account.as_ref().and_then(token_account) else {
                 continue;
             };
@@ -374,7 +370,7 @@ async fn parties(
                 mint if mint == pool.token_mint_b => 1,
                 _ => continue,
             };
-            let given = batch == 0 && place < named;
+            let given = args.names(&at);
             let taken = best[side]
                 .as_ref()
                 .is_some_and(|held| held.amount >= amount || args.names(&held.account));
@@ -391,7 +387,7 @@ async fn parties(
         return Err("no holder of both tokens in the pool's history; name one".to_owned());
     };
 
-    payers.truncate(100);
+    payers.truncate(MAX_ACCOUNTS);
     let read = rpc.read_since(&payers, 0).await.map_err(failed)?;
     let payer = read.accounts.iter().find(|(_, account)| {
         account.as_ref().is_some_and(|account| {
@@ -710,5 +706,57 @@ mod tests {
         ] {
             assert_eq!(args(&words(&bad)), None, "{bad}");
         }
+    }
+    /// A read of the captured EURC/USDC pool, as two accounts' bytes.
+    fn frame() -> Frame {
+        let held = crate::orca::captured::load("eurc-usdc");
+        let raw = |name: &str, bytes: &[u8]| {
+            let bytes = (!bytes.is_empty()).then(|| bytes.to_vec());
+            (name.to_owned(), held.address, bytes)
+        };
+        Frame {
+            slot: 1,
+            raw: vec![
+                raw("pool.bin", &[1]),
+                raw("array_0.bin", &[]),
+                raw("oracle.bin", &[1]),
+                raw("mint_a.bin", &[1]),
+                raw("clock.bin", &[1]),
+            ],
+            pool: held.pool.clone(),
+            arrays: Vec::new(),
+            mints: [held.mint_a.account, held.mint_b.account],
+            clock: held.clock,
+        }
+    }
+
+    #[test]
+    fn a_capture_is_kept_only_when_nothing_a_swap_reads_moved() {
+        let before = frame();
+        for (place, named) in [
+            (0, Some("pool.bin")),
+            (1, Some("array_0.bin")),
+            (2, Some("oracle.bin")),
+            // A mint's supply and the clock move with no swap in the pool.
+            (3, None),
+            (4, None),
+        ] {
+            let mut after = frame();
+            after.raw[place].2 = Some(vec![2]);
+            let what = changed(&before, &after);
+            match named {
+                Some(named) => assert!(what.unwrap().starts_with(named)),
+                None => assert_eq!(what, None, "{place}"),
+            }
+        }
+        let mut after = frame();
+        after.mints[1].decimals += 1;
+        assert!(changed(&before, &after).is_some());
+        let mut after = frame();
+        after.clock.epoch += 1;
+        assert!(changed(&before, &after).is_some());
+        let mut after = frame();
+        after.clock.slot += 1;
+        assert_eq!(changed(&before, &after), None);
     }
 }

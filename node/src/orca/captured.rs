@@ -16,8 +16,9 @@ use solana_pubkey::Pubkey;
 use super::accounts;
 use super::arrays::{shifted, ArrayState, HeldArray, HeldSet};
 use super::chain;
+use super::snapshot::quote::PAST_REACH;
 use super::snapshot::{fee_in, ArrayPart, MintPart, WhirlpoolParts, WhirlpoolSnapshot};
-use crate::capture::OUT_OF_ARRAYS;
+use super::OUT_OF_ARRAYS;
 use crate::model::{
     Amount, ChainCosts, CostState, Costs, Mark, MarketId, QuoteError, QuoteRequest, Side,
     Specified, StateVersion, UnixMicros,
@@ -59,8 +60,8 @@ pub struct Captured {
     pub address: Pubkey,
     pub pool: Whirlpool,
     pub arrays: Vec<ArrayPart>,
-    /// Whether any held array has the dynamic layout.
-    pub dynamic: bool,
+    /// The starts of the arrays with the dynamic layout.
+    pub dynamic: Vec<i32>,
     pub oracle: Option<OracleFacade>,
     pub mint_a: MintPart,
     pub mint_b: MintPart,
@@ -117,7 +118,7 @@ pub fn load(name: &str) -> Captured {
         std::fs::read(at.join(file)).unwrap_or_else(|error| panic!("{name}/{file}: {error}"))
     };
     let capture: Value = serde_json::from_slice(&read("capture.json")).expect("JSON");
-    let mut dynamic = false;
+    let mut dynamic = Vec::new();
     let arrays = capture["arrays"]
         .as_array()
         .expect("arrays")
@@ -127,7 +128,9 @@ pub fn load(name: &str) -> Captured {
             let (state, pool) = match array["state"].as_str() {
                 Some("present") => {
                     let bytes = read(&format!("array_{start}.bin"));
-                    dynamic |= bytes.starts_with(&DYNAMIC);
+                    if bytes.starts_with(&DYNAMIC) {
+                        dynamic.push(start);
+                    }
                     let account = accounts::tick_array(&bytes).expect("a tick array");
                     (
                         ArrayState::Present(Arc::new(account.array)),
@@ -255,7 +258,7 @@ fn every_quote_equals_the_chains_swap_to_the_unit() {
                         (quote.amount_in, quote.amount_out)
                             == (Amount(amount_in.into()), Amount(amount_out.into()))
                     }
-                    (Err(QuoteError::Unsupported(_)), Err(code)) => code == OUT_OF_ARRAYS,
+                    (Err(QuoteError::Unsupported(PAST_REACH)), Err(code)) => code == OUT_OF_ARRAYS,
                     _ => false,
                 };
                 if !same {
@@ -287,9 +290,10 @@ fn every_capture_has_the_sizes_the_test_needs() {
     }
 }
 
-/// The first list's two pools are swapped across no tick and one, each way,
-/// and EURC/USDC across several. TGBP/USDC has only one initialized tick
-/// within the program's reach on either side.
+/// The two followed pools, EURC/USDC and TGBP/USDC, are swapped across no
+/// tick and one, each way, and EURC/USDC across several. TGBP/USDC has only
+/// one initialized tick within the program's reach on either side. The other
+/// pools are held to their own case instead, whatever ticks they have.
 #[test]
 fn the_listed_pools_cross_no_tick_one_and_several() {
     for (name, most) in [("eurc-usdc", 2..), ("tgbp-usdc", 1..)] {
@@ -342,6 +346,7 @@ fn a_traded_event_states_its_amounts_before_transfer_fees() {
 fn each_special_case_is_in_its_fixture() {
     let adaptive = load("adaptive-fee");
     let oracle = adaptive.oracle.expect("an oracle");
+    assert!(oracle.adaptive_fee_constants.adaptive_fee_control_factor > 0);
     let group = i32::from(oracle.adaptive_fee_constants.tick_group_size);
     let start = adaptive.pool.tick_current_index.div_euclid(group);
     for a_to_b in [true, false] {
@@ -357,7 +362,16 @@ fn each_special_case_is_in_its_fixture() {
     let fees = [fee(taxed.mint_a), fee(taxed.mint_b)];
     assert!(fees.into_iter().flatten().any(|fee| fee.fee_bps > 0));
 
-    assert!(load("dynamic-array").dynamic);
+    let dynamic = load("dynamic-array");
+    let width = i32::from(dynamic.pool.tick_spacing) * 88;
+    for a_to_b in [true, false] {
+        // Across initialized ticks, to an end inside a dynamic array.
+        let read = dynamic.filled(a_to_b, true).any(|swap| {
+            let end = swap.end_tick.unwrap().div_euclid(width) * width;
+            swap.crossed > Some(0) && dynamic.dynamic.contains(&end)
+        });
+        assert!(read, "a swap uses a dynamic array, a_to_b={a_to_b}");
+    }
 
     let at_end = load("shifted");
     let (tick, spacing) = (at_end.pool.tick_current_index, at_end.pool.tick_spacing);

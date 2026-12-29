@@ -3,7 +3,9 @@
 //! limit per provider host (`docs/node/solana.md`, "The Solana RPC
 //! client"). Account reads for a sync ([`SolanaRpc::read_accounts`]), the
 //! three finalized history reads, and the probe that checks an entry serves
-//! the history back to a program's first transaction.
+//! the history back to a program's first transaction. The fixture capture's
+//! two calls, a read no older than a slot and a simulated transaction, are
+//! beside them (`simulate`).
 //!
 //! Beside it, the Geyser stream's pure layer, with no network code: the
 //! types a subscriber is handed (`events`), and the request merge and the
@@ -46,7 +48,7 @@ use crate::manifest::Address;
 use crate::model::UnixMicros;
 
 pub use probe::{probe, Verdict};
-pub use rpc::SolanaRpc;
+pub use rpc::{SolanaRpc, MAX_ACCOUNTS};
 pub use simulate::{Refusal, Simulated};
 
 /// A transaction's signature, the 64 bytes its base58 text decodes to.
