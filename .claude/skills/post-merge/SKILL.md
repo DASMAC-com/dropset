@@ -136,8 +136,12 @@ the auditor's purge ask).
 
    ```sh
    python3 .claude/tools/close_session.py --state Done \
-     --leftovers-file <scratch>/leftovers.json --dry-run --mark-done-ask
+     --leftovers-file <scratch>/leftovers.json --dry-run --mark-done-ask \
+     --checklist "<state>" --tree "<state>" --issue-state "<state as read>" \
+     --verdict-file <wait-for-queue-<pr>.json>
    ```
+
+   Omit `--verdict-file` where there is no queue verdict.
 
    A clean dry run also marks the tab as asking the Done question, so it is
    the last call before the ask (a re-run for a null `brief` re-marks; a
@@ -150,56 +154,41 @@ the auditor's purge ask).
    `CLAUDE_SESSION_ID`, so there is no `printenv` turn; pass
    `--session-id <uuid>` only when `session-metrics` had to derive it.
 
-   Then, **in the same turn as the ask**, so the operator answers with
-   the figure in front of them: the close summary, which a tool prints
-   and you relay **unchanged**, never a sentence of your own — one fixed
-   first line (the issue, its PR, the merge count from the queue verdict's
+   Then, **in the same turn as the ask**, so the operator answers with the
+   figure in front of them: the dry run's `summary`, the close summary, which
+   you relay **unchanged**, never a sentence of your own — one fixed first line
+   (the issue, its PR, the merge count from the queue verdict's
    `todays_merge_count`, the state), then one bullet each for the checklist,
-   leftovers, notifications, tree and metrics, a bullet with nothing to say
-   kept and saying none:
-
-   ```sh
-   python3 .claude/tools/close_summary.py --issue ENG-### --pr <number> \
-     --state "<state as read>" --verdict-file <wait-for-queue-<pr>.json> \
-     --leftovers-file <scratch>/leftovers.json \
-     --checklist "<state>" --tree "<state>" --metrics captured
-   ```
-
-   Add `--outcome closed` for a PR closed unmerged; omit `--pr` for a
-   session with no PR. Either ending prints its own first line and **no
-   merge count**. Then its `brief`
-   block verbatim (already markdown; never fence it), and last the
-   `Session account` block
-   (`/session-metrics` step 3), written unprompted. The figure excludes
-   that turn and the close call after it, which the close's cost line
-   and the exit print count. Ask via
-   `AskUserQuestion`, the tab already marked by the dry run (the close
-   call clears the mark; on **"Not yet"**, which makes none, run
-   `python3 .claude/tools/iterm_api.py done-clear`) —
-   *"N leftovers disposed, metrics captured —
-   move it and mark it Done? Either yes ends this session; removing
-   the worktree also ends its shell."* — with **"Mark Done and remove the
-   worktree (Recommended)"**, **"Mark Done, keep the worktree"** and
-   **"Not yet"**. Only this approval moves the issue to Done, and the
-   question is the last word: nothing is recited after it.
+   leftovers, notifications, tree and metrics, a bullet with nothing to say kept
+   and saying none. A PR closed unmerged, or a session with no PR, gets its own
+   first line and **no merge count**. Then the dry run's `brief` block verbatim
+   (already markdown; never fence it), and last the `Session account` block
+   (`/session-metrics` step 3), written unprompted. The figure excludes that
+   turn and the close call after it, which the close's cost line and the exit
+   print count. Ask via `AskUserQuestion`, the tab already marked by the dry
+   run (the close call clears the mark; on **"Not yet"**, which makes none, run
+   `python3 .claude/tools/iterm_api.py done-clear`) — *"N leftovers disposed,
+   metrics captured — move it and mark it Done? Either yes ends this session;
+   removing the worktree also ends its shell."* — with **"Mark Done and remove
+   the worktree (Recommended)"**, **"Mark Done, keep the worktree"** and **"Not
+   yet"**. Only this approval moves the issue to Done, and the question is the
+   last word: nothing is recited after it.
 
 ## The close
 
-Either yes runs one tool as the session's **last** tool call — the
-same command without `--dry-run`, plus `--keep-worktree` for the
-second option and `--issue ENG-###` on a branch that is not
-`eng-###`. **The state write lands before any removal, never the
-reverse**: a worktree removed while its issue reads In Review strands
-the session. On either yes the tool then dismisses the PR's
-notification threads (held ones included); on the removal path it runs
-`make clean`, so the build trees free their disk now, and removes the
-tree. Never
-remove a worktree any other way. Last, the session **ends itself**:
-the tab goes green and first and the client exits; the
-operator closes the tab, and the outcome is on the tab and in the
-close log (`docs/conventions/fleet-winddown.md` → "The day's end
-order"). Exit 2 means Done landed and the removal did not; relay
-its note (the client stays).
+Either yes runs one tool as the session's **last** tool call — the same command
+without `--dry-run`, `--mark-done-ask` or the four summary flags, plus
+`--keep-worktree` for the second option and `--issue ENG-###` on a branch that
+is not `eng-###`. **The state write lands before any removal, never the
+reverse**: a worktree removed while its issue reads In Review strands the
+session. On either yes the tool then dismisses the PR's notification threads
+(held ones included); on the removal path it runs `make clean`, so the build
+trees free their disk now, and removes the tree. Never remove a worktree any
+other way. Last, the session **ends itself**: the tab goes green and first and
+the client exits; the operator closes the tab, and the outcome is on the tab and
+in the close log (`docs/conventions/fleet-winddown.md` → "The day's end order").
+Exit 2 means Done landed and the removal did not; relay its note (the client
+stays).
 
 **"Not yet"** leaves the issue In Review and says what remains in one
 line. When a check cannot pass, the verdict is that list instead of

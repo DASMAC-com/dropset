@@ -296,6 +296,18 @@ class CompletenessTests(unittest.TestCase):
         self.assertEqual(got["skipped"], [ro.WASM_BINARY])
         self.assertEqual(got["incomplete"], [{"path": "lost.yml", "missing": ["mine"]}])
 
+    def test_only_a_line_no_side_added_is_reported_unused(self):
+        blobs = {
+            "f": {"b": "a\n", "o": "a\nsame\n", "t": "a\nsame\nkept\n",
+                  "HEAD": "a\nkept\n"},
+        }  # fmt: skip
+        got = ro.completeness(
+            ["f"], "b", "o", "t", self._show(blobs),
+            acknowledged=("same", "kept", "typo"),
+        )  # fmt: skip
+        self.assertEqual(got["acknowledged"], [{"path": "f", "lines": ["same"]}])
+        self.assertEqual(got["unused_acknowledgements"], ["typo"])
+
     def test_an_upstream_rename_is_followed_to_the_new_path(self):
         blobs = {
             "old.md": {"b": "a\n", "o": "a\nmine\n", "t": "", "HEAD": ""},
@@ -767,6 +779,17 @@ class FetchModeTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             code = ro.run(block["next"].split()[1:])
         self.assertEqual(code, ro.EXIT_INCOMPLETE)
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            code = ro.run(
+                block["next"].split()[1:]
+                + ["--acknowledge", "this branch's lock", "--acknowledge", "no such"]
+            )
+        self.assertEqual(code, 0)
+        self.assertIn(
+            'acknowledged drop in pnpm-lock.yaml: "this branch\'s lock"', err.getvalue()
+        )
+        self.assertIn("matched no added line: 'no such'", err.getvalue())
 
     def test_audit_refuses_while_the_rebase_is_still_stopped(self):
         self._conflicting_commit()
@@ -782,6 +805,7 @@ class FetchModeTests(unittest.TestCase):
         for argv in (
             ["--base", "main", "--audit", "abc"],
             ["--from", "x", "--verify"],
+            ["--from", "x", "--acknowledge", "y"],
         ):
             with (
                 self.subTest(argv=argv),
@@ -1182,7 +1206,14 @@ class FetchModeTests(unittest.TestCase):
         # The overlap file's merge was audited in the same call.
         self.assertEqual(
             block["completeness"],
-            {"checked": 1, "skipped": [], "incomplete": [], "reworded": []},
+            {
+                "checked": 1,
+                "skipped": [],
+                "incomplete": [],
+                "reworded": [],
+                "acknowledged": [],
+                "unused_acknowledgements": [],
+            },
         )
         self.assertIn("1 overlap file(s) merged complete", err)
 
@@ -1203,6 +1234,8 @@ class FetchModeTests(unittest.TestCase):
         self.assertEqual((code, block["outcome"]), (ro.EXIT_INCOMPLETE, "rebased"))
         self.assertIn("INCOMPLETE merge", err)
         self.assertIn("pnpm-lock.yaml", err)
+        self.assertIn(f"--audit {_ours}", block["next"])
+        self.assertIn("--acknowledge '<line>'", err)
 
     def test_pr_prints_the_state_and_a_foreign_base_refuses_first(self):
         state = {

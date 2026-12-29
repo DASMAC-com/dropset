@@ -254,6 +254,43 @@ class SettlementOrderTest(unittest.TestCase):
         r = h.run()
         self.assertEqual(r.outcome, "HEAD-MOVED")
         self.assertEqual(r.killed, ["lint"])
+        self.assertIn(f"moved=head:{'f' * 12}", vh.render(r, 1.0))
+
+    # Both stages pass, the second at tick 8: the would-be GREEN tick.
+    PASSING = {"lint": (3, 0, ""), "test": (3, 0, "")}
+
+    def test_one_failed_head_read_does_not_end_the_race(self):
+        h = Harness(self.PASSING, [ci()] * 9, heads=lambda now: "" if now == 2 else SHA)
+        r = h.run()
+        self.assertEqual(r.outcome, "GREEN")
+        self.assertEqual(r.killed, [])
+
+    def test_failed_head_reads_count_only_in_a_row(self):
+        h = Harness(self.PASSING, [ci()] * 9, heads=lambda now: "" if now % 2 else SHA)
+        self.assertEqual(h.run().outcome, "GREEN")
+
+    def test_no_green_on_a_tick_whose_head_read_failed(self):
+        h = Harness(self.PASSING, [ci()] * 9, heads=lambda now: "" if now == 8 else SHA)
+        r = h.run()
+        self.assertEqual(r.outcome, "GREEN")
+        self.assertEqual(h.clock.now, 9)
+
+    def test_repeated_failed_head_reads_end_naming_git_never_green(self):
+        h = Harness(self.PASSING, [ci()] * 9, heads=lambda now: "" if now >= 8 else SHA)
+        r = h.run()
+        self.assertEqual(r.outcome, vh.GIT_UNREADABLE)
+        self.assertEqual(h.clock.now, 8 + vh.MAX_HEAD_ERRORS - 1)
+        self.assertEqual(r.moved, "")
+
+    def test_a_different_sha_after_a_failed_read_is_a_move(self):
+        h = Harness(
+            {"lint": (None, 0, ""), "test": (None, 0, "")},
+            [ci()] * 9,
+            heads=lambda now: SHA if now < 2 else "" if now == 2 else "f" * 40,
+        )
+        r = h.run()
+        self.assertEqual(r.outcome, "HEAD-MOVED")
+        self.assertEqual(h.clock.now, 3)
 
     def test_ci_unreachable_falls_back_to_local(self):
         err = wfc.WaitForChecksError("network down")
@@ -537,6 +574,7 @@ class GateMemoryTest(unittest.TestCase):
         out = self.finish(gate, result)
         self.assertEqual(result.outcome, "HEAD-MOVED")
         self.assertIn("remembered test's inputs moved during the race", out)
+        self.assertEqual(result.moved, "inputs:test")
         self.assertNotIn("test", self.open().hits)
 
     def test_an_epoch_change_says_so_and_writes_the_empty_record(self):

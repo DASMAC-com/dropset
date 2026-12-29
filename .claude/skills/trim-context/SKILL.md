@@ -243,10 +243,11 @@ python3 .claude/tools/trim_levers.py compose \
 It numbers each batch's parts from 1, demotes their headings, writes
 each part's `**Fingerprint**:` exactly once, sums the `**Grows**:`
 lines into one, ends the body in one `**Estimate**:` line summing the
-parts' own (40 changed lines for a part with none), and refuses a part
-in no batch or in two. A batch over
-five parts is an advisory, not a refusal. Order parts, and batches,
-turns-eliminated first.
+parts' own, and refuses a part in no batch or in two. Every part of a
+multi-part batch, a fold included, carries its own line, or `compose`
+refuses it: `**Part estimate**: ~<n> changed lines, ~<t> in tests`. A
+batch over five parts is an advisory, not a refusal. Order parts, and
+batches, turns-eliminated first.
 
 **6. File each batch** — exactly the paths the compose summary named,
 never a glob of the directory (it flags a stale file left there):

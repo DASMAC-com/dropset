@@ -755,6 +755,61 @@ class LeftoverTests(unittest.TestCase):
                 close_session.main()
             self.assertEqual(clear.called, cleared, flags)
 
+    SUMMARY = [
+        "--checklist", "fully ticked", "--tree", "clean", "--issue-state", "In Review",
+    ]  # fmt: skip
+
+    def test_the_summary_flags_need_each_other_and_a_dry_run(self):
+        base = ["close_session.py", "--state", "Done"]
+        for flags in (self.SUMMARY, ["--dry-run", "--checklist", "x"]):
+            with (
+                self.subTest(flags=flags),
+                mock.patch("sys.stderr", io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                close_session.parse_args([*base, *flags])
+
+    def test_main_prints_the_summary_beside_the_brief(self):
+        argv = ["close_session.py", "--state", "Done", "--dry-run", *self.SUMMARY]
+        result = {
+            "issue": "ENG-1",
+            "pr": {"number": 7, "state": "MERGED"},
+            "brief": "the brief",
+            "dry_run": True,
+            "client_pid": None,
+        }
+        out = io.StringIO()
+        with (
+            mock.patch("sys.argv", argv),
+            mock.patch.object(close_session, "close", return_value=(0, result)),
+            redirect_stdout(out),
+        ):
+            close_session.main()
+        # The tab mark is not asked for here, so only the JSON reaches stdout.
+        printed = json.loads(out.getvalue())
+        self.assertEqual(printed["brief"], "the brief")
+        self.assertIn("ENG-1 landed as PR #7", printed["summary"])
+        self.assertIn("- Metrics: captured", printed["summary"])
+
+    def test_the_summary_names_each_ending(self):
+        args = SimpleNamespace(
+            issue_state="In Review",
+            verdict_file=None,
+            leftovers_file=None,
+            checklist="ticked",
+            tree="clean",
+        )
+        for pr, said in (
+            ({"number": 7, "state": "CLOSED"}, "PR #7 was closed unmerged"),
+            (None, "no PR; is In Review"),
+        ):
+            with self.subTest(pr=pr):
+                text = close_session.summary_for(
+                    args, {"issue": "ENG-1", "pr": pr, "brief": None}
+                )
+                self.assertIn(said, text)
+                self.assertIn("- Metrics: not captured", text)
+
     def test_parse_args_defaults_the_session_id_to_the_env(self):
         argv = ["close_session.py", "--state", "Done"]
         env = {"CLAUDE_SESSION_ID": "sid-env"}

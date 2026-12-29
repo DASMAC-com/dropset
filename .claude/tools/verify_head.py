@@ -53,7 +53,10 @@ the whole fall-through inside one Bash call::
    rewritten file).
    ``--print-doctest-retry LOG`` prints that retry for a plain
    ``make test`` log and exits, racing nothing.
-5. **HEAD moving** ends the race (commit, then call again); ``--timeout``
+5. **HEAD moving** ends the race (commit, then call again). A failed head
+   read is unknown, not a move: the race reads again, and
+   :data:`MAX_HEAD_ERRORS` failures in a row end it ``GIT-UNREADABLE``. No
+   ``GREEN`` is emitted on a tick whose read failed. ``--timeout``
    bounds it; a CI read failing :data:`MAX_CI_ERRORS` times in a row stops
    the polling, and the local side settles alone.
 6. **The kill is a process-group signal** (``killpg``, never the leader
@@ -127,8 +130,10 @@ lint=ci:green[Lint,Lint (clippy),Lint (rustdoc),Lint (tools-tests)] \
 test=local:green[/…/verify-head-0123456789ab-test.log] wall=212s \
 killed=lint ci=consulted
 
-``outcome`` is ``GREEN`` / ``RED`` / ``HEAD-MOVED`` / ``TIMEOUT`` /
-``NO-CHECKS``; each check
+``outcome`` is ``GREEN`` / ``RED`` / ``HEAD-MOVED`` / ``GIT-UNREADABLE`` /
+``TIMEOUT`` / ``NO-CHECKS``. A ``HEAD-MOVED`` carries ``moved=``, the path
+that fired: ``head:<sha12>`` (the SHA now checked out) or
+``inputs:<targets>`` (remembered targets whose inputs changed). Each check
 is ``<side>:<state>[<detail>]``, ``side`` ``ci`` / ``local`` / ``-`` (never
 settled), detail the job name or the log path (``path:line: text`` on a
 local red). ``ci`` is ``consulted`` or ``not-consulted(<why>)``: on
@@ -197,6 +202,13 @@ NO_CHECKS = "NO-CHECKS"
 
 #: Those reads: the CI wait's own bound on a no-checks read.
 NO_CHECKS_READS = wfc.MAX_NONE_ROUNDS
+
+#: The outcome when HEAD could not be read :data:`MAX_HEAD_ERRORS` times in a
+#: row: git is failing, and nothing says the head moved. Never a pass.
+GIT_UNREADABLE = "GIT-UNREADABLE"
+
+#: Those reads, one per tick.
+MAX_HEAD_ERRORS = 5
 
 #: Seconds between local-process polls; CI is polled every ``interval``.
 TICK = 1.0
@@ -365,6 +377,7 @@ class Race:
     mode: str = ""  # "" for the abridged pair, "full" under --full
     skipped: list[str] = field(default_factory=list)  # targets out of reach
     remembered: list[str] = field(default_factory=list)  # "<target>@<sha12>"
+    moved: str = ""  # which path set HEAD-MOVED
 
 
 def log_path_for(sha: str, stage: str) -> Path:
@@ -825,6 +838,7 @@ def race(
     order = r.order
     polling = not local_only
     errors = 0
+    blind = 0  # head reads in a row that failed
     unseen = 0  # CI reads in a row that found no check on the head
     began = clock()
     next_ci = began
@@ -840,9 +854,15 @@ def race(
             current = None
 
     while True:
-        if head() != sha:
+        now = head()
+        blind = 0 if now else blind + 1
+        if now and now != sha:
             stop_local()
-            r.outcome = "HEAD-MOVED"
+            r.outcome, r.moved = "HEAD-MOVED", f"head:{now[:12]}"
+            return r
+        if blind >= MAX_HEAD_ERRORS:
+            stop_local()
+            r.outcome = GIT_UNREADABLE
             return r
         if clock() - began >= timeout:
             stop_local()
@@ -914,10 +934,13 @@ def race(
                     return r
         if current is None:
             todo = [n for n in order if n not in r.settled]
-            if not todo:
+            # A pass needs this tick's read to have confirmed the SHA: an
+            # unread HEAD only postpones it.
+            if not todo and now == sha:
                 r.outcome = "GREEN"
                 return r
-            current = (todo[0], start(todo[0]))
+            if todo:
+                current = (todo[0], start(todo[0]))
         sleep(TICK)
 
 
@@ -940,6 +963,7 @@ def render(r: Race, wall: float) -> str:
         [
             f"verify-head: {r.outcome}",
             f"sha={r.sha[:12]}",
+            *([f"moved={r.moved}"] if r.moved else []),
             *([f"mode={r.mode}"] if r.mode else []),
             *(check(name) for name in r.order),
             *([f"skipped={','.join(r.skipped)}"] if r.skipped else []),
@@ -1225,6 +1249,7 @@ class GateMemory:
             )
         if moved and result.outcome == "GREEN":
             result.outcome = "HEAD-MOVED"
+            result.moved = f"inputs:{','.join(moved)}"
 
     def record(self, result: Race) -> None:
         """Remember each local green whose inputs held across the race, and
