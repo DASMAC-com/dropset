@@ -300,10 +300,40 @@
       ]
     },
     {
+      "aliases": [
+        "cycle.curator_prefix_tokens"
+      ],
       "anchor": "docs/conventions/cycle-due-hook.md \u2192 The threshold",
       "default": 250000,
-      "desc": "Prefix tokens at which the curator's cycle check is due",
-      "key": "cycle.curator_prefix_tokens",
+      "desc": "Prefix tokens at which the curator is asked to cycle",
+      "key": "cycle.prefix.curator",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "curate"
+      ]
+    },
+    {
+      "aliases": [
+        "cycle.scheduler_prefix_tokens"
+      ],
+      "anchor": "docs/conventions/cycle-due-hook.md \u2192 The threshold",
+      "default": 250000,
+      "desc": "Prefix tokens at which the scheduler is asked to cycle",
+      "key": "cycle.prefix.scheduler",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "schedule"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/cycle-due-hook.md \u2192 The threshold",
+      "default": null,
+      "desc": "Turns at which the curator is asked to cycle",
+      "key": "cycle.turns.curator",
       "kind": "knob",
       "pinned": false,
       "required": false,
@@ -313,9 +343,9 @@
     },
     {
       "anchor": "docs/conventions/cycle-due-hook.md \u2192 The threshold",
-      "default": 250000,
-      "desc": "Prefix tokens at which the scheduler's cycle check is due",
-      "key": "cycle.scheduler_prefix_tokens",
+      "default": null,
+      "desc": "Turns at which the scheduler is asked to cycle",
+      "key": "cycle.turns.scheduler",
       "kind": "knob",
       "pinned": false,
       "required": false,

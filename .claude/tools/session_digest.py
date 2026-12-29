@@ -1695,6 +1695,7 @@ def main(argv: list[str] | None = None) -> int:
                 ctx.sessions,
                 args.rollup_days,
                 digest_questions._int(knobs.get(key)),
+                digest_questions._int(knobs.get(digest_cycling.TURN_KEYS[role])),
             ),
         ]
     found = digest_questions.answers(ctx)

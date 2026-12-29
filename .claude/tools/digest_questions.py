@@ -406,14 +406,42 @@ def _cycle_point(ctx: Context, role: str, text: str) -> Answer:
     return a if current is None else _suggest(a, current, point)
 
 
+def _cycle_turns(ctx: Context, role: str, text: str) -> Answer | None:
+    """The same point in turns, suggested against the role's turn key, which is
+    unset until an operator ticks a first value."""
+    key = dc.TURN_KEYS[role]
+    if _silent(ctx, key, nullable=True):
+        return None
+    mine = dc.sessions_of(role, ctx.sessions)
+    a = Answer(f"cycle_turns_{role}", text, key, len(mine), unit="sessions")
+    if len(mine) < dc.MIN_SESSIONS:
+        return a
+    point = dc.figures(mine)["turn_point"]
+    if point is None:
+        return a
+    a.figure = f"{point:,} turns"
+    current = _int(ctx.knobs[key])
+    return _suggest(a, "unset" if current is None else current, point)
+
+
 @question
 def scheduler_cycle_point(ctx: Context) -> Answer:
     return _cycle_point(ctx, "schedule", "Where the scheduler's cycle costs least")
 
 
 @question
+def scheduler_cycle_turns(ctx: Context) -> Answer | None:
+    return _cycle_turns(ctx, "schedule", "The scheduler's lowest-cost turn limit")
+
+
+@question
 def curator_cycle_point(ctx: Context) -> Answer:
     return _cycle_point(ctx, "curate", "Where the curator's cycle costs least")
+
+
+@question
+def curator_cycle_turns(ctx: Context) -> Answer | None:
+    return _cycle_turns(ctx, "curate", "The curator's lowest-cost turn limit")
 
 
 PLANNING_KEY = "planning.total_max_bytes"

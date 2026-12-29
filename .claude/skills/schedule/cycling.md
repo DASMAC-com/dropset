@@ -11,10 +11,11 @@ with its own senders.
   runs the busy-path check (`daily_cycle.nudge`) after every tool call and
   arriving message, and withholds every ask while due until the hold is
   recorded; its `cycle due` line comes once per crossing, and whatever is
-  mid-flight, the hold and the ask come next. `due` fires on the prefix (the
-  role's `cycle.*_prefix_tokens`, 250k by default). Unwired (`make hook-wiring`;
-  wiring in `docs/conventions/cycle-due-hook.md`), run `daily_cycle.py check`
-  by hand before every ask, filing and dispatch.
+  mid-flight, the hold and the ask come next. `due` fires on whichever limit is
+  reached first, the role's `cycle.prefix.*` (250k tokens by default) or
+  `cycle.turns.*` (unset by default), and the line names it. Unwired
+  (`make hook-wiring`; wiring in `docs/conventions/cycle-due-hook.md`), run
+  `daily_cycle.py check` by hand before every ask, filing and dispatch.
 
 - **The hold, then the ask.** Message each live sender the hold line the
   `cycle due` line quotes, and `daily_cycle.py hold NAME...` (bare when none is

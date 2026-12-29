@@ -38,11 +38,17 @@ enabled = true
 # cargo_pool.enabled is false.
 # lanes = <number>
 
-[cycle]
-# Prefix tokens at which the curator's cycle check is due
-curator_prefix_tokens = 250000
-# Prefix tokens at which the scheduler's cycle check is due
-scheduler_prefix_tokens = 250000
+[cycle.prefix]
+# Prefix tokens at which the curator is asked to cycle
+curator = 250000
+# Prefix tokens at which the scheduler is asked to cycle
+scheduler = 250000
+
+[cycle.turns]
+# Turns at which the curator is asked to cycle. No default.
+# curator = <number>
+# Turns at which the scheduler is asked to cycle. No default.
+# scheduler = <number>
 
 [fleet]
 # Seconds a builder waits for a pool lane before it is refused

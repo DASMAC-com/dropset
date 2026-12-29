@@ -161,13 +161,16 @@ class PricedCheckTests(unittest.TestCase):
 
     def test_each_role_reads_its_own_key_and_a_missing_key_yields_250k(self):
         values = {
-            "cycle.scheduler_prefix_tokens": 100,
-            "cycle.curator_prefix_tokens": 7,
+            "cycle.prefix.scheduler": 100,
+            "cycle.prefix.curator": 7,
+            "cycle.turns.curator": 3,
         }
         with mock.patch.object(pc.dev_config, "get", side_effect=values.get):
             self.assertEqual(pc.prefix_threshold("schedule"), 100)
             self.assertEqual(pc.prefix_threshold("curate"), 7)
-            self.assertEqual(pc.snooze_step("schedule"), 20)
+            self.assertEqual(pc.turn_threshold("curate"), 3)
+            self.assertIsNone(pc.turn_threshold("schedule"))
+            self.assertEqual(pc.snooze_step(100), 20)
         with mock.patch.object(pc.dev_config, "get", return_value=None):
             self.assertEqual(pc.prefix_threshold("curate"), 250_000)
         err = pc.dev_config.DevConfigError("no config")
@@ -335,8 +338,13 @@ class SnoozeTests(unittest.TestCase):
         self.assertFalse(got["due"])
 
     def test_the_step_follows_the_role_threshold(self):
-        with mock.patch.object(pc.dev_config, "get", return_value=100_000):
-            self.assertEqual(pc.snooze_step("curate"), 20_000)
+        values = {"cycle.prefix.scheduler": 100_000}
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
+            fx.transcript([assistant(0, 100_000, 0)])
+            with mock.patch.object(pc.dev_config, "get", side_effect=values.get):
+                pc.snooze(fx.repo, DATE)
+                got = pc.check(fx.repo, DATE)
+        self.assertEqual(got["token_threshold"], 120_000)
 
     def test_snooze_moves_the_line_on_an_unpriced_model(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
@@ -376,6 +384,76 @@ class SnoozeTests(unittest.TestCase):
             self.assertEqual(
                 pc.check(fx.repo, DATE)["token_threshold"], pc.DEFAULT_PREFIX_TOKENS
             )
+
+
+def turn(n: int, prefix: int = 10) -> list[dict]:
+    """``n`` billed turns, each split over two records under one message id."""
+    records = []
+    for i in range(n):
+        record = assistant(0, prefix, 0)
+        record["message"]["id"] = f"msg-{i}"
+        records += [record, record]
+    return records
+
+
+def limits(**values):
+    """Patch the dev config's turn and prefix keys for the scheduler."""
+    keys = {f"cycle.{k}.scheduler": v for k, v in values.items()}
+    return mock.patch.object(pc.dev_config, "get", side_effect=keys.get)
+
+
+class TurnLimitTests(unittest.TestCase):
+    def test_turns_count_each_billed_message_once(self):
+        failed = assistant(0, 0, 0)
+        failed["message"]["usage"]["output_tokens"] = 0
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
+            path = fx.transcript([{"type": "user"}, *turn(3), failed])
+            self.assertEqual(pc.turns_of(path), 3)
+
+    def test_an_unset_turn_limit_is_no_limit_and_counts_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, limits():
+            fx.transcript(turn(500))
+            got = pc.check(fx.repo, DATE)
+        self.assertFalse(got["due"])
+        self.assertIsNone(got["turns"])
+        self.assertIsNone(got["turn_threshold"])
+
+    def test_the_turn_limit_fires_first_and_the_line_names_it(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, limits(turns=5):
+            fx.transcript(turn(4))
+            self.assertFalse(pc.check(fx.repo, DATE)["due"])
+            fx.transcript(turn(5))
+            self.assertEqual(pc.check(fx.repo, DATE)["reached"], ["turns"])
+            line = pc.nudge(fx.repo, DATE)
+        self.assertIn("turn limit: 5 turns against 5 turns", line)
+        self.assertNotIn("prefix limit", line)
+
+    def test_the_line_names_both_once_the_second_is_reached(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
+            with limits(turns=5, prefix=100):
+                fx.transcript(turn(1, prefix=100))
+                first = pc.nudge(fx.repo, DATE)
+                fx.transcript(turn(5, prefix=100))
+                second = pc.nudge(fx.repo, DATE)
+                self.assertIsNone(pc.nudge(fx.repo, DATE))
+        self.assertIn("prefix limit", first)
+        self.assertNotIn("turn limit", first)
+        self.assertIn("prefix limit", second)
+        self.assertIn("turn limit", second)
+
+    def test_a_no_moves_only_the_reached_line(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
+            with limits(turns=10, prefix=100):
+                fx.transcript(turn(10))
+                pc.snooze(fx.repo, DATE)
+                got = pc.check(fx.repo, DATE)
+                self.assertEqual((got["turn_threshold"], got["due"]), (12, False))
+                self.assertEqual(got["token_threshold"], 100)
+                # A later prefix no keeps the turn line this one moved.
+                fx.transcript(turn(11, prefix=100))
+                pc.snooze(fx.repo, DATE)
+                got = pc.check(fx.repo, DATE)
+        self.assertEqual((got["token_threshold"], got["turn_threshold"]), (120, 12))
 
 
 class DueLineTests(unittest.TestCase):
