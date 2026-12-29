@@ -72,18 +72,15 @@ wants a later point.
 ## The hold
 
 On `due`, before the cycle ask (and on a typed `cycle`), the session
-messages each live sender "Hold your messages. I'm not ready. I need
-to cycle. Keep any hand-over and re-send it when my replacement says
-ready." and records them with `daily_cycle.py hold NAME...` (session
-names only, bare when none is live; a day-keyed list under
-`.claude/session-substrate/` with the holding session's id, which
-survives the cycle). The replacement runs `daily_cycle.py release` at
-its first start and sends each name it prints "Ready: re-send what
-you held."; a "No" to the ask does the same at once. A sender on a
-hold keeps the hand-over and re-sends it to the replacement, never
-drops it. Senders: for the scheduler, the curator and every live
-worker; for the curator, the scheduler, the auditor and any session
-that handed it a filing today.
+sends each live sender `daily_cycle.py`'s hold line and records them
+with `daily_cycle.py hold NAME...` (bare when none is live). It lands
+every open peer matter under `In-session notes`, then cycles. The
+replacement runs `daily_cycle.py release` and sends each name the ready
+line plus "I have: …" (what it already holds from that sender); a "No"
+to the ask does the same at once. A sender never drops what it held,
+and one holding nothing answers in one line. Senders: for the scheduler,
+the curator and every live worker; for the curator, the scheduler, the
+auditor and any session that handed it a filing today.
 
 ## The discussion hook
 

@@ -400,12 +400,20 @@ COMPACTED = (
     "so it cannot show the missed cycle."
 )
 
-#: The one "ready" wording, on a relaunch and after a "No" alike.
-READY_LINE = "Ready: re-send what you held."
+#: The one "ready" wording, on a relaunch and after a "No" alike. Like
+#: ``HOLD_LINE`` it carries the sender's side: a sender holding nothing
+#: answers in one line instead of re-sending its state.
+READY_LINE = (
+    "Ready. Send only what you held back, never what you already sent. "
+    'Nothing held: reply "nothing held".'
+)
 
 RELEASE = (
     "senders are holding their messages for this {kind} session: run "
-    '`daily_cycle.py release` and send each name it prints "' + READY_LINE + '"'
+    "`daily_cycle.py release` and send each name it prints '"
+    + READY_LINE
+    + '\' followed by "I have: ...", naming what your notes and the board '
+    "hold from that sender (an edge cross-check, a hand-over), or `nothing`"
 )
 
 #: A session name as the launchers and `ListAgents` spell it (`curate-2`,

@@ -24,14 +24,17 @@ with its own senders.
   once: cycle now? — yes recommended. On no, `daily_cycle.py snooze`, then the
   release.
 
-- **The procedure.** Step 6's checkpoint, every buffered decision
-  and open proposal landed under `In-session notes` and verified;
+- **The procedure.** Step 6's checkpoint, every buffered decision,
+  open proposal and open peer matter (an edge cross-check, a hand-over,
+  each with its sender) landed under `In-session notes` and verified;
   then `daily_cycle.py cycle`, which leaves the marker and ends
   the client.
 
 - **The release.** `daily_cycle.py release`, then send each name it
-  prints "Ready: re-send what you held." The hook prompts it on the
-  relaunch's first start while any sender is held.
+  prints the ready line the hook quotes, followed by "I have: …", naming
+  what the notes and the board hold from that sender, or `nothing`. A
+  sender with nothing held answers in one line. The hook prompts it on
+  the relaunch's first start while any sender is held.
 
 - **An automatic compaction is a defect.** The hook flags it at the
   compacted start: tell the operator in that turn, then cycle
