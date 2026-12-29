@@ -285,6 +285,19 @@ class Main(Fixture):
             out.getvalue().strip(), "cargo clippy --all-targets -- -D warnings"
         )
 
+    def test_the_clippy_config_alone_lints_the_workspace(self):
+        self.assertEqual(
+            self.run_main("clippy", "--print", "clippy.toml"),
+            (0, "cargo clippy --all-targets -- -D warnings"),
+        )
+        # Beside one crate's source it still widens past that crate.
+        self.assertEqual(
+            self.run_main("clippy", "--print", "util/src/lib.rs", "clippy.toml"),
+            (0, "cargo clippy --all-targets -- -D warnings"),
+        )
+        # rustdoc does not read it.
+        self.assertEqual(self.run_main("doc", "--print", "clippy.toml"), (0, ""))
+
     def test_absolute_path_inside_root_is_made_relative(self):
         path = os.path.join(self.root, "util/src/lib.rs")
         code, shown = self.run_main("doc", "--print", path)

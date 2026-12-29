@@ -2170,6 +2170,7 @@ class RustReachableTests(unittest.TestCase):
             "market-data/migrations/0007_roster.sql",
             "sdk/conformance/vectors/price.json",
             ".cargo/config.toml",
+            "clippy.toml",
         ):
             with self.subTest(path=path):
                 self.assertTrue(rd.rust_is_reachable([path]))

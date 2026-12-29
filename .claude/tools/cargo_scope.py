@@ -117,6 +117,7 @@ WORKSPACE = None
 # manifest is virtual, so a bare `cargo clippy` already covers every member;
 # `cargo doc` needs `--workspace` spelled out.
 CLIPPY_LINTS = ["--", "-D", "warnings"]
+CLIPPY_CONFIG = "clippy.toml"
 WORKSPACE_CMDS = {
     "clippy": ["cargo", "clippy", "--all-targets", *CLIPPY_LINTS],
     "doc": ["cargo", "doc", "--no-deps", "--workspace"],
@@ -527,7 +528,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.hook in ("test", "affected"):
         return run_tests(args.hook, files, root, args.print)
 
-    packages = packages_for(files, root)
+    # The root clippy config belongs to no crate and can move any crate's
+    # result, so it widens `clippy` to the workspace.
+    if args.hook == "clippy" and CLIPPY_CONFIG in map(os.path.normpath, files):
+        packages = WORKSPACE
+    else:
+        packages = packages_for(files, root)
     if packages == []:
         return 0
     features = None

@@ -102,6 +102,7 @@ runs:
         - '**/migrations/**'
         - 'sdk/conformance/**'
         - '.cargo/config.toml'
+        - 'clippy.toml'
         tools:
         - '.claude/**'
         - '.github/scripts/**'
@@ -156,6 +157,7 @@ runs:
         - '!**/migrations/**'
         - '!sdk/conformance/**'
         - '!.cargo/config.toml'
+        - '!clippy.toml'
         - '!.claude/**'
         - '!.github/scripts/**'
         - '!docs/**'

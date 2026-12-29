@@ -538,7 +538,8 @@ repos:
 # form does not see a dependent crate broken by a public API change, and the
 # merge queue's full run does (`docs/ci/local-versus-ci.md` -> "Local lint
 # versus CI"). `require_serial` stops pre-commit splitting the list into
-# parallel cargo builds on one lock.
+# parallel cargo builds on one lock. `clippy` also selects the root
+# `clippy.toml`, which runs it over the whole workspace.
 #
 # `RUSTDOCFLAGS` is set by that tool rather than the CI job's `env:`, so a
 # local `make lint` gates identically to the workflow. Its value is written
@@ -605,12 +606,11 @@ repos:
     types:
     - 'rust'
   - entry: 'python3 .claude/tools/cargo_scope.py clippy'
+    files: '\.rs$|^clippy\.toml$'
     id: 'clippy'
     language: 'system'
     name: 'clippy'
     require_serial: true
-    types:
-    - 'rust'
   - entry: 'python3 .claude/tools/cargo_scope.py doc'
     id: 'rustdoc'
     language: 'system'
