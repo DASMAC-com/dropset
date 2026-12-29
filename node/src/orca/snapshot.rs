@@ -114,8 +114,9 @@ impl std::error::Error for SnapshotError {}
 
 /// One copy of a Whirlpool pool, checked when built.
 ///
-/// Its fields are private, so one can be made only by
-/// [`WhirlpoolSnapshot::new`]. The pool account is boxed: at about 650
+/// Its fields are private, so a live one can be made only by
+/// [`WhirlpoolSnapshot::new`], and a stored one only by [`body::decode`],
+/// which holds it to the same array and oracle rules. The pool account is boxed: at about 650
 /// bytes it would otherwise make every `Snapshot` that large.
 #[derive(Clone, Debug)]
 pub struct WhirlpoolSnapshot {
@@ -154,16 +155,17 @@ pub fn fee_in(fees: Option<MintFees>, epoch: u64) -> Option<TransferFee> {
 /// Whether `arrays` are at most six, each one array's width above the one
 /// before. A tick spacing of zero has no width, so nothing is evenly
 /// spaced by it.
-fn evenly_spaced(arrays: &[ArrayPart], tick_spacing: u16) -> bool {
+fn evenly_spaced<'a>(arrays: impl Iterator<Item = &'a HeldArray>, tick_spacing: u16) -> bool {
     let Some(width) = i32::from(tick_spacing)
         .checked_mul(TICKS_PER_ARRAY)
         .filter(|width| *width > 0)
     else {
         return false;
     };
-    arrays.len() <= MAX_ARRAYS
-        && arrays.windows(2).all(|pair| match pair {
-            [low, high] => low.held.start.checked_add(width) == Some(high.held.start),
+    let starts: Vec<i32> = arrays.map(|held| held.start).collect();
+    starts.len() <= MAX_ARRAYS
+        && starts.windows(2).all(|pair| match pair {
+            [low, high] => low.checked_add(width) == Some(*high),
             _ => false,
         })
 }
@@ -179,7 +181,8 @@ impl WhirlpoolSnapshot {
         if let Some(part) = foreign {
             return Err(SnapshotError::ForeignArray(part.held.start));
         }
-        if !evenly_spaced(&parts.arrays, parts.pool.tick_spacing) {
+        let held = parts.arrays.iter().map(|part| &part.held);
+        if !evenly_spaced(held, parts.pool.tick_spacing) {
             return Err(SnapshotError::Uneven);
         }
         match (has_adaptive_fee(&parts.pool), parts.oracle.is_some()) {
@@ -339,6 +342,7 @@ impl Quote for WhirlpoolSnapshot {
     }
 }
 
+pub mod body;
 mod quote;
 
 #[cfg(test)]

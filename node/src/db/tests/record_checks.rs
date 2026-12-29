@@ -1,4 +1,5 @@
 // cspell:word attcompression
+// cspell:word convalidated
 // cspell:word tablename
 
 //! Migration 2's record tables and migration 3's raw tables against
@@ -9,7 +10,7 @@
 //! Migration 4's task-state table takes its good and widest rows and stores a
 //! key once; its rows are written and read back, with no refusal case.
 //! Migration 5's sample table is held to the same cases, its rows going into
-//! one day the test makes.
+//! one day the test makes, and so are the pool samples migration 6 admits.
 
 use sqlx::{Connection, PgConnection};
 
@@ -142,6 +143,36 @@ const SAMPLE: Row = &[
          \"bids\": [[\"18446744073709551615\", \"5\"]], \"asks\": []}'",
     ),
 ];
+
+/// A Whirlpool body, each `$change` applied to the good one in SQL: `|| '{…}'`
+/// replaces a key, `- '…'` removes one.
+macro_rules! whirlpool {
+    ($($change:literal)?) => {
+        concat!(
+            "'{\"format\": 1, \"pool\": {}, \"arrays\": [], \"oracle\": null, \
+             \"transfer_fee_a\": null, \"transfer_fee_b\": {}, \"epoch\": \"700\", \
+             \"base_is_a\": true, \"chain_time\": 1700000000, \
+             \"chain_time_read\": 1500000}'::jsonb",
+            $(" ", $change)?
+        )
+    };
+}
+
+/// A refusal of a Whirlpool sample by `$check`, over `SAMPLE`.
+macro_rules! whirlpool_case {
+    ($change:literal, $check:literal) => {
+        (
+            "record_sample",
+            SAMPLE,
+            &[
+                ("shape", "'pool'"),
+                ("kind", "'whirlpool'"),
+                ("body", whirlpool!($change)),
+            ],
+            $check,
+        )
+    };
+}
 
 /// The other changes a task's state goes through, each over `TASK_STATE`:
 /// a failure into backoff with its word and error text, a park, a panic with
@@ -429,8 +460,8 @@ const CASES: &[(&str, Row, Row, &str)] = &[
         "market_length",
     ),
     // PostgreSQL tests checks by name, so each case names the first it
-    // breaks. While no kind is admitted, a shape `shape_known` refuses is
-    // refused first by `kind_with_shape` or `kind_known`.
+    // breaks. A shape `shape_known` refuses needs a known kind, or
+    // `kind_with_shape` refuses it first.
     (
         "record_sample",
         SAMPLE,
@@ -479,6 +510,56 @@ const CASES: &[(&str, Row, Row, &str)] = &[
         &[("shape", "'pool'")],
         "kind_with_shape",
     ),
+    (
+        "record_sample",
+        SAMPLE,
+        &[("kind", "'whirlpool'")],
+        "kind_with_shape",
+    ),
+    (
+        "record_sample",
+        SAMPLE,
+        &[
+            ("shape", "'curve'"),
+            ("kind", "'whirlpool'"),
+            ("body", whirlpool!()),
+        ],
+        "shape_known",
+    ),
+    whirlpool_case!("- 'format'", "pool_body"),
+    whirlpool_case!("|| '{\"format\": 0}'", "pool_body"),
+    whirlpool_case!("|| '{\"format\": 1.5}'", "pool_body"),
+    whirlpool_case!("|| '{\"format\": \"1\"}'", "pool_body"),
+    whirlpool_case!("- 'pool'", "whirlpool_body"),
+    whirlpool_case!("- 'oracle'", "whirlpool_body"),
+    whirlpool_case!("|| '{\"oracle\": []}'", "whirlpool_body"),
+    whirlpool_case!("|| '{\"transfer_fee_a\": 1}'", "whirlpool_body"),
+    whirlpool_case!("- 'transfer_fee_b'", "whirlpool_body"),
+    whirlpool_case!("|| '{\"epoch\": 700}'", "whirlpool_body"),
+    whirlpool_case!("|| '{\"base_is_a\": \"true\"}'", "whirlpool_body"),
+    whirlpool_case!("|| '{\"chain_time\": \"1\"}'", "whirlpool_body"),
+    whirlpool_case!("- 'chain_time_read'", "whirlpool_body"),
+    whirlpool_case!("|| '{\"arrays\": {}}'", "whirlpool_body"),
+    whirlpool_case!(
+        "|| jsonb_build_object('arrays', (SELECT jsonb_agg('{\"state\": \"absent\"}'::jsonb) \
+         FROM generate_series(1, 7)))",
+        "whirlpool_body"
+    ),
+    whirlpool_case!(
+        "|| '{\"arrays\": [{\"state\": \"absent\"}, {\"state\": \"gone\"}]}'",
+        "whirlpool_body"
+    ),
+    whirlpool_case!("|| '{\"arrays\": [{\"start\": \"0\"}]}'", "whirlpool_body"),
+    whirlpool_case!("|| '{\"arrays\": [\"absent\"]}'", "whirlpool_body"),
+    whirlpool_case!(
+        "|| '{\"arrays\": [{\"state\": \"present\"}]}'",
+        "whirlpool_body"
+    ),
+    whirlpool_case!(
+        "|| jsonb_build_object('arrays', jsonb_build_array(jsonb_build_object('state', \
+         'present', 'ticks', (SELECT jsonb_agg(n) FROM generate_series(1, 89) n))))",
+        "whirlpool_body"
+    ),
     ("record_sample", SAMPLE, &[("body", "'[]'")], "book_body"),
     (
         "record_sample",
@@ -519,7 +600,25 @@ const CASES: &[(&str, Row, Row, &str)] = &[
 ];
 
 /// The widest value each length or shape check takes, per table.
-const WIDEST: [(&str, Row, Row); 7] = [
+const WIDEST: [(&str, Row, Row); 8] = [
+    // Six arrays of 88 ticks, and a later format.
+    (
+        "record_sample",
+        SAMPLE,
+        &[
+            ("seq", "13"),
+            ("shape", "'pool'"),
+            ("kind", "'whirlpool'"),
+            (
+                "body",
+                whirlpool!(
+                    "|| '{\"format\": 2}' || jsonb_build_object('arrays', (SELECT \
+                     jsonb_agg(jsonb_build_object('state', 'present', 'ticks', (SELECT \
+                     jsonb_agg(n) FROM generate_series(1, 88) n))) FROM generate_series(1, 6)))"
+                ),
+            ),
+        ],
+    ),
     (
         "record_sample",
         SAMPLE,
@@ -621,6 +720,17 @@ async fn every_record_check_refuses_its_row_in_postgres() {
     let mut conn = db::connect(&opener).await.expect("connect");
     let names: Vec<&str> = GOOD_ROWS.iter().map(|(t, _)| *t).collect();
     assert_eq!(record_tables(&mut conn).await, names);
+    // Migration 6 runs outside a transaction, so one cut short is applied
+    // again from the top: a second run is taken, every check validated.
+    sqlx::raw_sql(include_str!("../../../migrations/0006_sample_pool.up.sql"))
+        .execute(&mut conn)
+        .await
+        .expect("migration 6 again");
+    let open: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_constraint WHERE NOT convalidated")
+        .fetch_one(&mut conn)
+        .await
+        .expect("constraints");
+    assert_eq!(open, 0, "a check left unvalidated");
     // The migrations make no day; the exchange rows and the samples need one.
     exec(&mut conn, DAY_TABLE).await;
     exec(&mut conn, SAMPLE_DAY_TABLE).await;
@@ -775,6 +885,7 @@ async fn every_record_check_refuses_its_row_in_postgres() {
         done,
         RevertDone {
             reverted: vec![
+                reverted(6, "sample pool"),
                 reverted(5, "sample"),
                 reverted(4, "task state"),
                 reverted(3, "raw"),

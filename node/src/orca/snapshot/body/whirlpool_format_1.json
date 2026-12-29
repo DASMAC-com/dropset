@@ -1,0 +1,84 @@
+{
+  "arrays": [
+    {
+      "start": "-11264",
+      "state": "present",
+      "ticks": [
+        [
+          "-11264",
+          "9007199254740993"
+        ]
+      ]
+    },
+    {
+      "start": "-5632",
+      "state": "absent"
+    },
+    {
+      "start": "0",
+      "state": "present",
+      "ticks": [
+        [
+          "64",
+          "-170141183460469231731687303715884105728"
+        ],
+        [
+          "5568",
+          "170141183460469231731687303715884105727"
+        ]
+      ]
+    },
+    {
+      "start": "5632",
+      "state": "present",
+      "ticks": []
+    },
+    {
+      "start": "11264",
+      "state": "pending"
+    },
+    {
+      "start": "16896",
+      "state": "present",
+      "ticks": []
+    }
+  ],
+  "base_is_a": false,
+  "chain_time": 1700000000,
+  "chain_time_read": 1500000,
+  "epoch": "700",
+  "format": 1,
+  "oracle": {
+    "adaptive_fee_constants": {
+      "adaptive_fee_control_factor": "5000",
+      "decay_period": "600",
+      "filter_period": "30",
+      "major_swap_threshold_ticks": "16",
+      "max_volatility_accumulator": "350000",
+      "reduction_factor": "500",
+      "tick_group_size": "32"
+    },
+    "adaptive_fee_variables": {
+      "last_major_swap_timestamp": "1700000002",
+      "last_reference_update_timestamp": "1700000001",
+      "tick_group_index_reference": "-3",
+      "volatility_accumulator": "20000",
+      "volatility_reference": "10000"
+    },
+    "trade_enable_timestamp": "18446744073709551615"
+  },
+  "pool": {
+    "fee_rate": "3000",
+    "fee_tier_index_seed": "1024",
+    "liquidity": "340282366920938463463374607431768211455",
+    "protocol_fee_rate": "1300",
+    "sqrt_price": "18446744073709551617",
+    "tick_current_index": "100",
+    "tick_spacing": "64"
+  },
+  "transfer_fee_a": null,
+  "transfer_fee_b": {
+    "fee_bps": "250",
+    "max_fee": "18446744073709551615"
+  }
+}

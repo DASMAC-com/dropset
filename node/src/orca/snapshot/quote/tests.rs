@@ -3,7 +3,7 @@ use std::sync::Arc;
 use orca_whirlpools_client::{Whirlpool, WhirlpoolRewardInfo, WHIRLPOOL_DISCRIMINATOR};
 use orca_whirlpools_core::{
     AdaptiveFeeConstantsFacade, AdaptiveFeeVariablesFacade, OracleFacade, TickArrayFacade,
-    TickFacade, TICK_ARRAY_SIZE,
+    TickFacade, TransferFee, TICK_ARRAY_SIZE,
 };
 use solana_pubkey::Pubkey;
 
@@ -11,7 +11,7 @@ use super::*;
 use crate::model::{ChainCosts, Costs, Mark, MarketId, Quote, StateVersion};
 use crate::orca::arrays::{ArrayState, HeldArray};
 use crate::orca::chain::{ChainClock, FeeStep, MintAccount, MintFees, TokenProgram};
-use crate::orca::snapshot::{fee_in, ArrayPart, MintPart, WhirlpoolParts};
+use crate::orca::snapshot::{body, fee_in, ArrayPart, MintPart, WhirlpoolParts};
 
 /// The pool's address.
 const POOL: Pubkey = Pubkey::new_from_array([9; 32]);
@@ -354,6 +354,88 @@ fn orcas_own_cases_give_orcas_figures() {
             assert_eq!(figures, expected, "{} base_is_a {base_is_a}", case.name);
         }
     }
+}
+
+/// `copy` as it reads back from its stored body.
+fn stored(copy: &WhirlpoolSnapshot) -> WhirlpoolSnapshot {
+    body::decode(body::StoredPool {
+        market: copy.market.clone(),
+        version: copy.version,
+        received: copy.received,
+        base_decimals: copy.base_decimals,
+        quote_decimals: copy.quote_decimals,
+        kind: body::KIND,
+        body: &body::encode(copy),
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_copy_read_back_from_its_body_gives_equal_quotes() {
+    let mut answered = 0;
+    for mut case in orca_cases() {
+        // What the body leaves out, set in the original: the quotes agree
+        // only if they read none of it.
+        case.pool.fee_growth_global_a = 5;
+        case.pool.fee_growth_global_b = 6;
+        case.pool.protocol_fee_owed_a = 7;
+        case.pool.reward_last_updated_timestamp = 8;
+        case.pool.reward_infos[0].growth_global_x64 = 9;
+        for part in &mut case.arrays {
+            let ArrayState::Present(array) = &mut part.held.state else {
+                continue;
+            };
+            for tick in &mut Arc::make_mut(array).ticks {
+                if tick.initialized {
+                    tick.liquidity_gross = 10;
+                    tick.fee_growth_outside_a = 11;
+                    tick.fee_growth_outside_b = 12;
+                    tick.reward_growths_outside = [13; 3];
+                }
+            }
+        }
+        // The lowest array absent and the highest pending in one more copy,
+        // which also carries both transfer fees.
+        let mut arrays = case.arrays.clone();
+        for (at, state) in [(0, ArrayState::Absent), (4, ArrayState::Pending)] {
+            let part = arrays.get_mut(at).unwrap();
+            part.held.state = state;
+            part.pool = None;
+        }
+        for base_is_a in [true, false] {
+            let whole = snapshot(
+                case.pool.clone(),
+                case.arrays.clone(),
+                case.oracle,
+                base_is_a,
+            );
+            let mut partial = snapshot(case.pool.clone(), arrays.clone(), case.oracle, base_is_a);
+            partial.transfer_fee_a = Some(TransferFee::new_with_max(100, 5_000));
+            partial.transfer_fee_b = Some(TransferFee::new(250));
+            for copy in [whole, partial] {
+                let back = stored(&copy);
+                for side in [Side::SellBase, Side::BuyBase] {
+                    for amount in [
+                        Specified::ExactIn(Amount(u128::from(case.amount))),
+                        Specified::ExactOut(Amount(u128::from(case.amount))),
+                    ] {
+                        let req = request(side, amount);
+                        let quote = copy.quote_at(&req, &costs(), NOW);
+                        assert_eq!(
+                            back.quote_at(&req, &costs(), NOW),
+                            quote,
+                            "{} base_is_a {base_is_a} {req:?}",
+                            case.name
+                        );
+                        answered += usize::from(quote.is_ok());
+                    }
+                }
+            }
+        }
+    }
+    // Every case answers most of its requests, so equal refusals alone
+    // cannot pass the test.
+    assert!(answered > 11 * 2 * 4, "{answered} quotes");
 }
 
 #[test]

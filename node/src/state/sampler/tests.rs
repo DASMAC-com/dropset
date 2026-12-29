@@ -268,20 +268,31 @@ async fn the_level_lists_are_shared_not_copied() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_live_pool_is_not_sent_until_its_insert_exists() {
+async fn a_live_pool_is_sent_beside_the_books() {
     let (sender, mut records) = queue(usize::MAX, RUN, Arc::new(Kept::default()));
     let mut fixture = Fixture::new();
     fixture.parts.records = sender;
     fixture.go_live(&eurc());
     let writer = fixture.store.writer(&[kraken()]);
     writer.new_generation(&kraken(), Mark::Sequence(1));
-    let pool = Arc::new(Snapshot::Pool(fixtures::pool()));
-    writer.publish(&kraken(), Publish::Live(pool));
+    let pool = fixtures::pool();
+    let live = Arc::new(Snapshot::Pool(Arc::clone(&pool)));
+    writer.publish(&kraken(), Publish::Live(live));
     fixture.parts.tick();
     let Record::Sample { market, .. } = records.try_recv().unwrap().stamped.record else {
         panic!("not a sample");
     };
     assert_eq!(market, eurc());
+    let Record::Sample {
+        market,
+        body: SampleBody::Pool(held),
+        ..
+    } = records.try_recv().unwrap().stamped.record
+    else {
+        panic!("not a pool sample");
+    };
+    assert_eq!(market, kraken());
+    assert!(Arc::ptr_eq(&held, &pool));
     assert!(records.try_recv().is_err());
 }
 
