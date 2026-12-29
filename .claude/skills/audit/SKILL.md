@@ -418,8 +418,9 @@ returns with the next pass if it still holds:
   holds it. A dead key's tick runs `drop KEY` and **nothing else** (never
   `--force`, never a hand edit of the file) and says its one line, a refusal
   included.
-- **`operator`**: show the item's exact step; the tick means the operator has
-  done it.
+- **`operator`**: a step only the operator can do. Show the item's exact step;
+  the tick means the operator has done it. A step this session can run is never
+  left here: offer it as a tick you apply, asking for any value in the option.
 - **`knob`**: first read the key's value now (`dev_config.py get KEY`, whose
   printed text is the form the item's current value is recorded in, a toggle as
   `1` or `0`); when it differs (it moved since the digest), print both and

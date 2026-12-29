@@ -1056,6 +1056,47 @@ class GuardTest(unittest.TestCase):
             self.assertEqual(steps, [])
         self.assertIn("unpriced: claude-new-2 (helper)", fc.render_ceiling(only)[0])
 
+    def _billed_rates(self, types: dict) -> dict:
+        service = fc.service_for_model("claude-new-2")
+
+        def billed(days):
+            return {d: {service: 9.0} if d <= "2026-10-12" else {} for d in days}
+
+        usage = {service: {f"R-MP:R_{t}-Units": (2.0, d) for t, d in types.items()}}
+        with (
+            mock.patch.object(fc, "fetch_billed", billed),
+            mock.patch.object(fc, "fetch_usage", return_value=usage),
+        ):
+            return fc.billed_rates(["claude-new-2", "claude-idle-1"], "2026-10-14")
+
+    def test_billed_rates_come_from_the_newest_billed_day(self) -> None:
+        found = self._billed_rates(
+            {
+                "input_tokens_standard": 10.0,
+                "output_tokens_standard": 50.0,
+                "cache_read_tokens_standard": 1.0,
+                "cache_write_tokens_1h_standard": 20.0,
+            }
+        )
+        self.assertEqual(
+            found["offers"]["claude-new-2"],
+            {
+                "day": "2026-10-12",
+                "rates": {
+                    "input": 5.0,
+                    "output": 25.0,
+                    "cache_read": 0.5,
+                    "cache_write_1h": 10.0,
+                },
+            },
+        )
+        self.assertIn("no billed day", found["none"]["claude-idle-1"])
+
+    def test_a_day_missing_a_tier_offers_nothing(self) -> None:
+        found = self._billed_rates({"input_tokens_standard": 10.0})
+        self.assertEqual(found["offers"], {})
+        self.assertIn("billed no output", found["none"]["claude-new-2"])
+
     def test_a_failed_spend_read_still_reports_the_ceiling(self) -> None:
         deployed = {**_DEPLOYED, "TokenRateOutput": 25.0}
         rc, report = self._guard(

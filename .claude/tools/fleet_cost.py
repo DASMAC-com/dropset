@@ -1488,6 +1488,47 @@ def render_ceiling(check: dict) -> tuple[str, list[str]]:
     return line, steps
 
 
+# How far back a rate offer looks for a settled day the model was billed.
+RATE_SEARCH_DAYS = 14
+
+
+def billed_rates(models: list[str], newest: str) -> dict:
+    """What the bill offers as a rates line for each unrated model: ``offers``
+    maps a model to its billed ``rates`` and the ``day`` read, the newest up to
+    ``newest`` that billed it; ``none`` maps a model with no offer to why. Read
+    only; an AWS failure is every model's reason, never an exception."""
+    start = datetime.date.fromisoformat(newest)
+    days = [
+        (start - datetime.timedelta(days=n)).isoformat()
+        for n in range(RATE_SEARCH_DAYS)
+    ]
+    offers: dict = {}
+    none: dict = {}
+    try:
+        billed = fetch_billed(days)
+        usage: dict = {}
+        for model in models:
+            service = service_for_model(model)
+            day = next((d for d in days if billed[d].get(service, 0) > 0), None)
+            if day is None:
+                none[model] = f"no billed day in the last {RATE_SEARCH_DAYS}"
+                continue
+            if day not in usage:
+                usage[day] = fetch_usage(day)
+            derived = derive_rates(usage[day].get(service, {}))["rates"]
+            missing = [f for f in dev_config.RATE_FIELDS if derived.get(f) is None]
+            if missing:
+                none[model] = f"{day} billed no {', '.join(missing)}"
+                continue
+            offers[model] = {
+                "day": day,
+                "rates": {f: round(derived[f], 4) for f in dev_config.RATE_FIELDS},
+            }
+    except AwsError as exc:
+        none = {m: f"the bill was not read: {exc}" for m in models if m not in offers}
+    return {"offers": offers, "none": none}
+
+
 def guard_main(day: str, provisional: bool, as_json: bool) -> int:
     """The startup pass's spend line and rate-ceiling check, for one UTC day."""
     try:
@@ -1519,6 +1560,20 @@ def guard_main(day: str, provisional: bool, as_json: bool) -> int:
             f"cap {money(params[SPEND_CAP_PARAM])}"
         )
     line, steps = render_ceiling(check)
+    # Unrated models only, so a fully priced config costs no further bill read.
+    unrated = sorted(
+        {bare_model(m) for m in models.values() if sm.rates_for(bare_model(m)) is None}
+    )
+    if unrated:
+        # D-1 is still settling, so an offer reads from D-2 back.
+        settled = day
+        if provisional:
+            earlier = datetime.date.fromisoformat(day) - datetime.timedelta(days=1)
+            settled = earlier.isoformat()
+        check.update(billed_rates(unrated, settled))
+        line += "".join(
+            f"; no rates to offer for {m}: {why}" for m, why in check["none"].items()
+        )
     report = {
         "day": day,
         "provisional": provisional,

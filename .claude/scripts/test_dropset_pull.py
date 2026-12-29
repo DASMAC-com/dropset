@@ -346,7 +346,7 @@ class DebugFlag(PullHarness):
         _, _, ok = self._run(self.base, config=_DEBUG)
         self.assertIn("pull ok", ok.stderr)
 
-    def test_without_the_flag_a_throttled_skip_is_silent(self):
+    def test_with_the_flag_off_a_throttled_skip_is_silent(self):
         """Silent, and still a throttle. Asserting only the ABSENCE of the word
         passes against an implementation with no throttle branch at all — it
         would pull quietly and stderr would likewise not say "throttled". The
@@ -356,7 +356,7 @@ class DebugFlag(PullHarness):
         self._clone()
         self._stamp().write_text(f"{int(time.time())}\n", encoding="utf-8")
 
-        outcome, _, result = self._run(self.base)
+        outcome, _, result = self._run(self.base, config={"fleet.pull_debug": "0"})
         self.assertEqual(outcome, "throttled", result.stderr)
         self.assertNotIn("throttled", result.stderr)
 

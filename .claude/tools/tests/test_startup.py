@@ -12,6 +12,7 @@ import json
 import os
 import tempfile
 import threading
+import tomllib
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1886,6 +1887,59 @@ class PassTests(unittest.TestCase):
         (item,) = self._config_items(unset)
         self.assertEqual(item["kind"], startup.OPERATOR)
         self.assertNotIn("command", item)
+
+    def _profiles(self, roles: dict[str, str]) -> dict:
+        def run(cmd, timeout, cwd=None):
+            if cmd[:3] == ["aws", "configure", "list-profiles"]:
+                return 0, "".join(f"{n}\n" for n in roles), ""
+            if cmd[:3] == ["aws", "configure", "get"]:
+                return 0, roles[cmd[-1]] + "\n", ""
+            return 1, "", "unexpected"
+
+        unset = [{"key": "aws.profile"}, {"key": "aws.admin_profile"}]
+        return startup.aws_profiles(make_ctx(run), unset)
+
+    def test_a_profile_is_proposed_only_for_the_one_match(self):
+        one = {"agent-1": "PowerUserAccess", "root-1": "AdministratorAccess"}
+        self.assertEqual(
+            self._profiles(one),
+            {"aws.profile": "agent-1", "aws.admin_profile": "root-1"},
+        )
+        two = {**one, "agent-2": "PowerUserAccess"}
+        self.assertEqual(self._profiles(two), {"aws.admin_profile": "root-1"})
+
+    def test_a_proposed_profile_is_a_fix_that_never_names_it_in_text(self):
+        step = self._config_step(
+            0, {"line": "ok", "missing": [], "unset": [{"key": "aws.profile"}]}
+        )
+        step["profiles"] = {"aws.profile": "agent-123456789012"}
+        (item,) = [i for i in startup.auditor_items([step]) if i["row"] == "config"]
+        self.assertEqual(item["kind"], startup.FIX)
+        self.assertNotIn("123456789012", item["text"])
+        self.assertEqual(item["command"][-1], '"agent-123456789012"')
+
+    def test_an_offered_rate_is_a_fix_and_leaves_no_operator_item(self):
+        rates = {
+            "input": 5.0,
+            "output": 25.0,
+            "cache_read": 0.5,
+            "cache_write_1h": 10.0,
+        }
+        step = {
+            "step": "rate-ceiling",
+            "ok": True,
+            "kind": startup.ATTENTION,
+            "line": "l",
+            "offers": {"claude-new-2": {"day": "2026-10-12", "rates": rates}},
+            "by_hand": False,
+        }
+        (item,) = startup.auditor_items([step])
+        self.assertEqual(item["kind"], startup.FIX)
+        self.assertEqual(item["command"][-2], "models.rates.claude-new-2")
+        self.assertEqual(tomllib.loads("v = " + item["command"][-1])["v"], rates)
+        step["by_hand"] = True
+        kinds = [i["kind"] for i in startup.auditor_items([step])]
+        self.assertEqual(kinds, [startup.FIX, startup.OPERATOR])
 
     def test_a_missing_required_key_and_an_unset_one_are_both_items(self):
         unset = [{"key": "gate.slots", "default": 4, "desc": "Slots."}]

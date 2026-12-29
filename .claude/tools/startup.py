@@ -1412,6 +1412,13 @@ def step_spend_guard(ctx: Ctx, aws_down: str | None) -> None:
         ceiling.get("line", "no ceiling line"),
         kind=ATTENTION if ceiling.get("flagged") else CLEAN,
         findings=ceiling.get("steps") or [],
+        offers=ceiling.get("offers") or {},
+        # Whether anything is left that a tick cannot write.
+        by_hand=bool(
+            ceiling.get("short")
+            or ceiling.get("none")
+            or not (ceiling.get("models") or ceiling.get("offers"))
+        ),
     )
 
 
@@ -1769,6 +1776,7 @@ def step_config(ctx: Ctx) -> None:
         config_missing=bool(data["missing"]),
         # Optional rows the file omits: the file should show every row.
         config_unset=data.get("unset") or [],
+        profiles=aws_profiles(ctx, data.get("unset") or []),
     )
 
 
@@ -1827,6 +1835,39 @@ def model_lines(steps: list[dict], doc: bool) -> list[str]:
     if doc:
         return [one_line(f"- {t}: {m}, {status}") for t, m, status in cells]
     return digest_tables.table(["Tier", "Model", "Status"], cells, 3)
+
+
+# The role each unset AWS profile key is meant to resolve to (aws-infra.md →
+# Agent Toolkit for AWS: the agent's own role, and the admin login).
+PROFILE_ROLES = {
+    "aws.profile": "PowerUserAccess",
+    "aws.admin_profile": "AdministratorAccess",
+}
+
+
+def aws_profiles(ctx: Ctx, unset: list[dict]) -> dict[str, str]:
+    """``{key: profile}`` for each unset AWS profile key exactly one of this
+    machine's SSO profiles resolves to the role of. None or several is unclear,
+    and offers nothing. Reads the CLI's local config only."""
+    wanted = [u["key"] for u in unset if u.get("key") in PROFILE_ROLES]
+    if not wanted:
+        return {}
+    rc, out, _ = ctx.run(["aws", "configure", "list-profiles"], TIMEOUT_PREFLIGHT)
+    if rc != 0:
+        return {}
+    roles: dict[str, list[str]] = {}
+    for name in filter(None, (line.strip() for line in out.splitlines())):
+        rc, role, _ = ctx.run(
+            ["aws", "configure", "get", "sso_role_name", "--profile", name],
+            TIMEOUT_PREFLIGHT,
+        )
+        if rc == 0:
+            roles.setdefault(role.strip(), []).append(name)
+    return {
+        key: roles[PROFILE_ROLES[key]][0]
+        for key in wanted
+        if len(roles.get(PROFILE_ROLES[key], [])) == 1
+    }
 
 
 def step_models(ctx: Ctx) -> None:
@@ -2898,6 +2939,17 @@ def _config_unset(s: dict) -> list[dict]:
     out = []
     for u in s.get("config_unset") or []:
         key, default, desc = u["key"], u.get("default"), u.get("desc", "")
+        if default is None and key in (s.get("profiles") or {}):
+            # The text names the role, never the profile: a profile name can
+            # carry an account id, and the text is copied into the report.
+            text = (
+                f"config: {key} is unset, {desc}; write the one profile that"
+                f" resolves to the {PROFILE_ROLES[key]} role"
+            )
+            value = dev_config.toml_value(s["profiles"][key])
+            command = tool_argv("dev_config.py", "set", key, value)
+            out.append(_item("config", FIX, text, command))
+            continue
         if default is None:
             text = f"config: {key} is unset and has no default, {desc}; set it"
             out.append(_item("config", OPERATOR, text))
@@ -3004,6 +3056,30 @@ def _models(s: dict) -> list[dict]:
     return out
 
 
+def _rate_ceiling(s: dict) -> list[dict]:
+    """One `fix` per unrated model the bill prices, writing its rates line, and
+    the `operator` item only for what no tick writes."""
+    out = [
+        _item(
+            "rate-ceiling",
+            FIX,
+            f"rate-ceiling: add the models.rates line for {model}, billed on"
+            f" {offer['day']}: "
+            + ", ".join(f"{k} {v:g}" for k, v in offer["rates"].items()),
+            tool_argv(
+                "dev_config.py",
+                "set",
+                f"models.rates.{model}",
+                dev_config.toml_value(offer["rates"]),
+            ),
+        )
+        for model, offer in (s.get("offers") or {}).items()
+    ]
+    if s.get("by_hand", True):
+        out += _attention(OPERATOR, "findings")(s)
+    return out
+
+
 def _board(s: dict) -> list[dict]:
     return [_item("board", HAND, f"board: {f}") for f in s.get("flags") or []]
 
@@ -3079,7 +3155,7 @@ ROW_RULES: dict[str, Callable[[dict], list[dict]]] = {
     "prune": _prune,
     "lanes": _lanes,
     "fleet-cost": _attention(HAND, text_key="drift"),
-    "rate-ceiling": _attention(OPERATOR, "findings"),
+    "rate-ceiling": _rate_ceiling,
     "true-up": _listed(OPERATOR, "parts", TRUE_UP_WHY),
     "deny-rules": _attention(OPERATOR, "missing", DENY_WHY),
     "hook-wiring": _fix_all(
