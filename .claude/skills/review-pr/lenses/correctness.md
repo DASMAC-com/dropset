@@ -24,7 +24,7 @@ file → symbol map the implement phase produced. On a concurrency- or
 invariant-heavy diff that map is what spares you a re-survey: reason
 from it rather than re-mapping the surrounding code.
 
-When your scope line says you are the trivial tier's **one scoped
-reviewer**, or the reduced tier's **value-rewiring** lens, it names
-what else you cover (the new values and their call sites, say); the
-dimension above still applies.
+When your scope line says you are the trivial or a tiny tier's **one
+scoped reviewer**, or the reduced tier's **value-rewiring** lens, it
+names what else you cover (the new values and their call sites, say);
+the dimension above still applies.

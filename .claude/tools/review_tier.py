@@ -12,9 +12,10 @@ with a stated reason the summary names.
 Three rules the functions below enforce, so no caller has to remember them:
 
 * **The cross-check is in every tier's lens list**, required everywhere. On
-  the trivial tier alone it is marked ``ask_to_skip``: the session may OFFER
-  to skip it through an ``AskUserQuestion``, never drop it silently.
-* **A gate can only add a lens**, never remove one the tier listed.
+  the trivial and tiny tiers alone it is marked ``ask_to_skip``: the session
+  may OFFER to skip it through an ``AskUserQuestion``, never drop it silently.
+* **A gate can only add a lens**, never remove one the tier listed. A tiny
+  tier takes no lens from the gates it mutes (``TIER_MUTED_GATES``).
 * **The tagger never decides.** Its hits are facts for the completeness lens
   and the cross-check, and an operator question; nothing here fixes or
   dismisses one.
@@ -146,6 +147,30 @@ ABRIDGED_EXCLUDED = ("programs/**", "sdk/**", "db-schema/migrations/**")
 ABRIDGED_MAX_FILES = 5
 ABRIDGED_MAX_CHANGES = 60
 
+# The tiny tiers: at or under this many changed lines, with nothing that runs
+# in production changed, the gate lenses cost more than they find.
+TINY_MAX_CHANGES = 40
+
+# The program's release record: version, commit, image digest and artifact hash,
+# written by `record_artifact.py`. It sits under `programs/` and holds no code.
+RELEASE_RECORD = ("programs/dropset/release/release.toml",)
+
+CONFIG_SUFFIXES = (".yml", ".yaml", ".toml", ".json", ".ini", ".cfg")
+
+# Line-comment markers by suffix, for the comment-only test. A language absent
+# here (SQL, a Dockerfile's parser directives) never reads as comment-only.
+COMMENT_MARKERS = {
+    ".rs": "//",
+    ".ts": "//",
+    ".tsx": "//",
+    ".js": "//",
+    ".py": "#",
+    ".sh": "#",
+    ".toml": "#",
+    ".yml": "#",
+    ".yaml": "#",
+}
+
 # A mostly-text diff takes the trivial tier past the bound above when at most
 # this many of its lines are code (a non-docs file); both stay under the
 # file, crate and surface limits.
@@ -206,6 +231,8 @@ LENS_ORDER = (
 # Each tier's own lenses, before any gate adds one. The cross-check is
 # appended to every tier by `lenses_for`.
 TIER_LENSES = {
+    "tiny-inert": ("correctness",),
+    "tiny-config": ("correctness",),
     "trivial": ("correctness",),
     "reduced-infra": ("ops-correctness",),
     "reduced-move": ("move-fidelity",),
@@ -224,6 +251,16 @@ GATE_LENSES = {
     "freshness": ("doc-freshness", "ci-skip-list"),
     "new_tree": ("doc-freshness", "ci-skip-list"),
     "prose_heavy": ("comment-accuracy",),
+}
+
+# The gates a tier does not take a lens from. The gate still reports as fired.
+# A new tree is never muted, and config keeps security: a workflow, a manifest
+# or a settings file changes what runs. Muting freshness does drop the skip-list
+# lens on a small workflow filter edit and doc-freshness on a small rule edit:
+# that is the saving these tiers exist for, and the cross-check still runs.
+TIER_MUTED_GATES = {
+    "tiny-inert": ("security", "freshness", "prose_heavy"),
+    "tiny-config": ("freshness", "prose_heavy"),
 }
 
 # --------------------------------------------------------------------------
@@ -251,6 +288,8 @@ class FileDiff:
     deleted: bool = False
     # The file is a RENAME target (a `rename from` preamble line).
     renamed: bool = False
+    # The file's mode changed (a `new mode` preamble line).
+    mode_changed: bool = False
 
 
 _C_ESCAPES = {
@@ -358,6 +397,9 @@ def parse_diff(text: str) -> list[FileDiff]:
             continue
         if hunk is None and current is not None and line.startswith("rename from "):
             current.renamed = True
+            continue
+        if hunk is None and current is not None and line.startswith("new mode "):
+            current.mode_changed = True
             continue
         match = _HUNK_RE.match(line)
         if match and current is not None:
@@ -656,6 +698,69 @@ def text_light(files: list[dict], kinds: dict, code_crates: int) -> bool:
     )
 
 
+def _comment_only(path: str, hunks: list[Hunk]) -> bool:
+    """Whether every added and removed line of ``path`` is blank or a comment."""
+    marker = COMMENT_MARKERS.get(path[path.rfind(".") :])
+    if marker is None:
+        return False
+    lines = [t.strip() for h in hunks for t in [a for _, a in h.added] + h.removed]
+    return all(
+        not t or (t.startswith(marker) and not t.startswith("#!")) for t in lines
+    )
+
+
+def tiny_tier(
+    files: list[dict],
+    kinds: dict,
+    diffs: list[FileDiff],
+    test_ranges: dict,
+    code_crates: int,
+) -> dict | None:
+    """``tiny-inert``, ``tiny-config`` or ``None``.
+
+    Inert: every non-docs file is test code, comment edits or the release
+    record. Config: the rest are all config. Any other change to a line that
+    runs, however small, is neither: one flipped comparison carries no
+    control-flow token. A code file with no hunk (a binary), renamed or with a
+    changed mode cannot be judged from its lines, so it is neither too. A live
+    file is config by its suffix, never by its directory: a script under
+    ``.github/`` or ``cfg/`` is code.
+    """
+    changes = sum(f["changes"] for f in files)
+    if len(files) > ABRIDGED_MAX_FILES or changes > TINY_MAX_CHANGES or code_crates > 1:
+        return None
+    by_path = {fd.path: fd for fd in diffs}
+    live = []
+    for f in files:
+        path = f["path"]
+        if kinds.get(path) == "docs":
+            continue
+        fd = by_path.get(path)
+        if fd is None or not fd.hunks or fd.renamed or fd.mode_changed:
+            return None
+        own = fd.hunks
+        inert = (
+            kinds.get(path) == "tests"
+            or matches_any(path, RELEASE_RECORD)
+            or all(_inside(_span(h), test_ranges.get(path, ())) for h in own)
+            or _comment_only(path, own)
+        )
+        if not inert:
+            live.append(path)
+    if not all(p.endswith(CONFIG_SUFFIXES) for p in live):
+        return None
+    # A feature or profile edit in a program or SDK manifest is not a tweak.
+    if any(matches_any(p, ABRIDGED_EXCLUDED) for p in live):
+        return None
+    size = f"{len(files)} file(s), {changes} changed lines"
+    if live:
+        return {"name": "tiny-config", "reason": f"{size}, config only"}
+    return {
+        "name": "tiny-inert",
+        "reason": f"{size}, only docs, tests, comments or the release record",
+    }
+
+
 def classify_tier(
     files: list[dict],
     kinds: dict,
@@ -678,6 +783,11 @@ def classify_tier(
     code = [p for p in paths if kinds.get(p) != "docs"]
     meta_only = all(matches_any(p, META_SURFACE) for p in paths)
     generated = len(inventory) > len(files)
+
+    if not generated and (
+        tiny := tiny_tier(inventory, kinds, diffs, test_ranges, code_crates)
+    ):
+        return tiny
 
     if not generated and (
         abridged_eligible(inventory, code_crates)
@@ -750,16 +860,18 @@ def classify_tier(
 
 
 def lenses_for(tier: str, gate_set: dict) -> list[dict]:
-    """The tier's lenses plus every fired gate's, cross-check last.
+    """The tier's lenses plus every fired gate's, cross-check last; a gate in
+    the tier's ``TIER_MUTED_GATES`` adds none.
 
     Each entry is ``{"lens", "why", "required", "ask_to_skip"}``. ``why`` is
     ``tier`` or ``gate:<name>``; a lens both the tier and a gate want keeps
     ``tier``. ``ask_to_skip`` is true only for the cross-check on the trivial
-    tier.
+    and tiny tiers.
     """
     why: dict[str, str] = {name: "tier" for name in TIER_LENSES[tier]}
     for gate_name, lens_names in GATE_LENSES.items():
-        if gate_set[gate_name]["fires"]:
+        muted = gate_name in TIER_MUTED_GATES.get(tier, ())
+        if gate_set[gate_name]["fires"] and not muted:
             for name in lens_names:
                 why.setdefault(name, f"gate:{gate_name}")
     why["cross-check"] = "tier"
@@ -768,7 +880,8 @@ def lenses_for(tier: str, gate_set: dict) -> list[dict]:
             "lens": name,
             "why": why[name],
             "required": True,
-            "ask_to_skip": name == "cross-check" and tier == "trivial",
+            "ask_to_skip": name == "cross-check"
+            and (tier == "trivial" or tier in TIER_MUTED_GATES),
         }
         for name in LENS_ORDER
         if name in why

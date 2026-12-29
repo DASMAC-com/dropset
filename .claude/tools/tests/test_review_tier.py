@@ -87,9 +87,101 @@ class TestShapeTests(unittest.TestCase):
         self.assertEqual(shape, {"hunks": 1, "lines": 2})
 
 
+class TinyTierTests(unittest.TestCase):
+    def test_the_line_bound_is_inclusive(self):
+        text = diff("docs/a.md", ["new"], ["old"])
+        self.assertEqual(tier_of(files(("docs/a.md", 40)), text), "tiny-inert")
+        self.assertEqual(tier_of(files(("docs/a.md", 41)), text), "trivial")
+
+    def test_tests_comments_and_the_release_record_are_inert(self):
+        for path, added in (
+            ("tui/tests/a.rs", "if x { assert!(y) }"),
+            ("programs/dropset/src/a.rs", "    // why"),
+            ("programs/dropset/release/release.toml", 'sha256 = "ab"'),
+        ):
+            text = diff(path, [added])
+            self.assertEqual(tier_of(files((path, 4)), text), "tiny-inert", path)
+
+    def test_a_config_edit_is_tiny_config(self):
+        path = ".github/workflows/x.yml"
+        text = diff(path, ["  paths: [a]"], ["  paths: [b]"])
+        self.assertEqual(tier_of(files((path, 37)), text), "tiny-config")
+
+    def test_a_program_or_sdk_manifest_edit_is_never_tiny(self):
+        for path in ("programs/dropset/Cargo.toml", "sdk/rs/Cargo.toml"):
+            text = diff(path, ['b = ["x"]'], ["b = []"])
+            self.assertNotIn("tiny", tier_of(files((path, 2)), text), path)
+
+    def test_a_live_code_line_is_never_tiny(self):
+        for path, added, removed in (
+            ("programs/dropset/src/a.rs", "a <= b", "a < b"),
+            (".claude/hooks/a.py", "#!/usr/bin/env python3", "# c"),
+            ("db-schema/migrations/1.sql", "-- c", "-- d"),
+        ):
+            text = diff(path, [added], [removed])
+            self.assertNotIn("tiny", tier_of(files((path, 2)), text), path)
+
+    def test_a_script_under_a_config_directory_is_never_tiny(self):
+        for path in (".github/scripts/a.sh", "cfg/a.py"):
+            text = diff(path, ["a <= b"], ["a < b"])
+            self.assertNotIn("tiny", tier_of(files((path, 2)), text), path)
+
+    def test_a_renamed_or_mode_changed_code_file_is_never_tiny(self):
+        path = ".claude/hooks/a.py"
+        text = diff(path, ["# new"], ["# old"])
+        self.assertEqual(tier_of(files((path, 2)), text), "tiny-inert")
+        for preamble in ("rename from x.py", "new mode 100755"):
+            marked = text.replace("--- a/", f"{preamble}\n--- a/")
+            self.assertNotIn("tiny", tier_of(files((path, 2)), marked), preamble)
+
+    def test_an_inline_test_hunk_is_inert_only_inside_the_region(self):
+        fl = files(("tui/src/a.rs", 3))
+        text = diff("tui/src/a.rs", ["x == 1", "y == 2", "z == 3"], start=50)
+        inside = {"tui/src/a.rs": [(40, 60)]}
+        self.assertEqual(tier_of(fl, text, test_ranges=inside), "tiny-inert")
+        straddling = {"tui/src/a.rs": [(51, 60)]}
+        self.assertNotIn("tiny", tier_of(fl, text, test_ranges=straddling))
+
+    def test_the_file_crate_and_generated_bounds(self):
+        six = [(f"docs/{i}.md", 1) for i in range(6)]
+        text = "".join(diff(p, ["n"], ["o"]) for p, _ in six)
+        self.assertNotIn("tiny", tier_of(files(*six), text))
+        one = files(("docs/a.md", 2))
+        text = diff("docs/a.md", ["n"], ["o"])
+        self.assertNotIn("tiny", tier_of(one, text, code_crates=2))
+        generated = rt.classify_tier(
+            one,
+            kinds_of(["docs/a.md"]),
+            rt.parse_diff(text),
+            {},
+            1,
+            inventory=one + files(("Cargo.lock", 2)),
+        )
+        self.assertNotIn("tiny", generated["name"])
+
+    def test_a_live_line_beside_a_test_is_never_tiny(self):
+        fl = files(("tui/tests/a.rs", 1), ("tui/src/a.rs", 1))
+        text = diff("tui/tests/a.rs", ["t()"]) + diff("tui/src/a.rs", ["a <= b"])
+        self.assertNotIn("tiny", tier_of(fl, text))
+
+    def test_a_code_file_with_no_hunk_is_never_tiny(self):
+        self.assertNotIn("tiny", tier_of(files(("tui/tests/a.rs", 0)), ""))
+
+    def test_muted_gates_add_no_lens(self):
+        fired = {n: {"fires": True, "path": None} for n in rt.GATE_LENSES}
+        names = {
+            tier: [e["lens"] for e in rt.lenses_for(tier, fired)]
+            for tier in ("tiny-inert", "tiny-config")
+        }
+        # A new tree is never muted, so its freshness lenses still arrive.
+        new_tree = ["doc-freshness", "ci-skip-list", "cross-check"]
+        self.assertEqual(names["tiny-inert"], ["correctness", *new_tree])
+        self.assertEqual(names["tiny-config"], ["correctness", "security", *new_tree])
+
+
 class TierTests(unittest.TestCase):
-    def test_a_small_docs_edit_is_trivial(self):
-        fl = files(("docs/a.md", 4))
+    def test_a_small_docs_edit_past_the_tiny_bound_is_trivial(self):
+        fl = files(("docs/a.md", 50))
         self.assertEqual(tier_of(fl, diff("docs/a.md", ["new"], ["old"])), "trivial")
 
     def test_a_mostly_text_diff_past_the_line_bound_is_trivial(self):
@@ -181,8 +273,8 @@ class TierTests(unittest.TestCase):
         )
 
     def test_inline_test_hunks_only_is_reduced_test_only(self):
-        added = [f"    if x {{ assert!(y{i}); }}" for i in range(40)]
-        fl = files(("tui/src/a.rs", 40))
+        added = [f"    if x {{ assert!(y{i}); }}" for i in range(41)]
+        fl = files(("tui/src/a.rs", 41))
         text = diff("tui/src/a.rs", added, start=50)
         self.assertEqual(
             tier_of(fl, text, test_ranges={"tui/src/a.rs": [(40, 200)]}),
@@ -259,12 +351,13 @@ class LensTests(unittest.TestCase):
             self.assertEqual(lenses[-1]["lens"], "cross-check", tier)
             self.assertTrue(lenses[-1]["required"])
 
-    def test_only_the_trivial_tier_may_ask_to_skip_it(self):
+    def test_only_the_trivial_and_tiny_tiers_may_ask_to_skip_it(self):
+        asking = ("trivial", "tiny-inert", "tiny-config")
         for tier in rt.TIER_LENSES:
             skip = [
                 e["lens"] for e in rt.lenses_for(tier, self.fired()) if e["ask_to_skip"]
             ]
-            self.assertEqual(skip, ["cross-check"] if tier == "trivial" else [], tier)
+            self.assertEqual(skip, ["cross-check"] if tier in asking else [], tier)
 
     def test_a_gate_only_adds(self):
         for tier in rt.TIER_LENSES:

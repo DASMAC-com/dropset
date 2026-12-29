@@ -199,16 +199,16 @@ The one `AskUserQuestion` exists only to opt down; reached through
      read by `rebase.outcome` (step 2's exits); a disjoint drift needs none. The
      tool owns every path list; an unlisted generated family joins
      `DIFF_EXCLUDES` in this PR, the material naming its paths until then.
-   - **Echo `tier`, or override it naming the field and a reason**,
-     upward freely; the summary names tier, override with its reason,
-     and gate-added lenses.
-     `reduced-move` gives `move-fidelity` the straggler list, plus a
+   - **Echo `tier`, or override it naming the field and a reason**, upward
+     freely; the summary names tier, override with its reason, and gate-added
+     lenses. `reduced-move` gives `move-fidelity` the straggler list, plus a
      lens only for new logic; `reduced-rewiring` is judged on shape
-     (`mirrored_literal`); a meta-tier helper with real logic keeps
-     correctness and completeness, security on untrusted input. A
-     reduced tier holds *because* of the excerpt rule.
+     (`mirrored_literal`); a `tiny-*` tier mutes gate lenses (a test edit's
+     scope line names test validity); a meta-tier helper with real logic keeps
+     correctness and completeness, security on untrusted input. A reduced tier
+     holds *because* of the excerpt rule.
    - **Gates only add; never drop a listed lens. The cross-check is
-     required at every tier**, `ask_to_skip` (trivial) offering one
+     required at every tier**, `ask_to_skip` (trivial, tiny) offering one
      opt-out question, "run it" first, recommended. With no `Agent`
      tool, stop — never skip, never inline.
    - One diff for every lens; past `subdivide`, a one-tree lens takes
@@ -437,46 +437,16 @@ The one `AskUserQuestion` exists only to opt down; reached through
    `ci.json`, which step 19's summary heads itself with; the completion notice's
    exit code is all the branch needs). Print `review_summary.py --schema` in the
    turn that backgrounds the gate, since it needs nothing from the run, so the
-   summary's facts write follows the notice directly. Exit 0: the summary.
-   1: step 18 from the line (`ci.json` for links; `no verdict written` → its
-   wait). 2: a refusal, blocking (`capture not ready` or `mergeable … blocking`
-   → step 2's rebase, re-run from there; `local HEAD … is not the PR head` →
-   push (or pull) per step 12, re-run; `unverified` → re-run). 3 (`LOCKED`):
-   trigger held; summary, then step 20's ask. 4: race not `GREEN`: fix or
-   re-trigger. The gate writes In Review at the local green (`CLAUDE.md` → "The
-   Linear state tracks the session, not the PR"); a red, a refusal or a `LOCKED`
-   hold leaves it In Progress and the PR a draft.
+   summary's facts write follows the notice directly. Exit 0: the summary. Any
+   other exit: [`step-branches.md`](step-branches.md) → "Step 17". The gate
+   writes In Review at the local green (`CLAUDE.md` → "The Linear state tracks
+   the session, not the PR"); a red, a refusal or a `LOCKED` hold leaves it In
+   Progress and the PR a draft.
 
-1. **Wait for GitHub CI to pass**; a later commit goes back through
-   step 17. The standalone re-wait
-   snapshots uncommitted work first (recovery: one `git apply` of
-   `snapshot.path` on `snapshot.merge_base`; a `snapshot.error` is
-   said):
-
-   ```sh
-   python3 .claude/tools/wait_for_checks.py --pr <number> \
-     --snapshot <scratch>/pre-wait.diff --base <base> \
-     --verdict-out <scratch>/ci.json --then-mergeable
-   ```
-
-   On green, `--then-mergeable` carries the `mergeability` verdict (exit 1 on a
-   green `hint` means read that block: conflicting, unknown or a failed probe)
-   for the handoff's re-read.
-
-   Never poll, in any wait here: no `sleep` loop, no `jq`, no bare
-   `--watch`. Say once, then silent; an interrupted wait reads
-   `--no-watch`, then resumes plain. Act on `hint`: `green` →
-   summary; `blocking`: `conflicting` → step 2's rebase from
-   `base_gained`, `fail` below, a `none` over a failed Actions suite
-   → its `do`; `unverified` is never a pass (a `none` with no Actions
-   suite is an undelivered event: close and reopen the PR, re-run);
-   `retry` re-runs plain.
-
-   A check outside the ruleset never gates (name it in the summary); an
-   `unregistered_required` context's `timeout` is never a pass. On `fail`,
-   each `failing` entry is blocking: re-draft, leave the issue where it is,
-   report, never call the run finished; reading the failure or the timeout:
-   [`step-branches.md`](step-branches.md) → "Step 18".
+1. **Wait for GitHub CI to pass**: the gate's wait is this step; a later commit
+   goes back through step 17. A standalone re-wait, a `fail` or a `timeout`:
+   [`step-branches.md`](step-branches.md) → "Step 18". Never poll, in any wait
+   here: no `sleep` loop, no `jq`, no bare `--watch`.
 
 1. **Print the review summary**, before the merge-queue prompt: write
    the session-only facts (`review_summary.py --schema`), then render;
@@ -515,18 +485,23 @@ The one `AskUserQuestion` exists only to opt down; reached through
    - **Re-grade step 3**: a part neither filed nor dropped blocks.
    - **Re-read each overlap PR step 5 named**
      (`gh api graphql -F n=<N> -F query=@.claude/tools/queue_state.graphql`):
-     `MERGED` → step 2's re-rebase; a `mergeQueueEntry` → park, or
+     `MERGED` → step 2's re-rebase (busy base below excepted); a
+     `mergeQueueEntry` → park, or
      enqueue saying a dequeue is likely.
    - **A new migration checks number collisions**
      (`migration_collisions.py --others-from-gh`): `collision` and
      `hold` stop; confirm a probable self-match. The number the shared
      dev DB applied keeps it; a wrong renumber wedges that database.
+   - **A busy base never re-runs the gate.** A `fresh:` reading
+     `busy base: enqueue` (stale, fingerprint unchanged, overlap none or prose
+     only) enqueues this green head: no rebase, no re-gate, no operator
+     question, even for an overlap PR merged before that line (later: step 2).
    - **Freshness is the gate line's `fresh:`**, never a re-diff. A wind-down
      terminal session runs the gate with `--terminal`: a stale base that
      interacts but leaves the PR conflict-free reads `terminal: enqueue`
      (once the mergeability re-read above is green), and the merge queue is
      the check (`fleet-winddown.md` → "Linear-path
-     rule"). A live session keeps the stricter reading.
+     rule"). Off a busy base, a live session is stricter.
    - **A rebase-only re-run may enqueue unverified** when `--verify`
      printed `verify-head: skipped` (it checks the verdict and the
      unchanged diff itself): step 17, enqueue, saying so.
@@ -539,13 +514,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    finish-on-green verdict during the CI wait waits once (`--timeout 1800`),
    then gates or parks (`fleet-winddown.md` → "The stand-down").
 
-   Nothing is enqueued unsigned: after a `LOCKED` hold the ask is
-   "unlock 1Password and I sign, trigger CI, wait for it and enqueue",
-   its yes re-running step 17's `gate` first (a re-sign keeps the
-   fingerprint).
-
-   The issue is already In Review (step 17's gate, its `terminal:`
-   segment) unless the hold was `LOCKED`: the unlock re-run writes it.
+   Nothing is enqueued unsigned; a `LOCKED` hold's ask:
+   [`step-branches.md`](step-branches.md) → "Step 17".
 
    The ask names both identifiers (`ENG-536`, `#138`): "yes, add it to
    the merge queue" first, "skip, I'll merge by hand" second; locked,
