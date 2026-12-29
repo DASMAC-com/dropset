@@ -97,7 +97,9 @@ def guard_entries(
     form = QUIET_FAIL_OPEN if script in QUIET_GUARDS else FAIL_OPEN
     hook = {"type": "command", "command": form.format(s=script)}
     if script in hook_wiring.EVENT_GUARDS:
-        events, hook["timeout"] = hook_wiring.EVENT_GUARDS[script]
+        events, timeout = hook_wiring.EVENT_GUARDS[script]
+        if timeout:
+            hook["timeout"] = timeout
         wanted = {**events, **(matchers or {})}
         return {
             event: {**({"matcher": matcher} if matcher else {}), "hooks": [dict(hook)]}
