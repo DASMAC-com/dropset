@@ -339,7 +339,8 @@ with the chain names of the `DROPSET_NODE_RPC_<CHAIN>` variables that are set
 and not empty; write the rows and a change record for each; commit; signal the
 node as `reload` does. A row whose columns are unchanged is not written. A run
 that changes no row still commits and signals the node, and prints only the
-revision and the signal line.
+revision and the signal line, save an add whose row is already there ("The
+adding commands").
 
 - **The lock.** A second command waits for the lock up to the connection's
   10-second statement limit, or a shorter `lock_timeout` the server or role
@@ -403,7 +404,8 @@ manifest add-market --venue <name> --base <S> --quote <S> [--address <a>]
 ```
 
 - **`add-asset`** stores the symbol as typed.
-- **`add-chain`** refuses any other kind or data fee as a usage error.
+- **`add-chain`** takes only the listed kinds and data fees; another word is a
+  usage error.
 - **`add-venue`** derives the name: the exchange, or `<exchange>-<chain>`.
   `--contract` may repeat, once per name, and is split at its first `=`.
 - **`add-market`** derives the id: `<venue>:<address>`, or
@@ -418,8 +420,8 @@ An address starting `0x` is stored in lower case, any other as typed.
 the revision unmoved. When a row with its key differs, each column that does is
 an `error: <table> <key>: already there with <column> <stored>, not <given>`
 line, then `refused: nothing was written`, on standard error, exit 6. With
-`--json` both print the common object with no `changes`, `signal` `skipped` and
-the `error:` lines, if any, in `errors`.
+`--json` both print the common object with `changes` empty, `signal` `skipped`
+and the `error:` lines, if any, in `errors`.
 
 `node/src/manifest/command/new_row.rs` builds a row from its values, apart from
 the flags they came from.

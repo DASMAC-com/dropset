@@ -120,7 +120,7 @@ async fn a_row_of_every_kind_is_added_once() {
         ]
     );
 
-    // One record each, newest first, with no `before`.
+    // One record each, in the order added, with no `before`.
     let mut conn = db::connect(&opener).await.expect("connect");
     let records: Vec<(String, String, bool)> = sqlx::query_as(
         "SELECT command, tbl, before IS NULL AND after IS NOT NULL FROM manifest_change ORDER BY id",

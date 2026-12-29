@@ -191,8 +191,8 @@ pub enum Refusal {
     Repeated(&'static str),
     /// A flag that takes a value came last.
     NoValue(&'static str),
-    /// A value the command does not take: not a whole number, a number
-    /// out of range, a table that does not exist.
+    /// A value the command does not take, such as text that is not a whole
+    /// number, a number out of range or a word not on the command's list.
     BadValue(&'static str),
     /// A flag the command needs, or the other half of a pair, was not given.
     Missing(&'static str),

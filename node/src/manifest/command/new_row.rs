@@ -1,8 +1,8 @@
 //! A new manifest row built from its values, wherever they were read: the
-//! adding commands take them from flags. What a row derives is made here
-//! and nowhere else: a venue's name, a market's id, the lower case of a
-//! hex address and the columns' defaults. No value is judged here; that is
-//! validation's.
+//! adding commands take them from flags. What a row derives is made here:
+//! a venue's name, a market's id, the lower case of a hex address and the
+//! columns' defaults. No value is judged here; that is validation's, which
+//! derives the name and the id again to check them.
 
 use std::collections::BTreeMap;
 
@@ -10,7 +10,7 @@ use super::change::word;
 use crate::manifest::columns::entry;
 use crate::manifest::rows::{AssetRow, ChainRow, ManifestRows, MarketRow, Row, TokenRow, VenueRow};
 
-/// A row of one of the five tables a row is added to by hand.
+/// A row of one of the five tables the adding commands add to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NewRow {
     Asset(AssetRow),

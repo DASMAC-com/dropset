@@ -218,6 +218,10 @@ mod tests {
             add("--name b --kind move --gas-asset E --undo-depth 1"),
             Err(Refusal::BadValue("kind"))
         );
+        assert_eq!(
+            add("--name b --kind evm --gas-asset E --undo-depth -1"),
+            Err(Refusal::BadValue("undo-depth"))
+        );
     }
 
     #[test]
@@ -349,10 +353,18 @@ mod tests {
         ] {
             assert_eq!(add(&line), Err(Refusal::Missing(refusal)), "{line}");
         }
-        assert_eq!(
-            add(&format!("{least} --key-fee x --key-tick-spacing 10")),
-            Err(Refusal::BadValue("key-fee"))
-        );
+        for (pair, refusal) in [
+            ("--base-decimals x --quote-decimals 4", "base-decimals"),
+            ("--base-decimals 8 --quote-decimals x", "quote-decimals"),
+            ("--key-fee x --key-tick-spacing 10", "key-fee"),
+            ("--key-fee 500 --key-tick-spacing x", "key-tick-spacing"),
+        ] {
+            assert_eq!(
+                add(&format!("{least} {pair}")),
+                Err(Refusal::BadValue(refusal)),
+                "{pair}"
+            );
+        }
     }
 
     #[test]

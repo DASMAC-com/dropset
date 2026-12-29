@@ -14,6 +14,7 @@ mod new_row;
 mod output;
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -168,23 +169,27 @@ impl Answer {
 /// What a command is told of its surroundings beside the database: the
 /// chain names of the RPC variables, which validation reads, and the run
 /// directory, whose pid file names the node to signal.
+#[derive(Debug, PartialEq, Eq)]
 struct Surroundings {
     rpc_chains: BTreeSet<String>,
     run_dir: PathBuf,
 }
 
 impl Surroundings {
-    /// Only what the command uses is read.
-    fn of(command: &Command) -> Result<Surroundings, Vec<settings::SettingsError>> {
+    /// Only what the command uses is taken from the environment.
+    fn of(
+        command: &Command,
+        env: Vec<(OsString, OsString)>,
+    ) -> Result<Surroundings, Vec<settings::SettingsError>> {
         Ok(Surroundings {
             rpc_chains: match command {
                 Command::Check { .. } | Command::Add { .. } => {
-                    settings::rpc_chains_from_env(settings::env::snapshot())
+                    settings::rpc_chains_from_env(env.clone())
                 }
                 _ => BTreeSet::new(),
             },
             run_dir: match command {
-                Command::Add { .. } => settings::run_dir_from_env(settings::env::snapshot())?,
+                Command::Add { .. } => settings::run_dir_from_env(env)?,
                 _ => PathBuf::new(),
             },
         })
@@ -207,7 +212,7 @@ pub fn run(words: &[String]) -> ExitCode {
     if command == Command::Help {
         return Answer::done(args::usage_lines().into_iter().map(str::to_owned).collect()).print();
     }
-    let around = match Surroundings::of(&command) {
+    let around = match Surroundings::of(&command, settings::env::snapshot()) {
         Ok(around) => around,
         Err(errors) => {
             return Answer {
@@ -428,6 +433,32 @@ mod tests {
         ] {
             assert_eq!(parse(line), Err(vec![usage.line]), "{line}");
         }
+    }
+
+    #[test]
+    fn each_command_takes_only_what_it_uses_from_the_environment() {
+        let env = |run_dir: &str| -> Vec<(OsString, OsString)> {
+            [
+                ("DROPSET_NODE_RPC_BASE", "https://rpc.example"),
+                ("DROPSET_NODE_RUN_DIR", run_dir),
+            ]
+            .map(|(name, value)| (name.into(), value.into()))
+            .into()
+        };
+        let of = |line: &str, run_dir: &str| {
+            Surroundings::of(&parse(line).expect(line), env(run_dir)).map_err(|errors| errors.len())
+        };
+        let taken = |chains: &[&str], run_dir: &str| {
+            Ok(Surroundings {
+                rpc_chains: chains.iter().map(|&chain| chain.to_owned()).collect(),
+                run_dir: PathBuf::from(run_dir),
+            })
+        };
+        let add = "add-asset --symbol ETH";
+        assert_eq!(of(add, "/run/node"), taken(&["base"], "/run/node"));
+        assert_eq!(of(add, ""), Err(1), "an empty run directory");
+        assert_eq!(of("check", ""), taken(&["base"], ""));
+        assert_eq!(of("list", ""), taken(&[], ""));
     }
 
     #[test]
