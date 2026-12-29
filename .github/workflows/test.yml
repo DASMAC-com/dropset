@@ -245,8 +245,10 @@ jobs:
         needs.changes.outputs.code == 'true'
       uses: >- # v2.9.3
         Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      # No `cache-on-failure`: a push that failed in the program build would
+      # save before the test dependencies exist, and the exact key match would
+      # then keep that entry for the generation.
       with:
-        cache-on-failure: true
         save-if: >-
           ${{ github.event_name == 'push'
           && github.ref == 'refs/heads/main' }}
