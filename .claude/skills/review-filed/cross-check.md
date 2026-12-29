@@ -1,6 +1,6 @@
 # Cross-check
 
-**Your cap: about 30 tool calls.** Two readers have reported. Act
+**Your cap: about 40 tool calls.** Two readers have reported. Act
 adversarially towards what they found.
 
 ## Read fresh, then adjudicate
