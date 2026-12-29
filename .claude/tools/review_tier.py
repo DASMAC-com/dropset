@@ -12,9 +12,10 @@ with a stated reason the summary names.
 Three rules the functions below enforce, so no caller has to remember them:
 
 * **The cross-check is in every tier's lens list**, required everywhere. On
-  the trivial tier alone it is marked ``ask_to_skip``: the session may OFFER
-  to skip it through an ``AskUserQuestion``, never drop it silently.
-* **A gate can only add a lens**, never remove one the tier listed.
+  the trivial and tiny tiers alone it is marked ``ask_to_skip``: the session
+  may OFFER to skip it through an ``AskUserQuestion``, never drop it silently.
+* **A gate can only add a lens**, never remove one the tier listed. A tiny
+  tier takes no lens from the gates it mutes (``TIER_MUTED_GATES``).
 * **The tagger never decides.** Its hits are facts for the completeness lens
   and the cross-check, and an operator question; nothing here fixes or
   dismisses one.
