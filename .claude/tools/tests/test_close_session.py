@@ -791,6 +791,25 @@ class LeftoverTests(unittest.TestCase):
         self.assertIn("ENG-1 landed as PR #7", printed["summary"])
         self.assertIn("- Metrics: captured", printed["summary"])
 
+    def test_the_summary_names_each_ending(self):
+        args = SimpleNamespace(
+            issue_state="In Review",
+            verdict_file=None,
+            leftovers_file=None,
+            checklist="ticked",
+            tree="clean",
+        )
+        for pr, said in (
+            ({"number": 7, "state": "CLOSED"}, "PR #7 was closed unmerged"),
+            (None, "no PR; is In Review"),
+        ):
+            with self.subTest(pr=pr):
+                text = close_session.summary_for(
+                    args, {"issue": "ENG-1", "pr": pr, "brief": None}
+                )
+                self.assertIn(said, text)
+                self.assertIn("- Metrics: not captured", text)
+
     def test_parse_args_defaults_the_session_id_to_the_env(self):
         argv = ["close_session.py", "--state", "Done"]
         env = {"CLAUDE_SESSION_ID": "sid-env"}

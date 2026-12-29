@@ -177,17 +177,18 @@ the auditor's purge ask).
 ## The close
 
 Either yes runs one tool as the session's **last** tool call — the same command
-without `--dry-run` or the four summary flags, plus `--keep-worktree` for the
-second option and `--issue ENG-###` on a branch that is not `eng-###`. **The
-state write lands before any removal, never the reverse**: a worktree removed
-while its issue reads In Review strands the session. On either yes the tool then
-dismisses the PR's notification threads (held ones included); on the removal
-path it runs `make clean`, so the build trees free their disk now, and removes
-the tree. Never remove a worktree any other way. Last, the session **ends
-itself**: the tab goes green and first and the client exits; the operator closes
-the tab, and the outcome is on the tab and in the close log
-(`docs/conventions/fleet-winddown.md` → "The day's end order"). Exit 2 means
-Done landed and the removal did not; relay its note (the client stays).
+without `--dry-run`, `--mark-done-ask` or the four summary flags, plus
+`--keep-worktree` for the second option and `--issue ENG-###` on a branch that
+is not `eng-###`. **The state write lands before any removal, never the
+reverse**: a worktree removed while its issue reads In Review strands the
+session. On either yes the tool then dismisses the PR's notification threads
+(held ones included); on the removal path it runs `make clean`, so the build
+trees free their disk now, and removes the tree. Never remove a worktree any
+other way. Last, the session **ends itself**: the tab goes green and first and
+the client exits; the operator closes the tab, and the outcome is on the tab and
+in the close log (`docs/conventions/fleet-winddown.md` → "The day's end order").
+Exit 2 means Done landed and the removal did not; relay its note (the client
+stays).
 
 **"Not yet"** leaves the issue In Review and says what remains in one
 line. When a check cannot pass, the verdict is that list instead of

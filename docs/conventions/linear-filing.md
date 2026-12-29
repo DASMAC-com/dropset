@@ -118,7 +118,8 @@ expected to be, so the planned PR size for its kind
 (`breakdown.pr_target_lines_claude` for a `Claude:` title, else `_product`;
 `context-economy.md` → "The line band") can be checked before the task starts.
 Whoever appends a part to a task updates the line in the same write. The filing
-tools write it too: a trim batch (40 lines for a part with none) and a
+tools write it too: a trim batch (its `**Part estimate**:` lines; 40 for a
+lone part with no size) and a
 dependency-bump task (10 per advisory) end in one summed line, and a merge fold
 sums the bodies' lines into the survivor's. A later advisory appended to a
 dependency-bump task is the exception, since that append is text only and leaves

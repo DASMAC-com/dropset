@@ -265,6 +265,10 @@ class SettlementOrderTest(unittest.TestCase):
         self.assertEqual(r.outcome, "GREEN")
         self.assertEqual(r.killed, [])
 
+    def test_failed_head_reads_count_only_in_a_row(self):
+        h = Harness(self.PASSING, [ci()] * 9, heads=lambda now: "" if now % 2 else SHA)
+        self.assertEqual(h.run().outcome, "GREEN")
+
     def test_no_green_on_a_tick_whose_head_read_failed(self):
         h = Harness(self.PASSING, [ci()] * 9, heads=lambda now: "" if now == 8 else SHA)
         r = h.run()

@@ -727,6 +727,10 @@ def rebase_onto(
         result["overlap"], result["previous_base"], orig, target
     )
     if block["completeness"]["incomplete"]:
+        # The audit to re-run, with `--acknowledge` for a deliberate drop.
+        block["next"] = audit_command(
+            result["previous_base"], resolve(target), orig, base
+        )
         return EXIT_INCOMPLETE, block
     return 0, block
 
@@ -995,10 +999,15 @@ def completeness(
             continue
         checked += 1
         verdict = merge_completeness.audit(*blobs, acknowledged=acknowledged)
-        superseded = verdict["ours"]["acknowledged"] + verdict["theirs"]["acknowledged"]
+        # Deduplicated: a line both sides added is listed by each.
+        superseded = list(
+            dict.fromkeys(
+                verdict["ours"]["acknowledged"] + verdict["theirs"]["acknowledged"]
+            )
+        )
         if superseded:
             dropped.append({"path": path, "lines": superseded})
-            unused -= {merge_completeness.normalize(line) for line in superseded}
+        unused &= set(verdict["unused_acknowledgements"])
         if not verdict["complete"]:
             missing = verdict["ours"]["missing"] + verdict["theirs"]["missing"]
             incomplete.append({"path": path, "missing": missing[:COMPLETENESS_SHOWN]})
@@ -1061,6 +1070,8 @@ def rebase_summary(block: dict, base: str) -> str:
     if audit and audit["incomplete"]:
         files = ", ".join(f["path"] for f in audit["incomplete"])
         line += f"; INCOMPLETE merge, a side's line is missing in {files}"
+        if outcome == "rebased":
+            line += f" (a deliberate drop: {block['next']} --acknowledge '<line>')"
     elif audit and audit["checked"]:
         line += f"; {audit['checked']} overlap file(s) merged complete"
     if audit and audit.get("reworded"):

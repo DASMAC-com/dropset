@@ -523,7 +523,11 @@ class ComposeOneTests(unittest.TestCase):
         self.assertEqual(body.count("**Estimate**:"), 1)
         self.assertTrue(body.endswith("\n\n**Estimate**: \\~120 changed lines\n"))
 
-    def test_a_lone_part_estimate_is_summed_in_place_of_the_default(self):
+    def test_a_part_with_two_size_lines_is_refused(self):
+        with self.assertRaisesRegex(TrimLeversError, "a:one"):
+            tl.compose_one("## a:one | One\n\nx\n\n" + SIZE + "\n" + SIZE)
+
+    def test_a_lone_estimate_line_is_summed_in_place_of_the_default(self):
         text = "## a:one | One\n\nx\n\n**Estimate**: \\~75 changed lines\n"
         body, _ = tl.compose_one(text)
         self.assertEqual(body.count("**Estimate**:"), 1)

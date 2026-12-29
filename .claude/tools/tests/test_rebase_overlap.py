@@ -296,6 +296,18 @@ class CompletenessTests(unittest.TestCase):
         self.assertEqual(got["skipped"], [ro.WASM_BINARY])
         self.assertEqual(got["incomplete"], [{"path": "lost.yml", "missing": ["mine"]}])
 
+    def test_only_a_line_no_side_added_is_reported_unused(self):
+        blobs = {
+            "f": {"b": "a\n", "o": "a\nsame\n", "t": "a\nsame\nkept\n",
+                  "HEAD": "a\nkept\n"},
+        }  # fmt: skip
+        got = ro.completeness(
+            ["f"], "b", "o", "t", self._show(blobs),
+            acknowledged=("same", "kept", "typo"),
+        )  # fmt: skip
+        self.assertEqual(got["acknowledged"], [{"path": "f", "lines": ["same"]}])
+        self.assertEqual(got["unused_acknowledgements"], ["typo"])
+
     def test_an_upstream_rename_is_followed_to_the_new_path(self):
         blobs = {
             "old.md": {"b": "a\n", "o": "a\nmine\n", "t": "", "HEAD": ""},
@@ -1222,6 +1234,8 @@ class FetchModeTests(unittest.TestCase):
         self.assertEqual((code, block["outcome"]), (ro.EXIT_INCOMPLETE, "rebased"))
         self.assertIn("INCOMPLETE merge", err)
         self.assertIn("pnpm-lock.yaml", err)
+        self.assertIn(f"--audit {_ours}", block["next"])
+        self.assertIn("--acknowledge '<line>'", err)
 
     def test_pr_prints_the_state_and_a_foreign_base_refuses_first(self):
         state = {
