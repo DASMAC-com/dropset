@@ -7,7 +7,9 @@
 //!
 //! Beside it, the Geyser stream's pure layer, with no network code: the
 //! types a subscriber is handed (`events`), and the request merge and the
-//! update routing of the one shared subscription (`subscribe`).
+//! update routing of the one shared subscription (`subscribe`). On top of
+//! it, the task that holds the stream and the handle its users subscribe
+//! through (`client`).
 //!
 //! The same rules as the model hold: nothing may panic or lose a value
 //! quietly, so plain arithmetic that could overflow, every `as`
@@ -27,6 +29,7 @@
     clippy::unwrap_used
 )]
 
+pub mod client;
 pub mod events;
 mod limit;
 mod parse;

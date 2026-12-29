@@ -414,8 +414,9 @@ fn a_task_with_no_adapter_is_not_started_and_has_its_line() {
         crate::model::UnixMicros(1),
         Arc::new(crate::records::drops::fake::Kept::default()),
     );
-    let build: crate::runtime::reload::BuildFn =
-        Box::new(move |id, input| crate::ingest::ingest_spec(id, input, &records));
+    let build: crate::runtime::reload::BuildFn = Box::new(move |id, input| {
+        crate::ingest::ingest_spec(id, input, &records, &Default::default())
+    });
     let on = settings("ingest", "/tmp");
     let (built, not_built) = crate::runtime::reload::build_tasks(
         &build,

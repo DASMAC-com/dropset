@@ -134,7 +134,8 @@ through its `redact`, which strips the URL and names the host.
 `geyser_connect` opens a Geyser stream's channel over rustls, trusting
 the bundled web roots, and sends the token under the entry's header on
 every request; the channel is given the origin alone, and its errors
-name the host. The interceptor holding the token is the one `Clone`
+name the host. A stream takes an update of up to 32 MiB, over the
+largest account. The interceptor holding the token is the one `Clone`
 type with a secret in it, since tonic clones it per call; it has no
 `Debug` and its value is flagged sensitive. The database is the
 exception: `endpoint.rs` only sets its password or IAM token on the

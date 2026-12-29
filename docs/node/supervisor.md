@@ -264,8 +264,11 @@ own task, `ingest:<venue>`, runs for good over that venue's markets. One
 function, `venues::factory`, maps an exchange to its adapter's factory; a task
 whose exchange has no adapter yet, and a task on an EVM chain, which reads every
 venue on the chain, is not built and has one `ingest task not built` line per
-load ("What it prints"). No exchange's adapter is built yet, so every task is in
-that state. With the `ingest` module off, no ingest task is asked for at all.
+load ("What it prints"). No exchange's adapter is built yet, so every such task
+is in that state. A Solana chain with a venue has a task of its own beside its
+venues', `ingest:<chain>`, which holds the chain's one Geyser stream
+(`solana.md`, "The client task"); with no Geyser list for the chain it is not
+built either. With the `ingest` module off, no ingest task is asked for at all.
 
 Every start of the task builds a new adapter from fresh `AdapterParts`, so
 nothing is carried from one run to the next: the venue's manifest entry, the

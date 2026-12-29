@@ -6,7 +6,7 @@
 
 use std::time::SystemTime;
 
-use super::{time, Level, Value};
+use super::{time, ChainLine, Level, Value};
 use crate::exit::Exit;
 use crate::model::Status;
 use crate::supervisor::ErrorKind;
@@ -231,6 +231,8 @@ pub enum Line {
     /// At each load, once per ingest task no adapter is built for; the
     /// task is not started.
     IngestTaskNotBuilt { task: String },
+    /// About a chain's one Geyser stream.
+    Chain(ChainLine),
 }
 
 /// One venue's numbers at a beat. A count covers the time since the
@@ -489,6 +491,17 @@ msgs! {
     ManifestReloaded => "manifest reloaded",
     ManifestReloadRefused => "manifest reload refused",
     IngestTaskNotBuilt => "ingest task not built",
+    ChainStreamConnected => "chain stream connected",
+    ChainStreamLost => "chain stream lost",
+    ChainStreamStalled => "chain stream stalled",
+    ChainFailover => "chain failover",
+    ChainSubscriptionChanged => "chain subscription changed",
+    ChainSubscriptionEnded => "chain subscription ended",
+    ChainSubscriptionRefused => "chain subscription refused",
+    ChainUpdateUnrouted => "chain update unrouted",
+    ChainBackupChecked => "chain backup checked",
+    ChainBackupCheckFailed => "chain backup check failed",
+    HeartbeatChain => "heartbeat chain",
 }
 
 impl Line {
@@ -534,6 +547,7 @@ impl Line {
             Line::ManifestReloaded { .. } => Msg::ManifestReloaded,
             Line::ManifestReloadRefused { .. } => Msg::ManifestReloadRefused,
             Line::IngestTaskNotBuilt { .. } => Msg::IngestTaskNotBuilt,
+            Line::Chain(line) => line.msg(),
         }
     }
 
@@ -545,6 +559,7 @@ impl Line {
                 ..
             } => Level::Warn,
             Line::MarketStatus { .. } => Level::Info,
+            Line::Chain(line) => line.level(),
             Line::Started { .. }
             | Line::Heartbeat(_)
             | Line::Stopping { .. }
@@ -931,6 +946,7 @@ impl Line {
                 fields
             }
             Line::IngestTaskNotBuilt { task } => vec![("task", text(task))],
+            Line::Chain(line) => line.fields(),
         }
     }
 }

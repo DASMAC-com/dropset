@@ -13,6 +13,7 @@
 //! holds, and its `fatal` line would be false, since the logger catches
 //! the panic and the node runs on.
 
+mod chain;
 mod line;
 mod time;
 
@@ -22,6 +23,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
+pub use chain::{Asked, ChainBeat, ChainLine};
 #[cfg(test)]
 pub use line::Msg;
 pub use line::{Beat, Behind, FatalError, Line, Origin, StopSignal, VenueBeat};
@@ -58,6 +60,8 @@ pub enum Value {
     /// Free text, cut to [`TEXT_LIMIT`] characters when written.
     Text(String),
     Number(u64),
+    /// A whole number that may be below zero.
+    Signed(i64),
     Bool(bool),
     /// Cut to [`LIST_LIMIT`] entries when written.
     List(Vec<String>),
@@ -103,6 +107,7 @@ fn json_value(value: &Value) -> String {
     match value {
         Value::Text(text) => json_string(&cut_text(text, TEXT_LIMIT)),
         Value::Number(n) => n.to_string(),
+        Value::Signed(n) => n.to_string(),
         Value::Bool(b) => b.to_string(),
         Value::List(list) => serde_json::to_string(&cut_list(list, LIST_LIMIT)).unwrap_or_default(),
         Value::Counts(counts) => {

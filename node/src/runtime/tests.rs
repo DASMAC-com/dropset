@@ -255,6 +255,7 @@ impl Fake {
             writer,
             manifest,
             venues,
+            chains: vec![],
             reloader,
             not_built: vec![],
         })

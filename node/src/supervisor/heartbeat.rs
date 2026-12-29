@@ -18,6 +18,7 @@ use super::run_loop::Counts;
 use crate::load::beat::Load;
 use crate::logger::{Beat, Line};
 use crate::records::RecordTotals;
+use crate::solana::client::ChainWatch;
 use crate::writer::{WriterFigures, WriterTotals};
 
 /// The running manifest's revision and the reload refusals standing, as
@@ -92,6 +93,8 @@ pub struct Heartbeat {
     writer_printed: WriterTotals,
     /// The venues' load and the two falling-behind conditions.
     load: Load,
+    /// Each chain's stream, in name order.
+    chains: Vec<ChainWatch>,
     /// The running manifest, as the reload marks it.
     manifest: Arc<ManifestMarks>,
 }
@@ -110,6 +113,7 @@ impl Heartbeat {
             dropped_kept_printed: 0,
             writer_printed: WriterTotals::default(),
             load: Load::default(),
+            chains: Vec::new(),
             manifest: Arc::new(ManifestMarks::new(0)),
         }
     }
@@ -118,6 +122,13 @@ impl Heartbeat {
     /// without it they report nothing.
     pub fn with_load(mut self, load: Load) -> Self {
         self.load = load;
+        self
+    }
+
+    /// Gives `load_lines` each chain's stream to report on, after the
+    /// venues and the queue.
+    pub fn with_chains(mut self, chains: Vec<ChainWatch>) -> Self {
+        self.chains = chains;
         self
     }
 
@@ -135,7 +146,9 @@ impl Heartbeat {
     /// The lines that follow `beat`'s own, `writer` holding each venue's
     /// byte total.
     pub fn load_lines(&mut self, beat: &Beat, writer: &WriterFigures) -> Vec<Line> {
-        self.load.beat(beat.n, beat.queue_bytes, writer)
+        let mut lines = self.load.beat(beat.n, beat.queue_bytes, writer);
+        lines.extend(self.chains.iter_mut().filter_map(|c| c.beat(beat.n)));
+        lines
     }
 
     /// The next beat, written at `now` with the loop's `counts`, the whole

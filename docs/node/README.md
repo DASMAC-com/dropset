@@ -24,8 +24,8 @@ The document is one file per subject, in this order:
   the manifest commands, the cost board and the load counters.
 - [`supervisor.md`](supervisor.md): the state store, the EVM chain
   client, the supervisor, and the topics and commands.
-- [`solana.md`](solana.md): the Solana RPC client, the history probe and
-  the Solana chain types.
+- [`solana.md`](solana.md): the Solana RPC client, the history probe,
+  the Solana chain types and the task that holds the Geyser stream.
 - [`records.md`](records.md): the records and the database.
 - [`release.md`](release.md): the image, the version, staging and
   rolling back past a migration.

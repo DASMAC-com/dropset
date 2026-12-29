@@ -227,6 +227,11 @@ impl Settings {
         self.rpc.chains().map(str::to_owned).collect()
     }
 
+    /// Every chain's Geyser list, which its client task streams from.
+    pub fn geyser(&self) -> &GeyserMap {
+        &self.geyser
+    }
+
     /// `chain`'s RPC rate limit, in requests a second, shared by each of its
     /// provider hosts' callers: the setting, or 50.
     #[cfg_attr(

@@ -28,8 +28,13 @@ use yellowstone_grpc_proto::geyser::geyser_client;
 use super::failover::FailoverCause;
 use super::{host_port, GeyserUrl, RpcUrl};
 
-/// How long a Geyser connect may take before it fails as a timeout.
+/// How long a Geyser stream's TCP connect may take. Tonic applies it to
+/// that alone, never the TLS handshake, so a caller bounds the whole.
 const GEYSER_CONNECT: Duration = Duration::from_secs(10);
+
+/// The largest update a Geyser stream takes: over the largest account, 10
+/// MiB, whose write tonic's default of 4 MiB would fail the stream on.
+const GEYSER_UPDATE_MAX: usize = 32 << 20;
 
 /// The Geyser token, sent on every request under the header its URL names.
 /// Flagged sensitive, and with no `Debug`, so it never prints. `Clone` only
@@ -57,13 +62,6 @@ pub type GeyserClient = geyser_client::GeyserClient<InterceptedService<Channel, 
 /// host), sending its token under the header the URL names. The channel is
 /// opened here, so a refused connect, a timeout or a failed handshake is
 /// this call's error. Every error names the host and no more of the URL.
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "called by the capture example; the client task comes next"
-    )
-)]
 pub async fn geyser_connect(url: &GeyserUrl) -> Result<GeyserClient, String> {
     let fail = |what: &str| format!("geyser connect to {url} failed: {what}");
     let (full, token) = geyser_token(url).map_err(fail)?;
@@ -82,9 +80,10 @@ pub async fn geyser_connect(url: &GeyserUrl) -> Result<GeyserClient, String> {
         .connect()
         .await
         .map_err(|error| fail(&chain(&error)))?;
-    Ok(geyser_client::GeyserClient::with_interceptor(
-        channel, token,
-    ))
+    Ok(
+        geyser_client::GeyserClient::with_interceptor(channel, token)
+            .max_decoding_message_size(GEYSER_UPDATE_MAX),
+    )
 }
 
 /// The entry's URL, parsed, and its token under the header it names. The
