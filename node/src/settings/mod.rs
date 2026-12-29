@@ -236,7 +236,10 @@ impl Settings {
     /// provider hosts' callers: the setting, or 50.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "read by the Solana client task")
+        expect(
+            dead_code,
+            reason = "read by the first task that reads Solana accounts"
+        )
     )]
     pub fn rpc_rps(&self, chain: &str) -> u32 {
         self.rpc_rps.get(chain).copied().unwrap_or(RPC_RPS_DEFAULT)
