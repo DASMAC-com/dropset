@@ -92,7 +92,7 @@ linear_api_key_ref = "op://<vault>/<linear-item>/credential"
 **No GitHub token is a session key.** `gh` keeps its own login in the system
 keychain, and the daily start-up pass checks it (`gh auth status`). The former
 `github_mcp_pat_ref` coordinate and `DROPSET_GITHUB_MCP_PAT` variable are
-retired; delete the 1Password item and revoke the token after the merge.
+retired.
 
 **The dev config is one untracked file**, `.claude/config/dev.toml` in
 the base checkout (git-ignored; a worktree session reads the base's
