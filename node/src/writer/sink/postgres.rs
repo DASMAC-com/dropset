@@ -822,8 +822,8 @@ impl Rows {
                 body: SampleBody::Pool(_),
                 ..
             } => {}
-            // The storage task adds this kind's table and insert; until
-            // then it is noted as a drop too.
+            // Not stored either: the change that adds this kind's table adds
+            // its insert here. Until then it too is noted as a drop.
             Record::FeeRate { .. } => {}
         }
         Ok(())
