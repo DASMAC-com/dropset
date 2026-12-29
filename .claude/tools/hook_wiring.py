@@ -562,7 +562,7 @@ def _scan_event_guard(repo: Path, script: str, loaded: dict[str, dict]) -> dict:
 
     ``missing`` is the expected events no runnable reference covers, ``stray``
     the files naming it under an event it ignores, or under a matcher that
-    leaves part of that event's expected one out.
+    selects none of that event's expected one.
     """
     expected = EVENT_GUARDS[script][0]
     ok, bad_path, stray, closed = set(), set(), set(), set()

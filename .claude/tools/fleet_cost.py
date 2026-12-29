@@ -1509,6 +1509,9 @@ def billed_rates(models: list[str], newest: str) -> dict:
         usage: dict = {}
         for model in models:
             service = service_for_model(model)
+            if service is None:
+                none[model] = "its id names no Bedrock service"
+                continue
             day = next((d for d in days if billed[d].get(service, 0) > 0), None)
             if day is None:
                 none[model] = f"no billed day in the last {RATE_SEARCH_DAYS}"
