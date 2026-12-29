@@ -96,10 +96,10 @@ class LiveTags(unittest.TestCase):
 
     def test_a_session_with_no_tag_contributes_nothing(self):
         # A plain shell, or a day-keyed session — neither is resumed by this,
-        # and `plan-21`'s number is a day, not issue 21.
+        # and `schedule-21`'s number is a day, not issue 21.
         names = [
             "Default",
-            "◐ plan-21",
+            "◐ schedule-21",
             "housekeeping-3",
             "bash",
             "Python 3.12",

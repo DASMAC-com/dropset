@@ -504,8 +504,8 @@ class DueLineTests(unittest.TestCase):
 class LiveAndCycleTests(unittest.TestCase):
     def test_a_dead_pid_is_not_live(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            fx.register(os.getpid(), "plan-10", "a")
-            fx.register(2**22 + 12345, "plan-10", "b")
+            fx.register(os.getpid(), "schedule-10", "a")
+            fx.register(2**22 + 12345, "schedule-10", "b")
             with mock.patch.object(
                 pc.os, "kill", side_effect=lambda pid, sig: _probe(pid)
             ):
@@ -514,16 +514,16 @@ class LiveAndCycleTests(unittest.TestCase):
 
     def test_live_name_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            fx.register(os.getpid(), "plan-10", "a")
-            self.assertEqual(pc.run(["daily_cycle.py", "live-name", "plan-10"]), 0)
-            self.assertEqual(pc.run(["daily_cycle.py", "live-name", "plan-11"]), 1)
+            fx.register(os.getpid(), "schedule-10", "a")
+            self.assertEqual(pc.run(["daily_cycle.py", "live-name", "schedule-10"]), 0)
+            self.assertEqual(pc.run(["daily_cycle.py", "live-name", "schedule-11"]), 1)
 
     def test_a_pid_owned_by_another_user_is_not_live(self):
         def kill(pid, sig):
             raise PermissionError(pid)
 
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            fx.register(1, "plan-10", "a")
+            fx.register(1, "schedule-10", "a")
             with mock.patch.object(pc.os, "kill", kill):
                 self.assertEqual(pc.live_sessions(), [])
 
@@ -532,7 +532,7 @@ class LiveAndCycleTests(unittest.TestCase):
             sid = rs.daily_session_id("schedule", DATE, 0)
             # The bystander's file sorts FIRST, so an unfiltered kill hits it.
             fx.register(1111, "eng-1", "other")
-            fx.register(4242, "plan-10", sid)
+            fx.register(4242, "schedule-10", sid)
             rc, killed = fx.cycle_cli()
             marker = (
                 (fx.repo / rs.STATE_DIR / pc.marker_name("schedule"))
@@ -550,16 +550,16 @@ class LiveAndCycleTests(unittest.TestCase):
             sid = rs.daily_session_id("schedule", DATE, 0)
             # The newer client sorts FIRST, so neither first- nor last-file
             # order can pass for the start-time rule.
-            fx.register(1111, "plan-10", sid, started=200)
-            fx.register(4242, "plan-10", sid, started=100)
-            fx.register(5353, "plan-10", sid, started=150)
+            fx.register(1111, "schedule-10", sid, started=200)
+            fx.register(4242, "schedule-10", sid, started=100)
+            fx.register(5353, "schedule-10", sid, started=150)
             _, killed = fx.cycle_cli()
         self.assertEqual(killed, [1111])
 
     def test_a_malformed_start_time_does_not_raise(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
             sid = rs.daily_session_id("schedule", DATE, 0)
-            fx.register(4242, "plan-10", sid, started="soon")
+            fx.register(4242, "schedule-10", sid, started="soon")
             _, killed = fx.cycle_cli()
         self.assertEqual(killed, [4242])
 
