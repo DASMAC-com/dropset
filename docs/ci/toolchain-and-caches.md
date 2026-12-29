@@ -163,10 +163,9 @@ entry:
 Cache entries are readable from the ref that saved them and from the default
 branch. `test.yml` runs on `push: main`, so the shared entry exists on the
 default branch and merge-queue runs restore it. `lint.yml` runs on
-`push: main` only to warm the pre-commit hook cache (see below), skipping the
-Rust toolchain and cache, and `sdk.yml` no longer saves a Rust cache at all —
-which is the second reason both read the test jobs' key instead of keeping
-their own.
+`push: main` to warm the pre-commit hook cache (see below) and to save the
+clippy leg's `rust-clippy` entry. `sdk.yml` saves no Rust cache, so it reads
+the test jobs' key.
 
 ### Only a push to main saves
 
@@ -227,8 +226,8 @@ until the next scheduled run, so it is not used.
 
 ### One shared key for the Rust caches
 
-The `lint-rust` and `sdk` jobs and the three test jobs all name one cache key,
-the test jobs' `rust-test` one. That input **replaces** rust-cache's
+The `sdk` job, the rustdoc leg of `lint-rust` and the test jobs all name one
+cache key, the test jobs' `rust-test` one. That input **replaces** rust-cache's
 automatic job-id component, so jobs naming the same key resolve to the same
 entry instead of each storing a near-identical copy. The key names no runner
 image, so it is safe only while every job sharing it lands on the same image:
@@ -251,6 +250,19 @@ saved the result, so no new dependency was ever stored. Each queue run then
 reported `full match: true` and still recompiled hundreds of crates, adding
 about 70 seconds to each of the three test jobs. An exact-match line in the log
 says the key matched, not that the entry holds what the job needs.
+
+One writer has one weak case. rust-cache hashes every installed Rust toolchain
+into the key, and a job that misses the Solana toolchain cache reinstalls and
+registers the platform-tools one before that step. If `test` does that on a
+push, it saves under a key the other jobs do not compute, and they go without a
+fresh entry until the next push that restores the toolchain.
+
+The clippy leg is the exception, with its own `rust-clippy` entry that it saves
+on a push to main. `cargo clippy` checks dependencies rather than building
+them, and a test build stores no check metadata, so the shared entry left it
+rechecking most of the dependency tree (dependencies were about 90% of compile
+unit-seconds in a cold local build). The second entry counts against the 10 GB
+repo limit, which the repo already runs at.
 
 This was worth doing because the duplication was measured, not suspected: on
 a single PR ref there were four entries with identical dependency hashes —
