@@ -1,6 +1,6 @@
 //! The HTTP half of the Solana chain client: JSON-RPC reads over the RPC
 //! list's HTTP side, failing over through the list's cursor, under one rate
-//! limit per provider host (`docs/node/supervisor.md`, "The Solana RPC
+//! limit per provider host (`docs/node/solana.md`, "The Solana RPC
 //! client"). Account reads for a sync ([`SolanaRpc::read_accounts`]), the
 //! three finalized history reads, and the probe that checks an entry serves
 //! the history back to a program's first transaction.

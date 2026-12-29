@@ -1,11 +1,5 @@
 // cspell:word newkind
 
-#![allow(
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    reason = "a test panics to fail"
-)]
-
 use super::cases::{
     fee, fixture, market, market_mut, move_pool, other_cases, rule, token, v1_cases, venue, Case,
     V4_POOL,

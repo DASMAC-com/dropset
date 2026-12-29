@@ -277,11 +277,6 @@ impl Manifest {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    reason = "a test panics to fail"
-)]
 mod tests {
     use super::*;
     use std::time::{Duration, UNIX_EPOCH};

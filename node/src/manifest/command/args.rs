@@ -145,13 +145,6 @@ pub fn whole(text: &str) -> Option<u64> {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::arithmetic_side_effects,
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    reason = "a test panics to fail"
-)]
 mod tests {
     use super::*;
 

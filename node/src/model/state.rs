@@ -79,7 +79,6 @@ pub enum Publish {
 }
 
 #[cfg(test)]
-#[expect(clippy::unwrap_used, reason = "a test panics to fail")]
 mod tests {
     use super::*;
     use crate::model::{Amount, BookParts, BookSnapshot, Mark, MarketId, OrderRules, StateVersion};

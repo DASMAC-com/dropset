@@ -298,6 +298,7 @@ Inside the model a forgotten check fails lint: Clippy refuses integer
 arithmetic that could overflow and every `as` conversion, so a sum is a
 checked call and a conversion a `try_from`, and refuses `unwrap`,
 `expect`, indexing, `panic!`, `todo!`, `unimplemented!` and
-`unreachable!`. A test module may allow them with a
-written reason, since a test panics to fail. No model type is
+`unreachable!`. A test panics to fail, so the root `clippy.toml`
+allows `unwrap`, `expect`, indexing and `panic!` in test code; a test
+module may allow any of the others with a written reason. No model type is
 serialized.

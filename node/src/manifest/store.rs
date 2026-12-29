@@ -720,7 +720,6 @@ async fn retention(conn: &mut PgConnection) -> Result<Vec<RetentionRow>, DbError
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::panic, reason = "a test panics to fail")]
 mod tests {
     use super::*;
     use crate::manifest::{Rule, Table, Violation};

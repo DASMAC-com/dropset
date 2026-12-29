@@ -188,7 +188,6 @@ pub struct Token {
 }
 
 #[cfg(test)]
-#[expect(clippy::unwrap_used, reason = "a test panics to fail")]
 mod tests {
     use super::*;
 

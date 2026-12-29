@@ -1,0 +1,12 @@
+# A test panics to fail, so test code may use the panicking shortcuts that
+# `node/src`'s modules deny (no other crate denies them). A key reaches only a
+# `#[test]` function and code under `#[cfg(test)]`; a helper outside both still
+# needs its own allow, as does a test's `arithmetic_side_effects` or
+# `as_conversions`, which have no key.
+#
+# At the root, not in `node/`: a session's `CLIPPY_CONF_DIR` names the checkout
+# root (`.claude/shell/init.zsh`), so clippy ignores a crate's own file there.
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true

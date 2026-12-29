@@ -222,8 +222,8 @@ _dropset_cargo_pool() {
   # `_dropset_claude_pooled`. Like the lane, these follow a `cd` into another
   # checkout. A branch that predates the wrapper gets neither, which is the old
   # behavior, never another checkout's path. CLIPPY_CONF_DIR also moves
-  # clippy's config lookup to the checkout root: harmless while no clippy.toml
-  # exists, but a crate-local one would be ignored, so put any at the root.
+  # clippy's config lookup to the checkout root, where the repo's clippy.toml
+  # is: a crate-local one would be ignored, so keep every setting in that file.
   #
   # BUILD DIR, NOT TARGET DIR. The lane is cargo's build dir, its intermediates;
   # the final artifacts land in each checkout's own `target/`. With the lane as

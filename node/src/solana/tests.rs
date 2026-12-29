@@ -1,10 +1,6 @@
 #![allow(
     clippy::arithmetic_side_effects,
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "a test builds its own fixtures, and panics to fail"
+    reason = "a test builds its own fixtures"
 )]
 
 use std::io::{BufRead, BufReader, Read, Write};

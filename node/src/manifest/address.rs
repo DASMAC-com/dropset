@@ -126,10 +126,7 @@ impl fmt::Display for Address {
 #[cfg(test)]
 #[allow(
     clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "a test cuts its own fixed text, and panics to fail"
+    reason = "a test cuts its own fixed text"
 )]
 mod tests {
     use super::*;

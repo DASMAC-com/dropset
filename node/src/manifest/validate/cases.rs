@@ -5,12 +5,6 @@
 //! fixture both the pass's tests and the database's agreement test use, so
 //! the code and the migration are held to the same rows.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "a fixture panics when a test names a row it lacks"
-)]
-
 use std::collections::BTreeMap;
 
 use crate::manifest::rows::{

@@ -57,9 +57,10 @@ launcher re-points it at the session's worktree first; see below).
   crates alone, so dependencies stay shared. Clippy swaps that wrapper for
   its own driver but tracks `CLIPPY_CONF_DIR`, so the second key makes it
   rebuild instead. Clippy thus still has one slot per crate, and two
-  worktrees alternating `cargo clippy` re-lint each other's crates. No
-  `clippy.toml` exists, so the second key changes no lint configuration. These
-  two and the lane follow a `cd` into another checkout. A child shell inherits
+  worktrees alternating `cargo clippy` re-lint each other's crates. The
+  second key also makes clippy read only the root `clippy.toml`, never a
+  crate's own, so every setting goes in that one file. These two and the
+  lane follow a `cd` into another checkout. A child shell inherits
   them without the hook's record of what it exported, so the hook treats any
   value shaped like one of its own (a lane directory, a checkout's key) as its
   own; a hand pin is any other value. A branch that predates the wrapper gets

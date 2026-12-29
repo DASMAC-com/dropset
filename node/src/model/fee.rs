@@ -128,8 +128,7 @@ impl FeeRate {
 #[cfg(test)]
 #[allow(
     clippy::arithmetic_side_effects,
-    clippy::unwrap_used,
-    reason = "a test's arithmetic is the reference, and a test panics to fail"
+    reason = "a test's arithmetic is the reference"
 )]
 mod tests {
     use super::*;

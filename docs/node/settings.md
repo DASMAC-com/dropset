@@ -27,7 +27,7 @@ test fails if any other file under `node/src` reads it.
 
 - `DROPSET_NODE_RPC_RPS_<CHAIN>` is the chain's RPC rate limit in requests a
   second, one limit per provider host shared by every caller on the chain
-  (`supervisor.md`, "The Solana RPC client"). `<CHAIN>` is as for the RPC list;
+  (`solana.md`, "The Solana RPC client"). `<CHAIN>` is as for the RPC list;
   a chain's name holds no underscore, so the name is never read as an RPC list.
   The start log names each one set.
 

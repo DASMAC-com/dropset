@@ -169,10 +169,7 @@ pub fn log(changes: &[ChangeEntry], as_json: bool) -> Answer {
 #[cfg(test)]
 #[allow(
     clippy::arithmetic_side_effects,
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    reason = "a test panics to fail"
+    reason = "a test counts its own fixed rows"
 )]
 mod tests {
     use super::*;

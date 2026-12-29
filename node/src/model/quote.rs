@@ -275,7 +275,6 @@ pub trait Quote {
 }
 
 #[cfg(test)]
-#[expect(clippy::unwrap_used, reason = "a test panics to fail")]
 mod tests {
     use std::sync::Arc;
 
