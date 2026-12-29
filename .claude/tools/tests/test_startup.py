@@ -437,6 +437,8 @@ class ReportTests(unittest.TestCase):
         data = {
             "line": "l",
             "failures": [],
+            "uncallable": [],
+            "unproven": [],
             "proposals": [],
             "global": [],
             "not_enabled": [],

@@ -1831,8 +1831,8 @@ def model_lines(steps: list[dict], doc: bool) -> list[str]:
 
 def step_models(ctx: Ctx) -> None:
     # The dev config's model ids against the Bedrock account's inference
-    # profiles. Exit 1 is an unreachable configured id, which still prints the
-    # JSON. Report-only: each proposal is a ticked item, never written here.
+    # profiles. Exit 1 is an unreachable or uncallable configured id, which
+    # still prints the JSON. Report-only: each proposal is a ticked item.
     aws_down = (ctx.data.get("auth") or {}).get("aws")
     if aws_down:
         ctx.record(
@@ -1849,12 +1849,15 @@ def step_models(ctx: Ctx) -> None:
     if data is None:
         ctx.steps[-1]["tiers"] = tier_rows(_configured_models(), None)
         return
-    found = any(data[k] for k in ("failures", "proposals", "global"))
+    keys = ("failures", "uncallable", "unproven", "proposals", "global")
+    found = any(data[k] for k in keys)
     ctx.record(
         "models",
         data["line"],
         kind=ATTENTION if found else CLEAN,
         failures=data["failures"],
+        uncallable=data["uncallable"],
+        unproven=data["unproven"],
         proposals=data["proposals"],
         cheaper=data["global"],
         not_enabled=data["not_enabled"],
@@ -2912,13 +2915,40 @@ def _config_unset(s: dict) -> list[dict]:
     return out
 
 
+def _model_blocked(tier: str, model: str, state: str) -> dict:
+    """The item for a model not proven callable: the enable walk-through, or
+    for a state no agreement is known to cure, the operator's own item."""
+    reasons = {
+        "refused": "Bedrock refuses it under the session's policy, or the id is"
+        " bad; an agreement would not help",
+        "pending": "its agreement is pending; wait a few minutes and re-run the check",
+        "unknown": "no read could settle it; re-run the check",
+    }
+    why = reasons.get(state)
+    if why:
+        return _item(
+            "models",
+            OPERATOR,
+            f"models: the {tier} tier's {model} is not callable: {why}",
+        )
+    return _item(
+        "models",
+        FIX,
+        f"models: walk the operator through enabling {model} for the {tier} tier:"
+        " they sign in (`! aws sso login --profile <admin profile>`); the command,"
+        " with --profile added, shows price and license and accepts nothing; only"
+        " on their yes re-run it with --accept. Calls answer after about 4"
+        " minutes",
+        tool_argv("models_check.py", "enable", model),
+    )
+
+
 def _models(s: dict) -> list[dict]:
-    """The model check's items. An unreachable id is an `operator` item. A
-    proposal is a `fix` whose command is the dev config's `set` (the tick is
-    the only write); one whose model the account may not call gets the
-    enable `fix` **instead of** the update (the next run offers it once the
-    account can call the model); a refusal of the enable is handed to the
-    curator as an attended chore. A
+    """The model check's items. An unreachable or unproven id is an `operator`
+    item, an uncallable one the enable walk-through. A proposal is a `fix`
+    whose command is `models_check.py set` (the tick is the only write, and it
+    refuses an uncallable model); one whose model is not proven callable gets
+    the blocked item **instead of** the update, which a later run offers. A
     global-profile move is its own tick, the saving and the lost portability
     named."""
     out = []
@@ -2931,31 +2961,32 @@ def _models(s: dict) -> list[dict]:
                 " no inference profile for; fix the id in the dev config",
             )
         )
-    enable = {r["tier"]: r["model"] for r in s.get("not_enabled") or []}
-    for p in s.get("proposals") or []:
-        if p["tier"] in enable:
-            out.append(
-                _item(
-                    "models",
-                    FIX,
-                    f"models: enable {enable[p['tier']]} for the account; it is"
-                    f" the {p['tier']} tier's newer model and not yet callable"
-                    " (runs under the shell's AWS login; if it refuses, hand"
-                    " the curator an attended chore for it, then re-run the check)",
-                    tool_argv("models_check.py", "enable", enable[p["tier"]]),
-                )
+    for u in s.get("uncallable") or []:
+        out.append(_model_blocked(u["tier"], u["model"], u["state"]))
+    for u in s.get("unproven") or []:
+        out.append(
+            _item(
+                "models",
+                OPERATOR,
+                f"models: could not prove the {u['tier']} tier's {u['id']} is"
+                f" callable ({u['detail']}); re-run the check",
             )
-            # The update waits for the next run, after the enable: a tier must
-            # never name an id the account cannot yet call.
+        )
+    enable = {r["tier"]: r for r in s.get("not_enabled") or []}
+    for p in s.get("proposals") or []:
+        blocked = enable.get(p["tier"])
+        if blocked:
+            # The update waits for a later run, after the enable: a tier must
+            # never name an id a session cannot yet call.
+            state = blocked.get("state", "unsubscribed")
+            out.append(_model_blocked(p["tier"], blocked["model"], state))
             continue
         out.append(
             _item(
                 "models",
                 FIX,
                 f"models: update the {p['tier']} tier from {p['from']} to {p['to']}",
-                tool_argv(
-                    "dev_config.py", "set", f"models.{p['tier']}", f'"{p["to"]}"'
-                ),
+                tool_argv("models_check.py", "set", p["tier"], p["to"]),
             )
         )
     for g in s.get("cheaper") or []:
@@ -2967,9 +2998,7 @@ def _models(s: dict) -> list[dict]:
                 " the global profile: about 10% cheaper per AWS's cross-Region"
                 " inference page, but any region may process the request and the"
                 " Bedrock-form id is not portable to the subscription",
-                tool_argv(
-                    "dev_config.py", "set", f"models.{g['tier']}", f'"{g["to"]}"'
-                ),
+                tool_argv("models_check.py", "set", g["tier"], g["to"]),
             )
         )
     return out

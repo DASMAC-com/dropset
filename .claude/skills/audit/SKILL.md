@@ -369,16 +369,17 @@ ask:
   change (cold runs, flakes) is no item. `recheck` skips it. No suggestion, no
   item.
 - **Model updates**: the `models` row's items (`startup.py` runs
-  `models_check.py`), one `fix` tick each: "update this tier from A to B", an
-  enable step for a model the account may not yet call (it runs under the
-  shell's own AWS login and replaces that tier's update, which the next run
-  offers; a refusal is a `hand` to the curator for an attended chore), and a
-  global-profile move. Never batched, never written unticked. Read the release
-  notes only once the check has found a newly released model the dev stack can
-  take up, and say in the item what it changes; where that needs the AWS docs
-  or another MCP server outside the set, tell the operator to restart the
-  session with it.
-  Details: `docs/conventions/session-helpers.md` → "Model updates".
+  `models_check.py`), one `fix` tick each: "update this tier from A to B", a
+  global-profile move, and the enable walk-through for a model a session cannot
+  call (it replaces that tier's update). A ticked walk-through shows the
+  operator the price and license; run `--accept` only on their yes to those
+  terms. Write a tier's key with `models_check.py set <tier> <id>`, which
+  refuses an uncallable model. Never batched, never written unticked. Read the
+  release notes only once the check has found a newly released model the dev
+  stack can take up, and say in the item what it changes; where that needs the
+  AWS docs or another MCP server outside the set, tell the operator to restart
+  the session with it. Details: `docs/conventions/session-helpers.md` → "Model
+  updates".
 - **The planning brief**: a finding that wants a new config key, or two keys
   moved together, is never a tick. It is one proposal line with its evidence in
   the day's planning brief, filed as an `[Architect/Bedrock] Claude:` issue in
