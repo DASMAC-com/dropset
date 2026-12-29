@@ -1,25 +1,31 @@
 //! `dropset-node manifest <command>`: the operator's commands on the
 //! manifest tables (`docs/node/manifest.md`, "The manifest commands").
 //! `help` loads nothing; every other command loads only the database
-//! settings, `check` the chain names of the RPC variables too, and first
+//! settings, `check` and the changing commands the chain names of the RPC
+//! variables too and the changing ones the run directory, and first
 //! compares the database's version with the binary's, as `db status`
 //! does, stopping when they differ. No command migrates, prints a secret
 //! or an RPC URL, or contacts a venue or a chain.
 
+mod add;
 mod args;
 mod change;
+mod new_row;
 mod output;
 
 use std::collections::BTreeSet;
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use serde_json::Value;
 use sqlx::{Connection, PgConnection};
 
 use crate::exit::Exit;
-use crate::manifest::{store, Table};
-use crate::{db, settings};
+use crate::manifest::{store, ManifestRows, Table};
+use crate::{db, pid_file, settings};
+use args::{Parsed, Refusal};
+use new_row::NewRow;
 
 /// The most `manifest log --limit` takes.
 const LOG_MOST: u16 = 1000;
@@ -42,6 +48,12 @@ enum Command {
         limit: u16,
         json: bool,
     },
+    /// One of the five adding commands, its row built.
+    Add {
+        name: &'static str,
+        row: NewRow,
+        flags: change::Flags,
+    },
 }
 
 impl Command {
@@ -51,6 +63,7 @@ impl Command {
             Command::List { .. } => args::LIST.name,
             Command::Check { .. } => args::CHECK.name,
             Command::Log { .. } => args::LOG.name,
+            Command::Add { name, .. } => name,
         }
     }
 }
@@ -63,9 +76,16 @@ fn command(words: &[String]) -> Result<Command, Vec<&'static str>> {
         return Err(args::usage_lines());
     };
     let usage = args::usage_of(name).ok_or_else(args::usage_lines)?;
-    let refused = |_| vec![usage.line];
+    let refused = |_: Refusal| vec![usage.line];
     let parsed = args::parse(usage, rest).map_err(refused)?;
     let json = parsed.has("json");
+    let add = |build: fn(&Parsed) -> Result<NewRow, Refusal>| {
+        Ok::<_, Vec<&'static str>>(Command::Add {
+            name: usage.name,
+            row: build(&parsed).map_err(refused)?,
+            flags: change::flags(&parsed).map_err(refused)?,
+        })
+    };
     let command = match usage.name {
         "help" => Command::Help,
         "list" => Command::List {
@@ -92,6 +112,11 @@ fn command(words: &[String]) -> Result<Command, Vec<&'static str>> {
             },
             json,
         },
+        "add-asset" => add(add::asset)?,
+        "add-chain" => add(add::chain)?,
+        "add-token" => add(add::token)?,
+        "add-venue" => add(add::venue)?,
+        "add-market" => add(add::market)?,
         _ => return Err(args::usage_lines()),
     };
     Ok(command)
@@ -140,6 +165,32 @@ impl Answer {
     }
 }
 
+/// What a command is told of its surroundings beside the database: the
+/// chain names of the RPC variables, which validation reads, and the run
+/// directory, whose pid file names the node to signal.
+struct Surroundings {
+    rpc_chains: BTreeSet<String>,
+    run_dir: PathBuf,
+}
+
+impl Surroundings {
+    /// Only what the command uses is read.
+    fn of(command: &Command) -> Result<Surroundings, Vec<settings::SettingsError>> {
+        Ok(Surroundings {
+            rpc_chains: match command {
+                Command::Check { .. } | Command::Add { .. } => {
+                    settings::rpc_chains_from_env(settings::env::snapshot())
+                }
+                _ => BTreeSet::new(),
+            },
+            run_dir: match command {
+                Command::Add { .. } => settings::run_dir_from_env(settings::env::snapshot())?,
+                _ => PathBuf::new(),
+            },
+        })
+    }
+}
+
 /// `dropset-node manifest …`: every word after `manifest`.
 pub fn run(words: &[String]) -> ExitCode {
     let command = match command(words) {
@@ -156,16 +207,26 @@ pub fn run(words: &[String]) -> ExitCode {
     if command == Command::Help {
         return Answer::done(args::usage_lines().into_iter().map(str::to_owned).collect()).print();
     }
-    let rpc_chains = match command {
-        Command::Check { .. } => settings::rpc_chains_from_env(settings::env::snapshot()),
-        _ => BTreeSet::new(),
+    let around = match Surroundings::of(&command) {
+        Ok(around) => around,
+        Err(errors) => {
+            return Answer {
+                out: Vec::new(),
+                err: errors
+                    .into_iter()
+                    .map(|error| format!("{}{error}", settings::LINE_PREFIX))
+                    .collect(),
+                exit: Exit::Setting,
+            }
+            .print()
+        }
     };
-    crate::db_command(|opener| async move { answer(&opener, &command, &rpc_chains).await.print() })
+    crate::db_command(|opener| async move { answer(&opener, &command, &around).await.print() })
 }
 
 /// The command's answer from the database: the version check, then the
-/// command's read.
-async fn answer(opener: &db::Opener, command: &Command, rpc_chains: &BTreeSet<String>) -> Answer {
+/// command's read or change.
+async fn answer(opener: &db::Opener, command: &Command, around: &Surroundings) -> Answer {
     let name = command.name();
     match db::status(opener).await {
         Err(err) => return Answer::failed(name, format!("db: {err}")),
@@ -187,16 +248,16 @@ async fn answer(opener: &db::Opener, command: &Command, rpc_chains: &BTreeSet<St
         Ok(conn) => conn,
         Err(err) => return Answer::failed(name, format!("db: {err}")),
     };
-    let answer = read(&mut conn, command, rpc_chains).await;
-    // A failed close changes nothing: the rows are read or not.
+    let answer = perform(&mut conn, command, around).await;
+    // A failed close changes nothing: the command is done or not.
     let _ = conn.close().await;
     answer.unwrap_or_else(|err| Answer::failed(name, format!("db: {err}")))
 }
 
-async fn read(
+async fn perform(
     conn: &mut PgConnection,
     command: &Command,
-    rpc_chains: &BTreeSet<String>,
+    around: &Surroundings,
 ) -> Result<Answer, db::DbError> {
     Ok(match *command {
         Command::List {
@@ -204,8 +265,23 @@ async fn read(
             table,
             json,
         } => output::list(&store::read(conn).await?, active, table, json),
-        Command::Check { json } => output::check(&store::read(conn).await?, rpc_chains, json),
+        Command::Check { json } => {
+            output::check(&store::read(conn).await?, &around.rpc_chains, json)
+        }
         Command::Log { limit, json } => output::log(&store::changes(conn, limit).await?, json),
+        Command::Add {
+            name,
+            ref row,
+            ref flags,
+        } => {
+            let run = change::Run {
+                name,
+                flags,
+                rpc_chains: &around.rpc_chains,
+            };
+            let edit = |rows: &mut ManifestRows| add::edit(rows, row.clone(), &run);
+            change::apply(conn, &run, edit, || pid_file::signal_node(&around.run_dir)).await?
+        }
         Command::Help => Answer::done(Vec::new()),
     })
 }
@@ -215,7 +291,7 @@ async fn read(
 pub(crate) use change::{apply, Flags, Run, LOCK};
 
 /// The answer to a command line, for the database tests: the parse, then
-/// the database part as `run` gives it.
+/// the database part as `run` gives it, in a run directory no node uses.
 #[cfg(test)]
 pub(crate) async fn answer_to(
     opener: &db::Opener,
@@ -224,7 +300,13 @@ pub(crate) async fn answer_to(
 ) -> Answer {
     let words: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
     match command(&words) {
-        Ok(command) => answer(opener, &command, rpc_chains).await,
+        Ok(command) => {
+            let around = Surroundings {
+                rpc_chains: rpc_chains.clone(),
+                run_dir: PathBuf::from("/nonexistent"),
+            };
+            answer(opener, &command, &around).await
+        }
         Err(lines) => panic!("{line}: refused: {lines:?}"),
     }
 }
@@ -297,6 +379,55 @@ mod tests {
         }
         assert_eq!(parse("help --json"), Err(vec![args::HELP.line]));
         assert_eq!(parse("check --active"), Err(vec![args::CHECK.line]));
+    }
+
+    #[test]
+    fn an_adding_command_takes_its_row_and_the_common_flags() {
+        assert_eq!(
+            parse("add-asset --dry-run --symbol cbBTC --note new"),
+            Ok(Command::Add {
+                name: "add-asset",
+                row: new_row::AssetValues {
+                    symbol: "cbBTC".to_owned()
+                }
+                .into(),
+                flags: change::Flags {
+                    dry_run: true,
+                    note: Some("new".to_owned()),
+                    ..change::Flags::default()
+                },
+            })
+        );
+        for (line, name) in [
+            (
+                "add-chain --name base --kind evm --gas-asset ETH --undo-depth 9",
+                "add-chain",
+            ),
+            (
+                "add-token --asset ETH --chain base --address a --decimals 18",
+                "add-token",
+            ),
+            ("add-venue --exchange kraken", "add-venue"),
+            (
+                "add-market --venue kraken --base ETH --quote USD",
+                "add-market",
+            ),
+        ] {
+            assert_eq!(parse(line).map(|command| command.name()), Ok(name));
+        }
+        for (line, usage) in [
+            ("add-asset", args::ADD_ASSET),
+            ("add-asset --symbol A --symbol B", args::ADD_ASSET),
+            ("add-chain --name base", args::ADD_CHAIN),
+            ("add-token --asset ETH", args::ADD_TOKEN),
+            ("add-venue --exchange kraken --contract a", args::ADD_VENUE),
+            (
+                "add-market --venue kraken --base ETH --quote USD --key-fee 1",
+                args::ADD_MARKET,
+            ),
+        ] {
+            assert_eq!(parse(line), Err(vec![usage.line]), "{line}");
+        }
     }
 
     #[test]
