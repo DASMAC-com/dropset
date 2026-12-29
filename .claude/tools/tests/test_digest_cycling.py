@@ -133,13 +133,50 @@ class LinesTests(unittest.TestCase):
 
 class QuestionTests(unittest.TestCase):
     def ctx(self, n, current):
-        knobs = {} if current is None else {"cycle.scheduler_prefix_tokens": current}
+        knobs = {} if current is None else {"cycle.prefix.scheduler": current}
         return dq.Context(fleet(n), knobs)
+
+    def turns_ctx(self, n, current):
+        return dq.Context(fleet(n), {"cycle.turns.scheduler": current})
+
+    def test_an_unset_turn_limit_still_gets_a_suggestion(self):
+        # 2 bootstrap rows, then (160,000 - 60,000) / 1,000 = 100 turns: 102,
+        # rounded to the nearest 10.
+        a = dq.scheduler_cycle_turns(self.turns_ctx(5, None))
+        self.assertEqual(
+            a.suggestion_line(),
+            "suggest cycle.turns.scheduler: unset -> 100 (100 turns; 5 sessions)",
+        )
+
+    def test_the_curator_turn_limit_in_force_is_compared(self):
+        ctx = dq.Context(fleet(5, "curate"), {"cycle.turns.curator": 80})
+        got = dq.curator_cycle_turns(ctx).suggestion
+        self.assertEqual(
+            (got["knob"], got["current"], got["suggested"]),
+            ("cycle.turns.curator", 80, 100),
+        )
+
+    def test_the_table_shows_both_turn_figures(self):
+        out = "\n".join(dc.lines("schedule", fleet(5), 14, 250_000, 80))
+        self.assertRegex(out, r"Lowest-cost turn limit +100 turns")
+        self.assertRegex(out, r"Current turn limit +80 turns")
+
+    def test_the_turn_limit_in_force_suggests_nothing(self):
+        self.assertIsNone(dq.scheduler_cycle_turns(self.turns_ctx(5, 100)).suggestion)
+
+    def test_too_few_sessions_prints_the_count_for_turns(self):
+        a = dq.scheduler_cycle_turns(self.turns_ctx(4, None))
+        self.assertEqual(a.sample, 4)
+        self.assertIsNone(a.suggestion)
+        self.assertIn("not enough data yet", a.lines()[0])
+
+    def test_knobs_without_the_turn_key_print_nothing(self):
+        self.assertIsNone(dq.scheduler_cycle_turns(self.ctx(5, 250_000)))
 
     def test_a_point_that_differs_becomes_a_suggestion(self):
         a = dq.scheduler_cycle_point(self.ctx(5, 250_000))
         self.assertEqual(a.suggestion["suggested"], 160_000)
-        self.assertEqual(a.suggestion["knob"], "cycle.scheduler_prefix_tokens")
+        self.assertEqual(a.suggestion["knob"], "cycle.prefix.scheduler")
         self.assertIn("5 sessions", a.suggestion_line())
 
     def test_the_value_in_force_suggests_nothing(self):
@@ -151,10 +188,9 @@ class QuestionTests(unittest.TestCase):
         self.assertIsNone(a.suggestion)
 
     def test_the_curator_has_its_own_key(self):
-        ctx = dq.Context(fleet(5, "curate"), {"cycle.curator_prefix_tokens": 250_000})
+        ctx = dq.Context(fleet(5, "curate"), {"cycle.prefix.curator": 250_000})
         self.assertEqual(
-            dq.curator_cycle_point(ctx).suggestion["knob"],
-            "cycle.curator_prefix_tokens",
+            dq.curator_cycle_point(ctx).suggestion["knob"], "cycle.prefix.curator"
         )
 
 

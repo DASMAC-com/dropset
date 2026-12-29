@@ -14,8 +14,11 @@ median prefix growth per turn and ``r`` the cost of one prefix token for one
 turn (all rows' dollars over their summed prefixes), a session cycled at
 prefix ``X`` runs ``(X - P) / g`` turns and costs ``B + r * n * (P + X) / 2``,
 so its cost per turn, ``B * g / (X - P) + r * (P + X) / 2``, is lowest at
-``X = P + sqrt(2 * B * g / r)``. The point is a suggestion: the daily
-questions (:mod:`digest_questions`) register it, and nothing applies it.
+``X = P + sqrt(2 * B * g / r)``. The same point in turns is the bootstrap's
+median billed turns plus the ``(X - P) / g`` run after it, since the cycle
+check counts a session's turns from its first. Both points are suggestions: the
+daily questions (:mod:`digest_questions`) register them, and nothing applies
+them.
 Fewer than :data:`MIN_SESSIONS` sessions print the count and "not enough data
 yet". Stdlib only; tests live in ``tests/test_digest_cycling.py``.
 """
@@ -25,15 +28,21 @@ from __future__ import annotations
 import math
 import statistics
 
-# The record's role for each cycling verb, and the key holding its cycle point.
+# The record's role for each cycling verb, and the keys holding its cycle point
+# in prefix tokens and in turns.
 KEYS = {
-    "schedule": "cycle.scheduler_prefix_tokens",
-    "curate": "cycle.curator_prefix_tokens",
+    "schedule": "cycle.prefix.scheduler",
+    "curate": "cycle.prefix.curator",
+}
+TURN_KEYS = {
+    "schedule": "cycle.turns.scheduler",
+    "curate": "cycle.turns.curator",
 }
 ROLES = tuple(KEYS)
 MIN_SESSIONS = 5
 NOT_ENOUGH = "not enough data yet"
 ROUND_TO = 1000
+TURN_ROUND_TO = 10
 # (lower bound in tokens, label); a band runs to the next one's bound.
 BANDS = (
     (0, "under 100K"),
@@ -64,14 +73,18 @@ def _median(values: list[float]) -> float | None:
     return statistics.median(values) if values else None
 
 
+def _boot_rows(boot: dict) -> int:
+    """The bootstrap's billable rows; ``turns`` also counts a zero-usage turn
+    that has no row, so it is the fallback for a record from before ``rows``."""
+    rows = boot.get("rows")
+    return (boot.get("turns") or 0) if rows is None else rows
+
+
 def _after_bootstrap(s: dict) -> list[dict]:
     boot = s.get("bootstrap")
     if not boot or boot.get("all") or boot.get("ended_by") is None:
         return []
-    # The bootstrap's billable rows; ``turns`` also counts a zero-usage turn
-    # that has no row, so it is the fallback for a record from before ``rows``.
-    skip = boot.get("rows")
-    return s["turn_rows"][(boot.get("turns") or 0) if skip is None else skip :]
+    return s["turn_rows"][_boot_rows(boot) :]
 
 
 def figures(sessions: list[dict]) -> dict:
@@ -94,16 +107,20 @@ def figures(sessions: list[dict]) -> dict:
     rows = _rows(sessions)
     prefixes = sum(r["prefix"] for r in rows)
     rate = sum(r["cost"] for r in rows) / prefixes if prefixes else None
-    point = None
+    point = turn_point = None
     if cost and after and growth and growth > 0 and rate:
-        raw = after + math.sqrt(2 * cost * growth / rate)
-        point = int(round(raw / ROUND_TO)) * ROUND_TO
+        span = math.sqrt(2 * cost * growth / rate)
+        point = int(round((after + span) / ROUND_TO)) * ROUND_TO
+        turns = _median([_boot_rows(b) for b in boots]) + span / growth
+        # Never 0, which the cycle check reads as no limit.
+        turn_point = max(round(turns / TURN_ROUND_TO), 1) * TURN_ROUND_TO
     return {
         "bootstrap_cost": cost,
         "prefix_after": after,
         "growth": growth,
         "asks_no": sum(s.get("snoozes") or 0 for s in sessions),
         "point": point,
+        "turn_point": turn_point,
     }
 
 
@@ -143,9 +160,12 @@ def _k(tokens: float | None) -> str:
     return "-" if tokens is None else f"{tokens / 1000:,.1f}K".replace(".0K", "K")
 
 
-def lines(role: str, sessions: list[dict], days: int, current) -> list[str]:
-    """One role's cycling table, ending in the lowest-cost point beside the
-    value in force (``current``, the knob's value or ``None``)."""
+def lines(
+    role: str, sessions: list[dict], days: int, current, current_turns=None
+) -> list[str]:
+    """One role's cycling table, ending in the lowest-cost point in tokens and
+    in turns, each beside the value in force (``current`` and
+    ``current_turns``, the knobs' values or ``None``)."""
     rec = record(role, sessions)
     head = f"Cycling, {role}, {days} days, {rec['sessions']} sessions"
     if rec["sessions"] < MIN_SESSIONS:
@@ -178,6 +198,14 @@ def lines(role: str, sessions: list[dict], days: int, current) -> list[str]:
         (
             "Current value",
             "unset" if current is None else f"{_k(float(current))} tokens",
+        ),
+        (
+            "Lowest-cost turn limit",
+            "-" if rec["turn_point"] is None else f"{rec['turn_point']:,} turns",
+        ),
+        (
+            "Current turn limit",
+            "unset" if current_turns is None else f"{current_turns:,} turns",
         ),
     ]
     width = max(len(name) for name, _ in facts)

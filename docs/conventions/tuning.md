@@ -39,11 +39,16 @@ digest table), or "no figure" when none does.
 - `cargo_pool.enabled`: whether sessions share the lane pool; no figure.
 - `cargo_pool.lanes`: build lanes in the pool; the wait for a lane; the
   machine-load reading.
-- `cycle.curator_prefix_tokens`: prefix size at which the curator's cycle
-  check is due; the lowest-cost cycle point; the daily question on the
-  curator's cycle point.
-- `cycle.scheduler_prefix_tokens`: the same for the scheduler; the daily
-  question on the scheduler's cycle point.
+- `cycle.prefix.curator`: prefix size at which the curator's cycle check is
+  due; the lowest-cost cycle point; the daily question on the curator's cycle
+  point.
+- `cycle.prefix.scheduler`: the same for the scheduler; the daily question on
+  the scheduler's cycle point.
+- `cycle.turns.curator`: billed turns at which the curator's cycle check is
+  due; the lowest-cost turn limit; the daily question on the curator's turn
+  limit.
+- `cycle.turns.scheduler`: the same for the scheduler; the daily question on
+  the scheduler's turn limit.
 - `fleet.build_wait_s`: seconds a builder waits for a lane; the longest wait
   against it; the machine-load reading.
 - `fleet.cpu_load_max`: load above which no builder starts; the one-minute

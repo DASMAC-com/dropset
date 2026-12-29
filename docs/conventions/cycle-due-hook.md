@@ -12,21 +12,17 @@ afterwards `check` reads the shrunken prefix, so it cannot even show
 the cycle it missed.
 
 The check therefore lives in a hook, which a session that never idles
-cannot skip (`.claude/hooks/cycle_due.py`). Prose would have to name
-every busy-path point (before each batch ask, after each filing, at
-each dispatch) and would still be skipped by a session that is not
-reading its skill at that moment. It is user-local wiring like the
-guards in [`guard-hooks.md`](guard-hooks.md) → "A committed guard is
+cannot skip (`.claude/hooks/cycle_due.py`). It is user-local wiring like
+the guards in [`guard-hooks.md`](guard-hooks.md) → "A committed guard is
 inert until it is wired". The hook:
 
 - After **every tool call** (`PostToolUse`) and **every arriving
   message** (`UserPromptSubmit`), runs `daily_cycle.nudge` — `check`
   without the whole-transcript session price — and on `due` hands the
   model a `cycle due` line as `additionalContext`, once per crossing:
-  again one snooze step past it, re-armed by a snooze, and re-armed
-  when the prefix falls back under the threshold (a compaction keeps
-  the session id). Every filing and dispatch after the crossing comes
-  after the line.
+  again a step on or at the other limit, re-armed by a snooze or when
+  no longer due (a compaction keeps the session id). Every filing and
+  dispatch after the crossing comes after the line.
 - **Before an ask** (`PreToolUse` on `AskUserQuestion`), withholds
   every ask while the session is due and has recorded no hold of its
   own (`daily_cycle.ask_gate`), the same line its reason. Context alone
@@ -57,15 +53,21 @@ logs each call's event, `agent_id` presence and whether a line fired to
 
 ## The threshold
 
-`due` fires when the prefix reaches the role's threshold in tokens:
-`cycle.scheduler_prefix_tokens` or `cycle.curator_prefix_tokens` in the
-dev config, read through `dev_config`, each 250,000 by default. A key
-that is absent, unreadable or not a positive integer falls back to
-250,000, so a daily session never loses its check. A new daily role is a
-manifest row and a branch in `prefix_threshold`. The check prints the dollar
-cost per turn of replaying the prefix beside it, a figure and not a
-trigger. A no to the cycle ask moves the line out by a fifth of the
-role's threshold; that step has no key.
+`due` fires on whichever of the role's two limits is reached first, and
+the `cycle due` line names it:
+
+- `cycle.prefix.<role>`: prefix tokens. Absent or invalid, 250,000, so
+  a daily session never loses its check. The old
+  `cycle.<role>_prefix_tokens` names are read as aliases.
+- `cycle.turns.<role>`: billed main-session turns. Unset or invalid, no
+  turn limit.
+
+A new daily role is its manifest rows and a branch in each `*_threshold`
+function. A no to the cycle ask moves each reached line out by a fifth of
+its configured limit; that step has no key. The digest suggests both
+limits from tokens alone (`digest_cycling.py`), so the operator ticks a
+value and no tool applies it: a role that loses its bearings on a cycle
+wants a later point.
 
 ## The hold
 

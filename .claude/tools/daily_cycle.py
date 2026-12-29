@@ -22,11 +22,13 @@ The daily kind defaults to ``$DROPSET_DAILY_KIND``, which each launcher sets, el
 ``schedule``; each kind keeps its own counter, marker and snooze file.
 
 * ``check`` prints one JSON line — the session's prefix (input + cache read +
-  cache write on the last assistant usage), the role's threshold, ``due``, and
-  two dollar figures priced at that usage's model's configured rate
-  (``session_metrics.rates_for``). ``due`` fires on the prefix reaching the
-  role's threshold, the dev config's ``cycle.<role>_prefix_tokens`` (250,000
-  when the key is absent). ``replay_usd`` is the prefix at the cache-read rate
+  cache write on the last assistant usage), the role's threshold, its billed
+  turns and turn limit, ``reached``, ``due``, and two dollar figures priced at
+  that usage's model's configured rate (``session_metrics.rates_for``). ``due``
+  fires on whichever limit is reached first: the dev config's
+  ``cycle.prefix.<role>`` (250,000 tokens when the key is absent) or
+  ``cycle.turns.<role>`` (no turn limit when unset, and ``turns`` is then
+  ``null``). ``replay_usd`` is the prefix at the cache-read rate
   — what replaying it costs each turn; ``next_turn_usd`` adds the last turn's
   cache write, the expected next one, at the 1h write rate; ``session_usd`` is
   the session to date, sub-agents included, priced as session metrics prices
@@ -34,8 +36,8 @@ The daily kind defaults to ``$DROPSET_DAILY_KIND``, which each launcher sets, el
   one, so it is priced at Bedrock rates too, as ``fleet_cost.py`` prices it; a
   model with no row prints no dollar figure, and the line says so. Exit 0
   either way; the caller branches on ``due``.
-* ``snooze`` is the "No" answer: it moves the line past the current value by
-  a fifth of the role's threshold.
+* ``snooze`` is the "No" answer: it moves each reached line past the current
+  value by a fifth of the role's configured limit.
 * ``cycle`` writes the marker the launcher looks for, then ends this session's
   client. Run it only after the scheduler's checkpoint has verified.
 * ``hold [NAME...]`` records the live senders a due session told to hold
@@ -112,6 +114,13 @@ class DailyCycleError(Exception):
     """A user-facing failure: surfaced to stderr, exits 2."""
 
 
+def _limit(value: object) -> int | None:
+    """A configured limit, or ``None`` for one unset or not a positive integer."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
 def prefix_threshold(kind: str) -> int:
     """The prefix size at which this kind's role is asked to cycle.
 
@@ -120,23 +129,36 @@ def prefix_threshold(kind: str) -> int:
     """
     try:
         # Literal keys, so the manifest check finds each reader. A new daily
-        # role is a branch here and a row in the manifest.
+        # role is a branch here and in `turn_threshold`, and its manifest rows.
         if kind == "schedule":
-            value = dev_config.get("cycle.scheduler_prefix_tokens")
+            value = dev_config.get("cycle.prefix.scheduler")
         elif kind == "curate":
-            value = dev_config.get("cycle.curator_prefix_tokens")
+            value = dev_config.get("cycle.prefix.curator")
         else:
             return DEFAULT_PREFIX_TOKENS
     except dev_config.DevConfigError:
         return DEFAULT_PREFIX_TOKENS
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        return DEFAULT_PREFIX_TOKENS
-    return value
+    return _limit(value) or DEFAULT_PREFIX_TOKENS
 
 
-def snooze_step(kind: str) -> int:
-    """How far a no moves the line: a fifth of the role's threshold."""
-    return max(prefix_threshold(kind) // SNOOZE_DIVISOR, 1)
+def turn_threshold(kind: str) -> int | None:
+    """The turn count at which this kind's role is asked to cycle, or ``None``
+    for no turn limit: unset, unreadable or not a positive integer."""
+    try:
+        if kind == "schedule":
+            value = dev_config.get("cycle.turns.scheduler")
+        elif kind == "curate":
+            value = dev_config.get("cycle.turns.curator")
+        else:
+            return None
+    except dev_config.DevConfigError:
+        return None
+    return _limit(value)
+
+
+def snooze_step(limit: int) -> int:
+    """How far a no moves a line: a fifth of the role's configured limit."""
+    return max(limit // SNOOZE_DIVISOR, 1)
 
 
 def default_repo() -> Path:
@@ -232,20 +254,51 @@ def session_usd(transcript: Path, sid: str) -> float | None:
     return None if cost is None else cost.total()
 
 
-def threshold(repo: Path, sid: str, kind: str = "schedule") -> int:
-    """The snoozed threshold for this session, or the role's configured one.
+def turns_of(transcript: Path) -> int:
+    """The session's billed turns so far: each main-session assistant message
+    with any billable tokens, once, however many records it is split over. The
+    digest's turn rows count the same way, so a suggested limit and the enforced
+    one share a unit.
+    """
+    seen: set[str] = set()
+    anonymous = 0
+    with transcript.open(errors="replace") as fh:
+        for line in fh:
+            if '"usage"' not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if entry.get("type") != "assistant":
+                continue
+            message = entry.get("message") or {}
+            usage = message.get("usage")
+            if not isinstance(usage, dict):
+                continue
+            if not (prefix_of(usage) or _tokens(usage, "output_tokens")):
+                continue
+            if message.get("id"):
+                seen.add(message["id"])
+            else:
+                anonymous += 1
+    return len(seen) + anonymous
+
+
+def _snoozed(repo: Path, sid: str, kind: str) -> dict[str, int]:
+    """The lines this session's snoozes moved, by ``tokens`` and ``turns``.
 
     Keyed by session id, so a snooze never outlives the session it was given in:
-    a fresh cycle starts from the configured value. A file in a retired shape
+    a fresh cycle starts from the configured values. A file in a retired shape
     (message count, or the dollar pair) reads by its token field or as no snooze.
     """
     try:
         saved = json.loads((repo / rs.STATE_DIR / snooze_name(kind)).read_text())
-        if saved.get("sid") == sid and "messages" not in saved:
-            return int(saved["tokens"])
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        pass
-    return prefix_threshold(kind)
+        if saved.get("sid") != sid or "messages" in saved:
+            return {}
+        return {k: int(saved[k]) for k in ("tokens", "turns") if k in saved}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
 
 
 def check(
@@ -262,13 +315,26 @@ def check(
         )
     usage, model = last_usage(transcript)
     prefix = prefix_of(usage)
-    tokens = threshold(repo, sid, kind)
+    snoozed = _snoozed(repo, sid, kind)
+    tokens = snoozed.get("tokens", prefix_threshold(kind))
+    turns = turn_limit = turn_threshold(kind)
+    if turn_limit is not None:
+        turns = turns_of(transcript)
+        turn_limit = snoozed.get("turns", turn_limit)
+    reached = ["prefix"] if prefix >= tokens else []
+    if turns is not None and turns >= turn_limit:
+        reached.append("turns")
     status = {
         "sid": sid,
         "model": model,
         "prefix_tokens": prefix,
         "token_threshold": tokens,
-        "due": prefix >= tokens,
+        # Both `None` with no turn limit: the count is a whole-transcript read,
+        # taken only when a limit can use it.
+        "turns": turns,
+        "turn_threshold": turn_limit,
+        "reached": reached,
+        "due": bool(reached),
     }
     rates = sm.rates_for(model)
     if rates is None:
@@ -289,12 +355,19 @@ def check(
 
 
 def snooze(repo: Path, date: str, kind: str = "schedule") -> dict:
+    """Move each reached line past the current value, or every set line when
+    none is reached (a no to a typed ``cycle``)."""
     status = check(repo, date, kind)
-    saved = {
-        "sid": status["sid"],
-        "tokens": max(status["prefix_tokens"], status["token_threshold"])
-        + snooze_step(kind),
-    }
+    reached = status["reached"]
+    saved = {"sid": status["sid"], **_snoozed(repo, status["sid"], kind)}
+    if "prefix" in reached or not reached:
+        saved["tokens"] = max(
+            status["prefix_tokens"], status["token_threshold"]
+        ) + snooze_step(prefix_threshold(kind))
+    if status["turns"] is not None and ("turns" in reached or not reached):
+        saved["turns"] = max(status["turns"], status["turn_threshold"]) + snooze_step(
+            turn_threshold(kind)
+        )
     state = repo / rs.STATE_DIR
     state.mkdir(parents=True, exist_ok=True)
     (state / snooze_name(kind)).write_text(json.dumps(saved) + "\n")
@@ -312,7 +385,7 @@ HOLD_LINE = (
 )
 
 NUDGE = (
-    "cycle due ({figure} against {threshold}): before any other ask or "
+    "cycle due ({reasons}): before any other ask or "
     'filing, run the busy-path cycle (`schedule` → "Cycling"): send each '
     'live sender "' + HOLD_LINE + '", record them with `daily_cycle.py hold '
     "NAME...` (a bare `hold` when none is live), then ask once: cycle now? "
@@ -362,9 +435,10 @@ def session_name(value: str) -> str:
 def nudge(repo: Path, date: str, kind: str = "schedule") -> str | None:
     """The hook's due line, or ``None``: once per crossing, never every call.
 
-    A crossing is keyed by session id, the snoozed threshold and how many
-    snooze steps the prefix now stands past it, so a session that lets the
-    first line pass gets it again one step later, and a snooze re-arms it.
+    A crossing is keyed by session id, each limit's snoozed threshold and how
+    many snooze steps the session now stands past it, so a session that lets the
+    first line pass gets it again one step later (or when the other limit is
+    reached too), and a snooze re-arms it.
     """
     status = check(repo, date, kind, price_session=False)
     path = repo / rs.STATE_DIR / nudged_name(kind)
@@ -373,11 +447,12 @@ def nudge(repo: Path, date: str, kind: str = "schedule") -> str | None:
         # a stale key would swallow the re-crossing once it grows back.
         path.unlink(missing_ok=True)
         return None
-    past, step, line = _due_line(status, kind)
+    steps, line = _due_line(status, kind)
     key = {
         "sid": status["sid"],
         "threshold": status["token_threshold"],
-        "step": past // step,
+        "turn_threshold": status["turn_threshold"],
+        "steps": steps,
     }
     try:
         if json.loads(path.read_text()) == key:
@@ -389,18 +464,31 @@ def nudge(repo: Path, date: str, kind: str = "schedule") -> str | None:
     return line
 
 
-def _due_line(status: dict, kind: str) -> tuple[int, int, str]:
-    """How far past the threshold a due status stands, its step, and its line.
+def _due_line(status: dict, kind: str) -> tuple[dict[str, int], str]:
+    """The snooze steps a due status stands past each reached limit, and its
+    line, which names each of them.
 
-    The figure is the prefix, with the dollar cost per turn of replaying it
-    beside it when the model has a rate.
+    The prefix figure carries the dollar cost per turn of replaying it beside it
+    when the model has a rate.
     """
-    past = status["prefix_tokens"] - status["token_threshold"]
-    figure = f"{status['prefix_tokens']} tokens"
-    if status["replay_usd"] is not None:
-        figure += f", ${status['replay_usd']:.3f} replay per turn"
-    threshold = f"{status['token_threshold']} tokens"
-    return past, snooze_step(kind), NUDGE.format(figure=figure, threshold=threshold)
+    steps, reasons = {}, []
+    if "prefix" in status["reached"]:
+        past = status["prefix_tokens"] - status["token_threshold"]
+        steps["prefix"] = past // snooze_step(prefix_threshold(kind))
+        figure = f"{status['prefix_tokens']} tokens"
+        if status["replay_usd"] is not None:
+            figure += f", ${status['replay_usd']:.3f} replay per turn"
+        reasons.append(
+            f"prefix limit: {figure} against {status['token_threshold']} tokens"
+        )
+    if "turns" in status["reached"]:
+        past = status["turns"] - status["turn_threshold"]
+        steps["turns"] = past // snooze_step(turn_threshold(kind))
+        reasons.append(
+            f"turn limit: {status['turns']} turns against "
+            f"{status['turn_threshold']} turns"
+        )
+    return steps, NUDGE.format(reasons="; ".join(reasons))
 
 
 def ask_gate(repo: Path, date: str, kind: str = "schedule") -> str | None:
@@ -415,7 +503,7 @@ def ask_gate(repo: Path, date: str, kind: str = "schedule") -> str | None:
     status = check(repo, date, kind, price_session=False)
     if not status["due"] or _hold_record(repo, date, kind)["sid"] == status["sid"]:
         return None
-    return _due_line(status, kind)[2]
+    return _due_line(status, kind)[1]
 
 
 def hold(repo: Path, date: str, kind: str, names: list[str]) -> list[str]:

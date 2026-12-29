@@ -67,10 +67,11 @@ telemetry check-in" introduces: what each part of
   `enqueues_unread` (`digest_tables.py`). One **cycling table** per daily role
   (schedule, curate) follows, over the same span: turns, cost per turn and share
   of cost by prefix band, the bootstrap cost, the prefix after it, the growth
-  per turn, the cycle asks answered no, and the lowest-cost cycle point beside
-  the role's `cycle.*_prefix_tokens` value; under 5 sessions it prints the count
-  and "not enough data yet". The point prices tokens only and assumes steady
-  growth (`digest_cycling.py`). A daily session's record holds its per-turn rows
+  per turn, the cycle asks answered no, and the lowest-cost cycle point in
+  tokens and in turns beside the role's `cycle.prefix.*` and `cycle.turns.*`
+  values; under 5 sessions it prints the count and "not enough data yet". The
+  point prices tokens only and assumes steady growth (`digest_cycling.py`). A
+  daily session's record holds its per-turn rows
   under `turn_rows` (stored, never printed), and an auto-compaction prints a
   defect line at the digest's top, in no table.
   Three more tables follow (`digest_boot.py`): the bootstrap by role and
@@ -98,25 +99,26 @@ telemetry check-in" introduces: what each part of
   (best planned PR size, whether the opening rebase pays, estimate drift, the
   task-agent target against waiting and forced rebases, the gate's slots, the
   build lanes, starting local and remote together, the load limit and the memory
-  reserve, each daily role's lowest-cost cycle point, what each role's bootstrap
-  loads most, how large the Planning read is beside the later-reads count, and
-  whether architect rounds are sized well; the size and the drift are asked once
-  per kind of task, each bearing on that kind's own key; of the last three only
-  the Planning one suggests, and only while the later reads have not risen, with
-  a sentence that the saving is measured and its cost in later research is not),
-  each printing its figure, the knob it bears on and its sample (PRs; gates for
-  the slots and start-together questions, launches held for the load and memory
-  ones, sessions for the cycle points and the last three), or "not enough data
-  yet" under 5 of them. The six CI and machine questions print nothing when the
-  stored knobs lack their key or hold no value (the reserve excepted: unset is
-  legal), and `gate.pr_poll_s` has none (a quota setting, no figure). The merge
-  queue's times print as a fact line under the task-agent question, and the lock
-  wait by build command under the lanes question. An
-  answer that differs from the knob's value in force adds a suggestion line
-  (knob, current, suggested, figure, sample); the digest writes nothing, and the
-  auditor shows each line as a tick (`audit` step 4). Two questions may
-  suggest different values for one knob. The twin's `questions` key holds them.
-  A question is one function registered in `digest_questions.py`.
+  reserve, each daily role's lowest-cost cycle point and turn limit, what each
+  role's bootstrap loads most, how large the Planning read is beside the
+  later-reads count, and whether architect rounds are sized well; the size and
+  the drift are asked once per kind of task, each bearing on that kind's own
+  key; of the last three only the Planning one suggests, and only while the
+  later reads have not risen, with a sentence that the saving is measured and
+  its cost in later research is not), each printing its figure, the knob it
+  bears on and its sample (PRs; gates for the slots and start-together
+  questions, launches held for the load and memory ones, sessions for the cycle
+  points and the last three), or "not enough data yet" under 5 of them. The six
+  CI and machine questions print nothing when the stored knobs lack their key or
+  hold no value (the reserve excepted: unset is legal), and `gate.pr_poll_s` has
+  none (a quota setting, no figure). The merge queue's times print as a fact
+  line under the task-agent question, and the lock wait by build command under
+  the lanes question. An answer that differs from the knob's value in force adds
+  a suggestion line (knob, current, suggested, figure, sample); the digest
+  writes nothing, and the auditor shows each line as a tick (`audit` step 4).
+  Two questions may suggest different values for one knob. The twin's
+  `questions` key holds them. A question is one function registered in
+  `digest_questions.py`.
 - **The allowlist-refresh mining reads the digests** instead of
   re-running the metrics tool once per session. The purge ages the
   `digest-*` files out with the transcripts. The medians' `history.jsonl`
