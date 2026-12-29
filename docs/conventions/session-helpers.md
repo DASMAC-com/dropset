@@ -341,7 +341,8 @@ which the digest reads as a task's Claude or product kind;
 `fleet_cost.py backfill-claude` writes it once for token files from
 before the flag. `<key>.estimate` holds the guard's `est=<n>` (a
 task's changed lines, cleared when none), which the digest stores beside
-the actual; it is not the per-session exit estimate below.
+the actual; it is not the per-session exit estimate
+(`session-exit-estimate.md` → "The exit estimate").
 
 **A per-session record sits beside the tag marker.** Every new session
 of every verb — `_dropset_session` (`schedule`, `curate`, an architect,
