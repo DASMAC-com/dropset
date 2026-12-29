@@ -317,16 +317,18 @@ stay readable beside new ones, and a body of each format is kept in the repo for
 a test to decode. The decoder refuses a kind or a format it does not know by
 name, that row alone. Only tests call it until a reader exists.
 
+Reverting migration 6 deletes the pool samples and keeps the books'.
+
 The table refuses a shape or a kind it has no check for. Admitting one is a
 later migration that adds its body check and replaces the named `shape_known`
-and `kind_known` checks, rewriting no row, as migration 6 does; its down file
-deletes the pool samples. It is partitioned by `at`, one partition per UTC day,
-`record_sample_YYYYMMDD`, keyed by `(at, run, seq)` and with no default
-partition, as the exchange raw table is: a sample whose day has no partition is
-answered as not yet available from today on and dropped before it ("The sinks").
-Two indexes go beyond the key: a block-range index on `at` and an ordinary one
-on `(market, at)`, for a market's samples between two times. Nothing more is
-built for readers: the read-only role reads it as it reads every table.
+and `kind_known` checks, rewriting no row. It is partitioned by `at`, one
+partition per UTC day, `record_sample_YYYYMMDD`, keyed by `(at, run, seq)` and
+with no default partition, as the exchange raw table is: a sample whose day has
+no partition is answered as not yet available from today on and dropped before
+it ("The sinks"). Two indexes go beyond the key: a block-range index on `at`
+and an ordinary one on `(market, at)`, for a market's samples between two
+times. Nothing more is built for readers: the read-only role reads it as it
+reads every table.
 
 The migrations make no day. The **retention job**, a supervised task
 registered with the `record` module, runs at start and then once an hour, each
