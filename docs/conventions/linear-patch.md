@@ -39,7 +39,7 @@ wrong, each call exits 2:
 | -------------------------- | ---------------------------------------------- |
 | `board_batch.py state`     | `--id ENG-###`, `--state <name>`               |
 | `linear_issue.py append`   | `--id ENG-###`, one of `--file` / `--text`     |
-| `linear_issue.py read`     | `ENG-###` (positional or `--id`), `--out`      |
+| `linear_issue.py read`     | `ENG-###` or `--id`, `--out`, `--title-line`   |
 | `linear_issue.py create`   | `--title` + `--body-file`, or `--body-dir`     |
 | `linear_patch.py read`     | `ENG-###` (positional), `--out <file>`         |
 | `linear_patch.py patch`    | `ENG-###` (positional), `--ops <file>`         |

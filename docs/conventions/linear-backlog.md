@@ -84,11 +84,11 @@ session's design or survey — so the
 operator reviews them in one place, in the
 filing session's own tab, through the shared `ratify-staged` skill:
 one checkbox per task, and once every task is ticked and uncommented
-the session clears the milestone and moves the whole set to Todo in one
-batch on that answer. It is **short-lived by design**: a count at
-bootstrap is a session that died mid-review, and the count-and-offer
-line is the backstop — offer to resume that session, never promote its
-tasks around it.
+one review pass reads the set, then the session clears the milestone and
+moves the whole set to Todo in one batch. It is **short-lived by
+design**: a count at bootstrap is a session that died mid-review, and the
+count-and-offer line is the backstop — offer to resume that session,
+never promote its tasks around it.
 
 **Where an advisor session's spec lands, and the record of what it filed.** At
 the filing yes, before the first create, the session posts the agreed spec
