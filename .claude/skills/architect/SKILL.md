@@ -452,9 +452,9 @@ The altitude is not such a call: it is round zero's marked item.
 
 ### A round's markers, asks and restatements
 
-**Read [`review-rounds.md`](review-rounds.md) whole, once, before the
-first write to an outline or spec**: how to mark open items
-(`NEEDS-CONFIRM`, `NEEDS-FEEDBACK`), what one round may ask (questions
+**Read [`review-rounds.md`](review-rounds.md) whole, once, before the first
+write to an outline or spec, or on the first peer message**: how to mark open
+items (`NEEDS-CONFIRM`, `NEEDS-FEEDBACK`), what one round may ask (questions
 before ticks, the two caps) and what to print when a peer's message lands
 mid-review.
 

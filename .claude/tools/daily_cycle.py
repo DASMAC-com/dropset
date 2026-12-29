@@ -404,7 +404,7 @@ COMPACTED = (
 #: ``HOLD_LINE`` it carries the sender's side: a sender holding nothing
 #: answers in one line instead of re-sending its state.
 READY_LINE = (
-    "Ready. Send what you held back, and anything you sent that my list "
+    "Ready. Send what you held back, and anything unanswered that my list "
     'leaves out. Neither: reply "nothing held".'
 )
 

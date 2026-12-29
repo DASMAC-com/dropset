@@ -32,7 +32,7 @@ with its own senders.
   the client.
 
 - **The release.** `daily_cycle.py release`, then send each name it
-  prints "Ready. Send what you held back, and anything you sent that my
+  prints "Ready. Send what you held back, and anything unanswered that my
   list leaves out. Neither: reply "nothing held".", followed by
   "I have: …", naming what you hold from that sender, or `nothing`. After
   a relaunch, read `In-session notes` first and name what they and the
