@@ -2430,6 +2430,7 @@ dependencies = [
  "tokio-tungstenite",
  "tokio-util",
  "tonic",
+ "tonic-prost",
  "url",
  "yellowstone-grpc-proto",
 ]

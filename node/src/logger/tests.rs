@@ -485,6 +485,133 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             }],
             include_str!("fixtures/ingest_task_not_built.jsonl"),
         ),
+        Msg::ChainStreamConnected => (
+            vec![Line::Chain(ChainLine::Connected {
+                chain: "solana".to_owned(),
+                host: "ewr.example".to_owned(),
+            })],
+            include_str!("fixtures/chain_stream_connected.jsonl"),
+        ),
+        Msg::ChainStreamLost => (
+            vec![Line::Chain(ChainLine::Lost {
+                chain: "solana".to_owned(),
+                host: "ewr.example".to_owned(),
+                cause: "disconnected",
+            })],
+            include_str!("fixtures/chain_stream_lost.jsonl"),
+        ),
+        Msg::ChainStreamStalled => (
+            vec![Line::Chain(ChainLine::Stalled {
+                chain: "solana".to_owned(),
+                host: "ewr.example".to_owned(),
+                stall_ms: 5_000,
+            })],
+            include_str!("fixtures/chain_stream_stalled.jsonl"),
+        ),
+        Msg::ChainFailover => (
+            vec![Line::Chain(ChainLine::Failover {
+                chain: "solana".to_owned(),
+                detail: "stream failed (timeout) on ewr.example; trying fra.example:2053"
+                    .to_owned(),
+                error: "no slot".to_owned(),
+            })],
+            include_str!("fixtures/chain_failover.jsonl"),
+        ),
+        Msg::ChainSubscriptionChanged => (
+            vec![Line::Chain(ChainLine::Changed {
+                chain: "solana".to_owned(),
+                asked: Asked {
+                    subscribers: 2,
+                    accounts: 11,
+                    mentions: 1,
+                },
+            })],
+            include_str!("fixtures/chain_subscription_changed.jsonl"),
+        ),
+        Msg::ChainSubscriptionEnded => (
+            vec![
+                Line::Chain(ChainLine::Ended {
+                    chain: "solana".to_owned(),
+                    subscriber: "ingest:orca-solana".to_owned(),
+                    cause: "lagged",
+                    error: None,
+                }),
+                Line::Chain(ChainLine::Ended {
+                    chain: "solana".to_owned(),
+                    subscriber: "s2".to_owned(),
+                    cause: "invalid",
+                    error: Some("a transaction carries no meta"),
+                }),
+            ],
+            include_str!("fixtures/chain_subscription_ended.jsonl"),
+        ),
+        Msg::ChainSubscriptionRefused => (
+            vec![Line::Chain(ChainLine::Refused {
+                chain: "solana".to_owned(),
+                host: "ewr.example".to_owned(),
+                asked: Asked {
+                    subscribers: 2,
+                    accounts: 11,
+                    mentions: 1,
+                },
+            })],
+            include_str!("fixtures/chain_subscription_refused.jsonl"),
+        ),
+        Msg::ChainUpdateUnrouted => (
+            vec![Line::Chain(ChainLine::Unrouted {
+                chain: "solana".to_owned(),
+                host: "ewr.example".to_owned(),
+            })],
+            include_str!("fixtures/chain_update_unrouted.jsonl"),
+        ),
+        Msg::ChainBackupChecked => (
+            vec![
+                Line::Chain(ChainLine::BackupChecked {
+                    chain: "solana".to_owned(),
+                    host: "ewr.example".to_owned(),
+                    backup: "fra.example:2053".to_owned(),
+                    slots: 74,
+                    median_p99_us: Some((-1_250, 48_000)),
+                }),
+                Line::Chain(ChainLine::BackupChecked {
+                    chain: "solana".to_owned(),
+                    host: "ewr.example".to_owned(),
+                    backup: "fra.example:2053".to_owned(),
+                    slots: 0,
+                    median_p99_us: None,
+                }),
+            ],
+            include_str!("fixtures/chain_backup_checked.jsonl"),
+        ),
+        Msg::ChainBackupCheckFailed => (
+            vec![Line::Chain(ChainLine::BackupCheckFailed {
+                chain: "solana".to_owned(),
+                backup: "fra.example:2053".to_owned(),
+                error: "no answer in time".to_owned(),
+            })],
+            include_str!("fixtures/chain_backup_check_failed.jsonl"),
+        ),
+        Msg::HeartbeatChain => (
+            vec![
+                Line::Chain(ChainLine::Heartbeat(ChainBeat {
+                    n: 42,
+                    chain: "solana".to_owned(),
+                    host: "ewr.example".to_owned(),
+                    up_secs: Some(3_600),
+                    reconnects: 1,
+                    newest_slot: Some(485_193_000),
+                    addresses: 12,
+                    bytes_received: 1_048_576,
+                })),
+                Line::Chain(ChainLine::Heartbeat(ChainBeat {
+                    n: 42,
+                    chain: "solana".to_owned(),
+                    host: "fra.example:2053".to_owned(),
+                    ..ChainBeat::default()
+                })),
+            ],
+            include_str!("fixtures/heartbeat_chain.jsonl"),
+        ),
     }
 }
 

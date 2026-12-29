@@ -1,0 +1,1 @@
+{"ts":"2026-11-30T14:03:22.123456Z","level":"warn","msg":"chain stream stalled","chain":"solana","host":"ewr.example","stall_ms":5000}

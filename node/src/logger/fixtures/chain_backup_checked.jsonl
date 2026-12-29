@@ -1,0 +1,2 @@
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"chain backup checked","chain":"solana","host":"ewr.example","backup":"fra.example:2053","slots":74,"median_us":-1250,"p99_us":48000}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"chain backup checked","chain":"solana","host":"ewr.example","backup":"fra.example:2053","slots":0}

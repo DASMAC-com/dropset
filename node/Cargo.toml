@@ -140,6 +140,10 @@ tokio-tungstenite = { version = "0.28", default-features = false, features = [
   "connect",
   "rustls-tls-webpki-roots",
 ] }
+# The Geyser stream's requests, as the stream tonic sends from
+# (`src/solana/client.rs`, `examples/geyser_capture.rs`): the copy tonic
+# already brings.
+tokio-stream = "0.1"
 # For the cancellation token behind the supervisor's stop handle.
 tokio-util = "0.7"
 # The Geyser stream's transport, at the version the Yellowstone crates bring.
@@ -178,9 +182,15 @@ serde_json = { version = "1", features = ["raw_value"] }
 testcontainers = "0.29"
 # The paused clock the supervisor's timing tests run on.
 tokio = { version = "1", features = ["test-util"] }
-# The Geyser capture's request stream (`examples/geyser_capture.rs`), the
-# copy tonic already brings.
-tokio-stream = "0.1"
+# The fake Geyser server the client task's tests connect to
+# (`src/solana/client/tests.rs`): its listener, tonic's server half and the
+# codec, since the proto crate generates no server. All already in the lock.
+tokio-stream = { version = "0.1", features = ["net"] }
+tonic = { version = "0.14", default-features = false, features = [
+  "codegen",
+  "server",
+] }
+tonic-prost = "0.14"
 
 # No floating point in the node (docs/node/model.md, "The model"). A line
 # outside `src/model/` may allow it with a written reason, which the second lint

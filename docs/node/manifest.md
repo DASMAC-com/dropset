@@ -69,11 +69,11 @@ cost board's `set_manifest`, then a publish on the `manifest` topic ("Topics"),
 whose one owner is the loader and from which the writer reads a venue's kind.
 After `started` and the `setting` lines it prints `setting unused` for each RPC
 variable that names no chain in the manifest, then the lines above, then
-`ingest task not built` for each ingest task no adapter is built for, with the
-`ingest` module on (none is built with it off). Two tasks that would take one id
-refuse the start as a failed load does, `errors` naming the clash. The hand-on
-and the printing are one function each, which the reload runs again ("The
-reload").
+`ingest task not built` for each ingest task with no adapter, or a Solana
+chain's with no Geyser list, with the `ingest` module on (none is built with it
+off). Two tasks that would take one id refuse the start as a failed load does,
+`errors` naming the clash. The hand-on and the printing are one function each,
+which the reload runs again ("The reload").
 
 **The comparison.** A reload restarts only the ingest tasks whose input changed,
 so `manifest::diff` compares two manifests task by task
@@ -81,8 +81,10 @@ so `manifest::diff` compares two manifests task by task
 input, its chain's `ChainSpec` if it has one and its `VenueSpec`s in id order: a
 venue with no chain (an exchange) is its own task, `ingest:<venue id>`; so is a
 venue on a Solana chain, with its chain's specification; the venues on one EVM
-chain share one task, `ingest:<chain name>`. Two tasks that would take one id,
-an EVM chain named like a venue with its own task, are an error naming the id;
+chain share one task, `ingest:<chain name>`. A Solana chain with a venue has one
+task more under that name, its input the chain alone, so a venue added or
+changed leaves the chain's stream up. Two tasks that would take one id,
+a chain named like a venue with its own task, are an error naming the id;
 the caller's line is `two tasks would be named <id>`. `diff` lists, each in id
 order, the tasks to `stop` (only in the old), to `start` (only in the new) and
 to `restart` (in both, input different); a task in both with equal input is
@@ -122,7 +124,8 @@ stopping. SIGHUP during the stop is ignored with no line.
 
 **From an input to a task.** `ingest_spec` in `node/src/ingest.rs` builds every
 ingest task: a venue's own task through `venues::factory`, the one place that
-knows which exchange has an adapter, and an EVM chain's task never yet
+knows which exchange has an adapter; a Solana chain's own task from the chain's
+Geyser client, when it has a Geyser list; and an EVM chain's task never yet
 (`docs/node/supervisor.md`, "The ingest tasks"). It returns no task for every
 exchange today, and each adapter's build adds its own. At start and at each
 reload, a task it builds none for is not started and writes

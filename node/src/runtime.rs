@@ -26,6 +26,7 @@ use crate::manifest::Manifest;
 use crate::model::VenueId;
 use crate::pid_file::{PidFile, WriteError};
 use crate::settings::{Module, Modules, Settings};
+use crate::solana::client::ChainWatch;
 use crate::supervisor::heartbeat::{Heartbeat, ManifestMarks};
 use crate::supervisor::run_loop::{Handle, Supervisor};
 use crate::supervisor::{TaskId, TaskKind};
@@ -110,6 +111,8 @@ pub struct Node<'a> {
     /// Each venue's reading side of the state store's load counters, in
     /// the manifest's order, for the heartbeat's venue lines.
     pub venues: Vec<(VenueId, VenueLoadReader)>,
+    /// Each chain's stream, for the heartbeat's chain lines.
+    pub chains: Vec<ChainWatch>,
     /// How a SIGHUP loads and hands on the manifest.
     pub reloader: Reloader,
     /// The ingest tasks setup built none for, whose lines follow the
@@ -165,6 +168,7 @@ pub async fn run(node: Node<'_>) -> ExitCode {
         writer,
         manifest,
         venues,
+        chains,
         reloader,
         not_built,
     } = node;
@@ -196,6 +200,7 @@ pub async fn run(node: Node<'_>) -> ExitCode {
     let marks = Arc::new(ManifestMarks::new(manifest.revision));
     let heartbeat = Heartbeat::new(settings.heartbeat(), started_at)
         .with_load(load)
+        .with_chains(chains)
         .with_manifest(Arc::clone(&marks));
     let supervised = supervisor
         .with_heartbeat(heartbeat)
@@ -402,7 +407,7 @@ async fn stages(
 
 /// A duration in whole milliseconds, as the stop's lines carry it; one
 /// too long for 64 bits reads as the largest.
-fn millis(duration: Duration) -> u64 {
+pub(crate) fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 

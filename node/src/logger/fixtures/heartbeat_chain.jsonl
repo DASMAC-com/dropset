@@ -1,0 +1,2 @@
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"heartbeat chain","n":42,"chain":"solana","host":"ewr.example","up":true,"up_secs":3600,"reconnects":1,"newest_slot":485193000,"addresses":12,"bytes_received":1048576}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"heartbeat chain","n":42,"chain":"solana","host":"fra.example:2053","up":false,"reconnects":0,"addresses":0,"bytes_received":0}

@@ -10,7 +10,8 @@ use crate::model::ChainName;
 use crate::supervisor::TaskId;
 
 /// Everything one ingest task is built from: its chain's specification,
-/// if it has a chain, and its venues in id order.
+/// if it has a chain, and its venues in id order. A Solana chain's own
+/// task has the chain and no venue.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IngestInput {
     pub chain: Option<ChainSpec>,
@@ -34,13 +35,15 @@ pub struct ManifestDiff {
 
 /// The ingest tasks a manifest leads to, by id. A venue with no chain (an
 /// exchange) is its own task, `ingest:<venue id>`; so is a venue on a
-/// Solana chain, with its chain's specification. The venues on one EVM
-/// chain are one task, `ingest:<chain name>`. Two tasks that would take
-/// one id, an EVM chain named like a venue with its own task, are the
-/// `Err`, naming the id.
+/// Solana chain, with its chain's specification, and each Solana chain
+/// with a venue has one task more, `ingest:<chain name>`, which holds the
+/// chain's stream. The venues on one EVM chain are one task,
+/// `ingest:<chain name>`. Two tasks that would take one id, a chain named
+/// like a venue with its own task, are the `Err`, naming the id.
 pub fn ingest_inputs(manifest: &Manifest) -> Result<BTreeMap<TaskId, IngestInput>, TaskId> {
     let mut tasks = BTreeMap::new();
-    // The EVM chains' venues, gathered before they are placed so a clash
+    // The chains' own tasks, an EVM chain's with its venues and a Solana
+    // chain's with none, gathered before they are placed so a clash
     // between a chain and a venue is found whichever sorts first.
     let mut shared: BTreeMap<&ChainName, IngestInput> = BTreeMap::new();
     // The venues come in id order, so each shared list does too.
@@ -62,14 +65,22 @@ pub fn ingest_inputs(manifest: &Manifest) -> Result<BTreeMap<TaskId, IngestInput
             }
             // An exchange, a Solana venue, or a chain validation would
             // have refused: the venue's own task.
-            _ => place(
-                &mut tasks,
-                TaskId::ingest_venue(&venue.id),
-                IngestInput {
-                    chain: chain.cloned(),
-                    venues: vec![venue.clone()],
-                },
-            )?,
+            _ => {
+                if let Some(spec) = chain {
+                    shared.entry(&spec.name).or_insert_with(|| IngestInput {
+                        chain: Some(spec.clone()),
+                        venues: Vec::new(),
+                    });
+                }
+                place(
+                    &mut tasks,
+                    TaskId::ingest_venue(&venue.id),
+                    IngestInput {
+                        chain: chain.cloned(),
+                        venues: vec![venue.clone()],
+                    },
+                )?
+            }
         }
     }
     for (name, input) in shared {
@@ -195,7 +206,12 @@ mod tests {
         let names: Vec<&str> = tasks.keys().map(TaskId::as_str).collect();
         assert_eq!(
             names,
-            ["ingest:base", "ingest:kraken", "ingest:orca-solana"]
+            [
+                "ingest:base",
+                "ingest:kraken",
+                "ingest:orca-solana",
+                "ingest:solana"
+            ]
         );
         let base = &tasks[&id("base")];
         assert_eq!(base.chain.as_ref().unwrap().name.as_str(), "base");
@@ -204,6 +220,9 @@ mod tests {
         let solana = &tasks[&id("orca-solana")];
         assert_eq!(solana.chain.as_ref().unwrap().kind, ChainKind::Solana);
         assert_eq!(solana.venues.len(), 1);
+        let stream = &tasks[&id("solana")];
+        assert_eq!(stream.chain, solana.chain);
+        assert!(stream.venues.is_empty(), "the chain's stream alone");
         let kraken = &tasks[&id("kraken")];
         assert_eq!(kraken.chain, None);
     }
@@ -266,11 +285,14 @@ mod tests {
         let solana = ChainName::parse("solana").unwrap();
         new.chains.get_mut(&solana).unwrap().undo_depth = 32;
         let d = diff(&manifest(), &new).unwrap();
-        assert_eq!(ids(&d.restart), ["ingest:base", "ingest:orca-solana"]);
+        assert_eq!(
+            ids(&d.restart),
+            ["ingest:base", "ingest:orca-solana", "ingest:solana"]
+        );
     }
 
     #[test]
-    fn a_solana_venue_is_its_own_task() {
+    fn a_solana_venue_is_its_own_task_beside_its_chains() {
         let mut new = manifest();
         with_chain(&mut new, chain("devnet", ChainKind::Solana));
         with_venue(
@@ -278,8 +300,18 @@ mod tests {
             venue("orca-devnet", Exchange::Orca, Some("devnet")),
         );
         let d = diff(&manifest(), &new).unwrap();
-        assert_eq!(ids(&d.start), ["ingest:orca-devnet"]);
+        assert_eq!(ids(&d.start), ["ingest:devnet", "ingest:orca-devnet"]);
         assert!(d.restart.is_empty(), "the other Solana venue is untouched");
+
+        // A second venue on a chain leaves the chain's stream alone.
+        let mut more = new.clone();
+        with_venue(
+            &mut more,
+            venue("uniswap-v3-devnet", Exchange::UniswapV3, Some("devnet")),
+        );
+        let d = diff(&new, &more).unwrap();
+        assert_eq!(ids(&d.start), ["ingest:uniswap-v3-devnet"]);
+        assert!(d.restart.is_empty() && d.stop.is_empty());
     }
 
     #[test]

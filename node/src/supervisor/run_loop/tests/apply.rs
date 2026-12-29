@@ -62,6 +62,30 @@ async fn a_plan_stops_a_running_task_then_forgets_it() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_plan_sets_the_stop_a_waiting_tasks_last_run_shared() {
+    let journal = Journal::new();
+    let id = ingest("solana");
+    let shared = Arc::new(std::sync::Mutex::new(None));
+    let kept = Arc::clone(&shared);
+    let spec = TaskSpec::new(
+        id.clone(),
+        TaskKind::Ingest,
+        vec![],
+        Runs::Forever,
+        move |context: TaskContext| {
+            *kept.lock().unwrap() = Some(context.stop);
+            async { Err(AdapterError::Failed("x".into())) }
+        },
+    );
+    let handle = start(&journal, vec![spec]);
+    journal.until(1, is_line).await;
+    let last = shared.lock().unwrap().clone().unwrap();
+    assert!(!last.is_set(), "a failure is no stop");
+    handle.apply(stop(&[&id])).await.unwrap();
+    assert!(last.is_set());
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_plan_stops_a_waiting_and_a_parked_task_at_once() {
     let journal = Journal::new();
     let waiting = ingest("kraken");

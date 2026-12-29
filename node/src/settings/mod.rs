@@ -227,11 +227,19 @@ impl Settings {
         self.rpc.chains().map(str::to_owned).collect()
     }
 
+    /// Every chain's Geyser list, which its client task streams from.
+    pub fn geyser(&self) -> &GeyserMap {
+        &self.geyser
+    }
+
     /// `chain`'s RPC rate limit, in requests a second, shared by each of its
     /// provider hosts' callers: the setting, or 50.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "read by the Solana client task")
+        expect(
+            dead_code,
+            reason = "read by the first task that reads Solana accounts"
+        )
     )]
     pub fn rpc_rps(&self, chain: &str) -> u32 {
         self.rpc_rps.get(chain).copied().unwrap_or(RPC_RPS_DEFAULT)

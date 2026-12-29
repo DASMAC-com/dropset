@@ -98,9 +98,9 @@ returns; it prints only as a host or `[REDACTED]`, and no secret type is
 
 - `<CHAIN>` is the chain's manifest name in capitals. Any such name is
   validated at start; once the manifest is read, an active chain with no
-  RPC list, or an active chain read over a Geyser stream (Solana) with
-  no Geyser list, is an error naming the variable, and a list naming no
-  chain is one log line, not an error.
+  RPC list is an error, and a list naming no chain is one log line, not
+  an error. A Solana chain with no Geyser list has no stream: its task
+  is not built, which is one `ingest task not built` line.
 - A Geyser entry is one provider's stream endpoint, the first entry the
   primary: one `https` URL (`http` only for the local hosts below) with
   no user name and no path but `/`, whose query is exactly one pair, the
@@ -134,7 +134,8 @@ through its `redact`, which strips the URL and names the host.
 `geyser_connect` opens a Geyser stream's channel over rustls, trusting
 the bundled web roots, and sends the token under the entry's header on
 every request; the channel is given the origin alone, and its errors
-name the host. The interceptor holding the token is the one `Clone`
+name the host. A stream takes an update of up to 32 MiB, over the
+largest account. The interceptor holding the token is the one `Clone`
 type with a secret in it, since tonic clones it per call; it has no
 `Debug` and its value is flagged sensitive. The database is the
 exception: `endpoint.rs` only sets its password or IAM token on the

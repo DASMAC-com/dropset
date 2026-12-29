@@ -22,6 +22,7 @@ mod canary;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::net::{Ipv4Addr, Ipv6Addr};
+use std::sync::Arc;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -121,6 +122,11 @@ impl<T> ChainMap<T> {
     /// variable is set.
     pub fn for_chain(&self, chain: &str) -> Option<&T> {
         self.0.get(chain)
+    }
+
+    /// Every chain and its list, in name order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &T)> {
+        self.0.iter().map(|(chain, list)| (chain.as_str(), list))
     }
 
     /// The chains with a list, in name order.
@@ -299,9 +305,10 @@ impl fmt::Display for GeyserUrl {
 }
 
 /// One chain's Geyser endpoints in failover order, the first the primary.
-/// Never empty, as an [`RpcEndpoints`] is never empty.
-#[derive(Debug)]
-pub struct GeyserEndpoints(Vec<GeyserUrl>);
+/// Never empty, as an [`RpcEndpoints`] is never empty. A clone shares the
+/// one list, so no token is ever copied.
+#[derive(Clone, Debug)]
+pub struct GeyserEndpoints(Arc<[GeyserUrl]>);
 
 impl GeyserEndpoints {
     pub fn iter(&self) -> impl Iterator<Item = &GeyserUrl> {
