@@ -444,6 +444,7 @@ tungstenite
 twelvedata
 txns
 unblended
+uncallable
 uncaptioned
 unclearable
 unconfigured

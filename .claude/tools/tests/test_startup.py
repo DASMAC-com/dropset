@@ -413,6 +413,16 @@ class ReportTests(unittest.TestCase):
             for tier, model in configured.items():
                 self.assertIn(tier, text)
                 self.assertIn(model, text)
+        proof = {"uncallable": [{"tier": "advisor"}], "unproven": [{"tier": "helper"}]}
+        self.assertEqual(
+            [r["status"] for r in startup.tier_rows(configured, proof)],
+            [
+                "current, not callable",
+                "current",
+                "current, not proven callable",
+                "current",
+            ],
+        )
         other = startup.tier_rows({"advisor": "opus", "helper": "x"}, None)
         self.assertEqual(
             [r["status"] for r in other],

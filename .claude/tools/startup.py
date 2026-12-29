@@ -1786,6 +1786,9 @@ def tier_rows(configured: dict[str, str], report: dict | None) -> list[dict]:
     unreachable = {r["tier"] for r in found.get("failures") or []}
     newer = {r["tier"]: r.get("to", "?") for r in found.get("proposals") or []}
     disabled = {r["tier"] for r in found.get("not_enabled") or []}
+    # A check that proves each tier can be called names those it could not.
+    uncallable = {r["tier"] for r in found.get("uncallable") or []}
+    unproven = {r["tier"] for r in found.get("unproven") or []}
     rows = []
     for tier in models_check.TIERS:
         model = configured.get(tier)
@@ -1803,6 +1806,10 @@ def tier_rows(configured: dict[str, str], report: dict | None) -> list[dict]:
                 status += " (not enabled)"
         else:
             status = "current"
+        if tier in uncallable:
+            status += ", not callable"
+        elif tier in unproven:
+            status += ", not proven callable"
         rows.append({"tier": tier, "model": model or "-", "status": status})
     return rows
 
