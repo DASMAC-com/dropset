@@ -183,5 +183,5 @@ fallback is the check by hand before every ask, filing and dispatch.
 
 The discussion hook adds one entry (timeout 20) under each of `UserPromptSubmit`
 and `Stop`, the block's fail-open command with `discussion_pending.py` for
-`cycle_due.py`; `make hook-wiring` names it until wired. Unwired, the fallback
-is `ratify_staged.py discussions` before each return.
+`cycle_due.py`; the wire tick writes a missing one. Unwired, the fallback is
+`ratify_staged.py discussions` before each return.

@@ -705,6 +705,62 @@ class DenyRuleTests(RepoFixture):
             self.assertTrue(hw.matcher_selects(matchers[0], [tool]), tool)
 
 
+class EventGuardTests(RepoFixture):
+    """A guard wired by event rather than by tool matcher."""
+
+    GUARD = "discussion_pending.py"
+    COMMAND = fail_open(f".claude/hooks/{GUARD}")
+
+    def setUp(self):
+        super().setUp()
+        (self.repo / ".claude" / "hooks" / self.GUARD).write_text("", encoding="utf-8")
+
+    def scan_events(self, *events):
+        hooks = {
+            e: [{"hooks": [{"type": "command", "command": self.COMMAND}]}]
+            for e in events
+        }
+        self._write("settings.local.json", {"hooks": hooks})
+        return hw.scan(self.repo, self.no_user)
+
+    def _write(self, name, data):
+        (self.repo / ".claude" / name).write_text(json.dumps(data), encoding="utf-8")
+
+    def test_unwired_is_named(self):
+        self.assertIn(self.GUARD, self.scan_events()["unwired"])
+
+    def test_both_events_read_as_wired_and_nothing_is_named(self):
+        result = self.scan_events("UserPromptSubmit", "Stop")
+        self.assertIn(self.GUARD, result["wired"])
+        self.assertNotIn(self.GUARD, result["uncovered"])
+
+    def test_one_event_names_the_missing_one(self):
+        result = self.scan_events("Stop")
+        self.assertIn(self.GUARD, result["mismatched"])
+        self.assertIn("not wired under UserPromptSubmit,", hw.render(result))
+
+    def test_an_event_it_ignores_is_not_wiring(self):
+        result = self.scan_events("PreToolUse")
+        self.assertIn(self.GUARD, result["mismatched"])
+        self.assertEqual(result["uncovered"][self.GUARD], ["Stop", "UserPromptSubmit"])
+
+    def test_a_path_that_resolves_to_nothing_is_misdirected(self):
+        self.COMMAND = fail_open(f"elsewhere/{self.GUARD}")
+        result = self.scan_events("UserPromptSubmit", "Stop")
+        self.assertIn(self.GUARD, result["misdirected"])
+
+    def test_a_command_without_the_fail_open_form_is_reported(self):
+        self.COMMAND = f"python3 .claude/hooks/{self.GUARD}"
+        result = self.scan_events("UserPromptSubmit", "Stop")
+        self.assertIn(self.GUARD, result["fail_closed"])
+
+    def test_the_two_events_may_sit_in_two_files(self):
+        entry = [{"hooks": [{"type": "command", "command": self.COMMAND}]}]
+        self._write("settings.json", {"hooks": {"Stop": entry}})
+        result = self.scan_events("UserPromptSubmit")
+        self.assertIn(self.GUARD, result["wired"])
+
+
 class InlineDenyRuleTests(RepoFixture):
     """The inline-code deny rules: a second tuple, reported the same way."""
 
