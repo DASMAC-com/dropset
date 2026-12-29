@@ -237,21 +237,20 @@ build-script and proc-macro binaries linked against a newer glibc, which fail
 to load. Keep every sharer on one `runs-on` label, and know that even one
 label can span two images while GitHub rolls `ubuntu-latest` forward.
 
-Only the three test jobs **write** that entry, and only on a push to main
-(see above). `lint-rust` and `sdk` set
-`save-if: false` and are restore-only, which is load-bearing rather than
-tidy: rust-cache skips its save whenever the restore was an exact key match,
-so the first job to finish on a fresh key decides that entry's contents for
-the whole lockfile-plus-toolchain generation. `sdk` is both the fastest job
-and the one with the thinnest dependency set, so letting it win that race
-would freeze a thin entry the program-building jobs then restore on every
-later run — slowing the critical path, which is the opposite of the point.
+Only the `test` job **writes** that entry, and only on a push to main (see
+above). Every other sharer sets `save-if: false` and is restore-only, which is
+load-bearing rather than tidy: rust-cache skips its save whenever the restore
+was an exact key match, so the first writer to finish on a fresh key decides
+that entry's contents for the whole lockfile-plus-toolchain generation. `test`
+builds the whole workspace and is the slowest, so any second writer beats it
+and freezes a thinner entry.
 
-The race is narrowed rather than removed: the three writers still contend,
-but their dependency builds are near-identical, so whichever wins, the
-stored entry is representative. Measured after the change, before the
-`lint-rust` split: all five jobs restore one `v0-rust-rust-test-…` entry
-with `full match: true`.
+That happened while four jobs wrote. `test-postgres` finished first on every
+push: it restored the previous generation's entry, built its few crates and
+saved the result, so no new dependency was ever stored. Each queue run then
+reported `full match: true` and still recompiled hundreds of crates, adding
+about 70 seconds to each of the three test jobs. An exact-match line in the log
+says the key matched, not that the entry holds what the job needs.
 
 This was worth doing because the duplication was measured, not suspected: on
 a single PR ref there were four entries with identical dependency hashes —
@@ -260,7 +259,7 @@ a single PR ref there were four entries with identical dependency hashes —
 per-repo limit, so entries were being evicted continuously, which is the real
 explanation for the `pre-commit` cache's roughly even hit/miss split.
 
-`test-postgres` keeps no cache of its own. It shares the `rust-test` key
+`test-postgres` keeps no cache of its own. It restores the `rust-test` entry
 (section 6, "Tests (Postgres)"), and its old `rust-postgres` entry is no
 longer saved.
 

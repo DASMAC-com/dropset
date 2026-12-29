@@ -207,14 +207,11 @@ jobs:
     # warming merge-queue runs and the first run of every new PR.
     # `save-if: false` makes this job a restore-only consumer of that entry,
     # and it is load-bearing rather than tidiness. rust-cache skips its save
-    # whenever the restore was an exact key match, so the FIRST job to finish
-    # on a fresh key decides the entry's contents for that whole
-    # lockfile-plus-toolchain generation. This job and sdk carry thinner
-    # dependency sets than the three test jobs, so letting either win that
-    # race would freeze a thin entry that the program-building jobs then
-    # restore on every later run — making the critical path slower, which is
-    # the opposite of the point. Only the test jobs write; lint-rust and sdk
-    # read.
+    # whenever the restore was an exact key match, so the FIRST writer to
+    # finish on a fresh key decides the entry's contents for that whole
+    # lockfile-plus-toolchain generation. A thinner writer winning that race
+    # freezes an entry every later run then has to build on top of. Only the
+    # `Tests` job writes; every other sharer reads.
     #
     # The key names no image (`runner.os` reads `Linux` on every Ubuntu one),
     # which is safe only while every job sharing it lands on the same runner

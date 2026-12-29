@@ -221,11 +221,15 @@ jobs:
     # build artifacts in target/ (workspace crates are pruned), and re-saves
     # whenever the lockfile/toolchain change — so the cache never freezes at a
     # first-run snapshot and the restored target/ stays small. This key is
-    # shared by six jobs — the four here plus lint and sdk — because their
-    # dependency builds are near-identical, so they hold one dep-artifact
-    # entry between them instead of each saving a full multi-GB target/. Only
-    # the first job to finish saves it; the rest restore and rebuild whatever
-    # their own feature set adds.
+    # shared by six jobs — the four here plus lint and sdk — so they hold one
+    # dep-artifact entry between them instead of each saving a full multi-GB
+    # target/.
+    #
+    # This job is the entry's only writer; the other five are restore-only. It
+    # builds the whole workspace, so its dependency set is the widest, and it
+    # is also the slowest: with a second writer the first to finish wins the
+    # key, and every later run restores that job's thinner set and rebuilds
+    # the rest.
     #
     # Only a push to main saves. A cache entry is scoped to the ref that saved
     # it, and a run can restore only its own ref's entries or main's — so a
@@ -424,16 +428,13 @@ jobs:
     # default-feature target/ that previously doubled the on-disk footprint
     # and crashed the runner with "No space left on device".
     #
-    # Saves only on a push to main; see the `test` job's rust-cache step.
+    # Restore-only; see the `test` job's rust-cache step.
     - if: |
         needs.changes.outputs.code == 'true'
       uses: >- # v2.9.3
         Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       with:
-        cache-on-failure: true
-        save-if: >-
-          ${{ github.event_name == 'push'
-          && github.ref == 'refs/heads/main' }}
+        save-if: false
         shared-key: 'rust-test-${{ runner.os }}'
     # Feature-off counterpart of the `test` job's SBF cache. Keyed with its
     # own `no-teardown` tag so the two jobs cache distinct binaries (the .so
@@ -594,16 +595,13 @@ jobs:
         mozilla-actions/sccache-action@9e7fa8a12102821edf02ca5dbea1acd0f89a2696
       with:
         version: 'v0.17.0'
-    # Saves only on a push to main; see the `test` job's rust-cache step.
+    # Restore-only; see the `test` job's rust-cache step.
     - if: |
         needs.changes.outputs.code == 'true'
       uses: >- # v2.9.3
         Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       with:
-        cache-on-failure: true
-        save-if: >-
-          ${{ github.event_name == 'push'
-          && github.ref == 'refs/heads/main' }}
+        save-if: false
         shared-key: 'rust-test-${{ runner.os }}'
     # Cache BOTH parity artifacts under one content-addressed key (the
     # no-teardown key's inputs, distinct `parity` tag). An
@@ -730,16 +728,13 @@ jobs:
         rustflags: ''
     # Restores the `test` job's dependency cache, which already holds the
     # listed crates' dependencies, since that job builds the whole workspace.
-    # Saves only on a push to main; see the `test` job's rust-cache step.
+    # Restore-only; see the `test` job's rust-cache step.
     - if: |
         steps.reach.outputs.hit == 'true'
       uses: >- # v2.9.3
         Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       with:
-        cache-on-failure: true
-        save-if: >-
-          ${{ github.event_name == 'push'
-          && github.ref == 'refs/heads/main' }}
+        save-if: false
         shared-key: 'rust-test-${{ runner.os }}'
     - if: |
         steps.reach.outputs.hit == 'true'
