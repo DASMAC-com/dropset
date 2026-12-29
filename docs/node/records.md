@@ -312,10 +312,10 @@ pair, which are JSON numbers:
 
 The check `whirlpool_body` holds the top-level keys and their JSON types, at
 most six arrays, a known state on each and at most 88 ticks in a present one;
-what lies inside them is left to the decoder. `format` rises when the encoding changes, so old rows
-stay readable beside new ones, and a body of each format is kept in the repo for
-a test to decode. The decoder refuses a kind or a format it does not know by
-name, that row alone. Only tests call it until a reader exists.
+what lies inside them is left to the decoder. `format` rises when the encoding
+changes, so old rows stay readable beside new ones, and a body of each format is
+kept in the repo for a test to decode. The decoder refuses a kind or a format it
+does not know by name, that row alone. Only tests call it until a reader exists.
 
 Reverting migration 6 deletes the pool samples and keeps the books'.
 
