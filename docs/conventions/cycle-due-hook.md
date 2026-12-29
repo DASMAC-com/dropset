@@ -20,10 +20,9 @@ inert until it is wired". The hook:
   message** (`UserPromptSubmit`), runs `daily_cycle.nudge` — `check`
   without the whole-transcript session price — and on `due` hands the
   model a `cycle due` line as `additionalContext`, once per crossing:
-  again one snooze step past it, re-armed by a snooze, and re-armed
-  when the prefix falls back under the threshold (a compaction keeps
-  the session id). Every filing and dispatch after the crossing comes
-  after the line.
+  again a step on or at the other limit, re-armed by a snooze or when
+  no longer due (a compaction keeps the session id). Every filing and
+  dispatch after the crossing comes after the line.
 - **Before an ask** (`PreToolUse` on `AskUserQuestion`), withholds
   every ask while the session is due and has recorded no hold of its
   own (`daily_cycle.ask_gate`), the same line its reason. Context alone

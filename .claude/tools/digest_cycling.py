@@ -42,6 +42,7 @@ ROLES = tuple(KEYS)
 MIN_SESSIONS = 5
 NOT_ENOUGH = "not enough data yet"
 ROUND_TO = 1000
+TURN_ROUND_TO = 10
 # (lower bound in tokens, label); a band runs to the next one's bound.
 BANDS = (
     (0, "under 100K"),
@@ -110,7 +111,9 @@ def figures(sessions: list[dict]) -> dict:
     if cost and after and growth and growth > 0 and rate:
         span = math.sqrt(2 * cost * growth / rate)
         point = int(round((after + span) / ROUND_TO)) * ROUND_TO
-        turn_point = round(_median([_boot_rows(b) for b in boots]) + span / growth)
+        turns = _median([_boot_rows(b) for b in boots]) + span / growth
+        # Never 0, which the cycle check reads as no limit.
+        turn_point = max(round(turns / TURN_ROUND_TO), 1) * TURN_ROUND_TO
     return {
         "bootstrap_cost": cost,
         "prefix_after": after,

@@ -140,15 +140,29 @@ class QuestionTests(unittest.TestCase):
         return dq.Context(fleet(n), {"cycle.turns.scheduler": current})
 
     def test_an_unset_turn_limit_still_gets_a_suggestion(self):
-        # 2 bootstrap rows, then (160,000 - 60,000) / 1,000 = 100 turns.
+        # 2 bootstrap rows, then (160,000 - 60,000) / 1,000 = 100 turns: 102,
+        # rounded to the nearest 10.
         a = dq.scheduler_cycle_turns(self.turns_ctx(5, None))
         self.assertEqual(
             a.suggestion_line(),
-            "suggest cycle.turns.scheduler: unset -> 102 (102 turns; 5 sessions)",
+            "suggest cycle.turns.scheduler: unset -> 100 (100 turns; 5 sessions)",
         )
 
+    def test_the_curator_turn_limit_in_force_is_compared(self):
+        ctx = dq.Context(fleet(5, "curate"), {"cycle.turns.curator": 80})
+        got = dq.curator_cycle_turns(ctx).suggestion
+        self.assertEqual(
+            (got["knob"], got["current"], got["suggested"]),
+            ("cycle.turns.curator", 80, 100),
+        )
+
+    def test_the_table_shows_both_turn_figures(self):
+        out = "\n".join(dc.lines("schedule", fleet(5), 14, 250_000, 80))
+        self.assertRegex(out, r"Lowest-cost turn limit +100 turns")
+        self.assertRegex(out, r"Current turn limit +80 turns")
+
     def test_the_turn_limit_in_force_suggests_nothing(self):
-        self.assertIsNone(dq.scheduler_cycle_turns(self.turns_ctx(5, 102)).suggestion)
+        self.assertIsNone(dq.scheduler_cycle_turns(self.turns_ctx(5, 100)).suggestion)
 
     def test_too_few_sessions_prints_the_count_for_turns(self):
         a = dq.scheduler_cycle_turns(self.turns_ctx(4, None))

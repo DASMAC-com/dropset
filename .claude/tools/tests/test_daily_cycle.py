@@ -18,7 +18,7 @@ from unittest import mock
 import daily_cycle as pc
 import resolve_session as rs
 import session_metrics as sm
-from tests import hook_modules, rates_fixture
+from tests import dev_config_fixture, hook_modules, rates_fixture
 
 DATE = "20260910"
 
@@ -454,6 +454,50 @@ class TurnLimitTests(unittest.TestCase):
                 pc.snooze(fx.repo, DATE)
                 got = pc.check(fx.repo, DATE)
         self.assertEqual((got["token_threshold"], got["turn_threshold"]), (120, 12))
+
+    def test_a_typed_no_moves_both_lines_and_a_second_keeps_the_step(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
+            with limits(turns=10, prefix=100):
+                fx.transcript(turn(1))
+                pc.snooze(fx.repo, DATE)
+                got = pc.check(fx.repo, DATE)
+                self.assertEqual(
+                    (got["token_threshold"], got["turn_threshold"]), (120, 12)
+                )
+                # The step stays a fifth of the configured limit, not the moved one.
+                pc.snooze(fx.repo, DATE)
+                got = pc.check(fx.repo, DATE)
+        self.assertEqual((got["token_threshold"], got["turn_threshold"]), (140, 14))
+
+    def test_the_turn_line_repeats_one_step_past(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, limits(turns=10):
+            fx.transcript(turn(10))
+            self.assertIsNotNone(pc.nudge(fx.repo, DATE))
+            fx.transcript(turn(11))
+            self.assertIsNone(pc.nudge(fx.repo, DATE))
+            fx.transcript(turn(12))
+            self.assertIsNotNone(pc.nudge(fx.repo, DATE))
+
+    def test_an_invalid_or_unreadable_turn_key_is_no_limit(self):
+        for value in (0, -1, True, "100"):
+            with self.subTest(value=value), limits(turns=value):
+                self.assertIsNone(pc.turn_threshold("schedule"))
+        err = pc.dev_config.DevConfigError("no config")
+        with mock.patch.object(pc.dev_config, "get", side_effect=err):
+            self.assertIsNone(pc.turn_threshold("schedule"))
+
+
+class RetiredKeyTests(unittest.TestCase):
+    def test_a_config_holding_only_the_old_prefix_names_is_still_read(self):
+        dev_config_fixture.use(
+            self,
+            {
+                "cycle.curator_prefix_tokens": 7,
+                "cycle.scheduler_prefix_tokens": 9,
+            },
+        )
+        self.assertEqual(pc.prefix_threshold("curate"), 7)
+        self.assertEqual(pc.prefix_threshold("schedule"), 9)
 
 
 class DueLineTests(unittest.TestCase):
