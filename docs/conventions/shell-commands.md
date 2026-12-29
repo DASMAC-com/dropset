@@ -72,6 +72,9 @@ Concrete rules:
   violation with its line number and reduces to the existing
   `Bash(pre-commit run:*)` rule.
 
+- **Quote a glob flag** (`--include='*.rs'`): zsh expands an unquoted
+  pattern itself and fails the command when nothing matches.
+
 - Searching file *contents* — prefer the **Grep tool**
   **unconditionally**; where it's absent (the Grep / Glob caveat above)
   `search_source.py` is the fallback, else a **bare, single** `grep`,

@@ -44,6 +44,9 @@ topic:
   (`~/.zshrc`)" — the shell setup, then the session secrets resolved
   from 1Password, a section each from the resolver to the SSH-prompt
   rules.
+- [`fleet-budget.md`](fleet-budget.md) → "The fleet budget and
+  dispatch" — the machine-set session budget, the dispatcher's gate,
+  kick-offs and the fleet knobs.
 - [`frontend-and-cockpit-keys.md`](frontend-and-cockpit-keys.md) — the
   frontend's server-side API keys and the cockpit's mainnet RPC URL.
 - [`fleet-and-cargo-pool.md`](fleet-and-cargo-pool.md) →
@@ -53,8 +56,10 @@ topic:
   "`fleet down`" on).
 - [`session-helpers.md`](session-helpers.md) → "Why committed" — the
   committed session helpers (`.claude/shell/init.zsh`), then the verb
-  table, substrate, the model tiers and the exit estimate, a section
-  each.
+  table, substrate and the model tiers, a section each.
+- [`session-exit-estimate.md`](session-exit-estimate.md) →
+  "The exit estimate" — the cost estimate every launch prints when
+  `claude` returns, and its sidecar.
 - [`plan-sessions-and-gates.md`](plan-sessions-and-gates.md)
   → "Plan sessions: temporary worktree, no PR" — plan
   sessions, worktree naming and pruning, chore sessions, and the AWS

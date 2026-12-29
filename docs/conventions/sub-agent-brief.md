@@ -86,6 +86,8 @@ tool. Change both together.
 >   convention doc comes back as `0 match(es)` without it. The tool
 >   flags that case on its summary line; heed the note rather than
 >   reading the zero as absence.
+> - **Quote a glob flag** (`--include='*.rs'`): zsh expands an unquoted
+>   pattern itself and fails the command when nothing matches.
 > - **A `--context N` window is for *adjudicating*, not *enumerating*.**
 >   Context lines multiply the payload by `N`, so ask for them only once
 >   you are weighing a specific hit. To find out *where* something is,

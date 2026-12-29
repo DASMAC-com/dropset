@@ -324,7 +324,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
+      "anchor": "docs/conventions/fleet-budget.md \u2192 The fleet budget and dispatch",
       "default": 120,
       "desc": "Seconds a builder waits for a pool lane before it is refused",
       "key": "fleet.build_wait_s",
@@ -337,7 +337,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
+      "anchor": "docs/conventions/fleet-budget.md \u2192 The fleet budget and dispatch",
       "default": null,
       "desc": "One-minute load average above which no new builder starts",
       "key": "fleet.cpu_load_max",
@@ -391,7 +391,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
+      "anchor": "docs/conventions/fleet-budget.md \u2192 The fleet budget and dispatch",
       "default": null,
       "desc": "Memory in GB the fleet keeps free before refusing a launch",
       "key": "fleet.reserve_gb",
@@ -431,7 +431,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
+      "anchor": "docs/conventions/fleet-budget.md \u2192 The fleet budget and dispatch",
       "default": null,
       "desc": "The most top-level sessions the fleet runs at once",
       "key": "fleet.total",
