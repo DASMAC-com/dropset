@@ -19,11 +19,11 @@ tests, the wrapper's test and the rest of `Cargo.lock` are deliberately not inpu
 `key=<key>` to `$GITHUB_OUTPUT`.
 
 `check-versions` fails when the workflow's tool versions drift from the
-root Makefile: `ANCHOR_VERSION` must equal `ANCHOR_CLI_VERSION`, and
+root Makefile: `ANCHOR_VERSION` must equal `ANCHOR_CLI_VERSION`,
+`PLATFORM_TOOLS_VERSION` the Makefile's variable of the same name, and
 `SBF_VERSION` / `SOLANA_VERSION` must satisfy `check-sbf` / `check-solana`'s
-floors. `PLATFORM_TOOLS_VERSION` has no Makefile pin to compare against, so
-it is held to its `vMAJOR.MINOR` shape only. The unit tests run it against
-the real tree, which puts the check in the lint workflow's tools tests.
+floors. The unit tests run it against the real tree, which puts the check in
+the lint workflow's tools tests.
 """
 
 from __future__ import annotations
@@ -249,8 +249,9 @@ def check_versions(root: Path) -> list[str]:
     solana_re = make_value(makefile, "SOLANA_MIN_VERSION_RE")
     if not re.search(solana_re, f"solana-cli {solana.removeprefix('v')}"):
         problems.append(f"SOLANA_VERSION {solana} is below the check-solana floor")
-    if not re.fullmatch(r"v\d+\.\d+", tools):
-        problems.append(f"PLATFORM_TOOLS_VERSION {tools} is not vMAJOR.MINOR")
+    tools_pin = make_value(makefile, "PLATFORM_TOOLS_VERSION")
+    if tools != tools_pin:
+        problems.append(f"PLATFORM_TOOLS_VERSION {tools} != Makefile's {tools_pin}")
     return problems
 
 

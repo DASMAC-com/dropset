@@ -353,6 +353,7 @@ class KeyTest(unittest.TestCase):
 
 MAKEFILE_TEXT = """\
 ANCHOR_CLI_VERSION := 1.2.2
+PLATFORM_TOOLS_VERSION := v1.57
 SBF_MIN_VERSION_RE := ^cargo-build-sbf\\
 \t(4\\.([6-9]|[1-9][0-9])|[5-9]\\.|[1-9][0-9]+\\.)
 SOLANA_MIN_VERSION_RE := ( 4\\.([4-9]|[1-9][0-9])| [5-9]\\.| [1-9][0-9]+\\.)
@@ -411,7 +412,7 @@ class CheckVersionsTest(unittest.TestCase):
             ("anchor", "1.2.3", "ANCHOR_VERSION"),
             ("sbf", "4.5.9", "SBF_VERSION"),
             ("solana", "v4.3.2", "SOLANA_VERSION"),
-            ("tools", "1.57", "PLATFORM_TOOLS_VERSION"),
+            ("tools", "v1.58", "PLATFORM_TOOLS_VERSION"),
         ):
             with self.subTest(field=field):
                 problems = self.check(**{field: value})

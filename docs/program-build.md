@@ -18,9 +18,12 @@ probe recipe that produced them, so nobody has to re-measure them.
 - **anchor-cli 1.2.2** (crates.io, an exact pin: `make check-anchor`)
   defaults to **platform-tools v1.57** and **arch v3**, overridable with
   `--arch` (or the `ANCHOR_BUILD_SBF_ARCH` environment variable) and
-  `--tools-version`. It passes both to the builder on every build, so the
-  builder's own default (v1.58 for 4.6.0) never applies and nothing
-  overrides the CLI's choice. It builds the program on Anchor 2.0.0-rc.4:
+  `--tools-version`. It passes both to the builder on every `anchor build`, so
+  the builder's own default (v1.58 for 4.6.0) never applies there. The one make
+  recipe that runs `cargo build-sbf` directly, the test-only calling program's,
+  names the same release
+  ([Local hazard](#local-hazard-one-sbpf-toolchain-at-a-time)). The CLI builds
+  the program on Anchor 2.0.0-rc.4:
   `anchor-lang` / `anchor-spl` pinned exactly (`=2.0.0-rc.4`) from
   crates.io, and the three crates upstream does not publish
   (`anchor-v2-testing`, `anchor-asm-v2`, `anchor-asm-v2-runtime`) from git
@@ -315,9 +318,17 @@ one, pass `--ignore-keys`, or the build syncs and rewrites `declare_id!`.
 ## Local hazard: one sbpf toolchain at a time
 
 cargo-build-sbf 4.6 links one `*-sbpf-solana-*` rustup toolchain at a time,
-replacing whichever is linked. A concurrent build that needs a different
-platform-tools release (for example, a direct `cargo build-sbf` at the
-builder's own v1.58 default) unlinks yours mid-build. The failure reads
+replacing whichever is linked. The link is machine-wide, so a concurrent build
+in any worktree that needs a different platform-tools release unlinks yours
+mid-build. The failure reads
 `override toolchain '…-sbpf-solana-v1.57' is not installed`, followed by
 proc-macro panics in `borsh`. Retrying fixes it. CI jobs are isolated and
 never see it.
+
+Every make target builds on the one release anchor-cli defaults to. The calling
+program's direct `cargo build-sbf` passes it as `--tools-version`, from the
+Makefile's `PLATFORM_TOOLS_VERSION`, which `make check-anchor` holds to the
+CLI's default. What still swaps the link is a build on any other release: for
+example, a `cargo build-sbf` typed by hand without that flag, which takes the
+builder's own v1.58 default, or a `make program` in a checkout from before the
+flag was added.

@@ -53,9 +53,15 @@ clean:
 # The exact anchor-cli the program is built and its IDL generated with —
 # interface/sdk.md § SDK, CI discipline, which is the canonical statement of
 # how the program is built. The Tests workflow's ANCHOR_VERSION mirrors it, and
-# a drift fails check-anchor there. Bump that workflow's PLATFORM_TOOLS_VERSION
-# with it, to the new CLI's default platform-tools release.
+# a drift fails check-anchor there.
 ANCHOR_CLI_VERSION := 1.2.2
+
+# The platform-tools release that CLI builds with by default, for the one
+# program build that does not go through it (`program-cpi-caller`). Bump it with
+# ANCHOR_CLI_VERSION: check-anchor fails when it is not the CLI's own default.
+# The Tests workflow's PLATFORM_TOOLS_VERSION mirrors it, and the release
+# Dockerfile carries its own copy, which no check compares.
+PLATFORM_TOOLS_VERSION := v1.57
 
 # Required toolchain: anchor-cli at ANCHOR_CLI_VERSION, cargo-build-sbf 4.6
 # or later (the crates.io build, not the Agave bundle's), and a solana-cli /
@@ -73,6 +79,9 @@ check-toolchain: check-anchor check-sbf check-solana
 check-anchor:
 	@anchor --version | grep -qxF "anchor-cli $(ANCHOR_CLI_VERSION)" \
 		|| { echo "anchor-cli $(ANCHOR_CLI_VERSION) required"; exit 1; }
+	@anchor build --help | grep -qF "[default: $(PLATFORM_TOOLS_VERSION)]" \
+		|| { echo "PLATFORM_TOOLS_VERSION is not anchor-cli's default"; \
+			exit 1; }
 
 # Matches `cargo-build-sbf MAJOR.MINOR` at 4.6 or later. It resolves the
 # builder from PATH as `cargo build-sbf` does whenever ~/.cargo/bin is on PATH,
