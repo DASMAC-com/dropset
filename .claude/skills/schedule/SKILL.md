@@ -440,9 +440,8 @@ in [`filing.md`](filing.md).
   exists gets it as its next message. Pass a held verb's kick-off
   again with its re-dispatch; message only one the dispatcher reports
   `not written`.
-- **A kick-off holds only its issue's lines, no ruling**: a fresh task launch
-  adds `.claude/shared/kickoff-standing.md`, and each session fetches its own
-  rulings.
+- **A kick-off holds only its issue's lines, no ruling and no standing rule**:
+  each session reads the rules from the repo and fetches its own rulings.
 - **A new ruling**, on the curator's message: send the entry in one turn to the
   live sessions it is for. **A resumed session**: run
   `planning_doc.py rulings --for <role> --since <stand-down day>`, pass on what

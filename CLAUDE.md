@@ -488,6 +488,8 @@ Refer to users in the abstract, never by name, in any committed doc or skill.
 **Never state where the operator works** (the place, its kind or its network)
 in a doc, PR, Linear body, kick-off or hand-off; state the constraint
 generically.
+**Docs move with behavior**: a PR changing behavior the program spec
+(`docs/program/`) or interface docs describe updates them in the same PR.
 **No roadmap in the repo**: roadmap checkpoints and milestones, dated plans and
 commercial reasoning live in Linear and the Planning document; committed text
 states what exists or is about to be coded (process vocabulary excepted). **Rust

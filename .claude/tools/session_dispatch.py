@@ -59,14 +59,12 @@ into the boot prompt — or, for a session that already exists, the resume's
 first message — and removes it. A message sent after the launch bounces while
 the new session is still starting, and was re-sent whole on a later wake.
 
-**A task's kick-off carries only its issue's lines.** Every fresh `task` launch
-boots with the committed standing lines (`.claude/shared/kickoff-standing.md`)
-after its own, then the batch's `--notes <file>` (the day's notices — a sibling
-merged); a task with no `--kickoff` gets those two alone, and a reopen its own
-and the notes, never the standing lines it booted with. A scheduler once
-re-typed the same four or five lines into almost every kick-off, and
-hand-edited three of them when a sibling merged. An architect's or chore's
-kick-off is passed through untouched.
+**A task's kick-off carries only its issue's lines and the day's notices.** Every
+`task` launch or reopen gets its own `--kickoff` lines, then the batch's
+`--notes <file>` (a sibling merged, say), so a shared notice is written once; a
+task with neither boots with no kick-off text. An architect's or chore's kick-off
+is passed through untouched. A rule every task needs belongs in prose the session
+reads at its start, never in the kick-off.
 
 **So do the session secrets.** Each tab is handed the Linear key
 and Bedrock token this process holds (the token from the hand-over variable on
@@ -442,8 +440,8 @@ class Slot:
     issue: str | None = None
     #: An architect session, held to the architects' cap (`ArchitectCap`).
     architect: bool = False
-    #: An `issue <n>`'s role (`issue_role`); a `task` boots with the standing
-    #: lines (`compose_kickoffs`).
+    #: An `issue <n>`'s role (`issue_role`); only a `task` gets the batch's
+    #: notes (`compose_kickoffs`).
     role: str | None = None
 
     @property
@@ -589,11 +587,6 @@ def parse_kickoffs(specs: list[str], groups: list[list[str]]) -> dict[str, str]:
     return kickoffs
 
 
-#: The committed standing lines every task launch boots with, so a kick-off
-#: file carries only its issue's own lines.
-STANDING = Path(__file__).resolve().parents[1] / "shared" / "kickoff-standing.md"
-
-
 def read_notes(path: str | None) -> str:
     """The ``--notes`` file's text — the day's notices for every task launch
     in the batch — or ``ValueError``, checked before any tab like a kick-off."""
@@ -609,36 +602,21 @@ def read_notes(path: str | None) -> str:
 
 
 def compose_kickoffs(
-    slots: list[Slot],
-    kickoffs: dict[str, str],
-    notes: str = "",
-    standing: Path = STANDING,
-    directory: Path | None = None,
-) -> tuple[dict[str, str], list[str]]:
-    """Each kick-off as it boots, and a warning when the standing file is
-    unreadable. A ``task``'s fresh launch gets its own lines, then the
-    standing lines, then the batch's ``notes`` — one source each, so a
-    sibling's merge is one edit to the notes file, never one per kick-off. A
-    reopen (a launch already recorded in ``directory``) gets its own lines and
-    the notes, which are news to it, but not the standing lines: the kick-off
-    is a live session's next message, and those are boot text it already had. Any other role gets its own kick-off untouched:
-    an architect's is fixed text, a chore builds nothing."""
-    warnings: list[str] = []
-    try:
-        lines = standing.read_text().strip() + "\n"
-    except (OSError, UnicodeDecodeError) as exc:
-        lines = ""
-        warnings.append(f"standing lines not added: cannot read {standing} ({exc})")
+    slots: list[Slot], kickoffs: dict[str, str], notes: str = ""
+) -> dict[str, str]:
+    """Each kick-off as it is delivered. A ``task`` gets its own lines, then
+    the batch's ``notes`` — one source each, so a sibling's merge is one edit
+    to the notes file, never one per kick-off; a task with neither gets none.
+    Any other role gets its own kick-off untouched: an architect's is fixed
+    text, a chore builds nothing."""
     out = dict(kickoffs)
     for slot in slots:
         if slot.role != "task" or slot.issue is None:
             continue
-        reopen = recorded_role(directory or state_dir(), slot.issue) is not None
-        parts = [kickoffs.get(slot.issue, ""), "" if reopen else lines, notes]
-        out[slot.issue] = "\n".join(p for p in parts if p)
-        if not out[slot.issue]:
-            del out[slot.issue]
-    return out, warnings
+        parts = [kickoffs.get(slot.issue, ""), notes]
+        if text := "\n".join(p for p in parts if p):
+            out[slot.issue] = text
+    return out
 
 
 def handoff_key(words: list[str]) -> str | None:
@@ -1860,8 +1838,8 @@ def run(argv: list[str]) -> int:
         "--notes",
         metavar="FILE",
         default=None,
-        help="the day's notices (a sibling merged), added after the committed "
-        "standing lines to every task launch's kick-off in the batch",
+        help="the day's notices (a sibling merged), added after its own lines "
+        "to every task launch's kick-off in the batch",
     )
     parser.add_argument("--state-dir", type=Path, default=None, help=argparse.SUPPRESS)
     parser.add_argument(
@@ -1930,12 +1908,12 @@ def run(argv: list[str]) -> int:
                 )
         # The role is read live only at dispatch, so the dry run names the
         # rule rather than which verbs are tasks.
-        print(
-            "session-dispatch: a fresh task launch also boots with the standing "
-            f"lines ({STANDING.name})"
-            + (f" and --notes ({len(notes)} bytes)" if notes else ""),
-            file=sys.stderr,
-        )
+        if notes:
+            print(
+                f"session-dispatch: each task would also get --notes ({len(notes)} "
+                "bytes)",
+                file=sys.stderr,
+            )
         # Names only: no mode prints a value.
         _, names = secrets_handoff.payload()
         print(
@@ -2053,8 +2031,8 @@ def _dispatch_tabs(
 ) -> int:
     """Gate, open and confirm the tabs. ``by_hand`` names the in-process verbs
     a driver failure leaves never run, so they join its hand-run list.
-    ``kickoffs`` is `parse_kickoffs`' result, composed with the standing lines
-    and ``notes`` (`compose_kickoffs`) and written for the admitted verbs."""
+    ``kickoffs`` is `parse_kickoffs`' result, composed with ``notes``
+    (`compose_kickoffs`) and written for the admitted verbs."""
     # The machine gate, still before any tab. Unlike a malformed verb, a held
     # one is valid, so a partial batch is correct HERE: the held lines say
     # which, and re-dispatching them later cannot double an admitted one.
@@ -2077,11 +2055,7 @@ def _dispatch_tabs(
         print(f"session-dispatch: refusing the batch — {exc}", file=sys.stderr)
         return 2
     own_kickoffs = kickoffs or {}
-    kickoffs, warnings = compose_kickoffs(
-        slots, own_kickoffs, notes, directory=directory
-    )
-    for line in warnings:
-        print(f"session-dispatch: {line}", file=sys.stderr)
+    kickoffs = compose_kickoffs(slots, own_kickoffs, notes)
     sent: list[str] = []
     current: list[Slot] = []
     unmarked: list[str] = []

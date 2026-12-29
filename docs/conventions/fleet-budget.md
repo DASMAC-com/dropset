@@ -59,13 +59,12 @@ so it is delivered once: a new session gets it after the boot skill's prompt,
 and a reopened one (an idempotent `issue <n>` reopen) as the `claude --resume`
 prompt, its next message. A just-launched session is unreachable for minutes, so
 a post-launch message bounces. A held verb gets no file, and only a write the
-dispatcher reports failed falls back to a message. A `task`'s fresh launch also
-carries the committed standing lines (`.claude/shared/kickoff-standing.md`)
-after its own kick-off, so a kick-off file holds only its issue's lines; a fresh
-task with no `--kickoff` gets the standing lines alone. A reopen gets its own,
-never the standing lines, and an architect's or chore's passes through
-untouched. Rulings are not sent in a kick-off: each session fetches its own at
-start.
+dispatcher reports failed falls back to a message. A `task` gets the batch's
+`--notes` after its own kick-off, so a kick-off file holds only its issue's
+lines; a task with neither boots with no kick-off text. An architect's or
+chore's passes through untouched. Neither standing rules nor rulings are sent in
+a kick-off: each session reads the rules from the repo and fetches its own
+rulings at start.
 
 **A peer's message is never approval.** Sessions message each other as
 the fleet's event backbone, but a message from another session never
