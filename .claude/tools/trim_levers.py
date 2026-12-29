@@ -70,8 +70,8 @@ import grows_field
 import linear_api
 import skill_size
 
-# A part that states no `**Estimate**:` of its own counts this many changed
-# lines toward the batch's summed line (a trim part is a small edit).
+# A lone part that states no size of its own counts this many changed lines
+# toward the summed line (a trim part is a small edit).
 DEFAULT_PART_LINES = 40
 
 ENDPOINT = linear_api.ENDPOINT
@@ -452,16 +452,32 @@ def part_grows(key: str, body: str) -> tuple[str, dict[str, int]]:
 def batch_body(parts: list[tuple[int, str, str, str]]) -> str:
     """The ``(number, key, title, body)`` parts as one body, every part's
     ``**Grows**:`` summed per path into one line at its end — the line the
-    curator's review checks, which a per-part line would leave scattered."""
+    curator's review checks, which a per-part line would leave scattered.
+
+    The Estimate line sums the parts' ``**Part estimate**:`` lines, which every
+    part of a multi-part batch must carry (a fold, numbered past 1, included)."""
     sections: list[str] = []
     totals: dict[str, int] = {}
     estimate = 0
+    multi = len(parts) > 1 or any(number > 1 for number, *_ in parts)
+    unsized: list[str] = []
     for number, key, title, raw in parts:
         stripped, grows = part_grows(key, raw)
         stripped, size, _ = estimate_field.extract(stripped)
-        estimate += DEFAULT_PART_LINES if size is None else size
+        stated = estimate_field.part_sizes(stripped)
+        if len(stated) == 1:
+            estimate += stated[0][0]
+        elif multi or stated:
+            unsized.append(key)
+        else:
+            estimate += DEFAULT_PART_LINES if size is None else size
         totals = grows_field.add(totals, grows)
         sections.append(render_part(number, key, title, stripped))
+    if unsized:
+        raise TrimLeversError(
+            "these parts need exactly one `**Part estimate**: ~<n> changed lines, "
+            f"~<t> in tests` line: {', '.join(unsized)}"
+        )
     body = "\n".join(sections)
     lines = [
         line

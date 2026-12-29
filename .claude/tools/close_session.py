@@ -28,6 +28,9 @@ Usage (run from inside the worktree being closed):
         --dry-run
     python3 .claude/tools/close_session.py --state Done --leftovers-file L.json \
         --dry-run --mark-done-ask
+    python3 .claude/tools/close_session.py --state Done --leftovers-file L.json \
+        --dry-run --checklist "fully ticked" --tree "clean and pushed" \
+        --issue-state "In Review" --verdict-file wait-for-queue-456.json
     python3 .claude/tools/close_session.py --park
     python3 .claude/tools/close_session.py --end --state Done --issue ENG-1571
     python3 .claude/tools/close_session.py --end
@@ -256,6 +259,7 @@ from typing import Callable, Sequence
 
 import board_batch
 import cargo_lanes
+import close_summary
 import iterm_api
 import linear_issue
 import pr_notifications
@@ -1508,6 +1512,21 @@ def parse_args(
         "the Done question (iterm_api.py done-ask); an --end close skips it",
     )
     parser.add_argument(
+        "--checklist",
+        default=None,
+        help="with --dry-run: the checklist's state; also prints the close "
+        "summary (close_summary.py) as `summary`. Needs --tree and --issue-state",
+    )
+    parser.add_argument("--tree", default=None, help="summary: git safety, in words")
+    parser.add_argument(
+        "--issue-state", default=None, help="summary: the issue's state, as read"
+    )
+    parser.add_argument(
+        "--verdict-file",
+        default=None,
+        help="summary: the queue watch's wait-for-queue-<pr>.json",
+    )
+    parser.add_argument(
         "--session-id",
         default=None,
         help=(
@@ -1518,6 +1537,13 @@ def parse_args(
     args = parser.parse_args(argv[1:])
     if args.mark_done_ask and not args.dry_run:
         parser.error("--mark-done-ask needs --dry-run: it marks after the gates pass")
+    summary = (args.checklist, args.tree, args.issue_state)
+    if any(v is not None for v in (*summary, args.verdict_file)):
+        if None in summary or not args.dry_run or args.park:
+            parser.error(
+                "the close summary needs --dry-run (no --park) with --checklist, "
+                "--tree and --issue-state together"
+            )
     args.session_id, _ = session_metrics.resolve_session_id(args.session_id, environ)
     return args
 
@@ -1531,6 +1557,8 @@ def main() -> int:
     rc, result = close(args)
     if args.mark_done_ask and args.state == "Done" and rc == 0 and not args.end:
         result["done_ask"] = iterm_api.mark_done_ask()
+    if isinstance(getattr(args, "checklist", None), str) and rc == 0:
+        result["summary"] = summary_for(args, result)
     live = rc == 0 and not result["dry_run"]
     step = None
     if live and (result.get("park") or result.get("end")):
@@ -1558,6 +1586,28 @@ def main() -> int:
             "close the tab by hand"
         )
     return rc
+
+
+def summary_for(args: argparse.Namespace, result: dict) -> str:
+    """The close summary for a passed dry run: the PR and its ending come from
+    the gates' own read, the metrics word from whether they priced a brief."""
+    pr = result.get("pr")
+    outcome = "none"
+    if pr is not None:
+        outcome = "merged" if pr.get("state") == "MERGED" else "closed"
+    return close_summary.render(
+        issue=result["issue"],
+        pr=int(pr["number"]) if pr else None,
+        outcome=outcome,
+        state=args.issue_state,
+        verdict=close_summary.read_json(args.verdict_file),
+        verdict_given=bool(args.verdict_file),
+        ledger=close_summary.read_json(args.leftovers_file),
+        ledger_given=bool(args.leftovers_file),
+        checklist=args.checklist,
+        tree=args.tree,
+        metrics="captured" if result.get("brief") else "not captured",
+    )
 
 
 def last_step(

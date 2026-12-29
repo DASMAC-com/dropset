@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 
+import estimate_field
 import grows_field
 import trim_levers as tl
 from trim_levers import TrimLeversError, run, validate_fingerprint
@@ -284,6 +285,8 @@ class ProbeCliTests(unittest.TestCase):
                     tl._parse_args(["trim_levers.py", cmd])
 
 
+SIZE = "**Part estimate**: \\~40 changed lines, \\~10 in tests\n"
+
 PARTS = (
     "## a:first | First part\n"
     "\n"
@@ -295,16 +298,17 @@ PARTS = (
     "# not a heading\n"
     "**Fingerprint**: x:quoted-example\n"
     "```\n"
-    "\n"
+    "\n" + SIZE + "\n"
     "## a:second | Second part\n"
     "\n"
     "Do the other thing.\n"
-    "\n"
+    "\n" + SIZE + "\n"
     "**Fingerprint**: a:second\n"
     "\n"
     "## b:third | Third part\n"
     "\n"
     "Do a third thing.\n"
+    "\n" + SIZE
 )
 
 GROUPS = [
@@ -501,8 +505,9 @@ class ComposeOneTests(unittest.TestCase):
 
     GROWING = (
         "## a:one | One\n\nx\n\n**Grows**: .claude/skills/a/SKILL.md +~100\n\n"
-        "## a:two | Two\n\ny\n\n**Grows**: .claude/skills/a/SKILL.md +~50, "
-        "./CLAUDE.md +~20\n\n## a:three | Three\n\nz\n"
+        + SIZE
+        + "\n## a:two | Two\n\ny\n\n**Grows**: .claude/skills/a/SKILL.md +~50, "
+        "./CLAUDE.md +~20\n\n" + SIZE + "\n## a:three | Three\n\nz\n\n" + SIZE
     )
 
     def test_part_grows_lines_become_one_summed_line_at_the_end(self):
@@ -518,11 +523,29 @@ class ComposeOneTests(unittest.TestCase):
         self.assertEqual(body.count("**Estimate**:"), 1)
         self.assertTrue(body.endswith("\n\n**Estimate**: \\~120 changed lines\n"))
 
-    def test_a_part_estimate_is_summed_in_place_of_the_default(self):
+    def test_a_lone_part_estimate_is_summed_in_place_of_the_default(self):
         text = "## a:one | One\n\nx\n\n**Estimate**: \\~75 changed lines\n"
         body, _ = tl.compose_one(text)
         self.assertEqual(body.count("**Estimate**:"), 1)
         self.assertIn("**Estimate**: \\~75 changed lines", body)
+
+    def test_part_estimate_lines_are_summed_and_kept(self):
+        text = (
+            "## a:one | One\n\nx\n\n**Part estimate**: ~60 changed lines, ~30 in tests\n"
+            "\n## a:two | Two\n\ny\n\n"
+            "**Part estimate**: \\~50 changed lines, \\~25 in tests\n"
+        )
+        body, _ = tl.compose_one(text)
+        self.assertEqual(body.count("**Part estimate**:"), 2)
+        self.assertIn("**Estimate**: \\~110 changed lines", body)
+        self.assertIsNone(estimate_field.check_parts(body))
+
+    def test_an_unsized_part_of_a_multi_part_batch_is_refused(self):
+        text = "## a:one | One\n\nx\n\n" + SIZE + "\n## a:two | Two\n\ny\n"
+        with self.assertRaisesRegex(TrimLeversError, "a:two"):
+            tl.compose_one(text)
+        with self.assertRaisesRegex(TrimLeversError, "a:one"):
+            tl.compose_one("## a:one | One\n\nx\n", start=2)
 
     def test_a_malformed_part_grows_line_refuses_naming_the_part(self):
         with self.assertRaisesRegex(TrimLeversError, "part a:one"):
@@ -598,7 +621,7 @@ class ComposeGroupsTests(unittest.TestCase):
         self.assertIn("z:x", str(caught.exception))
 
     def test_an_oversized_group_is_advisory(self):
-        text = "".join(f"## a:p{i} | P{i}\n\nx\n\n" for i in range(6))
+        text = "".join(f"## a:p{i} | P{i}\n\nx\n\n{SIZE}\n" for i in range(6))
         groups = [{"title": "Big", "parts": [f"a:p{i}" for i in range(6)]}]
         _, summary = tl.compose_groups(text, tl.parse_groups_spec(json.dumps(groups)))
         self.assertEqual(summary["oversized"], [("Big", 6)])

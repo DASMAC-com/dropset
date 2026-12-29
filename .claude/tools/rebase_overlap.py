@@ -71,6 +71,10 @@ Usage::
     python3 .claude/tools/rebase_overlap.py --from <prev> --to <onto-sha> \\
         --audit <orig> --verify-base <base>
 
+    # A resolution that drops a side's line on purpose: re-run that audit with
+    # `--acknowledge '<line>'` (repeatable, `merge_completeness`'s own flag).
+    # Each acknowledged line is named on the summary line.
+
     # `review-pr` step 1 and 2 in one: the PR's state (`--pr`, a `pr` block and
     # a `pr:` segment; a PR on another base refuses before the fetch), then
     # the triaged rebase. A clean rebase audits each overlap file's merge with
@@ -727,7 +731,9 @@ def rebase_onto(
     return 0, block
 
 
-def audit_resolved(result: dict, orig: str, target: str) -> tuple[int, dict]:
+def audit_resolved(
+    result: dict, orig: str, target: str, acknowledged: tuple[str, ...] = ()
+) -> tuple[int, dict]:
     """``--audit``: the ``completeness`` audit of a rebase the caller resolved
     by hand, once ``git rebase --continue`` has finished it.
 
@@ -745,7 +751,7 @@ def audit_resolved(result: dict, orig: str, target: str) -> tuple[int, dict]:
     previous = result["previous_base"]
     ours = set(branch_commit_files(f"{previous}..{orig}"))
     paths = sorted(set(result["base_files"]) & ours)
-    audit = completeness(paths, previous, orig, target)
+    audit = completeness(paths, previous, orig, target, acknowledged=acknowledged)
     block = {"outcome": "audited", "completeness": audit}
     return (EXIT_INCOMPLETE if audit["incomplete"] else 0), block
 
@@ -931,6 +937,7 @@ def completeness(
     ours_renames: dict[str, str] | None = None,
     theirs_renames: dict[str, str] | None = None,
     landing: Callable[[], str] | None = None,
+    acknowledged: tuple[str, ...] = (),
 ) -> dict:
     """``merge_completeness``'s audit over each overlap file a rebase merged.
 
@@ -960,6 +967,9 @@ def completeness(
     ours_renames, theirs_renames = ours_renames or {}, theirs_renames or {}
 
     checked, skipped, incomplete, residue = 0, [], [], []
+    dropped: list[dict] = []
+    # Unused only when no file's audit matched it.
+    unused = {merge_completeness.normalize(a) for a in acknowledged} - {""}
     for path in paths:
         if path == WASM_BINARY:
             skipped.append(path)
@@ -984,7 +994,11 @@ def completeness(
             skipped.append(path)
             continue
         checked += 1
-        verdict = merge_completeness.audit(*blobs)
+        verdict = merge_completeness.audit(*blobs, acknowledged=acknowledged)
+        superseded = verdict["ours"]["acknowledged"] + verdict["theirs"]["acknowledged"]
+        if superseded:
+            dropped.append({"path": path, "lines": superseded})
+            unused -= {merge_completeness.normalize(line) for line in superseded}
         if not verdict["complete"]:
             missing = verdict["ours"]["missing"] + verdict["theirs"]["missing"]
             incomplete.append({"path": path, "missing": missing[:COMPLETENESS_SHOWN]})
@@ -996,6 +1010,8 @@ def completeness(
         "skipped": skipped,
         "incomplete": incomplete,
         "reworded": residue,
+        "acknowledged": dropped,
+        "unused_acknowledgements": sorted(unused),
     }
 
 
@@ -1052,6 +1068,11 @@ def rebase_summary(block: dict, base: str) -> str:
         line += (
             f"; reworded? a side's line looks reworded in {files}, confirm by reading"
         )
+    for entry in (audit or {}).get("acknowledged", []):
+        for dropped in entry["lines"]:
+            line += f"; acknowledged drop in {entry['path']}: {dropped!r}"
+    for unused in (audit or {}).get("unused_acknowledgements", []):
+        line += f"; WARNING: acknowledgement matched no added line: {unused!r}"
     return line
 
 
@@ -1166,6 +1187,13 @@ def run(argv: list[str]) -> int:
         "the pre-rebase head a stopped --rebase named",
     )
     parser.add_argument(
+        "--acknowledge",
+        action="append",
+        default=[],
+        metavar="LINE",
+        help="with --audit: a side's line dropped on purpose (repeatable)",
+    )
+    parser.add_argument(
         "--verify",
         action="store_true",
         help="with --rebase or --audit: once the branch sits on the base, "
@@ -1207,6 +1235,8 @@ def run(argv: list[str]) -> int:
     if args.audit and (args.base or args.branch != "HEAD"):
         # After the rebase, --base's capture is the new tip: a 0-commit delta.
         parser.error("--audit needs --from, the pre-rebase merge-base, on HEAD")
+    if args.acknowledge and not args.audit:
+        parser.error("--acknowledge needs --audit")
     if args.verify and not (args.rebase or args.audit):
         parser.error("--verify needs --rebase or --audit")
     if args.gate_out and not args.verify:
@@ -1251,7 +1281,9 @@ def run(argv: list[str]) -> int:
         )
         line += " | " + rebase_summary(result["rebase"], args.base)
     elif args.audit:
-        code, result["rebase"] = audit_resolved(result, args.audit, new_base)
+        code, result["rebase"] = audit_resolved(
+            result, args.audit, new_base, tuple(args.acknowledge)
+        )
         line += " | " + rebase_summary(result["rebase"], "")
     # Only a branch now on the base with its overlap merges complete.
     if args.verify and code == 0:
