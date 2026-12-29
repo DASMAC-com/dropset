@@ -356,6 +356,13 @@ class FixThenFail(unittest.TestCase):
             ["  error[E0425]: no such value", "    --> src/a.rs:1"],
         )
 
+    def test_findings_above_an_error_summary_stay_quoted(self):
+        output = ["lint...Failed\n", "a.py:1 bad\n", "error: 1 finding\n"]
+        self.assertEqual(
+            lp.failing_excerpts(output)[1:], ["  a.py:1 bad", "  error: 1 finding"]
+        )
+        self.assertEqual(lp.failing_excerpts(["fmt...Failed\n"])[1:], ["  (no output)"])
+
     def test_the_real_run_fills_the_sink_and_a_re_run_replaces_it(self):
         sink = ["stale\n"]
         with redirect_stdout(io.StringIO()):

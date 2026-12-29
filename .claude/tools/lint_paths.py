@@ -449,7 +449,8 @@ _PROGRESS_RE = re.compile(
     r"^\s*(?:\d+/\d+ \S+ [\d.]+m?s|CSpell: Files checked|(?:Compiling|Checking|"
     r"Documenting|Downloading|Downloaded|Blocking|Locking|Updating|Finished) )"
 )
-#: A line that opens a failure report; the excerpt starts at the first one.
+#: A line that opens a failure report; one past the window is where the excerpt
+#: starts instead of at the top.
 _ERROR_RE = re.compile(r"^(?:error\b|FAIL:|ERROR:)")
 
 
@@ -476,7 +477,11 @@ def failing_excerpts(output: list[str]) -> list[str]:
     heads: list[tuple[int, str]] = []
     for hook, lines in blocks:
         first = next((i for i, x in enumerate(lines) if _ERROR_RE.match(x)), 0)
-        lines = lines[first:]
+        # An error already inside the window keeps the lines above it: they may
+        # be the findings it only sums up.
+        if first < EXCERPT_PER_HOOK:
+            first = 0
+        lines = lines[first:] or ["(no output)"]
         shown = lines[:EXCERPT_PER_HOOK]
         heads.append((len(digest), hook))
         more = f" ({len(lines) - len(shown)} more in the log)"

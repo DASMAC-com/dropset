@@ -8,7 +8,10 @@ are cut into blocks at blank lines (a fenced block stays whole), and:
 * no original block is in the parts more often than it was (``duplicated``);
 * each part holds its original blocks in the original order (``reordered``);
 * no citation of the original or of a part dangles (``dangling``, from
-  ``convention_refs.py``), so every pointer to a moved anchor now names its new file.
+  ``convention_refs.py``, which matches an anchor by substring).
+
+It does not check which section a block ends up under, so read where a moved
+paragraph landed relative to its heading.
 
 Text the parts add (titles, pointers to each other) is counted, not failed.
 Blank lines between blocks are not compared. Name every file that holds
