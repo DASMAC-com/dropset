@@ -123,7 +123,7 @@ def _settings() -> tuple[str | None, str | None]:
 
 def bedrock_probe(profile: str) -> tuple[str, str]:
     """One one-token Converse call with the session's own Bedrock key."""
-    token = os.environ.get("AWS_BEARER_TOKEN_BEDROCK")
+    token = os.environ.get("AWS_BEARER_TOKEN_BEDROCK", "").strip()
     region = _settings()[1]
     if not token or not region:
         return "unknown", "no Bedrock key or region in this shell"
@@ -154,6 +154,9 @@ def bedrock_probe(profile: str) -> tuple[str, str]:
         return "unknown", detail
     except OSError as e:
         return "unknown", str(e)
+    except ValueError:
+        # A malformed header value: the message would carry the key.
+        return "unknown", "the Bedrock key or region is malformed"
 
 
 def list_profiles(run: Runner) -> list[str]:
@@ -251,9 +254,12 @@ def check(
                 target = re.sub(r"-\d{8}.*$|-v\d+:\d+$", "", bare) + suffix
             row = {"tier": tier, "from": cur, "to": target}
             proposals.append(row)
-            top_state = state_of(top)[0]
-            if top_state not in PROVEN:
-                not_enabled.append({**row, "model": top, "state": top_state})
+            # Prove the id the session would call, which `set` proves too: a
+            # dated listed id is not what a first-party target maps to.
+            called = profile_id(target)
+            called_state = state_of(called)[0]
+            if called_state not in PROVEN:
+                not_enabled.append({**row, "model": called, "state": called_state})
         # Only a tier with no version bump pending: a global move beside a bump
         # would drop the bump. The day after it is applied, the move is offered.
         if geo != "global" and target == cur:
@@ -286,6 +292,7 @@ def enable(
     run: Runner = aws_run,
     probe: Probe = bedrock_probe,
     accept: bool = False,
+    login: str | None = None,
 ) -> list[str]:
     """Show the model's agreement offer, or with ``accept`` take it; the lines
     it prints."""
@@ -305,11 +312,12 @@ def enable(
     if not offers:
         return [f"no agreement offer for {model}: already enabled or unavailable"]
     if not accept:
+        under = f" --profile {login}" if login else ""
         return [
             f"{model}: agreement offer (nothing accepted)",
             *_terms(offers[0]),
             "Accepting subscribes the whole account. After the operator's yes,"
-            f" run: models_check.py enable {model_id} --accept",
+            f" run: models_check.py enable {model_id} --accept{under}",
         ]
     _aws(
         run,
@@ -353,9 +361,17 @@ def set_tier(
                 f"models-check: models.{tier} NOT written: {why}",
                 file=sys.stderr,
             )
-            if state in ("unsubscribed", "unknown"):
+            if state == "unsubscribed":
                 print(f"enable it: models_check.py enable {pid}", file=sys.stderr)
+            elif state in ("unknown", "pending"):
+                print("re-run once it can be proven", file=sys.stderr)
             return 1
+        if state == "subscribed":
+            print(
+                f"models-check: no call verdict for {model_id}; written on the"
+                " agreement alone",
+                file=sys.stderr,
+            )
     return write(tier, model_id)
 
 
@@ -390,7 +406,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "enable":
             if args.profile:
                 os.environ["AWS_PROFILE"] = args.profile
-            print("\n".join(enable(args.model_id, accept=args.accept)))
+                # Exported static keys would beat the profile the operator
+                # named for an account-wide subscription.
+                for name in (
+                    "AWS_ACCESS_KEY_ID",
+                    "AWS_SECRET_ACCESS_KEY",
+                    "AWS_SESSION_TOKEN",
+                ):
+                    os.environ.pop(name, None)
+            lines = enable(args.model_id, accept=args.accept, login=args.profile)
+            print("\n".join(lines))
             return 0
         if args.cmd == "set":
             return set_tier(args.tier, args.model_id)

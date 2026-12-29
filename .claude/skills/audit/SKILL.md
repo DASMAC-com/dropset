@@ -373,7 +373,7 @@ ask:
   global-profile move, and the enable walk-through for a model a session cannot
   call (it replaces that tier's update). A ticked walk-through shows the
   operator the price and license; run `--accept` only on their yes to those
-  terms. Write any `models.*` key with `models_check.py set <tier> <id>`, which
+  terms. Write a tier's key with `models_check.py set <tier> <id>`, which
   refuses an uncallable model. Never batched, never written unticked. Read the
   release notes only once the check has found a newly released model the dev
   stack can take up, and say in the item what it changes; where that needs the

@@ -2917,14 +2917,15 @@ def _config_unset(s: dict) -> list[dict]:
 
 def _model_blocked(tier: str, model: str, state: str) -> dict:
     """The item for a model not proven callable: the enable walk-through, or
-    for a state no agreement cures, the operator's own item."""
-    if state in ("refused", "pending"):
-        why = (
-            "Bedrock refuses it under the session's policy, or the id is bad;"
-            " an agreement would not help"
-            if state == "refused"
-            else "its agreement is pending; wait a few minutes and re-run the check"
-        )
+    for a state no agreement is known to cure, the operator's own item."""
+    reasons = {
+        "refused": "Bedrock refuses it under the session's policy, or the id is"
+        " bad; an agreement would not help",
+        "pending": "its agreement is pending; wait a few minutes and re-run the check",
+        "unknown": "no read could settle it; re-run the check",
+    }
+    why = reasons.get(state)
+    if why:
         return _item(
             "models",
             OPERATOR,

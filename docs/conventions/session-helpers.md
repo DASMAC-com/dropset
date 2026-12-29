@@ -417,10 +417,12 @@ call with the session's Bedrock key. With no verdict from the call (no key, a
 network or credential error) the availability read stands in and must show the
 agreement; a global id has no stand-in, since the session's policy may refuse
 it. A tick writes through `models_check.py set <tier> <id>`, which refuses an
-unproven model and leaves the config as it was.
+unproven Claude id and leaves the config as it was; an alias is written as it
+is.
 
-A configured or proposed model that is not callable gets the **enable
-walk-through** in place of any update, which a later run offers:
+A configured or proposed model with no agreement gets the **enable
+walk-through**; for a proposed one it replaces the update, which a later run
+offers:
 
 1. The operator signs in: `aws sso login --profile <admin profile>`. A session
    cannot.
@@ -432,7 +434,9 @@ walk-through** in place of any update, which a later run offers:
    re-run the check.
 
 A model the session's policy refuses is an `operator` item instead, since no
-agreement cures that. The walk-through was proven under the admin login.
+agreement cures that, and so is one whose agreement is pending or that neither
+read can settle: re-run the check. The walk-through was proven under the admin
+login.
 `check` runs under the PowerUser login; whether that login can accept an
 agreement is unverified. An exported `AWS_PROFILE` wins over the config's
 profile.

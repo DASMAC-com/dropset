@@ -333,11 +333,10 @@ table.)
   state adds its store to the manifest").
 
   **The `models` step compares the tiers with Bedrock**
-  (`.claude/tools/models_check.py check --json`): a newer model in a
-  tier's family, an unreachable or uncallable id, a model not yet enabled
-  and a global profile are each an item; it writes nothing and is
-  skipped, gated, when the AWS login is down (`session-helpers.md` →
-  "Model updates").
+  (`.claude/tools/models_check.py check --json`): a newer model in a tier's
+  family, an unreachable, uncallable or unproven id, a model not yet enabled and
+  a global profile are each an item; it writes nothing and is skipped, gated,
+  when the AWS login is down (`session-helpers.md` → "Model updates").
 
 - **`curate [anthropic|bedrock] [+<server>|-<server>]...`** — start **or
   resume** the **curator**'s daily session: the development session's bootstrap
