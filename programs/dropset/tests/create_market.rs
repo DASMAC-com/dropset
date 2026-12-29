@@ -300,6 +300,39 @@ fn admin_path_waives_fee() {
 
 // ── Failure modes ───────────────────────────────────────────────────
 
+/// The market fee paid out of the fee treasury it is paid into would waive
+/// the fee: `payer_fee_source` is unchecked, so the conflicting borrow is
+/// what refuses it. The same instruction from the payer's own fee account
+/// succeeds.
+#[test]
+fn rejects_a_fee_source_aliasing_the_fee_treasury() {
+    let (mut svm, authority, fee_mint) = bootstrap();
+    let payer = fresh_payer(&mut svm);
+    let payer_ata = fund_with_fee(&mut svm, &authority, &fee_mint, &payer);
+    let base_mint = create_spl_mint(&mut svm, &authority);
+    let quote_mint = create_spl_mint(&mut svm, &authority);
+    let treasury = associated_token_address(&registry_pda(), &fee_mint, &SPL_TOKEN_PROGRAM_ID);
+    let from = |fee_source: Pubkey| {
+        create_market_ixn(
+            payer.pubkey(),
+            base_mint,
+            quote_mint,
+            SPL_TOKEN_PROGRAM_ID,
+            SPL_TOKEN_PROGRAM_ID,
+            fee_mint,
+            SPL_TOKEN_PROGRAM_ID,
+            fee_source,
+        )
+    };
+    let err = send_ixn(&mut svm, &payer, from(treasury)).expect_err("a self-paid fee");
+    assert!(
+        err.contains("AccountBorrowFailed"),
+        "refused with {err}, not AccountBorrowFailed"
+    );
+    send_ixn(&mut svm, &payer, from(payer_ata)).expect("the paid market opens");
+    assert_eq!(read_token_balance(&svm, &treasury), CREATE_MARKET_FEE_ATOMS);
+}
+
 #[test]
 fn rejects_same_mint_for_base_and_quote() {
     // A market against `(mint, mint)` would yield two identical

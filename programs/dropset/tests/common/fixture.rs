@@ -965,6 +965,26 @@ impl Fixture {
         allow_outside_depositors: bool,
         leader_override: Pubkey,
     ) -> Result<(), String> {
+        let ix = self.create_vault_as_ix(
+            payer,
+            perf_fee_rate,
+            quote_authority,
+            allow_outside_depositors,
+            leader_override,
+        );
+        send_ixn(&mut self.svm, payer, ix)
+    }
+
+    /// The instruction [`Self::create_vault_as`] sends, its payer's fee ATA
+    /// funded, for a test that perturbs a meta.
+    pub fn create_vault_as_ix(
+        &mut self,
+        payer: &Keypair,
+        perf_fee_rate: u32,
+        quote_authority: Pubkey,
+        allow_outside_depositors: bool,
+        leader_override: Pubkey,
+    ) -> Instruction {
         let auth = self.authority.insecure_clone();
         let fee_src = self.fee_ata(&payer.pubkey());
         if self.svm.get_account(&fee_src).is_none() {
@@ -983,7 +1003,7 @@ impl Fixture {
             &fee_src,
             CREATE_MARKET_FEE_ATOMS,
         );
-        let ix = Instruction::new_with_bytes(
+        Instruction::new_with_bytes(
             PROGRAM_ID,
             &CreateVaultIx {
                 perf_fee_rate,
@@ -1005,8 +1025,7 @@ impl Fixture {
                 AccountMeta::new_readonly(event_authority(), false),
                 AccountMeta::new_readonly(PROGRAM_ID, false),
             ],
-        );
-        send_ixn(&mut self.svm, payer, ix)
+        )
     }
 
     /// ATA holding the create-vault fee mint for `owner`.
@@ -1934,10 +1953,32 @@ impl Fixture {
         max_base_in: u64,
         max_quote_in: u64,
     ) -> Result<TransactionMetadata, String> {
-        let (vd, _) = vault_depositor_pda(&self.market, vault_idx, &depositor.pubkey());
-        let b_ata = self.base_ata(&depositor.pubkey());
-        let q_ata = self.quote_ata(&depositor.pubkey());
-        let ix = Instruction::new_with_bytes(
+        let ix = self.deposit_ix(
+            &depositor.pubkey(),
+            vault_idx,
+            base_in,
+            quote_in,
+            max_base_in,
+            max_quote_in,
+        );
+        send_ixn_meta(&mut self.svm, depositor, ix)
+    }
+
+    /// The instruction [`Self::deposit_meta`] sends, for a test that
+    /// perturbs a meta.
+    pub fn deposit_ix(
+        &self,
+        depositor: &Pubkey,
+        vault_idx: u32,
+        base_in: u64,
+        quote_in: u64,
+        max_base_in: u64,
+        max_quote_in: u64,
+    ) -> Instruction {
+        let (vd, _) = vault_depositor_pda(&self.market, vault_idx, depositor);
+        let b_ata = self.base_ata(depositor);
+        let q_ata = self.quote_ata(depositor);
+        Instruction::new_with_bytes(
             PROGRAM_ID,
             &DepositIx {
                 vault_idx,
@@ -1948,7 +1989,7 @@ impl Fixture {
             }
             .data(),
             vec![
-                AccountMeta::new(depositor.pubkey(), true),
+                AccountMeta::new(*depositor, true),
                 AccountMeta::new(self.market, false),
                 AccountMeta::new(vd, false),
                 AccountMeta::new_readonly(self.base_mint, false),
@@ -1965,8 +2006,7 @@ impl Fixture {
                 AccountMeta::new_readonly(event_authority(), false),
                 AccountMeta::new_readonly(PROGRAM_ID, false),
             ],
-        );
-        send_ixn_meta(&mut self.svm, depositor, ix)
+        )
     }
 
     /// Outside-depositor withdraw.
@@ -1992,10 +2032,30 @@ impl Fixture {
         min_base_out: u64,
         min_quote_out: u64,
     ) -> Result<TransactionMetadata, String> {
-        let (vd, _) = vault_depositor_pda(&self.market, vault_idx, &depositor.pubkey());
-        let b_ata = self.base_ata(&depositor.pubkey());
-        let q_ata = self.quote_ata(&depositor.pubkey());
-        let ix = Instruction::new_with_bytes(
+        let ix = self.withdraw_ix(
+            &depositor.pubkey(),
+            vault_idx,
+            shares_in,
+            min_base_out,
+            min_quote_out,
+        );
+        send_ixn_meta(&mut self.svm, depositor, ix)
+    }
+
+    /// The instruction [`Self::withdraw_meta`] sends, for a test that
+    /// perturbs a meta.
+    pub fn withdraw_ix(
+        &self,
+        depositor: &Pubkey,
+        vault_idx: u32,
+        shares_in: u64,
+        min_base_out: u64,
+        min_quote_out: u64,
+    ) -> Instruction {
+        let (vd, _) = vault_depositor_pda(&self.market, vault_idx, depositor);
+        let b_ata = self.base_ata(depositor);
+        let q_ata = self.quote_ata(depositor);
+        Instruction::new_with_bytes(
             PROGRAM_ID,
             &WithdrawIx {
                 vault_idx,
@@ -2005,7 +2065,7 @@ impl Fixture {
             }
             .data(),
             vec![
-                AccountMeta::new(depositor.pubkey(), true),
+                AccountMeta::new(*depositor, true),
                 AccountMeta::new(self.market, false),
                 AccountMeta::new(vd, false),
                 AccountMeta::new_readonly(self.base_mint, false),
@@ -2021,8 +2081,7 @@ impl Fixture {
                 AccountMeta::new_readonly(event_authority(), false),
                 AccountMeta::new_readonly(PROGRAM_ID, false),
             ],
-        );
-        send_ixn_meta(&mut self.svm, depositor, ix)
+        )
     }
 
     /// Send a hand-built instruction signed by `signer`. The escape hatch

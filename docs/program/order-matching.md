@@ -231,14 +231,15 @@ design:
   entries: 546,055 CU at 13 legs, under the `SWAP_COMPUTE_UNIT_LIMIT` (550k)
   clients send (`sdk/rs/src/compute_budget.rs` lists the readings). The cap was
   19 until Anchor 2.0.0-rc.4 raised each leg's emit cost by about 2.7k CU.
-- **The cap's known limit.** At a cap under seventeen legs, sixteen dust
-  entries ahead of the honest book, which one vault reaches alone once its bids
-  flip, fill the whole cap: the take settles with no fill from the honest book. It never aborts
-  and the taker keeps the budget, but a dust-quoting vault can deny takes a
-  useful fill until its entries are consumed (`tests/flip.rs` pins both sides:
-  one vault's eight asks are walked past, sixteen entries fill the cap). A cap
-  of seventeen or more closes it. A floor on materialized level size, the only
-  lever against the dust shape itself, is a recorded product call, not built.
+- **The cap's known limit.** At a cap under seventeen legs, sixteen dust entries
+  ahead of the honest book, which one vault reaches alone once its bids flip,
+  fill the whole cap: the take settles with no fill from the honest book. It
+  never aborts and the taker keeps the budget, but a dust-quoting vault can deny
+  takes a useful fill until its entries are consumed (`tests/flip.rs` pins both
+  sides: one vault's eight asks are walked past, sixteen entries fill the cap).
+  A cap of seventeen or more closes it. A floor on materialized level size, the
+  only lever against the dust shape itself, is a recorded product call, not
+  built.
 - **A heap frame raises the heap bound.** A `RequestHeapFrame` **does** raise
   it: the installed allocator (Pinocchio's `default_allocator!`) ends at the
   256 KiB maximum frame, so the bytes of a requested frame are usable; a
