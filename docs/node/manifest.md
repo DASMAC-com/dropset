@@ -270,16 +270,17 @@ not refused.
 
 ## The manifest commands
 
-`dropset-node manifest <command>` reads the manifest tables from a shell, so
-`psql` is not needed to see them. `node/src/manifest/command/` holds the
-commands; `manifest help` prints every command's usage line on standard output
-and exits 0, and `manifest` alone or with a command it does not know prints the
-same lines on standard error and exits 3.
+`dropset-node manifest <command>` reads and changes the manifest tables from a
+shell, with no `psql`. `node/src/manifest/command/` holds the commands;
+`manifest help` prints every command's usage line on standard output and exits
+0, and `manifest` alone or with a command it does not know prints the same lines
+on standard error and exits 3.
 
 - **The command line.** A flag is `--name value`, two words: no `=` form, no
-  short flags, no abbreviations. Flags come in any order, each at most once. A
-  whole number is ASCII digits only. Anything else prints the command's one
-  usage line on standard error and exits 3.
+  short flags, no abbreviations. Flags come in any order, each at most once
+  unless its command says it repeats. A whole number is ASCII digits only.
+  Anything else prints the command's one usage line on standard error and
+  exits 3.
 - **Settings.** `list` and `log` read only the database variables, as the `db`
   commands do ("The database"). `check` also takes the chain names of the
   `DROPSET_NODE_RPC_<CHAIN>` variables that are set and not empty; their values
