@@ -340,7 +340,7 @@ class EnableTests(unittest.TestCase):
         self.assertIn("nothing accepted", out[0])
         self.assertNotIn("create-foundation-model-agreement", seen)
         out = mc.enable("anthropic.claude-opus-5-6", run, accept=True)
-        self.assertIn("accepted", out[0])
+        self.assertIn("accepted the agreement for", out[0])
         self.assertIn("create-foundation-model-agreement", seen)
 
     def test_a_missing_agreement_is_not_already_enabled(self):
@@ -366,7 +366,7 @@ class EnableTests(unittest.TestCase):
             return runner(authorized=False)(argv)
 
         out = mc.enable("anthropic.claude-opus-5-6", run, accept=True)
-        self.assertIn("accepted", out[0])
+        self.assertIn("accepted the agreement for", out[0])
 
     def test_bare_first_party_id_gets_the_provider_prefix(self):
         seen = []
