@@ -42,10 +42,9 @@ export function assertWalletCanSign(walletSession: WalletSession): void {
 // 600k. Less what the two ATA creates use, that covers every Sell the SDK's
 // `compute_budget` docs measure. The costliest Buy there, 577,200 CU with a
 // platform fee behind nine dust-quoting vaults, leaves the creates 22,800 CU,
-// which is not measured to be enough. A vault deposit or withdraw, which walks no book,
-// costs far less. This path
-// sends no heap-frame request either, so a take here has the default 32 KiB
-// heap.
+// which is not measured to be enough. A vault deposit or withdraw, which walks
+// no book, costs far less. This path sends no heap-frame request either, so a
+// take here has the default 32 KiB heap.
 export async function submitInstructions({
   feePayer,
   instructions,
