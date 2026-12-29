@@ -81,11 +81,11 @@ line reads `no record`.
 ## Pricing a new model
 
 Add the model's entry to `models.rates` in the dev config. If its rates are not
-known, wait one settled day on which it billed. The startup report and the
-digest header then print the figures the bill implies, for a model with no entry
-or one whose entry missed, as one packed line (model id, then the four figures
-in the order above), which you enter as the entry's four fields. Nothing writes
-the dev config for you.
+known, wait one settled day on which it billed. For a configured model with no
+entry, the startup pass then offers the billed figures as a tick, which writes
+them (`dev_config.py set models.rates.<model>`). The report and the digest
+header also print them, for an entry that missed too, as one packed line (model
+id, then the four figures in the order above). Nothing is written unticked.
 
 ## The credits block
 

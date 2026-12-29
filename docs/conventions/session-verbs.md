@@ -38,8 +38,8 @@ table.)
     `not-a-repo` / `throttled` / `fetched` / `ok` / `failed`, with
     `_DROPSET_PULL_LAST_ERROR` carrying **git's own last stderr line** rather
     than a generic sentence, so a divergence, a dirty tree, an expired
-    credential and a dead network read apart. `[fleet] pull_debug = true`
-    in the dev config prints the outcome on every path, the early
+    credential and a dead network read apart. `[fleet] pull_debug` in the
+    dev config, on by default, prints the outcome on every path, the early
     returns included.
   - **The helpers self-refresh.** When a pull changes `init.zsh`, it is
     re-sourced in the same shell, so already-open terminals pick up verb

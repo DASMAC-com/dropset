@@ -56,17 +56,15 @@ build_wait_s = 120
 # One-minute load average above which no new builder starts. Required, no
 # default.
 # cpu_load_max = <number>
-# Make cdds print why a fast-forward did or did not run. No default: unset reads
-# as off.
-# pull_debug = <true or false>
+# Make cdds print why a fast-forward did or did not run
+pull_debug = true
 # Memory in GB the fleet keeps free before refusing a launch. No default.
 # Note: unset means physical memory ÷ 8, computed by the reader's caller
 # reserve_gb = <number>
 # Hand a dispatched tab its dispatcher's secrets: on or off
 secrets_handoff = "on"
-# Probe the launch secrets before a session starts. No default: unset reads as
-# off.
-# secrets_verify = <true or false>
+# Probe the launch secrets before a session starts
+secrets_verify = true
 # The most top-level sessions the fleet runs at once. Required, no default.
 # total = <number>
 
@@ -89,8 +87,8 @@ start_together = true
 [iterm]
 # Mark the board tabs and keep them last
 board_tabs_last = true
-# Turn off all iTerm tab driving. No default: unset reads as off.
-# disabled = <true or false>
+# Turn off all iTerm tab driving
+disabled = false
 # Seconds a permission dialog waits before its tab turns yellow
 perm_debounce_seconds = 5
 # Minutes a tab waits for the operator before it is promoted. No default.

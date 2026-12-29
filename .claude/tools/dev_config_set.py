@@ -8,6 +8,8 @@ temporary file and rename, the same proof by re-parse.
 * one key per call, any key the manifest lists as live, of any kind. A key the
   manifest does not list, lists as retired, or that is a retired alias of a
   live row (the refusal names the current key) is refused;
+* ``<rate table>.<model id>`` writes one entry of a rate table: all four
+  fields, numbers only;
 * ``VALUE`` is TOML: a number, ``true`` / ``false``, a quoted word, a list or
   an inline table, whichever the row holds. The reader's own check
   (``DevConfig._validate``) is the type proof, so a value of the wrong shape is
@@ -43,6 +45,9 @@ from typing import Any
 import dev_config as dc
 import dev_config_check as dcc
 import dev_config_drop as dd
+
+
+MODEL_NAME = re.compile(r"[A-Za-z0-9._:-]+")
 
 
 class SetError(Exception):
@@ -82,6 +87,28 @@ def resolve(key: str, manifest: dcc.Manifest) -> dc.Row:
     raise SetError(f"{key}: not a key the manifest lists")
 
 
+def rate_entry(key: str, manifest: dcc.Manifest) -> tuple[dc.Row, str] | None:
+    """``(table row, model id)`` when ``key`` names one entry of a rate table.
+    The whole remainder is the id, dots included."""
+    for table, row in manifest.rows.items():
+        if row.kind == dc.RATE_TABLE and key.startswith(f"{table}."):
+            model = key[len(table) + 1 :]
+            if MODEL_NAME.fullmatch(model):
+                return row, model
+    return None
+
+
+def check_entry(key: str, value: Any) -> None:
+    """One rate entry: exactly the four fields, each a number of at least 0."""
+    if not (
+        isinstance(value, dict)
+        and set(value) == set(dc.RATE_FIELDS)
+        and all(dc._is_number(v) and v >= 0 for v in value.values())
+    ):
+        fields = ", ".join(dc.RATE_FIELDS)
+        raise SetError(f"{key}: an entry is a table of numbers: {fields}")
+
+
 def _parse(text: str, what: str) -> dict:
     try:
         return tomllib.loads(text)
@@ -102,10 +129,10 @@ def _current(row: dc.Row, data: dict) -> tuple[bool, Any]:
     return False, row.default
 
 
-def _with(data: dict, key: str, value: Any) -> dict:
+def _with(data: dict, path: tuple, value: Any) -> dict:
     out = copy.deepcopy(data)
     node = out
-    *parents, last = key.split(".")
+    *parents, last = path
     for part in parents:
         node = node.setdefault(part, {})
     node[last] = value
@@ -147,12 +174,12 @@ def _append(lines: list[str], block: list[str], eol: str) -> None:
     lines.extend(block)
 
 
-def edit_text(text: str, key: str, value: Any) -> str:
-    """``text`` with ``key`` set to ``value`` (unproved)."""
+def edit_text(text: str, target: tuple, value: Any, inline: bool = False) -> str:
+    """``text`` with the key at ``target`` set to ``value`` (unproved).
+    ``inline`` adds a new table value as one line under its existing table."""
     eol = "\r\n" if "\r\n" in text else "\n"
     lines = _lines(text)
     entries = dd._entries(lines)
-    target = tuple(key.split("."))
     name = dc.toml_key(target[-1])
     exact = [e for e in entries if e["kind"] == "key" and e["path"] == target]
     head = [e for e in entries if e["kind"] == "header" and e["path"] == target]
@@ -177,7 +204,10 @@ def edit_text(text: str, key: str, value: Any) -> str:
             text = dd.edit_text(text, [target])
             lines = _lines(text)
             entries = dd._entries(lines)
-        if isinstance(value, dict):
+        section = any(
+            e["kind"] == "header" and e["path"] == target[:-1] for e in entries
+        )
+        if isinstance(value, dict) and not (inline and section):
             header = ".".join(dc.toml_key(p) for p in target)
             _append(lines, [f"[{header}]{eol}", *_body(value, eol)], eol)
         else:
@@ -188,7 +218,9 @@ def edit_text(text: str, key: str, value: Any) -> str:
 
 
 def _show(found: bool, value: Any) -> str:
-    text = "none" if value is None else dc.toml_value(value)
+    if value is None:
+        return "none" if found else "default none"
+    text = dc.toml_value(value)
     return text if found else f"default {text}"
 
 
@@ -201,8 +233,15 @@ def set_key(
     dry_run: bool = False,
 ) -> str:
     """Set ``key`` in the file at ``path``; the one line to print."""
-    row = resolve(key, manifest)
+    entry = rate_entry(key, manifest)
     value = parse_value(raw)
+    if entry:
+        row, model = entry
+        target = (*row.key.split("."), model)
+        check_entry(key, value)
+    else:
+        row = resolve(key, manifest)
+        target = tuple(key.split("."))
     # A symlinked file keeps its link; newlines are read and written as is.
     path = path.resolve()
     try:
@@ -212,12 +251,15 @@ def set_key(
         raise SetError(f"cannot read {path}: {type(err).__name__}") from None
     old = _parse(old_text, str(path))
     was = _current(row, old)
+    if entry:
+        before = (was[1] or {}).get(model)
+        was = (before is not None, before)
     try:
-        new_text = edit_text(old_text, key, value)
+        new_text = edit_text(old_text, target, value, inline=bool(entry))
     except dd.DropError as err:
         raise SetError(str(err)) from None
     new = _parse(new_text, "the edited text")
-    if new != _with(old, key, value):
+    if new != _with(old, target, value):
         raise SetError("the edit would change more than the key; nothing written")
     try:
         dc.DevConfig(manifest=manifest_path, path=path)._validate(path, new)

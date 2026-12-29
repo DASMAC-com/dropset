@@ -312,7 +312,8 @@ through the credentialed server. The rules:
   config key `aws.admin_profile` names it, and `node_deploy.py` and
   `deploy_wait.py` select it with `--admin` in place of `aws.profile`
   (refusing when the key is unset; `--profile` still wins). A session
-  never edits the key; the operator sets it. A service stack runs
+  never edits the key unasked: the operator sets it, or ticks the start-up
+  pass's proposal. A service stack runs
   as its own `<env>-service-stack` role, passed with `--role-arn`
   (`infra/aws/README.md`). CloudTrail (`infra/aws/cloudtrail.yml`)
   records the resulting activity for audit.

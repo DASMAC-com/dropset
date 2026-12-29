@@ -154,9 +154,9 @@ readable manifest is `unknown` and counts as reading it. `compare --json`
 lists the keys no checkout reads as `dead` and the rest as `held`;
 `dev_config.py drop KEY` deletes a dead one (it refuses a live row and a
 held key, and never takes `--force` from the auditor), and
-`dev_config.py set KEY VALUE [--dry-run]` writes one live manifest key; the
-two are the only ways an agent edits the file, and each proves its edit by
-a re-parse before writing.
+`dev_config.py set KEY VALUE [--dry-run]` writes one live manifest key, or
+one `models.rates.<model>` entry; the two are the only ways an agent edits
+the file, and each proves its edit by a re-parse before writing.
 
 **The profile sets no manifest name.** The manifest lists the
 launcher-set names (`environment`) and the names the profile set before

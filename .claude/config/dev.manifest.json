@@ -410,7 +410,7 @@
     },
     {
       "anchor": "docs/conventions/session-verbs.md \u2192 The outcome is recorded",
-      "default": null,
+      "default": true,
       "desc": "Make cdds print why a fast-forward did or did not run",
       "key": "fleet.pull_debug",
       "kind": "toggle",
@@ -450,7 +450,7 @@
     },
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 Launch-time resolution",
-      "default": null,
+      "default": true,
       "desc": "Probe the launch secrets before a session starts",
       "key": "fleet.secrets_verify",
       "kind": "toggle",
@@ -541,7 +541,7 @@
     },
     {
       "anchor": "docs/conventions/iterm-integration.md \u2192 iTerm2 tab-color integration",
-      "default": null,
+      "default": false,
       "desc": "Turn off all iTerm tab driving",
       "key": "iterm.disabled",
       "kind": "toggle",

@@ -16,8 +16,10 @@ act on just the items the operator ticked, the tick being the approval.
     mismatched or misdirected), with the file to wire it in — the file the
     report names for a mismatched or misdirected one, else the file already
     holding the most wired guards, else the shared ``settings.local.json`` —
-    and the documented fail-open entry per event. A guard with no known tool or
-    event set is ``wire by hand``: no entry is knowable for it.
+    and the documented fail-open entry under each of its events
+    (``hook_wiring.EVENT_GUARDS``, else ``PreToolUse``), only the missing ones
+    for a half-wired guard. A guard with neither listed events nor a known tool
+    set is ``wire by hand``: no entry is knowable for it.
   - ``over_broad``: the **order guard**. Each over-broad allow rule, in either
     file, is offered for removal (``offer: remove``) only when the window's
     replay finds no interpreter-led command it serves that a narrow rule could
@@ -70,28 +72,42 @@ SHARED_FILE = ".claude/settings.local.json"
 DISK_FIX_TIMEOUT = 1800
 # The pass runs daily, so an item list older than this is a missed day's.
 DISK_LIST_MAX_AGE = timedelta(hours=24)
-# An event guard reads Linear, so its entry carries the documented bound.
-EVENT_TIMEOUT = 20
 FAIL_OPEN = (
     'test -f "$CLAUDE_PROJECT_DIR/.claude/hooks/{s}" || '
     "{{ echo 'guard script missing: failing open' >&2 ; exit 0 ; }} ; "
     'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/{s}"'
 )
+# The documented silent form of the guards that run after every call.
+QUIET_FAIL_OPEN = (
+    'test -f "$CLAUDE_PROJECT_DIR/.claude/hooks/{s}" || exit 0 ; '
+    'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/{s}"'
+)
+QUIET_GUARDS = frozenset({"cycle_due.py"})
 
 
-def guard_entries(script: str, missing: list[str] | None = None) -> dict | None:
+def guard_entries(
+    script: str,
+    missing: list[str] | None = None,
+    matchers: dict[str, str] | None = None,
+) -> dict | None:
     """The documented entry per hook event for ``script``, or ``None`` when
-    neither its tool set nor its event set is known. An event guard gets one
-    matcher-less entry for each of the ``missing`` events (default: all)."""
-    command = {"type": "command", "command": FAIL_OPEN.format(s=script)}
-    events = hook_wiring.EXPECTED_EVENTS.get(script)
-    if events:
-        command["timeout"] = EVENT_TIMEOUT
-        return {e: {"hooks": [command]} for e in sorted(missing or events)}
+    neither its tool set nor its event set is known. An event guard gets an
+    entry for each of the ``missing`` events (default: all), its matcher cut to
+    the part ``matchers`` says nothing covers, so no source runs it twice."""
+    form = QUIET_FAIL_OPEN if script in QUIET_GUARDS else FAIL_OPEN
+    hook = {"type": "command", "command": form.format(s=script)}
+    if script in hook_wiring.EVENT_GUARDS:
+        events, hook["timeout"] = hook_wiring.EVENT_GUARDS[script]
+        wanted = {**events, **(matchers or {})}
+        return {
+            event: {**({"matcher": matcher} if matcher else {}), "hooks": [dict(hook)]}
+            for event, matcher in wanted.items()
+            if not missing or event in missing
+        }
     tools = hook_wiring.EXPECTED_TOOLS.get(script)
     if not tools:
         return None
-    return {"PreToolUse": {"matcher": "|".join(sorted(tools)), "hooks": [command]}}
+    return {"PreToolUse": {"matcher": "|".join(sorted(tools)), "hooks": [hook]}}
 
 
 def _resolve(source: str, repo: Path) -> Path:
@@ -109,7 +125,11 @@ def guard_items(scan: dict, repo: Path) -> list[dict]:
         for script in sorted(named):
             sources = named[script] if isinstance(named, dict) else []
             source = sources[0] if sources else default
-            entries = guard_entries(script, scan["uncovered"].get(script))
+            entries = guard_entries(
+                script,
+                scan["uncovered"].get(script),
+                scan["uncovered_matchers"].get(script),
+            )
             items.append(
                 {
                     "script": script,

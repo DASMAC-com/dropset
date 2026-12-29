@@ -176,6 +176,35 @@ class SetTest(unittest.TestCase):
         self.set("models.rates", RATE)
         self.assertEqual(list(self.data()["models"]["rates"]), ["b-model"])
 
+    ENTRY = "{ input = 3.0, output = 4.0, cache_read = 0.3, cache_write_1h = 2.5 }"
+
+    def test_one_rate_entry_is_added_and_the_others_stay(self) -> None:
+        line = self.set("models.rates.b-5.1", self.ENTRY)
+        self.assertTrue(line.startswith("set models.rates.b-5.1: default none -> "))
+        rates = self.data()["models"]["rates"]
+        self.assertEqual(sorted(rates), ["a-model", "b-5.1"])
+        self.assertEqual(rates["b-5.1"]["output"], 4.0)
+
+    def test_a_rate_entry_is_one_line_under_an_existing_table(self) -> None:
+        self.file.write_text("[models.rates]\n", encoding="utf-8")
+        self.set("models.rates.b-model", self.ENTRY)
+        self.assertEqual(self.text(), f"[models.rates]\nb-model = {self.ENTRY}\n")
+
+    def test_a_rate_entry_replaces_its_header_form(self) -> None:
+        self.set("models.rates.a-model", self.ENTRY)
+        self.assertEqual(self.data()["models"]["rates"]["a-model"]["input"], 3.0)
+
+    def test_a_partial_or_non_numeric_rate_entry_is_refused(self) -> None:
+        for raw in (
+            "{ input = 1.0 }",
+            self.ENTRY.replace("3.0", '"3"'),
+            self.ENTRY.replace("3.0", "-1"),
+            "3",
+        ):
+            with self.assertRaisesRegex(setter.SetError, "table of numbers", msg=raw):
+                self.set("models.rates.b-model", raw)
+        self.assertEqual(self.text(), FILE)
+
     def test_a_value_of_the_wrong_type_is_refused(self) -> None:
         for key, raw in (
             ("gate.fast", "5"),

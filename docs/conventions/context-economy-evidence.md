@@ -123,9 +123,10 @@ What `fleet_cost.py` encodes (the rule and its cadence:
   metering bug is flagged as soon as its day settles (D-2). Last,
   `guard` prints yesterday's gross before credits beside the estimate
   and the cap, and the rate-ceiling check: a short counter prints the
-  four values to enter, an unpriced configured model is named. The
-  day's friction goes to the digest, where the fold acts on it. Only
-  the settled reconcile is judged; the local view is for reading.
+  four values to enter, an unpriced configured model is named, its
+  billed rates offered as a tick. The day's friction goes to the
+  digest, where the fold acts on it. Only the settled reconcile is
+  judged; the local view is for reading.
 
 These were measured 2026-10-14/15 over the Opus 5.5 fleet days 10-08 to 10-13
 (`reconcile` on 10-08, 10-09 and 10-13; `spend-cap` adds 10-12):
