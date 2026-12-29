@@ -11,8 +11,8 @@
 //!
 //! The same rules as the model hold: nothing may panic or lose a value
 //! quietly, so plain arithmetic that could overflow, every `as`
-//! conversion and the panicking shortcuts are refused. A test may allow
-//! them, since a test panics to fail.
+//! conversion and the panicking shortcuts are refused. A test panics to
+//! fail, so the root `clippy.toml` allows it the common shortcuts.
 
 #![forbid(clippy::float_arithmetic)]
 #![deny(

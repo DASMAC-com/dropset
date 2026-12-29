@@ -1,4 +1,4 @@
-# The supervisor and its clients
+# The supervisor and the EVM chain client
 
 ## The state store
 

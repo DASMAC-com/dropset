@@ -12,8 +12,8 @@
 //! `InvalidMessage`; no input may panic.
 //!
 //! The same rules as the model hold: no floating point, and nothing may
-//! panic or lose a value quietly. A test may allow the panicking forms,
-//! since a test panics to fail.
+//! panic or lose a value quietly. A test panics to fail, so the root
+//! `clippy.toml` allows it the common panicking forms.
 
 #![forbid(clippy::float_arithmetic)]
 #![deny(

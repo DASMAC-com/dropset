@@ -1,6 +1,6 @@
 #![allow(
     clippy::arithmetic_side_effects,
-    reason = "a test builds its own fixtures"
+    reason = "a test's arithmetic is on its own small fixtures"
 )]
 
 use std::io::{BufRead, BufReader, Read, Write};

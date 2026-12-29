@@ -243,7 +243,7 @@ fn split_digits(bytes: &[u8]) -> (&[u8], &[u8]) {
 #[cfg(test)]
 #[allow(
     clippy::arithmetic_side_effects,
-    reason = "a test's arithmetic is the reference"
+    reason = "a test's arithmetic builds its inputs and its reference"
 )]
 mod tests {
     use super::*;

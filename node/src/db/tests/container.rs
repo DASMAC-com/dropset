@@ -57,6 +57,7 @@ pub(crate) async fn start() -> (ContainerAsync<GenericImage>, Opener) {
     };
     let opener = Opener::load(password_db("127.0.0.1", port)).await;
     // The server restarts once after its first-run setup; wait it out.
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         match db::connect(&opener).await {
             Ok(conn) => {

@@ -13,7 +13,8 @@
 //! overflow and every `as` conversion (each sum is a checked call, each
 //! conversion a `try_from`), and it forbids float arithmetic outright, so
 //! no line here can allow it again. The panicking shortcuts are denied for
-//! the same reason; a test may allow them, since a test panics to fail.
+//! the same reason; a test panics to fail, so the root `clippy.toml`
+//! allows it the common ones.
 
 #![forbid(clippy::float_arithmetic)]
 #![deny(
