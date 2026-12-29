@@ -223,11 +223,11 @@ class EnableTests(unittest.TestCase):
 
     def test_accepts_the_offer(self):
         out = mc.enable("anthropic.claude-opus-5-6", runner(authorized=False))
-        self.assertIn("accepted", out[0])
+        self.assertIn("accepted the agreement for", out[0])
 
     def test_a_model_with_no_agreement_has_its_offer_accepted(self):
         out = mc.enable("anthropic.claude-opus-5-6", runner(agreed=False))
-        self.assertIn("accepted", out[0])
+        self.assertIn("accepted the agreement for", out[0])
 
     def test_an_authorized_model_accepts_nothing_even_with_an_offer(self):
         # Observed live: an already-callable model still lists an offer.

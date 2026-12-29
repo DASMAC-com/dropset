@@ -285,6 +285,10 @@ class VerbLaunch(SubstrateHarness):
                 # Today's session now exists on that substrate; forget it.
                 shutil.rmtree(self.repo / ".claude/session-substrate")
 
+    def test_a_bare_audit_launches_on_its_tier_key(self):
+        result, out = self._launch("audit", env={**self._TOKEN, "tier.audit": "helper"})
+        self.assertIn("MODEL=help-model[1m] ", out, result.stderr)
+
     def test_a_typed_audit_word_wins_over_the_substrate_key(self):
         result, out = self._launch(
             "audit bedrock", env={**self._TOKEN, "substrate.audit": "anthropic"}
