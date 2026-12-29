@@ -767,6 +767,18 @@ class GateTest(unittest.TestCase):
             self.assertEqual(self.waited, [])
             self.assertEqual(self.records[-1]["outcome"], ci_runs.OTHER)
 
+    def test_a_green_with_an_unreadable_head_is_refused(self):
+        rules = trigger_rules()
+        rules[5] = ("rev-parse HEAD", [(1, "", "fatal: x")])
+        code, line = self.gate(
+            (0, "resign-branch | x"),
+            fake=FakeRunner(rules),
+            config={ci_runs.START_KEY: False},
+        )
+        self.assertEqual(code, 4, line)
+        self.assertIn("cannot read HEAD after the verdict", line)
+        self.assertEqual(self.waited, [])
+
     def test_a_head_that_moved_during_the_race_is_refused(self):
         # The verdict names the new head while the run was started on the old
         # one, or it names the old head and HEAD has moved on.
