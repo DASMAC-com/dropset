@@ -36,8 +36,10 @@ build does:
 * **A gap degrades to the full sweep.** A Rust file with no owning
   ``[package]`` (a workspace-level file), one outside a workspace member, or a
   ``cargo metadata`` that fails, maps to the whole workspace.
-* **No Rust file ⇒ nothing runs.** ``types: rust`` already arranges that; the
-  tool exits 0 on an empty set too, for a caller that is not pre-commit.
+* **No Rust file ⇒ nothing runs**, except that the root ``clippy.toml``
+  runs ``clippy`` over the workspace. The hooks' own file selection already
+  arranges that; the tool exits 0 on an empty set too, for a caller that is
+  not pre-commit.
 
 The hooks set ``require_serial: true``: pre-commit otherwise splits a file list
 into parallel chunks, which would race two cargo builds on one lock. Serial
