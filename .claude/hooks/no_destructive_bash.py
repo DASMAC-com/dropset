@@ -49,7 +49,7 @@ only this check.
 secrets the shell setup resolves at launch — `DROPSET_LINEAR_API_KEY`,
 `AWS_BEARER_TOKEN_BEDROCK` — and `_DROPSET_HANDOFF_BEDROCK`, the
 token a subscription session carries to pass on (`SESSION_SECRETS`, with
-the retired names a live tab may still hold), are
+the retired name a live tab may still hold), are
 refused as a `printenv` operand and as a `$NAME` / `${NAME…}` word handed to
 `echo`, `printf` or `print`, through the same wrappers, pipelines and
 payloads. `printenv` on every other name still passes; the filing skills read
@@ -1345,17 +1345,14 @@ _DUMP_DECLARERS = frozenset({"export", "declare", "typeset"})
 # into the transcript as surely as a dump does, so `printenv <one of these>`
 # and a single-variable echo of one are denied too. `_DROPSET_HANDOFF_BEDROCK` is
 # the Bedrock token under the name a subscription session carries it by. The
-# retired names stay denied (the GitHub MCP token's included): a shell opened
-# before the rename or the removal, or one sourcing an older checkout's init,
-# still holds the live value under them.
+# retired `LINEAR_API_KEY` stays denied: a shell opened before the rename, or
+# one sourcing an older checkout's init, still holds the live value under it.
 SESSION_SECRETS = frozenset(
     {
         "DROPSET_LINEAR_API_KEY",
-        "DROPSET_GITHUB_MCP_PAT",
         "AWS_BEARER_TOKEN_BEDROCK",
         "_DROPSET_HANDOFF_BEDROCK",
         "LINEAR_API_KEY",
-        "GITHUB_MCP_PAT",
     }
 )
 SECRET_REASON = "a read of the session secret `%s`"
@@ -2464,23 +2461,21 @@ def _self_test():
         ("printenv DROPSET_MODEL_ADVISOR", False),
         # A named read of a session secret is denied; other names pass.
         ("printenv DROPSET_LINEAR_API_KEY", True),
-        ("printenv DROPSET_GITHUB_MCP_PAT", True),
         ("printenv LINEAR_API_KEY", True),
-        ('echo "$GITHUB_MCP_PAT"', True),
         ("printenv AWS_BEARER_TOKEN_BEDROCK", True),
         ("printenv _DROPSET_HANDOFF_BEDROCK", True),
         ('echo "$_DROPSET_HANDOFF_BEDROCK"', True),
         ('printf "%s\\n" "${_DROPSET_HANDOFF_BEDROCK:-}"', True),
-        ("printenv -- DROPSET_GITHUB_MCP_PAT 2>&1", True),
+        ("printenv -- DROPSET_LINEAR_API_KEY 2>&1", True),
         ("sudo printenv DROPSET_LINEAR_API_KEY", True),
         ("env FOO=1 printenv AWS_BEARER_TOKEN_BEDROCK", True),
         ("bash -c 'printenv DROPSET_LINEAR_API_KEY'", True),
-        ('echo "$(printenv DROPSET_GITHUB_MCP_PAT)"', True),
+        ('echo "$(printenv DROPSET_LINEAR_API_KEY)"', True),
         ('echo "$DROPSET_LINEAR_API_KEY"', True),
-        ("echo ${DROPSET_GITHUB_MCP_PAT} | wc -c", True),
+        ("echo ${AWS_BEARER_TOKEN_BEDROCK} | wc -c", True),
         ('printf "%s\\n" "${AWS_BEARER_TOKEN_BEDROCK:-}"', True),
         ('echo "key=$DROPSET_LINEAR_API_KEY."', True),
-        ('print -r -- "$DROPSET_GITHUB_MCP_PAT"', True),
+        ('print -r -- "$DROPSET_LINEAR_API_KEY"', True),
         # The GitHub CLI's token: printed by `auth token` and `--show-token`.
         ("gh auth token", True),
         ("gh auth token --hostname github.com", True),
