@@ -12,6 +12,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
+use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, watch, Notify};
 use tokio::time::Instant;
 use tokio_stream::wrappers::ReceiverStream;
@@ -38,8 +39,8 @@ use crate::supervisor::{Runs, TaskId, TaskKind};
 /// The events one subscription's queue holds; one more ends it.
 pub const QUEUE: usize = 1_024;
 
-/// The requests waiting to be sent on one stream. Only a provider that
-/// has stopped reading fills it.
+/// The requests waiting to be sent on one stream. Changes made together are
+/// one request, so a provider that reads leaves it all but empty.
 const REQUESTS: usize = 64;
 
 /// The client's waits, injected so a test never sleeps through them.
@@ -280,6 +281,23 @@ struct Open {
     updates: Streaming<SubscribeUpdate>,
 }
 
+/// Queues a changed request: whether it was queued, or the fault of a
+/// provider that has stopped reading. A closed queue is a stream that has
+/// ended, and reading the stream says why, so it is no fault here.
+fn ask(
+    requests: &mpsc::Sender<SubscribeRequest>,
+    request: SubscribeRequest,
+) -> Result<bool, Fault> {
+    match requests.try_send(request) {
+        Ok(()) => Ok(true),
+        Err(TrySendError::Closed(_)) => Ok(false),
+        Err(TrySendError::Full(_)) => Err(Fault::new(
+            FailoverCause::Timeout,
+            "the provider stopped reading requests",
+        )),
+    }
+}
+
 impl Open {
     /// A ping, which also answers the provider's own. A provider leaves
     /// the filters as they are on it. One that finds the queue full is
@@ -385,8 +403,9 @@ impl SolanaClient {
 
     /// Subscribes to `interest`. While the stream is down it waits until
     /// it is up; once the task is told to stop the answer is `Shutdown`,
-    /// until its next run starts. A reload that restarts the task can so
-    /// answer a user that is not itself stopping, which tries again.
+    /// at once, until its next run starts. A reload that restarts the task
+    /// can so answer a user that is not itself stopping: it checks its own
+    /// stop and waits before it opens again, or fails and is restarted.
     /// A subscription that ends is opened again by its user: the client
     /// keeps no interest from one connection to the next.
     pub async fn open(&self, interest: Interest) -> Result<Subscription, LostCause> {
@@ -521,7 +540,8 @@ impl SolanaClient {
                 cursor.connected();
                 all_auth = true;
             } else {
-                all_auth &= fault.cause == FailoverCause::Auth;
+                // A stream that gave a slot had its token taken.
+                all_auth &= session.up_at.is_none() && fault.cause == FailoverCause::Auth;
             }
             if fault.refused {
                 let asked = session.asked;
@@ -591,6 +611,7 @@ impl SolanaClient {
         let timing = self.0.timing;
         let (first, asked) = self.request();
         session.asked = asked;
+        let mut sent = first.clone();
         let opened = tokio::select! {
             biased;
             () = stop.wait() => return Ok(()),
@@ -611,19 +632,20 @@ impl SolanaClient {
                 }
             };
             // In this order, so a busy stream holds up neither the stop nor
-            // a changed request, and a stall is found only with no update
-            // waiting.
+            // a changed request, and a slot already waiting is read before
+            // the stall is judged.
             tokio::select! {
                 biased;
                 () = stop.wait() => return Ok(()),
                 () = self.0.changed.notified(), if session.up_at.is_some() => {
                     let (request, asked) = self.request();
                     session.asked = asked;
-                    if open.requests.try_send(request).is_err() {
-                        let error = "the provider stopped reading requests";
-                        return Err(Fault::new(FailoverCause::Timeout, error));
+                    // The same when the change was made on the last stream, or
+                    // set the interest it had.
+                    if request != sent && ask(&open.requests, request.clone())? {
+                        sent = request;
+                        self.log(ChainLine::Changed { chain: self.0.chain.clone(), asked });
                     }
-                    self.log(ChainLine::Changed { chain: self.0.chain.clone(), asked });
                 }
                 () = tokio::time::sleep_until(ping_at) => {
                     open.ping();

@@ -228,8 +228,8 @@ pub enum Line {
         rev: Option<u64>,
         errors: Vec<String>,
     },
-    /// At each load, once per ingest task no adapter is built for; the
-    /// task is not started.
+    /// At each load, once per ingest task no adapter is built for, or a
+    /// Solana chain's with no Geyser list; the task is not started.
     IngestTaskNotBuilt { task: String },
     /// About a chain's one Geyser stream.
     Chain(ChainLine),

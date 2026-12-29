@@ -122,9 +122,10 @@ venue on the chain, and owns no market.
   `open(Interest)` returns a `Subscription`, waiting while the stream is down,
   or `Shutdown` once the chain's task is told to stop, whether it is running or
   waiting to restart. A reload that restarts the task can answer `Shutdown` to a
-  user that is not itself stopping, which opens again. `set(Interest)` replaces
-  the interest whole on the open stream, `next()` yields the next `ChainEvent`,
-  and dropping the subscription takes its interest out.
+  user that is not itself stopping; it waits before it opens again, since the
+  answer comes at once until the task's next run. `set(Interest)` replaces the
+  interest whole on the open stream, `next()` yields the next `ChainEvent`, and
+  dropping the subscription takes its interest out.
 - **One request.** Every subscriber's interest is merged into the one request,
   under a short name the client makes and never uses twice, and the request is
   sent again when any interest changes. The capture against the live provider

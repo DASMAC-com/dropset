@@ -682,3 +682,39 @@ async fn the_heartbeat_writes_the_chains_line_after_its_own() {
         "{lines:?}"
     );
 }
+
+#[tokio::test]
+async fn a_token_that_gave_a_slot_is_not_called_refused() {
+    let (one, mut conns) = serve(None).await;
+    let rig = start(&[&one], SLOW);
+    let conn = up(&mut conns).await;
+    let refusal = Status::unauthenticated("bad token TOKEN");
+    conn.updates.send(Err(refusal)).unwrap();
+    let ended = rig.ended().await;
+    assert!(matches!(ended, Err(AdapterError::Failed(_))), "{ended:?}");
+}
+
+#[tokio::test]
+async fn only_a_full_request_queue_is_the_providers_fault() {
+    let (requests, queued) = mpsc::channel(1);
+    let ping = SubscribeRequest::default;
+    assert!(matches!(ask(&requests, ping()), Ok(true)));
+    assert!(matches!(ask(&requests, ping()), Err(fault) if fault.cause == FailoverCause::Timeout));
+    drop(queued);
+    assert!(matches!(ask(&requests, ping()), Ok(false)));
+}
+
+#[tokio::test]
+async fn an_interest_set_to_what_it_was_sends_nothing() {
+    let (one, mut conns) = serve(None).await;
+    let rig = start(&[&one], SLOW);
+    let mut conn = up(&mut conns).await;
+    let mut a = rig.open(&[sol(1)]).await;
+    asking(&mut conn, &[sol(1)]).await;
+    a.set(watching(&[sol(1)]));
+    // The change is taken before the update that follows it.
+    conn.slot(2);
+    assert_eq!(next(&mut a).await, Seen::Slot(2));
+    let changed = |line: &&ChainLine| matches!(line, ChainLine::Changed { .. });
+    assert_eq!(rig.lines().iter().filter(changed).count(), 1);
+}
