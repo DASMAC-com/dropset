@@ -218,12 +218,11 @@ bytes against that hash, which reproduces from the commit under the same image.
 ## The release file
 
 `programs/dropset/release/release.toml` names what is built, with what, and
-what must come out. The first release bump adds it; until then
-`make program-mainnet` refuses, naming the missing file. It holds exactly
-four keys:
+what must come out. If it is absent, `make program-mainnet` refuses, naming
+the missing file. It holds exactly four keys:
 
 ```toml
-version = "1.1.0"                       # the artifact image's tag
+version = "<major>.<minor>.<patch>"     # the artifact image's tag
 commit = "<40-hex commit on main>"      # never the commit this file is in
 image = "dasmac/dropset-program-build@sha256:<digest>"
 sha256 = "<the hash that build must produce>"
@@ -275,7 +274,7 @@ the release file runs any of them; an ordinary program PR runs none.
   no ruleset was edited. They run only when the PR changes `release.toml`
   (`Detect changes`' `release` output: its own paths filter, which reads a
   failed filter as a change but is never true on `merge_group` or `push`),
-  or on a manual run of the `Tests` workflow, and only once the file exists.
+  or on a manual run of the `Tests` workflow, and only when the file exists.
   They delete the suite's `target/` (the job once ran out of disk), fetch
   main whole (the build refuses a commit off main's history), run
   `make program-mainnet`, which pulls the image with no secret, and upload
