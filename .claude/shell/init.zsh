@@ -2370,6 +2370,17 @@ _dropset_board_pick() {
   print -r -- "$pick_sub"
 }
 
+# Internal: record, under `<tag>.ran-tier`, the model tier ($2) this launch of
+# issue $1 resolved. Written by every issue-keyed launch, reopens included, and
+# read by no verb: `.tier` names the session's ROLE to a reopen, the pruner and
+# the cost tool, so it cannot say which tier ran. Best-effort, like
+# `_dropset_substrate_write`.
+_dropset_ran_tier_write() {
+  mkdir -p "$_DROPSET_SUBSTRATE_DIR" 2>/dev/null || return 0
+  print -r -- "$2" >| "$_DROPSET_SUBSTRATE_DIR/$1.ran-tier" 2>/dev/null
+  return 0
+}
+
 # Internal: record, under `<key>.task-tier`, the tier task $1 launched on ($2).
 # NEVER the `.tier` file: `helper` there means a chore to the reopen path, the
 # cost tool (`fleet_cost._chore_marker`) and the pruner
@@ -2961,6 +2972,7 @@ _dropset_task_start() {
   # happened to quit — and never at all if the terminal were closed instead.
   _dropset_substrate_write "$tag" "$substrate"
   _dropset_task_tier_write "$tag" "$tier"
+  _dropset_ran_tier_write "$tag" "$tier"
   _dropset_session_mark "$sid"
   _dropset_load_record "$sid" building
 
@@ -3023,6 +3035,8 @@ _dropset_task_resume() {
     local session_autocompact_window=1000000
     _dropset_cfg session.autocompact_window || return 1
     local -x CLAUDE_CODE_AUTO_COMPACT_WINDOW="$session_autocompact_window"
+    print -r -- "issue resume: a session resumed this way runs the client's" \
+      'default model — reopen with `issue <n>` to keep its tier.'
     claude "${reply[@]}" --resume --permission-mode auto
     return
   fi
@@ -3088,6 +3102,8 @@ _dropset_task_resume() {
   _dropset_secrets || return 1
   # The class the session launched with, read back rather than re-inspected.
   local _dropset_class_key="$key" _dropset_class=''
+
+  _dropset_ran_tier_write "$tag" "$tier"
 
   # The tag picker resolves no id, so it leaves no record.
   _dropset_load_record "$sid" "$(_dropset_class_resolve "$_dropset_class_key" "$_dropset_class")"
@@ -3245,6 +3261,7 @@ _dropset_chore_start() {
     return 1
   fi
   _dropset_substrate_write "$tag" "$substrate" helper
+  _dropset_ran_tier_write "$tag" "$tier"
   # A chore's class is the one the dispatcher recorded from its body.
   local _dropset_class_key="$tag" _dropset_class=''
   _dropset_session "$(_dropset_topic_sid chore "$tag")" "$tag" "/chore $tag" "$model" ''
@@ -3287,8 +3304,8 @@ _dropset_daily_cycle() {
 #
 #   * The model. Scheduler sessions run the advisor tier deliberately —
 #     fidelity over tokens — resolved from the runtime config and refused
-#     before launch when it does not resolve, on create and resume alike. The
-#     skill's `model:` frontmatter covers a mid-session `/schedule` only.
+#     before launch when it does not resolve, on create and resume alike. No
+#     skill frontmatter names a model, so the config is the one place it is set.
 #   * The directory. A scheduler session touches the board, not a branch, so it
 #     runs in the base repo.
 #   * The bootstrap. Passing `/schedule` as the initial prompt means the skill's
@@ -3971,6 +3988,8 @@ _dropset_architect_start() {
     print -u2 "issue: worktree $tag was made by another launch with no" \
       'marker — leaving it unmarked, so the pruner keeps its executor gate.'
   fi
+  # Written even for a tree left unmarked: no verb or pruner reads it.
+  _dropset_ran_tier_write "$tag" "$tier"
   local _dropset_class_key="$tag" _dropset_class=free
   _dropset_session "$(_dropset_topic_sid architect "$tag")" \
     "$tag" "/architect ENG-$tag" "$model" "$(_dropset_launch_dir "$tag")"

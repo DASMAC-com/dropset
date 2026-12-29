@@ -1888,6 +1888,109 @@ class ClassStampTest(unittest.TestCase):
             self.assertEqual(Path(state, "7.class").read_text().strip(), f"free {pid}")
 
 
+class RoleTierTest(unittest.TestCase):
+    """Each role's tier comes from its `tier.*` key, and every issue-keyed
+    launch records the one it resolved in `<n>.ran-tier`."""
+
+    MODELS = {**TIERS, "models.advisor": "claude-adv-1[1m]"}
+    #: Everything a start internal or the resume route does after resolving its
+    #: tier: nothing is launched, and no worktree or repo is touched.
+    STUBS = (
+        "".join(
+            f"_dropset_{name}() {{ :; }}; "
+            for name in (
+                "base secrets substrate_enter session_mark load_record kickoff "
+                "claude_pooled exit_estimate session pull class_resolve mcp_record"
+            ).split()
+        )
+        + "_dropset_launch_dir() { print dir; }; "
+        + "_dropset_worktree_of() { return 1; }; "
+        + 'python3() { case "$1" in *resolve_session.py) print -l continue "" "";; '
+        + '*) command python3 "$@";; esac; }; '
+    )
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state = Path(tmp.name, "substrate")
+
+    def launch(self, body: str, **env: str) -> subprocess.CompletedProcess:
+        got = run(
+            f"_DROPSET_SUBSTRATE_DIR='{self.state}'; {self.STUBS}{body}",
+            **{**self.MODELS, **env},
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        return got
+
+    def record(self, name: str) -> str:
+        return Path(self.state, name).read_text().strip()
+
+    def test_each_role_resolves_from_its_own_key(self) -> None:
+        boards = ("curate", "schedule", "audit")
+        env = {f"substrate.{role}": "anthropic" for role in boards}
+        for key, call in (
+            ("tier.chore", "_dropset_role_tier chore"),
+            ("tier.plan", "_dropset_role_tier plan"),
+            ("tier.task.product", "_dropset_task_tier_pick bedrock"),
+            (
+                "tier.task.claude",
+                "_dropset_launch_claude=yes; _dropset_task_tier_pick bedrock",
+            ),
+            *((f"tier.{role}", f"_dropset_board_pick {role}") for role in boards),
+        ):
+            with self.subTest(key=key):
+                # Every other board key holds a different tier, so a role
+                # reading a neighbor's key shows.
+                others = {f"tier.{role}": "advisor" for role in boards}
+                got = self.launch(call, **{**env, **others, key: "helper"})
+                self.assertEqual(got.stdout.split("--after--")[0].split()[0], "helper")
+
+    def test_a_plan_role_on_the_executor_still_reopens_as_a_plan_session(self) -> None:
+        got = self.launch(
+            "_dropset_architect_start 999995 anthropic; "
+            "_dropset_issue_recorded() { return 0; }; "
+            '_dropset_architect_start() { print -r -- "REOPENED $*"; }; '
+            "issue 999995",
+            **{"tier.plan": "executor"},
+        )
+        self.assertIn("999995: architect on anthropic (reopen)", got.stdout)
+        self.assertIn("REOPENED 999995 anthropic", got.stdout)
+        self.assertEqual(self.record("999995.tier"), "advisor")
+        self.assertEqual(self.record("999995.ran-tier"), "executor")
+
+    def test_each_start_records_the_tier_it_resolved(self) -> None:
+        for role, key in (
+            ("task", "tier.task.product"),
+            ("chore", "tier.chore"),
+            ("architect", "tier.plan"),
+        ):
+            with self.subTest(role=role):
+                self.launch(
+                    f"_dropset_{role}_start 999995 anthropic", **{key: "executor"}
+                )
+                self.assertEqual(self.record("999995.ran-tier"), "executor")
+
+    def test_a_reopen_rewrites_the_record_with_the_tier_it_resumes_on(self) -> None:
+        self.state.mkdir()
+        Path(self.state, "999995").write_text("anthropic\n")
+        Path(self.state, "999995.task-tier").write_text("helper\n")
+        Path(self.state, "999995.ran-tier").write_text("executor\n")
+        self.launch("_dropset_task_resume 999995")
+        self.assertEqual(self.record("999995.ran-tier"), "helper")
+
+    def test_the_picker_says_it_runs_the_default_model_before_it_launches(
+        self,
+    ) -> None:
+        got = self.launch(
+            "_dropset_subscription_guard() { :; }; _dropset_secrets_gate() { :; }; "
+            "_dropset_op_signout() { :; }; "
+            "claude() { print -r -- LAUNCHED; }; _dropset_task_resume"
+        )
+        line = got.stdout.index("runs the client's default model")
+        self.assertIn("`issue <n>` to keep its tier", got.stdout)
+        self.assertLess(line, got.stdout.index("LAUNCHED"))
+
+
 class McpServerSetTest(unittest.TestCase):
     """Every launch passes the strict pair and one resolved set file."""
 

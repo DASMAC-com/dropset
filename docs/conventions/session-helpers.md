@@ -329,7 +329,13 @@ in `.tier` would reopen it as a chore), and a reopen keeps it; its
 second line, `subagent-tier=`, records the sub-agent tier for the
 digest (a reopen derives it from line one).
 The bare `issue resume` picker cannot know
-which session will be chosen, so it resumes unpinned.
+which session will be chosen, so it resumes unpinned: a session resumed
+that way runs the client's default model, as the picker prints before it
+launches, and `issue <n>` is the reopen that keeps the tier.
+
+Every `issue <n>` launch, new or reopen, writes the model tier it
+resolved to `<n>.ran-tier`. `.tier` cannot say it, since it names the
+role (a plan session's reads `advisor` whatever `tier.plan` says).
 
 A new `issue <n>` launch also writes `<key>.token` (`Task/Bedrock`),
 which a reopen never rewrites and a later new launch does:
