@@ -49,7 +49,7 @@ only this check.
 secrets the shell setup resolves at launch — `DROPSET_LINEAR_API_KEY`,
 `AWS_BEARER_TOKEN_BEDROCK` — and `_DROPSET_HANDOFF_BEDROCK`, the
 token a subscription session carries to pass on (`SESSION_SECRETS`, with
-the retired names a live tab may still hold), are
+the retired name a live tab may still hold), are
 refused as a `printenv` operand and as a `$NAME` / `${NAME…}` word handed to
 `echo`, `printf` or `print`, through the same wrappers, pipelines and
 payloads. `printenv` on every other name still passes; the filing skills read
