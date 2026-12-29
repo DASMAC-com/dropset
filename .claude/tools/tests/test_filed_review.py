@@ -116,6 +116,8 @@ class ComposeTest(Fixture):
             self.assertIn(f"PROMPT {role}", brief)
             self.assertIn("PROMPT standing", brief)
             self.assertIn("plan session's pass", brief)
+            self.assertEqual("findings.json" in brief, role == "cross-check")
+            self.assertEqual("`replacement`" in brief, role != "cross-check")
 
     def test_refuses_anything_but_a_file_path(self):
         for flag in ("--spec", "--edges"):
@@ -227,9 +229,9 @@ class PassTest(Fixture):
         upheld = [{"id": f"F{n}", "ruling": "upheld"} for n in (1, 2, 3)]
         accept = {f"F{n}": {"answer": "accept", "reason": "yes"} for n in (1, 2, 3)}
         self.assertIn("no ruling on F3", self.verdicts(upheld[:2], accept)[1])
-        self.assertIn(
-            "F3 stands", self.verdicts(upheld, dict(list(accept.items())[:2]))[1]
-        )
+        out = self.verdicts(upheld, {"F1": accept["F1"]})[1]
+        self.assertIn("F2 stands", out)
+        self.assertIn("F3 stands", out)
         accept["F3"] = {"answer": "contest", "reason": "no"}
         self.assertIn("has not ruled", self.verdicts(upheld, accept)[1])
         self.assertFalse((self.input / "verdicts.json").exists())
@@ -262,6 +264,49 @@ class PassTest(Fixture):
         self.assertEqual(
             payload["outcomes"], {"agreed": 1, "disputed": 1, "refuted": 1}
         )
+        self.parse()
+        self.assertFalse(record.exists())
+
+    def test_raised_withdrawn_and_operator_specified(self):
+        self.parse()
+        rulings = [
+            {"id": "F1", "ruling": "raised", "severity": "blocking"},
+            {"id": "F2", "ruling": "upheld"},
+            {"id": "F3", "ruling": "upheld"},
+        ]
+        answers = {
+            "F1": {"answer": "accept", "reason": "r", "operator_specified": True},
+            "F2": {"answer": "contest", "reason": "no"},
+            "F3": {"answer": "accept", "reason": "yes"},
+        }
+        withdrawn = [{"id": "F2", "ruling": "withdrawn"}]
+        code, out = self.verdicts(rulings, answers, withdrawn)
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 withdrawn", out)
+        concerns = self.render("--body", "a.md")[1]
+        self.assertIn("blocking: the thing already exists", concerns)
+        self.assertNotIn("size is too small", concerns)
+        later = [{"id": "F3", "ruling": "withdrawn"}]
+        self.assertIn("not contested", self.verdicts(rulings, answers, later)[1])
+        rulings[0]["severity"] = "nit"
+        self.assertIn("raised from", self.verdicts(rulings, answers)[1])
+
+    def test_no_concerns_writes_nothing(self):
+        self.parse()
+        rulings = [{"id": f"F{n}", "ruling": "refuted"} for n in (1, 2, 3)]
+        self.assertEqual(self.verdicts(rulings, {})[0], 0)
+        self.assertIn("nothing written", self.render("--body", "a.md")[1])
+        self.assertFalse((self.root / "out.md").exists())
+
+    def test_parse_takes_quote_lists_and_refuses_other_types(self):
+        self.direction = self.write("d.md", block([]))
+        quoted = finding("c", evidence=["one", "two"])
+        self.grounding = self.write("g.md", block([quoted]))
+        self.assertEqual(self.parse()[0], 0)
+        self.direction = self.write("d.md", block([finding("c", replacement=4)]))
+        code, out = self.parse()
+        self.assertEqual(code, 1)
+        self.assertIn("is not text", out)
 
 
 if __name__ == "__main__":

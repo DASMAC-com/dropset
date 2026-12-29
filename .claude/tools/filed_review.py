@@ -127,8 +127,8 @@ def fetch_live() -> tuple[str, list[dict]]:
     return content, board_batch.fetch_issues(key, project, states=BOARD_STATES)
 
 
-def _inputs_section(out: Path, texts: list[str], edges: str | None) -> str:
-    """What a reader opens, and the report shape ``parse`` reads back."""
+def _inputs_section(out: Path, texts: list[str], edges: str | None, role: str) -> str:
+    """What ``role`` opens, and the report shape the tool reads back."""
     lines = ["## Your inputs", "", "Texts under review:", ""]
     lines += [f"- `{out / 'texts' / name}`" for name in texts]
     lines += ["", f"- Direction and rulings: `{out / 'direction.md'}`"]
@@ -137,6 +137,21 @@ def _inputs_section(out: Path, texts: list[str], edges: str | None) -> str:
         lines += [f"- Proposed edges: `{out / 'texts' / edges}`"]
     if "spec.md" in texts:
         lines += ["", "This is a plan session's pass: `spec.md` is under review."]
+    if role not in READERS:
+        lines += [
+            "",
+            "Read the texts first, then the readers' findings:",
+            f"`{out / 'findings.json'}`",
+            "",
+            "## Report format",
+            "",
+            "End your report with one fenced block, tagged `findings`, holding a JSON",
+            "list with one ruling per finding: `id`, `ruling` and `reason`. A first",
+            "ruling is `upheld`, `refuted`, `downgraded` or `raised`, the last two",
+            "with the new `severity`. On a contested finding sent back to you, rule",
+            "`withdrawn` or `maintained`.",
+        ]
+        return "\n".join(lines) + "\n"
     lines += [
         "",
         "## Report format",
@@ -171,6 +186,8 @@ def compose(args: argparse.Namespace, root: Path) -> str:
         raise ReviewError(refusal)
     if out.exists() and any(out.iterdir()):
         raise ReviewError(f"--out {out} is not empty; a pass starts clean")
+    # An earlier pass's record must not speak for this one.
+    (bodies / RECORD_NAME).unlink(missing_ok=True)
     # Checked before anything is fetched or written.
     prompts = [SKILL_DIR / f"{n}.md" for n in ("standing", *ROLES)]
     missing = [str(p) for p in prompts if not (root / p).is_file()]
@@ -185,10 +202,11 @@ def compose(args: argparse.Namespace, root: Path) -> str:
         shutil.copyfile(source, out / "texts" / name)
     (out / "direction.md").write_text(direction, encoding="utf-8")
     (out / "board.md").write_text(board_text(issues), encoding="utf-8")
-    inputs = out / "briefs" / "inputs.md"
     edges = "edges.md" if args.edges else None
-    inputs.write_text(_inputs_section(out, list(sources), edges), encoding="utf-8")
     for role in ROLES:
+        inputs = out / "briefs" / f"inputs-{role}.md"
+        section = _inputs_section(out, list(sources), edges, role)
+        inputs.write_text(section, encoding="utf-8")
         brief = lens_preamble.compose(
             root,
             [inputs, SKILL_DIR / "standing.md", SKILL_DIR / f"{role}.md"],
@@ -211,9 +229,21 @@ def compose(args: argparse.Namespace, root: Path) -> str:
 # parse
 
 
+def _text(value: object, key: str) -> str:
+    """A finding's quote field: a string, or a list of them, one per line."""
+    if value is None:
+        return ""
+    parts = value if isinstance(value, list) else [value]
+    if not all(isinstance(part, str) for part in parts):
+        raise ReviewError(f"a finding's {key!r} is not text")
+    return "\n".join(parts)
+
+
 def parse(input_dir: Path, reports: dict[str, str]) -> tuple[list[dict], int]:
     """``(findings, dropped)`` from the readers' reports, written to disk."""
-    texts = _manifest(input_dir)["texts"]
+    manifest = _manifest(input_dir)
+    texts = manifest["texts"]
+    (Path(manifest["bodies_dir"]) / RECORD_NAME).unlink(missing_ok=True)
     # A re-parse renumbers, so earlier rulings no longer name these findings.
     (input_dir / "findings.json").unlink(missing_ok=True)
     (input_dir / "verdicts.json").unlink(missing_ok=True)
@@ -224,13 +254,14 @@ def parse(input_dir: Path, reports: dict[str, str]) -> tuple[list[dict], int]:
     for row in rows:
         if not isinstance(row, dict):
             raise ReviewError("a finding is not an object")
-        if not str(row.get("evidence") or "").strip():
+        quotes = {k: _text(row.get(k), k) for k in ("evidence", "replacement")}
+        if not quotes["evidence"].strip():
             dropped += 1
             continue
         name = Path(str(row.get("file") or "")).name
         if name not in texts:
             raise ReviewError(f"finding on {row.get('file')!r}, not a reviewed text")
-        kept.append({**row, "file": name})
+        kept.append({**row, **quotes, "file": name})
     findings = [
         {"id": f"F{n}", **group}
         for n, group in enumerate(review_summary.dedup(kept), 1)
@@ -245,7 +276,7 @@ def parse(input_dir: Path, reports: dict[str, str]) -> tuple[list[dict], int]:
 def _rulings(path: str) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for row in review_summary.load_results([str(_file(path))]):
-        if not isinstance(row, dict) or not row.get("id"):
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str):
             raise ReviewError(f"{path}: a ruling carries no finding id")
         if row["id"] in out:
             raise ReviewError(f"{path}: two rulings on {row['id']}")
@@ -283,7 +314,7 @@ def settle(
     unknown = sorted(set().union(answers, *rounds) - ids)
     if unknown:
         raise ReviewError(f"unknown finding id(s): {', '.join(unknown)}")
-    out = []
+    out, unfinished = [], []
     for finding in findings:
         fid = finding["id"]
         first = rounds[0].get(fid)
@@ -299,26 +330,29 @@ def settle(
                 if second not in RECONSIDERED:
                     raise ReviewError(f"{fid}: reconsidered as {second!r}")
         answer = answers.get(fid)
-        if second == "withdrawn":
-            outcome = "withdrawn"
-        elif not isinstance(answer, dict) or not str(answer.get("reason") or ""):
-            raise ReviewError(f"{fid} stands and has no answer with a reason")
-        elif answer.get("answer") == "accept":
-            outcome = "agreed"
-        elif answer.get("answer") != "contest":
-            raise ReviewError(f"{fid}: answer is accept or contest")
-        elif second is None:
-            raise ReviewError(f"{fid} is contested and the cross-check has not ruled")
-        else:
-            outcome = "disputed"
         answer = answer if isinstance(answer, dict) else {}
+        said, reason = answer.get("answer"), answer.get("reason")
+        specified = answer.get("operator_specified", False)
+        if not isinstance(specified, bool):
+            raise ReviewError(f"{fid}: operator_specified is true or false")
+        if second is not None and said != "contest":
+            raise ReviewError(f"{fid} was not contested but went back")
+        if said not in (None, "accept", "contest"):
+            raise ReviewError(f"{fid}: answer is accept or contest")
+        if said is None or not isinstance(reason, str) or not reason.strip():
+            unfinished.append(f"{fid} stands and has no answer with a reason")
+        elif said == "contest" and second is None:
+            unfinished.append(f"{fid} is contested and the cross-check has not ruled")
+        outcome = "agreed" if said == "accept" else "disputed"
         row.update(
-            outcome=outcome,
-            answer=answer.get("answer"),
-            reason=answer.get("reason", ""),
-            operator_specified=bool(answer.get("operator_specified")),
+            outcome="withdrawn" if second == "withdrawn" else outcome,
+            answer=said,
+            reason=reason,
+            operator_specified=specified,
         )
         out.append(row)
+    if unfinished:
+        raise ReviewError("; ".join(unfinished))
     return out
 
 
@@ -341,6 +375,11 @@ def _place(row: dict) -> str:
     return f"{row['file']}:{row['line']} ({row['severity']}, {row['id']})"
 
 
+def _line(text: str) -> str:
+    """``text`` on one line, so it cannot break a list item."""
+    return " ".join(text.split())
+
+
 def _quoted(label: str, values: list[str]) -> list[str]:
     """A label, then each value as a quote, so a newline never breaks a list."""
     out = []
@@ -356,10 +395,13 @@ def change_list(settled: list[dict]) -> str:
     for row in (r for r in settled if r["outcome"] in STANDS):
         consensus = "yes" if row["outcome"] == "agreed" else "no"
         advice = "accept" if row["answer"] == "accept" else "decline"
-        out += [f"- [ ] {_place(row)}: {row['claim']}", ""]
+        out += [f"- [ ] {_place(row)}: {_line(row['claim'])}", ""]
         out += _quoted("Evidence", row["evidence"])
         out += _quoted("Change to", row.get("replacement", []))
-        out += [f"  Consensus: {consensus}. Recommend {advice}: {row['reason']}", ""]
+        out += [
+            f"  Consensus: {consensus}. Recommend {advice}: {_line(row['reason'])}",
+            "",
+        ]
     if len(out) == 2:
         out += ["No finding stands.", ""]
     return "\n".join(out)
@@ -378,10 +420,10 @@ def concern_block(settled: list[dict], name: str) -> str:
         return ""
     out = ["## Reviewer concerns", ""]
     for row in rows:
-        out += [f"- {row['severity']}: {row['claim']}", ""]
+        out += [f"- {row['severity']}: {_line(row['claim'])}", ""]
         out += _quoted("Evidence", row["evidence"])
         out += _quoted("Proposed", row.get("replacement", []))
-        out += [f"  Session's answer ({row['answer']}): {row['reason']}", ""]
+        out += [f"  Session's answer ({row['answer']}): {_line(row['reason'])}", ""]
     return "\n".join(out)
 
 
@@ -457,7 +499,9 @@ def _parser() -> argparse.ArgumentParser:
         if name == "render":
             what = cmd.add_mutually_exclusive_group(required=True)
             what.add_argument("--changes", action="store_true")
-            what.add_argument("--body", help="one body file, for its concerns")
+            what.add_argument(
+                "--body", help="one reviewed text, spec.md and edges.md included"
+            )
             cmd.add_argument("--out", required=True, help="file to write")
         if name != "record":
             cmd.add_argument("--full", action="store_true", help="print it all")
@@ -487,7 +531,9 @@ def run(args: argparse.Namespace) -> str:
         return run_render(args)
     path, payload = record(Path(args.input))
     state = "completed" if payload["completed"] else "NOT completed"
-    return f"pass {state}, {len(payload['files'])} file(s) -> {path}"
+    counts = ", ".join(f"{n} {k}" for k, n in sorted(payload["outcomes"].items()))
+    files = len(payload["files"])
+    return f"pass {state}, {files} file(s), {counts or 'no outcomes'} -> {path}"
 
 
 def main(argv: list[str] | None = None) -> int:
