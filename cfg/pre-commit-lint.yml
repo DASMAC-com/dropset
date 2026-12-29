@@ -569,11 +569,11 @@ repos:
 # both classes needs a second entry and a second full doc build; that cost
 # lands on the merge-queue critical path, which is the throughput metric.
 #
-# On which note: this hook adds roughly one full-workspace doc build to the
-# `lint` job. It is close to pure additive wall-clock — `cargo doc` cannot
-# reuse the `clippy --all-targets` artifacts in the same job, because the
-# two run rustc in different modes. Measure before adding anything else to
-# this entry.
+# On which note: this hook adds roughly one full-workspace doc build, which
+# CI runs as the `Lint (rustdoc)` leg, apart from `Lint (clippy)`. `cargo doc`
+# cannot reuse the `clippy --all-targets` artifacts, because the two run
+# rustc in different modes. Measure before adding anything else to this
+# entry.
 #
 # This job is also the queue's only reach for this gate: `lint.yml` carries
 # no paths-filter and triggers on `pull_request` AND `merge_group`, which is

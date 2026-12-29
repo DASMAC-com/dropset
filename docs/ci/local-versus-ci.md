@@ -215,7 +215,9 @@ the gate with nothing signed or triggered. After the wait, its line carries
 the verdict's decisive fields (counts, failing checks, each failed step's
 next command) and, on a green, a second `--gate-only` read's base freshness
 and fingerprint against the reviewed one, so no verdict-file read or re-diff
-follows. The race's rules there:
+follows. The gate refuses a local `GREEN` whose `sha` is not the head it
+reads after the verdict (in the race, the triggered head too), since a
+verdict settled from CI alone reads no HEAD. The race's rules there:
 
 - **Any red stops both sides.** A local red returns to the session once
   the gate has cancelled every unfinished run on the head, across all
