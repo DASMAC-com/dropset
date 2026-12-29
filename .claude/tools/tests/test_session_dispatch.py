@@ -2239,6 +2239,19 @@ class Architects(unittest.TestCase):
             session_dispatch.live_architects(self.dir, self.pids), {"9", "11"}
         )
 
+    def test_live_issue_numbers_spans_every_role(self):
+        self.record("9", 101)  # an architect
+        self.record("34", 102, tier="helper")  # a chore
+        self.record("2163", 103, tier=None, cls="building")  # a task
+        self.record("56", 104, live=False)
+        with (
+            unittest.mock.patch.object(session_dispatch, "state_dir", lambda: self.dir),
+            unittest.mock.patch.object(
+                session_dispatch, "live_claude_pids", lambda: self.pids
+            ),
+        ):
+            self.assertEqual(session_dispatch.live_issue_numbers(), {"9", "34", "2163"})
+
     def test_the_cap_holds_an_architect_and_names_its_remedy(self):
         self.record("9", 101)
         self.record("11", 102)

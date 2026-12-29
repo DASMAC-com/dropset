@@ -963,5 +963,77 @@ class FetchTests(unittest.TestCase):
         self.assertIn("DROPSET_LINEAR_API_KEY", str(caught.exception))
 
 
+class HeadTests(unittest.TestCase):
+    """The merge's first write moves a Todo survivor back to Backlog."""
+
+    @staticmethod
+    def _row(number, state="Backlog", milestone=None):
+        return {
+            "id": f"uuid-{number}",
+            "identifier": f"ENG-{number}",
+            "number": number,
+            "title": f"T{number}",
+            "state": {"name": state},
+            "projectMilestone": {"name": milestone} if milestone else None,
+        }
+
+    def test_a_todo_survivor_goes_back_to_backlog(self):
+        update = mt.head_update(self._row(1, "Todo"), [self._row(2)], "New", set())
+        self.assertEqual(update, {"title": "New", "state": "Backlog"})
+
+    def test_a_backlog_survivor_is_only_retitled(self):
+        update = mt.head_update(self._row(1), [self._row(2, "Todo")], "New", set())
+        self.assertEqual(update, {"title": "New"})
+
+    def test_a_held_issue_anywhere_in_the_set_refuses_the_merge(self):
+        cases = [
+            (self._row(2, "In Progress"), set(), "ENG-2 is In Progress"),
+            (self._row(2, milestone="Session pending"), set(), "Session pending"),
+            (self._row(2, "Todo"), {"2"}, "ENG-2 has a live session"),
+        ]
+        for folded, live, why in cases:
+            with self.assertRaisesRegex(MergeTasksError, why):
+                mt.head_update(self._row(1, "Todo"), [folded], "New", live)
+
+    def test_an_unreadable_process_table_writes_nothing(self):
+        rows = [self._row(1, "Todo"), self._row(2)]
+        with (
+            mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "key"}),
+            mock.patch.object(mt.board_batch, "linear_project", lambda: "p"),
+            mock.patch.object(
+                mt.board_batch, "fetch_issues_by_number", lambda *a: rows
+            ),
+            mock.patch.object(mt.board_batch, "apply_fields") as apply,
+            mock.patch.object(
+                mt.session_dispatch,
+                "live_issue_numbers",
+                side_effect=mt.machine_load.NoReading("no ps"),
+            ),
+            self.assertRaisesRegex(MergeTasksError, "which sessions are live"),
+        ):
+            run(["mt", "head", "--survivor", "1", "--title", "New", "2"])
+        apply.assert_not_called()
+
+    def test_the_cli_writes_the_move_and_says_so(self):
+        rows = [self._row(1, "Todo"), self._row(2)]
+        out = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "key"}),
+            mock.patch.object(mt.board_batch, "linear_project", lambda: "p"),
+            mock.patch.object(
+                mt.board_batch, "fetch_issues_by_number", lambda *a: rows
+            ),
+            mock.patch.object(mt.board_batch, "apply_fields") as apply,
+            mock.patch.object(mt.session_dispatch, "live_issue_numbers", set),
+            redirect_stdout(out),
+        ):
+            code = run(["mt", "head", "--survivor", "1", "--title", "New", "1", "2"])
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            apply.call_args.args[1], {"ENG-1": {"title": "New", "state": "Backlog"}}
+        )
+        self.assertIn("LEFT TODO ENG-1", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

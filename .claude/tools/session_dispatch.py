@@ -870,6 +870,18 @@ def live_sessions(directory: Path, pids: set[int], role: str) -> set[str]:
     return live
 
 
+def live_issue_numbers() -> set[str]:
+    """The issue numbers holding a live session of any role, by the launch
+    records' pids. A record can precede the Linear state move, so a board write
+    that must not pull an issue from under a session asks here beside its state
+    check. Best effort: a session with no stamped record (one reopened by the
+    resume picker, or not yet started) is not seen. Raises
+    `machine_load.NoReading` when the process table cannot be read."""
+    directory, pids = state_dir(), live_claude_pids()
+    roles = {"task", *_TIER_ROLE.values()}
+    return set().union(*(live_sessions(directory, pids, role) for role in roles))
+
+
 def live_architects(directory: Path, pids: set[int]) -> set[str]:
     """`live_sessions` of the architects (`.tier` reading `advisor`)."""
     return live_sessions(directory, pids, "architect")

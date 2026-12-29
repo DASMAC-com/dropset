@@ -466,11 +466,13 @@ python3 .claude/tools/ratify_staged.py review --pool operator --ids <id>
 - **A priority**: `board_batch.py priorities --updates <file>`,
   `--dry-run` first.
 - **A retoken**: `ratify_staged.py retoken`, `--dry-run` first.
-- **The kills and merges**: every kill cancelled in one guarded
-  `approve --cancel` call, then every reason in one `fields` call
-  built only from the ids it cancelled; a merge only when every id
-  is in the last pool listing, through `merge-tasks`. A refused kill
-  or an out-of-pool merge goes to the scheduler. The steps:
+- **The kills and merges**, Todo rows included, are the curator's
+  writes, never handed to the scheduler: every kill cancelled in one
+  guarded `approve --cancel … --ticked …` call, then every reason in
+  one `fields` call built only from the ids it cancelled; each merge
+  through `merge-tasks`, whose `head` step moves a Todo survivor back
+  to Backlog, to return in the next ask as carried. A refused kill or
+  merge is not executed, and the round's message says why. The steps:
   `docs/conventions/linear-curator.md` → "The curator's branch
   procedures".
 
@@ -478,7 +480,8 @@ python3 .claude/tools/ratify_staged.py review --pool operator --ids <id>
 outcome, never one per move; `ListAgents`, then `SendMessage`), sent in the
 turn the writes land: every Todo
 move, every operator Done, every item handed over as a chore (now
-the scheduler's to dispatch), every cancel, merge and retoken, every
+the scheduler's to dispatch), every cancel, merge and retoken (naming
+a merge survivor that left Todo), every kill or merge refused, every
 edge placed or declined, every Todo priority written with its
 reason, and every hand-over filed with its number. No live
 scheduler: the moves are on the board and nothing waits.

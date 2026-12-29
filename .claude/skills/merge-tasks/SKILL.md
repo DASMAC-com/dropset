@@ -1,6 +1,6 @@
 ---
 name: merge-tasks
-description: Consolidate several Linear issues into one, given their numbers. Folds each non-survivor's body into the lowest-numbered survivor as a labeled # Part section (preserving every Fingerprint), carries a legacy Touches line forward as one consolidated union when the folded bodies have one (the field is retired, so nothing invents one), carries relatedTo append-only while surfacing every inherited blockedBy/blocks as a proposal for the user to approve (blocking is human-curated), applies the Claude: prefix when every issue is meta-work, and cancels the folded issues through the zero-echo field batch. Every write is zero-echo: the survivor's body goes through linear_patch.py and the title, edges and cancels through board_batch.py. Files no collision links — the automated file-overlap machinery is retired. Confirms the plan via AskUserQuestion before any write. The deterministic parsing/assembly lives in the merge_tasks.py tool.
+description: Consolidate several Linear issues into one, given their numbers. Folds each non-survivor's body into the lowest-numbered survivor as a labeled # Part section (preserving every Fingerprint), carries a legacy Touches line forward as one consolidated union when the folded bodies have one (the field is retired, so nothing invents one), carries relatedTo append-only while surfacing every inherited blockedBy/blocks as a proposal for the user to approve (blocking is human-curated), applies the Claude: prefix when every issue is meta-work, and cancels the folded issues through the zero-echo field batch. Every write is zero-echo: title via merge_tasks.py head, body via linear_patch.py, edges and cancels via board_batch.py. Files no collision links — the automated file-overlap machinery is retired. Confirms the plan via AskUserQuestion before any write. The deterministic parsing/assembly lives in the merge_tasks.py tool.
 user-invocable: true
 ---
 
@@ -314,9 +314,21 @@ Offer "yes, merge" (**first**, the recommended default) and
 **5. Write the survivor, then cancel the rest.** On
 approval:
 
-- Update the survivor in three zero-echo writes: the new `title`
-  (`board_batch.py fields --id <survivor> --set title=<title>`), the
-  `relatedTo` union (`board_batch.py edges --related --pairs <file>`, a
+- **First, before any other write**, the new `title` through the tool,
+  naming every issue in the merge:
+
+  ```sh
+  python3 .claude/tools/merge_tasks.py head \
+    --survivor 615 --title <title> 615 622 623 624
+  ```
+
+  A Todo survivor moves back to Backlog in that write (`LEFT TODO`):
+  a fold changes a ratified body, so it reaches Todo again only on the
+  operator's tick; say so in the step-6 report. A refusal (an issue
+  started, closed, `Session pending` or holding a live session) stops
+  the merge with nothing written.
+
+- Then the `relatedTo` union (`board_batch.py edges --related --pairs <file>`, a
   `[{"blocker": "<survivor>", "blocked": "<other>"}]` list), and **only
   the blocking edges the user approved** in step 4, by the same
   `edges --pairs <file>` without `--related`.
@@ -368,7 +380,9 @@ approval:
     --updates <scratch>/cancel.json
   ```
 
-  with `{"<number>": {"state": "Canceled"}}` per non-survivor.
+  with `{"<number>": {"state": "Canceled"}}` per non-survivor. If it fails
+  partway, re-run this call alone: `head` refuses a set holding a canceled
+  issue.
 
   **The `duplicateOf` marker is dropped deliberately.** It is
   not an issue field, so it cannot ride `fields`, and the

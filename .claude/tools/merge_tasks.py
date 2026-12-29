@@ -13,7 +13,8 @@ that have none emits no line at all — which every branch below already handles
 since the field was optional from the start. Do not add a path that manufactures
 globs.
 
-Three subcommands, each printing JSON to stdout:
+Three subcommands write nothing to the board and print JSON to stdout
+(the fourth, ``head``, is described at the end):
 
 * ``plan [--survivor N] TOKEN...`` — parse the issue numbers the user passed
   (bare ``615`` or ``ENG-615``, any case, any order), **dedup** them, and
@@ -70,6 +71,10 @@ Three subcommands, each printing JSON to stdout:
   ``patch_ops_path`` + ``patch_ops_count``. With neither flag, both payloads
   print inline.
 
+``head --survivor N --title T <ids…>`` is the merge's first write: the
+survivor's title and, for a Todo survivor, its move back to Backlog, refused
+while any issue in the set is past Todo, parked for a session or live.
+
 Stdlib only. This is a Python skill-tool under ``.claude/tools/`` — deliberately
 **not** a Cargo workspace member (see ``CLAUDE.md`` → "Skill tooling").
 """
@@ -82,10 +87,13 @@ import os
 import re
 import sys
 
+import board_batch
 import estimate_field
 import grows_field
 import issue_title
 import linear_api
+import machine_load
+import session_dispatch
 
 ENDPOINT = linear_api.ENDPOINT
 
@@ -675,6 +683,54 @@ def fetch(api_key: str, survivor: int, numbers: list[int]) -> dict:
     }
 
 
+def head_update(survivor: dict, folded: list[dict], title: str, live: set) -> dict:
+    """The survivor's first write: its merged title, plus the move back to
+    Backlog when it sits in Todo. A fold changes a ratified body, so the merged
+    issue reaches Todo again only on the operator's tick.
+
+    Refuses the whole merge while any issue in it is outside Backlog and Todo,
+    waits under ``Session pending``, or has a live session."""
+    refused = []
+    for issue in [survivor, *folded]:
+        state = str((issue.get("state") or {}).get("name", ""))
+        milestone = (issue.get("projectMilestone") or {}).get("name")
+        if state.lower() not in ("backlog", "todo"):
+            refused.append(f"{issue['identifier']} is {state}")
+        elif milestone == "Session pending":
+            refused.append(f"{issue['identifier']} is Session pending")
+        elif str(issue["number"]) in live:
+            refused.append(f"{issue['identifier']} has a live session")
+    if refused:
+        raise MergeTasksError(
+            "refusing the merge, nothing written — " + "; ".join(refused)
+        )
+    update = {"title": title}
+    if survivor["state"]["name"].lower() == "todo":
+        update["state"] = "Backlog"
+    return update
+
+
+def write_head(survivor: int, folded: list[int], title: str, dry_run: bool) -> None:
+    """Read the set's current states, then write ``head_update``."""
+    key = board_batch.env_var("DROPSET_LINEAR_API_KEY")
+    numbers = [survivor, *folded]
+    by_number = board_batch.index_by_number(
+        board_batch.fetch_issues_by_number(key, board_batch.linear_project(), numbers)
+    )
+    head, *rest = [board_batch.resolve_issue(str(n), by_number) for n in numbers]
+    try:
+        live = session_dispatch.live_issue_numbers()
+    except machine_load.NoReading as exc:
+        raise MergeTasksError(f"cannot tell which sessions are live: {exc}") from exc
+    update = head_update(head, rest, title, live)
+    board_batch.apply_fields(
+        key, {head["identifier"]: update}, by_number, dry_run=dry_run
+    )
+    if "state" in update:
+        verb = "WOULD LEAVE" if dry_run else "LEFT"
+        print(f"{verb} TODO {head['identifier']} | back to Backlog for review")
+
+
 def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="merge_tasks.py")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -707,7 +763,24 @@ def run(argv: list[str]) -> int:
         help="write the patch ops JSON here and keep it out of stdout",
     )
 
+    p_head = sub.add_parser(
+        "head",
+        help="the merge's first write: the survivor's title, and its move from "
+        "Todo back to Backlog",
+    )
+    p_head.add_argument("--survivor", type=int, required=True)
+    p_head.add_argument("--title", required=True)
+    p_head.add_argument("--dry-run", action="store_true")
+    p_head.add_argument("tokens", nargs="+", help="the issues in the merge")
+
     args = parser.parse_args(argv[1:])
+
+    if args.cmd == "head":
+        folded = sorted({parse_token(t) for t in args.tokens} - {args.survivor})
+        if not folded:
+            raise MergeTasksError("head needs at least one issue folding in")
+        write_head(args.survivor, folded, args.title, args.dry_run)
+        return 0
 
     if args.cmd == "plan":
         result = plan(args.tokens, args.survivor)
@@ -764,7 +837,7 @@ def run(argv: list[str]) -> int:
 def main() -> int:
     try:
         return run(sys.argv)
-    except MergeTasksError as e:
+    except (MergeTasksError, board_batch.BoardBatchError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 

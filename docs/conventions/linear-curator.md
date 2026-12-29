@@ -186,12 +186,12 @@ below).
 The curator writes nothing else on its own: no edge, kill or merge the operator
 did not tick (see `linear-filing.md` → "Blocking relations"), bar a mid-flight
 split's re-point, no other milestone beyond its own mark, no token change the
-operator did not tick (bar `approve --chore` on a `chore` comment), no
-task it was not handed, no other issue's state or body beyond the fold and a
-hand-over. It messages the scheduler, one message per round, every Todo move,
-Done, cancel, merge, retoken, edge placed or declined, Todo priority written and
-hand-over filed with its number — Backlog priority writes are not messaged — and
-hands it any kill or merge that reaches outside the pool.
+operator did not tick (bar `approve --chore` on a `chore` comment), no task it
+was not handed, no other issue's state or body beyond the fold, a hand-over and
+a ticked kill or merge. It messages the scheduler, one message per round, every
+Todo move, Done, cancel, merge, retoken, edge placed or declined, Todo priority
+written and hand-over filed with its number — Backlog priority writes are not
+messaged.
 
 **The curator is live whenever the scheduler is.** The scheduler checks
 for it at the start trigger and before any proposal, and reopens it
@@ -287,6 +287,11 @@ scheduler write; those notes are the only check, so the curator's close-out
 sees how often a pinch happened.
 
 ### The curator's branch procedures
+
+A ticked kill or merge of a Todo row is the curator's write, through the guarded
+cancel and `merge-tasks`; the scheduler is told the outcome in the round's one
+message and is never handed the write. A Todo merge survivor goes back to
+Backlog first, to be ticked again.
 
 The steps for a ticked kill or merge, a handed task, a mid-flight split,
 rebase adjudication and the architecture
