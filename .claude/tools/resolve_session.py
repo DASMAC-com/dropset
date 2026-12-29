@@ -132,7 +132,7 @@ def slugify(path: Path) -> str:
 
 #: The prefixes an issue-keyed worktree was created under before the bare-number
 #: rename — `eng-` for `task` and the retired issue-keyed `explore`, `ceo-`
-#: for `architect`, `exp-` for an older explore. Mirrors `_dropset_worktree_of` in
+#: for `plan`, `exp-` for an older explore. Mirrors `_dropset_worktree_of` in
 #: `.claude/shell/init.zsh`.
 LEGACY_PREFIXES = ("eng-", "ceo-", "exp-")
 
@@ -522,7 +522,7 @@ def daily_session_id(kind: str, date: str, cycle: int = 0) -> str:
     since that is what actually names the session at launch. The full date is in
     it so `schedule-18` in August and `schedule-18` in September cannot collide — the
     display name is day-only by operator choice, and this id is what
-    disambiguates. An `architect` session deliberately uses a *topic* seed with no
+    disambiguates. A `plan` session deliberately uses a *topic* seed with no
     date, because it is meant to be resumed days later.
 
     A **cycled** scheduler session (the `schedule` skill's "Cycling") appends
@@ -544,7 +544,7 @@ def daily_session_id(kind: str, date: str, cycle: int = 0) -> str:
             f"{', '.join(DAILY_KINDS)} by day and {', '.join(TOPIC_KINDS)} by "
             f"issue number. Any string would hash to a well-formed id "
             f"naming no session, so this refuses rather than guessing. (An "
-            f"`architect` session is seeded by topic, not by day, and has no "
+            f"`plan` session is seeded by topic, not by day, and has no "
             f"daily id.)"
         )
     if not _DAILY_DATE_RE.match(date):

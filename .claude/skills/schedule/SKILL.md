@@ -402,8 +402,8 @@ It admits one verb per fresh reading, under a machine-wide lock and
 a reservation ledger shared with `fleet go`. It prints each
 `verb -> tty` line as the tab opens, a `held` line per verb the
 machine refused (a hold on the total also names the **finished**
-sessions: idle tab, issue In Review or Done; a hold on the architects'
-cap, `architects (N of C)`, names the finished architects), then a
+sessions: idle tab, issue In Review or Done; a hold on the plan agents'
+cap, `plans (N of C)`, names the finished plan agents), then a
 roll-call of open sessions — the confirmation to relay. **Only one dispatch call
 is in flight at a time**: the tool refuses a second `--wait` form
 while one is open, and only serializes a plain dispatch, so the
@@ -420,7 +420,7 @@ python3 .claude/tools/session_dispatch.py --wait 30 issue 1234
 issue token"): `issue 1234` on a `[Chore/Bedrock]` title launches a
 chore on Bedrock, the role and substrate read from the token. The
 dispatcher reads that token before it admits (a task builds, an
-architect is free, a chore is as its body says), and **refuses the
+plan is free, a chore is as its body says), and **refuses the
 batch** on a title with no token, an `[Operator]` mark (leading or
 after a launch token), or one Linear cannot read — a reopen of a
 recorded session excepted, which reads no title. A bare title is
@@ -454,12 +454,12 @@ in [`filing.md`](filing.md).
   `fleet down` listing. The turn count is the cost; there is no
   broadcast tool, and typing into tabs is ruled out (it lands as
   operator input and can clobber a half-typed prompt).
-- **An `architect` kick-off is this fixed text, never a
+- **A plan agent kick-off is this fixed text, never a
   paraphrase:** "Two stages: agree the spec and file nothing,
   then run `ratify-staged`; open your handoff with the task list
   and where it stands." Never call either stage optional. A
   handoff lacking that line is unratified. The dispatch gate is
-  unchanged (state Todo plus unblocked); an architect's Todo
+  unchanged (state Todo plus unblocked); a plan agent's Todo
   moves are its `ratify-staged` batch.
 
 **6. Write back — checkpoint notes under `In-session notes`,

@@ -2,7 +2,7 @@
 # cspell:word autojunk
 """Check that a spec's open-items index and its inline markers agree.
 
-The architect process marks every open item in a spec file with
+The plan process marks every open item in a spec file with
 ``NEEDS-CONFIRM`` or ``NEEDS-FEEDBACK`` **inline**, where the input is
 wanted, and lists them in an index at the top. **Both halves are needed**:
 the operator reads the file in an editor and jumps from marker to marker, so
@@ -75,7 +75,7 @@ unreadable spec or a missing snapshot.
 (git-ignored, kept with the worktree), else the spec's own directory outside
 any worktree. A session scratchpad is cleared, and its path changes, across an
 overnight park, which left the first resume with nothing to diff against
-(three architect sessions rebuilt a lost snapshot); the worktree's scratch
+(three plan sessions rebuilt a lost snapshot); the worktree's scratch
 survives the park. A snapshot the earlier beside-the-spec default wrote is
 still read while no scratch one exists.
 

@@ -1,5 +1,5 @@
 """Tests for the bootstrap contents, the later Planning reads and the
-architect rounds (`boot_figures.py`), fed through the real aggregator."""
+plan rounds (`boot_figures.py`), fed through the real aggregator."""
 
 from __future__ import annotations
 
@@ -168,7 +168,7 @@ class PlanSessionRounds(unittest.TestCase):
         return out
 
     def test_three_folds_are_three_rounds_with_their_turns(self):
-        got = aggregate(BOOT + self.folds(3))["architect"]
+        got = aggregate(BOOT + self.folds(3))["plan"]
         rounds = got["rounds"]
         self.assertEqual(len(rounds), 3)
         self.assertEqual([r["turns"] for r in rounds], [2, 2, 2])
@@ -184,14 +184,14 @@ class PlanSessionRounds(unittest.TestCase):
             ),
             result("f0", "error: cannot fold s.md"),
         ]
-        self.assertIsNone(aggregate(BOOT + bare)["architect"])
+        self.assertIsNone(aggregate(BOOT + bare)["plan"])
 
     def test_tasks_filed_are_the_create_calls(self):
         creates = [
             assistant("c1", use("n1", "Bash", command="linear_issue.py create --f a")),
             assistant("c2", use("n2", "Bash", command="linear_issue.py create --f b")),
         ]
-        got = aggregate(BOOT + self.folds(1) + creates)["architect"]
+        got = aggregate(BOOT + self.folds(1) + creates)["plan"]
         self.assertEqual(got["tasks"], 2)
 
     def test_the_digest_record_prices_each_round(self):
@@ -207,11 +207,11 @@ class PlanSessionRounds(unittest.TestCase):
             )
 
         with mock.patch.object(sd, "price", tokens_priced):
-            record = sd.architect_record(report)
+            record = sd.plan_record(report)
         self.assertEqual([r["turns"] for r in record["rounds"]], [2, 2, 2])
         # Each turn bills 10 + 1000 + 10 tokens.
         self.assertEqual([r["cost"] for r in record["rounds"]], [2040.0] * 3)
-        self.assertIsNone(sd.architect_record({"boot_figures": aggregate(BOOT)}))
+        self.assertIsNone(sd.plan_record({"boot_figures": aggregate(BOOT)}))
 
 
 class Anchoring(unittest.TestCase):
@@ -235,7 +235,7 @@ class Anchoring(unittest.TestCase):
         ]
         got = aggregate(BOOT + mention)
         self.assertEqual(got["planning_after"], 1)
-        self.assertIsNone(got["architect"])
+        self.assertIsNone(got["plan"])
         self.assertEqual(
             bf.classify("Bash", {"command": "git diff planning_doc.py"}), "other"
         )

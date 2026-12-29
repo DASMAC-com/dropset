@@ -170,7 +170,7 @@ def title_token(verb: str | None, substrate: str | None) -> str:
     """
     if verb is None and substrate is None:
         return DEFAULT_TOKEN
-    canon_verb = TOKEN_VERBS.get((verb or "").strip().lower())
+    canon_verb = TOKEN_VERBS.get(issue_title.canon_verb((verb or "").strip()))
     if verb is not None and canon_verb is None:
         raise LinearIssueError(
             f"unknown --verb {verb!r} — have: {', '.join(TOKEN_VERBS.values())}"
@@ -274,8 +274,8 @@ def append_body(api_key: str, identifier: str, text: str, *, dry_run: bool) -> s
     )
 
 
-#: The architect's one durable spec copy is the body section between these two
-#: lines. Measured: architects appended each whole draft to the body and then
+#: The plan agent's one durable spec copy is the body section between these two
+#: lines. Measured: plans appended each whole draft to the body and then
 #: posted the agreed spec as a comment, leaving two or three stale copies
 #: (one body grew to 74k), every one paid again on each later read or echo.
 SPEC_HEADING = "# Design spec"
@@ -712,7 +712,7 @@ def spill_comments(
     holds are spilled (all of them when it is absent), and the file then
     advances to the newest comment seen: a round's read-back of an unchanged
     thread prints ``no new comments`` and leaves ``out`` alone. An
-    architect spec loop keeps it beside the spec's round counter
+    plan spec loop keeps it beside the spec's round counter
     (``<scratch>/<spec>.seen``).
 
     With ``grep``, the line is followed by the paragraphs matching it (see
@@ -1057,7 +1057,7 @@ CURATOR_REMINDER = (
 PARKING_MILESTONE = "Session pending"
 
 #: The role a plan session's launch records (`session_dispatch.recorded_role`).
-PLAN_ROLE = "architect"
+PLAN_ROLE = "plan"
 
 
 def filing_role(cwd: str | None = None) -> str | None:
@@ -1631,7 +1631,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     create.add_argument(
         "--verb",
         default=None,
-        help="title-token verb: task, chore, architect, operator",
+        help="title-token verb: task, chore, plan, operator",
     )
     create.add_argument(
         "--substrate",

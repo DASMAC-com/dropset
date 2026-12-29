@@ -1217,7 +1217,7 @@ _dropset_rate_warn() {
 # every reopen after it — the "still works, so nobody notices" slip.
 #
 # The caller computes the id, so one core serves every key: `schedule` keys on the
-# day (`_dropset_daily_sid`, inside its cycle loop); `architect` keys
+# day (`_dropset_daily_sid`, inside its cycle loop); `plan` keys
 # on its ISSUE, because a design thread outlives a day and resuming it tomorrow is
 # the whole point. Everything below the id — the idempotency, the model pin
 # riding both branches, the permission mode — is identical for both, and the
@@ -1359,7 +1359,7 @@ _dropset_claude() {
 # Internal: THE MCP SERVER SET a launch passes, left in `reply` as the strict
 # pair (`--strict-mcp-config --mcp-config <set file>`). $1 the launch role —
 # `_dropset_mcp_role`, which every launch entry sets in dynamic scope (`task`,
-# `chore`, `architect`, `schedule`, `curate`, `audit`) — and $2 the session
+# `chore`, `plan`, `schedule`, `curate`, `audit`) — and $2 the session
 # key the set file is named for. `mcp_server_set.py write` resolves the set
 # (the role's empty default, joined with the issue body's and the session
 # record's names) and writes the file; its `check` is the
@@ -1825,7 +1825,7 @@ _dropset_iterm_attend() {
 # Internal: a deterministic per-TOPIC session UUID, seeded by kind + topic.
 #
 # Deliberately no date in the seed, which is the one substantive difference from
-# `_dropset_daily_sid`: an architect session is a long-horizon thread that is meant to
+# `_dropset_daily_sid`: a plan session is a long-horizon thread that is meant to
 # be resumed days later. Putting the date in would silently start a fresh
 # conversation each day and lose the thread — the exact failure the verb
 # exists to prevent.
@@ -1841,12 +1841,25 @@ _dropset_topic_sid() {
     "${raw:0:8}-${raw:8:4}-${raw:12:4}-${raw:16:4}-${raw:20:12}"
 }
 
+# Internal: the session id of the plan thread on issue $1. A thread created
+# under the retired `architect` seed keeps its id: that one is taken when it has
+# a transcript and the new seed has none. REMOVE-ALIAS(ENG-2989)
+_dropset_plan_sid() {
+  local sid old
+  sid="$(_dropset_topic_sid plan "$1")"
+  if ! _dropset_session_exists "$sid"; then
+    old="$(_dropset_topic_sid architect "$1")"
+    _dropset_session_exists "$old" && sid="$old"
+  fi
+  print -r -- "$sid"
+}
+
 # ---------------------------------------------------------------------------
 # Substrate: which provider a session runs against.
 #
 # THE RULE IS CAPABILITY, NOT ATTENDANCE. A session runs on Bedrock unless it
 # needs something Bedrock lacks — web search or deep research (web fetch works
-# there, measured 2026-10-23) — or it is a Claude subscription session by role (`architect`).
+# there, measured 2026-10-23) — or it is a Claude subscription session by role (`plan`).
 # `schedule` left the subscription by default for pricing: a base-repo scheduler session on
 # the subscription gets only a figure at Bedrock rates, never a billed one, and
 # `schedule anthropic` remains the way back.
@@ -1861,7 +1874,7 @@ _dropset_topic_sid() {
 # ---------------------------------------------------------------------------
 # Model tiers: which model a verb launches, named by ROLE, never by model.
 #
-#   ADVISOR      issue <n>, architect            substrate: the token's
+#   ADVISOR      issue <n>, plan            substrate: the token's
 #                (a board role's tier and default substrate: `tier.<role>`,
 #                `substrate.<role>` in the dev config)
 #   EXECUTOR     issue <n>, task                 substrate: the token's
@@ -1968,7 +1981,7 @@ _dropset_tag_of() {
 #
 # The bare tag first, then the spellings worktrees were created under before
 # the bare-number rename — `eng-<n>` for `task` and issue-keyed `explore`,
-# `ceo-<n>` for an `architect` launched with a numeric topic, `exp-<n>` for an
+# `ceo-<n>` for a `plan` launched with a numeric topic, `exp-<n>` for an
 # older explore. Those directories are grandfathered rather than moved: an
 # in-flight session's transcript stamps its cwd into the old path, so renaming
 # the directory would orphan the conversation. This lookup is the compatibility
@@ -2000,7 +2013,7 @@ _dropset_launch_dir() {
 
 # Internal: pre-create an issue-keyed worktree on its `eng-<n>` branch, before
 # `claude -w <n>` runs. ONE SCHEME FOR EVERY VERB THAT TAKES A WORKTREE — `task`
-# and `architect` alike: the directory is the bare number and the
+# and `plan` alike: the directory is the bare number and the
 # branch is `eng-<n>` (operator ruling, 2026-10-20). The CLI has no flag to
 # choose the branch and names it `worktree-<n>`, which only `init-pr` ever
 # renamed, so a read-only session's branch read differently from a task's. But
@@ -2072,7 +2085,7 @@ _dropset_tier() {
   local src="the $tier substrate" models_advisor models_executor models_helper
   case "$tier" in
     # A daily verb's substrate is its word (default `substrate.<role>`) and an
-    # architect's its issue token's, handed in as the override on every launch
+    # plan's its issue token's, handed in as the override on every launch
     # and reopen; only `models` passes none.
     advisor)
       _dropset_cfg models.advisor || return 1
@@ -2138,7 +2151,7 @@ _dropset_substrate_enter() {
 
 # Record the substrate a session launched on, keyed by worktree tag.
 #
-# Every call site (the task, architect and chore starts) passes a worktree
+# Every call site (the task, plan and chore starts) passes a worktree
 # tag. The per-SESSION record beside it is `_dropset_session_mark`'s: one tag can
 # hold several sessions on different substrates, and a base-repo session
 # (`schedule`) has no tag at all.
@@ -2268,13 +2281,13 @@ _dropset_substrate_read() {
 # Which tier an `issue <n>` reopen re-pins. Prints `executor`, `advisor` or
 # `helper`.
 #
-# A `<key>.tier` file reading `advisor` or `helper` wins: the architect and
+# A `<key>.tier` file reading `advisor` or `helper` wins: the plan agent and
 # chore launches write one beside their substrate marker, so an
-# `[Architect/Bedrock]` thread reopens on Bedrock AND on the advisor model, and
+# `[Plan/Bedrock]` thread reopens on Bedrock AND on the advisor model, and
 # a chore on the helper model. Otherwise a marker's PRESENCE is the tier record —
 # present means an executor session (a task launch, which clears any `.tier` it
 # finds), absent means an advisor session that wrote no marker (an older
-# advisor launch, or an architect in a tree it may not mark). The pruner (`prune_worktrees.tier_of`) reads the same files but treats absent as
+# advisor launch, or a plan agent in a tree it may not mark). The pruner (`prune_worktrees.tier_of`) reads the same files but treats absent as
 # unknown: it is the destructive side.
 # The tier lives in its own file because session_metrics.py reads the marker
 # as one bare word, so a second field in it would break that reader.
@@ -2733,12 +2746,12 @@ unfunction task chore architect 2>/dev/null
 # <n>, its role and substrate read from the title's issue token
 # (`[<Verb>/<Substrate>]`, docs/conventions/linear-automation.md → "The issue
 # token"). It is the only typed verb for an issue-keyed session: the task,
-# chore and architect launches are the internal `_dropset_<role>_start` functions it
+# chore and plan launches are the internal `_dropset_<role>_start` functions it
 # calls, and `fleet go` and the dispatcher type `issue <n>` too.
 #
 # Idempotent. A launch already recorded for the number — its substrate marker
 # exists, and the session it names is found — reopens on its recorded tier and
-# substrate with no title read (an architect and a chore by their computed id,
+# substrate with no title read (a plan agent and a chore by their computed id,
 # a task through the resolver), so a title edited since is ignored, a number
 # whose marker another role wrote reopens THAT session rather than starting a
 # second role, and an unreachable Linear never blocks a reopen. A stale marker
@@ -2762,7 +2775,7 @@ unfunction task chore architect 2>/dev/null
 #
 # THE KIND MARKER. At its one launch point, fresh or reopen, the verb marks
 # the tab with the role it resolved (`_dropset_issue_mark`: `dropset_role` set to
-# `task`, `chore` or `architect`, with the promotion cap beside it), which
+# `task`, `chore` or `plan`, with the promotion cap beside it), which
 # `iterm-reorder.py` sorts a waiting tab by; the `always` block clears both on
 # every way out. Independent of `iterm.board_tabs_last`, which governs
 # only the board roles' marker.
@@ -2830,7 +2843,7 @@ _dropset_issue_launch() {
     if (( recorded == 0 )); then
       case "$(_dropset_resume_tier "$key")" in
         helper) role=chore ;;
-        advisor) role=architect ;;
+        advisor) role=plan ;;
         *) role=task ;;
       esac
       # A task's record sits under its marker key (a legacy `eng-<n>` one
@@ -2839,15 +2852,15 @@ _dropset_issue_launch() {
       [[ "$role" == task ]] && record_key="$key"
       _dropset_mcp_record "$record_key" "$role" "${_dropset_mcp_edits[@]}" || return 1
       print -r -- "$tag: $role on $(_dropset_substrate_read "$key") (reopen)"
-      # An architect reopens by its computed id, the way a chore does inside
+      # A plan agent reopens by its computed id, the way a chore does inside
       # `_dropset_task_resume`: its worktree is temporary, and a pruned one would
       # send the resolver's route to a picker. The recorded substrate is
       # passed explicitly, read through `key` (a legacy `eng-` marker
       # included), so the line printed is the one entered; the session
       # existing, the start reads no title and runs no check.
       _dropset_issue_mark "$role"
-      if [[ "$role" == architect ]]; then
-        _dropset_architect_start "$tag" "$(_dropset_substrate_read "$key")"
+      if [[ "$role" == plan ]]; then
+        _dropset_plan_start "$tag" "$(_dropset_substrate_read "$key")"
       else
         _dropset_task_resume "$tag"
       fi
@@ -2858,7 +2871,7 @@ _dropset_issue_launch() {
   local -a words=(${=REPLY})
   role="$words[1]" substrate="$words[2]"
   case "$role" in
-    task|chore|architect) ;;
+    task|chore|plan) ;;
     *)
       print -ru2 -- "issue: the title guard named no launch role ('$REPLY')"
       return 1
@@ -2892,7 +2905,7 @@ _dropset_issue_launch() {
 }
 
 # Internal: does the session marker $2 records for tag $1 still exist? A
-# chore's or an architect's session id is computed (`_dropset_topic_sid`), so its
+# chore's or a plan agent's session id is computed (`_dropset_topic_sid`), so its
 # transcript is looked for directly, worktree or none; a task asks the
 # resolver `_dropset_task_resume` uses, whose `picker` verdict means nothing
 # resolved.
@@ -2904,7 +2917,7 @@ _dropset_issue_recorded() {
       return
       ;;
     advisor)
-      _dropset_session_exists "$(_dropset_topic_sid architect "$1")"
+      _dropset_session_exists "$(_dropset_plan_sid "$1")"
       return
       ;;
   esac
@@ -2926,7 +2939,7 @@ _dropset_issue_line() {
   REPLY=''
   # A timed-out read has already said NOT launching and signed out.
   _dropset_secrets || return 1
-  line="$(python3 "$_DROPSET_REPO/.claude/tools/verb_check.py" "$1")"
+  line="$(python3 "$_DROPSET_REPO/.claude/tools/verb_check.py" --plan-word "$1")"
   [[ $? -eq 0 && -n "$line" ]] || return 1
   REPLY="$line"
 }
@@ -3046,7 +3059,7 @@ _dropset_task_resume() {
 
   # Re-pin the MODEL from the tier table as well as re-exporting the substrate,
   # BEFORE moving the shell. The tier comes from the `.tier` file, or else the
-  # marker's presence (see `_dropset_resume_tier`), so an architect session comes
+  # marker's presence (see `_dropset_resume_tier`), so a plan session comes
   # back on the advisor model rather than the saved default; the substrate is the one the
   # session recorded, not today's config, so a resume never switches provider
   # mid-conversation. Order matters: either step can refuse, and resolving
@@ -3065,7 +3078,7 @@ _dropset_task_resume() {
   # `tier.task.*` keys, so a flip reaches new launches only.
   local tier="$(_dropset_resume_tier "$key")"
   [[ "$tier" == executor ]] && tier="$(_dropset_task_tier_read "$key")"
-  # An architect tree resumed here (advisor) keeps the executor for sub-agents.
+  # A plan tree resumed here (advisor) keeps the executor for sub-agents.
   local _dropset_subagent_inherit=''
   [[ "$tier" != advisor ]] && _dropset_subagent_inherit=yes
   { read -r model; read -r substrate; } <<< \
@@ -3221,7 +3234,7 @@ _dropset_prelaunch_notes() {
 # tier.
 #
 # The gap it fills: a task is the executor tier plus a bootstrap PR, an
-# architect is the advisor tier, and nothing was both cheap and PR-less. The
+# plan is the advisor tier, and nothing was both cheap and PR-less. The
 # session is READ-ONLY toward the repo, files anything repo-bound as a
 # follow-up task, and goes to In Review at handoff, Done only on the operator's
 # word.
@@ -3324,9 +3337,9 @@ _dropset_daily_cycle() {
 #     under the launcher's region, which is the region the session uses.
 #     It and `dev`'s pre-launch are the only AWS-gated launches, now
 #     `housekeeping` is retired.
-#     `architect` is deliberately NOT gated — it argues design rather than
+#     `plan` is deliberately NOT gated — it argues design rather than
 #     reading cost data, and an interactive login is a poor thing to stand
-#     between the operator and a design thought. Add it only if an architect
+#     between the operator and a design thought. Add it only if a plan agent
 #     session is actually found wanting one.
 #   * The 1Password sign-in. `_dropset_op_gate` refuses `dev`, `schedule`, `curate`
 #     and `audit` with a one-line recovery when the CLI cannot read, before any
@@ -3912,8 +3925,8 @@ fi
 # aliases once no such session is live.
 analyze() { audit "$@"; }
 
-# THE ARCHITECT LAUNCH, start OR reopen, on one design thread — the CEO hat,
-# reached through `issue <n>` on an `[Architect/<Substrate>]` title. Same tier
+# THE PLAN LAUNCH, start OR reopen, on one design thread — the CEO hat,
+# reached through `issue <n>` on an `[Plan/<Substrate>]` title. Same tier
 # as `schedule` and the same idempotency; a different job.
 #
 # Keyed on the thread's GOVERNING ISSUE NUMBER (operator direction — there is
@@ -3963,13 +3976,13 @@ analyze() { audit "$@"; }
 # no longer holds the worktree back; only a commit of its own does.
 #
 # Internal: $1 the issue number, $2 the substrate — the title's on a new
-# launch, the recorded one on a reopen (`issue` reopens an architect here, by
+# launch, the recorded one on a reopen (`issue` reopens a plan agent here, by
 # its computed id, so a pruned worktree never sends it to a picker).
-_dropset_architect_start() {
-  local tag model substrate _dropset_mcp_role=architect
+_dropset_plan_start() {
+  local tag model substrate _dropset_mcp_role=plan
   tag="$(_dropset_tag_of "$1")"
   if [[ "$tag" != <-> || "$tag" == 0 || -z "$2" ]]; then
-    print -u2 'issue: an architect launch takes the governing issue number' \
+    print -u2 'issue: a plan launch takes the governing issue number' \
       "and its substrate — launch it with \`issue <n>\`"
     return 1
   fi
@@ -3991,8 +4004,8 @@ _dropset_architect_start() {
   # Written even for a tree left unmarked: no verb or pruner reads it.
   _dropset_ran_tier_write "$tag" "$tier"
   local _dropset_class_key="$tag" _dropset_class=free
-  _dropset_session "$(_dropset_topic_sid architect "$tag")" \
-    "$tag" "/architect ENG-$tag" "$model" "$(_dropset_launch_dir "$tag")"
+  _dropset_session "$(_dropset_plan_sid "$tag")" \
+    "$tag" "/plan ENG-$tag" "$model" "$(_dropset_launch_dir "$tag")"
 }
 
 # Resume the whole FLEET: one iTerm tab per in-flight Linear issue, each with

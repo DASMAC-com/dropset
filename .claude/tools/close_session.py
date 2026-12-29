@@ -36,7 +36,7 @@ Usage (run from inside the worktree being closed):
     python3 .claude/tools/close_session.py --end
 
 ``--state`` is required (unless ``--park``) and never guessed: an
-implementation session closes to Done, an ``architect`` session hands off at In Review. The issue
+implementation session closes to Done, an ``plan`` session hands off at In Review. The issue
 is read from an ``eng-###`` or ``worktree-###`` branch; any other branch (a
 pre-rename ``worktree-ceo-…``) must pass ``--issue``. ``--keep-worktree`` is the report-only ending — the same gates
 and state write, with the removal left to the operator. It is **required** for
@@ -138,13 +138,13 @@ Every gate runs **before** any write, and each fails closed:
 
 * the tree is clean and every commit is pushed — the pruner's own
   :func:`prune_worktrees.unsafe_reason`, except that a branch with no upstream
-  passes when it carries nothing beyond ``origin/main`` (an architect worktree
+  passes when it carries nothing beyond ``origin/main`` (a plan worktree
   never pushes) or when HEAD is the recorded head of its merged PR (a
   squash-merged branch whose remote was deleted on merge and pruned). One
   more carve-out, in every mode: an **advisor-tier** worktree (its recorded
   ``.tier`` marker, ``prune_worktrees.tier_of``) whose only uncommitted
   changes are untracked files at its root — the spec file a read-only
-  ``architect`` session never commits — is admitted, the files
+  ``plan`` session never commits — is admitted, the files
   named in ``admitted``, provided the issue says where the spec lives in
   Linear: the resume brief on a park, any body paragraph on any other
   state. A removing (Done / Canceled) close then deletes those files by
@@ -280,7 +280,7 @@ BRIEF_RE = re.compile(r"resume brief", re.IGNORECASE)
 # Where an admitted spec file's durable copy lives: the text must mention the
 # spec and one of these Linear homes (a mention rewritten to a linear.app link
 # still reads as `linear`).
-# Five architect sessions were refused for natural wordings ("this issue's
+# Five plan sessions were refused for natural wordings ("this issue's
 # body", "the Design spec section of this issue"), three reading this source
 # to learn the words, so the issue-body forms are spelled several ways and the
 # refusal lists the canonical ones (SPEC_HOME_FORMS). "this issue" needs a
@@ -1663,7 +1663,7 @@ def last_step(
 
 
 def session_role(result: dict) -> str | None:
-    """The ending session's role (``task``, ``chore``, ``architect``) from the
+    """The ending session's role (``task``, ``chore``, ``plan``) from the
     launch's recorded marker, ``None`` when none is recorded (a daily verb,
     an unreadable marker): the log line never blocks on it."""
     match = re.fullmatch(r"ENG-(\d+)", str(result.get("issue") or ""), re.IGNORECASE)

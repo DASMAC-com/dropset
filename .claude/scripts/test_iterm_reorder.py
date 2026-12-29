@@ -112,12 +112,12 @@ class TheOrder(_QueueCase):
             view("schedule", role=ir.SCHEDULE_ROLE),
             view("audit", role=ir.AUDIT_ROLE),
             view("rest", kind="task"),
-            view("design", "green", kind="architect"),
+            view("design", "green", kind="plan"),
             view("executor", "green", kind="task"),
             view("chore", "green", kind="chore"),
             view("closed", "green", kind="task", closed=True),
             view("board", "green", role=ir.CURATE_ROLE),
-            view("yellow", "yellow", kind="architect"),
+            view("yellow", "yellow", kind="plan"),
         ]
         self.assertEqual(
             self.step(tabs),
@@ -137,7 +137,7 @@ class TheOrder(_QueueCase):
 
     def test_yellow_runs_board_chores_executors_designs(self):
         tabs = [
-            view("design", "yellow", kind="architect"),
+            view("design", "yellow", kind="plan"),
             view("task", "yellow", kind="task"),
             view("chore", "yellow", kind="chore"),
             view("board", "yellow", role=ir.SCHEDULE_ROLE),
@@ -147,7 +147,7 @@ class TheOrder(_QueueCase):
     def test_a_yellow_design_sits_left_of_a_green_board_tab(self):
         tabs = [view("board", "green", role=ir.SCHEDULE_ROLE)]
         self.step(tabs)
-        tabs.append(view("design", "yellow", kind="architect"))
+        tabs.append(view("design", "yellow", kind="plan"))
         self.assertEqual(self.step(tabs), ["design", "board"])
 
     def test_a_waiting_auditor_queues_with_the_chores(self):
@@ -160,7 +160,7 @@ class TheOrder(_QueueCase):
     def test_an_unknown_kind_waits_as_an_executor(self):
         # A tab opened before the marker, a plain client, the startup tab.
         tabs = [
-            view("design", "green", kind="architect"),
+            view("design", "green", kind="plan"),
             view("unknown", "green"),
             view("startup", "green", kind="startup"),
             view("chore", "green", kind="chore"),
@@ -306,7 +306,7 @@ class Seniority(_QueueCase):
 class Promotion(_QueueCase):
     def test_a_green_tab_past_its_cap_is_promoted(self):
         tabs = [
-            view("A", "green", kind="architect", cap=60),
+            view("A", "green", kind="plan", cap=60),
             view("B", "green", kind="chore"),
         ]
         self.assertEqual(self.step(tabs), ["B", "A"])
@@ -314,14 +314,14 @@ class Promotion(_QueueCase):
         self.assertEqual(self.step(tabs, advance=61), ["A", "B"])
 
     def test_no_cap_never_promotes(self):
-        tabs = [view("A", "green", kind="architect"), view("B", "green", kind="chore")]
+        tabs = [view("A", "green", kind="plan"), view("B", "green", kind="chore")]
         self.step(tabs)
         self.answer()
         self.assertEqual(self.step(tabs, advance=100), ["B", "A"])
 
     def test_the_clock_stands_while_the_operator_is_away(self):
         tabs = [
-            view("A", "green", kind="architect", cap=60),
+            view("A", "green", kind="plan", cap=60),
             view("B", "green", kind="chore"),
         ]
         self.step(tabs)
@@ -331,7 +331,7 @@ class Promotion(_QueueCase):
 
     def test_the_clock_stops_two_minutes_after_the_last_answer(self):
         tabs = [
-            view("A", "green", kind="architect", cap=180),
+            view("A", "green", kind="plan", cap=180),
             view("B", "green", kind="chore"),
         ]
         self.step(tabs)
@@ -445,7 +445,7 @@ class OperatorPresence(_QueueCase):
 
     def test_an_automated_wake_up_does_not_renew_presence(self):
         tabs = [
-            view("A", "green", kind="architect", cap=60),
+            view("A", "green", kind="plan", cap=60),
             view("W", "green", kind="task"),
         ]
         self.step(tabs)
@@ -459,7 +459,7 @@ class OperatorPresence(_QueueCase):
         self.assertEqual(self.queue.group(tabs[0], self.queue.held["A"])[0], "designs")
 
     def test_the_stamp_renews_presence(self):
-        tabs = [view("A", "green", kind="architect", cap=60)]
+        tabs = [view("A", "green", kind="plan", cap=60)]
         self.step(tabs)
         self.queue.note_answer(self.now)
         self.step(tabs, advance=61)
@@ -545,7 +545,7 @@ class TabMarkers(unittest.TestCase):
         return asyncio.run(ir._tab_markers(tab))
 
     def test_a_split_tab_takes_its_first_worker_kind(self):
-        tab = _FakeTab("S", "/dev/ttys1", "architect", panes=("task", "chore"))
+        tab = _FakeTab("S", "/dev/ttys1", "plan", panes=("task", "chore"))
         self.assertEqual(self.markers(tab), (None, "chore", None))
 
     def test_a_daily_role_wins_over_a_worker_kind(self):

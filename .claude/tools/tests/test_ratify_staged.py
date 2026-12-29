@@ -1523,8 +1523,8 @@ class RetokenTests(unittest.TestCase):
     def test_a_partial_change_keeps_every_part_it_does_not_name(self):
         title = "[Chore/Anthropic] [Operator] Claude: Map the feeds"
         self.assertEqual(
-            self._title(title, verb="architect"),
-            "[Architect/Anthropic] [Operator] Claude: Map the feeds",
+            self._title(title, verb="plan"),
+            "[Plan/Anthropic] [Operator] Claude: Map the feeds",
         )
         self.assertEqual(
             self._title(title, substrate="bedrock"),
@@ -1661,14 +1661,14 @@ class RetokenTests(unittest.TestCase):
                 4, title="[Explore/Bedrock] D", state_type="completed", state="Done"
             ),
         ]
-        change = rs.parse_change({"verb": "architect"})
+        change = rs.parse_change({"verb": "plan"})
         with self.assertRaisesRegex(
             RatifyError,
             "nothing written — ENG-2 is In Progress; ENG-3 is In Review; ENG-4 is Done",
         ):
             rs.plan_retoken(members, change)
         updates, already = rs.plan_retoken(members[:1], change)
-        self.assertEqual(updates, {"ENG-1": {"title": "[Architect/Bedrock] A"}})
+        self.assertEqual(updates, {"ENG-1": {"title": "[Plan/Bedrock] A"}})
         self.assertEqual(already, [])
 
     def test_a_result_the_launcher_would_refuse_is_refused(self):
@@ -1685,29 +1685,27 @@ class RetokenTests(unittest.TestCase):
 
     def test_a_member_already_at_the_result_is_skipped(self):
         members = [
-            _inbox(1, title="[Architect/Bedrock] A"),
+            _inbox(1, title="[Plan/Bedrock] A"),
             _inbox(2, title="[Explore/Bedrock] B"),
         ]
-        updates, already = rs.plan_retoken(
-            members, rs.parse_change({"verb": "architect"})
-        )
+        updates, already = rs.plan_retoken(members, rs.parse_change({"verb": "plan"}))
         self.assertEqual(already, ["ENG-1"])
         self.assertEqual(list(updates), ["ENG-2"])
 
     def test_the_proposal_is_one_checkbox_listing_each_member(self):
         members = {
             "ENG-1": _inbox(1, title="[Chore/Bedrock] A"),
-            "ENG-2": _inbox(2, title="[Architect/Bedrock] B"),
+            "ENG-2": _inbox(2, title="[Plan/Bedrock] B"),
         }
         proposal = {
-            "retoken": {"ids": ["ENG-1", "eng-2"], "verb": "architect"},
+            "retoken": {"ids": ["ENG-1", "eng-2"], "verb": "plan"},
             "reason": "the verb merge",
         }
         (option,) = rs.parse_proposals([proposal], members)
         self.assertEqual(option["label"], "Retoken ENG-1 +1")
         self.assertEqual(
             option["description"],
-            "ENG-1 [Chore/Bedrock] → [Architect/Bedrock]; ENG-2 already there"
+            "ENG-1 [Chore/Bedrock] → [Plan/Bedrock]; ENG-2 already there"
             " — the verb merge",
         )
         with self.assertRaisesRegex(RatifyError, "retokens an issue twice: ENG-1"):
@@ -1770,8 +1768,8 @@ class RetokenEdgeTests(unittest.TestCase):
         self.assertEqual(updates, {"ENG-1": {"title": "Sign it"}})
 
     def test_a_proposal_with_nothing_to_write_is_refused(self):
-        members = {"ENG-1": _inbox(1, title="[Architect/Bedrock] A")}
-        proposal = {"retoken": {"ids": ["ENG-1"], "verb": "architect"}, "reason": "x"}
+        members = {"ENG-1": _inbox(1, title="[Plan/Bedrock] A")}
+        proposal = {"retoken": {"ids": ["ENG-1"], "verb": "plan"}, "reason": "x"}
         with self.assertRaisesRegex(RatifyError, "already at the result"):
             rs.parse_proposals([proposal], members)
 
@@ -1801,15 +1799,15 @@ class RetokenRunTests(_RunBase):
         fake = FakeLinear(
             [
                 _inbox(1, title="[Explore/Bedrock] A"),
-                _inbox(2, title="[Architect/Bedrock] B"),
+                _inbox(2, title="[Plan/Bedrock] B"),
             ]
         )
         code, out = self._run(
-            fake, ["retoken", "--ids", "ENG-1", "ENG-2", "--verb", "architect"]
+            fake, ["retoken", "--ids", "ENG-1", "ENG-2", "--verb", "plan"]
         )
         self.assertEqual(code, 0)
         self.assertIn("ALREADY ENG-2", out)
-        self.assertEqual(fake.writes, [("uuid-1", {"title": "[Architect/Bedrock] A"})])
+        self.assertEqual(fake.writes, [("uuid-1", {"title": "[Plan/Bedrock] A"})])
 
     def test_retoken_writes_nothing_when_any_member_is_refused(self):
         fake = FakeLinear(
@@ -1830,14 +1828,14 @@ class RetokenRunTests(_RunBase):
     def test_the_ask_renders_a_retoken_from_the_members_titles(self):
         fake = FakeLinear([_inbox(1), _inbox(7, title="[Explore/Anthropic] Map")])
         proposals = json.dumps(
-            [{"retoken": {"ids": ["ENG-7"], "verb": "architect"}, "reason": "merge"}]
+            [{"retoken": {"ids": ["ENG-7"], "verb": "plan"}, "reason": "merge"}]
         )
         _, out = self._run(
             fake, ["ask", "--pool", "inbox", "--ids", "ENG-1", "--proposals", proposals]
         )
         questions = json.loads(out)["calls"][0]["questions"]
         self.assertEqual(questions[1]["options"][0]["label"], "Retoken ENG-7")
-        self.assertIn("[Explore/Anthropic] → [Architect/Anthropic]", out)
+        self.assertIn("[Explore/Anthropic] → [Plan/Anthropic]", out)
 
     def test_chore_and_attended_chore_both_read_as_the_chore_keyword(self):
         for body in ("chore", "`chore`", " Chore\n", "attended chore"):

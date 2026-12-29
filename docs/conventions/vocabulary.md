@@ -20,10 +20,8 @@ A task agent runs on the executor tier by default. It runs on the helper tier
 where the tier keys say so (`tier.task.product`, `tier.task.claude`) or where
 its own token names `Helper` as a third part (`[Task/Bedrock/Helper]`), the
 **tier part**, which is for a task with very little in it and carries a
-`**Tier**:` rationale line in the brief. The token
-`Plan` is the name the issue token will carry; until the code changes, the
-token and skill still read `[Architect/…]` and `architect`; the auditor is
-the session the `audit` skill runs.
+`**Tier**:` rationale line in the brief. The auditor is the session the
+`audit` skill runs.
 
 ## Role
 
@@ -63,12 +61,18 @@ says why it is one.
 ## Retired words
 
 - **Builder** — say task agent, or PR session where having a PR is the point.
+
 - **Daily role, daily session, daily verb** — say board role, board session,
   board verb. A development session runs when the operator starts one, not
   every day.
+
 - **Analyst, `analyze`, upkeep** — say auditor, `audit`, startup. The old names
   survive only as aliases marked `REMOVE-ALIAS(ENG-2989)`, kept while a session
   launched before the rename is live.
+
+- **Architect** — say plan (the token, the skill, the role) and plan agent.
+  `[Architect/…]` titles, the `/architect` skill and sessions created under
+  the old seed are still read, marked `REMOVE-ALIAS(ENG-2989)`.
 
 A separate task sweeps the first two entries across the other docs and the
 tools; this doc only defines them.

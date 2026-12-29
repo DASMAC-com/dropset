@@ -23,7 +23,7 @@ rule binding a filing skill binds it:
   thing). Default it from context and **say which you took**: an
   unstated posture is hold by inertia, which silently endorses
   whatever the filer wrote. It is one issue at staging time; whether
-  to build it is `architect`'s.
+  to build it is `plan`'s.
 
 - **Count the declared parts against the planned PR size**
   (the task's kind value, `breakdown.pr_target_lines_*`) and stamp

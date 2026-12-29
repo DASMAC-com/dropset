@@ -39,7 +39,7 @@ pre-flight: only a live session's lock holds it (:func:`prune`).
 **The gate is per tier**, read from the launch's substrate marker
 (:func:`tier_of`), never from the branch name. An executor worktree (``task``,
 or any tree whose tier cannot be read) keeps the full refusal below. An
-advisor worktree (``architect``) is read-only toward the repo, so
+advisor worktree (``plan``) is read-only toward the repo, so
 its untracked spec file is expendable once the caller has confirmed its issue
 finished: it is removed with one ``--force``, which still refuses a **locked**
 tree. Only a commit of its own beyond ``origin/main`` holds it back otherwise —
@@ -189,7 +189,7 @@ def unpushed_reason(branch: str, git=_real_git, prefix: list[str] = ()) -> str |
         [*prefix, "rev-list", "--count", f"{branch}@{{upstream}}..{branch}"]
     )
     if rc != 0:
-        # No upstream. A read-only architect worktree never pushes,
+        # No upstream. A read-only plan worktree never pushes,
         # so it never has one — and it is meant to be reclaimed once its issue
         # is Done. It is still safe when every commit on it is already on
         # `origin/main`: there is then nothing unpushed to lose. Anything else

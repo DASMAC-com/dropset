@@ -877,7 +877,7 @@ class HeadScanTests(DigestFixture):
     def test_plan_reads_as_the_scheduler_only_before_the_cutoff_day(self):
         before = "2026-12-25T23:59:59.000Z"
         after = "2026-12-26T00:00:00.000Z"
-        for stamp, want in ((before, "schedule"), (after, None)):
+        for stamp, want in ((before, "schedule"), (after, "plan")):
             with self.subTest(stamp=stamp):
                 head = self.head(
                     [prompt(stamp, self.worktree, "<command-name>/plan</command-name>")]
@@ -1133,7 +1133,7 @@ def turn(
 class RecordKindTests(unittest.TestCase):
     def test_an_issue_role_keeps_its_launch_kind_and_a_daily_role_has_none(self):
         launch = {"kind": "claude"}
-        for role in ("task", "architect", "chore"):
+        for role in ("task", "plan", "chore"):
             self.assertEqual(sd.record_kind(role, launch), "claude")
         for role in ("curate", "schedule", "audit", None):
             self.assertIsNone(sd.record_kind(role, launch))
@@ -1197,7 +1197,7 @@ class SessionRecordTests(DigestFixture):
             ("init-pr", "task", self.worktree, "helper"),
             ("chore", "chore", None, None),
             ("schedule", "schedule", None, None),
-            ("architect", "architect", None, None),
+            ("architect", "plan", None, None),  # REMOVE-ALIAS(ENG-2989)
             ("curate", "curate", None, None),
             ("audit", "audit", None, None),
         )

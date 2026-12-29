@@ -22,7 +22,7 @@ TITLES = {
     "chore_anthropic": "[Chore/Anthropic] Rotate the deploy key",
     # The retired verb's token: no longer a launch token.
     "explore_bedrock": "[Explore/Bedrock] Audit the feeds runner",
-    "architect_bedrock": "[Architect/Bedrock] Claude: Linear orchestration",
+    "plan_bedrock": "[Plan/Bedrock] Claude: Linear orchestration",
     "task_anthropic": "[Task/Anthropic] Survey the DFlow docs",
     "operator": "[Operator] Grind the mainnet keys",
     # A hand-executed item that also carries a launch token ahead of the mark.
@@ -65,18 +65,30 @@ def _run(
 def _issue(target, title=None, **kwargs):
     out = io.StringIO()
     with redirect_stdout(out):
-        code, err = _run([target], title, **kwargs)
+        code, err = _run(["--plan-word", target], title, **kwargs)
     return code, out.getvalue(), err
 
 
 class IssueMode(unittest.TestCase):
     """The verb-less read: the role and substrate both come from the token."""
 
+    # REMOVE-ALIAS(ENG-2989)
+    def test_an_older_shell_still_reads_the_retired_role_word(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code, _ = _run(["eng-1234"], TITLES["plan_bedrock"])
+        self.assertEqual((code, out.getvalue()), (0, "architect bedrock claude\n"))
+
+    # REMOVE-ALIAS(ENG-2989)
+    def test_a_retired_token_launches_the_plan_role(self):
+        title = "[Architect/Anthropic] Design the thing"
+        self.assertEqual(_issue("eng-1234", title), (0, "plan anthropic\n", ""))
+
     def test_each_token_prints_its_line(self):
         for title, line in (
             ("chore_anthropic", "chore anthropic\n"),
             # A `Claude:` title adds the third word the launcher records.
-            ("architect_bedrock", "architect bedrock claude\n"),
+            ("plan_bedrock", "plan bedrock claude\n"),
             ("task_anthropic", "task anthropic\n"),
             ("operator_in_prose", "chore anthropic\n"),
         ):
@@ -108,7 +120,7 @@ class IssueMode(unittest.TestCase):
     def test_a_tier_part_off_a_task_or_unknown_refuses(self):
         for title in (
             "[Chore/Bedrock/Helper] x",
-            "[Architect/Anthropic/Executor] x",
+            "[Plan/Anthropic/Executor] x",
             "[Task/Bedrock/Advisor] x",
         ):
             with self.subTest(title=title):
@@ -255,9 +267,7 @@ class Resolve(unittest.TestCase):
             return verb_check.resolve("1234", fetch)
 
     def test_a_token_resolves(self):
-        self.assertEqual(
-            self._resolve(TITLES["architect_bedrock"]), ("architect", "bedrock")
-        )
+        self.assertEqual(self._resolve(TITLES["plan_bedrock"]), ("plan", "bedrock"))
 
     def test_every_refusal_raises_its_reason(self):
         for kwargs, why in (

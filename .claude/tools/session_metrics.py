@@ -2944,7 +2944,7 @@ def resolve_substrate(
     records ``message.model`` as the plain ``claude-opus-5``, byte-identical to
     what a subscription Opus session records, and no region-prefixed or
     inference-profile form appears in any local transcript. Nor is the model *name* a usable
-    proxy, since the advisor verbs (`schedule`, `curate`, `architect`) also run on Opus. The
+    proxy, since the advisor verbs (`schedule`, `curate`, `plan`) also run on Opus. The
     only durable signal is the marker a launch writes, which is exactly what the
     resume verbs already steer by.
 
@@ -3192,14 +3192,14 @@ BRIEF_LABEL_WIDTH = 16
 ROLE_NAMES = {
     "task": "task",
     "chore": "Chore",
-    "architect": "Architect",
+    "plan": "Plan",
     "schedule": "Scheduler",
     "curate": "Curator",
     "audit": "Auditor",
     "analyze": "Auditor",  # REMOVE-ALIAS(ENG-2989): the pre-rename verb
 }
 DAILY_VERBS = frozenset({"schedule", "curate", "audit", "analyze"})
-ARCHITECT_ROWS = (
+PLAN_ROWS = (
     ("rounds", "Rounds"),
     ("questions", "Questions"),
     ("ticks", "Ticks"),
@@ -3378,9 +3378,9 @@ def to_brief(
     value; ``Opening rebase`` in the first table only for a build session that
     reached review (``yes``, ``no, switched off`` or ``no, main had not
     moved``). A daily role has no build rows and adds ``Cost today`` and
-    ``Cycles today`` after ``Cost``; an architect's record adds ``Rounds``,
+    ``Cycles today`` after ``Cost``; a plan agent's record adds ``Rounds``,
     ``Questions``, ``Ticks``, ``Spec lines`` and ``Tasks filed`` when
-    ``report["architect"]`` holds them. The full report opens with this block.
+    ``report["plan"]`` holds them. The full report opens with this block.
 
     Every substrate is priced at Bedrock rates, unlabelled. An unrated model
     is named as excluded on the cost row, and the figure is withheld only when
@@ -3461,8 +3461,8 @@ def to_brief(
                 "no, switched off" if ctx.opening_off else "no, main had not moved"
             )
         rows.append(("Opening rebase", verdict))
-    record = report.get("architect") or {}
-    for key, label in ARCHITECT_ROWS:
+    record = report.get("plan") or {}
+    for key, label in PLAN_ROWS:
         if isinstance(record.get(key), int):
             rows.append((label, f"{record[key]:,}"))
     body = "".join(

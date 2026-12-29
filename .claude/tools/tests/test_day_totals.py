@@ -123,16 +123,14 @@ class CountMergesTest(unittest.TestCase):
 
 
 class CountIssuesTest(unittest.TestCase):
-    def test_architect_counts_in_review_or_done_once(self) -> None:
+    def test_plan_counts_in_review_or_done_once(self) -> None:
         issues = [
-            _issue(
-                "[Architect/Anthropic] Design a thing", (9, "Done"), (4, "In Review")
-            ),
-            _issue("[Architect] Bare token", (5, "In Review")),
-            _issue("[Architect/Bedrock] Still drafting", (5, "In Progress")),
-            _issue("[Architect/Bedrock] Reviewed yesterday", (-3, "In Review")),
+            _issue("[Plan/Anthropic] Design a thing", (9, "Done"), (4, "In Review")),
+            _issue("[Plan] Bare token", (5, "In Review")),
+            _issue("[Plan/Bedrock] Still drafting", (5, "In Progress")),
+            _issue("[Plan/Bedrock] Reviewed yesterday", (-3, "In Review")),
         ]
-        self.assertEqual(dt.count_issues(issues, START, END)["architect"], (2, 0))
+        self.assertEqual(dt.count_issues(issues, START, END)["plan"], (2, 0))
 
     def test_chore_counts_only_done(self) -> None:
         issues = [
@@ -145,12 +143,12 @@ class CountIssuesTest(unittest.TestCase):
 
     def test_the_claude_share_counts_only_counted_issues(self) -> None:
         issues = [
-            _issue("[Architect/Bedrock] Claude: Design", (5, "In Review")),
-            _issue("[Architect/Bedrock] [Operator] Claude: Marked", (5, "Done")),
-            _issue("[Architect/Bedrock] Claude: Still drafting", (5, "In Progress")),
-            _issue("[Architect/Bedrock] Not Claude: in the subject", (5, "Done")),
+            _issue("[Plan/Bedrock] Claude: Design", (5, "In Review")),
+            _issue("[Plan/Bedrock] [Operator] Claude: Marked", (5, "Done")),
+            _issue("[Plan/Bedrock] Claude: Still drafting", (5, "In Progress")),
+            _issue("[Plan/Bedrock] Not Claude: in the subject", (5, "Done")),
         ]
-        self.assertEqual(dt.count_issues(issues, START, END)["architect"], (3, 2))
+        self.assertEqual(dt.count_issues(issues, START, END)["plan"], (3, 2))
 
     def test_plain_and_task_titles_are_ignored(self) -> None:
         issues = [
@@ -167,7 +165,7 @@ class CountIssuesTest(unittest.TestCase):
         ]
         self.assertEqual(
             dt.count_issues(issues, START, END),
-            {"architect": (0, 0), "chore": (0, 0)},
+            {"plan": (0, 0), "chore": (0, 0)},
         )
 
 

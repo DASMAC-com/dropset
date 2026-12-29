@@ -585,10 +585,10 @@ class GatedVerbSurface(unittest.TestCase):
         early = self.source.index("_dropset_aws_login 'dev' || return 1", body)
         self.assertLess(unset, early, "the pre-launch probes before clearing")
 
-    def test_architect_is_deliberately_not_gated(self):
+    def test_plan_is_deliberately_not_gated(self):
         # It argues design rather than reading cost data, and a browser login is a
         # poor thing to stand between the operator and a design thought.
-        self.assertNotIn("_dropset_aws_login 'architect'", self.source)
+        self.assertNotIn("_dropset_aws_login 'plan'", self.source)
 
     def test_curate_is_deliberately_not_gated(self):
         # The curator reads no cost data: the gate sits behind the scheduler's

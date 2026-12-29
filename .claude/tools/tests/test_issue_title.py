@@ -6,9 +6,12 @@ import ast
 import pathlib
 import re
 import unittest
+from pathlib import Path
 from unittest import mock
 
+import fleet_cost
 import issue_title as it
+import mcp_server_set
 
 
 class ParseTest(unittest.TestCase):
@@ -129,10 +132,10 @@ class LeadTest(unittest.TestCase):
         self.assertFalse(it.leads_with_token("[Discussion/Bedrock] x"))
 
     def test_design_is_canonical_at_column_zero(self) -> None:
-        self.assertTrue(it.is_design("[Architect/Bedrock] x"))
-        self.assertFalse(it.is_design(" [Architect/Bedrock] x"))
-        self.assertFalse(it.is_design("[architect/bedrock] x"))
-        self.assertFalse(it.is_design("[Architect] x"))
+        self.assertTrue(it.is_design("[Plan/Bedrock] x"))
+        self.assertFalse(it.is_design(" [Plan/Bedrock] x"))
+        self.assertFalse(it.is_design("[plan/bedrock] x"))
+        self.assertFalse(it.is_design("[Plan] x"))
         self.assertFalse(it.is_design("[Task/Bedrock] x"))
 
     def test_chore_and_operator_reads(self) -> None:
@@ -163,7 +166,7 @@ class OneParserTest(unittest.TestCase):
     #: A regex literal for a bracket (``\\[``) that names a token word.
     _BRACKET = re.compile(r"\\\[")
     _WORDS = re.compile(
-        r"task|chore|architect|operator|discussion|bedrock|anthropic|claude:"
+        r"task|chore|plan|operator|discussion|bedrock|anthropic|claude:"
         r"|\[A-Za-z\]\+\)",
         re.IGNORECASE,
     )
@@ -195,7 +198,7 @@ class OneParserTest(unittest.TestCase):
     def test_scanner_fires_on_the_old_shapes(self) -> None:
         for pattern in (
             r"\A\s*\[([A-Za-z]+)(?:/([A-Za-z]+))?\]",
-            r"\[Architect/(?:Bedrock|Anthropic)\]",
+            r"\[Plan/(?:Bedrock|Anthropic)\]",
             r"^\s*\[Chore/",
             r"\[operator\]",
             r"(?:\[[^\]]*\])*?\s*\[discussion\]",
@@ -240,6 +243,54 @@ class FetchTitlesTest(unittest.TestCase):
         self.assertEqual(got, {1: "t1", 2: "t2", 3: "t3"})
         self.assertEqual([v["filter"]["number"]["in"] for v in seen], [[1, 2], [3]])
         self.assertEqual(seen[0]["filter"]["team"], {"id": {"eq": "team"}})
+
+
+class TokenWords(unittest.TestCase):
+    """The token words have one source, `TOKEN_VERBS` and its aliases."""
+
+    TOOLS = Path(it.__file__).parent
+
+    def test_the_retired_word_reads_as_plan_and_is_never_written(self):
+        old = "[Architect/Bedrock] Claude: Design it"
+        self.assertEqual(it.lead(old).verb, "plan")
+        self.assertTrue(it.is_design(old))
+        self.assertEqual(it.split_launch_token(old)[0], "[Architect/Bedrock]")
+        for verb in ("plan", "architect"):
+            self.assertEqual(it.build_token(verb, "bedrock"), "[Plan/Bedrock]")
+
+    def test_the_plan_skill_and_its_retired_stub_are_where_they_launch(self):
+        skills = self.TOOLS.parent / "skills"
+        for name in ("plan", "architect"):  # REMOVE-ALIAS(ENG-2989)
+            with self.subTest(skill=name):
+                text = (skills / name / "SKILL.md").read_text(encoding="utf-8")
+                self.assertIn(f"\nname: {name}\n", text)
+
+    def test_every_role_table_covers_the_launch_verbs(self):
+        roles = sorted(set(it.TOKEN_VERBS) - {"operator"})
+        claude = self.TOOLS.parent
+        shell = (claude / "shell" / "init.zsh").read_text(encoding="utf-8")
+        sorter = (claude / "scripts" / "iterm-reorder.py").read_text(encoding="utf-8")
+        kinds = re.search(r"^WORKER_KINDS = \((.*)\)$", sorter, re.MULTILINE)
+        case = re.search(r'case "\$role" in\n\s*([a-z|]+)\) ;;', shell)
+        for role in roles:
+            with self.subTest(role=role):
+                self.assertIn(role, fleet_cost.VERB_GROUPS)
+                self.assertIn(role, mcp_server_set.ROLES)
+                self.assertIn(f'"{role}"', kinds.group(1))
+                self.assertIn(role, case.group(1).split("|"))
+                if role != "task":
+                    self.assertIn(f"\n_dropset_{role}_start() {{", shell)
+
+    def test_no_other_tool_hard_codes_a_token(self):
+        words = "|".join(w for v in ("chore", "plan") for w in it.verb_words(v))
+        # A bracket inside a regex literal is how a second list would start.
+        pattern = re.compile(rf"\\\[\(?\??:?(?:Task\|)?(?:{words})[|)/]")
+        found = [
+            path.name
+            for path in sorted(self.TOOLS.glob("*.py"))
+            if pattern.search(path.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(found, [])
 
 
 if __name__ == "__main__":

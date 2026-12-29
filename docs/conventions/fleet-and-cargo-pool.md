@@ -366,7 +366,7 @@ is held; a run nested in a holder inherits its slot through
 
   **The machine gate.** Before any tab opens
   the dispatcher classes each verb, an `issue <n>` by the role its
-  marker records or else its title token names — an architect,
+  marker records or else its title token names — a plan agent,
   `schedule` and `fleet` **free**, a task **building**, a chore building
   only when its issue body names a build or deploy command in code
   (`make`, `cargo`, `anchor`, `docker`, or a localnet), unreadable
@@ -378,17 +378,17 @@ is held; a run nested in a holder inherits its slot through
   the pool-lock wait is re-probed once first (the probe is one
   snapshot). The load limit holds builders only; kernel pressure and the
   memory reserve hold every class. Every slot, free or building, spends
-  the same `fleet.total`. An architect also spends one of
+  the same `fleet.total`. A plan agent also spends one of
   `fleet.n_agents.plan` and a task one of `fleet.n_agents.task`, counted
-  from live, issue-keyed `.class` records (an architect's `.tier` reads
+  from live, issue-keyed `.class` records (a plan agent's `.tier` reads
   `advisor`, a task's is absent), plus those
   the batch already admitted and any gate reserved inside the reservation
   TTL (the ledger names them);
   the `issue resume` picker, whose role is unknown at dispatch, is exempt.
-  A held one prints `architects (N of C)` or `tasks (N of C)`
-  and a held architect names the idle architects whose issue is handed
+  A held one prints `plans (N of C)` or `tasks (N of C)`
+  and a held plan names the idle plan agents whose issue is handed
   off. The roll-call ends with `clients N of T (builders B, free F)`,
-  then `, architects A of C, tasks A of C` before the closing parenthesis.
+  then `, plans A of C, tasks A of C` before the closing parenthesis.
   `--over-budget` admits past the machine checks and the two caps;
   the total has no
   override but the config, and a probe with no reading (exit 3) leaves
@@ -413,7 +413,7 @@ is held; a run nested in a holder inherits its slot through
   what is left under the total once both targets are met or have nothing
   to launch, and are never held to make room. A target set below the live
   count stops nothing; no session of that kind launches until the count
-  falls under it. A process table that cannot be read holds every architect
+  falls under it. A process table that cannot be read holds every plan
   but never a task, which counts only what the batch and the ledger placed.
   Both have defaults, so no launch refuses a missing key,
   and a changed value reaches a session at its next launch.

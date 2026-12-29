@@ -205,9 +205,9 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual((v["mode"], v["run_from"]), ("picker", str(self.fx.repo)))
         self.assertNotIn("adopt_from", v)
 
-    def test_a_pre_rename_architect_worktree_is_reached_by_number(self):
+    def test_a_pre_rename_plan_worktree_is_reached_by_number(self):
         # The live miss: `task resume 1572` (typed by `fleet`) looked only for
-        # `eng-1572` while the architect thread lived in `ceo-1572`, under the
+        # `eng-1572` while the plan thread lived in `ceo-1572`, under the
         # worktree's own slug.
         wt = self.fx.worktree("ceo-1572")
         self.fx.transcript(wt, "thread", [str(wt)])
@@ -545,12 +545,12 @@ class DailySessionIdTests(unittest.TestCase):
 
         Every string hashes to a well-formed UUID, so the wrong one prints
         something indistinguishable from an answer and names a session that never
-        existed — which the caller then reads as a lost transcript. `architect` is
+        existed — which the caller then reads as a lost transcript. `plan` is
         included because it is the plausible wrong guess: it *is* a daily-role verb, but
         it is seeded by topic rather than by day; `housekeeping` because it was a
         daily kind until its verb retired.
         """
-        kinds = ("Plan", "PLAN", "plan-18", "architect", "explore", "housekeeping", "")
+        kinds = ("Plan", "PLAN", "plan-18", "plan", "explore", "housekeeping", "")
         for kind in kinds:
             with self.assertRaises(rs.ResolveSessionError, msg=kind):
                 rs.daily_session_id(kind, "20260910")

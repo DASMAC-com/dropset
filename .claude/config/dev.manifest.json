@@ -208,7 +208,7 @@
       "required": false,
       "retired": true,
       "verbs": [
-        "architect",
+        "plan",
         "curate",
         "init-pr",
         "linear-task",
@@ -227,7 +227,7 @@
       "pinned": false,
       "required": false,
       "verbs": [
-        "architect",
+        "plan",
         "curate",
         "init-pr",
         "linear-task",
@@ -246,7 +246,7 @@
       "pinned": false,
       "required": false,
       "verbs": [
-        "architect",
+        "plan",
         "curate",
         "init-pr",
         "linear-task",
@@ -673,7 +673,7 @@
       "verbs": [
         "schedule",
         "curate",
-        "architect"
+        "plan"
       ]
     },
     {
@@ -756,7 +756,7 @@
       "verbs": [
         "curate",
         "schedule",
-        "architect"
+        "plan"
       ]
     },
     {
@@ -770,7 +770,7 @@
       "verbs": [
         "curate",
         "schedule",
-        "architect"
+        "plan"
       ]
     },
     {
@@ -855,7 +855,7 @@
       "pinned": false,
       "required": false,
       "verbs": [
-        "architect"
+        "plan"
       ]
     },
     {
@@ -867,7 +867,7 @@
       "pinned": false,
       "required": false,
       "verbs": [
-        "architect"
+        "plan"
       ]
     },
     {
@@ -879,7 +879,7 @@
       "pinned": false,
       "required": false,
       "verbs": [
-        "architect"
+        "plan"
       ]
     },
     {
@@ -891,7 +891,7 @@
       "pinned": false,
       "required": false,
       "verbs": [
-        "architect"
+        "plan"
       ]
     },
     {
@@ -975,7 +975,7 @@
       "pinned": true,
       "required": false,
       "verbs": [
-        "architect"
+        "plan"
       ]
     },
     {

@@ -241,7 +241,7 @@ def sessions_with_week(
     return [title, *body, *([f"  {STAR_NOTE}"] if starred else [])]
 
 
-SHARE_ROLES = ("task", "architect", "chore")
+SHARE_ROLES = ("task", "plan", "chore")
 
 
 def _share_cells(members: list[dict]) -> list[str]:
@@ -262,7 +262,7 @@ def claude_share(
     date: str, sessions: list[dict], week: list[dict], week_label: str = "7 days"
 ) -> list[str]:
     """The Claude share table under the Sessions table: for the roles that
-    have an issue (task, architect, chore), the sessions and the cost of a day
+    have an issue (task, plan, chore), the sessions and the cost of a day
     and of the seven days, each beside the share that was Claude work (a
     recorded ``claude`` kind). A session with no recorded kind counts as not
     Claude work, and a note says how many a period holds. ``[]`` when neither

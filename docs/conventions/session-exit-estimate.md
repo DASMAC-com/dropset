@@ -2,7 +2,7 @@
 
 **Every launch prints its session's cost estimate when `claude`
 returns**, whether by `/exit`, Ctrl+C or Ctrl+D. That covers
-`_dropset_session` (`schedule`, `curate`, an architect, a chore),
+`_dropset_session` (`schedule`, `curate`, a plan agent, a chore),
 a task's own
 launch and every task reopen. The epilogue, `_dropset_exit_estimate`,
 runs `session_metrics.py --brief --session-id <sid>` and prints the

@@ -180,7 +180,9 @@ VERB_OF_COMMAND = {
     "init-pr": "task",
     "chore": "chore",
     "schedule": "schedule",
-    "architect": "architect",
+    "plan": "plan",
+    # REMOVE-ALIAS(ENG-2989): the plan verb before its rename.
+    "architect": "plan",
     "curate": "curate",
     "audit": "audit",
     # REMOVE-ALIAS(ENG-2989): the auditor's verb before its rename, so a session
@@ -190,7 +192,7 @@ VERB_OF_COMMAND = {
 # The roles a session record names (the verbs above, bootstrap skill aside).
 ROLES = frozenset(VERB_OF_COMMAND.values())
 # The roles launched on an issue, which carry a kind in their record.
-ISSUE_ROLES = frozenset({"task", "architect", "chore"})
+ISSUE_ROLES = frozenset({"task", "plan", "chore"})
 # An issue session is Claude work or product work by its launch's recorded flag
 # (`<n>.claude`, beside the substrate marker); a launch with no flag has no kind.
 KIND_CLAUDE = "claude"
@@ -365,10 +367,10 @@ def scan_head(path: Path) -> Head:
                 continue
             users += 1
             head.issue = head.issue or fleet_cost.issue_of_prompt(text)
-            if head.verb is None and command in VERB_OF_COMMAND:
-                head.verb = VERB_OF_COMMAND[command]
-            elif head.verb is None and old_plan:
+            if head.verb is None and old_plan:
                 head.verb = "schedule"
+            elif head.verb is None and command in VERB_OF_COMMAND:
+                head.verb = VERB_OF_COMMAND[command]
         elif kind == "assistant":
             if head.private_target is None:
                 for command in _bash_commands(rec):
@@ -415,7 +417,7 @@ def read_launch(base: Path, issue: str | None) -> dict:
     """What the launch recorded for an issue beside its substrate marker, all
     from the launcher's own records (no board read): the Claude flag as a
     ``kind``, the launch ``tier`` (``<n>.task-tier``, else the chore or
-    architect ``<n>.tier``) and the filed ``estimate`` in changed lines
+    plan ``<n>.tier``) and the filed ``estimate`` in changed lines
     (``<n>.estimate``, from the verb check's print). Each is ``None`` when the
     launch predates its record."""
     match = re.fullmatch(r"ENG-(\d+)", issue or "")
@@ -1301,10 +1303,10 @@ def figures_after_bootstrap(report: dict, key: str):
     return (report.get("boot_figures") or {}).get(key)
 
 
-def architect_record(report: dict) -> dict | None:
+def plan_record(report: dict) -> dict | None:
     """A plan session's rounds (turns, cost, questions, ticks and spec
     lines at each fold) and tasks filed; ``None`` with no fold output."""
-    found = (report.get("boot_figures") or {}).get("architect")
+    found = (report.get("boot_figures") or {}).get("plan")
     if not found:
         return None
     rounds = []
@@ -1363,7 +1365,7 @@ def compaction_lines(sessions: list[SessionDigest]) -> list[str]:
 
 def record_kind(role: str | None, launch: dict) -> str | None:
     """The launch's Claude or product kind for a role launched on an issue
-    (task, architect, chore); ``None`` for any other role."""
+    (task, plan, chore); ``None`` for any other role."""
     return launch.get("kind") if role in ISSUE_ROLES else None
 
 
@@ -1405,7 +1407,7 @@ def session_record(s: SessionDigest, tests_s: tuple[float, float] = (0.0, 0.0)) 
         "bootstrap_contents": figures_after_bootstrap(s.report, "contents"),
         "bootstrap_bytes": figures_after_bootstrap(s.report, "bytes"),
         "planning_reads_after": figures_after_bootstrap(s.report, "planning_after"),
-        "architect": architect_record(s.report) if role == "architect" else None,
+        "plan": plan_record(s.report) if role == "plan" else None,
         "turn_rows": turn_records(s.report) if role in digest_cycling.ROLES else None,
         "compactions": s.report.get("compactions", 0),
         "snoozes": s.report.get("snoozes", 0),
@@ -1434,7 +1436,7 @@ SESSION_RECORD_FIELDS = (
     "bootstrap_contents",
     "bootstrap_bytes",
     "planning_reads_after",
-    "architect",
+    "plan",
     "turn_rows",
     "compactions",
     "snoozes",
@@ -1450,6 +1452,11 @@ def load_twin(path: Path) -> dict:
     twin = json.loads(path.read_text(encoding="utf-8"))
     twin.setdefault("knobs", {})
     for session in twin.get("sessions", []):
+        # A twin stored before the plan role was renamed. REMOVE-ALIAS(ENG-2989)
+        if session.get("role") == "architect":
+            session["role"] = "plan"
+        if "architect" in session:
+            session["plan"] = session.pop("architect")
         for key in SESSION_RECORD_FIELDS:
             session.setdefault(key, None)
     return twin

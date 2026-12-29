@@ -554,7 +554,7 @@ def run_replace(argv: list[str]) -> int:
     Measured on two scheduler close-outs: the wholesale rewrite re-sent 44k
     characters to carry eleven unchanged sections forward, and in another the
     spill was re-read whole twice (about 37k and 74k characters) because the
-    rewrite needed the full body — while a save race with an architect's
+    rewrite needed the full body — while a save race with a plan agent's
     appends lost two patches. Here the stored body is fetched, spliced and
     written inside this process: the transcript carries only the changed
     sections, and the read-modify-write window shrinks from the minutes a
@@ -1015,7 +1015,7 @@ def append_under(content: str, heading: str, note: str) -> str:
     anchor); exactly one match, else nothing is composed. The note lands at
     the end of the heading's OWN text, before its first subheading: several
     sessions write under the notes heading, and a note placed after its last
-    subsection would read as that subsection's (an ``### From the architect``
+    subsection would read as that subsection's (an ``### From the plan agent``
     block, say). The note follows the last non-blank line of that text — directly
     when both are list items, so a bullet list stays one list, else after a
     blank line — and the blank lines before the next heading are kept.
@@ -1566,7 +1566,7 @@ def run(argv: list[str]) -> int:
         out = block
         summary = f"{title} | {count} section(s), {len(block)} line(s)"
     elif args.within is not None:
-        # An architect wanting a prior handoff needs only the lines naming its
+        # A plan agent wanting a prior handoff needs only the lines naming its
         # own issue out of the handoff notes, which grow without bound: a whole
         # three-section `--sections` read including them measured 69-89KB and
         # was spilled each time. Line numbers are relative to the concatenated

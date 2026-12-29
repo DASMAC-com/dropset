@@ -653,7 +653,7 @@ class CuratorKindTests(unittest.TestCase):
 
     def test_an_unknown_env_kind_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            os.environ[pc.KIND_ENV] = "architect"
+            os.environ[pc.KIND_ENV] = "plan"
             with self.assertRaises(pc.DailyCycleError):
                 pc.run(["daily_cycle.py", "--repo", str(fx.repo), "check"])
             # live-name is name-keyed, so the stray kind cannot block the guard.

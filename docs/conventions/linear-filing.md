@@ -457,7 +457,7 @@ that previews and places them is `board_batch.py inherit`, above.
   statement at filing time, which the designs beneath it refine. The parent is
   **In Review from its filing ask** through the filing and the review of its
   children, then closes to Done on the operator's yes and is never reopened
-  (`architect` → `closeout.md`). A child never edits the parent's spec text: it
+  (`plan` → `closeout.md`). A child never edits the parent's spec text: it
   appends a `# Findings from child design <n>, <date>` block after the
   `End of design spec.` line (`linear_issue.py append`), a finding that changes
   part of the spec included (a higher ancestor's change is appended to that
@@ -473,7 +473,7 @@ that previews and places them is `board_batch.py inherit`, above.
 **Done is not frozen.** Done means the parent's session is closed; its
 spec is **frozen** only once no design beneath it, at any depth, is
 open (neither Done nor Canceled). A design is a sub-issue titled with
-the `[Architect/<Substrate>]` token; a task never holds a freeze.
+the `[Plan/<Substrate>]` token; a task never holds a freeze.
 Frozen is computed, never written:
 `python3 .claude/tools/spec_tree.py status ENG-<n>` prints it in one
 line (`--tree` for the whole tree, `--root` from the top ancestor).

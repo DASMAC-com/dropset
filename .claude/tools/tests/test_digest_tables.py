@@ -85,7 +85,7 @@ class DayTables(unittest.TestCase):
     def test_the_week_option_prints_one_table_with_total_and_stars(self):
         day = [
             pr("a", 10),
-            {**pr("b", 10), "substrate": "anthropic", "role": "architect"},
+            {**pr("b", 10), "substrate": "anthropic", "role": "plan"},
             {**pr("c", 10), "role": None, "kind": None},
         ]
         week = day + [pr("d", 10)]
@@ -142,7 +142,7 @@ class DayTables(unittest.TestCase):
         day = [
             s("a", "task", "claude", 30.0),
             s("b", "task", "product", 70.0),
-            s("c", "architect", "claude", 10.0),
+            s("c", "plan", "claude", 10.0),
             s("d", "chore", None, 5.0),
             s("e", "curate", None, 99.0),
         ]

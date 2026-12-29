@@ -63,7 +63,7 @@ until it has been reviewed.
 (operator ruling, 2026-10-23: nothing sits in a giant backlog). Who
 resolves a filing splits by the filer's tier:
 
-- **An advisor-tier session** (architect) resolves its
+- **An advisor-tier session** (plan) resolves its
   own proposals before it closes: they
   stage under `Session pending` and are ratified in that session's tab,
   its close gate leaving none behind. It messages the curator the numbers
@@ -102,7 +102,7 @@ filed, since a half-parented set is worse than none. The **sub-issue relation is
 the filing record**; a reject shows as a canceled child. `ratify_staged.py`
 takes `--parent` in place of `--ids` on `ask`, `review`, `approve` and `gate`
 (and narrows `list` to it), so a session that died mid-review resumes from its
-issue number alone. The curator's architect spin-off takes no parent: it is the
+issue number alone. The curator's plan spin-off takes no parent: it is the
 future parent.
 
 The governing issue closes **Done with its sub-issues still open**,

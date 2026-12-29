@@ -2178,10 +2178,10 @@ class ExitBrief(unittest.TestCase):
         for gone in ("Changed lines", "Opening rebase", "Forced rebases"):
             self.assertNotIn(gone, text)
 
-    def test_an_architect_record_adds_its_rows_once_it_exists(self):
+    def test_an_plan_record_adds_its_rows_once_it_exists(self):
         report = self._report(sm.SUBSTRATE_BEDROCK)
         self.assertNotIn("Rounds", sm.to_brief(report, "x"))
-        report["architect"] = {
+        report["plan"] = {
             "rounds": 3,
             "questions": 11,
             "ticks": 7,
@@ -2226,7 +2226,7 @@ class ExitBrief(unittest.TestCase):
         self.assertEqual(sm.build_line(1, None), "1 rebase")
         self.assertEqual(sm.build_line(None, 12), "12 changed lines")
         self.assertEqual(sm.build_line(0, 12), "0 rebases · 12 changed lines")
-        # A worktree session that built no PR (an architect's) prints none.
+        # A worktree session that built no PR (a plan agent's) prints none.
         self.assertIsNone(sm.build_line(0, 0))
         self.assertIsNone(sm.build_line(None, 0))
         self.assertIsNone(sm.build_line(None, None))

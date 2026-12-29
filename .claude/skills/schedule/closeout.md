@@ -56,7 +56,7 @@ On `stop dispatching` the scheduler launches nothing more and prints the
 read-only `fleet down` listing once, so the operator sees which sessions would
 finish and which would pause. It then asks once via `AskUserQuestion`: "keep
 dispatching Claude tasks?" On a yes, only unblocked `Claude:` tasks launch from
-then to the close-out, oldest first as ever; architect sessions and every other
+then to the close-out, oldest first as ever; plan sessions and every other
 row do not. On a no, or no answer, nothing launches.
 `stop dispatching except Claude` is that yes without the ask.
 
@@ -96,7 +96,7 @@ python3 .claude/tools/day_totals.py
 
 It prints `Today's progress:` with three counts since local
 midnight: PRs merged (squash subjects on `origin/main`), specs
-drafted (architect-token issues moved to In Review or Done) and
+drafted (plan-token issues moved to In Review or Done) and
 chores completed (chore-token issues moved to Done), each followed
 by its `Claude:` share, `(7 Claude)`. The day report already lists
 the merged PRs; this is the spoken summary, not a second report. A

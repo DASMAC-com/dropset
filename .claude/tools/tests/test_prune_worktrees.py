@@ -115,7 +115,7 @@ class FakeGit:
         # session holds the lock.
         self.locked = set(locked)
         # Branches with no upstream whose every commit is on `origin/main` —
-        # the never-pushed architect worktree.
+        # the never-pushed plan worktree.
         self.on_main = set(on_main)
         self.refs_fail = refs_fail
         self.delete_fails = set(delete_fails)
@@ -214,7 +214,7 @@ class SafetyGateTests(unittest.TestCase):
         self.assertIn("upstream", out["skipped"][0]["reason"])
 
     def test_a_never_pushed_branch_with_nothing_beyond_main_is_removed(self):
-        # The read-only architect worktree: no upstream by design, and no
+        # The read-only plan worktree: no upstream by design, and no
         # commit of its own, so there is nothing unpushed to lose.
         git = FakeGit(PORCELAIN, no_upstream=["eng-701"], on_main=["eng-701"])
         out = prune({"eng-701"}, dry_run=False, git=git)

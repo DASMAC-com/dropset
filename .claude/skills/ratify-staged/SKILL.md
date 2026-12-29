@@ -7,7 +7,7 @@ user-invocable: true
 # `ratify-staged`
 
 Stage 2 of an advisor session's output, written once for
-every consumer (`architect`'s design and survey shapes). Stage 1 —
+every consumer (`plan`'s design and survey shapes). Stage 1 —
 the spec and its read-back loop — belongs to the consumer and ends
 with the task list the spec will file. **Nothing is filed before the
 operator's yes to the filing ask**, and nothing moves to Todo until
@@ -100,7 +100,7 @@ precedes a dispatched verb.
 **First, In Review.** Immediately before the ask, move the governing
 issue to In Review with the board tool's `state` shape above; on a
 failed write, retry, since the ask is never put under In Progress.
-The filing and the review rounds run under In Review (`architect` →
+The filing and the review rounds run under In Review (`plan` →
 `closeout.md`).
 
 When the operator says the spec is agreed, one `AskUserQuestion`,
@@ -169,7 +169,7 @@ python3 .claude/tools/linear_issue.py spec --id <governing ENG-###> \
 ```
 
 Post no comment and append no copy: the section is the record
-(`architect` → "One durable copy, replaced in place").
+(`plan` → "One durable copy, replaced in place").
 
 **A body carries every definition its task implements, inline.**
 Sibling tasks built against one shared grammar (a token set, an

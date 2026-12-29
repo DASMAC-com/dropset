@@ -49,4 +49,4 @@ with its own senders.
   alike: step 1. A relaunch asks the start trigger alone, and only
   when `In-session notes` carries no `Fleet start:` line for today
   or `ListAgents` shows no worker session (`task`, `chore`,
-  `architect`) live (a machine restart; step 5).
+  `plan`) live (a machine restart; step 5).

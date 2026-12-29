@@ -115,7 +115,7 @@ CALLER_TTY_MAX_HOPS = 32
 #: last; `iterm-reorder.py` reads the same pairs to keep them there.
 #: In reading order: a tab whose panes carry two reads as the first. The `issue`
 #: launcher sets the same variable to a worker kind (`task`, `chore`,
-#: `architect`), which is no daily role here.
+#: `plan`), which is no daily role here.
 ROLE_VARIABLE = "user.dropset_role"
 SCHEDULE_ROLE = "schedule"
 CURATE_ROLE = "curate"

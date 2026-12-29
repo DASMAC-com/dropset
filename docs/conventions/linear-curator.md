@@ -150,7 +150,7 @@ three sources: a session's message handing over a leftover or follow-up because
 it is closing, has merged, or the item is outside its ratified body; a
 mid-flight change, from the worker or relayed by the scheduler; the operator's
 word in the curator's tab. Never on its own judgment: beside the handed filings
-it files only the architect task and a ruling's or finding's task ("Where a
+it files only the plan agent task and a ruling's or finding's task ("Where a
 ruling or finding goes"). A live session with the context
 to write a full body may still file its own, and the curator does not send a
 hand-over back. A hand-over with no acknowledgement is **not handed**: the
@@ -361,7 +361,7 @@ task, with the filer's reasoning in a word; the yes writes it in the creating
 call; the filer then messages the curator alone the set, with any edges its yes
 placed, in one line. The curator confirms by silence or rewrites it; with no
 curator live the proposal stands and is named in the handoff. `linear-task`
-proposes the same way; the curator's architect spin-off writes its own priority
+proposes the same way; the curator's plan spin-off writes its own priority
 and messages the scheduler the id. `[Operator]` items stay fixed at Urgent. A
 `Claude:` issue is proposed at Urgent, so it lands ahead of product work rather
 than piling up into merge conflicts (operator, 2026-12-01); in the

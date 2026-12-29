@@ -233,7 +233,7 @@ class Terminal(unittest.TestCase):
             issue(1, "In Review"),  # on checks
             issue(2, "In Review"),  # merged, its Done ask left
             issue(3, "In Progress"),  # finish-on-green
-            issue(4, "In Review"),  # PR-less: an architect at its filing ask
+            issue(4, "In Review"),  # PR-less: a plan agent at its filing ask
             issue(5, "In Progress"),  # a pauser
         ]
         prs = {

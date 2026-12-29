@@ -75,7 +75,7 @@ bucketed by the machine's own day:
     so an older day can meter low where its bill does not. The settled
     ``reconcile`` stays UTC; this view is never reconciled. ``--by verb``
     adds a row under each day and one under the seven-day line: spend in
-    four groups — build (Task), design (Architect; the retired ``explore``),
+    four groups — build (Task), design (Plan; the retired ``explore``),
     board (``schedule``, ``curate``, ``audit``; the retired
     ``housekeeping``) and chore — each a subtotal, its members on a second
     line when it has two or more, Bedrock and subscription together at
@@ -286,9 +286,9 @@ def issue_of(cwd: str | None) -> str | None:
 # a chore's `issue <n>` types `/chore <n>` in the base checkout — as the transcript
 # records a slash command, or as typed.
 PROMPT_ISSUE_RE = re.compile(
-    r"<command-name>/(?:chore|architect|explore)</command-name>\s*"
+    r"<command-name>/(?:chore|plan|architect|explore)</command-name>\s*"
     r"<command-args>\s*(?:ENG-)?(\d+)\b"
-    r"|^/(?:chore|architect|explore)\s+(?:ENG-)?(\d+)\b",
+    r"|^/(?:chore|plan|architect|explore)\s+(?:ENG-)?(\d+)\b",
     re.IGNORECASE,
 )
 
@@ -316,7 +316,8 @@ PROMPT_VERB_RE = re.compile(
 
 # A renamed verb's old prompt, grouped under the verb it became.
 # REMOVE-ALIAS(ENG-2989): the `analyze` entry, with its two regex alternations.
-RENAMED_VERBS = {"launch": "audit", "analyze": "audit"}
+# REMOVE-ALIAS(ENG-2989): the `architect` entry, with its regex alternations.
+RENAMED_VERBS = {"launch": "audit", "analyze": "audit", "architect": "plan"}
 
 # The first day `/plan` is no longer the scheduler's old verb: a transcript
 # dated on or after it that types `/plan` is the plan session's (the word moves
@@ -397,7 +398,9 @@ def recorded_token(cwd: str | None, issue: str | None) -> str | None:
     if not cwd or not match:
         return None
     root = sm.base_repo_from_cwd(cwd) or Path(cwd)
-    return sm._read_marker(root / sm.SUBSTRATE_DIR / f"{match.group(1)}.token")
+    token = sm._read_marker(root / sm.SUBSTRATE_DIR / f"{match.group(1)}.token")
+    # A marker written before the plan role was renamed. REMOVE-ALIAS(ENG-2989)
+    return token and re.sub(r"^Architect/", "Plan/", token)
 
 
 #: The per-number Claude flag beside the token (``<n>.claude``), ``yes`` or
@@ -483,7 +486,7 @@ def backfill_main(dry_run: bool, reader=None, root: Path | None = None) -> int:
 # verb -> its group. A key in neither prints under its own name in `other`.
 VERB_GROUPS = {
     "task": "build",
-    "architect": "design",
+    "plan": "design",
     "explore": "design",
     "schedule": "board",
     "curate": "board",

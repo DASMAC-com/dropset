@@ -550,14 +550,14 @@ def _suggest_with(a: Answer, current, suggested, caveat: str) -> Answer:
 
 
 @question
-def architect_rounds(ctx: Context) -> Answer:
+def plan_rounds(ctx: Context) -> Answer:
     """Whether plan session rounds are sized well, from the cost per round and
     per tick. Four knobs bound a round and none is singled out, so it only
-    reports. The key and function keep the ``architect`` name, which the stored
+    reports. The key and function keep the ``plan`` name, which the stored
     twins carry."""
-    arch = db.architect_rows(ctx.sessions)
+    arch = db.plan_rows(ctx.sessions)
     a = Answer(
-        "architect_rounds",
+        "plan_rounds",
         "Whether plan session rounds are sized well",
         "spec.max_lines, spec.max_open_items, spec.max_rounds, spec.max_ticks",
         arch["sessions"],

@@ -287,7 +287,7 @@ class PureTests(unittest.TestCase):
     def test_issue_from_branch_and_override(self):
         self.assertEqual(issue_for("eng-1669", None), "ENG-1669")
         self.assertEqual(issue_for("worktree-eng-42", None), "ENG-42")
-        # A bare-number architect session never renames its branch.
+        # A bare-number plan session never renames its branch.
         self.assertEqual(issue_for("worktree-1572", None), "ENG-1572")
         self.assertEqual(issue_for("worktree-ceo-1571", "eng-1571"), "ENG-1571")
         with self.assertRaises(Refusal):
@@ -1554,7 +1554,7 @@ class AdvisorSpecTests(unittest.TestCase):
         self.assertIn("this issue's body", result["refused"])
 
     def test_the_verbatim_example_appended_passes_the_close(self):
-        """Two architect closes were refused twice each, re-appending a
+        """Two plan closes were refused twice each, re-appending a
         guessed wording: the refusal's own line, appended, must pass."""
         _, refused, _, _ = self._close(ns(), body="spec draft\n")
         example = close_session.SPEC_HOME_EXAMPLE
@@ -1570,7 +1570,7 @@ class AdvisorSpecTests(unittest.TestCase):
         self.assertNotIn("--text", refusal)
 
     def test_the_natural_issue_body_wordings_are_accepted(self):
-        """The wordings five architect sessions were refused for."""
+        """The wordings five plan sessions were refused for."""
         for body in (
             "**Spec**: this issue's body\n",
             "**Spec**: this issue’s body\n",
@@ -1591,7 +1591,7 @@ class AdvisorSpecTests(unittest.TestCase):
         self.assertFalse(close_session.names_spec_home("see this issue's body"))
 
     def test_a_spec_merely_for_this_issue_is_refused(self):
-        """A filed architect body says this before any spec exists."""
+        """A filed plan body says this before any spec exists."""
         self.assertFalse(
             close_session.names_spec_home("Write a design spec for this issue.")
         )

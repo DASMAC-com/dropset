@@ -106,31 +106,31 @@ messaged like any filing.
 **The architecture spin-off.** When a spec cannot be ratified because the
 design under it is open, the curator:
 
-1. **Drafts the architect task's brief with the operator, in the tab**:
+1. **Drafts the plan agent task's brief with the operator, in the tab**:
    the question; what is known; the open items, each with its
    `NEEDS-CONFIRM` / `NEEDS-FEEDBACK` marker, indexed at the top and
    inline; the tasks it should produce; and its **proposed priority** with
    its reason in a word (Urgent by default, since an open design holds a
    spec back).
 
-1. **Files it** with the `Architect/Bedrock` token, the priority the draft
+1. **Files it** with the `Plan/Bedrock` token, the priority the draft
    settled, Backlog, no milestone, and messages the scheduler the id and
    priority in the same turn:
 
    ```sh
-   python3 .claude/tools/linear_issue.py create --verb architect \
+   python3 .claude/tools/linear_issue.py create --verb plan \
      --substrate bedrock --priority <1-4> --state Backlog \
      --title <title> --body-file <scratch>/brief.md
    ```
 
 1. **Asks once** whether to launch it now; on yes,
    `python3 .claude/tools/session_dispatch.py issue <n>` — the role and
-   substrate are the `[Architect/Bedrock]` off the title it was just
+   substrate are the `[Plan/Bedrock]` off the title it was just
    filed with. The fleet bound lives in the dispatcher, so this
    launch is gated like any other.
 
 1. **Leaves the displaced spec in the pool** with a thread naming the
    design task, listed as "awaiting design" in later batches.
 
-The architect task itself sits in the pool like any spec (Urgent, so it
+The plan agent task itself sits in the pool like any spec (Urgent, so it
 leads the next ranking); a tick moves it to Todo.

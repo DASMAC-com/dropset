@@ -377,7 +377,7 @@ VERB_CLASS = {
 #: builds, an architect is free. `chore` is absent on purpose — its body is
 #: inspected (`build_command`) — and `issue resume`, whose role the picker
 #: alone knows, is building.
-ROLE_CLASS = {"architect": FREE, "task": BUILDING}
+ROLE_CLASS = {"plan": FREE, "task": BUILDING}
 
 #: Where a chore body names a build or deploy command. Searched only inside
 #: code spans and fenced blocks, where a body writes a command: in prose "make
@@ -450,7 +450,7 @@ class Slot:
 
 
 #: The role each recorded `.tier` names; a marker with no `.tier` is a task's.
-_TIER_ROLE = {"helper": "chore", "advisor": "architect"}
+_TIER_ROLE = {"helper": "chore", "advisor": "plan"}
 
 
 def recorded_role(directory: Path, number: str) -> str | None:
@@ -523,7 +523,7 @@ def classify(
             cls,
             label,
             issue=issue,
-            architect=role == "architect",
+            architect=role == "plan",
             role=role,
         )
     if override:
@@ -862,7 +862,7 @@ def live_issue_numbers() -> set[str]:
 
 def live_architects(directory: Path, pids: set[int]) -> set[str]:
     """`live_sessions` of the architects (`.tier` reading `advisor`)."""
-    return live_sessions(directory, pids, "architect")
+    return live_sessions(directory, pids, "plan")
 
 
 @dataclass
@@ -878,7 +878,7 @@ class ArchitectCap:
     error: str = ""
     remedy: str = "an architect session closing"
     #: The role this cap counts, and its plural in a hold's reason.
-    role = "architect"
+    role = "plan"
     plural = "architects"
     #: Whether an unreadable process table holds the role (an architect is,
     #: as before) or leaves the total alone binding with the placed and
@@ -886,7 +886,7 @@ class ArchitectCap:
     blind_counts = False
 
     def mine(self, slot: Slot) -> bool:
-        return slot.role == self.role or (self.role == "architect" and slot.architect)
+        return slot.role == self.role or (self.role == "plan" and slot.architect)
 
     def count(self, admitted: list[Slot]) -> int:
         return len(self.live | {s.issue for s in admitted if self.mine(s)})

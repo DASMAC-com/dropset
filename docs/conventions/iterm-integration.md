@@ -339,7 +339,7 @@ attention groups so you can park at position 1 and sweep toward last:
   past its cap (below), oldest first.
 - **Green chores** (chore tabs and a waiting auditor), **executors**
   (task tabs, and any waiting tab of unknown kind: a tab opened before
-  the marker, a plain client, the startup tab), **designs** (architect
+  the marker, a plain client, the startup tab), **designs** (plan
   tabs).
 - **The rest**, then the resting daily roles. The last row's bracketed
   names are `user.dropset_role` **values, not verbs**: `schedule` is the
@@ -358,7 +358,7 @@ fewer than nine, always lands on it; the resting scheduler and auditor tabs sit
 just before it. A waiting curator or scheduler tab still heads the green tabs.
 The reorderer reads the iTerm user variable `user.dropset_role`, never the
 title: `schedule`, `curate` or `audit` from the daily-role launchers, and
-`task`, `chore` or `architect` from `issue <n>`, each set around the session and
+`task`, `chore` or `plan` from `issue <n>`, each set around the session and
 cleared on exit. A split tab takes its panes' first daily role, else their first
 worker kind. `session_dispatch.py` places a new tab by the same roles: a curator
 tab last, another board role just before the last curator tab, a worker before

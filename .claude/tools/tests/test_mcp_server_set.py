@@ -207,8 +207,19 @@ class WriteAndCheckTest(SubstrateCase):
 
     def test_an_empty_set_prints_none(self) -> None:
         self.body = []
-        _, out, _ = self.call("write", "--role", "architect", "--key", "7")
+        _, out, _ = self.call("write", "--role", "plan", "--key", "7")
         self.assertTrue(out.endswith("\t(none)\n"))
+
+    # REMOVE-ALIAS(ENG-2989)
+    def test_an_older_shell_still_passes_the_retired_role_word(self) -> None:
+        self.body = []
+        rc, out, _ = self.call("write", "--role", "architect", "--key", "7")
+        self.assertEqual(rc, 0)
+        path = out.split("\t")[0]
+        self.assertEqual(
+            self.call("check", "--role", "architect", "--key", "7", "--file", path)[0],
+            0,
+        )
 
     def test_the_start_check_passes_the_file_it_wrote(self) -> None:
         _, out, _ = self.call("write", "--role", "task", "--key", "3006")
@@ -219,7 +230,7 @@ class WriteAndCheckTest(SubstrateCase):
 
     def test_the_start_check_refuses_a_file_that_differs(self) -> None:
         self.body = []
-        _, out, _ = self.call("write", "--role", "architect", "--key", "a")
+        _, out, _ = self.call("write", "--role", "plan", "--key", "a")
         path = out.split("\t")[0]
         self.body = ["linear"]
         rc, _, err = self.call("check", "--role", "task", "--key", "a", "--file", path)
