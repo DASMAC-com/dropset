@@ -481,7 +481,7 @@ fn a_whole_book_take_on_a_fully_flipped_book_stops_at_the_leg_cap() {
 }
 
 /// Ceiling on the fee-bearing full-flip take at the leg cap. It measures
-/// 234.0k CU; the ceiling keeps about two legs (~9k CU each) of slack.
+/// 231.8k CU; the ceiling keeps about two legs (~9k CU each) of slack.
 const FULL_FLIP_TAKE_CU: u64 = 250_000;
 
 /// Floor on the legs a cold take completes within what a bare `swap` gets
