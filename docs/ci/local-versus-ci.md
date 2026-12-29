@@ -172,7 +172,9 @@ unpushed or dirty tree heals by committing and pushing; only an
 unreachable CI makes a local `make lint` and `make test` stand in for
 the full sweep. A new commit mid-race ends it
 `HEAD-MOVED` and `--timeout` ends it `TIMEOUT`; either way the caller
-acts on a verdict only when its `sha` is HEAD's. The kill signals the
+acts on a verdict only when its `sha` is HEAD's. A failed head read is
+not a move: the race reads again, never passing on that tick, and five
+failures in a row end it `GIT-UNREADABLE`. The kill signals the
 whole process group, SIGTERM and then SIGKILL, so no orphaned `rustc`
 holds the cargo pool lock. That lock is a file lock, released when its
 process dies.
