@@ -193,7 +193,11 @@ impl Localnet {
         let deadline = Instant::now() + Duration::from_secs(90);
         while client.get_latest_blockhash().is_err() {
             if Instant::now() > deadline {
-                bail!("the validator on {rpc_url} did not come up");
+                let log = std::fs::read_to_string(ledger.path().join("validator.log"))
+                    .unwrap_or_else(|e| format!("(no validator log: {e})"));
+                let lines: Vec<&str> = log.lines().collect();
+                let tail = lines[lines.len().saturating_sub(20)..].join("\n");
+                bail!("the validator on {rpc_url} did not come up; its log ends:\n{tail}");
             }
             std::thread::sleep(Duration::from_millis(250));
         }

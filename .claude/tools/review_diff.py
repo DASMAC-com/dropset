@@ -328,6 +328,7 @@ CODE_FILTER_EXCLUDES = (
     "sdk/ts/**",
     "sdk/codama/**",
     ".claude/**",
+    ".github/workflows/admin-localnet.yml",
     ".github/workflows/explorer-image.yml",
     ".github/workflows/frontend.yml",
     ".github/workflows/lint.yml",

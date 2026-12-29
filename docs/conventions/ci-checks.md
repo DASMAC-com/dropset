@@ -6,7 +6,7 @@ what each check is for and how a new one is judged.
 
 ## The inventory
 
-Nineteen checks. Each line is the check, its verdict and one reason.
+Twenty checks. Each line is the check, its verdict and one reason.
 
 Required, all kept as they are (13):
 
@@ -22,8 +22,11 @@ Required, all kept as they are (13):
 - `Frontend`: kept, with its two network steps (the wallet-icon URLs and the
   fee-vault check) known and accepted.
 
-Not required, all kept not required (6):
+Not required, all kept not required (7):
 
+- `Admin localnet tests`: starts only for PRs that touch the admin tool, the
+  program or the SDK it is built on; it runs the admin tests on a local
+  validator at CI's Agave pin.
 - `Token icon upstream audit`: advisory by three layers (not in the ruleset,
   no `merge_group` trigger, and its audit path exits 0).
 - `Explorer image`: starts only for PRs that touch it; the explorer is used

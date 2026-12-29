@@ -105,11 +105,12 @@ whatever it finds** (only its `--write` mode, never run in CI, can
 fail). Keep it out of the **ruleset**, which would recreate the
 merge-queue exposure it was built to remove.
 
-**`Explorer image` and `Node image` are non-required by construction.**
-The first runs on `pull_request` behind a `paths` filter, the second
-only on a push to main or by hand, so most PRs, or every PR, never emit
-the context; made required, either would hang the queue (the hazard
-`test.yml`'s `changes` job is designed around). Keep both out of the
+**`Explorer image`, `Admin localnet tests` and `Node image` are
+non-required by construction.** The first two run on `pull_request`
+behind a `paths` filter, the third only on a push to main or by hand, so
+most PRs, or every PR, never emit the context; made required, any of
+them would hang the queue (the hazard `test.yml`'s `changes` job is
+designed around). Keep all three out of the
 ruleset.
 
 **`Node image`'s `prod` move is never a check.** Its `point` job waits
