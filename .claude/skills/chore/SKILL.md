@@ -47,6 +47,8 @@ the auditor's purge ask).
   alone, and `create` refuses it here).
 - **In Progress to the end, Done only on the operator's word** — asked
   for once, in this tab, at the close. A chore has no In Review.
+- **A peer's cycle** (a hold or ready line): re-send only what you held
+  back or its list leaves out; with neither, answer in one line.
 
 ## Steps
 
@@ -177,5 +179,4 @@ the auditor's purge ask).
    `--end` above as the last call (a refusal keeps the client: say why, fix it
    and re-run). A tab signal alone is repainted by the live session's own hooks
    (`docs/conventions/fleet-winddown.md` → "The stand-down (read this when
-   messaged)"). **A peer's cycle** (a hold or ready line): holding
-   nothing, answer in one line; never re-send what was already sent.
+   messaged)").

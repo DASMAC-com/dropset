@@ -17,8 +17,9 @@ with its own senders.
   (`make hook-wiring`; wiring in `docs/conventions/cycle-due-hook.md`), run
   `daily_cycle.py check` by hand before every ask, filing and dispatch.
 
-- **The hold, then the ask.** Message each live sender the hold line the
-  `cycle due` line quotes, and `daily_cycle.py hold NAME...` (bare when none is
+- **The hold, then the ask.** Message each live sender the hold line, "Hold
+  your messages. I'm not ready. I need to cycle. Keep any hand-over until my
+  replacement says ready.", and `daily_cycle.py hold NAME...` (bare when none is
   live). Senders: here the curator and every live worker; for `curate` the
   scheduler, the auditor and any session that handed it a filing today. Then ask
   once: cycle now? — yes recommended. On no, `daily_cycle.py snooze`, then the
@@ -31,10 +32,12 @@ with its own senders.
   the client.
 
 - **The release.** `daily_cycle.py release`, then send each name it
-  prints the ready line the hook quotes, followed by "I have: …", naming
-  what the notes and the board hold from that sender, or `nothing`. A
-  sender with nothing held answers in one line. The hook prompts it on
-  the relaunch's first start while any sender is held.
+  prints "Ready. Send what you held back, and anything you sent that my
+  list leaves out. Neither: reply "nothing held".", followed by
+  "I have: …", naming what you hold from that sender, or `nothing`. After
+  a relaunch, read `In-session notes` first and name what they and the
+  board hold; after a no, name what this session holds. The hook prompts
+  the release on the relaunch's first start while any sender is held.
 
 - **An automatic compaction is a defect.** The hook flags it at the
   compacted start: tell the operator in that turn, then cycle

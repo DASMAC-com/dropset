@@ -202,8 +202,8 @@ enqueue; on anything else, pause. Both:
 `docs/conventions/fleet-winddown.md` → "The stand-down (read this
 when messaged)".
 
-**A peer's cycle** (a hold or ready line): holding nothing, answer in one
-line; never re-send what was already sent.
+**A peer's cycle** (a hold or ready line): re-send only what you held back
+or its list leaves out; with neither, answer in one line.
 
 ## The implement phase: context discipline
 

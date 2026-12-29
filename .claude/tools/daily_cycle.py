@@ -381,7 +381,7 @@ CYCLING_KINDS = rs.CYCLING_KINDS
 #: side, so no sender's skill needs it: keep the hand-over, never drop it.
 HOLD_LINE = (
     "Hold your messages. I'm not ready. I need to cycle. Keep any hand-over "
-    "and re-send it when my replacement says ready."
+    "until my replacement says ready."
 )
 
 NUDGE = (
@@ -404,8 +404,8 @@ COMPACTED = (
 #: ``HOLD_LINE`` it carries the sender's side: a sender holding nothing
 #: answers in one line instead of re-sending its state.
 READY_LINE = (
-    "Ready. Send only what you held back, never what you already sent. "
-    'Nothing held: reply "nothing held".'
+    "Ready. Send what you held back, and anything you sent that my list "
+    'leaves out. Neither: reply "nothing held".'
 )
 
 RELEASE = (

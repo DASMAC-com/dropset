@@ -102,6 +102,7 @@ request (an announcement, a tick ask, an `AskUserQuestion`) and never
 points back to it for the rest. A message that changes no section is
 answered in **one line at most**: a peer's cycle notice or new address,
 a hold or ready that does not touch the spec, a relay of a ruling
-already applied. A ready line with nothing held is answered
-`nothing held`, never by re-sending an edge cross-check or hand-over.
+already applied. A ready line is answered `nothing held` unless
+something was held back or its list leaves it out: an edge cross-check or
+hand-over it lists is never re-sent.
 This binds plan sessions only.
