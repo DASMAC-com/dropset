@@ -314,13 +314,6 @@ fn complete(meta: &SubscribeUpdateBlockMeta, received: UnixMicros) -> SlotEvent 
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::indexing_slicing,
-        clippy::panic,
-        clippy::unwrap_used,
-        reason = "a test builds its own fixtures, and panics to fail"
-    )]
-
     use yellowstone_grpc_proto::geyser::{
         SubscribeUpdateAccountInfo, SubscribeUpdatePing, SubscribeUpdateTransactionInfo,
     };

@@ -217,7 +217,6 @@ pub(crate) use change::{apply, Flags, Run, LOCK};
 /// The answer to a command line, for the database tests: the parse, then
 /// the database part as `run` gives it.
 #[cfg(test)]
-#[allow(clippy::panic, reason = "a test panics to fail")]
 pub(crate) async fn answer_to(
     opener: &db::Opener,
     line: &str,
@@ -231,7 +230,6 @@ pub(crate) async fn answer_to(
 }
 
 #[cfg(test)]
-#[allow(clippy::indexing_slicing, reason = "a test panics to fail")]
 mod tests {
     use super::*;
 

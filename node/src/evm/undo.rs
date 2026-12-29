@@ -147,7 +147,6 @@ impl<S> UndoBuffer<S> {
 }
 
 #[cfg(test)]
-#[allow(clippy::panic, clippy::unwrap_used, reason = "a test panics to fail")]
 mod tests {
     use alloy_primitives::B256;
 

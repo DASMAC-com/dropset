@@ -816,11 +816,6 @@ impl Quote for Snapshot {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    reason = "a test panics to fail"
-)]
 #[allow(
     clippy::arithmetic_side_effects,
     reason = "the slow reference's arithmetic is plain on purpose"

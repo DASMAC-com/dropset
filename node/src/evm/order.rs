@@ -97,7 +97,6 @@ impl StreamOrder {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "a test panics to fail")]
 mod tests {
     use std::sync::Arc;
 

@@ -143,11 +143,6 @@ pub fn oracle_address(program: &Pubkey, pool: &Pubkey) -> Option<Pubkey> {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    reason = "a test panics to fail"
-)]
 mod tests {
     use borsh::BorshSerialize;
     use orca_whirlpools_client::{

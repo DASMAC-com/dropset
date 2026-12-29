@@ -414,12 +414,6 @@ fn word(value: &Value) -> String {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    reason = "a test panics to fail"
-)]
 mod tests {
     use super::super::args::{parse, Usage};
     use super::*;

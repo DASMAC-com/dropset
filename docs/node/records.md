@@ -26,6 +26,11 @@ sampler sends its samples, and the stop its `Node Stopped`.
   every other record lost, the bytes, and the first and last `seq` and times);
   and `TaskState` (below). The market and venue ids, the level type and the pool
   snapshot are the model's.
+- **A new kind goes live in order**: its table, then the sink's insert, then its
+  sender. No kind's sender is wired into the node's start before its table and
+  the insert exist. The change that makes the insert live wires the sender too,
+  as the task-state record's did. A design that adds a kind states the order in
+  which its producer, table and insert go live.
 - **A task-state record** is built by the sender `QueueTaskState`
   (`node_log.rs`) from the supervisor's loop's hand-off, once for every row of
   its state table, the first `running` included, and kept for good. Setup wires

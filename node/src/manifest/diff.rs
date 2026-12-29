@@ -120,11 +120,6 @@ pub fn diff(old: &Manifest, new: &Manifest) -> Result<ManifestDiff, TaskId> {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    reason = "a test panics to fail"
-)]
 mod tests {
     use super::*;
     use crate::manifest::{DataFee, HandFee, Keep, LeftOut, RetentionRule, Table};

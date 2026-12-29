@@ -153,11 +153,6 @@ fn quantity(object: &Map<String, Value>, key: &str) -> Result<u64, LostCause> {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    reason = "a test panics to fail"
-)]
 mod tests {
     use super::*;
 

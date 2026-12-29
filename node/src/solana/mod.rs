@@ -1,6 +1,6 @@
 //! The HTTP half of the Solana chain client: JSON-RPC reads over the RPC
 //! list's HTTP side, failing over through the list's cursor, under one rate
-//! limit per provider host (`docs/node/supervisor.md`, "The Solana RPC
+//! limit per provider host (`docs/node/solana.md`, "The Solana RPC
 //! client"). Account reads for a sync ([`SolanaRpc::read_accounts`]), the
 //! three finalized history reads, and the probe that checks an entry serves
 //! the history back to a program's first transaction.
@@ -11,8 +11,8 @@
 //!
 //! The same rules as the model hold: nothing may panic or lose a value
 //! quietly, so plain arithmetic that could overflow, every `as`
-//! conversion and the panicking shortcuts are refused. A test may allow
-//! them, since a test panics to fail.
+//! conversion and the panicking shortcuts are refused. A test panics to
+//! fail, so the root `clippy.toml` allows it the common shortcuts.
 
 #![forbid(clippy::float_arithmetic)]
 #![deny(

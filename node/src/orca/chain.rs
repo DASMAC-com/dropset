@@ -142,11 +142,6 @@ pub fn mint(owner: &Pubkey, bytes: &[u8]) -> Result<MintAccount, DecodeError> {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    reason = "a test panics to fail"
-)]
 mod tests {
     use rand::prelude::{Rng, SeedableRng, StdRng};
 

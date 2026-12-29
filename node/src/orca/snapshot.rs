@@ -342,5 +342,4 @@ impl Quote for WhirlpoolSnapshot {
 mod quote;
 
 #[cfg(test)]
-#[expect(clippy::unwrap_used, reason = "a test panics to fail")]
 pub(crate) mod tests;

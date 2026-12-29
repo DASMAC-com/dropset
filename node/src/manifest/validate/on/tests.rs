@@ -1,12 +1,5 @@
 // cspell:word newkind
 
-#![allow(
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "a test panics to fail"
-)]
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::cases::{

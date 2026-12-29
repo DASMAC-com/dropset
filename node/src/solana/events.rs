@@ -1,6 +1,6 @@
 //! What the Geyser stream hands a subscriber: the interest it names, and the
 //! events that come back (writes, transactions, slot phases and losses).
-//! Pure values with no network code (`docs/node/supervisor.md`, "The Solana
+//! Pure values with no network code (`docs/node/solana.md`, "The Solana
 //! chain types").
 
 use super::{Account, ChainTx, Signature};

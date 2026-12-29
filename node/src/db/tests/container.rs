@@ -46,10 +46,15 @@ pub(crate) async fn start() -> (ContainerAsync<GenericImage>, Opener) {
         .start()
         .await
         .expect("start the PostgreSQL container");
-    let port = container
-        .get_host_port_ipv4(5432)
-        .await
-        .expect("the mapped port");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    // Docker can publish the port a moment after the container starts.
+    let port = loop {
+        match container.get_host_port_ipv4(5432).await {
+            Ok(port) => break port,
+            Err(error) if Instant::now() > deadline => panic!("no mapped port: {error}"),
+            Err(_) => tokio::time::sleep(Duration::from_millis(250)).await,
+        }
+    };
     let opener = Opener::load(password_db("127.0.0.1", port)).await;
     // The server restarts once after its first-run setup; wait it out.
     let deadline = Instant::now() + Duration::from_secs(30);
