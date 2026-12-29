@@ -17,15 +17,11 @@ use crate::exit::Exit;
 use crate::manifest::columns::entry;
 use crate::manifest::rows::{ManifestRows, Row};
 use crate::manifest::store::{self, refusal_lines, ChangeRecord, Tx};
-use crate::manifest::{validate, Table, Violation};
+use crate::manifest::{validate, Table};
 use crate::pid_file::Signalled;
 
 /// The flags every changing command takes beside its own, for its usage
 /// table: `[--dry-run] [--no-reload] [--note <text>] [--json]`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the changing commands list them")
-)]
 pub const FLAGS: [Flag; 4] = [
     switch("dry-run"),
     switch("no-reload"),
@@ -61,7 +57,6 @@ pub struct Flags {
 /// The common flags from a command line its usage parsed; a note that is
 /// empty, holds a line break or a control character, or runs past
 /// [`NOTE_MOST`] is refused.
-#[cfg_attr(not(test), expect(dead_code, reason = "the changing commands call it"))]
 pub fn flags(parsed: &Parsed) -> Result<Flags, Refusal> {
     let note = match parsed.value("note") {
         None => None,
@@ -122,7 +117,6 @@ enum Signal {
 /// `--no-reload`. Every answer that writes nothing rolls back before it
 /// returns, so the lock is free when `apply` is; a database failure is the
 /// `Err`, its transaction rolled back when dropped.
-#[cfg_attr(not(test), expect(dead_code, reason = "the changing commands call it"))]
 pub async fn apply<E, S>(
     conn: &mut PgConnection,
     run: &Run<'_>,
@@ -161,7 +155,11 @@ where
         return stop(tx, answer).await;
     }
     if let Err(violations) = validate(&after, run.rpc_chains) {
-        return stop(tx, refused(run, before.revision, &violations)).await;
+        return stop(
+            tx,
+            refused(run, before.revision, refusal_lines(&violations)),
+        )
+        .await;
     }
     let changes = changes(&before, &after);
     // Only a fee or a retention row is cleared: any other found before a
@@ -280,19 +278,33 @@ async fn write(tx: &mut Tx<'_>, run: &Run<'_>, changes: &[Changed<'_>]) -> Resul
     Ok(())
 }
 
-/// A validation refusal: every violation as `validate` writes them, then
-/// the refusal, on standard error, or the JSON object with them.
-fn refused(run: &Run<'_>, revision: u64, violations: &[Violation]) -> Answer {
-    let errors = refusal_lines(violations);
+/// The JSON object of a run that ends with nothing written.
+fn unwritten(run: &Run<'_>, revision: u64, errors: &[String]) -> Answer {
+    Answer::json(json!({
+        "command": run.name,
+        "revision": revision,
+        "dry_run": run.flags.dry_run,
+        "changes": [],
+        "signal": "skipped",
+        "errors": errors,
+    }))
+}
+
+/// A run that found nothing to write: its one line, or the JSON object
+/// with no changes.
+pub(super) fn unchanged(run: &Run<'_>, revision: u64, line: String) -> Answer {
     if run.flags.json {
-        let mut answer = Answer::json(json!({
-            "command": run.name,
-            "revision": revision,
-            "dry_run": run.flags.dry_run,
-            "changes": [],
-            "signal": "skipped",
-            "errors": errors,
-        }));
+        unwritten(run, revision, &[])
+    } else {
+        Answer::done(vec![line])
+    }
+}
+
+/// A refusal: every error, the violations as `validate` writes them, then
+/// the refusal, on standard error, or the JSON object with them.
+pub(super) fn refused(run: &Run<'_>, revision: u64, errors: Vec<String>) -> Answer {
+    if run.flags.json {
+        let mut answer = unwritten(run, revision, &errors);
         answer.exit = Exit::Refused;
         return answer;
     }
@@ -381,7 +393,8 @@ fn answer(run: &Run<'_>, revision: u64, changes: &[Changed<'_>], signal: &Signal
     answer
 }
 
-/// A change's lines: `added <table> <key>`, `cleared <table> <key>`, or a
+/// A change's lines: `added <table> <key>` and the addresses its key does
+/// not hold, `cleared <table> <key>`, or a
 /// `changed <table> <key>: <column> <before> -> <after>` line per column.
 fn lines(change: &Changed<'_>) -> Vec<String> {
     let Some(row) = change.row() else {
@@ -389,7 +402,20 @@ fn lines(change: &Changed<'_>) -> Vec<String> {
     };
     let (table, key) = (row.table(), row.key());
     match (change.before, change.after) {
-        (None, _) => vec![format!("added {table} {key}")],
+        (None, _) => {
+            let mut lines = vec![format!("added {table} {key}")];
+            match row {
+                Row::Token(token) => lines.push(format!("  address {}", token.address)),
+                Row::Venue(venue) => lines.extend(
+                    venue
+                        .contracts
+                        .iter()
+                        .map(|(name, address)| format!("  contract {name} {address}")),
+                ),
+                _ => {}
+            }
+            lines
+        }
         (Some(_), None) => vec![format!("cleared {table} {key}")],
         (Some(before), Some(after)) => {
             let (was, now) = (entry(before), entry(after));
@@ -406,7 +432,7 @@ fn lines(change: &Changed<'_>) -> Vec<String> {
 }
 
 /// A column's value as a line prints it: text bare, anything else as JSON.
-fn word(value: &Value) -> String {
+pub(super) fn word(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         other => other.to_string(),
@@ -423,7 +449,8 @@ mod tests {
     const TRY: Usage = Usage {
         name: "try",
         line: "usage: try [--dry-run] [--no-reload] [--note <text>] [--json]",
-        flags: &FLAGS,
+        flags: &[],
+        common: &FLAGS,
     };
 
     fn parsed(line: &str) -> Result<Flags, Refusal> {
@@ -497,6 +524,35 @@ mod tests {
             ]
         );
         assert!(changes(&before, &before.clone()).is_empty());
+    }
+
+    #[test]
+    fn an_added_row_shows_the_addresses_its_key_does_not_hold() {
+        let rows = loadable();
+        let added = |row| {
+            lines(&Changed {
+                before: None,
+                after: Some(row),
+            })
+        };
+        let token = &rows.tokens[0];
+        assert_eq!(
+            added(Row::Token(token)),
+            [
+                format!("added token {}", token.key()),
+                format!("  address {}", token.address),
+            ]
+        );
+        let venue = rows.venues.iter().find(|v| v.name == "orca-solana");
+        let venue = venue.expect("orca");
+        assert_eq!(
+            added(Row::Venue(venue)),
+            [
+                "added venue orca-solana".to_owned(),
+                format!("  contract program {}", venue.contracts["program"]),
+            ]
+        );
+        assert_eq!(added(Row::Chain(&rows.chains[0])).len(), 1);
     }
 
     #[test]
@@ -630,7 +686,7 @@ mod tests {
             Ok(_) => panic!("refused"),
         };
         let plain = Flags::default();
-        let text = refused(&run(&plain), 4, &violations);
+        let text = refused(&run(&plain), 4, refusal_lines(&violations));
         assert_eq!(text.exit, Exit::Refused);
         assert!(text.out.is_empty());
         let (last, lines) = text.err.split_last().expect("lines");
@@ -641,7 +697,7 @@ mod tests {
             json: true,
             ..Flags::default()
         };
-        let json = refused(&run(&flags), 4, &violations);
+        let json = refused(&run(&flags), 4, refusal_lines(&violations));
         assert_eq!(json.exit, Exit::Refused);
         let object: Value = serde_json::from_str(&json.out[0]).expect("json");
         assert_eq!(object["errors"], json!(refusal_lines(&violations)));

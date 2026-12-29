@@ -175,7 +175,8 @@ holds the id in decimal and a newline, nothing else, so
   writing in the instant between them loses its file.
 - A fatal exit, a panic, or a signal the node does not catch (`SIGKILL`)
   leaves it in place, stale until the next start overwrites it.
-- No other command writes or removes it; `dropset-node reload` reads it.
+- No other command writes or removes it; `dropset-node reload` and the changing
+  `manifest` commands read it.
 - The host must give a run directory that exists, is writable by the
   node's user (uid 10001 in the image) and is not shared with another
   container: two containerized nodes are each process 1, so they would

@@ -273,16 +273,17 @@ not refused.
 
 ## The manifest commands
 
-`dropset-node manifest <command>` reads the manifest tables from a shell, so
-`psql` is not needed to see them. `node/src/manifest/command/` holds the
-commands; `manifest help` prints every command's usage line on standard output
-and exits 0, and `manifest` alone or with a command it does not know prints the
-same lines on standard error and exits 3.
+`dropset-node manifest <command>` reads and changes the manifest tables from a
+shell, with no `psql`. `node/src/manifest/command/` holds the commands;
+`manifest help` prints every command's usage line on standard output and exits
+0, and `manifest` alone or with a command it does not know prints the same lines
+on standard error and exits 3.
 
 - **The command line.** A flag is `--name value`, two words: no `=` form, no
-  short flags, no abbreviations. Flags come in any order, each at most once. A
-  whole number is ASCII digits only. Anything else prints the command's one
-  usage line on standard error and exits 3.
+  short flags, no abbreviations. Flags come in any order, each at most once
+  unless its command says it repeats. A whole number is ASCII digits only.
+  Anything else prints the command's one usage line on standard error and
+  exits 3.
 - **Settings.** `list` and `log` read only the database variables, as the `db`
   commands do ("The database"). `check` also takes the chain names of the
   `DROPSET_NODE_RPC_<CHAIN>` variables that are set and not empty; their values
@@ -341,7 +342,8 @@ with the chain names of the `DROPSET_NODE_RPC_<CHAIN>` variables that are set
 and not empty; write the rows and a change record for each; commit; signal the
 node as `reload` does. A row whose columns are unchanged is not written. A run
 that changes no row still commits and signals the node, and prints only the
-revision and the signal line.
+revision and the signal line, save an add whose row is already there ("The
+adding commands").
 
 - **The lock.** A second command waits for the lock up to the connection's
   10-second statement limit, or a shorter `lock_timeout` the server or role
@@ -362,11 +364,12 @@ revision and the signal line.
 - **`--note <text>`** is stored on each change record of the run: at most 200
   characters, not blank, with no line break or other control character. Any
   other note prints the command's usage line on standard error and exits 3.
-- **The lines**, on standard output: one per row, `added <table> <key>`,
-  `changed <table> <key>: <column> <before> -> <after>` (one line per column,
-  text bare and any other value as JSON), or `cleared <table> <key>`; then
-  `revision <n>`; then the signal line, in the words of `reload`:
-  `signalled the node, pid <n>`, or
+- **The lines**, on standard output: one per row, `added <table> <key>`, with an
+  added token's `address <a>` or venue's `contract <name> <a>` as stored on
+  indented lines under it, `changed <table> <key>: <column> <before> -> <after>`
+  (one line per column, text bare and any other value as JSON), or
+  `cleared <table> <key>`; then `revision <n>`; then the signal line, in the
+  words of `reload`: `signalled the node, pid <n>`, or
   `no running node; the manifest is read at the next start`, exit 0. A refused
   signal prints `could not signal the node, pid <n>: <the system's text>`, or
   `could not signal the node: <the system's text>` when the pid file could not
@@ -380,6 +383,51 @@ revision and the signal line.
   `list --json` prints them, `null` for an add's `before` or a clear's `after`)
   and `signal` (`sent`, `no_node`, `refused` or `skipped`). A refused signal
   still prints its line on standard error and exits 5.
+- **Settings.** Beside the database variables and the chain names, they read
+  `DROPSET_NODE_RUN_DIR`, as `reload` does. A bad one exits 2 before any
+  connection.
+
+### The adding commands
+
+Each adds one row, in the order and with the four common flags above. A flag in
+square brackets may be left out and then takes its column's default.
+
+```text
+manifest add-asset --symbol <S>
+manifest add-chain --name <n> --kind <evm|solana> --gas-asset <S>
+    --undo-depth <n> [--chain-id <n>] [--confirmations <n>]
+    [--poll-secs <n>] [--data-fee <none|op_stack>]
+manifest add-token --asset <S> --chain <n> --address <a> --decimals <n>
+manifest add-venue --exchange <e> [--chain <n>]
+    [--contract <name>=<address>]... [--depth <n>]
+    [--reconcile-secs <n>] [--inactive]
+manifest add-market --venue <name> --base <S> --quote <S> [--address <a>]
+    [--base-decimals <n> --quote-decimals <n>]
+    [--key-fee <n> --key-tick-spacing <n>] [--inactive]
+```
+
+- **`add-asset`** stores the symbol as typed.
+- **`add-chain`** takes only the listed kinds and data fees; another word is a
+  usage error.
+- **`add-venue`** derives the name: the exchange, or `<exchange>-<chain>`.
+  `--contract` may repeat, once per name, and is split at its first `=`.
+- **`add-market`** derives the id: `<venue>:<address>`, or
+  `<venue>:<base>-<quote>` with no address. Each bracketed pair comes together
+  or not at all, else a usage error.
+
+An address starting `0x` is stored in lower case, any other as typed.
+`--inactive` adds the row switched off.
+
+**A row already there.** When the same row exists the command prints
+`already there: <table> <key>` alone and exits 0: no change record, no signal,
+the revision unmoved. When a row with its key differs, each column that does is
+an `error: <table> <key>: already there with <column> <stored>, not <given>`
+line, then `refused: nothing was written`, on standard error, exit 6. With
+`--json` both print the common object with `changes` empty, `signal` `skipped`
+and the `error:` lines, if any, in `errors`.
+
+`node/src/manifest/command/new_row.rs` builds a row from its values, apart from
+the flags they came from.
 
 ## The cost board
 

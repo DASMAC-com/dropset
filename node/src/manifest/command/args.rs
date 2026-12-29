@@ -5,6 +5,8 @@
 //! error. The usage table is the one list of commands: `help` prints it,
 //! and each command added later adds its line here.
 
+use super::change;
+
 /// One flag a command takes.
 #[derive(Debug)]
 pub struct Flag {
@@ -16,12 +18,14 @@ pub struct Flag {
     pub repeats: bool,
 }
 
-/// One command: its name after `manifest`, its usage line, its flags.
+/// One command: its name after `manifest`, its usage line, its own flags
+/// and the ones it shares with every command of its kind.
 #[derive(Debug)]
 pub struct Usage {
     pub name: &'static str,
     pub line: &'static str,
     pub flags: &'static [Flag],
+    pub common: &'static [Flag],
 }
 
 pub const fn switch(name: &'static str) -> Flag {
@@ -40,32 +44,131 @@ pub const fn valued(name: &'static str) -> Flag {
     }
 }
 
+/// A flag with a value that may come more than once.
+pub const fn repeated(name: &'static str) -> Flag {
+    Flag {
+        name,
+        value: true,
+        repeats: true,
+    }
+}
+
 pub const HELP: Usage = Usage {
     name: "help",
     line: "usage: dropset-node manifest help",
     flags: &[],
+    common: &[],
 };
 
 pub const LIST: Usage = Usage {
     name: "list",
     line: "usage: dropset-node manifest list [--active] [--table <name>] [--json]",
     flags: &[switch("active"), valued("table"), switch("json")],
+    common: &[],
 };
 
 pub const CHECK: Usage = Usage {
     name: "check",
     line: "usage: dropset-node manifest check [--json]",
     flags: &[switch("json")],
+    common: &[],
 };
 
 pub const LOG: Usage = Usage {
     name: "log",
     line: "usage: dropset-node manifest log [--limit <n>] [--json]",
     flags: &[valued("limit"), switch("json")],
+    common: &[],
+};
+
+pub const ADD_ASSET: Usage = Usage {
+    name: "add-asset",
+    line: "usage: dropset-node manifest add-asset --symbol <S> \
+           [--dry-run] [--no-reload] [--note <text>] [--json]",
+    flags: &[valued("symbol")],
+    common: &change::FLAGS,
+};
+
+pub const ADD_CHAIN: Usage = Usage {
+    name: "add-chain",
+    line: "usage: dropset-node manifest add-chain --name <n> --kind <evm|solana> \
+           --gas-asset <S> --undo-depth <n> [--chain-id <n>] [--confirmations <n>] \
+           [--poll-secs <n>] [--data-fee <none|op_stack>] \
+           [--dry-run] [--no-reload] [--note <text>] [--json]",
+    flags: &[
+        valued("name"),
+        valued("kind"),
+        valued("gas-asset"),
+        valued("undo-depth"),
+        valued("chain-id"),
+        valued("confirmations"),
+        valued("poll-secs"),
+        valued("data-fee"),
+    ],
+    common: &change::FLAGS,
+};
+
+pub const ADD_TOKEN: Usage = Usage {
+    name: "add-token",
+    line: "usage: dropset-node manifest add-token --asset <S> --chain <n> --address <a> \
+           --decimals <n> [--dry-run] [--no-reload] [--note <text>] [--json]",
+    flags: &[
+        valued("asset"),
+        valued("chain"),
+        valued("address"),
+        valued("decimals"),
+    ],
+    common: &change::FLAGS,
+};
+
+pub const ADD_VENUE: Usage = Usage {
+    name: "add-venue",
+    line: "usage: dropset-node manifest add-venue --exchange <e> [--chain <n>] \
+           [--contract <name>=<address>]... [--depth <n>] [--reconcile-secs <n>] [--inactive] \
+           [--dry-run] [--no-reload] [--note <text>] [--json]",
+    flags: &[
+        valued("exchange"),
+        valued("chain"),
+        repeated("contract"),
+        valued("depth"),
+        valued("reconcile-secs"),
+        switch("inactive"),
+    ],
+    common: &change::FLAGS,
+};
+
+pub const ADD_MARKET: Usage = Usage {
+    name: "add-market",
+    line: "usage: dropset-node manifest add-market --venue <name> --base <S> --quote <S> \
+           [--address <a>] [--base-decimals <n> --quote-decimals <n>] \
+           [--key-fee <n> --key-tick-spacing <n>] [--inactive] \
+           [--dry-run] [--no-reload] [--note <text>] [--json]",
+    flags: &[
+        valued("venue"),
+        valued("base"),
+        valued("quote"),
+        valued("address"),
+        valued("base-decimals"),
+        valued("quote-decimals"),
+        valued("key-fee"),
+        valued("key-tick-spacing"),
+        switch("inactive"),
+    ],
+    common: &change::FLAGS,
 };
 
 /// Every command, in the order `help` prints them.
-pub const COMMANDS: &[&Usage] = &[&HELP, &LIST, &CHECK, &LOG];
+pub const COMMANDS: &[&Usage] = &[
+    &HELP,
+    &LIST,
+    &CHECK,
+    &LOG,
+    &ADD_ASSET,
+    &ADD_CHAIN,
+    &ADD_TOKEN,
+    &ADD_VENUE,
+    &ADD_MARKET,
+];
 
 /// Every usage line, one per command.
 pub fn usage_lines() -> Vec<&'static str> {
@@ -88,9 +191,11 @@ pub enum Refusal {
     Repeated(&'static str),
     /// A flag that takes a value came last.
     NoValue(&'static str),
-    /// A value the command does not take: not a whole number, a number
-    /// out of range, a table that does not exist.
+    /// A value the command does not take, such as text that is not a whole
+    /// number, a number out of range or a word not on the command's list.
     BadValue(&'static str),
+    /// A flag the command needs, or the other half of a pair, was not given.
+    Missing(&'static str),
 }
 
 /// The flags given, in the order given.
@@ -112,6 +217,25 @@ impl Parsed {
             .find(|(given, _)| *given == name)
             .and_then(|(_, value)| value.as_deref())
     }
+
+    /// Every value of a flag that repeats, in the order given.
+    pub fn values<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
+        self.given
+            .iter()
+            .filter(move |(given, _)| *given == name)
+            .filter_map(|(_, value)| value.as_deref())
+    }
+
+    /// The flag's value as a whole number its column's type can hold.
+    pub fn number<T: TryFrom<u64>>(&self, name: &'static str) -> Result<Option<T>, Refusal> {
+        self.value(name)
+            .map(|text| {
+                whole(text)
+                    .and_then(|n| T::try_from(n).ok())
+                    .ok_or(Refusal::BadValue(name))
+            })
+            .transpose()
+    }
 }
 
 /// The words after the command's name, against its flags.
@@ -121,7 +245,10 @@ pub fn parse(usage: &Usage, words: &[String]) -> Result<Parsed, Refusal> {
     while let Some(word) = words.next() {
         let flag = word
             .strip_prefix("--")
-            .and_then(|name| usage.flags.iter().find(|flag| flag.name == name))
+            .and_then(|name| {
+                let mut flags = usage.flags.iter().chain(usage.common);
+                flags.find(|flag| flag.name == name)
+            })
             .ok_or_else(|| Refusal::NotAFlag(word.clone()))?;
         if !flag.repeats && parsed.has(flag.name) {
             return Err(Refusal::Repeated(flag.name));
@@ -196,17 +323,15 @@ mod tests {
         const TAGS: Usage = Usage {
             name: "tags",
             line: "usage: tags",
-            flags: &[Flag {
-                name: "tag",
-                value: true,
-                repeats: true,
-            }],
+            flags: &[repeated("tag")],
+            common: &[],
         };
         let parsed = parse(&TAGS, &words("--tag b --tag a")).expect("repeats");
         assert_eq!(
             parsed.given,
             [("tag", Some("b".to_owned())), ("tag", Some("a".to_owned()))]
         );
+        assert_eq!(parsed.values("tag").collect::<Vec<_>>(), ["b", "a"]);
     }
 
     #[test]
@@ -239,6 +364,21 @@ mod tests {
                 "usage: dropset-node manifest list [--active] [--table <name>] [--json]",
                 "usage: dropset-node manifest check [--json]",
                 "usage: dropset-node manifest log [--limit <n>] [--json]",
+                "usage: dropset-node manifest add-asset --symbol <S> \
+                 [--dry-run] [--no-reload] [--note <text>] [--json]",
+                "usage: dropset-node manifest add-chain --name <n> --kind <evm|solana> \
+                 --gas-asset <S> --undo-depth <n> [--chain-id <n>] [--confirmations <n>] \
+                 [--poll-secs <n>] [--data-fee <none|op_stack>] \
+                 [--dry-run] [--no-reload] [--note <text>] [--json]",
+                "usage: dropset-node manifest add-token --asset <S> --chain <n> --address <a> \
+                 --decimals <n> [--dry-run] [--no-reload] [--note <text>] [--json]",
+                "usage: dropset-node manifest add-venue --exchange <e> [--chain <n>] \
+                 [--contract <name>=<address>]... [--depth <n>] [--reconcile-secs <n>] \
+                 [--inactive] [--dry-run] [--no-reload] [--note <text>] [--json]",
+                "usage: dropset-node manifest add-market --venue <name> --base <S> --quote <S> \
+                 [--address <a>] [--base-decimals <n> --quote-decimals <n>] \
+                 [--key-fee <n> --key-tick-spacing <n>] [--inactive] \
+                 [--dry-run] [--no-reload] [--note <text>] [--json]",
             ]
         );
         for usage in COMMANDS {
@@ -250,6 +390,10 @@ mod tests {
                 usage.name
             );
             assert_eq!(usage_of(usage.name).map(|u| u.name), Some(usage.name));
+            for flag in usage.flags.iter().chain(usage.common) {
+                let shown = format!("--{}", flag.name);
+                assert!(usage.line.contains(&shown), "{} {shown}", usage.name);
+            }
         }
         assert!(usage_of("lis").is_none());
     }
