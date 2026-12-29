@@ -75,8 +75,9 @@ naming the key, when one is unset. On that refusal, say so and stop.
 `python3 .claude/tools/digest_view.py <digest> --out <scratch>/digest-view.md`
 and read that file once: it keeps the header, every ranked section, the flagged
 CI lines, the ask shapes marked a lever and each session block with an account,
-a hardening candidate or a flag, and rolls the rest into counts, so the read is
-not replayed at full size on every later turn. Slice the digest itself only for
+a hardening candidate, a private target directory or a live title, and rolls the
+rest into counts, so the read is not replayed at full size on every later turn.
+Slice the digest itself only for
 a rolled-up line a candidate needs. This is the planned multi-region read the
 context-economy convention licenses. Read the day header (its flagged list), the
 `## CI` section (the merge queue's runs and jobs; a flagged CI line also joins
