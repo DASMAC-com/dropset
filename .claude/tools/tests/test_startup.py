@@ -354,6 +354,129 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(sorted(s["session_id"] for s in again["week"]), ["w", "y"])
             self.assertIsNone(startup.stored_sessions(base / "none", self.TABLE))
 
+    def test_a_cycled_daily_role_counts_as_one_session(self):
+        # The 29th's curator run has two cycles; the 28th's one reaches into
+        # the 29th; the 26th's has records in two days' digests.
+        def s(date, cycle, turns, cost):
+            return {
+                "session_id": startup.resolve_session.daily_session_id(
+                    "curate", date, cycle
+                ),
+                "role": "curate",
+                "model": "claude-fable-5-2",
+                "substrate": "bedrock",
+                "turns": turns,
+                "window_dollars": cost,
+            }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            directory = base / startup.session_digest.DIGEST_DIR
+            directory.mkdir(parents=True)
+            for day, sessions in (
+                ("2026-11-26", [s("20261126", 0, 5, 0.5)]),
+                ("2026-11-27", [s("20261126", 1, 1, 1.0)]),
+                (
+                    "2026-11-29",
+                    [s("20261129", 0, 10, 2.0), s("20261129", 1, 20, 3.0)]
+                    + [s("20261128", 5, 30, 4.0)],
+                ),
+            ):
+                twin = {"sessions": sessions}
+                (directory / f"digest-{day}.json").write_text(json.dumps(twin))
+            found = startup.stored_sessions(base, self.TABLE)
+        lines = startup.session_lines(found, False)
+        total = next(line for line in lines if line.lstrip().startswith("Total"))
+        # Two runs on the day (the 29th's and the 28th's), three in the week.
+        self.assertEqual(total.split()[1:], ["2", "60", "$9.00", "3", "$10.50"])
+        day = [r for r in found["day"] if r["run"] == "curate-20261129"]
+        merged = startup.digest_tables._by_session(day)
+        self.assertEqual(len(merged), 1)
+        self.assertEqual((merged[0]["turns"], merged[0]["window_dollars"]), (30, 5.0))
+
+    def test_each_tier_prints_its_model_and_status(self):
+        configured = {
+            "advisor": "claude-fable-5-2",
+            "executor": "claude-opus-5-5",
+            "helper": "claude-sonnet-5-5",
+            "background": "claude-haiku-5-5",
+        }
+        report = {"failures": [], "proposals": [], "not_enabled": []}
+        current = startup.tier_rows(configured, report)
+        self.assertEqual([r["status"] for r in current], ["current"] * 4)
+        step = {"step": "models", "tiers": current}
+        printed = startup.model_lines([step], False)
+        self.assertEqual("\n".join(printed).count("current"), 4)
+        proposal = {"tier": "executor", "to": "claude-opus-5-6"}
+        rows = startup.tier_rows(configured, {**report, "proposals": [proposal]})
+        for doc in (False, True):
+            step = {"step": "models", "tiers": rows}
+            text = "\n".join(startup.model_lines([step], doc))
+            self.assertIn("newer exists: claude-opus-5-6", text)
+            self.assertEqual(text.count("current"), 3)
+            for tier, model in configured.items():
+                self.assertIn(tier, text)
+                self.assertIn(model, text)
+        proof = {"uncallable": [{"tier": "advisor"}], "unproven": [{"tier": "helper"}]}
+        self.assertEqual(
+            [r["status"] for r in startup.tier_rows(configured, proof)],
+            [
+                "current, not callable",
+                "current",
+                "current, not proven callable",
+                "current",
+            ],
+        )
+        other = startup.tier_rows({"advisor": "opus", "helper": "x"}, None)
+        self.assertEqual(
+            [r["status"] for r in other],
+            ["not checked", "unset", "not checked", "unset"],
+        )
+
+    def test_the_models_step_feeds_the_block_in_both_reports(self):
+        data = {
+            "line": "l",
+            "failures": [],
+            "proposals": [],
+            "global": [],
+            "not_enabled": [],
+        }
+        ids = mock.patch.object(
+            startup.models_check,
+            "configured_ids",
+            return_value={"advisor": "claude-fable-5-2"},
+        )
+        for aws, found, status in (
+            (None, data, "current"),
+            (None, None, "not checked"),
+            ("no login", data, "not checked"),
+        ):
+            ctx = make_ctx(FakeRun())
+            ctx.data["auth"] = {"aws": aws}
+
+            def tool(ctx, step, *args, found=found, **kwargs):
+                if found is None:
+                    ctx.record(step, "failed", False)
+                return found
+
+            with ids, mock.patch.object(startup, "_json_tool", tool):
+                startup.step_models(ctx)
+            self.assertEqual(ctx.steps[-1]["tiers"][0]["status"], status)
+        result = {
+            "ran_at": "2026-11-30T15:12:00+00:00",
+            "armed": True,
+            "steps": ctx.steps,
+        }
+        self.assertIn("\nMODELS\n", render(result))
+        self.assertIn("claude-fable-5-2", startup.render_brief(result))
+        with mock.patch.object(
+            startup.models_check,
+            "configured_ids",
+            side_effect=startup.dev_config.DevConfigError("bad file"),
+        ):
+            rows = startup.tier_rows(startup._configured_models(), data)
+        self.assertEqual({r["status"] for r in rows}, {"config unreadable"})
+
     def _digests(self, base, dates):
         directory = base / startup.session_digest.DIGEST_DIR
         directory.mkdir(parents=True)

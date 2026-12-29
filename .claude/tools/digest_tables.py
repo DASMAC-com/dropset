@@ -169,18 +169,24 @@ def _window_cost(members: list[dict]) -> float:
 
 
 def _by_session(sessions: list[dict]) -> list[dict]:
-    """One record per session id, the cost summed over its days."""
-    merged: dict[str, dict] = {}
+    """One record per session, the cost and turns summed over its days and,
+    for a daily role that cycled, over its cycles: records sharing a ``run``
+    (else a session id) are one session. A field the first record lacks is
+    taken from a later one."""
+    merged: dict = {}
     for s in sessions:
-        sid = s.get("session_id")
-        if sid in merged:
-            merged[sid] = {
-                **merged[sid],
-                "window_dollars": _window_cost([merged[sid], s]),
-                "turns": (merged[sid].get("turns") or 0) + (s.get("turns") or 0),
-            }
-        else:
-            merged[sid or id(s)] = s
+        key = s.get("run") or s.get("session_id") or id(s)
+        if key not in merged:
+            merged[key] = s
+            continue
+        first = merged[key]
+        turns = [r["turns"] for r in (first, s) if r.get("turns") is not None]
+        merged[key] = {
+            **s,
+            **{k: v for k, v in first.items() if v is not None},
+            "window_dollars": _window_cost([first, s]),
+            "turns": sum(turns) if turns else None,
+        }
     return list(merged.values())
 
 
@@ -191,6 +197,7 @@ def sessions_with_week(
     rows starred, a ``Total`` row, ``unattributed`` only when it holds a
     session, the footnote only when a starred row prints. ``week_label``
     heads the second period, so a caller with fewer digests says so."""
+    sessions = _by_session(sessions)
     day = defaultdict(list)
     for s in sessions:
         day[_starred_key(s)].append(s)

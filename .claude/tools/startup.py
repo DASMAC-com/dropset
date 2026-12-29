@@ -139,10 +139,11 @@ even under ``--apply``, and the purge never applies — its apply stays an
 operator approval at the auditor's prune ask. ``prune`` applies steps 6 and 7
 only under ``--apply``; it never runs step 8.
 
-**Report.** The printed report is two bold blocks under the header, so the
+**Report.** The printed report is three bold blocks under the header, so the
 operator need not read it: **Sign-ins** (AWS, GitHub, Linear, one line each,
-a failure with its re-authentication command) and **Cost** (the local-day
-table and the drift line); the shell prints a third, **Handoffs**. The
+a failure with its re-authentication command), **Models** (each role tier's
+id and whether it is current) and **Cost** (the local-day table and the drift
+line); the shell prints a fourth, **Handoffs**. The
 Planning document's copy adds **For the auditor** — each row that needs something
 as one or more typed items (:func:`auditor_items`): ``fix`` (a tick runs its
 command), ``operator`` (only the operator can act), ``hand`` (a line for the
@@ -159,10 +160,10 @@ ticked items, printing each as ``open``, ``cleared`` or ``unchecked`` (a row
 not recorded healthy: no step records it, or it crashed, failed or was gated).
 ``run --all`` prints the full
 report instead: each step's kind — ``attention``, ``changed`` or ``clean`` —
-grouped into NEEDS A LOOK, DONE, COST and a CLEAN roll call; ``prune`` and
+grouped into NEEDS A LOOK, DONE, MODELS, COST and a CLEAN roll call; ``prune`` and
 ``step`` print that form. One section of the Planning document — from
 ``REPORT_HEADING`` through its ``REPORT_END`` line — is replaced wholesale each
-run with the three blocks, Markdown bold, each item's detail nested under it,
+run with those blocks, Markdown bold, each item's detail nested under it,
 bounded to ``REPORT_CHAR_CAP``, which cuts from the bottom. The terminal copy
 prints to stdout (the fallback when Linear is unreachable), each ``--note``
 above its first block, and when any step failed the step log above it (every
@@ -214,9 +215,11 @@ import fleet_cost
 import gh_scopes
 import line_width
 import linear_api
+import models_check
 import planning_doc
 import prune_conversations
 import prune_worktrees
+import resolve_session
 import session_digest
 import store_check
 import substrate_purge
@@ -1769,18 +1772,82 @@ def step_config(ctx: Ctx) -> None:
     )
 
 
+def _configured_models() -> dict[str, str] | None:
+    """The dev config's id per tier; ``None`` when the file cannot be read."""
+    try:
+        return models_check.configured_ids()
+    except dev_config.DevConfigError:
+        return None
+
+
+def tier_rows(configured: dict[str, str] | None, report: dict | None) -> list[dict]:
+    """One row per role tier: the configured id and what the model check found.
+    ``report`` is ``None`` when the check did not run or failed."""
+    found = report or {}
+    unreachable = {r["tier"] for r in found.get("failures") or []}
+    newer = {r["tier"]: r.get("to", "?") for r in found.get("proposals") or []}
+    disabled = {r["tier"] for r in found.get("not_enabled") or []}
+    # A check that proves each tier can be called names those it could not.
+    uncallable = {r["tier"] for r in found.get("uncallable") or []}
+    unproven = {r["tier"] for r in found.get("unproven") or []}
+    rows = []
+    for tier in models_check.TIERS:
+        model = (configured or {}).get(tier)
+        if configured is None:
+            status = "config unreadable"
+        elif not model:
+            status = "unset"
+        elif report is None:
+            status = "not checked"
+        elif models_check.parse(model) is None:
+            status = "not checked (an alias)"
+        elif tier in unreachable:
+            status = "unreachable"
+        elif tier in newer:
+            status = f"newer exists: {newer[tier]}"
+            if tier in disabled:
+                status += " (not enabled)"
+        else:
+            status = "current"
+        if tier in uncallable:
+            status += ", not callable"
+        elif tier in unproven:
+            status += ", not proven callable"
+        rows.append({"tier": tier, "model": model or "-", "status": status})
+    return rows
+
+
+def model_lines(steps: list[dict], doc: bool) -> list[str]:
+    """The model check's per-tier rows; empty when the step did not run."""
+    step = next((s for s in steps if s["step"] == "models"), None)
+    rows = (step or {}).get("tiers")
+    if not rows:
+        return []
+    cells = [[r["tier"], r["model"], r["status"]] for r in rows]
+    if doc:
+        return [one_line(f"- {t}: {m}, {status}") for t, m, status in cells]
+    return digest_tables.table(["Tier", "Model", "Status"], cells, 3)
+
+
 def step_models(ctx: Ctx) -> None:
     # The dev config's model ids against the Bedrock account's inference
     # profiles. Exit 1 is an unreachable configured id, which still prints the
     # JSON. Report-only: each proposal is a ticked item, never written here.
     aws_down = (ctx.data.get("auth") or {}).get("aws")
     if aws_down:
-        ctx.record("models", f"skipped — {aws_down}", False, gated=True)
+        ctx.record(
+            "models",
+            f"skipped — {aws_down}",
+            False,
+            gated=True,
+            tiers=tier_rows(_configured_models(), None),
+        )
         return
     data = _json_tool(
         ctx, "models", "models_check.py", "check", "--json", timeout=TIMEOUT_COST
     )
     if data is None:
+        ctx.steps[-1]["tiers"] = tier_rows(_configured_models(), None)
         return
     found = any(data[k] for k in ("failures", "proposals", "global"))
     ctx.record(
@@ -1791,6 +1858,7 @@ def step_models(ctx: Ctx) -> None:
         proposals=data["proposals"],
         cheaper=data["global"],
         not_enabled=data["not_enabled"],
+        tiers=tier_rows(_configured_models(), data),
     )
 
 
@@ -2510,6 +2578,28 @@ SESSION_FIELDS = (
 )
 
 
+# Far past the cycles any one day reaches.
+MAX_DAILY_CYCLES = 64
+
+
+def daily_runs(days: list[str]) -> dict[str, str]:
+    """``{session id: run}`` for every cycle a cycling daily role could have
+    taken on a launch day in ``days`` or the two before (a run may outlive its
+    day). A daily role's id is a hash of role, launch day and cycle
+    (:func:`resolve_session.daily_session_id`), so each cycle of one run maps
+    to the same ``<role>-<YYYYMMDD>``. The display name cannot do this: it
+    holds only the day of the month and the digest does not store it."""
+    dates = {datetime.fromisoformat(d).date() for d in days}
+    dates |= {d - timedelta(days=n) for d in dates for n in (1, 2)}
+    runs = {}
+    for date in (f"{d:%Y%m%d}" for d in dates):
+        for role in resolve_session.CYCLING_KINDS:
+            for cycle in range(MAX_DAILY_CYCLES):
+                sid = resolve_session.daily_session_id(role, date, cycle)
+                runs[sid] = f"{role}-{date}"
+    return runs
+
+
 def stored_sessions(base: Path, table: dict) -> dict | None:
     """The sessions of the last dev day (the newest complete day whose digest
     holds a session, named ``dev_day``) and of the seven complete days, read
@@ -2520,6 +2610,7 @@ def stored_sessions(base: Path, table: dict) -> dict | None:
     if not days:
         return None
     directory = base / session_digest.DIGEST_DIR
+    runs = daily_runs(days)
     by_day: dict[str, list[dict]] = {}
     week, loaded = [], 0
     for date in days:
@@ -2537,6 +2628,7 @@ def stored_sessions(base: Path, table: dict) -> dict | None:
             verb = s.get("verb")
             if record["role"] is None and verb in session_digest.ROLES:
                 record["role"] = verb
+            record["run"] = runs.get(record["session_id"])
             week.append(record)
             by_day.setdefault(date, []).append(record)
     if not week:
@@ -2590,6 +2682,10 @@ def render(
         lines.append(f"DONE ({len(done)})")
         lines += entry_lines(done, doc)
         lines.append("")
+    # Above COST: the cap cuts from the bottom.
+    models = model_lines(steps, doc)
+    if models:
+        lines += ["MODELS", *models, ""]
     cost = cost_lines(steps, doc)
     if cost:
         lines += cost + [""]
@@ -3088,8 +3184,8 @@ def render_brief(
     notes: tuple[str, ...] | list[str] = (),
     bold: Callable[[str], str] | None = None,
 ) -> str:
-    """The brief report: the header, then Sign-ins and Cost, and in the
-    document copy For the auditor — the item block, which the terminal print
+    """The brief report: the header, then Sign-ins, Models and Cost, and in
+    the document copy For the auditor — the item block, which the terminal print
     leaves out (the auditor reads the items file and the document). Each
     heading is Markdown bold in the document copy and ``bold`` on a terminal
     (plain text when None). The cap cuts from the bottom, as :func:`render`'s
@@ -3100,6 +3196,9 @@ def render_brief(
     if notes:
         lines += [one_line(n) for n in notes] + [""]
     lines += [strong("Sign-ins"), ""] + sign_in_lines(result) + [""]
+    models = model_lines(result["steps"], doc)
+    if models:
+        lines += [strong("Models"), ""] + models + [""]
     cost = cost_lines(result["steps"], doc, title="")
     if cost:
         lines += [strong("Cost"), ""] + cost + [""]
