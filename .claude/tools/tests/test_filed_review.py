@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Tests for ``filed_review.py``, over an embedded fixture."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import filed_review
+
+DOC = """# Planning
+
+## Current direction and checkpoints
+
+Ship the reader first.
+
+## Provisional rulings
+
+* For: task. Since: 2026-01-01. Until merged: unfiled. Keep it small.
+
+## In-session notes
+
+Not for a reader.
+"""
+ISSUES = [
+    {"identifier": "ENG-1", "priority": 2, "state": {"name": "Todo"}, "title": "A"}
+]
+BRIEF_DOC = (
+    "**Prepend this standing brief to *every* `Agent` prompt:**\n\n> Read only.\n"
+)
+
+
+def block(rows: list) -> str:
+    return f"Summary.\n\n```findings\n{json.dumps(rows)}\n```\n"
+
+
+def finding(claim: str, severity: str = "warning", **over) -> dict:
+    return {
+        "file": "a.md",
+        "line": 1,
+        "severity": severity,
+        "claim": claim,
+        "evidence": "`do the thing`",
+        "replacement": "do the other thing",
+        **over,
+    }
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.input = self.root / "input"
+        self.write("bodies/a.md", "do the thing\n")
+
+    def write(self, name: str, text: str) -> str:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return str(path)
+
+    def cli(self, *argv: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = filed_review.main(list(argv))
+        return code, out.getvalue()
+
+
+class ComposeTest(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.write("docs/conventions/sub-agent-brief.md", BRIEF_DOC)
+        for name in ("standing", *filed_review.ROLES):
+            self.write(f".claude/skills/review-filed/{name}.md", f"PROMPT {name}\n")
+        live = mock.patch.object(filed_review, "fetch_live", return_value=(DOC, ISSUES))
+        cwd = mock.patch.object(filed_review.Path, "cwd", return_value=self.root)
+        # A temp root is where the real guard refuses to write.
+        guard = mock.patch.object(
+            filed_review, "shared_root_refusal", return_value=None
+        )
+        for patch in (live, cwd, guard):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def compose(self, *extra: str) -> tuple[int, str]:
+        bodies = str(self.root / "bodies")
+        return self.cli(
+            "compose",
+            "--bodies",
+            bodies,
+            "--out",
+            str(self.input),
+            "--grep-tool",
+            *extra,
+        )
+
+    def test_writes_the_inputs_and_three_briefs(self):
+        spec = self.write("design.md", "the spec\n")
+        edges = self.write("e.txt", "a blocks b\n")
+        code, out = self.compose("--spec", spec, "--edges", edges)
+        self.assertEqual(code, 0, out)
+        direction = (self.input / "direction.md").read_text()
+        self.assertIn("Ship the reader first.", direction)
+        self.assertIn("Keep it small.", direction)
+        self.assertNotIn("Not for a reader.", direction)
+        self.assertEqual((self.input / "board.md").read_text(), "ENG-1 p2 [Todo] A\n")
+        self.assertTrue((self.input / "texts" / "spec.md").is_file())
+        for role in filed_review.ROLES:
+            brief = (self.input / "briefs" / f"{role}.md").read_text()
+            self.assertIn(f"PROMPT {role}", brief)
+            self.assertIn("PROMPT standing", brief)
+            self.assertIn("plan session's pass", brief)
+
+    def test_refuses_anything_but_a_file_path(self):
+        for flag in ("--spec", "--edges"):
+            code, out = self.compose(flag, "we agreed this is fine")
+            self.assertEqual(code, 1)
+            self.assertIn("is not a file", out)
+        code, out = self.cli(
+            "compose", "--bodies", "my reasoning", "--out", str(self.input)
+        )
+        self.assertEqual(code, 1)
+        self.assertFalse(self.input.exists())
+
+    def test_refuses_a_missing_prompt_and_a_used_directory(self):
+        self.write("input/old.md", "stale\n")
+        self.assertIn("not empty", self.compose()[1])
+        (self.input / "old.md").unlink()
+        (self.root / ".claude/skills/review-filed/direction.md").unlink()
+        self.assertIn("direction.md", self.compose()[1])
+
+
+class PassTest(Fixture):
+    def setUp(self):
+        super().setUp()
+        manifest = {
+            "bodies_dir": str(self.root / "bodies"),
+            "bodies": ["a.md"],
+            "texts": ["a.md"],
+        }
+        self.write("input/manifest.json", json.dumps(manifest))
+        self.grounding = self.write(
+            "g.md",
+            block(
+                [
+                    finding("the thing already exists"),
+                    finding("no evidence here", evidence=""),
+                    finding("the size is too small", "blocking", line=2),
+                ]
+            ),
+        )
+        self.direction = self.write(
+            "d.md",
+            block(
+                [
+                    finding("thing already exists", "nit"),
+                    finding("the title is vague", "nit", line=3),
+                ]
+            ),
+        )
+
+    def parse(self) -> tuple[int, str]:
+        return self.cli(
+            "parse",
+            "--input",
+            str(self.input),
+            "--grounding",
+            self.grounding,
+            "--direction",
+            self.direction,
+        )
+
+    def verdicts(self, rulings: list, answers: dict, *later: list):
+        argv = ["verdicts", "--input", str(self.input)]
+        for n, rows in enumerate((rulings, *later)):
+            argv += ["--rulings", self.write(f"r{n}.md", block(rows))]
+        argv += ["--answers", self.write("answers.json", json.dumps(answers))]
+        return self.cli(*argv)
+
+    def settle(self) -> None:
+        self.parse()
+        code, out = self.verdicts(
+            [
+                {"id": "F1", "ruling": "upheld"},
+                {"id": "F2", "ruling": "downgraded", "severity": "warning"},
+                {"id": "F3", "ruling": "refuted"},
+            ],
+            {
+                "F1": {"answer": "accept", "reason": "right"},
+                "F2": {"answer": "contest", "reason": "it fits"},
+            },
+            [{"id": "F2", "ruling": "maintained"}],
+        )
+        self.assertEqual(code, 0, out)
+        self.assertIn("2 stand(s)", out)
+
+    def render(self, *what: str) -> tuple[int, str]:
+        out = str(self.root / "out.md")
+        return self.cli(
+            "render", "--input", str(self.input), "--out", out, "--full", *what
+        )
+
+    def test_parse_merges_and_drops(self):
+        code, out = self.parse()
+        self.assertEqual(code, 0, out)
+        self.assertIn("3 finding(s): 1 blocking, 1 warning, 1 nit", out)
+        self.assertIn("1 dropped", out)
+        first = json.loads((self.input / "findings.json").read_text())[0]
+        self.assertEqual(first["lenses"], ["grounding", "direction"])
+        self.assertEqual(first["replacement"], ["do the other thing"])
+
+    def test_parse_fails_a_report_with_no_block(self):
+        self.direction = self.write("d.md", "I found nothing.\n")
+        code, out = self.parse()
+        self.assertEqual(code, 1)
+        self.assertIn("no ```findings block", out)
+        self.assertFalse((self.input / "findings.json").exists())
+
+    def test_verdicts_fail_an_unfinished_pass(self):
+        self.parse()
+        upheld = [{"id": f"F{n}", "ruling": "upheld"} for n in (1, 2, 3)]
+        accept = {f"F{n}": {"answer": "accept", "reason": "yes"} for n in (1, 2, 3)}
+        self.assertIn("no ruling on F3", self.verdicts(upheld[:2], accept)[1])
+        self.assertIn(
+            "F3 stands", self.verdicts(upheld, dict(list(accept.items())[:2]))[1]
+        )
+        accept["F3"] = {"answer": "contest", "reason": "no"}
+        self.assertIn("has not ruled", self.verdicts(upheld, accept)[1])
+        self.assertFalse((self.input / "verdicts.json").exists())
+
+    def test_change_list(self):
+        self.settle()
+        code, out = self.render("--changes")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Recommend accept: right", out)
+        self.assertIn("Consensus: no. Recommend decline: it fits", out)
+        self.assertNotIn("title is vague", out)
+
+    def test_concern_block_holds_only_what_is_not_agreed(self):
+        self.settle()
+        code, out = self.render("--body", "a.md")
+        self.assertEqual(code, 0, out)
+        self.assertIn("## Reviewer concerns", out)
+        self.assertIn("size is too small", out)
+        self.assertNotIn("already exists", out)
+
+    def test_record(self):
+        record = self.root / "bodies" / filed_review.RECORD_NAME
+        self.parse()
+        self.cli("record", "--input", str(self.input))
+        self.assertFalse(json.loads(record.read_text())["completed"])
+        self.settle()
+        self.cli("record", "--input", str(self.input))
+        payload = json.loads(record.read_text())
+        self.assertTrue(payload["completed"])
+        self.assertEqual(
+            payload["outcomes"], {"agreed": 1, "disputed": 1, "refuted": 1}
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
