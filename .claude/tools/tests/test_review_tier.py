@@ -107,6 +107,11 @@ class TinyTierTests(unittest.TestCase):
         text = diff(path, ["  paths: [a]"], ["  paths: [b]"])
         self.assertEqual(tier_of(files((path, 37)), text), "tiny-config")
 
+    def test_a_program_or_sdk_manifest_edit_is_never_tiny(self):
+        for path in ("programs/dropset/Cargo.toml", "sdk/rs/Cargo.toml"):
+            text = diff(path, ['b = ["x"]'], ["b = []"])
+            self.assertNotIn("tiny", tier_of(files((path, 2)), text), path)
+
     def test_a_live_code_line_is_never_tiny(self):
         for path, added, removed in (
             ("programs/dropset/src/a.rs", "a <= b", "a < b"),

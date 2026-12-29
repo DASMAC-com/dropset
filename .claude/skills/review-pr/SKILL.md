@@ -203,10 +203,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
      freely; the summary names tier, override with its reason, and gate-added
      lenses. `reduced-move` gives `move-fidelity` the straggler list, plus a
      lens only for new logic; `reduced-rewiring` is judged on shape
-     (`mirrored_literal`); a `tiny-*` tier mutes some gate lenses by rule; a
-     meta-tier helper with real logic keeps correctness and completeness,
-     security on untrusted input. A reduced tier holds *because* of the excerpt
-     rule.
+     (`mirrored_literal`); a `tiny-*` tier mutes gate lenses (a test edit's
+     scope line names test validity); a meta-tier helper with real logic keeps
+     correctness and completeness, security on untrusted input. A reduced tier
+     holds *because* of the excerpt rule.
    - **Gates only add; never drop a listed lens. The cross-check is
      required at every tier**, `ask_to_skip` (trivial, tiny) offering one
      opt-out question, "run it" first, recommended. With no `Agent`
@@ -495,8 +495,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
    - **A busy base never re-runs the gate.** A `fresh:` reading
      `busy base: enqueue` (stale, fingerprint unchanged, overlap none or prose
      only) enqueues this green head: no rebase, no re-gate, no operator
-     question, even for a merged overlap PR above. The mergeability
-     re-read still holds.
+     question, even for an overlap PR merged before that line (later: step 2).
    - **Freshness is the gate line's `fresh:`**, never a re-diff. A wind-down
      terminal session runs the gate with `--terminal`: a stale base that
      interacts but leaves the PR conflict-free reads `terminal: enqueue`

@@ -749,6 +749,9 @@ def tiny_tier(
             live.append(path)
     if not all(p.endswith(CONFIG_SUFFIXES) for p in live):
         return None
+    # A feature or profile edit in a program or SDK manifest is not a tweak.
+    if any(matches_any(p, ABRIDGED_EXCLUDED) for p in live):
+        return None
     size = f"{len(files)} file(s), {changes} changed lines"
     if live:
         return {"name": "tiny-config", "reason": f"{size}, config only"}
