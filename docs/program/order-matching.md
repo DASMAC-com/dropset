@@ -233,8 +233,8 @@ design:
   legs, under the `SWAP_COMPUTE_UNIT_LIMIT` (550k) clients send
   (`sdk/rs/src/compute_budget.rs` lists the readings). The Buy mirror costs up
   to 577,200 CU with a platform fee and overruns that limit, and fits it without
-  one (see **Registry**). The cap was 19 until Anchor 2.0.0-rc.4 raised each
-  leg's emit cost by about 2.7k CU.
+  one on the test keys (see **Registry**). The cap was 19 until Anchor
+  2.0.0-rc.4 raised each leg's emit cost by about 2.7k CU.
 - **A cap change ships in order.** The cap is compiled into every client that
   quotes, the WASM build included, so no client may carry a higher cap than the
   deployed program: it would quote legs the program does not fill, which fails

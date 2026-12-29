@@ -29,7 +29,7 @@
 //!   Token-2022 legs; with nine, 561,403 CU, 559,785 behind the frame (on
 //!   other keys) and 561,718 to 573,973 on Token-2022 legs;
 //! - the nine-hostile Buy on a base leg with an active 1% transfer fee, which
-//!   a Buy is paid in: 577,200 CU, the costliest take measured;
+//!   a Buy is paid in: 577,200 CU, the costliest take on the pinned keys;
 //! - the framed nine-hostile Buy with no platform fee, as the taker bot and the
 //!   TUI send it: 523,963 CU, and 527,396 to 533,397 on Token-2022 legs;
 //! - nine vaults quoting one-atom bids ahead of one honest vault, taken by a
@@ -44,13 +44,15 @@
 //! (see `MAX_LEGS_PER_SWAP`), measured on Sells: it clears the costliest Sell by
 //! 6,186 CU on its keys, about four rejected bumps, so not for every key draw.
 //!
-//! **The limit does not cover every Buy.** A Buy costs more per skipped entry, so
-//! one that pays a platform fee, skips nine vaults' 144 entries on a flipped book
-//! and fills to the leg cap overruns the limit, the costliest by 27,200 CU, and
-//! fails for compute when sent with it. A caller that charges a platform fee needs
-//! a higher limit to cover it. The eight-hostile Buys fit, the costliest by 12,029 CU, and so
-//! do the nine-hostile ones with no platform fee, by 16,603. The tests pin all
-//! three. Keys can still beat that last margin: one draw read 550,316 CU.
+//! **The limit does not cover every Buy.** A Buy costs more per skipped entry, so one that
+//! pays a platform fee into an account it creates, skips nine vaults' 144 entries on a
+//! flipped book and fills to the leg cap overruns the limit, the costliest pinned one by
+//! 27,200 CU, and fails for compute when sent with it. Paying into an existing account saves
+//! about 9k CU, which fits on SPL legs (547,529 at most over four draws, no test pinning it)
+//! but on Token-2022 legs mostly does not. A caller that charges a platform fee needs a
+//! higher limit to cover it. The eight-hostile Buys fit, the costliest by 12,029 CU, and so
+//! do the nine-hostile ones with no platform fee, by 16,603. The tests pin all three. Keys
+//! can still beat that last margin: one draw read 550,316 CU.
 //!
 //! No transfer hook runs inside a take, whenever its program is set: the
 //! leg CPIs pass `transfer_checked` no hook accounts, so Token-2022 refuses a

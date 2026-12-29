@@ -504,7 +504,7 @@ const DEFAULT_BUDGET_LEGS: usize = 10;
 /// well past this.
 const STRANDED_TAKE_CU: u64 = 300_000;
 
-/// The costliest take: a take on a cold ten-vault book (every vault flushed
+/// The costliest cold take: a take on a cold ten-vault book (every vault flushed
 /// in the same transaction) sized leg by leg up to [`MAX_LEGS_PER_SWAP`], on
 /// each side, with and without one atom stranded past its last leg, then
 /// once with a budget for the whole book. The deepest of them needs the

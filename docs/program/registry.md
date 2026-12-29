@@ -62,13 +62,13 @@ platform fee. Each has a ceiling in `tests/flip.rs`:
 | One-atom take, cold book, nothing filled         | 86.4k            | 86.6k                |
 | One-atom take, flipped book, nothing filled      | 69.4k            | 69.6k                |
 
-Every filling take here pays the platform fee. The bold readings are over the
-550,000 CU limit clients send. With no platform fee, as the taker bot and the
-TUI send it, the framed nine-hostile Buy costs 524.0k on SPL legs and 527.4k to
-533.4k on Token-2022 legs, and fits. The Buy figures take hostile asks below
-price 1, where one base atom costs no whole quote atom, the mirror of a Sell's
-hostile bids above it. The eight-hostile Token-2022 range includes the
-fee-bearing leg.
+Every filling take here pays the platform fee, into an account the take creates.
+The bold readings are over the 550,000 CU limit clients send. With no platform
+fee, as the taker bot and the TUI send it, the framed nine-hostile Buy costs
+524.0k on SPL legs and 527.4k to 533.4k on Token-2022 legs, and fits. The Buy
+figures take hostile asks below price 1, where one base atom costs no whole
+quote atom, the mirror of a Sell's hostile bids above it. The eight-hostile
+Token-2022 range includes the fee-bearing leg.
 
 The compute budget Rust clients send ahead of a bare `swap` (the taker bot and
 the TUI's swap probe) is two constants in the Rust SDK's `compute_budget`
@@ -78,8 +78,9 @@ and capacity**). Its heap cost, 56 CU, is charged on every program invocation in
 the transaction, CPIs included. The Token-2022 rows cover the quote leg, the
 base leg, or both. With an active 1% transfer fee on its output leg (quote on a
 Sell, base on a Buy) a take still settles, since it pays an SPL leg in, and its
-payouts and platform fee pay the fee; that is the costliest shape measured on
-each side. These Token-2022 keys are not ground to first-bump ATAs, so each
+payouts and platform fee pay the fee; that is the costliest shape on each side
+on the pinned keys (another draw read 578.9k on a Buy with both legs
+Token-2022). These Token-2022 keys are not ground to first-bump ATAs, so each
 reading carries the rejected bumps its keys draw, at 1,500 CU each (before rc.4
 one take read 513.8k and 500.3k on two draws), and part of a gap between two
 shapes may be bumps, on the SPL Buy rows too. `SWAP_COMPUTE_UNIT_LIMIT` is
@@ -87,15 +88,18 @@ shapes may be bumps, on the SPL Buy rows too. `SWAP_COMPUTE_UNIT_LIMIT` is
 margin at a leg cap of 19; the cap is now sized to it instead, on Sells: it
 clears the costliest Sell by 6,186 CU on these keys, about four rejected bumps,
 so it is not a bound for every key draw. It does not cover every Buy, which
-costs more per skipped entry: one that pays a platform fee, skips nine vaults'
-144 entries on a flipped book and fills to the leg cap overruns it, the
-costliest by 27,200 CU, and fails for compute when sent with it. The costliest
-eight-hostile Buy fits by 12,029 CU, and with no platform fee the costliest
-nine-hostile one by 16,603, about eleven bumps (one unlucky draw read 550.3k).
-The ten-vault maximum is 147 skips before 13 legs; the tests stop at 144.
-`create_market` admits a transfer-hook mint, but no hook runs inside a take,
-whenever its program is set: the leg CPIs pass `transfer_checked` no hook
-accounts, so Token-2022 refuses a hooked transfer
+costs more per skipped entry: one that pays a platform fee into an account it
+creates, skips nine vaults' 144 entries on a flipped book and fills to the leg
+cap overruns it, the costliest pinned one by 27,200 CU, and fails for compute
+when sent with it. Paying into an existing account saves about 9k: over four key
+draws, which no test pins, that Buy read 546.0k to 547.5k on SPL legs, which
+fits, and 549.5k to 566.4k on Token-2022 legs, where all but one reading
+overran. The costliest eight-hostile Buy fits by 12,029 CU, and with no platform
+fee the costliest nine-hostile one by 16,603, about eleven bumps (one unlucky
+draw read 550.3k). The ten-vault maximum is 147 skips before 13 legs; the tests
+stop at 144. `create_market` admits a transfer-hook mint, but no hook runs
+inside a take, whenever its program is set: the leg CPIs pass `transfer_checked`
+no hook accounts, so Token-2022 refuses a hooked transfer
 (`tests/token_2022_extensions.rs`). It is one static limit, re-sized from these
 measurements; sizing it per take from simulation is rejected. A priority fee is
 charged on the requested limit, so the limit was set no higher than its first
