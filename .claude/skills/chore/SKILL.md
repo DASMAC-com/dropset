@@ -177,4 +177,5 @@ the auditor's purge ask).
    `--end` above as the last call (a refusal keeps the client: say why, fix it
    and re-run). A tab signal alone is repainted by the live session's own hooks
    (`docs/conventions/fleet-winddown.md` → "The stand-down (read this when
-   messaged)").
+   messaged)"). **A peer's cycle** (a hold or ready line): holding
+   nothing, answer in one line; never re-send what was already sent.
