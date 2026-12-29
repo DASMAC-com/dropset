@@ -59,7 +59,8 @@ ANCHOR_CLI_VERSION := 1.2.2
 # The platform-tools release that CLI builds with by default, for the one
 # program build that does not go through it (`program-cpi-caller`). Bump it with
 # ANCHOR_CLI_VERSION: check-anchor fails when it is not the CLI's own default.
-# The Tests workflow's PLATFORM_TOOLS_VERSION mirrors it.
+# The Tests workflow's PLATFORM_TOOLS_VERSION mirrors it, and the release
+# Dockerfile carries its own copy, which no check compares.
 PLATFORM_TOOLS_VERSION := v1.57
 
 # Required toolchain: anchor-cli at ANCHOR_CLI_VERSION, cargo-build-sbf 4.6

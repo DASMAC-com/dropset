@@ -19,10 +19,11 @@ probe recipe that produced them, so nobody has to re-measure them.
   defaults to **platform-tools v1.57** and **arch v3**, overridable with
   `--arch` (or the `ANCHOR_BUILD_SBF_ARCH` environment variable) and
   `--tools-version`. It passes both to the builder on every `anchor build`, so
-  the builder's own default (v1.58 for 4.6.0) never applies there. The one
-  direct `cargo build-sbf`, the test-only calling program's, names the same
-  release ([Local hazard](#local-hazard-one-sbpf-toolchain-at-a-time)). The CLI
-  builds the program on Anchor 2.0.0-rc.4:
+  the builder's own default (v1.58 for 4.6.0) never applies there. The one make
+  recipe that runs `cargo build-sbf` directly, the test-only calling program's,
+  names the same release
+  ([Local hazard](#local-hazard-one-sbpf-toolchain-at-a-time)). The CLI builds
+  the program on Anchor 2.0.0-rc.4:
   `anchor-lang` / `anchor-spl` pinned exactly (`=2.0.0-rc.4`) from
   crates.io, and the three crates upstream does not publish
   (`anchor-v2-testing`, `anchor-asm-v2`, `anchor-asm-v2-runtime`) from git
