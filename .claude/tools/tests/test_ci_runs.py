@@ -756,6 +756,45 @@ class GateTest(unittest.TestCase):
         self.assertIn("cannot read HEAD", line)
         self.assertNotIn(("local", True), self.events)
 
+    def test_a_green_for_another_sha_is_refused_in_either_order(self):
+        other = LOCAL_GREEN.replace("b" * 12, "c" * 12)
+        for config in ({}, {ci_runs.START_KEY: False}):
+            code, line = self.gate(
+                (0, "resign-branch | x"), local=(0, other), config=config
+            )
+            self.assertEqual(code, 4, line)
+            self.assertIn(f"GREEN is for {'c' * 12}, not head {'b' * 12}", line)
+            self.assertEqual(self.waited, [])
+            self.assertEqual(self.records[-1]["outcome"], ci_runs.OTHER)
+
+    def test_a_green_with_an_unreadable_head_is_refused(self):
+        rules = trigger_rules()
+        rules[5] = ("rev-parse HEAD", [(1, "", "fatal: x")])
+        code, line = self.gate(
+            (0, "resign-branch | x"),
+            fake=FakeRunner(rules),
+            config={ci_runs.START_KEY: False},
+        )
+        self.assertEqual(code, 4, line)
+        self.assertIn("cannot read HEAD after the verdict", line)
+        self.assertEqual(self.waited, [])
+
+    def test_a_head_that_moved_during_the_race_is_refused(self):
+        # The verdict names the new head while the run was started on the old
+        # one, or it names the old head and HEAD has moved on.
+        moved = "c" * 40
+        for sha in (moved, HEAD):
+            rules = trigger_rules()
+            reads = [(0, f"{head}\n", "") for head in (HEAD, HEAD, moved)]
+            rules[5] = ("rev-parse HEAD", reads)
+            verdict = LOCAL_GREEN.replace("b" * 12, sha[:12])
+            code, line = self.gate(
+                (0, "resign-branch | x"), local=(0, verdict), fake=FakeRunner(rules)
+            )
+            self.assertEqual(code, 4, line)
+            self.assertIn("refused", line)
+            self.assertEqual(self.waited, [])
+
     def test_a_timed_out_race_cancels_nothing_and_waits_on_nothing(self):
         code, line = self.gate((0, "resign-branch | x"), local=(1, TIMED_OUT))
         self.assertEqual(code, 4)

@@ -105,8 +105,9 @@ written``), 2 when an entry check refuses, the verdict file cannot be
 cleared, a knob is refused, the re-sign or the trigger refuses, or the
 trigger commit never registered a check (nothing waited on), 3 when the
 signer is locked — held, with no
-trigger made — and 4 when the local gate ended anything but ``GREEN``
-(the line carries its verdict; nothing waited on).
+trigger made — and 4 when the local gate ended anything but ``GREEN``,
+or ``GREEN`` for a head other than the branch's (the line carries its
+verdict; nothing waited on).
 
 ``job`` is the failed-job read, in place of a whole ``gh run view --log``
 spilled and grepped::
@@ -432,6 +433,25 @@ def outcome(verdict: str) -> str:
     """A ``verify-head:`` line's outcome word (``GREEN``, ``RED``, …)."""
     words = verdict.split()
     return words[1] if len(words) > 1 else ""
+
+
+def uncovered_head(runner: Runner, verdict: str, triggered: str = "") -> str:
+    """Why a local ``GREEN`` does not cover the branch head, or ``""``.
+
+    The verdict's ``sha=`` must name HEAD as read now, after the verdict, and
+    the ``triggered`` head when the run is already started. The local side can
+    end on CI alone while it waits for a slot, reading no HEAD of its own.
+    """
+    words = (w for w in verdict.split() if w.startswith("sha="))
+    sha = next(words, "").removeprefix("sha=")
+    try:
+        now = _ok(runner, ["git", "rev-parse", "HEAD"]).strip()
+    except Refused as exc:
+        return f"cannot read HEAD after the verdict: {exc}"
+    for head in (triggered, now):
+        if head and not (sha and head.startswith(sha)):
+            return f"GREEN is for {sha or 'no sha'}, not head {head[:12]}"
+    return ""
 
 
 def wait_checks(
@@ -799,7 +819,8 @@ def gate(
     refused knob, a re-sign or trigger refusal, or a trigger commit that
     registered no check (nothing waited on), 3 when the signer is locked
     (held: no trigger, so CI never verifies a head a later re-sign would
-    rewrite), 4 when the local gate ended anything but ``GREEN``. A line
+    rewrite), 4 when the local gate ended anything but ``GREEN``, or ``GREEN``
+    for a ``sha=`` that is not the head (:func:`uncovered_head`). A line
     after the wait carries ``| red, non-required: <names>`` before its
     verdict path when the verdict's ``nonrequired_failing`` holds any;
     they never change the exit.
@@ -909,6 +930,8 @@ def _gate(
             facts["outcome"] = _red_side(verdict) if word == "RED" else OTHER
             return 4, f"gate | {ran[-1]} | nothing triggered"
         facts["outcome"] = OTHER  # until the gate settles
+        if why_not := uncovered_head(runner, verdict):
+            return 4, f"gate | {ran[-1]} | {why_not}, refused | nothing triggered"
         return None
 
     if not together:
@@ -980,6 +1003,8 @@ def _gate(
             return 4, f"{raced} | {cancelled}"
         if code != 0 or word != "GREEN":
             return 4, f"{raced} | nothing cancelled"
+        if why_not := uncovered_head(runner, verdict, head):
+            return 4, f"{raced} | {why_not}, refused | nothing cancelled"
         triggered += f" | raced | {verdict}"
     else:
         try:
