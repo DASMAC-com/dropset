@@ -495,13 +495,11 @@ def launch_date() -> str:
 
     The `schedule` and `curate` launchers export `DROPSET_DAILY_DATE` into the client, so
     a session still running past midnight computes the id it was started under
-    rather than the new day's. A client launched before the rename carries
-    `DROPSET_PLAN_DATE` instead, which is read when the new name is absent.
+    rather than the new day's.
     """
-    for name in ("DROPSET_DAILY_DATE", "DROPSET_PLAN_DATE"):
-        env = os.environ.get(name, "")
-        if _DAILY_DATE_RE.match(env):
-            return env
+    env = os.environ.get("DROPSET_DAILY_DATE", "")
+    if _DAILY_DATE_RE.match(env):
+        return env
     return datetime.now().strftime("%Y%m%d")
 
 

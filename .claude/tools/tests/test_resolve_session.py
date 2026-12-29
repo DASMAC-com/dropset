@@ -727,27 +727,14 @@ class CycleIdTests(unittest.TestCase):
                 counter.write_text(text)
                 self.assertEqual(rs.read_cycle(repo, "20260910"), want, msg=text)
 
-    def test_plan_defaults_to_the_launch_date(self):
+    def test_the_date_defaults_to_the_launch_date(self):
         with mock.patch.dict(os.environ, {"DROPSET_DAILY_DATE": "20260910"}):
             self.assertEqual(rs.launch_date(), "20260910")
         with mock.patch.dict(os.environ, {"DROPSET_DAILY_DATE": "2026-09-10"}):
-            # A malformed value falls back to TODAY, not to the bad value; the
-            # old name is popped so an inherited one cannot answer first.
-            os.environ.pop("DROPSET_PLAN_DATE", None)
+            # A malformed value falls back to TODAY, not to the bad value.
             self.assertEqual(rs.launch_date(), rs.datetime.now().strftime("%Y%m%d"))
 
-    def test_a_client_launched_before_the_rename_keeps_its_launch_date(self):
-        # The old name is read when the new one is absent, so a scheduler or
-        # curator started before the rename keeps the id it was launched under.
-        with mock.patch.dict(os.environ, {"DROPSET_PLAN_DATE": "20260910"}):
-            os.environ.pop("DROPSET_DAILY_DATE", None)
-            self.assertEqual(rs.launch_date(), "20260910")
-        # The new name wins when both are set.
-        both = {"DROPSET_PLAN_DATE": "20260910", "DROPSET_DAILY_DATE": "20260911"}
-        with mock.patch.dict(os.environ, both):
-            self.assertEqual(rs.launch_date(), "20260911")
-
-    def test_the_cli_names_the_plan_session_by_its_launch_date(self):
+    def test_the_cli_names_the_scheduler_by_its_launch_date(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = io.StringIO()
             with mock.patch.dict(os.environ, {"DROPSET_DAILY_DATE": "20260910"}):

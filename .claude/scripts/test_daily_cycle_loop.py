@@ -56,7 +56,7 @@ _dropset_startup() { print -r -- startup >> "$STATE/startup-calls" }
 # replaced it), so a revived call shows up here.
 _dropset_disk_report() { print -r -- disk >> "$STATE/disk-calls" }
 # Every case here is a warm day; the pre-launch has its own class below.
-_dropset_plan_fresh_day() { return 1 }
+_dropset_dev_fresh_day() { return 1 }
 if [[ -n "$MIDNIGHT" ]]; then
   # The clock rolls from the 10th to the 11th once the first client exits.
   date() {
@@ -147,7 +147,7 @@ class CycleLoop(unittest.TestCase):
         self.day = datetime.now().strftime("%Y%m%d")
         self.name = f"schedule-{datetime.now().day}"
 
-    def _plan(
+    def _launch(
         self,
         cycles: int,
         client_rc: int = 0,
@@ -194,23 +194,23 @@ class CycleLoop(unittest.TestCase):
         return [line.split("|") for line in self.calls.read_text().splitlines()]
 
     def test_no_marker_means_one_launch(self):
-        self.assertEqual(self._plan(cycles=0).returncode, 0)
+        self.assertEqual(self._launch(cycles=0).returncode, 0)
         self.assertEqual(len(self._launches()), 1)
         self.assertFalse((self.state / f"schedule-cycle-{self.day}").exists())
 
     def test_a_warm_day_scheduler_runs_no_pass(self):
         # The pass is the pre-launch's alone, so no cycle repeats it either.
-        self.assertEqual(self._plan(cycles=2).returncode, 0)
+        self.assertEqual(self._launch(cycles=2).returncode, 0)
         self.assertEqual(len(self._launches()), 3)
         self.assertFalse((self.state / "startup-calls").exists())
 
     def test_a_warm_schedule_prints_no_disk_digest(self):
         # The disk buckets are the pass's items now, never a launch-tab print.
-        self.assertEqual(self._plan(cycles=2).returncode, 0)
+        self.assertEqual(self._launch(cycles=2).returncode, 0)
         self.assertFalse((self.state / "disk-calls").exists())
 
     def test_audit_is_a_daily_role_of_its_own(self):
-        result = self._plan(cycles=0, verb="audit")
+        result = self._launch(cycles=0, verb="audit")
         self.assertEqual(result.returncode, 0, result.stderr)
         seed = f"dropset-audit-{self.day}".encode()
         raw = hashlib.md5(seed).hexdigest()  # noqa: S324 - an id, not a secret
@@ -226,7 +226,7 @@ class CycleLoop(unittest.TestCase):
         self.assertFalse((self.state / "startup-calls").exists())
 
     def test_a_cycle_relaunches_under_a_fresh_id_and_the_same_name(self):
-        result = self._plan(cycles=1)
+        result = self._launch(cycles=1)
         self.assertEqual(result.returncode, 0, result.stderr)
         (sid0, name0, prompt0, date0, _), (sid1, name1, prompt1, date1, _) = (
             self._launches()
@@ -243,16 +243,16 @@ class CycleLoop(unittest.TestCase):
         self.assertFalse((self.state / "schedule-cycle-pending").exists())
 
     def test_a_later_reopen_resumes_the_latest_cycle(self):
-        self._plan(cycles=1)
+        self._launch(cycles=1)
         cycled = self._launches()[-1][0]
         self.calls.write_text("")
-        self._plan(cycles=0)
+        self._launch(cycles=0)
         self.assertEqual(self._launches()[0][0], cycled)
 
     def test_a_cycle_past_midnight_keeps_the_launch_day(self):
         # Worker addressing must not change: the relaunch stays `schedule-10`,
         # on the 10th's ids, even though the clock now reads the 11th.
-        result = self._plan(cycles=1, midnight=True)
+        result = self._launch(cycles=1, midnight=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         (sid0, name0, _, date0, _), (sid1, name1, _, date1, _) = self._launches()
         self.assertEqual((name0, name1), ("schedule-10", "schedule-10"))
@@ -264,21 +264,21 @@ class CycleLoop(unittest.TestCase):
         )
 
     def test_a_plain_exit_returns_the_clients_status(self):
-        self.assertEqual(self._plan(cycles=0, client_rc=3).returncode, 3)
+        self.assertEqual(self._launch(cycles=0, client_rc=3).returncode, 3)
         self.assertEqual(len(self._launches()), 1)
 
     def test_a_knob_edited_since_the_shell_opened_reaches_the_relaunch(self):
         # The operator broke the load limit after the tab opened: the first
         # client ran, the relaunch reads the file live and refuses by key.
         knobs = {**_KNOBS, "fleet.cpu_load_max": "high"}
-        result = self._plan(cycles=1, next_config=knobs)
+        result = self._launch(cycles=1, next_config=knobs)
         self.assertEqual(result.returncode, 1)
         self.assertIn("fleet.cpu_load_max ('high') is not a", result.stderr)
         self.assertIn("not cycling", result.stderr)
         self.assertEqual(len(self._launches()), 1)
 
     def test_a_relaunch_exports_the_job_bound_and_no_fleet_knob(self):
-        result = self._plan(cycles=1)
+        result = self._launch(cycles=1)
         self.assertEqual(result.returncode, 0, result.stderr)
         seen = (self.state / "knobs").read_text().splitlines()
         self.assertEqual(seen, ["4", "4"])
@@ -286,7 +286,7 @@ class CycleLoop(unittest.TestCase):
     def test_a_knob_still_missing_refuses_the_relaunch_by_name(self):
         # A shell with no job bound: the relaunch is refused, never started
         # unable to dispatch.
-        result = self._plan(cycles=1, jobs={})
+        result = self._launch(cycles=1, jobs={})
         self.assertEqual(result.returncode, 1)
         self.assertIn("cargo_pool.build_jobs is unset", result.stderr)
         self.assertIn("not cycling", result.stderr)
@@ -294,7 +294,7 @@ class CycleLoop(unittest.TestCase):
 
     def test_turning_the_pool_off_in_the_config_lifts_the_cargo_pair(self):
         next_config = {**_KNOBS, "cargo_pool.enabled": "0"}
-        result = self._plan(cycles=1, jobs={}, next_config=next_config)
+        result = self._launch(cycles=1, jobs={}, next_config=next_config)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self._launches()), 2)
 
@@ -302,7 +302,7 @@ class CycleLoop(unittest.TestCase):
         (self.home / "sessions" / "1.json").write_text(
             json.dumps({"pid": os.getpid(), "name": self.name, "sessionId": "x"})
         )
-        result = self._plan(cycles=1)
+        result = self._launch(cycles=1)
         self.assertEqual(result.returncode, 1)
         self.assertIn("not cycling", result.stderr)
         self.assertEqual(len(self._launches()), 1)
@@ -328,13 +328,13 @@ class CycleLoop(unittest.TestCase):
                     json.dumps({"pid": os.getpid(), "name": name, "sessionId": sid})
                 )
                 self.calls.write_text("")
-                result = self._plan(cycles=0, verb=verb)
+                result = self._launch(cycles=0, verb=verb)
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertIn("already has a live client", result.stderr)
                 self.assertEqual(self._launches(), [])
 
     def test_curate_cycles_on_its_own_counter_without_startup(self):
-        result = self._plan(cycles=1, verb="curate")
+        result = self._launch(cycles=1, verb="curate")
         self.assertEqual(result.returncode, 0, result.stderr)
         launches = self._launches()
         name = f"curate-{datetime.now().day}"
@@ -361,10 +361,10 @@ class CycleLoop(unittest.TestCase):
         self.assertEqual(roles, ["role:curate", "role:"])
 
     def test_schedule_marks_its_tab_and_its_kind(self):
-        self.assertEqual(self._plan(cycles=0).returncode, 0)
+        self.assertEqual(self._launch(cycles=0).returncode, 0)
         self.assertEqual(self._launches()[0][4], "schedule")
         roles = (self.state / "role-calls").read_text().splitlines()
-        self.assertEqual(roles, ["role:plan", "role:"])
+        self.assertEqual(roles, ["role:schedule", "role:"])
 
 
 #: The real `dev` (or `$VERB`) up to its two exits — the pre-launch's dispatch
@@ -407,9 +407,9 @@ class PreLaunch(unittest.TestCase):
         self.home = self.root / "claude"
         self.home.mkdir()
         self.day = datetime.now().strftime("%Y%m%d")
-        self.marker = self.state / f"plan-prelaunch-{self.day}"
+        self.marker = self.state / f"dev-prelaunch-{self.day}"
 
-    def _plan(self, word: str = "", config: dict | None = None, **extra: str):
+    def _launch(self, word: str = "", config: dict | None = None, **extra: str):
         script = extra.pop("SCRIPT", _PRELAUNCH_SCRIPT)
         env = hermetic_env(
             self.home, config=typed_config({**_OP_CONFIG, **(config or {})})
@@ -435,14 +435,14 @@ class PreLaunch(unittest.TestCase):
         return proc, calls
 
     def test_a_fresh_day_runs_the_pass_then_opens_curator_and_auditor(self):
-        proc, calls = self._plan()
+        proc, calls = self._launch()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("dev: pre-launch", proc.stderr)
         self.assertEqual(calls, ["aws", "startup", "dispatch curate + audit"])
         self.assertEqual(self.marker.read_text().strip(), "schedule")
 
     def test_the_pre_launch_names_the_tab_it_waits_on(self):
-        proc, _ = self._plan()
+        proc, _ = self._launch()
         day = datetime.now().strftime("%-d")
         self.assertTrue(
             proc.stdout.rstrip().endswith(
@@ -453,7 +453,7 @@ class PreLaunch(unittest.TestCase):
         )
 
     def test_the_dispatch_prints_as_one_headed_handoffs_block(self):
-        proc, _ = self._plan(
+        proc, _ = self._launch(
             DISPATCH_OUT="session-dispatch: secrets handed to curate (A_KEY, B_KEY)\n"
             "curate (free) -> /dev/ttys001\n"
             "session-dispatch: secrets handed to audit (A_KEY, B_KEY)\n"
@@ -477,7 +477,7 @@ class PreLaunch(unittest.TestCase):
         self.assertNotIn("session-dispatch", proc.stdout)
 
     def test_a_failed_secrets_hand_off_names_its_keys(self):
-        proc, _ = self._plan(
+        proc, _ = self._launch(
             DISPATCH_OUT="curate (free) -> /dev/a\naudit (free) -> /dev/b\n"
             "session-dispatch: secrets hand-off for curate (A_KEY) not taken "
             "within 5s; pipe removed, that tab reads 1Password itself"
@@ -488,7 +488,7 @@ class PreLaunch(unittest.TestCase):
         )
 
     def test_the_dispatch_lines_fold_into_one_opened_line(self):
-        proc, _ = self._plan(
+        proc, _ = self._launch(
             DISPATCH_OUT="curate (free) -> /dev/ttys001\n"
             "audit (free) +kick-off -> /dev/ttys002\n"
             "sessions now open: curate-2, audit-2\n"
@@ -504,19 +504,19 @@ class PreLaunch(unittest.TestCase):
     def test_the_substrate_word_rides_the_marker_to_the_auditor(self):
         # The scheduler opens last, from the auditor's tab, so its verb is
         # recorded for the `audit` helper rather than dispatched here.
-        _, calls = self._plan("anthropic")
+        _, calls = self._launch("anthropic")
         self.assertIn("dispatch curate + audit", calls)
         self.assertEqual(self.marker.read_text().strip(), "schedule anthropic")
 
     def test_a_refused_login_stops_before_the_pass_and_leaves_the_day_fresh(self):
-        proc, calls = self._plan(AWS_RC="1")
+        proc, calls = self._launch(AWS_RC="1")
         self.assertEqual(proc.returncode, 1)
         self.assertEqual(calls, ["aws"])
         self.assertFalse(self.marker.exists())
 
     def test_a_signed_out_1password_refuses_before_the_aws_gate(self):
         # Probed even with the keys in this shell: the tabs it opens read anew.
-        proc, calls = self._plan(
+        proc, calls = self._launch(
             OP_RC="1",
             config={
                 "secrets.onepassword_account_ref": "acct",
@@ -532,7 +532,7 @@ class PreLaunch(unittest.TestCase):
         self.assertFalse(self.marker.exists())
 
     def test_a_readable_1password_goes_on_to_the_aws_gate(self):
-        _, calls = self._plan(config=_COORDS)
+        _, calls = self._launch(config=_COORDS)
         self.assertEqual(calls[:3], ["op read", "aws", "startup"])
 
     def _transcript(self, kind: str) -> None:
@@ -544,7 +544,7 @@ class PreLaunch(unittest.TestCase):
         # The 2026-11-29 shape: the pass stamped the day, the development
         # session's tabs failed, and the next `dev` must be a pre-launch.
         self.marker.write_text("schedule")
-        proc, calls = self._plan(RAN='{"ran_today": true}')
+        proc, calls = self._launch(RAN='{"ran_today": true}')
         self.assertIn("dev: pre-launch", proc.stderr)
         self.assertIn("dispatch curate + audit", calls)
 
@@ -555,14 +555,14 @@ class PreLaunch(unittest.TestCase):
                 (self.state / "calls").unlink(missing_ok=True)
                 self.marker.write_text("schedule")
                 self._transcript(kind)
-                _, calls = self._plan()
+                _, calls = self._launch()
                 self.assertEqual(calls, ["role schedule schedule "])
 
     def test_a_development_session_role_still_starting_keeps_the_day_warm(self):
         # Its tab waits on a 1Password prompt: no transcript yet, shell alive.
         self.marker.write_text("schedule")
         (self.state / f"audit-starting-{self.day}").write_text(str(os.getpid()))
-        _, calls = self._plan()
+        _, calls = self._launch()
         self.assertEqual(calls, ["role schedule schedule "])
 
     def test_a_starting_mark_whose_shell_is_gone_is_ignored(self):
@@ -571,17 +571,17 @@ class PreLaunch(unittest.TestCase):
         dead.wait()
         self.marker.write_text("schedule")
         (self.state / f"curate-starting-{self.day}").write_text(str(dead.pid))
-        proc, _ = self._plan()
+        proc, _ = self._launch()
         self.assertIn("dev: pre-launch", proc.stderr)
 
     def test_an_auditor_tab_that_did_not_open_runs_here(self):
-        proc, calls = self._plan(DISPATCH_OUT="curate (free) -> /dev/a")
+        proc, calls = self._launch(DISPATCH_OUT="curate (free) -> /dev/a")
         self.assertEqual(calls[-1], "audit  []")
         self.assertIn("running it in this tab", proc.stdout)
 
     def test_with_neither_tab_the_auditor_runs_here_and_brings_the_curator(self):
         # A driver failure lists the tabs it DID open on stderr, indented.
-        proc, calls = self._plan(
+        proc, calls = self._launch(
             DISPATCH_OUT="session-dispatch: iTerm went away\n  audit",
             DISPATCH_RC="1",
         )
@@ -590,7 +590,7 @@ class PreLaunch(unittest.TestCase):
         self.assertIn("it dispatches the curator first", proc.stdout)
 
     def test_a_partial_batch_counts_the_tabs_the_driver_did_open(self):
-        _, calls = self._plan(
+        _, calls = self._launch(
             DISPATCH_OUT="session-dispatch: 2 tab(s) were already opened\n"
             "  curate -> /dev/a\n  audit -> tty unknown",
             DISPATCH_RC="1",
@@ -599,7 +599,7 @@ class PreLaunch(unittest.TestCase):
 
     def test_a_held_auditor_is_said_never_run_here(self):
         # A hold is the machine gate's refusal; a fallback must not undo it.
-        proc, calls = self._plan(
+        proc, calls = self._launch(
             DISPATCH_OUT="curate (free) -> /dev/a\nheld  audit (free): load 9.1"
         )
         self.assertEqual(calls[-1], "dispatch curate + audit")
@@ -608,13 +608,13 @@ class PreLaunch(unittest.TestCase):
         self.assertNotIn("Waiting on curate-", proc.stdout)
 
     def test_a_held_auditor_without_its_curator_names_curate_to_type(self):
-        proc, calls = self._plan(DISPATCH_OUT="held  audit (free): load 9.1")
+        proc, calls = self._launch(DISPATCH_OUT="held  audit (free): load 9.1")
         self.assertEqual(calls[-1], "dispatch curate + audit")
         self.assertIn("type `curate` in a new tab", proc.stdout)
         self.assertNotIn("the auditor dispatches it first", proc.stdout)
 
     def test_with_both_held_nothing_runs_here(self):
-        proc, calls = self._plan(
+        proc, calls = self._launch(
             DISPATCH_OUT="held  curate (free): cap 20\nheld  audit (free): same"
         )
         self.assertEqual(calls[-1], "dispatch curate + audit")
@@ -623,12 +623,12 @@ class PreLaunch(unittest.TestCase):
         self.assertNotIn("Waiting on curate-", proc.stdout)
 
     def test_an_auditor_without_its_curator_dispatches_it_first(self):
-        proc, calls = self._plan(DISPATCH_OUT="audit (free) -> /dev/b")
+        proc, calls = self._launch(DISPATCH_OUT="audit (free) -> /dev/b")
         self.assertEqual(calls[-1], "dispatch curate + audit")
         self.assertIn("the auditor dispatches it first", proc.stdout)
 
     def test_a_stamped_day_is_warm_and_runs_the_scheduler_here(self):
-        proc, calls = self._plan(RAN='{"ran_today": true}')
+        proc, calls = self._launch(RAN='{"ran_today": true}')
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(calls, ["role schedule schedule "])
         self.assertNotIn("pre-launch", proc.stderr)
@@ -638,12 +638,12 @@ class PreLaunch(unittest.TestCase):
         # pre-launch once it left a session.
         self.marker.write_text("")
         self._transcript("audit")
-        _, calls = self._plan()
+        _, calls = self._launch()
         self.assertEqual(calls, ["role schedule schedule "])
 
     def test_schedule_on_a_fresh_day_starts_the_scheduler_alone(self):
         # No pass, no tabs: the scheduler by hand, after the one-line notice.
-        proc, calls = self._plan(VERB="schedule")
+        proc, calls = self._launch(VERB="schedule")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(calls, ["role schedule schedule "])
         self.assertNotIn("pre-launch", proc.stderr)
@@ -661,7 +661,7 @@ class PreLaunch(unittest.TestCase):
                 (self.state / "calls").unlink(missing_ok=True)
                 if marker:
                     self.marker.write_text("schedule")
-                proc, calls = self._plan(VERB="schedule", RAN=ran)
+                proc, calls = self._launch(VERB="schedule", RAN=ran)
                 self.assertEqual(calls, ["role schedule schedule "])
                 self.assertNotIn("by hand", proc.stderr)
 
@@ -672,12 +672,12 @@ class PreLaunch(unittest.TestCase):
         for verb, role in (("curate", "curator"), ("audit", "auditor")):
             with self.subTest(verb=verb):
                 (self.state / "calls").unlink(missing_ok=True)
-                proc, calls = self._plan(VERB=verb, SCRIPT=script)
+                proc, calls = self._launch(VERB=verb, SCRIPT=script)
                 self.assertEqual(calls, [f"run {verb}"])
                 self.assertIn(f"Starting the {role} by hand;", proc.stderr)
                 self.marker.write_text("schedule")
                 (self.state / "calls").unlink()
-                proc, calls = self._plan(VERB=verb, SCRIPT=script)
+                proc, calls = self._launch(VERB=verb, SCRIPT=script)
                 self.assertEqual(calls, [f"run {verb}"])
                 self.assertNotIn("by hand", proc.stderr)
                 self.marker.unlink()
@@ -686,7 +686,7 @@ class PreLaunch(unittest.TestCase):
         # The notice names `dev` for the pass and the tabs: a scheduler
         # started by hand, with no pass behind it, must not make `dev` warm.
         self._transcript("schedule")
-        proc, calls = self._plan()
+        proc, calls = self._launch()
         self.assertIn("dev: pre-launch", proc.stderr)
         self.assertEqual(calls, ["aws", "startup", "dispatch curate + audit"])
 
@@ -699,7 +699,7 @@ class PreLaunch(unittest.TestCase):
                 if marker:
                     self.marker.write_text("schedule")
                 self._transcript("schedule")
-                _, calls = self._plan(RAN=ran)
+                _, calls = self._launch(RAN=ran)
                 self.assertEqual(calls, ["role schedule schedule "])
 
 
@@ -726,7 +726,7 @@ class AnalyzeHelper(unittest.TestCase):
         self.home = Path(tmp.name) / "claude"
         self.home.mkdir()
         day = datetime.now().strftime("%Y%m%d")
-        self.marker = self.state / f"plan-prelaunch-{day}"
+        self.marker = self.state / f"dev-prelaunch-{day}"
 
     def _scheduler(self, **extra: str) -> str:
         env = hermetic_env(self.home)
@@ -746,14 +746,6 @@ class AnalyzeHelper(unittest.TestCase):
     def test_the_pre_launch_marker_names_the_scheduler_verb(self):
         self.marker.write_text("schedule anthropic\n")
         self.assertEqual(self._scheduler(), "schedule anthropic")
-
-    def test_a_marker_from_before_the_rename_names_the_new_verb(self):
-        # A pre-launch from before the rename ran the old code; `plan` launches nothing now.
-        self.marker.write_text("plan anthropic\n")
-        self.assertEqual(self._scheduler(), "schedule anthropic")
-        (self.state / "calls").unlink()
-        self.marker.write_text("plan\n")
-        self.assertEqual(self._scheduler(), "schedule")
 
     def test_a_callers_verb_wins_over_the_marker(self):
         self.marker.write_text("schedule anthropic\n")
@@ -788,7 +780,7 @@ _dropset_aws_login() { : }
 # A tripwire in the call log: the pre-launch prints no disk digest any more.
 _dropset_disk_report() { print -r -- disk >> "$STATE/calls" }
 # A warm day, so `schedule` reaches its daily role; the pre-launch has its own class.
-_dropset_plan_fresh_day() { return 1 }
+_dropset_dev_fresh_day() { return 1 }
 _dropset_session() {
   rec "session $2"
   local -a marks=("$STATE"/*-starting-*(N:t))

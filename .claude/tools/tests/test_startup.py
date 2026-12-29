@@ -3182,7 +3182,7 @@ class ItemTests(unittest.TestCase):
     MANIFEST = (
         "purge-conversations — dry run (nothing deleted)\n\n"
         "  daily counters (older than 14 days): 3 file(s), 0.0 MB\n"
-        "    - plan-cycle-20261001 (0.0 MB)\n"
+        "    - schedule-cycle-20261001 (0.0 MB)\n"
         "  launch markers (issue resolved, 14 quiet days): 2 file(s), 0.0 MB\n"
         "    - 10: 2 file(s)\n"
         "  TOTAL to free: 0.0 MB\n"

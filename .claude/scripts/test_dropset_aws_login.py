@@ -504,7 +504,7 @@ class TheGateActuallyGates(unittest.TestCase):
             "_dropset_subscription_guard() { : }; "
             # The scheduler's own gate, on a warm day; the pre-launch's gate is
             # `test_daily_cycle_loop.PreLaunch`'s.
-            "_dropset_plan_fresh_day() { return 1 }; "
+            "_dropset_dev_fresh_day() { return 1 }; "
             '_dropset_session() { print -r -- "1|LAUNCHED" >> "$CALLS" }; '
             "%s" % (INIT, _STUB, verb)
         )
@@ -580,7 +580,7 @@ class GatedVerbSurface(unittest.TestCase):
         self.assertLess(guard, gate, "schedule probes before clearing the env")
         # The pre-launch probes in the operator's own environment too: it
         # clears inherited Bedrock exports before its gate.
-        body = self.source.index("_dropset_plan_prelaunch() {")
+        body = self.source.index("_dropset_dev_prelaunch() {")
         unset = self.source.index("_dropset_substrate_unset", body)
         early = self.source.index("_dropset_aws_login 'dev' || return 1", body)
         self.assertLess(unset, early, "the pre-launch probes before clearing")

@@ -438,7 +438,7 @@ is held; a run nested in a holder inherits its slot through
   not the batch) and once more on the way out, failure path included,
   without raising the window. The selected tab, not the caller's (that
   is only the fallback when no selection is known): the caller is the
-  planning tab, and restoring it would pull an operator reading some
+  scheduler's tab, and restoring it would pull an operator reading some
   other tab onto it. iTerm's API has no create-unselected
   option, so the one-round-trip flash is the floor. A refused re-select
   is reported as `focus_restored: false` and never fails the batch: the

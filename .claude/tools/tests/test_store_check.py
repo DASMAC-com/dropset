@@ -60,7 +60,7 @@ class Checkout:
             "2967",
             "2967.class",
             "2967.kickoff.md",
-            "plan-prelaunch-20261211",
+            "dev-prelaunch-20261211",
         ):
             write(c / "session-substrate" / name)
         write(c / "session-substrate" / "sessions" / UUID)
@@ -152,11 +152,11 @@ class WalkTests(unittest.TestCase):
     def test_a_planted_unknown_file_is_reported_and_nothing_else(self):
         repo = Checkout(self.tmp)
         write(repo.root / ".claude" / "session-substrate" / "mystery.bin", "abc")
-        write(repo.root / ".claude" / "plan-26-priorities.json")
+        write(repo.root / ".claude" / "schedule-26-priorities.json")
         self.assertEqual(
             sorted(self.unknown(repo.root)),
             [
-                ".claude/plan-26-priorities.json",
+                ".claude/schedule-26-priorities.json",
                 ".claude/session-substrate/mystery.bin",
             ],
         )

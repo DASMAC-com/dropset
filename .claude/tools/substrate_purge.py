@@ -33,9 +33,9 @@ the wrong substrate or tier, or orphan a cost row.
   :data:`SESSION_RECORD_DAYS`. Their readers look back far less: the digest
   reads a launch record only inside its one-day window, and the load probe
   counts a ``.class`` only for a live process. An unreadable age keeps them.
-* **Daily counters** — ``plan-cycle-<day>``, ``curate-cycle-<day>``,
-  ``plan-prelaunch-<day>``: deleted once the day in the name is more than
-  :data:`COUNTER_AGE_DAYS` old. A name whose day does not parse stays.
+* **Daily counters** — ``schedule-cycle-<day>``, ``curate-cycle-<day>`` and
+  any ``<word>-prelaunch-<day>``: deleted once the day in the name is more
+  than :data:`COUNTER_AGE_DAYS` old. A name whose day does not parse stays.
 * **Leftover kick-off files** (``<n>.kickoff.md``, normally consumed at
   launch) and **empty worktree directories** under ``.claude/worktrees/``:
   deleted once unwritten for :data:`STALE_DAYS`.
@@ -87,13 +87,9 @@ _MCP_SET_RE = re.compile(r"(\d+)\.json")
 SESSION_ALLOWANCE_DAYS = 6
 MARKER_QUIET_DAYS = 7 + 1 + SESSION_ALLOWANCE_DAYS
 
-COUNTER_PREFIXES = (
-    # `plan-cycle-` may go from 2026-12-29, 14 days after the rename merged.
-    "plan-cycle-",
-    "schedule-cycle-",
-    "curate-cycle-",
-    "plan-prelaunch-",
-)
+#: The pre-launch marker is matched by its suffix, so one written under an
+#: earlier first word still ages out.
+_COUNTER_RE = re.compile(r"(?:schedule-cycle|curate-cycle|[a-z]+-prelaunch)-(\d{8})")
 COUNTER_AGE_DAYS = 14
 
 #: The per-session sidecars this module decides, and their quiet span: many
@@ -212,15 +208,15 @@ def newest_mtime(paths: list[Path]) -> float:
 
 
 def counter_day(name: str) -> datetime.date | None:
-    """The day a daily counter's name carries (``plan-cycle-20261211``), else
+    """The day a daily counter's name carries (``curate-cycle-20261211``), else
     ``None`` — a name that is not a counter, or whose day does not parse."""
-    for prefix in COUNTER_PREFIXES:
-        if name.startswith(prefix):
-            try:
-                return datetime.datetime.strptime(name[len(prefix) :], "%Y%m%d").date()
-            except ValueError:
-                return None
-    return None
+    match = _COUNTER_RE.fullmatch(name)
+    if match is None:
+        return None
+    try:
+        return datetime.datetime.strptime(match[1], "%Y%m%d").date()
+    except ValueError:
+        return None
 
 
 def counter_expired(name: str, now: float) -> bool | None:

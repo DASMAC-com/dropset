@@ -303,13 +303,6 @@ class Grammar(unittest.TestCase):
         with self.assertRaises(ValueError):
             session_dispatch.validate(["housekeeping"])
 
-    def test_the_renamed_plan_verb_is_unknown(self):
-        # Renamed `schedule` with no alias, so the old word is refused.
-        for argv in (["plan"], ["plan", "anthropic"]):
-            with self.subTest(argv=argv), self.assertRaises(ValueError) as caught:
-                session_dispatch.validate(argv)
-            self.assertIn("unknown verb", str(caught.exception))
-
     def test_fleet_and_fleet_go(self):
         self.assertEqual(session_dispatch.validate(["fleet"]), ["fleet"])
         self.assertEqual(session_dispatch.validate(["fleet", "go"]), ["fleet", "go"])
@@ -512,7 +505,7 @@ class Dispatch(unittest.TestCase):
         self.assertIn("schedule (free) -> /dev/b", text)
         self.assertIn("issue 56 (architect, free) -> /dev/c", text)
         # Only the daily-role verb's tab carries a role; it alone is placed as one.
-        self.assertEqual(self.roles, [[None], ["plan"], [None]])
+        self.assertEqual(self.roles, [[None], ["schedule"], [None]])
 
     def test_a_curate_tab_is_placed_as_a_daily_role_beside_the_scheduler(self):
         self._stub_tabs(["/dev/a", "/dev/b"])
@@ -2072,10 +2065,10 @@ class LiveBlockers(unittest.TestCase):
 
     def test_a_verb_with_no_issue_is_never_held(self):
         kept, held = session_dispatch.hold_blocked(
-            [["plan"], ["issue", "resume"], ["issue", "6"]],
+            [["schedule"], ["issue", "resume"], ["issue", "6"]],
             reader=lambda numbers: ({"6": ["ENG-1"]}, None),
         )
-        self.assertEqual(kept, [["plan"], ["issue", "resume"]])
+        self.assertEqual(kept, [["schedule"], ["issue", "resume"]])
         self.assertEqual(held, ["held  issue 6: blocked by ENG-1"])
 
 

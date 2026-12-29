@@ -996,12 +996,12 @@ class HandoffTakeTest(unittest.TestCase):
             ("schedule", "_dropset_daily_role() { return 1; }; schedule"),
             (
                 "dev",
-                "_dropset_plan_fresh_day() { return 1; }; _dropset_daily_role() { return 1; }; dev",
+                "_dropset_dev_fresh_day() { return 1; }; _dropset_daily_role() { return 1; }; dev",
             ),
             # The fresh-day pre-launch, refused at its sign-in gate.
             (
                 "dev",
-                "_dropset_plan_fresh_day() { :; }; _dropset_op_gate() { return 1; }; dev",
+                "_dropset_dev_fresh_day() { :; }; _dropset_op_gate() { return 1; }; dev",
             ),
             ("curate", "_dropset_daily_role() { return 1; }; curate"),
             ("audit", "_dropset_op_gate() { return 1; }; audit"),
@@ -1196,7 +1196,7 @@ class StaleSchedulerRetireTest(unittest.TestCase):
                 f"_dropset_session_exists() {{ return {0 if exists else 1}; }}; "
                 f'python3() {{ print -r -- "$*" >> {shlex.quote(tmp)}/probe; '
                 f"return {live_rc}; }}; "
-                f"_dropset_plan_retire_stale_scheduler {day}"
+                f"_dropset_dev_retire_stale_scheduler {day}"
             )
             after = file.read_text().strip() if file.exists() else None
             probe = Path(tmp, "probe")
@@ -1233,10 +1233,10 @@ class StaleSchedulerRetireTest(unittest.TestCase):
                 "_dropset_aws_login() { :; }; _dropset_startup() { :; }; "
                 "_dropset_handoff_bedrock_read() { :; }; python3() { return 1; }; "
                 "audit() { :; }; "
-                f"_dropset_plan_retire_stale_scheduler() {{ "
+                f"_dropset_dev_retire_stale_scheduler() {{ "
                 f'print -r -- "retire=$1 marker=$(test -f {shlex.quote(tmp)}/'
-                'plan-prelaunch-20261216 && print yes)"; }; '
-                "_dropset_plan_prelaunch 20261216 ''"
+                'dev-prelaunch-20261216 && print yes)"; }; '
+                "_dropset_dev_prelaunch 20261216 ''"
             )
         self.assertIn("retire=20261216 marker=yes\n", got.stdout)
 

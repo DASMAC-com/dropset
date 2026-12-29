@@ -3,7 +3,7 @@
 Each `test_*.py` that sources the real `init.zsh` used to build its own child
 env from `os.environ` minus a hand-kept tuple of names, so isolation drifted
 between suites: one isolated `CLAUDE_CONFIG_DIR`, a sibling did not, and when
-`plan` gained a transcript-existence check the sibling found the operator's live
+`schedule` gained a transcript-existence check the sibling found the operator's live
 transcript, passed locally and failed on CI, which has none. The rule now lives
 once: scrub every family a launcher reads operator state from, and point the
 transcript tree at a scratch dir the caller owns. A new launcher read of one of

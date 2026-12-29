@@ -144,13 +144,12 @@ table.)
   ("Starting the scheduler by hand; no development session was started today",
   naming `dev`) and starts anyway, as `curate` and `audit` do with their own
   names. It derives the session name `schedule-<day-of-month>` from today's date
-  (run on the 14th → `schedule-14`; the daily id seed, the cycle counter and
-  markers and the iTerm role stay keyed `plan`, the skill's old name, so
-  existing ids keep resolving), `cd`s to the base repo, and launches Claude Code
-  on `tier.schedule` with `/schedule` as the initial prompt, on
-  `substrate.schedule`. The optional word is the substrate override; a reopen
-  keeps the substrate its session recorded. See
-  `session-helpers.md` → "The substrate override" for the retention line.
+  (run on the 14th → `schedule-14`; the daily id seed, the cycle counter, the
+  markers and the iTerm role are keyed `schedule` too), `cd`s to the base repo,
+  and launches Claude Code on `tier.schedule` with `/schedule` as the initial
+  prompt, on `substrate.schedule`. The optional word is the substrate override;
+  a reopen keeps the substrate its session recorded. See `session-helpers.md` →
+  "The substrate override" for the retention line.
 
   `schedule` is **idempotent by design** — if today's latest `schedule-<day>`
   session (see cycling below) exists it resumes it, otherwise it creates
@@ -172,9 +171,7 @@ table.)
   relaunch carries `DROPSET_DAILY_DATE` (the launch day) and
   `DROPSET_DAILY_KIND` (`schedule`) into the client, so the session's own tools
   still compute its id after midnight and `daily_cycle.py` knows which daily
-  role it serves. A client launched before the rename carries
-  `DROPSET_PLAN_DATE` instead; the tools read the new name, else that one (the
-  sibling task drops the fallback). A later bare `schedule` resumes the day's
+  role it serves. A later bare `schedule` resumes the day's
   latest cycle — and **refuses while a live client already holds it**
   (`daily_cycle.py live-name`), naming the tab to switch to, since a resume by
   id would fork the running scheduler into a second client. The same guard
@@ -241,7 +238,7 @@ table.)
 - **`dev [anthropic|bedrock]`** — start the **development session**: on a fresh
   day the pre-launch, on a started day the scheduler, started or reopened, the
   word being the scheduler's. A day is fresh while either no pre-launch has run
-  that day (`plan-prelaunch-<YYYYMMDD>` beside the substrate markers) and the
+  that day (`dev-prelaunch-<YYYYMMDD>` beside the substrate markers) and the
   pass has not stamped it — a scheduler started by hand that day included — or
   the pre-launch that ran left no scheduler, curator or auditor session. The
   pre-launch then sets aside a dead scheduler started by hand (its transcript

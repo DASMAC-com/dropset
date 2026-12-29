@@ -342,8 +342,8 @@ attention groups so you can park at position 1 and sweep toward last:
   the marker, a plain client, the startup tab), **designs** (architect
   tabs).
 - **The rest**, then the resting daily roles. The last row's bracketed
-  names are `user.dropset_role` **values, not verbs**: `plan` is the
-  scheduler's role, set by `schedule` (`session-verbs.md` →
+  names are `user.dropset_role` **values, not verbs**: `schedule` is the
+  scheduler's role, set by the verb of that name (`session-verbs.md` →
   "`schedule [anthropic|bedrock]`").
 
 **Seniority** is FIFO: a tab takes its number when it starts waiting and
@@ -357,12 +357,12 @@ own). Resting, it sorts last, so `Cmd-9`, which selects the last tab even with
 fewer than nine, always lands on it; the resting scheduler and auditor tabs sit
 just before it. A waiting curator or scheduler tab still heads the green tabs.
 The reorderer reads the iTerm user variable `user.dropset_role`, never the
-title: `plan`, `curate` or `audit` from the daily-role launchers, and `task`,
-`chore` or `architect` from `issue <n>`, each set around the session and cleared
-on exit. A split tab takes its panes' first daily role, else their first worker
-kind. `session_dispatch.py` places a new tab by the same roles: a curator tab
-last, another board role just before the last curator tab, a worker before the
-board-role run; it reads a worker kind as no board role. Set
+title: `schedule`, `curate` or `audit` from the daily-role launchers, and
+`task`, `chore` or `architect` from `issue <n>`, each set around the session and
+cleared on exit. A split tab takes its panes' first daily role, else their first
+worker kind. `session_dispatch.py` places a new tab by the same roles: a curator
+tab last, another board role just before the last curator tab, a worker before
+the board-role run; it reads a worker kind as no board role. Set
 `[iterm] board_tabs_last = false` in the dev config (the retired name
 `daily_tabs_rightmost` is still read) to skip the board roles' marker (the
 worker kind is independent of it); the board-role tabs then sort like any other,

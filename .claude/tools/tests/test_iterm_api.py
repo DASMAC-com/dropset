@@ -220,8 +220,8 @@ class CallContract(DriverStub, unittest.TestCase):
 
     def test_open_tabs_sends_the_daily_roles_positionally(self):
         self._stub(stdout=json.dumps({"ok": True, "ttys": ["/dev/a", "/dev/b"]}))
-        iterm_api.open_tabs(["schedule", "issue 1"], roles=["plan", None])
-        self.assertEqual(self.sent_request()["roles"], ["plan", None])
+        iterm_api.open_tabs(["schedule", "issue 1"], roles=["schedule", None])
+        self.assertEqual(self.sent_request()["roles"], ["schedule", None])
 
     def test_an_explicit_tty_overrides_the_resolved_one(self):
         self._stub(stdout=json.dumps({"ok": True, "ttys": ["/dev/a"]}))
@@ -766,9 +766,9 @@ class FocusIsHandedBack(unittest.TestCase):
 
 
 class DispatchPlacement(unittest.TestCase):
-    """A dispatch lands in the background, just before a last planning
+    """A dispatch lands in the background, just before a last scheduler
     tab, and hands focus back to the tab the operator was READING — not to the
-    planning tab that dispatched."""
+    scheduler tab that dispatched."""
 
     def setUp(self):
         self.log = []
@@ -814,28 +814,28 @@ class DispatchPlacement(unittest.TestCase):
         return window
 
     def test_focus_returns_to_the_selected_tab_not_the_callers(self):
-        plan, reading = self._tab("plan", "plan"), self._tab("reading")
-        window = self._window([reading, plan], current=reading)
-        self.assertIs(iterm_api._focus_to_restore(window, plan), reading)
+        sched, reading = self._tab("schedule", "schedule"), self._tab("reading")
+        window = self._window([reading, sched], current=reading)
+        self.assertIs(iterm_api._focus_to_restore(window, sched), reading)
 
     def test_focus_falls_back_to_the_callers_tab_with_no_selection(self):
-        plan = self._tab("plan", "plan")
-        window = self._window([plan], current=None)
-        self.assertIs(iterm_api._focus_to_restore(window, plan), plan)
+        sched = self._tab("schedule", "schedule")
+        window = self._window([sched], current=None)
+        self.assertIs(iterm_api._focus_to_restore(window, sched), sched)
 
     def _worker_index(self, window):
         roles = asyncio.run(iterm_api._tab_roles(window))
         return iterm_api.insert_index(roles, None)
 
-    def test_a_last_planning_tab_takes_new_tabs_before_it(self):
-        tabs = [self._tab("a"), self._tab("b"), self._tab("plan", "plan")]
+    def test_a_last_scheduler_tab_takes_new_tabs_before_it(self):
+        tabs = [self._tab("a"), self._tab("b"), self._tab("schedule", "schedule")]
         window = self._window(tabs, current=tabs[0])
         self.assertEqual(self._worker_index(window), 2)
 
     def test_the_scheduler_and_curator_tabs_both_stay_right_of_new_tabs(self):
         tabs = [
             self._tab("a"),
-            self._tab("plan", "plan"),
+            self._tab("schedule", "schedule"),
             self._tab("curate", "curate"),
         ]
         window = self._window(tabs, current=tabs[0])
@@ -849,7 +849,7 @@ class DispatchPlacement(unittest.TestCase):
         self.assertEqual(roles, [None, None, None])
 
     def test_a_split_tab_with_two_roles_reads_as_the_curators(self):
-        tab = self._tab("split", "plan")
+        tab = self._tab("split", "schedule")
         tab.sessions = tab.sessions + self._tab("other", "curate").sessions
         self.assertEqual(asyncio.run(iterm_api._tab_role(tab)), "curate")
 
@@ -864,39 +864,43 @@ class DispatchPlacement(unittest.TestCase):
         window = self._window(tabs, current=tabs[0])
         self.assertEqual(self._worker_index(window), 1)
 
-    def test_a_planning_tab_not_last_leaves_the_default(self):
+    def test_a_scheduler_tab_not_last_leaves_the_default(self):
         # It is in an attention group first in the window; appending is the resting order.
-        tabs = [self._tab("plan", "plan"), self._tab("a")]
+        tabs = [self._tab("schedule", "schedule"), self._tab("a")]
         window = self._window(tabs, current=tabs[0])
         self.assertIsNone(self._worker_index(window))
 
-    def test_no_planning_tab_or_no_tabs_leaves_the_default(self):
+    def test_no_scheduler_tab_or_no_tabs_leaves_the_default(self):
         tabs = [self._tab("a"), self._tab("b", "task")]
         self.assertIsNone(self._worker_index(self._window(tabs, tabs[0])))
         self.assertIsNone(self._worker_index(self._window([], None)))
 
-    def test_an_unreadable_role_is_not_a_planning_tab(self):
-        tabs = [self._tab("a"), self._tab("plan", "plan", unreadable=True)]
+    def test_an_unreadable_role_is_not_a_scheduler_tab(self):
+        tabs = [self._tab("a"), self._tab("schedule", "schedule", unreadable=True)]
         window = self._window(tabs, current=tabs[0])
         self.assertIsNone(self._worker_index(window))
 
     def test_a_curator_tab_opens_last(self):
-        self.assertIsNone(iterm_api.insert_index([None, "plan", "curate"], "curate"))
+        self.assertIsNone(
+            iterm_api.insert_index([None, "schedule", "curate"], "curate")
+        )
 
     def test_a_scheduler_tab_opens_before_the_last_curator_tab(self):
         # Past an auditor already resting there, and past a worker at the edge.
-        self.assertEqual(iterm_api.insert_index([None, "audit", "curate"], "plan"), 2)
         self.assertEqual(
-            iterm_api.insert_index(["curate", None, "curate", None], "plan"), 2
+            iterm_api.insert_index([None, "audit", "curate"], "schedule"), 2
+        )
+        self.assertEqual(
+            iterm_api.insert_index(["curate", None, "curate", None], "schedule"), 2
         )
 
     def test_a_daily_role_with_no_curator_tab_takes_a_workers_place(self):
-        self.assertEqual(iterm_api.insert_index([None, "plan"], "audit"), 1)
+        self.assertEqual(iterm_api.insert_index([None, "schedule"], "audit"), 1)
         self.assertIsNone(iterm_api.insert_index([None], "audit"))
 
     def test_a_worker_opens_left_of_every_daily_role_at_the_edge(self):
         self.assertEqual(
-            iterm_api.insert_index([None, "audit", "plan", "curate"], None), 1
+            iterm_api.insert_index([None, "audit", "schedule", "curate"], None), 1
         )
 
     def test_a_curate_audit_batch_puts_the_auditor_left_of_the_curator(self):
@@ -921,10 +925,10 @@ class DispatchPlacement(unittest.TestCase):
         self.assertEqual(creates, [("create", "new0", None), ("create", "new1", 1)])
         self.assertEqual(tab_roles, [None, "audit", "curate"])
 
-    def test_a_batch_fills_left_of_the_planning_tab_in_order(self):
-        reading, plan = self._tab("reading"), self._tab("plan", "plan")
-        window = self._window([reading, plan], current=reading)
-        original = iterm_api._focus_to_restore(window, plan)
+    def test_a_batch_fills_left_of_the_scheduler_tab_in_order(self):
+        reading, sched = self._tab("reading"), self._tab("schedule", "schedule")
+        window = self._window([reading, sched], current=reading)
+        original = iterm_api._focus_to_restore(window, sched)
         tab_roles = asyncio.run(iterm_api._tab_roles(window))
         ttys, untyped = [], []
         asyncio.run(
@@ -932,8 +936,8 @@ class DispatchPlacement(unittest.TestCase):
                 window, original, ["A", "B"], ttys, untyped, tab_roles
             )
         )
-        # Index 1 then 2: each insert pushes the planning tab one later, so
-        # A comes before B and both come before the planning tab.
+        # Index 1 then 2: each insert pushes the scheduler tab one later, so
+        # A comes before B and both come before the scheduler tab.
         self.assertEqual(
             self.log,
             [
