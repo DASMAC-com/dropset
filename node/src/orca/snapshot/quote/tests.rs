@@ -372,7 +372,6 @@ fn stored(copy: &WhirlpoolSnapshot) -> WhirlpoolSnapshot {
 
 #[test]
 fn a_copy_read_back_from_its_body_gives_equal_quotes() {
-    let mut answered = 0;
     for mut case in orca_cases() {
         // What the body leaves out, set in the original: the quotes agree
         // only if they read none of it.
@@ -412,8 +411,9 @@ fn a_copy_read_back_from_its_body_gives_equal_quotes() {
             let mut partial = snapshot(case.pool.clone(), arrays.clone(), case.oracle, base_is_a);
             partial.transfer_fee_a = Some(TransferFee::new_with_max(100, 5_000));
             partial.transfer_fee_b = Some(TransferFee::new(250));
-            for copy in [whole, partial] {
+            for (name, copy) in [("whole", whole), ("partial", partial)] {
                 let back = stored(&copy);
+                let mut answered = 0;
                 for side in [Side::SellBase, Side::BuyBase] {
                     for amount in [
                         Specified::ExactIn(Amount(u128::from(case.amount))),
@@ -424,18 +424,22 @@ fn a_copy_read_back_from_its_body_gives_equal_quotes() {
                         assert_eq!(
                             back.quote_at(&req, &costs(), NOW),
                             quote,
-                            "{} base_is_a {base_is_a} {req:?}",
+                            "{} {name} base_is_a {base_is_a} {req:?}",
                             case.name
                         );
                         answered += usize::from(quote.is_ok());
                     }
                 }
+                // Equal refusals alone cannot pass: each copy answers at
+                // least half of its four requests.
+                assert!(
+                    answered >= 2,
+                    "{} {name} base_is_a {base_is_a}: {answered} quotes",
+                    case.name
+                );
             }
         }
     }
-    // Every case answers most of its requests, so equal refusals alone
-    // cannot pass the test.
-    assert!(answered > 11 * 2 * 4, "{answered} quotes");
 }
 
 #[test]

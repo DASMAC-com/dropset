@@ -1,6 +1,7 @@
 //! The sampler: one task for every venue that, every sample interval,
 //! sends a `Sample` record of each live book and pool, so what is recorded
-//! of each market has an even grid. No adapter samples. See `docs/node/supervisor.md`, "The state store".
+//! of each market has an even grid. No adapter samples. See
+//! `docs/node/supervisor.md`, "The state store".
 
 #[cfg(test)]
 mod tests;

@@ -158,7 +158,8 @@ pub enum BodyError {
     Format(String),
     /// The body is not JSON.
     NotJson,
-    /// A field that is missing, of the wrong type or out of range.
+    /// A field that is missing, of the wrong type, out of range or at odds
+    /// with the rest of the body.
     Field(&'static str),
 }
 
@@ -175,12 +176,18 @@ impl fmt::Display for BodyError {
 
 impl error::Error for BodyError {}
 
+/// What `of` holds under `name`, as `read` takes it.
+fn field<'a, T>(
+    of: &'a Value,
+    name: &'static str,
+    read: impl FnOnce(&'a Value) -> Option<T>,
+) -> Result<T, BodyError> {
+    of.get(name).and_then(read).ok_or(BodyError::Field(name))
+}
+
 /// The whole number `of` holds under `name`, a string of digits.
 fn digits<T: FromStr>(of: &Value, name: &'static str) -> Result<T, BodyError> {
-    of.get(name)
-        .and_then(Value::as_str)
-        .and_then(|digits| digits.parse().ok())
-        .ok_or(BodyError::Field(name))
+    field(of, name, |value| value.as_str()?.parse().ok())
 }
 
 /// What `of` holds under `name`, `None` for a null; a missing key is refused.
@@ -204,9 +211,8 @@ fn fee_of(body: &Value, name: &'static str) -> Result<Option<TransferFee>, BodyE
 }
 
 fn oracle_of(oracle: &Value) -> Result<OracleFacade, BodyError> {
-    let part = |name| oracle.get(name).ok_or(BodyError::Field(name));
-    let constants = part("adaptive_fee_constants")?;
-    let variables = part("adaptive_fee_variables")?;
+    let constants = field(oracle, "adaptive_fee_constants", Some)?;
+    let variables = field(oracle, "adaptive_fee_variables", Some)?;
     Ok(OracleFacade {
         trade_enable_timestamp: digits(oracle, "trade_enable_timestamp")?,
         adaptive_fee_constants: AdaptiveFeeConstantsFacade {
@@ -311,15 +317,12 @@ pub fn decode(row: StoredPool<'_>) -> Result<WhirlpoolSnapshot, BodyError> {
         return Err(BodyError::Kind(row.kind.to_owned()));
     }
     let body: Value = serde_json::from_str(row.body).map_err(|_| BodyError::NotJson)?;
-    let format = body.get("format").ok_or(BodyError::Field("format"))?;
+    let format = field(&body, "format", Some)?;
     if format.as_u64() != Some(FORMAT) {
         return Err(BodyError::Format(format.to_string()));
     }
-    let pool = pool_of(body.get("pool").ok_or(BodyError::Field("pool"))?)?;
-    let arrays = body
-        .get("arrays")
-        .and_then(Value::as_array)
-        .ok_or(BodyError::Field("arrays"))?
+    let pool = pool_of(field(&body, "pool", Some)?)?;
+    let arrays = field(&body, "arrays", Value::as_array)?
         .iter()
         .map(|array| array_of(array, pool.tick_spacing))
         .collect::<Result<Vec<_>, _>>()?;
@@ -340,21 +343,11 @@ pub fn decode(row: StoredPool<'_>) -> Result<WhirlpoolSnapshot, BodyError> {
         transfer_fee_a: fee_of(&body, "transfer_fee_a")?,
         transfer_fee_b: fee_of(&body, "transfer_fee_b")?,
         epoch: digits(&body, "epoch")?,
-        base_is_a: body
-            .get("base_is_a")
-            .and_then(Value::as_bool)
-            .ok_or(BodyError::Field("base_is_a"))?,
+        base_is_a: field(&body, "base_is_a", Value::as_bool)?,
         base_decimals: row.base_decimals,
         quote_decimals: row.quote_decimals,
-        chain_time: body
-            .get("chain_time")
-            .and_then(Value::as_i64)
-            .ok_or(BodyError::Field("chain_time"))?,
-        chain_time_read: body
-            .get("chain_time_read")
-            .and_then(Value::as_u64)
-            .map(UnixMicros)
-            .ok_or(BodyError::Field("chain_time_read"))?,
+        chain_time: field(&body, "chain_time", Value::as_i64)?,
+        chain_time_read: UnixMicros(field(&body, "chain_time_read", Value::as_u64)?),
     })
 }
 

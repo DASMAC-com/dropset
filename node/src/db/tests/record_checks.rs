@@ -461,7 +461,7 @@ const CASES: &[(&str, Row, Row, &str)] = &[
     ),
     // PostgreSQL tests checks by name, so each case names the first it
     // breaks. A shape `shape_known` refuses needs a known kind, or
-    // `kind_with_shape` refuses it first.
+    // `kind_known` or `kind_with_shape` refuses it first.
     (
         "record_sample",
         SAMPLE,

@@ -116,8 +116,9 @@ impl std::error::Error for SnapshotError {}
 ///
 /// Its fields are private, so a live one can be made only by
 /// [`WhirlpoolSnapshot::new`], and a stored one only by [`body::decode`],
-/// which holds it to the same array and oracle rules. The pool account is boxed: at about 650
-/// bytes it would otherwise make every `Snapshot` that large.
+/// which holds the arrays' spacing and the oracle's presence to the same
+/// rules. The pool account is boxed: at about 650 bytes it would otherwise
+/// make every `Snapshot` that large.
 #[derive(Clone, Debug)]
 pub struct WhirlpoolSnapshot {
     market: MarketId,
