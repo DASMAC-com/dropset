@@ -380,7 +380,9 @@ approval:
     --updates <scratch>/cancel.json
   ```
 
-  with `{"<number>": {"state": "Canceled"}}` per non-survivor.
+  with `{"<number>": {"state": "Canceled"}}` per non-survivor. If it fails
+  partway, re-run this call alone: `head` refuses a set holding a canceled
+  issue.
 
   **The `duplicateOf` marker is dropped deliberately.** It is
   not an issue field, so it cannot ride `fields`, and the
