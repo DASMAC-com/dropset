@@ -72,7 +72,7 @@ A non-zero gate exit:
   "unlock 1Password and I sign, trigger CI, wait for it and enqueue". Its yes
   re-runs step 17's `gate` first (a re-sign keeps the fingerprint). The issue
   is not yet In Review: the unlock re-run writes it.
-- **4**: race not `GREEN`: fix or re-trigger.
+- **4**: race not `GREEN`, or a `GREEN` for another head: fix or re-trigger.
 
 ## Step 18
 

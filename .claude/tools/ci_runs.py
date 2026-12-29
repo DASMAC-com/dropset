@@ -105,8 +105,9 @@ written``), 2 when an entry check refuses, the verdict file cannot be
 cleared, a knob is refused, the re-sign or the trigger refuses, or the
 trigger commit never registered a check (nothing waited on), 3 when the
 signer is locked — held, with no
-trigger made — and 4 when the local gate ended anything but ``GREEN``
-(the line carries its verdict; nothing waited on).
+trigger made — and 4 when the local gate ended anything but ``GREEN``,
+or ``GREEN`` for a head other than the branch's (the line carries its
+verdict; nothing waited on).
 
 ``job`` is the failed-job read, in place of a whole ``gh run view --log``
 spilled and grepped::
