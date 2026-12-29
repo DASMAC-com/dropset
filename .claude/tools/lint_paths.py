@@ -435,8 +435,45 @@ def broken_env_repo(output: list[str]) -> str | None:
     return lines[installs[-1]][len(_ENV_INSTALL_PREFIX) :].rstrip(".")
 
 
+#: Lines quoted per red hook, and across all of them. The total stays under
+#: ``run_quiet.py``'s default tail, which is where a caller reads the digest.
+EXCERPT_PER_HOOK = 8
+EXCERPT_TOTAL = 40
+EXCERPT_WIDTH = 200
+_STATUS_RE = re.compile(r"\.{3,}.*?(Passed|Failed|Skipped)$")
+#: pre-commit's own bookkeeping under a red hook's result line.
+_HOOK_META = ("- exit code:", "- duration:", "- files were modified by this hook")
+
+
+def failing_excerpts(output: list[str]) -> list[str]:
+    """The first lines each red hook printed, as a short closing digest."""
+    blocks: list[tuple[str, list[str]]] = []
+    red = False
+    for raw in output:
+        line = _ANSI_RE.sub("", raw).rstrip()
+        if status := _STATUS_RE.search(line):
+            red = status.group(1) == "Failed"
+            if red:
+                blocks.append((line[: status.start()], []))
+        elif red and line.startswith("- hook id:"):
+            blocks[-1] = (line.partition(":")[2].strip(), blocks[-1][1])
+        elif red and line and not line.startswith(_HOOK_META):
+            blocks[-1][1].append(line[:EXCERPT_WIDTH])
+    digest: list[str] = []
+    for hook, lines in blocks:
+        shown = lines[:EXCERPT_PER_HOOK]
+        more = f" ({len(lines) - len(shown)} more in the log)"
+        digest.append(f"lint-paths: first failing lines of {hook}:")
+        digest += [f"  {line}" for line in shown]
+        if len(lines) > len(shown):
+            digest[-len(shown) - 1] += more
+    if len(digest) > EXCERPT_TOTAL:
+        digest = digest[: EXCERPT_TOTAL - 1] + ["lint-paths: more in the log"]
+    return digest
+
+
 def run_pre_commit(
-    cmd: list[str], root: str, env: dict | None = None
+    cmd: list[str], root: str, env: dict | None = None, sink: list[str] | None = None
 ) -> tuple[int, bool, str | None]:
     """Run pre-commit, mirroring its output, and say whether a hook rewrote a
     file and which repo's environment failed to install. Returns
@@ -457,6 +494,9 @@ def run_pre_commit(
             modified = modified or MODIFIED_MARKER in line
             output.append(line)
     sys.stdout.flush()
+    if sink is not None:
+        # The latest run's output only: a re-run supersedes the one before.
+        sink[:] = output
     return proc.returncode, modified, broken_env_repo(output)
 
 
@@ -525,9 +565,10 @@ def lint(config: str, hook_args: list[str], files: list[str], root: str) -> int:
     # it cannot attribute to a repo stands as the verdict.
     repos: dict[str, list[str]] | None = None
     before = _tree_snapshot(root)
+    output: list[str] = []
     while True:
         env = _skip_env(unverifiable)
-        code, modified, broken = run_pre_commit(cmd, root, env)
+        code, modified, broken = run_pre_commit(cmd, root, env, output)
         if broken is None:
             break
         if repos is None:
@@ -557,7 +598,7 @@ def lint(config: str, hook_args: list[str], files: list[str], root: str) -> int:
             "second failure is real",
             file=sys.stderr,
         )
-        code, _, _ = run_pre_commit(cmd, root, env)
+        code, _, _ = run_pre_commit(cmd, root, env, output)
         # The second run's verdict is the answer: a `tree changed during run`
         # line from `run_quiet.py` after it is these same rewrites, not a
         # reason to lint again by hand.
@@ -581,6 +622,11 @@ def lint(config: str, hook_args: list[str], files: list[str], root: str) -> int:
             f"({reason}) — CI runs them; do not gate on them",
             file=sys.stderr,
         )
+    if code != 0 and (digest := failing_excerpts(output)):
+        # Last, and after stderr drains: a caller reading only the tail of a
+        # merged log finds the failures without a second look at it.
+        sys.stderr.flush()
+        print("\n".join(digest), flush=True)
     return code
 
 

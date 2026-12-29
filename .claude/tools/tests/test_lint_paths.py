@@ -319,6 +319,38 @@ class FixThenFail(unittest.TestCase):
         code, calls, _ = self._lint([(0, False, None)])
         self.assertEqual((code, calls), (0, 1))
 
+    def test_each_red_hook_gets_its_first_lines_quoted(self):
+        output = [
+            "black....................Passed\n",
+            "passing detail\n",
+            "cspell (spelling)........\x1b[41mFailed\x1b[m\n",
+            "- hook id: cspell\n",
+            "- exit code: 1\n",
+            "\n",
+        ]
+        output += [f"a.md:{i} bad\n" for i in range(10)]
+        output += ["ruff.....................Passed\n", "more passing detail\n"]
+        digest = lp.failing_excerpts(output)
+        self.assertEqual(
+            digest[0], "lint-paths: first failing lines of cspell: (2 more in the log)"
+        )
+        self.assertEqual(digest[1:], [f"  a.md:{i} bad" for i in range(8)])
+
+    def test_the_digest_is_capped_across_hooks(self):
+        output = []
+        for n in range(10):
+            output += [f"hook{n}.....Failed\n"] + ["x\n"] * 8
+        self.assertEqual(len(lp.failing_excerpts(output)), lp.EXCERPT_TOTAL)
+
+    def test_a_red_run_ends_with_the_digest(self):
+        def red(cmd, root, env, sink):
+            sink[:] = ["ruff.....Failed\n", "a.py:1 E1\n"]
+            return 1, False, None
+
+        with redirect_stdout(io.StringIO()) as out:
+            self._lint(red)
+        self.assertTrue(out.getvalue().endswith("  a.py:1 E1\n"))
+
     def test_the_marker_is_read_from_pre_commit_output(self):
         script = (
             "import sys; print('mdformat...Failed'); "
