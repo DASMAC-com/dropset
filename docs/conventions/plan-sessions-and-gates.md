@@ -380,7 +380,7 @@ with the timed-out wording.
   assistant reply is renamed `<sid>.jsonl.stray` beside itself (never
   deleted; a successful reply anywhere keeps it), so it neither makes
   the day read warm nor gets resumed. And the day's
-  `plan-prelaunch-<day>` marker makes the day warm only once the
+  `dev-prelaunch-<day>` marker makes the day warm only once the
   pre-launch **left a session** — a curator or auditor transcript of that
   day, or one still starting — so a pre-launch whose tabs all failed
   reads as fresh, whatever the startup pass stamped, and the next `dev`

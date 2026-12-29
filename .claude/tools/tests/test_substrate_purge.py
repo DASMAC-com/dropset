@@ -38,7 +38,8 @@ class MarkerNameTests(unittest.TestCase):
         for name in (
             "2410.kickoff.md",
             "eng-2410.token",
-            "plan-cycle-20261211",
+            "schedule-cycle-20261211",
+            "old-prelaunch-20261211",
             "fleet-load.log",
             "ratify-ask-ENG-2410.json",
             "sessions",
@@ -147,16 +148,21 @@ class CounterTests(unittest.TestCase):
         today = datetime.datetime.fromtimestamp(NOW).date()
         old = (today - datetime.timedelta(days=15)).strftime("%Y%m%d")
         edge = (today - datetime.timedelta(days=14)).strftime("%Y%m%d")
-        for prefix in sp.COUNTER_PREFIXES:
+        for prefix in (
+            "schedule-cycle-",
+            "curate-cycle-",
+            "dev-prelaunch-",
+            "old-prelaunch-",
+        ):
             with self.subTest(prefix=prefix):
                 self.assertTrue(sp.counter_expired(f"{prefix}{old}", NOW))
                 self.assertFalse(sp.counter_expired(f"{prefix}{edge}", NOW))
 
     def test_a_name_whose_day_does_not_parse_is_no_counter(self):
         for name in (
-            "plan-cycle-snooze",
+            "schedule-cycle-snooze",
             "curate-starting-20261101",
-            "plan-cycle-2026",
+            "schedule-cycle-2026",
         ):
             with self.subTest(name=name):
                 self.assertIsNone(sp.counter_expired(name, NOW))

@@ -117,13 +117,13 @@ CALLER_TTY_MAX_HOPS = 32
 #: launcher sets the same variable to a worker kind (`task`, `chore`,
 #: `architect`), which is no daily role here.
 ROLE_VARIABLE = "user.dropset_role"
-PLAN_ROLE = "plan"
+SCHEDULE_ROLE = "schedule"
 CURATE_ROLE = "curate"
 AUDIT_ROLE = "audit"
 #: REMOVE-ALIAS(ENG-2989): the auditor's pre-rename role, which a tab opened before
 #: the rename still carries, read as the new one.
 LEGACY_ROLES = {"analyze": AUDIT_ROLE}
-DAILY_ROLES = (CURATE_ROLE, PLAN_ROLE, AUDIT_ROLE)
+DAILY_ROLES = (CURATE_ROLE, SCHEDULE_ROLE, AUDIT_ROLE)
 
 #: The attend-mark script, shared by both launchers.
 ATTEND_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "iterm-attend.sh"

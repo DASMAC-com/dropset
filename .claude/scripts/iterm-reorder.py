@@ -23,10 +23,10 @@ attention groups so you can park at position 1 and sweep toward last:
 * Green chores (chore tabs and a waiting auditor), executors (task tabs and
   any tab of unknown kind), designs (architect tabs).
 * The rest, then the resting daily roles: the auditor's, the scheduler's
-  (`plan`), and the curator's, last so Command-9 lands on it.
+  (`schedule`), and the curator's, last so Command-9 lands on it.
 
 A tab's kind is the `user.dropset_role` variable its launcher sets
-(`.claude/shell/init.zsh`): a daily role (`plan` / `curate` / `audit`), or
+(`.claude/shell/init.zsh`): a daily role (`schedule` / `curate` / `audit`), or
 the worker kind `issue <n>` launched (`task` / `chore` / `architect`). Never
 its title. A split tab takes its panes' first daily role, else their
 first worker kind.
@@ -110,7 +110,7 @@ GROUPS = (
     "designs",
     "neutral",
     "audit",
-    "plan",
+    "schedule",
     "curate",
 )
 _PRIORITY = {group: rank for rank, group in enumerate(GROUPS)}
@@ -123,16 +123,16 @@ _KIND_RANK = {kind: rank for rank, kind in enumerate(KINDS)}
 # that mark them. A daily-role verb launched with the switch off carries no
 # marker, so it sorts as an ordinary tab: an executor while it waits.
 ROLE_VARIABLE = "user.dropset_role"
-PLAN_ROLE = "plan"
+SCHEDULE_ROLE = "schedule"
 CURATE_ROLE = "curate"
 AUDIT_ROLE = "audit"
 #: REMOVE-ALIAS(ENG-2989): the auditor's pre-rename role, which a tab opened before
 #: the rename still carries, read as the new one.
 LEGACY_ROLES = {"analyze": AUDIT_ROLE}
 #: The daily roles, in reading order: a tab carrying two reads as the first.
-DAILY_ROLES = (CURATE_ROLE, PLAN_ROLE, AUDIT_ROLE)
+DAILY_ROLES = (CURATE_ROLE, SCHEDULE_ROLE, AUDIT_ROLE)
 #: The board sessions, whose waiting tabs head the green tabs.
-BOARD_ROLES = (PLAN_ROLE, CURATE_ROLE)
+BOARD_ROLES = (SCHEDULE_ROLE, CURATE_ROLE)
 #: The worker kinds `issue <n>` marks, first group first: a split tab whose
 #: panes carry two reads as the first.
 WORKER_KINDS = ("chore", "task", "architect")

@@ -111,12 +111,12 @@
         ".claude/session-substrate"
       ],
       "entries": [
-        "^(curate-cycle|curate-starting|plan-cycle|plan-prelaunch|schedule-cycle)-\\d{8}$",
-        "^(curate|plan|schedule)-(cycle-(pending|snooze|nudged|held)|compact-trigger)$",
+        "^(curate-cycle|curate-starting|schedule-cycle|[a-z]+-prelaunch)-\\d{8}$",
+        "^[a-z]+-(cycle-(pending|snooze|nudged|held)|compact-trigger)$",
         "^start$"
       ],
       "name": "daily counters and markers",
-      "purge": "the purge's daily-counter bucket: plan-cycle, schedule-cycle, curate-cycle and plan-prelaunch days at 14 days; the rest none yet",
+      "purge": "the purge's daily-counter bucket: schedule-cycle, curate-cycle and pre-launch days at 14 days; the rest none yet",
       "reader": "the session verbs, daily_cycle.py",
       "writer": "the session verbs, daily_cycle.py"
     },

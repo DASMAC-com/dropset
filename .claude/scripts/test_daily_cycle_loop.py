@@ -56,7 +56,7 @@ _dropset_startup() { print -r -- startup >> "$STATE/startup-calls" }
 # replaced it), so a revived call shows up here.
 _dropset_disk_report() { print -r -- disk >> "$STATE/disk-calls" }
 # Every case here is a warm day; the pre-launch has its own class below.
-_dropset_plan_fresh_day() { return 1 }
+_dropset_dev_fresh_day() { return 1 }
 if [[ -n "$MIDNIGHT" ]]; then
   # The clock rolls from the 10th to the 11th once the first client exits.
   date() {
@@ -364,7 +364,7 @@ class CycleLoop(unittest.TestCase):
         self.assertEqual(self._plan(cycles=0).returncode, 0)
         self.assertEqual(self._launches()[0][4], "schedule")
         roles = (self.state / "role-calls").read_text().splitlines()
-        self.assertEqual(roles, ["role:plan", "role:"])
+        self.assertEqual(roles, ["role:schedule", "role:"])
 
 
 #: The real `dev` (or `$VERB`) up to its two exits — the pre-launch's dispatch
@@ -407,7 +407,7 @@ class PreLaunch(unittest.TestCase):
         self.home = self.root / "claude"
         self.home.mkdir()
         self.day = datetime.now().strftime("%Y%m%d")
-        self.marker = self.state / f"plan-prelaunch-{self.day}"
+        self.marker = self.state / f"dev-prelaunch-{self.day}"
 
     def _plan(self, word: str = "", config: dict | None = None, **extra: str):
         script = extra.pop("SCRIPT", _PRELAUNCH_SCRIPT)
@@ -726,7 +726,7 @@ class AnalyzeHelper(unittest.TestCase):
         self.home = Path(tmp.name) / "claude"
         self.home.mkdir()
         day = datetime.now().strftime("%Y%m%d")
-        self.marker = self.state / f"plan-prelaunch-{day}"
+        self.marker = self.state / f"dev-prelaunch-{day}"
 
     def _scheduler(self, **extra: str) -> str:
         env = hermetic_env(self.home)
@@ -746,14 +746,6 @@ class AnalyzeHelper(unittest.TestCase):
     def test_the_pre_launch_marker_names_the_scheduler_verb(self):
         self.marker.write_text("schedule anthropic\n")
         self.assertEqual(self._scheduler(), "schedule anthropic")
-
-    def test_a_marker_from_before_the_rename_names_the_new_verb(self):
-        # A pre-launch from before the rename ran the old code; `plan` launches nothing now.
-        self.marker.write_text("plan anthropic\n")
-        self.assertEqual(self._scheduler(), "schedule anthropic")
-        (self.state / "calls").unlink()
-        self.marker.write_text("plan\n")
-        self.assertEqual(self._scheduler(), "schedule")
 
     def test_a_callers_verb_wins_over_the_marker(self):
         self.marker.write_text("schedule anthropic\n")
@@ -788,7 +780,7 @@ _dropset_aws_login() { : }
 # A tripwire in the call log: the pre-launch prints no disk digest any more.
 _dropset_disk_report() { print -r -- disk >> "$STATE/calls" }
 # A warm day, so `schedule` reaches its daily role; the pre-launch has its own class.
-_dropset_plan_fresh_day() { return 1 }
+_dropset_dev_fresh_day() { return 1 }
 _dropset_session() {
   rec "session $2"
   local -a marks=("$STATE"/*-starting-*(N:t))

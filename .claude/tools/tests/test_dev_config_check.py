@@ -71,7 +71,7 @@ ROWS = [
 for _row in ROWS:
     _row["desc"] = f"The {_row['key']} test row"
 
-ENVIRONMENT = [{"kind": "launcher-set", "name": "DROPSET_PLAN_DATE"}]
+ENVIRONMENT = [{"kind": "launcher-set", "name": "DROPSET_DAILY_DATE"}]
 RETIRED = ["DROPSET_FLEET_TOTAL", "LINEAR_API_KEY"]
 
 SHELL = """\
@@ -612,7 +612,7 @@ class ManifestTest(unittest.TestCase):
 
     def test_environment_entry_listed_twice(self) -> None:
         self.assert_manifest_error(
-            ROWS, "DROPSET_PLAN_DATE is listed twice", ENVIRONMENT + ENVIRONMENT
+            ROWS, "DROPSET_DAILY_DATE is listed twice", ENVIRONMENT + ENVIRONMENT
         )
 
     def test_retired_name_must_be_an_environment_name(self) -> None:
@@ -631,8 +631,8 @@ class ManifestTest(unittest.TestCase):
     def test_retired_name_collides_with_a_launcher_set_name(self) -> None:
         self.assert_manifest_error(
             ROWS,
-            "retired: DROPSET_PLAN_DATE is a launcher-set name too",
-            retired=["DROPSET_PLAN_DATE"],
+            "retired: DROPSET_DAILY_DATE is a launcher-set name too",
+            retired=["DROPSET_DAILY_DATE"],
         )
 
     def test_a_retired_row_read_nowhere_passes(self) -> None:
@@ -908,18 +908,18 @@ class CompareTest(unittest.TestCase):
         body = (
             "# export DROPSET_FLEET_TOTAL=4 in a comment is no line\n"
             "export DROPSET_FLEET_TOTAL=6\n"
-            "DROPSET_PLAN_DATE='secret-plan-value'\n"
+            "DROPSET_DAILY_DATE='secret-date-value'\n"
             "export LINEAR_API_KEY\n"
             "export CARGO_BUILD_JOBS=8\n"
         )
         code, out = self.profile(body)
         self.assertEqual(code, 1, out)
         self.assertIn("profile sets: DROPSET_FLEET_TOTAL\n", out)
-        self.assertIn("profile sets: DROPSET_PLAN_DATE\n", out)
+        self.assertIn("profile sets: DROPSET_DAILY_DATE\n", out)
         self.assertIn("profile sets: LINEAR_API_KEY\n", out)
         self.assertIn("3 set in the profile", out)
         self.assertNotIn("CARGO_BUILD_JOBS", out)
-        self.assertNotIn("secret-plan-value", out)
+        self.assertNotIn("secret-date-value", out)
 
     def test_a_profile_naming_a_manifest_name_only_in_a_read_passes(self) -> None:
         body = (

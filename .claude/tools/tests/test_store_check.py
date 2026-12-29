@@ -60,7 +60,7 @@ class Checkout:
             "2967",
             "2967.class",
             "2967.kickoff.md",
-            "plan-prelaunch-20261211",
+            "dev-prelaunch-20261211",
         ):
             write(c / "session-substrate" / name)
         write(c / "session-substrate" / "sessions" / UUID)

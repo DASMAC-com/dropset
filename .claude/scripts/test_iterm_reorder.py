@@ -109,7 +109,7 @@ class TheOrder(_QueueCase):
     def test_every_group_in_place(self):
         tabs = [
             view("curate", role=ir.CURATE_ROLE),
-            view("plan", role=ir.PLAN_ROLE),
+            view("schedule", role=ir.SCHEDULE_ROLE),
             view("audit", role=ir.AUDIT_ROLE),
             view("rest", kind="task"),
             view("design", "green", kind="architect"),
@@ -130,7 +130,7 @@ class TheOrder(_QueueCase):
                 "design",
                 "rest",
                 "audit",
-                "plan",
+                "schedule",
                 "curate",
             ],
         )
@@ -140,12 +140,12 @@ class TheOrder(_QueueCase):
             view("design", "yellow", kind="architect"),
             view("task", "yellow", kind="task"),
             view("chore", "yellow", kind="chore"),
-            view("board", "yellow", role=ir.PLAN_ROLE),
+            view("board", "yellow", role=ir.SCHEDULE_ROLE),
         ]
         self.assertEqual(self.step(tabs), ["board", "chore", "task", "design"])
 
     def test_a_yellow_design_sits_left_of_a_green_board_tab(self):
-        tabs = [view("board", "green", role=ir.PLAN_ROLE)]
+        tabs = [view("board", "green", role=ir.SCHEDULE_ROLE)]
         self.step(tabs)
         tabs.append(view("design", "yellow", kind="architect"))
         self.assertEqual(self.step(tabs), ["design", "board"])
@@ -179,14 +179,14 @@ class TheOrder(_QueueCase):
         tabs = [
             view("curate", role=ir.CURATE_ROLE),
             view("audit", role=ir.AUDIT_ROLE),
-            view("plan", role=ir.PLAN_ROLE),
+            view("schedule", role=ir.SCHEDULE_ROLE),
             view("a"),
         ]
-        self.assertEqual(self.step(tabs), ["a", "audit", "plan", "curate"])
+        self.assertEqual(self.step(tabs), ["a", "audit", "schedule", "curate"])
 
     def test_a_closed_board_tab_is_closed(self):
         tabs = [
-            view("closed", "green", role=ir.PLAN_ROLE, closed=True),
+            view("closed", "green", role=ir.SCHEDULE_ROLE, closed=True),
             view("board", "green", role=ir.CURATE_ROLE),
         ]
         self.assertEqual(self.step(tabs), ["board", "closed"])
@@ -279,11 +279,11 @@ class Seniority(_QueueCase):
         self.assertEqual(ids, ["A", "B"])
 
     def test_a_board_tab_keeps_its_slot_across_a_color_change(self):
-        plan, curate = ir.PLAN_ROLE, ir.CURATE_ROLE
-        self.step([view("P", "green", role=plan), view("Q", "green", role=curate)])
-        self.step([view("P", "yellow", role=plan), view("Q", "green", role=curate)])
+        schedule, curate = ir.SCHEDULE_ROLE, ir.CURATE_ROLE
+        self.step([view("P", "green", role=schedule), view("Q", "green", role=curate)])
+        self.step([view("P", "yellow", role=schedule), view("Q", "green", role=curate)])
         ids = self.step(
-            [view("Q", "green", role=curate), view("P", "green", role=plan)]
+            [view("Q", "green", role=curate), view("P", "green", role=schedule)]
         )
         self.assertEqual(ids, ["P", "Q"])
 
@@ -346,7 +346,7 @@ class Promotion(_QueueCase):
     def test_yellow_board_and_closed_tabs_are_never_promoted(self):
         tabs = [
             view("Y", "yellow", kind="task", cap=1),
-            view("P", "green", role=ir.PLAN_ROLE, cap=1),
+            view("P", "green", role=ir.SCHEDULE_ROLE, cap=1),
             view("X", "green", kind="task", closed=True, cap=1),
             view("T", "green", kind="task", cap=1),
         ]
@@ -549,12 +549,12 @@ class TabMarkers(unittest.TestCase):
         self.assertEqual(self.markers(tab), (None, "chore", None))
 
     def test_a_daily_role_wins_over_a_worker_kind(self):
-        tab = _FakeTab("S", "/dev/ttys1", "chore", panes=(ir.PLAN_ROLE,))
+        tab = _FakeTab("S", "/dev/ttys1", "chore", panes=(ir.SCHEDULE_ROLE,))
         role, kind, _ = self.markers(tab)
         self.assertEqual(ir.worker_kind(role, kind), "board")
 
     def test_two_daily_roles_read_as_the_curators(self):
-        tab = _FakeTab("S", "/dev/ttys1", ir.PLAN_ROLE, panes=(ir.CURATE_ROLE,))
+        tab = _FakeTab("S", "/dev/ttys1", ir.SCHEDULE_ROLE, panes=(ir.CURATE_ROLE,))
         self.assertEqual(self.markers(tab)[0], ir.CURATE_ROLE)
 
     def test_the_cap_is_read_from_the_tab(self):
@@ -600,7 +600,7 @@ class ReorderWindow(unittest.TestCase):
 
     def test_a_settled_window_is_not_set_again(self):
         window = _FakeWindow(
-            [_FakeTab("P", "/dev/ttys1", ir.PLAN_ROLE), _FakeTab("A", "/dev/ttys2")]
+            [_FakeTab("P", "/dev/ttys1", ir.SCHEDULE_ROLE), _FakeTab("A", "/dev/ttys2")]
         )
         queue = ir.Queue()
         states = {"/dev/ttys1": ("yellow", False), "/dev/ttys2": ("green", False)}

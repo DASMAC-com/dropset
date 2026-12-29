@@ -1661,7 +1661,7 @@ _dropset_session_exists() {
 # Internal: once a daily-role client has exited, set aside session $1's
 # transcript when it records NO successful assistant turn — a launch that
 # failed (every reply an API error, or none at all) rather than a session.
-# Left in place it makes the day read warm to `_dropset_plan_fresh_day` and the next
+# Left in place it makes the day read warm to `_dropset_dev_fresh_day` and the next
 # launch resume a session that never ran, which on 2026-11-29 the operator had
 # to find and move by hand. Renamed to `<sid>.jsonl.stray` beside itself, never
 # deleted: the `*.jsonl` globs stop matching it, the next launch creates the
@@ -3136,7 +3136,7 @@ _dropset_task_resume() {
 # the operator's terminal by the `dev` pre-launch, so a hung step is
 # visible here rather than buried in a session. The tool writes the Planning
 # document's startup heading, which the bootstrap reads; destructive items wait
-# for the planning tab's one consolidated question.
+# for the auditor's one consolidated question.
 #
 # Secrets first: the pass reads the board and the PR set. `--if-stale` makes a
 # same-day reopen free — the tool's own stamp answers "ran today", and it stamps
@@ -3315,7 +3315,7 @@ _dropset_daily_cycle() {
 #     and `audit` with a one-line recovery when the CLI cannot read, before any
 #     marker or transcript exists; and a launch that fails after that leaves
 #     the day fresh (`_dropset_stray_transcript` sets aside a transcript with no
-#     reply, and `_dropset_plan_fresh_day` reads a pre-launch that left no curator
+#     reply, and `_dropset_dev_fresh_day` reads a pre-launch that left no curator
 #     or auditor session as fresh).
 #   * The 5-hour window. A scheduler session opens it only as
 #     on the subscription; on Bedrock it spends no subscription allowance at
@@ -3326,12 +3326,12 @@ _dropset_daily_cycle() {
 #
 # THE PRE-LAUNCH is `dev`'s (below), never `schedule`'s: `schedule` starts or
 # reopens the scheduler alone and runs no pass. On a FRESH day
-# (`_dropset_plan_fresh_day`) `dev` starts no session in the typed tab: it runs the
+# (`_dropset_dev_fresh_day`) `dev` starts no session in the typed tab: it runs the
 # AWS gate and the startup pass (its disk step's buckets are the auditor's items;
 # no digest prints in the tab) there, in the foreground with the pass's progress
 # lines, then opens the curator's and the auditor's tabs; the auditor opens the
 # scheduler's once the curator has written the state of play
-# (`_dropset_plan_prelaunch`). The typed tab's prompt returns with the log in its
+# (`_dropset_dev_prelaunch`). The typed tab's prompt returns with the log in its
 # scrollback. A `dev` typed later that day is WARM and starts or reopens the
 # scheduler in its tab, with no pass. A role verb typed before any pass today
 # still starts its role, after the one-line notice (`_dropset_dev_notice`).
@@ -3353,8 +3353,8 @@ _dropset_daily_cycle() {
 # DROPSET_DAILY_DATE carries the launch day into the client.
 #
 # THE ROLE MARKER. Around the loop the tab carries the iTerm user variable
-# `dropset_role=plan`, which `iterm-reorder.py` reads to rest a planning tab just
-# before the curator's, which is last (Command-9), and
+# `dropset_role=schedule`, which `iterm-reorder.py` reads to rest a scheduler tab
+# just before the curator's, which is last (Command-9), and
 # `session_dispatch.py` reads to open new tabs before both. Set once
 # outside the loop, so a cycle relaunch inherits it, and cleared by the
 # `always` block on every way out. `[iterm] board_tabs_last = false` in
@@ -3364,7 +3364,7 @@ _dropset_daily_cycle() {
 # THE DISPLAY NAME is `schedule-<day>` — the verb-form word for the scheduler,
 # beside the curator's `curate-<day>` (operator, 2026-10-26). The verb and its
 # skill followed the name, and so did the daily id seed, the cycle counter and
-# the markers (`schedule`). The iTerm role stays `plan`.
+# the markers and the iTerm role (`schedule`).
 schedule() {
   local -a _dropset_mcp_edits
   _dropset_mcp_split "$@"
@@ -3399,8 +3399,8 @@ dev() {
   {
     _dropset_handoff_take
     local day="$(date +%Y%m%d)"
-    if _dropset_plan_fresh_day "$day"; then
-      _dropset_plan_prelaunch "$day" "$1"
+    if _dropset_dev_fresh_day "$day"; then
+      _dropset_dev_prelaunch "$day" "$1"
       return
     fi
     _dropset_daily_role schedule schedule "$1"
@@ -3410,11 +3410,11 @@ dev() {
 }
 
 # Internal: has today's startup pass run? The pre-launch's marker
-# (`plan-prelaunch-<day>`, $1 the day) or the pass's own stamp. `startup.py`
+# (`dev-prelaunch-<day>`, $1 the day) or the pass's own stamp. `startup.py`
 # refuses anywhere but the base checkout, hence the subshell.
 _dropset_startup_ran_today() {
   local seen
-  [[ -f "$_DROPSET_SUBSTRATE_DIR/plan-prelaunch-$1" ]] && return 0
+  [[ -f "$_DROPSET_SUBSTRATE_DIR/dev-prelaunch-$1" ]] && return 0
   seen="$(cd "$_DROPSET_REPO" 2>/dev/null &&
     python3 "$_DROPSET_REPO/.claude/tools/startup.py" ran-today 2>/dev/null)"
   [[ "$seen" == *'"ran_today": true'* ]]
@@ -3430,7 +3430,7 @@ _dropset_dev_notice() {
 }
 
 # Internal: is $1 (YYYYMMDD) a FRESH day for `dev`? A day whose pre-launch ran
-# (`plan-prelaunch-<day>`) is warm once that pre-launch LEFT a session — a
+# (`dev-prelaunch-<day>`) is warm once that pre-launch LEFT a session — a
 # scheduler, curator or auditor transcript of today's — and fresh again if it
 # left none (every tab refused, or a launch that recorded no reply, which
 # `_dropset_stray_transcript` sets aside), whatever the pass stamped: that is the
@@ -3443,9 +3443,9 @@ _dropset_dev_notice() {
 # the `dev` its notice names still runs the pass and opens the tabs. The marker
 # still makes a pass that failed to stamp cost one pre-launch, not one per
 # `dev`.
-_dropset_plan_fresh_day() {
+_dropset_dev_fresh_day() {
   local kind pid counter="$_DROPSET_SUBSTRATE_DIR/schedule-cycle-$1"
-  if [[ -f "$_DROPSET_SUBSTRATE_DIR/plan-prelaunch-$1" ]]; then
+  if [[ -f "$_DROPSET_SUBSTRATE_DIR/dev-prelaunch-$1" ]]; then
     _dropset_session_exists "$(_dropset_daily_sid schedule "$(_dropset_daily_cycle "$counter")" "$1")" &&
       return 1
     # `analyze`: REMOVE-ALIAS(ENG-2989), the auditor's id and marker under its
@@ -3473,7 +3473,7 @@ _dropset_plan_fresh_day() {
 # nothing, for the same reason. Only the pre-launch calls it, so a scheduler
 # started by hand after it is not covered, and a retired session is reached
 # only by its id.
-_dropset_plan_retire_stale_scheduler() {
+_dropset_dev_retire_stale_scheduler() {
   local counter="$_DROPSET_SUBSTRATE_DIR/schedule-cycle-$1" cycle rc
   cycle="$(_dropset_daily_cycle "$counter")"
   _dropset_session_exists "$(_dropset_daily_sid schedule "$cycle" "$1")" || return 0
@@ -3511,7 +3511,7 @@ _dropset_plan_retire_stale_scheduler() {
 # FALLBACKS, for a tab that neither opened nor was held: an auditor that did
 # not open runs in this tab instead; a curator that did not open is dispatched
 # by the auditor as its first act, which finds no `curate-<day>` live.
-_dropset_plan_prelaunch() {
+_dropset_dev_prelaunch() {
   setopt localoptions extendedglob noxtrace noverbose
   local day="$1" word="$2" out rc line clients='' curate_tab='' audit_tab=''
   local curator="curate-${${day[7,8]}#0}"
@@ -3523,8 +3523,8 @@ _dropset_plan_prelaunch() {
   _dropset_aws_login 'dev' || return 1
   _dropset_startup
   mkdir -p "$_DROPSET_SUBSTRATE_DIR" &&
-    print -r -- "schedule${word:+ $word}" >| "$_DROPSET_SUBSTRATE_DIR/plan-prelaunch-$day"
-  _dropset_plan_retire_stale_scheduler "$day"
+    print -r -- "schedule${word:+ $word}" >| "$_DROPSET_SUBSTRATE_DIR/dev-prelaunch-$day"
+  _dropset_dev_retire_stale_scheduler "$day"
   # The Bedrock token for the tabs' hand-off, scoped to this function
   # (`_dropset_handoff_bedrock_read`): the curator and auditor carry it on to the
   # scheduler and the workers whatever their own substrate.
@@ -3621,7 +3621,7 @@ _dropset_live_guard() {
 # or "". The scheduler's kind and verb are both `schedule`, the curator's both
 # `curate`. Everything `schedule`'s
 # header describes holds for both; the AWS gate is the scheduler's alone, and
-# the startup pass is the pre-launch's (`_dropset_plan_prelaunch`), never a daily
+# the startup pass is the pre-launch's (`_dropset_dev_prelaunch`), never a daily
 # role's.
 #
 # DROPSET_DAILY_DATE tells the session its LAUNCH day and DROPSET_DAILY_KIND its
@@ -3667,7 +3667,7 @@ _dropset_daily_role() {
     fi
   fi
   _dropset_cfg iterm.board_tabs_last
-  [[ "$iterm_board_tabs_last" == 1 ]] && _dropset_iterm_role "${kind/schedule/plan}"
+  [[ "$iterm_board_tabs_last" == 1 ]] && _dropset_iterm_role "$kind"
   {
   while true; do
     cycle="$(_dropset_daily_cycle "$counter")"
@@ -3768,7 +3768,7 @@ curate() {
 # day's STARTING mark, `<kind>-starting-<YYYYMMDD>` beside the substrate
 # markers, which holds this shell's pid and is removed on every way out. From
 # the verb typed until the client's transcript exists there is nothing else
-# for `_dropset_plan_fresh_day` to see — longest while the sign-in gate or a key
+# for `_dropset_dev_fresh_day` to see — longest while the sign-in gate or a key
 # read waits on a 1Password prompt — and a `dev` typed then would start a
 # second pre-launch. A tab closed outright leaves the file behind, which is why
 # the check also asks whether the pid still runs.
@@ -3858,12 +3858,9 @@ _dropset_audit() {
     _dropset_substrate_unset
     return 1
   fi
-  local scheduler="${DROPSET_AUDIT_SCHEDULER-}" mark="$_DROPSET_SUBSTRATE_DIR/plan-prelaunch-$day"
+  local scheduler="${DROPSET_AUDIT_SCHEDULER-}" mark="$_DROPSET_SUBSTRATE_DIR/dev-prelaunch-$day"
   local iterm_board_tabs_last=1
   [[ -z "$scheduler" && -s "$mark" ]] && scheduler="$(<"$mark")"
-  # A marker written before the verb's rename records `plan`, which no
-  # longer launches anything; read it as the verb it named.
-  [[ "$scheduler" == plan(| *) ]] && scheduler="schedule${scheduler#plan}"
   _dropset_cfg iterm.board_tabs_last
   [[ "$iterm_board_tabs_last" == 1 ]] && _dropset_iterm_role audit
   # The promotion cap rides on the tab whatever the switch: a waiting auditor

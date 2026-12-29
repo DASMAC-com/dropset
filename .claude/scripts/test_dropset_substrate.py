@@ -216,7 +216,7 @@ class VerbLaunch(SubstrateHarness):
         "_dropset_pull() { :; }; "
         # A warm day: these cases test the scheduler's own launch, not the
         # fresh-day pre-launch (`test_daily_cycle_loop.PreLaunch`).
-        "_dropset_plan_fresh_day() { return 1; }; "
+        "_dropset_dev_fresh_day() { return 1; }; "
         # The model probe's transport: argv and stdin logged apart, so a case
         # can tell where the token went; the reply is the env's to choose.
         'curl() { print -r -- "ARGV=$* STDIN=$(cat)" >> "$_DROPSET_REPO/curl.log"; '
@@ -1977,10 +1977,10 @@ class VerbSurface(unittest.TestCase):
     def test_retired_verbs_are_gone(self):
         # `housekeeping` too: deleted, not aliased, once the scheduler's verb
         # absorbed it; `explore`, retired into `architect` with no alias or
-        # stub; `plan`, renamed `schedule` with no alias; and `task`, `chore`
-        # and `architect`, which `issue <n>` replaced outright.
+        # stub; and `task`, `chore` and `architect`, which `issue <n>` replaced
+        # outright.
         retired = ("aps", "raps", "naps", "rnaps", "paps", "haps", "caps", "faps")
-        old = ("housekeeping", "explore", "plan", "task", "chore", "architect")
+        old = ("housekeeping", "explore", "task", "chore", "architect")
         for verb in (*retired, *old):
             with self.subTest(verb=verb):
                 self.assertFalse(

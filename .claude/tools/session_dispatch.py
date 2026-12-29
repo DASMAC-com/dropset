@@ -198,8 +198,8 @@ _SUBSTRATES = ("anthropic", "bedrock")
 #: the startup pass and dispatches the others, or on a started day reopens the
 #: scheduler, so its tab rests where the scheduler's does.
 DAILY_VERBS = {
-    "dev": iterm_api.PLAN_ROLE,
-    "schedule": iterm_api.PLAN_ROLE,
+    "dev": iterm_api.SCHEDULE_ROLE,
+    "schedule": iterm_api.SCHEDULE_ROLE,
     "curate": iterm_api.CURATE_ROLE,
     "audit": iterm_api.AUDIT_ROLE,
     # REMOVE-ALIAS(ENG-2989): the pre-rename verb, typed by a tab opened before it.
@@ -317,8 +317,8 @@ def _validate_verb(argv: list[str]) -> list[str]:
 #:
 #: A separator rather than inference, deliberately. The verb names are a closed
 #: set, so consecutive verbs look as if they could be split apart without one —
-#: but a retired verb once took a lowercase name, which matched `plan`, so
-#: `<verb> plan` was genuinely ambiguous between one verb and two, and any
+#: but a retired verb once took a lowercase name, which could match another
+#: verb, so `<verb> <name>` was ambiguous between one verb and two, and any
 #: future worded argument would make it so again. On a boundary that types into a
 #: live shell, an explicit separator beats a heuristic that is right most of the
 #: time. `+` is not a legal verb or argument under the grammar above, so it can
