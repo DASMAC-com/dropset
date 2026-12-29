@@ -169,12 +169,12 @@ the test jobs' key.
 
 ### Only a push to main saves
 
-The rust-cache steps in `test.yml` and the toolchain save in
-`install-toolchain` save only on a push to main. Every other run restores
-those layers and never writes them. The reason is the scoping rule above. A
-merge-queue run's ref (`gh-readonly-queue/main/pr-N-<sha>`) is used once, so
-nothing reads what it saves again. A PR ref's entries are read only by that
-same PR's re-runs. Both kinds still count against the 10 GB repo limit.
+The `test` job's rust-cache step, the clippy leg's in `lint.yml` and the
+toolchain save in `install-toolchain` save only on a push to main. Every other
+run restores those layers and never writes them. The reason is the scoping rule
+above. A merge-queue run's ref (`gh-readonly-queue/main/pr-N-<sha>`) is used
+once, so nothing reads what it saves again. A PR ref's entries are read only by
+that same PR's re-runs. Both kinds still count against the 10 GB repo limit.
 
 Before this rule, every off-main run saved whenever it missed. A miss is
 exactly what follows main's entry being evicted, so the misses fed the
@@ -244,9 +244,9 @@ that entry's contents for the whole lockfile-plus-toolchain generation. `test`
 builds the whole workspace and is the slowest, so any second writer beats it
 and freezes a thinner entry.
 
-That happened while four jobs wrote. `test-postgres` finished first on every
-push: it restored the previous generation's entry, built its few crates and
-saved the result, so no new dependency was ever stored. Each queue run then
+That happened while four jobs wrote. `test-postgres` finished first: it
+restored the previous generation's entry, built its few crates and saved the
+result, so the test jobs' new dependencies were not stored. Each queue run then
 reported `full match: true` and still recompiled hundreds of crates, adding
 about 70 seconds to each of the three test jobs. An exact-match line in the log
 says the key matched, not that the entry holds what the job needs.

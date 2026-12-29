@@ -55,7 +55,8 @@ jobs:
     # `lint-rust` below.
     #
     # Every step a `push` run skips carries `if: github.event_name != 'push'`.
-    # That run only warms the pre-commit hook cache (see the restore step).
+    # In this job that run only warms the pre-commit hook cache (see the restore
+    # step).
     - if: >-
         github.event_name != 'push'
       uses: >- # v1.17.0
@@ -220,8 +221,9 @@ jobs:
         steps.reach.outputs.hit == 'true'
       uses: >- # v2.9.3
         Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      # No `cache-on-failure`: a failed run would save whatever it had reached,
+      # and the exact key match would then keep that entry for the generation.
       with:
-        cache-on-failure: true
         save-if: >-
           ${{ matrix.hook == 'clippy' && github.event_name == 'push'
           && github.ref == 'refs/heads/main' }}
