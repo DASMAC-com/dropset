@@ -1399,6 +1399,26 @@ class TickedTodoKillTests(_RunBase):
             self._kill(fake, live={"9"})
         self.assertEqual(fake.writes, [])
 
+    def test_a_re_run_skips_the_already_canceled_row(self):
+        done = _inbox(9, state_type="canceled", state="Canceled")
+        fake = FakeLinear([done])
+        code, out = self._kill(fake)
+        self.assertEqual(code, 0)
+        self.assertIn("ALREADY ENG-9", out)
+        self.assertEqual(fake.writes, [])
+
+    def test_an_unreadable_process_table_refuses(self):
+        fake = FakeLinear([self._todo()])
+        boom = mock.patch.object(
+            rs.session_dispatch,
+            "live_issue_numbers",
+            side_effect=rs.machine_load.NoReading("no ps"),
+        )
+        argv = ["approve", "--pool", "inbox", "--cancel", "ENG-9"]
+        with boom, self.assertRaisesRegex(RatifyError, "which sessions are live"):
+            self._run(fake, [*argv, "--ticked", "ENG-9"])
+        self.assertEqual(fake.writes, [])
+
     def test_a_tick_reaches_neither_a_started_nor_a_session_pending_row(self):
         started = _inbox(9, state_type="started", state="In Progress")
         pending = self._todo()

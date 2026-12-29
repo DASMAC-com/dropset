@@ -995,6 +995,25 @@ class HeadTests(unittest.TestCase):
             with self.assertRaisesRegex(MergeTasksError, why):
                 mt.head_update(self._row(1, "Todo"), [folded], "New", live)
 
+    def test_an_unreadable_process_table_writes_nothing(self):
+        rows = [self._row(1, "Todo"), self._row(2)]
+        with (
+            mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "key"}),
+            mock.patch.object(mt.board_batch, "linear_project", lambda: "p"),
+            mock.patch.object(
+                mt.board_batch, "fetch_issues_by_number", lambda *a: rows
+            ),
+            mock.patch.object(mt.board_batch, "apply_fields") as apply,
+            mock.patch.object(
+                mt.session_dispatch,
+                "live_issue_numbers",
+                side_effect=mt.machine_load.NoReading("no ps"),
+            ),
+            self.assertRaisesRegex(MergeTasksError, "which sessions are live"),
+        ):
+            run(["mt", "head", "--survivor", "1", "--title", "New", "2"])
+        apply.assert_not_called()
+
     def test_the_cli_writes_the_move_and_says_so(self):
         rows = [self._row(1, "Todo"), self._row(2)]
         out = io.StringIO()

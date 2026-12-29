@@ -13,7 +13,8 @@ that have none emits no line at all — which every branch below already handles
 since the field was optional from the start. Do not add a path that manufactures
 globs.
 
-Three subcommands, each printing JSON to stdout:
+Three subcommands write nothing to the board and print JSON to stdout
+(the fourth, ``head``, is described at the end):
 
 * ``plan [--survivor N] TOKEN...`` — parse the issue numbers the user passed
   (bare ``615`` or ``ENG-615``, any case, any order), **dedup** them, and
@@ -836,7 +837,7 @@ def run(argv: list[str]) -> int:
 def main() -> int:
     try:
         return run(sys.argv)
-    except MergeTasksError as e:
+    except (MergeTasksError, board_batch.BoardBatchError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 
