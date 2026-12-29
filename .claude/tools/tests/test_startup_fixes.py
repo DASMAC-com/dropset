@@ -57,7 +57,7 @@ class PlanTests(Fixture):
         self.assertEqual(guards["mystery_guard.py"]["fix"], "wire by hand")
 
     def test_an_unwired_guard_goes_where_the_others_are_wired(self):
-        entry = startup_fixes.guard_entry("no_compound_bash.py")
+        entry = startup_fixes.guard_entries("no_compound_bash.py")["PreToolUse"]
         self.write(self.user, {"hooks": {"PreToolUse": [entry]}})
         result = startup_fixes.plan(self.repo, self.user, [])
         guards = {i["script"]: i for i in result["guards"]}
@@ -65,7 +65,7 @@ class PlanTests(Fixture):
         self.assertEqual(guards["worktree_edit_guard.py"]["file"], str(self.user))
 
     def test_a_mismatched_guard_is_fixed_in_the_file_that_names_it(self):
-        entry = startup_fixes.guard_entry("worktree_edit_guard.py")
+        entry = startup_fixes.guard_entries("worktree_edit_guard.py")["PreToolUse"]
         entry["matcher"] = "Bash"
         self.write(self.user, {"hooks": {"PreToolUse": [entry]}})
         guards = {
@@ -171,6 +171,44 @@ class ApplyTests(Fixture):
             self.repo, self.user, ["no_compound_bash.py", "no_compound_bash.py"]
         )
         self.assertEqual(len(self.read(self.shared)["hooks"]["PreToolUse"]), 1)
+
+
+class EventGuardTests(Fixture):
+    GUARD = "discussion_pending.py"
+
+    def setUp(self):
+        super().setUp()
+        (self.repo / ".claude" / "hooks" / self.GUARD).write_text("", encoding="utf-8")
+
+    def item(self):
+        items = startup_fixes.plan(self.repo, self.user, [])["guards"]
+        return {i["script"]: i for i in items}[self.GUARD]
+
+    def test_the_plan_offers_a_wiring_per_event(self):
+        item = self.item()
+        self.assertEqual(item["fix"], "wire it")
+        self.assertEqual(set(item["entries"]), {"UserPromptSubmit", "Stop"})
+
+    def test_wire_writes_both_events_and_leaves_nothing_to_offer(self):
+        result = startup_fixes.wire(self.repo, self.user, [self.GUARD])
+        self.assertEqual((result["refused"], result["still_inert"]), ([], []))
+        hooks = self.read(self.shared)["hooks"]
+        self.assertEqual(set(hooks), {"UserPromptSubmit", "Stop"})
+        for (entry,) in hooks.values():
+            self.assertNotIn("matcher", entry)
+            self.assertEqual(entry["hooks"][0]["timeout"], 20)
+        guards = startup_fixes.plan(self.repo, self.user, [])["guards"]
+        self.assertNotIn(self.GUARD, [i["script"] for i in guards])
+
+    def test_a_half_wired_guard_gets_only_the_missing_event(self):
+        stop = startup_fixes.guard_entries(self.GUARD)["Stop"]
+        self.write(self.shared, {"hooks": {"Stop": [stop]}})
+        item = self.item()
+        self.assertEqual(item["state"], "mismatched")
+        self.assertEqual(set(item["entries"]), {"UserPromptSubmit"})
+        startup_fixes.wire(self.repo, self.user, [self.GUARD])
+        hooks = self.read(self.shared)["hooks"]
+        self.assertEqual([len(hooks["Stop"]), len(hooks["UserPromptSubmit"])], [1, 1])
 
 
 class RunTests(Fixture):

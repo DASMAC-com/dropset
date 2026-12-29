@@ -16,8 +16,8 @@ act on just the items the operator ticked, the tick being the approval.
     mismatched or misdirected), with the file to wire it in — the file the
     report names for a mismatched or misdirected one, else the file already
     holding the most wired guards, else the shared ``settings.local.json`` —
-    and the documented fail-open entry. A guard with no known tool set is
-    ``wire by hand``: no matcher is knowable for it.
+    and the documented fail-open entry per event. A guard with no known tool or
+    event set is ``wire by hand``: no entry is knowable for it.
   - ``over_broad``: the **order guard**. Each over-broad allow rule, in either
     file, is offered for removal (``offer: remove``) only when the window's
     replay finds no interpreter-led command it serves that a narrow rule could
@@ -70,6 +70,8 @@ SHARED_FILE = ".claude/settings.local.json"
 DISK_FIX_TIMEOUT = 1800
 # The pass runs daily, so an item list older than this is a missed day's.
 DISK_LIST_MAX_AGE = timedelta(hours=24)
+# An event guard reads Linear, so its entry carries the documented bound.
+EVENT_TIMEOUT = 20
 FAIL_OPEN = (
     'test -f "$CLAUDE_PROJECT_DIR/.claude/hooks/{s}" || '
     "{{ echo 'guard script missing: failing open' >&2 ; exit 0 ; }} ; "
@@ -77,16 +79,19 @@ FAIL_OPEN = (
 )
 
 
-def guard_entry(script: str) -> dict | None:
-    """The documented ``PreToolUse`` entry for ``script``, or ``None`` when its
-    tool set is unknown."""
+def guard_entries(script: str, missing: list[str] | None = None) -> dict | None:
+    """The documented entry per hook event for ``script``, or ``None`` when
+    neither its tool set nor its event set is known. An event guard gets one
+    matcher-less entry for each of the ``missing`` events (default: all)."""
+    command = {"type": "command", "command": FAIL_OPEN.format(s=script)}
+    events = hook_wiring.EXPECTED_EVENTS.get(script)
+    if events:
+        command["timeout"] = EVENT_TIMEOUT
+        return {e: {"hooks": [command]} for e in sorted(missing or events)}
     tools = hook_wiring.EXPECTED_TOOLS.get(script)
     if not tools:
         return None
-    return {
-        "matcher": "|".join(sorted(tools)),
-        "hooks": [{"type": "command", "command": FAIL_OPEN.format(s=script)}],
-    }
+    return {"PreToolUse": {"matcher": "|".join(sorted(tools)), "hooks": [command]}}
 
 
 def _resolve(source: str, repo: Path) -> Path:
@@ -104,14 +109,14 @@ def guard_items(scan: dict, repo: Path) -> list[dict]:
         for script in sorted(named):
             sources = named[script] if isinstance(named, dict) else []
             source = sources[0] if sources else default
-            entry = guard_entry(script)
+            entries = guard_entries(script, scan["uncovered"].get(script))
             items.append(
                 {
                     "script": script,
                     "state": state,
                     "file": str(_resolve(source, repo)),
-                    "fix": "wire it" if entry else "wire by hand",
-                    "entry": entry,
+                    "fix": "wire it" if entries else "wire by hand",
+                    "entries": entries,
                 }
             )
     return items
@@ -230,18 +235,21 @@ def wire(repo: Path, user: Path, scripts: list[str]) -> dict:
     refused = [
         s
         for s in scripts
-        if s not in already and (s not in items or items[s]["entry"] is None)
+        if s not in already and (s not in items or items[s]["entries"] is None)
     ]
-    by_file: dict[str, list[dict]] = {}
+    by_file: dict[str, list[tuple[str, dict]]] = {}
     for script in scripts:
         if script not in refused and script not in already:
-            by_file.setdefault(items[script]["file"], []).append(items[script]["entry"])
+            by_file.setdefault(items[script]["file"], []).extend(
+                items[script]["entries"].items()
+            )
     parsed = {}
     for file, entries in by_file.items():
 
         def mutate(settings, entries=entries):
             hooks = settings.setdefault("hooks", {})
-            hooks.setdefault("PreToolUse", []).extend(entries)
+            for event, entry in entries:
+                hooks.setdefault(event, []).append(entry)
 
         parsed[file] = _write(Path(file), mutate)
     after = hook_wiring.scan(repo, user)

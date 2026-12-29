@@ -158,6 +158,13 @@ EXPECTED_TOOLS = {
     "no_pointer_branch_access.py": frozenset({"Bash", "mcp__github__create_branch"}),
 }
 
+# Guards that act on events carrying no tool, so no matcher describes them: each
+# must be wired under EVERY event listed, and a reference under any other event
+# never fires.
+EXPECTED_EVENTS = {
+    "discussion_pending.py": frozenset({"UserPromptSubmit", "Stop"}),
+}
+
 # Guards whose matchers must between them select EVERY expected tool, not just
 # one. The others inspect one family of tools, so "selects any" is the right
 # test; the private-key guard spans Bash and the edit tools, and the
@@ -386,8 +393,10 @@ def path_status(token: str, repo: Path) -> str:
     return "ok" if path.is_file() else "missing"
 
 
-def iter_hook_entries(settings: dict) -> list[tuple[object, str]]:
-    """Every ``(matcher, command)`` pair in one settings mapping.
+def iter_hook_entries(
+    settings: dict, events: tuple[str, ...] = HOOK_EVENTS
+) -> list[tuple[object, str]]:
+    """Every ``(matcher, command)`` pair under ``events`` in one settings mapping.
 
     The matcher rides along because a command alone cannot say whether the
     guard can ever fire. It is returned raw (possibly ``None``, possibly not a
@@ -402,7 +411,7 @@ def iter_hook_entries(settings: dict) -> list[tuple[object, str]]:
     hooks = settings.get("hooks")
     if not isinstance(hooks, dict):
         return entries
-    for event in HOOK_EVENTS:
+    for event in events:
         for matcher_entry in hooks.get(event) or []:
             if not isinstance(matcher_entry, dict):
                 continue
@@ -531,6 +540,38 @@ def iterm_drift(repo: Path, scripts_dir: Path, autolaunch_dir: Path) -> dict:
     return {"deployed": True, "drift": dict(sorted(drift.items()))}
 
 
+def _scan_event_guard(repo: Path, script: str, loaded: dict[str, dict]) -> dict:
+    """Where an :data:`EXPECTED_EVENTS` guard is referenced, event by event.
+
+    ``missing`` is the expected events no runnable reference covers, ``stray``
+    the files naming it under an event it ignores.
+    """
+    expected = EXPECTED_EVENTS[script]
+    ok, bad_path, stray, closed, covered = set(), set(), set(), set(), set()
+    for source, data in loaded.items():
+        for event in HOOK_EVENTS:
+            for _, command in iter_hook_entries(data, (event,)):
+                token = script_reference(command, script)
+                if token is None:
+                    continue
+                if not fails_open(command, token):
+                    closed.add(source)
+                if event not in expected:
+                    stray.add(source)
+                elif path_status(token, repo) == "missing":
+                    bad_path.add(source)
+                else:
+                    ok.add(source)
+                    covered.add(event)
+    return {
+        "ok": sorted(ok),
+        "bad_path": sorted(bad_path),
+        "stray": sorted(stray),
+        "closed": sorted(closed),
+        "missing": sorted(expected - covered),
+    }
+
+
 def scan(repo: Path, user_settings: Path | None = None) -> dict:
     """Report which committed hooks are wired, and by which settings file.
 
@@ -582,6 +623,21 @@ def scan(repo: Path, user_settings: Path | None = None) -> dict:
     fail_closed: dict[str, list[str]] = {}
 
     for script in committed_hooks(repo):
+        if script in EXPECTED_EVENTS:
+            found = _scan_event_guard(repo, script, loaded)
+            if found["closed"]:
+                fail_closed[script] = found["closed"]
+            if not found["missing"]:
+                wired[script] = found["ok"]
+                continue
+            uncovered[script] = found["missing"]
+            if found["bad_path"]:
+                misdirected[script] = found["bad_path"]
+            elif found["ok"] or found["stray"]:
+                mismatched[script] = found["ok"] or found["stray"]
+            else:
+                unwired.append(script)
+            continue
         expected = EXPECTED_TOOLS.get(script, frozenset())
         ok: list[str] = []
         closed: list[str] = []
@@ -687,6 +743,12 @@ def render(result: dict) -> str:
     for script, sources in sorted(result["mismatched"].items()):
         expected = "/".join(sorted(EXPECTED_TOOLS.get(script, ())))
         missing = result.get("uncovered", {}).get(script)
+        if script in EXPECTED_EVENTS:
+            lines.append(
+                f"  MISMATCHED  {script}  ({', '.join(sources)}) — not wired under "
+                f"{'/'.join(missing)}, so it cannot fire there"
+            )
+            continue
         if missing:
             lines.append(
                 f"  MISMATCHED  {script}  ({', '.join(sources)}) — its matchers "
@@ -716,8 +778,9 @@ def render(result: dict) -> str:
         lines.append(
             f"hook-wiring | {inert} committed guard(s) never fire. Each "
             "guard's section in docs/conventions/guard-hooks.md, "
-            "docs/conventions/guard-hooks-edit-attribution-keys.md or "
-            "docs/conventions/node-staging.md carries the PreToolUse block to paste into the main checkout's "
+            "docs/conventions/guard-hooks-edit-attribution-keys.md, "
+            "docs/conventions/cycle-due-hook.md or "
+            "docs/conventions/node-staging.md carries the hook block to paste into the main checkout's "
             "settings; wiring is the operator's call, so nothing was written."
         )
     else:
