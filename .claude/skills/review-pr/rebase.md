@@ -14,7 +14,7 @@ or the triage prints a `rerun` block to act on.
 - **5**, rebased, but an overlap file's merge lost a line one side added
   (`completeness`): read it; the rebase is kept, unpushed. A drop made on
   purpose is cleared by re-running the `--audit` its `next` names with
-  `--acknowledge '<line>'` (repeatable). A `reworded?`
+  `--verify` and `--acknowledge '<line>'` (repeatable). A `reworded?`
   segment in the summary is not this exit: a line replaced by the other
   side's wording of it, exit 0, confirmed by reading.
 - **6**, `--verify` not green: the rebase is kept, unpushed.
