@@ -151,7 +151,6 @@ EXPECTED_TOOLS = {
     "no_compound_bash.py": frozenset({"Bash"}),
     "no_git_grep.py": frozenset({"Bash"}),
     "no_destructive_bash.py": frozenset({"Bash"}),
-    "skill_size_headroom.py": frozenset({"Edit", "Write", "MultiEdit"}),
     "worktree_edit_guard.py": frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"}),
     "no_private_key_access.py": frozenset({"Bash", "Edit", "Write", "MultiEdit"}),
     # One GitHub MCP write stands for the family: a matcher selecting it
@@ -161,9 +160,10 @@ EXPECTED_TOOLS = {
 
 # The hooks that are not a `PreToolUse` tool guard: each event one must be wired
 # under, with that entry's matcher (`None` for none), and the timeout in
-# seconds. Each must be wired under EVERY event listed, and a reference under
-# any other event never fires. The paste block in cycle-due-hook.md → "Wiring"
-# documents these; `test_startup_fixes.py` pins the two together.
+# seconds (`None` to set none). Each must be wired under EVERY event listed, and
+# a reference under any other event does not count. The paste block in
+# cycle-due-hook.md → "Wiring" documents `cycle_due.py`'s;
+# `test_startup_fixes.py` pins the two together.
 EVENT_GUARDS = {
     "cycle_due.py": (
         {
@@ -176,6 +176,7 @@ EVENT_GUARDS = {
         10,
     ),
     "discussion_pending.py": ({"UserPromptSubmit": None, "Stop": None}, 20),
+    "skill_size_headroom.py": ({"PostToolUse": "Edit|Write|MultiEdit"}, None),
 }
 
 # Guards whose matchers must between them select EVERY expected tool, not just

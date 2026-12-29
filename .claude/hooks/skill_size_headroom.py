@@ -39,6 +39,9 @@ def headroom(payload):
     """The one-line headroom for the edited file, or ``""`` when none applies."""
     if not isinstance(payload, dict) or payload.get("tool_name") not in EDIT_TOOLS:
         return ""
+    if payload.get("hook_event_name", "PostToolUse") != "PostToolUse":
+        # Before the edit the size is stale; a leftover wiring stays silent.
+        return ""
     tool_input = payload.get("tool_input") or {}
     path = tool_input.get("file_path") if isinstance(tool_input, dict) else None
     if not isinstance(path, str) or not path.endswith(".md"):

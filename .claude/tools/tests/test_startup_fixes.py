@@ -234,6 +234,20 @@ class EventGuardTests(Fixture):
         self.write(self.shared, {"hooks": hooks})
         self.assertIn(script, hook_wiring.scan(self.repo, self.user)["wired"])
 
+    def test_the_headroom_hook_counts_only_after_the_tool_call(self):
+        script = "skill_size_headroom.py"
+        (self.repo / ".claude" / "hooks" / script).write_text("", encoding="utf-8")
+        entry = startup_fixes.guard_entries(script)["PostToolUse"]
+        self.assertEqual(entry["matcher"], "Edit|Write|MultiEdit")
+        self.assertNotIn("timeout", entry["hooks"][0])
+        self.write(self.shared, {"hooks": {"PreToolUse": [entry]}})
+        scan = hook_wiring.scan(self.repo, self.user)
+        self.assertNotIn(script, scan["wired"])
+        self.assertEqual(scan["uncovered"][script], ["PostToolUse"])
+        startup_fixes.wire(self.repo, self.user, [script])
+        self.assertEqual(self.read(self.shared)["hooks"]["PostToolUse"], [entry])
+        self.assertIn(script, hook_wiring.scan(self.repo, self.user)["wired"])
+
     def test_every_committed_hook_has_an_entry_to_write(self):
         # An inert hook with none would be offered as a fix that `wire` refuses.
         repo = Path(__file__).resolve().parents[3]

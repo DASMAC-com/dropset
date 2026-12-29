@@ -114,6 +114,15 @@ class HookSelfTests(unittest.TestCase):
         self.assertEqual(context["hookEventName"], "PostToolUse")
         self.assertIn("local-integrations.md", context["additionalContext"])
         self.assertIn("room", context["additionalContext"])
+        # A leftover wiring under another event must stay silent.
+        result = subprocess.run(
+            [sys.executable, str(HOOKS / "skill_size_headroom.py")],
+            input=json.dumps({**payload, "hook_event_name": "PreToolUse"}),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
 
     def test_no_unlisted_hook_has_a_self_test(self):
         """The reverse drift: a guard that grows a self-test must be added to
