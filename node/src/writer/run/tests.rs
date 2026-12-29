@@ -374,13 +374,18 @@ async fn the_note_stays_through_a_retry_and_goes_at_the_accept() {
 #[tokio::test(start_paused = true)]
 async fn an_accepted_batch_adds_its_records_and_each_venues_bytes() {
     let rig = Rig::new([Answer::Accept]);
-    rig.send([fixtures::node(), fixtures::raw(), fixtures::status()]);
+    rig.send([
+        fixtures::node(),
+        fixtures::raw(),
+        fixtures::status(),
+        fixtures::fee_rate(),
+    ]);
     sleep(SECOND).await;
     let totals = rig.parts.figures.read();
-    assert_eq!((totals.batches_total, totals.records_total), (1, 3));
+    assert_eq!((totals.batches_total, totals.records_total), (1, 4));
     assert_eq!(totals.writes.count(), 1);
-    // The node record has no venue; the other two are the fixture's.
-    let bytes = fixtures::raw().size() + fixtures::status().size();
+    // The node record has no venue; the other three are the fixture's.
+    let bytes = fixtures::raw().size() + fixtures::status().size() + fixtures::fee_rate().size();
     let expected = BTreeMap::from([(fixtures::venue(), u64::try_from(bytes).unwrap())]);
     assert_eq!(rig.parts.figures.venue_bytes(), expected);
 }

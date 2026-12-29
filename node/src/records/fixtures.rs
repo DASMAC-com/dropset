@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 
 use super::{NodeEvent, Record, SampleBody, Stamped, TaskFailure};
-use crate::model::{Amount, Level, Mark, PoolSnapshot, Quote, Reason, Side, StateVersion};
+use crate::model::{Amount, FeeRate, Level, Mark, PoolSnapshot, Quote, Reason, Side, StateVersion};
 use crate::model::{MarketId, VenueId};
 use crate::model::{Status, UnixMicros};
 use crate::supervisor::{TaskId, TaskKind, TaskState};
@@ -164,6 +164,15 @@ pub fn task_state() -> Record {
     }
 }
 
+/// The fixture market's taker rate as its exchange reported it, 0.26%.
+pub fn fee_rate() -> Record {
+    Record::FeeRate {
+        market: market(),
+        rate: FeeRate::from_ppb(2_600_000).unwrap(),
+        at: UnixMicros(7_000),
+    }
+}
+
 /// Every kind once, and a sample of each shape, in declaration order.
 pub fn all() -> Vec<Record> {
     vec![
@@ -175,6 +184,7 @@ pub fn all() -> Vec<Record> {
         print(),
         gap(),
         task_state(),
+        fee_rate(),
     ]
 }
 

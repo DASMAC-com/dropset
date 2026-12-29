@@ -24,8 +24,8 @@ sampler sends its samples, and the stop its `Node Stopped`.
   equal only when they share one copy); `Print` (one trade, `side` the taker's,
   with no fee field); `Gap` (one per run of drops: exchange raw messages lost,
   every other record lost, the bytes, and the first and last `seq` and times);
-  and `TaskState` (below). The market and venue ids, the level type and the pool
-  snapshot are the model's.
+  `TaskState` (below); and `FeeRate` (below). The market and venue ids, the
+  level type, the fee rate and the pool snapshot are the model's.
 - **A new kind goes live in order**: its table, then the sink's insert, then its
   sender. No kind's sender is wired into the node's start before its table and
   the insert exist. The change that makes the insert live wires the sender too,
@@ -53,6 +53,11 @@ sampler sends its samples, and the stop its `Node Stopped`.
   could store, would otherwise write `records dropped` on every stop, after a
   `fatal` line too. That rule is provisional, until the records design settles
   the case. The Postgres sink stores it in `record_task_state` ("The database").
+- **A fee rate record** is the taker fee rate an exchange says it charges on a
+  market, never a fee paid: the `market`, the `rate` as the exchange reported
+  it, and `at`, the node's clock when the answer arrived. It is never a hand-set
+  fee, so it has no source field, and it carries no fee token or rounding, which
+  the code fixes per exchange. It has no table, insert or sender yet.
 - **The size** (`Record::size`) is the size of `Stamped` plus the length of
   everything the record holds on the heap: the raw bytes, each level list (its
   length times the size of `Level`), a pool sample's snapshot (its size, then

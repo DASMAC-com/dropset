@@ -22,8 +22,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 
 use crate::model::{
-    Amount, Level, MarketId, PoolSnapshot, Side, StateVersion, Status as MarketStatus, UnixMicros,
-    VenueId,
+    Amount, FeeRate, Level, MarketId, PoolSnapshot, Side, StateVersion, Status as MarketStatus,
+    UnixMicros, VenueId,
 };
 use crate::supervisor::{ErrorKind, TaskId, TaskKind, TaskState};
 
@@ -125,6 +125,15 @@ pub enum Record {
         location: Option<String>,
         /// The task's failures in a row after this change.
         failures: u32,
+        at: UnixMicros,
+    },
+    /// The taker fee rate an exchange says it charges on a market: a
+    /// reported rate, never a fee paid. Always the exchange's own figure,
+    /// never a hand-set fee, so no field says where it came from.
+    FeeRate {
+        market: MarketId,
+        rate: FeeRate,
+        /// The node's clock when the exchange's answer arrived.
         at: UnixMicros,
     },
 }
@@ -273,6 +282,7 @@ impl Record {
                 .len()
                 .saturating_add(error.as_ref().map_or(0, String::len))
                 .saturating_add(location.as_ref().map_or(0, String::len)),
+            Record::FeeRate { market, .. } => market.as_str().len(),
         };
         size_of::<Stamped>().saturating_add(heap)
     }
