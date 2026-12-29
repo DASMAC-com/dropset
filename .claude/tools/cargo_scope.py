@@ -499,7 +499,8 @@ def run_tests(hook: str, files: list[str], root: str, show: bool) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Run clippy or rustdoc over only the crates owning FILES "
-        "(the whole workspace when FILES is every tracked Rust file); or run "
+        "(the whole workspace when FILES is every tracked Rust file, or for "
+        "clippy includes the root clippy.toml); or run "
         "`cargo test` over, or print, the crates FILES affect.",
     )
     parser.add_argument("hook", choices=sorted([*WORKSPACE_CMDS, "affected"]))

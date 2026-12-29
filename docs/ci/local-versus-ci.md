@@ -50,7 +50,8 @@ queue run stay identical (a PR run may skip both, section 9). A Rust file
 outside any member package maps to the whole
 workspace, so a gap in the mapping costs a full sweep and never skips a
 check. The root `clippy.toml` belongs to no crate, so a change to it runs
-`clippy` over the whole workspace.
+`clippy` over the whole workspace, and seeds the whole workspace for the
+tests of section 6 too.
 
 The trade: the abridged form does not see a change to one crate's public
 API that breaks a **dependent** crate's build or doc links, nor a change
