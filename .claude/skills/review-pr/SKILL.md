@@ -502,7 +502,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
      interacts but leaves the PR conflict-free reads `terminal: enqueue`
      (once the mergeability re-read above is green), and the merge queue is
      the check (`fleet-winddown.md` → "Linear-path
-     rule"). A live session keeps the stricter reading.
+     rule"). Off a busy base, a live session is stricter.
    - **A rebase-only re-run may enqueue unverified** when `--verify`
      printed `verify-head: skipped` (it checks the verdict and the
      unchanged diff itself): step 17, enqueue, saying so.
