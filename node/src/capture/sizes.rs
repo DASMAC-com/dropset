@@ -143,9 +143,8 @@ mod tests {
             .into_iter()
             .map(|start| {
                 let mut ticks = [TickFacade::default(); TICK_ARRAY_SIZE];
-                for (index, net) in nets {
-                    let place = usize::try_from(index - start).ok();
-                    if let Some(tick) = place.and_then(|place| ticks.get_mut(place)) {
+                for (index, tick) in (start..).zip(&mut ticks) {
+                    if let Some((_, net)) = nets.iter().find(|(at, _)| *at == index) {
                         tick.initialized = true;
                         tick.liquidity_net = net * 1_000_000;
                     }
