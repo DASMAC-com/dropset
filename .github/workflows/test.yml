@@ -24,8 +24,8 @@ env:
   CARGO_INCREMENTAL: '0'
   # The platform-tools release ANCHOR_VERSION builds with by default (its
   # DEFAULT_TOOLS_VERSION), pre-installed so the toolchain cache carries it.
-  # Nothing checks the two agree: bump this with ANCHOR_VERSION, or every
-  # build silently downloads the new release.
+  # Mirrors the Makefile's PLATFORM_TOOLS_VERSION, which check-anchor holds to
+  # that default; the tools tests fail on a drift between the two.
   PLATFORM_TOOLS_VERSION: 'v1.57'
   # The crates.io SBF builder, at an exact pin. Keep it at or above the
   # minimum the Makefile's check-sbf hard-codes; the tools tests fail on a

@@ -56,10 +56,13 @@ program: check-toolchain program-keypair program-cpi-caller
 # which `tests/swap_exact_in_cpi.rs` loads to take on dropset by CPI. A plain
 # `cargo build-sbf`, not an Anchor workspace member: it has no IDL and no
 # keypair, so nothing can deploy it. Its `.so` lands beside `dropset.so` via
-# SBF_OUT_PATH.
+# SBF_OUT_PATH. It names anchor's platform-tools release, since the builder's
+# own default is another one and would swap the machine-wide toolchain link
+# (docs/program-build.md § Local hazard).
 .PHONY: program-cpi-caller
 program-cpi-caller: check-toolchain
-	$(SBF_BUILD) cargo build-sbf --manifest-path programs/cpi-caller/Cargo.toml
+	$(SBF_BUILD) cargo build-sbf --tools-version $(PLATFORM_TOOLS_VERSION) \
+		--manifest-path programs/cpi-caller/Cargo.toml
 
 # Build the program .so WITHOUT either default feature (`admin-teardown` off,
 # Rust entrypoint rather than `asm-entrypoint`): the feature-off dispatcher

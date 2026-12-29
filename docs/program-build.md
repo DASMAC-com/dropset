@@ -315,9 +315,16 @@ one, pass `--ignore-keys`, or the build syncs and rewrites `declare_id!`.
 ## Local hazard: one sbpf toolchain at a time
 
 cargo-build-sbf 4.6 links one `*-sbpf-solana-*` rustup toolchain at a time,
-replacing whichever is linked. A concurrent build that needs a different
-platform-tools release (for example, a direct `cargo build-sbf` at the
-builder's own v1.58 default) unlinks yours mid-build. The failure reads
+replacing whichever is linked. The link is machine-wide, so a concurrent build
+in any worktree that needs a different platform-tools release unlinks yours
+mid-build. The failure reads
 `override toolchain '…-sbpf-solana-v1.57' is not installed`, followed by
 proc-macro panics in `borsh`. Retrying fixes it. CI jobs are isolated and
 never see it.
+
+Every make target builds on the one release anchor-cli defaults to. The calling
+program's direct `cargo build-sbf` passes it as `--tools-version`, from the
+Makefile's `PLATFORM_TOOLS_VERSION`, which `make check-anchor` holds to the
+CLI's default. What still swaps the link is a `cargo build-sbf` typed by hand
+without that flag, which takes the builder's own v1.58 default, or a
+`make program` in a checkout from before the flag was added.

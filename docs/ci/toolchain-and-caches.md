@@ -145,10 +145,10 @@ entry:
   toolchain default picks it, and the runner OS, `SOLANA_VERSION`,
   `ANCHOR_VERSION`, `SBF_VERSION` and `PLATFORM_TOOLS_VERSION` are literal
   components of every `sbf-*` key. The tools tests fail when those versions
-  drift from the Makefile's anchor pin and its SBF and Solana floors. An
-  exact hit skips `cargo build-sbf` entirely. A miss saves straight after
-  the build and IDL steps, so a job whose tests then fail keeps the
-  artifact.
+  drift from the Makefile's anchor and platform-tools pins and its SBF and
+  Solana floors. An exact hit skips `cargo build-sbf` entirely. A miss saves
+  straight after the build and IDL steps, so a job whose tests then fail keeps
+  the artifact.
 - **The IDL copy**, in the Tests job's `default` entry beside the `.so`. On a
   miss, `make idl IDL_OUT=target/deploy/dropset.idl.json` runs after the build
   and before the save. "Verify IDL is up to date" diffs that copy against the
