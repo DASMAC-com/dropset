@@ -74,15 +74,13 @@ pub const N_LEVELS: usize = 8;
 /// simulator both read it from here, so a quote and its execution stop on
 /// the same leg.
 ///
-/// What it guards is the take's compute. The leg count is attacker-shaped:
-/// one vault rests up to `2 × N_LEVELS` entries (own plus flipped), and each
-/// filled leg costs its match and its `emit_cpi!` self-CPI. Sized so the
-/// costliest take measured, a Token-2022 fee-bearing quote leg behind nine
-/// hostile vaults' 144 skipped dust entries, fits the
-/// `SWAP_COMPUTE_UNIT_LIMIT` clients send: 546.1k CU at 13 legs, each leg
-/// about 9k. The heap no longer binds: each event is written on the stack,
-/// and the take at the cap fits the default 32 KiB heap on every flipped
-/// book a test builds.
+/// What it guards is the take's compute. The leg count is attacker-shaped: one vault rests up to
+/// `2 × N_LEVELS` entries (own plus flipped), and each filled leg costs its match and its
+/// `emit_cpi!` self-CPI. Sized so the costliest Sell measured, a Token-2022 fee-bearing quote leg
+/// behind nine hostile vaults' 144 skipped dust entries, fits the `SWAP_COMPUTE_UNIT_LIMIT` clients
+/// send: 543.8k CU at 13 legs, each leg about 9k. The Buy mirror costs up to 577.2k and does not
+/// fit it. The heap no longer binds: each event is written on the stack, and the take at the cap
+/// fits the default 32 KiB heap on every flipped book a test builds.
 ///
 /// The known limit: at a cap under seventeen legs, a vault's sixteen dust entries ahead of the
 /// book fill the cap, so a take settles with no fill from the honest book

@@ -228,10 +228,11 @@ design:
   than one transaction can settle gives a bounded partial fill or a clean
   soft-revert, never a heap abort at the default vault cap; a compute abort
   stays possible on a smaller budget or an unlucky key draw (see **Registry**).
-  The sizing case is the costliest take measured, a Token-2022 fee-bearing quote
-  leg behind nine hostile vaults' 144 skipped dust entries: 546,055 CU at 13
+  The sizing case is the costliest Sell measured, a Token-2022 fee-bearing quote
+  leg behind nine hostile vaults' 144 skipped dust entries: 543,814 CU at 13
   legs, under the `SWAP_COMPUTE_UNIT_LIMIT` (550k) clients send
-  (`sdk/rs/src/compute_budget.rs` lists the readings). The cap was 19 until
+  (`sdk/rs/src/compute_budget.rs` lists the readings). The Buy mirror costs up
+  to 577,200 CU and overruns that limit (see **Registry**). The cap was 19 until
   Anchor 2.0.0-rc.4 raised each leg's emit cost by about 2.7k CU.
 - **A cap change ships in order.** The cap is compiled into every client that
   quotes, the WASM build included, so no client may carry a higher cap than the
