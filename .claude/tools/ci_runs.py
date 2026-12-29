@@ -1074,13 +1074,20 @@ def freshness(base: str, reviewed: str | None, terminal: bool = False) -> str:
     ``terminal`` is the fleet wind-down's terminal session: the merge queue
     is its freshness check, so a stale base, interacting or not, reads
     ``terminal: enqueue`` and its interacting-base blocker is not a
-    ``NOT ready``. Every other blocker still shows. A live session passes
-    nothing and keeps the stricter reading."""
+    ``NOT ready``. Every other blocker still shows.
+
+    A live session gets the same reading on a **busy base**: the fingerprint is
+    still ``reviewed``, the triage says ``may_enqueue_unverified`` (no file
+    overlap, or a prose-only one) and no capped file overlaps. The branch is
+    what the gate passed, and re-rebasing only invites the base to move again
+    during the next CI wait, so the segment reads ``busy base: enqueue``. With
+    no ``reviewed`` there was no green to stand on."""
     try:
         v = tool_json(REVIEW_TOOL, ["--base", base, "--gate-only"], "the re-check")
     except Refused as exc:
         return f"fresh: unread, {exc}"
     blockers = list(v.get("blockers") or [])
+    busy = False
     if v.get("base_fresh"):
         parts = ["base fresh"]
     else:
@@ -1091,12 +1098,17 @@ def freshness(base: str, reviewed: str | None, terminal: bool = False) -> str:
         runs = [name for name, r in rerun.items() if (r or {}).get("run")]
         if runs:
             parts.append("re-run: " + " ".join(runs))
-        if terminal:
+        busy = (
+            bool(reviewed)
+            and v.get("fingerprint") == reviewed
+            and bool(may)
+            and "skill_size" not in runs
+        )
+        if terminal or busy:
             blockers = [b for b in blockers if INTERACTING_BASE_BLOCKER not in b]
             if not blockers:
-                parts.append(
-                    "terminal: enqueue, the merge queue is the freshness check"
-                )
+                who = "terminal" if terminal else "busy base"
+                parts.append(f"{who}: enqueue, the merge queue is the freshness check")
     fingerprint = v.get("fingerprint")
     if reviewed and fingerprint == reviewed:
         parts.append("fingerprint unchanged")
@@ -1106,7 +1118,7 @@ def freshness(base: str, reviewed: str | None, terminal: bool = False) -> str:
         parts.append(f"fingerprint {fingerprint}")
     if blockers:
         parts.append("NOT ready: " + blockers[0])
-    elif not v.get("ready") and not terminal:
+    elif not v.get("ready") and not (terminal or busy):
         parts.append("NOT ready: not ready")
     return "fresh: " + ", ".join(parts)
 

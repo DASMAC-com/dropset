@@ -568,6 +568,44 @@ class GateTest(unittest.TestCase):
             "re-run: lint, fingerprint unchanged, NOT ready: base is stale",
         )
 
+    def test_a_busy_base_enqueues_only_on_an_unchanged_green(self):
+        def reply(may=True, skill_size=False, fingerprint="ff", extra=()):
+            return {
+                "base_fresh": False,
+                "base_ahead": ["a x"],
+                "rebase_overlap": {
+                    "rerun": {
+                        "skill_size": {"run": skill_size},
+                        "may_enqueue_unverified": {"run": may},
+                    }
+                },
+                "fingerprint": fingerprint,
+                "ready": False,
+                "blockers": [
+                    "origin/main has 1 commit(s) HEAD lacks and they interact "
+                    "with this branch (base changed the lint config)",
+                    *extra,
+                ],
+            }
+
+        busy = self.freshness(reply())
+        self.assertIn("busy base: enqueue", busy)
+        self.assertNotIn("NOT ready", busy)
+        for held in (
+            reply(may=False),
+            reply(skill_size=True),
+            reply(fingerprint="ee"),
+        ):
+            seg = self.freshness(held)
+            self.assertNotIn("busy base", seg)
+            self.assertIn("NOT ready: origin/main", seg)
+        # No green to stand on (`commit_push.py --fresh`): never a busy base.
+        self.assertNotIn("busy base", self.freshness(reply(), reviewed=None))
+        # Any other blocker still holds the enqueue.
+        other = self.freshness(reply(extra=["fetch failed"]))
+        self.assertNotIn("busy base", other)
+        self.assertIn("NOT ready: fetch failed", other)
+
     def test_a_terminal_session_reads_an_interacting_stale_base_as_enqueue(self):
         stale = {
             "base_fresh": False,

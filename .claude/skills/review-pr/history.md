@@ -36,7 +36,7 @@ step's heading is listed under every step whose rules draw on it.
   Straggler grep into build
   output · Reduced tiers that held · Security lens on tooling ·
   Off-tier security lenses · Freshness lens yield · The prose-heavy
-  gate · Cross-check at every tier.
+  gate · Cross-check at every tier · Tiny tiers.
 - **Step 5, the spawn**: The second spawn question · Why the inline
   path was removed · Preamble economics · Missing preamble · Worktree
   deleted under a wait · Yield gating · Resumed lenses · 529 fan-out
@@ -76,7 +76,7 @@ step's heading is listed under every step whose rules draw on it.
 - **Step 20**: Overlap PR landed in the queue · Migration collisions ·
   Rebase race · Capped file over the cap after a rebase · Held-PR
   tails · State-write echo · Exit 0, never queued · Silent enqueue ·
-  Enqueue refused by the classifier.
+  Enqueue refused by the classifier · Busy base.
 - **Step 21**: Metrics ask retired · firm-perms retired.
 - **Step 22**: Queue wait handed to the operator · Post-merge
   write-back retired · The probe's three traps, now inside the tool ·
@@ -715,6 +715,13 @@ step's heading is listed under every step whose rules draw on it.
   suppression of pure style nits on a CI-workflow-only diff. The dedup
   renders every distinct claim in a merged row, so a near-miss merge
   costs a longer row, never a lost finding.
+- **Tiny tiers.** On diffs of 4 to 37 lines the full fan-out found
+  nothing blocking (the 12-23 digest): a 37-line CI filter edit spent
+  about half its $6.83 on five lenses plus the cross-check, four clean; a
+  36-line test-only change $2.86 of $6.34 on six reviewers finding only
+  nits; a 4-line release file $2.25 of \$5.14, ineligible for the reduced
+  tier by path alone. The cost was gate lenses piled onto a small tier, so
+  the `tiny-*` tiers mute them rather than add another bound.
 
 ## Step 5: Exemplars — measured cases where a rule paid off
 
@@ -1252,6 +1259,14 @@ to move and by how much.
   judges context, not the command: the enqueue's rule now covers the
   diff, moved to the skill's top, and the daily digest counts denials
   by tool, naming an owed attended probe when a review tool recurs.
+- **Busy base.** When main moved during the gate's CI wait, a session
+  rebased (same fingerprint), re-ran the whole gate and found main moved
+  again. In the 12-23 digest one task ran four such cycles of 6 to 8
+  minutes and needed an operator question to stop, six more paid two to
+  five extra rounds, and product executors spent 30% of wall time
+  rebasing (1,396 of 4,592 minutes). The merge queue tests the merged
+  result, so an unchanged green head with no file overlap (or a prose-only
+  one) is enqueued as it stands.
 
 ## Step 21: the post-merge close
 
