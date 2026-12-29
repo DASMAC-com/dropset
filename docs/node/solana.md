@@ -120,7 +120,9 @@ venue on the chain, and owns no market.
 - **The handle.** `main` builds one `SolanaClient` per Geyser list and hands
   clones to the tasks that use it; `TaskContext` does not carry it.
   `open(Interest)` returns a `Subscription`, waiting while the stream is down,
-  or `Shutdown` once the chain's task is told to stop. `set(Interest)` replaces
+  or `Shutdown` once the chain's task is told to stop, whether it is running or
+  waiting to restart. A reload that restarts the task can answer `Shutdown` to a
+  user that is not itself stopping, which opens again. `set(Interest)` replaces
   the interest whole on the open stream, `next()` yields the next `ChainEvent`,
   and dropping the subscription takes its interest out.
 - **One request.** Every subscriber's interest is merged into the one request,
@@ -140,7 +142,9 @@ venue on the chain, and owns no market.
 - **Failure.** Any failure ends every subscription with `Lost(Disconnected)`,
   moves the Geyser cursor and connects to the next entry at once ("Failover" in
   `settings.md`). When a whole round has failed the task returns an error and
-  the supervisor's backoff applies; it is the auth error, which parks the task,
+  the supervisor's backoff applies. An entry whose stream drops within 10
+  seconds of coming up counts as failed in its round, so entries that drop at
+  once reach the backoff too. The error is the auth error, which parks the task,
   only when every entry of the round failed on auth. A request the provider
   refuses as asked (gRPC `InvalidArgument`) is logged with its counts and parks
   the task as a setting error. A user opens a lost subscription again: the
@@ -149,25 +153,26 @@ venue on the chain, and owns no market.
   closed, not drained.
 
 Nothing of the stream is in the health file. Its lines are the `chain …` ones of
-`running.md`, "What it prints". A host prints as host and port only, and a
-provider's own error text is never printed, only the gRPC status's name, since
-nothing says that text cannot echo the token. `chain stream stalled` stands in
-place of `chain stream lost` for a stall, and `chain failover` carries the
-cursor's own line as `detail`.
+`running.md`, "What it prints". A host prints as host and port only, and a gRPC
+status's own text is never printed, only its name, since nothing says that text
+cannot echo the token. `chain stream stalled` stands in place of
+`chain stream lost` for a stall, and `chain failover` carries the cursor's own
+line as `detail`.
 
 **The heartbeat line.** Each beat writes one `heartbeat chain` line per chain
 whose task has started and has not been told to stop, after the venue lines:
 `n`; `chain`; `host`, the entry in use or being tried; `up`, and while it is
 true `up_secs`, the whole seconds since the stream came up; `reconnects` since
-the last beat; `newest_slot`, once one is seen; `addresses`, the distinct ones
-subscribed now; and `bytes_received` since the last beat, which is what is set
-against the provider's meter.
+the last beat; `newest_slot`, the stream's highest, once one is seen;
+`addresses`, the distinct ones subscribed now; and `bytes_received` since the
+last beat, which is what is set against the provider's meter.
 
 **The backup check.** With a second entry set, the task opens the entry a
 failure would move to, for slots alone, for 30 seconds every 30 minutes beside
-the live stream. It times each slot's first status on both and writes
+the live stream. It times each slot's first shred on both and writes
 `chain backup checked`: `host` and `backup`, the `slots` both saw, and
 `median_us` and `p99_us`, the backup's arrival less the live one's in
 microseconds, below zero where the backup was first; both are left out with no
 slot to compare. A failed check is a `chain backup check failed` line and
-nothing else. With one entry nothing is measured.
+nothing else, and a check cut short by the live stream's own end writes none.
+With one entry nothing is measured.

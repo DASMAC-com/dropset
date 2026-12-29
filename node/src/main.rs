@@ -594,11 +594,8 @@ fn run() -> ExitCode {
         venues: venue_loads,
     } = node_log::setup(&log, settings.queue_bytes(), &manifest);
 
-    // The ingest tasks, after setup so each holds the record queue's sender,
-    // and before any task starts. They are built through the reload's own
-    // function, so two tasks with one id refuse the start as they refuse a
-    // reload, and with the ingest module off none is built, as the writer
-    // and retention registrations check theirs.
+    // One client per Geyser list, shared by its chain's task, that task's
+    // users and the heartbeat.
     let solana: ingest::SolanaClients = settings
         .geyser()
         .iter()
@@ -610,6 +607,12 @@ fn run() -> ExitCode {
         })
         .collect();
     let chains = solana.values().cloned().map(ChainWatch::new).collect();
+
+    // The ingest tasks, after setup so each holds the record queue's sender,
+    // and before any task starts. They are built through the reload's own
+    // function, so two tasks with one id refuse the start as they refuse a
+    // reload, and with the ingest module off none is built, as the writer
+    // and retention registrations check theirs.
     let ingest_records = records.clone();
     let build_ingest: runtime::reload::BuildFn =
         Box::new(move |id, input| ingest::ingest_spec(id, input, &ingest_records, &solana));

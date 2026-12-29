@@ -69,11 +69,11 @@ cost board's `set_manifest`, then a publish on the `manifest` topic ("Topics"),
 whose one owner is the loader and from which the writer reads a venue's kind.
 After `started` and the `setting` lines it prints `setting unused` for each RPC
 variable that names no chain in the manifest, then the lines above, then
-`ingest task not built` for each ingest task no adapter is built for, with the
-`ingest` module on (none is built with it off). Two tasks that would take one id
-refuse the start as a failed load does, `errors` naming the clash. The hand-on
-and the printing are one function each, which the reload runs again ("The
-reload").
+`ingest task not built` for each ingest task with no adapter, or a Solana
+chain's with no Geyser list, with the `ingest` module on (none is built with it
+off). Two tasks that would take one id refuse the start as a failed load does,
+`errors` naming the clash. The hand-on and the printing are one function each,
+which the reload runs again ("The reload").
 
 **The comparison.** A reload restarts only the ingest tasks whose input changed,
 so `manifest::diff` compares two manifests task by task

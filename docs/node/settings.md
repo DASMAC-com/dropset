@@ -98,9 +98,9 @@ returns; it prints only as a host or `[REDACTED]`, and no secret type is
 
 - `<CHAIN>` is the chain's manifest name in capitals. Any such name is
   validated at start; once the manifest is read, an active chain with no
-  RPC list, or an active chain read over a Geyser stream (Solana) with
-  no Geyser list, is an error naming the variable, and a list naming no
-  chain is one log line, not an error.
+  RPC list is an error, and a list naming no chain is one log line, not
+  an error. A Solana chain with no Geyser list has no stream: its task
+  is not built, which is one `ingest task not built` line.
 - A Geyser entry is one provider's stream endpoint, the first entry the
   primary: one `https` URL (`http` only for the local hosts below) with
   no user name and no path but `/`, whose query is exactly one pair, the

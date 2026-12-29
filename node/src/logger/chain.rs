@@ -1,7 +1,8 @@
 //! The lines about a chain's one Geyser stream (`docs/node/solana.md`,
 //! "The client task"). A host is always the host and port alone, and an
-//! `error` always the node's own words: a provider's text never reaches
-//! these lines, since it could echo the token.
+//! `error` the node's own words or a connect error, made before the token
+//! is sent: a gRPC status's text never reaches these lines, since it could
+//! echo the token.
 
 use super::line::Msg;
 use super::{Level, Value};
@@ -69,12 +70,14 @@ pub enum ChainLine {
         slots: u64,
         median_p99_us: Option<(i64, i64)>,
     },
+    /// The backup could not be read; the live stream is untouched.
     BackupCheckFailed {
         chain: String,
         backup: String,
         error: String,
     },
-    /// At each heartbeat, one per chain whose client task is registered.
+    /// At each heartbeat, one per chain whose client task has started and
+    /// has not been told to stop.
     Heartbeat(ChainBeat),
 }
 
@@ -90,7 +93,7 @@ pub struct ChainBeat {
     /// Whole seconds the stream has been up; `None` while it is down.
     pub up_secs: Option<u64>,
     pub reconnects: u64,
-    /// The highest slot seen since the node started.
+    /// The highest slot of the stream in use, or of the last one.
     pub newest_slot: Option<u64>,
     /// The distinct addresses subscribed now.
     pub addresses: u64,

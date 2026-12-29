@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, watch, Notify};
 use tokio::time::Instant;
-use tokio_stream::wrappers::UnboundedReceiverStream;
+use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Code, Status, Streaming};
 use yellowstone_grpc_proto::geyser::subscribe_update::UpdateOneof;
 use yellowstone_grpc_proto::geyser::{
@@ -28,6 +28,7 @@ use crate::evm::LostCause;
 use crate::logger::{Asked, ChainBeat, ChainLine, Line};
 use crate::model::{AdapterError, UnixMicros};
 use crate::records::RecordsLog;
+use crate::runtime::millis;
 use crate::secrets::endpoint::{geyser_connect, GeyserClient};
 use crate::secrets::failover::{Failover, FailoverCause, Next, Stream};
 use crate::secrets::{GeyserEndpoints, GeyserUrl};
@@ -37,6 +38,10 @@ use crate::supervisor::{Runs, TaskId, TaskKind};
 /// The events one subscription's queue holds; one more ends it.
 pub const QUEUE: usize = 1_024;
 
+/// The requests waiting to be sent on one stream. Only a provider that
+/// has stopped reading fills it.
+const REQUESTS: usize = 64;
+
 /// The client's waits, injected so a test never sleeps through them.
 #[derive(Clone, Copy, Debug)]
 pub struct Timing {
@@ -45,6 +50,10 @@ pub struct Timing {
     pub connect: Duration,
     /// How long a stream may go with no slot before it has stalled.
     pub stall: Duration,
+    /// How long a stream must stay up for its entry to count as having
+    /// worked. One that ends sooner has failed its place in the round, so
+    /// entries that drop at once end in the backoff.
+    pub settle: Duration,
     /// How often the client pings the provider.
     pub ping: Duration,
     /// How often the backup endpoint is checked, and for how long.
@@ -57,6 +66,7 @@ impl Default for Timing {
         Self {
             connect: Duration::from_secs(10),
             stall: Duration::from_secs(5),
+            settle: Duration::from_secs(10),
             ping: Duration::from_secs(15),
             check_every: Duration::from_secs(30 * 60),
             check_for: Duration::from_secs(30),
@@ -88,8 +98,6 @@ enum Link {
     /// Not connected: an `open` waits.
     Down,
     Up,
-    /// The task was told to stop: an `open` is refused.
-    Stopped,
 }
 
 #[derive(Default)]
@@ -97,6 +105,9 @@ struct State {
     /// The number in the next subscriber's name, never used twice.
     next: u64,
     subscribers: BTreeMap<String, Subscriber>,
+    /// The latest run's stop, which outlives the run: the task can be told
+    /// to stop while it waits to restart. `None` before the first run.
+    stop: Option<Stop>,
     figures: Figures,
 }
 
@@ -112,8 +123,6 @@ struct Subscriber {
 /// What the heartbeat reads. The totals are never reset.
 #[derive(Default)]
 struct Figures {
-    /// Whether the task has started and has not been told to stop.
-    running: bool,
     host: String,
     up_since: Option<Instant>,
     /// Streams that came up, the first included.
@@ -123,6 +132,11 @@ struct Figures {
 }
 
 impl State {
+    /// Whether the task was told to stop and no run has started since.
+    fn stopped(&self) -> bool {
+        self.stop.as_ref().is_some_and(Stop::is_set)
+    }
+
     /// Ends the subscription `name`, its last event `cause`.
     fn end(&mut self, name: &str, cause: LostCause) -> Option<Subscriber> {
         let subscriber = self.subscribers.remove(name)?;
@@ -204,16 +218,9 @@ impl Drop for Subscription {
     }
 }
 
-/// How one stream ended.
-enum End {
-    /// The task was told to stop.
-    Stopped,
-    Failed(Fault),
-}
-
 /// Why a stream failed. `error` is the node's own words or the connect
-/// error, which names no more than the host; a provider's own text is
-/// never kept, since nothing says it does not echo the token.
+/// error, made before the token is sent. A gRPC status's text is never
+/// kept, since nothing says it does not echo the token.
 struct Fault {
     cause: FailoverCause,
     lost: LostCause,
@@ -230,6 +237,13 @@ impl Fault {
             lost: LostCause::Disconnected,
             error: error.into(),
             refused: false,
+        }
+    }
+
+    fn stalled() -> Self {
+        Self {
+            lost: LostCause::Stalled,
+            ..Self::new(FailoverCause::Timeout, "no slot in time")
         }
     }
 
@@ -250,8 +264,9 @@ impl Fault {
 
 /// What one run of the task carries from stream to stream.
 struct Session {
-    /// Whether the stream delivered a slot, so counts as connected.
-    up: bool,
+    /// When the stream delivered its first slot, which is when it counts
+    /// as connected.
+    up_at: Option<Instant>,
     /// What its last request asked for.
     asked: Asked,
     next_check: Instant,
@@ -261,16 +276,17 @@ struct Session {
 /// its requests go out on, and its updates.
 struct Open {
     _client: GeyserClient,
-    requests: mpsc::UnboundedSender<SubscribeRequest>,
+    requests: mpsc::Sender<SubscribeRequest>,
     updates: Streaming<SubscribeUpdate>,
 }
 
 impl Open {
     /// A ping, which also answers the provider's own. A provider leaves
-    /// the filters as they are on it. A failed send is a stream that has
-    /// ended, which reading it reports.
+    /// the filters as they are on it. One that finds the queue full is
+    /// dropped, since others are waiting; one on a stream that has ended
+    /// is, too, which reading the stream reports.
     fn ping(&self) {
-        let _ = self.requests.send(SubscribeRequest {
+        let _ = self.requests.try_send(SubscribeRequest {
             ping: Some(SubscribeRequestPing { id: 1 }),
             ..SubscribeRequest::default()
         });
@@ -283,13 +299,13 @@ type Arrivals = BTreeMap<u64, Instant>;
 /// A check of the backup under way: the backup's arrivals, or why not.
 type Check<'a> = Pin<Box<dyn Future<Output = Result<Arrivals, String>> + Send + 'a>>;
 
-/// Notes the first status of a slot. The later statuses are left out, so a
-/// slot already under way when a stream opened is never timed from one.
+/// Notes a slot's first shred. The later statuses are left out, so a slot
+/// already under way when a stream opened is never timed from one.
 fn note_arrival(arrivals: &mut Arrivals, update: &SubscribeUpdate, at: Instant) {
     if let Some(UpdateOneof::Slot(slot)) = &update.update_oneof {
         if matches!(
             SlotStatus::try_from(slot.status),
-            Ok(SlotStatus::SlotFirstShredReceived | SlotStatus::SlotCreatedBank)
+            Ok(SlotStatus::SlotFirstShredReceived)
         ) {
             arrivals.entry(slot.slot).or_insert(at);
         }
@@ -327,7 +343,7 @@ struct Running<'a>(&'a SolanaClient);
 impl Drop for Running<'_> {
     fn drop(&mut self) {
         if *self.0 .0.link.borrow() == Link::Up {
-            self.0.down(Link::Down, LostCause::Disconnected);
+            self.0.down(LostCause::Disconnected);
         }
     }
 }
@@ -368,23 +384,36 @@ impl SolanaClient {
     }
 
     /// Subscribes to `interest`. While the stream is down it waits until
-    /// it is up; once the task is told to stop the answer is `Shutdown`.
+    /// it is up; once the task is told to stop the answer is `Shutdown`,
+    /// until its next run starts. A reload that restarts the task can so
+    /// answer a user that is not itself stopping, which tries again.
     /// A subscription that ends is opened again by its user: the client
     /// keeps no interest from one connection to the next.
     pub async fn open(&self, interest: Interest) -> Result<Subscription, LostCause> {
         let mut link = self.0.link.subscribe();
         loop {
-            {
+            let stop = {
                 let mut state = self.lock();
-                let now = *self.0.link.borrow();
-                match now {
-                    Link::Up => return Ok(self.add(&mut state, interest)),
-                    Link::Stopped => return Err(LostCause::Shutdown),
-                    Link::Down => {}
+                if state.stopped() {
+                    return Err(LostCause::Shutdown);
                 }
-            }
-            if link.changed().await.is_err() {
-                return Err(LostCause::Shutdown);
+                let now = *self.0.link.borrow();
+                if now == Link::Up {
+                    return Ok(self.add(&mut state, interest));
+                }
+                state.stop.clone()
+            };
+            let stopped = async {
+                match &stop {
+                    Some(stop) => stop.wait().await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                () = stopped => return Err(LostCause::Shutdown),
+                changed = link.changed() => if changed.is_err() {
+                    return Err(LostCause::Shutdown);
+                }
             }
         }
     }
@@ -429,12 +458,11 @@ impl SolanaClient {
         (request, state.asked())
     }
 
-    /// Takes the link down or to its stop, ending every subscription.
-    fn down(&self, link: Link, cause: LostCause) {
+    /// Takes the link down, ending every subscription.
+    fn down(&self, cause: LostCause) {
         let mut state = self.lock();
-        self.0.link.send_replace(link);
+        self.0.link.send_replace(Link::Down);
         state.figures.up_since = None;
-        state.figures.running = link != Link::Stopped;
         for name in state.subscribers.keys().cloned().collect::<Vec<_>>() {
             state.end(&name, cause);
         }
@@ -446,38 +474,35 @@ impl SolanaClient {
     /// `Config` when a provider refused the request.
     async fn run(&self, stop: &Stop) -> Result<(), AdapterError> {
         let _running = Running(self);
-        self.down(Link::Down, LostCause::Disconnected);
+        self.lock().stop = Some(stop.clone());
+        // Wakes a waiting `open`, which then watches this run's stop.
+        self.down(LostCause::Disconnected);
         let mut cursor = Failover::new(&self.0.chain, &self.0.endpoints);
         let mut url = cursor.start();
         let mut all_auth = true;
         let mut session = Session {
-            up: false,
+            up_at: None,
             asked: Asked::default(),
             next_check: after(Instant::now(), self.0.timing.check_every),
         };
         loop {
             self.lock().figures.host = url.to_string();
-            session.up = false;
+            session.up_at = None;
             let fault = match self.stream(url, stop, &mut session).await {
-                End::Stopped => {
-                    self.down(Link::Stopped, LostCause::Shutdown);
+                Ok(()) => {
+                    self.down(LostCause::Shutdown);
                     return Ok(());
                 }
-                End::Failed(fault) => fault,
+                Err(fault) => fault,
             };
-            self.down(Link::Down, fault.lost);
+            self.down(fault.lost);
             let (chain, host) = (self.0.chain.clone(), url.to_string());
-            if session.up {
-                // Only now: an entry that connects and gives no slot has
-                // failed its place in the round, so a list of such entries
-                // ends in the backoff.
-                cursor.connected();
+            if session.up_at.is_some() {
                 self.log(match fault.lost {
                     LostCause::Stalled => ChainLine::Stalled {
                         chain: chain.clone(),
                         host: host.clone(),
-                        stall_ms: u64::try_from(self.0.timing.stall.as_millis())
-                            .unwrap_or(u64::MAX),
+                        stall_ms: millis(self.0.timing.stall),
                     },
                     lost => ChainLine::Lost {
                         chain: chain.clone(),
@@ -485,6 +510,15 @@ impl SolanaClient {
                         cause: word(lost),
                     },
                 });
+            }
+            if session
+                .up_at
+                .is_some_and(|at| at.elapsed() >= self.0.timing.settle)
+            {
+                // Only now: an entry that gives no slot, or drops soon after
+                // one, has failed its place in the round, so a list of such
+                // entries ends in the backoff.
+                cursor.connected();
                 all_auth = true;
             } else {
                 all_auth &= fault.cause == FailoverCause::Auth;
@@ -523,14 +557,14 @@ impl SolanaClient {
     /// Connects to `url` and subscribes with `first`, within the connect
     /// timeout.
     async fn connect(&self, url: &GeyserUrl, first: SubscribeRequest) -> Result<Open, Fault> {
-        let (requests, receiver) = mpsc::unbounded_channel();
-        let _ = requests.send(first);
+        let (requests, receiver) = mpsc::channel(REQUESTS);
+        let _ = requests.try_send(first);
         let opening = async {
             let mut client = geyser_connect(url)
                 .await
                 .map_err(|error| Fault::new(FailoverCause::Connect, error))?;
             let updates = client
-                .subscribe(UnboundedReceiverStream::new(receiver))
+                .subscribe(ReceiverStream::new(receiver))
                 .await
                 .map_err(|status| Fault::status(&status))?
                 .into_inner();
@@ -546,27 +580,30 @@ impl SolanaClient {
         }
     }
 
-    /// One stream on `url`, from its connect to its end.
-    async fn stream(&self, url: &GeyserUrl, stop: &Stop, session: &mut Session) -> End {
+    /// One stream on `url`, from its connect to its end: `Ok` once told to
+    /// stop, or why it failed.
+    async fn stream(
+        &self,
+        url: &GeyserUrl,
+        stop: &Stop,
+        session: &mut Session,
+    ) -> Result<(), Fault> {
         let timing = self.0.timing;
         let (first, asked) = self.request();
         session.asked = asked;
         let opened = tokio::select! {
             biased;
-            () = stop.wait() => return End::Stopped,
+            () = stop.wait() => return Ok(()),
             opened = self.connect(url, first) => opened,
         };
-        let mut open = match opened {
-            Ok(open) => open,
-            Err(fault) => return End::Failed(fault),
-        };
+        let mut open = opened?;
         let backup = self.backup_of(url);
         let mut check: Option<(Check<'_>, Arrivals)> = None;
         let mut unrouted_logged = false;
         let mut ping_at = after(Instant::now(), timing.ping);
         let mut stall_at = after(Instant::now(), timing.stall);
         loop {
-            let may_check = session.up && check.is_none() && backup.is_some();
+            let may_check = session.up_at.is_some() && check.is_none() && backup.is_some();
             let checking = async {
                 match &mut check {
                     Some((check, _)) => check.await,
@@ -578,11 +615,14 @@ impl SolanaClient {
             // waiting.
             tokio::select! {
                 biased;
-                () = stop.wait() => return End::Stopped,
-                () = self.0.changed.notified(), if session.up => {
+                () = stop.wait() => return Ok(()),
+                () = self.0.changed.notified(), if session.up_at.is_some() => {
                     let (request, asked) = self.request();
                     session.asked = asked;
-                    let _ = open.requests.send(request);
+                    if open.requests.try_send(request).is_err() {
+                        let error = "the provider stopped reading requests";
+                        return Err(Fault::new(FailoverCause::Timeout, error));
+                    }
                     self.log(ChainLine::Changed { chain: self.0.chain.clone(), asked });
                 }
                 () = tokio::time::sleep_until(ping_at) => {
@@ -594,9 +634,9 @@ impl SolanaClient {
                         Ok(Some(update)) => update,
                         Ok(None) => {
                             let error = "the provider ended the stream";
-                            return End::Failed(Fault::new(FailoverCause::Connect, error));
+                            return Err(Fault::new(FailoverCause::Connect, error));
                         }
-                        Err(status) => return End::Failed(Fault::status(&status)),
+                        Err(status) => return Err(Fault::status(&status)),
                     };
                     let now = Instant::now();
                     if let Some((_, live)) = &mut check {
@@ -605,8 +645,12 @@ impl SolanaClient {
                     if matches!(update.update_oneof, Some(UpdateOneof::Ping(_))) {
                         open.ping();
                     }
-                    if self.received(url, &update, &mut session.up) {
+                    if self.received(url, &update, &mut session.up_at) {
                         stall_at = after(now, timing.stall);
+                    } else if now >= stall_at {
+                        // Updates with no slot among them, arriving so fast
+                        // that the timer below is never reached.
+                        return Err(Fault::stalled());
                     }
                     if let Some(routed) = subscribe::route(update, UnixMicros::now()) {
                         let unnamed = matches!(&routed.to, To::Named(names) if names.is_empty());
@@ -632,10 +676,7 @@ impl SolanaClient {
                     });
                 }
                 () = tokio::time::sleep_until(stall_at) => {
-                    return End::Failed(Fault {
-                        lost: LostCause::Stalled,
-                        ..Fault::new(FailoverCause::Timeout, "no slot in time")
-                    });
+                    return Err(Fault::stalled());
                 }
             }
         }
@@ -643,7 +684,12 @@ impl SolanaClient {
 
     /// Counts `update` and answers whether it carries a slot. The first
     /// that does brings the link up.
-    fn received(&self, url: &GeyserUrl, update: &SubscribeUpdate, up: &mut bool) -> bool {
+    fn received(
+        &self,
+        url: &GeyserUrl,
+        update: &SubscribeUpdate,
+        up_at: &mut Option<Instant>,
+    ) -> bool {
         let slot = match &update.update_oneof {
             Some(UpdateOneof::Slot(slot)) => Some(slot.slot),
             Some(UpdateOneof::BlockMeta(meta)) => Some(meta.slot),
@@ -653,11 +699,14 @@ impl SolanaClient {
         let figures = &mut state.figures;
         figures.bytes = figures.bytes.saturating_add(count(update.encoded_len()));
         figures.newest_slot = figures.newest_slot.max(slot);
-        if slot.is_none() || *up {
+        if slot.is_none() || up_at.is_some() {
             return slot.is_some();
         }
-        *up = true;
-        figures.up_since = Some(Instant::now());
+        *up_at = Some(Instant::now());
+        figures.up_since = *up_at;
+        // Afresh on each stream, so one false slot ends with the stream
+        // that gave it.
+        figures.newest_slot = slot;
         figures.connects = figures.connects.saturating_add(1);
         self.0.link.send_replace(Link::Up);
         drop(state);
@@ -686,9 +735,11 @@ impl SolanaClient {
                 .filter_map(|(name, s)| Some((name.clone(), send(s).err()?)))
                 .collect(),
             // A name no longer held is one that ended with updates still
-            // on their way.
+            // on their way. A name given twice is told once.
             To::Named(names) => names
                 .iter()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
                 .filter_map(|name| {
                     let subscriber = state.subscribers.get(name)?;
                     Some((name.clone(), send(subscriber).err()?))
@@ -729,7 +780,12 @@ impl SolanaClient {
         let mut open = opened.map_err(|fault| fault.error)?;
         let mut arrivals = Arrivals::new();
         let end = after(Instant::now(), self.0.timing.check_for);
-        while let Ok(message) = tokio::time::timeout_at(end, open.updates.message()).await {
+        // The clock is read each time round, since a wait that is always
+        // ready never times out.
+        while Instant::now() < end {
+            let Ok(message) = tokio::time::timeout_at(end, open.updates.message()).await else {
+                break;
+            };
             match message {
                 Ok(Some(update)) => {
                     note_arrival(&mut arrivals, &update, Instant::now());
@@ -795,7 +851,7 @@ impl ChainWatch {
     pub fn beat(&mut self, n: u64) -> Option<Line> {
         let state = self.client.lock();
         let figures = &state.figures;
-        if !figures.running {
+        if state.stop.is_none() || state.stopped() {
             return None;
         }
         let reconnects = figures.connects.saturating_sub(1);

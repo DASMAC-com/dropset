@@ -1,7 +1,7 @@
 //! The client task against an in-process Geyser server on a local port. The
 //! server hands each stream to the test, which reads the requests off it
-//! and writes the updates, so nothing here waits on a clock but the two
-//! tests whose subject is one, on short injected waits.
+//! and writes the updates, so only a test whose subject is a wait waits on
+//! a clock, on short injected ones.
 
 use std::collections::BTreeSet;
 use std::convert::Infallible;
@@ -9,7 +9,7 @@ use std::task::{Context, Poll};
 
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
-use tokio_stream::wrappers::TcpListenerStream;
+use tokio_stream::wrappers::{TcpListenerStream, UnboundedReceiverStream};
 use tonic::codegen::{http, BoxFuture, Service};
 use tonic::server::{Grpc, NamedService, StreamingService};
 use tonic::{Request, Response};
@@ -29,6 +29,7 @@ const LIMIT: Duration = Duration::from_secs(10);
 const SLOW: Timing = Timing {
     connect: LIMIT,
     stall: Duration::from_secs(600),
+    settle: Duration::from_secs(600),
     ping: Duration::from_secs(600),
     check_every: Duration::from_secs(600),
     check_for: Duration::from_secs(600),
@@ -83,7 +84,7 @@ impl Conn {
     /// A write to `address` for the subscribers `request` names it under,
     /// as a provider stamps it.
     fn write(&self, request: &SubscribeRequest, address: Address) {
-        let filters: Vec<&str> = names(request, address);
+        let filters = names(request, address);
         self.send(&filters, account(address));
     }
 }
@@ -368,18 +369,40 @@ async fn an_unreadable_update_ends_the_one_it_names_and_an_unnamed_one_is_logged
 #[tokio::test]
 async fn a_stream_with_no_slot_stalls_and_moves_to_the_next_entry() {
     let ((one, mut first), (two, mut second)) = (serve(None).await, serve(None).await);
-    let stall = Duration::from_millis(300);
+    let stall = Duration::from_millis(500);
     let rig = start(&[&one, &two], Timing { stall, ..SLOW });
     let mut conn = up(&mut first).await;
     let mut a = rig.open(&[sol(1)]).await;
     let request = asking(&mut conn, &[sol(1)]).await;
-    // Writes alone do not keep it: only a slot does.
-    conn.write(&request, sol(1));
-    assert_eq!(next(&mut a).await, Seen::Write(sol(1)));
-    assert_eq!(next(&mut a).await, Seen::Lost(LostCause::Stalled));
+    // Slots past the interval keep it up.
+    for slot in 2..22 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        conn.slot(slot);
+        assert_eq!(next(&mut a).await, Seen::Slot(slot));
+    }
+    // Writes past it do not: only a slot does.
+    let writes = async {
+        loop {
+            conn.write(&request, sol(1));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let lost = async {
+        loop {
+            match next(&mut a).await {
+                Seen::Write(_) => {}
+                seen => return seen,
+            }
+        }
+    };
+    let seen = tokio::select! {
+        () = writes => unreachable!("writes have no end"),
+        seen = soon(lost) => seen,
+    };
+    assert_eq!(seen, Seen::Lost(LostCause::Stalled));
     up(&mut second).await;
     let lines = rig.lines();
-    let stalled = |line: &ChainLine| matches!(line, ChainLine::Stalled { stall_ms: 300, .. });
+    let stalled = |line: &ChainLine| matches!(line, ChainLine::Stalled { stall_ms: 500, .. });
     assert!(lines.iter().any(stalled), "{lines:?}");
     let moved = |line: &ChainLine| matches!(line, ChainLine::Failover { detail, .. } if detail.contains("failed (timeout)"));
     assert!(lines.iter().any(moved), "{lines:?}");
@@ -491,18 +514,16 @@ async fn an_open_waits_for_the_stream_or_the_stop_and_an_abort_ends_what_is_open
     rig.task.abort();
     assert_eq!(next(&mut opened).await, Seen::Lost(LostCause::Disconnected));
 
-    // The next run is told to stop before it is up: the waiting one ends.
-    let waiting = tokio::spawn({
-        let client = rig.client.clone();
-        async move { client.open(Interest::default()).await.err() }
-    });
+    // With no run there, as in the backoff, a stop still ends a waiting
+    // one and the heartbeat's line.
+    let mut watch = ChainWatch::new(rig.client.clone());
+    assert!(watch.beat(1).is_some());
+    let mut waiting = Box::pin(rig.client.open(Interest::default()));
+    let early = tokio::time::timeout(Duration::from_millis(20), &mut waiting).await;
+    assert!(early.is_err(), "the stream is down");
     fake::set(&rig.stop);
-    assert_eq!(soon(rig.client.run(&rig.stop)).await, Ok(()));
-    assert_eq!(
-        soon(waiting).await.unwrap(),
-        Some(LostCause::Shutdown),
-        "the waiting open"
-    );
+    assert_eq!(soon(waiting).await.err(), Some(LostCause::Shutdown));
+    assert!(watch.beat(2).is_none());
 }
 
 #[tokio::test]
@@ -593,4 +614,71 @@ async fn the_backups_gaps_are_signed_and_ranked() {
     let only: Arrivals = [(1, at(950))].into();
     assert_eq!(compare(&live, &only), (1, Some((-50, -50))));
     assert_eq!(compare(&live, &Arrivals::new()), (0, None));
+}
+
+#[tokio::test]
+async fn a_stream_that_drops_at_once_reaches_the_backoff_and_a_settled_one_does_not() {
+    let (one, mut conns) = serve(None).await;
+    let rig = start(&[&one], SLOW);
+    drop(up(&mut conns).await);
+    let ended = rig.ended().await;
+    assert!(matches!(ended, Err(AdapterError::Failed(_))), "{ended:?}");
+
+    let settle = Duration::ZERO;
+    let _rig = start(&[&one], Timing { settle, ..SLOW });
+    drop(up(&mut conns).await);
+    up(&mut conns).await;
+}
+
+#[tokio::test]
+async fn an_entry_that_never_answers_times_out() {
+    // It takes the connection and says nothing, as a stuck handshake does.
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = entry(silent.local_addr().unwrap().port());
+    let connect = Duration::from_millis(100);
+    let rig = start(&[&url], Timing { connect, ..SLOW });
+    let log = rig.log.clone();
+    let ended = rig.ended().await;
+    assert!(matches!(ended, Err(AdapterError::Failed(_))), "{ended:?}");
+    let timed_out = |line: &Line| matches!(line, Line::Chain(ChainLine::Failover { detail, .. }) if detail.contains("(timeout)"));
+    assert!(log.lines().iter().any(timed_out));
+}
+
+#[tokio::test]
+async fn a_large_write_arrives_once_however_often_it_names_its_subscriber() {
+    let (one, mut conns) = serve(None).await;
+    let rig = start(&[&one], SLOW);
+    let mut conn = up(&mut conns).await;
+    let mut a = rig.open(&[sol(1)]).await;
+    let request = asking(&mut conn, &[sol(1)]).await;
+    let mut large = account(sol(1));
+    if let UpdateOneof::Account(write) = &mut large {
+        // The largest account there is, over the transport's default limit.
+        write.account.as_mut().unwrap().data = vec![7; 10 << 20];
+    }
+    let name = names(&request, sol(1))[0];
+    conn.send(&[name, name, name], large);
+    conn.slot(2);
+    let ChainEvent::Write(write) = soon(a.next()).await else {
+        panic!("not a write");
+    };
+    assert_eq!(write.account.data.len(), 10 << 20);
+    assert_eq!(next(&mut a).await, Seen::Slot(2));
+}
+
+#[tokio::test]
+async fn the_heartbeat_writes_the_chains_line_after_its_own() {
+    let (one, mut conns) = serve(None).await;
+    let rig = start(&[&one], SLOW);
+    let _conn = up(&mut conns).await;
+    let _open = rig.open(&[]).await;
+    let watch = ChainWatch::new(rig.client.clone());
+    let mut heart = crate::supervisor::heartbeat::Heartbeat::new(LIMIT, Instant::now())
+        .with_chains(vec![watch]);
+    let beat = crate::logger::Beat::default();
+    let lines = heart.load_lines(&beat, &crate::writer::WriterFigures::default());
+    assert!(
+        matches!(lines.as_slice(), [Line::Chain(ChainLine::Heartbeat(_))]),
+        "{lines:?}"
+    );
 }

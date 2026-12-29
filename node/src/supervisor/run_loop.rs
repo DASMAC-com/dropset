@@ -628,6 +628,9 @@ impl Supervisor {
             Some(TaskState::Backoff | TaskState::Parked) => {
                 slot.task.stop_asked = true;
                 slot.task.removed = true;
+                // No run is there to be told, but what the last one shared
+                // its stop with is.
+                slot.stop.set();
                 self.apply(index, Event::Removed);
                 self.removed_ended(index);
             }

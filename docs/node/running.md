@@ -70,7 +70,7 @@ health check").
 | `retention refused`          | warn  | `rules`, `error`                                             | a retention run found a refused rule, deleting nothing under it |
 | `manifest reloaded`          | info  | `rev`, `from_rev`, four task lists, `fees`, `retention`      | a reload loaded ("The reload")                                  |
 | `manifest reload refused`    | error | `running_rev`, `rev` when the database was read, `errors`    | a reload gave no manifest ("The reload")                        |
-| `ingest task not built`      | warn  | `task`                                                       | at a manifest load, one per task with no adapter, `ingest` on   |
+| `ingest task not built`      | warn  | `task`                                                       | at a manifest load, one per task with no adapter or Geyser list |
 | `chain stream connected`     | info  | `chain`, `host`                                              | a chain's Geyser stream delivered its first slot                |
 | `chain stream lost`          | warn  | `chain`, `host`, `cause`                                     | a connected stream ended                                        |
 | `chain stream stalled`       | warn  | `chain`, `host`, `stall_ms`                                  | a connected stream ended for want of a slot                     |

@@ -407,7 +407,7 @@ async fn stages(
 
 /// A duration in whole milliseconds, as the stop's lines carry it; one
 /// too long for 64 bits reads as the largest.
-fn millis(duration: Duration) -> u64 {
+pub(crate) fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
