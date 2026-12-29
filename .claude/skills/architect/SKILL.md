@@ -428,9 +428,10 @@ proposed edges with the curator (`linear-filing.md` → "Proposals and
 human-placed edges"); a task that adds a Postgres test is written to
 `ci-checks.md` → "What each place proves about Postgres". Then the filing
 ask with the proposed edges, the filing into `Session pending`, the
-checkbox review rounds, the one batch to Todo and the close gate.
-A no to the filing ask returns to stage 1. (A survey's empty list
-skips this stage; see "Work shapes".)
+checkbox review rounds, the review pass (`ratify-staged` → "The review
+pass"), the one batch to Todo and the close gate. A no to the filing ask
+returns to stage 1. (A survey's empty list skips this stage; see "Work
+shapes".)
 
 **A session that cannot reach the operator parks** at In Progress
 before the filing ask, In Review after it, the spec written to the
