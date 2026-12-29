@@ -218,12 +218,11 @@ bytes against that hash, which reproduces from the commit under the same image.
 ## The release file
 
 `programs/dropset/release/release.toml` names what is built, with what, and
-what must come out. The first release bump adds it; until then
-`make program-mainnet` refuses, naming the missing file. It holds exactly
-four keys:
+what must come out. If it is absent, `make program-mainnet` refuses, naming
+the missing file. It holds exactly four keys:
 
 ```toml
-version = "1.1.0"                       # the artifact image's tag
+version = "<major>.<minor>.<patch>"     # the artifact image's tag
 commit = "<40-hex commit on main>"      # never the commit this file is in
 image = "dasmac/dropset-program-build@sha256:<digest>"
 sha256 = "<the hash that build must produce>"
