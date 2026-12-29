@@ -47,6 +47,9 @@ the auditor's purge ask).
   alone, and `create` refuses it here).
 - **In Progress to the end, Done only on the operator's word** — asked
   for once, in this tab, at the close. A chore has no In Review.
+- **A peer's cycle** (a hold or ready line): send only what you held back,
+  or what is unanswered and its list leaves out; with neither, answer in
+  one line.
 
 ## Steps
 

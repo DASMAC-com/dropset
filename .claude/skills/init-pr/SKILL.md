@@ -202,6 +202,9 @@ enqueue; on anything else, pause. Both:
 `docs/conventions/fleet-winddown.md` → "The stand-down (read this
 when messaged)".
 
+**A peer's cycle** (a hold or ready line): send only what you held back, or
+what is unanswered and its list leaves out; with neither, answer in one line.
+
 ## The implement phase: context discipline
 
 The context economy `review-pr` enforces applies equally to the

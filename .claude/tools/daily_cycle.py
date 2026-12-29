@@ -381,7 +381,7 @@ CYCLING_KINDS = rs.CYCLING_KINDS
 #: side, so no sender's skill needs it: keep the hand-over, never drop it.
 HOLD_LINE = (
     "Hold your messages. I'm not ready. I need to cycle. Keep any hand-over "
-    "and re-send it when my replacement says ready."
+    "until my replacement says ready."
 )
 
 NUDGE = (
@@ -400,12 +400,20 @@ COMPACTED = (
     "so it cannot show the missed cycle."
 )
 
-#: The one "ready" wording, on a relaunch and after a "No" alike.
-READY_LINE = "Ready: re-send what you held."
+#: The one "ready" wording, on a relaunch and after a "No" alike. Like
+#: ``HOLD_LINE`` it carries the sender's side: a sender holding nothing
+#: answers in one line instead of re-sending its state.
+READY_LINE = (
+    "Ready. Send what you held back, and anything unanswered that my list "
+    'leaves out. Neither: reply "nothing held".'
+)
 
 RELEASE = (
     "senders are holding their messages for this {kind} session: run "
-    '`daily_cycle.py release` and send each name it prints "' + READY_LINE + '"'
+    "`daily_cycle.py release` and send each name it prints '"
+    + READY_LINE
+    + '\' followed by "I have: ...", naming what your notes and the board '
+    "hold from that sender (an edge cross-check, a hand-over), or `nothing`"
 )
 
 #: A session name as the launchers and `ListAgents` spell it (`curate-2`,

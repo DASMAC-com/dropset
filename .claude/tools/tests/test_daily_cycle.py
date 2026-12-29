@@ -911,6 +911,10 @@ class HookTests(unittest.TestCase):
             got = self._start(fx.repo, "startup")
         self.assertIn("daily_cycle.py release", got[1])
         self.assertIn(pc.READY_LINE, got[1])
+        # The line tells a peer with nothing held to stop at one line, and
+        # the replacement to say what it already has.
+        self.assertIn('reply "nothing held"', got[1])
+        self.assertIn("I have:", got[1])
 
     def test_a_due_ask_is_withheld(self):
         payload = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion"}
