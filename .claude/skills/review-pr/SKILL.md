@@ -490,8 +490,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
      enqueue saying a dequeue is likely.
    - **A new migration checks number collisions**
      (`migration_collisions.py --others-from-gh`): `collision` and
-     `hold` stop; confirm a probable self-match. The number the shared
-     dev DB applied keeps it; a wrong renumber wedges that database.
+     `hold` stop; confirm a probable self-match. The number a database
+     already applied keeps it; a wrong renumber wedges that database.
    - **A busy base never re-runs the gate.** A `fresh:` reading
      `busy base: enqueue` (stale, fingerprint unchanged, overlap none or prose
      only) enqueues this green head: no rebase, no re-gate, no operator

@@ -1068,10 +1068,17 @@ class AddedMigrations(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(list(parsed["trees"]), [mc.DEFAULT_DIR])
 
-    def test_an_absolute_directory_is_refused(self):
-        # It would match no PR's repo-relative path and so compare nothing.
-        with self.assertRaises(mc.MigrationCollisionsError):
-            mc.added_migrations("main", os.path.join(self.root, mc.DEFAULT_DIR))
+    def test_a_dir_that_is_not_a_tree_is_refused(self):
+        # Each exists on disk but matches no path, so it would compare nothing.
+        for directory in (
+            "node",
+            "",
+            "node/../node/migrations",
+            os.path.join(self.root, mc.DEFAULT_DIR),
+        ):
+            with self.subTest(directory=directory):
+                with self.assertRaises(mc.MigrationCollisionsError):
+                    self._run([], "--dir", directory)
 
 
 if __name__ == "__main__":

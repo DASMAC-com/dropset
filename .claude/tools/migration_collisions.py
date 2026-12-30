@@ -22,10 +22,11 @@ only fixes then are manual surgery or a wipe — and a wipe destroys collected
 market data outside the venues' backfill windows, which is unrecoverable.
 
 That asymmetry is the whole argument for a check here rather than a fix later,
-and it gives the tiebreak its direction:
+and it gives the tiebreak its direction, in either tree (the story above is the
+old schema's; a node database refuses a changed applied migration too):
 
-    **The branch whose number is already applied to the shared dev DB keeps it;
-    the other renumbers.**
+    **The branch whose number a persistent database has already applied keeps
+    it; the other renumbers.**
 
 Real instance: two in-flight PRs each added a migration numbered ``0003`` —
 maker telemetry and the pyth roster. Resolved by hand under exactly that rule
@@ -218,8 +219,7 @@ def added_migrations(base_ref: str = DEFAULT_BASE, directory: str = DEFAULT_DIR)
     "did anything collide?" is then an error, not "no".
     """
     root = repo_root()
-    # An absolute path would match no PR's repo-relative one: nothing compared.
-    if Path(directory).is_absolute() or not Path(root, directory).is_dir():
+    if not Path(root, directory).is_dir():
         raise MigrationCollisionsError(
             f"no migrations directory at {directory!r} (relative to {root}) — "
             f"refusing to report 'clear' from a pathspec that matches nothing"
@@ -707,8 +707,8 @@ def _detail(result: dict) -> str:
     )
     return (
         f"{added} | COLLISION: {pairs}"
-        f"{_self_note(result)} | do not enqueue — the branch whose number is "
-        f"already applied to the shared dev DB keeps it, the other renumbers"
+        f"{_self_note(result)} | do not enqueue — the branch whose number a "
+        f"database has already applied keeps it, the other renumbers"
     )
 
 
@@ -771,7 +771,7 @@ def run(argv: list[str]) -> int:
         "--dir",
         action="append",
         dest="directories",
-        help="a migrations directory, relative to the repo root; repeatable "
+        help="narrow to one migrations tree; repeatable "
         f"(default: {', '.join(DEFAULT_DIRS)})",
     )
     parser.add_argument(
@@ -795,8 +795,15 @@ def run(argv: list[str]) -> int:
 
     trees = {}
     for directory in args.directories or DEFAULT_DIRS:
-        # Normalized because the open PRs' paths are compared as strings.
+        # Normalized because the open PRs' paths are compared as strings. Only a
+        # known tree is accepted: a parent directory or a `..` spelling exists on
+        # disk, matches no path, and would report clear having compared nothing.
         name = PurePosixPath(directory).as_posix()
+        if name not in DEFAULT_DIRS:
+            raise MigrationCollisionsError(
+                f"{directory!r} is not a migrations tree; --dir takes one of "
+                f"{', '.join(DEFAULT_DIRS)}"
+            )
         trees[name] = check_tree(args.base, name, others)
     found = [c for tree in trees.values() for c in tree["collisions"]]
     added = any(tree["mine"] for tree in trees.values())
