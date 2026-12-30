@@ -2,6 +2,13 @@
 """Enqueue-time guard: does this branch's new migration number collide with
 another open PR's?
 
+**Every migration tree is checked, each numbered on its own**: the old schema's
+``db-schema/migrations`` and the node's ``node/migrations``. A number is claimed
+within one tree only. Only files directly in a tree count; a subdirectory (the
+node's ``seeds/``) reuses its migration's number and claims none. ``--dir``
+(repeatable) narrows the trees. Each tree's additions and next free number are
+reported under ``trees``.
+
 **Why this cannot be caught in-tree.** The repo's ascend guard and its schema
 fence tests only ever see **one** tree, and they start from an **empty**
 database — so a duplicate number is invisible until both files coexist, which
@@ -15,10 +22,11 @@ only fixes then are manual surgery or a wipe — and a wipe destroys collected
 market data outside the venues' backfill windows, which is unrecoverable.
 
 That asymmetry is the whole argument for a check here rather than a fix later,
-and it gives the tiebreak its direction:
+and it gives the tiebreak its direction, in either tree (the story above is the
+old schema's; a node database refuses a changed applied migration too):
 
-    **The branch whose number is already applied to the shared dev DB keeps it;
-    the other renumbers.**
+    **The branch whose number a persistent database has already applied keeps
+    it; the other renumbers.**
 
 Real instance: two in-flight PRs each added a migration numbered ``0003`` —
 maker telemetry and the pyth roster. Resolved by hand under exactly that rule
@@ -119,7 +127,7 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 # NOTE ON SCOPE, so the summary line is not read as broader than the check.
 # A number already MERGED to the base ref since this branch's merge-base is in
@@ -128,8 +136,9 @@ from pathlib import Path
 # rebase or on the merge-group branch, which is why it is left uncovered here
 # rather than adding a third comparison.
 
-# Where migrations live, relative to the repo root.
+# Where migrations live, relative to the repo root: one numbering per tree.
 DEFAULT_DIR = "db-schema/migrations"
+DEFAULT_DIRS = (DEFAULT_DIR, "node/migrations")
 
 # What `--others` is compared against by default.
 DEFAULT_BASE = "origin/main"
@@ -160,6 +169,11 @@ def migration_number(path: str) -> int | None:
     """
     match = _NUMBER_RE.match(Path(path).name)
     return int(match.group(1)) if match else None
+
+
+def tree_of(path: str) -> str:
+    """The directory a file sits directly in, as ``gh`` and git spell it."""
+    return PurePosixPath(path).parent.as_posix()
 
 
 def repo_root() -> str:
@@ -194,8 +208,8 @@ def added_migrations(base_ref: str = DEFAULT_BASE, directory: str = DEFAULT_DIR)
     breaks its checksum — and it is not a numbering collision, so it must not
     be reported as one.
 
-    Only paths that actually encode a version are returned. The pathspec is a
-    directory, and that directory holds sidecars as well as migrations, so
+    Only paths directly in ``directory`` that actually encode a version are
+    returned. The pathspec is a directory that holds sidecars too, so
     filtering here is what keeps ``mine`` a list of migrations rather than a
     list of everything that was added next to one — which the summary line
     reads directly to decide whether the branch adds a migration at all.
@@ -225,7 +239,11 @@ def added_migrations(base_ref: str = DEFAULT_BASE, directory: str = DEFAULT_DIR)
         cwd=root,
     ).stdout
     return sorted(
-        {p for p in out.split("\0") if p.strip() and migration_number(p) is not None}
+        {
+            p
+            for p in out.split("\0")
+            if tree_of(p) == directory and migration_number(p) is not None
+        }
     )
 
 
@@ -560,25 +578,23 @@ def next_free_number(taken) -> int:
 
 
 def collisions(mine: list[str], others: list[dict]) -> list[dict]:
-    """Every (my migration, their migration) pair sharing a version number.
+    """Every (my migration, their migration) pair sharing a tree and a number.
 
     Compares **numbers**, not filenames: two PRs adding ``0003_telemetry.sql``
     and ``0003_roster.sql`` collide, and comparing paths would miss it — which
     is the actual observed shape.
     """
-    mine_by_number: dict[int, list[str]] = {}
+    mine_by_key: dict[tuple[str, int], list[str]] = {}
     for path in mine:
         number = migration_number(path)
         if number is not None:
-            mine_by_number.setdefault(number, []).append(path)
+            mine_by_key.setdefault((tree_of(path), number), []).append(path)
 
     found = []
     for entry in others:
         for path in entry.get("files") or []:
             number = migration_number(path)
-            if number is None or number not in mine_by_number:
-                continue
-            for ours in mine_by_number[number]:
+            for ours in mine_by_key.get((tree_of(path), number), []):
                 found.append(
                     {
                         "number": number,
@@ -652,34 +668,76 @@ def summarize(result: dict) -> str:
 
 
 def _detail(result: dict) -> str:
+    trees = result["trees"]
     if result["status"] == "nothing_claimed":
         # `_self_note` belongs here too, even though no comparison ran: the
         # exclusion still shapes `next_free_number`, and this is the one line
         # `init-pr` reads — so without it a `--self-branch` override would be
         # invisible in exactly the place the number is taken from.
+        free = ", ".join(
+            f"{name} {tree['next_free_number']:04d}" for name, tree in trees.items()
+        )
         return (
             "this branch adds no migration, so nothing "
             f"was compared — clear only because nothing can collide, NOT a "
             f"clear verdict on any number | next free "
-            f"number: {result['next_free_number']:04d}{_self_note(result)} | if this "
-            f"task adds one, take that number and re-run once the file exists"
+            f"number: {free}{_self_note(result)} | if this task adds one, take "
+            f"that tree's number and re-run once the file exists"
         )
-    added = ", ".join(str(n) for n in result["mine_numbers"])
+    added = "; ".join(
+        f"{name} adds "
+        f"{', '.join(str(n) for n in tree['mine_numbers']) or 'none'} "
+        f"(next free {tree['next_free_number']:04d})"
+        for name, tree in trees.items()
+    )
     if result["status"] == "clear":
         return (
-            f"adds {added} | no collision across "
+            f"{added} | no collision across "
             f"{result['prs_checked']} open PR(s){_self_note(result)} — safe to "
             f"enqueue"
         )
-    pairs = "; ".join(
-        f"{c['number']} also in PR #{c['pr']} ({c['theirs']})"
+    # One entry per number and PR: an up/down pair would otherwise list four.
+    claimed = {
+        (tree_of(c["theirs"]), c["number"], c["pr"]): c["theirs"]
         for c in result["collisions"]
+    }
+    pairs = "; ".join(
+        f"{number} also in PR #{pr} ({theirs})"
+        for (_, number, pr), theirs in claimed.items()
     )
     return (
-        f"adds {added} | COLLISION: {pairs}"
-        f"{_self_note(result)} | do not enqueue — the branch whose number is "
-        f"already applied to the shared dev DB keeps it, the other renumbers"
+        f"{added} | COLLISION: {pairs}"
+        f"{_self_note(result)} | do not enqueue — the branch whose number a "
+        f"database has already applied keeps it, the other renumbers"
     )
+
+
+def check_tree(base_ref: str, directory: str, others: list[dict]) -> dict:
+    """One tree's additions, collisions and next free number."""
+    mine = added_migrations(base_ref, directory)
+    mine_numbers = sorted({migration_number(p) for p in mine})
+
+    # Every number this tool can see as taken: already in the tree, claimed by
+    # an open PR, or added by this branch. `others` here is post-exclusion, so the
+    # caller's own PR contributes only through `tree_numbers` (the file is on
+    # disk) or `mine_numbers` (it is added against the merge-base). Both lapse if
+    # the branch pushed a migration and then deleted it locally, so this can hand
+    # back a number that branch's own open PR still claims — a self-claim, so the
+    # practical harm is nil, but it is not the unconditional guarantee it looks
+    # like.
+    taken = set(tree_numbers(directory)) | set(mine_numbers)
+    for entry in others:
+        for path in entry.get("files") or []:
+            number = migration_number(path)
+            if number is not None and tree_of(path) == directory:
+                taken.add(number)
+
+    return {
+        "mine": mine,
+        "mine_numbers": mine_numbers,
+        "collisions": collisions(mine, others),
+        "next_free_number": next_free_number(taken),
+    }
 
 
 def run(argv: list[str]) -> int:
@@ -711,9 +769,10 @@ def run(argv: list[str]) -> int:
     )
     parser.add_argument(
         "--dir",
-        default=DEFAULT_DIR,
-        dest="directory",
-        help=f"the migrations directory (default: {DEFAULT_DIR})",
+        action="append",
+        dest="directories",
+        help="narrow to one migrations tree; repeatable "
+        f"(default: {', '.join(DEFAULT_DIRS)})",
     )
     parser.add_argument(
         "--self-branch",
@@ -734,42 +793,34 @@ def run(argv: list[str]) -> int:
     page_truncated(others)
     refuse_if_truncated(others)
 
-    mine = added_migrations(args.base, args.directory)
-    mine_numbers = sorted(
-        {n for n in (migration_number(p) for p in mine) if n is not None}
-    )
-    found = collisions(mine, others)
-
-    # Every number this tool can see as taken: already in the tree, claimed by
-    # an open PR, or added by this branch. `others` here is post-exclusion, so the
-    # caller's own PR contributes only through `tree_numbers` (the file is on
-    # disk) or `mine_numbers` (it is added against the merge-base). Both lapse if
-    # the branch pushed a migration and then deleted it locally, so this can hand
-    # back a number that branch's own open PR still claims — a self-claim, so the
-    # practical harm is nil, but it is not the unconditional guarantee it looks
-    # like.
-    taken = set(tree_numbers(args.directory)) | set(mine_numbers)
-    for entry in others:
-        for path in entry.get("files") or []:
-            number = migration_number(path)
-            if number is not None:
-                taken.add(number)
+    trees = {}
+    for directory in args.directories or DEFAULT_DIRS:
+        # Normalized because the open PRs' paths are compared as strings. Only a
+        # known tree is accepted: a parent directory or a `..` spelling exists on
+        # disk, matches no path, and would report clear having compared nothing.
+        name = PurePosixPath(directory).as_posix()
+        if name not in DEFAULT_DIRS:
+            raise MigrationCollisionsError(
+                f"{directory!r} is not a migrations tree; --dir takes one of "
+                f"{', '.join(DEFAULT_DIRS)}"
+            )
+        trees[name] = check_tree(args.base, name, others)
+    found = [c for tree in trees.values() for c in tree["collisions"]]
+    added = any(tree["mine"] for tree in trees.values())
 
     result = {
-        "mine": mine,
-        "mine_numbers": mine_numbers,
+        "trees": trees,
         "prs_checked": len(others),
         "self_branch": self_branch,
         "self_branch_explicit": self_branch_explicit,
         "self_prs": self_prs,
         "self_fork_prs": self_fork_prs,
         "collisions": found,
-        "next_free_number": next_free_number(taken),
         # `clear` is kept for a caller that already reads it, and keeps its
         # original meaning: no collision was found. `status` is what
         # distinguishes "checked and clean" from "checked nothing".
         "clear": not found,
-        "status": "collision" if found else ("clear" if mine else "nothing_claimed"),
+        "status": "collision" if found else ("clear" if added else "nothing_claimed"),
     }
     result["verdict"] = VERDICTS[result["status"]]
     json.dump(result, sys.stdout, indent=2)

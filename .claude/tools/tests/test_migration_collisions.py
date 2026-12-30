@@ -102,15 +102,19 @@ class Summary(unittest.TestCase):
         self_fork_prs=(),
     ):
         return {
-            "mine": mine,
-            "mine_numbers": numbers,
+            "trees": {
+                "m": {
+                    "mine": mine,
+                    "mine_numbers": numbers,
+                    "next_free_number": next_free,
+                }
+            },
             "prs_checked": prs,
             "self_branch": self_branch,
             "self_branch_explicit": self_branch_explicit,
             "self_prs": list(self_prs),
             "self_fork_prs": list(self_fork_prs),
             "collisions": found,
-            "next_free_number": next_free,
             "clear": not found,
             "status": (
                 "collision" if found else ("clear" if mine else "nothing_claimed")
@@ -640,15 +644,17 @@ class AddedMigrations(unittest.TestCase):
         os.chdir(self.root)
         self.addCleanup(os.chdir, self._cwd)
         git_fixture.init_repo(self.root)
-        os.makedirs(os.path.join(self.root, mc.DEFAULT_DIR))
+        for directory in mc.DEFAULT_DIRS:
+            os.makedirs(os.path.join(self.root, directory))
         self._commit("0001_init.sql", "create table a();")
         self._git("checkout", "-q", "-b", "feature")
 
     def _git(self, *args: str) -> None:
         subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
 
-    def _commit(self, name: str, body: str) -> None:
-        rel = os.path.join(mc.DEFAULT_DIR, name)
+    def _commit(self, name: str, body: str, directory: str = mc.DEFAULT_DIR) -> None:
+        rel = os.path.join(directory, name)
+        os.makedirs(os.path.join(self.root, directory), exist_ok=True)
         with open(os.path.join(self.root, rel), "w", encoding="utf-8") as fh:
             fh.write(body + "\n")
         self._git("add", rel)
@@ -698,7 +704,7 @@ class AddedMigrations(unittest.TestCase):
         self.assertEqual(code, 1)
         parsed = json.loads(out.getvalue())
         self.assertFalse(parsed["clear"])
-        self.assertEqual(parsed["mine_numbers"], [2])
+        self.assertEqual(parsed["trees"][mc.DEFAULT_DIR]["mine_numbers"], [2])
         self.assertIn("COLLISION", err.getvalue())
 
     def test_running_from_a_subdirectory_still_sees_this_branch_s_migrations(self):
@@ -906,10 +912,10 @@ class AddedMigrations(unittest.TestCase):
         code, parsed, err = self._run(payload)
         self.assertEqual(code, 0)
         self.assertEqual(parsed["status"], "nothing_claimed")
-        self.assertEqual(parsed["mine"], [])
+        self.assertEqual(parsed["trees"][mc.DEFAULT_DIR]["mine"], [])
         # 0001 is in the tree and an open PR claims 0004, so the free number is
         # past both -- the open-PR set feeds the answer, not just the tree.
-        self.assertEqual(parsed["next_free_number"], 5)
+        self.assertEqual(parsed["trees"][mc.DEFAULT_DIR]["next_free_number"], 5)
         self.assertIn("NOT a clear verdict", err)
         self.assertIn("0005", err)
 
@@ -1015,7 +1021,64 @@ class AddedMigrations(unittest.TestCase):
         self.assertEqual(mc.tree_numbers(), [1, 7])
         code, parsed, _ = self._run([])
         self.assertEqual(code, 0)
-        self.assertEqual(parsed["next_free_number"], 8)
+        self.assertEqual(parsed["trees"][mc.DEFAULT_DIR]["next_free_number"], 8)
+
+    def test_a_node_migration_is_seen_and_its_seed_is_not(self):
+        node = "node/migrations"
+        self._commit("0001_a.up.sql", "create table b();", node)
+        self._commit("0001_a.down.sql", "drop table b;", node)
+        self._commit("0001_a.seed.sql", "select 1;", f"{node}/seeds")
+        code, parsed, err = self._run([])
+        self.assertEqual(code, 0)
+        self.assertEqual(parsed["status"], "clear")
+        self.assertEqual(
+            parsed["trees"][node]["mine"],
+            [f"{node}/0001_a.down.sql", f"{node}/0001_a.up.sql"],
+        )
+        self.assertEqual(parsed["trees"][node]["next_free_number"], 2)
+        self.assertIn("node/migrations adds 1 (next free 0002)", err)
+
+    def test_two_branches_taking_one_node_number_collide(self):
+        node = "node/migrations"
+        self._commit("0006_mine.up.sql", "create table b();", node)
+        self._commit("0006_mine.down.sql", "drop table b;", node)
+        theirs = [f"{node}/0006_theirs.up.sql", f"{node}/0006_theirs.down.sql"]
+        code, parsed, err = self._run([{"pr": 42, "files": theirs}])
+        self.assertEqual(code, 1)
+        self.assertEqual({c["number"] for c in parsed["collisions"]}, {6})
+        self.assertEqual(err.count("6 also in PR #42"), 1)
+
+    def test_the_two_trees_numbers_never_mix(self):
+        self._commit("0002_new.sql", "create table b();")
+        theirs = [
+            "node/migrations/0002_theirs.up.sql",
+            "node/migrations/0009_theirs.up.sql",
+            "node/migrations/seeds/0030_theirs.seed.sql",
+        ]
+        code, parsed, _ = self._run([{"pr": 42, "files": theirs}])
+        self.assertEqual(code, 0)
+        self.assertEqual(parsed["collisions"], [])
+        self.assertEqual(parsed["trees"][mc.DEFAULT_DIR]["next_free_number"], 3)
+        self.assertEqual(parsed["trees"]["node/migrations"]["next_free_number"], 10)
+
+    def test_dir_narrows_to_one_tree_and_tolerates_a_trailing_slash(self):
+        self._commit("0002_new.sql", "create table b();")
+        payload = [{"pr": 42, "files": [f"{mc.DEFAULT_DIR}/0002_theirs.sql"]}]
+        code, parsed, _ = self._run(payload, "--dir", f"{mc.DEFAULT_DIR}/")
+        self.assertEqual(code, 1)
+        self.assertEqual(list(parsed["trees"]), [mc.DEFAULT_DIR])
+
+    def test_a_dir_that_is_not_a_tree_is_refused(self):
+        # Each exists on disk but matches no path, so it would compare nothing.
+        for directory in (
+            "node",
+            "",
+            "node/../node/migrations",
+            os.path.join(self.root, mc.DEFAULT_DIR),
+        ):
+            with self.subTest(directory=directory):
+                with self.assertRaises(mc.MigrationCollisionsError):
+                    self._run([], "--dir", directory)
 
 
 if __name__ == "__main__":
