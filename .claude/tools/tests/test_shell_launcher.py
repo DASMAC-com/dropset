@@ -1594,6 +1594,20 @@ class IssueVerbTest(unittest.TestCase):
                 )
                 self.assertIn("same", got.stdout, got.stderr)
 
+    # REMOVE-ALIAS(ENG-2989)
+    def test_a_checkout_from_before_the_rename_gets_the_old_skill_name(self) -> None:
+        got = self.issue(
+            'export _DROPSET_REPO="$CLAUDE_CONFIG_DIR/repo"; '
+            'mkdir -p "$_DROPSET_REPO/.claude/worktrees/1" '
+            '"$_DROPSET_REPO/.claude/worktrees/2/.claude/skills/plan"; '
+            ': >| "$_DROPSET_REPO/.claude/worktrees/2/.claude/skills/plan/SKILL.md"; '
+            "git() { return 1 }; "
+            "for n in 1 2 3; do _dropset_plan_prompt $n $n; done",
+        )
+        self.assertIn(
+            "/architect ENG-1\n/plan ENG-2\n/plan ENG-3\n", got.stdout, got.stderr
+        )
+
     def test_a_stale_marker_falls_through_to_a_new_launch(self) -> None:
         """No transcript for a chore's or a plan agent's computed id, and the
         real resolver finding no session for a task marker: each reads the

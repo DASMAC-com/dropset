@@ -3975,6 +3975,23 @@ analyze() { audit "$@"; }
 # verb records lifts the pruner's executor refusal, so an untracked spec file
 # no longer holds the worktree back; only a commit of its own does.
 #
+# Internal: the opening prompt of a plan launch for issue $1 in worktree $2.
+# Skills load from the launch checkout, so one from before the rename (a
+# leftover worktree, or an `eng-<n>` branch checked out where it stands) has no
+# `plan` skill, and `/plan` there would open the client's plan mode. It gets the
+# old skill's name. REMOVE-ALIAS(ENG-2989)
+_dropset_plan_prompt() {
+  local skill=.claude/skills/plan/SKILL.md verb=plan
+  local wt="$_DROPSET_REPO/.claude/worktrees/$2"
+  if [[ -d "$wt" ]]; then
+    [[ -f "$wt/$skill" ]] || verb=architect
+  elif git -C "$_DROPSET_REPO" show-ref --verify --quiet "refs/heads/eng-$1"; then
+    git -C "$_DROPSET_REPO" cat-file -e "refs/heads/eng-$1:$skill" 2>/dev/null ||
+      verb=architect
+  fi
+  print -r -- "/$verb ENG-$1"
+}
+
 # Internal: $1 the issue number, $2 the substrate — the title's on a new
 # launch, the recorded one on a reopen (`issue` reopens a plan agent here, by
 # its computed id, so a pruned worktree never sends it to a picker).
@@ -4004,8 +4021,9 @@ _dropset_plan_start() {
   # Written even for a tree left unmarked: no verb or pruner reads it.
   _dropset_ran_tier_write "$tag" "$tier"
   local _dropset_class_key="$tag" _dropset_class=free
+  local dir="$(_dropset_launch_dir "$tag")"
   _dropset_session "$(_dropset_plan_sid "$tag")" \
-    "$tag" "/plan ENG-$tag" "$model" "$(_dropset_launch_dir "$tag")"
+    "$tag" "$(_dropset_plan_prompt "$tag" "$dir")" "$model" "$dir"
 }
 
 # Resume the whole FLEET: one iTerm tab per in-flight Linear issue, each with

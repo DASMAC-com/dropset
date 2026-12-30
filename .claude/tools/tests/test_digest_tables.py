@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import digest_tables as dt
@@ -321,6 +322,21 @@ class StoredRoleWords(unittest.TestCase):
         self.assertEqual(
             sessions, [{"role": "plan", "plan": {"tasks": 2}}, {"role": "task"}]
         )
+
+
+# REMOVE-ALIAS(ENG-2989)
+class StoredRoleWordRead(unittest.TestCase):
+    def test_the_rollup_reader_rewrites_an_old_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record = {"session_id": "a", "role": "architect"}
+            stored = Path(tmp) / "digest-2026-12-01.json"
+            stored.write_text(json.dumps({"sessions": [record]}))
+            with (
+                mock.patch.object(dt, "_usable", return_value=True),
+                mock.patch.object(dt, "has_episodes", return_value=True),
+            ):
+                [twin] = dt.read_digests(Path(tmp), "2026-12-02", 7)
+        self.assertEqual(twin["sessions"][0]["role"], "plan")
 
 
 if __name__ == "__main__":
