@@ -49,7 +49,7 @@ from pathlib import Path
 WHOLE_READ_BYTES = 8_000
 # Files whose whole read is the cheapest correct one (every use needs all of
 # it), so the side count skips them.
-WHOLE_READ_EXEMPT = (".claude/skills/plan/closeout.md",)
+WHOLE_READ_EXEMPT = (".claude/skills/plan-session/closeout.md",)
 # A verb's median more than this ratio over its trailing median is flagged.
 TREND_FLAG_RATIO = 1.2
 # The trailing median spans this many earlier digests, and needs this many

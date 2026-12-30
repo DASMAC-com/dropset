@@ -1,4 +1,4 @@
-# `plan` close-out
+# `plan-session` close-out
 
 The close branch of [`SKILL.md`](SKILL.md): read it when the
 deliverable is ready to hand off.

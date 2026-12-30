@@ -70,7 +70,8 @@ says why it is one.
   survive only as aliases marked `REMOVE-ALIAS(ENG-2989)`, kept while a session
   launched before the rename is live.
 
-- **Architect** — say plan (the token, the skill, the role) and plan agent.
+- **Architect** — say plan (the token and the role), `plan-session` (the
+  skill) and plan agent.
   `[Architect/…]` titles, the `/architect` skill and sessions created under
   the old seed are still read, marked `REMOVE-ALIAS(ENG-2989)`.
 

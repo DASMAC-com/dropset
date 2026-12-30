@@ -1599,13 +1599,15 @@ class IssueVerbTest(unittest.TestCase):
         got = self.issue(
             'export _DROPSET_REPO="$CLAUDE_CONFIG_DIR/repo"; '
             'mkdir -p "$_DROPSET_REPO/.claude/worktrees/1" '
-            '"$_DROPSET_REPO/.claude/worktrees/2/.claude/skills/plan"; '
-            ': >| "$_DROPSET_REPO/.claude/worktrees/2/.claude/skills/plan/SKILL.md"; '
+            '"$_DROPSET_REPO/.claude/worktrees/2/.claude/skills/plan-session"; '
+            ': >| "$_DROPSET_REPO/.claude/worktrees/2/.claude/skills/plan-session/SKILL.md"; '
             "git() { return 1 }; "
             "for n in 1 2 3; do _dropset_plan_prompt $n $n; done",
         )
         self.assertIn(
-            "/architect ENG-1\n/plan ENG-2\n/plan ENG-3\n", got.stdout, got.stderr
+            "/architect ENG-1\n/plan-session ENG-2\n/plan-session ENG-3\n",
+            got.stdout,
+            got.stderr,
         )
 
     def test_a_stale_marker_falls_through_to_a_new_launch(self) -> None:

@@ -3978,10 +3978,9 @@ analyze() { audit "$@"; }
 # Internal: the opening prompt of a plan launch for issue $1 in worktree $2.
 # Skills load from the launch checkout, so one from before the rename (a
 # leftover worktree, or an `eng-<n>` branch checked out where it stands) has no
-# `plan` skill, and `/plan` there would open the client's plan mode. It gets the
-# old skill's name. REMOVE-ALIAS(ENG-2989)
+# `plan-session` skill, so it gets the old skill's name. REMOVE-ALIAS(ENG-2989)
 _dropset_plan_prompt() {
-  local skill=.claude/skills/plan/SKILL.md verb=plan
+  local skill=.claude/skills/plan-session/SKILL.md verb=plan-session
   local wt="$_DROPSET_REPO/.claude/worktrees/$2"
   if [[ -d "$wt" ]]; then
     [[ -f "$wt/$skill" ]] || verb=architect

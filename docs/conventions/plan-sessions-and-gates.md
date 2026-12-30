@@ -5,14 +5,14 @@ AWS session** — see "The AWS login gate" below. No other verb does.
 
 ## Plan sessions: temporary worktree, no PR
 
-**Every plan session (`issue <n>` on a `[Plan/…]` title) — surveys
-included — runs in its own worktree, but that worktree is TEMPORARY WORKING
-STATE and the session is READ-ONLY toward the repo: no commits, no PR.**
-Durable state is captured in **Linear**, and anything repo-bound lands later via
-a **follow-up worker task**. The filing and ratification procedure is the
-`plan` skill's (stage 2, `ratify-staged`). This section and the four after
-it are the canonical statement of the mechanism; the `plan` and `schedule`
-skills point here rather than redescribing it.
+**Every plan session (`issue <n>` on a `[Plan/…]` title) — surveys included —
+runs in its own worktree, but that worktree is TEMPORARY WORKING STATE and the
+session is READ-ONLY toward the repo: no commits, no PR.** Durable state is
+captured in **Linear**, and anything repo-bound lands later via a **follow-up
+worker task**. The filing and ratification procedure is the `plan-session`
+skill's (stage 2, `ratify-staged`). This section and the four after it are the
+canonical statement of the mechanism; the `plan-session` and `schedule` skills
+point here rather than redescribing it.
 
 ## The fleet stays up
 
@@ -33,7 +33,7 @@ files or names one first.
 
 **One scheme for every session kind**: every session is linked to a Linear
 issue, so its worktree, branch and purge read the same whatever the verb. This
-table is the canonical statement; the `plan` skill points here.
+table is the canonical statement; the `plan-session` skill points here.
 
 | Launch              | Worktree    | Branch     | Tier     | Pruned when (startup, `--closed`), and what holds it   |
 | ------------------- | ----------- | ---------- | -------- | ------------------------------------------------------ |
@@ -181,16 +181,16 @@ Like every `issue <n>` launch it is idempotent, so there is no `resume` word.
 
 ## No PR, and why a worktree at all
 
-A plan session has **no PR to open** — the worktree arrives on its
-`eng-<n>` branch (see the table above), as any git worktree must carry one;
-the session simply never commits to or pushes it. A spec file, when one is
-warranted at all, sits **untracked** in the worktree at the **worktree root**,
-never under a repo-shaped path (the `plan` skill → "The deliverable: Linear
-tasks, and optionally a spec file"), as `<issue-number>-<topic>.md` — a bare
-number; the literal token `ENG-` is not part of the filename. `close_session.py`
-admits it in every mode (park, In Review, Done / Canceled) once the issue says
-where the spec lives in Linear: `docs/conventions/fleet-winddown.md` → "The
-stand-down act".
+A plan session has **no PR to open** — the worktree arrives on its `eng-<n>`
+branch (see the table above), as any git worktree must carry one; the session
+simply never commits to or pushes it. A spec file, when one is warranted at all,
+sits **untracked** in the worktree at the **worktree root**, never under a
+repo-shaped path (the `plan-session` skill → "The deliverable: Linear tasks, and
+optionally a spec file"), as `<issue-number>-<topic>.md` — a bare number; the
+literal token `ENG-` is not part of the filename. `close_session.py` admits it
+in every mode (park, In Review, Done / Canceled) once the issue says where the
+spec lives in Linear: `docs/conventions/fleet-winddown.md` → "The stand-down
+act".
 
 **Why a worktree at all, if nothing is committed from it.** So
 the operator can iterate a spec or plan file **in a real editor**
@@ -210,10 +210,10 @@ actually carries it:**
 1. **The state machine keeps the board honest.** **In Progress** while the spec
    is drafted, **In Review** from the filing ask for a session with tasks to
    file (otherwise when the deliverable is handed off), **Done only on the
-   operator's ratification** — never self-marked (`plan` → `closeout.md`).
-   (This also gates pruning, as it does for an *implementation* worktree: per
-   the table above, the worktree is protected while the issue is In Progress or
-   In Review and eligible once it is Done or canceled.)
+   operator's ratification** — never self-marked (`plan-session` →
+   `closeout.md`). (This also gates pruning, as it does for an *implementation*
+   worktree: per the table above, the worktree is protected while the issue is
+   In Progress or In Review and eligible once it is Done or canceled.)
 1. **Durable state reaches Linear BEFORE the handoff**, so the
    worktree's contents are expendable *by construction* at any
    moment the state could lie. This is the half that actually
@@ -228,7 +228,7 @@ the issue state is wrong.
 
 The spec's exit (a design's fold to the curator, a survey's one comment), the
 read-back protocol, the `NEEDS-` markers, `spec_markers.py` and the
-survey-shape rules are the `plan` skill's: "Work shapes", the stage 1
+survey-shape rules are the `plan-session` skill's: "Work shapes", the stage 1
 and stage 2 procedure, and `closeout.md`.
 
 ## The AWS login gate

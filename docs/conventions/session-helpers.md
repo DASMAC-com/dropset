@@ -72,11 +72,9 @@ names both (`linear-automation.md` → "The issue token"), **every
 launchable title carries one**, a task's included, and a session keeps
 its substrate for life (a switch means a fresh worktree) — the
 credit-pinch override is an edit to the token before the first launch.
-`/plan` opens a plan session here: the project's `plan` skill replaces the
-client's built-in command of that name, the launch prompt included, and the
-client's plan mode is reached by its key binding. The retired role word
-`architect` is still read (token, session-id seed, stub skill) under
-`REMOVE-ALIAS(ENG-2989)`.
+A plan session's skill is `plan-session`, so the client's built-in `/plan`
+stays the client's. The retired role word `architect` is still read (token,
+session-id seed, stub skill) under `REMOVE-ALIAS(ENG-2989)`.
 
 `task`, `chore` and `plan` are not typed verbs (no alias, no
 refusal stub), and a reload of the helpers in an open shell drops them

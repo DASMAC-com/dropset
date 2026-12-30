@@ -261,7 +261,7 @@ class TokenWords(unittest.TestCase):
 
     def test_the_plan_skill_and_its_retired_stub_are_where_they_launch(self):
         skills = self.TOOLS.parent / "skills"
-        for name in ("plan", "architect"):  # REMOVE-ALIAS(ENG-2989)
+        for name in ("plan-session", "architect"):  # REMOVE-ALIAS(ENG-2989)
             with self.subTest(skill=name):
                 text = (skills / name / "SKILL.md").read_text(encoding="utf-8")
                 self.assertIn(f"\nname: {name}\n", text)

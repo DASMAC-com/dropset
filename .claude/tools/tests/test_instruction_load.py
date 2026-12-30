@@ -156,12 +156,14 @@ class WholeReadExemption(unittest.TestCase):
             return agg.finish(sm.SUBSTRATE_BEDROCK)["instruction_load"].whole_reads
 
     def test_closeout_file_is_exempt(self):
-        self.assertEqual(self._whole_reads(".claude/skills/plan/closeout.md"), [])
+        self.assertEqual(
+            self._whole_reads(".claude/skills/plan-session/closeout.md"), []
+        )
 
     def test_a_sibling_file_still_counts(self):
         self.assertEqual(
-            self._whole_reads(".claude/skills/plan/other.md"),
-            [".claude/skills/plan/other.md"],
+            self._whole_reads(".claude/skills/plan-session/other.md"),
+            [".claude/skills/plan-session/other.md"],
         )
 
 

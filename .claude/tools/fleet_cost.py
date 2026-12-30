@@ -286,9 +286,9 @@ def issue_of(cwd: str | None) -> str | None:
 # a chore's `issue <n>` types `/chore <n>` in the base checkout — as the transcript
 # records a slash command, or as typed.
 PROMPT_ISSUE_RE = re.compile(
-    r"<command-name>/(?:chore|plan|architect|explore)</command-name>\s*"
+    r"<command-name>/(?:chore|plan-session|architect|explore)</command-name>\s*"
     r"<command-args>\s*(?:ENG-)?(\d+)\b"
-    r"|^/(?:chore|plan|architect|explore)\s+(?:ENG-)?(\d+)\b",
+    r"|^/(?:chore|plan-session|architect|explore)\s+(?:ENG-)?(\d+)\b",
     re.IGNORECASE,
 )
 
@@ -317,7 +317,13 @@ PROMPT_VERB_RE = re.compile(
 # A renamed verb's old prompt, grouped under the verb it became.
 # REMOVE-ALIAS(ENG-2989): the `analyze` entry, with its two regex alternations.
 # REMOVE-ALIAS(ENG-2989): the `architect` entry, with its regex alternations.
-RENAMED_VERBS = {"launch": "audit", "analyze": "audit", "architect": "plan"}
+RENAMED_VERBS = {
+    "launch": "audit",
+    "analyze": "audit",
+    "architect": "plan",
+    # The plan role's skill, whose name is not the role's.
+    "plan-session": "plan",
+}
 
 # The first day `/plan` is no longer the scheduler's old verb: a transcript
 # dated on or after it that types `/plan` is the plan session's (the word moves
@@ -358,7 +364,7 @@ def verb_of_prompt(text: str, day: str | None = None) -> str | None:
 # `PLAN_SCHEDULER_BEFORE` (`renamed_verb`). The retired `explore` verb wrote
 # its prompt out, still matched so its past sessions keep their attribution.
 _SESSION_COMMANDS = (
-    "init-pr|chore|architect|explore|schedule|plan|curate|audit|analyze|launch"
+    "init-pr|chore|plan-session|architect|explore|schedule|plan|curate|audit|analyze|launch"
     "|housekeeping"
 )
 PROMPT_SESSION_VERB_RE = re.compile(

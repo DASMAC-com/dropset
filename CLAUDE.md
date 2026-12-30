@@ -72,20 +72,19 @@ skill and `linear-curator.md` → "The scheduler's proposals".
 
 ### The plan session
 
-`plan` asks whether the thing on the board is the right thing to build: the
-**one read-only advisor verb** (design or survey, set by the issue body),
-launched with **`issue <n>`** on a `[Plan/…]` title. **Its worktree is
-temporary and it is read-only toward the repo: no commits, no PR.** Durable
-state goes to Linear, and anything repo-bound — a ratified spec included — lands
-via a **follow-up worker task**. It makes **no scheduling writes**: it files its
-own tasks on the operator's yes, places only ratified edges, re-prioritizes
-nothing and touches no issue but its own (a spec-tree child appending findings
-to its parent excepted). Its spec loop, spec trees, markers and close: the
-`plan` skill; the worktree mechanism:
-`docs/conventions/plan-sessions-and-gates.md` → "Plan sessions:
-temporary worktree, no PR" on; the spec-tree edge defaults:
-`docs/conventions/linear-filing.md` → "Spec trees: two default edge
-proposals".
+`plan-session` asks whether the thing on the board is the right thing to build:
+the **one read-only advisor verb** (design or survey, set by the issue body),
+launched with **`issue <n>`** on a `[Plan/…]` title. **Its worktree is temporary
+and it is read-only toward the repo: no commits, no PR.** Durable state goes to
+Linear, and anything repo-bound — a ratified spec included — lands via a
+**follow-up worker task**. It makes **no scheduling writes**: it files its own
+tasks on the operator's yes, places only ratified edges, re-prioritizes nothing
+and touches no issue but its own (a spec-tree child appending findings to its
+parent excepted). Its spec loop, spec trees, markers and close: the
+`plan-session` skill; the worktree mechanism:
+`docs/conventions/plan-sessions-and-gates.md` → "Plan sessions: temporary
+worktree, no PR" on; the spec-tree edge defaults:
+`docs/conventions/linear-filing.md` → "Spec trees: two default edge proposals".
 
 ### Structured filing fields
 

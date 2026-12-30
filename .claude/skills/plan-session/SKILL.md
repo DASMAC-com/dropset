@@ -1,10 +1,10 @@
 ---
-name: plan
+name: plan-session
 description: Run a plan session, launched with `issue <n>` on its `[Plan/…]` governing issue — the one read-only advisor verb, whose body sets its shape (design or survey) — is the thing on the board the right thing to build? Bootstraps from the Planning document only. Two reviewed stages: a spec (an optional file the operator edits in place, NEEDS- markers on open items) ending in the task list, with nothing filed before the operator's yes; then the tasks, filed Backlog plus the `Session pending` milestone and ratified per task through the shared `ratify-staged` skill, moving to Todo in one batch after its review pass. Makes no scheduling writes of its own: it files its own tasks, places only the edges the filing yes ratified, and moves its own issue to In Review, then hands conclusions to planning through the Planning document's notes and a direct message. Runs in a temporary worktree but is READ-ONLY toward the repo — no commits, no PR.
 user-invocable: true
 ---
 
-# `plan`
+# `plan-session`
 
 **Deferred tools, loaded in one `ToolSearch` `select:` at entry:**
 `SendMessage`.

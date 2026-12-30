@@ -418,7 +418,7 @@ class WalkTest(unittest.TestCase):
         for tag in ("1651", "eng-1651", "ceo-1651", "exp-1651"):
             cwd = f"/repo/.claude/worktrees/{tag}"
             self.assertEqual(fc.issue_of(cwd), "ENG-1651", tag)
-        self.assertEqual(fc.issue_of_prompt("/plan ENG-1572"), "ENG-1572")
+        self.assertEqual(fc.issue_of_prompt("/plan-session ENG-1572"), "ENG-1572")
         self.assertIsNone(fc.issue_of_prompt("look at the plan"))
 
     def test_stale_transcript_is_skipped_unread(self) -> None:
@@ -1281,6 +1281,7 @@ class ByVerbTest(unittest.TestCase):
             "<command-name>/init-pr</command-name>": "task",
             "/chore 2031": "chore",
             "<command-name>/architect</command-name><command-args>ENG-2358": "plan",
+            "<command-name>/plan-session</command-name>": "plan",
             "/explore 1196": "explore",
             "Bootstrap this explore task from Linear issue ENG-1196. Read": "explore",
             "/schedule anthropic": "schedule",

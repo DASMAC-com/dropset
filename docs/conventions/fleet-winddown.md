@@ -194,7 +194,7 @@ operator and is not terminal. The listing marks each such row `TERMINAL`.
 
 **A parent In Review keeps going to Done.** A parent is a `plan` design,
 or a survey with tasks, whose agreed spec ends in at least one task to file; it
-is In Review from the moment it puts the filing ask (`plan` →
+is In Review from the moment it puts the filing ask (`plan-session` →
 `closeout.md`). On the wind-down message it carries on with whatever is open —
 the filing ask, the filing, the review rounds with their folds, the review pass,
 the batch to Todo, the handoff note, the close ask — and closes on the

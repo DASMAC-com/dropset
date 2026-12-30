@@ -697,7 +697,7 @@ class VerbLaunch(SubstrateHarness):
         result, out = self._launch("_dropset_plan_start 12 anthropic")
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
         # Session, worktree and governing issue all come from the one number.
-        self.assertIn("-n 12 --permission-mode auto -w 12 /plan ENG-12", out)
+        self.assertIn("-n 12 --permission-mode auto -w 12 /plan-session ENG-12", out)
         result, out = self._launch("_dropset_plan_start 12 bedrock", env=self._TOKEN)
         self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
 

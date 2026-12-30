@@ -123,7 +123,7 @@ table.)
   path. Only a **pruned** worktree (with its warning on the plan agent path) or
   a tag nothing resolves (the picker) still opens in the base.
 
-- **There is no `explore` verb** — research is the `plan` skill's survey
+- **There is no `explore` verb** — research is the `plan-session` skill's survey
   shape, chosen by the issue body, and web research takes the
   `[Plan/Anthropic]` token (see `session-helpers.md` → "Substrate: which
   provider a session runs against"). A session launched with no
@@ -418,19 +418,18 @@ table.)
   that it did not matter; a failed judge carries no memory section, and the
   store grows one more day.
 
-- **`issue <n>` on a `[Plan/…]` title** — start **or resume** a
-  **plan** session on the design thread governed by issue `<n>`: the CEO
-  hat, and the complement to `schedule` rather than a variant of it. Same tier
-  and same idempotency, its substrate the token's; the different halves are the
-  briefing (`/plan ENG-<n>`), what it may write — **no scheduling writes**:
-  it files its own tasks and moves its own governing issue to In Review, but
-  places no edge its filing yes did not ratify, re-prioritizes nothing, closes
-  nothing beyond its own rejects and edits no other issue, except that a child
-  design writes its agreed changes into its parent's (or an ancestor's)
-  `# Design spec` section, never that issue's state, title or edges — and
-  **where it runs**, its own temporary worktree `<n>` rather than the base repo
-  (see `plan-sessions-and-gates.md` → "Plan sessions: temporary
-  worktree, no PR").
+- **`issue <n>` on a `[Plan/…]` title** — start **or resume** a **plan** session
+  on the design thread governed by issue `<n>`: the CEO hat, and the complement
+  to `schedule` rather than a variant of it. Same tier and same idempotency, its
+  substrate the token's; the different halves are the briefing
+  (`/plan-session ENG-<n>`), what it may write — **no scheduling writes**: it
+  files its own tasks and moves its own governing issue to In Review, but places
+  no edge its filing yes did not ratify, re-prioritizes nothing, closes nothing
+  beyond its own rejects and edits no other issue, except that a child design
+  writes its agreed changes into its parent's (or an ancestor's) `# Design spec`
+  section, never that issue's state, title or edges — and **where it runs**, its
+  own temporary worktree `<n>` rather than the base repo (see
+  `plan-sessions-and-gates.md` → "Plan sessions: temporary worktree, no PR").
 
   It keys on the **issue, not the date**, which is the one substantive
   difference from `schedule`: a design thread outlives a day, so
