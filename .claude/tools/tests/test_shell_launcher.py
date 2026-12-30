@@ -1996,13 +1996,13 @@ class RoleTierTest(unittest.TestCase):
 
     def test_a_plan_role_on_the_executor_still_reopens_as_a_plan_session(self) -> None:
         got = self.launch(
-            "_dropset_architect_start 999995 anthropic; "
+            "_dropset_plan_start 999995 anthropic; "
             "_dropset_issue_recorded() { return 0; }; "
-            '_dropset_architect_start() { print -r -- "REOPENED $*"; }; '
+            '_dropset_plan_start() { print -r -- "REOPENED $*"; }; '
             "issue 999995",
             **{"tier.plan": "executor"},
         )
-        self.assertIn("999995: architect on anthropic (reopen)", got.stdout)
+        self.assertIn("999995: plan on anthropic (reopen)", got.stdout)
         self.assertIn("REOPENED 999995 anthropic", got.stdout)
         self.assertEqual(self.record("999995.tier"), "advisor")
         self.assertEqual(self.record("999995.ran-tier"), "executor")
@@ -2011,7 +2011,7 @@ class RoleTierTest(unittest.TestCase):
         for role, key in (
             ("task", "tier.task.product"),
             ("chore", "tier.chore"),
-            ("architect", "tier.plan"),
+            ("plan", "tier.plan"),
         ):
             with self.subTest(role=role):
                 # One role's record must not satisfy the next one's assertion.
