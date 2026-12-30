@@ -510,7 +510,9 @@ def append_block(input_dir: Path, settled: list[dict], args: argparse.Namespace)
         return f"no concerns on {name}; nothing appended"
     body = _file(str(Path(manifest["bodies_dir"]) / name))
     stored = body.read_text(encoding="utf-8")
-    if CONCERN_HEADING in stored.splitlines():
+    # A brief may quote the heading inside a code fence; that is not a block.
+    title = CONCERN_HEADING.lstrip("# ")
+    if any(t == title for _, _, t in read_result.iter_headings(stored.splitlines())):
         raise ReviewError(f"{body} already carries a concern block")
     body.write_text(f"{stored.rstrip()}\n\n{text}", encoding="utf-8")
     return text if args.full else f"appended to {body}"

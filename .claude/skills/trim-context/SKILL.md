@@ -292,10 +292,10 @@ python3 .claude/tools/filed_review.py render --input <scratch>/review-<n> \
 
 - **Leave a brief unfiled only when you and the reviewer agree** it should
   not exist: a duplicate of a board issue, named by number, or one the code
-  already satisfies. Move its file out of the directory and give the curator
-  the reason. A brief carrying a leftover the operator asked for is always
-  filed, with this at the end of its body (only the bullet when a block is
-  already there):
+  already satisfies. Move its file out of the directory, file it nowhere, and
+  give the curator the reason. A brief carrying a leftover the operator asked
+  for is always filed, with this at the end of its body (only the bullet when
+  a block is already there):
 
   ```markdown
   ## Reviewer concerns
@@ -325,7 +325,7 @@ session account: the three sub-agents' token counts and their dollars.
 
 A part folded into an existing issue (step 4) and step 7's rejections do
 not run the pass. Then file exactly the paths the compose summary named,
-never a glob of the directory:
+less any you moved out, never a glob of the directory:
 
 ```sh
 python3 .claude/tools/linear_issue.py create --title 'Claude: <theme>' \

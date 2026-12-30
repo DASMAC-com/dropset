@@ -277,6 +277,13 @@ class PassTest(Fixture):
         self.assertIn("not --changes", self.append("--changes")[1])
         self.assertIn("not a reviewed body", self.append("--body", "edges.md")[1])
 
+    def test_append_takes_a_body_that_only_quotes_the_heading(self):
+        self.settle()
+        body = self.root / "bodies" / "a.md"
+        body.write_text("```md\n## Reviewer concerns\n```\n")
+        self.assertEqual(self.append("--body", "a.md")[0], 0)
+        self.assertIn("size is too small", body.read_text())
+
     def test_edges_block_renders_on_its_own(self):
         manifest = {
             "bodies_dir": str(self.root / "bodies"),

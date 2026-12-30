@@ -158,17 +158,20 @@ A filing with nobody to ask runs a review pass first (the `review-filed`
 skill, from `linear-task` and `trim-context`). What the pass cannot settle
 travels on the new Backlog issue under `## Reviewer concerns`, whose first
 line says it is a reviewer's record for the operator and that the task agent
-does not act on it. Each entry has three parts: the finding, its evidence line
-and the session's answer. A pass that did not complete says that instead.
+does not act on it. Each rendered entry has three parts: the finding, its
+evidence line and the session's answer, with the proposed replacement when
+there is one. A pass that did not complete, or a brief both would drop, gets a
+hand-written line instead.
 
-**The author never edits the block.** The curator's ask prints it in that
-task's checkbox, cut to fit with a pointer to the body, and the operator
-answers it there: a tick sends the task to Todo as written, a comment holds it
-as usual. There is no second gate.
+**The author never changes a reviewer's entry.** The curator's ask prints the
+block in that task's checkbox, cut to fit with a pointer to the body, and the
+operator answers it there: a tick sends the task to Todo as written, a comment
+holds it as usual. There is no second gate. Text added to such a body later
+goes in under its own heading, so it never reads as part of the block.
 
-Three filing paths run no pass: a part folded into an existing issue, a
-duplicate's amend, and the auditor's direct creates (`audit`'s own, and
-`trim-context`'s recorded rejections).
+Only those two call sites run the pass. A part folded into an existing issue,
+a duplicate's amend and every other `create` do not, the auditor's direct ones
+(`audit`'s own, `trim-context`'s recorded rejections) included.
 
 ## Dependency bump tasks
 

@@ -253,6 +253,7 @@ from typing import TextIO
 import board_batch
 import issue_title
 import machine_load
+import read_result
 import session_dispatch
 import verb_check
 from issue_title import TOKEN_SUBSTRATES, TOKEN_VERBS, is_discussion
@@ -1125,28 +1126,44 @@ def _title_key(issue: dict) -> tuple:
     return primary, case, _number(issue)
 
 
-# A body's concern block: its heading, at whatever depth, to the next heading.
-CONCERN_HEAD = re.compile(r"#{1,6}\s+Reviewer concerns\s*$")
-NEXT_HEAD = re.compile(r"#{1,2}\s")
-# What the ask shows of one block before it points at the body.
+CONCERN_TITLE = "Reviewer concerns"
+# A line that can continue a block: indented, a list item or a quote.
+BLOCK_LINE = re.compile(r"\s|[-*>]")
+# What the ask shows of a body's blocks before it points at the body.
 CONCERN_CHARS = 900
 
 
+def concern_lines(body: str) -> list[str]:
+    """The lines of every concern block in ``body``, a quoted heading inside a
+    code fence aside. A block opens with one plain paragraph line (the notice)
+    and ends at the next heading, or at a later unindented paragraph: text
+    added to the body afterwards is not the reviewer's."""
+    lines = body.splitlines()
+    heads = list(read_result.iter_headings(lines))
+    kept: list[str] = []
+    for n, (start, _, title) in enumerate(heads):
+        if title != CONCERN_TITLE:
+            continue
+        end = heads[n + 1][0] if n + 1 < len(heads) else len(lines)
+        opened = False
+        for line in lines[start + 1 : end]:
+            if opened and line and not BLOCK_LINE.match(line):
+                break
+            opened = opened or bool(line.strip())
+            kept.append(line)
+    return kept
+
+
 def concern_note(issue: dict) -> str:
-    """``issue``'s ``Reviewer concerns`` block flattened to one line for its
+    """``issue``'s ``Reviewer concerns`` blocks flattened to one line for its
     checkbox description, cut with a pointer to the body when long; empty when
     the body carries none. The operator ticks from the question, so a block
     only printed beside it would not be seen."""
-    lines = (issue.get("description") or "").splitlines()
-    start = next((n for n, line in enumerate(lines) if CONCERN_HEAD.match(line)), None)
-    if start is None:
-        return ""
-    kept = []
-    for line in lines[start + 1 :]:
-        if NEXT_HEAD.match(line):
-            break
-        # Quote and list markers, which Linear may rewrite from `-` to `*`.
-        kept.append(re.sub(r"^\s*(?:(?:>|[-*]\s)\s*)*", "", line))
+    # Quote and list markers go; Linear may rewrite a `-` item to `*`.
+    kept = [
+        re.sub(r"^\s*(?:(?:>|[-*]\s)\s*)*", "", line)
+        for line in concern_lines(issue.get("description") or "")
+    ]
     text = " ".join(" ".join(kept).split())
     if len(text) > CONCERN_CHARS:
         pointer = f" … (cut; the rest is in {issue['identifier']}'s body)"

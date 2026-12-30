@@ -211,6 +211,8 @@ Kill candidates:
 - ENG-### — <evidence>
 Merge candidates:
 - ENG-### + ENG-### — <evidence>
+Review pass:
+- <record path> — <taste changes made and briefs left unfiled, or none>
 ```
 
 The curator's first ask shows the two candidate lists as

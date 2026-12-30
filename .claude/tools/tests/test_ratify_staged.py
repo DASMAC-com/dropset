@@ -353,6 +353,35 @@ class ConcernAskTests(_RunBase):
         self.assertNotIn("not part of it", note)
         self.assertNotIn("Reviewer concerns", found["ENG-2"])
 
+    def test_a_fenced_quote_is_no_block_and_later_text_is_not_in_one(self):
+        quoted = "```md\n## Reviewer concerns\n\nan example\n```\n\n"
+        appended = "\n\nA later addition with no heading."
+        body = quoted + self.BLOCK.split("## After")[0].rstrip() + appended
+        found = self.options(_issue(1, description=body), _issue(2))
+        self.assertIn("the size is wrong", found["ENG-1"])
+        self.assertNotIn("an example", found["ENG-1"])
+        self.assertNotIn("later addition", found["ENG-1"])
+
+    def test_the_operator_item_carries_its_block(self):
+        item = _issue(9, milestone=None, state="Todo", description=self.BLOCK)
+        item["title"] = "[Operator] Rotate the key"
+        fake = FakeLinear([item])
+        _, out = self._run(fake, ["ask", "--pool", "inbox", "--operator", "ENG-9"])
+        self.assertIn("the size is wrong", out)
+
+    def test_a_tier_retoken_reads_the_body_for_its_rationale(self):
+        item = _issue(1, description="**Tier**: helper. A small task.")
+        item["title"] = "[Task/Bedrock] Do it"
+        fake = FakeLinear([item])
+        argv = ["retoken", "--ids", "ENG-1", "--tier", "helper", "--dry-run"]
+        code, out = self._run(fake, argv)
+        self.assertEqual(code, 0, out)
+        proposal = {"retoken": {"ids": ["ENG-1"], "tier": "helper"}, "reason": "r"}
+        argv = ["ask", "--pool", "inbox", "--proposals", json.dumps([proposal])]
+        item["projectMilestone"] = None
+        _, out = self._run(fake, argv + ["--ids", "ENG-1"])
+        self.assertIn("A small task.", out)
+
     def test_a_long_block_is_cut_with_a_pointer_to_the_body(self):
         body = "## Reviewer concerns\n\n" + "word " * 400
         found = self.options(_issue(1, description=body), _issue(2))
