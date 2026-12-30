@@ -122,7 +122,7 @@ the one change guaranteed to cost a full cold rebuild across every job.
 
 Rust work is cached in up to four layers, each expected to hit in the jobs
 that use it. `test-postgres` uses only the first, restoring the `test` job's
-entry:
+entry; `admin-localnet` uses that and the Solana toolchain cache:
 
 - **`Swatinem/rust-cache`**, scoped per `shared-key` — the registry plus
   dependency build artifacts. Workspace crates are deliberately pruned.
@@ -226,14 +226,14 @@ until the next scheduled run, so it is not used.
 
 ### One shared key for the Rust caches
 
-The `sdk` job, the rustdoc leg of `lint-rust` and the test jobs all name one
-cache key, the test jobs' `rust-test` one. That input **replaces** rust-cache's
-automatic job-id component, so jobs naming the same key resolve to the same
-entry instead of each storing a near-identical copy. The key names no runner
-image, so it is safe only while every job sharing it lands on the same image:
-a reader on an older Ubuntu release than the writer's would restore
-build-script and proc-macro binaries linked against a newer glibc, which fail
-to load. Keep every sharer on one `runs-on` label, and know that even one
+The `sdk` job, the rustdoc leg of `lint-rust`, `admin-localnet` and the test
+jobs all name one cache key, the test jobs' `rust-test` one. That input
+**replaces** rust-cache's automatic job-id component, so jobs naming the same
+key resolve to the same entry instead of each storing a near-identical copy. The
+key names no runner image, so it is safe only while every job sharing it lands
+on the same image: a reader on an older Ubuntu release than the writer's would
+restore build-script and proc-macro binaries linked against a newer glibc, which
+fail to load. Keep every sharer on one `runs-on` label, and know that even one
 label can span two images while GitHub rolls `ubuntu-latest` forward.
 
 Only the `test` job **writes** that entry, and only on a push to main (see
@@ -277,11 +277,11 @@ longer saved.
 
 ### The visibility guard
 
-Every Rust test job that compiles ends with a `Cache effectiveness summary`
+Each of the three program test jobs ends with a `Cache effectiveness summary`
 step writing `sccache --show-stats` into the run summary, fenced so the
 column-aligned table survives Markdown rendering. All three also report their
 SBF cache hit flag and key, so a wrong restore can be read from the run.
-`test-postgres` runs without sccache, so it has no such step.
+`test-postgres` and `admin-localnet` run without sccache, so they have none.
 The step runs on failure but not on cancellation, and it is
 `continue-on-error` — a visibility guard must never be the thing that reds
 an otherwise-green job. The point is that a regression to cold compiles

@@ -24,9 +24,9 @@ Required, all kept as they are (13):
 
 Not required, all kept not required (7):
 
-- `Admin localnet tests`: starts only for PRs that touch the admin tool, the
-  program or the SDK it is built on; it runs the admin tests on a local
-  validator at CI's Agave pin.
+- `Admin localnet tests`: starts only for PRs that touch its paths (the admin
+  tool, the program, the SDK crates and their toolchain); it runs the admin
+  tests on a local validator at CI's Agave pin.
 - `Token icon upstream audit`: advisory by three layers (not in the ruleset,
   no `merge_group` trigger, and its audit path exits 0).
 - `Explorer image`: starts only for PRs that touch it; the explorer is used

@@ -5,7 +5,8 @@
 #
 # Not a required check: it starts only for a PR that touches the paths below,
 # and never in the merge queue (docs/conventions/ci-checks.md, "The rule for a
-# non-required check").
+# non-required check"). The paths are the inputs of the admin crate and of the
+# program build, save Cargo.lock and the root Makefile, which change often.
 concurrency:
   # A newer PR-head run cancels the stale one; any other event takes a group
   # of its own (docs/conventions/github-actions.md, "Required status checks").
@@ -63,11 +64,18 @@ name: 'Admin localnet'
     paths:
     - '.github/actions/install-toolchain/**'
     - '.github/workflows/admin-localnet.yml'
+    - 'Anchor.toml'
+    - 'Cargo.toml'
     - 'admin/**'
+    - 'keys/AAAA.json'
+    - 'programs/cpi-caller/**'
     - 'programs/dropset/Cargo.toml'
+    - 'programs/dropset/build.rs'
     - 'programs/dropset/program.mk'
+    - 'programs/dropset/release/sbf_build.py'
     - 'programs/dropset/src/**'
     - 'rust-toolchain.toml'
+    - 'sdk/interface/**'
     - 'sdk/math-core/**'
     - 'sdk/rs/**'
     - 'util/**'
@@ -77,11 +85,18 @@ name: 'Admin localnet'
     paths:
     - '.github/actions/install-toolchain/**'
     - '.github/workflows/admin-localnet.yml'
+    - 'Anchor.toml'
+    - 'Cargo.toml'
     - 'admin/**'
+    - 'keys/AAAA.json'
+    - 'programs/cpi-caller/**'
     - 'programs/dropset/Cargo.toml'
+    - 'programs/dropset/build.rs'
     - 'programs/dropset/program.mk'
+    - 'programs/dropset/release/sbf_build.py'
     - 'programs/dropset/src/**'
     - 'rust-toolchain.toml'
+    - 'sdk/interface/**'
     - 'sdk/math-core/**'
     - 'sdk/rs/**'
     - 'util/**'

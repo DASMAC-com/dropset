@@ -222,11 +222,11 @@ jobs:
     # build artifacts in target/ (workspace crates are pruned), and re-saves
     # whenever the lockfile/toolchain change — so the cache never freezes at a
     # first-run snapshot and the restored target/ stays small. This key is
-    # shared by six jobs — the four here, lint's rustdoc leg and sdk — so they
-    # hold one dep-artifact entry between them instead of each saving a full
-    # multi-GB target/.
+    # shared by the four jobs here, lint's rustdoc leg, sdk and admin-localnet,
+    # so they hold one dep-artifact entry between them instead of each saving a
+    # full multi-GB target/.
     #
-    # This job is the entry's only writer; the other five are restore-only. It
+    # This job is the entry's only writer; the others are restore-only. It
     # builds the whole workspace, so its dependency set is the widest, and it
     # is also the slowest: with a second writer the first to finish wins the
     # key, and every later run restores that job's thinner set and rebuilds
