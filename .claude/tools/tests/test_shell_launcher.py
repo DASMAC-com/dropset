@@ -1928,22 +1928,28 @@ class RoleTierTest(unittest.TestCase):
     def test_each_role_resolves_from_its_own_key(self) -> None:
         boards = ("curate", "schedule", "audit")
         env = {f"substrate.{role}": "anthropic" for role in boards}
-        for key, call in (
-            ("tier.chore", "_dropset_role_tier chore"),
-            ("tier.plan", "_dropset_role_tier plan"),
-            ("tier.task.product", "_dropset_task_tier_pick bedrock"),
+        # Each row sets a tier its role would not fall back to, so an ignored
+        # key shows.
+        for key, call, tier in (
+            ("tier.chore", "_dropset_role_tier chore", "executor"),
+            ("tier.plan", "_dropset_role_tier plan", "helper"),
+            ("tier.task.product", "_dropset_task_tier_pick bedrock", "helper"),
             (
                 "tier.task.claude",
                 "_dropset_launch_claude=yes; _dropset_task_tier_pick bedrock",
+                "helper",
             ),
-            *((f"tier.{role}", f"_dropset_board_pick {role}") for role in boards),
+            *(
+                (f"tier.{role}", f"_dropset_board_pick {role}", "helper")
+                for role in boards
+            ),
         ):
             with self.subTest(key=key):
                 # Every other board key holds a different tier, so a role
                 # reading a neighbor's key shows.
                 others = {f"tier.{role}": "advisor" for role in boards}
-                got = self.launch(call, **{**env, **others, key: "helper"})
-                self.assertEqual(got.stdout.split("--after--")[0].split()[0], "helper")
+                got = self.launch(call, **{**env, **others, key: tier})
+                self.assertEqual(got.stdout.split("--after--")[0].split()[0], tier)
 
     def test_a_plan_role_on_the_executor_still_reopens_as_a_plan_session(self) -> None:
         got = self.launch(
@@ -1965,6 +1971,8 @@ class RoleTierTest(unittest.TestCase):
             ("architect", "tier.plan"),
         ):
             with self.subTest(role=role):
+                # One role's record must not satisfy the next one's assertion.
+                Path(self.state, "999995.ran-tier").unlink(missing_ok=True)
                 self.launch(
                     f"_dropset_{role}_start 999995 anthropic", **{key: "executor"}
                 )

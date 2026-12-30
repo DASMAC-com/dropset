@@ -25,6 +25,7 @@ class MarkerNameTests(unittest.TestCase):
             "2410.class",
             "2410.tier",
             "2410.task-tier",
+            "2410.ran-tier",
             "2410.token",
             "2410.claude",
             "2410.servers",
