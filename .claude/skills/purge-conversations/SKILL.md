@@ -96,8 +96,9 @@ The rest of `.claude/session-substrate/` is five more groups,
 each failing toward keeping (`substrate_purge.py` holds the
 rules):
 
-- **launch markers** (`<n>`, `<n>.class`, `<n>.tier`,
-  `<n>.token`, `<n>.claude`, legacy `eng-<n>`), all of a number's together,
+- **launch markers** (`<n>`, `<n>.class`, `<n>.tier`, `<n>.task-tier`,
+  `<n>.ran-tier`, `<n>.token`, `<n>.claude`, `<n>.estimate`, `<n>.servers`,
+  legacy `eng-<n>`), all of a number's together,
   only for an issue passed in `--resolved-issues` (the startup
   pass reads Linear for it; none passed keeps every marker),
   with no worktree and nothing written for 14 days: the cost

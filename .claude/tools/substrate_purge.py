@@ -10,8 +10,8 @@ false keep costs a few bytes, a false delete can reopen a paused session on
 the wrong substrate or tier, or orphan a cost row.
 
 * **Launch markers** — ``<n>``, ``<n>.class``, ``<n>.tier``,
-  ``<n>.task-tier``, ``<n>.token``, ``<n>.claude``, ``<n>.estimate``,
-  ``<n>.servers`` (the launcher in ``.claude/shell/init.zsh``), the number's
+  ``<n>.task-tier``, ``<n>.ran-tier``, ``<n>.token``, ``<n>.claude``,
+  ``<n>.estimate``, ``<n>.servers`` (the launcher in ``.claude/shell/init.zsh``), the number's
   MCP set file (``mcp/<n>.json``), and the legacy
   ``eng-<n>`` the launcher still reads when ``<n>`` is absent. All of a
   number's files go
@@ -66,6 +66,7 @@ MARKER_SUFFIXES = (
     ".class",
     ".tier",
     ".task-tier",
+    ".ran-tier",
     ".token",
     ".claude",
     ".estimate",
@@ -73,7 +74,8 @@ MARKER_SUFFIXES = (
 )
 _MARKER_RE = re.compile(
     r"(?:eng-(\d+)(?:\.servers)?"
-    r"|(\d+)(\.class|\.tier|\.task-tier|\.token|\.claude|\.estimate|\.servers)?)"
+    r"|(\d+)(\.class|\.tier|\.task-tier|\.ran-tier|\.token|\.claude|\.estimate"
+    r"|\.servers)?)"
 )
 #: The launcher's per-launch MCP set files (`mcp_server_set.py write`): one
 #: `<n>.json` per launch key, in this subdirectory, going with the number's

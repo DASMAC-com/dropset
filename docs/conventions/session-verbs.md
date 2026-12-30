@@ -181,9 +181,9 @@ table.)
 
   - **The model.** Scheduler sessions run the `tier.schedule` tier (advisor
     today) deliberately — fidelity over tokens — pinned on create and resume
-    alike, and refused before launch when the tier does not resolve. Skill
-    frontmatter (`model: fable` on the `schedule` skill) covers only a
-    mid-session `/schedule`.
+    alike, and refused before launch when the tier does not resolve. No skill
+    frontmatter names a model: the dev config is the one place a tier is set,
+    and a mid-session `/schedule` runs the session's own model.
 
   - **The directory.** A scheduler session touches the board, not a
     branch, so it must run in the base repo. `schedule` `cd`s there
