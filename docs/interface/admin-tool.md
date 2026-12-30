@@ -142,4 +142,5 @@ vault.
 validator with the program preloaded, signed through a throwaway `ssh-agent`.
 `make admin-rent-test` checks there that every create funds its account to
 exactly the rent minimum. CI runs both in the `Admin localnet` workflow, for a
-change to the admin tool, the program, the SDK crates or their toolchain.
+change to the admin tool, the program, the SDK or `util` crates, or their
+toolchain.
