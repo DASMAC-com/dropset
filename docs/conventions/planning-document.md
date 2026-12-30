@@ -126,12 +126,12 @@ shows each section against its own limit).
 
 A launch's context has four homes, set by who needs it and how long.
 
-| Who                   | How long            | Home                                                                 |
-| --------------------- | ------------------- | -------------------------------------------------------------------- |
-| every agent of a role | for good            | the repo: project instructions, the role's skill, the standing lines |
-| every agent of a role | until a task merges | a provisional ruling in the Planning document                        |
-| one issue             | the issue's life    | the issue's brief                                                    |
-| one launch            | that day            | a kick-off line: sequencing or board state only                      |
+| Who                   | How long            | Home                                                |
+| --------------------- | ------------------- | --------------------------------------------------- |
+| every agent of a role | for good            | the repo: project instructions and the role's skill |
+| every agent of a role | until a task merges | a provisional ruling in the Planning document       |
+| one issue             | the issue's life    | the issue's brief                                   |
+| one launch            | that day            | a kick-off line: sequencing or board state only     |
 
 - **The dispatch records the kick-off**: `session_dispatch.py` appends an
   issue's kick-off to its body under a dated `## Kick-off inputs` heading
