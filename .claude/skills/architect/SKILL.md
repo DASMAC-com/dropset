@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Run a plan session, launched with `issue <n>` on its `[Architect/…]` governing issue — the one read-only advisor verb, whose body sets its shape (design or survey) — is the thing on the board the right thing to build? Bootstraps from the Planning document only. Two reviewed stages: a spec (an optional file the operator edits in place, NEEDS- markers on open items) ending in the task list, with nothing filed before the operator's yes; then the tasks, filed Backlog plus the `Session pending` milestone and ratified per task through the shared `ratify-staged` skill, moving to Todo in one batch on the operator's final yes. Makes no scheduling writes of its own: it files its own tasks, places only the edges the filing yes ratified, and moves its own issue to In Review, then hands conclusions to planning through the Planning document's notes and a direct message. Runs in a temporary worktree but is READ-ONLY toward the repo — no commits, no PR.
+description: Run a plan session, launched with `issue <n>` on its `[Architect/…]` governing issue — the one read-only advisor verb, whose body sets its shape (design or survey) — is the thing on the board the right thing to build? Bootstraps from the Planning document only. Two reviewed stages: a spec (an optional file the operator edits in place, NEEDS- markers on open items) ending in the task list, with nothing filed before the operator's yes; then the tasks, filed Backlog plus the `Session pending` milestone and ratified per task through the shared `ratify-staged` skill, moving to Todo in one batch after its review pass. Makes no scheduling writes of its own: it files its own tasks, places only the edges the filing yes ratified, and moves its own issue to In Review, then hands conclusions to planning through the Planning document's notes and a direct message. Runs in a temporary worktree but is READ-ONLY toward the repo — no commits, no PR.
 user-invocable: true
 ---
 
@@ -427,9 +427,10 @@ proposed edges with the curator (`linear-filing.md` → "Proposals and
 human-placed edges"); a task that adds a Postgres test is written to
 `ci-checks.md` → "What each place proves about Postgres". Then the filing
 ask with the proposed edges, the filing into `Session pending`, the
-checkbox review rounds, the one batch to Todo and the close gate.
-A no to the filing ask returns to stage 1. (A survey's empty list
-skips this stage; see "Work shapes".)
+checkbox review rounds, the review pass (`ratify-staged` → "The review
+pass"), the one batch to Todo and the close gate. A no to the filing ask
+returns to stage 1. (A survey's empty list skips this stage; see "Work
+shapes".)
 
 **A session that cannot reach the operator parks** at In Progress
 before the filing ask, In Review after it, the spec written to the

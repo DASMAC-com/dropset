@@ -1438,7 +1438,9 @@ def create_many(
     return filed
 
 
-def read_body(api_key: str, identifier: str, out: str) -> str:
+def read_body(
+    api_key: str, identifier: str, out: str, *, title_line: bool = False
+) -> str:
     """Write an issue's body to ``out`` and return one size-only line.
 
     Delegates to ``linear_patch.py read`` so there is one reader: this is the
@@ -1446,7 +1448,7 @@ def read_body(api_key: str, identifier: str, out: str) -> str:
     discovery cost several turns of help screens.
     """
     try:
-        return linear_patch.cmd_read(api_key, identifier, out)
+        return linear_patch.cmd_read(api_key, identifier, out, title_line=title_line)
     except linear_patch.LinearPatchError as exc:
         raise LinearIssueError(str(exc)) from exc
 
@@ -1542,6 +1544,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     read_cmd.add_argument("identifier", nargs="?", help="ENG-### identifier")
     read_cmd.add_argument("--id", default=None, help="ENG-### (or positional)")
     read_cmd.add_argument("--out", required=True, help="file to write the body into")
+    read_cmd.add_argument(
+        "--title-line",
+        action="store_true",
+        help="open the file with a 'title: <title>' line and a blank line",
+    )
 
     comments_cmd = subs.add_parser(
         "comments",
@@ -1700,7 +1707,8 @@ def run(argv: list[str]) -> int:
     if args.command == "read":
         if (args.identifier is None) == (args.id is None):
             raise LinearIssueError("read takes the identifier once: positional or --id")
-        print(read_body(api_key, args.identifier or args.id, args.out))
+        identifier = args.identifier or args.id
+        print(read_body(api_key, identifier, args.out, title_line=args.title_line))
         return 0
 
     if args.command == "comments":

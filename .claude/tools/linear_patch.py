@@ -78,7 +78,7 @@ ISSUE_MENTION_RE = re.compile(r"\bENG-\d+\b")
 
 _BODY_QUERY = """
 query IssueBody($id: String!) {
-  issue(id: $id) { id identifier url description team { id } state { name } }
+  issue(id: $id) { id identifier title url description team { id } state { name } }
 }
 """
 
@@ -89,7 +89,7 @@ query IssueBody($id: String!) {
 _READ_QUERY = """
 query IssueRead($id: String!, $first: Int!) {
   issue(id: $id) {
-    id identifier description
+    id identifier title description
     parent { identifier title }
     children(first: $first) { nodes { identifier title } pageInfo { hasNextPage } }
   }
@@ -400,9 +400,18 @@ def _fetch_for_read(api_key: str, identifier: str) -> dict:
     return issue
 
 
-def cmd_read(api_key: str, identifier: str, out: str) -> str:
+def cmd_read(
+    api_key: str, identifier: str, out: str, *, title_line: bool = False
+) -> str:
     issue = _fetch_for_read(api_key, identifier)
     body = issue.get("description") or ""
+    text = body
+    if title_line:
+        # The header a `--body-dir` file opens with, for a reader of the files.
+        title = " ".join(str(issue.get("title") or "").split())
+        if not title:
+            raise LinearPatchError(f"{identifier} came back with no title")
+        text = f"title: {title}\n\n{body}"
     try:
         # 0o600, for the same reason `show_at_ref.py` and `tree_fingerprint.py`
         # do it: this writes an issue body — the very payload this tool exists
@@ -412,7 +421,7 @@ def cmd_read(api_key: str, identifier: str, out: str) -> str:
         os.makedirs(os.path.dirname(out) or ".", mode=0o700, exist_ok=True)
         fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(body)
+            handle.write(text)
     except OSError as exc:
         raise LinearPatchError(f"cannot write {out}: {exc}") from exc
     # Size only. Printing the body here would reintroduce exactly the echo this

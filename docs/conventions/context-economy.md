@@ -231,6 +231,15 @@ append two blocks; a consumer sums the dollars and takes the last
 changed-lines row, a running total. `fleet_cost.py reconcile` is the
 bill-side check.
 
+### The cost of a filed-text review pass
+
+A plan session runs one review pass over what it filed (`ratify-staged` →
+"The review pass"). The estimate is **three sub-agents, each taking less
+input than one PR review lens**. No tool prices one pass, so each session
+records the three token counts in its session account, and no dollar
+figure. **The measured figure replaces this estimate after the first three
+passes.**
+
 ### The ratified cost posture
 
 Three rulings, recorded here so they are not re-litigated per session:

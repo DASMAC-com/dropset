@@ -196,11 +196,11 @@ operator and is not terminal. The listing marks each such row `TERMINAL`.
 or a survey with tasks, whose agreed spec ends in at least one task to file; it
 is In Review from the moment it puts the filing ask (`architect` →
 `closeout.md`). On the wind-down message it carries on with whatever is open —
-the filing ask, the filing, the review rounds with their folds, the batch to
-Todo, the handoff note, the close ask — and closes on the operator's Done that
-night. It starts nothing else. It stands down by park at In Review only when the
-operator does not answer an ask; on a no to the filing ask it is In Progress
-again and pauses. There is no time limit.
+the filing ask, the filing, the review rounds with their folds, the review pass,
+the batch to Todo, the handoff note, the close ask — and closes on the
+operator's Done that night. It starts nothing else. It stands down by park at In
+Review only when the operator does not answer an ask; on a no to the filing ask
+it is In Progress again and pauses. There is no time limit.
 
 The reason: such a session is normally a few turns from its end,
 and a parked one is reopened at the next start on a cold cache to
