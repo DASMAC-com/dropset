@@ -182,8 +182,8 @@ or not, the ledger's hash, the last read, the replies not yet shown):
   answers a thread and leaves it open (a point pending); ``mark`` adds each
   read discussion and each holding one, and ``ask`` carries the latter as a flagged review item
   (its own question when the checklist is full, alone with no task);
-  ``unmark`` on it clears the replies shown, never its mark (nor does
-  ``unmark --all``).
+  ``review --read <ids>`` names the ticked ones and clears the replies the
+  last ask showed, never the mark.
 
 ``resolve`` keeps a reply whose resolve failed, with its text's hash, so the
 re-run resolves by it and never replies twice. A reply in the discussion
@@ -1641,13 +1641,13 @@ def record_reply(ident: str, on: str, reply: str, reply_id: str) -> None:
 
 def clear_replies(idents: list[str]) -> None:
     """The operator's tick: the replies the last ask showed are read; one
-    recorded after that ask stays for the next."""
+    recorded after that ask stays for the next, on a re-run too."""
     store = read_json_store(DISCUSSION_STORE)
     touched = False
     for ident in idents:
         entry = store.get(ident) or {}
         replies = entry.get("replies") or []
-        shown = entry.pop("shown", len(replies))
+        shown = entry.pop("shown", 0)
         if replies:
             entry["replies"] = replies[shown:]
             touched = True
@@ -2030,6 +2030,9 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "call's questions as one compact line",
     )
     review = sub.add_parser("review", help="approved or held, per ticked task")
+    review.add_argument(
+        "--read", nargs="+", default=[], help="discussions whose item was ticked"
+    )
     approve = sub.add_parser("approve", help="the one batch write at the end")
     approve.add_argument("--cancel", nargs="+", default=[])
     approve.add_argument(
@@ -2233,10 +2236,6 @@ def run_mark(args: argparse.Namespace, key: str, project: str) -> int:
         issues = resolve_all(key, project, parse_ids(list(args.ids) + talk))
     else:
         issues = resolve_all(key, project, parse_ids(args.ids))
-    if args.cmd == "unmark" and not args.all and not args.dry_run:
-        # The operator's tick on the flagged item: the replies shown are read.
-        # Never on the --all sweep, which would drop replies no one read.
-        clear_replies([i["identifier"] for i in issues if is_discussion(i["title"])])
     if args.cmd == "mark":
         updates, skipped = plan_mark(
             issues, milestone_id(key, project, CURATOR_MILESTONE), set(talk)
@@ -2449,7 +2448,7 @@ def run(argv: list[str]) -> int:
             with open(args.out, "w", encoding="utf-8") as handle:
                 handle.write(json.dumps(payload, indent=2) + "\n")
             print(f"WROTE {args.out} | {len(staged)} task(s)", end="")
-            # A ticked label read back to its id: `unmark --ids` takes the id.
+            # A ticked label read back to its id: `review --read` takes the id.
             talk = ", ".join(f"{o['label']} = {discussion_id(o)}" for o in flagged)
             print(f", discussion {talk}" if flagged else "", end="")
             print(f", operator {operator['label']}" if operator else "", end="")
@@ -2465,6 +2464,9 @@ def run(argv: list[str]) -> int:
         return 0
 
     if args.cmd == "review":
+        if args.read and pool != "inbox":
+            raise RatifyError("--read is the discussion's tick: pass --pool inbox")
+        ticked = parse_ids(args.read) if args.read else []
         issues = named()
         if parent is not None:
             # A parent names the whole set, already-moved tasks included; only
@@ -2472,7 +2474,13 @@ def run(argv: list[str]) -> int:
             issues = [i for i in issues if in_pool(i, pool)] or issues
         read: list[str] = []
         lines, _ = review_lines(key, issues, pool, read)
+        unread = [i for i in ticked if i not in read]
+        if unread:
+            raise RatifyError(
+                f"--read names no open discussion among --ids: {', '.join(unread)}"
+            )
         print("\n".join(lines))
+        clear_replies(ticked)
         if read:
             store = read_json_store(DISCUSSION_STORE)
             for ident in read:
