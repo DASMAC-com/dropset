@@ -237,7 +237,7 @@ file:
 ```sh
 python3 .claude/tools/trim_levers.py compose \
   --parts-file <scratch>/parts.md \
-  --groups-file <scratch>/groups.json --out-dir <scratch>/tasks
+  --groups-file <scratch>/groups.json --out-dir <scratch>/filing-<n>
 ```
 
 It numbers each batch's parts from 1, demotes their headings, writes
@@ -249,12 +249,87 @@ refuses it: `**Part estimate**: ~<n> changed lines, ~<t> in tests`. A
 batch over five parts is an advisory, not a refusal. Order parts, and
 batches, turns-eliminated first.
 
-**6. File each batch** — exactly the paths the compose summary named,
-never a glob of the directory (it flags a stale file left there):
+**6. Review the batches, then file each one.** The compose directory is the
+pass's input.
+
+<!-- render:begin review-filed-call -->
+
+**Run one review pass over the whole directory** before anything is filed.
+It asks the operator nothing. Invoke the `review-filed` skill over
+`<scratch>/filing-<n>`, whose compose step for this site is, whole:
+
+```sh
+python3 .claude/tools/filed_review.py compose \
+  --bodies <scratch>/filing-<n> --out <scratch>/review-<n>
+```
+
+Add `--grep-tool` only when this session has the Grep tool. `<n>` numbers
+the pass in this session, so both directories are new and empty. This site
+passes no `--spec` and no `--edges`, so no finding is about either. A
+caller that passes one renders that text's findings on their own and sends
+the block in its curator message, since no task body is theirs:
+
+```sh
+python3 .claude/tools/filed_review.py render --input <scratch>/review-<n> \
+  --body edges.md --out <scratch>/edges-concerns.md
+```
+
+(`--body spec.md` for the spec.) Then, on what the skill hands back:
+
+- **Apply an agreed change** to its body file: a mechanical one silently, a
+  taste one named in the curator message with the road not taken.
+
+- **Never apply a change over something the operator specified.** That
+  finding travels in the concern block, agreed or not. No render shows a
+  refuted or withdrawn one, so name any of those in the curator message.
+
+- **Append each body's concern block**, once per file, and never edit it:
+
+  ```sh
+  python3 .claude/tools/filed_review.py render --input <scratch>/review-<n> \
+    --body <file>.md --append
+  ```
+
+- **Leave a brief unfiled only when you and the reviewer agree** it should
+  not exist: a duplicate of a board issue, named by number, or one the code
+  already satisfies. Move its file out of the directory, file it nowhere, and
+  give the curator the reason. A brief carrying a leftover the operator asked
+  for is always filed, with this at the end of its body (only the bullet when
+  a block is already there):
+
+  ```markdown
+  ## Reviewer concerns
+
+  A reviewer's record, for the operator. The task agent does not act on it.
+
+  - The session and the reviewer would both drop this brief: <reason>. It is
+    filed because the operator asked for the leftover.
+  ```
+
+- **A failed pass** (the skill retried once): file every brief, each ending
+  in this block, written by you since the render cannot:
+
+  ```markdown
+  ## Reviewer concerns
+
+  A reviewer's record, for the operator. The task agent does not act on it.
+
+  - The review pass did not complete, so no reviewer checked this brief.
+  ```
+
+The curator message names the pass record,
+`<scratch>/filing-<n>/review-record.json`. **Record the pass's cost** in your
+session account: the three sub-agents' token counts and their dollars.
+
+<!-- render:end review-filed-call -->
+
+A part folded into an existing issue (step 4) and step 7's rejections do
+not run the pass. Then file exactly the paths the compose summary named,
+less any you moved out, never a glob of the directory:
 
 ```sh
 python3 .claude/tools/linear_issue.py create --title 'Claude: <theme>' \
-  --body-file <scratch>/tasks/01-<slug>.md --state Backlog --priority 1
+  --body-file <scratch>/filing-<n>/01-<slug>.md --state Backlog --priority 1
 ```
 
 **Backlog with no milestone**: the fold's output is already
@@ -278,8 +353,9 @@ python3 .claude/tools/linear_issue.py create --title 'Claude: <lever>' \
 ENG-###s and part counts, the parts folded into existing issues, the
 rejections recorded and why, and the sessions and dollars the digest
 covered. The auditor carries the same lists to the curator in its
-hand-off, and the batches are reviewed from the curator's pool like
-any other un-parked Backlog task.
+hand-off, with what step 6's review says the curator message carries,
+and the batches are reviewed from the curator's pool like any other
+un-parked Backlog task.
 
 ## Notes
 

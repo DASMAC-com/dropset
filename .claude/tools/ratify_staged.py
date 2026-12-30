@@ -19,7 +19,8 @@ sub-issues of its governing issue (``--parent``, see "The parent switch"):
   questions per call (so sixteen tasks fit one ask; more spill into further
   calls). Each description leads with the task's current priority — for a
   freshly staged task, the filer's proposal — so the operator reviews it in
-  the same tick. Printed as compact JSON,
+  the same tick, and ends with the body's ``Reviewer concerns`` block when it
+  carries one. Printed as compact JSON,
   ``{"calls": [{"questions": [...]}, ...]}``; with ``--out`` the file takes
   the same payload, indented, and stdout prints a ``WROTE`` summary, then each call's
   questions as one ``CALL <n> questions: [...]`` line, ready to pass to
@@ -252,6 +253,7 @@ from typing import TextIO
 import board_batch
 import issue_title
 import machine_load
+import read_result
 import session_dispatch
 import verb_check
 from issue_title import TOKEN_SUBSTRATES, TOKEN_VERBS, is_discussion
@@ -1124,6 +1126,56 @@ def _title_key(issue: dict) -> tuple:
     return primary, case, _number(issue)
 
 
+CONCERN_TITLE = "Reviewer concerns"
+# A line that can continue a block: indented, a list item or a quote.
+BLOCK_LINE = re.compile(r"\s|[-*>]")
+# What the ask shows of a body's blocks before it points at the body.
+CONCERN_CHARS = 900
+
+
+def concern_lines(body: str) -> list[str]:
+    """The lines of every concern block in ``body``, a quoted heading inside a
+    code fence aside. A block opens with one plain paragraph line (the notice)
+    and ends at the next heading, or at a later unindented paragraph: text
+    added to the body afterwards is not the reviewer's."""
+    lines = body.splitlines()
+    heads = list(read_result.iter_headings(lines))
+    kept: list[str] = []
+    for n, (start, _, title) in enumerate(heads):
+        if title != CONCERN_TITLE:
+            continue
+        end = heads[n + 1][0] if n + 1 < len(heads) else len(lines)
+        opened = False
+        for line in lines[start + 1 : end]:
+            if opened and line and not BLOCK_LINE.match(line):
+                break
+            opened = opened or bool(line.strip())
+            kept.append(line)
+    return kept
+
+
+def concern_note(issue: dict) -> str:
+    """``issue``'s ``Reviewer concerns`` blocks flattened to one line for its
+    checkbox description, cut with a pointer to the body when long; empty when
+    the body carries none. The operator ticks from the question, so a block
+    only printed beside it would not be seen."""
+    # Quote and list markers go; Linear may rewrite a `-` item to `*`.
+    kept = [
+        re.sub(r"^\s*(?:(?:>|[-*]\s)\s*)*", "", line)
+        for line in concern_lines(issue.get("description") or "")
+    ]
+    text = " ".join(" ".join(kept).split())
+    if len(text) > CONCERN_CHARS:
+        pointer = f" … (cut; the rest is in {issue['identifier']}'s body)"
+        text = text[:CONCERN_CHARS].rstrip() + pointer
+    return f"Reviewer concerns: {text}" if text else ""
+
+
+def with_concerns(description: str, issue: dict) -> str:
+    note = concern_note(issue)
+    return f"{description} · {note}" if note else description
+
+
 def build_ask(
     issues: list[dict],
     notes: dict[str, str] | None = None,
@@ -1152,10 +1204,11 @@ def build_ask(
     options = [
         {
             "label": issue["identifier"],
-            "description": (
+            "description": with_concerns(
                 # Linear types priority as a Float; the scale is integral.
                 f"{priority_name(int(issue.get('priority') or 0))} · "
-                f"{notes.get(issue['identifier']) or issue['title']}"
+                f"{notes.get(issue['identifier']) or issue['title']}",
+                issue,
             ),
         }
         for issue in issues
@@ -1335,6 +1388,34 @@ def resolve_all(api_key: str, project: str, ids: list[str]) -> list[dict]:
         board_batch.fetch_issues_by_number(api_key, project, numbers)
     )
     return [board_batch.resolve_issue(ident, by_number) for ident in ids]
+
+
+_BODIES_QUERY = """
+query($ids: [ID!]!, $first: Int!) {
+  issues(filter: { id: { in: $ids } }, first: $first) {
+    nodes { id description }
+  }
+}
+"""
+
+
+def attach_bodies(api_key: str, issues: list[dict]) -> None:
+    """Set each issue's ``description``. ``board_batch``'s listing reads never
+    select it, so anything judged from a body has to read it here."""
+    for start in range(0, len(issues), board_batch.RESOLVE_CHUNK):
+        chunk = issues[start : start + board_batch.RESOLVE_CHUNK]
+        data = board_batch._post(
+            api_key,
+            _BODIES_QUERY,
+            {"ids": [i["id"] for i in chunk], "first": len(chunk)},
+        )
+        nodes = (data.get("issues") or {}).get("nodes") or []
+        bodies = {n["id"]: n.get("description") for n in nodes}
+        missing = [i["identifier"] for i in chunk if i["id"] not in bodies]
+        if missing:
+            raise RatifyError(f"no body read for {', '.join(missing)}")
+        for issue in chunk:
+            issue["description"] = bodies[issue["id"]]
 
 
 def review_lines(
@@ -2271,6 +2352,8 @@ def run_retoken(args: argparse.Namespace, key: str, project: str) -> int:
     }
     change = parse_change({k: v for k, v in change.items() if v is not None})
     issues = resolve_all(key, project, parse_ids(args.ids))
+    # A tier part is written only beside its rationale line in the body.
+    attach_bodies(key, issues)
     updates, already = plan_retoken(issues, change)
     for ident in already:
         print(f"ALREADY {ident} | already at the result, skipped")
@@ -2417,6 +2500,7 @@ def run(argv: list[str]) -> int:
             i["identifier"]: i
             for i in (resolve_all(key, project, looked_up) if looked_up else [])
         }
+        attach_bodies(key, staged + [members[i] for i in tokened])
         talk = [i for i in consumed if is_discussion(members[i]["title"])]
         if talk:
             # The merge path's guard: a discussion is never killed or merged.
@@ -2432,9 +2516,12 @@ def run(argv: list[str]) -> int:
                 raise RatifyError(f"{ident} is not {POOL_WHERE['operator']}")
             dates = deferrals(fetch_comments(key, ident))
             base = notes.pop(ident, None) or item["title"]
+            attach_bodies(key, [item])
             operator = {
                 "label": ident,
-                "description": operator_note(base, dates, datetime.date.today()),
+                "description": with_concerns(
+                    operator_note(base, dates, datetime.date.today()), item
+                ),
             }
         payload = build_ask(staged, notes, proposals, operator, flagged)
         if not payload["calls"]:

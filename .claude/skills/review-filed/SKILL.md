@@ -113,7 +113,8 @@ Report these three lists, with `<input>` so the caller can render from it:
 `filed_review.py render --input <input> --out <file>` writes out the
 findings **still standing**: `--changes` for a plan session's change list,
 `--body <name>` for one body's concern block (not agreed, or
-operator-specified). No render shows a refuted or withdrawn finding, so
+operator-specified), which `--append` in place of `--out` adds to the end of
+that body file. No render shows a refuted or withdrawn finding, so
 name any of those against operator-specified text yourself.
 
 **Every finding ends one of four ways**: applied; withdrawn by the
