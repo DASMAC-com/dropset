@@ -1717,6 +1717,20 @@ class Read(unittest.TestCase):
             li.read_body("k", "ENG-7", out, title_line=True)
         self.assertFalse(os.path.exists(out))
 
+    def test_the_cli_passes_the_title_line_flag_through(self):
+        li.linear_patch._post = lambda *_a: {
+            "issue": {"id": "u", "identifier": "ENG-7", "title": "T",
+                      "description": "b"}
+        }  # fmt: skip
+        out = os.path.join(self.tmp, "b.md")
+        with (
+            mock.patch.dict(os.environ, {"DROPSET_LINEAR_API_KEY": "k"}),
+            redirect_stdout(io.StringIO()),
+        ):
+            li.run(["prog", "read", "ENG-7", "--title-line", "--out", out])
+        with open(out, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "title: T\n\nb")
+
     def test_it_prints_the_parent_and_children_after_the_read_line(self):
         seen = {}
 

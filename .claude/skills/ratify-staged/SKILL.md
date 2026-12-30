@@ -314,6 +314,10 @@ Once every task is ticked and none is held, and before the batch, one
 cold pass reads what was agreed: the spec, the task bodies and the edges
 between them.
 
+A `## What the review changed` section on the governing issue means the
+pass has run. A resumed session that finds none runs it afresh, in a new
+directory (`<scratch>/review-2` for `<scratch>/review`, and so on).
+
 1. **Gather what is stored.** Read each filed task's body back from
    Linear, rejects left out, into a bodies directory of its own, never a
    scratch file a comment fold has left stale:
@@ -323,9 +327,11 @@ between them.
      --out <scratch>/review/bodies/ENG-<n>.md
    ```
 
-   Write the edges placed at filing to `<scratch>/review/edges.md`, one
-   `ENG-<a> blocks ENG-<b>: <why>` line each. The spec is the file step 2
-   recorded.
+   Write the edges the filing yes ratified to
+   `<scratch>/review/edges.md`, one `ENG-<a> blocks ENG-<b>: <why>` line
+   each: the proposed chain, then the two default rules' edges as the
+   `inherit` preview named them, strikes left out. The spec is the file
+   section 2 recorded.
 
 1. **Run `review-filed`** over them. Its compose call is this, with
    `--edges` left off when no edge was placed, and `--grep-tool` added
@@ -361,7 +367,8 @@ between them.
    file's absolute path and waits for their word that it is ticked
    ("Ticked" or "Not yet"). Do not restate the findings. They tick and
    edit in place. With no finding standing, put no ask: say so in one
-   line and go on.
+   line, naming each dropped finding against operator-specified text, and
+   go on.
 
 1. **Apply the ticked findings alone**, from one read of the file. An
    edit beside a tick is the operator's wording, applied as written.
@@ -373,23 +380,33 @@ between them.
        --ops <scratch>/ops.json ENG-<n>
      ```
 
-   - The spec: edit the file, then fold it
-     (`python3 .claude/tools/spec_markers.py fold <spec> --issue ENG-<n>`);
-     a design with no file takes `linear_issue.py spec`.
+   - The spec: edit the file, then fold it onto the governing issue (a
+     design with no file takes `linear_issue.py spec` instead):
 
-   - An edge: **write none.** Message the curator the change and wait for
-     its answer that it is written. With no curator live, tell the
-     operator and hold the batch until one is, or they drop the change.
+     ```sh
+     python3 .claude/tools/spec_markers.py fold <spec> \
+       --issue <governing ENG-###>
+     ```
+
+   - An edge or a title: **write neither.** Message the curator the change
+     and wait for its answer that it is written. With no curator live,
+     tell the operator and hold the batch until one is, or they drop the
+     change.
+
+   - A task dropped, or merged into another (the survivor's body first):
+     pass it to `--cancel` in section 5.
 
    There is no second pass over the changed text: the tick is the
    ratification.
 
 1. **A finding about no filed task** that the operator wants kept becomes
    a new task in the set, never a note on the governing issue, which is
-   closing. File it as step 2 does, parked, from a fresh body directory;
-   its edges, the default ones included, go to the curator by message.
-   Give it its own review round (step 3, `ask --ids`), and name every id
-   in `--ids` at the batch and the gate.
+   closing. File it with section 2's `create` call, parked, from a fresh
+   body directory, and run neither `inherit` nor `edges`. Its edges, the
+   default ones included, go to the curator by message, and the batch
+   waits for its answer as for any edge above. Give the task its own
+   review round (section 3, `ask --ids`), and name every id in `--ids` at
+   the batch and the gate.
 
 1. **Record the outcome** on the governing issue: a
    `## What the review changed` section saying how many findings stood

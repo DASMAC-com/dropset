@@ -116,7 +116,7 @@ its filing ask, so once `ratify_staged.py gate` passes over every
 filed id, `/session-metrics` (the shared tail), the Planning note
 and the scheduler message go out with **no state write**, and the
 close ask follows in the same turn. The `Session account` carries the
-review pass's sub-agent token counts (`ratify-staged` → "The review
+review pass's token counts (`ratify-staged` → "The review
 pass"). A survey with an empty list
 moves the governing issue to In Review in the handoff instead,
 running `/session-metrics` immediately before that write.
