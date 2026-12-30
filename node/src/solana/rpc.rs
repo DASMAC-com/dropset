@@ -163,7 +163,7 @@ impl<'a> SolanaRpc<'a> {
     /// with a cause until an entry answers or the round ends. One call
     /// makes at most one request per entry, so a caller that follows the
     /// rounds other callers start (`Next::Stay`) still ends.
-    async fn call(&self, call: &Call) -> Result<Value, RpcError> {
+    pub(super) async fn call(&self, call: &Call) -> Result<Value, RpcError> {
         let mut entry = self.entry();
         let mut failures = 0;
         loop {
@@ -277,7 +277,7 @@ fn answer(posted: Posted, null_not_served: bool) -> Result<Value, Waited> {
 }
 
 /// Refuses any address that is not a Solana one.
-fn solana_only(addresses: &[Address]) -> Result<(), RpcError> {
+pub(super) fn solana_only(addresses: &[Address]) -> Result<(), RpcError> {
     if addresses.iter().all(|a| matches!(a, Address::Solana(_))) {
         Ok(())
     } else {

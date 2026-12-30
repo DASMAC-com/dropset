@@ -28,8 +28,11 @@
 //! lists them). `dropset-node probe <program>` reads only Solana's RPC list
 //! and rate limit, prints whether each entry serves the program's history,
 //! and exits 0 when one does; 1 when none does or the client cannot start;
-//! 2 on a setting error; 3 on an address that is not a Solana one. Every
-//! exit status is a variant of `exit::Exit`.
+//! 2 on a setting error; 3 on an address that is not a Solana one.
+//! `dropset-node capture-fixture <pool> <directory>` reads the same two
+//! settings, writes one Orca pool's test fixture and exits 0; 1 when the
+//! capture failed; 2 on a setting error; 3 on wrong arguments or a directory
+//! that exists. Every exit status is a variant of `exit::Exit`.
 
 // The supervisor restarts a task that panicked only because the panic
 // unwinds into the task's join; aborting would end the whole node. A test
@@ -42,6 +45,7 @@ compile_error!(
      makes impossible"
 );
 
+mod capture;
 // Scaffolding: the manifest loader writes the cost board, but the fee and
 // chain tasks that also write it and the quote that reads it are not built
 // yet. The first of those builds removes this.
@@ -86,8 +90,9 @@ mod messaging;
 )]
 mod model;
 mod node_log;
-// Scaffolding: Orca's account decoders have no caller until the adapter
-// is built on them, and its build removes this.
+// Scaffolding: the fixture capture reads Orca's accounts, but the snapshot
+// and its quote have no caller outside the tests until the adapter is
+// built, and its build removes this.
 #[cfg_attr(not(test), expect(dead_code, reason = "read by the Orca adapter"))]
 mod orca;
 mod pid_file;
@@ -101,10 +106,10 @@ mod retention;
 mod runtime;
 mod secrets;
 mod settings;
-// Scaffolding: the probe command reads history and the chain's task holds
-// its stream, but the account reads, the transaction read and the handle's
-// subscriptions have no caller until the Orca adapter and the indexer are
-// built, and the first removes this.
+// Scaffolding: the probe and capture commands read through the client and
+// the chain's task holds its stream, but the live account read and the
+// handle's subscriptions have no caller until the Orca adapter and the
+// indexer are built, and the first removes this.
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "read by the Orca adapter and the indexer")
@@ -151,7 +156,8 @@ use supervisor::panic_hook;
 use supervisor::run_loop::Supervisor;
 
 const USAGE: &str = "usage: dropset-node [health | reload | db revert --to <version> [--apply] \
-     | db status | manifest <command> | probe <program>]";
+     | db status | manifest <command> | probe <program> \
+     | capture-fixture <pool> <directory> [--holder <token account>]...]";
 
 const PROBE: &str = "dropset-node probe";
 
@@ -193,6 +199,8 @@ enum Command {
     /// `probe <program>`: whether each Solana RPC entry serves the
     /// program's history.
     Probe(String),
+    /// `capture-fixture`, and every word after it, which its module parses.
+    CaptureFixture(Vec<String>),
 }
 
 fn command(args: &[String]) -> Option<Command> {
@@ -200,6 +208,11 @@ fn command(args: &[String]) -> Option<Command> {
     let (to, apply) = match words.as_slice() {
         [] => return Some(Command::Run),
         ["manifest", ..] => return Some(Command::Manifest(args.iter().skip(1).cloned().collect())),
+        ["capture-fixture", ..] => {
+            return Some(Command::CaptureFixture(
+                args.iter().skip(1).cloned().collect(),
+            ))
+        }
         ["health"] => return Some(Command::Health),
         ["reload"] => return Some(Command::Reload),
         ["probe", program] => return Some(Command::Probe((*program).to_owned())),
@@ -404,14 +417,12 @@ fn status_exit(verdict: db::Verdict) -> ExitCode {
     }
 }
 
-/// `probe <program>`: loads only Solana's RPC list and rate limit, asks
-/// each entry for the program's oldest signature and its block, and prints
-/// one line per entry; exit 0 when at least one entry serves both.
-fn probe(program: &str) -> ExitCode {
-    let Some(program) = manifest::Address::parse_solana(program) else {
-        eprintln!("{PROBE}: not a Solana address: {program}");
-        return Exit::Usage.into();
-    };
+/// What a command over Solana's RPC list does with the client, once it is up.
+type SolanaBody<'a> = &'a dyn Fn(&solana::SolanaRpc<'_>, &tokio::runtime::Runtime) -> ExitCode;
+
+/// A command over Solana's RPC list: loads only that list and its rate
+/// limit, builds a one-thread runtime and the client, and hands `body` both.
+fn solana_command(name: &str, body: SolanaBody<'_>) -> ExitCode {
     let (endpoints, rps) = match settings::solana_rpc_from_env(settings::env::snapshot()) {
         Ok(found) => found,
         Err(errors) => {
@@ -435,16 +446,29 @@ fn probe(program: &str) -> ExitCode {
     let rpc = match solana::SolanaRpc::new("solana", &endpoints, rps, log) {
         Ok(rpc) => rpc,
         Err(error) => {
-            eprintln!("{PROBE}: {error}");
+            eprintln!("{name}: {error}");
             return Exit::Failed.into();
         }
     };
-    let verdicts = runtime.block_on(solana::probe(&rpc, program));
-    let (lines, exit) = probe_lines(&verdicts);
-    for line in lines {
-        println!("{line}");
-    }
-    exit.into()
+    body(&rpc, &runtime)
+}
+
+/// `probe <program>`: asks each entry of Solana's RPC list for the
+/// program's oldest signature and its block, and prints one line per entry;
+/// exit 0 when at least one entry serves both.
+fn probe(program: &str) -> ExitCode {
+    let Some(program) = manifest::Address::parse_solana(program) else {
+        eprintln!("{PROBE}: not a Solana address: {program}");
+        return Exit::Usage.into();
+    };
+    solana_command(PROBE, &|rpc, runtime| {
+        let verdicts = runtime.block_on(solana::probe(rpc, program));
+        let (lines, exit) = probe_lines(&verdicts);
+        for line in lines {
+            println!("{line}");
+        }
+        exit.into()
+    })
 }
 
 /// One line per entry, by host, and the exit: `Done` when any entry serves
@@ -485,6 +509,7 @@ fn main() -> ExitCode {
         Some(Command::Reload) => reload(),
         Some(Command::Manifest(words)) => manifest::command::run(&words),
         Some(Command::Probe(program)) => probe(&program),
+        Some(Command::CaptureFixture(words)) => capture::run(&words, solana_command),
         None => {
             eprintln!("dropset-node: {USAGE}");
             Exit::Usage.into()

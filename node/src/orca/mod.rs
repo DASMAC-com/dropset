@@ -30,10 +30,16 @@
 
 pub mod accounts;
 pub mod arrays;
+#[cfg(test)]
+pub mod captured;
 pub mod chain;
 pub mod snapshot;
 
 use std::fmt;
+
+/// The program's `TickArraySequenceInvalidIndex` error: a swap ran past the
+/// three tick arrays it was given.
+pub const OUT_OF_ARRAYS: u64 = 6038;
 
 /// The kind of account a decode was for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -344,7 +344,7 @@ impl Quote for WhirlpoolSnapshot {
 }
 
 pub mod body;
-mod quote;
+pub(super) mod quote;
 
 #[cfg(test)]
 pub(crate) mod tests;

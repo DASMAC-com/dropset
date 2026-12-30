@@ -46,12 +46,15 @@ fn specified_token_a(req: &QuoteRequest, base_is_a: bool) -> bool {
     states_base == base_is_a
 }
 
+/// The reason a size past the held arrays' reach is refused with.
+pub(in crate::orca) const PAST_REACH: &str = "the size is past the held tick arrays' reach";
+
 /// A crate error as the node reports it: a broken array sequence, which is
 /// a size past the held arrays' reach, is `Unsupported`; any other is
 /// `Model` with the crate's own word.
 fn crate_error(error: CoreError) -> QuoteError {
     if error == INVALID_TICK_ARRAY_SEQUENCE {
-        QuoteError::Unsupported("the size is past the held tick arrays' reach")
+        QuoteError::Unsupported(PAST_REACH)
     } else {
         QuoteError::Model(format!("orca core: {error}"))
     }

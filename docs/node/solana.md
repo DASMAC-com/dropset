@@ -71,6 +71,51 @@ still refuses an unknown `DROPSET_NODE_` name. It exits 0 when at least one
 entry serves the history; 1 when none does, or the client could not start; 2 on
 a setting error; and 3 on an address that is not a Solana one.
 
+### The fixture capture
+
+`dropset-node capture-fixture <pool> <directory>` writes one Orca pool's test
+fixture into a directory that must not exist yet. It is run by hand, never in
+CI, reads the same two settings as the probe, and signs nothing: each swap is a
+`simulateTransaction` with signature checks off.
+
+```sh
+cargo run -p dropset-node -- capture-fixture \
+  ArisQNcbjXPJD7RgPRvysatX3xcfHPTbcTkfD8kDoZ9i \
+  node/tests/fixtures/orca/eurc-usdc
+```
+
+It takes the pool's address, not a manifest market, since most fixture pools are
+never followed; the program is the pool account's owner.
+
+- **The accounts**, read at one slot at `confirmed`: the pool, the six held tick
+  arrays, the oracle when the pool has an adaptive fee, the two mints and the
+  clock. They are read again after the last swap, and nothing is written if any
+  changed, the clock and a mint's supply aside. A busy pool may need several
+  runs.
+- **The holders.** Each direction swaps from one token account into the other
+  token's: the largest found in the pool's 40 newest transactions, its own
+  vaults aside. When one holds less than the largest size meant to fill, the
+  command says so; `--holder <token account>`, repeatable, names a larger one,
+  such as another pool's vault; of two for one mint the larger is used.
+- **The swaps**, each way: at least twelve exact-input sizes, spaced from the
+  pool's own initialized ticks to cross none, one and several; three from 5% to
+  25% past its reach, of which an adaptive fee may let some fill; at least four
+  exact-output sizes, and one past the reach. A failure other than the program's
+  `6038` (out of tick arrays) says nothing about the quote: it is printed and
+  left out.
+- **The files.** Each account's bytes, and `capture.json`: the slot, chain time
+  and epoch, the program, every address, each array's start and state, and each
+  swap with its direction, mode, amount, the wallet's amounts in and out or the
+  error code, its slot and chain time, its instruction and its `Traded` event.
+  Amounts are strings of digits. A refused swap returns no clock, so its chain
+  time is the capture's. A `Traded` event states both amounts before the mints'
+  transfer fees, which stand beside them: the wallet receives its output amount
+  less its output transfer fee.
+
+The differential test (`node/src/orca/captured.rs`) quotes every swap of every
+fixture and requires the chain's exact amounts, and a refusal exactly where the
+program ran out of tick arrays.
+
 ## The Solana chain types
 
 Beside the RPC client, `node/src/solana/` holds the Geyser stream's pure layer,
