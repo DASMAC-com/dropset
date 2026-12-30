@@ -295,7 +295,9 @@ back**. The ask text is the operator's, verbatim:
 > it as approved.
 
 **Question 1** is one multi-select checklist, one checkbox per
-task, your commentary in its description. Read each task's body
+task, your commentary in its description; the tool adds a body's
+`Reviewer concerns` block after it, which the tick or comment answers
+(`linear-filing.md` → "The Reviewer concerns block"). Read each task's body
 before you write its line. The batch is **four**, or the pool's
 remainder: tasks held from the last round carry over first, and
 the top of the ranking fills the rest. In the **first** batch the

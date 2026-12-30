@@ -30,8 +30,15 @@ from ratify_staged import (
 )
 
 
-def _issue(number, milestone=rs.MILESTONE, state_type="backlog", state="Backlog"):
+def _issue(
+    number,
+    milestone=rs.MILESTONE,
+    state_type="backlog",
+    state="Backlog",
+    description=None,
+):
     return {
+        "description": description,
         "id": f"uuid-{number}",
         "identifier": f"ENG-{number}",
         "number": number,
@@ -258,8 +265,20 @@ class FakeLinear:
                     "states": {"nodes": [{"id": f"s-{n}", "name": n} for n in names]}
                 }
             }
+        if query == rs._BODIES_QUERY:
+            nodes = [
+                {"id": i["id"], "description": i.get("description")}
+                for i in self.issues.values()
+                if i["id"] in variables["ids"]
+            ]
+            return {"issues": {"nodes": nodes}}
         wanted = variables["filter"].get("number", {}).get("in")
-        nodes = [i for n, i in self.issues.items() if wanted is None or n in wanted]
+        # The listing reads select no `description`, so none is served.
+        nodes = [
+            {k: v for k, v in i.items() if k != "description"}
+            for n, i in self.issues.items()
+            if wanted is None or n in wanted
+        ]
         return {"issues": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}}
 
 
@@ -309,6 +328,36 @@ class _RunBase(unittest.TestCase):
         with mock.patch("board_batch._post", fake), redirect_stdout(out):
             code = rs.run(argv)
         return code, out.getvalue()
+
+
+class ConcernAskTests(_RunBase):
+    BLOCK = (
+        "Do the thing.\n\n## Reviewer concerns\n\n"
+        "A reviewer's record, for the operator. The task agent does not act on it."
+        "\n\n* blocking: the size is wrong\n\n  Evidence:\n\n  > ~5 lines\n\n"
+        "## After\n\nnot part of it"
+    )
+
+    def options(self, *issues):
+        fake = FakeLinear(list(issues))
+        ids = [i["identifier"] for i in issues]
+        _, out = self._run(fake, ["ask", "--ids", *ids])
+        questions = json.loads(out)["calls"][0]["questions"]
+        return {o["label"]: o["description"] for q in questions for o in q["options"]}
+
+    def test_a_block_appears_in_the_question_and_opens_with_the_notice(self):
+        found = self.options(_issue(1, description=self.BLOCK), _issue(2))
+        note = found["ENG-1"].split(" · Reviewer concerns: ", 1)[1]
+        self.assertTrue(note.startswith("A reviewer's record, for the operator."))
+        self.assertIn("blocking: the size is wrong Evidence: ~5 lines", note)
+        self.assertNotIn("not part of it", note)
+        self.assertNotIn("Reviewer concerns", found["ENG-2"])
+
+    def test_a_long_block_is_cut_with_a_pointer_to_the_body(self):
+        body = "## Reviewer concerns\n\n" + "word " * 400
+        found = self.options(_issue(1, description=body), _issue(2))
+        self.assertTrue(found["ENG-1"].endswith("(cut; the rest is in ENG-1's body)"))
+        self.assertLess(len(found["ENG-1"]), rs.CONCERN_CHARS + 150)
 
 
 class RunTests(_RunBase):

@@ -17,6 +17,8 @@ those three sub-agents, in the order a session calls it:
     Apply the cross-check's rulings and the session's answers.
 ``render``
     Write a plan session's change list, or the concern block for one body.
+    ``--append`` adds that block to the end of the body file in the bodies
+    directory instead of writing it to ``--out``, so a filer never retypes it.
 ``record``
     Write the pass record beside the body files.
 
@@ -60,6 +62,12 @@ READERS = ROLES[:2]
 BOARD_STATES = ["Todo", "Backlog", "In Progress", "In Review"]
 RECORD_NAME = "review-record.json"
 RECONSIDERED = ("withdrawn", "maintained")
+#: The concern block's heading, and the first line under it. The line keeps a
+#: task agent from reading the block as part of its task.
+CONCERN_HEADING = "## Reviewer concerns"
+CONCERN_NOTICE = (
+    "A reviewer's record, for the operator. The task agent does not act on it."
+)
 #: Outcomes that leave a finding standing.
 STANDS = ("agreed", "disputed")
 
@@ -459,7 +467,7 @@ def concern_block(settled: list[dict], name: str) -> str:
     ]
     if not rows:
         return ""
-    out = ["## Reviewer concerns", ""]
+    out = [CONCERN_HEADING, "", CONCERN_NOTICE, ""]
     for row in rows:
         out += [f"- {row['severity']}: {_line(row['claim'])}", ""]
         out += _quoted("Evidence", row["evidence"])
@@ -471,6 +479,8 @@ def concern_block(settled: list[dict], name: str) -> str:
 def run_render(args: argparse.Namespace) -> str:
     input_dir = Path(args.input)
     settled = _read_json(input_dir / "verdicts.json")
+    if args.append:
+        return append_block(input_dir, settled, args)
     out = Path(args.out)
     if args.body is None:
         text = change_list(settled)
@@ -485,6 +495,25 @@ def run_render(args: argparse.Namespace) -> str:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
     return text if args.full else f"wrote {out} ({len(text.splitlines())} lines)"
+
+
+def append_block(input_dir: Path, settled: list[dict], args: argparse.Namespace) -> str:
+    """The concern block for one body, added to the end of that body file."""
+    manifest = _manifest(input_dir)
+    if args.body is None:
+        raise ReviewError("--append goes with --body, not --changes")
+    name = Path(args.body).name
+    if name not in manifest["bodies"]:
+        raise ReviewError(f"{name!r} is not a reviewed body file; use --out")
+    text = concern_block(settled, name)
+    if not text:
+        return f"no concerns on {name}; nothing appended"
+    body = _file(str(Path(manifest["bodies_dir"]) / name))
+    stored = body.read_text(encoding="utf-8")
+    if CONCERN_HEADING in stored.splitlines():
+        raise ReviewError(f"{body} already carries a concern block")
+    body.write_text(f"{stored.rstrip()}\n\n{text}", encoding="utf-8")
+    return text if args.full else f"appended to {body}"
 
 
 # record
@@ -543,7 +572,13 @@ def _parser() -> argparse.ArgumentParser:
             what.add_argument(
                 "--body", help="one reviewed text, spec.md and edges.md included"
             )
-            cmd.add_argument("--out", required=True, help="file to write")
+            where = cmd.add_mutually_exclusive_group(required=True)
+            where.add_argument("--out", help="file to write")
+            where.add_argument(
+                "--append",
+                action="store_true",
+                help="with --body: add the block to that body file",
+            )
         if name != "record":
             cmd.add_argument("--full", action="store_true", help="print it all")
     return parser

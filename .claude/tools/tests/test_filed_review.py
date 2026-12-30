@@ -253,6 +253,49 @@ class PassTest(Fixture):
         self.assertIn("size is too small", out)
         self.assertNotIn("already exists", out)
 
+    def append(self, *what: str) -> tuple[int, str]:
+        return self.cli("render", "--input", str(self.input), "--append", *what)
+
+    def test_the_block_opens_with_the_not_task_text_line(self):
+        self.settle()
+        lines = self.render("--body", "a.md")[1].splitlines()
+        heading = lines.index("## Reviewer concerns")
+        self.assertEqual(lines[heading + 2], filed_review.CONCERN_NOTICE)
+
+    def test_append_adds_the_block_to_the_body_once(self):
+        self.settle()
+        body = self.root / "bodies" / "a.md"
+        before = body.read_text()
+        self.assertEqual(self.append("--body", "a.md")[0], 0)
+        after = body.read_text()
+        self.assertTrue(after.startswith(before.rstrip() + "\n\n## Reviewer"))
+        self.assertIn("size is too small", after)
+        code, out = self.append("--body", "a.md")
+        self.assertEqual(code, 1)
+        self.assertIn("already carries", out)
+        self.assertEqual(body.read_text(), after)
+        self.assertIn("not --changes", self.append("--changes")[1])
+        self.assertIn("not a reviewed body", self.append("--body", "edges.md")[1])
+
+    def test_edges_block_renders_on_its_own(self):
+        manifest = {
+            "bodies_dir": str(self.root / "bodies"),
+            "bodies": ["a.md"],
+            "texts": ["a.md", "edges.md"],
+        }
+        self.write("input/manifest.json", json.dumps(manifest))
+        self.grounding = self.write(
+            "g.md", block([finding("the edge is backwards", file="edges.md")])
+        )
+        self.direction = self.write("d.md", block([]))
+        self.parse()
+        answers = {"F1": {"answer": "contest", "reason": "it holds"}}
+        upheld = [{"id": "F1", "ruling": "upheld"}]
+        kept = [{"id": "F1", "ruling": "maintained"}]
+        self.assertEqual(self.verdicts(upheld, answers, kept)[0], 0)
+        self.assertIn("edge is backwards", self.render("--body", "edges.md")[1])
+        self.assertIn("nothing written", self.render("--body", "a.md")[1])
+
     def test_record(self):
         record = self.root / "bodies" / filed_review.RECORD_NAME
         self.parse()
