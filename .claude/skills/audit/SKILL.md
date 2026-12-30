@@ -384,7 +384,7 @@ ask:
   updates".
 - **The planning brief**: a finding that wants a new config key, or two keys
   moved together, is never a tick. It is one proposal line with its evidence in
-  the day's planning brief, filed as an `[Plan/Bedrock] Claude:` issue in
+  the day's planning brief, filed as a `[Plan/Bedrock] Claude:` issue in
   Backlog through `linear-task`: at most one a day, none on a day with no
   proposal; while an earlier brief is still unstarted, append the day's lines
   to it (`linear_issue.py append`). A failed filing is said in the ask's

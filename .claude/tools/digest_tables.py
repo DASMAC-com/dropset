@@ -382,11 +382,13 @@ def has_episodes(twin: dict) -> bool:
 
 
 def current_role_words(sessions: list[dict]) -> None:
-    """Rewrite, in place, a stored session record from before the plan role was
-    renamed. REMOVE-ALIAS(ENG-2989)"""
+    """Rewrite, in place, a stored session record from before the `architect` role
+    was renamed to `plan`. REMOVE-ALIAS(ENG-2989)"""
     for session in sessions:
         if session.get("role") == "architect":
             session["role"] = "plan"
+        if session.get("verb") == "architect":
+            session["verb"] = "plan"
         if "architect" in session:
             session["plan"] = session.pop("architect")
 

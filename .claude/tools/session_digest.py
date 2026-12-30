@@ -181,7 +181,7 @@ VERB_OF_COMMAND = {
     "chore": "chore",
     "schedule": "schedule",
     "plan": "plan",
-    # REMOVE-ALIAS(ENG-2989): the plan verb before its rename.
+    # REMOVE-ALIAS(ENG-2989): the plan verb's old name.
     "architect": "plan",
     "curate": "curate",
     "audit": "audit",

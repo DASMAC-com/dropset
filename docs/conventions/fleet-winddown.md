@@ -84,7 +84,7 @@ or **pause**, and points here. Do this, in order, and start nothing new:
    that refuses (exit 1) leaves the issue In Review and stands you down (step
    4), whose line supersedes any `Closed Done`. Exit 2 means Done landed and
    only the removal failed: the `Closed Done` stands, relay the note, no park.
-   The operator answers the question in your tab or parks you from it. An
+   The operator answers the question in your tab or parks you from it. A
    `plan` parent follows [its own rule](#the-parents-finisher-rule)
    instead.
 1. **Finish on green** (In Progress, your trigger head's checks running): send

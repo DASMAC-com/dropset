@@ -279,7 +279,7 @@ def leads_with_token(title: str) -> bool:
 
 
 def is_design(title: str) -> bool:
-    """Does ``title`` open, at column 0 and in canonical case, with an
+    """Does ``title`` open, at column 0 and in canonical case, with a
     ``[Plan/<Substrate>]`` token, or its retired spelling?"""
     found = lead(title)
     if found is None or found.offset or found.verb != "plan" or not found.is_launch:

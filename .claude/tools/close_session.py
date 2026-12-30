@@ -36,7 +36,7 @@ Usage (run from inside the worktree being closed):
     python3 .claude/tools/close_session.py --end
 
 ``--state`` is required (unless ``--park``) and never guessed: an
-implementation session closes to Done, an ``plan`` session hands off at In Review. The issue
+implementation session closes to Done, a ``plan`` session hands off at In Review. The issue
 is read from an ``eng-###`` or ``worktree-###`` branch; any other branch (a
 pre-rename ``worktree-ceo-…``) must pass ``--issue``. ``--keep-worktree`` is the report-only ending — the same gates
 and state write, with the removal left to the operator. It is **required** for

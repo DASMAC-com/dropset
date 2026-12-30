@@ -2092,7 +2092,7 @@ class McpServerSetTest(unittest.TestCase):
         self.assertEqual(self.held("3006"), {"mcpServers": {}})
         self.assertIn("MCP servers: (none)", got.stderr)
 
-    def test_an_plan_launch_loads_no_mcp_server(self) -> None:
+    def test_a_plan_launch_loads_no_mcp_server(self) -> None:
         got = self.launch(
             "_dropset_mcp_role=plan; _dropset_class_key=7; _dropset_claude m"
         )

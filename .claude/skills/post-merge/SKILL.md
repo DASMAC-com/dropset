@@ -210,7 +210,7 @@ when messaged)").
 `plan` and `chore` open no PR by design, so step 1's
 PR read and step 2 are **skipped, not failed**. Git safety shrinks to:
 nothing committed beyond `origin/main`, and any untracked spec already
-captured in Linear. The resting state is **In Review** (an
+captured in Linear. The resting state is **In Review** (a
 `plan`; a `chore` stays In Progress) with the
 durable state on the issue, and the close is unchanged for `plan`.
 A **`chore`** runs in the base checkout, which `schedule` and

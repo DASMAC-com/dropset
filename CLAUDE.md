@@ -74,7 +74,7 @@ skill and `linear-curator.md` → "The scheduler's proposals".
 
 `plan` asks whether the thing on the board is the right thing to build: the
 **one read-only advisor verb** (design or survey, set by the issue body),
-launched with **`issue <n>`** on an `[Plan/…]` title. **Its worktree is
+launched with **`issue <n>`** on a `[Plan/…]` title. **Its worktree is
 temporary and it is read-only toward the repo: no commits, no PR.** Durable
 state goes to Linear, and anything repo-bound — a ratified spec included — lands
 via a **follow-up worker task**. It makes **no scheduling writes**: it files its

@@ -1953,5 +1953,11 @@ class FilingRole(unittest.TestCase):
         self.assertIsNone(li.filing_role(self.base))
 
 
+# REMOVE-ALIAS(ENG-2989)
+class RetiredVerbTests(unittest.TestCase):
+    def test_the_old_verb_files_under_the_new_token(self):
+        self.assertEqual(li.title_token("architect", "bedrock"), "[Plan/Bedrock]")
+
+
 if __name__ == "__main__":
     unittest.main()

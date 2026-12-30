@@ -343,5 +343,13 @@ class RunTest(unittest.TestCase):
         self.assertIn("DROPSET_LINEAR_API_KEY", err)
 
 
+# REMOVE-ALIAS(ENG-2989)
+class RetiredTokenTests(unittest.TestCase):
+    def test_an_old_token_spec_still_counts_and_is_queried(self):
+        issue = _issue("[Architect/Bedrock] Design", (5, "In Review"))
+        self.assertEqual(dt.count_issues([issue], START, END)["plan"], (1, 0))
+        self.assertEqual(dt.issue_title.verb_words("plan"), ("Plan", "Architect"))
+
+
 if __name__ == "__main__":
     unittest.main()

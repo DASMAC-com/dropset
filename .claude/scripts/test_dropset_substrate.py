@@ -149,7 +149,7 @@ class TierResolution(SubstrateHarness):
         self.assertEqual(lines, ["next-model[1m]", "bedrock"])
 
     def test_the_handed_in_substrate_is_the_one_used(self):
-        # An `[Plan/Anthropic]` token or a daily verb's word: no config.
+        # A `[Plan/Anthropic]` token or a daily verb's word: no config.
         result, lines = self._tier("advisor", "anthropic")
         self.assertEqual(lines, ["judge-model[1m]", "anthropic"])
 
@@ -1646,7 +1646,7 @@ class IssueKindMarker(SubstrateHarness):
             ],
         )
 
-    def test_a_reopened_plan_is_marked_an_plan(self):
+    def test_a_reopened_plan_is_marked_a_plan(self):
         self.assertEqual(
             self._marks(self._reopen("advisor"))[:3],
             ["VAR dropset_role=plan", "VAR dropset_promote_min=7", "PLAN"],

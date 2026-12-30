@@ -202,7 +202,7 @@ def count_issues(
 
 
 def fetch_issues(api_key: str, project_id: str, start: datetime) -> list[dict]:
-    """Every project issue updated since ``start`` whose title leads with an
+    """Every project issue updated since ``start`` whose title leads with a
     plan or chore token, each with its newest history entries."""
     variables = {
         "filter": {

@@ -2004,5 +2004,16 @@ class ResolveThreadsTests(_RunBase):
                 self._resolve(FakeThreads({}), bad)
 
 
+# REMOVE-ALIAS(ENG-2989)
+class RetiredRoleWordTests(unittest.TestCase):
+    def test_a_retoken_reads_the_old_word_and_writes_the_new(self):
+        change = rs.parse_change({"verb": "architect"})
+        self.assertEqual(change["verb"], "plan")
+        self.assertEqual(
+            rs.retoken_title("[Architect/Bedrock] A", {"substrate": "anthropic"}),
+            "[Plan/Anthropic] A",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

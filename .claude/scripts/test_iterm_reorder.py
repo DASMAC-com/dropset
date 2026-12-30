@@ -710,5 +710,14 @@ class ReadDoneAsk(unittest.TestCase):
         self.assertFalse(ir._read_done_ask("/dev/ttys042", self.UUID))
 
 
+# REMOVE-ALIAS(ENG-2989)
+class RetiredTabKind(unittest.TestCase):
+    def test_an_older_shells_plan_tab_still_waits_with_the_designs(self):
+        self.assertIn("architect", ir.WORKER_KINDS)
+        self.assertEqual(
+            ir.worker_kind(None, "architect"), ir.worker_kind(None, "plan")
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

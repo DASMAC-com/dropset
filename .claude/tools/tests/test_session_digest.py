@@ -1369,5 +1369,16 @@ class SessionRecordTests(DigestFixture):
         self.assertEqual(row["verb"], "task")
 
 
+# REMOVE-ALIAS(ENG-2989)
+class StoredRoleWordLoadTests(unittest.TestCase):
+    def test_both_digest_loaders_rewrite_an_old_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "digest-2026-12-01.json"
+            record = {"session_id": "a", "role": "architect", "verb": "architect"}
+            path.write_text(json.dumps({"sessions": [record]}))
+            loaded = sd.load_twin(path)["sessions"][0]
+            self.assertEqual((loaded["role"], loaded["verb"]), ("plan", "plan"))
+
+
 if __name__ == "__main__":
     unittest.main()

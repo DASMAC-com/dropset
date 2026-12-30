@@ -5,7 +5,7 @@ AWS session** — see "The AWS login gate" below. No other verb does.
 
 ## Plan sessions: temporary worktree, no PR
 
-**Every plan session (`issue <n>` on an `[Plan/…]` title) — surveys
+**Every plan session (`issue <n>` on a `[Plan/…]` title) — surveys
 included — runs in its own worktree, but that worktree is TEMPORARY WORKING
 STATE and the session is READ-ONLY toward the repo: no commits, no PR.**
 Durable state is captured in **Linear**, and anything repo-bound lands later via

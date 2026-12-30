@@ -399,7 +399,7 @@ def recorded_token(cwd: str | None, issue: str | None) -> str | None:
         return None
     root = sm.base_repo_from_cwd(cwd) or Path(cwd)
     token = sm._read_marker(root / sm.SUBSTRATE_DIR / f"{match.group(1)}.token")
-    # A marker written before the plan role was renamed. REMOVE-ALIAS(ENG-2989)
+    # A marker written under the role's old name, `architect`. REMOVE-ALIAS(ENG-2989)
     return token and re.sub(r"^Architect/", "Plan/", token)
 
 

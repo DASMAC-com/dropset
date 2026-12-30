@@ -2084,7 +2084,7 @@ _dropset_tier() {
   local tier="$1" override="$2" model substrate var="models.$1"
   local src="the $tier substrate" models_advisor models_executor models_helper
   case "$tier" in
-    # A daily verb's substrate is its word (default `substrate.<role>`) and an
+    # A daily verb's substrate is its word (default `substrate.<role>`) and a
     # plan's its issue token's, handed in as the override on every launch
     # and reopen; only `models` passes none.
     advisor)
@@ -2282,7 +2282,7 @@ _dropset_substrate_read() {
 # `helper`.
 #
 # A `<key>.tier` file reading `advisor` or `helper` wins: the plan agent and
-# chore launches write one beside their substrate marker, so an
+# chore launches write one beside their substrate marker, so a
 # `[Plan/Bedrock]` thread reopens on Bedrock AND on the advisor model, and
 # a chore on the helper model. Otherwise a marker's PRESENCE is the tier record —
 # present means an executor session (a task launch, which clears any `.tier` it
@@ -3233,7 +3233,7 @@ _dropset_prelaunch_notes() {
 # reached through `issue <n>` on a `[Chore/<Substrate>]` title, on the helper
 # tier.
 #
-# The gap it fills: a task is the executor tier plus a bootstrap PR, an
+# The gap it fills: a task is the executor tier plus a bootstrap PR, a
 # plan is the advisor tier, and nothing was both cheap and PR-less. The
 # session is READ-ONLY toward the repo, files anything repo-bound as a
 # follow-up task, and goes to In Review at handoff, Done only on the operator's
@@ -3926,7 +3926,7 @@ fi
 analyze() { audit "$@"; }
 
 # THE PLAN LAUNCH, start OR reopen, on one design thread — the CEO hat,
-# reached through `issue <n>` on an `[Plan/<Substrate>]` title. Same tier
+# reached through `issue <n>` on a `[Plan/<Substrate>]` title. Same tier
 # as `schedule` and the same idempotency; a different job.
 #
 # Keyed on the thread's GOVERNING ISSUE NUMBER (operator direction — there is

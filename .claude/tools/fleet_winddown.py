@@ -190,7 +190,7 @@ def doomed(row: dict) -> bool:
     if row["group"] != FINISH or not row["live"]:
         return False
     if row["pr"] is None:
-        # Merged (its tail is all that is left) or PR-less by design (an
+        # Merged (its tail is all that is left) or PR-less by design (a
         # plan handed off at In Review): nothing to doom.
         return False
     return (

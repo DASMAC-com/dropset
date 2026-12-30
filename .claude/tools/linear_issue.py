@@ -711,7 +711,7 @@ def spill_comments(
     With ``since_file``, only comments newer than the timestamp that file
     holds are spilled (all of them when it is absent), and the file then
     advances to the newest comment seen: a round's read-back of an unchanged
-    thread prints ``no new comments`` and leaves ``out`` alone. An
+    thread prints ``no new comments`` and leaves ``out`` alone. A
     plan spec loop keeps it beside the spec's round counter
     (``<scratch>/<spec>.seen``).
 

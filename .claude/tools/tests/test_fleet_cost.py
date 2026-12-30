@@ -1861,5 +1861,16 @@ class CreditsTest(unittest.TestCase):
         self.assertIn("unexpected credits response", str(err))
 
 
+# REMOVE-ALIAS(ENG-2989)
+class RetiredRoleWordTests(unittest.TestCase):
+    def test_an_old_marker_and_prompt_read_as_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / sm.SUBSTRATE_DIR
+            state.mkdir(parents=True)
+            (state / "7.token").write_text("Architect/Bedrock\n")
+            self.assertEqual(fc.recorded_token(tmp, "ENG-7"), "Plan/Bedrock")
+        self.assertEqual(fc.issue_of_prompt("/architect ENG-7"), "ENG-7")
+
+
 if __name__ == "__main__":
     unittest.main()

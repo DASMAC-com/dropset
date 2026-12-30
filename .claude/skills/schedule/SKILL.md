@@ -403,7 +403,7 @@ a reservation ledger shared with `fleet go`. It prints each
 `verb -> tty` line as the tab opens, a `held` line per verb the
 machine refused (a hold on the total also names the **finished**
 sessions: idle tab, issue In Review or Done; a hold on the plan agents'
-cap, `plans (N of C)`, names the finished plan agents), then a
+cap, `architects (N of C)`, names the finished plan agents), then a
 roll-call of open sessions — the confirmation to relay. **Only one dispatch call
 is in flight at a time**: the tool refuses a second `--wait` form
 while one is open, and only serializes a plain dispatch, so the
@@ -419,8 +419,8 @@ python3 .claude/tools/session_dispatch.py --wait 30 issue 1234
 **Dispatch the number, never a role** (`linear-automation.md` → "The
 issue token"): `issue 1234` on a `[Chore/Bedrock]` title launches a
 chore on Bedrock, the role and substrate read from the token. The
-dispatcher reads that token before it admits (a task builds, an
-plan is free, a chore is as its body says), and **refuses the
+dispatcher reads that token before it admits (a task builds, a
+plan agent is free, a chore is as its body says), and **refuses the
 batch** on a title with no token, an `[Operator]` mark (leading or
 after a launch token), or one Linear cannot read — a reopen of a
 recorded session excepted, which reads no title. A bare title is

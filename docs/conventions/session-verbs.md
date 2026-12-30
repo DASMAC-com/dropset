@@ -418,7 +418,7 @@ table.)
   that it did not matter; a failed judge carries no memory section, and the
   store grows one more day.
 
-- **`issue <n>` on an `[Plan/…]` title** — start **or resume** a
+- **`issue <n>` on a `[Plan/…]` title** — start **or resume** a
   **plan** session on the design thread governed by issue `<n>`: the CEO
   hat, and the complement to `schedule` rather than a variant of it. Same tier
   and same idempotency, its substrate the token's; the different halves are the

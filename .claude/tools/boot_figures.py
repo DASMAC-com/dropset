@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What a session loaded in its bootstrap, the Planning reads after it, and an
+"""What a session loaded in its bootstrap, the Planning reads after it, and a
 plan session's rounds: three figures read off the main transcript, one
 call per record from :class:`session_metrics.SessionAggregator`.
 

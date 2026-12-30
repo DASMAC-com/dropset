@@ -2178,7 +2178,7 @@ class ExitBrief(unittest.TestCase):
         for gone in ("Changed lines", "Opening rebase", "Forced rebases"):
             self.assertNotIn(gone, text)
 
-    def test_an_plan_record_adds_its_rows_once_it_exists(self):
+    def test_a_plan_record_adds_its_rows_once_it_exists(self):
         report = self._report(sm.SUBSTRATE_BEDROCK)
         self.assertNotIn("Rounds", sm.to_brief(report, "x"))
         report["plan"] = {

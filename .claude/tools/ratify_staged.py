@@ -651,6 +651,8 @@ def parse_change(raw: object) -> dict:
     for part, allowed in (("verb", RETOKEN_VERBS), ("substrate", TOKEN_SUBSTRATES)):
         if part in raw:
             value = str(raw[part]).strip().lower()
+            if part == "verb":
+                value = issue_title.canon_verb(value)
             if value not in allowed:
                 raise RatifyError(
                     f"retoken {part} {raw[part]!r} is not one of {', '.join(allowed)}"
