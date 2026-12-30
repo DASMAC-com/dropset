@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 
 from zsh_test_env import hermetic_env
@@ -511,7 +512,12 @@ class TheItermLinesRunTwice(CargoPoolHarness):
     """The init carries the profile's old tty and title lines: with a profile
     that still has them, both run twice without error."""
 
-    UUID = "3156-test-uuid"
+    def setUp(self):
+        super().setUp()
+        # The init writes the map at a fixed /tmp path keyed by this id, which
+        # every checkout's run of the suite shares: a constant would let one
+        # run write or delete another's file mid-test.
+        self.uuid = f"3156-test-{uuid.uuid4().hex}"
 
     def _tty_stdin(self):
         """A pty slave to stand in for the terminal the map is written from."""
@@ -521,7 +527,7 @@ class TheItermLinesRunTwice(CargoPoolHarness):
         return slave
 
     def _source(self, *, disabled=False, twice=True):
-        tty_file = Path("/tmp") / f"iterm-session-tty-{self.UUID}"
+        tty_file = Path("/tmp") / f"iterm-session-tty-{self.uuid}"
         self.addCleanup(lambda: tty_file.unlink(missing_ok=True))
         tty_file.unlink(missing_ok=True)
         source = 'source "%s"; ' % INIT
@@ -539,7 +545,7 @@ class TheItermLinesRunTwice(CargoPoolHarness):
             env=hermetic_env(
                 Path(self.outside) / "claude-home",
                 *_SUITE_OWNED_ENV,
-                env={"ITERM_SESSION_ID": f"w0t0p0:{self.UUID}"},
+                env={"ITERM_SESSION_ID": f"w0t0p0:{self.uuid}"},
                 config={"iterm.disabled": disabled},
             ),
         )
@@ -553,7 +559,7 @@ class TheItermLinesRunTwice(CargoPoolHarness):
 
     def _init_alone(self, disabled, *, tty=True):
         # No stand-in profile line: only the init writes the map.
-        tty_file = Path("/tmp") / f"iterm-session-tty-{self.UUID}"
+        tty_file = Path("/tmp") / f"iterm-session-tty-{self.uuid}"
         self.addCleanup(lambda: tty_file.unlink(missing_ok=True))
         tty_file.unlink(missing_ok=True)
         subprocess.run(
@@ -565,7 +571,7 @@ class TheItermLinesRunTwice(CargoPoolHarness):
             env=hermetic_env(
                 Path(self.outside) / "claude-home",
                 *_SUITE_OWNED_ENV,
-                env={"ITERM_SESSION_ID": f"w0t0p0:{self.UUID}"},
+                env={"ITERM_SESSION_ID": f"w0t0p0:{self.uuid}"},
                 config={"iterm.disabled": disabled},
             ),
         )
