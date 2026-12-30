@@ -23,13 +23,6 @@ import linear_api
 #: The leading run: any ``[...]`` brackets, then an optional ``Claude:``.
 TOKEN_RUN = re.compile(r"^\s*((?:\[[^\]]*\]\s*)*)(Claude:)?")
 _BRACKET = re.compile(r"\[[^\]]*\]")
-#: The closed launch-line set (``[Task|Chore|Architect/Bedrock|Anthropic]``,
-#: a Task's with an optional ``/Helper|Executor``, or ``[Operator]``), for a writer that must leave a product bracket such
-#: as ``[SDK]`` in the subject.
-LAUNCH_TOKEN = re.compile(
-    r"(\[Task/(?:Bedrock|Anthropic)(?:/(?:Helper|Executor))?\]"
-    r"|\[(?:Chore|Architect)/(?:Bedrock|Anthropic)\]|\[Operator\]) +"
-)
 CLAUDE_MARK = "Claude:"
 #: The no-agent mark's spelling; the match is case-insensitive where a caller
 #: lowers the text first.
@@ -40,13 +33,39 @@ OPERATOR_MARK = "[Operator]"
 TOKEN_VERBS = {
     "task": "Task",
     "chore": "Chore",
-    "architect": "Architect",
+    "plan": "Plan",
     "operator": "Operator",
 }
+#: Retired verb spellings, read as their successor and never written.
+TOKEN_ALIASES = {"architect": "plan"}
 TOKEN_SUBSTRATES = {"bedrock": "Bedrock", "anthropic": "Anthropic"}
 #: The optional third part, the model tier, on the Task verb only.
 TOKEN_TIERS = {"helper": "Helper", "executor": "Executor"}
 TIER_VERB = "task"
+
+
+def canon_verb(verb: str) -> str:
+    """``verb`` lowercased, a retired spelling read as its successor."""
+    lowered = verb.lower()
+    return TOKEN_ALIASES.get(lowered, lowered)
+
+
+def verb_words(verb: str) -> tuple[str, ...]:
+    """Every title spelling of ``verb``: its name, then each retired one."""
+    retired = (old for old, new in TOKEN_ALIASES.items() if new == verb)
+    return (TOKEN_VERBS[verb], *(old.title() for old in retired))
+
+
+#: The closed launch-line set (``[Task|Chore|Plan/Bedrock|Anthropic]``, a Task's
+#: with an optional ``/Helper|Executor``, or ``[Operator]``), for a writer that
+#: must leave a product bracket such as ``[SDK]`` in the subject.
+LAUNCH_TOKEN = re.compile(
+    rf"(\[{TOKEN_VERBS[TIER_VERB]}/(?:{'|'.join(TOKEN_SUBSTRATES.values())})"
+    rf"(?:/(?:{'|'.join(TOKEN_TIERS.values())}))?\]"
+    rf"|\[(?:{'|'.join(verb_words('chore') + verb_words('plan'))})"
+    rf"/(?:{'|'.join(TOKEN_SUBSTRATES.values())})\]"
+    rf"|\[{TOKEN_VERBS['operator']}\]) +"
+)
 
 #: The first bracket of a title, whole: ``[Word]``, ``[Word/Word]`` or
 #: ``[Word/Word/Word]``.
@@ -151,7 +170,8 @@ def split_launch_token(title: str) -> tuple[str, str]:
 
 @dataclass(frozen=True)
 class Lead:
-    """A title's first bracket: ``verb`` and ``substrate`` lowercased
+    """A title's first bracket: ``verb`` and ``substrate`` lowercased, a
+    retired verb read as its successor
     (``substrate`` is ``""`` for a bare ``[Word]``), ``text`` the bracket as
     written, and ``offset`` where it starts (0 when no space leads it)."""
 
@@ -186,7 +206,7 @@ def lead(title: str) -> Lead | None:
         return None
     text = match.group(0).strip()
     return Lead(
-        verb=match.group(1).lower(),
+        verb=canon_verb(match.group(1)),
         substrate=(match.group(2) or "").lower(),
         text=text,
         offset=match.end() - len(text),
@@ -231,14 +251,15 @@ def build_token(
     :data:`TOKEN_TIERS`: ``[Task/Bedrock]``, ``[Task/Bedrock/Helper]``, or
     ``[Operator]`` with no substrate. A tier on any verb but Task, or with no
     substrate, raises ``ValueError``."""
-    name = TOKEN_VERBS[verb.lower()]
+    verb = canon_verb(verb)
+    name = TOKEN_VERBS[verb]
     if substrate is None:
         if tier:
             raise ValueError("a tier part needs a substrate")
         return f"[{name}]"
     parts = [name, TOKEN_SUBSTRATES[substrate.lower()]]
     if tier:
-        if verb.lower() != TIER_VERB:
+        if verb != TIER_VERB:
             raise ValueError(
                 f"a tier part is for the {TOKEN_VERBS[TIER_VERB]} verb only"
             )
@@ -258,16 +279,13 @@ def leads_with_token(title: str) -> bool:
 
 
 def is_design(title: str) -> bool:
-    """Does ``title`` open, at column 0 and in canonical case, with an
-    ``[Architect/<Substrate>]`` token?"""
+    """Does ``title`` open, at column 0 and in canonical case, with a
+    ``[Plan/<Substrate>]`` token, or its retired spelling?"""
     found = lead(title)
-    return (
-        found is not None
-        and found.offset == 0
-        and found.verb == "architect"
-        and found.is_launch
-        and found.text == build_token(found.verb, found.substrate)
-    )
+    if found is None or found.offset or found.verb != "plan" or not found.is_launch:
+        return False
+    substrate = TOKEN_SUBSTRATES[found.substrate]
+    return found.text in {f"[{word}/{substrate}]" for word in verb_words("plan")}
 
 
 def is_chore(title: str) -> bool:

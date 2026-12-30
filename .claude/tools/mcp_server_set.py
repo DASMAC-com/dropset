@@ -51,11 +51,12 @@ from typing import Any
 #: Every launch role. Each has an empty default set: the last knob (`linear`
 #: for task, schedule and curate) is gone, so a set is the issue body's and the
 #: record's additions alone.
-ROLES = ("task", "audit", "schedule", "curate", "architect", "chore")
+ROLES = ("task", "audit", "schedule", "curate", "plan", "chore")
 
 #: REMOVE-ALIAS(ENG-2989): the auditor's pre-rename role, accepted so a tab opened
 #: before the rename still resolves its set.
-LEGACY_ROLES = ("analyze",)
+#: `architect` is the plan role's, passed by a shell opened before its rename.
+LEGACY_ROLES = ("analyze", "architect")
 
 #: Each knobbed role's dev config key, for a reader that audits the knobs
 #: (`mcp_audit.py`); empty while no role has one.

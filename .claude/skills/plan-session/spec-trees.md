@@ -1,6 +1,6 @@
 # Spec trees: break-down, reading down, writing up, freeze
 
-The `architect` skill's spec-tree rules past round zero, read when the
+The `plan-session` skill's spec-tree rules past round zero, read when the
 marker check reports `BREAK-DOWN DUE` or the session is a child design
 or a parent's findings write.
 

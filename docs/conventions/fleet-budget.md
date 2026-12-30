@@ -25,7 +25,7 @@ the file itself, and only `CARGO_BUILD_JOBS`, which cargo reads from its
 environment, is exported (by the pool's hook, else the gate on success).
 
 The dispatcher (`session_dispatch.py`, and `fleet_resume.py` through its gate)
-reads the `[fleet]` knobs and the architects' and tasks' caps from the file at
+reads the `[fleet]` knobs and the plan agents' and tasks' caps from the file at
 each call, as the probe does, so a value raised there reaches a long-lived
 scheduler or curator tab's next dispatch with no reopen. An unreadable file
 holds the batch when the probe has no reading, naming the cause.
@@ -45,7 +45,7 @@ for its first seconds, and gates reading the same lagging count would
 admit a burst. So a launching gate — the dispatcher, and `fleet go`
 under `--apply` — reads, admits and appends to a reservation ledger under
 one machine-wide flock in the state directory, and every reading spends the
-ledger's unexpired pending launches. Each line also names the architects and
+ledger's unexpired pending launches. Each line also names the plan agents and
 tasks it admitted, which a second gate counts against their caps. The
 dispatcher admits one verb per fresh reading, printing each placement as its
 tab opens, and refuses a second `--wait` form while one is open, never
@@ -61,7 +61,7 @@ prompt, its next message. A just-launched session is unreachable for minutes, so
 a post-launch message bounces. A held verb gets no file, and only a write the
 dispatcher reports failed falls back to a message. A `task` gets the batch's
 `--notes` after its own kick-off, so a kick-off file holds only its issue's
-lines; a task with neither boots with no kick-off text. An architect's or
+lines; a task with neither boots with no kick-off text. A plan agent's or
 chore's passes through untouched. Neither standing rules nor rulings are sent in
 a kick-off: each session reads the rules from the repo and fetches its own
 rulings at start.

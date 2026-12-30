@@ -72,20 +72,19 @@ skill and `linear-curator.md` → "The scheduler's proposals".
 
 ### The plan session
 
-`architect` asks whether the thing on the board is the right thing to build: the
-**one read-only advisor verb** (design or survey, set by the issue body),
-launched with **`issue <n>`** on an `[Architect/…]` title. **Its worktree is
-temporary and it is read-only toward the repo: no commits, no PR.** Durable
-state goes to Linear, and anything repo-bound — a ratified spec included — lands
-via a **follow-up worker task**. It makes **no scheduling writes**: it files its
-own tasks on the operator's yes, places only ratified edges, re-prioritizes
-nothing and touches no issue but its own (a spec-tree child appending findings
-to its parent excepted). Its spec loop, spec trees, markers and close: the
-`architect` skill; the worktree mechanism:
-`docs/conventions/plan-sessions-and-gates.md` → "Plan sessions:
-temporary worktree, no PR" on; the spec-tree edge defaults:
-`docs/conventions/linear-filing.md` → "Spec trees: two default edge
-proposals".
+`plan-session` asks whether the thing on the board is the right thing to build:
+the **one read-only advisor verb** (design or survey, set by the issue body),
+launched with **`issue <n>`** on a `[Plan/…]` title. **Its worktree is temporary
+and it is read-only toward the repo: no commits, no PR.** Durable state goes to
+Linear, and anything repo-bound — a ratified spec included — lands via a
+**follow-up worker task**. It makes **no scheduling writes**: it files its own
+tasks on the operator's yes, places only ratified edges, re-prioritizes nothing
+and touches no issue but its own (a spec-tree child appending findings to its
+parent excepted). Its spec loop, spec trees, markers and close: the
+`plan-session` skill; the worktree mechanism:
+`docs/conventions/plan-sessions-and-gates.md` → "Plan sessions: temporary
+worktree, no PR" on; the spec-tree edge defaults:
+`docs/conventions/linear-filing.md` → "Spec trees: two default edge proposals".
 
 ### Structured filing fields
 
@@ -135,7 +134,7 @@ It is a **Linear-title signal only — never a PR title** (PR titles keep
 ### The issue token
 
 A Linear title's leading **`[<Verb>/<Substrate>]`** (`Task` / `Chore` /
-`Architect`, `Bedrock` / `Anthropic`) is the **issue token**: the role and
+`Plan`, `Bedrock` / `Anthropic`) is the **issue token**: the role and
 substrate **`issue <n>`**, the one typed issue verb, gives the issue —
 `[Chore/Anthropic]` on 1234 launches a chore on the subscription. **Every
 launchable title carries one**, `[Task/Bedrock]` included; a bare title
@@ -435,7 +434,7 @@ reopen, never `/mcp`. Detail: `mcp-server-sets.md` → "MCP server sets".
 A session runs on **Bedrock** unless it needs something Bedrock lacks —
 web search or deep research (web fetch works there); sub-agents are not
 a differentiator. An issue-keyed session (`issue <n>`) takes **the
-token's substrate** (`[Architect/Anthropic]` for that need), kept for the
+token's substrate** (`[Plan/Anthropic]` for that need), kept for the
 session's life. The daily verbs default to Bedrock, with `anthropic` the
 escape (`schedule anthropic` puts planning back on the subscription).
 Models are named by

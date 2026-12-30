@@ -6,7 +6,7 @@ relies on, kept here so that table stays under its size cap.
 ## The `_dropset_session` core
 
 These verbs share one core, `_dropset_session`, which takes an already-computed
-id — `schedule` hands it a daily id, an architect a computed one keyed on the
+id — `schedule` hands it a daily id, a plan agent a computed one keyed on the
 issue number. That split is deliberate: the operator's stated abstraction is
 that these launchers differ **only in the briefing**.
 
@@ -51,6 +51,6 @@ The split is deliberate and matches the session kinds: **implementation**
 sessions (`issue <n>` on a task) run one deterministic spec to completion and
 are addressed by their Linear number; the **daily standing** session
 (`schedule`) runs in the base repo, recurs daily, and is addressed by the day
-they started. `architect` is a third kind and fits neither row — it takes a
+they started. `plan` is a third kind and fits neither row — it takes a
 worktree and is addressed by its Linear number like the first, and is idempotent
 like the second.

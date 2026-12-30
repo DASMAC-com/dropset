@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What a session loaded in its bootstrap, the Planning reads after it, and an
+"""What a session loaded in its bootstrap, the Planning reads after it, and a
 plan session's rounds: three figures read off the main transcript, one
 call per record from :class:`session_metrics.SessionAggregator`.
 
@@ -15,7 +15,7 @@ they are not counted.
 **Planning reads after** counts the ``planning_doc.py`` calls (a ``patch`` is a
 write, not a read) made once the bootstrap has ended.
 
-**Plan session rounds** (the ``architect`` key): ``spec_markers.py fold`` prints the spec's line, open,
+**Plan session rounds** (the ``plan`` key): ``spec_markers.py fold`` prints the spec's line, open,
 tick and round counts on every fold; each fold whose output carries them is one
 round, closed at that fold's turn. A round's turns and cost are the main-loop
 turns since the previous fold (the first from the bootstrap's end). A session
@@ -127,7 +127,7 @@ class Tracker:
 
     def finish(self, ratio: float, rows: list[dict], boot_rows: int) -> dict:
         """The report figures: ``contents`` (tokens by kind), ``bytes`` (the raw
-        count by kind), the later Planning reads and the ``architect`` block (the
+        count by kind), the later Planning reads and the ``plan`` block (the
         plan session's rounds; ``None`` with no fold output)."""
         contents = {k: round(v / ratio) for k, v in self.bytes.items()}
         rounds = []
@@ -150,5 +150,5 @@ class Tracker:
             "contents": contents,
             "bytes": dict(self.bytes),
             "planning_after": self.planning_after,
-            "architect": ({"rounds": rounds, "tasks": self.tasks} if rounds else None),
+            "plan": ({"rounds": rounds, "tasks": self.tasks} if rounds else None),
         }

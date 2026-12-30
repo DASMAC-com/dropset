@@ -93,7 +93,7 @@ NO_READING = {"status": "no-reading", "exit": 3, "error": "not Darwin (Linux)"}
 #: task. Read through the patched title guard below, so no test reaches
 #: Linear or the real marker directory.
 ROLES = {
-    **dict.fromkeys(("9", "11", "56", "1572", "2230"), "architect"),
+    **dict.fromkeys(("9", "11", "56", "1572", "2230"), "plan"),
     **dict.fromkeys(("4", "5", "6", "7", "34", "1843", "2240", "2241"), "chore"),
 }
 
@@ -503,7 +503,7 @@ class Dispatch(unittest.TestCase):
         text = out.getvalue()
         self.assertIn("issue 1234 (task) -> /dev/a", text)
         self.assertIn("schedule (free) -> /dev/b", text)
-        self.assertIn("issue 56 (architect, free) -> /dev/c", text)
+        self.assertIn("issue 56 (plan, free) -> /dev/c", text)
         # Only the daily-role verb's tab carries a role; it alone is placed as one.
         self.assertEqual(self.roles, [[None], ["schedule"], [None]])
 
@@ -950,7 +950,7 @@ class IssueRole(unittest.TestCase):
         (self.dir / "6.tier").write_text("advisor\n")
         (self.dir / "eng-7").write_text("bedrock\n")
         (self.dir / "eng-7.tier").write_text("helper\n")
-        for number, role in (("5", "task"), ("6", "architect"), ("7", "chore")):
+        for number, role in (("5", "task"), ("6", "plan"), ("7", "chore")):
             with self.subTest(number=number):
                 self.assertEqual(REAL_RECORDED_ROLE(self.dir, number), role)
         self.assertIsNone(REAL_RECORDED_ROLE(self.dir, "8"))
@@ -961,11 +961,9 @@ class IssueRole(unittest.TestCase):
             raise AssertionError("a recorded launch reached the title guard")
 
         with unittest.mock.patch.object(
-            session_dispatch, "recorded_role", lambda _d, _n: "architect"
+            session_dispatch, "recorded_role", lambda _d, _n: "plan"
         ):
-            self.assertEqual(
-                session_dispatch.issue_role("5", self.dir, boom), "architect"
-            )
+            self.assertEqual(session_dispatch.issue_role("5", self.dir, boom), "plan")
 
     def test_a_new_launch_takes_the_token_s_role(self):
         self.assertEqual(
@@ -1220,7 +1218,7 @@ class Admission(unittest.TestCase):
         self.assertEqual(names(result.admitted), ["issue 2163"])
         self.assertEqual(
             session_dispatch.held_lines(result)[0],
-            "held  issue 2230 (architect, free): 19 clients of the total 20",
+            "held  issue 2230 (plan, free): 19 clients of the total 20",
         )
 
     def test_no_reading_admits_under_the_total_alone_and_says_why(self):
@@ -1433,7 +1431,7 @@ class GatedRun(unittest.TestCase):
         )
         self.assertEqual((rc, seen), (0, [["issue 2563"], ["issue 9"]]))
         self.assertIn("issue 2563 (task) +kick-off -> /dev/t0", out)
-        self.assertIn("issue 9 (architect, free) -> /dev/t1", out)
+        self.assertIn("issue 9 (plan, free) -> /dev/t1", out)
         written = session_dispatch.kickoff_path(directory, "2563").read_text()
         self.assertEqual(written, "2563 kick-off: rebase first.\n")
         self.assertFalse(session_dispatch.kickoff_path(directory, "9").exists())
@@ -2231,7 +2229,7 @@ class Architects(unittest.TestCase):
         self.assertEqual(
             session_dispatch.held_lines(result),
             [
-                "held  issue 2230 (architect, free): architects (2 of 2)",
+                "held  issue 2230 (plan, free): architects (2 of 2)",
                 "would free a slot: an architect session closing",
             ],
         )
@@ -2367,7 +2365,7 @@ class Architects(unittest.TestCase):
         self.assertEqual(
             session_dispatch.held_lines(result),
             [
-                "over budget, admitted anyway: issue 2230 (architect, free): "
+                "over budget, admitted anyway: issue 2230 (plan, free): "
                 "architects (2 of 2)"
             ],
         )
@@ -2404,7 +2402,7 @@ class Architects(unittest.TestCase):
             rc = session_dispatch.run(["issue", "2230"])
         self.assertEqual(rc, 0)
         self.assertIn(
-            "held  issue 2230 (architect, free): architects (1 of 1)", out.getvalue()
+            "held  issue 2230 (plan, free): architects (1 of 1)", out.getvalue()
         )
         self.assertIn(
             "finished architects (idle tab, issue handed off): 9 (In Review)",

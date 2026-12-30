@@ -2,7 +2,7 @@
 """ratify_staged.py — stage-two ratification of an advisor session's filed tasks.
 
 The machinery behind the ``ratify-staged`` skill. A session on the advisor
-tier (``architect``) files its tasks ``Backlog`` plus
+tier (``plan``) files its tasks ``Backlog`` plus
 the ``Session pending`` milestone on the operator's filing yes; this tool
 drives the review that follows, so the language and the writes live in one
 place rather than in each consumer skill.
@@ -47,7 +47,7 @@ sub-issues of its governing issue (``--parent``, see "The parent switch"):
   posted into its thread and the thread resolved by it, one line per thread
   and no body echoed. Every thread is checked before any write (exists, is
   top-level); one already resolved reports ``ALREADY`` and is skipped, so a
-  partly failed run re-runs cleanly. One architect session's seven folds cost
+  partly failed run re-runs cleanly. One plan session's seven folds cost
   fourteen calls (a reply, then a resolve, each) at a 200k-plus prefix.
 
 **The pool switch.** Every subcommand takes ``--pool staged|inbox``.
@@ -230,7 +230,7 @@ Usage:
     python3 .claude/tools/ratify_staged.py approve --pool operator --ids ENG-9
     python3 .claude/tools/ratify_staged.py approve --chore ENG-9
     python3 .claude/tools/ratify_staged.py retoken --ids ENG-1 ENG-2 \\
-        --verb architect
+        --verb plan
     python3 .claude/tools/ratify_staged.py resolve --pairs folds.json
     python3 .claude/tools/ratify_staged.py discussions
     python3 .claude/tools/ratify_staged.py discussions --begin ENG-9
@@ -651,6 +651,8 @@ def parse_change(raw: object) -> dict:
     for part, allowed in (("verb", RETOKEN_VERBS), ("substrate", TOKEN_SUBSTRATES)):
         if part in raw:
             value = str(raw[part]).strip().lower()
+            if part == "verb":
+                value = issue_title.canon_verb(value)
             if value not in allowed:
                 raise RatifyError(
                     f"retoken {part} {raw[part]!r} is not one of {', '.join(allowed)}"
@@ -717,7 +719,7 @@ def retoken_title(title: str, change: dict) -> str:
         )
         # The substrate half runs on into a third part, the tier.
         kept_sub, _, kept_tier = kept_sub.partition("/")
-        verb = change.get("verb", kept_verb)
+        verb = issue_title.canon_verb(change.get("verb", kept_verb))
         substrate = change.get("substrate", kept_sub)
         tier = change.get("tier", kept_tier)
         if verb not in RETOKEN_VERBS or substrate not in TOKEN_SUBSTRATES:
@@ -2196,7 +2198,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "retoken", help="the ticked token change; every member checked first"
     )
     retoken.add_argument("--ids", nargs="+", required=True)
-    retoken.add_argument("--verb", choices=RETOKEN_VERBS)
+    retoken.add_argument("--verb", type=issue_title.canon_verb, choices=RETOKEN_VERBS)
     retoken.add_argument("--substrate", choices=tuple(TOKEN_SUBSTRATES))
     retoken.add_argument("--tier", choices=RETOKEN_TIERS)
     for mark_part in ("operator", "claude"):

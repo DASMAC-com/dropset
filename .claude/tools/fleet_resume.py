@@ -443,10 +443,10 @@ def admit(
         # A resumed architect counts toward the architects' cap like a new one.
         # A resumed task counts toward the tasks' cap the same way.
         role = session_dispatch.recorded_role(directory, entry["tag"])
-        architect = role == "architect"
+        architect = role == "plan"
         label = "(free)" if cls == session_dispatch.FREE else ""
         if architect:
-            label = f"(architect, {cls})"
+            label = f"(plan, {cls})"
         slots.append(
             session_dispatch.Slot(
                 resume_command(entry["tag"]),

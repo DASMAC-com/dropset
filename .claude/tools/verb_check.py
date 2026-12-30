@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The title guard: read an issue's role and substrate from its title token.
 
-    verb_check.py <n>
-    verb_check.py 2491                    # stdout `architect anthropic`
+    verb_check.py --plan-word <n>
+    verb_check.py --plan-word 2491        # stdout `plan anthropic`
 
 The shell launcher's ``issue <n>`` runs this before ``claude`` starts on a
 launch that opens a NEW session (a reopen keeps the session it has and reads
@@ -223,9 +223,14 @@ def run(
     fetch: Callable[[str, str], str] = fetch_title,
     fetch_body: Callable[[str, str], str] = fetch_description,
 ) -> int:
+    # A shell opened before the rename matches the retired role word and calls
+    # without the flag, so the plan role prints as `architect` unless asked.
+    # REMOVE-ALIAS(ENG-2989)
+    plan_word = "--plan-word" in argv
+    argv = [a for a in argv if a != "--plan-word"]
     number = _number(argv[0]) if len(argv) == 1 else None
     if number is None:
-        print("usage: verb_check.py <n>", file=sys.stderr)
+        print("usage: verb_check.py [--plan-word] <n>", file=sys.stderr)
         return 2
     try:
         verb, substrate, title = resolve_title(number, fetch)
@@ -242,7 +247,7 @@ def run(
         )
         print(f"issue: refusing ENG-{number} — {exc}{hint}", file=sys.stderr)
         return 1
-    words = [verb, substrate]
+    words = ["architect" if verb == "plan" and not plan_word else verb, substrate]
     if issue_title.is_claude(title):
         words.append("claude")
     if tier_of(title):

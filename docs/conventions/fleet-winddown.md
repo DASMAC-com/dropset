@@ -20,9 +20,9 @@ reopens) and splits it with **no time argument**:
   [**terminal**](#the-terminal-session): the merge gate wrote it at the local
   green, so only waits and asks remain (remote checks, the enqueue, the queue,
   the merge, the Done question). Each row names its stage: `on checks`,
-  `queued` or `merged`. An `architect` parent has put its filing ask
+  `queued` or `merged`. A `plan` parent has put its filing ask
   ([the parent's finisher rule](#the-parents-finisher-rule)); any other
-  `architect` session listed here (an empty-list survey at its close
+  `plan` session listed here (an empty-list survey at its close
   ask) parks at In Review as a pauser does;
 - **finish-on-green**: the issue is In Progress and its open PR's head
   is the **trigger commit** (the head message lacks the skip trailer),
@@ -84,8 +84,8 @@ or **pause**, and points here. Do this, in order, and start nothing new:
    that refuses (exit 1) leaves the issue In Review and stands you down (step
    4), whose line supersedes any `Closed Done`. Exit 2 means Done landed and
    only the removal failed: the `Closed Done` stands, relay the note, no park.
-   The operator answers the question in your tab or parks you from it. An
-   `architect` parent follows [its own rule](#the-parents-finisher-rule)
+   The operator answers the question in your tab or parks you from it. A
+   `plan` parent follows [its own rule](#the-parents-finisher-rule)
    instead.
 1. **Finish on green** (In Progress, your trigger head's checks running): send
    the scheduler
@@ -133,7 +133,7 @@ ends terminal and is grounds to stand down at once:
 The stand-down's park writes **In Progress** for an In Review issue
 whose PR is open and unmerged (`close_session.py --park`), so the board
 shows a paused session, not a handed-off one; an advisor-tier worktree
-(an `architect` session) writes no state, and a merged PR's park stays
+(a `plan` session) writes no state, and a merged PR's park stays
 In Review. The gate, at entry, likewise writes In Progress for an issue
 reading In Review, so a later commit racing the gate again is not shown
 as terminal. A failed Linear write at the local green is a note on the
@@ -156,7 +156,7 @@ queue watch) is unchanged.
 ## The terminal session
 
 A **terminal** session has the verdict finish or finish-on-green **and** an
-issue with a PR; an `architect` parent at its filing ask has none, waits on the
+issue with a PR; a `plan` parent at its filing ask has none, waits on the
 operator and is not terminal. The listing marks each such row `TERMINAL`.
 
 - **Entering.** On its verdict the session moves its issue to In Review
@@ -192,9 +192,9 @@ operator and is not terminal. The listing marks each such row `TERMINAL`.
 
 ## The parent's finisher rule
 
-**A parent In Review keeps going to Done.** A parent is an `architect` design,
+**A parent In Review keeps going to Done.** A parent is a `plan` design,
 or a survey with tasks, whose agreed spec ends in at least one task to file; it
-is In Review from the moment it puts the filing ask (`architect` →
+is In Review from the moment it puts the filing ask (`plan-session` →
 `closeout.md`). On the wind-down message it carries on with whatever is open —
 the filing ask, the filing, the review rounds with their folds, the review pass,
 the batch to Todo, the handoff note, the close ask — and closes on the
@@ -221,10 +221,10 @@ brief. It starts nothing new.
 
 ## The stand-down act
 
-Every worktree worker (`task`, `architect`) stands down the same way:
+Every worktree worker (`task`, `plan`) stands down the same way:
 
 1. Append a **Resume brief** on the issue, one paragraph, naming the next step,
-   and the PR when one is open (`linear_issue.py append`). An `architect`
+   and the PR when one is open (`linear_issue.py append`). A plan agent
    session holding a spec file or findings record also says in it where that
    lives in Linear (a Linear comment, the issue body, a document).
 1. Confirm the tree is clean and pushed — apart from an advisor session's
@@ -261,7 +261,7 @@ new tab reuses the tty clear it (iterm-integration convention → "The
 scripts").
 
 **An advisor session's spec file does not block the park.** When the worktree's
-recorded tier is advisor (`architect`) and its only uncommitted
+recorded tier is advisor (`plan`) and its only uncommitted
 changes are untracked files at the worktree root, the park admits them and
 names them in its output, provided the resume brief says where the spec lives in
 Linear, so the file is never the only copy. A tracked change, a file below the
@@ -300,7 +300,7 @@ refuses the base checkout; only `--end` runs there):
 ## The day's end order
 
 **Every session kind ends itself through one last step**, the close tool's
-(`close_session.py`): a task or architect `--state Done`, a chore
+(`close_session.py`): a task or plan `--state Done`, a chore
 `--end --state Done --issue ENG-<n>`, a park `--park`, and the auditor,
 scheduler and curator a bare `--end` (no issue, no state, the cost line only
 printed). The step signals the tab (the green parked mark, then the move

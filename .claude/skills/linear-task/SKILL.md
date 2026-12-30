@@ -120,7 +120,7 @@ what to file.
      Bedrock — first. A default task carries **no**
      token; anything else gets a leading
      `[<Verb>/<Substrate>]` (Verb `Task`, `Chore` or
-     `Architect`; Substrate `Bedrock` or
+     `Plan`; Substrate `Bedrock` or
      `Anthropic`; never a third tier part, which the
      curator's retoken writes), written whole even when it names the
      verb's own default substrate, and **before**

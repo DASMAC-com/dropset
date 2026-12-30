@@ -418,7 +418,7 @@ class WalkTest(unittest.TestCase):
         for tag in ("1651", "eng-1651", "ceo-1651", "exp-1651"):
             cwd = f"/repo/.claude/worktrees/{tag}"
             self.assertEqual(fc.issue_of(cwd), "ENG-1651", tag)
-        self.assertEqual(fc.issue_of_prompt("/architect ENG-1572"), "ENG-1572")
+        self.assertEqual(fc.issue_of_prompt("/plan-session ENG-1572"), "ENG-1572")
         self.assertIsNone(fc.issue_of_prompt("look at the plan"))
 
     def test_stale_transcript_is_skipped_unread(self) -> None:
@@ -1280,7 +1280,8 @@ class ByVerbTest(unittest.TestCase):
             "/init-pr": "task",
             "<command-name>/init-pr</command-name>": "task",
             "/chore 2031": "chore",
-            "<command-name>/architect</command-name><command-args>ENG-2358": "architect",
+            "<command-name>/architect</command-name><command-args>ENG-2358": "plan",
+            "<command-name>/plan-session</command-name>": "plan",
             "/explore 1196": "explore",
             "Bootstrap this explore task from Linear issue ENG-1196. Read": "explore",
             "/schedule anthropic": "schedule",
@@ -1399,15 +1400,13 @@ class ByVerbTest(unittest.TestCase):
         rows = fc.verb_breakdown(fc.walk(self.projects, [DAY]), DAY)
         self.assertEqual(rows[0]["verb"], "task")
         self.assertEqual(fc.session_key("Task/Anthropic", "task"), "Task/Anthropic")
-        self.assertEqual(
-            fc.session_key("Architect/Bedrock", "explore"), "Architect/Bedrock"
-        )
+        self.assertEqual(fc.session_key("Plan/Bedrock", "explore"), "Plan/Bedrock")
         self.assertEqual(fc.session_key("Chore/Bedrock", None), "Chore/Bedrock")
         self.assertIsNone(fc.session_key(None, None))
 
     def test_a_session_with_no_token_falls_back_to_the_prompt(self) -> None:
         # A token for another issue does not reach this worktree's session.
-        self._token("1652", "Architect/Anthropic")
+        self._token("1652", "Plan/Anthropic")
         rows = fc.verb_breakdown(fc.walk(self.projects, [DAY]), DAY)
         self.assertEqual(rows[0]["verb"], "task")
         self.assertEqual(rows[0]["group"], "build")
@@ -1861,6 +1860,17 @@ class CreditsTest(unittest.TestCase):
         err, _ = self.fetch({"nope": []})
         self.assertIsInstance(err, fc.AwsError)
         self.assertIn("unexpected credits response", str(err))
+
+
+# REMOVE-ALIAS(ENG-2989)
+class RetiredRoleWordTests(unittest.TestCase):
+    def test_an_old_marker_and_prompt_read_as_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / sm.SUBSTRATE_DIR
+            state.mkdir(parents=True)
+            (state / "7.token").write_text("Architect/Bedrock\n")
+            self.assertEqual(fc.recorded_token(tmp, "ENG-7"), "Plan/Bedrock")
+        self.assertEqual(fc.issue_of_prompt("/architect ENG-7"), "ENG-7")
 
 
 if __name__ == "__main__":

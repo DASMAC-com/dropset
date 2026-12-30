@@ -111,7 +111,7 @@ table.)
   current clients too, for no known reason. Reopened in the base, such a session
   has every relative path in its history, and the worktree edit-path guard,
   pointed at the wrong tree. So both resume paths (a task reopen through
-  `resolve_session.py --adopt`, and an architect reopen through
+  `resolve_session.py --adopt`, and a plan agent reopen through
   `--adopt-session`) first **hard-link** the transcript under the worktree's
   slug (its `<id>/` sub-agent sidecar symlinked beside it, so cost readers see
   every sub-agent), then resume it by id from inside the worktree. The daily
@@ -120,19 +120,19 @@ table.)
   (unverified either way) would leave the copy that is read live. A link that
   fails **refuses** and prints the instruction that works: resume from the base
   checkout, then ask the session to call `EnterWorktree` with the worktree's
-  path. Only a **pruned** worktree (with its warning on the architect path) or a
-  tag nothing resolves (the picker) still opens in the base.
+  path. Only a **pruned** worktree (with its warning on the plan agent path) or
+  a tag nothing resolves (the picker) still opens in the base.
 
-- **There is no `explore` verb** — research is the `architect` skill's survey
+- **There is no `explore` verb** — research is the `plan-session` skill's survey
   shape, chosen by the issue body, and web research takes the
-  `[Architect/Anthropic]` token (see `session-helpers.md` → "Substrate: which
+  `[Plan/Anthropic]` token (see `session-helpers.md` → "Substrate: which
   provider a session runs against"). A session launched with no
   initial prompt **sits idle until a human types something**, silently, which
   is why every issue verb passes its skill as the prompt.
 
 - **`issue <n>` on a `[Chore/…]` title** — start **or resume** a chore session
   on issue `n`, on the **helper** tier: the base checkout and no worktree, a
-  computed id like an architect's, `/chore <n>` in place of `/init-pr`, a model
+  computed id like a plan agent's, `/chore <n>` in place of `/init-pr`, a model
   probe before a Bedrock launch, and a `helper` substrate marker so a resume
   keeps both model and provider. A reopen keeps the recorded substrate. See
   `plan-sessions-and-gates.md` → "Chore sessions: no worktree" for the
@@ -230,7 +230,7 @@ table.)
     program.
 
   `dev`, `schedule`, `curate` and `audit` are the daily **base-repo** session
-  verbs; the read-only advisor verb, `architect`, runs in its own worktree.
+  verbs; the read-only advisor verb, `plan`, runs in its own worktree.
 
   `date +%-d` gives an unpadded day, so the 5th is `schedule-5`, not
   `schedule-05`.
@@ -281,7 +281,7 @@ table.)
   `Sessions: none recorded` line instead). A model on the subscription is its
   own row marked `*` (the footnote prints only with one) and `unattributed`
   prints only when it holds a session. Under it the **Claude share** table
-  (`digest_tables.claude_share`): `task`, `architect`, `chore`, `All roles`,
+  (`digest_tables.claude_share`): `task`, `plan`, `chore`, `All roles`,
   each period's `Sessions` and `Cost` beside the share that was `Claude:` work
   (a session with no recorded flag counts as not, and a note counts them). The
   items (`fix`, `operator`, `hand` or `failed`) stay off the terminal: they go
@@ -418,19 +418,18 @@ table.)
   that it did not matter; a failed judge carries no memory section, and the
   store grows one more day.
 
-- **`issue <n>` on an `[Architect/…]` title** — start **or resume** an
-  **architect** session on the design thread governed by issue `<n>`: the CEO
-  hat, and the complement to `schedule` rather than a variant of it. Same tier
-  and same idempotency, its substrate the token's; the different halves are the
-  briefing (`/architect ENG-<n>`), what it may write — **no scheduling writes**:
-  it files its own tasks and moves its own governing issue to In Review, but
-  places no edge its filing yes did not ratify, re-prioritizes nothing, closes
-  nothing beyond its own rejects and edits no other issue, except that a child
-  design writes its agreed changes into its parent's (or an ancestor's)
-  `# Design spec` section, never that issue's state, title or edges — and
-  **where it runs**, its own temporary worktree `<n>` rather than the base repo
-  (see `plan-sessions-and-gates.md` → "Plan sessions: temporary
-  worktree, no PR").
+- **`issue <n>` on a `[Plan/…]` title** — start **or resume** a **plan** session
+  on the design thread governed by issue `<n>`: the CEO hat, and the complement
+  to `schedule` rather than a variant of it. Same tier and same idempotency, its
+  substrate the token's; the different halves are the briefing
+  (`/plan-session ENG-<n>`), what it may write — **no scheduling writes**: it
+  files its own tasks and moves its own governing issue to In Review, but places
+  no edge its filing yes did not ratify, re-prioritizes nothing, closes nothing
+  beyond its own rejects and edits no other issue, except that a child design
+  writes its agreed changes into its parent's (or an ancestor's) `# Design spec`
+  section, never that issue's state, title or edges — and **where it runs**, its
+  own temporary worktree `<n>` rather than the base repo (see
+  `plan-sessions-and-gates.md` → "Plan sessions: temporary worktree, no PR").
 
   It keys on the **issue, not the date**, which is the one substantive
   difference from `schedule`: a design thread outlives a day, so
@@ -452,8 +451,8 @@ table.)
   so they differ **only in the briefing**; its `-w` and existence-check rules
   are in `session-verbs-ids.md` → "The `_dropset_session` core".
 
-  An architect start records its substrate in the marker **and** an
-  `advisor` tier beside it (`<n>.tier`), so a Bedrock architect comes
+  A plan start records its substrate in the marker **and** an
+  `advisor` tier beside it (`<n>.tier`), so a Bedrock plan session comes
   back on Bedrock and the advisor model through `issue <n>` and `fleet`
   alike. It never overwrites a marker a task session wrote on the same
   number.

@@ -138,7 +138,7 @@ class Classification(unittest.TestCase):
 
 
 class WholeReadExemption(unittest.TestCase):
-    """The architect close-out file's whole read is not a side-count hit."""
+    """The plan agent close-out file's whole read is not a side-count hit."""
 
     def _whole_reads(self, rel: str) -> list[str]:
         with tempfile.TemporaryDirectory() as root:
@@ -156,12 +156,14 @@ class WholeReadExemption(unittest.TestCase):
             return agg.finish(sm.SUBSTRATE_BEDROCK)["instruction_load"].whole_reads
 
     def test_closeout_file_is_exempt(self):
-        self.assertEqual(self._whole_reads(".claude/skills/architect/closeout.md"), [])
+        self.assertEqual(
+            self._whole_reads(".claude/skills/plan-session/closeout.md"), []
+        )
 
     def test_a_sibling_file_still_counts(self):
         self.assertEqual(
-            self._whole_reads(".claude/skills/architect/other.md"),
-            [".claude/skills/architect/other.md"],
+            self._whole_reads(".claude/skills/plan-session/other.md"),
+            [".claude/skills/plan-session/other.md"],
         )
 
 

@@ -174,7 +174,7 @@ class SharedLauncherTest(unittest.TestCase):
                 )
 
     def test_a_non_task_launch_keeps_the_executor_for_sub_agents(self) -> None:
-        for role in ("chore", "architect", "schedule", "curate", "audit"):
+        for role in ("chore", "plan", "schedule", "curate", "audit"):
             with self.subTest(role=role):
                 got = run(
                     f'_dropset_mcp_role={role}; _dropset_claude "claude-help-1[1m]"',
@@ -1246,12 +1246,12 @@ class StaleSchedulerRetireTest(unittest.TestCase):
 
 
 class RemovedVerbsTest(unittest.TestCase):
-    """`task`, `chore` and `architect` are gone with no alias or stub, and the
+    """`task`, `chore` and `plan` are gone with no alias or stub, and the
     start internals `issue` calls refuse anything but a number and a
     substrate, so nothing launches a new session without the title read."""
 
     def test_the_old_verbs_are_not_defined(self) -> None:
-        for verb in ("task", "chore", "architect"):
+        for verb in ("task", "chore", "plan"):
             with self.subTest(verb=verb):
                 got = run(f"{verb} 999990")
                 self.assertEqual(got.returncode, 127, got.stderr)
@@ -1264,7 +1264,7 @@ class RemovedVerbsTest(unittest.TestCase):
 
     def test_each_start_refuses_a_word_zero_or_no_substrate(self) -> None:
         stub = '_dropset_substrate_enter() { print -u2 "enter: $1"; return 1; }; '
-        for role in ("task", "chore", "architect"):
+        for role in ("task", "chore", "plan"):
             for args in ("my-thing bedrock", "0 bedrock", "999990"):
                 with self.subTest(role=role, args=args):
                     got = run(f"{stub}_dropset_{role}_start {args}", **TIERS)
@@ -1281,7 +1281,7 @@ class RemovedVerbsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             env = {"CLAUDE_CONFIG_DIR": home, "models.advisor": "claude-adv-1[1m]"}
             env.update(TIERS)
-            for role in ("task", "chore", "architect"):
+            for role in ("task", "chore", "plan"):
                 with self.subTest(role=role):
                     got = run(
                         f"{stub}_dropset_{role}_start eng-999990 anthropic", **env
@@ -1299,7 +1299,7 @@ class IssueVerbTest(unittest.TestCase):
     STARTS = (
         "".join(
             f'_dropset_{role}_start() {{ print -u2 "start: {role} $*"; }}; '
-            for role in ("task", "chore", "architect")
+            for role in ("task", "chore", "plan")
         )
         + '_dropset_task_resume() { print -u2 "resume: [$*]"; }; '
     )
@@ -1357,7 +1357,7 @@ class IssueVerbTest(unittest.TestCase):
         with the tag the row names."""
         reach = "".join(
             f'_dropset_{fn}() {{ print -r -- "REACHED[$1]"; }}; '
-            for fn in ("task_start", "chore_start", "architect_start", "task_resume")
+            for fn in ("task_start", "chore_start", "plan_start", "task_resume")
         )
         lines = [reach, '_dropset_issue_line() { REPLY="task bedrock"; }; ']
         for i, case in enumerate(issue_grammar.CASES):
@@ -1397,7 +1397,7 @@ class IssueVerbTest(unittest.TestCase):
         for line, tier, token in (
             ("task bedrock", "", "Task/Bedrock"),
             ("chore anthropic", "helper", "Chore/Anthropic"),
-            ("architect anthropic", "advisor", "Architect/Anthropic"),
+            ("plan anthropic", "advisor", "Plan/Anthropic"),
         ):
             role = line.split()[0]
             with self.subTest(line=line):
@@ -1483,12 +1483,12 @@ class IssueVerbTest(unittest.TestCase):
                 self.assertNotIn("Usage", got.stderr)
 
     def test_a_reopen_never_rewrites_the_token(self) -> None:
-        """The architect reopen re-enters its start, which rewrites the marker
+        """The plan agent reopen re-enters its start, which rewrites the marker
         but not the token: the launch's token is what the money was spent as."""
         got = self.issue(
-            self.WRITE.format(role="architect", tier="advisor")
+            self.WRITE.format(role="plan", tier="advisor")
             + "_dropset_issue_recorded() { return 0; }; "
-            + 'print -r -- Architect/Bedrock >| "$_DROPSET_SUBSTRATE_DIR/999995.token"; '
+            + 'print -r -- Plan/Bedrock >| "$_DROPSET_SUBSTRATE_DIR/999995.token"; '
             + '_dropset_issue_line() { REPLY="task anthropic claude"; }; issue 999995; '
             + '[[ -e "$_DROPSET_SUBSTRATE_DIR/999995.claude" ]] || print -r -- "no flag"',
             marker="bedrock",
@@ -1496,12 +1496,12 @@ class IssueVerbTest(unittest.TestCase):
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertIn("(reopen)", got.stdout)
-        self.assertIn("token: Architect/Bedrock\n", got.stdout)
+        self.assertIn("token: Plan/Bedrock\n", got.stdout)
         # Nor does it write a flag: the reopen sets no launch flag.
         self.assertIn("no flag\n", got.stdout)
 
     def test_nothing_recorded_starts_the_titles_role(self) -> None:
-        for line in ("task bedrock", "chore anthropic", "architect anthropic"):
+        for line in ("task bedrock", "chore anthropic", "plan anthropic"):
             role, substrate = line.split()
             with self.subTest(line=line):
                 got = self.issue(
@@ -1520,15 +1520,15 @@ class IssueVerbTest(unittest.TestCase):
             '_dropset_issue_line() { print -u2 "title read"; REPLY="chore bedrock"; }; '
         )
         recorded = "_dropset_issue_recorded() { return 0; }; "
-        # An architect reopens by its computed id on the recorded substrate,
+        # A plan agent reopens by its computed id on the recorded substrate,
         # with no title-read flag.
         for tier, marker, role, route in (
             ("", "bedrock", "task", "resume: [999995]"),
             (
                 "advisor",
                 "anthropic",
-                "architect",
-                "start: architect 999995 anthropic\n",
+                "plan",
+                "start: plan 999995 anthropic\n",
             ),
             ("helper", "bedrock", "chore", "resume: [999995]"),
         ):
@@ -1540,7 +1540,7 @@ class IssueVerbTest(unittest.TestCase):
                 self.assertIn(f"999995: {role} on {marker} (reopen)", got.stdout)
                 self.assertIn(route, got.stderr)
                 self.assertNotIn("title read", got.stderr)
-                self.assertEqual(got.stderr.count("start:"), role == "architect")
+                self.assertEqual(got.stderr.count("start:"), role == "plan")
 
     #: A transcript for the computed session id of `<role>` on 999995.
     @staticmethod
@@ -1551,12 +1551,12 @@ class IssueVerbTest(unittest.TestCase):
         )
 
     def test_a_live_computed_id_session_reopens(self) -> None:
-        """The real check: a chore's or an architect's transcript under its
+        """The real check: a chore's or a plan agent's transcript under its
         computed id is a recorded session, whatever its worktree's state."""
         title = (
             '_dropset_issue_line() { print -u2 "title read"; REPLY="task bedrock"; }; '
         )
-        for tier, role in (("helper", "chore"), ("advisor", "architect")):
+        for tier, role in (("helper", "chore"), ("advisor", "plan")):
             with self.subTest(role=role):
                 got = self.issue(
                     title + self.transcript(role) + "issue 999995",
@@ -1567,17 +1567,60 @@ class IssueVerbTest(unittest.TestCase):
                 self.assertIn(f"999995: {role} on bedrock (reopen)", got.stdout)
                 self.assertNotIn("title read", got.stderr)
 
+    # REMOVE-ALIAS(ENG-2989)
+    def test_a_thread_created_under_the_retired_seed_reopens_on_it(self) -> None:
+        """Only the old seed has a transcript: the reopen resolves to it, and
+        once the new seed has one, that wins."""
+        title = (
+            '_dropset_issue_line() { print -u2 "title read"; REPLY="task bedrock"; }; '
+        )
+        reopened = self.issue(
+            title + self.transcript("architect") + "issue 999995",
+            marker="bedrock",
+            tier="advisor",
+        )
+        self.assertEqual(reopened.returncode, 0, reopened.stderr)
+        self.assertIn("999995: plan on bedrock (reopen)", reopened.stdout)
+        self.assertNotIn("title read", reopened.stderr)
+        for seeds, want in (
+            (("architect",), "architect"),
+            (("architect", "plan"), "plan"),
+        ):
+            with self.subTest(seeds=seeds):
+                got = self.issue(
+                    "".join(self.transcript(role) for role in seeds)
+                    + '[[ "$(_dropset_plan_sid 999995)" == '
+                    + f'"$(_dropset_topic_sid {want} 999995)" ]] && print same',
+                )
+                self.assertIn("same", got.stdout, got.stderr)
+
+    # REMOVE-ALIAS(ENG-2989)
+    def test_a_checkout_from_before_the_rename_gets_the_old_skill_name(self) -> None:
+        got = self.issue(
+            'export _DROPSET_REPO="$CLAUDE_CONFIG_DIR/repo"; '
+            'mkdir -p "$_DROPSET_REPO/.claude/worktrees/1" '
+            '"$_DROPSET_REPO/.claude/worktrees/2/.claude/skills/plan-session"; '
+            ': >| "$_DROPSET_REPO/.claude/worktrees/2/.claude/skills/plan-session/SKILL.md"; '
+            "git() { return 1 }; "
+            "for n in 1 2 3; do _dropset_plan_prompt $n $n; done",
+        )
+        self.assertIn(
+            "/architect ENG-1\n/plan-session ENG-2\n/plan-session ENG-3\n",
+            got.stdout,
+            got.stderr,
+        )
+
     def test_a_stale_marker_falls_through_to_a_new_launch(self) -> None:
-        """No transcript for a chore's or an architect's computed id, and the
+        """No transcript for a chore's or a plan agent's computed id, and the
         real resolver finding no session for a task marker: each reads the
         title, none picks."""
-        title = '_dropset_issue_line() { REPLY="architect bedrock"; }; '
+        title = '_dropset_issue_line() { REPLY="plan bedrock"; }; '
         for tier in ("helper", "advisor", ""):
             with self.subTest(tier=tier or "executor"):
                 got = self.issue(title + "issue 999995", marker="bedrock", tier=tier)
                 self.assertEqual(got.returncode, 0, got.stderr)
-                self.assertIn("999995: architect on bedrock\n", got.stdout)
-                self.assertIn("start: architect 999995 bedrock\n", got.stderr)
+                self.assertIn("999995: plan on bedrock\n", got.stdout)
+                self.assertIn("start: plan 999995 bedrock\n", got.stderr)
                 self.assertNotIn("resume:", got.stderr)
 
     def test_a_resolver_with_no_answer_refuses(self) -> None:
@@ -1661,10 +1704,10 @@ class IssueRefusalSignoutTest(unittest.TestCase):
             "_dropset_model_probe() { return 1; }; ",
             {},
         ),
-        ("architect, unresolved tier", "architect bedrock", "", {}),
+        ("plan, unresolved tier", "plan bedrock", "", {}),
         (
-            "architect, substrate-enter refusal",
-            "architect bedrock",
+            "plan, substrate-enter refusal",
+            "plan bedrock",
             "_dropset_substrate_enter() { return 1; }; ",
             {"models.advisor": "claude-adv-1[1m]"},
         ),
@@ -1953,13 +1996,13 @@ class RoleTierTest(unittest.TestCase):
 
     def test_a_plan_role_on_the_executor_still_reopens_as_a_plan_session(self) -> None:
         got = self.launch(
-            "_dropset_architect_start 999995 anthropic; "
+            "_dropset_plan_start 999995 anthropic; "
             "_dropset_issue_recorded() { return 0; }; "
-            '_dropset_architect_start() { print -r -- "REOPENED $*"; }; '
+            '_dropset_plan_start() { print -r -- "REOPENED $*"; }; '
             "issue 999995",
             **{"tier.plan": "executor"},
         )
-        self.assertIn("999995: architect on anthropic (reopen)", got.stdout)
+        self.assertIn("999995: plan on anthropic (reopen)", got.stdout)
         self.assertIn("REOPENED 999995 anthropic", got.stdout)
         self.assertEqual(self.record("999995.tier"), "advisor")
         self.assertEqual(self.record("999995.ran-tier"), "executor")
@@ -1968,7 +2011,7 @@ class RoleTierTest(unittest.TestCase):
         for role, key in (
             ("task", "tier.task.product"),
             ("chore", "tier.chore"),
-            ("architect", "tier.plan"),
+            ("plan", "tier.plan"),
         ):
             with self.subTest(role=role):
                 # One role's record must not satisfy the next one's assertion.
@@ -2065,9 +2108,9 @@ class McpServerSetTest(unittest.TestCase):
         self.assertEqual(self.held("3006"), {"mcpServers": {}})
         self.assertIn("MCP servers: (none)", got.stderr)
 
-    def test_an_architect_launch_loads_no_mcp_server(self) -> None:
+    def test_a_plan_launch_loads_no_mcp_server(self) -> None:
         got = self.launch(
-            "_dropset_mcp_role=architect; _dropset_class_key=7; _dropset_claude m"
+            "_dropset_mcp_role=plan; _dropset_class_key=7; _dropset_claude m"
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(self.args(got)[:2], ["--strict-mcp-config", "--mcp-config"])
@@ -2204,7 +2247,7 @@ class McpServerSetTest(unittest.TestCase):
             ("_dropset_task_start", "task"),
             ("_dropset_task_resume", "task"),
             ("_dropset_chore_start", "chore"),
-            ("_dropset_architect_start", "architect"),
+            ("_dropset_plan_start", "plan"),
             ("_dropset_audit", "audit"),
             ("_dropset_daily_role", '"$verb"'),
         ):

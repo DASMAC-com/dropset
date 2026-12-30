@@ -18,7 +18,7 @@ Each count is followed by its share of ``Claude:`` work
   subject with no issue number counts as not Claude, as does a scoped issue
   the read does not return (named on stderr), and a failed read prints
   ``(Claude n/a)``, never a wrong number.
-* **Specs drafted** — ``[Architect…]``-token issues with a history entry
+* **Specs drafted** — ``[Plan…]``-token issues with a history entry
   today moving them into In Review or Done; an issue counts once, however
   many such moves it made.
 * **Chores completed** — ``[Chore…]``-token issues with a history entry today
@@ -57,7 +57,7 @@ _MERGE_SUFFIX = re.compile(r"\(#\d+\)\s*\Z")
 _SCOPE = re.compile(r"\A\s*[a-z]+\(ENG-(\d+)\)!?:", re.IGNORECASE)
 
 #: The states each token's issue must move into today to count.
-TARGETS = {"architect": {"In Review", "Done"}, "chore": {"Done"}}
+TARGETS = {"plan": {"In Review", "Done"}, "chore": {"Done"}}
 
 #: History is read newest-first, so today's entries come first; an issue moved
 #: more than this many times today is not a case this needs to cover.
@@ -202,15 +202,16 @@ def count_issues(
 
 
 def fetch_issues(api_key: str, project_id: str, start: datetime) -> list[dict]:
-    """Every project issue updated since ``start`` whose title leads with an
-    architect or chore token, each with its newest history entries."""
+    """Every project issue updated since ``start`` whose title leads with a
+    plan or chore token, each with its newest history entries."""
     variables = {
         "filter": {
             "project": {"id": {"eq": project_id}},
             "updatedAt": {"gte": start.isoformat()},
             "or": [
-                {"title": {"startsWithIgnoreCase": f"[{issue_title.TOKEN_VERBS[v]}"}}
+                {"title": {"startsWithIgnoreCase": f"[{word}"}}
                 for v in TARGETS
+                for word in issue_title.verb_words(v)
             ],
         },
         "historyFirst": HISTORY_FIRST,
@@ -322,7 +323,7 @@ def run(
         else:
             issues = issue_reader(start)
         counts = count_issues(issues, start, end)
-        specs, chores = counts["architect"], counts["chore"]
+        specs, chores = counts["plan"], counts["chore"]
     except DayTotalsError as exc:
         print(f"day-totals: specs and chores unknown — {exc}", file=sys.stderr)
         unknown = True

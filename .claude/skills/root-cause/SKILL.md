@@ -90,8 +90,8 @@ and say which you would take and why:
 
 1. **Continue** — there is a specific next experiment worth
    running. Name it. "More of the same" is not this option.
-1. **Escalate** — hand the ledger to a fresh perspective: an
-   `architect` session if it smells structural, or a sub-agent
+1. **Escalate** — hand the ledger to a fresh perspective: a
+   `plan` session if it smells structural, or a sub-agent
    fan-out briefed with the ledger and the negative results.
    The ledger is what makes this cheap rather than a restart.
 1. **Instrument and wait** — the bug is real but not

@@ -14,7 +14,7 @@ def contents(**kinds) -> dict:
     return base | kinds
 
 
-def session(sid: str, role: str = "architect", model: str = "claude-fable-5", **kw):
+def session(sid: str, role: str = "plan", model: str = "claude-fable-5", **kw):
     return {
         "session_id": sid,
         "role": role,
@@ -51,7 +51,7 @@ class Tables(unittest.TestCase):
             [session("a"), session("b"), session("c", role="task")]
         )
         self.assertEqual(
-            [(r["role"], r["sessions"]) for r in rows], [("Architect", 2), ("Task", 1)]
+            [(r["role"], r["sessions"]) for r in rows], [("Plan", 2), ("Task", 1)]
         )
         self.assertEqual(rows[0]["prefix_after"], 60000)
 
@@ -63,12 +63,12 @@ class Tables(unittest.TestCase):
     def test_contents_are_thousands_of_tokens_by_role(self):
         text = "\n".join(db.lines([twin("2026-12-15", session("a"))]))
         self.assertIn("Instructions", text)
-        self.assertRegex(text, r"Architect\s+34\s+0\s+4\s+0\s+0\s+0")
+        self.assertRegex(text, r"Plan\s+34\s+0\s+4\s+0\s+0\s+0")
 
     def test_rates_come_from_sessions_with_rounds_only(self):
-        a = session("a", architect=rounds(2.0, 4.0))
-        b = session("b", architect=None)
-        arch = db.architect_rows([a, b])
+        a = session("a", plan=rounds(2.0, 4.0))
+        b = session("b", plan=None)
+        arch = db.plan_rows([a, b])
         self.assertEqual((arch["sessions"], arch["without"]), (1, 1))
         self.assertAlmostEqual(arch["per_round"], 3.0)
         self.assertAlmostEqual(arch["per_tick"], 0.3)
@@ -84,13 +84,13 @@ class Tables(unittest.TestCase):
             ],
             "tasks": 2,
         }
-        arch = db.architect_rows([session("a", architect=multi)])
+        arch = db.plan_rows([session("a", plan=multi)])
         row = arch["rows"][0]
         self.assertEqual((row["rounds"], row["questions"], row["ticks"]), (3, 6, 31))
         self.assertAlmostEqual(arch["per_tick"], 3.0 / 31)
 
     def test_the_plan_session_table_says_sum_in_its_headers(self):
-        a = session("a", architect=rounds(2.0, 4.0))
+        a = session("a", plan=rounds(2.0, 4.0))
         text = "\n".join(db.lines([twin("2026-12-15", a)]))
         self.assertIn("Plan sessions, ", text)
         self.assertNotIn("Architect sessions", text)
@@ -98,7 +98,7 @@ class Tables(unittest.TestCase):
         self.assertIn("Ticks (sum)", text)
 
     def test_no_rounds_means_no_rates(self):
-        arch = db.architect_rows([session("b", architect=None)])
+        arch = db.plan_rows([session("b", plan=None)])
         self.assertIsNone(arch["per_round"])
 
 
@@ -168,14 +168,13 @@ class Questions(unittest.TestCase):
     def test_the_largest_kind_is_named(self):
         sessions = [session(f"s{i}", date="2026-12-15") for i in range(5)]
         a = dq.bootstrap_load(self.ctx(sessions))
-        self.assertEqual(a.figure, "Architect instructions 34K of 38K")
+        self.assertEqual(a.figure, "Plan instructions 34K of 38K")
 
     def test_plan_session_rounds_report_cost_per_round_and_tick(self):
         sessions = [
-            session(f"s{i}", date="2026-12-15", architect=rounds(2.0, 4.0))
-            for i in range(5)
+            session(f"s{i}", date="2026-12-15", plan=rounds(2.0, 4.0)) for i in range(5)
         ]
-        a = dq.architect_rounds(self.ctx(sessions))
+        a = dq.plan_rounds(self.ctx(sessions))
         self.assertEqual(a.figure, "$3.00 per round, $0.300 per tick")
         self.assertIsNone(a.suggestion)
 

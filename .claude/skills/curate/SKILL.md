@@ -25,7 +25,7 @@ opened on this session's `state of play written`. Todo means
 operator answers that question in this tab, four tasks at a time;
 an ask here never blocks a dispatch.
 
-The sibling shapes: `architect` for the advisor-session discipline,
+The sibling shapes: `plan` for the advisor-session discipline,
 `ratify-staged` for the review round this reuses — the same ask
 text, the same fold protocol, the same tool — over a different
 pool, with each approval written as it lands rather than in one
@@ -312,7 +312,7 @@ The commentary line, by case:
 - **An `[Operator]` item**: "yours to do; a tick moves it to Todo,
   and I carry it in the fifth box until your Done" — what it
   unblocks, and why now.
-- **A spec awaiting design**: "awaiting design in" the architect
+- **A spec awaiting design**: "awaiting design in" the plan agent
   task's title.
 
 **A `**Grows**:` line gets a size check.** Run

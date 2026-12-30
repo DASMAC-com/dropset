@@ -4,7 +4,7 @@
 Pure functions over the session records the digests' JSON twins store
 (``session_digest.session_record``): the bootstrap by role and model, the
 bootstrap's contents by role, and the plan sessions by model (stored under the
-``architect`` key and role, which the open naming tasks rename). The tables
+``plan`` key and role). The tables
 print figures and suggest nothing; :mod:`digest_questions` reads the same
 figures. A session whose bootstrap never ended (all bootstrap, no edit, board
 write or question) joins the bootstrap table's left-out note, and a plan
@@ -115,20 +115,20 @@ def later_reads(sessions: list[dict]) -> dict[str, float]:
     return {role: _mean(found) for role, found in groups.items()}
 
 
-def architect_sessions(sessions: list[dict]) -> list[dict]:
+def plan_sessions(sessions: list[dict]) -> list[dict]:
     """The plan sessions that have rounds."""
     return [
         s
         for s in sessions
-        if s.get("role") == "architect" and (s.get("architect") or {}).get("rounds")
+        if s.get("role") == "plan" and (s.get("plan") or {}).get("rounds")
     ]
 
 
 def _cost_of(session: dict) -> float:
-    return sum(r.get("cost") or 0.0 for r in session["architect"]["rounds"])
+    return sum(r.get("cost") or 0.0 for r in session["plan"]["rounds"])
 
 
-def architect_rows(sessions: list[dict]) -> dict:
+def plan_rows(sessions: list[dict]) -> dict:
     """The plan session table by model and the rates over all of them.
 
     Questions and ticks are what each round asked of the operator (the open
@@ -136,13 +136,13 @@ def architect_rows(sessions: list[dict]) -> dict:
     their sum over its rounds, not a standing count; the cost per tick divides
     by the same sum. The spec lines are the last fold's.
     """
-    found = architect_sessions(sessions)
+    found = plan_sessions(sessions)
     groups = defaultdict(list)
     for s in found:
         groups[dt.model_name(s.get("model"))].append(s)
     rows = []
     for model, members in sorted(groups.items()):
-        rounds = [s["architect"]["rounds"] for s in members]
+        rounds = [s["plan"]["rounds"] for s in members]
         rows.append(
             {
                 "model": model,
@@ -151,20 +151,19 @@ def architect_rows(sessions: list[dict]) -> dict:
                 "questions": _mean([sum(x["questions"] for x in r) for r in rounds]),
                 "ticks": _mean([sum(x["ticks"] for x in r) for r in rounds]),
                 "lines": _mean([r[-1]["lines"] for r in rounds]),
-                "tasks": _mean([s["architect"]["tasks"] for s in members]),
+                "tasks": _mean([s["plan"]["tasks"] for s in members]),
                 "turns": _mean([sum(x["turns"] for x in r) for r in rounds]),
                 "cost": _mean([_cost_of(s) for s in members]),
             }
         )
-    rounds = sum(len(s["architect"]["rounds"]) for s in found)
-    ticks = sum(x["ticks"] for s in found for x in s["architect"]["rounds"])
-    tasks = sum(s["architect"]["tasks"] for s in found)
+    rounds = sum(len(s["plan"]["rounds"]) for s in found)
+    ticks = sum(x["ticks"] for s in found for x in s["plan"]["rounds"])
+    tasks = sum(s["plan"]["tasks"] for s in found)
     cost = sum(_cost_of(s) for s in found)
     return {
         "rows": rows,
         "sessions": len(found),
-        "without": sum(1 for s in sessions if s.get("role") == "architect")
-        - len(found),
+        "without": sum(1 for s in sessions if s.get("role") == "plan") - len(found),
         "per_round": cost / rounds if rounds else None,
         "per_tick": cost / ticks if ticks else None,
         "per_task": cost / tasks if tasks else None,
@@ -196,7 +195,7 @@ def lines(twins: list[dict], days: int = dt.DEFAULT_ROLLUP_DAYS) -> list[str]:
     rows = [[r["role"]] + [_k(r[k]) for k in KINDS] for r in contents_rows(sessions)]
     heads = ["Role"] + [KIND_HEADS[k] for k in KINDS]
     out += dt.table(heads, rows, 1) if rows else ["  No session recorded contents."]
-    arch = architect_rows(sessions)
+    arch = plan_rows(sessions)
     out += ["", f"Plan sessions, {title}, {arch['sessions']} sessions"]
     rows = [
         [
@@ -233,5 +232,5 @@ def record(twins: list[dict]) -> dict:
         "bootstrap": bootstrap_rows(sessions),
         "contents": contents_rows(sessions),
         "later_reads": later_reads(sessions),
-        "architect": architect_rows(sessions),
+        "plan": plan_rows(sessions),
     }

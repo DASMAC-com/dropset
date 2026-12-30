@@ -398,10 +398,10 @@ would be read by an agent as instruction text.
 **Extract sparingly, and only on verbatim repetition.** The
 duplication here is thinner than it looks, which is worth recording so
 the next pass does not over-build. The first block extracted — a
-model guard shared by `schedule` and `architect` — was **retired** once
+model guard shared by `schedule` and `plan` — was **retired** once
 the launcher pinned the model and refused an unresolved tier. Two
 blocks today: `board-tool-shapes`, the board tools' full call lines,
-rendered into `schedule`, `architect`, `curate` and `ratify-staged`, since
+rendered into `schedule`, `plan`, `curate` and `ratify-staged`, since
 sessions that met only a tool's name probed its `--help` or guessed; and
 `task-scratch`, the `<scratch>` rule, in every skill that writes a file.
 Several "runs in the base repo" mentions each say something different

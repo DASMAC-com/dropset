@@ -46,19 +46,19 @@ the outcome to avoid. `dev` starts the development session; each role verb
 starts its role alone, after a one-line notice when no pass ran today, and never
 refuses for that (operator, 2026-12-09).
 
-| Verb                   | Job                                             | Substrate             | Tier      | Sub-agents          | Issue token               |
-| ---------------------- | ----------------------------------------------- | --------------------- | --------- | ------------------- | ------------------------- |
-| `issue <n>`, task      | worktree session on Linear task n               | the token's, recorded | executor  | the session's       | `[Task/<Substrate>]`      |
-| `issue <n>`, chore     | minor non-repo job, base checkout, no PR        | the token's, recorded | helper    | executor if Bedrock | `[Chore/<Substrate>]`     |
-| `issue <n>`, architect | design or survey; read-only, temp               | the token's, recorded | advisor   | executor if Bedrock | `[Architect/<Substrate>]` |
-| `issue resume`         | the resume picker                               | as picked             | —         | —                   | —                         |
-| `dev [a]`              | fresh day: pass + role tabs; else the scheduler | as `schedule`         | per role  | per role            | — (no issue)              |
-| `schedule [a]`         | the scheduler alone, no pass                    | its key, or `[a]`     | its key   | per its tier        | — (no issue)              |
-| `curate [a]`           | the curator: Backlog→Todo review, no PR         | its key, or `[a]`     | its key   | per its tier        | — (no issue)              |
-| `audit [a]`            | the auditor, base checkout, no PR               | its key, or `[a]`     | its key   | per its tier        | — (no issue)              |
-| `fleet [go]`           | batch resume                                    | per-window            | re-pinned | per-window          | —                         |
-| `models [check]`       | print the tier table; `check` it for free       | —                     | —         | —                   | —                         |
-| `cdds [n]`             | not a session verb — navigation                 | —                     | —         | —                   | —                         |
+| Verb               | Job                                             | Substrate             | Tier      | Sub-agents          | Issue token           |
+| ------------------ | ----------------------------------------------- | --------------------- | --------- | ------------------- | --------------------- |
+| `issue <n>`, task  | worktree session on Linear task n               | the token's, recorded | executor  | the session's       | `[Task/<Substrate>]`  |
+| `issue <n>`, chore | minor non-repo job, base checkout, no PR        | the token's, recorded | helper    | executor if Bedrock | `[Chore/<Substrate>]` |
+| `issue <n>`, plan  | design or survey; read-only, temp               | the token's, recorded | advisor   | executor if Bedrock | `[Plan/<Substrate>]`  |
+| `issue resume`     | the resume picker                               | as picked             | —         | —                   | —                     |
+| `dev [a]`          | fresh day: pass + role tabs; else the scheduler | as `schedule`         | per role  | per role            | — (no issue)          |
+| `schedule [a]`     | the scheduler alone, no pass                    | its key, or `[a]`     | its key   | per its tier        | — (no issue)          |
+| `curate [a]`       | the curator: Backlog→Todo review, no PR         | its key, or `[a]`     | its key   | per its tier        | — (no issue)          |
+| `audit [a]`        | the auditor, base checkout, no PR               | its key, or `[a]`     | its key   | per its tier        | — (no issue)          |
+| `fleet [go]`       | batch resume                                    | per-window            | re-pinned | per-window          | —                     |
+| `models [check]`   | print the tier table; `check` it for free       | —                     | —         | —                   | —                     |
+| `cdds [n]`         | not a session verb — navigation                 | —                     | —         | —                   | —                     |
 
 **Tiers**: a new launch reads its tier from the token's third part, else
 the `tier.*` keys (`linear-automation.md` → "The issue token"). **A board
@@ -72,25 +72,29 @@ names both (`linear-automation.md` → "The issue token"), **every
 launchable title carries one**, a task's included, and a session keeps
 its substrate for life (a switch means a fresh worktree) — the
 credit-pinch override is an edit to the token before the first launch.
-`task`, `chore` and `architect` are not typed verbs (no alias, no
+A plan session's skill is `plan-session`, so the client's built-in `/plan`
+stays the client's. The retired role word `architect` is still read (token,
+session-id seed, stub skill) under `REMOVE-ALIAS(ENG-2989)`.
+
+`task`, `chore` and `plan` are not typed verbs (no alias, no
 refusal stub), and a reload of the helpers in an open shell drops them
 there too. Idempotent — a launch already recorded
 for the number (its substrate marker exists and its session is found)
 reopens on its recorded tier and substrate with no title read, so a
 title edited since is ignored, a marker another role wrote reopens that
 session rather than starting a second role, and **an unreachable Linear
-never blocks a reopen**. A chore or an architect is found by the
+never blocks a reopen**. A chore or a plan agent is found by the
 transcript under its computed session id, worktree or none, and reopens
-by that id, so a pruned architect worktree still reopens; a task is
+by that id, so a pruned plan worktree still reopens; a task is
 found by the session resolver. A stale marker (no session found) falls
 through to a new launch, never to a picker; a resolver that gives no
 answer refuses. Nothing recorded: the title is read
 (`verb_check.py <n>`), and a title with no token, `[Operator]`, a
 malformed bracket or an unreadable title **refuses the new session**,
 naming the fix. Before it starts, it prints the line it resolved
-(`2491: architect on anthropic`, or `… (reopen)`), then calls the
+(`2491: plan on anthropic`, or `… (reopen)`), then calls the
 role's start internal (`_dropset_task_start`, `_dropset_chore_start`,
-`_dropset_architect_start`, each taking the number and the substrate), so
+`_dropset_plan_start`, each taking the number and the substrate), so
 tier, worktree, initial prompt, session-id seed and admission class
 follow the role. `issue resume` is the picker, secrets gate and
 subscription guard included, and still reaches a session whose worktree
@@ -122,8 +126,8 @@ hand.
 **The rule is capability, not attendance.** A session runs on Bedrock
 unless it needs something Bedrock lacks — web search or deep research
 (web fetch works there; see below). Who is watching says nothing about
-which tools a session needs. An `architect` takes **its title token's
-substrate**: `[Architect/Anthropic]` for that need, `[Architect/Bedrock]`
+which tools a session needs. A plan agent takes **its title token's
+substrate**: `[Plan/Anthropic]` for that need, `[Plan/Bedrock]`
 otherwise. Sub-agents are *not* a differentiator: Opus-spawning-Opus
 sub-agents work on Bedrock, and a large fan-out on the subscription
 spends the session window. A scheduler session on Bedrock is priced (on
@@ -135,7 +139,7 @@ and no deep-research tool is listed. So the capability reason to leave
 Bedrock is web **search**; a known URL fetches fine.
 
 **The 5-hour subscription window has no verb opening it by default**: the
-day's first anthropic-substrate session opens it — an `architect`, or any
+day's first anthropic-substrate session opens it — a plan agent, or any
 verb's `anthropic` escape.
 
 **What a Bedrock launch exports:** `CLAUDE_CODE_USE_BEDROCK=1`,
@@ -185,12 +189,12 @@ decides, the executor carries the work out — so the nouns describe the
 roles and outlive any model. **Helper** is the third role: minor
 non-repo jobs that merit neither, on a cheaper (Sonnet-class) model.
 
-| Tier         | Verbs                                                        | Default substrate                     | Unset                |
-| ------------ | ------------------------------------------------------------ | ------------------------------------- | -------------------- |
-| `ADVISOR`    | `issue <n>` architect, a board role by its key               | architect token's; a board role's key | refuses to launch    |
-| `EXECUTOR`   | `issue <n>` task, other sub-agents, the Bedrock `opus` alias | task token's; others bedrock          | refuses to launch    |
-| `HELPER`     | `issue <n>` chore, the Bedrock `sonnet` alias                | chore token's; the alias bedrock      | refuses to launch    |
-| `BACKGROUND` | Claude Code's small slot                                     | follows the session                   | warns (Bedrock only) |
+| Tier         | Verbs                                                        | Default substrate                | Unset                |
+| ------------ | ------------------------------------------------------------ | -------------------------------- | -------------------- |
+| `ADVISOR`    | `issue <n>` plan, a board role by its key                    | plan token's; a board role's key | refuses to launch    |
+| `EXECUTOR`   | `issue <n>` task, other sub-agents, the Bedrock `opus` alias | task token's; others bedrock     | refuses to launch    |
+| `HELPER`     | `issue <n>` chore, the Bedrock `sonnet` alias                | chore token's; the alias bedrock | refuses to launch    |
+| `BACKGROUND` | Claude Code's small slot                                     | follows the session              | warns (Bedrock only) |
 
 **The model id lives ONLY in the dev config, never in the repo.**
 Models ship every couple of months and the tiers exist to hot-swap
@@ -233,7 +237,7 @@ are decisions rather than omissions:
   Bedrock-form id must be the exact profile id.
 
 - **Every sub-agent lane is bound to a tier** on every Bedrock launch
-  (a task, chore, architect or `schedule` launch alike), scoped to
+  (a task, chore, plan or `schedule` launch alike), scoped to
   the one `claude` command as `ANTHROPIC_MODEL` is:
 
   | Agent `model:` | Slot                             | Tier       |
@@ -300,7 +304,7 @@ model whose allowed modes include `none` is not retained under it. The operator
 accepts that as standing for `schedule`. An executor onto anthropic is rare and
 exists for one capability reason — web search is unavailable on Bedrock (see
 "What Bedrock actually lacks") — so reach for it when a task needs live web
-research, not by habit. An `[Architect/Anthropic]` token is the same escape for
+research, not by habit. A `[Plan/Anthropic]` token is the same escape for
 a plan session.
 
 **The Bedrock identity is model-agnostic.** `dropset-bedrock-agent` is
@@ -319,9 +323,9 @@ on attended work. Neither errors. **An absent marker reads as
 every session predating markers (the retired `seat` value reads the
 same). Every role's start writes a marker, and
 a marker's **presence** is the tier record unless a `<key>.tier` file
-sits beside it (`advisor` from an architect, `helper` from a chore):
+sits beside it (`advisor` from a plan agent, `helper` from a chore):
 present with no `.tier` reopens the executor tier, which is how
-`issue <n>` reads a recorded task. The architect and chore starts write
+`issue <n>` reads a recorded task. The plan agent and chore starts write
 that `.tier` file, and a task launch removes it; the tier is a separate
 file because `session_metrics.py` reads the marker as one bare word. A
 task records its own model tier in `<key>.task-tier` instead (`helper`
@@ -351,7 +355,7 @@ the actual; it is not the per-session exit estimate
 (`session-exit-estimate.md` → "The exit estimate").
 
 **A per-session record sits beside the tag marker.** Every new session
-of every verb — `_dropset_session` (`schedule`, `curate`, an architect,
+of every verb — `_dropset_session` (`schedule`, `curate`, a plan agent,
 a chore) and a task's own launch, which passes a fresh
 `--session-id` — writes `sessions/<session-id>` holding `bedrock` or
 `anthropic`, decided by whether `CLAUDE_CODE_USE_BEDROCK` is set. It
@@ -386,7 +390,7 @@ drives the real zsh functions.
 
 **Before editing a verb, map its states once.** A change to one verb's
 launch is half the change: list every verb that writes a marker keyed
-the same way, by tag (the task, architect and chore starts), and
+the same way, by tag (the task, plan and chore starts), and
 every path that re-enters its sessions without running the launch —
 an `issue <n>` reopen, `issue resume`, `fleet`, and
 `session_dispatch.py`'s grammar. Each

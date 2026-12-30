@@ -168,7 +168,7 @@ So:
   owes work after its merge — session metrics, post-merge tidy, feedback to hand
   to a scheduler session — and that work is invisible if the issue reads Done.
 - **For a design, In Review covers the filing and the review of its
-  tasks.** An `architect` design or survey whose spec ends in tasks to file
+  tasks.** A `plan` design or survey whose spec ends in tasks to file
   writes In Review immediately before its filing ask and holds it
   while those tasks are ratified; In Progress is the spec drafting
   alone. The wind-down lists it as a finisher, and it keeps going
@@ -298,24 +298,24 @@ product code on the board.
 
 **A Linear title says which role and substrate the issue runs on**, as
 a bracket token at its head: `[<Verb>/<Substrate>] <title>`. Verb is
-`Task`, `Chore` or `Architect`; Substrate is `Bedrock` or
+`Task`, `Chore` or `Plan`; Substrate is `Bedrock` or
 `Anthropic`. **The token is required on every title**, and it is
 everything `issue <n>` needs: the launcher reads the role and the
 substrate from it, so `[Chore/Anthropic]` on 1234 starts a chore on
-the subscription, and an architect thread titled
-`[Architect/Bedrock] Linear orchestration flow` on its governing issue
+the subscription, and a plan thread titled
+`[Plan/Bedrock] Linear orchestration flow` on its governing issue
 starts a plan session on Bedrock — both typed as `issue <n>`.
 `issue` refuses a title with no token (add one), an `[Operator]` mark,
 a malformed bracket and an unreadable title; a reopen reads no title
 at all. The verb table it reads against is in `session-helpers.md`
 → "The verb table". `issue` is the only typed verb for an issue: the
-role-typed `task`, `chore` and `architect` are removed with no alias.
+role-typed `task`, `chore` and `plan` are removed with no alias.
 
 - **Written whole, never elided.** The filer writes `[Task/Bedrock]` by default
   (`linear_issue.py create` with neither `--verb` nor `--substrate`), unless the
   title already leads with a whole token or `[Operator]`, which it keeps. Every
   combination is written whole — a role's own default included
-  (`[Architect/Bedrock]`) — because defaults move, and a half-token would
+  (`[Plan/Bedrock]`) — because defaults move, and a half-token would
   silently change meaning when one does. There is no elision: a title with
   none refuses at launch, naming the fix, and a bare title filed by hand is
   the curator's to retoken.
@@ -411,7 +411,7 @@ per issue.
 **Who writes it.** `linear-task` asks for the verb and substrate, and the filer
 writes `[Task/Bedrock]` for a default task; `schedule` and the curator write
 `[Chore/Bedrock]` on work for the operator to do and `[Operator]` only on an
-item done alone, its body saying why; `architect` files each task. Trim batches
+item done alone, its body saying why; `plan` files each task. Trim batches
 and merge outputs are default tasks, and a filing through `linear_issue.py`
 gives them `[Task/Bedrock]`. **The dispatcher reads it**: planning dispatches
 `issue <n>` by number, and the dispatcher resolves the token through the title

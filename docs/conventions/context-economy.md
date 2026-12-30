@@ -371,7 +371,7 @@ a forced one any later rebase; it is left out when it has no row. `After close`
 is the turns and dollars spent after the in-session print, read from the figures
 that print kept (the `.closed` record beside the changed-lines one); without
 them the row is left out. A daily role has no build rows and adds `Cost today`
-and `Cycles today` after `Cost`; an architect's record adds `Rounds`,
+and `Cycles today` after `Cost`; a plan agent's record adds `Rounds`,
 `Questions`, `Ticks`, `Spec lines` and `Tasks filed` once it holds them. The
 full report opens with the same block, then lists each episode on its own row.
 

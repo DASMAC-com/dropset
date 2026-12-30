@@ -1,6 +1,6 @@
 # Review rounds: markers, asks, restatements
 
-The `architect` skill's rules for what a round asks and prints, read whole,
+The `plan-session` skill's rules for what a round asks and prints, read whole,
 once, before the first write to an outline or spec, or on the first peer
 message.
 

@@ -30,7 +30,7 @@ STARTED = ("In Progress", "started")
 
 
 def _design(title: str) -> str:
-    return f"[Architect/Bedrock] {title}"
+    return f"[Plan/Bedrock] {title}"
 
 
 def _board(spec: dict) -> dict:
@@ -156,11 +156,11 @@ class DesignTokenTest(unittest.TestCase):
         return st.Node("ENG-1", 1, title, "Todo", "unstarted")
 
     def test_both_substrates_are_designs(self):
-        self.assertTrue(self._node("[Architect/Anthropic] X").is_design)
-        self.assertTrue(self._node("[Architect/Bedrock] Claude: X").is_design)
+        self.assertTrue(self._node("[Plan/Anthropic] X").is_design)
+        self.assertTrue(self._node("[Plan/Bedrock] Claude: X").is_design)
 
-    def test_other_tokens_and_a_bare_architect_are_tasks(self):
-        for title in ("[Task/Bedrock] X", "[Architect] X", "X [Architect/Bedrock]"):
+    def test_other_tokens_and_a_bare_plan_are_tasks(self):
+        for title in ("[Task/Bedrock] X", "[Plan] X", "X [Plan/Bedrock]"):
             self.assertFalse(self._node(title).is_design, title)
 
 

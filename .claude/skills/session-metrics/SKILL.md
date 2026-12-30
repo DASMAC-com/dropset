@@ -1,6 +1,6 @@
 ---
 name: session-metrics
-description: The shared closing tail every session runs immediately before its close question or final state write — post-merge, `schedule`'s close-out, and the architect and chore handoffs. Prints the `session_metrics.py --brief` block verbatim between the close summary and the session's own `Session account` block, which it writes (three to six lines on what was waste and what it kept having to do). Judges no lever, files nothing, asks nothing; the daily digest lifts the block and `trim-context`, the fold auditor, files across every session.
+description: The shared closing tail every session runs immediately before its close question or final state write — post-merge, `schedule`'s close-out, and the plan agent and chore handoffs. Prints the `session_metrics.py --brief` block verbatim between the close summary and the session's own `Session account` block, which it writes (three to six lines on what was waste and what it kept having to do). Judges no lever, files nothing, asks nothing; the daily digest lifts the block and `trim-context`, the fold auditor, files across every session.
 disable-model-invocation: false
 user-invocable: true
 ---

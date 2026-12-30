@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import digest_tables as dt
@@ -85,7 +86,7 @@ class DayTables(unittest.TestCase):
     def test_the_week_option_prints_one_table_with_total_and_stars(self):
         day = [
             pr("a", 10),
-            {**pr("b", 10), "substrate": "anthropic", "role": "architect"},
+            {**pr("b", 10), "substrate": "anthropic", "role": "plan"},
             {**pr("c", 10), "role": None, "kind": None},
         ]
         week = day + [pr("d", 10)]
@@ -142,7 +143,7 @@ class DayTables(unittest.TestCase):
         day = [
             s("a", "task", "claude", 30.0),
             s("b", "task", "product", 70.0),
-            s("c", "architect", "claude", 10.0),
+            s("c", "plan", "claude", 10.0),
             s("d", "chore", None, 5.0),
             s("e", "curate", None, 99.0),
         ]
@@ -311,6 +312,31 @@ class ReadDigests(unittest.TestCase):
         self.assertEqual(
             dt.rollup_lines(rec), ["No stored digest holds rebase episodes yet."]
         )
+
+
+# REMOVE-ALIAS(ENG-2989)
+class StoredRoleWords(unittest.TestCase):
+    def test_a_record_stored_before_the_rename_reads_as_plan(self):
+        sessions = [{"role": "architect", "architect": {"tasks": 2}}, {"role": "task"}]
+        dt.current_role_words(sessions)
+        self.assertEqual(
+            sessions, [{"role": "plan", "plan": {"tasks": 2}}, {"role": "task"}]
+        )
+
+
+# REMOVE-ALIAS(ENG-2989)
+class StoredRoleWordRead(unittest.TestCase):
+    def test_the_rollup_reader_rewrites_an_old_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record = {"session_id": "a", "role": "architect"}
+            stored = Path(tmp) / "digest-2026-12-01.json"
+            stored.write_text(json.dumps({"sessions": [record]}))
+            with (
+                mock.patch.object(dt, "_usable", return_value=True),
+                mock.patch.object(dt, "has_episodes", return_value=True),
+            ):
+                [twin] = dt.read_digests(Path(tmp), "2026-12-02", 7)
+        self.assertEqual(twin["sessions"][0]["role"], "plan")
 
 
 if __name__ == "__main__":

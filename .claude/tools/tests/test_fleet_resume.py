@@ -821,7 +821,7 @@ class Cli(unittest.TestCase):
             [(e["tag"], e["reason"]) for e in parsed["held"]],
             [("103", "architects (2 of 2)"), ("101", "architects (2 of 2)")],
         )
-        self.assertIn("held  issue 103 (architect, free): architects (2 of 2)", err)
+        self.assertIn("held  issue 103 (plan, free): architects (2 of 2)", err)
         self.assertIn("would free a slot: an architect session closing", err)
         self.assertIn("architects 2 of 2, tasks 0 of 16)", err)
 
@@ -849,7 +849,7 @@ class Cli(unittest.TestCase):
         )
         opened.assert_called_once_with(["issue 102", "issue 103", "issue 101"])
         self.assertIn(
-            "over budget, admitted anyway: issue 102 (architect, free): architects", err
+            "over budget, admitted anyway: issue 102 (plan, free): architects", err
         )
 
     def test_a_missing_env_var_raises_a_user_facing_error(self):

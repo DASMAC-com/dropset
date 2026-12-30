@@ -1133,7 +1133,7 @@ def turn(
 class RecordKindTests(unittest.TestCase):
     def test_an_issue_role_keeps_its_launch_kind_and_a_daily_role_has_none(self):
         launch = {"kind": "claude"}
-        for role in ("task", "architect", "chore"):
+        for role in ("task", "plan", "chore"):
             self.assertEqual(sd.record_kind(role, launch), "claude")
         for role in ("curate", "schedule", "audit", None):
             self.assertIsNone(sd.record_kind(role, launch))
@@ -1197,7 +1197,8 @@ class SessionRecordTests(DigestFixture):
             ("init-pr", "task", self.worktree, "helper"),
             ("chore", "chore", None, None),
             ("schedule", "schedule", None, None),
-            ("architect", "architect", None, None),
+            ("plan-session", "plan", None, None),
+            ("architect", "plan", None, None),  # REMOVE-ALIAS(ENG-2989)
             ("curate", "curate", None, None),
             ("audit", "audit", None, None),
         )
@@ -1367,6 +1368,17 @@ class SessionRecordTests(DigestFixture):
         for key in sd.SESSION_RECORD_FIELDS:
             self.assertIsNone(row[key])
         self.assertEqual(row["verb"], "task")
+
+
+# REMOVE-ALIAS(ENG-2989)
+class StoredRoleWordLoadTests(unittest.TestCase):
+    def test_both_digest_loaders_rewrite_an_old_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "digest-2026-12-01.json"
+            record = {"session_id": "a", "role": "architect", "verb": "architect"}
+            path.write_text(json.dumps({"sessions": [record]}))
+            loaded = sd.load_twin(path)["sessions"][0]
+            self.assertEqual((loaded["role"], loaded["verb"]), ("plan", "plan"))
 
 
 if __name__ == "__main__":

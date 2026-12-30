@@ -44,7 +44,7 @@ that adds a new ordering, and sends, one message per turn that needs it:
 edge, the sender acknowledged with the number (the convention's "Who files
 what"); a small leftover instead joins an open task of its kind or starts
 its grab-bag (`linear-curator-procedures.md` → "Filing a handed task")
-— plus the architect task below and a ruling note's task. Each body whose
+— plus the plan agent task below and a ruling note's task. Each body whose
 task adds text to a size-limited file carries the `**Grows**:` line
 (`linear-filing.md` → "The Grows field").
 
@@ -64,10 +64,10 @@ curator's branch procedures".
 
 When a spec cannot be ratified because the design under it is
 open — the operator's comment says so, or the operator agrees in
-the tab when you raise it — it needs an architect, not another
+the tab when you raise it — it needs a plan agent, not another
 fold: draft the brief with the operator in the tab (open items
 marked `NEEDS-CONFIRM` / `NEEDS-FEEDBACK`, a proposed priority,
-Urgent by default), file it `[Architect/Bedrock]` in Backlog with
+Urgent by default), file it `[Plan/Bedrock]` in Backlog with
 no milestone, message the scheduler the id and priority in the
 same turn, ask once whether to launch it, and leave the displaced
 spec in the pool as "awaiting design". Steps and call shapes:

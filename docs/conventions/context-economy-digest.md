@@ -77,10 +77,10 @@ telemetry check-in" introduces: what each part of
   Three more tables follow (`digest_boot.py`): the bootstrap by role and
   model, its contents by role (tokens by kind: instructions, skills, Planning,
   issue, files, other; a call matching no kind is "other", and the system
-  prompt, not in the transcript, is uncounted), and architect sessions by
+  prompt, not in the transcript, is uncounted), and plan sessions by
   model, with cost per round, tick and task. A session's record holds
   `bootstrap_contents`, `planning_reads_after` (`planning_doc.py` calls after
-  the bootstrap; a `patch` is no read) and, for an architect, `architect`:
+  the bootstrap; a `patch` is no read) and, for a plan agent, `plan`:
   one round per `spec_markers.py fold` that printed its counts, with turns,
   cost, questions, ticks and spec lines, and the tasks filed
   (`boot_figures.py`). A fold without the check is no round and joins no rate.
@@ -101,7 +101,7 @@ telemetry check-in" introduces: what each part of
   build lanes, starting local and remote together, the load limit and the memory
   reserve, each daily role's lowest-cost cycle point and turn limit, what each
   role's bootstrap loads most, how large the Planning read is beside the
-  later-reads count, and whether architect rounds are sized well; the size and
+  later-reads count, and whether plan rounds are sized well; the size and
   the drift are asked once per kind of task, each bearing on that kind's own
   key; of the last three only the Planning one suggests, and only while the
   later reads have not risen, with a sentence that the saving is measured and
@@ -149,7 +149,7 @@ counted). It sums four terms:
 
 Two side counts ride beside it, each naming the files behind it. A
 **whole read** is a `Read` of a bounded file with no offset or limit
-whose result is over 8,000 bytes (the architect `closeout.md` is
+whose result is over 8,000 bytes (the plan agent `closeout.md` is
 exempt). A **cold read** is any `Read` of a **cold file**: a markdown
 file no session is told to read, declared by a `<!-- cold-file -->`
 comment in its first five lines.

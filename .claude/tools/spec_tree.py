@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Whether a design's spec is frozen — computed from its sub-issue tree.
 
-A **design** is a sub-issue whose title leads with the architect issue token
-(``[Architect/Bedrock]`` / ``[Architect/Anthropic]``); every other sub-issue is
+A **design** is a sub-issue whose title leads with the plan issue token
+(``[Plan/Bedrock]`` / ``[Plan/Anthropic]``); every other sub-issue is
 a **task**. A design is **open** while its issue is neither Done nor Canceled
 (Linear's ``completed`` / ``canceled`` state types). A spec is **frozen** when
 no design anywhere beneath it is open — the rule is recursive, so an open
@@ -86,7 +86,7 @@ class Node:
 
     @property
     def is_design(self) -> bool:
-        # The closed architect launch token; a bare ``[Architect]`` is refused
+        # The closed plan launch token; a bare ``[Plan]`` is refused
         # by the launcher, so it is not a design either.
         return issue_title.is_design(self.title)
 

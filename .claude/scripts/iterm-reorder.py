@@ -21,13 +21,13 @@ attention groups so you can park at position 1 and sweep toward last:
 * Promoted: a green chore, executor or design tab that has waited past its
   cap (`user.dropset_promote_min`), oldest first.
 * Green chores (chore tabs and a waiting auditor), executors (task tabs and
-  any tab of unknown kind), designs (architect tabs).
+  any tab of unknown kind), designs (plan tabs).
 * The rest, then the resting daily roles: the auditor's, the scheduler's
   (`schedule`), and the curator's, last so Command-9 lands on it.
 
 A tab's kind is the `user.dropset_role` variable its launcher sets
 (`.claude/shell/init.zsh`): a daily role (`schedule` / `curate` / `audit`), or
-the worker kind `issue <n>` launched (`task` / `chore` / `architect`). Never
+the worker kind `issue <n>` launched (`task` / `chore` / `plan`). Never
 its title. A split tab takes its panes' first daily role, else their
 first worker kind.
 
@@ -135,8 +135,10 @@ DAILY_ROLES = (CURATE_ROLE, SCHEDULE_ROLE, AUDIT_ROLE)
 BOARD_ROLES = (SCHEDULE_ROLE, CURATE_ROLE)
 #: The worker kinds `issue <n>` marks, first group first: a split tab whose
 #: panes carry two reads as the first.
-WORKER_KINDS = ("chore", "task", "architect")
-_KIND_OF_WORKER = {"chore": "chores", "task": "executors", "architect": "designs"}
+# `architect` marks a tab an older shell launched. REMOVE-ALIAS(ENG-2989)
+WORKER_KINDS = ("chore", "task", "plan", "architect")
+_KIND_OF_WORKER = {"chore": "chores", "task": "executors", "plan": "designs"}
+_KIND_OF_WORKER["architect"] = _KIND_OF_WORKER["plan"]
 
 #: The iTerm user variable carrying a tab's promotion cap in minutes, passed by
 #: the launchers from the dev config's `iterm.tab_promote_minutes`.
@@ -321,7 +323,7 @@ def promote_cap(raw) -> float | None:
 
 def worker_kind(role: str | None, kind: str | None) -> str:
     """The kind group a tab waits in (`KINDS`): a board role, else chores for a
-    chore or the auditor, designs for an architect, else executors — a task,
+    chore or the auditor, designs for a plan agent, else executors — a task,
     and a tab of unknown kind, the daily roles with their switch off included.
     """
     if role in BOARD_ROLES:

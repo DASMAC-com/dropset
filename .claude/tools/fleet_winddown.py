@@ -190,8 +190,8 @@ def doomed(row: dict) -> bool:
     if row["group"] != FINISH or not row["live"]:
         return False
     if row["pr"] is None:
-        # Merged (its tail is all that is left) or PR-less by design (an
-        # architect handed off at In Review): nothing to doom.
+        # Merged (its tail is all that is left) or PR-less by design (a
+        # plan handed off at In Review): nothing to doom.
         return False
     return (
         row["mergeable"] in DOOMED_MERGEABLE or row["merge_state"] in DOOMED_MERGE_STATE
@@ -211,7 +211,7 @@ def stage(row: dict) -> str | None:
 def terminal(row: dict) -> bool:
     """Whether the session carries its merge and its own close alone: a finish
     or finish-on-green verdict whose issue has a PR (open or merged). A finish
-    row with no PR (an architect parent at its filing ask) waits on the
+    row with no PR (a plan parent at its filing ask) waits on the
     operator, so it is not terminal. The scheduler's roll-call counts only the
     rows that are not. With the PR columns unread no row is terminal: the
     listing claims nothing it did not read, and the scheduler waits."""

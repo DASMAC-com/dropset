@@ -241,7 +241,7 @@ def sessions_with_week(
     return [title, *body, *([f"  {STAR_NOTE}"] if starred else [])]
 
 
-SHARE_ROLES = ("task", "architect", "chore")
+SHARE_ROLES = ("task", "plan", "chore")
 
 
 def _share_cells(members: list[dict]) -> list[str]:
@@ -262,7 +262,7 @@ def claude_share(
     date: str, sessions: list[dict], week: list[dict], week_label: str = "7 days"
 ) -> list[str]:
     """The Claude share table under the Sessions table: for the roles that
-    have an issue (task, architect, chore), the sessions and the cost of a day
+    have an issue (task, plan, chore), the sessions and the cost of a day
     and of the seven days, each beside the share that was Claude work (a
     recorded ``claude`` kind). A session with no recorded kind counts as not
     Claude work, and a note says how many a period holds. ``[]`` when neither
@@ -381,6 +381,18 @@ def has_episodes(twin: dict) -> bool:
     return any(s.get("rebase_episodes") for s in twin.get("sessions", []))
 
 
+def current_role_words(sessions: list[dict]) -> None:
+    """Rewrite, in place, a stored session record from before the `architect` role
+    was renamed to `plan`. REMOVE-ALIAS(ENG-2989)"""
+    for session in sessions:
+        if session.get("role") == "architect":
+            session["role"] = "plan"
+        if session.get("verb") == "architect":
+            session["verb"] = "plan"
+        if "architect" in session:
+            session["plan"] = session.pop("architect")
+
+
 def read_digests(directory: Path, date: str, days: int) -> list[dict]:
     """The usable stored digests dated within ``days`` days up to, not
     including, ``date``, oldest first, from the first one that holds episodes."""
@@ -402,6 +414,7 @@ def read_digests(directory: Path, date: str, days: int) -> list[dict]:
         ):
             continue
         raw.setdefault("date", day.isoformat())
+        current_role_words(sessions)
         if _usable(raw):
             found.append(raw)
     while found and not has_episodes(found[0]):

@@ -844,7 +844,7 @@ class DispatchPlacement(unittest.TestCase):
     def test_a_worker_kind_is_no_daily_role(self):
         # The `issue` launcher marks a worker's tab with its kind, in the
         # same variable; placement must still read it as a worker's.
-        tabs = [self._tab(kind, kind) for kind in ("task", "chore", "architect")]
+        tabs = [self._tab(kind, kind) for kind in ("task", "chore", "plan")]
         roles = asyncio.run(iterm_api._tab_roles(self._window(tabs, tabs[0])))
         self.assertEqual(roles, [None, None, None])
 

@@ -188,7 +188,7 @@ class ScopedReads(_Stubbed):
         self.assertNotIn("never hardcode", out)
 
     def test_within_scopes_grep_to_the_named_sections(self):
-        """The architect bootstrap's bounded read, with `Standing decisions`
+        """The plan agent bootstrap's bounded read, with `Standing decisions`
         standing in for the notes sections: matches inside the scoped
         sections only, never one elsewhere in the body."""
         code, out, err = self._run(
@@ -1014,7 +1014,7 @@ NOTES_DOC = "\n".join(
         "",
         "- an earlier note",
         "",
-        "### From the architect",
+        "### From the plan agent",
         "",
         "a nested note",
         "",
@@ -1030,12 +1030,12 @@ class AppendUnder(unittest.TestCase):
     def test_the_heading_resolves_by_text_at_any_depth(self):
         # No `##` given: the caller never guesses the stored level.
         out = pd.append_under(NOTES_DOC, "Notes for the next planning session", "x")
-        self.assertIn("- an earlier note\n\nx\n\n### From the architect", out)
+        self.assertIn("- an earlier note\n\nx\n\n### From the plan agent", out)
 
     def test_the_note_never_joins_a_subsection(self):
-        # After the last subsection it would read as the architect's note.
+        # After the last subsection it would read as the plan agent's note.
         out = pd.append_under(NOTES_DOC, "## Notes for the next planning session", "x")
-        self.assertLess(out.index("\nx\n"), out.index("### From the architect"))
+        self.assertLess(out.index("\nx\n"), out.index("### From the plan agent"))
         self.assertIn("a nested note\n\n# Standing decisions", out)
         self.assertTrue(out.endswith("never hardcode slot duration\n"))
 

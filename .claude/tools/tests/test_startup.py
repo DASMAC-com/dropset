@@ -96,7 +96,7 @@ class ClassifyTests(unittest.TestCase):
         self.assertIn("scratch: issue unresolvable", flags)
 
     def test_a_never_renamed_worktree_branch_is_tied_to_its_issue(self):
-        # A read-only architect session never runs `init-pr`, so its
+        # A read-only plan session never runs `init-pr`, so its
         # branch stays `worktree-<n>` — and the one rule must still reach it
         # once the issue is Done, while it is In Review it survives.
         eligible, flags = eligible_branches(
@@ -291,8 +291,8 @@ class ReportTests(unittest.TestCase):
 
         day = [
             s("a", "task", "claude-opus-5-5", kind="claude"),
-            s("b", "architect", "claude-fable-5-2"),
-            s("c", "architect", "claude-fable-5-2", "anthropic", 2.0),
+            s("b", "plan", "claude-fable-5-2"),
+            s("c", "plan", "claude-fable-5-2", "anthropic", 2.0),
             s("d", None, None, cost=0.5),
         ]
         week = [*day, s("e", "task", "claude-opus-5-5", kind="product", cost=4.0)]
@@ -308,8 +308,8 @@ class ReportTests(unittest.TestCase):
         table = [line.split() for line in lines[at + 1 :]]
         self.assertEqual(table[0][:2], ["Role", "Model"])
         rows = {" ".join(r[:3]): r for r in table[1:-1]}
-        self.assertIn("Architect fable* 1", rows)
-        self.assertIn("Architect fable 1", rows)
+        self.assertIn("Plan fable* 1", rows)
+        self.assertIn("Plan fable 1", rows)
         self.assertIn("Claude task opus", rows)
         self.assertIn("Product task opus", rows)
         self.assertEqual(table[-2][:3], ["Total", "4", "40"])

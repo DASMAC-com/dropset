@@ -156,7 +156,7 @@ class LaunchKeysTest(unittest.TestCase):
         # never reaches `claude` and the tab keeps its own keys.
         for command in (
             "_dropset_task_start my-thing bedrock",
-            "_dropset_architect_start feeds bedrock",
+            "_dropset_plan_start feeds bedrock",
         ):
             with self.subTest(command=command):
                 out = self.launch(command)

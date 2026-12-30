@@ -149,7 +149,7 @@ class TierResolution(SubstrateHarness):
         self.assertEqual(lines, ["next-model[1m]", "bedrock"])
 
     def test_the_handed_in_substrate_is_the_one_used(self):
-        # An `[Architect/Anthropic]` token or a daily verb's word: no config.
+        # A `[Plan/Anthropic]` token or a daily verb's word: no config.
         result, lines = self._tier("advisor", "anthropic")
         self.assertEqual(lines, ["judge-model[1m]", "anthropic"])
 
@@ -416,11 +416,11 @@ class VerbLaunch(SubstrateHarness):
     )
 
     def test_every_launch_path_records_its_session_once(self):
-        # `_dropset_session` (schedule, architect, chore) and `_dropset_task_start`.
+        # `_dropset_session` (schedule, plan, chore) and `_dropset_task_start`.
         for verb, word in (
             ("schedule", "bedrock"),
             ("schedule anthropic", "anthropic"),
-            ("_dropset_architect_start 12 anthropic", "anthropic"),
+            ("_dropset_plan_start 12 anthropic", "anthropic"),
             ("_dropset_chore_start 12 bedrock", "bedrock"),
             ("_dropset_task_start 7 bedrock", "bedrock"),
             ("_dropset_task_start 7 anthropic", "anthropic"),
@@ -693,41 +693,39 @@ class VerbLaunch(SubstrateHarness):
         self.assertNotIn("MODEL=", out)
         self.assertIn("USE=unset", out)
 
-    def test_architect_launches_on_the_substrate_it_is_handed(self):
-        result, out = self._launch("_dropset_architect_start 12 anthropic")
+    def test_plan_launches_on_the_substrate_it_is_handed(self):
+        result, out = self._launch("_dropset_plan_start 12 anthropic")
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
         # Session, worktree and governing issue all come from the one number.
-        self.assertIn("-n 12 --permission-mode auto -w 12 /architect ENG-12", out)
-        result, out = self._launch(
-            "_dropset_architect_start 12 bedrock", env=self._TOKEN
-        )
+        self.assertIn("-n 12 --permission-mode auto -w 12 /plan-session ENG-12", out)
+        result, out = self._launch("_dropset_plan_start 12 bedrock", env=self._TOKEN)
         self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
 
-    def test_architect_bedrock_survives_every_resume_path(self):
+    def test_plan_bedrock_survives_every_resume_path(self):
         # The third defect: the launch wrote no marker, so a resume came back
         # on the anthropic advisor tier.
         live = (
-            "sid=$(_dropset_topic_sid architect 12); "
+            "sid=$(_dropset_topic_sid plan 12); "
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
             ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
         )
-        self._launch("_dropset_architect_start 12 bedrock", env=self._TOKEN)
+        self._launch("_dropset_plan_start 12 bedrock", env=self._TOKEN)
         for verb in (live + "issue 12", "_dropset_task_resume 12"):
             with self.subTest(verb=verb):
                 result, out = self._launch(verb, env=self._TOKEN)
                 self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
 
     def test_a_task_launch_takes_the_tier_back(self):
-        self._launch("_dropset_architect_start 12 anthropic")
+        self._launch("_dropset_plan_start 12 anthropic")
         result, out = self._launch(
             "_dropset_task_start 12 bedrock; _dropset_task_resume 12", env=self._TOKEN
         )
         self.assertEqual(out.count("MODEL=work-model[1m] USE=1"), 2, out)
 
     def _transcript(self, slug_of):
-        """Write a transcript for the architect on 12's id under `slug_of`'s slug."""
+        """Write a transcript for the plan agent on 12's id under `slug_of`'s slug."""
         return (
-            "sid=$(_dropset_topic_sid architect 12); "
+            "sid=$(_dropset_topic_sid plan 12); "
             f'slug="${{{slug_of}//[\\/.]/-}}"; '
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/$slug"; '
             ': >| "$CLAUDE_CONFIG_DIR/projects/$slug/$sid.jsonl"; '
@@ -736,11 +734,11 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_reopen_under_the_base_slug_resumes_with_no_prompt(self):
         result, out = self._launch(
-            f'cd "$_DROPSET_REPO"; {self._transcript("PWD")}_dropset_architect_start 12 anthropic'
+            f'cd "$_DROPSET_REPO"; {self._transcript("PWD")}_dropset_plan_start 12 anthropic'
         )
         sid = next(ln[4:] for ln in out.splitlines() if ln.startswith("SID="))
         self.assertIn(f"ARGS=--resume {sid} --permission-mode auto", out)
-        self.assertNotIn("/architect", out)
+        self.assertNotIn("/plan", out)
         self.assertNotIn("--session-id", out)
 
     def test_a_reopen_under_the_worktree_slug_resumes_from_the_worktree(self):
@@ -752,11 +750,11 @@ class VerbLaunch(SubstrateHarness):
         result, out = self._launch(
             'claude() { print -r -- "CWD=$PWD ARGS=$*"; }; cd "$_DROPSET_REPO"; '
             'wt="$PWD/.claude/worktrees/ceo-12"; '
-            f"{self._transcript('wt')}_dropset_architect_start 12 anthropic"
+            f"{self._transcript('wt')}_dropset_plan_start 12 anthropic"
         )
         sid = next(ln[4:] for ln in out.splitlines() if ln.startswith("SID="))
         self.assertIn(f"/worktrees/ceo-12 ARGS=--resume {sid}", out, result.stderr)
-        self.assertNotIn("/architect", out)
+        self.assertNotIn("/plan", out)
 
     _CWD_STUB = 'claude() { print -r -- "CWD=$PWD ARGS=$*"; }; cd "$_DROPSET_REPO"; '
 
@@ -767,7 +765,7 @@ class VerbLaunch(SubstrateHarness):
         (self.repo / ".claude" / "worktrees" / "ceo-12").mkdir(parents=True)
         result, out = self._launch(
             self._CWD_STUB + 'wt="$PWD/.claude/worktrees/ceo-12"; '
-            f"{self._transcript('PWD')}{self._transcript('wt')}_dropset_architect_start 12 anthropic"
+            f"{self._transcript('PWD')}{self._transcript('wt')}_dropset_plan_start 12 anthropic"
         )
         self.assertIn("/worktrees/ceo-12 ARGS=--resume", out, result.stderr)
 
@@ -788,7 +786,7 @@ class VerbLaunch(SubstrateHarness):
         wt.mkdir(parents=True)
         result, out = self._launch(
             self._CWD_STUB
-            + f"{self._transcript('PWD')}_dropset_architect_start 12 anthropic"
+            + f"{self._transcript('PWD')}_dropset_plan_start 12 anthropic"
         )
         sid = next(ln[4:] for ln in out.splitlines() if ln.startswith("SID="))
         self.assertIn(f"/worktrees/ceo-12 ARGS=--resume {sid}", out, result.stderr)
@@ -807,7 +805,7 @@ class VerbLaunch(SubstrateHarness):
         result, out = self._launch(
             self._CWD_STUB
             + refuse
-            + f"{self._transcript('PWD')}_dropset_architect_start 12 anthropic"
+            + f"{self._transcript('PWD')}_dropset_plan_start 12 anthropic"
         )
         self.assertNotIn("ARGS=", out, result.stderr)
         self.assertIn("RC=1", out)
@@ -817,7 +815,7 @@ class VerbLaunch(SubstrateHarness):
         # No worktree directory: nothing to adopt into, so the old fallback.
         result, out = self._launch(
             self._CWD_STUB
-            + f"{self._transcript('PWD')}_dropset_architect_start 12 anthropic"
+            + f"{self._transcript('PWD')}_dropset_plan_start 12 anthropic"
         )
         line = next(ln for ln in out.splitlines() if ln.startswith("CWD="))
         self.assertNotIn("/worktrees/", line, result.stderr)
@@ -858,7 +856,7 @@ class VerbLaunch(SubstrateHarness):
             (self.repo / ".claude" / "worktrees" / name).mkdir(parents=True)
         result, out = self._launch("_dropset_task_start 7 bedrock", env=self._TOKEN)
         self.assertIn("-w eng-7 -n 7", out, result.stderr)
-        result, out = self._launch("_dropset_architect_start 12 anthropic")
+        result, out = self._launch("_dropset_plan_start 12 anthropic")
         self.assertIn("-n 12 --permission-mode auto -w ceo-12", out, result.stderr)
 
     def test_resume_re_pins_a_task_session_on_its_recorded_substrate(self):
@@ -910,8 +908,8 @@ class VerbLaunch(SubstrateHarness):
         for verb, key, value, model in (
             ("_dropset_chore_start 7 bedrock", "tier.chore", "", "help-model"),
             ("_dropset_chore_start 7 bedrock", "tier.chore", "executor", "work-model"),
-            ("_dropset_architect_start 7 bedrock", "tier.plan", "", "judge-model"),
-            ("_dropset_architect_start 7 bedrock", "tier.plan", "helper", "help-model"),
+            ("_dropset_plan_start 7 bedrock", "tier.plan", "", "judge-model"),
+            ("_dropset_plan_start 7 bedrock", "tier.plan", "helper", "help-model"),
         ):
             with self.subTest(verb=verb, value=value):
                 env = {**self._TOKEN, **({key: value} if value else {})}
@@ -1059,7 +1057,7 @@ class ExitEstimate(SubstrateHarness):
     def test_every_launch_path_prices_the_session_it_recorded(self):
         for verb in (
             "schedule",
-            "_dropset_architect_start 12 anthropic",
+            "_dropset_plan_start 12 anthropic",
             "_dropset_chore_start 12 bedrock",
             "_dropset_task_start 7 bedrock",
         ):
@@ -1337,7 +1335,7 @@ class TagAndWorktree(SubstrateHarness):
         self.assertEqual(result.stdout.strip(), "5")
 
     def test_a_pre_rename_directory_is_reached(self):
-        # The fleet-resume miss: an architect thread lives in `ceo-<n>`.
+        # The fleet-resume miss: a plan thread lives in `ceo-<n>`.
         self._trees("ceo-6", "eng-7")
         result = self._zsh("_dropset_worktree_of 6; _dropset_worktree_of 7")
         self.assertEqual(result.stdout.split(), ["ceo-6", "eng-7"])
@@ -1625,7 +1623,7 @@ class IssueKindMarker(SubstrateHarness):
         'mkdir -p "$_DROPSET_SUBSTRATE_DIR"; : >| "$_DROPSET_SUBSTRATE_DIR/marker-12"; '
         "_dropset_issue_recorded() { return 0 }; _dropset_substrate_read() { print bedrock }; "
         "_dropset_task_resume() { print -r -- RESUME }; "
-        "_dropset_architect_start() { print -r -- ARCHITECT }; "
+        "_dropset_plan_start() { print -r -- PLAN }; "
     )
 
     def _reopen(self, tier):
@@ -1648,10 +1646,10 @@ class IssueKindMarker(SubstrateHarness):
             ],
         )
 
-    def test_a_reopened_architect_is_marked_an_architect(self):
+    def test_a_reopened_plan_is_marked_a_plan(self):
         self.assertEqual(
             self._marks(self._reopen("advisor"))[:3],
-            ["VAR dropset_role=architect", "VAR dropset_promote_min=7", "ARCHITECT"],
+            ["VAR dropset_role=plan", "VAR dropset_promote_min=7", "PLAN"],
         )
 
     def test_the_picker_carries_the_cap_but_no_kind(self):
@@ -1976,11 +1974,11 @@ class VerbSurface(unittest.TestCase):
 
     def test_retired_verbs_are_gone(self):
         # `housekeeping` too: deleted, not aliased, once the scheduler's verb
-        # absorbed it; `explore`, retired into `architect` with no alias or
-        # stub; and `task`, `chore` and `architect`, which `issue <n>` replaced
+        # absorbed it; `explore`, retired into `plan` with no alias or
+        # stub; and `task`, `chore` and `plan`, which `issue <n>` replaced
         # outright.
         retired = ("aps", "raps", "naps", "rnaps", "paps", "haps", "caps", "faps")
-        old = ("housekeeping", "explore", "task", "chore", "architect")
+        old = ("housekeeping", "explore", "task", "chore", "plan")
         for verb in (*retired, *old):
             with self.subTest(verb=verb):
                 self.assertFalse(

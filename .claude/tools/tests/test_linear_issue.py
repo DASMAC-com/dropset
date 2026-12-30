@@ -694,8 +694,8 @@ class CreateIssue(_Stubbed):
         self.assertIn("WOULD FILE [Chore/Anthropic] Claude: Do x |", line)
 
     def test_token_input_is_case_insensitive_and_written_canonically(self):
-        line = self._dry(verb="ARCHITECT", substrate="Bedrock")
-        self.assertIn("WOULD FILE [Architect/Bedrock] Claude: Do x |", line)
+        line = self._dry(verb="PLAN", substrate="Bedrock")
+        self.assertIn("WOULD FILE [Plan/Bedrock] Claude: Do x |", line)
 
     def test_the_retired_explore_verb_is_refused(self):
         with self.assertRaises(li.LinearIssueError) as caught:
@@ -747,7 +747,7 @@ class CreateIssue(_Stubbed):
     def test_leads_with_token(self):
         for title, want in (
             ("[Task/Bedrock] x", True),
-            ("  [architect/anthropic] x", True),
+            ("  [plan/anthropic] x", True),
             ("[Operator] x", True),
             ("[Operator/Bedrock] x", False),
             ("[Discussion] carried from 2026-12-04", True),
@@ -768,17 +768,17 @@ class CreateIssue(_Stubbed):
             project_id="p",
             title="Do x",
             body="b",
-            verb="architect",
+            verb="plan",
             substrate="bedrock",
         )
-        self.assertEqual(rec.calls[0][1]["input"]["title"], "[Architect/Bedrock] Do x")
+        self.assertEqual(rec.calls[0][1]["input"]["title"], "[Plan/Bedrock] Do x")
 
     def test_refusals_write_nothing(self):
         cases = {
             "operator with a substrate": {"verb": "operator", "substrate": "bedrock"},
             "verb alone": {"verb": "chore"},
             "substrate alone": {"substrate": "anthropic"},
-            "unknown verb": {"verb": "plan", "substrate": "bedrock"},
+            "unknown verb": {"verb": "explore", "substrate": "bedrock"},
             "unknown substrate": {"verb": "chore", "substrate": "vertex"},
         }
         for name, token in cases.items():
@@ -1245,7 +1245,7 @@ class BodyDir(_Stubbed):
         out = io.StringIO()
         with (
             mock.patch.dict(os.environ, env),
-            mock.patch.object(li, "filing_role", return_value="architect"),
+            mock.patch.object(li, "filing_role", return_value="plan"),
             redirect_stdout(out),
             redirect_stderr(io.StringIO()),
         ):
@@ -1882,14 +1882,14 @@ class ParkingRole(unittest.TestCase):
             li.check_parking_role(["Session pending"], "chore")
 
     def test_a_plan_role_is_unchanged(self):
-        li.check_parking_role(["Session pending", None], "architect")
+        li.check_parking_role(["Session pending", None], "plan")
 
     def test_an_unset_role_is_refused(self):
         with self.assertRaisesRegex(li.LinearIssueError, "no recorded role"):
             li.check_parking_role(["session pending"], None)
 
     def test_no_milestone_files_from_any_role(self):
-        for role in ("task", "chore", "architect", None):
+        for role in ("task", "chore", "plan", None):
             li.check_parking_role([None, "", "Other"], role)
 
     def test_the_create_command_refuses_before_any_write(self):
@@ -1946,11 +1946,17 @@ class FilingRole(unittest.TestCase):
 
     def test_an_advisor_tier_reads_plan(self):
         self.marker("advisor")
-        self.assertEqual(li.filing_role(self.cwd), "architect")
+        self.assertEqual(li.filing_role(self.cwd), "plan")
 
     def test_no_marker_and_a_base_session_read_unset(self):
         self.assertIsNone(li.filing_role(self.cwd))
         self.assertIsNone(li.filing_role(self.base))
+
+
+# REMOVE-ALIAS(ENG-2989)
+class RetiredVerbTests(unittest.TestCase):
+    def test_the_old_verb_files_under_the_new_token(self):
+        self.assertEqual(li.title_token("architect", "bedrock"), "[Plan/Bedrock]")
 
 
 if __name__ == "__main__":

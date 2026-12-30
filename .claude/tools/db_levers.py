@@ -4,7 +4,7 @@
 
 ``db_readings.py`` turns the node database's daily readings into figures;
 this tool applies the rules of the telemetry design (the Design spec
-section of the node-telemetry architect issue, sections 7.3, 7.4 and 9) and
+section of the node-telemetry plan issue, sections 7.3, 7.4 and 9) and
 prints the candidates ranked by expected improvement, ten at most, the rest
 counted. It judges which are worth a task only as far as the rules go: the
 auditor judges the printed candidates in its fold and files those worth it.
